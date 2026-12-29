@@ -2416,6 +2416,7 @@ export function createPrefetch(o = {}) {
    */
   function tailAhead(sym, tf, { showExtended, viewWindow = null, lane = null, priority = 'visible', signal = null } = {}, once = null, press = false) {
     if (!sym || !tf || viewWindow) return Promise.resolve(false)
+    if (lane === 'guess' && !S().live?.earlyOn?.()) return Promise.resolve(false)   // (the switch or the push feed off: the page is what it was)
     if (lane) liveAhead(sym, tf, { showExtended, lane })
     const T = String(sym).trim().toUpperCase()
     // a newer name on this lane: the older names' tails are no longer wanted
@@ -2425,6 +2426,7 @@ export function createPrefetch(o = {}) {
     if (!p || p.window || !isIntradayTf(p.tf) || signal?.aborted) return Promise.resolve(false)
     if (!sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) return Promise.resolve(false)
     const out = lane === 'guess' ? aheadTails.size : [...aheadTails.values()].filter((e) => e.lane !== 'guess').length
+    if (lane === 'typed' && aheadTails.get(key)?.lane === 'guess') aheadTails.get(key).lane = 'typed'   // (the text IS this ticker now: a newer guess leaves its request be)
     if (aheadTails.has(key) || preparing.get(key) || out >= TAIL_AHEAD_MAX) return Promise.resolve(false)
     const ctl = new AbortController()
     const mine = { ctl, lane, sym: T }

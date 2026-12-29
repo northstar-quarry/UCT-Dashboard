@@ -1,0 +1,410 @@
+// ⚡ THE OLD CONNECTION GOES ON UNTIL THE NEW ONE DELIVERS, AND THE CHART ABOUT TO OPEN IS ASKED FOR BEFORE THE PRESS (2026-12-29,
+// a member: "every time i switch to new chart on intraday timeframe there is a little lag in loading the current price").
+//
+// A regroup closed the page's connections and opened the one that carries every pair: 0.4 s after each switch every chart on the
+// page stood still for a connect and a first frame. Now (barsStreamManager `_retire`):
+//   O1  (red first) the page's charts miss no frame through a regroup; the old one goes when the new one has delivered every pair
+//   O2  (red first) the pair's delivery is unbroken: `delivering` and `liveSince` as before, and nobody is asked for a gap
+//   O3  a quiet pair: the old one goes RETIRE_MS after the regroup, and the open new one vouches from there, unbroken
+//   O4  the new one does not open: the old one goes at RETIRE_MS, and its first frame decides, as after any regroup
+//   O5  a closed candle still under way on the old one lands after the new one took over; its running one does not
+//   O6  a roll in between: the pair's delivery starts again and the gap is asked for, once
+//   O7  a closed candle sent again takes nothing over
+//   O8  an old one that fails closes and is never opened again
+//   O9  a browser on HTTP/1, and O10 the switch off (no `soon`): the regroup is what it always was
+//   O11 a pair nobody holds any more is nobody's on the old one either
+//   O12 regroup after regroup: one old connection for each pair is enough
+//   O13 a wake or a network return closes the old ones; O14 a failing one is not kept
+// ...and an EARLY ask (`early`: a name still being typed, a row under the pointer):
+//   E1  (red first) leaves in the task after the ask, on a connection of its own, and the page's others are not regrouped for it
+//   E2  (red first) the press finds it: nothing is asked again, and the regroup that comes with the quiet misses no frame of it
+//   E3  let go, its connection closes and nothing else changes
+//   E4  THE BOUND is the hidden charts' (QUICK_MAX a window); the chart on screen still goes at once
+//   E5  the page's regroups leave its connection alone
+//   E6  on a connection others ride too, letting go is a change like any other
+//   E7  HTTP/1: no connection of its own; E8 the kill switch closes it; E9 a pair already on the stream costs nothing
+//   E10 a 60m chart in extended hours beside a 5m one: its own session's connection; E11 never in a press's own frame
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { REBUILD_GATHER_MS, QUICK_MAX, QUICK_WINDOW_MS } from './streamRebuildDelay'
+import * as bars from './zzfix_barsStreamManager'
+
+const paintRule = vi.hoisted(() => ({ real: false }))
+vi.mock('../utils/afterPaint', async (original) => {
+  const m = await original()
+  return { ...m, afterPaint: (fn) => { if (paintRule.real) return m.afterPaint(fn); fn(); return () => false } }
+})
+
+class MockES {
+  static all = []
+  constructor(url) { this.url = url; this.listeners = {}; this.onopen = null; this.onerror = null; this.closed = false; this.at = Date.now(); MockES.all.push(this) }
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn) }
+  close() { this.closed = true }
+  _open() { this.onopen?.() }
+  _emit(type, data) { (this.listeners[type] || []).forEach((fn) => fn({ data: JSON.stringify(data) })) }
+  _bar(sym, tf, t, c = 1, final = false) { this._emit('bar', { sym, tf, bar: { t, o: 1, h: 1, l: 1, c, v: 1, ...(final ? { final: true } : {}) } }) }
+  _error() { this.onerror?.() }
+}
+const live = () => MockES.all.filter((e) => !e.closed)
+const pairs = (es) => { const p = new URL(es.url, 'http://x').searchParams; return [...(p.get('bars') || '').split(','), ...(p.get('ahead') || '').split(',')].filter(Boolean).sort() }
+const carrying = (pair) => MockES.all.filter((e) => pairs(e).includes(pair))
+const tick = (ms) => vi.advanceTimersByTime(ms)
+const QUIET = bars.REBUILD_DEBOUNCE_MS
+const T = 1_800_000_000_000                                    // a bucket start (ms), and the next one
+const T2 = T + 300_000
+
+/** A chart's subscription as data/barStore/liveFeed makes it, with what reached it: `got` (closes), `gaps` (backfills asked). */
+function chart(sym, tf = '5', { shown = false, session, early, soon = true } = {}) {
+  const c = { got: [], gaps: [] }
+  c.off = bars.subscribe(sym, tf, { soon, session, ...(early ? { early } : {}), onBar: (d) => c.got.push(d.bar.final ? `final ${d.bar.c}` : d.bar.c), onReconnect: (t) => c.gaps.push(t) })
+  if (shown) bars.want(sym, tf, session)
+  return c
+}
+const early = (sym, tf = '5', o = {}) => chart(sym, tf, { ...o, early: true })
+/** SPY on screen, delivering on the page's one connection; the pool changed a moment ago, as while a member moves about. */
+function settled(o = {}) {
+  const spy = chart('SPY', '5', { shown: true, ...o })
+  tick(REBUILD_GATHER_MS)
+  const main = live()[0]
+  main._open(); main._bar('SPY', '5', T)
+  tick(150)
+  spy.got.length = 0; spy.gaps.length = 0
+  return { spy, main }
+}
+/** ...then a switch to TSLA whose own small connection delivers, and the regroup that comes with the quiet (not open yet). */
+function regrouped() {
+  const { spy, main } = settled()
+  const tsla = chart('TSLA', '5', { shown: true })
+  tick(REBUILD_GATHER_MS)
+  const small = carrying('TSLA:5')[0]
+  small._open(); small._bar('TSLA', '5', T, 50)
+  tsla.got.length = 0; tsla.gaps.length = 0
+  tick(QUIET - REBUILD_GATHER_MS)
+  const next = MockES.all.at(-1)
+  expect([small, next].map(pairs)).toEqual([['TSLA:5'], ['SPY:5', 'TSLA:5']])
+  return { spy, main, tsla, small, next }
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(T + 1000)
+  MockES.all = []
+  globalThis.EventSource = MockES
+  paintRule.real = false
+  try { localStorage.removeItem('uct.barsPool.disabled') } catch { /* ignore */ }
+  bars._resetForTests()
+})
+afterEach(() => { bars._resetForTests(); vi.restoreAllMocks(); vi.useRealTimers() })
+
+describe('the old connection goes on until the new one delivers', () => {
+  it('O1 (red first) no chart misses a frame through a regroup, and none is told an older price after a newer one', () => {
+    const { spy, main, tsla, small, next } = regrouped()
+    main._bar('SPY', '5', T, 2); tick(20)
+    small._bar('TSLA', '5', T, 51); tick(20)
+    expect([spy.got, tsla.got], 'the charts stood still while the new connection opened').toEqual([[2], [51]])
+    next._open(); tick(20)
+    main._bar('SPY', '5', T, 3); tick(20)
+    expect(spy.got).toEqual([2, 3])
+    next._bar('SPY', '5', T, 4); tick(20)
+    main._bar('SPY', '5', T, 3.5); tick(20)                    // on its way when the new one took over
+    expect(spy.got).toEqual([2, 3, 4])
+    expect([main.closed, small.closed], 'each goes when its own pairs are delivered').toEqual([true, false])
+    next._bar('TSLA', '5', T, 52); tick(20)
+    expect(tsla.got).toEqual([51, 52])
+    expect(live()).toEqual([next])
+  })
+
+  it('O2 (red first) the pair stays delivering, since when it was, and nobody is asked for a gap', () => {
+    const before = () => ['SPY', 'TSLA'].map((s) => { const x = bars.getStatus(s, '5'); return [x.connected, x.healthy, x.delivering, x.liveSince] })
+    const { spy, tsla, next } = regrouped()
+    const was = before()
+    expect(was.every((x) => x[0] && x[1] && x[2] && Number.isFinite(x[3])), JSON.stringify(was)).toBe(true)
+    tick(100); next._open()
+    expect(before()).toEqual(was)
+    next._bar('SPY', '5', T, 4); next._bar('TSLA', '5', T, 52)
+    expect(before()).toEqual(was)
+    tick(bars.REJOIN_KICK_MS + 5000)
+    expect([spy.gaps, tsla.gaps]).toEqual([[], []])
+  })
+
+  it('O3 a quiet pair: the old one goes RETIRE_MS after the regroup, and the pair is unbroken on the new one', () => {
+    const { spy, main, next } = regrouped()
+    const was = bars.getStatus('SPY', '5').liveSince
+    next._open(); next._bar('TSLA', '5', T, 52)
+    tick(bars.RETIRE_MS - 1)
+    expect(live()).toEqual([main, next])
+    tick(1)
+    expect(live()).toEqual([next])
+    expect(bars.getStatus('SPY', '5')).toMatchObject({ delivering: true, liveSince: was })
+    tick(bars.REJOIN_KICK_MS + 1000)
+    expect(spy.gaps).toEqual([])
+    next._bar('SPY', '5', T2, 9); tick(20)                     // its next trade, a bucket later: the new one was there all along
+    expect(spy.got).toEqual([9])
+    expect(bars.getStatus('SPY', '5').liveSince).toBe(was)
+    expect(spy.gaps).toEqual([])
+  })
+
+  it('O4 the new one does not open: the old ones go at RETIRE_MS, and its first frame decides as it always did', () => {
+    const { spy, tsla, next } = regrouped()
+    tick(bars.RETIRE_MS)
+    expect(live()).toEqual([next])
+    expect(bars.getStatus('SPY', '5')).toMatchObject({ connected: false, delivering: false, liveSince: null })
+    next._open()
+    next._bar('SPY', '5', T, 5); next._bar('TSLA', '5', T2, 60); tick(20)
+    tick(bars.REJOIN_KICK_MS)
+    expect([spy.gaps, tsla.gaps]).toEqual([[], [T]])           // the same bucket: nothing missed; a later one: the gap
+  })
+
+  it('O5 a closed candle still under way on the old one lands after the new one took over; its running one does not', () => {
+    const { spy, main } = settled()
+    const amd = chart('AMD', '5'); tick(QUIET + 1)
+    const both = MockES.all.at(-1)
+    expect(pairs(both)).toEqual(['AMD:5', 'SPY:5'])
+    both._open(); both._bar('SPY', '5', T, 2); both._bar('AMD', '5', T, 30); tick(20)
+    expect(main.closed).toBe(true)
+    chart('NVDA', '5'); tick(QUIET + 1)
+    const next = MockES.all.at(-1)
+    next._open(); next._bar('SPY', '5', T2, 8); tick(20)       // SPY is the new one's now; AMD is still the old one's
+    expect(both.closed).toBe(false)
+    expect(spy.got.at(-1)).toBe(8)
+    spy.got.length = 0
+    both._bar('SPY', '5', T2, 7); both._bar('SPY', '5', T, 3, true); tick(20)
+    expect(spy.got).toEqual(['final 3'])
+    amd.got.length = 0; both._bar('AMD', '5', T, 31); tick(20)
+    expect(amd.got).toEqual([31])
+  })
+
+  it('O6 a roll in between: the delivery starts again, and the gap is asked for once', () => {
+    const { spy, main, next } = regrouped()
+    next._open(); tick(200)
+    next._bar('SPY', '5', T2, 8); tick(20)                     // the old one never sent the new bucket, nor the old one's close
+    expect(spy.got).toEqual([8])
+    expect(spy.gaps).toEqual([T])
+    expect(bars.getStatus('SPY', '5').liveSince).toBeGreaterThanOrEqual(Date.now() - 20)
+    main._bar('SPY', '5', T2, 7); next._bar('SPY', '5', T2, 9); tick(3000)
+    expect(spy.got).toEqual([8, 9])
+    expect(spy.gaps).toEqual([T])
+  })
+
+  it('O7 a closed candle sent again takes nothing over', () => {
+    const { spy, main, next } = regrouped()
+    next._open()
+    next._bar('SPY', '5', T - 300_000, 1, true); tick(20)
+    expect(main.closed).toBe(false)
+    main._bar('SPY', '5', T, 3); tick(20)
+    expect(spy.got).toEqual(['final 1', 3])
+  })
+
+  it('O8 an old one that fails closes, and is never opened again', () => {
+    const { main, small, next } = regrouped()
+    main._error()
+    expect(live()).toEqual([small, next])
+    const n = MockES.all.length
+    tick(20_000)
+    expect(MockES.all.length).toBe(n)
+    expect(bars.getStatus('SPY', '5').delivering).toBe(false)  // (the new one has not opened: nobody vouches)
+  })
+
+  it('O9 control: a browser on HTTP/1 closes the old one with the regroup, as before', () => {
+    vi.spyOn(performance, 'getEntriesByType').mockImplementation((type) => (type === 'navigation' ? [{ nextHopProtocol: 'http/1.1' }] : []))
+    const { main } = settled()
+    chart('TSLA', '5'); tick(QUIET + 1)
+    expect(main.closed).toBe(true)
+    expect(live().length).toBe(1)
+  })
+
+  it('O10 control: the switch off (data/barStore/liveSoonSwitch.js: nobody says `soon`): as before', () => {
+    const { main } = settled({ soon: false })
+    chart('TSLA', '5', { soon: false }); tick(QUIET + 1)
+    expect(main.closed).toBe(true)
+    expect(live().length).toBe(1)
+  })
+
+  it('O11 a pair nobody holds any more is nobody\'s on the old one: a chart that comes back starts fresh', () => {
+    const { spy, main } = settled()
+    chart('AMD', '5'); spy.off(); tick(QUIET + 1)
+    expect(main.closed).toBe(true)                             // no pair of it is held: nothing to go on for
+    const amd = MockES.all.at(-1)
+    amd._open(); amd._bar('AMD', '5', T, 30)
+    const s2 = chart('SPY', '5'); const x = chart('X', '1'); tick(QUIET + 1)
+    const third = MockES.all.at(-1); third._open(); third._bar('SPY', '5', T, 5)
+    chart('Y', '1'); x.off(); s2.off(); tick(QUIET + 1)        // `third` goes on for nobody but AMD's sake
+    third._bar('SPY', '5', T, 6)
+    const s3 = chart('SPY', '5')
+    expect(bars.getStatus('SPY', '5')).toMatchObject({ delivering: false, liveSince: null })
+    expect(s3.got).toEqual([])
+  })
+
+  it('O12 regroup after regroup: one old connection for each pair, never a pile', () => {
+    const { main } = settled()
+    let most = 0
+    for (let i = 0; i < 12; i++) {                             // each regroup's connection opens and is replaced before a frame comes
+      chart('N' + i, '5'); tick(QUIET + 1)
+      MockES.all.at(-1)._open()
+      most = Math.max(most, live().length)
+    }
+    expect(most).toBeLessThanOrEqual(4)                        // the page's own, the newest old one, and a quick one
+    expect(main.closed).toBe(true)
+    MockES.all.at(-1)._bar('SPY', '5', T, 5)
+    tick(bars.RETIRE_MS + QUIET)
+    expect(live().length).toBe(1)
+  })
+
+  it('O13 a wake or a network return closes the old ones and opens the page\'s own again', () => {
+    const { main, small, next } = regrouped()
+    bars.reconnectNow()
+    expect([main.closed, small.closed, next.closed]).toEqual([true, true, true])
+    expect(live().map(pairs)).toEqual([['SPY:5', 'TSLA:5']])
+    expect(bars._getRetiring()).toEqual([])
+  })
+
+  it('O14 a connection that is failing is not kept', () => {
+    const { main } = settled()
+    main._error(); tick(100)
+    chart('TSLA', '5'); tick(QUIET + 1)
+    expect(bars._getRetiring()).toEqual([])
+    expect(live().map(pairs)).toEqual([['SPY:5', 'TSLA:5']])
+  })
+})
+
+describe('the chart about to open is asked for before the press', () => {
+  it('E1 (red first) in the task after the ask, on its own connection; the page\'s others are not regrouped for it', () => {
+    const { main } = settled()
+    const t0 = Date.now()
+    const n = MockES.all.length
+    early('TSLA', '5'); early('TSLA', '60')
+    expect(MockES.all.length, 'opened inside the keystroke').toBe(n)
+    tick(0)
+    expect(MockES.all.slice(n).map((e) => [pairs(e), e.at - t0])).toEqual([[['TSLA:5', 'TSLA:60'], 0]])
+    tick(4000)
+    expect(live()).toEqual([main, MockES.all[n]])
+  })
+
+  it('E2 (red first) the press finds it, and the regroup that comes with the quiet misses no frame of it', () => {
+    settled()
+    const typed = early('TSLA', '5'); tick(0)
+    const own = MockES.all.at(-1)
+    own._open(); own._bar('TSLA', '5', T, 50); tick(120)
+    expect(typed.got).toEqual([50])
+    const n = MockES.all.length
+    typed.off.opened(); bars.want('TSLA', '5')                 // Enter: the feed hands the same subscription to the chart
+    tick(QUIET - 1)
+    expect(MockES.all.length, 'asked again at the press').toBe(n)
+    own._bar('TSLA', '5', T, 51); tick(1)
+    const next = MockES.all.at(-1)
+    expect(pairs(next)).toEqual(['SPY:5', 'TSLA:5'])
+    own._bar('TSLA', '5', T, 52); tick(20)
+    next._open(); next._bar('TSLA', '5', T, 53); next._bar('SPY', '5', T, 5); tick(20)
+    expect(typed.got).toEqual([50, 51, 52, 53])
+    expect(live()).toEqual([next])
+    expect(typed.gaps.length).toBeLessThanOrEqual(1)           // (its first connection's own open: the feed asks once, as ever)
+  })
+
+  it('E3 let go, its connection closes and nothing else changes', () => {
+    const { main } = settled()
+    const typed = early('TS', '5'); tick(0)
+    const own = MockES.all.at(-1); own._open()
+    typed.off()
+    expect(own.closed).toBe(true)
+    const n = MockES.all.length
+    tick(QUIET * 3)
+    expect(MockES.all.length).toBe(n)
+    expect(live()).toEqual([main])
+    typed.off(); typed.off.opened(); tick(QUIET * 3)           // twice, or opened after all: nothing
+    expect(MockES.all.length).toBe(n)
+  })
+
+  it('E3b let go before it was asked: nothing is asked', () => {
+    const { main } = settled()
+    early('TS', '5').off(); tick(QUIET * 3)
+    expect(MockES.all).toEqual([main])
+  })
+
+  it('E4 the bound is the hidden charts\', and the chart on screen still goes at once', () => {
+    settled()
+    const n = MockES.all.length
+    let e = null
+    for (let i = 0; i < 12; i++) { e?.off(); e = early('E' + i, '5'); tick(60) }
+    expect(MockES.all.length - n).toBe(QUICK_MAX)
+    const t0 = Date.now()
+    chart('SEEN', '5', { shown: true }); tick(REBUILD_GATHER_MS)
+    expect(carrying('SEEN:5').map((x) => x.at - t0)).toEqual([REBUILD_GATHER_MS])
+    tick(QUICK_WINDOW_MS)
+    expect(carrying('E11:5').length, 'the one still wanted is asked when the window allows').toBe(1)
+  })
+
+  it('E5 the page\'s regroups leave its connection alone', () => {
+    settled()
+    const typed = early('TSLA', '5'); tick(0)
+    const own = MockES.all.at(-1); own._open()
+    chart('AMD', '5'); tick(QUIET + 1)
+    expect(own.closed).toBe(false)
+    const next = MockES.all.at(-1)
+    expect(pairs(next)).toEqual(['AMD:5', 'SPY:5'])
+    own._bar('TSLA', '5', T, 50)
+    expect(typed.got).toEqual([50])
+    typed.off()
+    expect(own.closed).toBe(true)
+  })
+
+  it('E6 on a connection others ride too, letting go is a change like any other', () => {
+    settled()
+    chart('AMD', '5'); const typed = early('TSLA', '5'); tick(0)
+    const both = MockES.all.at(-1)
+    expect(pairs(both)).toEqual(['AMD:5', 'TSLA:5'])
+    both._open(); both._bar('AMD', '5', T, 30)
+    typed.off(); tick(QUIET + 1)
+    const next = MockES.all.at(-1)
+    expect(pairs(next)).toEqual(['AMD:5', 'SPY:5'])
+    next._open(); next._bar('AMD', '5', T, 31); next._bar('SPY', '5', T, 2)
+    expect(live()).toEqual([next])
+  })
+
+  it('E7 a browser on HTTP/1: no connection of its own; its pair rides the next regroup', () => {
+    vi.spyOn(performance, 'getEntriesByType').mockImplementation((type) => (type === 'navigation' ? [{ nextHopProtocol: 'http/1.1' }] : []))
+    const { main } = settled()
+    const typed = early('TSLA', '5'); tick(QUIET * 2)
+    expect(live()).toEqual([main])
+    typed.off.opened(); tick(QUIET + 1)
+    expect(live().map(pairs)).toEqual([['SPY:5', 'TSLA:5']])
+  })
+
+  it('E8 the kill switch closes it with everything else', () => {
+    settled()
+    early('TSLA', '5'); tick(0)
+    localStorage.setItem('uct.barsPool.disabled', '1')
+    chart('AMD', '5'); tick(QUIET + 1)
+    expect(live()).toEqual([])
+    localStorage.removeItem('uct.barsPool.disabled')
+  })
+
+  it('E9 a pair already on the stream costs nothing, asked or let go', () => {
+    const { main } = settled()
+    const typed = early('SPY', '5'); tick(QUIET * 2)
+    typed.off(); tick(QUIET * 2)
+    expect(MockES.all).toEqual([main])
+  })
+
+  it('E10 a 60m chart in extended hours beside a 5m one: each session\'s own connection', () => {
+    settled()
+    const n = MockES.all.length
+    const a = early('TSLA', '5'), b = early('TSLA', '60', { session: 'eth' }); tick(0)
+    expect(MockES.all.slice(n).map((e) => [pairs(e), /session=eth/.test(e.url)])).toEqual([[['TSLA:5'], false], [['TSLA:60'], true]])
+    a.off(); b.off()
+    expect(live().length).toBe(1)
+  })
+
+  it('E11 a press is under way: the early ask waits for its paint, with the chart on screen', () => {
+    const { main } = settled()
+    paintRule.real = true
+    let frames = []
+    vi.stubGlobal('requestAnimationFrame', (fn) => { frames.push(fn); return frames.length })
+    vi.stubGlobal('cancelAnimationFrame', (id) => { frames[id - 1] = null })
+    chart('NVDA', '5', { shown: true }); tick(REBUILD_GATHER_MS)
+    early('TSLA', '5'); tick(10)
+    expect(MockES.all, 'opened in front of the press\'s own paint').toEqual([main])
+    const q = frames; frames = []; for (const fn of q) fn?.(0)
+    tick(0)
+    expect(live().map(pairs)).toEqual([['SPY:5'], ['NVDA:5', 'TSLA:5']])
+    vi.unstubAllGlobals()
+  })
+})

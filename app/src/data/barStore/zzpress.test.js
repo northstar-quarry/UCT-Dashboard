@@ -53,7 +53,7 @@ describe('P1 a roll between the tail\'s answer and the stream\'s first frame', (
 describe('P2 the same roll for a row ahead of an arrow key (the path that exists since 11-25)', () => {
   const R = at(10, 5, 0)
   for (const v of ['new', 'old']) {
-    for (const [n, o, am] of [['pressed before the vendor\'s minute bar', { ask: 300, press: 500 }, 900], ['connected after it', { ask: 200, press: 800 }, 150]]) {
+    for (const [n, o, am] of [['told 150 ms before the roll, its stream opens after it, pressed at +500, the minute bar at +1200', { ask: 150, lat: 50, rtt: 300, press: 500 }, 1200], ['control: connected before the roll', { ask: 300, press: 500 }, 1200]]) {
       it(`${v}: ${n}`, async () => {
         Stream.am = am
         const g = await arrow(V[v], { roll: R, ...o })
