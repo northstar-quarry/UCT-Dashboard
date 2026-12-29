@@ -362,6 +362,64 @@ def test_a_row_without_equity_or_sales_keeps_its_ratios():
     assert ls.settle("X", {"pe_ttm": 12.0, "beta": 1.1}) == {"pe_ttm": 12.0, "beta": 1.1}
 
 
+# ── a company FMP calls stopped: its listing moved, and its row is asked for by name ───
+
+SEEN = 1792179325       # 2026-10-16, 2:35 p.m. in New York
+
+
+def by_name(company, *, close=None, now, seen=SEEN, last=20261228):
+    """(its row of the bulk pass with only the profile, as `_ask_by_name` completes it, our bars since)."""
+    figures, listing = vendor(**company)
+    row, columns, fields = night({"ET": ({}, listing)}, {"ET": "USD"})["ET"], {}, {}
+    for specs, names in ((fb.RATIO_SPECS, ls.RATIO_FIELDS), (fb.KEY_METRIC_SPECS, ls.METRIC_FIELDS)):
+        fb._absorb([{"symbol": "ET", **figures}], specs, {"ET"}, columns, None, (names, fields))
+    row[ls.CARRIER][ls.LATE] = {**fields["ET"], "price": company["price"], "listed_cap": company["price"] * company["shares"],
+                                "seen": seen, ls.COLUMNS: columns["ET"]}
+    close = company["price"] if close is None else close
+    return row, [{"t": 20261015, "c": close * 1.3}, {"t": 20261016, "c": close}, {"t": 20261019, "c": close * 0.7}, {"t": last, "c": now}]
+
+
+@pytest.mark.parametrize("cap", [None, 275.2 * 14_700])
+def test_a_company_whose_listing_moved_is_worked_out_at_our_own_price(cap):
+    row = ls.settle("ET", by_name(APPLE, now=275.2)[0], cap, by_name(APPLE, now=275.2)[1])
+    assert row == pytest.approx(settled("ET", cap=cap, **{**APPLE, "price": 275.2, "moved": 0.8}))
+    assert row["eps_ttm"] == pytest.approx(8.97) and row["pe_ttm"] == pytest.approx(275.2 / 8.97)
+    assert row["enterprise_value"] == pytest.approx(275.2 * 14_700 + 55_000)
+    assert row["dividend_yield"] == pytest.approx(2.0 / 0.8) and row["beta"] == 1.1
+    fits(row, 275.2)
+
+
+def test_a_price_seen_during_the_day_is_the_one_the_ratios_move_from():
+    bulk, bars = by_name(APPLE, close=344.0 / 1.03, now=275.2)
+    row = ls.settle("ET", bulk, None, bars)
+    assert row["eps_ttm"] * row["pe_ttm"] == pytest.approx(275.2)
+
+
+def test_the_companys_whole_value_is_a_witness_at_todays_price_too():
+    """A class FMP leaves out of its ratios, on a listing it stopped following."""
+    dillards = {**GREIF, "per": 1.0, "valued": 0.75, "eps": 4.65}
+    bulk, bars = by_name(dillards, now=59.4 * 0.7)
+    row = ls.settle("ET", bulk, 59.4 * 0.7 * 57.6, bars)
+    assert row["ps"] == pytest.approx(59.4 * 0.7 * 57.6 / 4_530)
+
+
+@pytest.mark.parametrize("why", ["a reverse split since", "no close of ours that day", "too long ago", "the price halved",
+                                 "the price doubled", "never seen", "no price", "no bars", "no close today"])
+def test_an_old_row_our_price_does_not_vouch_for_says_nothing(why):
+    more = {"a reverse split since": {"close": 344.0 * 3}, "too long ago": {"last": 20270510}, "the price halved": {"now": 170.0},
+            "the price doubled": {"now": 690.0}, "never seen": {"seen": None}, "no close today": {"now": None}}.get(why, {})
+    bulk, bars = by_name(APPLE, **{"now": 275.2, **more})
+    if why == "no close of ours that day":
+        bars.pop(1)
+    if why == "no price":
+        bulk[ls.CARRIER][ls.LATE]["price"] = None
+    row = ls.settle("ET", bulk, 275.2 * 14_700, None if why == "no bars" else bars)
+    assert row == {"beta": 1.1, "country": "US", "reporting_currency": "USD"}, why
+    # ... where the same row a day before the limit does
+    if why == "too long ago":
+        assert "pe_ttm" in ls.settle("ET", *by_name(APPLE, now=275.2, last=20270504)[:1], None, by_name(APPLE, now=275.2, last=20270504)[1])
+
+
 def test_the_build_settles_the_row_with_the_market_value_beside_it():
     from api.services.screener import snapshot_builder as b
     bulk = night({"KOF": vendor(112.6, 210, rate=0.05, valued=0.025, sales=304_000, profit=24_300, equity=151_000,
@@ -441,6 +499,110 @@ def test_a_refusal_is_asked_again_and_counted_when_it_stays(monkeypatch):
     assert set(failures) == {"fmp_exchange_rates"}
     fits(rows["TSM"], 348.0)                                           # the price says it
     assert rows["AAPL"] == settled("AAPL", **APPLE)
+
+
+def _by_name(monkeypatch, listed, read, wanted=None):
+    """`fetch_bulk` over a night whose files hold `listed` = {FMP's symbol: (its rows, in the ratio files?, trading?)}, with
+    `read(what, symbol)` answering for the companies asked by name."""
+    import contextlib
+    from api.services import fmp_client
+
+    @contextlib.contextmanager
+    def _open(path, params, timeout=None):
+        if path.endswith("profile-bulk"):
+            yield ([{"symbol": s, **rows[1], "isActivelyTrading": trading} for s, (rows, _, trading) in listed.items()], 200, "") \
+                if params["part"] == "0" else (None, 400, "past the end")
+        else:
+            yield [{"symbol": s, **rows[0]} for s, (rows, filed, _) in listed.items() if filed], 200, ""
+
+    asked, waited = [], []
+    monkeypatch.setenv("FMP_API_KEY", "x")
+    monkeypatch.setattr(fb, "_open_bulk_csv", _open)
+    monkeypatch.setattr(fb.time, "sleep", waited.append)
+    monkeypatch.setattr(fmp_client, "get_statement_symbols", lambda *, timeout=None: _Answer(
+        [{"symbol": s, "reportingCurrency": "USD"} for s in listed]))
+    monkeypatch.setattr(fmp_client, "get_forex_quotes_batch", lambda *, timeout=None: _Answer(SERVED["rates"]))
+    for what, name in (("ratios", "get_ratios_ttm"), ("metrics", "get_key_metrics_ttm"), ("quote", "get_quote")):
+        def one(symbol, *, timeout=None, what=what):
+            asked.append((what, symbol))
+            assert timeout == fb._BY_NAME_TIMEOUT
+            return _Answer(read(what, symbol))
+        monkeypatch.setattr(fmp_client, name, one)
+    fb._CACHE.clear()
+    failures: dict = {}
+    rows = fb.fetch_bulk(wanted or list(listed), failures=failures)
+    fb._CACHE.clear()
+    return rows, failures, asked, waited
+
+
+def _answers(what, symbol):
+    if what == "quote":
+        return [{"symbol": symbol, "price": 344.0, "marketCap": 344.0 * 14_700, "timestamp": SEEN}]
+    return [{"symbol": symbol, **{k: float(v) for k, v in vendor(**APPLE)[0].items()}}]
+
+
+def test_only_a_stopped_company_without_a_row_is_asked_for_by_name(monkeypatch):
+    company = vendor(**APPLE)
+    listed = {"ET": (company, False, "false"), "AAPL": (company, True, "true"), "OLD": (company, True, "false"),
+              "SPAC": (company, False, "true"), "ODD": (company, False, ""), "WHFCL": (company, False, "false")}
+    rows, failures, asked, waited = _by_name(monkeypatch, listed, _answers)
+    assert asked == [("ratios", "ET"), ("metrics", "ET"), ("quote", "ET")] and failures == {}
+    assert "pe_ttm" not in rows["ET"] and "pe_ttm" not in rows["SPAC"]        # in no column until our price vouches for it
+    bars = by_name(APPLE, now=275.2)[1]
+    assert ls.settle("ET", rows["ET"], None, bars) == pytest.approx(settled("ET", **{**APPLE, "price": 275.2, "moved": 0.8}))
+    assert ls.settle("AAPL", rows["AAPL"], None, bars) == settled("AAPL", **APPLE)     # a row of tonight's file is as it was
+
+
+def test_an_empty_budget_is_waited_for_and_no_other_refusal_is(monkeypatch):
+    from api.services import provider_errors as pe
+    company, left = vendor(**APPLE), {"budget": 5}
+    listed = {s: (company, False, "false") for s in ("AAA", "ET", "GONE")}
+
+    def read(what, symbol):
+        if symbol == "GONE":
+            raise pe.ProviderNotFound("no row", vendor="fmp")
+        if symbol == "ET" and what == "metrics" and left["budget"]:
+            left["budget"] -= 1
+            raise pe.ProviderRateLimited("local FMP budget exhausted", vendor="fmp")
+        return _answers(what, symbol)
+
+    rows, failures, asked, waited = _by_name(monkeypatch, listed, read)
+    assert failures == {"fmp_by_name": {"ProviderNotFound": 1}}
+    assert asked.count(("ratios", "GONE")) == 1 and ("quote", "GONE") not in asked and asked.count(("metrics", "ET")) == 6
+    assert {s for s, r in rows.items() if ls.LATE in r[ls.CARRIER]} == {"AAA", "ET"}
+    assert waited.count(fb._GAP_SECONDS) == 3 + 5                       # the pass's own three, and one for each refusal
+
+
+def test_the_wait_ends_and_the_night_goes_on(monkeypatch):
+    from api.services import provider_errors as pe
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(fb.time, "monotonic", lambda: clock.__setitem__("now", clock["now"] + 30) or clock["now"])
+    company = vendor(**APPLE)
+    listed = {s: (company, False, "false") for s in ("AAA", "BBB", "CCC")} | {"AAPL": (company, True, "true")}
+
+    def read(what, symbol):
+        if symbol != "AAA":
+            raise pe.ProviderRateLimited("local FMP budget exhausted", vendor="fmp")
+        return _answers(what, symbol)
+
+    rows, failures, asked, _ = _by_name(monkeypatch, listed, read)
+    assert failures == {"fmp_by_name": {"ProviderRateLimited": 1}} and not [a for a in asked if a[1] == "CCC"]
+    assert 5 < len([a for a in asked if a[1] == "BBB"]) < 12
+    assert ls.LATE in rows["AAA"][ls.CARRIER] and ls.LATE not in rows["BBB"][ls.CARRIER] and rows["AAPL"]["pe_ttm"]
+
+
+def test_a_file_that_calls_the_whole_market_stopped_does_not_cost_the_budget(monkeypatch):
+    listed = {f"S{n:03}": (vendor(**APPLE), False, "false") for n in range(fb._BY_NAME_MAX + 40)}
+    _, _, asked, _ = _by_name(monkeypatch, listed, _answers)
+    assert len({symbol for _, symbol in asked}) == fb._BY_NAME_MAX
+
+
+def test_a_share_class_is_looked_up_the_way_fmp_writes_it(monkeypatch):
+    company = vendor(**APPLE)
+    listed = {s: (company, True, "true") for s in ("LEN-B", "BRK-B", "AAPL")} | {"BH-A": (company, False, "false")}
+    rows, _, asked, _ = _by_name(monkeypatch, listed, _answers, wanted=["LEN.B", "BRK-B", "AAPL", "BH.A", "NONE.X"])
+    assert set(rows) == {"LEN.B", "BRK-B", "AAPL", "BH.A"} and rows["LEN.B"]["pe_ttm"] and {s for _, s in asked} == {"BH-A"}
+    assert ls.settle("LEN.B", rows["LEN.B"])["reporting_currency"] == "USD"
 
 
 def test_an_empty_answer_is_a_miss_with_its_reason(monkeypatch):
