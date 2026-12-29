@@ -18,6 +18,7 @@ import { __resetRevisionStateForTests } from '../../../../hooks/usePreferences'
 import { __resetCountCache } from '../../focus/useLazyCounts'
 import { META, installFetch, net, pin, resetNet, scanBodies } from '../../focus/__tests__/rsHarness'
 import { LEADERS, RS_ROWS } from '../../focus/__tests__/rsScreensFixture'
+import { marketDay } from '../../focus/dates'
 import useMarketNote, { MARKET_READ_KEY } from '../marketNote'
 import { WORKSPACE_PREF, cleanState, freshState } from '../boardModel'
 import { PRESETS } from '../presets'
@@ -35,7 +36,7 @@ const real = Object.fromEntries(Object.keys(size).map(k => [k, Object.getOwnProp
 let wide
 const isTitle = el => /uctSlot/.test(el.className) && !!el.querySelector('[data-guide="screener.screens"]')
 beforeEach(() => {
-  __resetCountCache(); __resetRevisionStateForTests(); localStorage.clear(); sessionStorage.clear(); resetNet()
+  __resetCountCache(); __resetRevisionStateForTests(); localStorage.clear(); sessionStorage.clear(); resetNet(); saveFileOrSay.mockClear()
   wide = 390
   for (const [k, value] of Object.entries(size)) Object.defineProperty(Element.prototype, k, { configurable: true, get() { return k === 'clientWidth' && isTitle(this) ? wide : value } })
   Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { return this.dataset.guide === 'screener.screens' ? this.querySelector('span').textContent.length * 7 : 0 } })
@@ -58,7 +59,7 @@ const list = () => screen.getByTestId('results-w-r')
 const first = async () => screen.findByTestId(`focus-row-${RS_ROWS[0].ticker}`)
 
 describe('the list as a file', () => {
-  test('it is asked for with its own columns, each in the words of the page', async () => {
+  test('it is asked for with its own columns, each in the words of the page, and is called what the list is called', async () => {
     const page = globalThis.fetch, sent = []
     globalThis.fetch = vi.fn((url, init) => {
       if (String(url).startsWith('/api/exports/quota')) return Promise.resolve(new Response(JSON.stringify({ used: 0, cap: 25 })))
@@ -75,13 +76,28 @@ describe('the list as a file', () => {
     await save('Export CSV')
     await waitFor(() => expect(saveFileOrSay).toHaveBeenCalledTimes(1))
     const [[url, body]] = sent
-    expect([url, saveFileOrSay.mock.calls[0][1]]).toEqual(['/api/exports/screener?format=csv', 'screen_2026-12-28.csv'])
+    expect([url, saveFileOrSay.mock.calls[0][1]]).toEqual(['/api/exports/screener?format=csv', `${LEADERS.name} ${marketDay()}.csv`])
     expect(Object.keys(body.labels)).toEqual(body.columns)
     expect(body.labels).toMatchObject({ ticker: 'Symbol', base_render: 'Setup', price: 'Price', chg_pct_1d: 'Change today (%)', rs_rank: 'RS Rank' })
     expect(body.filters).toEqual(scanBodies().at(-1).filters)
     await save('Export Excel')
     await waitFor(() => expect(sent).toHaveLength(2))
     expect(sent[1]).toEqual(['/api/exports/screener?format=xlsx', body])
+    expect(saveFileOrSay.mock.calls[1][1]).toBe(`${LEADERS.name} ${marketDay()}.xlsx`)
+  })
+
+  test('changed filters are said in its name, as in the head of the list', async () => {
+    const board = JSON.parse(net.prefs[WORKSPACE_PREF])
+    board.boards[0].widgets[0].opts.spec = { ...LEADERS.spec, filters: LEADERS.spec.filters.slice(0, 1) }
+    net.prefs[WORKSPACE_PREF] = JSON.stringify(board)
+    const page = globalThis.fetch
+    globalThis.fetch = vi.fn((url, init) => (String(url).startsWith('/api/exports/quota') ? Promise.resolve(new Response('{}', { status: 404 })) : page(url, init)))
+    open()
+    await first()
+    expect(screen.getByRole('button', { name: new RegExp(`^${LEADERS.name} \\(edited\\)`) })).toBeInTheDocument()
+    fireEvent.click(within(list()).getByRole('button', { name: 'More for this list' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Export CSV' }))
+    await waitFor(() => expect(saveFileOrSay.mock.calls.map(c => c[1])).toEqual([`${LEADERS.name} (edited) ${marketDay()}.csv`]))
   })
 })
 

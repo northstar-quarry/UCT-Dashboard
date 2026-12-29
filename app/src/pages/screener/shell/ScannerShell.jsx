@@ -50,7 +50,7 @@ import SaveToNotebookButton from '../../journal-2-0/components/SaveToNotebookBut
 import { useMemberInterestSurface } from '../../../lib/memberInterest'
 import MemberInterestNotice from '../../../components/memberInterest/MemberInterestNotice'
 import { buildScreenerCapture } from './notebookCapture'
-import { fileHeads } from '../focus/fileHeads'
+import { fileHeads } from '../focus/listFile'
 import { SkipLinkPortal } from '../../../components/skipLinks'
 import styles from './ScannerShell.module.css'
 import { AgentDockButton } from '../../../agent/AgentProvider'

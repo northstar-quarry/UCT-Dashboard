@@ -21,7 +21,8 @@ import { DEFAULT_SORT } from '../shell/specUrl'
 import { joinedScanReceipts } from '../ScanFilterChip'
 import { nextSort } from '../../../lib/presentation/dataGrid/gridSort'
 import { exportQuota, downloadExport } from '../../../lib/dataExport'
-import { fileHeads } from './fileHeads'
+import { fileHeads, fileNameOf } from './listFile'
+import { marketDay } from './dates'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import useWatchlistThemes from '../../../hooks/useWatchlistThemes'
 import usePreferences, { parsePref } from '../../../hooks/usePreferences'
@@ -640,9 +641,10 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const outColumns = tableKeys ? ['ticker', ...tableKeys] : columns // a table is exported as it is shown
   const shownSpec = part ? { ...s.baseSpec, only: part } : s.baseSpec // the stocks on show: what is exported, handed over and frozen
   const exportBody = { ...shownSpec, columns: outColumns }
+  const exportName = () => fileNameOf(`${current?.name || 'Custom screen'}${isEdited ? ' (edited)' : ''}`, marketDay()) // as the head of the list says it
   const serverExportAs = async format => {
     try {
-      const out = await downloadExport('/api/exports/screener', { method: 'POST', format, body: { ...exportBody, labels: fileHeads(outColumns, colLabel) } })
+      const out = await downloadExport('/api/exports/screener', { method: 'POST', format, name: exportName(), body: { ...exportBody, labels: fileHeads(outColumns, colLabel) } })
       say(`Exported ${fmtN(out.rows)} rows (${format.toUpperCase()})`)
       exportQuota().then(setServerExport)
     } catch (e) { say(`${e?.message || 'Export failed.'} Nothing was downloaded.`) }
@@ -650,7 +652,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const exportCsv = async () => {
     if (serverExport) { await serverExportAs('csv'); return }
     try {
-      const out = await exportScreen({ spec: exportBody, columns: outColumns, labels: fileHeads(outColumns, colLabel), snapshotDate: listed?.snapshot_date })
+      const out = await exportScreen({ spec: exportBody, columns: outColumns, labels: fileHeads(outColumns, colLabel), fileName: exportName() })
       say(`Exported ${fmtN(out.rows)} rows${out.truncated ? ' (capped at 5,000)' : ''}`)
     } catch { say('Export failed. Nothing was downloaded.') }
   }

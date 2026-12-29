@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { closeLabel, describedSession, sessionCloseLabel, sessionsMissed, isStaleSnapshot, earningsText } from '../dates'
+import { closeLabel, describedSession, marketDay, sessionCloseLabel, sessionsMissed, isStaleSnapshot, earningsText } from '../dates'
 
 // 2026-10-14 is a Wednesday; ET is UTC-4 in October.
 const at = (iso, hhmm) => Date.parse(`${iso}T${hhmm}:00-04:00`)
@@ -50,4 +50,14 @@ test('P8: earnings reads a month-day and a countdown, amber within 7 days (ET)',
   expect(earningsText('2026-10-21', at('2026-10-14', '23:30')).text).toBe('Earnings Oct 21 (in 7d)')
   expect(earningsText('2026-10-01', at('2026-10-14', '10:00'))).toEqual({ text: 'Earnings Oct 1', soon: false })
   expect(earningsText(null)).toBeNull()
+})
+
+test('the market day of a list: today from the pre-market on, else the last trading day', () => {
+  const at = (day, clock) => marketDay(Date.parse(`${day}T${clock}:00-05:00`)) // winter: New York is five hours behind
+  expect(at('2026-12-28', '10:00')).toBe('2026-12-28')
+  expect(at('2026-12-28', '23:59')).toBe('2026-12-28')
+  expect(at('2026-12-29', '01:30')).toBe('2026-12-28') // the night after Monday still shows Monday
+  expect(at('2026-12-29', '04:00')).toBe('2026-12-29')
+  expect(at('2026-12-27', '12:00')).toBe('2026-12-24') // a Sunday; Friday the 25th was Christmas
+  expect(at('2027-01-01', '12:00')).toBe('2026-12-31')
 })

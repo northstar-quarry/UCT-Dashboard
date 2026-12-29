@@ -1,7 +1,7 @@
-// The first row of an exported file: the page's words for its columns, never a stored name, and the percent the cells leave out.
+// A list as a file: its name, and its first row: the page's words for its columns, never a stored name, and the percent the cells leave out.
 import { describe, expect, test } from 'vitest'
 import { COLUMN_DEFS } from '../../columnDefs'
-import { fileHeads } from '../fileHeads'
+import { fileHeads, fileNameOf } from '../listFile'
 
 describe('fileHeads', () => {
   test('a list is headed in the words the page uses', () => {
@@ -27,4 +27,13 @@ describe('fileHeads', () => {
     }).map(([k]) => k)
     expect(wrong).toEqual([])
   })
+})
+
+test('a file is called what the screen is called, with the day of its numbers', () => {
+  expect(fileNameOf('UCT 50', '2026-12-28')).toBe('UCT 50 2026-12-28')
+  expect(fileNameOf('UCT 50 (edited)', null)).toBe('UCT 50 (edited)')
+  expect(fileNameOf('  Up 4%: "gaps" <A/B>\n| x?* ', '2026-12-28')).toBe('Up 4% gaps A B x 2026-12-28')
+  expect(fileNameOf(null, '2026-12-28')).toBe('Screen 2026-12-28')
+  expect(fileNameOf('///', undefined)).toBe('Screen')
+  expect(fileNameOf('x'.repeat(300), '2026-12-28')).toHaveLength(80 + 11)
 })
