@@ -101,7 +101,8 @@ def test_W4_the_lines_say_it_and_a_day_digested_before_it_prints_none(store):
     dg = fd.build_day(_DAY)
     said = "awake 100.0% of 3 (0 over) | resting 0.0% of 1 (1 over)"
     assert fd.lines(dg)[-1] == f"{_DAY} by waiting chart: {said}"
-    assert f"; by waiting chart: {said}; by eth copies: " in fd.today_line(dg, _T)
+    assert fd.today_rest_line(dg, _T) == f"today so far {_DAY} 10:30 ET by waiting chart: {said}"
+    assert "waiting" not in fd.today_line(dg, _T), "a line of its own: the other one is cut at MAX_LINE"
     before = {**dg, "by": {k: v for k, v in dg["by"].items() if k != "rest"}}
     assert fd.lines(before) == fd.lines(dg)[:-1]
 
