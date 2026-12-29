@@ -462,9 +462,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     const fw = frontWasRef.current
     const fr = reportsRef.current[f] ?? (!tfPress && fw && fw.i === f && fw.code === String(b.tfs[f]) ? fw : null)
     // the hidden layer holds the press when it holds the symbol at the timeframe pressed (a symbol press: the FRONT's)
-    // (`wantDate`, the typed date) ...and, a DATE press, set to that very date; a layer set to a date of its own holds nothing else
     const holdsAt = (i) => b.syms[i] === want_sym && String(b.tfs[i]) === String(tfPress ? wantTf : b.tfs[f])
-      && (wantDate != null ? anchorBaseOf(b.anchs?.[i]) === wantDate : (b.anchs?.[i] ?? null) == null)
     const hid = hiddenOf(b)
     const s = hid[0]
     // `need` (doubleBuffer barsCurrentFor): the rows the view draws, for a hidden chart whose rows are the store's newest; a
@@ -1037,9 +1035,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
    *  layer's report of the row it holds (its own, or the one an earlier hold kept). */
   const holdFor = (i, tg, b) => {
     const r = reportsRef.current[i]
-    // (`dated`: the layer goes to a date of its own, or leaves one: only a report AT the new date is then the new row's)
-    const dated = tg.anchor != null || (b.anchs?.[i] ?? null) != null
-    return { sym: tg.sym, tf: tg.tf, anchor: tg.anchor ?? null, dated, symMoved: String(b.syms[i] || '').toUpperCase() !== String(tg.sym || '').toUpperCase(),
+    return { sym: tg.sym, tf: tg.tf, symMoved: String(b.syms[i] || '').toUpperCase() !== String(tg.sym || '').toUpperCase(),
       was: r ? { report: r, at: timesRef.current.report[i] } : (issuedRef.current[i]?.was ?? null) }
   }
   const [reporters] = useState(() => IDX.map((i) => (r) => {
@@ -1053,7 +1049,6 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       // economic series): when the re-target changed the SYMBOL, a report of the new symbol cannot be the old chart's
       const symOk = String(r.sym || '').toUpperCase() === String(iss.sym).toUpperCase()
       const names = symOk && (iss.symMoved || String(r.tf) === String(iss.tf))
-        && (!iss.dated || (r.anchor || null) === (iss.anchor != null ? anchorBaseOf(iss.anchor) : anchorRef.current || null))
       if (!names) {
         // the old chart's newest pass is kept: it is the layer's report again once the layer is rendered (below)
         iss.was = { report: { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }, at: _now() }
@@ -1520,8 +1515,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   //   - the front's own rows hold the date and every bar of the view before it, and the member's last-price line is off;
   //   - at most DATE_DRAW_MAX_BARS across; and the page's budget for hidden draws a press waits on (boardVisibility
   //     PRESS_RENDER_BUDGET_MS, pressBoard's busy page): a page that cannot draw in time does not try at every date.
-  // `enterDate(key)`: Enter, right before the widget's date moves (null: the present). A drawing that has not begun is dropped, so the
-  // member never waits for work that had not started; one whose last series are still to be set gets them here (`finishSplit`).
+  // A drawing that has not begun when Enter comes is dropped in Enter's own task (the date moved: the effect below), so the member
+  // never waits for work that had not started. `enterDate(key)`: Enter, right before the widget's date moves (null: the
+  // present): a drawing whose last series are still to be set gets them here (`finishSplit`).
   const datePrepRef = useRef(null)
   const dateSeqRef = useRef(0)
   useEffect(() => () => { datePrepRef.current?.() }, [])
@@ -1564,7 +1560,6 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   })
   const [enterDate] = useState(() => (key) => {
     if (!pressTypedDateOn()) return
-    if (datePrepRef.current) { endDateRef.current(); return }
     const b = bufRef.current
     const h = IDX.find((i) => i !== b.front)
     if (key && h != null && b.anchs[h] != null && anchorBaseOf(b.anchs[h]) === key && !reportsRef.current[h]) {
@@ -1585,7 +1580,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
  */
 export function takeHold(holds, j, tg, make) {
   const h = holds[j]
-  if (h && h.sym === tg.sym && String(h.tf) === String(tg.tf) && (h.anchor ?? null) === (tg.anchor ?? null)) { h.healing = false; h.issues = (h.issues || 0) + 1; return false }
+  if (h && h.sym === tg.sym && String(h.tf) === String(tg.tf)) { h.healing = false; h.issues = (h.issues || 0) + 1; return false }
   holds[j] = make()
   return true
 }

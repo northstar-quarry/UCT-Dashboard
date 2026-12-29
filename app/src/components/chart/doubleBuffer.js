@@ -542,12 +542,13 @@ export function viewParity(front, shadow, ctx = {}) {
  * date in its rows (not `anchorEarliest`), and its rows reach the frame's left edge: viewParity's anchored branch, with the
  * anchor Go set in place of the front's.
  * ⛔ Never with the member's last-price line on (`priceLine`): Go's own chart hides it at a past date, the hidden one shows it
- * wherever the newest close falls inside the view's prices. One line more is another picture (StockChart.typedDate P5).
+ * wherever the newest close falls inside the view's prices. One line more is another picture (StockChart.typedDate P5). Named
+ * 'view-price' with the hand-set price scale: the reasons a member's browser counts are a fixed list (lib/interactionSpeed.js).
  */
 export function dateViewParity(front, shadow, want) {
   const b = viewBlocked(front) || viewBlocked(shadow)
   if (b) return b
-  if (front.priceLine || shadow.priceLine) return 'view-price-line'
+  if (front.priceLine || shadow.priceLine) return 'view-price'
   if (!want || !want.date || !(want.width > 0)) return 'view-anchor'
   if (!sameAnchor(want, shadow.anchor)) return 'view-anchor'
   const af = shadow.anchorFrame

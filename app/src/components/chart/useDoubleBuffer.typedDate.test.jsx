@@ -337,8 +337,8 @@ describe('a typed date: the pure half', () => {
     expect(db.dateViewParity(front, dated(KEY, { frame: { fromRight: 300, toRight: 140, locked: false } }), A)).toBe('view-frame')
     expect(db.dateViewParity(front, dated(KEY, { replay: { on: true } }), A)).not.toBe('ok')
     expect(db.dateViewParity(null, dated(), A)).toBe('view-unknown')
-    expect(db.dateViewParity(meta({ priceLine: true }), dated(), A), 'the last-price line, on the front').toBe('view-price-line')
-    expect(db.dateViewParity(front, dated(KEY, { priceLine: true }), A), 'or on the hidden chart').toBe('view-price-line')
+    expect(db.dateViewParity(meta({ priceLine: true }), dated(), A), 'the last-price line, on the front').toBe('view-price')
+    expect(db.dateViewParity(front, dated(KEY, { priceLine: true }), A), 'or on the hidden chart').toBe('view-price')
   })
   it('T10 flipDecision: a date press never under a replay and never to the present', () => {
     const b = Object.freeze([1])
