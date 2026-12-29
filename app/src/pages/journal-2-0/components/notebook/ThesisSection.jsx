@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import { dateWord } from '../../../../lib/journal-2-0/format'
 import plainReason from '../../lib/plainReason'
-import { SaveFailed } from '../LoadFailed'
+import LoadFailed, { SaveFailed } from '../LoadFailed'
 import RowFold from './RowFold'
 import useLinkTargets from './useLinkTargets'
 import UIcon from '../../../../components/ui/UIcon'
@@ -208,7 +208,7 @@ export default function ThesisSection({ noteId, note, onOpenExcerptSource,
                                         anchorReviewId = null,
                                         onReviewAnchorConsumed = null }) {
   const { evidence, changelog, isLoading, error: summaryError, refresh } = useThesisSummary(noteId)
-  const { facts } = useNoteFacts(noteId)
+  const { facts, isLoading: factsLoading, error: factsError, refresh: askFacts } = useNoteFacts(noteId)
   const { excerpts } = useNoteExcerpts(noteId)
   const navigate = useNavigate()
 
@@ -237,13 +237,15 @@ export default function ThesisSection({ noteId, note, onOpenExcerptSource,
   // query both calls resolve to the same URL, so SWR dedupes them to ONE
   // request and the common case costs nothing.
   const [excerptQuery, setExcerptQuery] = useState('')
-  const { candidates: excerptCandidates } = useEvidenceCandidates(noteId, {
+  const { candidates: excerptCandidates, isLoading: passagesLoading, error: passagesError, refresh: askPassages } = useEvidenceCandidates(noteId, {
     q: excerptQuery,
     enabled: pickerOpen && targetType === 'document_excerpt',
   })
   const [query, setQuery] = useState('')
   const [results, setResults] = useState([])
   const [searching, setSearching] = useState(false)
+  const [answered, setAnswered] = useState('')      // the words the list was looked up for
+  const [searchFailed, setSearchFailed] = useState(false)
   const [selected, setSelected] = useState(null)
   const [caption, setCaption] = useState('')
   const [saving, setSaving] = useState(false)
@@ -264,9 +266,14 @@ export default function ThesisSection({ noteId, note, onOpenExcerptSource,
     setSearching(true)
     const t = setTimeout(() => {
       fetch(`/api/j2/notes?q=${encodeURIComponent(query.trim())}&limit=8&sort=updated`, { credentials: 'include' })
-        .then((r) => (r.ok ? r.json() : { notes: [] }))
-        .then((body) => { if (alive) setResults((body?.notes || []).filter((n) => n.id !== noteId)) })
-        .catch(() => { if (alive) setResults([]) })
+        .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json() })
+        .then((body) => {
+          if (!alive) return
+          setResults((body?.notes || []).filter((n) => n.id !== noteId))
+          setAnswered(query.trim())
+          setSearchFailed(false)
+        })
+        .catch(() => { if (alive) { setResults([]); setSearchFailed(true) } })
         .finally(() => { if (alive) setSearching(false) })
     }, 300)
     return () => { alive = false; clearTimeout(t) }
@@ -484,7 +491,9 @@ export default function ThesisSection({ noteId, note, onOpenExcerptSource,
                           )
                         })}
                       </ul>
-                    ) : (
+                    ) : passagesError ? (
+                      <LoadFailed compact what="the passages saved in this note" error={passagesError} onRetry={askPassages} />
+                    ) : passagesLoading ? null : (
                       <p className={styles.hint}>
                         {excerptQuery
                           ? 'No captured passage in this note matches that.'
@@ -525,6 +534,10 @@ export default function ThesisSection({ noteId, note, onOpenExcerptSource,
                         ))}
                       </ul>
                     )}
+                    {!searching && searchFailed && <p className={styles.hint} role="alert">Couldn&apos;t search your notes. Type a letter to try again.</p>}
+                    {!searching && !searchFailed && answered && answered === query.trim() && results.length === 0 && (
+                      <p className={styles.hint} role="status">No note found.</p>
+                    )}
                   </>
                 ) : facts.length ? (
                   <ul className={styles.results}>
@@ -540,7 +553,9 @@ export default function ThesisSection({ noteId, note, onOpenExcerptSource,
                       </li>
                     ))}
                   </ul>
-                ) : (
+                ) : factsError ? (
+                  <LoadFailed compact what="the live figures in this note" error={factsError} onRetry={askFacts} />
+                ) : factsLoading ? null : (
                   <p className={styles.hint}>Nothing here yet. Put a live figure in this note first: type /price.</p>
                 )}
               </div>

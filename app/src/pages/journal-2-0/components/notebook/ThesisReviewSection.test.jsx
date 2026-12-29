@@ -43,6 +43,18 @@ describe('the closed state', () => {
     expect(screen.getByText('Not reviewed yet')).toBeTruthy()
   })
 
+  it('never says so before the reviews are read, nor when they could not be', () => {
+    reviewsResult = base({ isLoading: true })
+    const { rerender } = renderIt()
+    expect(screen.queryByText('Not reviewed yet')).toBeNull()
+    reviewsResult = base({ error: new Error('500') })
+    rerender(<ThesisReviewSection noteId="n1" evidence={EVIDENCE} />)
+    expect(screen.queryByText('Not reviewed yet')).toBeNull()
+    expect(screen.getByText("Couldn't load your reviews of this thesis.")).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(reviewsResult.refresh).toHaveBeenCalledTimes(1)
+  })
+
   it('names the last review and its outcome once one exists', () => {
     reviewsResult = base({
       completed: [{ id: 'r0', status: 'completed', outcome: 'no_change',

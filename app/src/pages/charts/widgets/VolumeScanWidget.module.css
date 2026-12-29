@@ -211,7 +211,7 @@ button.scopeItem:hover, .scopeItem:hover { background: var(--menu-hover, var(--n
   border: 0; border-radius: 5px; background: transparent; color: var(--nh-text, var(--text-muted)); cursor: pointer;
 }
 .scopeIconBtn:hover { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text-bright); }
-.scopeIconDanger:hover { background: color-mix(in srgb, var(--loss) 18%, transparent); color: var(--ut-red-bright, #f24b42); }
+.scopeIconDanger:hover { background: var(--set-bad-soft); color: var(--set-bad); }
 .scopeDivider {
   font-family: var(--font-sans); font-size: 9px; letter-spacing: 0.09em; font-weight: 700;
   color: var(--nh-text, var(--text-muted)); opacity: 0.7;

@@ -86,24 +86,26 @@ const CALL = {
   legs: [{ legIndex: 0, side: 'buy', contractType: 'call', strike: 110, expiration: '2099-10-16', qty: 2, entryPrice: 2 }],
 }
 const ended = (id, status, more) => ({ ...CALL, id, status, result: 'Loss', closedAt: '2026-06-20', netExit: 0, pnlDollar: -400, pnlPercent: -1, legs: [{ ...CALL.legs[0], exitPrice: 0 }], ...more })
-const world = vi.hoisted(() => ({ positions: [], strategies: [], refresh: null, told: null, allAccounts: false }))
-vi.mock('../../hooks/useJ2Positions', () => ({ default: () => ({ positions: world.positions, isLoading: false, error: null, refresh: world.refresh }) }))
+const world = vi.hoisted(() => ({ positions: [], strategies: [], refresh: null, refreshTrades: null, told: null, allAccounts: false, lost: [] }))
+// what a hook answers when its read failed (`world.lost` names the reads)
+const said = vi.hoisted(() => (what) => (world.lost.includes(what) ? { error: new Error('500'), failed: true } : { error: null, failed: false }))
+vi.mock('../../hooks/useJ2Positions', () => ({ default: () => ({ positions: world.lost.includes('positions') ? [] : world.positions, isLoading: false, ...said('positions'), refresh: world.refresh }) }))
 vi.mock('../../hooks/useJ2OptionStrategies', () => ({
-  default: ({ status } = {}) => ({ strategies: world.strategies.filter((s) => (status === 'ended' ? s.status !== 'open' : s.status === status)), isLoading: false, error: null, refresh: world.refresh }),
+  default: ({ status } = {}) => ({ strategies: world.strategies.filter((s) => (status === 'ended' ? s.status !== 'open' : s.status === status)), isLoading: false, ...said(status), refresh: world.refresh }),
 }))
 vi.mock('../../hooks/useJ2OptionMarks', () => ({ default: () => ({ marks: null }) }))
 vi.mock('../TradeDrawer', () => ({ default: ({ trade }) => (trade ? <div role="dialog" aria-label="option trade">{trade.symbol}</div> : null) }))
-beforeEach(() => Object.assign(world, { allAccounts: false, positions: [AAPL, MSFT], strategies: [], refresh: vi.fn(async () => {}), told: vi.fn() }))
+beforeEach(() => Object.assign(world, { allAccounts: false, positions: [AAPL, MSFT], strategies: [], refresh: vi.fn(async () => {}), refreshTrades: vi.fn(async () => {}), told: vi.fn(), lost: [] }))
 vi.mock('../../hooks/useJ2Trades', () => ({
   default: () => ({
-    trades: [
+    trades: world.lost.includes('trades') ? [] : [
       {
         id: 't1', symbol: 'AAPL', side: 'Long', shares: 5, entryPrice: 90, exitPrice: 95,
         entryDate: '2026-05-01', exitDate: '2026-05-10', pnlDollar: 25, setup: 'VCP',
       },
       { id: 't2', symbol: 'MSFT', side: 'Long', shares: 1, entryPrice: 1, exitPrice: 2, pnlDollar: 1 },
     ],
-    isLoading: false, error: null,
+    isLoading: false, ...said('trades'), refresh: world.refreshTrades,
   }),
 }))
 vi.mock('../../hooks/useJ2SelectedAccount', () => ({
@@ -535,5 +537,26 @@ describe('PositionDetailPage: what is open can be changed, closed and deleted he
     expect(screen.queryByTestId('your-options')).toBeNull()
     expect(yourTrades().queryByRole('button', { name: /^AAPL/ })).toBeNull()
     expect(inHead().getByRole('button', { name: 'Close position' })).toBeInTheDocument()
+  })
+})
+
+// The page left the section out, which reads as a stock that was never held or traded.
+describe('a read that failed', () => {
+  it.each([
+    [['positions'], "Couldn't load your positions."],
+    [['open'], "Couldn't load your positions."],
+    [['trades'], "Couldn't load your past trades."],
+    [['positions', 'ended'], "Couldn't load your positions and your past trades."],
+  ])('%j: said at the top, and Try again asks again', async (lost, words) => {
+    world.lost = lost
+    renderPage()
+    const notice = screen.getByText(words).closest('[data-load-failed]')
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
+    expect(lost.includes('trades') ? world.refreshTrades : world.refresh).toHaveBeenCalled()
+    expect(await within(notice).findByRole('button', { name: 'Try again' })).toBeEnabled()
+  })
+  it('nothing is said when everything was read', () => {
+    renderPage()
+    expect(document.querySelector('[data-load-failed]')).toBeNull()
   })
 })

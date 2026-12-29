@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import { dateWord } from '../../../../lib/journal-2-0/format'
 import plainReason from '../../lib/plainReason'
+import LoadFailed from '../LoadFailed'
 import RowFold from './RowFold'
 import useThesisReviews from '../../hooks/useThesisReviews'
 import { REVIEW_OUTCOMES } from '../../lib/reviewOutcomes'
@@ -77,7 +78,7 @@ export default function ThesisReviewSection({
    *  so the section opens itself, scrolls to it and marks it. */
   anchorReviewId = null, onAnchorConsumed = null,
 }) {
-  const { draft, completed, attention, isLoading, refresh } = useThesisReviews(noteId)
+  const { draft, completed, attention, isLoading, error: unread, refresh } = useThesisReviews(noteId)
   const [open, setOpen] = useState(false)
   const [memberNote, setMemberNote] = useState('')
   const [outcome, setOutcome] = useState(null)
@@ -243,11 +244,14 @@ export default function ThesisReviewSection({
            aria-label="Review status">{announcement}</div>
       <span className={rows.label}>Reviews</span>
       <div className={styles.cell}>
-        <span className={rows.text}>
-          {last
-            ? `Last reviewed ${fmtDate(last.completedAt)}: ${OUTCOMES.find((o) => o.id === last.outcome)?.label || last.outcome}`
-            : 'Not reviewed yet'}
-        </span>
+        {/* "Not reviewed yet" only once the reviews have been read and there are none. */}
+        {!last && unread ? <LoadFailed compact what="your reviews of this thesis" error={unread} onRetry={refresh} /> : (
+          <span className={rows.text}>
+            {last
+              ? `Last reviewed ${fmtDate(last.completedAt)}: ${OUTCOMES.find((o) => o.id === last.outcome)?.label || last.outcome}`
+              : isLoading ? '' : 'Not reviewed yet'}
+          </span>
+        )}
         {!open && (
           <button type="button" ref={triggerRef} className={rows.ghostBtn} onClick={start}>Review thesis</button>
         )}

@@ -245,6 +245,31 @@ describe('ThesisSection', () => {
     expect(screen.queryByRole('status', { name: 'Searching…' })).not.toBeInTheDocument()
   })
 
+  it.each([
+    ['finds nothing', { ok: true, json: async () => ({ notes: [] }) }, 'No note found.'],
+    ['fails', { ok: false, status: 500 }, "Couldn't search your notes. Type a letter to try again."],
+  ])('a search that %s says so', async (_, answer, words) => {
+    globalThis.fetch.mockImplementation(async (url) => (String(url).includes('/notes?q=') ? answer : { ok: true, json: async () => ({}) }))
+    renderIt(THESIS_NOTE_BY_TAG)
+    fireEvent.click(screen.getByText('Add evidence'))
+    fireEvent.change(screen.getByPlaceholderText('Search notes…'), { target: { value: 'support' } })
+    expect(await screen.findByText(words, {}, { timeout: 1000 })).toBeTruthy()
+  })
+
+  it.each([
+    ['A saved passage', 'the passages saved in this note', () => { candidatesResult = { ...candidatesResult, error: new Error('500') } }, () => candidatesResult.refresh],
+    ['A captured fact', 'the live figures in this note', () => { factsResult = { facts: [], error: new Error('500'), refresh: vi.fn() } }, () => factsResult.refresh],
+  ])('%s: a list that could not be read is not called empty', async (kind, what, breakIt, asked) => {
+    breakIt()
+    renderIt(THESIS_NOTE_BY_TAG)
+    fireEvent.click(screen.getByText('Add evidence'))
+    choose('Evidence type', kind)
+    expect(screen.queryByText(/Nothing here yet/)).toBeNull()
+    const said = screen.getByText(`Couldn't load ${what}.`).closest('[data-load-failed]')
+    fireEvent.click(said.querySelector('button'))
+    expect(asked()).toHaveBeenCalled()
+  })
+
   it('removing evidence calls the delete endpoint and refreshes', async () => {
     globalThis.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({}) })
     const refresh = vi.fn()

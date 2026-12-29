@@ -2222,13 +2222,11 @@
    findable without being the first thing the eye lands on in a form the member
    opened in order to change a period. */
 .insActionDanger:hover {
-  /* ⭐ THE APP'S OWN LOSS RED, THROUGH ITS OWN TOKENS — not a hand-mixed danger
-     hue. The three `--loss*` tokens already carry the ink, its 15%-alpha fill and
-     its 35%-alpha border, and they re-declare themselves per theme, so a light
-     canvas gets the light-theme red with no second rule here. */
-  color: var(--error, #df4646);
-  border-color: var(--loss-border, #df464635);
-  background: var(--loss-bg, #df464615);
+  /* The red that means "this takes something away", in every theme. Not the loss colour: that is the member's own
+     pick, and for somebody who reads red as up it is green. */
+  color: var(--set-bad);
+  border-color: color-mix(in srgb, var(--set-bad) 35%, transparent);
+  background: var(--set-bad-soft);
 }
 
 /* ── NOTHING SELECTED / ARRANGE ASIDE ─────────────────────────────────────── */
@@ -3226,8 +3224,8 @@
   transition: color 120ms, background 120ms, opacity 120ms;
 }
 .actRowRemove:hover {
-  color: var(--loss);
-  background: var(--loss-bg);
+  color: var(--set-bad);
+  background: var(--set-bad-soft);
   opacity: 1;
 }
 .actRowRemove:focus-visible {

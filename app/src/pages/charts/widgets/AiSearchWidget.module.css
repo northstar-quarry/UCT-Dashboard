@@ -125,8 +125,8 @@
   color: var(--text-muted, #9ca3af); font-size: 12.5px; padding: 6px 0;
 }
 .error {
-  color: var(--danger, var(--danger-ink)); font-size: 12.5px;
-  background: color-mix(in srgb, var(--loss) 8%, transparent); border: 1px solid color-mix(in srgb, var(--loss) 25%, transparent);
+  color: var(--set-bad); font-size: 12.5px;
+  background: var(--set-bad-soft); border: 1px solid color-mix(in srgb, var(--set-bad) 35%, transparent);
   border-radius: var(--radius-md); padding: 8px 10px;
 }
 

@@ -269,6 +269,13 @@ describe('when there is nothing to list', () => {
     expect(await screen.findByText(/^No closed trades yet\./)).toHaveAttribute('data-nothing')
     expect(screen.queryByText('Average R')).toBeNull()
   })
+  // The list had answered "none on these days" and the count over all of them failed: the log then said there were none at all.
+  it('whether there is any trade at all is not known: only these days are spoken of', async () => {
+    answer.trades = (u) => (u.searchParams.get('limit') === '1' ? no(500) : ok({ trades: [], total: 0, window: days }))
+    log({ view: { range: '30d', scope: {} } })
+    expect(await screen.findByText('No trade was closed on these days.')).toBeInTheDocument()
+    expect(screen.queryByText(/No closed trades yet/)).toBeNull()
+  })
   it('none that matches the filter: that, and the way out of it', async () => {
     trades = []
     answer.total = 12

@@ -157,8 +157,8 @@ export default function PositionDetailPage() {
     return Number.isFinite(lastClose) ? { price: lastClose } : liveRaw
   }, [liveRaw, barsData])
 
-  const { positions, refresh: refreshPositions } = useJ2Positions()
-  const { trades } = useJ2Trades()
+  const { positions, refresh: refreshPositions, error: positionsError, failed: noPositions } = useJ2Positions()
+  const { trades, refresh: refreshTrades, error: tradesError, failed: noTrades } = useJ2Trades()
   const { accountId, account: selectedAccount } = useJ2SelectedAccount()
   const accountNames = useAccountNames()
   // Same batch endpoint + hook PortfolioAttentionBanner uses on Open positions
@@ -183,8 +183,13 @@ export default function PositionDetailPage() {
   // pre-merge position list rather than symPositions/positionModels.
   const rawIdsBySide = useMemo(() => idsBySide(positions, sym), [positions, sym])
   // The member's options on it, open and closed.
-  const { strategies: openOptions, refresh: refreshOptions } = useJ2OptionStrategies({ status: 'open' })
-  const { strategies: closedOptions } = useJ2OptionStrategies({ status: 'ended' })
+  const { strategies: openOptions, refresh: refreshOptions, error: optionsError, failed: noOptions } = useJ2OptionStrategies({ status: 'open' })
+  const { strategies: closedOptions, refresh: refreshEnded, error: endedError, failed: noEnded } = useJ2OptionStrategies({ status: 'ended' })
+  // A read that failed must not look like a stock that was never traded.
+  const unread = [
+    { what: 'your positions', error: (noPositions && positionsError) || (noOptions && optionsError), retry: () => Promise.all([refreshPositions(), refreshOptions()]) },
+    { what: 'your past trades', error: (noTrades && tradesError) || (noEnded && endedError), retry: () => Promise.all([refreshTrades(), refreshEnded()]) },
+  ]
   const { showsOption } = useTradingMode(settings)
   const options = useMemo(() => openOptions.filter((o) => o.underlying === sym && showsOption(o)), [showsOption, openOptions, sym])
   const { marks: optionMarks } = useJ2OptionMarks({ enabled: options.length > 0 })
@@ -244,6 +249,7 @@ export default function PositionDetailPage() {
         </div>
       </header>
 
+      <LoadFailed failures={unread} />
       {positionModels.map((m) => <YourPosition key={m.side} model={m} named={positionModels.length > 1} defaultSize={defaultSize} />)}
       {options.length > 0 && (
         <section className={p.card} aria-label={`Your options in ${sym}`} data-testid="your-options">

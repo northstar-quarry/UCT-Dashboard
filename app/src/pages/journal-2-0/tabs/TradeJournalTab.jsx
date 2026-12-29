@@ -198,9 +198,9 @@ function DeleteEverything(props) {
 
 /** No trade matches, or there is none in the account at all: two different things to be told. */
 function NoTrades({ account, filtered, onClear, anyOption }) {
-  const { total, isLoading } = useJ2Trades(useMemo(() => (account ? { ...ONE, account_id: account } : ONE), [account]))
+  const { total, isLoading, failed } = useJ2Trades(useMemo(() => (account ? { ...ONE, account_id: account } : ONE), [account]))
   if (isLoading) return null
-  if (!total && !anyOption) {
+  if (!total && !failed && !anyOption) {     // `failed`: whether there is any trade at all is not known, so only these days are spoken of
     return <p className={s.none} role="status" data-nothing="">No closed trades yet. A position you close comes here by itself; to add one, or a whole file of them, press Log trade, at the top.</p>
   }
   return (
