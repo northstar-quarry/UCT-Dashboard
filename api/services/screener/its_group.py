@@ -151,8 +151,9 @@ def _no_fund(security_type: str) -> str:
 
 
 def _table(alias) -> str:
-    cells = ", ".join(f"json_extract(value, '$[{i}]') AS {alias}_{c}" for i, c in enumerate(("own", *_OF_GROUP)))
-    return f"(SELECT {cells} FROM json_each(?)) {alias}"
+    """Its own name is text, as the row's theme and industry are: the database can then look it up instead of reading them all."""
+    cells = ", ".join(f"json_extract(value, '$[{i + 1}]') AS {alias}_{c}" for i, c in enumerate(_OF_GROUP))
+    return f"(SELECT CAST(json_extract(value, '$[0]') AS TEXT) AS {alias}_own, {cells} FROM json_each(?)) {alias}"
 
 
 def join_sql(expr) -> str:

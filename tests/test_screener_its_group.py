@@ -271,6 +271,16 @@ def test_a_screen_without_it_is_the_statement_it_always_was():
         assert ov.groups is None, "the shared overlay is never changed"
 
 
+def test_counting_a_list_does_not_join_what_its_rows_show():
+    """The two together, so also in the order they are bound."""
+    spec = {"filters": [{"key": "price", "op": "gte", "min": 1}], "columns": ["price"], "also": ["on_lists", "group_name"], "sort": {"key": "vs_group_1d"}}
+    with sdb.connect() as conn:
+        plan = query.build_scan_sql(spec, query._overlay(conn, None), conn=conn)
+        assert plan["sql"].count("json_each") == 3 and "json_each" not in plan["from_sql"]
+    got = query.run_scan(spec)
+    assert got["total"] == len(got["rows"]) == 22 and (got["rows"][0]["ticker"], got["rows"][0]["on_lists"]) == ("HC", 1)
+
+
 # ── now ───────────────────────────────────────────────────────────────────────
 
 def test_in_the_session_it_moves_with_the_live_prices(monkeypatch):

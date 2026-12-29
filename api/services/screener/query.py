@@ -242,7 +242,7 @@ class _Overlay:
         # live params in `join_params`. The lists' and the groups' come last. Their names are their own, as `pm`'s are.
         base = base + _pm_from_sql() if self.pm_on else base
         if self.lists is not None:
-            base += f' LEFT JOIN (SELECT key AS ol_ticker, value AS ol_n FROM json_each(?)) ol ON ol.ol_ticker = {_ROWS}.ticker'
+            base += f' LEFT JOIN (SELECT CAST(key AS TEXT) AS ol_ticker, value AS ol_n FROM json_each(?)) ol ON ol.ol_ticker = {_ROWS}.ticker'
         return base if self.groups is None else base + its_group.join_sql(self._column)
 
     def extra_select(self) -> list:
@@ -1858,7 +1858,9 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
     # second AUTHORITY: both call the identical `_known_columns(conn)`.
     known = _readable_columns(conn)
     overlay = overlay.with_own_pivot(_own_pivot(spec.get("filters"), known))
-    overlay = overlay.with_worked_out(conn, _on_the_row(spec))
+    # The rows' own FROM: what a row shows, or stands in the order of, and no table holds. ⛔ No rule reads that join (a rule is the
+    # names that pass it), so the count, the date and the receipts read the FROM without it: over every stock they took 43 ms more.
+    shown = overlay.with_worked_out(conn, _on_the_row(spec))
     # ⛔ `user_id` IS A PARAMETER, NOT A SPEC FIELD. The spec is client-supplied
     # JSON; a `list` filter resolved against a user_id read out of it would let
     # any member screen any other member's watchlist. It arrives from the route's
@@ -1988,7 +1990,7 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
                     extra.append(d)
         if extra:
             select_cols = [*out_columns, *extra]
-    elif overlay.on or overlay.pm_on or overlay.own_pivot or overlay.lists is not None or overlay.groups is not None:
+    elif overlay.on or overlay.pm_on or overlay.own_pivot or shown.lists is not None or shown.groups is not None:
         # (The pre-market join adds no name `screener_rows` has, but `SELECT *`
         # would still return the nightly NULL under the column's name and the
         # served value under `pm_*`; the explicit list serves it under its own.)
@@ -1998,8 +2000,8 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
         # copy for every row INCLUDING the ones the serve predicate refused. The
         # list becomes explicit and every item goes through `col_expr`, which is
         # the only expression that respects the predicate.
-        select_cols = [*snapshot_db.COLUMNS, *([] if overlay.lists is None else [on_lists.KEY]),
-                       *([] if overlay.groups is None else sorted(its_group.COLUMNS))]
+        select_cols = [*snapshot_db.COLUMNS, *([] if shown.lists is None else [on_lists.KEY]),
+                       *([] if shown.groups is None else sorted(its_group.COLUMNS))]
         out_columns = view["columns"]
     else:
         select_cols = None          # `SELECT *`, exactly as before the overlay
@@ -2009,7 +2011,7 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
         select_sql = "*"
     else:
         select_sql = ", ".join(
-            [overlay.select_item(c) for c in select_cols] + overlay.extra_select())
+            [shown.select_item(c) for c in select_cols] + shown.extra_select())
 
     if rank:
         # ⛔ A CTE, because a window function cannot be used in the ORDER BY of
@@ -2017,12 +2019,12 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
         # screened set once, then the outer statement pages the scored rows.
         score = ranking.score_expr(rank, overlay.col_expr)
         sql = (f"SELECT * FROM (SELECT {select_sql}, {score} AS rank_score "
-               f"FROM {overlay.from_sql()}{where}) "
+               f"FROM {shown.from_sql()}{where}) "
                f"ORDER BY rank_score DESC NULLS LAST, ticker ASC "
                f"LIMIT ? OFFSET ?")
         if only:
             whole = (f"SELECT {select_sql}, {score} AS rank_score, ({only}) AS {_IN_PART} "
-                     f"FROM {overlay.from_sql()}{where}")
+                     f"FROM {shown.from_sql()}{where}")
             order = "ORDER BY rank_score DESC NULLS LAST, ticker ASC"
             sql = (f"SELECT * FROM (SELECT * FROM ({whole}) {order} LIMIT ?) WHERE {_IN_PART} "
                    f"{order} LIMIT ? OFFSET ?")
@@ -2046,20 +2048,21 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
         # second key — it is unique.)
         # The second key (unit U4) sits after the first and before the ticker; with
         # none, `then_sql` is empty and this is the statement it always was.
-        then_sql = (f", {_sort_expr(overlay, then[0])} {then[1]} NULLS LAST"
+        then_sql = (f", {_sort_expr(shown, then[0])} {then[1]} NULLS LAST"
                     if then else "")
         tiebreak = ("" if "ticker" in (sort_key, then[0] if then else None)
                     else f", {overlay.col_expr('ticker')} ASC")
-        sql = (f"SELECT {select_sql} FROM {overlay.from_sql()}{where} "
-               f"ORDER BY {_sort_expr(overlay, sort_key)} {sort_dir} NULLS LAST"
+        sql = (f"SELECT {select_sql} FROM {shown.from_sql()}{where} "
+               f"ORDER BY {_sort_expr(shown, sort_key)} {sort_dir} NULLS LAST"
                f"{then_sql}{tiebreak} LIMIT ? OFFSET ?")
     # The join's own parameter (the in-session freshness cutoff) binds BEFORE
     # the where clause's, because the ON clause is earlier in the statement.
     describe_params = [*overlay.join_params, *where_params]
+    row_params = [*shown.join_params, *where_params]
     # Every parameter before the page's own two, and the page size that means every row of the list (-1 is SQLite's
     # "no limit"; a ranked list that keeps its top N is that N).
     top = -1 if not rank or rank["top_n"] is None else rank["top_n"]
-    head = [*only_params, *describe_params, top] if only else describe_params
+    head = [*only_params, *row_params, top] if only else row_params
     return {
         "sql": sql,
         "params": [*head, page_size, offset],
