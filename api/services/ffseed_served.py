@@ -117,9 +117,9 @@ time than they need: the records taken at night went back to the worker's rows b
     longer.
     IN THE PASS'S OWN ORDER (ORDER_CONFIRM): 5m, 15m, the daily, then `e5`, `e15`, `e60`, then 30m, 60m, `e30`, 1m, `e1`:
     that build hands its packs over in the order 1, 5, 15, 30, 60, D, and the night's order (the daily, 60, 30, 15, 5, 1)
-    is the reverse. With the `e` packs named too (43,440 records), at 3 a second, the 1m, `e1` and part of the 60m are
-    the worker's again, and each pack's `keep` says which: FFSEED_SERVED_PREOPEN_PACE at 6 (`preopen_pace`: PACE_MAX at
-    most) brings them in, a lead of 90 minutes all but the 1m. A PACK WHOSE TURN IS OVER GIVES THE QUEUE UP
+    is the reverse. With the `e` packs named too (43,440 records), at 3 a second, the 60m, the 1m and `e1` are the
+    worker's again, and each pack's `keep` says so: FFSEED_SERVED_PREOPEN_PACE at 6 (`preopen_pace`: PACE_MAX at most)
+    brings them in, a lead of 90 minutes all but the main 1m. A PACK WHOSE TURN IS OVER GIVES THE QUEUE UP
     (`Run._turn_over`): its reads not made yet are not made, nor are those of the `e` packs of its series when it did not
     take the server's rows. A symbol the night's pack did not hold is read with its own pack's (`Reader.add`), not behind
     every other pack's.
@@ -2558,12 +2558,16 @@ def _clock_loop() -> None:
 
 
 def clock_start() -> bool:
-    """(`ffseed.start_ffseed_builder`) The thread of THE CONFIRMATIONS' OWN HOUR. None with the switch off: a variable
-    changes with a restart."""
-    if mode() == "off" or confirm_lead_s() <= 0:
+    """(`ffseed.start_ffseed_builder`) The thread of the confirmations' own hour. None with the switch off (a variable
+    changes with a restart). Never raises: without it the pre-open pass begins them."""
+    try:
+        if mode() == "off" or confirm_lead_s() <= 0:
+            return False
+        threading.Thread(target=_cpu_pin.bg(_clock_loop), daemon=True, name="ffseed-served-clock").start()
+        return True
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed-served] the confirmations' clock did not start (the pre-open pass begins them)")
         return False
-    threading.Thread(target=_cpu_pin.bg(_clock_loop), daemon=True, name="ffseed-served-clock").start()
-    return True
 
 
 # --------------------------------------------------------------------------------------------
