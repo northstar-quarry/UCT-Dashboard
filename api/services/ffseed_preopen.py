@@ -126,9 +126,11 @@ ETH_PUBLISH_S = 14 * 60
 PUBLISH_OVER = 0.15
 #: and never under nor over this, whatever was measured: {publish: (least, most) seconds}
 PUBLISH_BOUNDS = {"main": (30 * 60, 50 * 60), "eth": (8 * 60, 25 * 60), "ext": (10 * 60, 25 * 60)}
-#: the W / M of its main build are held for at least this (`wm_s`): 1,124 to 1,452 s on four of the log's five mornings
-#: and 631 on one, which alone would have held 15 minutes for the next one's 23
-WM_LEAST_S = 25 * 60
+#: ...and what is held for the W / M of its main build (`wm_s`), least and most. They took 1,124 to 1,452 s on four of the
+#: log's five mornings and 631 on one, which alone would have held 15 minutes for the next one's 23. The most: with every
+#: publish at its own most, the reads still have half an hour, 20 minutes beside the served rows' step (`due` begins no
+#: pass with less than MIN_READ_S)
+WM_BOUNDS = (25 * 60, 45 * 60)
 #: never begun with less than this much reading left
 MIN_READ_S = 10 * 60
 #: symbols read whole (5m, 15m, 30m / 60m, 1m, D) before the next ones begin
@@ -169,7 +171,14 @@ def ext_enabled() -> bool:
 #     length: the W / M exceptions a weekend's manifest waits for, and the served rows' step, which has a reserve of its own
 #     (`served_s`): counted in, it would grow by what it was given.
 #   * eth and ext: every extended publish, the night's too: a pass that came too late for its own would never measure one.
+# THE WAY BACK, with the worker's restart alone: FFSEED_PREOPEN_CLOCK=0 (`clock_on`).
 _SECS_FILE = "ffseed_preopen_secs.json"
+
+
+def clock_on() -> bool:
+    """THE PUBLISHES' CLOCK, unless FFSEED_PREOPEN_CLOCK=0: then the reads stop where they did before 2026-12-29 (30 min
+    held for the main build, 8 for the extended one, the ext packs' room on every night, nothing for the W / M)."""
+    return os.environ.get("FFSEED_PREOPEN_CLOCK", "1").strip() != "0"
 
 
 def _secs_path() -> str:
@@ -199,8 +208,10 @@ def note_publish(part: str, secs: float, build: Optional[str] = None) -> None:
 
 def publish_s(part: str) -> int:
     """The seconds held for the publish `part`: the last one measured and PUBLISH_OVER, inside PUBLISH_BOUNDS; while none
-    was measured, its constant."""
+    was measured, its constant. Off (`clock_on`): the constants of before."""
     least, most = PUBLISH_BOUNDS[part]
+    if not clock_on():
+        return ffseed_eth.ext_room_s() if part == "ext" else least
     try:
         secs = float(load_secs()[part]["secs"])
     except Exception:  # noqa: BLE001 - none measured
@@ -209,12 +220,13 @@ def publish_s(part: str) -> int:
 
 
 def wm_s() -> int:
-    """What the W / M of this pass's main build need (`ffseed.wm_need_s`, WM_LEAST_S at least) beyond OPEN_MARGIN_S. They
+    """What the W / M of this pass's main build need (`ffseed.wm_need_s`, inside WM_BOUNDS) beyond OPEN_MARGIN_S. They
     are the pass's last work (`wm_now`, after the extended packs) and devices take the new main build only with them
     (ffseed `hold_due`)."""
-    if not (main_enabled() and ffseed.wm_exceptions_enabled()):
+    if not (clock_on() and main_enabled() and ffseed.wm_exceptions_enabled()):
         return 0
-    return max(WM_LEAST_S, round(ffseed.wm_need_s())) - OPEN_MARGIN_S
+    least, most = WM_BOUNDS
+    return min(most, max(least, round(ffseed.wm_need_s()))) - OPEN_MARGIN_S
 
 
 def eth_own_s() -> int:
@@ -254,10 +266,11 @@ def served_s() -> int:
 
 def reserve_s() -> int:
     """What the publishes need before the open: the margin, the main build's (and the served rows' step, when that is
-    on: `served_s`) and its W / M's, the extended build's own (when on). Never the ext packs' (`_run`: they are built
-    again where there is room, else carried)."""
+    on: `served_s`) and its W / M's, the extended build's own (when on). Not the ext packs' (`_run`: they are built
+    again where there is room, else carried), but for `clock_on` off."""
+    ext = publish_s("ext") if ext_enabled() and not clock_on() else 0
     return (OPEN_MARGIN_S + (publish_s("main") + served_s() + wm_s() if main_enabled() else 0)
-            + (eth_own_s() if ffseed_eth.enabled() else 0))
+            + (eth_own_s() + ext if ffseed_eth.enabled() else 0))
 
 
 def start_ts(asof: date) -> int:
@@ -725,9 +738,10 @@ def _publish_main(asof: date, wm_reserve_s: float = 0.0) -> dict:
     from api.services import ffseed_parallel, ffseed_served
     # (ONE SOURCE, review H2 of #6670) THE SERVED ROWS' STEP GETS A DEADLINE. The seconds it may ADD to this build: what
     # is left before the next session's open beyond the margin, what this turn still owes (`wm_reserve_s`: the
-    # extended packs; `wm_s`: this build's W / M) and this publish's own reserve. `reserve_s` held `served_s()` of it; a pass that read quickly, a
-    # weekend, a holiday leave more. The step counts every second it spends on the build's thread against it and
-    # leaves a pack the worker's rather than pass it, so the extended packs never lose their publish to it.
+    # extended packs; `wm_s`: this build's W / M) and this publish's own reserve. `reserve_s` held `served_s()` of it; a
+    # pass that read quickly, a weekend, a holiday leave more. The step counts every second it spends on the build's
+    # thread against it and leaves a pack the worker's rather than pass it, so the extended packs never lose their
+    # publish to it.
     more = {}
     if ffseed_served.mode() != "off":
         more["served_room_s"] = max(0.0, intraday.gap_end(asof) - time.time() - OPEN_MARGIN_S - float(wm_reserve_s or 0)

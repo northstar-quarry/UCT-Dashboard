@@ -2249,6 +2249,7 @@ def test_B1_the_check_of_one_pack_comes_out_of_the_budget_the_next_pack_waits_wi
     # 15m: 3 s of reads, then 3 s of its check: 6 of the 8 are spent before the 5m pack's turn
     assert first["waited_s"] == 3.0 and first["check"]["same"] == 3 and first["replaced"] == 3
     assert second["waited_s"] == 2.0 and second["kept"] == {"unread": 1} and second["replaced"] == 2
-    assert run._budget_left == 0.0 and run._waited == 5.0 and run.spent_s == 8.0
+    assert run._budget_left == 0.0 and run._waited == 5.0
+    assert run.spent_s == 10.0, "what the step took of the build's thread: the 5m's own check, past the budget, too"
     done = json.loads(next(r.getMessage() for r in caplog.records if " done: " in r.getMessage()).split(" done: ", 1)[1])
     assert done["waited_s"] == 5.0 and done["spent_s"] == 8.0 and done["budget_s"] == 8.0

@@ -18,7 +18,8 @@ What is pinned:
   * K6 the ext packs are built again only where there is room for them beside everything else, and never cost the extended
     packs their own publish; those never cost the main build its W / M;
   * K7 the builder loop's own rebuild of the extended packs (`ffseed_eth.run_due`, due after a pass that had no time for
-    them) is begun only with time for it (review of #6784).
+    them) is begun only with time for it (review of #6784);
+  * K8 the way back is a switch, FFSEED_PREOPEN_CLOCK=0: the reads stop where they did before.
 """
 from __future__ import annotations
 
@@ -41,7 +42,7 @@ def clock(monkeypatch, tmp_path):
     """A private state folder and a clock the test moves; the pass's switches as on the worker."""
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     for name in ("FFSEED_PREOPEN_REREAD", "FFSEED_PREOPEN_MAIN", "FFSEED_PREOPEN_AT_MIN", "FFSEED_PREOPEN_EXT", "FFSEED_SERVED",
-                 "FFSEED_ETH_EXT_DEADLINE_S", "FFSEED_WM"):
+                 "FFSEED_ETH_EXT_DEADLINE_S", "FFSEED_WM", "FFSEED_PREOPEN_CLOCK"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
     monkeypatch.setenv("FFSEED_ETH_EXT", "1")
@@ -80,6 +81,22 @@ def test_K1a_the_reads_stop_before_the_main_build_its_W_M_and_the_extended_packs
     monkeypatch.setattr(ffseed, "wm_need_s", lambda: 600.0)
     monkeypatch.delenv("FFSEED_PREOPEN_MAIN")
     assert pre.wm_s() == 1500 - 720, "one quick W / M (631 s on 12-18) never leaves the next ones (1,388 s) the margin alone"
+
+
+def test_K1c_with_every_publish_at_its_ceiling_the_pass_still_begins_and_reads(clock, monkeypatch):
+    """What is held is measured, and measures grow: the bounds together must never take the pass itself away."""
+    for part in ("main", "eth", "ext"):
+        pre.note_publish(part, 3 * 3600)
+    monkeypatch.setattr(ffseed, "wm_need_s", lambda: 90 * 60.0)          # (the most that function answers)
+    assert pre.wm_s() == 45 * 60 - 720
+    monkeypatch.setenv("FFSEED_SERVED", "1")                             # (the served rows' step holds ten minutes more)
+    asof = date(2026, 12, 28)
+    assert pre.reserve_s() == 720 + 50 * 60 + 600 + 45 * 60 - 720 + 25 * 60 == 7800
+    monkeypatch.setattr(ffseed, "_read_published_manifest", lambda: {"build": "N", "asof": asof.isoformat()})
+    clock["t"] = float(pre.start_ts(asof))
+    assert pre.due() == asof and intraday.gap_end(asof) - clock["t"] - pre.reserve_s() == 20 * 60, "twenty minutes of reads"
+    clock["t"] += 10 * 60
+    assert pre.due() == asof, "ten minutes late too"
 
 
 @pytest.mark.parametrize("record", ["", "{", "[]", "{\"main\": 5}", "{\"main\": {\"secs\": null}}", "{\"main\": {\"build\": \"B\"}}"])
@@ -308,3 +325,24 @@ def test_K7_the_loops_rebuild_of_the_extended_packs_is_begun_only_with_time_for_
     assert ask(takes + pre.publish_s("ext")) and calls == [(["1", "5"], "build")], "in the night: with the ext packs"
     held = {"asof": "2026-12-24", "build": "E9", "tfs": {"5": {}}}
     assert ask(600) and calls == [([], "build")], "a session's first packs: devices have none of it"
+
+
+def test_K8_the_way_back_is_a_switch_the_reads_stop_where_they_did_and_the_log_comes_back(clock, monkeypatch):
+    """FFSEED_PREOPEN_CLOCK=0 and a restart of the worker, no change of code: whatever was measured, the constants of before.
+    On them this file's stand-ins give the log's own morning of 12-23: the reads stop at 07:54:15Z, the W / M come out after
+    the open (the log: 09:02:10Z)."""
+    asof = date(2026, 12, 22)
+    monkeypatch.setenv("FFSEED_PREOPEN_CLOCK", "0")
+    for part, secs in (("main", 2400.0), ("eth", 900.0), ("ext", 1400.0)):
+        pre.note_publish(part, secs)
+    assert [pre.publish_s(p) for p in ("main", "eth", "ext")] == [1800, 480, ffseed_eth.ext_room_s()] and pre.wm_s() == 0
+    assert pre.reserve_s() == 720 + 1800 + 480 + 945
+    stop = datetime.fromtimestamp(intraday.gap_end(asof) - pre.reserve_s(), ffseed.ET)
+    assert (stop.hour, stop.minute, stop.second) == (2, 54, 15)
+    out = _morning(monkeypatch, clock, asof, 28.6 * MIN)
+    assert [name for name, _t in out["order"]] == ["main", "eth, ext build", "wm"]
+    assert -240 < out["left_s"] < -60, "the log: 130 s after the open"
+    monkeypatch.setenv("FFSEED_PREOPEN_EXT", "0")
+    assert pre.reserve_s() == 720 + 1800 + 480, "the ext packs' room only while they are read"
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "0")
+    assert pre.reserve_s() == 720 + 1800
