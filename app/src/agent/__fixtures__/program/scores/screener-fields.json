@@ -2350,6 +2350,14 @@
    "agent_omit": true
   },
   {
+   "key": "report_reaction_pct",
+   "label": "Reaction to Last Report",
+   "type": "range",
+   "unit": "%",
+   "category": "events",
+   "agent_omit": true
+  },
+  {
    "key": "post_earn_drift_5d",
    "label": "Drift 5 Days After Last Report",
    "type": "range",

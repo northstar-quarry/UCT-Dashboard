@@ -156,6 +156,8 @@ test('a distance from a line and the weekly rules read as a trader says them, an
     ['min_volume_3d_prior', { op: 'gt', min: 600000 }, 'Over 600K shares on each of the 3 days before'],
     ['close_cv_pct', { op: 'lte', max: 1.5 }, 'Closes vary 1.5% or less over 10 days'],
     ['gap_pct', { op: 'gte', min: 2 }, 'Gapped up 2%+'],
+    ['report_reaction_pct', { op: 'gte', min: 10 }, 'Closed up 10%+ on its last report'], ['report_reaction_pct', { op: 'lte', max: -10 }, 'Closed down 10%+ on its last report'],
+    ['last_report_move_pct', { op: 'gte', min: 10 }, 'Moved 10%+ on its last report'],
     ['chg_from_open_pct', { op: 'gt', min: 0 }, 'Up from the open'],
     ['days_to_earnings', { op: 'between', min: 0, max: 7 }, 'Earnings within 7 days'],
     ['security_type', { op: 'not_in', values: ['ETF'] }, 'Not an ETF'],
@@ -191,6 +193,10 @@ test('a moving average is said in words everywhere, never "SMA200" or "E10↑"',
   const averages = Object.keys(COLUMN_DEFS).filter(k => /[se]ma\d|\dsma|ema_/.test(k))
   expect(averages.length).toBeGreaterThan(20)
   expect(averages.filter(k => !plainColumnLabel(k) || /[SE]MA|\b[SE]\d/.test(bareName(k))).map(k => `${k}: ${bareName(k)}`)).toEqual([])
+})
+test('the size of a report move and the reaction to it are two things by name', async () => {
+  const { plainColumnLabel } = await import('../plainWords')
+  expect(['last_report_move_pct', 'report_reaction_pct'].map(plainColumnLabel)).toEqual(['Size of its last report move', 'Reaction to its last report'])
 })
 test('a filter said plainly keeps the server\'s own name for the search', () => {
   const meta = { filters: [{ key: 'adr_pct', label: 'ADR %' }, { key: 'rs_rank', label: 'RS Rank' }] }

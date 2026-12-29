@@ -96,7 +96,7 @@ def _ctx(funds=None, spy=None, month=None):
 # ── the shape ─────────────────────────────────────────────────────────────────────────────────
 
 def test_the_columns_categories_and_reused_constants_are_one_set():
-    assert len(RC.COLUMNS) == 12 == len(set(RC.COLUMNS))
+    assert len(RC.COLUMNS) == 13 == len(set(RC.COLUMNS))
     assert set(RC.INT_COLUMNS) <= set(RC.COLUMNS) and set(RC.CATEGORY) == set(RC.COLUMNS)
     assert set(RC.FACTOR_LOADINGS.values()) | {"factor_r2"} == set(RC.FACTOR_COLUMNS)
     assert set(RC.FACTOR_LOADINGS) <= set(FC.FACTOR_KEYS), "every published loading is one FCTX fits"
@@ -237,7 +237,7 @@ def test_drift_is_erxs_drift_after_its_reacting_session():
     bars, days = _report_bars()
     report = {"report_date": days[20].isoformat(), "label": "Q3"}
     got, reach = RC.drift_fields(bars, report)
-    assert got == {"post_earn_drift_5d": 10.0}, "121 over the reacting session's 110 close"
+    assert got == {"report_reaction_pct": 10.0, "post_earn_drift_5d": 10.0}, "110 over 100, then 121 over 110"
     assert reach == len(bars) - 19
     erx = ERX.quarter_rows([{"reported": True, "report_date": report["report_date"], "label": "Q3"}],
                            _erx_shape(bars))
@@ -253,11 +253,20 @@ def test_drift_equals_erx_on_random_series_and_every_recent_report():
         erx = ERX.quarter_rows([{"reported": True, "report_date": rep}], _erx_shape(bars))[0]
         got = RC.drift_fields(bars, {"report_date": rep})[0]
         assert got.get("post_earn_drift_5d") == (erx["drift_pct"] if erx["drift_state"] == "measured" else None), rep
+        assert got.get("report_reaction_pct") == (erx["reaction_pct"] if erx["reaction_state"] == "measured" else None), rep
+
+
+def test_a_fall_on_the_report_is_a_minus():
+    """The wire's peak move is a size (2,888 stocks, not one below zero): this is the column that says which way."""
+    bars, days = _report_bars()
+    bars[21] = _bar(days[21], 82.0, o=85.0)
+    assert RC.drift_fields(bars, {"report_date": days[20].isoformat()})[0]["report_reaction_pct"] == -18.0
 
 
 def test_drift_is_blank_while_pending_or_awaiting_never_zero():
     bars, days = _report_bars(after_reaction=3)
-    assert RC.drift_fields(bars, {"report_date": days[20].isoformat()})[0] == {}, "pending, never 0"
+    assert RC.drift_fields(bars, {"report_date": days[20].isoformat()})[0] == {"report_reaction_pct": 10.0}, \
+        "the reaction is known; the drift is pending, never 0"
     bars, days = _report_bars(after_reaction=0)
     assert RC.drift_fields(bars[:-1], {"report_date": days[20].isoformat()})[0] == {}, \
         "the session after the report has not traded: the reacting session cannot be chosen"
@@ -485,7 +494,7 @@ def test_build_row_withholds_and_counts_a_contradicting_series():
     assert ctx["rows"] == 1 and ctx["seam_withheld"] == 1
 
 
-def test_a_raising_step_costs_its_twelve_columns_never_the_row(monkeypatch):
+def test_a_raising_step_costs_its_thirteen_columns_never_the_row(monkeypatch):
     from api.services.screener import snapshot_builder as sb
     monkeypatch.setattr(RC, "row_fields", lambda *a, **k: (_ for _ in ()).throw(ValueError("boom")))
     failures = {}
@@ -576,10 +585,10 @@ def test_the_filters_screen_the_row_columns_end_to_end(tmp_path, monkeypatch):
     day = "2026-11-21"
     _snapshot(tmp_path, monkeypatch, [
         {"ticker": "ZZQA", "days_to_lockup": 12, "seas_month_avg": 3.4, "seas_month_up_pct": 75, "seas_month_years": 12,
-         "post_earn_drift_5d": 6.5, "factor_mkt": 1.4, "factor_size": 0.8, "factor_growth": 0.5, "factor_mom": 0.3,
+         "report_reaction_pct": 12.0, "post_earn_drift_5d": 6.5, "factor_mkt": 1.4, "factor_size": 0.8, "factor_growth": 0.5, "factor_mom": 0.3,
          "factor_r2": 0.62, "up_capture_1y": 130.0, "down_capture_1y": 90.0, "snapshot_date": day, "built_at": 1},
         {"ticker": "ZZQB", "days_to_lockup": -3, "seas_month_avg": -1.5, "seas_month_up_pct": 40, "seas_month_years": 8,
-         "post_earn_drift_5d": -4.0, "factor_mkt": 0.7, "factor_size": -0.4, "factor_growth": -0.6, "factor_r2": 0.21,
+         "report_reaction_pct": -18.0, "post_earn_drift_5d": -4.0, "factor_mkt": 0.7, "factor_size": -0.4, "factor_growth": -0.6, "factor_r2": 0.21,
          "up_capture_1y": 70.0, "down_capture_1y": 115.0, "snapshot_date": day, "built_at": 1},
         {"ticker": "ZZQD", "snapshot_date": day, "built_at": 1},       # NULL: inside no range
     ])
@@ -595,6 +604,8 @@ def test_the_filters_screen_the_row_columns_end_to_end(tmp_path, monkeypatch):
     assert tickers({"key": "seas_month_up_pct", "op": "gte", "min": 70}) == ["ZZQA"]
     assert tickers({"key": "seas_month_years", "op": "gte", "min": 5}) == ["ZZQA", "ZZQB"]
     assert tickers({"key": "post_earn_drift_5d", "op": "lt", "max": 0}) == ["ZZQB"]
+    assert tickers({"key": "report_reaction_pct", "op": "gte", "min": 10}) == ["ZZQA"], "a fall of 18% is no gain of 10%"
+    assert tickers({"key": "report_reaction_pct", "op": "lte", "max": -10}) == ["ZZQB"]
     assert tickers({"key": "factor_mkt", "op": "gt", "min": 1}) == ["ZZQA"]
     assert tickers({"key": "factor_size", "op": "gt", "min": 0}) == ["ZZQA"]
     assert tickers({"key": "factor_growth", "op": "lt", "max": 0}) == ["ZZQB"]
@@ -623,7 +634,7 @@ def test_each_column_is_a_bare_member_control_in_its_family_with_a_seat_in_its_v
         assert not any(w in (c + " " + f["label"]).lower() for w in words), "the owner's A/D-line hold"
     assert {k for k, f in filters.FILTERS.items() if f["category"] == RC.FACTOR_CATEGORY} == \
         set(RC.FACTOR_COLUMNS + RC.CAPTURE_COLUMNS)
-    assert "post_earn_drift_5d" in filters.VIEWS["beats_insiders_funds"]["columns"]
+    assert {"report_reaction_pct", "post_earn_drift_5d"} <= set(filters.VIEWS["beats_insiders_funds"]["columns"])
     assert "beta" in filters.VIEWS[RC.FACTOR_CATEGORY]["columns"], "the vendor's beta sits beside the loadings"
     assert set(RC.INT_COLUMNS) <= snapshot_db._INT
     assert not (set(RC.COLUMNS) - set(RC.INT_COLUMNS)) & (snapshot_db._INT | snapshot_db._TEXT)

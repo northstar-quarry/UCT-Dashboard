@@ -1049,7 +1049,9 @@ def _ctx_earnings_deep(sym: str) -> str:
         row = snapshot_db.get_row(sym) or {}
     except Exception:
         row = {}
-    if row.get("last_report_move_pct") is not None:
+    if row.get("report_reaction_pct") is not None:
+        bits.append(f"the stock closed {row['report_reaction_pct']:+.1f}% on the session that first traded its last report")
+    elif row.get("last_report_move_pct") is not None:
         # Stored as a size: which way it went is not in it, and an answer must not guess.
         bits.append(f"the stock moved as much as {abs(row['last_report_move_pct']):.1f}% on its last report (size only, up or down not known here)")
     if row.get("earnings_setup_grade"):
@@ -1136,6 +1138,18 @@ def _posture_asof_label(row: dict) -> str:
     return f", {', '.join(parts)}" if parts else ""
 
 
+def _prev_day_bits(row: dict) -> list[str]:
+    """The high and low the desk's PREV DAY HIGH BREAK trades off, each with its day.
+
+    The nightly row holds two days: `live_base_prev_*` are the newest finished session's, which is the previous day
+    of the session a member trades next. `prev_day_*` are the session BEFORE that one (the previous day of the row's
+    own price): quoted here until 2026-12-29, they named a level two sessions old all through a trading day."""
+    day = str(row.get("bars_asof") or "")
+    when = f" ({day[:4]}-{day[4:6]}-{day[6:]})" if len(day) == 8 and day.isdigit() else ""
+    return [f"prev day {side} ${row[f'live_base_prev_{side}']:g}{when}"
+            for side in ("high", "low") if row.get(f"live_base_prev_{side}") is not None]
+
+
 def _ctx_posture(sym: str) -> str:
     """Technical posture off the nightly screener snapshot — one SQLite row.
     NULLs render as absent (rs_rank in particular is routinely NULL)."""
@@ -1156,10 +1170,7 @@ def _ctx_posture(sym: str) -> str:
     # the judge rated 4/4/4/4. These are also the levels this desk's own
     # playbook trades off ("PREV DAY HIGH BREAK"). Rendered independently:
     # a break level is useful even when the low is missing.
-    if row.get("prev_day_high") is not None:
-        bits.append(f"prev day high ${row['prev_day_high']:g}")
-    if row.get("prev_day_low") is not None:
-        bits.append(f"prev day low ${row['prev_day_low']:g}")
+    bits += _prev_day_bits(row)
     if row.get("rsi14") is not None:
         bits.append(f"RSI {row['rsi14']:.0f}")
     if row.get("adr_pct") is not None:
@@ -1264,11 +1275,7 @@ def _ctx_levels(sym: str) -> str:
     # model had no desk level to anchor on and computed one.
     try:
         from api.services.screener import snapshot_db
-        row = snapshot_db.get_row(sym) or {}
-        if row.get("prev_day_high") is not None:
-            bits.append(f"prev day high ${row['prev_day_high']:g}")
-        if row.get("prev_day_low") is not None:
-            bits.append(f"prev day low ${row['prev_day_low']:g}")
+        bits += _prev_day_bits(snapshot_db.get_row(sym) or {})
     except Exception:
         pass
     return f"{sym} key levels (UCT desk): " + "; ".join(bits) if bits else ""

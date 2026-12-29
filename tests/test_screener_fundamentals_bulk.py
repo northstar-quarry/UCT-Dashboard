@@ -113,6 +113,15 @@ def test_op_margins_zeros_are_refused_because_the_REVENUE_is_what_is_missing():
                         ) == pytest.approx(28.19, abs=0.01)
 
 
+@pytest.mark.parametrize("column,field", [("gross_margin", "grossProfitMarginTTM"), ("op_margin", "operatingProfitMarginTTM")])
+def test_a_margin_above_the_whole_revenue_is_refused(column, field):
+    """IFRX's operating margin, 2026-12-29: 96,252%, the first row of every list sorted by the column. Exactly 100 is a
+    company with no such cost, and stays; so does any loss."""
+    ask = lambda v: fb.value_for(fb.RATIO_SPECS[column], {field: v, "revenuePerShareTTM": "0.01"})
+    assert ask("962.52") is None and ask("1.0004") is None
+    assert ask("1.0") == 100.0 and ask("-45.8") == pytest.approx(-4580.0)
+
+
 def test_roes_zeros_are_refused_because_four_ratios_share_one_balance_sheet():
     """🔴 THE NEAR-MISS THIS PASS ALMOST SHIPPED. `returnOnEquityTTM` is 0 on 6
     names, and `returnOnAssetsTTM`, `returnOnInvestedCapitalTTM` and
