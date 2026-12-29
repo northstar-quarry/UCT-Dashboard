@@ -17,7 +17,7 @@ import { scriptReadRefusal } from '../../engine/jsLane/scriptReads.js'
 import { UNKNOWN_DATA_GUARD, unknownDataReads, unknownDataSentence } from '../../engine/scriptDataNames.js'
 import { DEEPVUE_READS, DEEPVUE_SYMBOL_PATTERN, DEEPVUE_SYMBOL_MAX, DEEPVUE_SYMBOL_HINT, uctReadOf } from '../../engine/jsLane/deepvueReads.js'
 import { plotsFromScriptMeta } from '../../engine/jsLane/scriptDrawings.js'
-import { usesShapeError } from '../../engine/jsLane/scriptUses.js'
+import { usesShapeError, withCopyReads } from '../../engine/jsLane/scriptUses.js'
 import { resolveUses, USES_GUARD } from './usedIndicators.js'
 import { homePartOf, panePartsOf, partDefinition } from '../../engine/paneParts.js'
 
@@ -150,15 +150,19 @@ export function definitionFromScript({ source, data = [], name = '', reply = '' 
   // declaration (never a regex of the source): stored so the chart knows what to fetch before any run
   // (`engine/jsLane/scriptReads.js`). Absent when it declares none, so a document without them is byte-identical.
   const listed = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x) : [])
-  const symbols = listed(meta && meta.symbols)
-  const timeframes = listed(meta && meta.timeframes)
   // ⭐⭐ (2026-12-29) the saved indicators it uses, each the pinned copy the check resolved (`checkJs`, `usedIndicators.js`):
   // stored beside the source so every run computes the copy, never the source as it is later. Absent when it uses none.
   const uses = meta && Array.isArray(meta.usesResolved) && meta.usesResolved.length && !usesShapeError(meta.usesResolved)
     ? meta.usesResolved : []
+  // ⭐⭐ (2026-12-29) ...AND WHAT A SAVED PROGRAM IT USES READS IS LISTED HERE TOO (`scriptUses.js::withCopyReads`): the
+  // chart fetches, and every server lane loads, what the document it draws lists, so a copy's reads are this
+  // document's reads. The program's own text may declare fewer than its document lists (the run checks the other way).
+  const symbols = withCopyReads(listed(meta && meta.symbols), uses, 'symbols')
+  const timeframes = withCopyReads(listed(meta && meta.timeframes), uses, 'timeframes')
+  const dataReads = withCopyReads(Array.isArray(data) ? data : [], uses, 'data')
   return {
     schemaVersion: 1, id, version: 1,
-    compute: { kind: 'script', fn: `script:${id}`, rev: 1, source, data: Array.isArray(data) ? data : [],
+    compute: { kind: 'script', fn: `script:${id}`, rev: 1, source, data: uses.length ? dataReads : (Array.isArray(data) ? data : []),
       ...(symbols.length ? { symbols } : {}), ...(timeframes.length ? { timeframes } : {}), ...(uses.length ? { uses } : {}) },
     meta: { name: title, shortName: chipName(title), category: 'Custom', description: String(reply || '').slice(0, 400),
       tags: ['custom', 'javascript'] },

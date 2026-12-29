@@ -140,9 +140,15 @@ export function savedGroup(indicators) {
   const list = (Array.isArray(indicators) ? indicators : []).filter((x) => x && typeof x.name === 'string' && x.name)
   const rows = list.map((x) => {
     const read = `bar.use(${jsString(x.name)})`
+    // (2026-12-29) which output a bare name reads, and how another one is asked (the server's own list of them)
+    const others = (Array.isArray(x.outputs) ? x.outputs : []).filter((k) => typeof k === 'string' && k && k !== x.output)
+    const main = typeof x.output === 'string' && x.output && others.length ? `Its ${x.output} output` : 'Its main output'
+    const more = others.length
+      ? ` Another output (${others.join(', ')}) is read by name: uses: { mine: { indicator: ${jsString(x.name)}, output: ${jsString(others[0])} } }, then bar.use('mine').`
+      : ''
     return Object.freeze(x.usable
       ? { id: String(x.def_id), name: x.name, label: read, insert: read, use: x.name, detail: `version ${x.version}`,
-          note: 'Its main output on each bar, as the indicator is when you press Apply.', words: `${x.name} saved indicator my own formula` }
+          note: `${main} on each bar, as the indicator is when you press Apply.${more}`, words: `${x.name} saved indicator my own formula program` }
       : { id: String(x.def_id), name: x.name, label: x.name, insert: '', disabled: true, detail: '',
           note: String(x.why || 'It cannot be used inside a program.'), words: `${x.name} saved indicator my own` })
   })
@@ -151,7 +157,7 @@ export function savedGroup(indicators) {
     key: SAVED_GROUP, title: 'Your saved indicators', rows,
     about: usable
       ? 'Read one with bar.use(name); pressing one also lists it in uses: [ ]. The program keeps a copy of it as it is when you press Apply.'
-      : 'A program can read a formula indicator you have saved, with bar.use(name). You have none it can use yet.',
+      : 'A program can read an indicator you have saved (a formula or a JavaScript one), with bar.use(name). You have none it can use yet.',
   }
 }
 

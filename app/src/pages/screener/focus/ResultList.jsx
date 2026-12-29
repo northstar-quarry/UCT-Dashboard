@@ -81,7 +81,8 @@ const ResultList = forwardRef(function ResultList(
   const groupCounts = useMemo(() => { const m = {}; (labels || []).forEach(l => { m[l] = (m[l] || 0) + 1 }); return m }, [labels])
   const headAt = i => {
     if (!labels || (i > 0 && labels[i] === labels[i - 1])) return null
-    const g = byGroup ? headOf(rows[i], byGroup).group : null, said = byGroup ? g?.said : groupCounts[labels[i]]
+    const g = byGroup ? headOf(rows[i], byGroup).group : null, day = board?.groupDay
+    const said = byGroup ? g && `${g.said}${day ? ` ${day}` : ''}` : groupCounts[labels[i]]
     return (
       <div key={`g-${i}`} className={boardStyles.groupHead} role="presentation">
         <span className={boardStyles.groupName}>{labels[i]}</span>{g && <span className={g.chg > 0 ? styles.up : g.chg < 0 ? styles.down : styles.flat}>{fmtChg(g.chg)}</span>}{said && <span className={boardStyles.groupN}>{said}</span>}

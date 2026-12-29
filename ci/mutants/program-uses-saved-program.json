@@ -1,0 +1,231 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) A program uses a saved PROGRAM, as it uses a saved formula: its copy is the program's text, the settings it was saved with and the one number output read (`definition_uses.copy_for_script`, `program_source`), checked by the store (`check_script_uses`), run by the script lane on the chart (`scriptColumns.js::usesColumns`, `scriptUses.js::definitionOfUse`), by the server's own value function (`alert_user_series._script_data_fns`) and on the page for a look (`jsInspection.js::copyColumns`). And a caller that places a program's UCT data itself (a screen) still gets the saved indicators it uses.",
+  "mutants": [
+    {
+      "id": "PUP-1",
+      "mutant": "a saved program is not named among the indicators a member has",
+      "file": "api/services/definition_uses.py",
+      "from": "        return dr.lane_kind(row.get(\"definition\") or {}) in (\"ast\", \"script\")",
+      "to": "        return dr.lane_kind(row.get(\"definition\") or {}) == \"ast\"",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "a_saved_program_is_used_too_and_named"
+    },
+    {
+      "id": "PUP-2",
+      "mutant": "a program whose symbol or timeframe is a setting is copied (a copy has no settings panel)",
+      "file": "api/services/definition_uses.py",
+      "from": "    if any(isinstance(i, Mapping) and i.get(\"scriptRead\") for i in definition.get(\"inputs\") or []):\n        raise UseRefused(f\"{name} reads a symbol or timeframe setting; {PROGRAM_NEEDS_FIXED_READS}\")",
+      "to": "    if False:\n        raise UseRefused(f\"{name} reads a symbol or timeframe setting; {PROGRAM_NEEDS_FIXED_READS}\")",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "with_a_read_setting_or_no_number"
+    },
+    {
+      "id": "PUP-3",
+      "mutant": "a program that itself uses saved indicators is copied (its own copies are dropped)",
+      "file": "api/services/definition_uses.py",
+      "from": "    if nested or compute.get(SCRIPT_USES_KEY):",
+      "to": "    if False:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "uses_saved_indicators_itself_is_not_copied"
+    },
+    {
+      "id": "PUP-4",
+      "mutant": "a colour, edge or OHLC column counts as a number output",
+      "file": "api/services/definition_uses.py",
+      "from": "        if not isinstance(p, Mapping) or not p.get(\"key\") or \"__\" in str(p[\"key\"]):",
+      "to": "        if not isinstance(p, Mapping) or not p.get(\"key\"):",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "number_outputs_of_a_program"
+    },
+    {
+      "id": "PUP-5",
+      "mutant": "a marker with a glyph counts as a number output",
+      "file": "api/services/definition_uses.py",
+      "from": "        if style in _NUMBER_STYLES or (style == \"markers\" and \"marker\" not in p):",
+      "to": "        if style in _NUMBER_STYLES or style == \"markers\":",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "number_outputs_of_a_program"
+    },
+    {
+      "id": "PUP-6",
+      "mutant": "an output that is not a number, or not there, is copied when asked by name",
+      "file": "api/services/definition_uses.py",
+      "from": "    if output not in numbers:",
+      "to": "    if False:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "asked_by_name_and_only_a_number_one"
+    },
+    {
+      "id": "PUP-7",
+      "mutant": "the copy hash leaves the settings out",
+      "file": "api/services/definition_uses.py",
+      "from": "    parts: list = [output, source, dict(settings or {})]",
+      "to": "    parts: list = [output, source, {}]",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "stores_check_of_a_programs_copy"
+    },
+    {
+      "id": "PUP-8",
+      "mutant": "the copy hash leaves the output out",
+      "file": "api/services/definition_uses.py",
+      "from": "    parts: list = [output, source, dict(settings or {})]",
+      "to": "    parts: list = [\"\", source, dict(settings or {})]",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "stores_check_of_a_programs_copy"
+    },
+    {
+      "id": "PUP-9",
+      "mutant": "the store takes a program copy whose hash is not its text, settings and output",
+      "file": "api/services/definition_uses.py",
+      "from": "            if program_copy_hash(text, u[\"output\"], u[COPY_SETTINGS], reads) != u.get(\"tree_hash\"):",
+      "to": "            if False:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "stores_check_of_a_programs_copy"
+    },
+    {
+      "id": "PUP-10",
+      "mutant": "the store takes a program copy with no program text",
+      "file": "api/services/definition_uses.py",
+      "from": "            if tree is not None or not isinstance(text, str) or not text.strip() \\\n                    or len(text) > script_definitions.MAX_SOURCE_CHARS:",
+      "to": "            if False:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "stores_check_of_a_programs_copy"
+    },
+    {
+      "id": "PUP-11",
+      "mutant": "the state of a program pin is asked of the formula copier only",
+      "file": "api/services/definition_uses.py",
+      "from": "            now_hash = (copy_for_script(src, str(pin.get(\"output\")))[\"tree_hash\"] if of_program",
+      "to": "            now_hash = (copy_for_script(src, str(pin.get(\"output\")))[\"tree_hash\"] if False",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "pin_of_a_saved_program_is_told_and_updated"
+    },
+    {
+      "id": "PUP-12",
+      "mutant": "the copy is taken without the settings the program was saved with",
+      "file": "api/services/definition_uses.py",
+      "from": "    settings = aus.script_inputs_for(definition, None)",
+      "to": "    settings = {}",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "copied_with_its_text_its_settings"
+    },
+    {
+      "id": "PUP-13",
+      "mutant": "a server run hands the copy no settings",
+      "file": "api/services/alert_user_series.py",
+      "from": "for k, v in (held.items() if isinstance(held, Mapping) else ())],",
+      "to": "for k, v in ()],",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "server_run_reads_the_used_programs_own_output"
+    },
+    {
+      "id": "PUP-14",
+      "mutant": "a server run reads one fixed output of the copy",
+      "file": "api/services/alert_user_series.py",
+      "from": "            out_key = str(use.get(\"output\"))",
+      "to": "            out_key = \"scaled\"",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "server_run_reads_the_used_programs_own_output"
+    },
+    {
+      "id": "PUP-15",
+      "mutant": "a caller that places the data itself gets no saved indicator the program uses (a screen reads it empty)",
+      "file": "api/services/alert_user_series.py",
+      "from": "                            else {**data, **_script_data_supply(_used_only(own), rows, tf, sym)}, ticker=ticker or sym)",
+      "to": "                            else data, ticker=ticker or sym)",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "places_the_data_itself"
+    },
+    {
+      "id": "PUP-16",
+      "mutant": "the list does not say which outputs can be asked by name",
+      "file": "api/services/definition_uses.py",
+      "from": "            entry[\"outputs\"] = outputs_for_script(row)",
+      "to": "            entry[\"outputs\"] = []",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "the_list_says_which_saved_indicators"
+    },
+    {
+      "id": "PUP-17",
+      "mutant": "a program copy is not one of a document's copies in the browser",
+      "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
+      "from": "    && (isTree(u.tree) || isProgramCopy(u))).slice(0, MAX_USES)",
+      "to": "    && isTree(u.tree)).slice(0, MAX_USES)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "its copy is held by its text and settings"
+    },
+    {
+      "id": "PUP-18",
+      "mutant": "two outputs of one program share a remembered run (the second waits for good)",
+      "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
+      "from": "id: `__script-use:${def && def.id}:${use.alias}:${columnOfUse(use)}`, version: 1,",
+      "to": "id: `__script-use:${def && def.id}:${use.alias}`, version: 1,",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "the chart runs the copy and the program reads its output"
+    },
+    {
+      "id": "PUP-19",
+      "mutant": "the chart runs a program copy at the source text's defaults, not the settings it was saved with",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "      cols = computeFor(definitionOfUse(def, use), bars, settingsOfUse(use),",
+      "to": "      cols = computeFor(definitionOfUse(def, use), bars, {},",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "the chart runs the copy and the program reads its output"
+    },
+    {
+      "id": "PUP-20",
+      "mutant": "a program copy loses the chart pane it is run for (two charts take each other's turn)",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "        program ? { ...(ctx || {}) } : { ...(ctx || {}), hostPane: undefined }) || {}",
+      "to": "        { ...(ctx || {}), hostPane: undefined }) || {}",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "the copy is run on the chart pane it is drawn for"
+    },
+    {
+      "id": "PUP-21",
+      "mutant": "a copy's last picture, marked stale, is handed to the run as its number",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "    if (rows.length || !c || isHostLanePending(cols)) return { pending: true }\n    if (c.length !== bars.length) return { refused: { guard: 'script:runtime', message: `This indicator uses ${who}",
+      "to": "    if (rows.length || !c) return { pending: true }\n    if (c.length !== bars.length) return { refused: { guard: 'script:runtime', message: `This indicator uses ${who}",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "a copy still running holds the run"
+    },
+    {
+      "id": "PUP-22",
+      "mutant": "a program copy that stops is waited for instead of said",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "    const err = columnErrors(cols)[key]\n    if (err) return { refused: { guard: err.guard || 'script:runtime', message: `This indicator uses ${who}:",
+      "to": "    const err = columnErrors(cols).v\n    if (err) return { refused: { guard: err.guard || 'script:runtime', message: `This indicator uses ${who}:",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "a copy that stops, or no longer returns the output"
+    },
+    {
+      "id": "PUP-23",
+      "mutant": "the schema takes a program copy with no settings",
+      "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
+      "from": "      if (!isPlain(u.settings)) return `${u.alias} carries no settings a copy can hold`",
+      "to": "      if (false) return `${u.alias} carries no settings a copy can hold`",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "its copy is held by its text and settings"
+    },
+    {
+      "id": "PUP-24",
+      "mutant": "a look waits on the chart for a program it uses (reads it empty)",
+      "file": "app/src/components/chart/builder/inspect/jsInspection.js",
+      "from": "(d, b, i, c) => (isCopyOfProgram(d)\n",
+      "to": "(d, b, i, c) => (false\n",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/jsInspection.supply.test.js --maxWorkers=2",
+      "expectRed": "a saved program it uses is run here"
+    },
+    {
+      "id": "PUP-25",
+      "mutant": "the output a bare name reads is listed again as \"another output\"",
+      "file": "app/src/components/chart/builder/editor/jsReference.js",
+      "from": ".filter((k) => typeof k === 'string' && k && k !== x.output)",
+      "to": ".filter((k) => typeof k === 'string' && k)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsReference.test.js --maxWorkers=2",
+      "expectRed": "one with several outputs says which a bare name reads"
+    }
+  ]
+}

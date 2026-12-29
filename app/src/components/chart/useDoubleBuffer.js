@@ -46,7 +46,7 @@ import { recordPaint, viewNeed } from './paintLog'
 import { setFlipProbe, flipAwaited, noteFlipReport, setFlipSwap, setFlipFreshen } from './flipReady'
 import { pressFreshenOn } from './pressSwitch'
 import { samePictureRefusal } from './samePicture'
-import { swapLayerDom } from './boardLayer'
+import { swapLayerDom, LAYER_REST_ATTR } from './boardLayer'
 import { heldRows, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
@@ -718,7 +718,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         const report = m.out.report
         let carry = false
         try { const a = els[f].ownerDocument.activeElement; carry = !!(a && els[f].contains(a)) } catch { carry = false }
-        swapLayerDom(els[f], els[h])
+        const rested = swapLayerDom(els[f], els[h])
         handles[f].flip('hidden')
         const shows = m.out.d.short ? false : (m.out.d.tail ? 'tail' : true)
         if (shows) handles[h].showsCurrent = shows
@@ -737,7 +737,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         const tm = timesRef.current
         noteDecision(m.out.d, s, { ...clocks(tm, h, now), press: 'sym', view: null, pend: hasPendingCurrent(handles[h]), swap: true, fresh: freshenedNow(s) })
         tm.press = now
-        recordPaint(s, report?.tf, report?.bars?.length || 1, 'flip', member)
+        recordPaint(s, report?.tf, report?.bars?.length || 1, 'flip', member, false, rested)
         _swapStats.applied += 1
         if (carry) {
           queueMicrotask(() => {
@@ -867,7 +867,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     noteDecision(p.d, p.press === 'tf' ? `${p.sym}@${p.tf ?? '?'}` : p.sym,
       { sinceSet: p.sinceSet, sinceReport: p.sinceReport, sinceAsk: p.sinceAsk, sinceSched: p.sinceSched, sincePress: p.sincePress, press: p.press, view: p.view, pend: !!p.pend, fresh: !!p.fresh })
     if (!p.d.flip) return
-    recordPaint(p.sym, p.tf, p.bars, 'flip', member)
+    // (2026-12-29) was the layer this flip shows at rest? Read here: useLayerRest's own effect, later in this commit, takes
+    // the mark off it
+    let rested = false
+    try { rested = !!layerEls?.()?.[f]?.hasAttribute(LAYER_REST_ATTR) } catch { /* a measurement only */ }
+    recordPaint(p.sym, p.tf, p.bars, 'flip', member, false, rested)
     // ⚡ (2026-12-01, the 9-chart board's arrow press: `focus()` was 17 ms of every flip's key task, native, FORCED style and
     // layout of the whole board in the middle of the commit, which the commit's later layout effects then dirtied again for
     // the frame) THE FOCUS IS DECIDED HERE AND MOVED AFTER THE COMMIT, in a microtask of the same task: every DOM write of
