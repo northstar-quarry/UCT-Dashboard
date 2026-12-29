@@ -11,7 +11,8 @@ const KEYS = ['chart_settings', 'charts_workspace_layout', 'charts_default_chart
 export default function AccountHours() {
   const { prefs, loading, provisional, readFailed } = usePreferences(true, { keys: KEYS })
   // (until the preferences are really read the defaults stand in, and theirs is ON: not the account's word)
-  const on = !loading && !provisional && !readFailed && resolveShowExtended(resolveOwnChartMergedSettings(prefs))
-  useEffect(() => { setAccountHours(on) }, [on])
+  const known = !loading && !provisional && !readFailed
+  const on = known && resolveShowExtended(resolveOwnChartMergedSettings(prefs))
+  useEffect(() => { setAccountHours(on, known) }, [on, known])
   return null
 }
