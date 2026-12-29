@@ -46,7 +46,7 @@ export function foldAnchor(arrivedMs) {
   return Math.floor(arrivedMs / 60000) * 60 + 60 + FOLD_SKEW_MARGIN_S
 }
 
-/** How long a chart's later candles may wait for its own answer (`_answerFirst`); past it they land as they come. */
+/** How long the later candles of a chart ON SCREEN may wait for its own answer (`_answerFirst`); past it they land as they come. */
 export const ANSWER_FIRST_MS = 1000
 
 /** A live source is QUIET once its newest trade is this far behind (by trade time) — the
@@ -244,7 +244,7 @@ export function createLiveFeed({
   onReconnect = null, onReanchor = null, onAnswered = null, now = () => Date.now(), stampNow = now, pushEnabled = realtimeBarsEnabled,
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h),
 } = {}) {
-  const attached = new Map()   // key → { refs, off: Function[], fold?, later? }
+  const attached = new Map()   // key → { refs, off: Function[], fold?, later?, onScreen? }
   // ⭐ A ROW AHEAD OF THE MEMBER (2026-11-25): its PUSH frames only, as an `ahead` pair (lib/barsStreamManager), so its copy
   // is as current as the chart on screen when the member reaches it (prefetch.createNeighborHold `live`). No tick fallback:
   // the trade feed and the price stream are the chart's, and a row ahead is not on screen. Beside a chart's full attach of
@@ -279,12 +279,13 @@ export function createLiveFeed({
    * answer holds a newer price). A frame of a candle the copy HAS lands at once: a current copy moves with the first frame.
    * A D/W/M bar folds every minute into its base, so all of its minutes wait for the answer's base.
    * Not for a key this feed kept current until now: a row ahead (`pushOnly`) whose stream delivers, the same chart changing its
-   * session (`answerDue` is the store's word that a request goes out now). An error is an answer too, and ANSWER_FIRST_MS
-   * after the subscribe the wait is over whatever the network does: then everything lands as it comes, as it always did.
+   * session (`answerDue` is the store's word that a request is on its way). An error is an answer too, and a chart on screen
+   * (`want`) waits ANSWER_FIRST_MS at most, whatever the network does: then everything lands as it comes, as it always did. A
+   * hidden one nobody looks at waits for its answer, so it is whole when it is shown.
    */
   function _answerFirst(key, session, a) {
     if (pushOnly.has(key) && isStreamLive(key, session)) return
-    const kept = a.later = []
+    const kept = a.later = []   // [{ t, final, land }], oldest first
     let timer = null, un = null
     const end = () => {
       if (timer != null) clearTimer(timer)
@@ -296,11 +297,16 @@ export function createLiveFeed({
       if (a.later !== kept) return
       a.later = null
       end()
-      for (const land of kept) land()
+      for (const f of kept) f.land()
     }
     un = onAnswered(key, open)
-    timer = setTimer(open, ANSWER_FIRST_MS)
+    a.onScreen = () => { if (a.later === kept && timer == null) timer = setTimer(open, ANSWER_FIRST_MS) }
     a.off.push(() => { a.later = null; end() })
+  }
+  /** Keep a frame for later. The next frame of a candle that is still forming holds all of the one before it. */
+  function _keep(later, f) {
+    const n = later.length - 1
+    if (n >= 0 && later[n].t === f.t && !later[n].final) later[n] = f; else later.push(f)
   }
 
   /** Is bucket `t` (unix s) later than the newest candle `key` has from the server (a tick's own candle is not one)? */
@@ -357,7 +363,7 @@ export function createLiveFeed({
     const off = []
     const a = { refs: 0, off, fold: null, arb: null, live: { massive: null, trade: null }, since: stampNow(), later: null }
     if (!p || p.window) return a   // a replay slice has no live edge
-    if (answerDue && typeof onAnswered === 'function') _answerFirst(key, session, a)
+    if (answerDue && typeof onAnswered === 'function' && liveSoonOn()) _answerFirst(key, session, a)   // (off: exactly as before)
     const sTf = streamTf(p)
     const sSess = streamSession(p, session)
 
@@ -393,7 +399,7 @@ export function createLiveFeed({
             const frame = foldMinute(a.fold, { t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }, p.tf, data.rev)
             if (frame) registry.dispatch(key, { type: ACTION.PUSH_BAR, key, event: { sym: p.sym, ...frame } })
           }
-          if (a.later && (isDateTf(p.tf) || _isLater(key, t))) a.later.push(land)   // (`_answerFirst`)
+          if (a.later && (isDateTf(p.tf) || _isLater(key, t))) _keep(a.later, { t, final: data?.final === true || b?.final === true, land })
           else land()
         },
         onReconnect: (lastBarT, lost) => { try { onReconnect?.(key, lastBarT, lost) } catch { /* never break the pool */ } },
@@ -492,6 +498,7 @@ export function createLiveFeed({
     /** (2026-12-29) A chart ON SCREEN draws `key` from now on (subscribed shown, or its hidden layer was just shown): if no
      *  stream connection carries it yet, it goes before the hidden charts' (lib/barsStreamManager `want`). */
     want(key, session) {
+      attached.get(key)?.onScreen?.()   // (its later candles wait ANSWER_FIRST_MS from here at most: `_answerFirst`)
       const p = parseKey(key)
       if (!p || p.window || !pushEnabled() || !liveSoonOn()) return
       try { stream.want?.(p.sym, streamTf(p), streamSession(p, session)) } catch { /* the regroup carries it */ }

@@ -254,6 +254,7 @@ export function createBarStore(o = {}) {
     try { a.live.off?.() } catch { /* ignore */ }
     const due = network.answered?.(key) === false   // (its first answer is still on its way: liveFeed `_answerFirst`)
     a.live = { off: live.attach(key, { session: want, ...(due ? { answerDue: true } : {}) }), session: want }
+    if (due && a.shown > 0) live.want?.(key, want)
   }
 
   const api = {

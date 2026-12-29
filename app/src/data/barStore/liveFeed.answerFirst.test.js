@@ -10,12 +10,14 @@
 //   A2  a copy of the running candle moves with the FIRST live frame, before its answer: nothing waits that need not
 //   A3  (red first) the same, over random times, timeframes, sessions, answer and connect times
 //   B1  a row ahead the stream already keeps current waits for nothing
-//   B2  no answer: over after ANSWER_FIRST_MS, as it always was; B3 a failed one: at once
+//   B2  no answer: a chart on screen waits ANSWER_FIRST_MS at most, as it always was; B3 a failed one: not at all
 //   B4  the chart leaves while its frames wait: none lands
 //   B5  (red first) a tick of a later candle waits too; one of the copy's own candle does not
 //   B6  (red first) a daily bar folds the minutes into the answer's bar, never into the older copy's
 //   B7  (red first) a second chart that changes the key's session before the answer changes nothing; after it, no wait
 //   B8  (red first) a candle only the price ticks opened is not one the copy has: a live frame of it waits
+//   B9  (red first) a hidden chart waits for its answer however long it takes; shown before it, ANSWER_FIRST_MS from then
+//   B10 the switch off (liveSoonSwitch): nothing waits, exactly as before this change
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -26,7 +28,7 @@ import { inExtendedSession } from './extendedSession'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
 import { ANSWER_FIRST_MS } from './liveFeed'
-import { __resetLiveSoonForTests } from './liveSoonSwitch'
+import { LIVE_SOON_KEY, __resetLiveSoonForTests } from './liveSoonSwitch'
 import * as pool from '../../lib/barsStreamManager'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
@@ -138,7 +140,7 @@ beforeEach(() => {
   vi.stubGlobal('requestAnimationFrame', (cb) => setTimeout(() => cb(0), 16)); vi.stubGlobal('cancelAnimationFrame', (id) => clearTimeout(id))
   pool._resetForTests()
 })
-afterEach(() => { pool._resetForTests(); vi.unstubAllGlobals(); vi.useRealTimers(); localStorage.removeItem('barspack.version') })
+afterEach(() => { pool._resetForTests(); vi.unstubAllGlobals(); vi.useRealTimers(); localStorage.removeItem('barspack.version'); localStorage.removeItem(LIVE_SOON_KEY); __resetLiveSoonForTests() })
 
 /** `sym` was read at `visited`; at `now` a hidden chart takes it again on a busy pool (its last letter was typed), the answer
  *  takes `tail` ms. `look(ms)` is called every 10 ms until the answer, and `at(ms)` runs on. */
@@ -177,7 +179,7 @@ describe('A a chart taken again: its answer first, then its later candles', () =
     ['60m in extended hours, three hours before', { tf: '60', visited: at(14, 5, 30), now: at(17, 6, 20), extended: true }],
   ]
   for (const [name, o] of CASES) {
-    for (const tail of [90, 420, 900]) {
+    for (const tail of [90, 420, 1700]) {
       it(`A1 ${name}; the answer takes ${tail} ms`, async () => {
         const seen = []
         const g = await takenAgain({ ...o, tail, look: (w, key, sym, ms) => {
@@ -223,7 +225,7 @@ describe('A a chart taken again: its answer first, then its later candles', () =
       const tf = pick(['1', '1', '5', '5', '15', '30', '60'])
       const now = at(extended ? 10 + Math.floor(rnd() * 9) : 10 + Math.floor(rnd() * 5), Math.floor(rnd() * 60), Math.floor(rnd() * 60))
       const visited = Math.max(at(9, 36), now - pick([20, 70, 200, 900, 2700, 9000]) * 1000)
-      const o = { tf, extended, now, visited, tail: 40 + Math.floor(rnd() * 90) * 10, rtt: 40 + Math.floor(rnd() * 200) }
+      const o = { tf, extended, now, visited, tail: 40 + Math.floor(rnd() * 200) * 10, rtt: 40 + Math.floor(rnd() * 200) }
       const tell = (f, more) => bad.push(JSON.stringify({ i, ...o, now: hhmm(now / 1000), visited: hhmm(visited / 1000), ...more, ...f }))
       const g = await takenAgain({ ...o, look: (w, key, sym, ms) => {
         const f = faults(w, key, tf)
@@ -284,6 +286,19 @@ describe('B what waits, and until when', () => {
     expect(w.last()).toEqual({ t: CUR, c: 10.17 })
     w.send(CUR, { ...forming(), c: 10.18 })
     expect(w.last()).toEqual({ t: CUR, c: 10.18 })
+    w.store.dispose?.()
+  })
+
+  it('B9 (red first) a hidden chart waits for its answer however long it takes; shown before it, ANSWER_FIRST_MS from then', async () => {
+    const w = await copy()
+    const off = w.store.subscribe(w.key, () => {}, { hidden: true })
+    for (let i = 0; i < 40; i++) { w.send(CUR, { ...forming(), c: 10.1 + i / 1000 }); await tick(100) }   // 4 s of frames
+    expect(w.last().t).toBe(CUR - 60)
+    off.setHidden(false)
+    await tick(ANSWER_FIRST_MS - 1)
+    expect(w.last().t).toBe(CUR - 60)
+    await tick(1)
+    expect(w.last()).toEqual({ t: CUR, c: 10.139 })
     w.store.dispose?.()
   })
 
@@ -357,6 +372,24 @@ describe('B what waits, and until when', () => {
     x.send(CUR + 60, { ...forming(), c: 10.19 })
     expect(x.last()).toEqual({ t: CUR + 60, c: 10.19 })
     x.store.dispose?.()
+
+    const y = await copy()                                     // one chart that changes it: still ANSWER_FIRST_MS at most
+    const off = y.store.subscribe(y.key, () => {}, { session: 'rth' })
+    off.retune({ session: 'eth' })
+    y.send(CUR, { ...forming(), c: 10.17 })
+    expect(y.last().t).toBe(CUR - 60)
+    await tick(ANSWER_FIRST_MS)
+    expect(y.last()).toEqual({ t: CUR, c: 10.17 })
+    y.store.dispose?.()
+  })
+
+  it('B10 the switch off: nothing waits, exactly as before this change', async () => {
+    localStorage.setItem(LIVE_SOON_KEY, '0'); __resetLiveSoonForTests()
+    const w = await copy()
+    w.store.subscribe(w.key, () => {})
+    w.send(CUR, { ...forming(), c: 10.17 })
+    expect(w.last()).toEqual({ t: CUR, c: 10.17 })
+    w.store.dispose?.()
   })
 
   it('B8 (red first) a candle only the price ticks opened is not one the copy has from the server: its live frame waits', async () => {
