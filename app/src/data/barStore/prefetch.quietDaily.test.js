@@ -123,7 +123,7 @@ describe('the quiet daily chart', () => {
 
   it('QD5 the record, with the switch off, and the server’s answer against it', async () => {
     for (const [last, wrong] of [[9, false], [10, true]]) {
-      memClear(); fakeDb._clear()
+      memClear(); fakeDb._clear(); vi.setSystemTime(NOW)
       const w = boot({ says: { price: 'left-out', pack: 'lacks' } })
       const key = await w.land(copy(days(9)))
       const sub = vi.spyOn(w.store.registry, 'subscribe')

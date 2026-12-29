@@ -463,7 +463,7 @@ export function getSnapshot() {
 
 /** (2026-12-29) When the last poll's answer came WITHOUT a row for `sym`, though it was asked (epoch ms, the server's clock); null when
  *  it had one or was not asked. In session the route leaves out a ticker whose day at the vendor is still zero, and one it could not
- *  read: the row this store keeps says neither (data/barStore/quietDaily.js). A failed request is no answer: the one before stands. */
+ *  read: the row this store keeps says neither (data/barStore/quietDaily.js). A failed request says nothing. */
 export function leftOutAt(sym) {
   for (const p of _answered) if (p.tickers.includes(sym)) return p.body[sym] ? null : p.at
   return null

@@ -79,6 +79,7 @@ describe('the switch records whether the device painted it', () => {
     switchTo('5')
     expect(window.__uctDeviceDiag.log().at(-1).quiet).toBe(null)
     expect(quietSeen).not.toHaveBeenCalled()
+    localStorage.removeItem(DIAG_KEY)
     await load({ tester: false })
     switchTo('D')
     expect(quietSeen, "a member's page asked for the record").not.toHaveBeenCalled()

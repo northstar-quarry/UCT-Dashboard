@@ -1,12 +1,15 @@
 // THE DEVICE'S WORD THAT THE SERVER HOLDS NO ROW OF TODAY REACHES THE BAR STORE (2026-12-29; live.js `noDayRow`, read by
 // barStore/quietDaily.js). Before, it stopped at the W / M join (resample.periodKnown).
 //   N1 a D copy with the word: the hit carries it; without: null
-//   N2 a W / M derived from that D copy (a ticker the build names), and one joined to its pack: the hit carries it
+//   N2 a W / M derived from that D copy (a ticker the build names), one joined to its pack, one laid over it: the word is carried
 //   N3 a W / M whose D copy holds today: null
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { createDeviceSource } from './source'
 import { composeServed } from './resample'
 import { setDeviceWmNamed } from './tfs'
+// (W / M from their own packs OFF at load, as source.wmNamed.test.js: else no ticker is derived from its D copy alone)
+vi.hoisted(() => { vi.stubGlobal('localStorage', { getItem: (k) => (k === 'uct.deviceWM' ? '0' : null), setItem() {}, removeItem() {} }) })
+vi.unstubAllGlobals()
 
 const NOW = Date.UTC(2026, 11, 9, 17, 0)               // Wed 2026-12-09 12:00 ET
 const u = (iso) => Date.parse(`${iso}T00:00:00Z`) / 1000
@@ -39,5 +42,8 @@ describe('noDayRow on the device hit', () => {
     expect(composeServed(pack, cols(long, { noDayRow: '2026-12-09' }), 'W', NOW)).toMatchObject({ why: 'ok', cols: { noDayRow: '2026-12-09' } })
     const other = composeServed(pack, cols([...long, '2026-12-09'], { forming: 'D' }), 'W', NOW)
     expect([other.why, 'noDayRow' in other.cols]).toEqual(['ok', false])
+    // (an exceptions pack: the D copy's own weeks with the pack's bars laid over them)
+    const exc = cols(['2026-12-04'], { whole: false, pack: true, asof: '2026-12-08', seriesFrom: 7 })
+    expect(composeServed(exc, cols(long, { noDayRow: '2026-12-09' }), 'W', NOW)).toMatchObject({ why: 'ok', cols: { noDayRow: '2026-12-09', historyRev: 7 } })
   })
 })

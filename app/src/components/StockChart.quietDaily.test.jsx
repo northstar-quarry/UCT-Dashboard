@@ -243,13 +243,15 @@ describe('the daily chart of a quiet ticker, from the device', () => {
   it('C4 the proof grows old while the answer is out: the chart keeps what it shows', async () => {
     const first = await press({ mode: 'two', answer: SAME() })
     expect(first).toBeTruthy()
+    const id = seriesLog.calls.find((c) => c.op === 'setData' && Array.isArray(c.data) && c.data.some((x) => x?.open !== undefined)).id
+    const from = seriesLog.calls.length
     clock.retarget('2026-09-22T18:04:00Z')
     world.packDate = ''
     await act(async () => { world.prices = { [world.sym]: markedRow() }; for (const cb of [...world.subs]) cb() })
     await wait(300)
     expect(candlesFrom('2026-09-21').length, 'the chart was blanked').toBe(1)
-    const cleared = seriesLog.calls.filter((c) => c.op === 'setData' && Array.isArray(c.data) && c.data.length === 0)
-    expect(cleared, 'a series was emptied').toEqual([])
+    const cleared = seriesLog.calls.slice(from).filter((c) => c.id === id && c.op === 'setData' && Array.isArray(c.data) && !c.data.some((x) => x?.open !== undefined))
+    expect(cleared, 'the candles were taken away').toEqual([])
   }, 30000)
 
   it('C5 a marked price row alone is no second witness', async () => {
