@@ -50,6 +50,25 @@ def test_a_screen_comes_back_whole_and_runnable():
     assert p["columns"] == ["short_ratio", "base_render"]          # the symbol is always there; a list field shows in words
 
 
+BY_RS = [{"key": "rs_rank", "weight": 1, "lower_is_better": False}]
+
+
+def test_the_best_few_in_an_order_of_their_own():
+    """The ranking picks them and the order only says how they stand. The field they were picked by is no order of its own."""
+    p = plan({"name": "Top 20", "sort_key": "chg_pct_1d", "rank": BY_RS, "top_n": 20})
+    assert p["spec"]["sort"] == {"key": "chg_pct_1d", "dir": "desc", "in_rank": True} and p["spec"]["rank"]["top_n"] == 20
+    assert "in_rank" not in plan({"name": "Top 20", "sort_key": "rs_rank", "rank": BY_RS, "top_n": 20})["spec"]["sort"]
+    assert "in_rank" not in plan({"name": "By change", "criteria": "rs_rank >= 80", "sort_key": "chg_pct_1d"})["spec"]["sort"]
+
+
+def test_a_change_to_the_open_best_few_keeps_the_order_a_member_gave_them():
+    rank = {"criteria": [{"key": "rs_rank", "weight": 1, "ascending": False}], "top_n": 50}
+    now = {"from_open": True, "criteria": 'sector in ["Technology"]', "rank": BY_RS, "top_n": 50}
+    for was, kept in (({"key": "chg_pct_1d", "dir": "asc", "in_rank": True}, True), ({"key": "chg_pct_1d", "dir": "asc"}, False)):   # the second: left over from the list before
+        p = plan(now, screen={"name": "UCT 50", "filters": [], "logic": None, "rank": rank, "sort": was, "columns": None})
+        assert p["spec"]["sort"] == (was if kept else None) and p["spec"]["rank"] == rank
+
+
 def test_a_plan_the_engine_would_refuse_gets_one_repair_that_names_every_problem():
     c = replies({"criteria": 'sector in ["Tecnology"]', "columns": ["short_intrest"], "sort_key": "nope"}, {"criteria": 'sector in ["Technology"]'})
     nc.create("tech", caller=c)

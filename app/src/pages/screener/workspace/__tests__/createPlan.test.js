@@ -123,6 +123,13 @@ describe('a plan about screens by name', () => {
     const BEST = { id: 'uct50', name: 'UCT 50', kind: 'starter', spec: { filters: [{ key: 'price', op: 'gte', min: 5 }], logic: null, sort: null, rank: RANK } }
     const TECH = { key: 'sector', op: 'in', values: ['Technology'] }
     const add = (spec, over) => onNamed(said({ screens: ['UCT 50'], spec: { filters: [], logic: null, sort: null, rank: null, ...spec }, ...over }), () => BEST)
+    test('"UCT 50 by market cap" is those fifty in that order', () => {
+      const p = add({ sort: { key: 'market_cap', dir: 'desc' } })
+      expect(planSpec(p)).toEqual({ filters: BEST.spec.filters, rank: RANK, sort: { key: 'market_cap', dir: 'desc', in_rank: true } })
+      expect(planParts(p, meta).map(x => x.text)).toEqual([expect.stringMatching(/^price/i), 'The top 50 by RS Rank', expect.stringMatching(/^Ordered by market cap, highest first$/i)])
+      expect(planSpec(p, new Set(['sort']))).toEqual({ filters: BEST.spec.filters, rank: RANK })
+      expect(planSpec(p, new Set(['rank']))).toEqual({ filters: BEST.spec.filters, sort: { key: 'market_cap', dir: 'desc' } }) // every stock, in that order
+    })
     test('"UCT 50, but only tech" is the technology stocks of those fifty', () => {
       const p = add({ filters: [TECH, { key: 'price', op: 'lte', max: 20 }] })
       expect(planSpec(p)).toEqual({ filters: BEST.spec.filters, rank: RANK }) // picked as it always is

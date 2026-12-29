@@ -239,6 +239,14 @@ def test_in_the_order_of_the_groups_each_stays_together_from_its_strongest_stock
     assert order("Oil", "Mixed", "Hardware", key="group_place_1d", dir="asc") == "OC OB OA MB HC MA HA HB MC", "the stocks of no rising group are one lot"
 
 
+def test_a_ranked_list_stands_under_its_groups_too():
+    """UCT 50 sorted by its group: the five best first, then those five by group. Two groups that move the same do not mix."""
+    sdb.upsert_rows([_row("TA", 5.0, "Twin"), _row("TB", 4.0, "Twin"), _row("TC", 9.0, "Twin")])
+    its_group.forget()
+    spec = {"filters": [{"key": "group_name", "op": "in", "values": ["Oil", "Twin"]}], "columns": ["price"], "rank": {"criteria": [{"key": "chg_pct_1d", "weight": 1}], "top_n": 5}}
+    assert [r["ticker"] for r in query.run_scan({**spec, "sort": {"key": "group_chg_1d", "dir": "desc", "in_rank": True}})["rows"]] == ["OC", "OB", "OA", "TC", "TA"]
+
+
 def test_it_can_sort_and_a_stock_without_a_group_comes_last_either_way():
     for way in ("asc", "desc"):
         got = [r["vs_group_1d"] for r in query.run_scan({"filters": [], "columns": ["price"], "sort": {"key": "vs_group_1d", "dir": way}, "page_size": 500})["rows"]]

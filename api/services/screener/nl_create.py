@@ -634,7 +634,9 @@ def check(raw: dict, *, screen: dict | None, widgets: list[dict], screens: list[
         sort = {"key": text("sort_key"), "dir": "asc" if raw.get("sort_dir") == "asc" else "desc"}
         if sort["key"] not in snapshot_db.COLUMNS:
             problems.append(f"'{sort['key']}' cannot be sorted by{_near(sort['key'], list(filters.FILTERS))}")
-    elif from_open and not rank:
+        elif rank and sort["key"] not in [c["key"] for c in rank["criteria"]]:
+            sort["in_rank"] = True                      # "the top 20 by RS, sorted by today's change": the ranking picks them
+    elif from_open and (not rank or (screen.get("sort") or {}).get("in_rank")):
         sort = screen.get("sort")
     spec = {"filters": flat, "logic": tree, "sort": sort, "rank": rank}
     has_screen = bool(tree or rank or sort or [f for f in flat if f["key"] != "universe"])
