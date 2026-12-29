@@ -20,6 +20,7 @@ import { __resetCountCache } from '../../focus/useLazyCounts'
 import { META, installFetch, net, pin, resetNet, scanBodies } from '../../focus/__tests__/rsHarness'
 import { LEADERS, RS_ROWS } from '../../focus/__tests__/rsScreensFixture'
 import { marketDay } from '../../focus/dates'
+import { fileColumns } from '../../focus/listFile'
 import useMarketNote, { MARKET_READ_KEY } from '../marketNote'
 import { WORKSPACE_PREF, cleanState, freshState } from '../boardModel'
 import { PRESETS } from '../presets'
@@ -126,14 +127,15 @@ describe('the list as a file', () => {
 
 describe('the list in the notebook', () => {
   test('it has the columns of the file that the list has read, and no empty one', async () => {
-    net.meta = { ...META, views: [...META.views, { key: 'wide', columns: ['ticker', 'price', 'chg_pct_12m', 'rs_rank'] }] }
-    const board = JSON.parse(net.prefs[WORKSPACE_PREF])
-    board.boards[0].widgets[0].opts.spec = { ...LEADERS.spec, view: 'wide' } // the table of this view would show a column the lines do not read
+    net.meta = { ...META, views: [...META.views, { key: 'wide', columns: ['ticker', 'price', 'chg_pct_1y', 'rs_rank'] }] }
+    const board = JSON.parse(net.prefs[WORKSPACE_PREF]), spec = { ...LEADERS.spec, view: 'wide' }
+    expect(fileColumns(spec, net.meta)).toContain('chg_pct_1y') // in the file, off the table of this view; the lines do not read it
+    board.boards[0].widgets[0].opts.spec = spec
     net.prefs[WORKSPACE_PREF] = JSON.stringify(board)
     open()
     await first()
     const read = scanBodies().at(-1).columns
-    expect(read).not.toContain('chg_pct_12m')
+    expect(read).not.toContain('chg_pct_1y')
     fireEvent.click(within(list()).getByRole('button', { name: 'Save' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: /^Add to Notebook/ }))
     await waitFor(() => expect(sendCaptureToJournal).toHaveBeenCalledTimes(1))
