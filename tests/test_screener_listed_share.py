@@ -99,7 +99,7 @@ def test_a_dollar_company_stays_as_it_is_and_shows_its_reported_diluted_eps():
     assert row["eps_ttm"] == pytest.approx(8.97)                       # not the profit over the newest count, 8.98
     assert row["earnings_yield"] == pytest.approx(100 * 8.97 / 344.0)
     changed = {c for c in row if row[c] != before[c]}
-    assert changed <= {"eps_ttm", "earnings_yield"}                    # to the digit
+    assert changed <= {"eps_ttm", "earnings_yield"} and ls.CARRIER not in row     # the rest to the digit
     fits(row, 344.0)
 
 
@@ -107,13 +107,19 @@ def test_the_companys_market_value_beside_it_changes_nothing_when_the_two_agree(
     assert settled("AAPL", cap=344.0 * 14_700 * 1.04, **APPLE) == settled("AAPL", **APPLE)
 
 
-def test_a_price_that_moved_since_the_row_was_worked_out_moves_the_ratios():
-    row = settled("AAPL", **{**APPLE, "moved": 1.06})
+@pytest.mark.parametrize("moved", [1.06, 1.15, 0.8])
+def test_a_price_that_moved_since_the_row_was_worked_out_moves_the_ratios(moved):
+    row = settled("AAPL", **{**APPLE, "moved": moved})
     assert row["eps_ttm"] == pytest.approx(8.97) and row["pe_ttm"] == pytest.approx(344.0 / 8.97)
     assert row["enterprise_value"] == pytest.approx(344.0 * 14_700 + 55_000)
     fits(row, 344.0)
-    # ... and a euro near a dollar is no explanation for it
-    assert settled("AAPL", **{**APPLE, "moved": 1.06, "country": "DE"}) == {**row, "country": "DE"}
+    # ... and a euro, worth nearly a dollar, is no explanation for it
+    assert settled("AAPL", **{**APPLE, "moved": moved, "country": "DE"}) == {**row, "country": "DE"}
+
+
+def test_a_cent_between_the_two_prices_leaves_the_vendors_ratios_alone():
+    row = settled("AAPL", **{**APPLE, "moved": 1.015})
+    assert row["pe_ttm"] == pytest.approx(344.0 / 1.015 / 8.97) and row["eps_ttm"] == pytest.approx(8.97)
 
 
 # ── foreign companies ───────────────────────────────────────────────────────
@@ -138,6 +144,18 @@ def test_a_row_called_dollars_and_written_in_the_home_currency_is_found_by_its_p
     assert row["enterprise_value"] == pytest.approx(
         company["price"] * company["shares"] + company["debt"] * company["rate"])
     fits(row, company["price"])
+
+
+def test_a_row_worked_out_for_another_number_of_shares_is_read_by_its_price():
+    """Telefonica Brasil: the row is a home share's, a receipt is two of them."""
+    vivo = dict(price=12.7, shares=1_600, rate=0.18, sales=63_000, profit=7_200, equity=66_900, cash=7_250, fcf=11_000,
+                debt=13_000, country="BR", receipt=True)
+    row = settled("VIV", currency="BRL", **{**vivo, "moved": 2.0, "per": 2.0, "valued": 2.0})
+    for column, value in by_hand(vivo, 0.18, 1_600).items():
+        assert row[column] == pytest.approx(value), column
+    assert row["eps_ttm"] == pytest.approx(7_200 * 0.18 / 1_600)
+    assert row["enterprise_value"] == pytest.approx(12.7 * 1_600 + 13_000 * 0.18)
+    fits(row, 12.7)
 
 
 def test_without_tonights_exchange_rates_the_price_still_says_what_the_row_is_in():
@@ -175,6 +193,14 @@ def test_figures_per_home_share_become_figures_per_receipt():
     assert row["eps_ttm"] == pytest.approx(315 / n) and row["pe_ttm"] == pytest.approx(156.5 / (315 / n))
     assert row["peg"] == pytest.approx(row["pe_ttm"] / 10)
     fits(row, 156.5)
+
+
+def test_a_company_without_sales_counts_its_shares_by_its_cash_flow():
+    rows = {"SIMO": vendor(**SILICON_MOTION)}
+    for gone in ("priceToSalesRatioTTM", "revenuePerShareTTM"):
+        rows["SIMO"][0].pop(gone)
+    row = ls.settle("SIMO", night(rows, {"SIMO": "USD"})["SIMO"])
+    assert row["book_value_ps"] == pytest.approx(1_130 / 33.6) and row["eps_ttm"] == pytest.approx(315 / 33.6)
 
 
 def test_an_eps_reported_per_listed_share_already_is_not_divided_again():
@@ -299,8 +325,12 @@ def test_a_second_common_class_is_worked_out_at_its_own_price():
 
 
 def test_a_row_of_nothing_like_the_listed_price_says_nothing_per_share():
-    row = settled("XELLL", **{**APPLE, "moved": 0.28})
-    assert not set(ls.PER_SHARE + ls.OF_EARNINGS + ls.OF_CAP + ls.YIELDS + ("pb",)) & set(row)
+    """The notes of a company whose own shares are not listed any more: nothing to compare them with but the price."""
+    per_share = set(ls.PER_SHARE + ls.OF_EARNINGS + ls.OF_CAP + ls.YIELDS + ("pb",))
+    assert not per_share & set(settled("XELLL", **{**APPLE, "moved": 0.28}))
+    # FMP does not know a note's statements; a price 40% off could be a second class only where it does
+    assert not per_share & set(settled("BHFAL", currency=None, **{**APPLE, "moved": 1.4}))
+    assert per_share <= set(settled("HEI-A", currency="USD", **{**APPLE, "moved": 1.4}))
 
 
 # ── the way it is wired ─────────────────────────────────────────────────────
@@ -311,6 +341,9 @@ def test_a_row_without_equity_or_sales_keeps_its_ratios():
         rows["X"][0].pop(gone)
     row = ls.settle("X", night(rows, {"X": "USD"})["X"])
     assert row["pe_ttm"] == pytest.approx(344.0 / 8.97) and row["eps_ttm"] == pytest.approx(8.97)
+    # in another currency its price is not known, so neither is the EPS; the P/E is a ratio and stands
+    abroad = ls.settle("X", night(rows, {"X": "TWD"})["X"])
+    assert abroad["pe_ttm"] == row["pe_ttm"] and "eps_ttm" not in abroad
     assert ls.settle("X", {"pe_ttm": 12.0, "beta": 1.1}) == {"pe_ttm": 12.0, "beta": 1.1}
 
 
