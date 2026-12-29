@@ -128,6 +128,41 @@ function _instanceLookback(inst, tf, session) {
   return lb + (Number.isFinite(off) ? Math.abs(Math.trunc(off)) : 0)
 }
 
+// ⭐ (2026-12-29, chart/samePicture) THE BUILT-IN STUDIES THAT READ NOTHING BUT THEIR OWN CHART'S ROWS, and how far back:
+// [the inputs the definition declares, with the default a stored instance that leaves one out is drawn with
+// (engine/nativeRegistry; null: it says nothing about the reach), (inputs, tf, session) => rows]. The same fail-closed rule:
+// a study, an input or an instance field not named here is unknown. Pinned to the registry's own inputs and defaults by
+// historyLookback.rowStudies.test.js (an input a definition gains later turns that rail red, and the study unknown here).
+//   Wilder's average over n (RSI, ATR): an SMMA. MACD: its slow EMA, then its signal's. Bollinger: its window.
+//   Stochastic: the %K window, its smoothing, the %D average. VWAP: one whole session.
+const _sum = (...v) => (v.some((x) => x == null) ? null : v.reduce((a, b) => a + b, 0))
+const _longer = (a, b) => (a == null || b == null ? null : Math.max(a, b))
+const ROW_STUDIES = Object.freeze({
+  rsi: [{ period: 14, color: null }, (p) => _sum(1, maLookback('smma', p.period))],
+  atr: [{ period: 14, color: null }, (p) => _sum(1, maLookback('smma', p.period))],
+  macd: [{ fastPeriod: 12, slowPeriod: 26, signalPeriod: 9, macdColor: null, signalColor: null },
+    (p) => _sum(_longer(maLookback('ema', p.fastPeriod), maLookback('ema', p.slowPeriod)), maLookback('ema', p.signalPeriod))],
+  bb: [{ period: 20, stdDev: null, color: null }, (p) => _posInt(p.period)],
+  stoch: [{ kPeriod: 14, smoothK: 1, dPeriod: 3, kColor: null, dColor: null }, (p) => _sum(_posInt(p.kPeriod), _posInt(p.smoothK), _posInt(p.dPeriod))],
+  vwap: [{ color: null, opacity: null, lineStyle: null, lineWidth: null, bands: null }, (p, tf, session) => sessionRows(tf, session)],
+})
+/** The built-in studies `rowStudyBack` answers for, by definition id: the inputs each may carry (the rail reads it). */
+export const ROW_STUDY_INPUTS = Object.freeze(Object.fromEntries(Object.entries(ROW_STUDIES).map(([k, v]) => [k, v[0]])))
+
+/** The rows back of a bar that one of the studies above reads at it, or null (any other instance): `studies` below. */
+export function rowStudyBack(inst, tf = null, session = null) {
+  if (!inst || typeof inst !== 'object' || !Object.prototype.hasOwnProperty.call(ROW_STUDIES, inst.defId)) return null
+  for (const k of Object.keys(inst)) if (!INSTANCE_KEYS.has(k)) return null
+  const inp = inst.inputs
+  if (!inp || typeof inp !== 'object') return null
+  const [known, back] = ROW_STUDIES[inst.defId]
+  for (const k of Object.keys(inp)) if (!Object.prototype.hasOwnProperty.call(known, k)) return null
+  const lb = back({ ...known, ...inp }, tf, session)
+  if (lb == null || !(lb >= 0)) return null
+  const off = Number(inst.presentation?.offset)
+  return lb + (Number.isFinite(off) ? Math.abs(Math.trunc(off)) : 0)
+}
+
 /** A host's own overlay (StockChart `resolvedOverlays`: `{type, period}`, drawn as EMA when type is 'EMA', else SMA). */
 function _overlayLookback(o) {
   if (!o || typeof o !== 'object') return null
@@ -143,8 +178,11 @@ function _overlayLookback(o) {
  *   compare   a host comparison or index-pane symbol (any: null)
  *   tf        the timeframe the chart draws; session: the kind of session its rows are ('rth' | 'extended' | 'allDay',
  *             sessionRows). Both size a session AVWAP's reach; a timeframe or kind with no session size makes it unknown
+ *   studies   (inst, tf, session) => rows back or null: asked of an instance this module cannot answer for (absent: null,
+ *             as before). `rowStudyBack` is the one there is: its caller checks the rows it holds against the answer
+ *             itself (the switch's floor and the date window's trim do not pass it)
  */
-export function historyLookbackOf({ cs, overlays = [], volumeMa, compare = null, tf = null, session = null } = {}) {
+export function historyLookbackOf({ cs, overlays = [], volumeMa, compare = null, tf = null, session = null, studies = null } = {}) {
   if (!cs || typeof cs !== 'object' || compare) return null
   let lb = 0
   const take = (n) => { if (n == null) return false; if (n > lb) lb = n; return true }
@@ -164,7 +202,7 @@ export function historyLookbackOf({ cs, overlays = [], volumeMa, compare = null,
         break
       case 'indicatorInstances':
         if (!Array.isArray(v)) return null
-        for (const inst of v) if (!take(_instanceLookback(inst, tf, session))) return null
+        for (const inst of v) if (!take(_instanceLookback(inst, tf, session) ?? (studies ? studies(inst, tf, session) : null))) return null
         break
       case 'volume':
         if (!v || typeof v !== 'object') return null

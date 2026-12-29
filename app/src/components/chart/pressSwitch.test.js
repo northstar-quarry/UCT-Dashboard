@@ -4,17 +4,21 @@
 //   S2 pressFreshenOn reads its own key, once (a later write is not seen until the page loads again)
 //   S3 the test override forces it, and null reads the key again
 //   S4 each switch reads its OWN key: one turned on turns no other on
+//   S5 the server's kill (CHART_SPEED_ENABLED=0, the cookie it writes) turns `uct.press.samePicture` off over its own '1'
 import { describe, it, expect, afterEach } from 'vitest'
 import { resolvePressSwitch, pressFreshenOn, PRESS_FRESHEN_KEY, __setPressFreshenForTests,
   pressLateCatchUpOn, PRESS_LATE_CATCHUP_KEY, __setPressLateCatchUpForTests,
   pressEarlyFitOn, PRESS_EARLY_FIT_KEY, __setPressEarlyFitForTests,
-  pressWholeCopyOn, PRESS_WHOLE_COPY_KEY, __setPressWholeCopyForTests } from './pressSwitch'
+  pressWholeCopyOn, PRESS_WHOLE_COPY_KEY, __setPressWholeCopyForTests,
+  pressSamePictureOn, PRESS_SAME_PICTURE_KEY, __setPressSamePictureForTests } from './pressSwitch'
+import { CHART_SPEED_COOKIE, __resetChartSpeedForTests } from '../../lib/chartSpeed'
 
 const SWITCHES = [
   ['freshen', PRESS_FRESHEN_KEY, 'uct.press.freshen', pressFreshenOn, __setPressFreshenForTests],
   ['lateCatchUp', PRESS_LATE_CATCHUP_KEY, 'uct.press.lateCatchUp', pressLateCatchUpOn, __setPressLateCatchUpForTests],
   ['earlyFit', PRESS_EARLY_FIT_KEY, 'uct.press.earlyFit', pressEarlyFitOn, __setPressEarlyFitForTests],
   ['wholeCopy', PRESS_WHOLE_COPY_KEY, 'uct.press.wholeCopy', pressWholeCopyOn, __setPressWholeCopyForTests],
+  ['samePicture', PRESS_SAME_PICTURE_KEY, 'uct.press.samePicture', pressSamePictureOn, __setPressSamePictureForTests],
 ]
 afterEach(() => { for (const [, key, , , reset] of SWITCHES) { try { localStorage.removeItem(key) } catch { /* no storage */ } reset(null) } })
 
@@ -71,5 +75,18 @@ describe('the press switches', () => {
       reset(null)
       expect(on(), `${name}: 0 did not turn it off`).toBe(false)
     }
+  })
+
+  it('S5 the server\'s kill turns the same-picture swap off over the browser\'s own 1', () => {
+    const page = () => { __resetChartSpeedForTests(); __setPressSamePictureForTests(null) }
+    localStorage.setItem(PRESS_SAME_PICTURE_KEY, '1')
+    try {
+      page()
+      expect(pressSamePictureOn(), 'NON-VACUITY: on without the kill').toBe(true)
+      document.cookie = `${CHART_SPEED_COOKIE}=0; path=/`
+      page()
+      expect(pressSamePictureOn()).toBe(false)
+    } finally { document.cookie = `${CHART_SPEED_COOKIE}=; max-age=0; path=/`; page() }
+    expect(pressSamePictureOn(), 'the kill lifted: the browser\'s own choice again').toBe(true)
   })
 })

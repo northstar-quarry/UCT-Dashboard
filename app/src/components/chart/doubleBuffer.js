@@ -29,6 +29,7 @@ import { isIntradayTf } from '../../data/barStore/types'
 import { afterPaint } from '../../utils/afterPaint'
 import { whenInputQuiet, noteTransitionStarved, transitionsStarve, __resetTransitionStarveForTests } from './boardVisibility'
 import { isDesktopApp } from '../../lib/desktopBridge'
+import { samePictureRefusal, noteSamePicture, samePictureStats, samePictureWhy, __resetSamePictureStatsForTests } from './samePicture'
 
 export const DOUBLE_BUFFER_KEY = 'uct.doubleBuffer'
 /** The touch tier: one chart, a phone's memory. No shadow there (owner ruling, 2026-11-27). */
@@ -394,7 +395,8 @@ export function symbolSession(front, shadow, memberExt) {
  *   widget's settings when it reported; `cutoff`: the replay cutoff it drew under)
  * @param {(report) => any} barsNow  the bars array the store's base snapshot of that key gives NOW (null: none)
  * @param {() => string} view  'ok', or why the two charts' views differ (F1: viewParity)
- * @returns {{flip: boolean, why: string}}
+ * @returns {{flip: boolean, why: string}}  (`same`: chart/samePicture was asked: true when this flip stands on it, else why
+ *   the press was left as it was; 'after': the picture is the same and a later rule refused the press)
  */
 export function flipDecision(want, report, barsNow, view) {
   if (!want) return { flip: false, why: 'no-front' }
@@ -423,10 +425,18 @@ export function flipDecision(want, report, barsNow, view) {
   // ⚡ (2026-12-04) ...or the same bars but the developing one (barsCurrentButTail): a flip with its catch-up after the paint
   if (!report.bars) return { flip: false, why: 'stale' }
   const tail = !barsCurrentFor(now, report.bars, want.need || 0)
-  if (tail && !barsCurrentButTail(now, report.bars, want.need || 0)) return { flip: false, why: 'stale' }
+  // ⚡ (2026-12-29, chart/samePicture) ...or the rows differ only where a regular-hours view draws nothing (the pre- and
+  // post-market rows the server's first answer joined to a device's copy): the same picture, caught up after the paint
+  let same = false
+  if (tail && !barsCurrentButTail(now, report.bars, want.need || 0)) {
+    const no = samePictureRefusal(report, now, want.need || 0)
+    if (no) return no === 'off' ? { flip: false, why: 'stale' } : { flip: false, why: 'stale', same: no }
+    same = true
+  }
   let v = 'view-unknown'
   try { v = view ? view() : 'ok' } catch { v = 'view-unknown' }
-  if (v !== 'ok') return { flip: false, why: v }
+  if (v !== 'ok') return same ? { flip: false, why: v, same: 'after' } : { flip: false, why: v }
+  if (same) return { flip: true, why: 'flip', byContent: true, tail: true, same: true }
   if (tail) return { flip: true, why: 'flip', byContent: true, tail: true }
   // `byContent`: current by its bars, not by the array (counted per press: doubleBufferStats().contentFlips)
   return now !== report.bars ? { flip: true, why: 'flip', byContent: true } : { flip: true, why: 'flip' }
@@ -621,7 +631,7 @@ export function mirrorStillFits(frame, front) {
 }
 
 // ─── what happened (diagnostics: window.__uctDoubleBuffer, the flip proof's peek) ────────────────────────────────
-const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, presses: {}, pendingAtPress: {}, stalePending: {}, contentFlips: 0, last: [], log: [] }
+const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, presses: {}, pendingAtPress: {}, stalePending: {}, contentFlips: 0, last: [], log: [], samePicture: samePictureStats(), samePictureWhy: samePictureWhy() }
 /** lib/interactionSpeed.js `INTERACTION_GLOBAL` (pinned equal by interactionSpeed.test): the page's interaction counts. */
 const INTERACTION_GLOBAL = '__uctInteractionSpeed'
 export function doubleBufferStats() { return _stats }
@@ -631,6 +641,7 @@ export function noteDecision(d, sym, extra = {}) {
   if (d.flip) _stats.flips += 1
   else _stats.switches += 1
   if (d.flip && d.byContent) _stats.contentFlips += 1
+  if (d.same) noteSamePicture(d.flip === true, d.same)
   _stats.why[d.why] = (_stats.why[d.why] || 0) + 1
   // (2026-12-02, #3744) per press kind: presses, and those decided while the layer read had a hidden re-render waiting
   const kind = extra.press ?? 'sym'
@@ -651,7 +662,7 @@ export function noteDecision(d, sym, extra = {}) {
   if (extra.fresh) { if (extra.swap) _stats.freshenSwapped += 1; else _stats.freshenLost += 1 }
   // (2026-12-02) the stage clocks: `sinceSched` the widget's re-target scheduled, `sinceAsk` issued for that layer, `sinceSet`
   // committed, `sinceReport` its chart reported, `sincePress` the press before; `view`: what a refusal compared
-  _stats.log.push({ sym, why: d.why, sinceSet: extra.sinceSet ?? null, sinceReport: extra.sinceReport ?? null, sinceAsk: extra.sinceAsk ?? null, sinceSched: extra.sinceSched ?? null, sincePress: extra.sincePress ?? null, press: extra.press ?? 'sym', pend: !!extra.pend, ...(extra.view ? { view: extra.view } : {}), ...(extra.fresh ? { fresh: true, swap: !!extra.swap } : {}) })
+  _stats.log.push({ sym, why: d.why, same: d.same ?? null, sinceSet: extra.sinceSet ?? null, sinceReport: extra.sinceReport ?? null, sinceAsk: extra.sinceAsk ?? null, sinceSched: extra.sinceSched ?? null, sincePress: extra.sincePress ?? null, press: extra.press ?? 'sym', pend: !!extra.pend, ...(extra.view ? { view: extra.view } : {}), ...(extra.fresh ? { fresh: true, swap: !!extra.swap } : {}) })
   if (_stats.log.length > 64) _stats.log.splice(0, _stats.log.length - 64)
   try { if (typeof window !== 'undefined') window.__uctDoubleBuffer = _stats } catch { /* no window */ }
   // (2026-12-02) ...and counted for every member (lib/interactionSpeed.js `buf`: flip or the refusal's reason, per press
@@ -799,6 +810,7 @@ export function __resetDoubleBufferStatsForTests() {
   _stats.freshened = 0; _stats.freshenMissed = 0; _stats.freshenRefused = 0; _stats.freshenSwapped = 0; _stats.freshenLost = 0; _stats.freshenBy = {}; _stats.freshenMs.length = 0
   _stats.freshenHeld = { budget: 0, backoff: 0 }; _stats.freshenThrew = 0; _stats.freshenOver = false
   _freshenLastRun = -Infinity; _freshenOverSeen = null
+  __resetSamePictureStatsForTests()
   __resetTransitionStarveForTests()
 }
 
