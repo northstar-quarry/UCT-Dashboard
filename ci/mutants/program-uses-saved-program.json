@@ -13,12 +13,12 @@
     },
     {
       "id": "PUP-2",
-      "mutant": "a program whose symbol or timeframe is a setting is copied (a copy has no settings panel)",
+      "mutant": "a symbol or timeframe setting's saved choice is not a read of the copy (a document whose lists do not hold it reads it empty)",
       "file": "api/services/definition_uses.py",
-      "from": "    if any(isinstance(i, Mapping) and i.get(\"scriptRead\") for i in definition.get(\"inputs\") or []):\n        raise UseRefused(f\"{name} reads a symbol or timeframe setting; {PROGRAM_NEEDS_FIXED_READS}\")",
-      "to": "    if False:\n        raise UseRefused(f\"{name} reads a symbol or timeframe setting; {PROGRAM_NEEDS_FIXED_READS}\")",
+      "from": "    at = aus.script_document_at(definition, None)",
+      "to": "    at = definition",
       "rail": "tests/test_script_uses.py",
-      "expectRed": "with_a_read_setting_or_no_number"
+      "expectRed": "setting_is_copied_as_a_read_at_its_saved_choice"
     },
     {
       "id": "PUP-3",

@@ -190,8 +190,6 @@ MAX_USE_DEPTH = 3
 #: the lists of a program document that say what it reads beyond the chart's bars (`script_server_lane.script_reads`)
 READ_KINDS = ("symbols", "timeframes", "data")
 MAX_COPY_READS = 64
-PROGRAM_NEEDS_FIXED_READS = ("a program uses a saved program whose reads are written in its text. Read that symbol or "
-                             "timeframe in this program itself and do the rest of the maths there")
 MAX_COPY_SETTINGS = 64
 MAX_SETTING_TEXT = 400
 #: the stored plot styles of a program's output that is a number on each bar (`scriptDrawings.js::plotsFromScriptMeta`:
@@ -297,24 +295,26 @@ def program_source(row: Mapping[str, Any], output: Optional[str]) -> tuple:
     (`alert_user_series.script_inputs_for`, the one reader), so the copy computes the saved indicator, as a formula's
     copy binds its settings at their defaults.
 
-    The program's reads are the ones written in its text (a symbol or timeframe SETTING is the member's to move, and
-    a copy has no settings panel)."""
+    ⭐ (2026-12-29) A SYMBOL OR TIMEFRAME SETTING IS A READ TOO, AT THE CHOICE THE PROGRAM IS SAVED WITH: the reads are
+    those of the document as its own run makes it at its saved settings (`alert_user_series.script_document_at`, the
+    one rule), and ``settings`` hands the run that same choice. A copy has no settings panel, so it is the saved
+    indicator, as saved; a new choice saved there reaches the program that uses it through its update."""
     definition = row.get("definition") or {}
     name = _name_of(row)
     compute = definition.get("compute") or {}
     source = compute.get("source")
     if not isinstance(source, str) or not source.strip():
         raise UseRefused(f"{name} holds no program text")
-    if any(isinstance(i, Mapping) and i.get("scriptRead") for i in definition.get("inputs") or []):
-        raise UseRefused(f"{name} reads a symbol or timeframe setting; {PROGRAM_NEEDS_FIXED_READS}")
-    reads = reads_of(compute)
+    from api.services import alert_user_series as aus
+    at = aus.script_document_at(definition, None)
+    reads = reads_of(at.get("compute") or {})
     if reads:
         if not _reads_ok(reads):
             raise UseRefused(f"{name} declares more reads than a copy can hold (at most {MAX_COPY_READS} of a kind)")
         # a declaration no lane can supply at all (a spelling the store cannot hold, too many symbols, an unknown
         # data id) is said now, in the lane's own sentence, never copied to stop every run of the program using it
         from api.services import script_server_lane as ssl
-        why = ssl.read_refusal(definition)
+        why = ssl.read_refusal(at)
         if why is not None:
             raise UseRefused(f"{name} cannot be read here: {why.sentence}")
     held = compute.get(SCRIPT_USES_KEY)
@@ -327,7 +327,6 @@ def program_source(row: Mapping[str, Any], output: Optional[str]) -> tuple:
         raise UseRefused(f"{name} already uses saved indicators {deep} layers deep ({inner}), and a program reads "
                          f"saved indicators at most {MAX_USE_DEPTH} layers deep; use {inner} in this program directly")
     uses = copy.deepcopy(nested)
-    from api.services import alert_user_series as aus
     settings = aus.script_inputs_for(definition, None)
     if not _settings_ok(settings):
         raise UseRefused(f"{name} has a setting a copy cannot hold (more than {MAX_COPY_SETTINGS} settings, or a text "
@@ -544,6 +543,14 @@ def check_script_uses(definition: Mapping[str, Any]) -> None:
     uses = compute.get(SCRIPT_USES_KEY) if isinstance(compute, Mapping) else None
     if uses is None:
         return
+    # (2026-12-29) an indicator's own saved version is not something it uses: the copy would be the version BEFORE
+    # the one being saved, a stale twin of itself that grows a layer with every save
+    own = definition.get("id")
+    for u in uses if isinstance(uses, list) else []:
+        if isinstance(u, Mapping) and isinstance(own, str) and own and u.get("def_id") == own:
+            raise ValueError(f"compute.uses: {u.get('alias')!r} is this indicator itself; an indicator cannot use its "
+                             "own saved version. Take that name out of uses, or save the part you want to reuse as "
+                             "its own indicator")
     _check_copies(uses, compute, 1, "")
 
 
