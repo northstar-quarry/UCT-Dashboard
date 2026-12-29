@@ -149,11 +149,14 @@ def test_so_does_the_derived_bar_rule(sq, old, monkeypatch):  # noqa: F811
     assert stored(sq, "SPY", "15")[T][2] == 70.5, "it would have"
 
 
-def test_a_listed_bar_that_is_right_now_is_recorded_before_it_can_come_back(sq, old):  # noqa: F811
+def test_a_listed_bar_that_is_right_now_is_recorded_before_it_can_come_back(sq, old, monkeypatch):  # noqa: F811
+    from api.services import intraday_split_heal as ish
     for tf in ("15", "30"):
         spoil(sq, tf, T, l=old["was"][tf][2])
     was = everything(sq)
+    monkeypatch.setattr(ish, "_invalidate_served_caches", lambda *a: pytest.fail("no bar changed"))
     out = run()
+    assert out["failed"] == 0
     assert count(out, "15") == {"right": 1, "recorded": 1} and count(out, "30") == {"right": 1}
     assert everything(sq) == was and keys() == {"15": {T}}
     assert count(run(NIGHT + 1), "15") == {"right": 1}, "once"
@@ -229,6 +232,8 @@ def test_a_day_that_could_not_be_sent_goes_the_next_night(sq, old, r2):  # noqa:
 
 
 def test_dry_and_a_bar_nobody_recorded_send_nothing(sq, old, r2, monkeypatch, tmp_path):  # noqa: F811
+    seed(sq, "QQQ", five(DAY))
+    spike_repair.record_keys("QQQ", "15", [T], 1.0)                  # (another pass's record of that day, not sent yet)
     monkeypatch.setenv("BARS_OWN_WICKS", "dry")
     assert run()["sent"] == [] and set(r2) == {"up"}
     monkeypatch.setenv("BARS_OWN_WICKS", "1")
@@ -265,7 +270,7 @@ def test_undo_puts_back_the_bars_and_takes_the_record_back(sq, old, r2, monkeypa
     assert everything(sq) != was and keys() == {"15": {T}}
     monkeypatch.setenv("BARS_OWN_WICKS", "undo")
     out = run()
-    assert out["written"] == 2 and everything(sq) == was
+    assert out["written"] == 2 and out["older"] == {} and everything(sq) == was
     assert keys() == {} and keys("QQQ") == {"15": {T}}
     assert out["sent"] == [20261106], "the lake is told"
     day = spike_share.load_day(20261106, get=r2.get)
