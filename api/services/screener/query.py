@@ -2052,7 +2052,7 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
         # none, `then_sql` is empty and this is the statement it always was.
         then_sql = (f", {_sort_expr(shown, then[0])} {then[1]} NULLS LAST"
                     if then else "")
-        if sort_key in its_group.IN_GROUPS:
+        if sort_key == "group_chg_1d":              # two groups can move the same; a place is one group's alone
             then_sql = f", {shown.col_expr('group_name')} ASC{then_sql}"
         tiebreak = ("" if "ticker" in (sort_key, then[0] if then else None)
                     else f", {overlay.col_expr('ticker')} ASC")

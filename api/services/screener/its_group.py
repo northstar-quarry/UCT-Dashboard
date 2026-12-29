@@ -28,8 +28,8 @@ from statistics import median
 
 from .worked_out import Kept, holds
 
-#: The orders that stand a list under its groups: how each group moves, and its place among the rising ones. The stocks of a group
-#: stay together (two groups can move the same), its strongest first (`query.build_scan_sql`).
+#: The orders that stand a list under its groups: how each group moves, and its place among the rising ones. The strongest stock of
+#: a group is first, and two groups that move the same are not mixed (`query.build_scan_sql`).
 IN_GROUPS = ("group_chg_1d", "group_place_1d")
 #: The two ready-made lists that ask about groups (`saved_screens.group_starters`).
 STRONGEST, ALONE = "starter_strongest_groups", "starter_on_their_own"
