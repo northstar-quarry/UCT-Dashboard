@@ -419,8 +419,10 @@ describe('L a live candle says nothing of the closed ones: only the device\'s ow
       expect(w.who('QQ', tf), 'the device\'s word is 100 s old and short of the candle that closed').toBe(null)
       await w.minute(t + 60)
       expect(w.who('QQ', tf), 'its next word knows both trades').toBe(null)
-      await w.answered('QQ', tf, t + 80)
-      expect([w.store.peek(w.key('QQ', tf)).bars.some((b) => b.c === 10.9), w.shows('QQ', tf)], 'the tail brings it').toEqual([true, true])
+      await w.go(t + 80)
+      const key = w.key('QQ', tf)
+      w.store.registry.dispatch(key, { type: 'rest-full', key, payload: answerOf('QQ', trades.QQ, parseKey(key).cacheTf, t + 80) })
+      expect([w.store.peek(key).bars.some((b) => b.c === 10.9), w.shows('QQ', tf)], 'the tail brings it').toEqual([true, true])
     }
     expect(shown[1], 'the switch does here what it did without the word').toBe(shown[0])
   })

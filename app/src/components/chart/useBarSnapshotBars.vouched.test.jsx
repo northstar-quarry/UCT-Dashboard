@@ -98,14 +98,14 @@ async function press(c, mode, { witness = mode, moreAfter = [], followed = false
   const w = world({ mode, ext: c.ext, trades })
   const at = witness === 'server' ? et(FRI, ...c.proof) + 45 : et(FRI, ...c.press)
   await w.answered(c.key, et(FRI, ...(witness === 'server' ? c.proof : c.read)))
-  if (followed) {
-    S.store.subscribe(`${SYM}_${c.key}`, () => {}, { session: c.ext ? 'eth' : 'rth' })
-    await w.go(et(FRI, ...c.read) + 3)
-    w.page.hidden = true
-  }
   trades.push(...moreAfter)
   const p = params({ resolvedTf: c.from, _barsTf: c.from, showExtended: c.ext, activeTfRef: { current: c.from } })
   const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+  if (followed) {   // both charts were asked for a while, then the page lay in the background until the press
+    S.store.subscribe(`${SYM}_${c.key}`, () => {}, { session: c.ext ? 'eth' : 'rth' })
+    await w.go(et(FRI, ...c.read) + 60)
+    w.page.hidden = true
+  }
   if (witness === 'device') await w.minute(et(FRI, ...c.minute))
   await w.go(at)
   w.page.hidden = false
