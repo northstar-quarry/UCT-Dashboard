@@ -10,7 +10,7 @@ import { createPrefetch as newPf } from './prefetch'
 import { createPrefetch as oldPf } from './zzold_prefetch'
 import { createPrefetch as fixPf } from './zzfix_prefetch'
 export const V = {
-  prev: { pool: newPool, createBarStore: newStore, createPrefetch: newPf },
+  head: { pool: newPool, createBarStore: newStore, createPrefetch: newPf },
   old: { pool: oldPool, createBarStore: oldStore, createPrefetch: oldPf },
   cand: { pool: fixPool, createBarStore: candStore, createPrefetch: fixPf },
   candfix: { pool: fixPool, createBarStore: candFixStore, createPrefetch: fixPf },

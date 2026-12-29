@@ -8,7 +8,7 @@ let db
 beforeAll(() => { db = installFakeIndexedDB() })
 beforeEach(() => before(db))
 afterEach(after)
-describe('random presses, the server as bars-api answers around a roll: prev', () => {
-  it('a chart asked for early (pointer, typing)', async () => { expect((await runReal(V.prev, 'prev', db, 200)).n).toBe(200) }, 900_000)
-  it('a row ahead of the arrow key', async () => { expect((await runReal(V.prev, 'prev', db, 160, { ahead: true, seed: 99 })).n).toBe(160) }, 900_000)
+describe('random presses, the server as bars-api answers around a roll: head', () => {
+  it('a chart asked for early (pointer, typing)', async () => { expect((await runReal(V.head, 'head', db, 200)).n).toBe(200) }, 900_000)
+  it('a row ahead of the arrow key', async () => { expect((await runReal(V.head, 'head', db, 160, { ahead: true, seed: 99 })).n).toBe(160) }, 900_000)
 })
