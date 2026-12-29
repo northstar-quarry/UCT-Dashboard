@@ -1,0 +1,408 @@
+"""The bulk pass's money, in dollars of the share that is listed (`listed_share`).
+
+Every company below is written down as its statements have it (money in millions of its own currency), turned into the
+three rows FMP serves for it, faults included, and read back through the code the nightly build runs. What must come out
+is worked out from the statements by hand: the company's sales, equity, cash and profit in dollars for one listed share,
+and its value at the listed price. The figures are the companies' own, rounded.
+"""
+from __future__ import annotations
+
+import pytest
+
+from api.services.screener import fundamentals_bulk as fb, listed_share as ls, snapshot_db
+
+RATES = {"TWD": 0.03, "JPY": 0.0064, "BRL": 0.18, "INR": 0.012, "MXN": 0.05, "EUR": 1.07, "CNY": 0.14}
+
+
+def vendor(price, shares, *, rate=1.0, moved=1.0, sales, profit, equity, cash, fcf, debt, eps=None, outside=0.0,
+           per=1.0, valued=1.0, listed=1.0, country="US", receipt=False):
+    """FMP's rows of one company. `price`: the listed share's, in dollars. `shares`: listed ones (millions). `rate`:
+    dollars per unit of the statements' currency. `moved`: the listed price over the one FMP worked the row out at.
+    `eps`: the reported diluted one, when it is not the profit per share. `outside`: equity of other owners.
+    `per`: the shares FMP divides by, `valued`: the shares it values, `listed`: the shares its listing values, each as a
+    part of `shares`."""
+    at = price / rate / moved
+    n, cap = shares * per, at * shares * valued
+    eps = profit / n if eps is None else eps
+    figures = {"priceToEarningsDilutedRatioTTM": at / eps, "priceToEarningsDilutedGrowthRatioTTM": at / eps / 10,
+               "priceToBookRatioTTM": at / (equity / n), "priceToSalesRatioTTM": cap / sales,
+               "priceToFreeCashFlowRatioTTM": cap / fcf, "priceToOperatingCashFlowRatioTTM": cap / fcf / 2,
+               "shareholdersEquityPerShareTTM": equity / n, "bookValuePerShareTTM": (equity + outside) / n,
+               "revenuePerShareTTM": sales / n, "netIncomePerShareTTM": profit / n, "freeCashFlowPerShareTTM": fcf / n,
+               "cashPerShareTTM": cash / n, "dividendYieldTTM": 0.02, "dividendPerShareTTM": 0.02 * at,
+               "netProfitMarginTTM": profit / sales, "enterpriseValueTTM": cap + debt, "marketCap": cap,
+               "evToSalesTTM": (cap + debt) / sales, "evToFreeCashFlowTTM": (cap + debt) / fcf,
+               "evToEBITDATTM": (cap + debt) / (2 * profit), "earningsYieldTTM": profit / cap,
+               "freeCashFlowYieldTTM": fcf / cap, "workingCapitalTTM": cash / 2}
+    figures = {k: repr(v) for k, v in figures.items()}
+    return figures, {"price": str(price), "marketCap": repr(price * shares * listed), "country": country,
+                     "isAdr": "true" if receipt else "false", "beta": "1.1"}
+
+
+def night(companies: dict, currencies: dict, rates=RATES) -> dict:
+    """{TICKER: the bulk pass's row} for {TICKER: `vendor(...)`}, as `fetch_bulk` puts it together."""
+    out, held, wanted = {}, {}, set(companies)
+    files = ((fb.RATIO_SPECS, None, ls.RATIO_FIELDS, 0), (fb.KEY_METRIC_SPECS, None, ls.METRIC_FIELDS, 0),
+             (fb.PROFILE_SPECS, fb.PROFILE_TEXT, ls.PROFILE_FIELDS, 1))
+    for specs, text, fields, part in files:
+        fb._absorb([{"symbol": t, **rows[part]} for t, rows in companies.items()], specs, wanted, out, text, (fields, held))
+    for t, row in out.items():
+        row[ls.CARRIER] = ls.carried(t, held, currencies.get(t), rates)
+    return out
+
+
+def settled(sym, *, currency="USD", rates=RATES, cap=None, beside=None, **company):
+    """One company's columns as the build writes them. `cap`: the market value the Screener shows beside them."""
+    everyone = {sym: vendor(**company), **{t: vendor(**c) for t, c in (beside or {}).items()}}
+    return ls.settle(sym, night(everyone, dict.fromkeys(everyone, currency), rates)[sym], cap)
+
+
+APPLE = dict(price=344.0, shares=14_700, sales=480_000, profit=132_000, equity=113_000, cash=57_000, fcf=125_000,
+             debt=55_000, eps=8.97)
+#: A receipt is five home shares, and it trades 7% above them.
+TSMC = dict(price=348.0, shares=5_186, rate=0.03, moved=1.07, sales=4_945_000, profit=2_548_000, equity=6_996_000,
+            cash=4_017_000, fcf=1_502_000, debt=-2_556_000, country="TW", receipt=True)
+#: FMP calls these two dollar reporters; their figures are in reais and rupees.
+PETROBRAS = dict(price=16.6, shares=6_444, rate=0.18, sales=596_000, profit=142_000, equity=504_000, cash=62_600,
+                 fcf=98_000, debt=326_000, country="BR", receipt=True)
+INFOSYS = dict(price=11.6, shares=4_140, rate=0.012, sales=1_934_000, profit=314_000, equity=1_013_000, cash=390_000,
+               fcf=330_000, debt=-250_000, country="IN", receipt=True)
+#: The per-share figures and the EPS are four times what one receipt has.
+SILICON_MOTION = dict(price=156.5, shares=33.6, per=0.25, sales=1_630, profit=315, equity=1_130, cash=845, fcf=200,
+                      debt=-120, country="TW", receipt=True)
+#: The per-share figures leave the second class out, the reported EPS does not.
+GREIF = dict(price=59.4, shares=57.6, per=1 / 2.25, eps=4.37, sales=4_530, profit=268, equity=2_970, cash=306, fcf=290,
+             debt=900)
+INTERACTIVE_BROKERS = dict(price=81.8, shares=1_700, per=0.265, sales=11_600, profit=1_180, equity=6_200, eps=2.6,
+                           outside=17_000, cash=20_900, fcf=15_000, debt=29_600)
+
+
+def by_hand(c, rate, n):
+    """The company's own figures in dollars for one listed share."""
+    return {"revenue_ps": c["sales"] * rate / n, "book_value_ps": c["equity"] * rate / n, "cash_ps": c["cash"] * rate / n,
+            "fcf_ps": c["fcf"] * rate / n}
+
+
+def fits(row, price):
+    """Each figure per share times its ratio is the listed price: no two columns of a row can say different things."""
+    for figure, ratio in (("eps_ttm", "pe_ttm"), ("book_value_ps", "pb"), ("revenue_ps", "ps"), ("fcf_ps", "p_fcf")):
+        assert row[figure] * row[ratio] == pytest.approx(price, rel=0.02), figure
+    assert row["earnings_yield"] * row["pe_ttm"] == pytest.approx(100.0)
+    assert row["fcf_yield"] * row["p_fcf"] == pytest.approx(100.0, rel=0.02)
+
+
+# ── a company that reports in dollars ───────────────────────────────────────
+
+def test_a_dollar_company_stays_as_it_is_and_shows_its_reported_diluted_eps():
+    before = night({"AAPL": vendor(**APPLE)}, {"AAPL": "USD"})["AAPL"]
+    row = ls.settle("AAPL", before, 344.0 * 14_700)
+    assert row["eps_ttm"] == pytest.approx(8.97)                       # not the profit over the newest count, 8.98
+    assert row["earnings_yield"] == pytest.approx(100 * 8.97 / 344.0)
+    changed = {c for c in row if row[c] != before[c]}
+    assert changed <= {"eps_ttm", "earnings_yield"}                    # to the digit
+    fits(row, 344.0)
+
+
+def test_the_companys_market_value_beside_it_changes_nothing_when_the_two_agree():
+    assert settled("AAPL", cap=344.0 * 14_700 * 1.04, **APPLE) == settled("AAPL", **APPLE)
+
+
+def test_a_price_that_moved_since_the_row_was_worked_out_moves_the_ratios():
+    row = settled("AAPL", **{**APPLE, "moved": 1.06})
+    assert row["eps_ttm"] == pytest.approx(8.97) and row["pe_ttm"] == pytest.approx(344.0 / 8.97)
+    assert row["enterprise_value"] == pytest.approx(344.0 * 14_700 + 55_000)
+    fits(row, 344.0)
+    # ... and a euro near a dollar is no explanation for it
+    assert settled("AAPL", **{**APPLE, "moved": 1.06, "country": "DE"}) == {**row, "country": "DE"}
+
+
+# ── foreign companies ───────────────────────────────────────────────────────
+
+def test_a_foreign_companys_money_is_in_dollars_per_receipt():
+    row = settled("TSM", currency="TWD", **TSMC)
+    for column, value in by_hand(TSMC, 0.03, 5_186).items():
+        assert row[column] == pytest.approx(value), column
+    assert row["eps_ttm"] == pytest.approx(2_548_000 * 0.03 / 5_186)
+    assert row["enterprise_value"] == pytest.approx(348.0 * 5_186 - 2_556_000 * 0.03)
+    assert row["ev_sales"] == pytest.approx(row["enterprise_value"] / (4_945_000 * 0.03))
+    assert row["working_capital"] == pytest.approx(4_017_000 / 2 * 0.03)
+    assert row["dividend_yield"] == pytest.approx(2.0 / 1.07)
+    fits(row, 348.0)                                                   # at the price a member pays, 7% above home
+
+
+@pytest.mark.parametrize("sym, company", [("PBR", PETROBRAS), ("INFY", INFOSYS)])
+def test_a_row_called_dollars_and_written_in_the_home_currency_is_found_by_its_price(sym, company):
+    row = settled(sym, currency="USD", **company)
+    for column, value in by_hand(company, company["rate"], company["shares"]).items():
+        assert row[column] == pytest.approx(value), column
+    assert row["enterprise_value"] == pytest.approx(
+        company["price"] * company["shares"] + company["debt"] * company["rate"])
+    fits(row, company["price"])
+
+
+def test_without_tonights_exchange_rates_the_price_still_says_what_the_row_is_in():
+    row = settled("TSM", currency="TWD", rates={}, **TSMC)
+    assert row["eps_ttm"] == pytest.approx(2_548_000 * 0.03 * 1.07 / 5_186)      # off by the receipt's premium at most
+    fits(row, 348.0)
+
+
+def test_without_the_list_of_currencies_the_country_says_it():
+    assert settled("TSM", currency=None, **TSMC) == settled("TSM", currency="TWD", **TSMC)
+    assert settled("AAPL", currency=None, **APPLE) == settled("AAPL", **APPLE)
+
+
+def test_with_neither_a_receipts_figures_hold_and_the_companys_money_is_withheld():
+    row = settled("TSM", currency=None, rates={}, **TSMC)
+    fits(row, 348.0)
+    assert "enterprise_value" not in row and "working_capital" not in row
+
+
+def test_a_stock_whose_listing_was_not_answered_is_converted_at_the_rate():
+    everyone = {"TSM": vendor(**TSMC)}
+    everyone["TSM"][1].pop("price")
+    row = ls.settle("TSM", night(everyone, {"TSM": "TWD"})["TSM"])
+    assert row["revenue_ps"] == pytest.approx(4_945_000 * 0.03 / 5_186)
+    assert row["pe_ttm"] == pytest.approx(348.0 / 1.07 / (2_548_000 * 0.03 / 5_186))
+
+
+# ── whose shares ────────────────────────────────────────────────────────────
+
+def test_figures_per_home_share_become_figures_per_receipt():
+    n = SILICON_MOTION["shares"]
+    row = settled("SIMO", **SILICON_MOTION)
+    for column, value in by_hand(SILICON_MOTION, 1.0, n).items():
+        assert row[column] == pytest.approx(value), column
+    assert row["eps_ttm"] == pytest.approx(315 / n) and row["pe_ttm"] == pytest.approx(156.5 / (315 / n))
+    assert row["peg"] == pytest.approx(row["pe_ttm"] / 10)
+    fits(row, 156.5)
+
+
+def test_an_eps_reported_per_listed_share_already_is_not_divided_again():
+    row = settled("GEF", **GREIF)
+    assert row["eps_ttm"] == pytest.approx(4.37) and row["pe_ttm"] == pytest.approx(59.4 / 4.37)
+    for column, value in by_hand(GREIF, 1.0, 57.6).items():
+        assert row[column] == pytest.approx(value), column
+    fits(row, 59.4)
+
+
+def test_a_receipts_eps_that_fits_neither_share_says_nothing():
+    """Televisa: a loss in the statements, a profit per share in the vendor's P/E."""
+    row = settled("TV", currency="MXN", price=1.95, shares=523, rate=0.05, per=1 / 104, eps=156.0, sales=57_000,
+                  profit=-6_260, equity=101_000, cash=42_000, fcf=12_000, debt=57_000, country="MX", receipt=True)
+    assert not {"eps_ttm", "pe_ttm", "peg", "earnings_yield"} & set(row)
+    assert row["revenue_ps"] == pytest.approx(57_000 * 0.05 / 523) and row["pb"] == pytest.approx(1.95 * 523 / 5_050)
+
+
+def test_a_companys_whole_sales_are_not_put_on_the_shares_the_public_holds():
+    """Interactive Brokers: the listed shares own a quarter of the company. Their equity and their EPS are theirs; the
+    sales, the cash and the free cash flow are everybody's."""
+    row = settled("IBKR", cap=81.8 * 1_700 * 0.265, **INTERACTIVE_BROKERS)
+    assert row["eps_ttm"] == pytest.approx(2.6)
+    assert row["book_value_ps"] == pytest.approx(6_200 / (1_700 * 0.265))
+    assert row["revenue_ps"] == pytest.approx(11_600 / 1_700) and row["cash_ps"] == pytest.approx(20_900 / 1_700)
+    assert row["ps"] == pytest.approx(81.8 * 1_700 / 11_600)           # the whole company's value over its sales
+    assert row["enterprise_value"] == pytest.approx(81.8 * 1_700 + 29_600)
+    fits(row, 81.8)
+
+
+def test_a_share_class_fmp_leaves_out_is_put_back_where_two_sources_count_it():
+    """UPS: 100 million of its 850 million shares are not in FMP's market value; its per-share figures count them."""
+    ups = dict(price=115.4, shares=851, valued=0.883, listed=0.883, sales=91_400, profit=4_420, equity=15_000, cash=6_840,
+               fcf=5_500, debt=23_500)
+    row = settled("UPS", cap=115.4 * 851, **ups)
+    assert row["ps"] == pytest.approx(115.4 * 851 / 91_400)
+    assert row["enterprise_value"] == pytest.approx(115.4 * 851 + 23_500)
+    assert row["ev_sales"] == pytest.approx(row["enterprise_value"] / 91_400)
+    fits(row, 115.4)
+    # nobody else says so: FMP's own value stays
+    alone = settled("UPS", cap=115.4 * 851 * 2, **ups)
+    assert alone["ps"] == pytest.approx(115.4 * 851 * 0.883 / 91_400) and alone == settled("UPS", **ups)
+
+
+def test_a_receipts_market_value_that_is_a_part_of_the_companys_is_put_right_or_withheld():
+    """Coca-Cola FEMSA: FMP's ratios stand on a fortieth of the company, its listing on all of it."""
+    femsa = dict(price=112.6, shares=210, rate=0.05, valued=0.025, sales=304_000, profit=24_300, equity=151_000,
+                 cash=46_700, fcf=20_000, debt=41_600, country="MX", receipt=True)
+    row = settled("KOF", currency="MXN", cap=112.6 * 210, **femsa)
+    assert row["ps"] == pytest.approx(112.6 * 210 / (304_000 * 0.05))
+    assert row["enterprise_value"] == pytest.approx(112.6 * 210 + 41_600 * 0.05)
+    fits(row, 112.6)
+    blind = settled("KOF", currency="MXN", **femsa)
+    assert not {"ps", "p_fcf", "p_ocf", "fcf_yield", "enterprise_value", "ev_sales", "ev_ebitda", "ev_fcf"} & set(blind)
+    assert blind["pe_ttm"] == row["pe_ttm"] and blind["pb"] == row["pb"]
+
+
+def test_insiders_holding_the_rest_do_not_make_the_company_smaller():
+    """Blackstone: the market value beside it counts the listed shares alone. Its sales are the whole company's."""
+    blackstone = dict(price=115.0, shares=1_150, per=0.69, sales=14_600, profit=3_190, equity=7_900, outside=10_900,
+                      cash=2_900, fcf=3_000, debt=11_000)
+    assert settled("BX", cap=115.0 * 1_150 * 0.69, **blackstone) == settled("BX", **blackstone)
+
+
+# ── the few the row counts wrong ────────────────────────────────────────────
+
+def test_berkshires_b_share_is_a_fifteen_hundredth_of_the_a_share():
+    a = dict(price=748_000.0, shares=1.438, sales=398_000, profit=77_700, equity=767_000, cash=380_000, fcf=21_000,
+             debt=68_000)
+    b = night({"BRK-B": vendor(**a)}, {"BRK-B": "USD"})["BRK-B"]
+    b[ls.CARRIER]["price"] = 748_000.0 / 1500                          # FMP's row for the B share is the A share's
+    row = ls.settle("BRK-B", b, 748_000.0 * 1.438)
+    assert row["eps_ttm"] == pytest.approx(77_700 / 1.438 / 1500) and row["book_value_ps"] == pytest.approx(355.6, rel=1e-3)
+    assert row["enterprise_value"] == pytest.approx(748_000.0 * 1.438 + 68_000)
+    assert settled("BRK-A", **a)["eps_ttm"] == pytest.approx(77_700 / 1.438)
+
+
+def test_a_correction_goes_quiet_when_the_vendor_makes_it():
+    """Sumitomo Mitsui: a receipt is three fifths of a share, the row counts it as a half."""
+    bank = dict(price=22.0, shares=6_330, rate=0.0064, sales=10_700_000, profit=1_660_000, equity=15_900_000,
+                cash=69_000_000, fcf=2_000_000, debt=-15_000_000, country="JP", receipt=True)
+    right = settled("SMFG", currency="JPY", **bank)
+    assert right["eps_ttm"] == pytest.approx(1_660_000 * 0.0064 / 6_330)
+    wrong = settled("SMFG", currency="JPY", **{**bank, "moved": 1.2, "per": 1.2, "valued": 1.2})
+    for column in ("eps_ttm", "book_value_ps", "revenue_ps", "pe_ttm", "pb"):
+        assert wrong[column] == pytest.approx(right[column]), column
+
+
+# ── another security of the company ─────────────────────────────────────────
+
+BANK = dict(price=13.5, shares=1_500, sales=11_400, profit=1_860, equity=24_000, cash=27_000, fcf=2_100, debt=27_000)
+
+
+def note(price):
+    """FMP's row for a preferred share or a note: the common share's, under its own price."""
+    rows = vendor(**BANK)
+    rows[1]["price"] = str(price)
+    return rows
+
+
+def test_a_preferred_share_does_not_carry_the_common_shares_earnings():
+    row = ls.settle("HBANL", night({"HBANL": note(24.9), "HBAN": vendor(**BANK)}, {"HBANL": "USD", "HBAN": "USD"})["HBANL"])
+    assert not set(ls.PER_SHARE + ls.OF_EARNINGS + ls.OF_CAP + ls.YIELDS + ("pb",)) & set(row)
+    assert row["enterprise_value"] == pytest.approx(13.5 * 1_500 + 27_000)       # the company's own, as before
+    # even at the common share's price it is another security
+    near = ls.settle("HBANL", night({"HBANL": note(14.2), "HBAN": vendor(**BANK)}, {"HBANL": "USD", "HBAN": "USD"})["HBANL"])
+    assert "eps_ttm" not in near
+
+
+def test_a_common_class_with_such_a_letter_keeps_its_figures():
+    rows = night({"GOOGL": vendor(**APPLE), "GOOG": vendor(**{**APPLE, "price": 340.0})}, {"GOOGL": "USD", "GOOG": "USD"})
+    fits(ls.settle("GOOGL", rows["GOOGL"]), 344.0)
+
+
+def test_a_second_common_class_is_worked_out_at_its_own_price():
+    """Heico's A share trades 26% under the other one, whose price its row was worked out at."""
+    heico = dict(price=253.0, shares=139, moved=0.74, sales=5_400, profit=905, equity=5_100, cash=235, fcf=950, debt=2_200)
+    row = settled("HEI-A", **heico)
+    assert row["eps_ttm"] == pytest.approx(905 / 139) and row["pe_ttm"] == pytest.approx(253.0 / (905 / 139))
+    assert row["enterprise_value"] == pytest.approx(253.0 * 139 + 2_200)
+    fits(row, 253.0)
+
+
+def test_a_row_of_nothing_like_the_listed_price_says_nothing_per_share():
+    row = settled("XELLL", **{**APPLE, "moved": 0.28})
+    assert not set(ls.PER_SHARE + ls.OF_EARNINGS + ls.OF_CAP + ls.YIELDS + ("pb",)) & set(row)
+
+
+# ── the way it is wired ─────────────────────────────────────────────────────
+
+def test_a_row_without_equity_or_sales_keeps_its_ratios():
+    rows = {"X": vendor(**APPLE)}
+    for gone in ("priceToBookRatioTTM", "priceToSalesRatioTTM"):
+        rows["X"][0].pop(gone)
+    row = ls.settle("X", night(rows, {"X": "USD"})["X"])
+    assert row["pe_ttm"] == pytest.approx(344.0 / 8.97) and row["eps_ttm"] == pytest.approx(8.97)
+    assert ls.settle("X", {"pe_ttm": 12.0, "beta": 1.1}) == {"pe_ttm": 12.0, "beta": 1.1}
+
+
+def test_the_build_settles_the_row_with_the_market_value_beside_it():
+    from api.services.screener import snapshot_builder as b
+    bulk = night({"KOF": vendor(112.6, 210, rate=0.05, valued=0.025, sales=304_000, profit=24_300, equity=151_000,
+                                cash=46_700, fcf=20_000, debt=41_600, country="MX", receipt=True)}, {"KOF": "MXN"})["KOF"]
+    row = b.build_row("KOF", [], {}, {"market_cap": 112.6 * 210}, None, bulk)
+    assert row["ps"] == pytest.approx(112.6 * 210 / 15_200) and row["market_cap"] == 112.6 * 210
+    assert row["eps_ttm"] == pytest.approx(24_300 * 0.05 / 210) and row["beta"] == 1.1
+    assert ls.CARRIER not in row and ls.CARRIER not in snapshot_db.COLUMNS and ls.CARRIER not in fb.COLUMNS_WRITTEN
+
+
+def _serve(monkeypatch, client):
+    """`fetch_bulk` over two companies' files, with `client` answering for the currencies and the exchange rates."""
+    import contextlib
+    from api.services import fmp_client
+
+    files = {"TSM": vendor(**TSMC), "AAPL": vendor(**APPLE)}
+
+    @contextlib.contextmanager
+    def _open(path, params, timeout=None):
+        if path.endswith("profile-bulk") and params["part"] != "0":
+            yield None, 400, "past the end"
+        else:
+            part = 1 if path.endswith("profile-bulk") else 0
+            yield [{"symbol": t, **rows[part]} for t, rows in files.items()], 200, ""
+
+    monkeypatch.setenv("FMP_API_KEY", "x")
+    monkeypatch.setattr(fb, "_open_bulk_csv", _open)
+    monkeypatch.setattr(fb.time, "sleep", lambda *_: None)
+    monkeypatch.setattr(fmp_client, "get_statement_symbols", client("currencies"))
+    monkeypatch.setattr(fmp_client, "get_forex_quotes_batch", client("rates"))
+    fb._CACHE.clear()
+    failures: dict = {}
+    rows = fb.fetch_bulk(["TSM", "AAPL"], failures=failures)
+    fb._CACHE.clear()
+    return {t: ls.settle(t, row) for t, row in rows.items()}, failures
+
+
+class _Answer:
+    def __init__(self, value, degraded=None):
+        self.value, self.degraded = value, degraded
+
+
+SERVED = {"currencies": [{"symbol": "TSM", "tradingCurrency": "USD", "reportingCurrency": "TWD"},
+                         {"symbol": "AAPL", "tradingCurrency": "USD", "reportingCurrency": "USD"},
+                         {"symbol": "ELSE", "reportingCurrency": None}, {"symbol": None, "reportingCurrency": "EUR"}],
+          "rates": [{"symbol": "USDTWD", "price": 1 / 0.03}, {"symbol": "EURUSD", "price": 1.07},
+                    {"symbol": "USDXXX", "price": 0}, {"symbol": "", "price": 2}]}
+
+
+def test_the_pass_reads_the_currencies_and_the_rates_once_a_night(monkeypatch):
+    asked = []
+
+    def client(what):
+        def read(*, timeout=None):
+            asked.append((what, timeout))
+            return _Answer(SERVED[what])
+        return read
+
+    rows, failures = _serve(monkeypatch, client)
+    assert asked == [("currencies", fb._TIMEOUT), ("rates", fb._TIMEOUT)] and failures == {}
+    assert rows["TSM"] == settled("TSM", currency="TWD", **TSMC) and rows["AAPL"] == settled("AAPL", **APPLE)
+
+
+def test_a_refusal_is_asked_again_and_counted_when_it_stays(monkeypatch):
+    left = {"currencies": 2, "rates": 99}
+
+    def client(what):
+        def read(*, timeout=None):
+            left[what] -= 1
+            if left[what] >= 0:
+                raise RuntimeError("budget exhausted") if what == "currencies" else ValueError("down")
+            return _Answer(SERVED[what])
+        return read
+
+    rows, failures = _serve(monkeypatch, client)
+    assert left["currencies"] == -1 and left["rates"] == 96            # three tries each, no more
+    assert set(failures) == {"fmp_exchange_rates"}
+    fits(rows["TSM"], 348.0)                                           # the price says it
+    assert rows["AAPL"] == settled("AAPL", **APPLE)
+
+
+def test_an_empty_answer_is_a_miss_with_its_reason(monkeypatch):
+    rows, failures = _serve(monkeypatch, lambda what: lambda *, timeout=None: _Answer(None, "cached_forbidden"))
+    assert failures == {"fmp_reporting_currency": {"cached_forbidden": 1}, "fmp_exchange_rates": {"cached_forbidden": 1}}
+    fits(rows["TSM"], 348.0)
+    assert rows["AAPL"] == settled("AAPL", **APPLE)
+
+
+def test_the_rates_are_dollars_per_unit_whichever_way_round_they_are_quoted(monkeypatch):
+    from api.services import fmp_client
+    monkeypatch.setattr(fmp_client, "get_forex_quotes_batch", lambda *, timeout=None: _Answer(SERVED["rates"]))
+    assert fb._dollar_rates({}) == pytest.approx({"TWD": 0.03, "EUR": 1.07})

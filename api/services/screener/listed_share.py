@@ -1,0 +1,227 @@
+"""The bulk pass's money, in US dollars of the share that is listed.
+
+FMP writes a TTM row in the currency of the company's statements, per share as those statements count shares, and nothing
+in the row says so. Until 2026-12-29 we printed it with a dollar sign: Toyota's EPS as $3,706, SK Hynix's enterprise
+value as $794 trillion, Berkshire's B share with the A share's $54,056. Two fields were also something else than their
+column's name: `netIncomePerShareTTM` is the whole group's profit over the newest share count (more than 10% off the
+reported EPS for 1,293 of 4,727 dollar reporters: Greif 10.47, reported 4.37), and `bookValuePerShareTTM` counts the
+outside owners' part of the equity in (Brookfield 78.66, its shareholders' 21.10).
+
+⭐ WHAT A ROW PROVES ABOUT ITSELF, measured over the 5,280 stocks and ADRs of that night:
+  * P/B x shareholders' equity per share is the price the row was worked out at, to the cent. The listed price over it
+    says what the row is written in: 1.00 for 4,635 of the 4,783 dollar reporters, the exchange rate within 1% for 347 of
+    the 450 others. It also finds the 8 rows FMP calls dollars and writes in reais, rupees or pesos (Petrobras, Infosys).
+  * That price over the diluted P/E is the sum of the last four reported quarters' diluted EPS, to the cent (24 of 25
+    looked up): the same EPS (TTM) our charts draw and a past day of the Screener shows.
+  * P/S x sales per share over that price says how many shares the per-share figures leave out.
+  * The market value the Screener shows (every share class, counted by another vendor) settles which of FMP's own two is
+    right: its ratios leave a class of UPS, Cloudflare, Block and EchoStar out, and 39 of 40 parts of Coca-Cola FEMSA.
+So nothing here is estimated: a figure is the row's own, times an exchange rate, for the share a member can buy; price /
+P/E is the EPS in every row. Where a row belongs to another security of the company (a preferred share, a note), what is
+said per share is withheld.
+"""
+from __future__ import annotations
+
+import math
+from typing import NamedTuple, Optional
+
+#: The key `fundamentals_bulk.fetch_bulk` hands the fields below over under: beside the columns, never one of them.
+CARRIER = "as_filed"
+
+#: {the name used here: FMP's field}, per bulk file. `marketCap` is in both of the last two: the statements' currency in
+#: the metrics file, dollars in the profile.
+RATIO_FIELDS = {"pe": "priceToEarningsDilutedRatioTTM", "pb": "priceToBookRatioTTM", "ps": "priceToSalesRatioTTM",
+                "p_fcf": "priceToFreeCashFlowRatioTTM", "equity": "shareholdersEquityPerShareTTM",
+                "book": "bookValuePerShareTTM", "sales": "revenuePerShareTTM", "earned": "netIncomePerShareTTM",
+                "fcf": "freeCashFlowPerShareTTM", "cash": "cashPerShareTTM"}
+METRIC_FIELDS = {"cap": "marketCap", "ev": "enterpriseValueTTM"}
+PROFILE_FIELDS = {"price": "price", "listed_cap": "marketCap", "country": "country", "receipt": "isAdr"}
+
+#: What one listed share is of the share FMP's row counts, where the row has it wrong: Berkshire's B share carries the A
+#: share's figures, and Sumitomo Mitsui's receipt is three fifths of a share, counted as a half.
+PARTS = {"BRK-B": 1 / 1500, "SMFG": 1.2}
+
+#: The currency a country's companies report in when it is not dollars: only asked for a row FMP calls a dollar row (or
+#: does not know) whose own price says otherwise.
+HOME = {"AE": "AED", "AR": "ARS", "AU": "AUD", "BR": "BRL", "CA": "CAD", "CL": "CLP", "CN": "CNY", "CO": "COP", "DK": "DKK",
+        "GB": "GBP", "HK": "HKD", "ID": "IDR", "IL": "ILS", "IN": "INR", "JP": "JPY", "KR": "KRW", "KZ": "KZT", "MX": "MXN",
+        "MY": "MYR", "NO": "NOK", "PE": "PEN", "PH": "PHP", "PL": "PLN", "SE": "SEK", "SG": "SGD", "TH": "THB", "TR": "TRY",
+        "TW": "TWD", "VN": "VND", "ZA": "ZAR"}
+
+#: Nasdaq's fifth letters for a company's notes, preferred shares and warrants (HBANL, GAINZ, FULTP). GOOGL is a common
+#: share: its row is worked out at its own price, a note's at the common share's.
+PAPER = "GHILMNOPTWZ"
+
+EXACT = (1 / 1.02, 1.02)    # two prices that are one: the vendor's ratio stays to the digit
+AGREE = (1 / 1.1, 1.1)      # two counts of one thing: a day's move apart, or a quarter's buybacks
+SAME = (0.6, 1.7)           # a receipt trades away from the home share: SK Hynix 1.40, Grifols' second class 0.64
+CLASSES = (0.5, 2.0)        # another common class at its own price: Heico A 0.74, Liberty Global B 1.41
+
+PER_SHARE = ("eps_ttm", "book_value_ps", "revenue_ps", "fcf_ps", "cash_ps")
+OF_EARNINGS = ("pe_ttm", "peg")
+OF_CAP = ("ps", "p_fcf", "p_ocf")
+YIELDS = ("earnings_yield", "fcf_yield", "dividend_yield")
+OF_EV = ("ev_sales", "ev_ebitda", "ev_fcf")
+
+
+class Unit(NamedTuple):
+    """`rate`: dollars for one unit of the row's currency. `share`: the same for a figure per share, for the share that
+    is listed. `at`: the listed price over the price the row was worked out at. None: cannot be told."""
+    rate: Optional[float]
+    share: Optional[float]
+    at: Optional[float]
+
+
+def _within(x: Optional[float], band: tuple) -> bool:
+    return x is not None and band[0] <= x <= band[1]
+
+
+def _over(a: Optional[float], b: Optional[float]) -> Optional[float]:
+    return a / b if a is not None and b else None
+
+
+def _off(x: Optional[float]) -> float:
+    """How many times too large or too small, on one scale (a half and a double are equally far off)."""
+    return abs(math.log(x)) if x and x > 0 else math.inf
+
+
+def carried(sym: str, held: dict, currency: Optional[str], rates: dict) -> dict:
+    """One stock's fields for `settle`. `held`: {TICKER: the fields above}, `currency`: FMP's word for the statements',
+    `rates`: dollars per unit of each currency."""
+    raw = held.get(sym) or {}
+    common = held.get(sym[:4]) if len(sym) == 5 and sym[4] in PAPER else None
+    return {**raw, "currency": currency, "rate": 1.0 if currency == "USD" else rates.get(currency),
+            "home_rate": rates.get(HOME.get(raw.get("country"))),
+            "paper": bool(common and common.get("equity") and common["equity"] == raw.get("equity"))}
+
+
+def _row_price(raw: dict) -> Optional[float]:
+    """The price per share this row was worked out at, in its own currency."""
+    for ratio, per_share in (("pb", "equity"), ("ps", "sales")):
+        if raw.get(ratio) and raw.get(per_share):
+            return raw[ratio] * raw[per_share]
+    return None
+
+
+def unit_of(sym: str, raw: dict) -> Unit:
+    """What this row's money is worth."""
+    rate, home, part = raw.get("rate"), raw.get("home_rate"), PARTS.get(sym, 1.0)
+    price, row_price = raw.get("price"), _row_price(raw)
+    if not price or not row_price or price / row_price <= 0:    # nothing to check FMP's word against
+        return Unit(rate, rate and rate * part, 1.0)
+    seen = price / row_price
+    if _off(seen / (rate or 1.0)) < _off(seen / (rate or 1.0) / part):
+        part = 1.0                                              # FMP counts it right by now
+    seen /= part
+    if raw.get("paper") and not _within(seen, EXACT):
+        return Unit(rate, None, None)
+    if raw.get("currency") in (None, "USD"):
+        if _within(seen, AGREE):
+            return Unit(1.0, part, seen)
+        # a home currency near a dollar (euro) is no better explanation than a price that moved
+        if home and not _within(home, (0.8, 1.25)) and _within(seen / home, (0.8, 1.25)):
+            return Unit(home, home * part, seen / home)
+        if raw.get("currency") and _within(seen, CLASSES):
+            return Unit(1.0, part, seen)
+    elif rate is None:                                          # tonight's exchange rates were not to be had
+        return Unit(seen, seen * part, 1.0)
+    elif _within(seen / rate, SAME):
+        return Unit(rate, rate * part, seen / rate)
+    if raw.get("receipt"):                                      # for another number of shares than the row counts
+        return Unit(rate, seen * part, 1.0)
+    return Unit(rate, None, None)
+
+
+def _shares_left_out(raw: dict, price: Optional[float]) -> float:
+    """The shares behind FMP's market value for each one its per-share figures count; 1.0 when the row cannot say."""
+    for ratio, per_share in (("ps", "sales"), ("p_fcf", "fcf")):
+        n = _over((raw.get(ratio) or 0) * (raw.get(per_share) or 0), price)
+        if n and n > 0:
+            return n
+    return 1.0
+
+
+def settle(sym: str, row: dict, market_cap: Optional[float] = None) -> dict:
+    """The bulk columns of one stock in dollars of its listed share. `row`: the columns as FMP's fields say them, with
+    their fields under `CARRIER`; `market_cap`: the company's value the Screener shows beside them."""
+    raw = row.get(CARRIER)
+    out = {k: v for k, v in row.items() if k != CARRIER}
+    if not raw:
+        return out
+    unit = unit_of(sym, raw)
+    receipt, whole_company = bool(raw.get("receipt")), _within(_over(raw.get("book"), raw.get("equity")), AGREE)
+
+    def put(column: str, value: Optional[float]) -> None:
+        if value is None or not math.isfinite(value):
+            out.pop(column, None)
+        else:
+            out[column] = value
+
+    def times(columns: tuple, factor: Optional[float]) -> None:
+        for column in columns:
+            if column in out and factor != 1.0:
+                put(column, factor and out[column] * factor)
+
+    price = _row_price(raw) or (raw.get("price") if unit.rate == 1.0 else None)
+    at = 1.0 if unit.at is None or _within(unit.at, EXACT) else unit.at
+
+    # Which market value? FMP's, unless the one shown beside it has a second witness in FMP's own files.
+    fmp = raw["cap"] * unit.rate * at if raw.get("cap") and unit.rate else None
+    left_out = _shares_left_out(raw, price)
+    more = 1.0
+    if fmp and market_cap and any(_within(_over(market_cap, w), AGREE) for w in (raw.get("listed_cap"), fmp / left_out)):
+        factor = market_cap / fmp
+        # Below FMP's it is the listed classes alone where insiders hold the rest outside them (Interactive Brokers,
+        # Blackstone): sales and debt are the whole company's, so its whole value is the one to compare them with.
+        if factor > AGREE[1] or (factor < AGREE[0] and (receipt or whole_company)):
+            more = factor
+    left_out *= more
+
+    # The company's own money: the net debt at the exchange rate, the shares at the listed price.
+    if unit.rate is None:
+        times(("enterprise_value", "working_capital"), None)
+    else:
+        times(("working_capital",), unit.rate)
+        if unit.rate != 1.0 or at * more != 1.0:
+            ev, cap = raw.get("ev"), raw.get("cap")
+            now = ev + cap * (at * more - 1.0) if ev and cap else None
+            times(OF_EV, _over(now, ev))
+            put("enterprise_value", now and now * unit.rate)
+
+    if unit.at is None:                                         # another security of the company
+        times(PER_SHARE + ("pb",) + OF_EARNINGS + OF_CAP + YIELDS, None)
+        return out
+
+    # Whose shares do the per-share figures count?
+    per_receipt = per_owner = 1.0
+    if left_out > CLASSES[1] and (receipt or whole_company):
+        per_receipt = left_out      # home shares of a receipt (TAL 3, Silicon Motion 4, Waterdrop 10), or those from before
+    elif not receipt and not whole_company and left_out > AGREE[1]:
+        per_owner = left_out        # the listed ones alone, under the whole company's sales (Interactive Brokers 3.8)
+    elif receipt and left_out < CLASSES[0]:
+        times(OF_CAP + ("fcf_yield", "enterprise_value") + OF_EV, None)         # a value that is not the company's
+
+    times(OF_CAP, at * more)
+    times(("fcf_yield",), 1.0 / (at * more))
+    times(("dividend_yield",), 1.0 / at)
+    times(("pb",), at * per_receipt)
+
+    # The reported EPS may be per either share: per the one the profit is divided by here (TAL), or per the listed one
+    # already (Greif). It is per the one it fits better; a receipt's that fits neither says nothing (Televisa).
+    eps, per_eps = _over(price, raw.get("pe")), 1.0
+    if per_receipt != 1.0:
+        fits = _over(eps, raw.get("earned"))
+        if _off(fits) < _off(fits and fits * per_receipt) and _within(fits, CLASSES):
+            per_eps = per_receipt
+        elif receipt and not _within(fits and fits * per_receipt, CLASSES):
+            per_eps = None
+    times(OF_EARNINGS, per_eps and at * per_eps)
+    put("earnings_yield", _over(100.0, out.get("pe_ttm")))
+    put("eps_ttm", per_eps and eps and unit.share and eps * unit.share / per_eps)
+
+    share = unit.share and unit.share / per_receipt
+    for column, name, by in (("book_value_ps", "equity", 1.0), ("revenue_ps", "sales", per_owner),
+                             ("fcf_ps", "fcf", per_owner), ("cash_ps", "cash", per_owner)):
+        if column in out:
+            put(column, share and raw.get(name) and raw[name] * share / by)
+    return out
