@@ -186,7 +186,7 @@ export function createHeldVouch({ mode, peek, keys, answeredAt, wake, now, visib
     witness,
     /** A server answer landed on `key`: when its copy is still behind, the device is asked now, ahead of the rest. */
     landed(key) {
-      if (mode === 'server' || !visible()) return
+      if (mode === 'server') return
       const q = _question(key)
       if (!q?.behind) return
       const through = words.get(`${q.sym}|${q.slot}`)?.through

@@ -7,6 +7,7 @@
 //   TV3 a candle closed since, or forming now, as the device tells it: held for the answer, as before
 //   TV4 60m with extended hours, whose edge no other proof settles (`edgeSettled` says nothing there): each witness shows it
 //   TV5 the press's record and the speed rig's count name the witness; a press that needed none names none
+//   TV6 a copy that another chart follows, not asked again while the page lay in the background: the hold for an ANSWERED copy
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createBarStore } from '../../data/barStore/index'
@@ -40,13 +41,14 @@ function world({ mode, ext = false, trades }) {
   _resetExtHours({ on: ext, account: ext })
   const dev = { through: 0 }
   let channel = null
+  const page = { hidden: false }
   const request = vi.fn((url) => new Promise((resolve, reject) => setTimeout(() => {
     const u = String(url), tf = /[?&]tf=(\w+)/.exec(u)?.[1]
     if (!u.startsWith('/api/bars/')) { reject(new Error('not in this rail')); return }
     resolve(answerOf(SYM, trades, tf === '60' && ext ? '60e' : tf, Math.floor(Date.now() / 1000)))
   }, ANSWER_MS)))
   S.store = createBarStore({
-    request, history: null, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => false, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
+    request, history: null, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => false, isHidden: () => page.hidden, onVisible: () => () => {}, idle: (fn) => fn(),
     io: { memPeekEntry: () => null, idbGet: async () => null, idbGetHistoryEntry: async () => null, memPutMonotonic: () => {}, idbPutMonotonic: async () => {}, idbPutHistory: async () => {} },
   })
   S.pf = createPrefetch({
@@ -54,6 +56,7 @@ function world({ mode, ext = false, trades }) {
     heldVouch: (deps) => (mode ? createHeldVouch({ ...deps, mode, source: () => ({ tails: async (syms, slot) => syms.map(() => wordOf(trades, slot, dev.through)) }), makeChannel: () => (channel = { onmessage: null }) }) : null),
   })
   return {
+    page,
     async go(to) { await act(async () => { await vi.advanceTimersByTimeAsync(Math.max(0, to * 1000 - Date.now())) }) },
     /** Asked ahead so that the answer lands at `at`. */
     async answered(tf, at) {
@@ -90,16 +93,22 @@ const REG = { ext: false, from: '15', to: '5', key: '5', open: [9, 30], read: [1
 const HOUR = { ext: true, from: '5', to: '60', key: '60e', open: [4, 0], read: [11, 5], proof: [12, 0, 40], minute: [12, 46], press: [12, 46, 20], last: et(FRI, 10, 0), closed: [11, 30] }
 
 /** The copy of `c.to` was answered, `c.from` is on screen, and the member presses `c.to`. `moreAfter`: trades after that answer. */
-async function press(c, mode, { witness = mode, moreAfter = [] } = {}) {
+async function press(c, mode, { witness = mode, moreAfter = [], followed = false } = {}) {
   const trades = market(c.open)
   const w = world({ mode, ext: c.ext, trades })
   const at = witness === 'server' ? et(FRI, ...c.proof) + 45 : et(FRI, ...c.press)
   await w.answered(c.key, et(FRI, ...(witness === 'server' ? c.proof : c.read)))
+  if (followed) {
+    S.store.subscribe(`${SYM}_${c.key}`, () => {}, { session: c.ext ? 'eth' : 'rth' })
+    await w.go(et(FRI, ...c.read) + 3)
+    w.page.hidden = true
+  }
   trades.push(...moreAfter)
   const p = params({ resolvedTf: c.from, _barsTf: c.from, showExtended: c.ext, activeTfRef: { current: c.from } })
   const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
   if (witness === 'device') await w.minute(et(FRI, ...c.minute))
   await w.go(at)
+  w.page.hidden = false
   h.rerender(p)
   const shown = h.result.current.bars
   expect(shown?.length, 'NON-VACUITY: the chart being left is on screen').toBeGreaterThan(0)
@@ -178,5 +187,16 @@ describe.each([['regular hours, 15m to 5m', REG], ['TV4 extended hours, 5m to 60
     expect(rec()[0].outcome).toBe('shown')
     expect(rec()[0].hold).not.toContain('vouched')
     expect(off.vouchedPresses()).toBe(0)
+  })
+})
+
+describe('a timeframe press onto a copy this page life answered, whose proof has aged', () => {
+  it('TV6 shown at the press on the witness\'s word, and counted; with the switch off it is held', async () => {
+    const off = await press(REG, null, { witness: 'device', followed: true })
+    expect(S.store.network.answered(`${SYM}_5`), 'NON-VACUITY: this page life answered it').toBe(true)
+    expect([off.at().held, off.vouchedPresses()], 'CONTROL').toEqual([true, 0])
+    off.h.unmount(); S.store.dispose()
+    const on = await press(REG, 'device', { followed: true })
+    expect([on.at(), on.vouchedPresses()]).toEqual([{ held: false, last: REG.last }, 1])
   })
 })

@@ -7,9 +7,10 @@
 //   W2 the extended 60m: a switch never waited there; a timeframe press did (`edgeSettled` says nothing), and has the word now
 //   D* what the device's word must say          S* what the server's proof must be        N* where nobody may speak
 //   A* when the device is asked, and what       T* two tabs
+//   L* a live candle on the copy (the stream's frame can land before the tail's answer) proves nothing about the closed ones
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
-import { createPrefetch } from './prefetch'
+import { createPrefetch, viewKeyFor } from './prefetch'
 import { createHeldVouch, TAILS_PER_ASK } from './heldVouch'
 import { keyOf, parseKey } from './types'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
@@ -93,6 +94,8 @@ function world({ mode = '1', ext = false, packs = ext, trades, iso = FRI, start 
     shows: (sym, tf) => pf.peekDisplayable(sym, tf, { showExtended: ext }),
     /** Who says so. */
     who: (sym, tf) => pf.vouchedBy(sym, tf, { showExtended: ext }),
+    /** ...and is it that word which ends the switch's wait? */
+    ends: (sym, tf) => pf.vouchedBy(sym, tf, { showExtended: ext, ending: true }),
   }
   return w
 }
@@ -126,7 +129,7 @@ describe.each(CHARTS)('W1 %s: a name quiet since before the page read it', (_, e
       expect(w.shows('QQ', tf), 'CONTROL: no word yet').toBe(false)
       await w.minute(Math.floor(at / 60) * 60)
       await w.go(at)
-      expect([mode, w.shows('QQ', tf), w.who('QQ', tf)]).toEqual(mode ? ['device', true, 'device'] : [null, false, null])
+      expect([mode, w.shows('QQ', tf), w.who('QQ', tf), w.ends('QQ', tf)]).toEqual(mode ? ['device', true, 'device', 'device'] : [null, false, null, null])
     }
   })
 
@@ -135,7 +138,7 @@ describe.each(CHARTS)('W1 %s: a name quiet since before the page read it', (_, e
       const w = world({ mode, ext, trades })
       await w.answered('QQ', tf, et(FRI, ...proved))
       await w.go(et(FRI, ...proved) + (tf === '1' ? 10 : 45))
-      expect([mode, w.shows('QQ', tf), w.who('QQ', tf)]).toEqual(mode ? ['server', true, 'server'] : [null, false, null])
+      expect([mode, w.shows('QQ', tf), w.who('QQ', tf), w.ends('QQ', tf)]).toEqual(mode ? ['server', true, 'server', 'server'] : [null, false, null, null])
       expect(w.device.tails, 'the device is not asked for this witness').not.toHaveBeenCalled()
     }
   })
@@ -194,7 +197,8 @@ describe('D the device\'s word', () => {
     expect(said(n), 'one candle of the morning is on one side only').toEqual([false, null])
   })
   it('D4 a feed that stalled: no word that reaches the newest closed candle, or one over 2 minutes old', async () => {
-    expect(said(await pressed5({ through: et(FRI, 10, 44) })), 'it stops short of 10:45').toEqual([false, null])
+    expect(said(await pressed5({ through: et(FRI, 10, 44), at: et(FRI, 10, 45, 50) })), '110 s old, it stops short of 10:45').toEqual([false, null])
+    expect(said(await pressed5({ through: et(FRI, 10, 45), at: et(FRI, 10, 45, 50) })), 'CONTROL: it reaches 10:45').toEqual([true, 'device'])
     expect(said(await pressed5({ at: et(FRI, 10, 47, 59) })), 'CONTROL: 119 s old').toEqual([true, 'device'])
     expect(said(await pressed5({ at: et(FRI, 10, 48, 1) })), '121 s old').toEqual([false, null])
   })
@@ -279,6 +283,11 @@ describe('S the server\'s own proof', () => {
     expect(said(await pressed5({ ...o, mode: 'server' })), 'CONTROL: alone it is believed').toEqual([true, 'server'])
     expect(said(await pressed5({ ...o, mode: '1' }))).toEqual([false, null])
   })
+  it('S6 the value `device` leaves the server\'s proof out', async () => {
+    const o = { through: null, read: et(FRI, 10, 45, 40) }
+    expect(said(await pressed5({ ...o, mode: 'device' }))).toEqual([false, null])
+    expect(said(await pressed5({ ...o, mode: '1' })), 'CONTROL').toEqual([true, 'server'])
+  })
 })
 
 describe('N where nobody may speak', () => {
@@ -313,18 +322,26 @@ describe('N where nobody may speak', () => {
     expect(await run(true, [16, 21], [16, 33], [17, 6]), 'after the 17:00 close').toBe(null)
   })
   it('N3 a copy with a repair due (its history changed, or its last ask was refused), and one with a forming candle', async () => {
-    for (const [type, payload, mark] of [['scroll-back', { bars: [OLDER], history_rev: 2 }, { needsFull: true }], ['rest-error', { status: 503, error: 'warming' }, { error: 'warming' }]]) {
-      const w = await pressed5(both)
+    for (const [type, payload, mark] of [
+      ['scroll-back', { bars: [OLDER], history_rev: 2 }, { needsFull: true, pendingHistoryRev: 2 }],
+      ['scroll-back', { bars: [OLDER], adj_basis: 'split:2' }, { needsFull: true, pendingHistoryRev: null }],
+      ['rest-error', { status: 503, error: 'warming' }, { error: 'warming' }],
+    ]) {
+      const w = await pressed5({ ...both, opts: { over: { adj_basis: 'split:1' } } })
       expect(said(w), 'CONTROL').toEqual([true, 'device'])
       w.store.registry.dispatch('QQ_5', { type, key: 'QQ_5', payload })
       expect(w.store.peek('QQ_5'), 'NON-VACUITY').toMatchObject({ restSeen: true, ...mark })
       expect(w.store.peek('QQ_5').bars.length).toBeGreaterThan(80)
       expect(w.who('QQ', '5'), type).toBe(null)
     }
-    const t = et(FRI, 10, 30)
-    const dev = await pressed5({ ...both, opts: { over: { developing: { t, o: 10, h: 10, l: 10, c: 10, v: 1, rev: et(FRI, 10, 33) * 1000 } } } })
-    expect(dev.store.peek('QQ_5').developing?.t, 'NON-VACUITY').toBe(t)
-    expect(dev.who('QQ', '5')).toBe(null)
+    // the forming candle: of this session, and of the pre-market under a regular chart, which does not draw it
+    for (const [t, read, trades] of [[et(FRI, 10, 30), et(FRI, 10, 33), quietSince(10, 21)], [et(FRI, 9, 25), et(FRI, 9, 28), session(THU)]]) {
+      const forming = { over: { developing: { t, o: 10, h: 10, l: 10, c: 10, v: 1, rev: read * 1000 } } }
+      const dev = await pressed5({ ...both, trades, read, opts: forming })
+      expect(dev.store.peek('QQ_5').developing?.t, 'NON-VACUITY').toBe(t)
+      expect(dev.who('QQ', '5')).toBe(null)
+      expect((await pressed5({ ...both, trades, read })).who('QQ', '5'), 'CONTROL: without it').toBe('device')
+    }
   })
   it('N4 another timeframe of the name on this page holds a later trade', async () => {
     // the 1m chart was read after the 10:41 trade, which neither the 5m copy nor (its feed lagging) the device knows
@@ -339,10 +356,12 @@ describe('N where nobody may speak', () => {
     expect(said(w)).toEqual([false, null])
   })
   it('N5 the 24-hour view', async () => {
-    const w = await pressed5({ ...both, ext: true, trades: quietSince(10, 21, [4, 0]) })
-    expect(w.who('QQ', '5'), 'CONTROL').toBe('device')
-    const release = holdOvernightView()
-    try { expect(w.who('QQ', '5')).toBe(null) } finally { release() }
+    for (const [who, o] of [['device', {}], ['server', { through: null, read: et(FRI, 10, 45, 40) }]]) {
+      const w = await pressed5({ ...both, ext: true, trades: quietSince(10, 21, [4, 0]), ...o })
+      expect(w.who('QQ', '5'), 'CONTROL').toBe(who)
+      const release = holdOvernightView()
+      try { expect(w.who('QQ', '5'), who).toBe(null) } finally { release() }
+    }
   })
   it('N6 the device store off, or killed on the open page: as before, and nothing is asked', async () => {
     const off = await pressed5({ mode: '1', store: 'off', read: et(FRI, 10, 45, 40) })
@@ -358,9 +377,76 @@ describe('N where nobody may speak', () => {
     expect(w.device.tails).not.toHaveBeenCalled()
   })
   it('N7 a window at a date, and a daily chart', async () => {
-    const w = await pressed5(both)
-    expect(w.pf.vouchedBy('QQ', '5', { showExtended: false, viewWindow: { to: et(FRI, 10, 46) } })).toBe(null)
+    const w = await pressed5({ ...both, through: null, read: et(FRI, 10, 45, 40) })
+    expect(w.who('QQ', '5'), 'CONTROL').toBe('server')
+    const viewWindow = { to: et(FRI, 10, 46) }
+    const key = viewKeyFor('QQ', '5', { window: viewWindow })
+    w.store.registry.dispatch(key, { type: 'rest-full', key, payload: answerOf('QQ', w.trades.QQ, '5', et(FRI, 10, 45, 40)) })
+    expect(w.store.peek(key), 'NON-VACUITY: the same answer, held as the window').toMatchObject({ restSeen: true, verifiedThrough: et(FRI, 10, 45, 10) })
+    expect(w.pf.vouchedBy('QQ', '5', { showExtended: false, viewWindow })).toBe(null)
     expect(w.pf.vouchedBy('QQ', 'D')).toBe(null)
+  })
+})
+
+/** The stream's frame of the candle that opened at `t`, as liveFeed hands it to the store, now. */
+function live(w, tf, t, px, type = 'push-bar') {
+  const key = w.key('QQ', tf)
+  const bar = { t: t * 1000, o: px, h: px, l: px, c: px, v: 100, final: type === 'push-final' }
+  w.store.registry.dispatch(key, { type, key, event: { sym: 'QQ', tf, t_s: t, bar, rev: Date.now() } })
+  return w.store.peek(key)
+}
+
+describe('L a live candle says nothing of the closed ones: only the device\'s own `through` and the server\'s tail do', () => {
+  // [the chart, extended hours?, timeframe, answered at, its newest candle then, the trade that it lacks, the device's last minute before that trade, the open of the candle now forming]
+  it.each([
+    ['1m, regular hours', false, '1', [10, 33], [10, 21], [10, 44, 30], [10, 44], [10, 45]],
+    ['5m, regular hours', false, '5', [10, 33], [10, 20], [10, 44, 30], [10, 44], [10, 45]],
+    ['5m, extended hours', true, '5', [10, 33], [10, 20], [10, 44, 30], [10, 44], [10, 45]],
+    ['60m, extended hours', true, '60', [11, 5], [10, 0], [11, 59, 30], [11, 59], [12, 0]],
+  ])('L1 %s: the frame lands first, the tail later, a closed candle is missing: nobody vouches', async (_, ext, tf, read, newest, missed, through, now) => {
+    const t = et(FRI, ...now)
+    const trades = { QQ: [...quietSince(10, 21, ext ? [4, 0] : [9, 30]), [et(FRI, ...missed), 10.9], [t + 20, 10.95]] }
+    const shown = []
+    for (const mode of [null, '1']) {
+      const w = world({ mode, ext, trades })
+      await w.answered('QQ', tf, et(FRI, ...read))
+      await w.minute(et(FRI, ...through))
+      await w.go(t + 30)
+      const s = live(w, tf, t, 10.95)
+      expect([s.bars.at(-1).t, s.developing?.t], 'NON-VACUITY: the live candle is on the copy, the closed one is not').toEqual([et(FRI, ...newest), t])
+      await w.go(t + 40)
+      shown.push(w.shows('QQ', tf))
+      expect(w.who('QQ', tf), 'the device\'s word is 100 s old and short of the candle that closed').toBe(null)
+      await w.minute(t + 60)
+      expect(w.who('QQ', tf), 'its next word knows both trades').toBe(null)
+      await w.answered('QQ', tf, t + 80)
+      expect([w.store.peek(w.key('QQ', tf)).bars.some((b) => b.c === 10.9), w.shows('QQ', tf)], 'the tail brings it').toEqual([true, true])
+    }
+    expect(shown[1], 'the switch does here what it did without the word').toBe(shown[0])
+  })
+  it('L2 a witness whose own feed lacks that candle: the live one shows that the name trades, and nobody vouches', async () => {
+    for (const ext of [false, true]) {
+      for (const [who, o] of [['device', {}], ['server', { through: null, read: et(FRI, 10, 45, 40) }]]) {
+        const w = await pressed5({ mode: '1', ext, trades: quietSince(10, 21, ext ? [4, 0] : [9, 30]), ...o })
+        expect(w.who('QQ', '5'), 'CONTROL: before the frame').toBe(who)
+        live(w, '5', et(FRI, 10, 45), 10.95)
+        expect([w.who('QQ', '5'), w.ends('QQ', '5')], `${who}, extended ${ext}`).toEqual([null, null])
+      }
+    }
+  })
+  it('L3 the stream has closed its candle: a copy that still lacks the one before holds one candle less than the device', async () => {
+    const quiet = quietSince(10, 21)
+    for (const lacks of [true, false]) {
+      const w = world({ mode: 'device', trades: { QQ: quiet } })
+      await w.answered('QQ', '5', et(FRI, 10, 45, 40))
+      live(w, '5', et(FRI, 10, 45), 10.95)
+      await w.go(et(FRI, 10, 50, 1))
+      const s = live(w, '5', et(FRI, 10, 45), 10.95, 'push-final')
+      expect([s.bars.at(-1).t, s.developing, s.liveGapFrom], 'NON-VACUITY: closed, and no gap the store knows of').toEqual([et(FRI, 10, 45), null, null])
+      w.trades.QQ = [...quiet, ...(lacks ? [[et(FRI, 10, 41), 10.9]] : []), [et(FRI, 10, 45, 20), 10.95]]
+      await w.minute(et(FRI, 10, 51))
+      expect(w.who('QQ', '5'), lacks ? 'the 10:40 candle is missing' : 'CONTROL: nothing is missing').toBe(lacks ? null : 'device')
+    }
   })
 })
 
@@ -384,8 +470,12 @@ describe('A when the device is asked', () => {
     const w = await pressed5({ before: (x) => { x.vis.on = false; x.device.tails.mockClear() } })
     expect(calls(w)).toEqual([])
     w.vis.on = true
+    // (nothing is left over from the hidden minute: an answer that lands now asks for its own name)
+    w.trades.RR = quietSince(10, 11)
+    await w.answered('RR', '5', et(FRI, 10, 46, 30))
+    expect(calls(w)).toEqual([[['RR'], '5']])
     await w.minute(et(FRI, 10, 47))
-    expect(calls(w)).toEqual([[['QQ'], '5']])
+    expect(calls(w).slice(1).map(([s, slot]) => [[...s].sort(), slot])).toEqual([[['QQ', 'RR'], '5']])
     expect(said(w)).toEqual([true, 'device'])
   })
   it('A3 a few names a message, one message at a time, each timeframe on its own', async () => {
@@ -396,12 +486,17 @@ describe('A when the device is asked', () => {
     w.device.tails.mockClear()
     let out = 0, most = 0
     const answer = w.device.tails.getMockImplementation()
-    w.device.tails.mockImplementation(async (syms, slot) => { most = Math.max(most, ++out); await new Promise((r) => setTimeout(r, 20)); out--; return answer(syms, slot) })
+    w.device.tails.mockImplementation(async (syms, slot) => { most = Math.max(most, ++out); await new Promise((r) => setTimeout(r, 60)); out--; return answer(syms, slot) })
     await w.minute(et(FRI, 10, 46))
-    await vi.advanceTimersByTimeAsync(200)
-    expect(calls(w).map(([s, slot]) => [slot, s.length]).sort()).toEqual([['15', 1], ['5', 3], ['5', TAILS_PER_ASK]])
+    // ...an answer that lands while a message is out waits for the next one
+    w.trades.NEW = quietSince(10, 11)
+    await w.answered('NEW', '5', et(FRI, 10, 46, 9))
+    expect([calls(w).length, out], 'NON-VACUITY: the first message is still out').toEqual([1, 1])
+    await vi.advanceTimersByTimeAsync(400)
+    expect(calls(w).map(([s, slot]) => [slot, s.length]).sort()).toEqual([['15', 1], ['5', 4], ['5', TAILS_PER_ASK]])
+    expect(calls(w)[1][0][0], 'the newest first').toBe('NEW')
     expect(most).toBe(1)
-    for (const s of names) expect(w.shows(s, '5'), s).toBe(true)
+    for (const s of [...names, 'NEW']) expect(w.shows(s, '5'), s).toBe(true)
   })
   it('A4 an answer that lands and leaves the copy behind: the device is asked at once, and the switch that waits is woken', async () => {
     // TMAT 5m, 2026-12-29 15:28:04Z: read ahead 0.2 s before the press, the server's proof over 4 minutes old
