@@ -69,13 +69,14 @@ class Door:
 
     def __init__(self, clock, rows):
         self.clock, self.rows, self.calls, self.layer, self.script = clock, dict(rows), [], "fetch", {}
+        self.took = 0.4
 
     def fetch(self, path):
         u = urlsplit(path)
         sym = unquote(u.path.rsplit("/", 1)[1])
         assert u.path.startswith("/api/bars/") and parse_qs(u.query) == {"tf": ["D"], "bars": ["9"]}, path
         self.calls.append((self.clock.t, sym))
-        self.clock.sleep(0.4)
+        self.clock.sleep(self.took)
         todo = self.script.get(sym)
         if todo:
             got = todo.pop(0)
@@ -388,6 +389,37 @@ def test_reads_the_open_cuts_leave_the_rest_unasked_and_what_was_answered_stands
     assert sorted(json.loads(world.path.read_text())["rows"]) == ["LIMI", "PSET"]
 
 
+def test_a_ticker_the_second_round_did_not_come_to_is_not_filed_as_asked(world, caplog):
+    """Every answer of the first round is unsure; the hour comes behind the first one of the second. The three that were not
+    asked again are asked at the next turn, not in 12 hours."""
+    _publish(world.store)
+    world.door.layer = "mem"
+    world.door.script = {"LIMI": ["mem", "fetch"]}
+    real = world.door.answer
+
+    def answer(*a, **k):
+        if len(world.door.calls) == 5:
+            world.clock.t = OPEN
+        return real(*a, **k)
+    world.door.answer = answer
+    with caplog.at_level(logging.WARNING):
+        dk.run_due()
+    assert world.door.asked() == ["LIMI", "PSET", "QADR", "WENNW", "LIMI"] and world.lists() == (["LIMI"], None)
+    assert sorted(json.loads(world.path.read_text())["rows"]) == ["LIMI"]
+    assert any('"not-asked": [3, ["PSET", "QADR", "WENNW"]]' in r.getMessage() for r in caplog.records)
+
+
+def test_a_slow_answer_costs_a_short_rest(world):
+    """An answer that waited for the vendor takes seconds, and nearly all of them do: the store read's rest of 30 s behind each
+    would keep 950 tickers from being asked in one night."""
+    _publish(world.store)
+    world.door.took = 3.0
+    dk.run_due()
+    at = [t for t, _s in world.door.calls]
+    assert [round(b - a, 1) for a, b in zip(at, at[1:])] == [8.0] * 3, "the answer's 3 seconds and a rest of 5"
+    assert world.lists() == (["LIMI", "PSET", "QADR"], ["WENNW"])
+
+
 def test_a_restart_goes_on_from_the_answers_on_disk(world):
     _publish(world.store)
     world.clock.t = OPEN - 1.5
@@ -491,6 +523,25 @@ def test_a_pack_that_cannot_be_read_and_a_failure_cost_nothing(world, monkeypatc
     monkeypatch.setattr(Inline, "start", lambda self: 1 / 0)                      # a thread that cannot start
     dk._held = {"asof": WED.isoformat(), "rows": {}}
     assert dk.run_due() is None and not dk._busy.is_set()
+
+
+def test_a_list_whose_pack_cannot_be_read_now_stays_as_it_is(world):
+    m = _publish(world.store)
+    dk.run_due()
+    assert world.lists() == (["LIMI", "PSET", "QADR"], ["WENNW"])
+    world.restart()                                         # the worker restarts, and the bucket does not hand one pack over
+    world.store.pop(m["ext"]["D"]["key"])
+    puts = len(world.puts)
+    assert dk.run_due() is None
+    assert world.lists() == (["LIMI", "PSET", "QADR"], ["WENNW"]) and len(world.puts) == puts
+
+
+def test_an_answer_about_another_session_says_nothing_of_this_one():
+    """A ticker that stopped trading has the same newest row in both sessions' packs; the server may have a newer one since."""
+    row = ["2026-11-10", 5.0, 5.25, 4.75, 5.1, 1004]
+    q = {"asof": WED.isoformat(), "symbols": 9, "rows": {"QADR": row}}
+    held = {"asof": "2026-11-17", "rows": {"QADR": [1.0, row, "fetch"]}}
+    assert dk.marked(q, held) == [] and dk.marked(q, {**held, "asof": q["asof"]}) == ["QADR"]
 
 
 def test_one_run_of_reads_at_a_time(world):
