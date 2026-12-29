@@ -43,6 +43,10 @@ const open = async (list = 'trades') => {
   AFTER = 3000
   renderWithProviders(ui)
   await wait(60)
+  // (the ears come late, and later on a busy machine: where they are wanted, wait for them, not for a number of milliseconds)
+  const wanted = localStorage.getItem('uct.listPress.trades') === '1' && !st.noEars
+  for (let i = 0; wanted && !document.querySelector('span[hidden]') && i < 100; i++) await wait(50)
+  expect(!!document.querySelector('span[hidden]'), 'the ears').toBe(wanted)
 }
 const row = sym => [...document.querySelectorAll('tr, li')].filter(el => el.textContent.includes(sym)).at(-1)
 const pointer = (type, sym, pointerType = 'mouse') => {
