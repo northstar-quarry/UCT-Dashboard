@@ -1696,6 +1696,11 @@ class Run:
         held = self.keep.get(tf)
         return {"server": 0, "confirmed": 0, "back_to_worker": keep.get("listed", len(held.records) if held is not None else 0)}
 
+    @property
+    def spent_s(self) -> float:
+        """The seconds of the build's own thread its packs' steps have taken (their waits, their checks, their work)."""
+        return float(self._spent)
+
     # ---- one pack
     def apply(self, tf: str, data: bytes, stats: dict) -> Tuple[bytes, dict]:
         """`(data, stats)` of the main pack `tf` as the build made it -> the pack to publish and its stats: the same two
