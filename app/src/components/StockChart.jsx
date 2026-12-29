@@ -68,6 +68,7 @@ import { newGapLock, gapLockStep } from './chart/rightGapLock'
 import {
   candlePartsOf, priceLineOf, gridOptionsFor, rightMarginOf, priceDecimalsOf, priceFormatForDecimals, timeFormatOf,
   topMarginOf, bottomMarginOf, marginHandleColorOf, marginFraction, scaleTimePatch, navStyleOf, navInteractionFor,
+  chartMotionOf, zoomStrengthOf, glideOf, ownsWheelZoom,
   AUTO_PRICE_FORMAT, LINE_STYLE_NUM, sessionBreaksOf, preMarketLevelsOf, nextEarningsMarkerOf, timeZoneOf,
   priceAlertLinesOf, myTradeMarkersOf,
 } from './chart/chartViewOptions'
@@ -138,6 +139,7 @@ import { useIsPhone } from '../hooks/useBreakpoint'
 import { getExtSessionCached, anchorNoonSec } from '../utils/extSession'
 import useSessionExtBars from '../hooks/useSessionExtBars'
 import { attachDragStartFollow } from './chart/dragStartFollow'
+import { attachSmoothNav, createRangeEase } from './chart/smoothNav'
 import EarningsMarkerPopover from './chart/EarningsMarkerPopover'
 import IpoFirstTradeTag from './chart/IpoFirstTradeTag'
 import { createEarningsBadgePrimitive } from './chart/earningsBadgePrimitive'
@@ -4814,6 +4816,24 @@ function StockChartBody({
   const navStyle = navStyleOf(cs)
   const navStyleRef = useRef(navStyle)
   navStyleRef.current = navStyle
+  // Zoom & scroll feel (owner 2026-12-29, opt-in; chart/smoothNav.js): eased zoom, a coast after a drag, a gliding price
+  // scale, and the zoom strength. `ownWheelRef` = that module zooms the wheel, not the library.
+  const ownWheel = ownsWheelZoom(cs)
+  const ownWheelRef = useRef(ownWheel)
+  ownWheelRef.current = ownWheel
+  const smoothOptsRef = useRef(null)
+  smoothOptsRef.current = {
+    smooth: chartMotionOf(cs) === 'smooth', zoomStrength: zoomStrengthOf(cs), glide: glideOf(cs),
+    anchor: exactDateRange ? 'cursor' : (navStyle === 'arrows' ? 'edge' : 'newest'),
+  }
+  const smoothNavRef = useRef(null)          // the attachSmoothNav handle of the chart in chartRef
+  const smoothSettleRef = useRef(null)       // capture the view a glide ended on (set beside _captureUserLock)
+  const easeKeyRef = useRef('')
+  easeKeyRef.current = `${sym}|${resolvedTf}`
+  const [priceEase] = useState(createRangeEase)
+  const [volumeEase] = useState(createRangeEase)
+  // Another symbol or timeframe is a new picture: whatever was still gliding ends.
+  useLayoutEffect(() => { smoothNavRef.current?.cancel() }, [sym, resolvedTf])
   // Time format: 12-hour (absent, as before) or 24-hour, on the time axis and the crosshair label.
   const _h24 = timeFormatOf(cs) === '24'
   // Time zone: the exchange's (absent, as before) or the member's — display only, intraday labels only.
@@ -13743,7 +13763,7 @@ function StockChartBody({
       // Shift: onDown sets measureLockRef while Shift+dragging so the chart stays put.
       // Computed here (re-runs on data polls) so a poll can't unlock mid-measure.
       // (owner 12-03) the member's movement style: 'arrows' (TC2000) = only the margin arrows move the chart.
-      ...navInteractionFor(navStyleRef.current, frozen || measureLockRef.current),
+      ...navInteractionFor(navStyleRef.current, frozen || measureLockRef.current, ownWheelRef.current),
       // Chart Settings → Canvas → Grid → Lines: `grid.visible` is the master, `grid.lines` says which (absent = both).
       grid: gridOptionsFor(cs, themeColors.gridColor),
       // Crosshair lines + tracking axis labels. Visibility comes from the resolved
@@ -13839,6 +13859,12 @@ function StockChartBody({
       chartRef.current = chart
       // (2026-11-28) a mouse pan follows the pointer from its first move, not the library's third (chart/dragStartFollow.js)
       try { dragFollowOffRef.current?.(); dragFollowOffRef.current = attachDragStartFollow(chart) } catch { dragFollowOffRef.current = null }
+      try {
+        smoothNavRef.current?.detach()
+        smoothNavRef.current = attachSmoothNav(chart, {
+          getOptions: () => smoothOptsRef.current, eases: [priceEase, volumeEase], onSettle: () => smoothSettleRef.current?.(),
+        })
+      } catch { smoothNavRef.current = null }
       // The library's layout <table> is not a data table (utils/chartLayoutTable.js).
       markChartLayoutPresentational(chart)
       if (plotWindowRef.current?.rw) { plotWindowRef.current.rw.applied = false; applyRenderWindow(chart, plotWindowRef.current.rw) }
@@ -15022,6 +15048,8 @@ function StockChartBody({
           // (mirrors the main chart's price tag) even in the bold/charts-workspace look.
           lastValueVisible: (volumeLastValue || (!boldCandles && !hidePriceLine)) && !lastBarOffRef.current && !_tvVolOverlay,
           ...(_tvVolOverlay ? { priceLineVisible: false } : {}),
+          // Smooth zoom & scroll: the volume scale glides like the price scale. Idle it is the library's own fit.
+          autoscaleInfoProvider: (orig) => volumeEase.step(orig(), easeKeyRef.current),
         }
         const vs = volBarStyle === 'histogram'
           ? chart.addCustomSeries(new ThinVolumeSeries(), volOpts, _volCreateIndex)
@@ -17358,14 +17386,17 @@ function StockChartBody({
   const candleAutoscaleProvider = useCallback((orig) => {
     const pm = priceManualRef.current ? priceManualRangeRef.current : null
     if (pm && Number.isFinite(pm.minValue) && Number.isFinite(pm.maxValue) && pm.maxValue > pm.minValue) {
+      priceEase.snap()
       return { priceRange: { minValue: pm.minValue, maxValue: pm.maxValue } }
     }
     const r = focusPriceRangeRef.current
     if (r && Number.isFinite(r.lo) && Number.isFinite(r.hi) && r.hi > r.lo) {
+      priceEase.snap()
       return { priceRange: { minValue: r.lo, maxValue: r.hi } }
     }
-    return includeLevelInAutoscale(orig ? orig() : null, spotLevelRef.current)
-  }, [])
+    //   4. …eased toward while the member moves a Smooth chart (chart/smoothNav.js); otherwise handed back as it is.
+    return priceEase.step(includeLevelInAutoscale(orig ? orig() : null, spotLevelRef.current), easeKeyRef.current)
+  }, [priceEase])
 
   // Install the candle autoscale provider as soon as the chart is ready — on
   // EVERY chart, not just glide-capable (Setup Library) ones.
@@ -18697,6 +18728,7 @@ function StockChartBody({
           if (sameLogical(target, ts.getVisibleLogicalRange())) return
           applyingExternalRangeRef.current = true
           try {
+            smoothNavRef.current?.motion()
             ts.setVisibleLogicalRange(target)
             userViewMovedRef.current = true
             lastAppliedLogicalRef.current = ts.getVisibleLogicalRange() || target
@@ -18715,6 +18747,7 @@ function StockChartBody({
       applyingExternalRangeRef.current = true
       try {
         if (!shouldApplyRange(range, ts.getVisibleRange())) return
+        smoothNavRef.current?.motion()
         ts.setVisibleRange({ from: range.from, to: range.to })
         // A followed view is a held view: the pinned-right net that corrects drift
         // would otherwise pull this chart back on its next commit and broadcast that.
@@ -19090,8 +19123,8 @@ function StockChartBody({
     if (!chart || !chartReady) return
     if (measureLockRef.current) return   // don't clobber an in-progress measure lock
     // (owner 12-03) and the member's movement style: 'arrows' (TC2000) turns chart / axis dragging off.
-    try { chart.applyOptions(navInteractionFor(navStyle, frozen)) } catch { /* not ready */ }
-  }, [frozen, chartReady, navStyle])
+    try { chart.applyOptions(navInteractionFor(navStyle, frozen, ownWheel)) } catch { /* not ready */ }
+  }, [frozen, chartReady, navStyle, ownWheel])
 
   // ⭐ Margin arrows style (owner 12-03): the newest candle keeps its PIXEL distance from the price scale through a
   // member's zoom (chart/rightGapLock.js), in place of the old bottom arrow. Armed only by this chart's own wheel /
@@ -19215,7 +19248,7 @@ function StockChartBody({
       measureLockRef.current = false
       clearLine(); setMeasureReadout(null)
       // Restore pan + zoom after the Shift+drag measure.
-      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen)) } catch { /* noop */ }
+      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen, ownWheelRef.current)) } catch { /* noop */ }
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
@@ -19323,7 +19356,7 @@ function StockChartBody({
     const end = (e) => {
       const st = periodSelectStateRef.current
       periodSelectStateRef.current = null
-      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen)) } catch { /* noop */ }
+      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen, ownWheelRef.current)) } catch { /* noop */ }
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
@@ -19431,7 +19464,7 @@ function StockChartBody({
     }
     const onMove = (e) => { const { x, w, h } = getPos(e); drawEdge(Math.max(0, Math.min(w, x)), w, h); setPeriodDragging(true) }
     const end = (e) => {
-      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen)) } catch { /* noop */ }
+      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen, ownWheelRef.current)) } catch { /* noop */ }
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
@@ -19561,7 +19594,7 @@ function StockChartBody({
       if (previewRaf != null) { cancelAnimationFrame(previewRaf); previewRaf = null }
       clearPreview()
       measureLockRef.current = false
-      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen)) } catch { /* noop */ }
+      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen, ownWheelRef.current)) } catch { /* noop */ }
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
@@ -19763,6 +19796,8 @@ function StockChartBody({
       externalCrosshairAppliedRef.current = false
     }
     const onLeave = () => { pointerOverRef.current = false }
+    // A Smooth glide ends after the gesture that began it (chart/smoothNav.js): capture where it came to rest.
+    smoothSettleRef.current = () => { if (replayViewLockedRef.current) _captureReplayLock(); _captureUserLock() }
     el.addEventListener('pointerdown', onDown, true)
     el.addEventListener('wheel', onWheel, { passive: true, capture: true })
     el.addEventListener('mouseenter', onEnter)
@@ -21792,6 +21827,8 @@ function StockChartBody({
         engineRef.current = null
         try { dragFollowOffRef.current?.() } catch { /* gone */ }
         dragFollowOffRef.current = null
+        try { smoothNavRef.current?.detach() } catch { /* gone */ }
+        smoothNavRef.current = null
         if (chartRef.current) {
           dropOwnDebugHandle()
           chartRef.current.remove()

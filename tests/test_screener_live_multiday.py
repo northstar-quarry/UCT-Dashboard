@@ -1,4 +1,4 @@
-"""Live 5-day / 1-month / 1-year change, MINV3.1 and market cap during the session.
+"""Live change since 5 days, 1, 3 and 6 months and a year ago, MINV3.1 and market cap during the session.
 
 Owner ask, 2026-11-10: "all scans should be immediately live ... as the market is moving intraday".
 
@@ -58,6 +58,7 @@ def test_the_build_stores_the_bases_the_next_session_reads():
     assert out["live_base_close_1w"] == closes[-5]
     assert out["live_base_close_1m"] == closes[-21]
     assert out["live_base_close_1y"] == closes[-252]
+    assert (out["live_base_close_3m"], out["live_base_close_6m"]) == (closes[-63], closes[-126])
     assert out["live_base_min_volume_3d"] == min(vols[-3:])
     # the previous day of the next session is tonight's newest one, not the one `prev_day_*` names tonight
     assert [out[f"live_base_prev_{w}"] for w in ("open", "high", "low")] == [bars[-1][w] for w in "ohl"]
@@ -65,6 +66,8 @@ def test_the_build_stores_the_bases_the_next_session_reads():
     # and they are NOT the bases tonight's own columns used (one session earlier)
     assert out["chg_pct_1w"] == T._pct(closes[-1], closes[-6])
     assert closes[-5] != closes[-6]
+    assert (out["chg_pct_3m"], out["chg_pct_6m"]) == (T._pct(closes[-1], closes[-64]), T._pct(closes[-1], closes[-127]))
+    assert closes[-63] != closes[-64] and closes[-126] != closes[-127]
     assert out["min_volume_3d_prior"] == min(vols[-4:-1]) != min(vols[-3:])
 
 
@@ -100,7 +103,7 @@ def test_live_values_equal_the_build_with_todays_bar_appended(move):
                                              "v": today_vol}])
     got = live_tier.derive_row(anchor, _quote(p1, p0, vol=today_vol), YMD, 1.0)
     assert got is not None
-    for col in ("chg_pct_1w", "chg_pct_1m", "chg_pct_1y", "min_volume_3d_prior",
+    for col in ("chg_pct_1w", "chg_pct_1m", "chg_pct_3m", "chg_pct_6m", "chg_pct_1y", "min_volume_3d_prior",
                 "prev_day_open", "prev_day_high", "prev_day_low", "prev_day_close"):
         assert got[col] == tomorrow[col], col
     # 2026-12-29: a level two sessions old stood beside a live price all day (AAPL: 343.76, -0.55%, "previous close" 342.43)
@@ -144,7 +147,7 @@ def test_a_missing_base_keeps_the_nightly_value_and_is_not_claimed_live():
     assert got["min_volume_3d_prior"] == anchor["min_volume_3d_prior"]
     assert got["market_cap"] is None
     assert not {"chg_pct_1w", "min_volume_3d_prior", "market_cap"} & seen
-    assert {"chg_pct_1m", "chg_pct_1y"} <= seen          # the bases that exist still go live
+    assert {"chg_pct_1m", "chg_pct_3m", "chg_pct_6m", "chg_pct_1y"} <= seen     # the bases that exist still go live
 
 
 # --------------------------------------------------------------------------- #

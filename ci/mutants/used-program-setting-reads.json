@@ -1,0 +1,24 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) A saved program whose symbol or timeframe is a SETTING is used like any other: its copy reads at the choice the program is saved with. The reads are those of the document as its own run makes it at its saved settings (`definition_uses.program_source`, `alert_user_series.script_document_at`), and the copy's settings hand its run the same choice. PUP-2 (`program-uses-saved-program.json`) is the twin: the saved choice is a read of the copy. And an indicator's own saved version is not something it uses (`check_script_uses`, the store's check).",
+  "mutants": [
+    {
+      "id": "USR-1",
+      "mutant": "a saved choice no lane can supply is judged by the document's lists alone (the setting's own choice is copied unjudged)",
+      "file": "api/services/definition_uses.py",
+      "from": "        why = ssl.read_refusal(at)",
+      "to": "        why = ssl.read_refusal(definition)",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "saved_choice_no_lane_can_supply"
+    },
+    {
+      "id": "USR-2",
+      "mutant": "an indicator may use its own saved version",
+      "file": "api/services/definition_uses.py",
+      "from": "        if isinstance(u, Mapping) and isinstance(own, str) and own and u.get(\"def_id\") == own:",
+      "to": "        if False:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "cannot_use_its_own_saved_version"
+    }
+  ]
+}

@@ -11,7 +11,8 @@ The ``_read_*`` wrappers reuse data we ALREADY store — NO yfinance:
   - RS       -> ``rs_ranking``'s warmed universe rankings (``rs_rank``/``rs_return``);
                 computes once on a cold cache — see ``_read_rs_map``
   - meta     -> ``ticker_meta`` cache (name/sector/industry)
-  - mkt cap  -> ``_market_cap``: Massive's share count x the row's own price
+  - mkt cap  -> ``_market_cap``: Massive's share count x the row's own price, and
+                ``listed_share.counted`` where that count is from before a split
   - bulk fun -> ``fundamentals_bulk.fetch_bulk`` — the ten Group-A columns
                 (dividend_yield/pe_ttm/ps/pb/gross_margin/net_margin/roa/
                  debt_to_equity/current_ratio/beta) plus ``exchange``, from
@@ -158,6 +159,7 @@ non-null counts) and ``sources`` (per-reader failure counts) and logs any
 column that came out 0/N by NAME. See ``tests/test_scalar_population_rail.py``.
 """
 import datetime
+import functools
 import logging
 import os
 import threading
@@ -361,6 +363,26 @@ def size_since(known, bars):
     session, cap = known
     then = next((b["c"] for b in reversed(bars) if int(b["t"]) == session), None)
     return cap * bars[-1]["c"] / then if then else None
+
+
+#: How many days back a split is looked for that a company's share count may not have taken in: two reports.
+SPLIT_DAYS = 200
+
+
+def _recent_splits(session):
+    """{TICKER as the source writes it: [(day, new shares for one old)]}, the declared splits of the `SPLIT_DAYS` days up
+    to `session` (YYYYMMDD). Never raises: without them a company's size is the source's, as it was."""
+    out = {}
+    try:
+        from api.services import reference_corp_actions as rca
+        last = datetime.date(session // 10000, session // 100 % 100, session % 100)
+        for row in rca.fetch_confirmed_splits((last - datetime.timedelta(days=SPLIT_DAYS)).isoformat(), last.isoformat()):
+            ratio = rca.split_ratio(row["split_from"], row["split_to"])
+            if ratio:
+                out.setdefault(row["ticker"], []).append((row["execution_date"], ratio))
+    except Exception as e:  # noqa: BLE001
+        log.warning("[screener] recent splits unreadable: %s: %s", type(e).__name__, e)
+    return out
 
 
 def anchor_asof(bars):
@@ -733,9 +755,8 @@ def rs_fields(rs_row) -> dict:
     score = rs_row.get("rs_score")
     if score is not None:
         out["rs_return"] = float(score)
-    # Period returns ride in the SAME entry the rank came from — zero extra
-    # cost, and the 3m/6m the member sees are the exact inputs their RS rank
-    # was computed from (consistency by construction, like rs_return above).
+    # Period returns ride in the SAME entry the rank came from. `build_row` takes
+    # them where the row's own bars give none (short, or contradicting themselves).
     returns = rs_row.get("returns") or {}
     r3 = returns.get("3m")
     if r3 is not None:
@@ -1083,6 +1104,13 @@ def build_row(ticker, bars, ratings_row, fundamentals, rs_row=None,
         if _seam_cols:
             _withhold(row, identity_state, "series_contradicts_itself",
                       sorted(_seam_cols))
+        # The changes since 3 and 6 months ago are this row's own bars' (2026-12-29). They were the rating's alone, which
+        # follows some 3,700 companies: 2,109 of 5,129 stocks and 5,328 of 5,333 funds had none, and no filter on them
+        # said so. The rating's stand in where the bars do not reach back, or contradict themselves.
+        rated = rs_fields(rs_row)
+        for c in ("chg_pct_3m", "chg_pct_6m"):
+            if row[c] is None:
+                row[c] = rated.get(c)
         # The weekly chart (2026-12-27), from the same daily bars. A series the scan above refuses gets none of it: its
         # weeks would span the same two price regimes.
         row.update(_step("bars_weekly_chart",
@@ -1619,9 +1647,15 @@ def _read_market_source(label, reader, targets, failures=None) -> dict:
     into — a dead source must be REPORTED, never silent, never fatal — and,
     because each call site is wrapped independently, one bad source can
     never hide the others.
+
+    A share class our list holds with a dot (LEN.B, MKC.V) is asked for with the hyphen
+    most sources write too; what a source says under our own spelling stands.
     """
+    hyphened = {t: t.replace(".", "-") for t in targets if "." in t}
     try:
-        return reader(targets, failures=failures) or {}
+        out = reader([*targets, *hyphened.values()] if hyphened else targets, failures=failures) or {}
+        return {**out, **{t: {**out[other], **{c: v for c, v in (out.get(t) or {}).items() if v is not None}}
+                          for t, other in hyphened.items() if out.get(other)}}
     except Exception as e:                                     # noqa: BLE001
         if failures is not None:
             failures.setdefault(label, {})
@@ -2645,6 +2679,7 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
     rc_ctx["reports"] = earn_reports
     from api.services import massive as _massive  # symbol mapping only; no I/O
     last_sizes = None                              # read at the first stock whose market value the source does not have
+    recent_splits = functools.lru_cache(maxsize=1)(_recent_splits)     # asked at the first stock whose share count is in doubt
     for t in targets:
         try:
             bars = bars_through(_read_daily_bars(t), through_ymd)
@@ -2748,6 +2783,16 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
                     fundamentals["market_cap"] = cap
                     told = sources.setdefault("massive_market_cap", {})
                     told["an_earlier_night"] = told.get("an_earlier_night", 0) + 1
+            elif mc_price and fundamentals.get("market_cap") and _security_types().get(T) != "ETF":
+                newest = s_ymd or int(bars[-1]["t"])
+                cap = listed_share.counted(
+                    T, fundamentals["market_cap"], mc_price, market_row.get("shares_outstanding"),
+                    (bulk_row or {}).get(listed_share.CARRIER),
+                    lambda: recent_splits(newest).get(_massive.to_polygon_symbol(T), []))
+                if cap != fundamentals["market_cap"]:
+                    fundamentals["market_cap"] = cap
+                    told = sources.setdefault("massive_market_cap", {})
+                    told["counted_again"] = told.get("counted_again", 0) + 1
             row = build_row(t, bars,
                             _read_ratings(t, failures=sources),
                             fundamentals,

@@ -911,8 +911,10 @@ def deal_gate():
     through `_deal_excludes` so a scan never waits on that set's build.
 
     ⛔ WHY AT SCAN TIME. Before this the set was applied in ONE place, when
-    `screener_universe.build_and_save` wrote the universe file, and nothing runs that
-    on a schedule. A deal announced after the last rebuild stayed in the universe, so
+    `screener_universe.build_and_save` wrote the universe file, and nothing ran that on
+    a schedule (the nightly build does since 2026-12-29, `screener_universe.renew`: a
+    deal announced during the day is still known here first). A deal announced after the
+    last rebuild stayed in the universe, so
     the snapshot carried the row and every screen served it: on 2026-11-14 "Tight
     bases near highs" listed TECH, UTZ, HZO, SLN, ARX and ADT, all six in the app's own
     pending set. A stock pinned at its deal price is the tightest base there is.
