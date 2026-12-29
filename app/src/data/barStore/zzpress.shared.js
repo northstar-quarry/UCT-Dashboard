@@ -3,7 +3,7 @@
 // aggregate (the vendor's AM) as a second final `am` ms after the roll, to the connections open then.
 import { vi, expect } from 'vitest'
 import { fakeCandle, fakePrices } from './testing/fakeFeeds'
-import { installFakeBarsServer, OPEN } from './testing/fakeBarsServer'
+import { installFakeBarsServer, parseBarsUrl, intradayRows, OPEN } from './testing/fakeBarsServer'
 import { bucketStartUnix } from '../../components/chart/barTime'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
 import { inExtendedSession } from './extendedSession'
@@ -77,25 +77,62 @@ export class Stream {
   }
 }
 
+/**
+ * What bars-api answers around a roll (bars_live_store.proven_through_s, bar_contract.compute, bars_fetch.intraday_tail_status), for a name its
+ * live tier covers: a minute's row is stored `Real.lag` ms after it closed (a 5m row grows by it: short of its last minute until then); the
+ * proof reaches min(the market's newest stored minute, max(the end of the name's own newest row, now - 30 s)); a tail one bucket short
+ * without that proof is `unverified`; the running candle comes from the live stream where that process has it (`Real.dev`).
+ */
+export const Real = { lag: 900, dev: true, lagOf: null, quiet: null }
+export function realBody(q, ms = Date.now()) {
+  const tf = Number(q.tf), sec = ms / 1000, grid = {}
+  const lag = (Real.lagOf ? Real.lagOf(q.sym) : Real.lag) / 1000
+  const cur = bucketStartUnix(Math.floor(sec), String(q.tf), grid)
+  const market = Math.floor((sec - lag) / 60) * 60                       // the end of the newest minute stored
+  const rows = []
+  for (const b of intradayRows(tf, Math.floor(sec), { since: q.since })) {
+    if (Real.quiet?.(q.sym, b.t)) continue
+    const end = bucketEndUnix(b.t, String(q.tf), grid)
+    if (end <= market) rows.push({ t: b.t, ...CLOSED })
+    else if (tf >= 5 && b.t < market) rows.push({ t: b.t, ...CLOSED, h: 10.6, c: 10.3, v: Math.round(100 * (market - b.t) / (end - b.t)) })
+  }
+  const all = intradayRows(tf, Math.floor(sec), {}).filter((b) => !Real.quiet?.(q.sym, b.t) && (tf >= 5 ? b.t < market : bucketEndUnix(b.t, String(q.tf), grid) <= market))
+  const tail = all.length ? all.at(-1).t : null
+  const own = tail == null ? null : tail + tf * 60
+  const vt = Math.min(market, own == null ? sec - 30 : Math.max(own, Math.floor(sec - 30)))
+  const F = bucketStartUnix(cur - 1, String(q.tf), grid), proven = vt >= cur
+  const near = tail != null && tail >= F - tf * 60
+  const status = near ? (tail < F && !proven ? 'unverified' : 'current') : proven ? 'verified' : 'unverified'
+  const sealed = all.filter((b) => b.t + tf * 60 <= sec - 45).at(-1)
+  const traded = ms >= cur * 1000 + (Stream.lagOf ? Stream.lagOf(q.sym, cur) : Stream.lag) && !Real.quiet?.(q.sym, cur)
+  const stored = tf >= 5 && all.some((b) => b.t === cur) ? { t: cur, ...forming(), rev: Math.round(ms) } : null
+  return { ticker: q.sym, tf: q.tf, bars: rows, contract: 1, grid: 'eth-clock', session: 'rth', cache_key: `b1:${q.sym}:${q.tf}:eth-clock`, series_rev: Math.round(ms), history_rev: 1,
+    verified_through: vt, complete_through: sealed ? sealed.t + tf * 60 : null, tail_status: status, ...(status === 'unverified' ? { retry_after: 3 } : {}),
+    developing: stored ?? (Real.dev && traded ? { t: cur, ...forming(), rev: Math.round(ms) } : null) }
+}
+
 let nth = 0
 export const name = () => { const n = nth++; return 'T' + [n / 676, n / 26, n].map((x) => String.fromCharCode(65 + Math.floor(x) % 26)).join('') }
 
-export function boot({ pool, createBarStore, createPrefetch, extended = false, modeFor, noDev = null } = {}) {
+export function boot({ pool, createBarStore, createPrefetch, extended = false, modeFor, noDev = null, real = false, built = 0.5 } = {}) {
   const candle = fakeCandle()
   const server = installFakeBarsServer({ modeFor: modeFor ?? (() => 'ok') })
   const held = globalThis.fetch
-  globalThis.fetch = (...a) => held(...a).then((r) => {
+  // (`real`: the answer is made `built` of its way there: what it holds is older than the moment it lands)
+  const made = new Map()
+  globalThis.fetch = (...a) => { const p = held(...a), c = server.calls.at(-1); return p.then((r) => {
+    if (real && !c.q.history && !['D', 'W', 'M'].includes(c.q.tf)) { const body = made.get(c) ?? realBody(c.q); const o = { ...r, ok: true, status: 200, json: async () => body, clone: () => o }; return o }
     const json = r.json
     const part = (b, tf) => (b && typeof b.t === 'number' && bucketEndUnix(b.t, tf, {}) > secs() ? { ...b, ...forming() } : b)
     const grid = (b) => (b.tf === '60' && b.contract && !/[?&]session=eth/.test(String(a[0])) ? { grid: 'rth-tv', cache_key: `b1:${b.ticker}:60:rth-tv` } : {})
     const out = { ...r, json: async () => { const b = await json(); const quiet = noDev?.() === true; return Array.isArray(b?.bars) ? { ...b, ...grid(b), bars: (quiet ? b.bars.filter((x) => bucketEndUnix(x.t, b.tf, {}) <= secs()) : b.bars).map((x) => part(x, b.tf)), developing: quiet ? null : part(b.developing, b.tf) } : b }, clone: () => out }
     return out
-  })
+  }) }
   const store = createBarStore({ stream: pool, pushEnabled: () => true, candle, prices: fakePrices(), history: null, device: null, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn() })
   const pf = createPrefetch({ store, tickerMeta: () => {}, extended: () => extended, visible: () => true, random: () => 0, deepNeighbors: () => false })
   // each request is answered `lat` ms after it was made, with the server's rows as they are then
   const seen = new Map()
-  const answer = async (lat) => { for (const c of server.open()) { if (!seen.has(c)) seen.set(c, Date.now()); if (Date.now() - seen.get(c) >= lat) c.respond() } await server.flush() }
+  const answer = async (lat) => { for (const c of server.open()) { if (!seen.has(c)) seen.set(c, Date.now()); if (real && !made.has(c) && Date.now() - seen.get(c) >= lat * built) made.set(c, realBody(c.q)); if (Date.now() - seen.get(c) >= lat) c.respond() } await server.flush() }
   const run = async (ms, lat, look) => { for (let t = 0; t < ms; t += 10) { await answer(lat); look?.(); await tick(10) } await answer(lat) }
   const session = extended ? 'eth' : 'rth'
   return { server, store, pf, run, session, candle, key: (sym, tf) => pf.keyFor(sym, tf) }
@@ -183,12 +220,12 @@ export async function arrow(V, { tf = '1', roll, ask = 300, lat = 60, rtt = 100,
   await w.run(roll + pressAt - Date.now(), lat)
   const atPress = { ...faults(w, key, tf), displayable: !!w.pf.peekDisplayable(sym, tf) }
   const p0 = Date.now()
-  let painted = null, off = null, wrongFor = 0
+  let painted = null, off = null, wrongFor = 0, missingFor = 0, lacksFor = 0, staleFor = 0
   w.pf.prepareForDisplay(sym, tf, {}).then(() => { painted ??= { after: Date.now() - p0, ...faults(w, key, tf) } }, (e) => { painted ??= { after: Date.now() - p0, error: String(e?.message || e) } })
-  await w.run(watch, lat, () => { if (!painted) return; off ??= w.store.subscribe(key, () => {}, { session: w.session }); if (faults(w, key, tf).wrong.length) wrongFor += 10 })
+  await w.run(watch, lat, () => { if (!painted) return; off ??= w.store.subscribe(key, () => {}, { session: w.session }); const f = faults(w, key, tf); if (f.wrong.length) wrongFor += 10; if (f.missing.length) missingFor += 10; if (f.lacks.length) lacksFor += 10; if (f.stale) staleFor += 10 })
   const mine = Stream.all.filter((e) => e.url.includes(`${sym}:${tf}`))
   un?.(); off?.(); w.store.dispose?.()
-  return { atPress, painted, wrongFor, streamAt: mine[0]?.up != null ? mine[0].up - roll : null }
+  return { atPress, painted, wrongFor, missingFor, lacksFor, staleFor, streamAt: mine[0]?.up != null ? mine[0].up - roll : null }
 }
 
 /** F1: a chart the member flicked past in the minute before the roll (left with a candle the TRADE FEED opened, before the stream's first
