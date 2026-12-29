@@ -69,7 +69,10 @@ export default function IndicatorScanBuilder({
   const [valueCol, setValueCol] = useState('')
   const alive = useRef(true)
   const resultsShown = useRef(false)
-  useEffect(() => () => { alive.current = false }, [])
+  // (2026-12-29) SET ON MOUNT, not only cleared on unmount. The dev build mounts every component twice (StrictMode:
+  // mount, unmount, mount on the SAME instance), so a flag that is only ever cleared stayed false for good: every run
+  // was "cancelled" before its first poll and the builder sat on "Running…" with nothing to say.
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
 
   const indicator = useMemo(() => indicators.find((i) => i.defId === defId) || null, [indicators, defId])
   const def = useMemo(() => scanDefinition(indicator && indicator.definition), [indicator])

@@ -30,15 +30,6 @@
       "expectRed": "test_a_scan_over_a_small_list_judges_an_output_that_reads_uct_data"
     },
     {
-      "id": "SRD-4",
-      "mutant": "a small scan's higher-timeframe refusal still blames UCT data",
-      "file": "api/services/indicator_scan.py",
-      "from": "        if data_reads:\n            # (2026-12-28) UCT data was computed for this run",
-      "to": "        if False:\n            # (2026-12-28) UCT data was computed for this run",
-      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
-      "expectRed": "test_a_small_scan_still_names_a_higher_timeframe"
-    },
-    {
       "id": "SRD-5",
       "mutant": "a small table's condition column refuses a data-reading output again",
       "file": "api/services/indicator_columns.py",

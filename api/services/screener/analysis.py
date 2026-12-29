@@ -51,7 +51,7 @@ class AnalysisUnavailable(RuntimeError):
 
 def _field(key, kinds, known) -> str:
     """The column behind a filter key of one of `kinds`, or a sentence a member can read."""
-    f = scr_filters.FILTERS.get(key) if isinstance(key, str) else None
+    f = scr_filters.field(key) if isinstance(key, str) else None
     if not f or f["type"] not in kinds:
         raise ValueError(f"{key!r} is not a field this can be worked out for")
     if f["column"] not in known:
@@ -80,7 +80,7 @@ def _columns(ask, known) -> list:
             raise ValueError(f"name one to {MAX_FIELDS} fields")
         cols = [_field(k, ("range", "enum", "bool"), known) for k in keys]
         largest = ask.get("largest")
-        if largest is not None and (largest not in keys or scr_filters.FILTERS[largest]["type"] != "range"):
+        if largest is not None and (largest not in keys or scr_filters.field(largest)["type"] != "range"):
             raise ValueError("the largest of a number that is not one of the fields")
         return cols
     if kind == "compare":
@@ -289,7 +289,7 @@ def _spread(ask, rows, columns):
 
 def _points(ask, rows, columns):
     limit = min(max(int(ask.get("limit") or 400), 1), MAX_POINTS)
-    numeric = [scr_filters.FILTERS[k]["type"] == "range" for k in ask["fields"]]
+    numeric = [scr_filters.field(k)["type"] == "range" for k in ask["fields"]]
     out = []
     cells = [rows.column(c) for c in columns]
     for t, *vals in zip(rows.tickers, *cells):
@@ -330,7 +330,7 @@ def run_batch(asks, user_id=None, user=None) -> list:
         return [AnalysisUnavailable() for _ in asks]
     try:
         overlay = query._overlay(conn, user)
-        known = query._known_columns(conn)
+        known = query._readable_columns(conn)
         lists, planned = {}, []
 
         def about(spec, columns):

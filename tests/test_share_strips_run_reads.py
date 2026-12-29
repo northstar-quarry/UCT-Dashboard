@@ -354,6 +354,11 @@ ROUTES = {
     ("POST", "/api/user-definitions/columns"): "own",
     ("POST", "/api/user-definitions/compose"): "own",
     ("POST", "/api/user-definitions/{def_id}/uses/update"): "own",
+    # 2026-12-29 (a program uses a saved indicator): copies of the formula trees of the caller's OWN saved indicators,
+    # looked up by name in the session's own namespace (`definition_uses.resolve_for_script`); nothing is saved.
+    ("POST", "/api/user-definitions/uses/resolve"): "own",
+    # 2026-12-29: the names of the caller's OWN saved indicators and whether a program can use each; no definition.
+    ("GET", "/api/user-definitions/uses/usable"): "own",
     ("POST", "/api/user-definitions/{def_id}/fork"): "own",
     ("DELETE", "/api/user-definitions/{def_id}"): "own",
     ("POST", "/api/user-definitions/{def_id}/share"): "own",
@@ -374,10 +379,16 @@ ROUTES = {
     # CALLER's own outputs and UCT's house list, and each column's cell values. Neither returns a stored definition.
     ("GET", "/api/user-definitions/columns/catalog"): "none",
     ("POST", "/api/user-definitions/columns"): "none",
+    # 2026-12-28: the tables the CALLER's own JavaScript indicator draws for a symbol (`indicator_tables`): the
+    # run's table records, never a stored definition.
+    ("POST", "/api/user-definitions/tables"): "none",
     # 2026-11-29 (H4, master drift classified here): a NEW indicator built on, and a re-pin of, the CALLER's own
     # saved indicators (`definition_uses`, keyed by the session's id): the caller's own namespace only.
     ("POST", "/api/user-definitions/compose"): "own",
     ("POST", "/api/user-definitions/{def_id}/uses/update"): "own",
+    # 2026-12-29: the copies a program's `uses` list names, of the CALLER's own saved formula indicators.
+    ("POST", "/api/user-definitions/uses/resolve"): "own",
+    ("GET", "/api/user-definitions/uses/usable"): "own",
     # 2026-11-29 (H13): comments on bars of the caller's OWN definition id (the thread is resolved by the server from
     # the caller's own copy, `definition_bar_comments.thread_for`); each answers comments, never a definition.
     ("GET", "/api/user-definitions/{def_id}/comments"): "own",

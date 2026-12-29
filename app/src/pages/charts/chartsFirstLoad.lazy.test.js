@@ -1,7 +1,7 @@
 // What the Charts page does NOT load before its first chart (2026-12-28, the page's first-load budget:
 // docs/test-data/phone-perf-budgets.json `/charts`). Each file here opens on a press, so it comes after the board: the STATIC import
 // closure of ChartsWorkspace.jsx must not reach it, and one dynamic import must. An AST walk, as chartsGraphNoEcharts.test.js.
-// Mutation proof: a plain `import` of the window in ChartsWorkspace.jsx -> both cases red.
+// Mutation proof: a plain `import` of the window in ChartsWorkspace.jsx, or of versionSummary in the card -> both cases red.
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect } from 'vitest'
@@ -16,6 +16,8 @@ const PAGE = 'pages/charts/ChartsWorkspace.jsx'
 const LATER = {
   'pages/charts/density/WidgetSettingsWindow.jsx': [PAGE, './density/WidgetSettingsWindow'],   // Widget settings, and a widget's own gear
   'pages/charts/density/BoardPage.jsx': [PAGE, './density/WidgetSettingsWindow'],              // ...its Board page
+  'components/chart/builder/authoring/versionSummary.js': ['components/chart/IndicatorVersionHistory.jsx', './builder/authoring/versionSummary'],   // an indicator's version history
+  'components/chart/builder/authoring/versionDiff.js': ['components/chart/IndicatorVersionHistory.jsx', './builder/authoring/versionSummary'],
 }
 const abs = (rel) => path.join(SRC, rel)
 const treeOf = (file) => P.parse(fs.readFileSync(file, 'utf8'), { ecmaVersion: 'latest', sourceType: 'module' })

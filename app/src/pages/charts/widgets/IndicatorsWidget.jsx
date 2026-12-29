@@ -19,7 +19,10 @@ import useIndicatorColumns, { useIndicatorColumnCatalog, useIndicatorColumnsFoll
 import { useUserDefinitions } from '../../../hooks/useUserDefinitions'
 import BasicLookSettings from '../density/BasicLookSettings'
 import { basicLookStyle } from '../density/basicLookStyle'
+import useIndicatorTables, { useIndicatorTableCatalog, useIndicatorTablesFollow } from '../../../hooks/useIndicatorTables'
 import { MAX_INDICATOR_ROWS, keysOf, withKey, withoutKey, rowsOf, asOfOf, addGroups, hasOwn } from './indicatorsWidgetModel'
+import { MAX_INDICATOR_TABLES, tablesOf, withTable, withoutTable, tableOptions, tableView, tablesAsOf } from './indicatorTablesModel'
+import IndicatorTablePanel from './IndicatorTablePanel'
 import styles from './IndicatorsWidget.module.css'
 
 export const INDICATORS_WIDGET_WORDS = Object.freeze({
@@ -29,6 +32,10 @@ export const INDICATORS_WIDGET_WORDS = Object.freeze({
   empty: 'Nothing added yet. Choose an indicator below to see its newest value for this symbol.',
   none: 'You have no saved indicators yet. On a chart, open Indicators, then Create indicator; anything you save there can be added here. UCT’s indicators can be added now.',
   nothingToAdd: 'Every indicator you have is already here.',
+  addTable: 'Add a table…',
+  tablesFull: `It holds ${MAX_INDICATOR_TABLES} tables. Remove one to add another.`,
+  noMoreTables: 'Every table you have is already here.',
+  tableOf: 'table',
   noneToAdd: 'No indicators to add yet',
   closedBar: 'Newest daily close',
   asOf: 'Daily close of',
@@ -43,14 +50,26 @@ export default function IndicatorsWidget({ color, opts, onOptsChange }) {
   const catalog = useIndicatorColumnCatalog(!!user)
   const columns = useIndicatorColumns(keys, sym ? [sym] : [])
   // an indicator saved, changed or deleted while the widget is open: the picker and the values are read again
-  useIndicatorColumnsFollow(definitionsSignature(useUserDefinitions().rows))
+  const signature = definitionsSignature(useUserDefinitions().rows)
+  useIndicatorColumnsFollow(signature)
+  // (2026-12-28) the tables the member's JavaScript indicators draw (`indicatorTablesModel.js`)
+  const tableIds = useMemo(() => tablesOf(opts), [opts])
+  const tableCatalog = useIndicatorTableCatalog(!!user)
+  const tableAnswers = useIndicatorTables(tableIds, sym)
+  useIndicatorTablesFollow(signature)
+  const tableViews = useMemo(() => tableIds.map((id) => tableView(id, tableAnswers ? tableAnswers[id] : undefined, tableCatalog, sym)),
+    [tableIds, tableAnswers, tableCatalog, sym])
+  const tableChoices = useMemo(() => tableOptions(tableCatalog, tableIds), [tableCatalog, tableIds])
   const rows = useMemo(() => rowsOf(keys, columns, catalog, sym), [keys, columns, catalog, sym])
   const groups = useMemo(() => addGroups(catalog, keys), [catalog, keys])
-  const asOf = asOfOf(rows)
+  const asOf = [asOfOf(rows), tablesAsOf(tableViews)].sort().pop()
   const canWrite = typeof onOptsChange === 'function'
   const full = keys.length >= MAX_INDICATOR_ROWS
   const add = (key) => { const next = withKey(opts, key); if (canWrite && next !== opts) onOptsChange(next) }
   const remove = (key) => { const next = withoutKey(opts, key); if (canWrite && next !== opts) onOptsChange(next) }
+  const addTable = (id) => { const next = withTable(opts, id); if (canWrite && next !== opts) onOptsChange(next) }
+  const removeTable = (id) => { const next = withoutTable(opts, id); if (canWrite && next !== opts) onOptsChange(next) }
+  const tablesFull = tableIds.length >= MAX_INDICATOR_TABLES
   const label = (r) => (r.output ? `${r.name} ${r.output}` : r.name)
 
   return (
@@ -63,7 +82,8 @@ export default function IndicatorsWidget({ color, opts, onOptsChange }) {
         <span className={styles.asOf} data-testid="indicators-widget-asof">{asOf ? `${W.asOf} ${asOf}` : W.closedBar}</span>
       </div>
 
-      {keys.length === 0 ? (
+      <div className={styles.body}>
+      {keys.length === 0 ? tableIds.length > 0 ? null : (
         <div className={styles.hint} data-testid="indicators-widget-empty">{hasOwn(catalog) || !catalog.length ? W.empty : W.none}</div>
       ) : (
         <ul className={styles.list} role="list" aria-label={sym ? `Your indicators on ${sym}` : 'Your indicators'} tabIndex={0}>
@@ -85,6 +105,25 @@ export default function IndicatorsWidget({ color, opts, onOptsChange }) {
           {!sym && <li className={styles.hint}>{W.noSymbol}</li>}
         </ul>
       )}
+      {tableViews.map((t) => (
+        <section key={t.defId} className={styles.tableBlock} data-testid="indicators-widget-table-block" data-def={t.defId} data-state={t.state}
+          aria-label={`${t.name} ${W.tableOf}`}>
+          <div className={styles.tableHead}>
+            <span className={styles.name} title={t.name}>{t.name}<span className={styles.output}>{` · ${W.tableOf}`}</span></span>
+            {canWrite ? (
+              <button type="button" className={styles.remove} data-testid="indicators-widget-table-remove"
+                onClick={() => removeTable(t.defId)} title={`Remove the table of ${t.name}`} aria-label={`Remove the table of ${t.name}`}>
+                <UIcon name="x" size={11} gold={false} />
+              </button>
+            ) : <span />}
+          </div>
+          {t.state === 'ok'
+            ? <IndicatorTablePanel records={t.tables} bars={t.bars} lookKey={JSON.stringify(opts?.settings || null)}
+                className={styles.tableHost} emptyClassName={styles.tableWhy} />
+            : <div className={styles.tableWhy} data-testid="indicators-widget-table-why">{t.why}</div>}
+        </section>
+      ))}
+      </div>
 
       <div className={styles.footer} data-chrome="footer">
         {canWrite && (
@@ -97,6 +136,14 @@ export default function IndicatorsWidget({ color, opts, onOptsChange }) {
                 {g.options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
               </optgroup>
             ))}
+          </select>
+        )}
+        {canWrite && (tableChoices.length > 0 || tableIds.length > 0) && (
+          <select className={styles.add} data-testid="indicators-widget-add-table" aria-label="Add a table" value=""
+            disabled={tablesFull || tableChoices.length === 0}
+            onChange={(e) => { if (e.target.value) addTable(e.target.value) }}>
+            <option value="">{tablesFull ? W.tablesFull : tableChoices.length === 0 ? W.noMoreTables : W.addTable}</option>
+            {tableChoices.map((o) => <option key={o.defId} value={o.defId}>{o.label}</option>)}
           </select>
         )}
       </div>

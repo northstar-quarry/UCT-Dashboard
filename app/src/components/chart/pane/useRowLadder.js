@@ -66,6 +66,21 @@
 // pending there is taken then (the layout just computed, nothing forced), and its steps re-read synchronously, as in a frame.
 // A commit made in a task never reaches it (its frame's callback runs first and takes the read: the net is then dropped).
 // The adaptiveFrameLoop's `runPendingStart` is the same net for the chart's own first measure.
+//
+// ⚡⚡ AND A ROW-AIMED HIDDEN PANE FITS IN THE TASK ITS CHART DREW THE ROW IN, NOT AT THE SHOW (2026-12-28, the press profile,
+// design A, part 3: the show's owed fit, a forced style and layout pass of the whole board inside the click, was in 2 of 37
+// click swaps at normal speed (1.8 and 9.7 ms) and in 9 of 9 at 3x, 3.7 to 53.6 ms, median 34 of a 52 ms handler). A click's
+// layer is named by the resting mouse or the press ~100-190 ms before the click, and its fit is owed from the commit that
+// shows the new symbol's header, right after its chart drew the row. The batch above then waits for input quiet (300 ms from
+// the press) and a frame per step, so the click arrives first and pays for the read, and every step's, in its own task.
+// With `earlyNow` (the layer is one a list row aimed: its chart draws the row whole in ONE task and reports in it,
+// useDoubleBuffer `rowAimUntil`) the owed fit is taken in a MICROTASK of the task that owed it: the hidden layer's own draw
+// task, after its chart's pass and report, with its steps and their re-reads there too (as on a show). The layout it reads is
+// the one that commit dirtied, which the next frame computes anyway; the show then finds nothing owed.
+// ⛔ THIS MOVES THE READ EARLIER, never later: the two changes that moved a show's fit into its frame lost their tests
+// (#5399's change 3; R2a's first head, above). ⛔ Only a row-aimed layer (an arrow's layer is named a flip ahead and fits in
+// idle time, as before; a decided typed name's has its own rule, `aimedNow`), and only while it is hidden: a pane shown in
+// between is fitted by its show, as before.
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { lastPress, ensurePressClock, __resetPressClockForTests } from '../../../lib/pressClock'
@@ -92,7 +107,9 @@ const _lastPressAt = () => Math.max(lastPress(), _testPress)
 const _ensurePressClock = ensurePressClock
 const _owedJobs = new Set()   // { read: () => boolean|undefined, act: (clipped) => void }
 let _owedArmed = false
-const _owedStats = { batches: 0, reads: 0, onShow: 0, aimed: 0, framed: 0, net: 0 }
+const _owedStats = { batches: 0, reads: 0, onShow: 0, aimed: 0, framed: 0, net: 0, early: 0 }
+// (2026-12-28) on the page for the rig, as `window.__uctHiddenFeed` is: counts only
+try { if (typeof window !== 'undefined') window.__uctOwedFits = _owedStats } catch { /* no window */ }
 // (2026-12-23) the frame-phase safety net (above): the row elements a deferred read is pending on -> their panes' runners
 const _netJobs = new Map()
 let _netRO = null
@@ -140,7 +157,8 @@ export function frameNetPending() { return _netJobs.size }
 const _owedAimed = new Set()
 let _aimedArmed = false
 /** (diagnostics, rails) the owed-fit batches run and the reads they made; `onShow`: owed fits a show ran before its paint
- *  (2026-12-13: the rig reads it beside a flip's forced layouts) */
+ *  (2026-12-13: the rig reads it beside a flip's forced layouts); `early` (2026-12-28): owed fits a row-aimed hidden pane
+ *  took in the task its chart drew the row in (each one is a fit its show no longer pays for) */
 export function owedFitStats() { return _owedStats }
 function _runOwedBatch(only = null) {
   if (!only) _owedArmed = false
@@ -185,7 +203,7 @@ function _cancelOwed(job) { _owedJobs.delete(job); _owedAimed.delete(job) }
 /** How many panes owe a fit now (diagnostics, rails). */
 export function owedFitsPending() { return _owedJobs.size }
 /** Tests: forget the batch and the press clock. */
-export function __resetOwedFitsForTests() { _netJobs.clear(); _netRO = null; _owedStats.framed = 0; _owedStats.net = 0; _owedJobs.clear(); _owedAimed.clear(); _aimedArmed = false; _owedStats.aimed = 0; _owedArmed = false; _testPress = -Infinity; __resetPressClockForTests(); _owedStats.batches = 0; _owedStats.reads = 0; _owedStats.onShow = 0 }
+export function __resetOwedFitsForTests() { _owedStats.early = 0; _netJobs.clear(); _netRO = null; _owedStats.framed = 0; _owedStats.net = 0; _owedJobs.clear(); _owedAimed.clear(); _aimedArmed = false; _owedStats.aimed = 0; _owedArmed = false; _testPress = -Infinity; __resetPressClockForTests(); _owedStats.batches = 0; _owedStats.reads = 0; _owedStats.onShow = 0 }
 /** Tests: a press now. */
 export function __notePressForTests(at = Date.now()) { _testPress = at }
 
@@ -219,8 +237,10 @@ export function __notePressForTests(at = Date.now()) { _testPress = at }
  * @param {() => boolean} [o.clipKnown]  (2026-12-23) `isClipped` would answer from a memory now (no layout read): a commit
  *                  that is not a switch (`measureKey` read already) takes that read at once, as before (nothing to defer);
  *                  none: every commit's read is deferred
+ * @param {() => boolean} [o.earlyNow]  (2026-12-28) the hidden pane's layer is one a list row aimed (its chart draws the row
+ *                  whole in one task): its owed fit is taken in a microtask of the task that owed it, not at the show (above)
  */
-export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content, measureKey = deferKey, startOnKeyChange = false, onDescentFailed = null, skipRefit = null, startProvedFor = null, hiddenNow = null, subscribeVisibility = null, aimedNow = null, fitEl = null, clipKnown = null }) {
+export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content, measureKey = deferKey, startOnKeyChange = false, onDescentFailed = null, skipRefit = null, startProvedFor = null, hiddenNow = null, subscribeVisibility = null, aimedNow = null, fitEl = null, clipKnown = null, earlyNow = null }) {
   const widthRef = useRef(null)
   const levelRef = useRef(level)
   levelRef.current = level
@@ -243,7 +263,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   // content change kept the level the previous content fitted at (it may fit lower)
   const provedRef = useRef(false)
   const settle = (l) => { try { live.current.onSettled?.(l, provedRef.current || l === 0) } catch { /* a memory only */ } }
-  live.current = { on, max, isClipped, onSettled, setLevel, onDescentFailed, skipRefit, hiddenNow, aimedNow, fitEl, clipKnown }
+  live.current = { on, max, isClipped, onSettled, setLevel, onDescentFailed, skipRefit, hiddenNow, aimedNow, fitEl, clipKnown, earlyNow }
   // (hidden layer) a fit owed while the layer is hidden; the idle callback pending; whether an owed fit is running now
   const owedRef = useRef(false)
   const owedRunRef = useRef(false)
@@ -267,12 +287,16 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   const dropNet = () => { if (netElRef.current) _disarmNet(netElRef.current, netFnRef.current); netElRef.current = null }
   // (the first measure's own commit chain: its climb reads at once, below)
   const mountChainRef = useRef(false)
-  useEffect(() => () => {
+  // (2026-12-28, `earlyNow`) the early fit's microtask is queued (one at a time); the pane is gone
+  const earlyQueuedRef = useRef(false)
+  const goneRef = useRef(false)
+  useEffect(() => { goneRef.current = false; return () => {
+    goneRef.current = true
     if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
     rafRef.current = null
     cancelIdle()
     dropNet()
-  }, [])
+  } }, [])
   const read = () => { measuredRef.current = measureKeyRef.current; return live.current.isClipped() }
   // one decision of the fit, given whether the row clips at the level it has (`apply` wraps the level change)
   const act = (clipped, apply) => {
@@ -360,22 +384,36 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   // work, so the chart's draw for them landed a frame later. An arrow's layer is named a flip ahead and its fit has
   // already run in idle time, so arrows never took this path (arrow p50 -16 came from the commit reads below). Same lesson
   // as #5399: a click's show must not move work into its frame.
-  const runOwed = () => {
+  const runOwed = (early = false) => {
     cancelIdle()
     if (!owedRef.current) return
     owedRef.current = false
     if (!live.current.on) return
-    _owedStats.onShow += 1
+    if (early) _owedStats.early += 1
+    else _owedStats.onShow += 1
     owedRunRef.current = true
     inFrameRef.current = true
     try { act(read(), (fn) => flushSync(fn)) } finally { inFrameRef.current = false; owedRunRef.current = false }
   }
+  const earlyAimed = () => { try { return live.current.earlyNow?.() === true } catch { return false } }
   const owe = () => {
     owedRef.current = true
     if (rafRef.current != null) { cancelAnimationFrame(rafRef.current); rafRef.current = null }
     let aimed = false
     try { aimed = live.current.aimedNow?.() === true } catch { aimed = false }
     _scheduleOwed(jobRef.current, aimed)
+    // ⚡⚡ (2026-12-28, `earlyNow`, above) a row-aimed layer: in a microtask of THIS task (the commit that owes it is done by
+    // then: the steps' flushSync is legal there), while the pane is still hidden, owed and aimed. Anything else keeps the
+    // batch just scheduled, and the show.
+    if (earlyQueuedRef.current || !earlyAimed()) return
+    earlyQueuedRef.current = true
+    queueMicrotask(() => {
+      earlyQueuedRef.current = false
+      if (goneRef.current || !owedRef.current || owedRunRef.current || !live.current.on) return
+      let hid = false
+      try { hid = !!live.current.hiddenNow?.() } catch { hid = false }
+      if (hid && earlyAimed()) runOwed(true)
+    })
   }
   const isHidden = () => { if (owedRunRef.current) return false; try { return !!live.current.hiddenNow?.() } catch { return false } }
   // the show: an owed fit runs before the paint (a microtask of the show's task: the flip commits inside React's work)

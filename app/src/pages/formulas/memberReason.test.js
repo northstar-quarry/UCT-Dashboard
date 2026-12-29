@@ -37,7 +37,7 @@ describe('the member’s sentence', () => {
       'eps_surprise_last', 'eps_beat_streak', 'insider_buys_30d', 'insider_buy_value_30d', 'fund_net_adds',
       'iv_rank', 'iv_percentile', 'group_rank', 'group_rank_of', 'group_rank_chg_4w', 'short_interest_chg_pct',
       'days_to_ex_div', 'eps_rev_up_30d', 'eps_rev_down_30d', 'eps_rev_net_30d', 'days_to_lockup', 'seas_month_avg',
-      'seas_month_up_pct', 'seas_month_years', 'post_earn_drift_5d', 'factor_mkt', 'factor_size', 'factor_growth',
+      'seas_month_up_pct', 'seas_month_years', 'report_reaction_pct', 'post_earn_drift_5d', 'factor_mkt', 'factor_size', 'factor_growth',
       'factor_mom', 'factor_r2', 'up_capture_1y', 'down_capture_1y']
     for (const name of notFilled) expect(says.get(name), name).toMatch(/^Not filled in yet, so a formula cannot read it\./)
     expect(says.get('next_ex_div_date')).toBe('A date, not a number, so a formula cannot read it. Filter by it in the Screener.')

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import UIcon from '../../components/ui/UIcon'
 import useSavedScreens from './hooks/useSavedScreens'
@@ -13,6 +13,10 @@ import { LOOKBACK_CAP } from '../../components/chart/engine/ast/budget'
 import usePreferences, { parsePref } from '../../hooks/usePreferences'
 import panelStyles from '../../components/screener/SavedScreensPanel.module.css'
 import styles from './ScannerPro.module.css'
+// (2026-12-29) the rows that cannot be a screen: their classes were read off `styles` (ScannerPro.module.css), which
+// declares none of them, so this sheet was never loaded and each row ran its name into its reason with no gap.
+// `ScreensManager.ownStyles.test.js` holds every key read here to a selector this sheet declares.
+import ownStyles from './ScreensManager.module.css'
 import Input from '../../components/ui/Input'
 import ArtifactHistory, { useArtifactVersionsAvailable } from '../../components/artifactHistory/ArtifactHistory'
 import RecentlyDeleted from '../../components/artifactHistory/RecentlyDeleted'
@@ -277,7 +281,7 @@ export function groupStarters(starters) {
   return out
 }
 
-export default function ScreensManager({ currentSpec, onApply, onUseScan }) {
+export default function ScreensManager({ currentSpec, onApply, onUseScan, onScanWith }) {
   const { saved, starters, create, update, remove, refresh: refreshSaved, error: savedError } = useSavedScreens()
   // ─── FAVORITES: pin the ones a member reaches for to the TOP ────────────────
   // Stored server-side as a set of namespaced keys — `starter:<id>` for a UCT
@@ -307,7 +311,7 @@ export default function ScreensManager({ currentSpec, onApply, onUseScan }) {
     ]
     return cat.filter((e) => favSet.has(e.key))
   }, [starters, saved, favSet])
-  const { rows: defRows, error: defsError, refresh: refreshDefs } = useUserDefinitions()
+  const { rows: defRows, error: defsError, refresh: refreshDefs, isLoading: defsLoading, kept: defsKept } = useUserDefinitions()
   const scans = useMemo(() => scannableScreens(defRows), [defRows])
   // ⭐⭐ THE ONES THAT CANNOT SCAN, AND WHY — the server already knows and nobody
   // was showing it. `GET /api/user-definitions` stamps `scannable` +
@@ -356,20 +360,36 @@ export default function ScreensManager({ currentSpec, onApply, onUseScan }) {
   // The bare `replaceState` below is only for a mount with no router around it.
   const inRouter = useInRouterContext()
   const [scanHintRead, setScanHintRead] = useState(false)
+  // (2026-12-29) the detail the hint opened is BROUGHT INTO VIEW, once: the menu opens at its top, on a screenful of
+  // preset scans, and the member's own indicator was a scroll below with nothing to say it was there
+  const hintDetailRef = useRef(null)
+  const showHintDetail = useCallback((el) => {
+    if (!el || hintDetailRef.current !== el.getAttribute('data-scan-detail')) return
+    hintDetailRef.current = null
+    try { if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' }) } catch { /* cosmetic */ }
+  }, [])
   const scanHintRef = useRef(typeof window !== 'undefined' ? scanIdFromSearch(window.location.search) : null)
   useEffect(() => {
     const id = scanHintRef.current
-    if (!id || !Array.isArray(defRows)) return
-    scanHintRef.current = null
+    // ⛔ (2026-12-29) THE HINT WAITS FOR THE MEMBER'S LIST. `useUserDefinitions().rows` is an EMPTY ARRAY until the
+    // first answer, so on a cold load of the link (a new tab, a refresh, the desktop app) the hint was read against
+    // nothing, opened nothing and was thrown away. From a chart in the same visit the list was already held, which is
+    // the only way anyone had tried it. A KEPT list (the browser's last copy) that does not hold the id waits too:
+    // the store's answer is still on its way and may.
+    if (!id || !Array.isArray(defRows) || defsLoading) return
     const hint = resolveScanHint(id, scans, unscannable)
-    if (hint.open) { setOpen(true); if (hint.detailId) setDetailId(hint.detailId) }
+    if (!hint.open && defsKept) return
+    scanHintRef.current = null
+    // (2026-12-29) an indicator that cannot be a nightly screen still runs over a list with a rule: that door, on it
+    if (hint.scanWith && typeof onScanWith === 'function') onScanWith(hint.scanWith)
+    else if (hint.open) { setOpen(true); if (hint.detailId) { setDetailId(hint.detailId); hintDetailRef.current = hint.detailId } }
     setScanHintRead(true)
     if (inRouter) return
     try {
       const { pathname, search, hash } = window.location
       window.history.replaceState(window.history.state, '', `${pathname}${withoutScanParam(search)}${hash}`)
     } catch { /* the address is cosmetic */ }
-  }, [defRows, scans, unscannable, inRouter])
+  }, [defRows, scans, unscannable, inRouter, onScanWith, defsLoading, defsKept])
   // The on-demand run currently on screen: `{defId, session, payload}`. Matched,
   // never assumed — see the header note.
   const [run, setRun] = useState(null)
@@ -873,7 +893,19 @@ export default function ScreensManager({ currentSpec, onApply, onUseScan }) {
                   )}
 
                   {isOpen && (
-                    <div data-testid={`scan-detail-${row.def_id}`}>
+                    <div data-testid={`scan-detail-${row.def_id}`} data-scan-detail={row.def_id} ref={showHintDetail}>
+                      {/* ⭐ (2026-12-29) the other way to run it: a rule of the member's own, over a list they choose */}
+                      {typeof onScanWith === 'function' && (
+                        <p className={ownStyles.detailRule}>
+                          This runs it over the whole universe, as saved.{' '}
+                          <button type="button" className={ownStyles.unscannableDoor} data-testid="scan-detail-scan-with"
+                            aria-label={`Scan with a rule: ${name}`}
+                            onClick={() => { setOpen(false); onScanWith(row.def_id) }}>
+                            Scan with a rule
+                          </button>{' '}
+                          runs it over a list you choose, with a rule of your own (above a number, crossing a line).
+                        </p>
+                      )}
                       <label className={panelStyles.session}>
                         <span className={panelStyles.sessionLabel}>Session</span>
                         <Input
@@ -928,7 +960,7 @@ export default function ScreensManager({ currentSpec, onApply, onUseScan }) {
                 decision `assert_scannable` already made. */}
             {unscannable.length > 0 && (
               <div className={styles.saveMenuEmpty} data-testid="screens-unscannable">
-                <div className={styles.unscannableHead}>
+                <div className={ownStyles.unscannableHead}>
                   {unscannable.length === 1
                     ? '1 saved formula cannot be a screen yet'
                     : `${unscannable.length} saved formulas cannot be a screen yet`}
@@ -936,22 +968,34 @@ export default function ScreensManager({ currentSpec, onApply, onUseScan }) {
                 {unscannable.map((row) => (
                   <div
                     key={row.def_id}
-                    className={styles.unscannableRow}
+                    className={ownStyles.unscannableRow}
                     data-unscannable={row.def_id}
                   >
-                    <span className={styles.unscannableName}>{scanName(row)}</span>
+                    <span className={ownStyles.unscannableName}>{scanName(row)}</span>
                     {/* ⛔ `scan_refusal` IS `{gate, detail}`, NOT A STRING. The
                         `detail` is the sentence; the `gate` names which check
                         decided, which is what makes a report actionable rather
                         than a complaint. Rendering the object itself throws. */}
-                    <span className={styles.unscannableWhy}>
+                    <span className={ownStyles.unscannableWhy}>
                       {(row.scan_refusal && row.scan_refusal.detail)
                         || 'the server did not say why — please report this'}
                     </span>
+                    {/* ⭐ (2026-12-29) and the door that does run it over a list: a rule on one of its outputs */}
+                    {typeof onScanWith === 'function' && (
+                      <button type="button" className={ownStyles.unscannableDoor} data-testid="unscannable-scan-with"
+                        aria-label={`Scan with a rule: ${scanName(row)}`}
+                        onClick={() => { setOpen(false); onScanWith(row.def_id) }}>
+                        Scan with a rule
+                      </button>
+                    )}
                   </div>
                 ))}
                 {/* ⭐ AND WHAT TO DO ABOUT IT, once, rather than on every row. */}
-                <div className={styles.unscannableHow}>
+                <div className={ownStyles.unscannableHow}>
+                  {typeof onScanWith === 'function' && (
+                    <>Each of these still runs over a list: press Scan with a rule, set the rule (above a number,
+                      crossing a line) and choose the list.{' '}</>
+                  )}
                   A screen needs a yes/no answer. Open one, add a plot that compares
                   it — e.g. <code>rsi(close, 14) &lt; 30</code> — and mark that plot
                   &ldquo;Scan&rdquo;.

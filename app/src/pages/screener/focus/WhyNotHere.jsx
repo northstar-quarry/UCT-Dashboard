@@ -40,6 +40,10 @@ async function countAhead(spec) {
 // `screenKey`: the screen on view; a different screen forgets the last answer (it was about
 // the other screen's rules). `rows` are the loaded rows, `listRows` the ones on screen (fewer
 // while "New only" is on). `onFound(i)` selects row i of `listRows`, which scrolls to it.
+// What keeps the stock off the list is the answer, so it stands first; then what could not be checked, then what it passes.
+const FIRST = { fail: 0, unknown: 1, pass: 2 }
+const missedFirst = items => [...items].sort((a, b) => FIRST[a.kind] - FIRST[b.kind])
+
 export default function WhyNotHere({ screenKey, filters, logic = null, rank = null, filterList = [], metaFilters = [], rows = [], listRows = [], hasMore = false, onFound, steady = null }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
@@ -105,7 +109,7 @@ export default function WhyNotHere({ screenKey, filters, logic = null, rank = nu
   }
 
   return (
-    <div className={styles.whyNot} data-testid="rs-why-not">
+    <div className={styles.whyNot} data-testid="rs-why-not" data-open={open ? '' : undefined}>
       <button ref={toggleRef} type="button" className={`${focus.linkBtn} ${styles.whyNotToggle}`} aria-expanded={open} aria-controls={open ? panelId : undefined}
         onClick={() => (open ? close() : setOpen(true))}>Why isn&apos;t a stock here?</button>
       {open && (
@@ -121,7 +125,7 @@ export default function WhyNotHere({ screenKey, filters, logic = null, rank = nu
             {answer?.headline && <p className={styles.whyNotHead}>{answer.headline}</p>}
             {answer?.items?.length > 0 && (
               <ul className={styles.whyNotList}>
-                {answer.items.map((it, i) => (
+                {missedFirst(answer.items).map((it, i) => (
                   <li key={i} className={styles.whyNotItem} data-kind={it.kind}>
                     <span aria-hidden="true" className={styles.whyNotMark}>{MARK[it.kind]}</span>
                     <span className="sr-only">{SAID[it.kind]}</span>

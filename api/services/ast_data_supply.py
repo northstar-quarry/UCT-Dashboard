@@ -700,6 +700,16 @@ def place_financial(field: Mapping[str, Any], bars: Sequence[Mapping[str, Any]],
     return {"series": series, "from": start, "unknown": unknown}
 
 
+#: how the sentence for figures NOT IN HAND YET begins (a held copy is being fetched: the next ask may have it).
+#: `indicator_scan.columns_on` never holds an answer that carries it (`is_gathering`).
+GATHERING = "UCT is gathering"
+
+
+def is_gathering(sentence: Any) -> bool:
+    """Is this refusal the passing kind (figures on their way), which a cache must not hold?"""
+    return isinstance(sentence, str) and GATHERING in sentence
+
+
 def financial_document(symbol: str) -> Optional[dict]:
     """The financial document the chart reads for ``symbol`` (``pine_financial.read``: a held copy, never a store read
     on this thread; a miss queues ONE refresh and answers ``pending``)."""
@@ -724,7 +734,7 @@ def financial_series(ticker: str, bars: Sequence[Mapping[str, Any]], symbol: Opt
                                  "symbol, so it answers nothing" % (t, words))
         doc = _cached(("fin", str(symbol).strip().upper()), lambda: financial_document(symbol))
     if not isinstance(doc, Mapping) or doc.get("state") != "ready":
-        return (UNAVAILABLE, "UCT is gathering %s's figures for `sym('%s', close)`; until they land this answers "
+        return (UNAVAILABLE, GATHERING + " %s's figures for `sym('%s', close)`; until they land this answers "
                              "nothing rather than a value nobody measured" % (symbol or "this symbol", t))
     if doc.get("familyState") == "refused":
         return (UNAVAILABLE, "%s is not available on this server (the family is refused), so this answers nothing" % t)
@@ -874,7 +884,7 @@ def event_series(ticker: str, bars: Sequence[Mapping[str, Any]], symbol: Optiona
         doc = _cached(("events", str(symbol).strip().upper()), lambda: events_document(symbol))
     who = symbol or "this symbol"
     if not isinstance(doc, Mapping) or doc.get("state") != "ready":
-        return (UNAVAILABLE, "UCT is gathering %s's %s for `sym('%s', close)`; until it lands this answers nothing "
+        return (UNAVAILABLE, GATHERING + " %s's %s for `sym('%s', close)`; until it lands this answers nothing "
                              "rather than a value nobody measured" % (who, family, t))
     if symbol and isinstance(doc.get("symbol"), str) and doc["symbol"].strip().upper() != str(symbol).strip().upper():
         return (UNAVAILABLE, "the %s in hand is another symbol's, so `sym('%s', close)` answers nothing" % (family, t))

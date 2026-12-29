@@ -108,3 +108,37 @@ describe('WorkspaceBell reads the shared feed', () => {
     expect(await screen.findByText(/NVDA crossed above 150/)).toBeInTheDocument()
   })
 })
+
+describe('WorkspaceBell: Show in Inbox (owner 12-28: "say they only want their alerts")', () => {
+  beforeEach(() => { localStorage.clear() })
+  it('the filter in the menu turns a kind of notification off, and back on', async () => {
+    const now = new Date().toISOString()
+    const rows = [
+      { id: 1, type: 'price_alert', title: 'Alert: SPY sample', message: 'm', read: false, timestamp: now },
+      { id: 2, type: 'catalyst_alert', title: 'Catalyst: sample', message: 'm', read: false, timestamp: now },
+    ]
+    vi.stubGlobal('fetch', vi.fn(async (u) => ({ ok: true, json: async () => (String(u).startsWith('/api/alerts?') ? rows : {}) })))
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <AuthContext.Provider value={{ user: { id: 'u1' } }}>
+          <Poller />
+          <MemoryRouter><WorkspaceBell /></MemoryRouter>
+        </AuthContext.Provider>
+      </SWRConfig>)
+    expect(await screen.findByTestId('bell-count')).toHaveTextContent('2')
+    fireEvent.click(screen.getByTestId('workspace-bell'))
+    expect(await screen.findByText('Catalyst: sample')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('bell-kinds'))
+    const box = screen.getByTestId('bell-kind-catalysts')
+    expect(box).toBeChecked()
+    fireEvent.click(box)
+    expect(screen.getByTestId('bell-kind-catalysts')).not.toBeChecked()
+    fireEvent.click(screen.getByText('Done'))
+    expect(screen.queryByText('Catalyst: sample')).toBeNull()
+    expect(screen.getByText('Alert: SPY sample')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('bell-kinds'))
+    fireEvent.click(screen.getByTestId('bell-kind-catalysts'))
+    fireEvent.click(screen.getByText('Done'))
+    expect(screen.getByText('Catalyst: sample')).toBeInTheDocument()
+  })
+})

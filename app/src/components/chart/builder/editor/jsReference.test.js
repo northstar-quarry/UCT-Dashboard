@@ -5,7 +5,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { loadSandbox, runScript } from '../../engine/jsLane/jsSandbox.js'
 import { checkJs, definitionFromScript } from '../authoring/jsScriptAnswer'
-import { DOCUMENTED, OUTPUT_TYPES, SEARCH_WORDS, SETTING_TYPES, dataGroups, declareData, everyDeclarationProgram, leadWords, referenceGroups, searchReference } from './jsReference'
+import { DOCUMENTED, OUTPUT_TYPES, SAVED_GROUP, SEARCH_WORDS, SETTING_TYPES, dataGroups, declareData, declareUse, everyDeclarationProgram, leadWords, referenceGroups, savedGroup, searchReference } from './jsReference'
 import { FORMULA_DATA_READS } from '../../engine/ast/parse.js'
 import { checkData } from '../../engine/dataRegistry.js'
 import { declarationNotes } from '../authoring/handEdit'
@@ -149,5 +149,78 @@ describe('the groups', () => {
     expect(searchReference(groups, '  ')).toBe(groups)
     expect(searchReference(groups, 'zzzzqqqq')).toEqual([])
     expect(searchReference(groups, 'MARKER').some((g) => g.key === 'outputs')).toBe(true)
+  })
+})
+
+// (2026-12-29) the member's own saved indicators, read with bar.use(name)
+describe('your saved indicators', () => {
+  const LIST = [
+    { def_id: 'u_a', name: 'Slow average', version: 3, usable: true, why: null },
+    { def_id: 'u_b', name: "Bob's gap", version: 1, usable: true, why: null },
+    { def_id: 'u_c', name: 'RS rating', version: 2, usable: false, why: "RS rating is a script indicator; only a formula's output can be used inside another indicator" },
+  ]
+  it('one a program can use is a row that reads it; one it cannot is listed with the check’s own sentence', () => {
+    const g = savedGroup(LIST)
+    expect(g.key).toBe(SAVED_GROUP)
+    expect(g.rows.map((r) => [r.name, r.label, r.insert, r.use || null, !!r.disabled])).toEqual([
+      ['Slow average', "bar.use('Slow average')", "bar.use('Slow average')", 'Slow average', false],
+      ["Bob's gap", "bar.use('Bob\\'s gap')", "bar.use('Bob\\'s gap')", "Bob's gap", false],
+      ['RS rating', 'RS rating', '', null, true],
+    ])
+    expect(g.rows[0].detail).toBe('version 3')
+    expect(g.rows[2].note).toBe(LIST[2].why)
+    expect(g.about).toContain('uses: [ ]')
+    expect(g.rows[0].note).toBe('Its main output on each bar, as the indicator is when you press Apply.')
+  })
+  it('one with several outputs says which a bare name reads, and how another is asked', () => {
+    const [row] = savedGroup([{ def_id: 'u_p', name: "Bob's bands", version: 2, usable: true, why: null, output: 'mid', outputs: ['mid', 'upper', 'lower'] }]).rows
+    expect(row.note).toBe("Its mid output on each bar, as the indicator is when you press Apply. Another output (upper, lower) is read by name: "
+      + "uses: { mine: { indicator: 'Bob\\'s bands', output: 'upper' } }, then bar.use('mine').")
+    // CONTROL: one output, or a list that names only the one read, says nothing more
+    const [one] = savedGroup([{ def_id: 'u_q', name: 'One', version: 1, usable: true, why: null, output: 'value', outputs: ['value'] }]).rows
+    expect(one.note).toBe('Its main output on each bar, as the indicator is when you press Apply.')
+  })
+  it('with none usable the group says so, and a search finds one by its name', () => {
+    expect(savedGroup([LIST[2]]).about).toContain('You have none it can use yet')
+    expect(savedGroup([]).rows).toEqual([])
+    expect(savedGroup(null).rows).toEqual([])
+    const found = searchReference([savedGroup(LIST)], 'slow')
+    expect(found[0].rows.map((r) => r.name)).toEqual(['Slow average'])
+  })
+  it('⭐ THE CASE: pressing a row gives a program the sandbox takes, declared by that name (an apostrophe too)', () => {
+    for (const row of savedGroup(LIST).rows.filter((r) => !r.disabled)) {
+      const base = "indicator({ name: 'N', outputs: { v: { type: 'line' } }, compute(bar) { return { v: READ } } })"
+      const edit = declareUse(base, row.use)
+      const source = (base.slice(0, edit.at) + edit.insert + base.slice(edit.at)).replace('READ', row.insert)
+      const r = runScript(Q, source, { bars: BARS, data: {} })
+      expect(r.meta.uses.map((u) => [u.alias, u.name]), row.name).toEqual([[row.use, row.use]])
+      // CONTROL: the same read NOT listed is the sandbox's error (so the listing is what made it run)
+      expect(() => runScript(Q, base.replace('READ', row.insert), { bars: BARS, data: {} }), row.name).toThrow(/not declared in the indicator's uses list/)
+    }
+  })
+})
+
+describe('listing a saved indicator in uses', () => {
+  it('goes at the end of a list: alone in an empty one, after a comma in one that holds names', () => {
+    expect(declareUse('indicator({ uses: [], x })', 'A')).toEqual({ at: 19, insert: "'A'" })
+    expect(declareUse("indicator({ uses: ['B'], x })", 'A')).toEqual({ at: 22, insert: ", 'A'" })
+    expect(declareUse("indicator({ uses: ['B', ], x })", 'A').insert).toBe(" 'A'")
+  })
+  it('a map of shorter names gets one more entry, read by the indicator’s own name', () => {
+    const src = "indicator({ uses: { fast: 'B' }, x })"
+    const edit = declareUse(src, 'A')
+    expect(src.slice(0, edit.at) + edit.insert + src.slice(edit.at)).toBe("indicator({ uses: { 'A': 'A', fast: 'B' }, x })")
+  })
+  it('a program that declares none gets the line at the top of its declaration', () => {
+    const src = "indicator({\n  name: 'N',\n})"
+    const edit = declareUse(src, 'A')
+    expect(src.slice(0, edit.at) + edit.insert + src.slice(edit.at)).toBe("indicator({\n  uses: ['A'],\n  name: 'N',\n})")
+  })
+  it('⛔ nothing when it is already listed (either quote, list or map), or there is no declaration to add it to', () => {
+    expect(declareUse("indicator({ uses: ['A'] })", 'A')).toBeNull()
+    expect(declareUse('indicator({ uses: ["A"] })', 'A')).toBeNull()
+    expect(declareUse("indicator({ uses: { 'A': 'A' } })", 'A')).toBeNull()
+    expect(declareUse('const x = 1', 'A')).toBeNull()
+    expect(declareUse("indicator({ uses: ['AB'] })", 'A')).not.toBeNull()
   })
 })

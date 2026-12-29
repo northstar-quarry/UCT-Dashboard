@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, us
 import useLazyCounts from './useLazyCounts'
 import useFloatMenu from './floatMenus'
 import { capToTopN, withPool } from './counts'
+import { finds } from './finds'
 import { GROUPS, groupOf } from './screenGroups'
 import { emptyReason, presenceKeys, usePresence, REASON_SHORT } from './emptyReason'
 import Input from '../../../components/ui/Input'
@@ -12,7 +13,9 @@ import styles from './FocusScreener.module.css'
 import menuStyles from './FocusMenus.module.css'
 
 const norm = s => String(s || '').toLowerCase()
-const PICKER = { width: 640, height: 620 } // .screenMenu's own size, for when it floats
+const PICKER = { width: 810, height: 620 } // .screenMenu's own size, for when it floats
+// What every ready-made scan ends on (", above 50 day, $20M+ traded, price $5+") goes to the tip, so the line says whole what sets this one apart.
+const FLOORS = /(?:, (?:above 50(?: and 200)? day|\$\d+M\+ traded(?: daily)?|price \$\d+\+))+$/
 // Phones (spec 2026-10-16 s3): the picker opens as a bottom sheet. Decided when it OPENS, from
 // matchMedia read then, never from a hook seeded at mount (stale at first paint on a phone).
 const isPhoneNow = () => typeof window !== 'undefined' && window.matchMedia?.(MQ.phone)?.matches === true
@@ -29,9 +32,9 @@ function Item({ item, pinned, count, current, onApply, onTogglePin, reason = nul
       <button type="button" className={styles.smPin} aria-pressed={pinned} aria-label={`${pinned ? 'Unpin' : 'Pin'} ${item.name}`} onClick={() => onTogglePin(String(item.id))}>
         <UIcon name="pin" size={16} gold={false} className={menuStyles.pinIcon} fill={pinned ? 'currentColor' : 'none'} />
       </button>
-      <button type="button" className={styles.smOpen} aria-label={`Open ${item.name}${none ? `, ${noneText}` : ''}`} onClick={() => onApply(item)}>
+      <button type="button" className={styles.smOpen} aria-label={`Open ${item.name}${none ? `, ${noneText}` : ''}`} title={item.description || undefined} onClick={() => onApply(item)}>
         <span className={styles.smName}>{item.name}</span>
-        {item.description && <span className={styles.smDesc}>{item.description}</span>}
+        {item.description && <span className={styles.smDesc}>{item.kind === 'saved' ? item.description : item.description.replace(FLOORS, '')}</span>}
       </button>
       {/* the open screen carries the tick (UCT Signature: gold marks what is chosen) */}
       {current && <span className={menuStyles.smTick} aria-hidden="true" data-testid="screen-current-tick">✓</span>}
@@ -85,7 +88,7 @@ export default function ScreenMenu({ currentName, currentId, isEdited, count, co
   // ("RSNHBP", "blue dot"). They are searched and never shown. Anything but a list of strings
   // is ignored, so a bad payload cannot match every query or throw.
   const aliasesOf = it => (Array.isArray(it.aliases) ? it.aliases.filter(a => typeof a === 'string') : [])
-  const match = it => !q || norm(it.name).includes(norm(q)) || norm(it.description).includes(norm(q)) || aliasesOf(it).some(a => norm(a).includes(norm(q)))
+  const is = finds(q), match = it => is(it.name, it.description, ...aliasesOf(it)) || norm(it.description).includes(norm(q))
   const pinnedIds = [...new Set(pinned.map(String))]
   const pinnedItems = pinnedIds.map(id => all.find(it => String(it.id) === String(id))).filter(Boolean).filter(match)
   // A pinned screen is listed ONCE, under Pinned, never again inside its group (P3).
@@ -148,7 +151,7 @@ const RSI_HINT = 'RS here is relative strength: a stock against the market. RSI 
 const isRsiQuery = q => norm(q).trim() === 'rsi'
 
 function MenuContent({ q, setQ, uid, pinnedItems, groups, mine, myScans, row, onUseScan, close, onSaveChanges, currentName, onSaveAsNew, onRename, onNewScreen, group = 'all', setGroup }) {
-  const scans = myScans.filter(s => !q || norm(s.name).includes(norm(q)))
+  const is = finds(q), scans = myScans.filter(s => is(s.name))
   // The rail: one entry per section that has something to show, each with its count. It only
   // NARROWS what is listed: "All screens" is the picker as it always was, and a search still
   // searches every screen inside the open group.

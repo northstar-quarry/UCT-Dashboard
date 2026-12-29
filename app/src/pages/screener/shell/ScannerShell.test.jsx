@@ -158,6 +158,28 @@ describe('ScannerShell', () => {
       .toHaveAttribute('aria-pressed', 'false')
   })
 
+  it('an export is headed in the words of the page, whether the server writes the file or the page does', async () => {
+    const words = { ticker: 'Symbol', company: 'Company', price: 'Price', chg_pct_1d: 'Change today (%)' }
+    scanMock.mockReturnValue(READY)
+    exportMock.mockResolvedValue({ rows: 2 })
+    global.fetch = vi.fn(url => Promise.resolve({ ok: !String(url).startsWith('/api/exports/'), json: () => Promise.resolve({}) }))
+    const { unmount } = render(<ScannerShell />)
+    fireEvent.click(screen.getByRole('button', { name: /csv/i }))
+    await waitFor(() => expect(exportMock).toHaveBeenCalledTimes(1))
+    expect(exportMock.mock.calls[0][0].labels).toMatchObject(words)
+    unmount()
+    const sent = []
+    global.fetch = vi.fn((url, init) => {
+      if (String(url).startsWith('/api/exports/screener')) sent.push(JSON.parse(init.body))
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ used: 0, cap: 25 }), blob: () => Promise.resolve(new Blob(['x'])), headers: { get: () => null } })
+    })
+    render(<ScannerShell />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Export to Excel' }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0].labels).toMatchObject(words)
+    expect(Object.keys(sent[0].labels)).toEqual(sent[0].columns)
+  })
+
   it('a failed export sets the loud error as a role=status, never a silent partial download', async () => {
     scanMock.mockReturnValue(READY)
     exportMock.mockRejectedValue(new Error('network down'))

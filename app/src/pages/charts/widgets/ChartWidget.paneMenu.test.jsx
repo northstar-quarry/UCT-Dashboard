@@ -109,6 +109,7 @@ test('"Add widget" offers the page\'s own widgets, and is not there on a page th
   const menu = open()
   fireEvent.click(menu.querySelector('[data-menu-id="add-widget"]'))
   expect([...menu.querySelectorAll('button')].map(b => b.textContent)).toEqual(['‹ Back', 'My list', 'Chart'])
+  expect(menu.lastElementChild.style.maxHeight).toBe(`${window.innerHeight - 66}px`)   // the last of a long list stays inside the window, wherever the press was
   fireEvent.click(screen.getByRole('button', { name: 'My list' }))
   expect(add).toHaveBeenCalledWith('screenX', { x: 200, y: 150 })
   unmount()

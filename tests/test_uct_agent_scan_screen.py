@@ -228,8 +228,11 @@ def test_a_few_trailing_rows_are_counted_and_do_not_make_a_current_list_stale():
     assert "2 of the 195 matched rows do not run through that session (oldest 2026-12-16)." in notes
     _, stale, notes = screen._provenance_fields({**prov, "rows_on_snapshot_date": 194}, now)
     assert stale is False and any(n.startswith("1 of the 195 matched rows does not") for n in notes)
-    # more than 1 in 20 off it, or a list that really is behind: still stale
-    _, stale, notes = screen._provenance_fields({**prov, "rows_on_snapshot_date": 185}, now)
+    # (live 2026-12-28) stocks under $50 on heavy volume: 45 of 224 had stopped trading or trade thinly
+    _, stale, notes = screen._provenance_fields({**prov, "rows": 224, "rows_on_snapshot_date": 179}, now)
+    assert stale is False and "45 of the 224 matched rows do not run through that session (oldest 2026-12-16)." in notes
+    # more than 1 in 4 off it, or a list that really is behind: still stale
+    _, stale, notes = screen._provenance_fields({**prov, "rows_on_snapshot_date": 140}, now)
     assert stale is True and any("do not all run through the same session" in n for n in notes)
     assert screen._provenance_fields({**prov, "snapshot_date": 20261218, "rows_on_snapshot_date": 195}, now)[1] is True
 

@@ -132,6 +132,17 @@ def test_a_stock_with_a_fund_whose_change_is_not_comparable_has_no_known_change_
     cuts are not counted at all, so the new positions and sold-out funds alone never read as the stock's change."""
     assert GP.fund_figures({**nport(10, 0, 0, 0, 2, 1, 1, 40.0, 0.0), "not_comparable": 6}) == (10, None, None, None)
     assert GP.fund_figures({**NPORT["rows"]["QAA"], "not_comparable": 0}) == (10, 7, 2, 10.0)
+
+
+def test_a_few_funds_that_cannot_be_compared_are_left_out_and_do_not_blank_the_stock():
+    """Apple, 2026-12-29: one of its 2,192 funds, and so no number for it, nor for any of the ten largest companies."""
+    apple = {"funds": 2192, "added": 699, "new": 195, "cut": 1034, "sold_out": 26, "unchanged": 225, "no_prior": 38,
+             "both_now": 3730486646.0, "both_prior": 3726977755.0}
+    assert GP.fund_figures({**apple, "not_comparable": 1}) == (2192, 894, 1060, 0.09)
+    assert GP.fund_figures({**apple, "not_comparable": 21}) == (2192, 894, 1060, 0.09)
+    # more than one in a hundred: the split itself, which touches most of them
+    assert GP.fund_figures({**apple, "not_comparable": 22}) == (2192, None, None, None)
+    assert GP.fund_figures({**apple, "funds": 99, "not_comparable": 1}) == (99, None, None, None)
     assert "not_comparable" in GP.NPORT_FIELDS
     pos, _ = _build(nport_reader=lambda syms: {**NPORT, "rows": {**NPORT["rows"], "QAA": {**NPORT["rows"]["QAA"], "not_comparable": 1}},
                                                "meta": {**NPORT["meta"], "splits": "unavailable"}})

@@ -90,7 +90,7 @@ import Checkbox from '../ui/Checkbox'
 import { routeIndicatorAuthoring } from '../../agent/indicatorEntry'
 import { onFavoriteToolsChange, readFavoriteTools, toggledFavorites, writeFavoriteTools } from './drawToolFavorites'
 import { scriptOpenTarget, formulaEditorOpensStudio } from './builder/scriptDoors'
-import { receiptAlertTarget } from './builder/studio/receiptAlert'
+import { receiptAlertTarget, alertTargetOf } from './builder/studio/receiptAlert'
 
 // ─── SVG icon factory ────────────────────────────────────────────────────────
 const I = (children) => (
@@ -1717,7 +1717,17 @@ function ChartToolbar({
       setAlertPopoverOpen(true)
       return true
     },
-  }), [canManageIndicators, currentSym, openBuilder, onStudioPreview, rowFor, chartSettings, onUpdateSettings, canModifyWithIntelligence, createOpen, createEditRow, studioScope, chartId, agentPreviewToken, onOpenLibrary])
+    // ⭐ (2026-12-29) the same form on one of the member's saved indicators, by its id: the door its row in Your
+    // indicators presses. ⚠️ FALSE WHEN IT IS NOT ON THIS CHART (or there is no symbol): the form would open on some
+    // other indicator, so nothing opens and the row says what to do first (`receiptAlert.alertTargetOf`).
+    openAlertsOnDefinition: (defId) => {
+      const target = alertTargetOf(defId, chartInstances, currentSym)
+      if (!target) return false
+      setAlertInitial(target)
+      setAlertPopoverOpen(true)
+      return true
+    },
+  }), [canManageIndicators, currentSym, openBuilder, onStudioPreview, rowFor, chartSettings, onUpdateSettings, canModifyWithIntelligence, createOpen, createEditRow, studioScope, chartId, agentPreviewToken, onOpenLibrary, chartInstances])
 
   // Comparison symbols update handler: merge into chartSettings via onUpdateSettings
   const cs = chartSettings

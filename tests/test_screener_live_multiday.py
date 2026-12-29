@@ -59,6 +59,9 @@ def test_the_build_stores_the_bases_the_next_session_reads():
     assert out["live_base_close_1m"] == closes[-21]
     assert out["live_base_close_1y"] == closes[-252]
     assert out["live_base_min_volume_3d"] == min(vols[-3:])
+    # the previous day of the next session is tonight's newest one, not the one `prev_day_*` names tonight
+    assert [out[f"live_base_prev_{w}"] for w in ("open", "high", "low")] == [bars[-1][w] for w in "ohl"]
+    assert [out[f"prev_day_{w}"] for w in ("open", "high", "low", "close")] == [bars[-2][w] for w in "ohlc"]
     # and they are NOT the bases tonight's own columns used (one session earlier)
     assert out["chg_pct_1w"] == T._pct(closes[-1], closes[-6])
     assert closes[-5] != closes[-6]
@@ -97,8 +100,12 @@ def test_live_values_equal_the_build_with_todays_bar_appended(move):
                                              "v": today_vol}])
     got = live_tier.derive_row(anchor, _quote(p1, p0, vol=today_vol), YMD, 1.0)
     assert got is not None
-    for col in ("chg_pct_1w", "chg_pct_1m", "chg_pct_1y", "min_volume_3d_prior"):
+    for col in ("chg_pct_1w", "chg_pct_1m", "chg_pct_1y", "min_volume_3d_prior",
+                "prev_day_open", "prev_day_high", "prev_day_low", "prev_day_close"):
         assert got[col] == tomorrow[col], col
+    # 2026-12-29: a level two sessions old stood beside a live price all day (AAPL: 343.76, -0.55%, "previous close" 342.43)
+    assert got["prev_day_high"] != anchor["prev_day_high"] and got["prev_day_close"] == p0
+    assert got["chg_pct_1d"] == T._pct(p1, got["prev_day_close"])
     assert got["market_cap"] == pytest.approx(2_000_000_000.0 * p1 / p0, rel=1e-9)
 
 
@@ -114,6 +121,17 @@ def test_the_fixture_distinguishes_recovery_from_the_stored_base():
     right = live_tier.derive_row(anchor, _quote(p1, p0), YMD, 1.0)["chg_pct_1w"]
     assert wrong != right
     assert abs(wrong - right) > 0.5
+
+
+def test_the_previous_day_is_one_bar_all_four_numbers_or_none():
+    """A row built before the bases existed: the close alone would go live beside the high of another day."""
+    bars = _bars()
+    for missing in ("live_base_prev_open", "live_base_prev_high", "live_base_prev_low"):
+        anchor, seen = _anchor(bars, **{missing: None}), set()
+        got = live_tier.derive_row(anchor, _quote(round(anchor["price"] * 1.05, 2), anchor["price"]), YMD, 1.0, recomputed_out=seen)
+        for w in ("open", "high", "low", "close"):
+            assert got[f"prev_day_{w}"] == anchor[f"prev_day_{w}"], (missing, w)
+            assert f"prev_day_{w}" not in seen
 
 
 def test_a_missing_base_keeps_the_nightly_value_and_is_not_claimed_live():

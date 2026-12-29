@@ -87,7 +87,7 @@
    "id": "H4-2",
    "mutant": "a source version with the same maths is told as changed (an update offered for nothing)",
    "file": "api/services/definition_uses.py",
-   "from": "        if svc.ast_hash(tree) == pin.get(\"tree_hash\"):",
+   "from": "        if now_hash == pin.get(\"tree_hash\"):",
    "to": "        if False:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_definition_uses.py -k same_maths",
    "expectRed": "same_maths"

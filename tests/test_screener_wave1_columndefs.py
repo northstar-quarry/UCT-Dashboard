@@ -44,6 +44,10 @@ _PROVENANCE_ONLY = {
     "live_base_close_1m": "a live-tier base: the session-shifted level live_tier restates a member column from; the member reads that column, never this",
     "live_base_close_1y": "a live-tier base: the session-shifted level live_tier restates a member column from; the member reads that column, never this",
     "live_base_min_volume_3d": "a live-tier base: the session-shifted level live_tier restates a member column from; the member reads that column, never this",
+    "live_base_prev_open": "a live-tier base: the session-shifted level live_tier restates a member column from; the member reads that column, never this",
+    "live_base_prev_high": "a live-tier base: the session-shifted level live_tier restates a member column from; the member reads that column, never this",
+    "live_base_prev_low": "a live-tier base: the session-shifted level live_tier restates a member column from; the member reads that column, never this",
+    "reporting_currency": "the currency of a company's own statements: what a past day is read with (asof_money); a member reads the money columns, all in dollars",
     "base_pivots": "every matched pattern's own buy point; a member reads one of them, as Pivot and vs Buy Pt, on a screen for that pattern",
     "snapshot_date": "the row's as-of date — surfaced as the toolbar's date chip "
                      "and /api/screener/snapshot-status, never as a grid column",

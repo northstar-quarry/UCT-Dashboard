@@ -1,0 +1,159 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-28: a table or a run of at most indicator_columns.DATA_READ_SYMBOLS symbols computes an output that reads another symbol or a higher timeframe (definition_recheck.compute_columns other_reads, through indicator_scan.columns_on); a missing bar of the other symbol is named. Each rule, broken once, must turn its rail red. Also (seen on production the same day): a UCT data read whose figures are still being gathered is named, and that answer is never held.",
+  "mutants": [
+    {
+      "id": "COR-1",
+      "mutant": "a script's other symbol or week is named even where the caller asked for it",
+      "file": "api/services/definition_recheck.py",
+      "from": "        named = ([] if other_reads else syms + [f\"the {t} timeframe\" for t in tfs])",
+      "to": "        named = (syms + [f\"the {t} timeframe\" for t in tfs])",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_script_that_reads_another_symbol_is_computed"
+    },
+    {
+      "id": "COR-2",
+      "mutant": "the nightly re-check computes a script's other symbol",
+      "file": "api/services/definition_recheck.py",
+      "from": "        named = ([] if other_reads else syms + [f\"the {t} timeframe\" for t in tfs])",
+      "to": "        named = ([])",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_CONTROL_the_nightly_recheck_still_names_both"
+    },
+    {
+      "id": "COR-3",
+      "mutant": "a formula's other symbol is named even where the caller asked for it",
+      "file": "api/services/definition_recheck.py",
+      "from": "            if reads and not other_reads:",
+      "to": "            if reads:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_formula_that_reads_another_symbol_is_computed"
+    },
+    {
+      "id": "COR-4",
+      "mutant": "the nightly re-check computes a formula's other symbol",
+      "file": "api/services/definition_recheck.py",
+      "from": "            if reads and not other_reads:",
+      "to": "            if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_CONTROL_the_nightly_recheck_still_names_both"
+    },
+    {
+      "id": "COR-5",
+      "mutant": "a missing bar of the other symbol is shown as an unexplained blank (or a script's 0)",
+      "file": "api/services/definition_recheck.py",
+      "from": "            absent = _absent_read(fn, bars, tf, sym)",
+      "to": "            absent = None",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_no_bar_of_the_other_symbol_on_the_newest_day_is_refused_by_name"
+    },
+    {
+      "id": "COR-6",
+      "mutant": "a script's number built on a missing bar is shown",
+      "file": "api/services/definition_recheck.py",
+      "from": "        if other_reads and clean and (clean[-1] is None or kind == \"script\"):",
+      "to": "        if other_reads and clean and (clean[-1] is None):",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_no_bar_of_the_other_symbol_on_the_newest_day_is_refused_by_name"
+    },
+    {
+      "id": "COR-7",
+      "mutant": "any blank is blamed on the other symbol",
+      "file": "api/services/definition_recheck.py",
+      "from": "        if not any(b.get(\"t\") == newest for b in held or []):",
+      "to": "        if True:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_CONTROL_a_blank_that_is_not_the_other_symbols"
+    },
+    {
+      "id": "COR-8",
+      "mutant": "the other symbol's bar is looked for anywhere, not on the newest day",
+      "file": "api/services/definition_recheck.py",
+      "from": "        if not any(b.get(\"t\") == newest for b in held or []):",
+      "to": "        if not held:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_no_bar_of_the_other_symbol_on_the_newest_day_is_refused_by_name"
+    },
+    {
+      "id": "COR-9",
+      "mutant": "the shared cache asks for data only, never the other reads",
+      "file": "api/services/indicator_scan.py",
+      "from": "    more = {\"data_reads\": True, \"other_reads\": True} if data_reads else {}",
+      "to": "    more = {\"data_reads\": True} if data_reads else {}",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_formula_that_reads_another_symbol_is_computed"
+    },
+    {
+      "id": "COR-10",
+      "mutant": "a script that reads another symbol is held as long as its own bars hold",
+      "file": "api/services/indicator_scan.py",
+      "from": "        return bool(compute.get(\"data\") or compute.get(\"symbols\") or compute.get(\"timeframes\")",
+      "to": "        return bool(compute.get(\"data\")",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_column_that_reads_another_symbol_is_held_for_the_ttl"
+    },
+    {
+      "id": "COR-11",
+      "mutant": "a symbol or timeframe setting is not counted as a read outside the bars",
+      "file": "api/services/indicator_scan.py",
+      "from": "                    or any(isinstance(x, Mapping) and x.get(\"scriptRead\") for x in (definition or {}).get(\"inputs\") or []))",
+      "to": "                    )",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_script_with_a_symbol_or_timeframe_setting"
+    },
+    {
+      "id": "COR-12",
+      "mutant": "a larger table's other-symbol refusal loses its name",
+      "file": "api/services/indicator_columns.py",
+      "from": "        return refused(R_ANOTHER_SYMBOL, f\"it reads another symbol ({other.group(1)}); a table of more than \"",
+      "to": "        return refused(R_ANOTHER_SYMBOL, f\"it reads another symbol; a table of more than \"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_one_symbol_more_and_both_are_named"
+    },
+    {
+      "id": "COR-13",
+      "mutant": "a larger scan's other-symbol refusal loses its name",
+      "file": "api/services/indicator_scan.py",
+      "from": "        return refused(R_ANOTHER_SYMBOL, f\"it reads another symbol ({other.group(1)}); a scan over more than \"",
+      "to": "        return refused(R_ANOTHER_SYMBOL, f\"it reads another symbol; a scan over more than \"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_scan_over_a_larger_universe_still_names_it_and_reads_no_other_bars"
+    },
+    {
+      "id": "COR-14",
+      "mutant": "a data read still being gathered is shown as a plain no value",
+      "file": "api/services/definition_recheck.py",
+      "from": "            unsupplied = _unsupplied_data(definition, kind, fn, bars, tf, sym)",
+      "to": "            unsupplied = None",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_figures_still_being_gathered_are_said_so"
+    },
+    {
+      "id": "COR-15",
+      "mutant": "an answer whose figures are still being gathered is held for the whole hold",
+      "file": "api/services/indicator_scan.py",
+      "from": "    if dr.passing(got[1]):\n        return got",
+      "to": "    if False:\n        return got",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_nor_is_it_held_when_another_output"
+    },
+    {
+      "id": "COR-16",
+      "mutant": "no answer is ever held",
+      "file": "api/services/indicator_scan.py",
+      "from": "    if dr.passing(got[1]):\n        return got",
+      "to": "    if True:\n        return got",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_CONTROL_a_figure_in_hand_is_held_for_the_ttl"
+    },
+    {
+      "id": "COR-17",
+      "mutant": "a script's number built on figures still being gathered is shown",
+      "file": "api/services/definition_recheck.py",
+      "from": "        if data_reads and clean and (clean[-1] is None or kind == \"script\"):",
+      "to": "        if data_reads and clean and (clean[-1] is None):",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_scripts_number_on_figures_still_being_gathered"
+    }
+  ]
+}

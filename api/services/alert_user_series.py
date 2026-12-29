@@ -548,6 +548,13 @@ UNSUPPLIED_LOWER_TF = "lower-tf:unsupplied"
 #: ⭐ (2026-12-12) a daily read (`tf` of D) is supplied now (`alert_daily_supply`); the one place it has no meaning is an
 #: alert on daily or longer bars, where each bar already is a day
 DAILY_READ_ON_DAYS = "daily-read:on-days"
+#: ⭐⭐ (2026-12-28) why a plot has no value on ANY bar it was handed, where the engine can say (``blank_why``): its history
+#: is shorter than it reads; it reads a timeframe BELOW these bars (shorter bars cannot be made out of longer ones).
+BLANK_SHORT_HISTORY = "blank:short-history"
+#: how a short history's sentence begins: a table and a scan know it by these words (it is a symbol with no value YET,
+#: not an output they cannot compute: ``definition_recheck.short_history``)
+BLANK_SHORT_WORDS = "it reads further back than the history in hand"
+BLANK_LOWER_TIMEFRAME = "blank:lower-timeframe"
 
 #: ⭐ PHASE 5 -- the codes a ``sym`` read is refused under now that the lane DOES
 #: supply another symbol (``_symbol_bars``): a spelling the store cannot hold, one
@@ -1332,6 +1339,43 @@ def _make_value_fn(def_id: str, plot_key: str,
             return None
         return block_runs_refusal(bars, dict(params or {}), run_opts)
 
+    def blank_why(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None,
+                  sym: Optional[str] = None) -> Optional[tuple]:
+        """⭐⭐ (2026-12-28, seen on production) ``(code, sentence)`` for why this plot has NO VALUE on any of ``bars``
+        when the engine itself can say, else None. The question a TABLE asks of a blank column
+        (``definition_recheck.compute_columns``); ``column`` is not changed by it.
+
+        ⚰️ In a daily table the owner's "Trend" (a `tf` read of 'D'), "1 Hour 50 EMA" (a `tf` read of '60') and
+        "All-Time High" (960 bars back) each showed "no value on the newest closed bar". ``column`` answers ``None``
+        on every bar for all three: the first has no daily frame on daily bars, the second is not told the timeframe
+        (``call_series`` states it only to a plot that reads a clock, a symbol or data) so the engine answers a blank
+        where it would refuse by name, the third is asked before evaluating. Three reasons, each known, each dropped."""
+        run_tree, param_why = tree_for(params)
+        if param_why:
+            return ("settings", str(param_why))
+        if run_tree is None:
+            return None
+        why_d = daily_why(bars, params, tf, sym)
+        if why_d is not None:
+            return why_d
+        bound = tree_at_settings(run_tree, definition, params)
+        if tf and not _lane.is_below_a_day(tf):
+            below = sorted({str(n.get("value")) for n in _walk_nodes(bound)
+                            if n.get("type") in ("tf", "tf_live", "tf_merge") and _lane.is_below_a_day(n.get("value"))},
+                           key=int)
+            if below:
+                return (BLANK_LOWER_TIMEFRAME,
+                        "it reads %s (`tf` of %s), and these bars are a day or longer: shorter bars cannot be made out "
+                        "of longer ones. It draws on a chart below %s minutes"
+                        % (" and ".join("the %s-minute timeframe" % c for c in below),
+                           ", ".join("'%s'" % c for c in below), below[0]))
+        if daily_of(params):
+            bound = _lane._with_daily_leaves(bound, [])
+        short = _lane.unresolved_lookback(bound, bars)
+        if short:
+            return (BLANK_SHORT_HISTORY, "%s: %d more bars are needed" % (BLANK_SHORT_WORDS, short))
+        return None
+
     def column(bars: list, params: dict, tf: Optional[str] = None, sym: Optional[str] = None) -> list:
         from api.services import ast_interpret
         # 🔴 NOT COMPUTABLE IS NOT ZERO, AND THE COMPARISON IS WHERE IT STOPS
@@ -1403,6 +1447,7 @@ def _make_value_fn(def_id: str, plot_key: str,
     # a caller states
     fn.block_runs_refusal = block_runs_refusal          # type: ignore[attr-defined]
     fn.withheld = withheld                              # type: ignore[attr-defined]
+    fn.blank_why = blank_why                            # type: ignore[attr-defined]
     # ⭐ PHASE 5 -- the other symbols this plot reads: the evaluator passes the
     # alert's timeframe (``tf=``) to a function that names any.
     fn.reads_symbols = supplied_syms                    # type: ignore[attr-defined]
@@ -1943,6 +1988,20 @@ def _client_factory() -> Callable[[], Any]:
     return lambda: _BatchedClient(batch)
 
 
+def _walk_nodes(tree: Any):
+    """Every node of a formula tree (iterative; a node shared by two parents is yielded once)."""
+    stack, seen = [tree], set()
+    while stack:
+        node = stack.pop()
+        if not isinstance(node, Mapping) or id(node) in seen:
+            continue
+        seen.add(id(node))
+        yield node
+        args = node.get("args")
+        if isinstance(args, list):
+            stack.extend(args)
+
+
 def _daily_sentence(why: tuple) -> str:
     """A daily read's reason in the shape ``withheld_alert_detail`` keeps whole: the code, then the sentence."""
     return f"a daily value it reads is not in hand ({why[0]}) — {why[1]}"
@@ -1959,18 +2018,56 @@ def _script_read_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
     symbols, timeframes = ssl.script_reads(definition)
     out: dict = {}
     for key, sym, tf, field in ssl.read_plan(symbols, timeframes):
-        if tf in _lane.INTRADAY_HTF_CODES:
-            # ⭐⭐ (2026-12-01) a higher INTRADAY timeframe: this lane's evaluator refuses the read by name wherever the
-            # alert's timeframe is stated (it does not resample intraday bars), so the script is refused here by that
-            # same refusal, never armed on a read that answers nothing
-            try:
-                _lane.interpret(ssl.read_tree(sym, tf, field), [{"t": 0, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}],
-                                opts={"tf": "1"})
-            except _lane.TableRefusal as exc:
-                raise AdmissionRefused("withheld", f"{def_id!r} reads {key} ({exc.guard}): {exc}. An alert on it would "
-                                       "arm and never fire. It still draws on a chart that can supply it.") from exc
+        _refuse_intraday_read(def_id, sym, tf, field)
         out[key] = _script_read_fn(def_id, key, sym, tf, field)
     return out
+
+
+def _refuse_intraday_read(def_id: str, sym: str, tf: str, field: str) -> None:
+    """⭐⭐ (2026-12-01) ONE DECLARED READ OF A HIGHER INTRADAY TIMEFRAME, REFUSED BY THE EVALUATOR'S OWN REFUSAL. This
+    lane refuses the read by name wherever the alert's timeframe is stated (it does not resample intraday bars), so the
+    script is refused by that same refusal, never armed on a read that answers nothing. Nothing for any other read.
+    Asked by `_script_read_fns` (building a plot's value) and by `_gate_script_reads` (the picker), so the two cannot
+    disagree about which program is refused or in what words."""
+    from api.services import script_server_lane as ssl
+    from api.services import ast_interpret as _lane
+    if tf not in _lane.INTRADAY_HTF_CODES:
+        return
+    try:
+        _lane.interpret(ssl.read_tree(sym, tf, field), [{"t": 0, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}],
+                        opts={"tf": "1"})
+    except _lane.TableRefusal as exc:
+        # (2026-12-29) IN THE MEMBER'S WORDS. The alert form prints this sentence whole, before a level is typed
+        # (`IndicatorAlertPopover`, `alert-ask-refused`); it read "reads |60|open (interpret:timeframe): a
+        # higher-timeframe read names a timeframe this engine cannot serve from the bars it was given ...". It
+        # names the timeframe and the call the member wrote; the engine's guard stays in it, as its code.
+        # The timeframe, not the read's key: a program that reads another symbol at this timeframe is refused
+        # on the same count (its plan carries the chart symbol's own read of it too).
+        raise AdmissionRefused(
+            "withheld",
+            f"{def_id!r} reads the {tf}-minute timeframe (`bar.tf('{tf}', ...)`), and an alert cannot build "
+            f"{tf}-minute bars: the chart draws that read, alerts and scans do not ({exc.guard}). An alert on "
+            "it would arm and never fire. It still draws on a chart that can supply it.") from exc
+
+
+def _gate_script_reads(definition: Mapping[str, Any], def_id: str) -> None:
+    """⭐ (2026-12-29) THE PICKER'S FIFTH GATE: a JavaScript program whose declared reads this lane can never supply
+    is not offered. `user_catalog` ran four gates (lane, calc bars, repaint, budget) and offered every plot that
+    passed; building a plot's value (`_make_script_value_fn` -> `_script_read_fns`) refuses a program that reads a
+    higher intraday timeframe, so the picker offered an indicator whose every alert the create path then refused: an
+    empty level box, then a refusal after the press. It asks `_refuse_intraday_read`, the very check the build makes,
+    in the build's order and under the build's own condition (`read_refusal` is None), so an offered program is one
+    the build admits on this count and a refused one is listed with the build's own sentence
+    (`indicator_alert_service._refusal_of`). Nothing for a formula or a Pine document.
+    ⛔ Only this count. A read the build refuses for another reason (`_script_read_fn`: a symbol the store cannot
+    serve) is still found at the ask and said there, before a level is typed."""
+    from api.services import script_definitions as _sd
+    from api.services import script_server_lane as ssl
+    if not _sd.is_script(definition) or ssl.read_refusal(definition) is not None:
+        return
+    symbols, timeframes = ssl.script_reads(definition)
+    for _key, sym, tf, field in ssl.read_plan(symbols, timeframes):
+        _refuse_intraday_read(def_id, sym, tf, field)
 
 
 def _script_read_fn(def_id: str, key: str, sym: str, tf: str, field: str, back: int = 0, inside: bool = False) -> Any:
@@ -2004,7 +2101,41 @@ def _script_data_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
             out[ssl.data_field_key(did, field)] = _make_value_fn(f"{def_id}[{did}]", "v", synth)
         except AdmissionRefused as exc:
             raise AdmissionRefused(exc.gate, f"{def_id!r} reads {did}: {exc}") from exc
+    # ⭐⭐ (2026-12-29) THE SAVED INDICATORS IT USES (``compute.uses``, ``bar.use(name)``): each pinned copy is a formula
+    # tree, so it is the formula lane's own value function too, admitted by that lane's gates and handed to the run
+    # under ``use:<name>`` beside the data reads. A copy that lane refuses refuses the program, naming the indicator.
+    from api.services import definition_uses
+    for use in definition_uses.script_uses_of(definition):
+        alias = str(use["alias"])
+        if isinstance(use.get(definition_uses.COPY_SOURCE), str):
+            # ⭐⭐ (2026-12-29) a PROGRAM's copy: its own run on these bars, the output read from it (a script plot's
+            # value function, as an alert on that program's own plot is computed)
+            out_key = str(use.get("output"))
+            held = use.get(definition_uses.COPY_SETTINGS)
+            copied = {"id": def_id, "name": alias, "version": 1, "plots": [{"key": out_key, "style": "line"}],
+                      # the settings it was saved with, as its own run is handed them (`script_inputs_for`)
+                      "inputs": [{"key": k, "default": v} for k, v in (held.items() if isinstance(held, Mapping) else ())],
+                      "compute": {"kind": "script", "fn": f"script-use:{alias}", "data": [],
+                                  "source": use[definition_uses.COPY_SOURCE]}}
+            try:
+                out[definition_uses.use_key(alias)] = _make_script_value_fn(f"{def_id}[use:{alias}]", out_key, copied)
+            except AdmissionRefused as exc:
+                raise AdmissionRefused(exc.gate, f"{def_id!r} uses {use.get('name') or alias}: {exc}") from exc
+            continue
+        synth = {"id": def_id, "name": alias, "version": 1, "meta": {"semantics": 2},
+                 "plots": [{"key": "v", "style": "line"}],
+                 "compute": {"kind": "ast", "fn": f"script-use:{alias}", "ast": use["tree"]}}
+        try:
+            out[definition_uses.use_key(alias)] = _make_value_fn(f"{def_id}[use:{alias}]", "v", synth)
+        except AdmissionRefused as exc:
+            raise AdmissionRefused(exc.gate, f"{def_id!r} uses {use.get('name') or alias}: {exc}") from exc
     return out
+
+
+def _used_only(data_fns: Mapping[str, Any]) -> dict:
+    """The saved indicators a program uses among its supply (``use:<name>``), without its UCT data reads."""
+    from api.services import definition_uses
+    return {k: f for k, f in data_fns.items() if str(k).startswith(definition_uses.USE_DATA_PREFIX)}
 
 
 def _script_data_supply(data_fns: Mapping[str, Any], bars: list, tf: Optional[str], sym: Optional[str]) -> dict:
@@ -2325,6 +2456,28 @@ def _days_inside_supply(ticker: str, bars: list, tf: str) -> Callable[[str], lis
     return days
 
 
+def script_lower_timeframe_why(definition: Mapping[str, Any], params: Optional[Mapping],
+                               tf: Optional[str]) -> Optional[tuple]:
+    """(2026-12-29) Why a JavaScript program cannot be computed on bars of a day or longer: it reads a timeframe below a
+    day (declared, or chosen by a timeframe setting), and shorter bars cannot be made out of longer ones.
+    ``(BLANK_LOWER_TIMEFRAME, sentence)``, else None. A formula's own answer is ``blank_why`` (`_make_value_fn`); a
+    program is asked BEFORE its value functions are built, because building them refuses the whole program in an
+    alert's words (`_script_read_fns`: "An alert on it would arm and never fire")."""
+    from api.services import ast_interpret as _lane
+    from api.services import script_server_lane as ssl
+    if not tf or _lane.is_below_a_day(tf):
+        return None
+    below = sorted({str(t) for t in ssl.script_reads(script_document_at(definition, params))[1]
+                    if _lane.is_below_a_day(t)}, key=int)
+    if not below:
+        return None
+    return (BLANK_LOWER_TIMEFRAME,
+            "it reads %s (%s), and these bars are a day or longer: shorter bars cannot be made out of longer ones. "
+            "It draws on a chart below %s minutes"
+            % (" and ".join("the %s-minute timeframe" % c for c in below),
+               ", ".join("`bar.tf('%s', ...)`" % c for c in below), below[0]))
+
+
 def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, Any]) -> Callable[..., Optional[float]]:
     """One (script document, plot) -> "what number is this script at now": `_make_value_fn`'s shape (``fn`` +
     ``fn.column``), the column computed by the chart's own prelude (`script_server_lane.run`), its length asserted."""
@@ -2370,8 +2523,12 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
         try:
             from api.services import alert_daily_supply
             with alert_daily_supply.judging(None):          # a script may keep what it read on any bar: every bar is computed
+                # ⭐⭐ (2026-12-29) a caller that placed the UCT data itself (a scan) placed no saved indicator the
+                # program uses: those are computed here on these bars whoever calls. ⚰️ Handed ``data`` alone, a
+                # screen over a program that uses one read it empty on every symbol, and said nothing.
                 r = ssl.run(source, rows, script_inputs_for(definition, params), supply,
-                            _script_data_supply(own, rows, tf, sym) if data is None else data, ticker=ticker or sym)
+                            _script_data_supply(own, rows, tf, sym) if data is None
+                            else {**data, **_script_data_supply(_used_only(own), rows, tf, sym)}, ticker=ticker or sym)
         except ssl.ScriptRefused as exc:
             if exc.guard != ssl.GUARD_DEADLINE:
                 raise
@@ -3601,6 +3758,71 @@ def _plot_label(definition: Mapping[str, Any], plot: Any, plot_key: str,
     return f"{base} · {plot_key}"
 
 
+def look_only_inputs(definition: Mapping[str, Any]) -> frozenset:
+    """⭐ (2026-12-29) THE SETTINGS OF A FORMULA THAT ONLY CHANGE HOW ITS LINE LOOKS.
+
+    The builder gives every formula it makes a line-width setting, and the plot draws with it (``width:
+    "$lineWidth"``). `_inputs_for` hands the evaluation every numeric input, which is right for the evaluation
+    and wrong for the two places a member READS them: the alert form offered a box labelled "lineWidth" on every
+    formula indicator, and every such alert was named "Gap from average(1)", the 1 being the line's width (seen
+    in a real browser). No width changes the number an alert watches.
+
+    ⛔ DERIVED, AND ONLY WHERE IT CAN BE PROVED. An input is a look when a PLOT names it (a ``$key`` anywhere in
+    ``plots``: the chart's own rule, `indicatorRegistry.styleInputKeys`) AND no node of the formula is named it
+    (`ast_lint.declared_inputs`: a formula reads an input as a node named by its key, and ``close * lineWidth``
+    is a formula a member can write). Either half alone keeps the setting. Only the formula lane has a tree to
+    ask: a program and a pasted script keep every setting, as before.
+    """
+    compute = definition.get("compute")
+    if not isinstance(compute, Mapping) or compute.get("kind") != "ast":
+        return frozenset()
+    looks: set = set()
+    named: set = set()
+
+    def walk(node: Any, in_plot: bool) -> None:
+        if isinstance(node, Mapping):
+            name = node.get("name")
+            if isinstance(name, str):
+                named.add(name)
+            for value in node.values():
+                walk(value, in_plot)
+        elif isinstance(node, (list, tuple)):
+            for value in node:
+                walk(value, in_plot)
+        elif in_plot and isinstance(node, str) and len(node) > 1 and node.startswith("$"):
+            looks.add(node[1:])
+
+    walk(definition.get("plots"), True)
+    walk(compute, False)
+    return frozenset(looks - named)
+
+
+def alert_settings_for(definition: Mapping[str, Any], params: Optional[Mapping] = None) -> dict:
+    """The settings an alert on this indicator SHOWS (its form's boxes, its name): `_inputs_for`'s, the function
+    the evaluation uses, less the ones that only change a formula's look (`look_only_inputs`)."""
+    looks = look_only_inputs(definition)
+    return {k: v for k, v in _inputs_for(definition, params).items() if k not in looks}
+
+
+def alert_setting_labels(definition: Mapping[str, Any]) -> dict:
+    """⭐ (2026-12-29) ``{key: label}``: what the member's settings panel CALLS each setting an alert shows.
+
+    The alert form printed the stored key beside each box ("length", "param0"), where the settings panel of the
+    same indicator says "Length" and "Fast length". The label is the stored input's own (a folded script
+    parameter's is `param_inputs.param_input_specs`'s, the list `_inputs_for` walks); a setting with no label has
+    no entry and the form says its key, as before."""
+    from api.services import param_inputs as _param_inputs
+    shown = alert_settings_for(definition)
+    out: dict[str, str] = {}
+    for spec in [*(definition.get("inputs") or []), *_param_inputs.param_input_specs(definition)]:
+        if not isinstance(spec, Mapping):
+            continue
+        key, label = spec.get("key"), spec.get("label")
+        if key in shown and isinstance(label, str) and label.strip():
+            out[key] = label.strip()
+    return out
+
+
 def _instance_label(definition: Mapping[str, Any], def_id: str,
                     params: Optional[Mapping] = None) -> str:
     """`"My Average(20)"` — spec §8's instance naming, for a user formula.
@@ -3614,7 +3836,7 @@ def _instance_label(definition: Mapping[str, Any], def_id: str,
     """
     from api.services.number_settings import name_at
     base = name_at(_definition_label(definition, def_id), params)
-    inputs = _inputs_for(definition, params)
+    inputs = alert_settings_for(definition, params)      # (2026-12-29) a line's width is no part of its name
     if not inputs:
         return base
     parts = [str(int(v)) if float(v).is_integer() else str(v)
@@ -3697,6 +3919,7 @@ def user_catalog(user_id: Any) -> list[dict]:
             _gate_calc_bars(definition, def_id)
             _gate_repaint(row, definition)
             _gate_budget(definition, def_id)
+            _gate_script_reads(definition, def_id)      # (2026-12-29) a program no alert could ever watch
         except AdmissionRefused:
             continue
         except Exception:  # noqa: BLE001 — a refusal, OR a crash; see below
@@ -3732,6 +3955,7 @@ def user_catalog(user_id: Any) -> list[dict]:
         alert_calls = runtime_offers_alert_calls(definition)
         if not pairs and not alert_calls:
             continue
+        setting_labels = alert_setting_labels(definition)     # (2026-12-29) the settings panel's own names
         plots = [
             {
                 "value": f"{def_id}.{plot_key}",
@@ -3742,7 +3966,8 @@ def user_catalog(user_id: Any) -> list[dict]:
                 # unknowable from here and a guessed number in the box is wrong
                 # for every formula but the one it was guessed from.
                 "default_threshold": None,
-                "inputs": _inputs_for(definition, None),
+                "inputs": alert_settings_for(definition),
+                **({"input_labels": dict(setting_labels)} if setting_labels else {}),
                 "instance_label": _instance_label(definition, def_id),
                 # ⭐ P1 SIGNAL — WHAT KIND OF OUTPUT THIS PLOT IS, DERIVED HERE
                 # from its own tree (`alert_trigger_policy.output_type_of`: the
@@ -3768,7 +3993,8 @@ def user_catalog(user_id: Any) -> list[dict]:
                 "label": alert_calls_label(definition, def_id),
                 "conditions": [dict(c) for c in conditions],
                 "default_threshold": None,
-                "inputs": _inputs_for(definition, None),
+                "inputs": alert_settings_for(definition),
+                **({"input_labels": dict(setting_labels)} if setting_labels else {}),
                 "instance_label": _instance_label(definition, def_id),
                 # an event per closed bar: offered as a trigger policy, and only `is true` is admitted
                 "output_type": "events",
