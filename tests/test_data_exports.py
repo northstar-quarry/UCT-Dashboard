@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 import io
 import zipfile
+from xml.etree import ElementTree
 
 import pytest
 from fastapi import FastAPI
@@ -144,6 +145,43 @@ def test_screener_file_has_the_columns_on_the_page_and_not_what_orders_the_list(
     assert seen and all("labels" not in s for s in seen)  # the scan is never asked about them
     # a view asked for by its name is the view, whole
     assert _csv(c.post("/api/exports/screener", json={"filters": []}))[0][-1] == "rs_rating_score"
+
+
+def test_screener_file_says_a_stored_code_in_words(monkeypatch):
+    from api.services.screener import query as scr_query
+    from api.services.screener.filters import FILTERS
+    page = {"rows": [{"ticker": "AAA", "rs_setup": "pullback_21"}, {"ticker": "BBB", "rs_setup": None}, {"ticker": "CCC", "rs_setup": "new_code"}],
+            "view_columns": ["ticker", "rs_setup"], "total": 3, "snapshot_date": "2026-10-01"}
+    c = _client(PAID, monkeypatch)
+    monkeypatch.setattr(scr_query, "run_scan", lambda spec, user_id=None, user=None: page)
+    rows = _csv(c.post("/api/exports/screener", json={"filters": [], "columns": ["ticker", "rs_setup"]}))
+    said = next(p["label"] for p in FILTERS["rs_setup"]["presets"] if p.get("value") == "pullback_21")
+    assert [r[1] for r in rows[1:]] == [said, "", "new_code"] and said != "pullback_21"
+    assert page["rows"][0]["rs_setup"] == "pullback_21"  # the page's own answer is left as it is
+
+
+def test_the_workbook_can_be_read_as_it_opens():
+    rows = [{"ticker": "NVDA", "vol": 1.25, "cap": 4_321_000_000_000.4, "price": 182.5, "why": "x" * 300, "up": True, "gap": float("nan")},
+            {"ticker": "GRAB", "vol": 12, "cap": 20_500_000_000, "price": 12_345.0, "why": None, "up": None, "gap": 3}]
+    cols, head = list(rows[0]), ["Symbol", "Volume vs usual by now", "Market Cap", "Price", "Why", "Up", "Gap"]
+    book = zipfile.ZipFile(io.BytesIO(svc.to_xlsx(cols, rows, "Screen", head)))
+    sheet = ElementTree.fromstring(book.read("xl/worksheets/sheet1.xml")); styles = ElementTree.fromstring(book.read("xl/styles.xml"))
+    ns = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+    assert [e.tag.split("}")[1] for e in sheet] == ["sheetViews", "cols", "sheetData"]  # the order Excel asks for
+    # no heading is cut, a long text takes no more than its share, a short column is not a slit
+    width = dict(zip(head, (float(c.get("width")) for c in sheet.find("x:cols", ns))))
+    assert all(w >= len(h) * 1.1 for h, w in width.items()) and width["Why"] == 50 and width["Up"] == 10
+    # the first row is bold and stays in view; the market value alone has separators, a price never loses its cents
+    pane = sheet.find("x:sheetViews/x:sheetView/x:pane", ns)
+    assert (pane.get("ySplit"), pane.get("state")) == ("1", "frozen")
+    looks = styles.find("x:cellXfs", ns); fonts = styles.find("x:fonts", ns)
+    drawn = [[c for c in r] for r in sheet.find("x:sheetData", ns)]
+    assert all(fonts[int(looks[int(c.get("s"))].get("fontId"))].find("x:b", ns) is not None for c in drawn[0])
+    assert [looks[int(c.get("s", 0))].get("numFmtId") for c in drawn[1]] == ["0", "0", "3", "0", "0", "0", "0"]
+    assert drawn[1][2].find("x:v", ns).text == "4321000000000.4"  # written with separators, and still the number itself
+    assert len(drawn[1][6]) == 0 and drawn[2][6].find("x:v", ns).text == "3"  # not a number: an empty cell
+    assert "xl/styles.xml" in book.read("[Content_Types].xml").decode() and "styles.xml" in book.read("xl/_rels/workbook.xml.rels").decode()
+    ElementTree.fromstring(zipfile.ZipFile(io.BytesIO(svc.to_xlsx([], [], "Empty"))).read("xl/worksheets/sheet1.xml"))
 
 
 def test_a_formula_looking_cell_is_made_literal(monkeypatch):

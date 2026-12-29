@@ -11,6 +11,7 @@ vi.mock('../../shell/ScannerShell', () => ({ default: () => null }))
 vi.mock('../../../../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {} }) }))
 vi.mock('../../../../hooks/useNeighborWarm', () => ({ useNeighborWarm: () => {} }))
 vi.mock('../../../../lib/saveFile', async own => ({ ...(await own()), saveFileOrSay: vi.fn() }))
+vi.mock('../../../journal-2-0/lib/sendToJournal', () => ({ sendCaptureToJournal: vi.fn(async () => 'Added to your notebook') }))
 vi.mock('../../../../utils/prefetchBars', () => ({ prefetchBars: () => {}, prefetchBarsToIDB: () => {}, warmMemFromIDB: () => {}, prewarmVisibleList: () => {}, prefetchListDeep: () => {} }))
 import ScreenerWorkspace from '../ScreenerWorkspace'
 import { AuthContext } from '../../../../context/AuthContext'
@@ -25,6 +26,7 @@ import { PRESETS } from '../presets'
 import { RESULTS, WHY, typesFor } from '../widgetTypes'
 import { SCREENER_BOARD_CHUNKS, preloadLazyChunks } from '../../../../testing/lazyChunks'
 import { saveFileOrSay } from '../../../../lib/saveFile'
+import { sendCaptureToJournal } from '../../../journal-2-0/lib/sendToJournal'
 
 preloadLazyChunks(...SCREENER_BOARD_CHUNKS)
 
@@ -78,12 +80,33 @@ describe('the list as a file', () => {
     const [[url, body]] = sent
     expect([url, saveFileOrSay.mock.calls[0][1]]).toEqual(['/api/exports/screener?format=csv', `${LEADERS.name} ${marketDay()}.csv`])
     expect(Object.keys(body.labels)).toEqual(body.columns)
+    expect(body.columns.slice(0, 5)).toEqual(['ticker', 'company', 'price', 'chg_pct_1d', 'base_render'])
+    expect(body.columns).not.toContain('bars_asof')
     expect(body.labels).toMatchObject({ ticker: 'Symbol', base_render: 'Setup', price: 'Price', chg_pct_1d: 'Change today (%)', rs_rank: 'RS Rank' })
     expect(body.filters).toEqual(scanBodies().at(-1).filters)
     await save('Export Excel')
     await waitFor(() => expect(sent).toHaveLength(2))
     expect(sent[1]).toEqual(['/api/exports/screener?format=xlsx', body])
     expect(saveFileOrSay.mock.calls[1][1]).toBe(`${LEADERS.name} ${marketDay()}.xlsx`)
+  })
+
+  test('a table is asked for as it is shown, with the setup when the table has it', async () => {
+    const board = JSON.parse(net.prefs[WORKSPACE_PREF])
+    Object.assign(board.boards[0].widgets[0].opts, { rows: 'table', cols: ['market_cap', 'price'], setup: true })
+    net.prefs[WORKSPACE_PREF] = JSON.stringify(board)
+    const page = globalThis.fetch, sent = []
+    globalThis.fetch = vi.fn((url, init) => {
+      if (String(url).startsWith('/api/exports/quota')) return Promise.resolve(new Response(JSON.stringify({ used: 0, cap: 25 })))
+      if (!String(url).startsWith('/api/exports/screener')) return page(url, init)
+      sent.push(JSON.parse(init.body))
+      return Promise.resolve(new Response('a file'))
+    })
+    open()
+    await first()
+    fireEvent.click(within(list()).getByRole('button', { name: 'More for this list' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Export CSV' }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0].columns).toEqual(['ticker', 'base_render', 'market_cap', 'price'])
   })
 
   test('changed filters are said in its name, as in the head of the list', async () => {
@@ -98,6 +121,25 @@ describe('the list as a file', () => {
     fireEvent.click(within(list()).getByRole('button', { name: 'More for this list' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Export CSV' }))
     await waitFor(() => expect(saveFileOrSay.mock.calls.map(c => c[1])).toEqual([`${LEADERS.name} (edited) ${marketDay()}.csv`]))
+  })
+})
+
+describe('the list in the notebook', () => {
+  test('it has the columns of the file that the list has read, and no empty one', async () => {
+    net.meta = { ...META, views: [...META.views, { key: 'wide', columns: ['ticker', 'price', 'chg_pct_12m', 'rs_rank'] }] }
+    const board = JSON.parse(net.prefs[WORKSPACE_PREF])
+    board.boards[0].widgets[0].opts.spec = { ...LEADERS.spec, view: 'wide' } // the table of this view would show a column the lines do not read
+    net.prefs[WORKSPACE_PREF] = JSON.stringify(board)
+    open()
+    await first()
+    const read = scanBodies().at(-1).columns
+    expect(read).not.toContain('chg_pct_12m')
+    fireEvent.click(within(list()).getByRole('button', { name: 'Save' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Add to Notebook/ }))
+    await waitFor(() => expect(sendCaptureToJournal).toHaveBeenCalledTimes(1))
+    const keys = sendCaptureToJournal.mock.calls[0][1].columns.map(c => c.key)
+    expect(keys.slice(0, 5)).toEqual(['ticker', 'company', 'price', 'chg_pct_1d', 'base_render'])
+    expect(keys.filter(k => !read.includes(k) || k === 'bars_asof')).toEqual([])
   })
 })
 
