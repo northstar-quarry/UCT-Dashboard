@@ -14,6 +14,7 @@ import { useLocation, useSearchParams } from 'react-router-dom'
 import { useSWRConfig } from 'swr'
 import { useIsPhone } from '../../../hooks/useBreakpoint'
 import { scopeToSearchParams } from '../../../lib/journal-2-0/scope'
+import useAccountNames from '../hooks/useAccountNames'
 import useBrokerWarming from '../hooks/useBrokerWarming'
 import useJ2ColumnPrefs from '../hooks/useJ2ColumnPrefs'
 import useJ2OptionStrategies from '../hooks/useJ2OptionStrategies'
@@ -108,7 +109,8 @@ export default function TradeJournalTab({ settings }) {
   const hrefOf = useCallback((t) => `/journal-2-0/trade/${t.id}${query}`, [query])
 
   // ── The columns, and the card's menu ──
-  const { columns, visibleColumns, hiddenKeys, toggleColumn, reorderColumns, resetColumns } = useJ2ColumnPrefs(COLUMN_STORAGE_KEY, TRADE_COLUMNS, FORMER)
+  const accountNames = useAccountNames()
+  const { columns, visibleColumns, hiddenKeys, toggleColumn, reorderColumns, resetColumns } = useJ2ColumnPrefs(COLUMN_STORAGE_KEY, TRADE_COLUMNS, { ...FORMER, absent: accountNames ? null : 'account' })
   const tableBox = useRef(null)
   const fit = useFitColumns(tableBox, visibleColumns, SPARE_TRADE_COLUMNS, !isPhone)
   const [columnsAt, setColumnsAt] = useState(null)      // the button the columns window stands under
@@ -160,7 +162,7 @@ export default function TradeJournalTab({ settings }) {
       {!waiting && !failed && !empty && (
         <>
           <TradeLogStats trades={all} />
-          <TradesTable trades={all} columns={fit.shown} reviewedIds={reviewedIds} setups={settings?.setups} onSetup={pickSetup} hrefOf={hrefOf} onOption={setOpened} boxRef={tableBox} />
+          <TradesTable trades={all} accountNames={accountNames} columns={fit.shown} reviewedIds={reviewedIds} setups={settings?.setups} onSetup={pickSetup} hrefOf={hrefOf} onOption={setOpened} boxRef={tableBox} />
         </>
       )}
 

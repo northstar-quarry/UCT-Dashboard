@@ -302,7 +302,7 @@ describe('the account comparison under "All accounts" is said in the menu, where
     expect(pill()).toHaveTextContent('All accounts')
     expect(pill().textContent).not.toMatch(/\$|balance/i)
     fireEvent.click(pill())
-    const menu = await screen.findByRole('listbox')
+    const menu = (await screen.findByRole('listbox')).parentElement     // the sentence stands above the accounts
     expect(within(menu).getByText(SENTENCE)).toBeInTheDocument()
     expect(within(menu).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     expect(document.body.textContent).not.toContain('zqproofraw')
@@ -316,7 +316,7 @@ describe('the account comparison under "All accounts" is said in the menu, where
     renderSelector()
     await settle(60)
     fireEvent.click(pill())
-    const menu = await screen.findByRole('listbox')
+    const menu = (await screen.findByRole('listbox')).parentElement     // the sentence stands above the accounts
     await settle(40)
     expect(within(menu).queryByText(SENTENCE)).toBeNull()
     expect(within(menu).queryByRole('status')).toBeNull()

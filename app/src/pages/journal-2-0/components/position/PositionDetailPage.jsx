@@ -25,6 +25,7 @@ import useJ2OptionStrategies from '../../hooks/useJ2OptionStrategies'
 import useJ2Positions from '../../hooks/useJ2Positions'
 import useJ2Trades from '../../hooks/useJ2Trades'
 import lazyChunk from '../../lib/lazyChunk'
+import useAccountNames from '../../hooks/useAccountNames'
 import useAccountSize from '../../hooks/useAccountSize'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useJ2PositionsAttention from '../../hooks/useJ2PositionsAttention'
@@ -159,6 +160,7 @@ export default function PositionDetailPage() {
   const { positions, refresh: refreshPositions } = useJ2Positions()
   const { trades } = useJ2Trades()
   const { accountId, account: selectedAccount } = useJ2SelectedAccount()
+  const accountNames = useAccountNames()
   // Same batch endpoint + hook PortfolioAttentionBanner uses on Open positions
   // (Attention Signal Propagation V1) — reused verbatim, never a new
   // single-symbol call. Entry is simply absent for a symbol with no open
@@ -246,7 +248,7 @@ export default function PositionDetailPage() {
       {options.length > 0 && (
         <section className={p.card} aria-label={`Your options in ${sym}`} data-testid="your-options">
           <h2 className={p.title}>Your options in {sym}</h2>
-          <HoldingsList optionStrategies={options} optionMarks={optionMarks} choicesFor={choicesFor} here />
+          <HoldingsList optionStrategies={options} optionMarks={optionMarks} accountNames={accountNames} choicesFor={choicesFor} here />
         </section>
       )}
       <Attention entry={attentionEntry} error={attentionError} onRetry={askAttention} />

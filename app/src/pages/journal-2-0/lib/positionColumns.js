@@ -8,6 +8,7 @@ import {
 export const POSITIONS_COLUMNS = [
   { key: 'symbol', label: 'Symbol', nonHideable: true, align: 'left' },
   { key: 'side', label: 'Side', align: 'left', tooltip: 'Long or short' },
+  { key: 'account', label: 'Account', align: 'left', tooltip: 'The account it is in' },
   { key: 'date', label: 'Entry date', align: 'left', tooltip: 'The day it was opened' },
   { key: 'sharesCol', label: 'Shares', align: 'right', tooltip: 'What you hold now. For an option, contracts' },
   { key: 'entry', label: 'Entry', align: 'right', tooltip: 'Your average entry price' },
@@ -29,7 +30,7 @@ export const FORMER_POSITIONS_DEFAULTS = [
 ]
 
 /** What a card leaves out when it has no room for every column, the least needed first (lib/fitColumns.js). */
-export const SPARE_POSITIONS_COLUMNS = ['beSell', 'heat', 'riskAcct', 'stopDist', 'date', 'accountPct', 'riskDollar', 'side', 'sharesCol', 'stop', 'entry', 'pnlPercent', 'current']
+export const SPARE_POSITIONS_COLUMNS = ['beSell', 'heat', 'riskAcct', 'stopDist', 'date', 'accountPct', 'riskDollar', 'sharesCol', 'account', 'side', 'stop', 'entry', 'pnlPercent', 'current']
 
 /** Privacy mode masks the member's own size and money. Prices and percents stay. */
 export const PRIVATE_POSITIONS_COLUMNS = new Set(['sharesCol', 'pnlDollar', 'riskDollar', 'beSell', 'heat'])
@@ -37,12 +38,14 @@ export const PRIVATE_POSITIONS_COLUMNS = new Set(['sharesCol', 'pnlDollar', 'ris
 /** Whole shares are counted and sold whole; a holding with a fraction of a share keeps its four places. */
 export const isFractional = p => Number.isFinite(p.shares) && !Number.isInteger(p.shares)
 
-/** Every figure of one row. null: there is none (no price, no stop, nothing an option has).
+/** Every figure of one row. null: there is none (no price, no stop, nothing an option has). `accountNames` (hooks/useAccountNames.js):
+ *  by id, while several accounts stand in one table.
  *  ⛔ `hasNoRealStop`: a position logged without a stop is stored with a stop of 0, and a broker's import with its entry price. */
-export function positionFigures(p, price, accountSize) {
+export function positionFigures(p, price, accountSize, accountNames = null) {
+  const account = accountNames?.get(p.accountId) ?? null
   if (p.isOption) {
     return {
-      symbol: p.symbol, side: p.side, date: p.entryDate ?? null, sharesCol: p.shares, entry: p.entryPrice, current: p.optCurrent ?? null,
+      symbol: p.symbol, side: p.side, account, date: p.entryDate ?? null, sharesCol: p.shares, entry: p.entryPrice, current: p.optCurrent ?? null,
       pnlDollar: p.optPnlDollar ?? null, pnlPercent: p.optPnlPercent ?? null,
       accountPct: p.optMarketValue != null && accountSize ? p.optMarketValue / accountSize : null,
       stop: null, stopDist: null, riskDollar: null, riskAcct: null, beSell: null, heat: null,
@@ -53,7 +56,7 @@ export function positionFigures(p, price, accountSize) {
   const both = at != null && stop != null
   const sell = both ? positionBeSellShares(p, at, isFractional(p)) : null
   return {
-    symbol: p.symbol, side: p.side, date: p.entryEstimated ? null : p.entryDate ?? null, sharesCol: p.shares, entry: p.entryPrice, current: at,
+    symbol: p.symbol, side: p.side, account, date: p.entryEstimated ? null : p.entryDate ?? null, sharesCol: p.shares, entry: p.entryPrice, current: at,
     pnlDollar: at == null ? null : positionPnlDollar(p, at),
     pnlPercent: at == null ? null : positionPnlPercent(p, at),
     accountPct: at == null ? null : positionInvestedPercent(p, at, accountSize),
@@ -66,13 +69,13 @@ export function positionFigures(p, price, accountSize) {
   }
 }
 
-const WORDS = new Set(['symbol', 'side', 'date'])      // a date is an ISO day: in the order of its letters
+const WORDS = new Set(['symbol', 'side', 'account', 'date'])      // a date is an ISO day: in the order of its letters
 /** The table's sort, for the grid's one rule (useGridSort.js). Each row carries its figures as `is`. */
 export const POSITIONS_SORT = Object.freeze({
   initialKey: 'symbol',
   initialDir: 'asc',
   // the first press on a name goes A to Z, on a figure or a date the biggest or newest first
-  defaultDirFor: key => (key === 'symbol' || key === 'side' ? 'asc' : 'desc'),
+  defaultDirFor: key => (key !== 'date' && WORDS.has(key) ? 'asc' : 'desc'),
   valueOf: (key, row) => row.is[key],
   isNumeric: key => !WORDS.has(key),
   tiebreak: (a, b) => a.is.symbol.localeCompare(b.is.symbol) || (String(a.id) < String(b.id) ? -1 : 1),

@@ -264,6 +264,7 @@ export function optionClosedToRow(s) {
   }
   return {
     id: s.id,
+    accountId: s.accountId,
     isOption: true,
     symbol: face.symbol,
     // The REAL chartable ticker — `symbol` above is a synthesized display

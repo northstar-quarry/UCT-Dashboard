@@ -36,6 +36,41 @@ async function openMenuOn(name) {
   return screen.findByRole('menuitem', { name: /delete account…/i })
 }
 
+// 2026-12-28: read out it was only "Default", its list had no keys, and the chosen account wore a bent gold hook of its own.
+describe('AccountSelector: a choice like every other', () => {
+  const open = () => {
+    render(<SWRConfig value={{ provider: () => new Map() }}><AccountSelector onNewAccount={() => {}} /></SWRConfig>)
+    const button = screen.getByRole('button', { name: 'Account: Main' })
+    button.focus()
+    fireEvent.keyDown(button, { key: 'ArrowDown' })
+    return button
+  }
+  const at = () => document.activeElement.textContent
+
+  it('says what it chooses, and the list holds the accounts and nothing else', () => {
+    open()
+    const options = screen.getAllByRole('option')
+    expect(options.map((o) => o.textContent)).toEqual([expect.stringMatching(/^Main.*✓$/), expect.stringMatching(/^Swing[^✓]*$/), 'All accounts'])
+    expect([...screen.getByRole('listbox', { name: 'Account' }).children]).toEqual(options)
+  })
+
+  it('opens on the chosen one, the arrows walk it down to "New account", Escape gives the button back', () => {
+    const button = open()
+    expect(at()).toMatch(/^Main/)
+    fireEvent.keyDown(document.activeElement, { key: 'End' })
+    expect(at()).toBe('New account')
+    fireEvent.keyDown(document.activeElement, { key: 'ArrowDown' })
+    expect(at()).toBe('New account')
+    fireEvent.keyDown(document.activeElement, { key: 'ArrowUp' })
+    expect(at()).toBe('All accounts')
+    fireEvent.keyDown(document.activeElement, { key: 'Home' })
+    expect(at()).toMatch(/^Main/)
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(document.activeElement).toBe(button)
+  })
+})
+
 describe('AccountSelector: long-press never deletes', () => {
   it('the menu item opens the confirmation, nothing is sent; Delete Account sends it', async () => {
     fireEvent.click(await openMenuOn('Swing'))

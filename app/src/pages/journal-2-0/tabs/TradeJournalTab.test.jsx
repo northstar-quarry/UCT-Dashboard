@@ -8,8 +8,8 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const world = vi.hoisted(() => ({ phone: false, accountId: null, exported: [] }))
-vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: world.accountId, account: null, accounts: [{ id: 'acc1', name: 'Robinhood' }], setAccount: vi.fn(), isLoading: false }) }))
+const world = vi.hoisted(() => ({ phone: false, accountId: null, all: false, exported: [] }))
+vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: world.accountId, account: null, accounts: world.all ? BOTH : BOTH.slice(0, 1), isAllAccounts: world.all, setAccount: vi.fn(), isLoading: false }) }))
 vi.mock('../hooks/useReviewedTradeIds', () => ({ default: () => ({ reviewedIds: new Set() }) }))
 vi.mock('../hooks/useBrokerWarming', () => ({ default: () => ({ warming: false, broker: null }) }))
 vi.mock('../../../hooks/useBreakpoint', async (real) => ({ ...(await real()), useIsPhone: () => world.phone }))
@@ -22,6 +22,7 @@ import MenuButton from '../board/MenuButton'
 import { BoardFiltersContext } from '../lib/boardScope'
 import { CardMenuContext } from '../lib/cardMenu'
 
+const BOTH = [{ id: 'acc1', name: 'Robinhood' }, { id: 'acc2', name: 'Swing IRA' }]
 const share = (id, symbol, more) => ({ id, symbol, side: 'Long', shares: 10, entryPrice: 10, exitPrice: 11, entryDate: '2026-06-01', exitDate: '2026-06-02', pnlDollar: 10, pnlDollarNet: 9, fees: 1, pnlPercent: 0.1, rMultiple: 1, holdDays: 1, result: 'Win', originalStop: 9, setup: 'VCP', ...more })
 const option = (id, underlying, closedAt, more) => ({
   id, underlying, status: 'closed', strategyType: 'long_call', result: 'Win', entryDate: '2026-05-01', closedAt, netEntry: 500, netExit: 800, pnlDollar: 296, fees: 4, pnlPercent: 0.59, rMultiple: null,
@@ -32,7 +33,7 @@ const no = (status) => ({ ok: false, status, json: async () => ({ detail: 'boom'
 
 let trades, strategies, days, asked, sent, answer
 beforeEach(() => {
-  Object.assign(world, { phone: false, accountId: null, exported: [] })
+  Object.assign(world, { phone: false, accountId: null, all: false, exported: [] })
   localStorage.clear()
   trades = [share('t1', 'AAPL'), share('t2', 'NVDA')]
   strategies = []
@@ -109,6 +110,16 @@ describe('which trades', () => {
     await loaded()
     expect(Object.fromEntries(reads('/api/j2/trades')[0].searchParams)).toEqual({ range: '30d', symbol: 'NVDA', symbol_exact: 'true' })
     await waitFor(() => expect(names()).toHaveLength(3))      // the two shares the server answered with, and the one option
+  })
+  // Two accounts in one table, and no row said whose it was.
+  it.each([[false, 'one account: nothing to tell apart'], [true, 'all of them: each row says which it is in, options too']])('all accounts %s, %s', async (all) => {
+    Object.assign(world, { all })
+    trades = [share('t1', 'AAPL', { accountId: 'acc1' }), share('t2', 'NVDA', { accountId: 'acc2' })]
+    strategies = [option('o1', 'TSLA', '2026-06-03', { accountId: 'acc2' })]
+    log()
+    const heads = [...(await loaded()).querySelectorAll('thead th')].map((th) => th.textContent.replace(/[▲▼]/g, ''))
+    expect(heads.slice(0, 4)).toEqual(all ? ['Symbol', 'Side', 'Account', 'Entry date'] : ['Symbol', 'Side', 'Entry date', 'Exit date'])
+    if (all) expect([...document.querySelectorAll('tbody tr')].map((tr) => tr.children[2].textContent)).toEqual(['Robinhood', 'Swing IRA', 'Swing IRA'])
   })
   it('for "last 20 trades" the options go back to the oldest of the twenty', async () => {
     days = { lastN: 20, from: null, to: null }

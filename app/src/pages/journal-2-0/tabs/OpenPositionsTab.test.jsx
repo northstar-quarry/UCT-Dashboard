@@ -7,7 +7,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const world = vi.hoisted(() => {
-  const w = { phone: false, account: { id: 'a1', name: 'Test' }, options: {}, read: {}, brokers: [], refresh: null, listeners: new Set(), positions: [] }
+  const w = { phone: false, account: { id: 'a1', name: 'Test' }, other: null, options: {}, read: {}, brokers: [], refresh: null, listeners: new Set(), positions: [] }
   w.set = (next) => { w.positions = next; w.listeners.forEach((f) => f()) }
   return w
 })
@@ -19,7 +19,7 @@ vi.mock('../hooks/useJ2Positions', () => ({
 }))
 vi.mock('../hooks/useJ2OptionStrategies', () => ({ default: () => ({ strategies: NO_OPTIONS, isLoading: false, error: null, failed: false, refresh: vi.fn(), ...world.options }) }))
 vi.mock('../hooks/useJ2OptionMarks', () => ({ default: () => ({ marks: null }) }))
-vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: 'a1', account: world.account, accounts: [world.account] }) }))
+vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: world.other ? null : 'a1', account: world.other ? null : world.account, accounts: [world.account, world.other].filter(Boolean), isAllAccounts: Boolean(world.other) }) }))
 vi.mock('../hooks/useJ2Nudges', () => ({ default: () => ({ nudges: null }) }))
 vi.mock('../hooks/useJ2BrokerPerformance', () => ({ default: () => ({ data: null }) }))
 vi.mock('../hooks/useBrokerWarming', () => ({ default: () => ({ warming: false, broker: null }) }))
@@ -62,7 +62,7 @@ const e500 = new Error('500')
 
 beforeEach(() => {
   localStorage.clear()
-  Object.assign(world, { phone: false, account: { id: 'a1', name: 'Test' }, options: {}, read: {}, brokers: [], positions: [pos(1, 'AAPL'), pos(2, 'MSFT'), pos(3, 'NVDA')], refresh: vi.fn(async () => world.set([...world.positions])) })
+  Object.assign(world, { phone: false, account: { id: 'a1', name: 'Test' }, other: null, options: {}, read: {}, brokers: [], positions: [pos(1, 'AAPL'), pos(2, 'MSFT'), pos(3, 'NVDA')], refresh: vi.fn(async () => world.set([...world.positions])) })
 })
 
 describe('how it is shown', () => {
@@ -100,6 +100,18 @@ describe('how it is shown', () => {
     expect(table()).toBeNull()
     expect(screen.getAllByTestId('holding-sym')).toHaveLength(3)
     expect(screen.queryByRole('button', { name: 'Card options' })).toBeNull()
+  })
+  // Two accounts in one book, and no row said whose it was.
+  it.each([[false], [true]])('with all accounts chosen each row says which it is in, options too (phone %s)', (phone) => {
+    Object.assign(world, { phone, other: { id: 'a2', name: 'Swing IRA' }, positions: [pos(1, 'AAPL', { accountId: 'a1' }), pos(2, 'MSFT', { accountId: 'a2' })], options: { strategies: [{ ...CALL, accountId: 'a2' }] } })
+    book()
+    if (phone) {
+      expect(screen.getByText(/shares · Test$/)).toBeInTheDocument()
+      expect(screen.getAllByText(/ · Swing IRA$/)).toHaveLength(2)
+    } else {
+      expect(within(table()).getByRole('columnheader', { name: 'Account' })).toBeInTheDocument()
+      expect([...table().querySelectorAll('tbody tr')].map((tr) => `${tr.children[0].textContent}: ${tr.children[2].textContent}`)).toEqual(['AAPL: Test', 'CRWV Oct 16 $110C: Swing IRA', 'MSFT: Swing IRA'])
+    }
   })
   it('there is no button of its own on it: adding one is the bar’s, the rest is in the menus', () => {
     book()

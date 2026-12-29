@@ -20,6 +20,7 @@ import BookList, { BookRow } from './BookList'
 import BookTable, { MoreRows } from './BookTable'
 import { NoFigure, Signed } from './pageParts'
 import l from './BookList.module.css'
+import b from './BookTable.module.css'
 import t from './TradesTable.module.css'
 
 const NO_PLAN = 'No plan was written for this trade before entry'
@@ -37,6 +38,7 @@ const MISSING = {
 function figure(key, v, trade) {
   switch (key) {
     case 'side': return v === 'Short' ? <span className={t.short}>{v}</span> : v
+    case 'account': return <span className={b.name} title={v}>{v}</span>
     case 'entryDate': case 'exitDate': return dateWord(v)
     case 'shares': return trade.isOption ? String(v) : fmtShares(v, isFractional(trade))
     case 'entryPrice': case 'exitPrice': case 'originalStop': return /* privacy: price */ money(v)
@@ -73,12 +75,12 @@ function Setup({ trade, setups, onPick }) {
   )
 }
 
-export default function TradesTable({ trades, columns, reviewedIds = null, setups = [], onSetup = null, hrefOf, onOption, boxRef = null }) {
+export default function TradesTable({ trades, accountNames = null, columns, reviewedIds = null, setups = [], onSetup = null, hrefOf, onOption, boxRef = null }) {
   const navigate = useNavigate()
   const isPhone = useIsPhone()
   const toChart = useBoardPick()
   const onChart = useBoardPickedId()
-  const rows = useMemo(() => trades.map((x) => ({ id: `${x.isOption ? 'o' : 's'}-${x.id}`, of: x, is: tradeFigures(x) })), [trades])
+  const rows = useMemo(() => trades.map((x) => ({ id: `${x.isOption ? 'o' : 's'}-${x.id}`, of: x, is: tradeFigures(x, accountNames) })), [trades, accountNames])
   const list = useBookRows(rows, TRADES_SORT)
   // Option strategies are not graded. When none of the trades had a plan, the member does not write them: that is not said on every row.
   const { statuses } = usePlanStatuses(useMemo(() => list.drawn.filter((r) => !r.of.isOption).map((r) => String(r.of.id)), [list.drawn]))
@@ -107,7 +109,7 @@ export default function TradesTable({ trades, columns, reviewedIds = null, setup
                   ? <button type="button" className={l.cover} aria-label={`Open ${x.symbol}`} aria-haspopup="dialog" data-row-key={String(x.id)} onClick={() => onOption(x)} />
                   : <Link className={l.cover} to={hrefOf(x)} aria-label={`Open ${x.symbol}`} data-row-key={String(x.id)} />}
               name={<>{toChart ? name(x, l.open) : x.symbol}{marks(x)}</>}
-              under={<span className={t.one}>{!x.isOption && `${x.side} `}<span data-private>{figure('shares', is.shares, x)}</span>{x.isOption && (is.shares === 1 ? ' contract' : ' contracts')} · {tradeDays(x)}{x.setup && ` · ${x.setup}`}</span>}
+              under={<span className={t.one}>{!x.isOption && `${x.side} `}<span data-private>{figure('shares', is.shares, x)}</span>{x.isOption && (is.shares === 1 ? ' contract' : ' contracts')} · {tradeDays(x)}{is.account && ` · ${is.account}`}{x.setup && ` · ${x.setup}`}</span>}
               made={is.pnlDollarNet} pct={is.pnlPercent} dp={x.isOption ? 1 : 2} why="The result is not known."
               beneath={is.rMultiple == null ? null : rMultiple(is.rMultiple)}
             />

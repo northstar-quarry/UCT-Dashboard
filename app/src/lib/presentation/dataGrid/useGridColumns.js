@@ -15,6 +15,9 @@
  * Nothing is written now until the member changes something, and Reset takes the saved choice away again.
  * `formerDefaults`: the sets the old code wrote on its own. One of those in storage is not a choice either.
  *
+ * `absent`: the key of a column that says nothing right now (which account a row is in, while they are all in one). It is neither
+ * drawn nor offered, and keeps the place and the choice it had for when it does.
+ *
  * Columns marked `nonHideable: true` in the default config are always visible even if the stored state attempts to hide
  * them (spec §7.3 rule: "Symbol and Actions are non-hideable").
  */
@@ -58,9 +61,9 @@ function readChoice(storageKey, defaults, formerDefaults) {
 /**
  * @param {string} storageKey
  * @param {ColumnDef[]} defaultColumns  a module-level constant
- * @param {{ formerDefaults?: { order: string[], hidden: string[] }[] }} [options]
+ * @param {{ formerDefaults?: { order: string[], hidden: string[] }[], absent?: string | null }} [options]
  */
-export default function useGridColumns(storageKey, defaultColumns, { formerDefaults = [] } = {}) {
+export default function useGridColumns(storageKey, defaultColumns, { formerDefaults = [], absent = null } = {}) {
   // `choice` null: the default, whatever it is today. `mine`: changed here, so it is written.
   const [state, setState] = useState(() => ({ storageKey, choice: readChoice(storageKey, defaultColumns, formerDefaults), mine: false }))
   if (state.storageKey !== storageKey) {
@@ -78,7 +81,10 @@ export default function useGridColumns(storageKey, defaultColumns, { formerDefau
     }
   }, [storageKey, choice, mine])
 
-  const columns = useMemo(() => wholeOrder(choice?.order || [], defaultColumns).map((key) => defaultColumns.find((c) => c.key === key)), [choice, defaultColumns])
+  const columns = useMemo(
+    () => wholeOrder(choice?.order || [], defaultColumns).filter((key) => key !== absent).map((key) => defaultColumns.find((c) => c.key === key)),
+    [choice, defaultColumns, absent],
+  )
   const hiddenKeys = useMemo(() => new Set(choice ? choice.hidden : hiddenByDefault(defaultColumns)), [choice, defaultColumns])
   const visibleColumns = useMemo(() => columns.filter((c) => c.nonHideable || !hiddenKeys.has(c.key)), [columns, hiddenKeys])
 
@@ -97,8 +103,12 @@ export default function useGridColumns(storageKey, defaultColumns, { formerDefau
   }, [defaultColumns, change])
 
   const reorderColumns = useCallback((order) => {
-    change((c) => ({ ...c, order: wholeOrder(order, defaultColumns) }))
-  }, [defaultColumns, change])
+    change((c) => {
+      const next = [...order]
+      if (absent != null && !next.includes(absent)) next.splice(c.order.indexOf(absent), 0, absent)      // it was not there to be moved
+      return { ...c, order: wholeOrder(next, defaultColumns) }
+    })
+  }, [defaultColumns, change, absent])
 
   const resetColumns = useCallback(() => change(() => null), [change])
 

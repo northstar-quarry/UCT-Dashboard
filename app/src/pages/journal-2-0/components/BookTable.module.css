@@ -46,6 +46,8 @@
   background-image: linear-gradient(var(--ut-gold), var(--ut-gold)), linear-gradient(var(--book-line), var(--book-line));
   background-position: 0 50%, 100% 100%; background-size: 2px calc(100% - 12px), calc(100% - 8px) 1px;
 }
+/* A name that can be any length: which account. */
+.name { display: inline-block; max-width: 130px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 /* The row's menu takes no height of its own. Its button is laid over the cell, so a full table would squeeze the cell to nothing. */
 .table .end { width: 34px; min-width: 34px; padding: 0; }
 .table .end > button { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); }

@@ -44,9 +44,9 @@ afterEach(() => { screenIs.phone = false; __resetNotebookFlags(); vi.restoreAllM
 
 describe('a row', () => {
   it('every figure, the result after fees', () => {
-    log([YSS])
+    log([{ ...YSS, accountId: 'a2' }], { accountNames: new Map([['a2', 'Swing']]) })
     expect(Object.fromEntries(heads().map((h, i) => [h, rows()[0].children[i].querySelector('button[aria-haspopup]')?.textContent ?? rows()[0].children[i].textContent]))).toEqual({
-      Symbol: 'YSS', Side: 'Long', 'Entry date': 'Apr 9', 'Exit date': 'Apr 10', Shares: '100', Entry: '$29.57', Exit: '$34.50', 'P&L': '+$491.50', 'P&L %': '+16.67%', R: '+3.0R', Held: '1d',
+      Symbol: 'YSS', Side: 'Long', Account: 'Swing', 'Entry date': 'Apr 9', 'Exit date': 'Apr 10', Shares: '100', Entry: '$29.57', Exit: '$34.50', 'P&L': '+$491.50', 'P&L %': '+16.67%', R: '+3.0R', Held: '1d',
       Setup: 'VCP', Result: 'Win', 'Before fees': '+$493.00', Fees: '$1.50', 'First stop': '$27.90',
     })
   })

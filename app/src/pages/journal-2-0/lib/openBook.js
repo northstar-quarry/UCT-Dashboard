@@ -26,6 +26,7 @@ export function optionToRow(s, optionMarks) {
   const pnlDollar = bcv == null ? null : bcv - s.netEntry
   return {
     id: s.id,
+    accountId: s.accountId,
     isOption: true,
     symbol: face.symbol,
     side: face.side,

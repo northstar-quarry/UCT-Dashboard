@@ -373,6 +373,7 @@
   .panelHead { padding: 4px 1px 0 14px; }
   .panelFoot > span { gap: 16px; }
   .status { padding-left: 0; }
+  .head { position: relative; }     /* the account list hangs from it (AccountSelector.module.css) */
   /* Nothing on this board follows a date or a filter: the bar is one row, with whose trades these are beside the menu. */
   .head[data-quiet] :is(.log, .actions) { display: none; }
   .head[data-quiet] .top::before { display: none; }

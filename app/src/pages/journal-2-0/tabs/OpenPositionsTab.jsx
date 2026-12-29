@@ -18,6 +18,7 @@ import useJournalHubSection from '../../../hub/sections/journalSection'
 import StopConfirmSheet from '../../../hub/StopConfirmSheet'
 import PlanTradeSheet from '../../../hub/PlanTradeSheet'
 import useAccountHeadline from '../hooks/useAccountHeadline'
+import useAccountNames from '../hooks/useAccountNames'
 import useBrokerWarming from '../hooks/useBrokerWarming'
 import useJ2ColumnPrefs from '../hooks/useJ2ColumnPrefs'
 import useJ2Nudges from '../hooks/useJ2Nudges'
@@ -85,7 +86,8 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
   const view = isPhone || picked === 'list' ? 'list' : 'table'
   const [chartOpen, setChartOpen] = useState(() => read(ACCOUNT_STORAGE_KEY) === 'open')
   const turnChart = () => { setChartOpen(!chartOpen); keep(ACCOUNT_STORAGE_KEY, chartOpen ? 'closed' : 'open') }
-  const { columns, visibleColumns, hiddenKeys, toggleColumn, reorderColumns, resetColumns } = useJ2ColumnPrefs(COLUMN_STORAGE_KEY, POSITIONS_COLUMNS, FORMER)
+  const accountNames = useAccountNames()
+  const { columns, visibleColumns, hiddenKeys, toggleColumn, reorderColumns, resetColumns } = useJ2ColumnPrefs(COLUMN_STORAGE_KEY, POSITIONS_COLUMNS, { ...FORMER, absent: accountNames ? null : 'account' })
   const tableBox = useRef(null)
   const fit = useFitColumns(tableBox, visibleColumns, SPARE_POSITIONS_COLUMNS, view === 'table')
   const [columnsAt, setColumnsAt] = useState(null)      // the button the columns window stands under
@@ -155,9 +157,9 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
       {waiting ? <HoldingsListSkeleton rows={view === 'list' ? 3 : 6} list={view === 'list'} />
         : hidden ? <p className={s.note} role="status">{hidden}<button type="button" className={s.clear} onClick={board.clearScope}>Clear the filters</button></p>
         : view === 'table' && all.length > 0 ? (
-          <PositionsTable positions={all} prices={prices} preferBrokerMarks={preferBrokerMarks} accountSize={accountSize} columns={fit.shown} choicesFor={choicesFor} boxRef={tableBox} />
+          <PositionsTable positions={all} prices={prices} preferBrokerMarks={preferBrokerMarks} accountSize={accountSize} accountNames={accountNames} columns={fit.shown} choicesFor={choicesFor} boxRef={tableBox} />
         ) : (
-          <HoldingsList positions={positions} optionStrategies={optionStrategies} prices={prices} optionMarks={optionMarks} preferBrokerMarks={preferBrokerMarks} choicesFor={choicesFor} />
+          <HoldingsList positions={positions} optionStrategies={optionStrategies} prices={prices} optionMarks={optionMarks} preferBrokerMarks={preferBrokerMarks} accountNames={accountNames} choicesFor={choicesFor} />
         )}
 
       {!expiredShut && <ExpiredBanner strategies={optionStrategies} onMarkAll={markExpired} onDismiss={() => setExpiredShut(true)} />}

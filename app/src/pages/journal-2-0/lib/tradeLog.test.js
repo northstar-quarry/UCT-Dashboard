@@ -37,8 +37,8 @@ describe('one row', () => {
 describe('the sort', () => {
   it('starts with the newest; a word goes A to Z first, a figure biggest first', () => {
     expect([TRADES_SORT.initialKey, TRADES_SORT.initialDir]).toEqual(['entryDate', 'desc'])
-    expect(KEYS.filter((k) => TRADES_SORT.defaultDirFor(k) === 'asc')).toEqual(['symbol', 'side', 'setup', 'result'])
-    expect(KEYS.filter((k) => !TRADES_SORT.isNumeric(k))).toEqual(['symbol', 'side', 'entryDate', 'exitDate', 'setup', 'result'])
+    expect(KEYS.filter((k) => TRADES_SORT.defaultDirFor(k) === 'asc')).toEqual(['symbol', 'side', 'account', 'setup', 'result'])
+    expect(KEYS.filter((k) => !TRADES_SORT.isNumeric(k))).toEqual(['symbol', 'side', 'account', 'entryDate', 'exitDate', 'setup', 'result'])
   })
 })
 

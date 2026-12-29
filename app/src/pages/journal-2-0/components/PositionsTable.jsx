@@ -18,6 +18,7 @@ import ThesisChip from './notebook/ThesisChip'
 import BookTable from './BookTable'
 import RowMenu from './RowMenu'
 import { NoFigure, Signed } from './pageParts'
+import b from './BookTable.module.css'
 import t from './PositionsTable.module.css'
 
 const NO_PRICE = 'There is no price for it right now.'
@@ -29,6 +30,7 @@ const OF_STOP = new Set(['stop', 'stopDist', 'riskDollar', 'riskAcct', 'beSell',
 
 /** Why a figure is not there: the first thing it is made of that is missing. */
 function missing(key, p, is) {
+  if (key === 'account') return 'The account is not known.'
   if (key === 'date') return p.entryEstimated ? 'Your broker did not say when it was opened.' : 'The entry date is not known.'
   if (OF_STOP.has(key)) {
     if (p.isOption) return NOT_OPTIONS
@@ -43,6 +45,7 @@ function missing(key, p, is) {
 function figure(key, v, p) {
   switch (key) {
     case 'side': return p.isOption || v !== 'Short' ? v : <span className={t.short}>{v}</span>
+    case 'account': return <span className={b.name} title={v}>{v}</span>
     case 'date': return dateWord(v)
     case 'sharesCol': return p.isOption ? String(v) : fmtShares(v, isFractional(p))
     case 'entry': case 'current': case 'stop': return /* privacy: price */ money(v)
@@ -57,15 +60,15 @@ function figure(key, v, p) {
   }
 }
 
-export default function PositionsTable({ positions, prices, preferBrokerMarks = false, accountSize, columns, choicesFor, boxRef = null }) {
+export default function PositionsTable({ positions, prices, preferBrokerMarks = false, accountSize, accountNames = null, columns, choicesFor, boxRef = null }) {
   const navigate = useNavigate()
   const toChart = useBoardPick()
   const onChart = useBoardPickedId()
   // ⛔ The price the row SHOWS (the live one, else the broker's) is the price it sorts by: read twice, after hours the broker's rows
   // showed values and sorted as blanks. `preferBrokerMarks` is the flag the account's value was worked out with (useOpenBook).
   const rows = useMemo(
-    () => positions.map((p) => ({ id: p.id, of: p, is: positionFigures(p, currentPriceFor(p, prices, preferBrokerMarks), accountSize) })),
-    [positions, prices, preferBrokerMarks, accountSize],
+    () => positions.map((p) => ({ id: p.id, of: p, is: positionFigures(p, currentPriceFor(p, prices, preferBrokerMarks), accountSize, accountNames) })),
+    [positions, prices, preferBrokerMarks, accountSize, accountNames],
   )
   const list = useBookRows(rows, POSITIONS_SORT)
   // A note's levels stand beside the shares they are about; an option's price is the contract's own, so it has none.

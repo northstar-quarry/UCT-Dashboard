@@ -7,6 +7,7 @@ import { optionFits } from './optionCalcs'
 export const TRADE_COLUMNS = [
   { key: 'symbol', label: 'Symbol', nonHideable: true, align: 'left' },
   { key: 'side', label: 'Side', align: 'left', tooltip: 'Long or short' },
+  { key: 'account', label: 'Account', align: 'left', tooltip: 'The account it is in' },
   { key: 'entryDate', label: 'Entry date', align: 'left', tooltip: 'The day it was opened' },
   { key: 'exitDate', label: 'Exit date', align: 'left', tooltip: 'The day it was closed' },
   { key: 'shares', label: 'Shares', align: 'right', tooltip: 'How many were closed. For an option, contracts' },
@@ -40,7 +41,7 @@ export const FORMER_TRADE_DEFAULTS = [
 ]
 
 /** What a card leaves out when it has no room for every column, the least needed first (lib/fitColumns.js). */
-export const SPARE_TRADE_COLUMNS = ['originalStop', 'fees', 'pnlDollar', 'result', 'entryPrice', 'exitPrice', 'shares', 'holdDays', 'entryDate', 'side', 'pnlPercent', 'setup']
+export const SPARE_TRADE_COLUMNS = ['originalStop', 'fees', 'pnlDollar', 'result', 'entryPrice', 'exitPrice', 'shares', 'holdDays', 'entryDate', 'account', 'side', 'pnlPercent', 'setup']
 
 /** Privacy mode masks the member's own size and money. Prices, percents and R stay. */
 export const PRIVATE_TRADE_COLUMNS = new Set(['shares', 'pnlDollarNet', 'pnlDollar', 'fees'])
@@ -51,19 +52,19 @@ const RESULTS = { Win: 'Win', Loss: 'Loss', BE: 'Break-even' }
 /** After fees. A trade from before fees were kept has only the one number. */
 export const netOf = t => num(t.pnlDollarNet) ?? num(t.pnlDollar)
 
-/** Every figure of one row. null: there is none.
+/** Every figure of one row. null: there is none. `accountNames` (hooks/useAccountNames.js): by id, while several accounts stand in one table.
  *  ⛔ A trade logged without a stop is stored with a stop of 0, and a broker's import with its entry price: neither is a stop. */
-export function tradeFigures(t) {
+export function tradeFigures(t, accountNames = null) {
   const stop = num(t.originalStop)
   return {
-    symbol: t.symbol, side: t.side || null, entryDate: t.entryDate || null, exitDate: t.exitDate || null, shares: num(t.shares),
+    symbol: t.symbol, side: t.side || null, account: accountNames?.get(t.accountId) ?? null, entryDate: t.entryDate || null, exitDate: t.exitDate || null, shares: num(t.shares),
     entryPrice: num(t.entryPrice), exitPrice: num(t.exitPrice), pnlDollarNet: netOf(t), pnlPercent: num(t.pnlPercent), rMultiple: num(t.rMultiple),
     holdDays: num(t.holdDays), setup: t.setup || null, result: RESULTS[t.result] || null, pnlDollar: num(t.pnlDollar), fees: num(t.fees) > 0 ? t.fees : null,
     originalStop: stop > 0 && stop !== num(t.entryPrice) ? stop : null,
   }
 }
 
-const WORDS = new Set(['symbol', 'side', 'setup', 'result'])
+const WORDS = new Set(['symbol', 'side', 'account', 'setup', 'result'])
 const DAYS = new Set(['entryDate', 'exitDate'])      // ISO days: in the order of their letters
 /** The table's sort, for the grid's one rule (useGridSort.js). Each row carries its figures as `is`. */
 export const TRADES_SORT = Object.freeze({

@@ -11,9 +11,7 @@
   "spacing 9px": 2
  },
  "pages/journal-2-0/components/accounts/AccountSelector.module.css": {
-  "border-radius 10px": 1,
-  "spacing 10px": 2,
-  "spacing 6px": 3
+  "border-radius 10px": 1
  },
  "pages/journal-2-0/components/connectors/NoteConnectorsTrustStrip.module.css": {
   "spacing 6px": 1

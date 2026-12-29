@@ -37,10 +37,10 @@ beforeEach(() => { notes.chips = {} })
 
 describe('the reference position (§14.7)', () => {
   it('every figure of the row', () => {
-    table([YSS])
+    table([{ ...YSS, accountId: 'a2' }], { accountNames: new Map([['a2', 'Swing']]) })
     const said = Object.fromEntries(heads().map((h, i) => [h, rowOf('YSS').children[i].textContent]))
     expect(said).toEqual({
-      Symbol: 'YSS', Side: 'Long', 'Entry date': 'Apr 9', Shares: '250', Entry: '$29.57', Price: '$35.53', Stop: '$27.90', 'P&L': '+$1,490.00', 'P&L %': '+20.16%',
+      Symbol: 'YSS', Side: 'Long', Account: 'Swing', 'Entry date': 'Apr 9', Shares: '250', Entry: '$29.57', Price: '$35.53', Stop: '$27.90', 'P&L': '+$1,490.00', 'P&L %': '+20.16%',
       '% of account': '8.9%', Risk: '$417.50', 'To stop': '21.5%', 'Risk %': '0.42%', Heat: '$1,907.50', 'Break-even sell': '55 (22%)',      // 55, not 56: rounded, not up
     })
   })

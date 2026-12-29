@@ -52,7 +52,7 @@ function loadSort() {
 const daysWords = (n) => (n < 0 ? 'expired' : n === 0 ? 'last day' : `${n} ${n === 1 ? 'day' : 'days'}`)
 const SOON = 5
 
-export default function HoldingsList({ positions = NONE, optionStrategies = NONE, prices = null, optionMarks = null, preferBrokerMarks = false, choicesFor = null, here = false }) {
+export default function HoldingsList({ positions = NONE, optionStrategies = NONE, prices = null, optionMarks = null, preferBrokerMarks = false, accountNames = null, choicesFor = null, here = false }) {
   const [sort, setSort] = useState(loadSort)
   const todayIso = useMemo(() => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), [])
   const rows = useMemo(
@@ -67,6 +67,7 @@ export default function HoldingsList({ positions = NONE, optionStrategies = NONE
   const symbols = useMemo(() => positions.map((p) => p.symbol), [positions])
   const { closes } = useHoldingsSparklines(symbols)
   const { chips } = useThesisChips(symbols)      // one read for every holding's note
+  const inAccount = (p) => (accountNames?.has(p.accountId) ? ` · ${accountNames.get(p.accountId)}` : '')
   const notes = thesisChipsEnabled()
 
   if (!rows.length && !options.length) {
@@ -103,7 +104,7 @@ export default function HoldingsList({ positions = NONE, optionStrategies = NONE
               return (
                 <Row key={row.key} of={of} rowKey={row.key} choicesFor={choicesFor} here={here}
                   chip={notes && chips[row.symbol] ? <ThesisChip chip={chips[row.symbol]} currentPrice={row.price} /> : null}
-                  held={<>{row.side === 'Short' ? 'Short ' : ''}<span data-private>{fmtShares(row.shares, isFractional(of))}</span> shares</>}
+                  held={<>{row.side === 'Short' ? 'Short ' : ''}<span data-private>{fmtShares(row.shares, isFractional(of))}</span> shares{inAccount(of)}</>}
                   spark={closes[row.sparkKey]}
                   made={row.totalReturnDollar} madePct={row.totalReturnPct} dp={2}
                   price={row.price} today={row.changePct}
@@ -119,7 +120,7 @@ export default function HoldingsList({ positions = NONE, optionStrategies = NONE
           <BookList>
             {options.map((o) => (
               <Row key={`o-${o.id}`} of={o} rowKey={null} choicesFor={choicesFor} here={here}
-                held={<><span data-private>{o.shares}</span> {o.shares === 1 ? 'contract' : 'contracts'}{o.days != null && <> · <span className={o.days <= SOON ? s.soon : undefined}>{daysWords(o.days)}</span></>}</>}
+                held={<><span data-private>{o.shares}</span> {o.shares === 1 ? 'contract' : 'contracts'}{o.days != null && <> · <span className={o.days <= SOON ? s.soon : undefined}>{daysWords(o.days)}</span></>}{inAccount(o)}</>}
                 made={o.optPnlDollar} madePct={o.optPnlPercent} dp={1}
                 price={o.optCurrent}
               />
