@@ -3,6 +3,7 @@
 // The numbers are the options log's: one snapshot of every listed contract at each close (api/services/research/
 // options_screener.py). ⛔ Never a live chain, and every widget says which close it is of.
 import { formatNumber } from '../../../../lib/presentation/presentationPrimitives'
+import { ASC, DESC, nextSort } from '../../../../lib/presentation/dataGrid/gridSort'
 import { CONTRACT, CONTRACTS, INTEREST, IV_RANK, VOLUME, isOptionType } from '../widgetTypes'
 import SETS_JSON from './sets.json'
 
@@ -29,12 +30,13 @@ export const stocksIn = said => [...new Set((Array.isArray(said) ? said : String
 export const sayStocks = (all, most = 2) => (all.length > most + 1 ? `${all.slice(0, most).join(', ')} and ${all.length - most} more` : all.join(', '))
 
 /** The columns there is room for: the ones a list can do without go first (`spare`: 1 goes first), the one it is sorted by
- *  stays, and so does every one without a `spare`. */
-export function columnsThatFit(columns, room, sortedBy = null) {
-  let kept = columns
+ *  stays, and so does every one without a `spare`. Where what is left is still too wide, each has only what it needs (`least`),
+ *  so the list does not have to be scrolled sideways. `name`: what the longest name in the first one takes; it is never cut. */
+export function columnsThatFit(columns, room, sortedBy = null, name = 0) {
+  let kept = name > columns[0].width ? [{ ...columns[0], width: name }, ...columns.slice(1)] : columns
   const wide = () => kept.reduce((n, c) => n + c.width, 0)
-  for (const c of columns.filter(o => o.spare && o.key !== sortedBy).sort((a, b) => a.spare - b.spare)) { if (wide() <= room) break; kept = kept.filter(o => o !== c) }
-  return kept
+  for (const c of columns.filter(o => o.spare && o.key !== sortedBy).sort((a, b) => a.spare - b.spare)) { if (wide() <= room) break; kept = kept.filter(o => o.key !== c.key) }
+  return wide() <= room ? kept : kept.map(c => (c.least ? { ...c, width: c.least } : c))
 }
 
 // ── contracts ──
@@ -164,7 +166,7 @@ export function sorted(rows, { key, dir }) {
   })
 }
 /** The sort a press on a header makes: high to low first, names A to Z first, and the other way when it is on already. */
-export const sortAfter = (now, key) => (now.key === key ? { key, dir: now.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'underlying' || key === 'dte' ? 'asc' : 'desc' })
+export const sortAfter = (now, key) => nextSort(now, key, k => (k === 'underlying' || k === 'dte' ? ASC : DESC))
 
 /** A widget's kept choices with everything it does not know taken out (a shared board, a plan of UCT Agent's). */
 export function cleanOptions(type, opts) {

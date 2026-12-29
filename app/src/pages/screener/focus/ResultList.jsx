@@ -4,6 +4,7 @@ import { setupLine } from './setupLine'
 import { livePriceOf } from './livePrice'
 import Sparkline from '../../../components/Sparkline'
 import useSparks from './useSparks'
+import Facts from './Facts'
 import RsResultRow from './RsResultRow'
 import { rowDisplay, leadOf, setupWords } from './rsRows'
 import BoardRow, { BoardCols } from './board/BoardRow'
@@ -29,11 +30,11 @@ const ResultRow = memo(function ResultRow({ r, i, sel, price, chg, onRadar, onSe
         {/* New today (spec 2026-10-16 s1): in the screen now, not at the previous nightly build. */}
         <span className={styles.ticker}>{r.ticker}{isNew && <span className={styles.newPill}><span className="sr-only">, </span>New</span>}</span>
         {showCompany && r.company && <span className={styles.rowCompany}>{r.company}</span>}
-        <span className={styles.setup} title={s.title || undefined}>{s.text}{s.detail ? ` · ${s.detail}` : ''}</span>
+        <span className={styles.setup} title={s.title || undefined}><Facts text={`${s.text}${s.detail ? ` · ${s.detail}` : ''}`} /></span>
       </span>
       {/* ~3 months of daily closes; the cache hands the same array each render, so the memo holds. */}
       <span className={styles.rowSpark} title="Last 3 months, daily closes">
-        {spark && spark.length > 1 && <Sparkline values={spark} width={56} height={20} fill={false} />}
+        {spark && spark.length > 1 && <Sparkline values={spark} width={56} height={20} fill={false} stroke={1.25} />}
       </span>
       <span className={styles.rowNums}>
         <span>{fmtPrice(price)}</span>
@@ -57,7 +58,7 @@ const phonePage = list => {
 }
 
 const ResultList = forwardRef(function ResultList(
-  { rows, index, onSelect, onKeyDown, idBase = 'focus', livePrices = {}, radar = new Set(), sortLabel, onSort, total, hasMore, onLoadMore, isLoading, itemProps, showCompany = false, sortMenu, pending = false, structures = NO_STRUCTURES, headExtra = null, newSet = null, rsRow = null, themes = null, headBelow = null, board = null, title = null },
+  { rows, index, onSelect, onKeyDown, idBase = 'focus', livePrices = {}, radar = new Set(), sortLabel, onSort, total, hasMore, onLoadMore, isLoading, itemProps, showCompany = false, sortMenu, pending = false, structures = NO_STRUCTURES, headExtra = null, newSet = null, rsRow = null, themes = null, headBelow = null, board = null, title = null, rowPointer = null },
   ref,
 ) {
   const listRef = useRef(null)
@@ -223,7 +224,10 @@ const ResultList = forwardRef(function ResultList(
           if (labMode === 'chips' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { onKeyDown?.(Object.assign(Object.create(e), { key: e.key === 'ArrowRight' ? 'ArrowDown' : 'ArrowUp' })); return }
           onKeyDown?.(e)
         }}
-        onPointerMove={e => { if (e.currentTarget.hasAttribute('data-kbd')) e.currentTarget.removeAttribute('data-kbd') }}
+        // `rowPointer` (a board's list beside a chart, components/chart/useRowPress.js useListPointer): the row the mouse rests on
+        // or presses is named to the chart, which draws it before the click. Heard here once, whatever draws the rows.
+        {...rowPointer}
+        onPointerMove={e => { if (e.currentTarget.hasAttribute('data-kbd')) e.currentTarget.removeAttribute('data-kbd'); rowPointer?.onPointerMove(e) }}
         onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.removeAttribute('data-kbd') }}>
         {table?.head}
         {rows.map((r, i) => {

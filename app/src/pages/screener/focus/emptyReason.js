@@ -12,6 +12,7 @@
 //  · the scan's coverage receipt (`not_computable` of `evaluated`) says whether any row could be
 //    checked at all.
 import useLazyCounts from './useLazyCounts'
+import { bareName } from './bareDef'
 
 // Every range column is a finite number, so this matches exactly the rows that hold a value.
 export const PRESENCE_MIN = -1e15
@@ -53,7 +54,7 @@ export function emptyReason({ spec, meta, presence = {}, coverage = null, liveOn
   const keys = presenceKeys(spec, meta, { liveOnly, coverage })
   if (keys.some(k => presence[k] === undefined)) return undefined
   const absent = keys.filter(k => presence[k] === 0)
-  const label = k => defs.get(k)?.label || k
+  const label = k => defs.get(k)?.label || bareName(k)
   // An extended-hours column (meta `premarket_only`, from the sweep's own declaration) is blank
   // during the session, so its zero is told apart from the regular live tier's.
   const pre = absent.filter(k => defs.get(k)?.premarket_only)

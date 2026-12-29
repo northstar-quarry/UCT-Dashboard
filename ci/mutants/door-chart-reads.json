@@ -51,7 +51,7 @@
    "id": "DE-6",
    "mutant": "a read the alert lane answers is taken from it",
    "file": "api/services/door_chart_reads.py",
-   "from": "    if ads.financial_read_of(t) is not None:\n",
+   "from": "    if ads.door_check_reads_through_lane(t):\n",
    "to": "    if False:\n",
    "rail": "python -m pytest tests/test_door_chart_reads.py -q -p no:cacheprovider -k \"test_ONLY_the\"",
    "expectRed": "test_ONLY_the"

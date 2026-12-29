@@ -73,7 +73,7 @@ const called = (prefix, rows, words = {}) => rows.map((r) => Object.freeze({
  *  under "Other UCT data": a read the vocabulary gains is listed the day it lands, never dropped for want of a heading. */
 const DATA_KINDS = Object.freeze([
   ['data-company', 'Company financials', 'From company filings, as UCT knew them on each bar.', ['financial', 'earnings', 'dividends', 'splits']],
-  ['data-stock', 'UCT’s own values for this stock', 'RS, grades, base structure, options and flow readings, universe membership.', ['uct_screener_symbol', 'uct_universe_symbol']],
+  ['data-stock', 'UCT’s own values for this stock', 'RS, grades, base structure, valuation and balance sheet ratios, estimates, short interest, options and flow readings, universe membership.', ['uct_screener_symbol', 'uct_universe_symbol']],
   ['data-breadth', 'Market breadth', 'How many stocks are advancing, above their averages, at new highs.', ['uct_breadth', 'breadth_library', 'breadth', 'mi_breadth', 'mi_mcclellan', 'uct_volume_breadth']],
   ['data-mood', 'Positioning, sentiment and volatility', 'Futures positioning, surveys, put/call, volatility measures.', ['mi_positioning', 'mi_sentiment', 'mi_volatility']],
   ['data-economy', 'The economy', 'Rates, inflation, employment and other published series.', ['econ', 'econ_fred', 'fred']],

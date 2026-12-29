@@ -43,7 +43,7 @@ def _ints(bars):
 @pytest.fixture
 def served(monkeypatch):
     """Hand the route's builders and the financial document whatever a case says, and nothing else."""
-    state = {"bars": {}, "financial": None, "builds": []}
+    state = {"bars": {}, "financial": None, "builds": [], "index": {}, "index_asked": [], "events": None}
 
     def breadth(t, tf="D", n=0):
         state["builds"].append(("breadth", t, tf))
@@ -59,6 +59,15 @@ def served(monkeypatch):
             return state["bars"].get(t, {"ticker": t, "tf": tf, "bars": []})
         return build
 
+    def held_index_bars(sym, tf="D", bars=600):
+        """The index store as this server holds it: a case's ``INDEX:<symbol>`` rows, or what a test puts in
+        ``state["index"]``, and nothing fetched."""
+        state["index_asked"].append((sym, tf))
+        if sym in state["index"]:
+            return state["index"][sym]
+        return (state["bars"].get("INDEX:" + sym) or {}).get("bars") or None
+
+    monkeypatch.setattr("api.index_bars.held_index_bars", held_index_bars)
     monkeypatch.setattr("api.services.breadth_symbols.build_breadth_bars", breadth)
     monkeypatch.setattr("api.services.breadth_published.build_bars", route("published"))
     monkeypatch.setattr("api.services.market_indicators.series.build_bars", mi)
@@ -69,6 +78,9 @@ def served(monkeypatch):
     monkeypatch.setattr("api.services.pine_financial.read", lambda s, now=None: state["financial"] or
                         {"symbol": s, "state": "pending"})
     monkeypatch.setattr("api.services.pine_financial.stage", lambda: "admins")
+    monkeypatch.setattr("api.services.pine_events.read", lambda s, now=None: state["events"] or
+                        {"symbol": s, "state": "pending"})
+    monkeypatch.setattr("api.services.pine_events.stage", lambda: "admins")
     fds.clear_cache()
     yield state
     fds.clear_cache()
@@ -88,6 +100,7 @@ def _tickers(tree):
 def _server_column(case, chart, served):
     served["bars"] = case["bars"]
     served["financial"] = case["financial"]
+    served["events"] = case.get("events")
     fds.clear_cache()
     symbols, refused = fds.supply(_tickers(case["tree"]), chart, tf="D", symbol=FIX["symbol"])
     assert refused == {}, refused
@@ -118,9 +131,10 @@ def test_the_fixture_covers_every_family_the_server_reads_and_is_not_vacuous():
             f = fds.financial_read_of(t)
             if f:
                 stores.add(f["store"])
-    # company filings are held by their own generated fixture (tests/test_ast_data_supply_filings.py)
-    assert stores == set(fds.SERVER_FINANCIAL_STORES) - {fds.FILINGS_STORE}
-    assert {f for f, s in fds.server_financial_fields().items() if s != fds.FILINGS_STORE} == {
+    # company filings are held by their own generated fixture (tests/test_ast_data_supply_filings.py); every other store
+    # of the financial door by the one beside this (tests/test_ast_data_supply_document_reads.py, 2026-12-27)
+    assert stores == set(fds.DOOR_CHECK_LANE_STORES) - {fds.FILINGS_STORE}
+    assert {f for f, s in fds.server_financial_fields().items() if s in stores} == {
         "UCT_ATM_IV", "UCT_ATM_STRADDLE_PCT", "UCT_MARKET_TIDE_NET", "UCT_MARKET_TIDE_CALLS", "UCT_MARKET_TIDE_PUTS",
         "UCT_SHORT_INTEREST", "UCT_DAYS_TO_COVER", "UCT_SHORT_VOLUME_RATIO"}
     for c in FIX["cases"]:
@@ -224,8 +238,6 @@ def test_a_document_still_gathering_answers_nothing_never_a_number(served, monke
 #: the vocabulary gains is read by alerts, scans and backtests (through the route's own producer) or is named here on
 #: purpose. ⚰️ Nothing forced that choice, and four families (258 reads) drew on the chart while alerts refused them.
 NOT_YET = {
-    "index": "an index's daily bars come from the index store (`index_bars`), which answers with no freshness block: "
-             "an alert could not tell a stopped feed from a quiet day",
     "crypto": "the pair's bars are served only to a caller the crypto switch admits; a server lane has no caller",
 }
 
@@ -237,36 +249,38 @@ def test_every_market_wide_family_is_read_by_the_server_or_named_as_not_yet():
     assert fams - served == set(NOT_YET), "a `bars` family nobody decided about: serve it, or name it in NOT_YET"
     assert set(fds.ROUTE_SERIES_FAMILIES) <= fams                      # (non-vacuity: the names are the vocabulary's)
     # the count a member is told: the reads an alert on a daily chart can make
-    assert sum(1 for t in reads if fds.is_server_read(t)) == 777
-    assert len(reads) == 871
+    assert sum(1 for t in reads if fds.is_server_read(t)) == 910      # (12-27: + the 46 shared screener reads; 12-28: + the four cash indexes, + the five event reads)
+    assert len(reads) == 917
 
 
 def test_a_series_is_asked_of_the_family_the_route_serves_it_from(served):
     """ONE dispatch (`bars.serve_family`), ONE producer per family (`bars.formula_read_payload`): a UCT breadth series
-    is the lane's named exception (reconstructed, `UCT_BREADTH_AS_PUBLISHED`), a Breadth Library one the series AS
-    PUBLISHED, an economic one the econ door's, a FRED one the FRED door's."""
+    and a Breadth Library one are the series AS PUBLISHED (the chart's, `UCT_BREADTH_AS_PUBLISHED`), an economic one
+    the econ door's, a FRED one the FRED door's."""
     row = {"t": "2026-12-04", "o": 1, "h": 1, "l": 1, "c": 1, "v": 0}
     for t in ("UCTA50", "NYSE:ADV", "ECON:UST10Y2Y", "FRED:DGS10", "FRED:AMTMNO", "CBOE:VVIX"):
         served["bars"][t] = {"ticker": t, "tf": "D", "bars": [row]}
         assert fds.bars_payload(t)["bars"] == [row], t
-    assert [b[:2] for b in served["builds"]] == [("breadth", "UCTA50"), ("published", "NYSE:ADV"), ("econ", "ECON:UST10Y2Y"),
+    assert [b[:2] for b in served["builds"]] == [("published", "UCTA50"), ("published", "NYSE:ADV"), ("econ", "ECON:UST10Y2Y"),
                                                  ("fred", "FRED:DGS10"), ("fred", "FRED:AMTMNO"), ("mi", "CBOE:VVIX")]
     # a ticker that is no such series reads nothing here (a stock is the bar store's, never this door's)
     assert fds.bars_payload("AAPL") == {}
 
 
 def test_the_owners_switch_reads_a_uct_breadth_series_as_published_like_the_chart(served, monkeypatch):
-    """`UCT_BREADTH_AS_PUBLISHED`: off (today), the reconstructed series; on, the route's own (`breadth_published`)."""
+    """`UCT_BREADTH_AS_PUBLISHED`: on (since 2026-12-28), the route's own (`breadth_published`), the chart's series;
+    off (the rollback), the reconstructed one."""
     row = {"t": "2026-12-04", "o": 1, "h": 1, "l": 1, "c": 1, "v": 0}
     served["bars"]["UCTA50"] = {"ticker": "UCTA50", "tf": "D", "bars": [row]}
-    assert fds.UCT_BREADTH_AS_PUBLISHED is False
-    assert fds.bars_payload("UCTA50")["bars"] == [row] and served["builds"][-1][:2] == ("breadth", "UCTA50")
-    fds.clear_cache()
-    monkeypatch.setattr(fds, "UCT_BREADTH_AS_PUBLISHED", True)
+    assert fds.UCT_BREADTH_AS_PUBLISHED is True
     assert fds.bars_payload("UCTA50")["bars"] == [row] and served["builds"][-1][:2] == ("published", "UCTA50")
+    assert not any(b[0] == "breadth" for b in served["builds"])        # the reconstructed series is never built
+    fds.clear_cache()
+    monkeypatch.setattr(fds, "UCT_BREADTH_AS_PUBLISHED", False)
+    assert fds.bars_payload("UCTA50")["bars"] == [row] and served["builds"][-1][:2] == ("breadth", "UCTA50")
 
 
-@pytest.mark.parametrize("ticker", ["EV-EA-00", "EV-DG-00", "EV-SN-00", "ADVN.NY"])
+@pytest.mark.parametrize("ticker", ["ADVN.NY", "DECL.NQ", "ADD", "UNCH.NY"])
 def test_a_family_the_server_does_not_supply_is_refused_by_name(ticker):
     assert ticker in ast_interpret._formula_data_reads() and not fds.is_server_read(ticker)
     with pytest.raises(aus.AdmissionRefused) as exc:
@@ -367,3 +381,188 @@ def test_a_screen_backtest_reads_a_uct_series_with_its_freshness_and_refuses_a_p
     assert 0 < r.evaluated_dates <= len(bars) - late
     refused = bt.run_backtest(_sym("EV-FIV-D0"), ["AAA"], bars[0]["t"], bars[-1]["t"], bars_for=lambda s: list(bars))
     assert refused.refused == "data_read" and "EV-FIV-D0" in refused.names
+
+
+# ═══ 5. a cash index (2026-12-28) ═══════════════════════════════════════════════════════════════════════════
+
+def _index_rows(days):
+    import calendar
+    return [{"t": calendar.timegm((int(d[:4]), int(d[5:7]), int(d[8:10]), 0, 0, 0)), "o": 100.0 + i, "h": 101.0 + i,
+             "l": 99.0 + i, "c": 100.5 + i, "v": 0} for i, d in enumerate(days)]
+
+
+@pytest.fixture
+def index_held(served):
+    """``served["index"][<symbol>]``: the daily bars the index store holds (``served``'s ``held_index_bars``)."""
+    return served
+
+
+def test_an_index_read_is_the_held_bars_of_its_own_chart_each_close_on_its_session(index_held):
+    days = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]
+    index_held["index"]["SPX"] = _index_rows(days)
+    bars = [{"t": int(d.replace("-", ""))} for d in days]
+    got, refused = fds.supply(["INDEX:SPX"], bars, tf="D", symbol="AAPL")
+    assert not refused
+    series = got["INDEX:SPX"]
+    assert [(b["t"], b["c"]) for b in series] == [(20261201, 100.5), (20261202, 101.5), (20261203, 102.5),
+                                                  (20261204, 103.5)]
+    assert index_held["index_asked"] == [("SPX", "D")]           # the index's own symbol, the held copy, once
+    # dated as a daily feed: the next session is due, the one after it is late
+    assert series.freshness["lastUpdated"] == "2026-12-04" and series.freshness["historyBegins"] == "2026-12-01"
+    assert series.freshness["nextDue"] == "2026-12-07" and series.freshness["lateFrom"] == "2026-12-09"
+    assert fds.is_market_series("INDEX:SPX") and fds.is_sweepable("INDEX:SPX")
+    assert fds.lane_refusal("INDEX:SPX", "D", sweep=True) is None
+
+
+def test_a_session_the_held_index_does_not_reach_is_unknown_never_the_session_before(index_held):
+    """The held copy ends 12-03; the chart has 12-04. That bar answers nothing: it never reads 12-03's close."""
+    days = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]
+    index_held["index"]["NDX"] = _index_rows(days[:3])
+    bars = [{"t": int(d.replace("-", "")), "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1} for d in days]
+    got, refused = fds.supply(["INDEX:NDX"], bars, tf="D")
+    assert not refused
+    tree = _sym("INDEX:NDX")
+    column = _plain(ast_interpret.interpret(tree, bars, opts={"tf": "D", "symbols": got}))
+    assert column[:3] == [100.5, 101.5, 102.5]
+    assert column[3] is None                                     # unknown, not 102.5 carried forward
+    mask = ast_interpret.sym_alignment_mask(tree, bars, {"symbols": got})
+    assert mask is not None and mask[3] == 1 and mask[:3] == [0, 0, 0]
+
+
+def test_an_index_this_server_holds_no_bars_for_answers_by_name(index_held):
+    got, refused = fds.supply(["INDEX:RUT"], [{"t": 20261204}], tf="D")
+    assert not got and refused["INDEX:RUT"][0] == fds.UNAVAILABLE
+    assert "Russell 2000" in refused["INDEX:RUT"][1] and "holds no rows" in refused["INDEX:RUT"][1]
+
+
+def test_an_index_is_read_on_a_daily_chart_only_and_a_stock_named_like_one_is_not_this_read(index_held):
+    assert fds.lane_refusal("INDEX:SPX", "60")[0] == fds.TIMEFRAME
+    index_held["index"]["SPX"] = _index_rows(["2026-12-04"])
+    assert fds.bars_payload("SPX") == {}                         # a bare index symbol is not a vocabulary read
+    assert fds.bars_payload("AAPL") == {}
+
+
+def test_an_alert_on_an_index_fires_on_its_newest_held_session_and_is_silent_when_the_copy_ends_early(index_held, monkeypatch):
+    """ASKED: `sym('INDEX:SPX', close)` above 6000 at the newest closed bar (12-04). The held copy reaches 12-04: the
+    alert reads that close and fires. CONTROL: the same copy ending 12-03 (a higher close than the threshold all the
+    same): no value, no fire, and the forming lane never walks back to 12-03's number."""
+    bars = _ints(FIX["chart"])
+    days = [b["t"] for b in FIX["chart"]]
+    fn = aus._make_value_fn("u_00000000u801", "value", _definition(_sym("INDEX:SPX")))
+    assert fn.reads_data == ("INDEX:SPX",) and fn.reads_symbols == ()
+    index_held["index"]["SPX"] = [dict(r, c=6900.0 + i) for i, r in enumerate(_index_rows(days))]
+    value, fired, i = _closed(monkeypatch, fn, bars, "above", 6000)
+    assert (value, fired) == (6900.0 + len(days) - 1, True) and i == len(bars) - 1
+    index_held["index"]["SPX"] = index_held["index"]["SPX"][:-1]
+    fds.clear_cache()
+    value, fired, _ = _closed(monkeypatch, fn, bars, "above", 6000)
+    assert (value, fired) == (None, False)
+    assert aus.call_series(fn, bars, {}, tf="D", sym="AAPL") is None
+
+
+def test_the_doors_own_check_of_a_build_still_reads_an_index_its_own_way(served):
+    """The alert lane answers an index now; the door's check of a build keeps the route it had (the chart's engine
+    over the held series, `door_self_verify.market_columns`), as it does for the families of 2026-12-27."""
+    from api.services import door_self_verify as dsv
+    assert fds.lane_refusal("INDEX:SPX") is None                       # the lane answers it...
+    assert dsv.market_read("INDEX:SPX") and dsv.market_read("INDEX:RUT")   # ...and the check's route is unchanged
+    assert dsv.market_read("ECON:UST10Y2Y")
+    assert not dsv.market_read("SCR:BETA") and not dsv.market_read("EV-FIV-D0")   # CONTROL: the lane's own reads
+
+
+# ═══ 6. the chart symbol's own earnings, dividends and splits (2026-12-28) ═══════════════════════════════════════
+
+def _events(**families):
+    doc = {"schema": "uct.pine-events/v1", "symbol": "AAPL", "state": "ready", "refreshedAt": 1,
+           "families": {f: {"state": "empty", "rows": [], "knownFrom": None} for f in ("earnings", "dividends", "splits")}}
+    doc["families"].update(families)
+    return doc
+
+
+def _fam(known_from, rows, state="ok"):
+    return {"state": state, "rows": rows, "knownFrom": known_from}
+
+
+EARNINGS = [{"date": "2026-11-05", "actual": 1.64, "estimate": 1.5}, {"date": "2026-11-18", "actual": 1.71, "estimate": 1.8}]
+
+
+def test_the_five_event_reads_are_the_servers_and_no_other_spelling_is():
+    for t in ("EV-EA-00", "EV-EE-00", "EV-DG-00", "EV-SN-00", "EV-SD-00"):
+        assert fds.event_read_of(t) and fds.is_server_read(t) and fds.lane_refusal(t, "D") is None, t
+        assert fds.lane_refusal(t, "60")[0] == fds.TIMEFRAME
+        # a scan or a backtest holds no events document for every symbol it sweeps: refused there, by name
+        assert fds.lane_refusal(t, "D", sweep=True)[0] == fds.SWEEP and not fds.is_sweepable(t)
+    # another pairing, a field UCT does not hold, a made-up spelling: not a read of this lane
+    for t in ("EV-EA-11", "EV-ES-00", "EV-DN-00", "EV-ZZ-00"):
+        assert fds.event_read_of(t) is None, t
+
+
+def test_an_alert_on_an_earnings_surprise_reads_the_report_on_the_session_after_it(served, monkeypatch):
+    """ASKED: reported EPS less the estimate, above 0, at the newest closed bar. The newest report (11-18) missed by
+    0.09: no fire. CONTROL: the same alert evaluated on the bars up to 11-18, when the report in force is 11-05's beat
+    (the 11-18 report is read from 11-19 on, never on its own day): it fires."""
+    served["events"] = _events(earnings=_fam("2026-11-05", EARNINGS))
+    tree = {"type": "op", "name": "-", "args": [_sym("EV-EA-00"), _sym("EV-EE-00")]}
+    fn = aus._make_value_fn("u_00000000u801", "value", _definition(tree))
+    assert set(fn.reads_data) == {"EV-EA-00", "EV-EE-00"}
+    bars = _ints(FIX["chart"])
+    value, fired, _ = _closed(monkeypatch, fn, bars, "above", 0)
+    assert round(value, 6) == -0.09 and fired is False
+    upto = [b for b in bars if b["t"] <= 20261118]
+    value, fired, _ = _closed(monkeypatch, fn, upto, "above", 0)
+    assert round(value, 6) == 0.14 and fired is True
+
+
+@pytest.mark.parametrize("doc,said", [
+    (None, "gathering"),                                                         # no copy in hand yet
+    (_events(), "holds no earnings report"),                                     # the symbol has none
+    (_events(earnings=_fam("2026-11-05", EARNINGS, state="unavailable")), "could not refresh"),   # a kept copy is NOT read
+    (_events(earnings={"state": "refused", "rows": [], "knownFrom": None}), "not available"),
+    (dict(_events(earnings=_fam("2026-11-05", EARNINGS)), symbol="MSFT"), "another symbol"),
+])
+def test_every_state_the_chart_refuses_answers_nothing_here_by_name(served, monkeypatch, doc, said):
+    served["events"] = doc
+    got = fds.event_series("EV-EA-00", _ints(FIX["chart"]), "AAPL")
+    assert isinstance(got, tuple) and got[0] == fds.UNAVAILABLE and said in got[1], got
+    fn = aus._make_value_fn("u_00000000u801", "value", _definition(_sym("EV-EA-00")))
+    value, fired, _ = _closed(monkeypatch, fn, _ints(FIX["chart"]), "above", -1000)
+    assert (value, fired) == (None, False)
+
+
+def test_a_dividend_in_another_currency_is_refused_and_the_door_switched_off_reads_nothing(served, monkeypatch):
+    rows = [{"exDate": "2026-11-09", "gross": 0.26, "currency": "CAD"}]
+    served["events"] = _events(dividends=_fam("2026-11-09", rows))
+    got = fds.event_series("EV-DG-00", _ints(FIX["chart"]), "AAPL")
+    assert isinstance(got, tuple) and "CAD" in got[1]
+    served["events"] = _events(dividends=_fam("2026-11-09", [dict(rows[0], currency="USD")]))
+    fds.clear_cache()
+    assert not isinstance(fds.event_series("EV-DG-00", _ints(FIX["chart"]), "AAPL"), tuple)       # CONTROL: in dollars, read
+    monkeypatch.setattr("api.services.pine_events.stage", lambda: "off")
+    fds.clear_cache()
+    assert isinstance(fds.event_series("EV-DG-00", _ints(FIX["chart"]), "AAPL"), tuple)
+    # and with no symbol named, nothing
+    assert fds.event_series("EV-DG-00", _ints(FIX["chart"]), None)[0] == fds.UNAVAILABLE
+
+
+def test_an_event_before_our_record_is_never_landed_and_earnings_begin_at_the_windows_cut():
+    read = fds.event_read_of("EV-EA-00")
+    bars = _ints(FIX["chart"])
+    rows = [{"date": "2026-10-01", "actual": 9.0}, {"date": "2026-11-05", "actual": 1.64}]
+    placed = fds.place_events(read, rows, "2026-11-05", bars)
+    assert placed["from"] == 4 and {b["c"] for b in placed["series"]} == {1.64}          # 9.0 (before the record) never read
+    # CONTROL: with the record beginning at the older event, it is the value carried onto the first bar
+    assert fds.place_events(read, rows, "2026-10-01", bars)["series"][0]["c"] == 9.0
+
+
+def test_a_record_that_begins_before_its_first_event_is_known_from_its_first_day(served):
+    """The chart's rule (`eventDecision`, ruling 1): where UCT's record begins before its first held event, nothing
+    happened in between, so those bars are KNOWN and blank (they read as no value), never withheld as unknown."""
+    bars = _ints(FIX["chart"])
+    served["events"] = _events(earnings=_fam("2026-11-03", [{"date": "2026-11-17", "actual": 2.25, "estimate": 2.1}]))
+    series = fds.event_series("EV-EA-00", bars, "AAPL")
+    assert series[0]["t"] == 20261103 and series[0]["c"] != series[0]["c"]        # from the record's first day, blank
+    assert [b["c"] for b in series if b["t"] >= 20261118] and {b["c"] for b in series if b["t"] >= 20261118} == {2.25}
+    # CONTROL: a record that begins AT its first event knows nothing before it lands: the series starts where it lands
+    served["events"] = _events(earnings=_fam("2026-11-17", [{"date": "2026-11-17", "actual": 2.25, "estimate": 2.1}]))
+    fds.clear_cache()
+    assert fds.event_series("EV-EA-00", bars, "AAPL")[0]["t"] == 20261118

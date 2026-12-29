@@ -2,6 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react'
 import { createRef } from 'react'
 import { vi, afterEach, beforeEach, describe, expect, test } from 'vitest'
 import ResultList from '../ResultList'
+import { line } from './line'
 
 const rows = [
   { ticker: 'MU', price: 956.12, chg_pct_1d: -3.7, base_render: 'Flat Base', vol_ratio: 0.8 },
@@ -164,8 +165,8 @@ test('B2: a structure screen leads each row with the matched structure, with a t
   const structures = { matched: [{ value: ',pocket-pivot,', label: 'Pocket Pivot', title: 'Pocket Pivot' }], labels: ['Pocket Pivot', 'Ugly Double Bottom'] }
   const r = [{ ticker: 'UDB', price: 97, chg_pct_1d: 1, base_render: 'Ugly Double Bottom (Pocket Pivot)', vol_ratio: 1.2, base_pivot_px: 100 }]
   render(<ResultList {...base} rows={r} structures={structures} />)
-  const setup = screen.getByText('Up day on more volume than recent selling · also Double bottom with a higher second low')
-  expect(setup).toHaveAttribute('title', 'Pocket Pivot')
+  const setup = screen.getByText(line('Up day on more volume than recent selling · also Double bottom with a higher second low'))
+  expect(setup.closest('[title]')).toHaveAttribute('title', 'Pocket Pivot')
   // the head's pivot does not ride beside the lead in the row
   expect(screen.getByTestId('focus-row-UDB')).not.toHaveTextContent('pivot')
 })

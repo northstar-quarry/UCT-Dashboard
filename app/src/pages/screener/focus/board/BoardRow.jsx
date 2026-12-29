@@ -48,7 +48,7 @@ const BoardRow = memo(function BoardRow({ r, i, sel, price, chg, onRadar, onSele
   }
   const radar = <span className={`${onRadar ? focus.dotOn : focus.dotOff} ${s.cRadar}`} {...(onRadar ? { 'aria-label': 'On your radar', role: 'img' } : { 'aria-hidden': true })} />
   const logo = logos ? <span className={s.cLogo}><CompanyLogo sym={r.ticker} size={mode === 'cards' ? 26 : 18} round loading="lazy" /></span> : null
-  const sparkEl = (w, h) => <span className={s.cSpark} title="Last 3 months, daily closes">{spark && spark.length > 1 && <Sparkline values={spark} width={w} height={h} fill={false} />}</span>
+  const sparkEl = (w, h) => <span className={s.cSpark} title="Last 3 months, daily closes">{spark && spark.length > 1 && <Sparkline values={spark} width={w} height={h} fill={false} stroke={1.25} />}</span>
   const short = (caption || '').split(' · ')[0]
   const rs = lead ? <span className={`${s.cRs} ${lead.top ? s.rsTop : ''}`}><span className="sr-only">, RS Rating </span>{lead.value}</span> : <span className={s.cRs} />
   const selCls = sel ? s.rowSel : ''

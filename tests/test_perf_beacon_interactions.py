@@ -183,7 +183,8 @@ BAD = [
     lambda r: r["interactions"]["cells"][0].__setitem__(0, 2),            # no such measure
     lambda r: r["interactions"]["cells"][0].__setitem__(1, 7),            # no such type
     lambda r: r["interactions"]["cells"][0].__setitem__(2, 17),           # past the charts cap
-    lambda r: r["interactions"]["cells"][0].__setitem__(3, 2 ** 27),      # a widget bit that does not exist
+    # the first bit past the list, read off the list (a hand-typed 2 ** 27 became a real widget when one was added)
+    lambda r: r["interactions"]["cells"][0].__setitem__(3, 2 ** len(pb.RUM_WIDGETS)),
     lambda r: r["interactions"]["cells"][0].append(0),
     lambda r: r["interactions"]["cells"][0].__setitem__(-1, 41),          # the longest sample is not in the top bucket
     lambda r: r["interactions"]["cells"][0].__setitem__(-1, 0),           # ...nor 0 with a timed sample counted

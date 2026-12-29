@@ -12,13 +12,23 @@
 // the saved versions) in a window of its own. One panel, two places to open it; nothing about
 // sharing is restated here. The panel is loaded when Share is first pressed, never with the list.
 //
+// ⭐ SHOW ON MY BOARD (2026-12-28). The save receipt offers it once, at the moment of saving; an indicator saved
+// last month had no way onto a board. The row offers the same door (`WorkspaceContext.showIndicatorOnBoard`: the
+// output a column shows goes into a My Indicators widget, and the board answers what happened) and says the board's
+// own sentence. Where no board supplies the door (a phone, a pop-out, another page) the row does not offer it.
+//
 // Its own file so the row's doors can be tested without mounting the whole window. Every button
 // stops the click from also adding the row to the chart.
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useContext, useState } from 'react'
 
 import Sheet from '../mobile/Sheet'
 import { scanLink } from '../../pages/screener/scanLink'
 import { editDoorOf } from './builder/definitionActions'
+import { editDoorWords } from './builder/editDoorWords'
+import { insightOf } from './builder/studio/saveInsight'
+import { WorkspaceContext } from '../../pages/charts/WorkspaceContext'
+import { PIN_LABEL, PIN_TABLE_LABEL, pinSentence, tableKeyOf } from '../../pages/charts/widgets/indicatorsWidgetModel'
+import { useIndicatorTableCatalog } from '../../hooks/useIndicatorTables'
 
 const SharePanel = lazy(() => import('./builder/SharePanel'))
 
@@ -40,16 +50,25 @@ const quiet = (e) => { e.stopPropagation() }
 /** The wrapper that does that takes no room in the row of buttons. */
 const NO_BOX = Object.freeze({ display: 'contents' })
 
-export default function YourIndicatorActions({ def, doors, className, actionClassName, children = null }) {
+export default function YourIndicatorActions({ def, doors, className, actionClassName, saidClassName, children = null }) {
   const [sharing, setSharing] = useState(false)
+  const [boardSaid, setBoardSaid] = useState('')
+  const workspace = useContext(WorkspaceContext)
+  // (2026-12-28) which of the member's indicators can draw a table: the server's own list, asked only over a board
+  const tableDefs = useIndicatorTableCatalog(!!(workspace && typeof workspace.showIndicatorOnBoard === 'function'), { fresh: true })
   if (!def || !doors) return null
+  // the board's door, where this list is open over a desktop board; the output a column of this indicator shows
+  const toBoard = workspace && typeof workspace.showIndicatorOnBoard === 'function' ? workspace.showIndicatorOnBoard : null
+  const column = toBoard ? (insightOf(def) || {}).column || null : null
+  // its table, where its program can draw one: the same door, under the table's own key
+  const tableKey = toBoard && tableDefs.some((t) => t && t.def_id === def.id) ? tableKeyOf(def.id) : null
   const stop = (fn) => (e) => { e.stopPropagation(); fn() }
   // a stored indicator has the address the Screener and the share routes both take; a draft has neither
   const runLink = scanLink(def.id)
   const stored = !!runLink
   const name = nameOfDefinition(def)
-  // ⭐⭐ (2026-12-21) the hand editor of this kind: the formula builder, a Pine script's script tab, or none (a JavaScript
-  // build is changed by asking: Modify). A definition with no maths on it (a bare row) is the formula's, as before.
+  // ⭐⭐ (2026-12-21) the hand editor of this kind: the formula builder, a Pine script's script tab, a JavaScript
+  // indicator's Code tab ((2026-12-28) it had none). A definition with no maths on it (a bare row) is the formula's.
   const editor = def.compute ? editDoorOf(def) : 'formula'
   return (
     <span className={className} data-testid="your-indicator-actions" data-guide="indicators.yours">
@@ -59,7 +78,7 @@ export default function YourIndicatorActions({ def, doors, className, actionClas
       )}
       {editor && (
         <button type="button" className={actionClassName} data-testid="your-indicator-edit"
-          onClick={stop(() => doors.editFormula(def.id))}>{editor === 'script' ? 'Edit script' : 'Edit formula'}</button>
+          onClick={stop(() => doors.editFormula(def.id))}>{editDoorWords(editor).menu}</button>
       )}
       <button type="button" className={actionClassName} data-testid="your-indicator-copy"
         title="A new, independent indicator of your own — this one stays as it is"
@@ -74,8 +93,21 @@ export default function YourIndicatorActions({ def, doors, className, actionClas
           title="Send a link to this indicator, or publish it to the library"
           onClick={stop(() => setSharing(true))}>Share</button>
       )}
+      {column && (
+        <button type="button" className={actionClassName} data-testid="your-indicator-board"
+          title="Show its newest value for a list of symbols, in a My Indicators widget on this board"
+          onClick={stop(() => setBoardSaid(pinSentence(toBoard(column))))}>{PIN_LABEL}</button>
+      )}
+      {tableKey && (
+        <button type="button" className={actionClassName} data-testid="your-indicator-board-table"
+          title="Show the table it draws for the board's symbol, in a My Indicators widget on this board"
+          onClick={stop(() => setBoardSaid(pinSentence(toBoard(tableKey))))}>{PIN_TABLE_LABEL}</button>
+      )}
       {/* ⭐ (2026-12-21) the row's own Rename and Delete (`YourIndicatorManage`), handed in by the list */}
       {children}
+      {boardSaid && (
+        <span role="status" className={saidClassName} data-testid="your-indicator-board-said">{boardSaid}</span>
+      )}
       {sharing && (
         <span data-testid="your-indicator-share-window" style={NO_BOX} onClick={quiet} onMouseDown={quiet}
           onPointerDown={quiet} onKeyDown={quiet}>

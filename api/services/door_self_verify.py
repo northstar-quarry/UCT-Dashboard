@@ -3317,12 +3317,13 @@ def market_read(did: Any) -> bool:
     breadth; an economic series), which this check runs through the chart's own engine over the series this server
     HOLDS (`market_columns`)? A read the alert lane does not answer (`ast_data_supply.NOT_ON_SERVER`), and
     (2026-12-27) the families it answers from the route's producers since that day (`ROUTE_SERIES_FAMILIES`): the
-    alert lane may build a series cold, which a member's check never waits for, so those keep this route."""
+    alert lane may build a series cold, which a member's check never waits for, so those keep this route. (2026-12-28)
+    A cash index, which the alert lane answers since that day, keeps this route too: nothing changes for this check."""
     from api.services import ast_data_supply as ads
     t = str(did or "").strip().upper()
     try:
         got = ads.lane_refusal(t)
-        routed = (ads.read_of(t) or {}).get("family") in ads.ROUTE_SERIES_FAMILIES
+        routed = (ads.read_of(t) or {}).get("family") in (*ads.ROUTE_SERIES_FAMILIES, ads.INDEX_FAMILY)
     except Exception:                                  # noqa: BLE001 -- not decided: the alert lane's own answer stands
         return False
     if got and got[0] != ads.NOT_ON_SERVER:
@@ -3486,6 +3487,12 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     from api.services import ast_data_supply as ads
     if any((ads.read_of(d) or {}).get("family") in ads.ROUTE_SERIES_FAMILIES for d in data_ids):
         logger.info("[self-verify] a market-wide series is not read off the chart-reads route here: not run")
+        return None
+    # ⭐⭐ (2026-12-27) and so for a symbol's own figure the alert lane reads since that day (a report back, RS Rating on
+    # a weekly chart ...): one this check does not answer itself (`door_chart_reads.read_of`) is not run, as before
+    if any((ads.read_of(d) or {}).get("family") == "financial" and ads.financial_read_of(d) is not None
+           and not ads.door_check_reads_through_lane(d) for d in data_ids):
+        logger.info("[self-verify] a document figure this check does not answer itself: not run")
         return None
     try:
         from api.services import alert_user_series as aus

@@ -30,6 +30,7 @@ import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scrip
 import { formulaDataReadOf } from './ast/parse.js'
 import { financialChartsOf, financialReadOf, financialTimeframeCode } from './pineFinancial.js'
 import { SOURCE_STATUS } from './secondaryBars.js'
+import { emptyWhyOf } from './emptyWhy.js'
 import { scriptColumnKeysOf, scriptObjectsPayload } from './jsLane/scriptDrawings.js'
 import DRAWING_BOUNDS from './jsLane/drawingBounds.json'
 import { withRuntimeObjects } from './runtime/runtimeObjects.js'
@@ -145,8 +146,15 @@ function readName(ticker) {
   return words ? `${words} (\`${ticker}\`)` : `\`${ticker}\``
 }
 
-/** The member's words for a read with no data. */
-export function missingReadSentence(ticker) {
+/** The server's own reason `ticker` holds no rows on this chart ('' when it gave none): `emptyWhy.js`. */
+export function noDataWhyOf(ticker, ctx) {
+  const secondary = ctx && ctx.secondary
+  return emptyWhyOf(secondary && typeof secondary.get === 'function' ? secondary.get(storeTickerOf(ticker)) : null)
+}
+
+/** The member's words for a read with no data: the server's own reason when it gave one (`why`), else that it has none. */
+export function missingReadSentence(ticker, why = '') {
+  if (why) return `${why}. It is left blank; the rest of this indicator still draws`
   return `${readName(ticker)} has no data here, so it is left blank; the rest of this indicator still draws`
 }
 
@@ -640,26 +648,41 @@ function fitAfterStop(def, inputs, ctx, n, error) {
   return true
 }
 
+/**
+ * ⭐⭐ (2026-12-27) EVERYTHING A RUN OF THIS SCRIPT IS HANDED BESIDE ITS BARS, decided before any run: its UCT data reads
+ * (`dataColumns`), then the other symbols and higher timeframes it declares (`readSupply`). `{refused: {guard, message}}`,
+ * `{pending: true}` (a read's bars or document are not in hand yet), or `{data, reads, noData, unserved}` where `reads` is
+ * `readSupply`'s own answer (`sig`, `supply`). ONE order for the chart's run (`windowColumns`) and for a run beside the
+ * chart (the Code tab's look inside a bar, `builder/inspect/jsInspection.js`), so that look reads what the chart reads.
+ */
+export function scriptSupplyFor(def, bars, inputs, ctx, computeFor) {
+  const list = Array.isArray(bars) ? bars : []
+  // ⭐⭐ (2026-12-16) A DECLARATION THAT CANNOT BE SUPPLIED AT ALL IS SAID BEFORE ANYTHING IS WAITED FOR (see `windowColumns`)
+  const at = scriptDocumentAt(def, inputs)
+  const whole = scriptHasReads(at) ? scriptReadRefusal(at) : null
+  if (whole) return { refused: whole }
+  const dataSupply = dataColumns(at, list, ctx, computeFor)   // (2026-12-22) a port's setting may name a data read
+  if (dataSupply.refused) return { refused: dataSupply.refused }
+  if (dataSupply.pending) return { pending: true }
+  // ⭐⭐ (2026-11-30, gap #1) its declared reads: refused or still loading decide the answer before any run
+  // (2026-12-13, rank 4) the member's symbol settings are reads too
+  const reads = readSupply(at, list, ctx, computeFor)
+  if (reads.refused) return { refused: reads.refused }
+  if (reads.pending) return { pending: true }
+  return { data: dataSupply.columns, reads, noData: [...(dataSupply.missing || []), ...(reads.missing || [])],
+    unserved: dataSupply.unserved || {} }
+}
+
 function windowColumns(def, bars, inputs, ctx, computeFor) {
   const source = def && def.compute && typeof def.compute.source === 'string' ? def.compute.source : ''
   const list = Array.isArray(bars) ? bars : []
   // ⭐⭐ (2026-12-16) A DECLARATION THAT CANNOT BE SUPPLIED AT ALL IS SAID BEFORE ANYTHING IS WAITED FOR. Nothing is fetched
   // for it (`scriptFetchSymbols`), so a data read beside it never arrives: ⚰️ asked first, that read was "still loading"
   // for good and the pane said "UCT is running this script" instead of the reason.
-  const at = scriptDocumentAt(def, inputs)
-  const whole = scriptHasReads(at) ? scriptReadRefusal(at) : null
-  if (whole) return errorColumns(def, whole.guard, whole.message)
-  const dataSupply = dataColumns(at, list, ctx, computeFor)   // (2026-12-22) a port's setting may name a data read
-  if (dataSupply.refused) return errorColumns(def, dataSupply.refused.guard, dataSupply.refused.message)
-  if (dataSupply.pending) return {}
-  const data = dataSupply.columns
-  // ⭐⭐ (2026-11-30, gap #1) its declared reads: refused or still loading decide the answer before any run
-  // (2026-12-13, rank 4) the member's symbol settings are reads too
-  const reads = readSupply(at, list, ctx, computeFor)
-  if (reads.refused) return errorColumns(def, reads.refused.guard, reads.refused.message)
-  if (reads.pending) return {}
-  const noData = [...(dataSupply.missing || []), ...(reads.missing || [])]
-  const unserved = dataSupply.unserved || {}
+  const supplied = scriptSupplyFor(def, list, inputs, ctx, computeFor)
+  if (supplied.refused) return errorColumns(def, supplied.refused.guard, supplied.refused.message)
+  if (supplied.pending) return {}
+  const { data, reads, noData, unserved } = supplied
   // (whether the newest bar is forming joins the key: a drawing written on it is marked by it, gap #2)
   const forming = ctx && typeof ctx.newestBarIsForming === 'boolean' ? ctx.newestBarIsForming : null
   // ⭐⭐ (2026-12-21) the chart's own symbol, the run's `bar.ticker`. It is part of what a run answers, so it is part of the
@@ -726,7 +749,7 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
     if (blank.length || breadth.length || notes.length) {
       withOtherSymbolReport(entry.columns, { served: breadth, notes, refused: blank.map((t) => (off[t]
         ? { ticker: t, code: off[t], reason: timeframeReadSentence(t, ctx && ctx.tf) }
-        : { ticker: t, code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: missingReadSentence(t) })) })
+        : { ticker: t, code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: missingReadSentence(t, noDataWhyOf(t, ctx)) })) })
     }
     // (2026-12-24) a window longer than these bars, said by the run itself: the chart asks for older ones (`olderBars.js`)
     if (r.meta && r.meta.reach) withScriptReach(entry.columns, r.meta.reach)

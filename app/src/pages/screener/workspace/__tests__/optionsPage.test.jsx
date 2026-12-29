@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 vi.mock('../../../charts/widgets/ChartWidget', async () => {
   const { useWorkspace } = await import('../../../charts/WorkspaceContext')
   const Chart = ({ color }) => { const { groupSyms, setGroupSym } = useWorkspace(); return <button data-testid={`chart-${color}`} data-sym={groupSyms[color] || ''} onClick={() => setGroupSym(color, 'TSLA')} /> }
@@ -24,6 +26,7 @@ import { __resetRevisionStateForTests } from '../../../../hooks/usePreferences'
 import { __resetCountCache } from '../../focus/useLazyCounts'
 import { META, installFetch, net, pin, prefPosts, resetNet } from '../../focus/__tests__/rsHarness'
 import { PLAIN_STARTERS } from '../../focus/__tests__/rsScreensFixture'
+import { line } from '../../focus/__tests__/line'
 import { WORKSPACE_PREF } from '../boardModel'
 import { CONTRACT, CONTRACTS, INTEREST, IV_RANK, RESULTS, VOLUME } from '../widgetTypes'
 import { SCREENER_BOARD_CHUNKS, preloadLazyChunks } from '../../../../testing/lazyChunks'
@@ -95,6 +98,8 @@ const chart = (color = 'A') => screen.getByTestId(`chart-${color}`).dataset.sym
 const press = (g, key) => fireEvent.click(within(g).getAllByRole('row').find(r => r.dataset.key === key))
 const kept = async () => { await waitFor(() => expect(prefPosts(WORKSPACE_PREF).length).toBeGreaterThan(0), { timeout: 3000 }); await settle(600); return prefPosts(WORKSPACE_PREF).at(-1) }
 const asks = path => asked.filter(a => a.startsWith(path))
+const sheet = f => readFileSync(resolve(globalThis.process.cwd(), 'src/pages/screener/workspace', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const rule = (css, name) => css.split('\n').find(l => l.trim().startsWith(`${name} {`)) || ''
 
 describe('contracts', () => {
   test('a list, its chart and the contract: the first row leads, a press and the arrows move all three, and none of it is saved', async () => {
@@ -146,6 +151,28 @@ describe('contracts', () => {
     open(board([W('w-1', CONTRACTS, 0, 0, 12, 20), CHART]))
     const heads = within(await grid('Option contracts')).getAllByRole('columnheader').map(h => h.textContent)
     expect(heads).toEqual(['Contract', 'Days', 'IV↓', 'Ask'])
+  })
+  // What a name takes is measured as it is drawn. Here a letter is 10 wide, and 12 once the page's type is there.
+  test('a name is never cut: its column has what the longest one takes, also once the type has loaded', async () => {
+    let letter = 10, loaded
+    const was = Object.getOwnPropertyDescriptor(document, 'fonts')
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { ready: new Promise(r => { loaded = r }) } })
+    Range.prototype.getBoundingClientRect = function drawn() { return { width: this.toString().length * letter } }
+    try {
+      answers.screen = () => ({ status: 'ok', session: DAY, rows: [option('SNDK', 106.25, 'call'), option('AMD', 90, 'put')], matched: 2, shown: 2, source: 'log' })
+      open(board([W('w-1', CONTRACTS, 0, 0, 12, 20), CHART]))
+      const g = await grid('Option contracts'), first = () => Number(/^minmax\(calc\(([\d.]+)px/.exec(g.style.getPropertyValue('--tcols'))[1])
+      const name = within(g).getAllByRole('rowheader')[0].textContent
+      expect(name).toMatch(/SNDKJan 15 '27 \$106\.25 Call$/)
+      expect(first()).toBe(name.length * 10 + 12)
+      letter = 12
+      await act(async () => { loaded(); await Promise.resolve() })
+      expect(first()).toBe(name.length * 12 + 12)
+      letter = 1 // short names leave the column as it is
+      answers.screen = () => ({ status: 'ok', session: DAY, rows: [option('AMD', 90, 'put')], matched: 1, shown: 1, source: 'log' })
+      fireEvent.click(within(g).getByRole('button', { name: /^Ask/ }))
+      await waitFor(() => expect(first()).toBe(214))
+    } finally { delete Range.prototype.getBoundingClientRect; if (was) Object.defineProperty(document, 'fonts', was); else delete document.fonts }
   })
 })
 
@@ -219,7 +246,7 @@ describe('who leads the chart', () => {
     open(board([W('w-1', IV_RANK, 0, 0, 12, 20), CHART]))
     await grid('IV rank')
     expect(asks('iv-rank')).toEqual(['iv-rank?min_open_interest=25000'])
-    expect(screen.getByText(/Range of 49 closes · Tight quotes only$/)).toBeInTheDocument()
+    expect(screen.getByText(line(/Range of 49 closes · Tight quotes only$/))).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /^At least:/ }))
     fireEvent.click(await screen.findByRole('option', { name: 'Any number' }))
     await waitFor(() => expect(asks('iv-rank').at(-1)).toBe('iv-rank'))
@@ -300,13 +327,13 @@ describe('the other lists', () => {
     answers['unusual-volume'] = () => ({ status: 'ok', session: DAY, ranked: [{ ...TRADED[0], underlying: 'AMD' }], matched: 1, source: 'log' })
     const rows = within(await grid('Open interest change')).getAllByRole('row').slice(1).map(r => r.children[1].textContent)
     expect(rows).toEqual(['+2,000', '+1,000'])
-    expect(screen.getByText('The 4 biggest of 812, without 2 that expired · Dec 23 to Dec 24')).toBeInTheDocument()
+    expect(screen.getByText(line('The 4 biggest of 812, without 2 that expired · Dec 23 to Dec 24'))).toBeInTheDocument()
   })
   test('when every change was in a contract that has expired, it does not say nothing changed', async () => {
     answers['oi-change'] = () => ({ status: 'ok', session: DAY, prior_session: '2026-12-23', matched: 1, rows: [{ symbol: 'SPY', contract: 'SPY-740', expiration: DAY, type: 'put', strike: 740, oi: 9, prior_oi: 1, change: 8, change_pct: 800 }], source: 'log' })
     open(board([W('w-1', INTEREST, 0, 0, 12, 20, 'A', { by: 'contracts' }), CHART]))
     expect(await screen.findByText('The biggest changes were all in contracts that have expired.')).toBeInTheDocument()
-    expect(screen.getByText('Without 1 that expired · Dec 23 to Dec 24')).toBeInTheDocument()
+    expect(screen.getByText(line('Without 1 that expired · Dec 23 to Dec 24'))).toBeInTheDocument()
   })
   // Measured on the page at the normal size: eight digits and the space beside them take 83px, seven take 75px.
   test('no count is cut: a stock\'s own has room for eight digits, one contract\'s for seven', async () => {
@@ -325,6 +352,30 @@ describe('the other lists', () => {
     width = 491
     open(board([W('w-1', VOLUME, 0, 0, 12, 20), CHART]))
     expect(within(await grid('Unusual options volume')).getAllByRole('columnheader').map(h => h.textContent.replace(/[↑↓]/, ''))).toEqual(['Stock', 'Times usual', 'Contracts', 'Calls and puts', 'Average'])
+  })
+  // A window 1280 wide leaves the two lists that stand at the side of their boards 396 and 345.
+  test.each([[VOLUME, 'Unusual options volume', 380], [IV_RANK, 'IV rank', 345]])('at 1280 across, %s is not scrolled sideways', async (type, name, room) => {
+    width = room
+    open(board([W('w-1', type, 0, 0, 12, 20), CHART]))
+    const g = await grid(name)
+    expect(Number(/^calc\((\d+)px/.exec(g.style.getPropertyValue('--tmin'))[1])).toBeLessThanOrEqual(room)
+    expect(within(g).getAllByRole('columnheader')).toHaveLength(4)
+  })
+  test('what a list leaves out is said whole, fact by fact, on as many lines as it takes', async () => {
+    open(board([W('w-1', IV_RANK, 0, 0, 12, 20), CHART]))
+    await grid('IV rank')
+    const foot = screen.getByText('Tight quotes only').parentElement
+    expect([...foot.children].map(f => f.textContent.replace(' · ', ''))).toEqual(['2 stocks', 'Close of Dec 24', 'Range of 49 closes', 'Tight quotes only'])
+    expect(rule(sheet('options/Options.module.css'), '.foot > span')).toMatch(/white-space: normal/)
+    expect(rule(sheet('options/Options.module.css'), '.cardHead p')).not.toMatch(/nowrap/)
+  })
+  test('its headings have no menu, and the room kept for one where nothing hovers is only on headings that do', async () => {
+    open(board([W('w-1', VOLUME, 0, 0, 12, 20), CHART]))
+    for (const h of within(await grid('Unusual options volume')).getAllByRole('columnheader')) expect(h.querySelector('[aria-haspopup]')).toBeNull()
+    const [, touch] = /@media \(hover: none\) \{([\s\S]*?)\n\}/.exec(sheet('Table.module.css'))
+    const room = touch.split('\n').filter(l => /\.name \{/.test(l))
+    expect(room).toHaveLength(2)
+    for (const l of room) expect(l).toMatch(/\.cell(\[data-text\])?:where\(:has\(\.more\)\) \.name \{ padding/)
   })
   test('a day still being worked out says so, and asks again by itself', async () => {
     let n = 0
@@ -360,9 +411,11 @@ describe('one contract', () => {
     await waitFor(() => expect(document.querySelector('dl').textContent).toContain('Rank 91 of 100'))
     expect(facts).toMatchObject({ Costs: '$2002.00 a share, at the ask', 'Breaks even at': '$112.00NVDA up 12.0%', Delta: '0.30$30 per $1 move', Spread: '5.1%1.90 bid, 2.00 ask', 'Open interest': '1,500' })
     // The stock's price is the last trade when the log was recorded, which can differ from the close the chart shows.
-    const foot = screen.getByText('The most held near the price · After the close of Dec 24, not live')
-    expect(foot.title).toContain('Recorded around 4:30 p.m. Eastern')
-    expect(screen.getByText(/stock at \$100\.00/).title).toContain('Recorded around 4:30 p.m. Eastern')
+    const foot = screen.getByText(line('The most held near the price · After the close of Dec 24, not live'))
+    expect(foot.closest('[title]').title).toContain('Recorded around 4:30 p.m. Eastern')
+    expect(screen.getByText(/stock at \$100\.00/).closest('[title]').title).toContain('Recorded around 4:30 p.m. Eastern')
+    // Each fact in a box of its own: where they need two lines, the line breaks between two of them.
+    expect([...screen.getByText(/stock at \$100\.00/).parentElement.children].map(f => f.textContent.replace(' · ', ''))).toEqual(['22 days left', 'stock at $100.00', '5.0% out of the money'])
     expect(screen.getByRole('img', { name: /^At expiry one contract loses at most \$200, breaks even with NVDA at \$112\.00, and makes more the higher it goes/ })).toBeInTheDocument()
   })
   test('one pressed in an open interest list, which has no quote, is looked up', async () => {

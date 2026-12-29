@@ -2,10 +2,12 @@
 
 The chart places a company's earnings reads (``EV-FRD-D0`` days since a report, ``EV-FRG-D0`` the gap after it,
 ``EV-FNE-D0`` days to the next one ...), its analyst, news, dark pool and options level reads from ONE financial document
-the server sends it. The alert lane does not read those fields (``ast_data_supply.SERVER_FINANCIAL_STORES``), so a script
-that declares one was never run on the member's own bars before it was shown (22 of 29 skipped checks in the rig logs of
-2026-12-12 were earnings reads). This module answers them from the same document, placed by the same rules, for that check
-only: alerts, scans and backtests keep theirs.
+the server sends it. The alert lane did not read those fields until 2026-12-27, so a script that declares one was never
+run on the member's own bars before it was shown (22 of 29 skipped checks in the rig logs of 2026-12-12 were earnings
+reads). This module answers them from the same document, placed by the same rules, for that check only. The alert lane
+reads them now (``ast_data_supply.financial_series``); this check keeps its own answer for them
+(``ast_data_supply.DOOR_CHECK_LANE_STORES`` names the stores it reads through that lane), because what it does with a
+figure the document says it has none of (``HeldNone``) is this check's own rule, and a held copy is all it ever waits for.
 
 Read-only and without a wait: the held copy or nothing. A read it cannot answer raises ``NotSupplied`` and the check is
 skipped by name, as before. The rules are ports of ``pineFinancial.js`` (``deriveReportField``, ``deriveDaysSince``);
@@ -84,7 +86,7 @@ def read_of(ticker: Any) -> Optional[Dict[str, Any]]:
     r = ads.read_of(t)
     if not r or r.get("family") != "financial" or not (t.endswith("-D0") or t.endswith("-D1")):
         return None
-    if ads.financial_read_of(t) is not None:
+    if ads.door_check_reads_through_lane(t):
         return None
     spec = (cat.families(None)["financial"].get("fields") or {}).get(r.get("field"))
     if not isinstance(spec, Mapping):

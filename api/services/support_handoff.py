@@ -265,16 +265,20 @@ def _is_greeting(line: str) -> bool:
 
 
 def fixed_line(first_message, public_no) -> str:
-    """The reply the owner sends with one tap when a fix is live: the member's own first words, said back.
-    "Fixed: the 30 minute chart shows yesterday's bars. Tell us if it is still wrong." Words that say nothing
-    about the report (fewer than FIXED_TITLE_MIN characters, or only a greeting) are not said back: the line
-    names the report by its number. Built here and never in the browser. Pure."""
+    """The reply the owner sends with one tap when a fix is live: the news first, then the member's own first
+    words said back, so they know which report it is.
+    "This is fixed now: the 30 minute chart shows yesterday's bars. Tell us if you still see it." Words that say
+    nothing about the report (fewer than FIXED_TITLE_MIN characters, or only a greeting) are not said back: the
+    line names the report by its number. Built here and never in the browser. Pure.
+
+    It read "Fixed: <their words>. Tell us if it is still wrong." until 2026-12-28. That led with the complaint,
+    so at a glance the reply looked like the problem again (the final walk, owner's go-ahead)."""
     words = own_words(first_message)
     if len(words) < FIXED_TITLE_MIN or _is_greeting(words):
         number = _number(public_no)
-        return f"Fixed: {f'report {number}' if number else 'your report'}. Tell us if it is still wrong."
+        return f"{f'Report {number}' if number else 'Your report'} is fixed now. Tell us if you still see the problem."
     # Words that were cut end with the ellipsis: a full stop after it would read as four dots.
-    return f"Fixed: {words}{'' if words.endswith(_ELLIPSIS) else '.'} Tell us if it is still wrong."
+    return f"This is fixed now: {words}{'' if words.endswith(_ELLIPSIS) else '.'} Tell us if you still see it."
 
 
 # ─── masking ────────────────────────────────────────────────────────────────

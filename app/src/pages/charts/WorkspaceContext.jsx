@@ -93,6 +93,10 @@ const FALLBACK = {
   // `uct:compare-open` event (the desktop Charts workspace alone), so a chart's
   // readout may offer "Open the rotation map". Off everywhere else.
   canOpenCompare: false,
+  // (2026-12-28) "Show on my board": `showIndicatorOnBoard(key)` puts one indicator column key into a My Indicators
+  // widget on the board (adding the widget when there is none with room) and answers what happened
+  // (`indicatorsWidgetModel.PIN_*`). null off the desktop board ⇒ no such step is offered.
+  showIndicatorOnBoard: null,
 }
 
 const NO_SUBSCRIPTION = () => () => {}

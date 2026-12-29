@@ -11,7 +11,8 @@ attachment under the report's first message, and the report's context row points
 (`report_context.attachment_id`, with `flags` saying what kind of picture it is):
   * `picture_mode`: the off switch the report panel asks about (SUPPORT_PICTURE_MODE);
   * `report_picture` / `set_report_picture`: the pointer, set once (a second upload gets the first back);
-  * `sweep_expired`: a report's picture is deleted 180 days after its conversation closed.
+  * `sweep_expired`: a report's picture is deleted 180 days after its conversation closed, and so is a picture
+    the team attached under a reply in that conversation (2026-12-28).
 """
 
 from __future__ import annotations
@@ -377,13 +378,17 @@ def _expired_flags(flags: str) -> str:
 
 def sweep_expired(now: datetime | None = None, days: int = PICTURE_RETAIN_DAYS, limit: int = 500) -> dict:
     """Delete the pictures of reports whose conversation has been closed for `days` days: the file, the row,
-    and the report's pointer (its flags then read "expired"). Returns {"ok", "deleted", "failed"}; never raises.
+    and the report's pointer (its flags then read "expired"). By the same clock, the pictures the TEAM attached
+    under its replies in such a conversation. Returns {"ok", "deleted", "failed"}; never raises.
 
     * CLOSED FOR 180 DAYS is: status 'resolved' and updated_at older than that. Closing stamps updated_at and
       a member's reply reopens the conversation, so nothing is deleted early; a reply of ours after closing
       only keeps it longer.
-    * ⛔ REPORT PICTURES ONLY (ruling R3-1): an attachment a report's context points at. A screenshot a member
-      attached through the Support form is never swept, however old its conversation.
+    * ⛔ TWO KINDS AND NO OTHER. A report's picture (ruling R3-1): an attachment a report's context points at.
+      And the team's picture under a reply (owner's go-ahead 2026-12-28): an attachment whose uploader is not
+      the member the conversation belongs to. It can show the member's account as we saw it, so it is kept no
+      longer than their report's picture. A screenshot the MEMBER attached, through the Support form or under
+      a reply of theirs, is never swept, however old its conversation: it goes with their account.
     * The file goes first. One that is already missing is fine. One that will not go (any other OSError)
       counts as failed and KEEPS its row, so the next day tries again: a row is never deleted while its
       bytes may still be on the volume.
@@ -399,7 +404,8 @@ def sweep_expired(now: datetime | None = None, days: int = PICTURE_RETAIN_DAYS, 
                 "SELECT a.id, a.filename, a.ticket_id FROM ticket_attachments a "
                 "JOIN support_tickets t ON t.id = a.ticket_id "
                 "WHERE t.status = 'resolved' AND t.updated_at < ? "
-                "AND a.id IN (SELECT attachment_id FROM report_context WHERE attachment_id IS NOT NULL) "
+                "AND (a.id IN (SELECT attachment_id FROM report_context WHERE attachment_id IS NOT NULL) "
+                "     OR (a.user_id IS NOT NULL AND t.user_id IS NOT NULL AND a.user_id != t.user_id)) "
                 "ORDER BY a.created_at, a.rowid LIMIT ?",
                 (cutoff, int(limit))).fetchall()
             for row in rows:
@@ -408,7 +414,8 @@ def sweep_expired(now: datetime | None = None, days: int = PICTURE_RETAIN_DAYS, 
                     continue
                 said = conn.execute("SELECT flags FROM report_context WHERE attachment_id = ?", (row["id"],)).fetchone()
                 conn.execute("DELETE FROM ticket_attachments WHERE id = ?", (row["id"],))
-                _forget_report_picture(conn, row["id"], _expired_flags(said["flags"] if said else ""))
+                if said is not None:        # a report's picture: its pointer goes. The team's has no pointer.
+                    _forget_report_picture(conn, row["id"], _expired_flags(said["flags"]))
                 conn.commit()
                 deleted += 1
             finished = True

@@ -28,6 +28,7 @@ import usePreferences, { parsePref } from '../../../hooks/usePreferences'
 import { useFlagged } from '../../../hooks/useFlagged'
 import { prefetchBars } from '../../../utils/barsWarm'
 import { chartsLinkPath } from '../../../lib/chartDeepLink'
+import Down from './Down'
 import Menu, { MenuItem, MenuHeading } from './Menu'
 import { coverageHasDrop } from './DataReceipt'
 import NewTodayLine from './NewTodayLine'
@@ -41,7 +42,8 @@ import { livePriceOf } from './livePrice'
 import { PAGE_HOME, POOL_KEYS, normalSpec, readNamed, rememberNamed } from './screenHome'
 import useFocusSelection from './useFocusSelection'
 import useWatchlistTarget from './useWatchlistTarget'
-import { whyItsHere, whyColumns } from './whyItsHere'
+import { namingOf, whyItsHere, whyColumns } from './whyItsHere'
+import { bareName } from './bareDef'
 import { rowFact, factColumns } from './rowFact'
 import { cleanColumns, columnsForScreen } from './tableColumns'
 import { describeEmptying } from './emptyUndo'
@@ -644,7 +646,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const exportCsv = async () => {
     if (serverExport) { await serverExportAs('csv'); return }
     try {
-      const labels = Object.fromEntries(outColumns.map(c => [c, COLUMN_DEFS[c]?.label || c]))
+      const labels = Object.fromEntries(outColumns.map(c => [c, COLUMN_DEFS[c]?.label || bareName(c)]))
       const out = await exportScreen({ spec: exportBody, columns: outColumns, labels, snapshotDate: listed?.snapshot_date })
       say(`Exported ${fmtN(out.rows)} rows${out.truncated ? ' (capped at 5,000)' : ''}`)
     } catch { say('Export failed. Nothing was downloaded.') }
@@ -723,9 +725,10 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // RS screens: facts about the selected row the screen did not test (its Setup words, the age of
   // its RS high, how far it is below its own high, its place), as notes after the filter checks.
   const rsFacts = useMemo(() => (rsRow && selected ? rowFacts(selected, rsRow) : null), [rsRow, selected])
-  const why = useMemo(() => whyItsHere({ filters: shown.filters, logic: shown.logic, rank: shown.rank, metaFilters: meta?.filters,
-    row: selected || {}, live: selected ? livePriceOf(selected, Number.isFinite(selPx) ? { price: selPx, change_pct: selChg } : null) : null, snapshotDate, facts: rsFacts }),
-  [shown.filters, shown.logic, shown.rank, meta, selected, selPx, selChg, snapshotDate, rsFacts])
+  const naming = !meta && !metaError
+  const why = useMemo(() => (naming ? namingOf(countFilters(shown.filters) + (shown.logic ? 1 : 0)) : whyItsHere({ filters: shown.filters, logic: shown.logic, rank: shown.rank, metaFilters: meta?.filters,
+    row: selected || {}, live: selected ? livePriceOf(selected, Number.isFinite(selPx) ? { price: selPx, change_pct: selChg } : null) : null, snapshotDate, facts: rsFacts })),
+  [naming, shown.filters, shown.logic, shown.rank, meta, selected, selPx, selChg, snapshotDate, rsFacts])
   // S3: the screen menu counts each screen in the member's universe/list.
   const poolKey = JSON.stringify(poolOf(s.baseSpec))
   const pool = useMemo(() => JSON.parse(poolKey), [poolKey])
@@ -735,7 +738,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // structure being edited in the drawer does not relabel rows that answer the previous screen.
   const structures = useMemo(() => ({ matched: activeStructures(shown.filters, meta?.filters), labels: structureLabels(meta?.filters), descs: structureDescs(meta?.filters), fact: rowFact(shown.filters, meta?.filters) }),
     [shown.filters, meta])
-  const colLabel = k => plainColumnLabel(k) || (meta?.filters || []).find(f => f.key === k || f.column === k)?.label || COLUMN_DEFS[k]?.label || k
+  const colLabel = k => plainColumnLabel(k) || (meta?.filters || []).find(f => f.key === k || f.column === k)?.label || bareName(k)
   const sortArrow = s.sort?.dir === 'asc' ? '↑' : '↓'
   // A ranked screen is "Your ranking" and a sorted one names its column, unless the open starter
   // names its own order and the working spec still carries it (unit U7: UCT RS Leaders reads
@@ -748,8 +751,8 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // shows in the trigger and "Reverse order" still flips it.
   const sortKeys = sortableColumns({ meta, columns: s.visibleColumns || result?.view_columns || [], sortKey, defaultKey: DEFAULT_SORT.key })
   const sortMenu = (
-    <Menu label={`Sort: ${sortLabel}`} trigger={<>Sort: <span className={styles.listHeadValue}>{sortLabel}</span></>}
-      triggerClassName={styles.linkBtn} width={240} testId="focus-sort-menu">
+    <Menu label={`Sort: ${sortLabel}`} trigger={<>Sort <span className={styles.listHeadValue}>{sortLabel}</span><Down /></>}
+      triggerClassName={`${styles.linkBtn} ${styles.choice}`} width={240} testId="focus-sort-menu">
       <MenuHeading>Sort by</MenuHeading>
       {sortKeys.map(k => (
         <MenuItem key={k} hint={!s.rank && k === sortKey ? sortArrow : undefined}
@@ -827,6 +830,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     : null), [rsRow, reasonFilters, metaFiltersAll, rsSteady])
   const newLine = <NewTodayLine nt={nt} newOnly={newOnlyOn} onToggleNewOnly={() => setNewOnly(v => !v)} reasonsFor={reasonsFor} />
   const newLineShows = nt?.state === 'ok' || nt?.state === 'live_screen'
+  const newLineSays = nt?.state === 'ok' ? `${nt.entered?.length || 0} new · ${nt.exited?.length || 0} dropped` : '' // how long it is
   const newWaits = nt?.state === 'live_screen'
   // Shown until dismissed, and only once the preferences have answered, so it never flashes at a
   // member who dismissed it (a refused read says nothing either way, so it stays hidden).
@@ -883,7 +887,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     resetControls, chooseScreen, markTouched, myScans, applyScanFilter, undoLast, serverExport, serverExportAs,
     exportCsv, everyTicker, doors, saveAsScreen, saveChanges, rename, frozenList, standingAlert, toNotebook, hasResult, filterCount,
     selected, pool, lists, structures, sortLabel, sortMenu, density, setDensity, showCompany, setShowCompany, rsWaiting,
-    drops, listShowing, rsHeadOn, rsAsOf, rsShare, newLine, newLineShows, newWaits, rsNoteOn, marketLine, rsMarket, rsMarketOn,
+    drops, listShowing, rsHeadOn, rsAsOf, rsShare, newLine, newLineShows, newLineSays, newWaits, rsNoteOn, marketLine, rsMarket, rsMarketOn,
     tableKeys, tableOwn, hideMarketLine, alertToggle, rsAlert, rsEmpty, rsEmptyActions, onOpen, paneProps,
   }
 }

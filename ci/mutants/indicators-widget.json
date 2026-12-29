@@ -1,0 +1,177 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-28: \"My Indicators\", the board widget: a member's saved indicators (and UCT's) as a panel of their newest values for the board's symbol (pages/charts/widgets/IndicatorsWidget.jsx, indicatorsWidgetModel.js, its registry rows). Each rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "IW-1",
+      "mutant": "the widget keeps anything as an output, not only indicator column keys",
+      "file": "app/src/pages/charts/widgets/indicatorsWidgetModel.js",
+      "from": "    if (typeof k === 'string' && isIndicatorColumnKey(k) && !out.includes(k)) out.push(k)",
+      "to": "    if (typeof k === 'string' && !out.includes(k)) out.push(k)",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorsWidgetModel.test.js --maxWorkers=2",
+      "expectRed": "well-formed indicator column keys"
+    },
+    {
+      "id": "IW-2",
+      "mutant": "the widget keeps more outputs than the server computes in one request",
+      "file": "app/src/pages/charts/widgets/indicatorsWidgetModel.js",
+      "from": "    if (out.length >= MAX_INDICATOR_ROWS) break\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorsWidgetModel.test.js --maxWorkers=2",
+      "expectRed": "never more than the server computes"
+    },
+    {
+      "id": "IW-3",
+      "mutant": "the widget's cap drifts from the server's",
+      "file": "app/src/pages/charts/widgets/indicatorsWidgetModel.js",
+      "from": "export const MAX_INDICATOR_ROWS = 8",
+      "to": "export const MAX_INDICATOR_ROWS = 9",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorsWidgetModel.test.js --maxWorkers=2",
+      "expectRed": "never more than the server computes"
+    },
+    {
+      "id": "IW-4",
+      "mutant": "adding nothing still makes a new object, so the layout is written for no change",
+      "file": "app/src/pages/charts/widgets/indicatorsWidgetModel.js",
+      "from": "  if (!isIndicatorColumnKey(key) || keys.includes(key) || keys.length >= MAX_INDICATOR_ROWS) return opts",
+      "to": "  if (!isIndicatorColumnKey(key) || keys.includes(key) || keys.length >= MAX_INDICATOR_ROWS) return { ...(opts || {}), keys }",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorsWidgetModel.test.js --maxWorkers=2",
+      "expectRed": "nothing to add is the SAME object"
+    },
+    {
+      "id": "IW-5",
+      "mutant": "a refusal's sentence is dropped: the row shows a word and no reason",
+      "file": "app/src/pages/charts/widgets/indicatorsWidgetModel.js",
+      "from": "      why: state === 'refused' ? v.title : state === 'none' ? 'The server sent no answer for this one.' : '',",
+      "to": "      why: state === 'none' ? 'The server sent no answer for this one.' : '',",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorsWidgetModel.test.js --maxWorkers=2",
+      "expectRed": "a refusal by name"
+    },
+    {
+      "id": "IW-6",
+      "mutant": "a widget with no symbol reads as if the server had been asked and said nothing",
+      "file": "app/src/pages/charts/widgets/indicatorsWidgetModel.js",
+      "from": "    if (!sym) return { key, name, output, state: 'none', text: '-', why: '', on: '' }\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorsWidgetModel.test.js --maxWorkers=2",
+      "expectRed": "never a number it does not have"
+    },
+    {
+      "id": "IW-7",
+      "mutant": "the picker offers outputs the widget already shows",
+      "file": "app/src/pages/charts/widgets/indicatorsWidgetModel.js",
+      "from": "    if (!c || !isIndicatorColumnKey(c.key) || kept.has(c.key)) continue",
+      "to": "    if (!c || !isIndicatorColumnKey(c.key)) continue",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorsWidgetModel.test.js --maxWorkers=2",
+      "expectRed": "never what is already in the widget"
+    },
+    {
+      "id": "IW-8",
+      "mutant": "with no symbol the widget asks about a symbol nobody chose",
+      "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
+      "from": "  const columns = useIndicatorColumns(keys, sym ? [sym] : [])",
+      "to": "  const columns = useIndicatorColumns(keys, [sym || 'SPY'])",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.test.jsx --maxWorkers=2",
+      "expectRed": "with no symbol nothing is asked"
+    },
+    {
+      "id": "IW-9",
+      "mutant": "the reason for a refused value is not drawn on the row",
+      "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
+      "from": "              {r.why && <span className={styles.why} data-testid=\"indicators-widget-why\">{r.why}</span>}",
+      "to": "              {false && <span className={styles.why} data-testid=\"indicators-widget-why\">{r.why}</span>}",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.test.jsx --maxWorkers=2",
+      "expectRed": "says WHY on the row itself"
+    },
+    {
+      "id": "IW-10",
+      "mutant": "the layout is written when nothing was added",
+      "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
+      "from": "  const add = (key) => { const next = withKey(opts, key); if (canWrite && next !== opts) onOptsChange(next) }",
+      "to": "  const add = (key) => { const next = withKey(opts, key); if (canWrite) onOptsChange(next) }",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.test.jsx --maxWorkers=2",
+      "expectRed": "a full widget says so"
+    },
+    {
+      "id": "IW-11",
+      "mutant": "the symbol box hands the board a lower-case symbol",
+      "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
+      "from": "onSymbolChange={(s) => s && setGroupSym?.(color, String(s).toUpperCase())}",
+      "to": "onSymbolChange={(s) => s && setGroupSym?.(color, String(s))}",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.test.jsx --maxWorkers=2",
+      "expectRed": "its own symbol box"
+    },
+    {
+      "id": "IW-12",
+      "mutant": "the catalog is fetched for a signed-out visitor",
+      "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
+      "from": "  const catalog = useIndicatorColumnCatalog(!!user)",
+      "to": "  const catalog = useIndicatorColumnCatalog(true)",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.test.jsx --maxWorkers=2",
+      "expectRed": "only with a signed-in member"
+    },
+    {
+      "id": "IW-13",
+      "mutant": "the widget enters UCT Agent's widget.add list (its 1000-character contract) by being offered to members",
+      "file": "app/src/widgets/registry.js",
+      "from": "export const PICKER_ONLY_WIDGETS = Object.freeze(['tradeExchangeNews', 'researchLibrary', 'indicators'])",
+      "to": "export const PICKER_ONLY_WIDGETS = Object.freeze(['tradeExchangeNews', 'researchLibrary'])",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/tradeExchangeNews.registry.test.js --maxWorkers=2",
+      "expectRed": "leaves UCT Agent's widget list"
+    },
+    {
+      "id": "IW-14",
+      "mutant": "the widget is registered and offered but bound to no component (a blank panel)",
+      "file": "app/src/pages/charts/WidgetHost.jsx",
+      "from": "  indicators: { component: IndicatorsWidget, props: standardProps },\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/widgets/registry.test.js --maxWorkers=2",
+      "expectRed": "has a component binding in WidgetHost"
+    },
+    {
+      "id": "IW-15",
+      "mutant": "the widget falls out of the grouped Add widget menu",
+      "file": "app/src/widgets/registry.js",
+      "from": "items: ['chart', 'indicators'] },",
+      "to": "items: ['chart'] },",
+      "rail": "cd app && npx vitest run src/widgets/registry.test.js --maxWorkers=2",
+      "expectRed": "category"
+    },
+    {
+      "id": "IW-16",
+      "mutant": "a saved or changed indicator re-reads the catalog but keeps the old version's values",
+      "file": "app/src/hooks/useIndicatorColumns.js",
+      "from": "    mutate((key) => Array.isArray(key) && key[0] === INDICATOR_COLUMNS_URL)\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/hooks/useIndicatorColumns.follow.test.jsx --maxWorkers=2",
+      "expectRed": "reads the catalog AND the cells again"
+    },
+    {
+      "id": "IW-17",
+      "mutant": "a saved or changed indicator re-reads the values but the picker keeps its stale list",
+      "file": "app/src/hooks/useIndicatorColumns.js",
+      "from": "    mutate(INDICATOR_CATALOG_URL)\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/hooks/useIndicatorColumns.follow.test.jsx --maxWorkers=2",
+      "expectRed": "reads the catalog AND the cells again"
+    },
+    {
+      "id": "IW-18",
+      "mutant": "a new version of a saved indicator is not a change (the digest ignores the version)",
+      "file": "app/src/hooks/useIndicatorColumns.js",
+      "from": "    .map((r) => `${r.def_id}:${r.version ?? ''}`)",
+      "to": "    .map((r) => `${r.def_id}:`)",
+      "rail": "cd app && npx vitest run src/hooks/useIndicatorColumns.follow.test.jsx --maxWorkers=2",
+      "expectRed": "changes on a new indicator, a new version"
+    },
+    {
+      "id": "IW-19",
+      "mutant": "the widget never hands its saved list on, so it follows nothing",
+      "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
+      "from": "  const signature = definitionsSignature(useUserDefinitions().rows)",
+      "to": "  const signature = definitionsSignature([])",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.test.jsx --maxWorkers=2",
+      "expectRed": "is handed on"
+    }
+  ]
+}

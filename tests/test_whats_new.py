@@ -818,6 +818,30 @@ def test_the_door_drafts_into_this_week_or_the_next(news):
     assert "Alerts arrive once" not in shown and "Sorting is kept" not in shown and "R-1042" not in shown
 
 
+def test_a_line_with_no_week_goes_past_every_published_week_and_is_never_stuck(news):
+    """The dead end of 2026-12-28: this week AND next week published (he published next week early), and a line
+    with no week was refused until Monday. It goes to the first week that is not published."""
+    weeks = [THIS, NEXT, "2027-01-04", "2027-01-11", "2027-01-18"]
+    news.who.as_("admin")
+    for at, week in enumerate(weeks[:2]):
+        assert news.client.post(f"{ADMIN}/entries", json={"week": week, "grp": "new", "line": f"Owner line {at}"}).status_code == 200
+        svc.publish(week, False, _stamp(week))
+    moved = news.draft(grp="fixed", line="Alerts arrive once").json()
+    assert (moved["week"], moved["created"], moved["moved"]) == (weeks[2], True, True)
+    assert _week_row(weeks[2])["status"] == "draft" and news.posts == []
+    # the owner's editor lists that week, so he can read the line and publish it
+    assert weeks[2] in [w["week"] for w in svc.admin_view()["weeks"]]
+    # a week it NAMES is still held to one ahead
+    assert _said(news.draft(grp="fixed", line="Sorting is kept", week=weeks[2])) == (400, {"detail": "Bad week"})
+    # and it does not walk without end: four weeks ahead all published is the one refusal left
+    for week in weeks[2:]:
+        if _week_row(week) is None:
+            news.who.as_("admin")
+            assert news.client.post(f"{ADMIN}/entries", json={"week": week, "grp": "new", "line": "Owner line"}).status_code == 200
+        svc.publish(week, False, _stamp(week))
+    assert _said(news.draft(grp="fixed", line="One more")) == (409, {"detail": "That week is published"})
+
+
 def test_the_door_refuses_a_published_week(news):
     _add(news)
     _publish(news)

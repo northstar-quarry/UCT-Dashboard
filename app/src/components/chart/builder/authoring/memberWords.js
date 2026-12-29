@@ -23,6 +23,7 @@ import { scriptOfDefinition } from './workingScript'
 import { modelOf, fidelityPlan, AuthoringError } from './model'
 import { ackRequiredText } from './repaintWarning'
 import { FAILURE_WORDS, HELPER } from './failureWords'
+import { emptyWhyInSentence } from '../../engine/emptyWhy.js'
 
 const GENERIC = 'The UCT Agent proposed a change that does not fit this indicator, so nothing was applied. Try saying it another way.'
 
@@ -206,6 +207,9 @@ export function chartRefusalWords(guard, text = '') {
   const m = /`([A-Za-z0-9.:_-]{1,24})`/.exec(String(text || ''))
   const sym = m ? m[1].split(':').pop().toUpperCase() : null
   if (g === 'other-symbol:no-bars') {
+    // (2026-12-28) a UCT data series with no rows, when the server said why: its reason, never "prices" it never was
+    const why = emptyWhyInSentence(text)
+    if (why) return `${why}.`
     return sym ? `${sym}'s prices are not available on this timeframe.` : 'a symbol it reads has no prices on this timeframe.'
   }
   return sym ? `${sym} cannot be read from this chart.` : 'a symbol it reads cannot be read from this chart.'

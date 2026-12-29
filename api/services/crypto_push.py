@@ -29,6 +29,8 @@ logger = logging.getLogger(__name__)
 
 #: How often the newest prices are looked at while a page listens.
 PUMP_S = 0.1
+#: ...and while live coins are asked for too often in all (`crypto_live.busy`): the pace pages are told to ask at then.
+PUMP_BUSY_S = 2.0
 #: How often the coins listened to are marked viewed (`crypto_fmp_live.VIEW_IDLE_S` is 30 s, `crypto_mirror.WANT_S` 10 s).
 VIEW_EVERY_S = 4.0
 #: Coins one page may listen to, and pages one process listens for. A page refused keeps its own clock.
@@ -148,6 +150,11 @@ def _turn(view: bool) -> int:
     return woken
 
 
+def _wait_s() -> float:
+    from api.services import crypto_live
+    return PUMP_BUSY_S if crypto_live.busy() else PUMP_S
+
+
 def _pump() -> None:
     viewed = 0.0
     while True:
@@ -164,7 +171,7 @@ def _pump() -> None:
             _turn(view)
         except Exception as e:                    # noqa: BLE001 - the thread never dies of one turn
             logger.warning("[crypto_push] turn raised %s", type(e).__name__)
-        time.sleep(PUMP_S)
+        time.sleep(_wait_s())
 
 
 def status() -> dict:

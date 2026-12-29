@@ -1,5 +1,6 @@
 import { chipLabel } from './chipLabel'
 import ScanFilterChip from './ScanFilterChip'
+import { bareDef, bareName } from './focus/bareDef'
 import styles from './ScannerPro.module.css'
 
 // Removable chips for every active filter + a Clear all. Returns null when empty.
@@ -28,11 +29,11 @@ export default function FilterChips({ meta, activeFilters, onRemove, onClear, sc
             }} />
         ) : (
           <span key={key} className={styles.chip}>
-            {/* Unknown keys (e.g. a stale saved screen) fall back to the raw key so
-                the chip is never blank and stays removable. */}
-            {chipLabel(byKey[key] || { label: key, presets: [] }, spec)}
+            {/* A key the registry does not list (e.g. a stale saved screen) is named by the page itself,
+                so the chip is never blank and stays removable. */}
+            {chipLabel(byKey[key] || bareDef(key), spec)}
             <button type="button" className={styles.chipX}
-              aria-label={`Remove ${byKey[key]?.label || key} filter`}
+              aria-label={`Remove ${byKey[key]?.label || bareName(key)} filter`}
               onClick={() => onRemove(key)}>×</button>
           </span>
         )

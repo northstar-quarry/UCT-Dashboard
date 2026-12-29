@@ -39,6 +39,26 @@ class TestCompute:
         assert all(r["thin"] for r in out["months"])     # 1 year < MIN_YEARS
         assert len(out["months"]) == 12
 
+    def test_a_lone_close_on_another_price_scale_is_not_counted(self):
+        # AAPL live 2026-12-28: 2007-01-31 held at its price from before two later splits
+        rows = [("2006-12-29", 3.0303), ("2007-01-30", 3.0554), ("2007-01-31", 85.73), ("2007-02-01", 3.0264),
+                ("2007-02-28", 3.0218), ("2007-03-30", 3.3182)]
+        by = {m["label"]: m for m in svc.compute(_bars(rows))["months"]}
+        assert by["Jan"]["avg_pct"] == round((3.0554 / 3.0303 - 1) * 100, 2)
+        assert by["Feb"]["avg_pct"] == round((3.0218 / 3.0554 - 1) * 100, 2)
+        # bad days that alternate with good ones (RTX, 2007-08): only the bad ones go
+        alt = [((2007, 8, 10), 9.76), ((2007, 8, 13), 46.58), ((2007, 8, 14), 9.8), ((2007, 8, 15), 46.46),
+               ((2007, 8, 16), 9.75), ((2007, 8, 17), 9.9)]
+        assert [c for _d, c in svc.without_bad_days(alt)] == [9.76, 9.8, 9.75, 9.9]
+
+    def test_a_real_squeeze_a_kept_jump_and_month_apart_closes_all_stay(self):
+        for rows in ([((2021, 1, 26), 36.995), ((2021, 1, 27), 86.8775), ((2021, 1, 28), 48.4)],     # GME
+                     [((2021, 1, 26), 49.6), ((2021, 1, 27), 199.0), ((2021, 1, 28), 86.3)],         # AMC
+                     [((2024, 5, 1), 2.0), ((2024, 5, 2), 11.0), ((2024, 5, 3), 10.5)],
+                     [((2024, 4, 30), 2.0), ((2024, 5, 31), 11.0), ((2024, 6, 28), 2.1)],
+                     [((2024, 5, 1), 2.0), ((2024, 5, 2), 11.0)], [((2024, 5, 1), 2.0)], []):
+            assert svc.without_bad_days(rows) == rows
+
     def test_a_gap_in_the_record_is_not_a_monthly_return(self):
         pairs = [("2020-01-28", 100), ("2020-03-28", 150), ("2020-04-28", 150), ("2020-05-28", 150)]
         out = svc.compute(_bars(pairs))

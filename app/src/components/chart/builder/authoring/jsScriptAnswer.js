@@ -14,6 +14,7 @@ import { DATE_INPUT_PATTERN } from '../../engine/defSchema.js'
 import { chipName } from '../../engine/labelText.js'
 import { loadSandbox, runScript, ScriptLaneError } from '../../engine/jsLane/jsSandbox.js'
 import { scriptReadRefusal } from '../../engine/jsLane/scriptReads.js'
+import { UNKNOWN_DATA_GUARD, unknownDataReads, unknownDataSentence } from '../../engine/scriptDataNames.js'
 import { DEEPVUE_READS, DEEPVUE_SYMBOL_PATTERN, DEEPVUE_SYMBOL_MAX, DEEPVUE_SYMBOL_HINT, uctReadOf } from '../../engine/jsLane/deepvueReads.js'
 import { plotsFromScriptMeta } from '../../engine/jsLane/scriptDrawings.js'
 import { homePartOf, panePartsOf, partDefinition } from '../../engine/paneParts.js'
@@ -197,6 +198,10 @@ export async function checkJs(source, chart, { maxBars = CHECK_BARS, panes = tru
     // hold, a timeframe it does not read) is the program's error here, by name, so the repair round can fix it
     const why = scriptReadRefusal({ compute: { kind: 'script', symbols: r.meta.symbols, timeframes: r.meta.timeframes } })
     if (why) return { ok: false, error: `${why.guard}: ${why.message}` }
+    // ⭐ (2026-12-28) a name in `data: [ ]` the vocabulary does not hold: refused here by name, with the nearest names it
+    // does hold. The chart drops such a name (`scriptDataReadsOf`), so the program would draw nothing and say nothing.
+    const unknown = unknownDataReads(r.meta.data)
+    if (unknown.length) return { ok: false, error: `${UNKNOWN_DATA_GUARD}: ${unknownDataSentence(unknown)}` }
     // ⭐⭐ (2026-12-12, plan V1) a program drawing in more than one pane draws something in every pane it names, or the
     // member's chart gets an empty rectangle (`engine/paneParts.js`)
     const empty = panes ? emptyPaneOf(r.meta, r.drawings) : null

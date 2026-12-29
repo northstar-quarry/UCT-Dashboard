@@ -548,6 +548,13 @@ UNSUPPLIED_LOWER_TF = "lower-tf:unsupplied"
 #: ⭐ (2026-12-12) a daily read (`tf` of D) is supplied now (`alert_daily_supply`); the one place it has no meaning is an
 #: alert on daily or longer bars, where each bar already is a day
 DAILY_READ_ON_DAYS = "daily-read:on-days"
+#: ⭐⭐ (2026-12-28) why a plot has no value on ANY bar it was handed, where the engine can say (``blank_why``): its history
+#: is shorter than it reads; it reads a timeframe BELOW these bars (shorter bars cannot be made out of longer ones).
+BLANK_SHORT_HISTORY = "blank:short-history"
+#: how a short history's sentence begins: a table and a scan know it by these words (it is a symbol with no value YET,
+#: not an output they cannot compute: ``definition_recheck.short_history``)
+BLANK_SHORT_WORDS = "it reads further back than the history in hand"
+BLANK_LOWER_TIMEFRAME = "blank:lower-timeframe"
 
 #: ⭐ PHASE 5 -- the codes a ``sym`` read is refused under now that the lane DOES
 #: supply another symbol (``_symbol_bars``): a spelling the store cannot hold, one
@@ -1332,6 +1339,43 @@ def _make_value_fn(def_id: str, plot_key: str,
             return None
         return block_runs_refusal(bars, dict(params or {}), run_opts)
 
+    def blank_why(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None,
+                  sym: Optional[str] = None) -> Optional[tuple]:
+        """⭐⭐ (2026-12-28, seen on production) ``(code, sentence)`` for why this plot has NO VALUE on any of ``bars``
+        when the engine itself can say, else None. The question a TABLE asks of a blank column
+        (``definition_recheck.compute_columns``); ``column`` is not changed by it.
+
+        ⚰️ In a daily table the owner's "Trend" (a `tf` read of 'D'), "1 Hour 50 EMA" (a `tf` read of '60') and
+        "All-Time High" (960 bars back) each showed "no value on the newest closed bar". ``column`` answers ``None``
+        on every bar for all three: the first has no daily frame on daily bars, the second is not told the timeframe
+        (``call_series`` states it only to a plot that reads a clock, a symbol or data) so the engine answers a blank
+        where it would refuse by name, the third is asked before evaluating. Three reasons, each known, each dropped."""
+        run_tree, param_why = tree_for(params)
+        if param_why:
+            return ("settings", str(param_why))
+        if run_tree is None:
+            return None
+        why_d = daily_why(bars, params, tf, sym)
+        if why_d is not None:
+            return why_d
+        bound = tree_at_settings(run_tree, definition, params)
+        if tf and not _lane.is_below_a_day(tf):
+            below = sorted({str(n.get("value")) for n in _walk_nodes(bound)
+                            if n.get("type") in ("tf", "tf_live", "tf_merge") and _lane.is_below_a_day(n.get("value"))},
+                           key=int)
+            if below:
+                return (BLANK_LOWER_TIMEFRAME,
+                        "it reads %s (`tf` of %s), and these bars are a day or longer: shorter bars cannot be made out "
+                        "of longer ones. It draws on a chart below %s minutes"
+                        % (" and ".join("the %s-minute timeframe" % c for c in below),
+                           ", ".join("'%s'" % c for c in below), below[0]))
+        if daily_of(params):
+            bound = _lane._with_daily_leaves(bound, [])
+        short = _lane.unresolved_lookback(bound, bars)
+        if short:
+            return (BLANK_SHORT_HISTORY, "%s: %d more bars are needed" % (BLANK_SHORT_WORDS, short))
+        return None
+
     def column(bars: list, params: dict, tf: Optional[str] = None, sym: Optional[str] = None) -> list:
         from api.services import ast_interpret
         # 🔴 NOT COMPUTABLE IS NOT ZERO, AND THE COMPARISON IS WHERE IT STOPS
@@ -1403,6 +1447,7 @@ def _make_value_fn(def_id: str, plot_key: str,
     # a caller states
     fn.block_runs_refusal = block_runs_refusal          # type: ignore[attr-defined]
     fn.withheld = withheld                              # type: ignore[attr-defined]
+    fn.blank_why = blank_why                            # type: ignore[attr-defined]
     # ⭐ PHASE 5 -- the other symbols this plot reads: the evaluator passes the
     # alert's timeframe (``tf=``) to a function that names any.
     fn.reads_symbols = supplied_syms                    # type: ignore[attr-defined]
@@ -1943,6 +1988,20 @@ def _client_factory() -> Callable[[], Any]:
     return lambda: _BatchedClient(batch)
 
 
+def _walk_nodes(tree: Any):
+    """Every node of a formula tree (iterative; a node shared by two parents is yielded once)."""
+    stack, seen = [tree], set()
+    while stack:
+        node = stack.pop()
+        if not isinstance(node, Mapping) or id(node) in seen:
+            continue
+        seen.add(id(node))
+        yield node
+        args = node.get("args")
+        if isinstance(args, list):
+            stack.extend(args)
+
+
 def _daily_sentence(why: tuple) -> str:
     """A daily read's reason in the shape ``withheld_alert_detail`` keeps whole: the code, then the sentence."""
     return f"a daily value it reads is not in hand ({why[0]}) — {why[1]}"
@@ -2323,6 +2382,28 @@ def _days_inside_supply(ticker: str, bars: list, tf: str) -> Callable[[str], lis
             raise TableRefusal(*why)
         return rows
     return days
+
+
+def script_lower_timeframe_why(definition: Mapping[str, Any], params: Optional[Mapping],
+                               tf: Optional[str]) -> Optional[tuple]:
+    """(2026-12-29) Why a JavaScript program cannot be computed on bars of a day or longer: it reads a timeframe below a
+    day (declared, or chosen by a timeframe setting), and shorter bars cannot be made out of longer ones.
+    ``(BLANK_LOWER_TIMEFRAME, sentence)``, else None. A formula's own answer is ``blank_why`` (`_make_value_fn`); a
+    program is asked BEFORE its value functions are built, because building them refuses the whole program in an
+    alert's words (`_script_read_fns`: "An alert on it would arm and never fire")."""
+    from api.services import ast_interpret as _lane
+    from api.services import script_server_lane as ssl
+    if not tf or _lane.is_below_a_day(tf):
+        return None
+    below = sorted({str(t) for t in ssl.script_reads(script_document_at(definition, params))[1]
+                    if _lane.is_below_a_day(t)}, key=int)
+    if not below:
+        return None
+    return (BLANK_LOWER_TIMEFRAME,
+            "it reads %s (%s), and these bars are a day or longer: shorter bars cannot be made out of longer ones. "
+            "It draws on a chart below %s minutes"
+            % (" and ".join("the %s-minute timeframe" % c for c in below),
+               ", ".join("`bar.tf('%s', ...)`" % c for c in below), below[0]))
 
 
 def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, Any]) -> Callable[..., Optional[float]]:

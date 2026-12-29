@@ -1010,35 +1010,35 @@ const PARKING_EXPIRES = {
   //   SEVERED: AdjustmentLabel and WhatElseOpenPrompt are still read by Python rails (tests/test_adjustment_basis.py,
   //     tests/test_what_else_open.py), useDayFacts by the BarStore P3-S1 rail, and agentExecTune is partner-owned.
   //   FILTER BAND: tests/test_screener_distribution.py still reads FilterBand.jsx.
-  'THE PINE RUNTIME, NOT YET MOUNTED (2026-09-09)': '2026-12-31',
-  "THE RUNTIME LANE'S VALUE CHANNELS (2026-09-20)": '2026-12-31',
+  'THE PINE RUNTIME, NOT YET MOUNTED (2026-09-09)': '2027-01-31',
+  "THE RUNTIME LANE'S VALUE CHANNELS (2026-09-20)": '2027-01-31',
   // (The WAVE 2 block's expiry, 2026-10-23, was deleted 2026-10-24 with the
   // block: it lapsed three times, and on the third its five modules were
   // deleted or moved to test infrastructure rather than renewed.)
   // Cockpit renewed 2026-11-08 (lapsed 2026-10-31 unnoticed). Short on purpose: ten weeks
   // live and nobody has asked for a preview back, so the tiles are deletion candidates
   // and the decision is the owner's. doorCoverage.js left the block that day (now wired).
-  'THE DASHBOARD COCKPIT RETIREMENT (2026-08-30)': '2026-12-31',
-  'W5/W9 PINE + NLM-1 + SUPPORT LOOP — DRIVEN BY A TOOL OR A TEST, NOT A SCREEN (2026-11-08)': '2026-12-31',
+  'THE DASHBOARD COCKPIT RETIREMENT (2026-08-30)': '2027-01-31',
+  'W5/W9 PINE + NLM-1 + SUPPORT LOOP — DRIVEN BY A TOOL OR A TEST, NOT A SCREEN (2026-11-08)': '2027-01-31',
   // (STUDY UI KIT LEFTOVER's expiry, 2026-11-30, was deleted 2026-12-02 with its block and MarkBubble.jsx.)
-  'SEAM 18 / COMMUNITY SURFACE — RECORDED, NOT DELETED (2026-09-11)': '2026-12-31',
-  'The Community surface itself: 15 files, one coherent feature': '2026-12-31',
-  'RS TEACHING EXPORT — A BUILD-TOOL ENTRY, NOT A SCREEN (2026-11-07)': '2026-12-31',
+  'SEAM 18 / COMMUNITY SURFACE — RECORDED, NOT DELETED (2026-09-11)': '2027-01-31',
+  'The Community surface itself: 15 files, one coherent feature': '2027-01-31',
+  'RS TEACHING EXPORT — A BUILD-TOOL ENTRY, NOT A SCREEN (2026-11-07)': '2027-01-31',
   // (W9-T13a STRATEGY REPORT METRICS' expiry, 2026-12-31, was deleted 2026-11-08 with its block:
   // W9-T13b mounted brokerReport.js, dark, behind the broker gate.)
-  'S4 CP1 DIVERGENCE DETECTOR — RECORDED, NOT MOUNTED (2026-09-25, R-29)': '2026-12-31',   // landed on master 2026-09-24/25; expiry added when this line took master (renew or resolve, never lapse)
-  'BARSTORE P2 — BUILT OFF TO THE SIDE, WIRED IN P3 (2026-11-11)': '2026-12-31',
-  'DERIVE WORKER CORE — BUILT OFF TO THE SIDE, WIRED IN PR-3 (2026-12-01)': '2026-12-31',
+  'S4 CP1 DIVERGENCE DETECTOR — RECORDED, NOT MOUNTED (2026-09-25, R-29)': '2027-01-31',   // landed on master 2026-09-24/25; expiry added when this line took master (renew or resolve, never lapse)
+  'BARSTORE P2 — BUILT OFF TO THE SIDE, WIRED IN P3 (2026-11-11)': '2027-01-31',
+  'DERIVE WORKER CORE — BUILT OFF TO THE SIDE, WIRED IN PR-3 (2026-12-01)': '2027-01-31',
   // Short on purpose: three of the four were removed by the owner, so the decision is one line each.
-  'SEVERED BY A UI REMOVAL, FILE AND TESTS LEFT BEHIND (2026-11-17)': '2026-12-31',
-  'TEST HELPERS OUTSIDE A TEST-INFRA PATH (2026-11-17)': '2026-12-31',
-  'PINE DATA CATALOG — S4-0, READ BY THE DATA SUPPLY (2026-11-19)': '2026-12-31',
-  'UNIVERSE MINUTE FRAMES — THE REFERENCE SINK (2026-11-20)': '2026-12-31',
-  'PINE TRANSLATE PROOF BUNDLE — A SERVER BUILD ENTRY, NOT A SCREEN (2026-12-12)': '2026-12-31',
-  'DOOR VERIFY BUNDLE — A SERVER BUILD ENTRY, NOT A SCREEN (2026-12-07)': '2026-12-31',
-  'BREADTH TODAY REDESIGN LEFTOVERS — OWNED BY BREADTH, 62d083b5f8 (2026-12-03)': '2026-12-31',
-  'MULTI CHART GROUP PICKER — OWNED BY MULTI CHART, a17d3d6436 (2026-12-04)': '2026-12-31',
-  'FILTER BAND — ORPHANED BY #178, RECORDED NOT DELETED (2026-09-25)': '2026-12-31',   // landed on master 2026-09-24/25; expiry added when this line took master (renew or resolve, never lapse)
+  'SEVERED BY A UI REMOVAL, FILE AND TESTS LEFT BEHIND (2026-11-17)': '2027-01-31',
+  'TEST HELPERS OUTSIDE A TEST-INFRA PATH (2026-11-17)': '2027-01-31',
+  'PINE DATA CATALOG — S4-0, READ BY THE DATA SUPPLY (2026-11-19)': '2027-01-31',
+  'UNIVERSE MINUTE FRAMES — THE REFERENCE SINK (2026-11-20)': '2027-01-31',
+  'PINE TRANSLATE PROOF BUNDLE — A SERVER BUILD ENTRY, NOT A SCREEN (2026-12-12)': '2027-01-31',
+  'DOOR VERIFY BUNDLE — A SERVER BUILD ENTRY, NOT A SCREEN (2026-12-07)': '2027-01-31',
+  'BREADTH TODAY REDESIGN LEFTOVERS — OWNED BY BREADTH, 62d083b5f8 (2026-12-03)': '2027-01-31',
+  'MULTI CHART GROUP PICKER — OWNED BY MULTI CHART, a17d3d6436 (2026-12-04)': '2027-01-31',
+  'FILTER BAND — ORPHANED BY #178, RECORDED NOT DELETED (2026-09-25)': '2027-01-31',   // landed on master 2026-09-24/25; expiry added when this line took master (renew or resolve, never lapse)
   // ⭐⭐ ADDED BY THE 2026-09-23 MERGE, AND NEITHER PARENT WAS WRONG.
   // `origin/master` carries this parking block and has NO S4 rail; this branch
   // carries the S4 rail and had no such block. The rail meeting the block is

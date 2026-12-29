@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-28: a scan over at most indicator_columns.DATA_READ_SYMBOLS symbols, and a small table's condition column, judge an output that reads UCT data (indicator_scan.run / judge_symbol, indicator_columns.condition_cell). Each rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "SRD-1",
+      "mutant": "a scan of any size judges data reads (a universe of reads in one run)",
+      "file": "api/services/indicator_scan.py",
+      "from": "    data_reads = len(syms) <= ic.DATA_READ_SYMBOLS",
+      "to": "    data_reads = True",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_scan_over_a_larger_universe_still_names_it"
+    },
+    {
+      "id": "SRD-2",
+      "mutant": "a scan over a small list refuses a data-reading output again",
+      "file": "api/services/indicator_scan.py",
+      "from": "    data_reads = len(syms) <= ic.DATA_READ_SYMBOLS",
+      "to": "    data_reads = False",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_scan_over_a_small_list_judges_an_output_that_reads_uct_data"
+    },
+    {
+      "id": "SRD-3",
+      "mutant": "the run never hands the request to the symbol's judgement",
+      "file": "api/services/indicator_scan.py",
+      "from": "                                        tf=tf, data_reads=data_reads)",
+      "to": "                                        tf=tf)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_scan_over_a_small_list_judges_an_output_that_reads_uct_data"
+    },
+    {
+      "id": "SRD-5",
+      "mutant": "a small table's condition column refuses a data-reading output again",
+      "file": "api/services/indicator_columns.py",
+      "from": "condition_cell(row, c, sym, now=now, reader=reader, data_reads=data_reads)",
+      "to": "condition_cell(row, c, sym, now=now, reader=reader)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_small_tables_condition_column_judges"
+    },
+    {
+      "id": "SRD-6",
+      "mutant": "the condition cell drops the request before the judgement",
+      "file": "api/services/indicator_columns.py",
+      "from": "params=c.get(\"params\"),\n                           data_reads=data_reads)",
+      "to": "params=c.get(\"params\"),\n                           data_reads=False)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_small_tables_condition_column_judges"
+    }
+  ]
+}

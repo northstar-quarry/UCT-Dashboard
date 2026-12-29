@@ -56,7 +56,9 @@ import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, savedWmBehind } from '../deviceStore/fresh'
 import { isRthBar, etDateOf, etMinuteOfDay, RTH_CLOSE_MIN } from '../../components/chart/barTime'
-import { deviceTfOf } from '../deviceStore/extHours'
+import { pressWholeCopyOn } from '../../components/chart/pressSwitch'
+import { deviceTfOf, askerExtended } from '../deviceStore/extHours'
+import { extBandEnd, sharedSessionKey, legacyBandRow } from './extBand'
 import { deviceDiagOn } from '../deviceStore/diag'
 import { onDeviceStoreKill, deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverSkewMs } from '../../lib/serverClock'
@@ -158,6 +160,8 @@ export function __resetEncodeMemoForTests() { _lastEnc.clear(); _encRows = 0 }
 registerBarHolder('persistEnc', () => ({ bars: _encRows, entries: _lastEnc.size, budget: ENC_ROWS_MAX }))
 export function __encodeMemoSize() { return _lastEnc.size }
 function _cacheRowOf(b, date) {
+  // (`d: 1`, extBand.js: a row only a regular-hours device copy vouched for, reducer `dv`; read back by reducer toBar)
+  if (b.dv === true) return Object.freeze({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.vu ? null : b.v, d: 1 })
   return Object.freeze({ t: date ? unixToDateLabel(b.t) : b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.vu ? null : b.v })
 }
 function _indexOfT(arr, t) {
@@ -260,6 +264,13 @@ function _metaOf(s, sealedT, sealedH) {
     // (barsMerge `seriesStartStamp`), so this write REPLACES a record written before the statement, never merges into it.
     // Absent for every other entry: its meta, and so its stamp, are what they always were.
     ...(s.seriesStart ? { seriesStart: { own: s.seriesStart.own, from: s.seriesStart.from } } : null),
+    // ⛔⛔ (2026-12-26, extBand.js) only for a key both sessions share, known to hold no regular-hours band (reducer
+    // `extWhole`): the copy comes back as it was. Absent: an extended view's restore looks for the band (decodeEntry).
+    ...(s.extWhole === true && sharedSessionKey(s.key) ? { extWhole: true } : null),
+    // (review of #6538, F2) the rows carry the device mark (`d: 1`): the decode judges a band by it, never by the minutes.
+    // Written only beside a marked row: every other record's bytes are what they were (a copy without one judges by its
+    // minutes, once: its restore is marked whole)
+    ...(sharedSessionKey(s.key) && s.bars.some((b) => b.dv === true) ? { dv: 1 } : null),
     completeThrough: s.completeThrough, verifiedThrough: s.verifiedThrough,
     // (2026-12-08, review of #4348 F2) the tail judgement the proof came with: decodeEntry restores the proof only beside it
     tailStatus: s.tailStatus ?? null,
@@ -287,13 +298,36 @@ export function decodeHistStamp(key, m) {
  * fields always ride along (the reducer checks them) and every span that still describes
  * exactly the stored rows is restored with `complete_through` capped to the surviving seals.
  */
-export function decodeEntry(key, entry) {
-  const bars = entry?.bars || []
+export function decodeEntry(key, entry, { extended = null } = {}) {
+  let bars = entry?.bars || []
   const m = entry?.meta
   const p = parseKey(key)
   if (!p || !m || m.v !== META_VERSION || m.key !== key) return { bars }
+  // ⛔⛔ RULE 4b (2026-12-26, extBand.js) A SAVED COPY CARRYING THE REGULAR-HOURS BAND IS CUT BEFORE AN EXTENDED VIEW SEES IT.
+  // Copies saved before the fix (and any saved by a regular-hours chart of a device-held key) hold a regular-hours copy's
+  // rows below the server's oldest (`serverFrom`): restored, the band painted at once and was saved back for good. For an
+  // extended view (`extended`, default the asking chart's session: extHours.askerExtended), the newest band day and
+  // everything older go; the lake and the server's windows bring that depth in both sessions. A copy marked whole
+  // (`extWhole`) is not looked at, nor any for a regular-hours view (it draws those rows right). Either way that look's
+  // verdict rides along (`ext_whole`): the entry knows whether rule 1 must look again (reducer `extWhole`).
+  // ⛔ (review of #6538, F2) A copy written with the device mark (`dv`) is judged by it (a band day is a day of device rows
+  // alone); one written before it, by its minutes (`legacyBandRow`) and only for days reaching up to the server's oldest
+  // row (`adjacent`: where the device's band always ends), once: restored, it is marked whole (reducer F1). A thin name's
+  // day with no pre/post-market trade is cut only if it is the very day below the server's rows, and then once.
+  // ⛔ (F4) The verdict depends on the asking chart's session: `decoded_ext` names it, so a payload decoded ahead for one
+  // session is never applied for the other (persist `_hydrateMem` / `_hydrate` decode again).
+  let extWhole = m.extWhole === true
+  const looks = !extWhole && sharedSessionKey(key) && finite(m.serverFrom)
+  const ext = looks ? (extended ?? askerExtended(key)) === true : null
+  if (ext) {
+    const tOf = (r) => normT(r.t, p.tf)
+    const end = extBandEnd(bars, m.serverFrom, p.tf, m.dv === 1 ? { tOf, bandRow: (r) => r.d === 1 } : { tOf, bandRow: legacyBandRow, adjacent: true })
+    if (end != null) bars = bars.filter((r) => normT(r.t, p.tf) > end)
+    extWhole = true
+  }
   const out = { bars, cache_key: m.cacheKey ?? null, history_rev: m.historyRev ?? null, series_rev: m.seriesRev ?? null,
-    adj_basis: m.adjBasis ?? null, history_epoch: m.historyEpoch ?? null, server_from: m.serverFrom ?? null }
+    adj_basis: m.adjBasis ?? null, history_epoch: m.historyEpoch ?? null, server_from: m.serverFrom ?? null,
+    ...(extWhole ? { ext_whole: true } : null), ...(looks ? { decoded_ext: ext } : null) }
   if (m.grid != null) out.grid = m.grid
   // ⛔ (2026-12-08, review of #4348 F2) THE PROOF COMES BACK ONLY WITH THE TAIL JUDGEMENT IT WAS SAVED WITH, AND NOT `unverified`.
   // `verified_through` of a tail the server marked `unverified` vouches for nothing (prefetch provenThroughClose), and a copy
@@ -842,10 +876,13 @@ export function createPersist({
    *  (devgates 2026-11-21, 0 of 28 with the watcher against 3 of 28 with the 25 ms poll it replaced). A copy the
    *  reducer refuses, or one that does not leave the key the device's, puts both stamps back as they were. */
   /** The entry already holds the device's copy and `got` is not newer (`_deviceHit`'s first refusal, read before any row).
-   *  (not newer; but a regular-hours chart's copy still joins an extended-hours one, which holds too few of the rows it draws) */
+   *  (not newer; but a regular-hours chart's copy still joins an extended-hours one, which holds too few of the rows it draws)
+   *  ⛔⛔ RULE 3 (2026-12-26, extBand.js) ...ONLY FOR A REGULAR-HOURS ASKER. Joined for an extended chart, the main pack's rows
+   *  below the x-slot copy's oldest were the only rows of their days (the band the lake can never fill), and they took the
+   *  entry's `deviceExt` away after the extended chart had painted it. */
   function _deviceCopyHeld(key, before, got) {
     const held = devThrough.get(key)
-    const deeper = before?.deviceExt === true && got.eth !== true
+    const deeper = before?.deviceExt === true && got.eth !== true && !askerExtended(key)
     return before?.source === 'device' && held != null && !(got.through > held) && !deeper
   }
   function _deviceHit(key, p, gen, got, ownDev = null, atIdle = false, vouched = false) {
@@ -916,6 +953,14 @@ export function createPersist({
     // that do not exist (2026-12-08 abl runs: 36 of 192 typed misses; 41-43% of named-whole typed charts late against 2-4%
     // of deep ones). deviceRthWhole still checks the entry as it is when asked (the device's, starting at this first bar).
     _noteRth(key, got.rthWholeFrom)
+    // ⛔ ...AND THE WHOLE-SERIES MARK (2026-12-28, first seen in review of #5761; behind pressSwitch `wholeCopy`). The daily hold's
+    // watcher, woken inside the dispatch, asks whether the copy is the whole series (useSymbolHandoff `ready` ->
+    // prefetch.deviceWhole). Noted after the dispatch, a whole W / M copy's FIRST landing read as not whole in that wake,
+    // nothing woke the watcher again, and the switch waited out DAILY_HOLD_MAX_MS with the whole series in hand. deviceWhole
+    // still checks the entry as it is when asked. A copy the reducer refuses gives the mark back (below).
+    const wholeEarly = pressWholeCopyOn() && Number.isFinite(got.wholeFrom)
+    const wholeWas = wholeEarly ? (wholeFirst.get(key) ?? null) : null
+    if (wholeEarly) _noteWhole(key, got.wholeFrom)
     // `forming_t`: the copy's last row is the bucket in progress (deviceStore/source.js `formingT`): the reducer files
     // it as the developing bar whatever the clock says, never as a closed bar (review of #2537, M1)
     const formingT = Number.isFinite(got.formingT) ? { forming_t: got.formingT } : null
@@ -945,13 +990,21 @@ export function createPersist({
       if (was.dev) _noteDev(key, was.through); else devThrough.delete(key)
       if (was.saved) _noteSaved(key, was.savedAt, was.server); else { savedAt.delete(key); savedServer.delete(key) }
       _noteRth(key, was.rth)
+      if (wholeEarly) _noteWhole(key, wholeWas)
     } else if (Number.isFinite(got.wholeFrom)) {
       _noteBuilt(key, got.builtAt)
-      wholeFirst.delete(key)
-      wholeFirst.set(key, got.wholeFrom)
-      if (wholeFirst.size > 1000) wholeFirst.delete(wholeFirst.keys().next().value)
+      _noteWhole(key, got.wholeFrom)
     }
     return after !== before
+  }
+  /** (whole series) the first bar of the device copy the entry holds when the copy is the symbol's whole series; `first` not a
+   *  number: forgotten. */
+  function _noteWhole(key, first) {
+    wholeFirst.delete(key)
+    if (Number.isFinite(first)) {
+      wholeFirst.set(key, first)
+      if (wholeFirst.size > 1000) wholeFirst.delete(wholeFirst.keys().next().value)
+    }
   }
   /** (rth_whole) the first bar of the copy the entry holds when the pack names it whole; forgotten for one it does not. */
   function _noteRth(key, first) {
@@ -1149,6 +1202,11 @@ export function createPersist({
    * series, grid and the copy's stamps must still be the ones they were built for); rows it does not use are built again
    * there, exactly as before. Resolves to the raw arrays built for (the caller forgets them once its dispatches ran).
    */
+  /** (review of #6538, F4) Was `payload` decoded for the session the chart asking for `key` shows now (decodeEntry
+   *  `decoded_ext`; a payload whose decode did not depend on it says nothing)? */
+  function _sameSession(key, payload) {
+    return payload.decoded_ext == null || payload.decoded_ext === (askerExtended(key) === true)
+  }
   async function _buildAhead(key, payloads) {
     const cur = registry.peek(key)
     const todo = payloads.filter((pl) => Array.isArray(pl?.bars) && pl.bars.length && !localCopyAddsNothing(cur, pl.bars))
@@ -1160,7 +1218,8 @@ export function createPersist({
       const state = cur ?? initialState(key)
       for (const pl of todo) {
         await yieldTask()
-        if (await preIngestLocal(pl.bars, state, yieldTask, pl)) built.push(pl.bars)
+        // (a device copy's rows are built as the device's: their `dv` mark is part of the build, reducer `_localIngest`)
+        if (await preIngestLocal(pl.bars, state, yieldTask, pl, pl._device ? 'device' : null)) built.push(pl.bars)
       }
     } catch { /* built in the dispatch instead */ }
     return built
@@ -1185,7 +1244,7 @@ export function createPersist({
   async function _deviceHitAhead(key, p, gen, got) {
     const before = registry.peek(key)
     const go = !!got && (got.n ?? got.rows?.length ?? 0) > PRE_INGEST_CHUNK && !deviceStoreKillSeen() && !_deviceCopyHeld(key, before, got)
-    const ahead = go ? await _buildAhead(key, [{ bars: got.rows }]) : []
+    const ahead = go ? await _buildAhead(key, [{ bars: got.rows, _device: true, ...(got.eth === true ? { eth: true } : null) }]) : []
     try { return _deviceHit(key, p, gen, got) } finally { for (const raw of ahead) dropPreIngested(raw) }
   }
 
@@ -1226,7 +1285,7 @@ export function createPersist({
           // (`_savedBeforeBuild`: the mem door had no guard at all), nor gives the key its saved time
           if (_savedBeforeBuild(key, registry.peek(key), m.savedAt, p.tf, m.meta?.serverStamped)) olderThanDevice = true
           else {
-            const decoded = ahead?.m === m && ahead.payload ? ahead.payload : decodeEntry(key, m)
+            const decoded = ahead?.m === m && ahead.payload && _sameSession(key, ahead.payload) ? ahead.payload : decodeEntry(key, m)
             const was = trail ? registry.peek(key) : null
             registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { ...decoded, saved_at: m.savedAt ?? null, repair_from: repair } })
             _noteReplaced(key, was, 'mem')
@@ -1281,7 +1340,7 @@ export function createPersist({
     }
     if ((payload?.bars?.length ?? 0) + (dev ? dev.n : 0) <= PRE_INGEST_CHUNK) return _hydrateMem(key, null, m)
     const applied0 = m ? _memAppliedOf(key, m) : 0
-    return _buildAhead(key, [payload, dev ? { bars: dev.rows } : null]).then((ahead) => {
+    return _buildAhead(key, [payload, dev ? { bars: dev.rows, _device: true, ...(dev.eth === true ? { eth: true } : null) } : null]).then((ahead) => {
       try { return _hydrateMem(key, { m, payload, dev, applied0 }) } finally { for (const raw of ahead) dropPreIngested(raw) }
     })
   }
@@ -1344,7 +1403,8 @@ export function createPersist({
       : null
     if (!joined) { try { e = await IO.idbGet(p.sym, p.cacheTf) } catch { e = null } }
     const h = histRead ? await histRead : null
-    const tail = e?.bars?.length ? { ...decodeEntry(key, e), saved_at: e.savedAt ?? null, repair_from: e.repairFromT ?? null } : null
+    const tailOf = () => (e?.bars?.length ? { ...decodeEntry(key, e), saved_at: e.savedAt ?? null, repair_from: e.repairFromT ?? null } : null)
+    let tail = tailOf()
     // The deep-history segment, after the tail (prepend-only; the reducer judges reach,
     // identity — cache_key / history_rev / adj_basis from its stamp — and basis). An interior
     // hole is cut here: only the run after the NEWEST hole (the one reaching the tail) goes in.
@@ -1355,7 +1415,9 @@ export function createPersist({
     // ⚡ (2026-12-11) THE ROWS ARE BUILT BEFORE THE TWO DISPATCHES, IN SHORT TASKS (`_buildAhead`): the press's dispatch then
     // only merges. Still ONE PAINT: the tail and the history are applied together, in the task after the last chunk.
     const again = _deviceAgainPeek(key, p, tail)
-    const ahead = await _buildAhead(key, [tail, deep, again ? { bars: again.rows } : null])
+    const ahead = await _buildAhead(key, [tail, deep, again ? { bars: again.rows, _device: true, ...(again.eth === true ? { eth: true } : null) } : null])
+    // (F4) the chart asking may have changed session while the rows were built: the tail is decoded for the one asking now
+    if (tail && !_sameSession(key, tail)) tail = tailOf()
     try {
       if (tail) {
         const held0 = registry.peek(key)

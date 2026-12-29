@@ -26,9 +26,12 @@
       "expires_at": null,
       "id": "3d5f4dd9-f50",
       "is_active": 1,
+      "note": null,
+      "paused": 0,
       "repeat": 0,
       "sym": "CPNV",
       "target_price": 97.25,
+      "template_id": null,
       "user_id": "contract-chart-plan",
       "wait_reset": 0
     },

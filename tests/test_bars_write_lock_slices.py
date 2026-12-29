@@ -278,26 +278,67 @@ def test_the_live_repair_slices_at_every_hour(store, monkeypatch):
 
 # ── review of #6038 ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-def _contender(hold_s=0.3):
-    """Before each slice, another thread takes the store write lock and holds it `hold_s` (a member's write, a push):
-    the slice WAITS that long, and holds the lock for its own few milliseconds only."""
+class _Clock:
+    """The clock the lock times its waits and holds by, and the slicer its wall time: it moves only when a test says so,
+    so a slice's size is never this machine's speed. (With the real clock a slow runner held the first 500 rows 134 ms:
+    the next slice grew to 744, not to the 1,000 the test wanted. #6717, 2026-12-28.) All else is the real `time`."""
+
+    def __init__(self):
+        self.now = 1_000.0
+
+    def perf_counter(self):
+        return self.now
+
+    monotonic = perf_counter
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    c = _Clock()
+    monkeypatch.setattr(roles, "time", c)
+    monkeypatch.setattr(rth, "time", c)
+    return c
+
+
+WAIT_S, HOLD_ROW_S = 0.3, 0.00001                        # a slice waits 1.5 x SLICE_TARGET_S, and holds the lock 5-20 ms
+
+
+def _contender(clock):
+    """Before each slice, another thread takes the store write lock (a member's write, a push) and lets it go once the
+    slice is WAITING for it, WAIT_S later on the clock: the slice waits that long, whatever this machine does."""
+    lk = bars_sqlite._WRITE_LOCK
+
     def block():
         took = threading.Event()
 
         def run():
-            with bars_sqlite._WRITE_LOCK:
+            with lk:
                 took.set()
-                time.sleep(hold_s)
+                give_up = time.monotonic() + 60          # (only so that a broken writer ends the test)
+                while not lk.waiters() and time.monotonic() < give_up:
+                    time.sleep(0.0005)
+                clock.now += WAIT_S
         threading.Thread(target=run, daemon=True).start()
-        took.wait(5)
+        assert took.wait(60)
     return block
 
 
-def test_m1_a_slice_is_sized_by_its_hold_not_by_its_wait_for_the_lock(store, monkeypatch):
+def test_m1_a_slice_is_sized_by_its_hold_not_by_its_wait_for_the_lock(store, monkeypatch, clock):
     """Each slice waits 0.3 s for the lock (more than SLICE_TARGET_S) and holds it a few ms: the slices must GROW to the
     cap, not shrink toward SLICE_MIN_ROWS (sized by the wall time they collapsed: ~180 transactions for 4,500 rows)."""
-    assert bars_sqlite._WRITE_LOCK.watched()
-    block, sizes = _contender(), []
+    lk = bars_sqlite._WRITE_LOCK
+    assert lk.watched()
+    block, sizes = _contender(clock), []
+    judge = bars_sqlite._history_keys
+
+    def held(c, tf, written, *a, **k):                   # (every row a write judges, under the lock: `_slow_disk`)
+        written = list(written)
+        clock.now += len(written) * HOLD_ROW_S
+        return judge(c, tf, written, *a, **k)
+    monkeypatch.setattr(bars_sqlite, "_history_keys", held)
     real = bars_sqlite.put_bars
 
     def put(t, tf, rows, *a, **k):
@@ -306,19 +347,21 @@ def test_m1_a_slice_is_sized_by_its_hold_not_by_its_wait_for_the_lock(store, mon
         return real(t, tf, rows, *a, **k)
     monkeypatch.setattr(bars_sqlite, "put_bars", put)
     rows = _series(240)                                  # 6,240 rows of one series, written into an empty store
+    waited, had = lk.thread_wait_s(), lk.thread_held_s()
     bars_fetch._put_bars_bounded("WAIT", "15", rows)
-    assert sizes[1] == 2 * rth.SLICE_FIRST_ROWS, sizes      # quick hold: doubled (the wait would have halved it)
-    assert min(sizes[:-1]) >= rth.SLICE_FIRST_ROWS, sizes
+    assert sizes == [500, 1000, 2000, 2000, 740], sizes  # a quick hold doubles it, to the cap (the wait would shrink it)
+    assert lk.thread_wait_s() - waited == pytest.approx(5 * WAIT_S), "each slice did wait"
+    assert lk.thread_held_s() - had == pytest.approx(6240 * HOLD_ROW_S), "and held the lock a few ms"
     assert len(bars_sqlite.get_bars_since("WAIT", "15", 0)) == len(rows)
 
 
-def test_m1_paced_slices_are_sized_by_the_hold_too(store):
-    block, sizes = _contender(), []
+def test_m1_paced_slices_are_sized_by_the_hold_too(store, clock):
+    block, sizes = _contender(clock), []
     for part in rth.paced_slices(list(range(6000)), lambda: None):
         sizes.append(len(part))
         block()
         with bars_sqlite._WRITE_LOCK:                    # the slice's own write: a few ms
-            time.sleep(0.002)
+            clock.now += len(part) * HOLD_ROW_S
     assert sizes == [500, 1000, 2000, 2000, 500], sizes
 
 

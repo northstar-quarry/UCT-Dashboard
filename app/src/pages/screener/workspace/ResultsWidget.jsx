@@ -8,6 +8,10 @@ import UIcon from '../../../components/ui/UIcon'
 import lazy from '../../../utils/lazyWithRetry'
 import { UctHeaderSlotContext, useUctHeaderSlotAlways } from '../../charts/uctHeaderSlot'
 import { useWorkspace } from '../../charts/WorkspaceContext'
+import useGroupRowPress from '../../charts/useGroupRowPress'
+import useNameNextRows from '../../../components/chart/useNameNextRows'
+import { useListPointer } from '../../../components/chart/useRowPress'
+import { listPressOn } from '../../../components/chart/listPressSwitch'
 import { scanErrorText, scanErrorReportable } from '../shell/scanErrorText'
 import FlaggedActions from '../shell/FlaggedActions'
 import { useIsTouch } from '../../../hooks/useBreakpoint'
@@ -61,20 +65,24 @@ const NO_ROWS = Object.freeze([])
 const SHOW_AS = [['line', 'List'], ['table', 'Table'], ['charts', 'Charts']]
 
 // "7 new · 7 dropped" stands beside the list's name where there is room for both, and under the list where there is not: a
-// long name is never cut for it. Read before the first paint, and only that yes or no is kept, so a drag draws the list twice at most.
-const ROOM_BESIDE = 286, PER_LETTER = 7.2
-function useRoomBeside(ref, name) {
-  const need = ROOM_BESIDE + PER_LETTER * name.length
-  const [room, setRoom] = useState(false)
+// name is never cut for it. Read off the name as it is drawn, before the first paint. The answer is 'line' (a hairline between the
+// two), 'close' (no room for the hairline) or null, and only that is kept, so a drag draws the list a few times at most.
+const AROUND = { line: 27, close: 18 }, PER_LETTER_SAID = 6.1 // px: what stands around the two texts, and a letter of the second
+function useRoomBeside(row, name, said) {
+  const [room, setRoom] = useState(null)
   useLayoutEffect(() => {
-    const el = ref.current, View = el?.ownerDocument.defaultView // its own window's, for a list in one
-    if (!View?.ResizeObserver) return undefined
-    const read = () => setRoom(el.clientWidth >= need)
+    const View = row?.ownerDocument.defaultView, button = row?.querySelector('[data-guide="screener.screens"]') // its own window's, for a list in one
+    if (!View?.ResizeObserver || !button) return undefined
+    const read = () => {
+      const text = button.querySelector('span'), cut = text ? Math.max(0, text.scrollWidth - text.clientWidth) : 0
+      const left = row.clientWidth - button.offsetWidth - cut - PER_LETTER_SAID * said.length
+      setRoom(left >= AROUND.line ? 'line' : left >= AROUND.close ? 'close' : null)
+    }
     read()
     const sized = new View.ResizeObserver(read)
-    sized.observe(el)
+    sized.observe(row); sized.observe(button)
     return () => sized.disconnect()
-  }, [ref, need])
+  }, [row, name, said])
   return room
 }
 
@@ -127,12 +135,18 @@ function OpenScreen({ id, color, opts, setOpts }) {
   // chart beside it switches at once; picking makes this the list its colour follows.
   const following = useRef(false)
   const picked = useRef(null) // the list a stock was last picked from
+  // The stocks a pick may land on next are named to the charts on the colour, which draw one of them out of sight: the pick then
+  // shows it, and draws nothing. The same path as a watchlist's rows (useRowPress.js). Not for a finger, which rests on nothing.
+  const names = listPressOn('screener') && !phone && !copy
+  const rowPress = useGroupRowPress(color, linked)
+  const { clickCame } = rowPress
   const onMove = useCallback((row, key) => {
+    clickCame()
     if (following.current) return
     picked.current = key
     bus.use(id)
     setGroupSym(color, row.ticker)
-  }, [bus, id, color, setGroupSym])
+  }, [bus, id, color, setGroupSym, clickCame])
   const asTable = opts.rows === 'table', asCharts = opts.rows === 'charts'
   const { pageRef, ...x } = useFocusScreen({ groupRows: !!opts.group && !asCharts && opts.rows !== 'chips', home, warm: drives, onMove, table: asTable, tableCols: opts.cols,
     only: past || !parts.length ? null : parts, alsoRead: wanted?.[color] || '' })
@@ -141,6 +155,17 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const inRules = !past && !!x.listed, listFilters = s.baseSpec?.filters
   const rulesOwn = useMemo(() => (inRules ? rulesIn(listFilters, ...parts.map(p => p.filters)) : NO_ROWS), [inRules, listFilters, parts])
   const checked = useOwnList(rulesOwn, x.listed?.scan_joins, setRetryNonce)
+
+  // Only the list whose stock is on the chart names any, for the arrows and for the mouse alike (`drives`: it leads a colour with
+  // a chart on it), and not while a watchlist of Charts' own has the arrow keys: the chart draws one stock ahead, and that one is
+  // the watchlist's next. The rows of a screen being left (`pending`) are never named.
+  const order = useMemo(() => listRows.map(r => r.ticker), [listRows])
+  const hasKeys = () => { const last = activeWatchlistRef?.current; return last == null || !!bus.get(last) } // (boardKeys.js stepFrom)
+  useNameNextRows({ sym: selected?.ticker || null, order, index: sel.index, on: names && drives && !pending && !past, mayName: hasKeys })
+  const rowPointer = useListPointer(names ? rowPress : null, el => {
+    const row = pending || !bus.drives(id) || !hasKeys() ? null : el.closest?.('[data-index]')
+    return (row && order[row.dataset.index]) || null
+  })
 
   // A NEW screen puts its first stock on the colour, from the leading list only. A refresh never does:
   // when the selected stock leaves the list, the chart stays on what the member was looking at.
@@ -261,23 +286,11 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const rules = narrowed ? rulesOf(parts, s) : null
   const tableCols = useMemo(() => (x.tableKeys ? describeColumns(x.tableKeys, x.meta, x.rows) : null), [x.tableKeys, x.meta, x.rows])
   const columnsChanged = !!tableCols && JSON.stringify(current?.spec?.columns || null) !== JSON.stringify(s.columns || null)
-  const head = (
-    <div className={css.head} style={inkStyle(opts.settings)}>
-      <ScreenMenu apiRef={screensDoor} landing={!x.landed} pool={x.pool} currentName={current?.name} currentId={current?.id} isEdited={x.isEdited}
-        count={whole} countPending={!past && whole == null && pending && !x.error} starters={x.starters} saved={x.saved} pinned={x.effectivePinned} onTogglePin={x.togglePin}
-        onApply={acts.chooseScreen}
-        onSaveChanges={current?.kind === 'saved' && (x.isEdited || columnsChanged) ? x.saveChanges : null}
-        onSaveAsNew={x.savedLoaded && !x.savedError ? x.saveAsScreen : null}
-        onRename={current?.kind === 'saved' ? x.rename : null}
-        onNewScreen={() => { showAll(); ed.clearFilters(); ed.setLogic(null); x.setCurrent(null); x.openFilters() }}
-        myScans={x.myScans} onUseScan={x.applyScanFilter} meta={x.meta} />
-    </div>
-  )
   // Charts' lists on this board (a watchlist, a past day) answer the arrow keys anywhere on the page, and only the one
   // named here does: while this list has the keyboard, none of them moves with it.
   const ownKeys = useCallback(() => { if (!past && activeWatchlistRef) activeWatchlistRef.current = id }, [past, activeWatchlistRef, id])
   const [choosing, setChoosing] = useState(false), chooseBtn = useRef(null)
-  const touch = useIsTouch(), room = useRoomBeside(pageRef, current?.name || 'Custom screen')
+  const touch = useIsTouch(), room = useRoomBeside(row, current?.name || 'Custom screen', x.newLineSays)
   const market = useMarketNote(x.rsRow ? x.marketLine : null, x.rsMarket)
   // Chosen columns are kept by the widget and by its open screen, so they stay when another screen is opened
   // here and go with this one when it is saved.
@@ -307,7 +320,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
   }
   // On a phone it stands in the title row, where every widget there has its own (`more`, phone/PhoneWidget.jsx).
   const menu = (
-      <Menu label="More for this list" trigger={moreSlot ? <UIcon name="more" size={18} gold={false} /> : '⋯'} triggerClassName={`${focus.linkBtn} ${css.quiet}`} align="right" width={250} testId="results-more">
+      <Menu label="More for this list" trigger={<UIcon name="more" size={moreSlot ? 18 : 15} gold={false} />} triggerClassName={`${focus.linkBtn} ${css.quiet}`} align="right" width={250} testId="results-more">
         {!past && <>
           <MenuHeading>Show as</MenuHeading>
           {SHOW_AS.map(([style, label]) => {
@@ -331,14 +344,26 @@ function OpenScreen({ id, color, opts, setOpts }) {
   // that asks "Why isn't a stock here?" there, the charts, and a finger keep them among the controls.
   const under = counts && !beside && !touch && !phone && !asCharts && !x.rsRow?.list
   const among = counts && !beside && !under
+  const head = (
+    <div className={css.head} data-beside={beside ? '' : undefined} style={inkStyle(opts.settings)}>
+      <ScreenMenu apiRef={screensDoor} landing={!x.landed} pool={x.pool} currentName={current?.name} currentId={current?.id} isEdited={x.isEdited}
+        count={whole} countPending={!past && whole == null && pending && !x.error} starters={x.starters} saved={x.saved} pinned={x.effectivePinned} onTogglePin={x.togglePin}
+        onApply={acts.chooseScreen}
+        onSaveChanges={current?.kind === 'saved' && (x.isEdited || columnsChanged) ? x.saveChanges : null}
+        onSaveAsNew={x.savedLoaded && !x.savedError ? x.saveAsScreen : null}
+        onRename={current?.kind === 'saved' ? x.rename : null}
+        onNewScreen={() => { showAll(); ed.clearFilters(); ed.setLogic(null); x.setCurrent(null); x.openFilters() }}
+        myScans={x.myScans} onUseScan={x.applyScanFilter} meta={x.meta} />
+    </div>
+  )
   const bar = (
-    <div className={css.bar}>
-      <button type="button" className={focus.linkBtn} data-guide="screener.filters" onClick={() => x.openFilters()}>
+    <div className={css.bar} data-table={tableCols ? '' : undefined}>
+      <button type="button" className={`${focus.linkBtn} ${css.filters}`} data-guide="screener.filters" onClick={() => x.openFilters()}>
         Filters{x.filterCount > 0 && <span className={css.n}>{x.filterCount}</span>}
       </button>
       {(earliest || past) && <span className={css.day} data-past={past ? '' : undefined}><AsOfPicker value={past} onChange={setDay} earliest={earliest || undefined} /></span>}
       {x.listShowing && x.sortMenu}
-      {(tableCols || (asLine && !phone)) && !past && <ColumnChooser keys={x.tableKeys || LINE_NUMBERS} own={x.tableOwn} meta={x.meta} open={choosing} setOpen={setChoosing} onChange={pickCols}
+      {(tableCols || (asLine && !phone)) && !past && <ColumnChooser keys={x.tableKeys || LINE_NUMBERS} own={x.tableOwn} meta={x.meta} failed={!!x.metaError} open={choosing} setOpen={setChoosing} onChange={pickCols}
         btn={chooseBtn} drawn={!!tableCols} setup={asLine || !!opts.setup} onSetup={setSetup} />}
       {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} lastClass={among ? css.beforeCounts : ''} />}
       {among && x.newLine}
@@ -391,7 +416,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
       <List idBase={`list-${id.replace(/[^A-Za-z0-9_-]/g, '-')}`} rows={listRows} index={sel.index} onSelect={phone ? acts.press : sel.select} onKeyDown={x.onListKeyDown} livePrices={x.prices} radar={x.radar}
         sortLabel={x.sortLabel} total={x.newOnlyOn ? listRows.length : x.shownTotal} hasMore={x.listHasMore} onLoadMore={s.loadMore} isLoading={x.isLoading}
         showCompany={!!opts.company} pending={pending} structures={x.structures} newSet={x.newSet} rsRow={x.rsRowShown} themes={x.rsRow ? x.themeData : null}
-        board={list} title={current?.name || 'Custom screen'}
+        board={list} title={current?.name || 'Custom screen'} rowPointer={rowPointer}
         headBelow={<>
           {under && <span className={css.under}>{x.newLine}</span>}
           {x.rsRow?.list && (
@@ -408,7 +433,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
     <FloatMenusContext.Provider value={true}>
       <div ref={pageRef} className={css.results} style={lookStyle(opts.settings)} data-testid={`results-${id}`} data-lead={lead ? '' : undefined}
         onKeyDownCapture={x.markTouched} onPointerDownCapture={x.markTouched} onFocusCapture={ownKeys} onWheelCapture={x.markTouched}>
-        {row ? createPortal(beside ? <>{head}<div className={css.counts}>{x.newLine}</div></> : head, row) : head}
+        {row ? createPortal(beside ? <>{head}<div className={css.counts} style={inkStyle(opts.settings)} data-close={room === 'close' ? '' : undefined}>{x.newLine}</div></> : head, row) : head}
         {moreSlot && createPortal(menu, moreSlot)}
         {bar}
         {narrowed && <PartsLine parts={parts} shown={count} whole={whole} onDrop={drop} onAll={showAll}
@@ -439,7 +464,7 @@ function Overlays({ x, from }) {
   if (!body) return null
   return createPortal(
     <FloatMenusContext.Provider value={false}>
-      <FiltersDrawer open={x.filtersOpen} onClose={() => x.setFiltersOpen(false)} meta={x.meta} filters={s.filters} logic={s.logic}
+      <FiltersDrawer open={x.filtersOpen} onClose={() => x.setFiltersOpen(false)} meta={x.meta} metaError={x.metaError} onRetry={x.retryMeta} filters={s.filters} logic={s.logic}
         onSetFilter={ed.setFilter} onClear={() => { ed.clearFilters(); ed.setLogic(null) }} onSetLogic={ed.setLogic}
         count={capToTopN(x.count, s.baseSpec)} countLoading={x.countLoading} countError={x.countError} lists={x.lists} />
       {x.nameDialog}

@@ -6,6 +6,7 @@ import { menuGroups } from '../../../widgets/registry'
 import { boardRefusalSentence } from '../../charts/boardBound'
 import styles from '../../charts/ChartsWorkspace.module.css'
 import css from './Workspace.module.css'
+import BoardPicture from './BoardPicture'
 import boardItems from './boardItems'
 import { MAX_WIDGETS } from './boardModel'
 import { MENU_TYPES, isOptionType, isScreenerType, typeMeta, typeName } from './widgetTypes'
@@ -37,11 +38,13 @@ export function BarMenu({ trigger, label, triggerClass, menuClass = '', open, se
   )
 }
 
-export function BarItem({ icon, label, hint, on = false, disabled = false, onClick }) {
+/** `picture`: a board drawn small in the icon's place. `tip`: one line, with the hint as its tip. `note`: at the end of that line. */
+export function BarItem({ icon, picture = null, label, hint, note, tip = false, on = false, disabled = false, onClick }) {
   return (
-    <button type="button" className={styles.addMenuItem} disabled={disabled} onClick={onClick}>
-      <span className={styles.tbGlyph} aria-hidden="true">{icon && <UIcon name={icon} size={15} gold={false} />}</span>
-      <span className={styles.tbLbl}>{label}{hint && <span className={styles.tbHint}>{hint}</span>}</span>
+    <button type="button" className={styles.addMenuItem} disabled={disabled} title={tip ? hint : undefined} onClick={onClick}>
+      {picture ? <BoardPicture widgets={picture} bare /> : <span className={styles.tbGlyph} aria-hidden="true">{icon && <UIcon name={icon} size={15} gold={false} />}</span>}
+      <span className={styles.tbLbl}>{label}{hint && !tip && <span className={styles.tbHint}>{hint}</span>}</span>
+      {note && <span className={`${styles.tbHint} ${css.rowNote}`}>{note}</span>}
       {on && <span className={styles.tbCheck}><UIcon name="check" size={13} gold={false} /><span className="sr-only">{on === true ? 'open now' : on}</span></span>}
     </button>
   )
@@ -62,9 +65,9 @@ export function LayoutsMenu(props) {
       {close => boardItems(props).map(g => (
         <Fragment key={g.label}>
           <div className={styles.addMenuGroupLabel}>{g.label}</div>
-          {g.rows.map(({ key, icon, label, hint, on, off, run, sure }) => {
+          {g.rows.map(({ key, icon, picture, label, hint, note, on, off, run, sure }) => {
             const Item = sure ? SureItem : BarItem
-            return <Item key={key} {...(sure ? { sure } : {})} icon={icon} label={label} hint={hint} on={on} disabled={off} onClick={() => { run(); close() }} />
+            return <Item key={key} {...(sure ? { sure } : {})} icon={icon} picture={picture} label={label} hint={hint} note={note} tip on={on} disabled={off} onClick={() => { run(); close() }} />
           })}
         </Fragment>
       ))}

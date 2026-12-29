@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import ThemeTrackerPage from '../../ThemeTrackerPage'
 import { ChartsSymContext } from '../ChartsSymContext'
 import { useWorkspace, useOwnLinkedSym } from '../WorkspaceContext'
+import useGroupRowPress from '../useGroupRowPress'
+import { listPressOn } from '../../../components/chart/listPressSwitch'
 import { KIND, channelFor, listRefCtx, usePublish } from '../../../lib/context/contextChannels'
 import useListSubscribeEnabled from '../useListSubscribeEnabled'
 
@@ -22,6 +24,9 @@ export default function ThemesWidget({ color, opts, onOptsChange }) {
     setSym: publishSym,
     tf: groupTfs?.[color],
   }), [linkedSym, groupTfs, color, publishSym])
+
+  // (2026-12-28) a row the mouse rests on or presses is named to this colour's charts before the click, as a watchlist's row is
+  const rowPress = useGroupRowPress(color, linkedSym)
 
   // Share the SAME active-nav ref the Watchlist widgets use, so clicking into a
   // theme tracker locks arrow-key scanning here (and out of the watchlist) — and
@@ -50,7 +55,7 @@ export default function ThemesWidget({ color, opts, onOptsChange }) {
   return (
     <ChartsSymContext.Provider value={scopedSymContext}>
       <ThemeTrackerPage embedded activeRef={activeWatchlistRef} widgetKey={widgetIdRef.current}
-        opts={opts} onOptsChange={onOptsChange}
+        opts={opts} onOptsChange={onOptsChange} rowPress={listPressOn('themes') ? rowPress : null}
         onOpenThemeChange={listSubOn ? onOpenThemeChange : null} />
     </ChartsSymContext.Provider>
   )

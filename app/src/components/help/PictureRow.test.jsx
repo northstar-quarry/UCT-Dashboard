@@ -1216,6 +1216,67 @@ describe('⛔ the row mounted again (the window crossing 1024 px swaps the card 
     expect(held.shots).toHaveLength(1)
   })
 
+  it('a chosen file that takes a while says "Getting your picture ready…", and stops saying it when the picture is there', async () => {
+    let done
+    shot.normalizeChosen.mockImplementation(() => new Promise((resolve) => { done = resolve }))
+    mount({ mode: 'button', tall: false })
+    fireEvent.click(add())
+    fireEvent.change(fileInput(), { target: { files: [new File(['raw'], 'big.jpg', { type: 'image/jpeg' })] } })
+    await tick(0)
+    expect(said()).toEqual([])                               // not at once: a small file is done before anything is said
+    await tick(299)
+    expect(said()).toEqual([])
+    await tick(1)
+    expect(said()).toEqual(['Getting your picture ready…'])
+    await tick(4000)
+    expect(said()).toEqual(['Getting your picture ready…'])  // for as long as it takes
+    await act(async () => {
+      done({ blob: new Blob(['chosen'], { type: 'image/webp' }), type: 'image/webp', width: 800, height: 600 })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(state()).toBe('ready')
+    expect(said()).not.toContain('Getting your picture ready…')
+  })
+
+  it('a chosen file that is ready quickly never says it, and one that fails says why instead', async () => {
+    mount({ mode: 'button', tall: false })
+    fireEvent.click(add())
+    fireEvent.change(fileInput(), { target: { files: [new File(['raw'], 'small.png', { type: 'image/png' })] } })
+    await tick(0)
+    expect(state()).toBe('ready')
+    await tick(1000)                                         // its timer was cleared with it
+    expect(said()).not.toContain('Getting your picture ready…')
+    fireEvent.click(removeBtn())
+
+    let fail
+    shot.normalizeChosen.mockImplementation(() => new Promise((_, reject) => { fail = reject }))
+    fireEvent.click(add())
+    fireEvent.change(fileInput(), { target: { files: [new File(['raw'], 'broken.png', { type: 'image/png' })] } })
+    await tick(300)
+    expect(said()).toEqual(['Getting your picture ready…'])
+    await act(async () => { fail(new Error('decode failed')); await vi.advanceTimersByTimeAsync(0) })
+    expect(said()).toEqual(['That file couldn’t be opened. Try another.'])
+  })
+
+  it('a chosen file that was stopped while "getting ready" was showing takes the line away when its read ends', async () => {
+    let done
+    shot.normalizeChosen.mockImplementation(() => new Promise((resolve) => { done = resolve }))
+    const { keeper } = mountKept({ mode: 'button', tall: false })
+    fireEvent.click(add())
+    fireEvent.change(fileInput(), { target: { files: [new File(['raw'], 'big.jpg', { type: 'image/jpeg' })] } })
+    await tick(300)
+    expect(keeper.get().line).toBe('Getting your picture ready…')
+    act(() => { keeper.stop() })                             // stopped, and nothing took its place
+    await act(async () => {
+      done({ blob: new Blob(['chosen'], { type: 'image/webp' }), type: 'image/webp', width: 800, height: 600 })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(keeper.get().line).toBe('')                       // "getting it ready" is no longer true
+    expect(keeper.get().pic).toBeNull()                      // and its picture never arrives
+    await tick(2000)
+    expect(keeper.get().line).toBe('')                       // no timer says it again
+  })
+
   it('a chosen file still being read when the row is mounted again lands in the new row', async () => {
     let done
     shot.normalizeChosen.mockImplementation(() => new Promise((resolve) => { done = resolve }))

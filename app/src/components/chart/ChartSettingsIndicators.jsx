@@ -134,6 +134,7 @@ import { CLEAN } from './engine/repaintVerdict'
 // module.
 import ui from './ChartSettingsIndicators.module.css'
 import { kindOf as definitionKindOf, copyVerdict, editDoorOf } from './builder/definitionActions'
+import { editDoorWords } from './builder/editDoorWords'
 import { SEED_MAX } from './builder/agentSeams'
 import { plainWordsNotSent } from './pane/modifyDoor'
 import { indicatorTemplatesEnabled } from './builder/indicatorTemplates'
@@ -3131,7 +3132,7 @@ export default function ChartSettingsIndicators({
               {doorKind === 'user' && editDoorOf(def) && (
                 <button type="button" role="menuitem" className={styles.menuItem} data-testid="inspector-edit-formula"
                   onClick={() => { setMoreOpen(false); definitionDoors.editFormula(def.id) }}>
-                  <span>{editDoorOf(def) === 'script' ? 'Open in script editor' : 'Open in formula builder'}</span>
+                  <span>{editDoorWords(editDoorOf(def)).window}</span>
                 </button>
               )}
               <button type="button" role="menuitem" className={styles.menuItem} data-testid="inspector-custom-copy"
@@ -4334,7 +4335,8 @@ export default function ChartSettingsIndicators({
             // ⭐ R1 (2026-11-17) — the doors are `YourIndicatorActions` (its own tested file), which adds
             // "Run over a list": the Screener's existing run flow, opened on this indicator.
             return <YourIndicatorActions def={d} doors={definitionDoors}
-              className={styles.resActions} actionClassName={styles.resAction}>{manage}</YourIndicatorActions>
+              className={styles.resActions} actionClassName={styles.resAction}
+              saidClassName={styles.resSaid}>{manage}</YourIndicatorActions>
           })()}
           {/* ⚠️⚠️ EXCEPT FOR A SECURITY, WHERE THE "DESCRIPTION" IS THE INSTRUMENT'S
               NAME. `securityResults` builds a ticker row as `name: QQQ`,

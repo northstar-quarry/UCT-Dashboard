@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import CoverageLine from '../../../components/provenance/CoverageLine'
 import { sessionCloseLabel, isStaleSnapshot } from './dates'
-import { plainColumnLabel } from './plainWords'
-import { COLUMN_DEFS } from '../columnDefs'
+import { bareName } from './bareDef'
 import useFloatMenu from './floatMenus'
+import Facts, { Dot } from './Facts'
 import styles from './FocusScreener.module.css'
 
 // eslint-disable-next-line react-refresh/only-export-components -- a pure helper the orchestrator shares with this receipt
@@ -22,7 +22,7 @@ export function liveClock(live) {
   if (typeof v !== 'number' || !Number.isFinite(v)) return null
   return new Date(v * 1000).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })
 }
-const columnName = c => plainColumnLabel(c) || COLUMN_DEFS[c]?.label || c
+const columnName = bareName
 
 // Extended hours (spec 2026-10-16 §2, widened 2026-10-17). `premarket` is the scan's
 // `snapshot.premarket` ({state, session, as_of}), present only while the server serves the
@@ -104,7 +104,7 @@ export default function DataReceipt({ snapshotDate, live, premarket, coverage, n
   const extLabel = ah === 'current' ? 'After hours' : 'Pre-market'
   const preClock = isPre ? liveClock(premarket) : null
   const isLive = !isPre && live?.state === 'live'
-  const clock = isLive ? liveClock(live) : null
+  const clock = isLive ? liveClock(live) : null, liveSays = `Live${clock ? ` · ${clock}` : ''}`
   const liveCols = isLive ? (live.columns || []).map(columnName) : []
   const nightlyShort = when ? when.replace(/ close$/, '') : null
   return (
@@ -116,9 +116,9 @@ export default function DataReceipt({ snapshotDate, live, premarket, coverage, n
           ? <span>{extLabel}{preClock && <>{' '}<span className={styles.extClock}>{`· ${preClock}`}</span></>}</span>
           : isLive
           ? (stale && nightlyShort
-            ? <><span className={styles.liveWords}>Live{clock ? ` · ${clock}` : ''}</span> <span className={styles.liveWords}>·</span> <span className={styles.staleTag}>nightly {nightlyShort}</span></>
-            : <>Live{clock ? ` · ${clock}` : ''}</>)
-          : <span className={stale ? styles.staleTag : undefined}>{day(snapshotDate)}{stale ? ' · stale' : ''}</span>}
+            ? <><span className={styles.liveWords}><Facts text={liveSays} /></span> <span className={styles.liveWords}><Dot /></span> <span className={styles.staleTag}>nightly {nightlyShort}</span></>
+            : <Facts text={liveSays} />)
+          : <span className={stale ? styles.staleTag : undefined}><Facts text={`${day(snapshotDate)}${stale ? ' · stale' : ''}`} /></span>}
         <span className={styles.infoMark} aria-hidden="true">i</span>
       </button>
       {open && float.draw(
