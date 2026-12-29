@@ -550,6 +550,7 @@ export function createLiveFeed({
     pushState(key, session) {
       const p = parseKey(key)
       if (!p || p.window || !isIntradayTf(p.tf) || !stream?.getStatus || !pushEnabled()) return null
+      if (attached.get(key)?.later?.length) return null   // (frames wait for the answer: the stream has not kept this COPY current)
       try {
         const st = stream.getStatus(p.sym, streamTf(p), streamSession(p, session))
         if (!(st?.delivering && finite(st.liveSince))) return null

@@ -9,7 +9,7 @@ export function rng(seed) { let s = seed % 2147483647; if (s <= 0) s += 21474836
 
 export async function session(V, seed, { ms = 20_000 } = {}) {
   const r = rng(seed * 7919 + 13), u = (a, b) => a + r() * (b - a), pick = (a) => a[Math.floor(r() * a.length)], chance = (p) => r() < p
-  const slow = chance(0.2), broken = chance(0.25)
+  const slow = chance(0.2), broken = chance(0.25), trades = seed % 2 === 0
   const m = 5 * Math.floor(u(8, 60)) + (chance(0.5) ? 0 : Math.floor(u(1, 5)))     // half of the rolls are a 5m roll too
   const roll = (OPEN + m * 60) * 1000
   Stream.am = Math.round(u(100, 1500)); Stream.first = 'newest'
@@ -30,7 +30,7 @@ export async function session(V, seed, { ms = 20_000 } = {}) {
   for (const s of list.slice(0, 8)) for (const tf of TFS) w.pf.prefetchBars([s], tf, { urgent: true })
   for (let i = 0; i < 60; i++) await step()
   const chart = new Map()                                      // tf -> { key, off, at }
-  const out = { wrong: 0, wrongMs: 0, missing: 0, missingMs: 0, lacksMs: 0, presses: 0, atOnce: 0, wait: [], bad: [], most: 0, left: 0, end: [], shownMs: 0 }
+  const out = { wrong: 0, wrongMs: 0, missing: 0, missingMs: 0, lacksMs: 0, staleMs: 0, staleMax: 0, staleN: 0, presses: 0, atOnce: 0, wait: [], bad: [], most: 0, left: 0, end: [], shownMs: 0 }
   const show = (tf, sym) => {
     const key = w.key(sym, tf), old = chart.get(tf)
     if (old?.key === key) return
@@ -70,6 +70,7 @@ export async function session(V, seed, { ms = 20_000 } = {}) {
     // (busier around the roll)
     if (Date.now() >= next && Date.now() - t0 < ms - 5_000) { act[pick(['hover', 'hover', 'sweep', 'sweep', 'type', 'type', 'arrow', 'arrow', 'cut', 'wait'])](); const near = Math.abs(Date.now() - roll) < 3500; next = Date.now() + (near ? u(120, 900) : u(300, 2500)) }
     for (let i = 0; i < plan.length; i++) if (plan[i][0] <= Date.now()) { const [f] = plan.splice(i--, 1); f[1]() }
+    if (trades && Date.now() % 150 < 10) for (const c of chart.values()) w.candle.tick(c.sym, 10.1 + (Math.floor(Date.now() / 100) % 50) / 1000, Date.now())
     await step()
     out.most = Math.max(out.most, Stream.open().length)
     for (const [tf, c] of chart) {
@@ -78,6 +79,7 @@ export async function session(V, seed, { ms = 20_000 } = {}) {
       if (f.wrong.length) { out.wrongMs += 10; if (!c.w) { c.w = true; out.wrong++; bad = { seed, tf, how: c.how, sinceShown: Date.now() - c.at, sinceRoll: Date.now() - roll, sym: c.sym, wrong: f.wrong, am: Stream.am, ms: 0, log: log.filter((l) => l[2] === c.sym || l[1] === 'cut').slice(-6) }; out.bad.push(bad); c.rec = bad } c.rec.ms += 10 } else c.w = false
       if (f.missing.length) { out.missingMs += 10; if (!c.m) { c.m = true; out.missing++; out.bad.push({ seed, kind: 'missing', tf, how: c.how, sinceShown: Date.now() - c.at, sinceRoll: Date.now() - roll, missing: f.missing, log: log.filter((l) => l[2] === c.sym || l[1] === 'cut').slice(-6) }) } } else c.m = false
       if (f.lacks.length) out.lacksMs += 10
+      if (f.stale) { out.staleMs += 10; if (!c.st) out.staleN++; c.st = (c.st || 0) + 10; out.staleMax = Math.max(out.staleMax, c.st); if (c.st === 400) out.bad.push({ seed, kind: 'stale', tf, how: c.how, sinceShown: Date.now() - c.at, sinceRoll: Date.now() - roll, stale: f.stale, log: log.filter((l) => l[2] === c.sym || l[1] === 'cut').slice(-6) }) } else c.st = 0
     }
   }
   // the member only watches for 25 s: what is still wrong, and what is still open?

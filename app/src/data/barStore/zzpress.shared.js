@@ -66,24 +66,25 @@ export class Stream {
 let nth = 0
 export const name = () => { const n = nth++; return 'T' + [n / 676, n / 26, n].map((x) => String.fromCharCode(65 + Math.floor(x) % 26)).join('') }
 
-export function boot({ pool, createBarStore, createPrefetch, extended = false, modeFor } = {}) {
+export function boot({ pool, createBarStore, createPrefetch, extended = false, modeFor, noDev = null } = {}) {
+  const candle = fakeCandle()
   const server = installFakeBarsServer({ modeFor: modeFor ?? (() => 'ok') })
   const held = globalThis.fetch
   globalThis.fetch = (...a) => held(...a).then((r) => {
     const json = r.json
     const part = (b, tf) => (b && typeof b.t === 'number' && bucketEndUnix(b.t, tf, {}) > secs() ? { ...b, ...forming() } : b)
     const grid = (b) => (b.tf === '60' && b.contract && !/[?&]session=eth/.test(String(a[0])) ? { grid: 'rth-tv', cache_key: `b1:${b.ticker}:60:rth-tv` } : {})
-    const out = { ...r, json: async () => { const b = await json(); return Array.isArray(b?.bars) ? { ...b, ...grid(b), bars: b.bars.map((x) => part(x, b.tf)), developing: part(b.developing, b.tf) } : b }, clone: () => out }
+    const out = { ...r, json: async () => { const b = await json(); const quiet = noDev?.() === true; return Array.isArray(b?.bars) ? { ...b, ...grid(b), bars: (quiet ? b.bars.filter((x) => bucketEndUnix(x.t, b.tf, {}) <= secs()) : b.bars).map((x) => part(x, b.tf)), developing: quiet ? null : part(b.developing, b.tf) } : b }, clone: () => out }
     return out
   })
-  const store = createBarStore({ stream: pool, pushEnabled: () => true, candle: fakeCandle(), prices: fakePrices(), history: null, device: null, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn() })
+  const store = createBarStore({ stream: pool, pushEnabled: () => true, candle, prices: fakePrices(), history: null, device: null, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn() })
   const pf = createPrefetch({ store, tickerMeta: () => {}, extended: () => extended, visible: () => true, random: () => 0, deepNeighbors: () => false })
   // each request is answered `lat` ms after it was made, with the server's rows as they are then
   const seen = new Map()
   const answer = async (lat) => { for (const c of server.open()) { if (!seen.has(c)) seen.set(c, Date.now()); if (Date.now() - seen.get(c) >= lat) c.respond() } await server.flush() }
   const run = async (ms, lat, look) => { for (let t = 0; t < ms; t += 10) { await answer(lat); look?.(); await tick(10) } await answer(lat) }
   const session = extended ? 'eth' : 'rth'
-  return { server, store, pf, run, session, key: (sym, tf) => pf.keyFor(sym, tf) }
+  return { server, store, pf, run, session, candle, key: (sym, tf) => pf.keyFor(sym, tf) }
 }
 
 /** The closed candles of the copy that are missing, or that differ from the server's; `lacks`: those after its newest one. */
@@ -94,7 +95,9 @@ export function faults(w, key, tf) {
   const have = new Map(rows.map((b) => [b.t, b]))
   const newest = Math.max(rows.length ? rows.at(-1).t : -Infinity, dev ? dev.t : -Infinity)
   const missing = [], wrong = [], lacks = []
-  if (!rows.length) return { missing, wrong, lacks, rows: 0 }
+  // (a running candle whose bucket has closed: the chart stands on it half-formed, or draws none for that bucket)
+  const stale = dev && bucketEndUnix(dev.t, tf, grid) <= now ? `${hhmm(dev.t)} ${dev.src}` : null
+  if (!rows.length) return { missing, wrong, lacks, stale, rows: 0 }
   for (let t = rows[0].t; bucketEndUnix(t, tf, grid) <= now; t = bucketEndUnix(t, tf, grid)) {
     if (!inExtendedSession(t)) continue
     if (t > newest) { lacks.push(hhmm(t)); continue }
@@ -103,7 +106,7 @@ export function faults(w, key, tf) {
     if (!b) missing.push(hhmm(t))
     else if (b.c !== CLOSED.c || b.h !== CLOSED.h || b.l !== CLOSED.l || b.v !== CLOSED.v) wrong.push(`${hhmm(t)} c${b.c} v${b.v} ${b.src}`)
   }
-  return { missing, wrong, lacks, rows: rows.length }
+  return { missing, wrong, lacks, stale, rows: rows.length }
 }
 
 /**
@@ -135,7 +138,7 @@ export async function press(V, { tf = '1', roll, ask = 250, lat = 60, rtt = 100,
   const p0 = Date.now()
   let painted = null
   w.pf.prepareForDisplay(sym, tf, {}).then(() => { painted ??= { after: Date.now() - p0, ...faults(w, key, tf) } }, (e) => { painted ??= { after: Date.now() - p0, error: String(e?.message || e) } })
-  let off = null, wrongFor = 0, missingFor = 0, lacksFor = 0
+  let off = null, wrongFor = 0, missingFor = 0, lacksFor = 0, staleFor = 0
   await w.run(watch, lat, () => {
     if (!painted) return
     off ??= w.store.subscribe(key, () => {}, { session: w.session })
@@ -143,11 +146,12 @@ export async function press(V, { tf = '1', roll, ask = 250, lat = 60, rtt = 100,
     if (f.wrong.length) wrongFor += 10
     if (f.missing.length) missingFor += 10
     if (f.lacks.length) lacksFor += 10
+    if (f.stale) staleFor += 10
   })
   const mine = Stream.all.filter((e) => e.url.includes(`${sym}:${tf}`))
   const streamAt = mine[0]?.up != null ? mine[0].up - roll : null
   off?.(); w.store.dispose?.()
-  return { atPress, painted, wrongFor, missingFor, lacksFor, askedAt: t0 - roll, streamAt, log }
+  return { atPress, painted, wrongFor, missingFor, lacksFor, staleFor, askedAt: t0 - roll, streamAt, log }
 }
 
 /** The same for a ROW AHEAD (createNeighborHold): its urgent warm and its ahead pair told at R - ask; the arrow key at R + press. */
@@ -171,4 +175,32 @@ export async function arrow(V, { tf = '1', roll, ask = 300, lat = 60, rtt = 100,
   const mine = Stream.all.filter((e) => e.url.includes(`${sym}:${tf}`))
   un?.(); off?.(); w.store.dispose?.()
   return { atPress, painted, wrongFor, streamAt: mine[0]?.up != null ? mine[0].up - roll : null }
+}
+
+/** F1: a chart the member flicked past in the minute before the roll (left with a candle the TRADE FEED opened, before the stream's first
+ *  frame), then rested on again: its early stream comes before the roll, the press after it. */
+export async function flicked(V, { roll, lat = 60, rtt = 100, back = 50_000, stay = 130, ask = 300, press: pressAt = 600, am = 1200, watch = 3000 }) {
+  const sym = name(), tf = '1'
+  vi.setSystemTime(roll - 80_000); Stream.rtt = rtt; Stream.am = am
+  let quiet = false
+  const w = boot({ ...V, noDev: () => quiet })
+  const key = w.key(sym, tf)
+  w.store.subscribe(w.key(name(), tf), () => {}, { session: w.session }); await w.run(600, 20)
+  vi.setSystemTime(roll - back); quiet = true
+  const off0 = w.store.subscribe(key, () => {}, { session: w.session })
+  await w.run(stay - 20, 40)
+  w.candle.tick(sym, 10.15, Date.now()); await w.run(20, 40)
+  const left = w.store.peek(key)
+  off0(); quiet = false
+  await w.run(1500, 40)
+  vi.setSystemTime(roll - ask - 1500); await w.run(1500, 40)
+  w.pf.tailAhead(sym, tf, { lane: 'hover', priority: 'urgent' })
+  await w.run(roll + pressAt - Date.now(), lat)
+  const atPress = { ...faults(w, key, tf), displayable: !!w.pf.peekDisplayable(sym, tf) }
+  const p0 = Date.now()
+  let painted = null, off = null, staleFor = 0, wrongFor = 0
+  w.pf.prepareForDisplay(sym, tf, {}).then(() => { painted ??= { after: Date.now() - p0, ...faults(w, key, tf) } }, (e) => { painted ??= { after: Date.now() - p0, error: String(e?.message || e) } })
+  await w.run(watch, lat, () => { if (!painted) return; off ??= w.store.subscribe(key, () => {}, { session: w.session }); const f = faults(w, key, tf); if (f.stale) staleFor += 10; if (f.wrong.length || f.missing.length || f.lacks.length) wrongFor += 10 })
+  off?.(); w.store.dispose?.()
+  return { left: left?.developing ? `${hhmm(left.developing.t)} ${left.developing.src}` : null, rowsTo: left?.bars?.length ? hhmm(left.bars.at(-1).t) : null, atPress, painted, staleFor, wrongFor }
 }
