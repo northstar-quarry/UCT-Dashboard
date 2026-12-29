@@ -98,9 +98,12 @@ time than they need: the records taken at night went back to the worker's rows b
     trading morning's 5m, 1m and every `e` pack went back to the worker's rows, unconfirmed by their turn. At 3 a
     second (FFSEED_SERVED_PREOPEN_PACE, `preopen_pace`: the pass's one rate, PACE_MAX at most) the reads made before
     the first hand-over are about 14,000 of the 43,440 asked: the 5m and the 15m packs whole and the daily, then
-    `e5` before the extended packs' step; the rest is the worker's, and each pack's `keep` says which. A PACK WHOSE
+    `e5` before the extended packs' step; the rest is the worker's, and each pack's `keep` says which. (Counted with
+    no record moved. A moved one is read again in full: with three in ten moved, as measured on 2026-12-29 over four
+    hours, the 5m and the 15m still land whole, the daily for about nine symbols in ten, `e5` in part.) A PACK WHOSE
     TURN IS OVER GIVES THE QUEUE UP (`Run._turn_over`): its reads not made yet are not made, nor are those of the
-    `e` packs of its series when it did not take the server's rows.
+    `e` packs of its series when it did not take the server's rows. A symbol the night's pack did not hold is read
+    with its own pack's (`Reader.add`), not behind every other pack's.
   * A DEADLINE PASSED IN (`room_s`). The pre-open pass hands the build the seconds this step may ADD to it: what is
     left before the extended-hours packs must begin their own publish, beyond the main publish's reserve. Every second
     the step spends on the build's thread counts against it (the wait, the check, its own work); a pack whose step
@@ -764,10 +767,16 @@ class Reader:
         self.add(jobs)
 
     def add(self, jobs: Iterable[tuple]) -> int:
-        """Queue the reads `jobs` ((timeframe, symbol) or (timeframe, symbol, FULL | CONFIRM)) behind the ones queued;
-        one already known is not queued again. Returns how many were new."""
+        """Queue the reads `jobs` ((timeframe, symbol) or (timeframe, symbol, FULL | CONFIRM)); one already known is not
+        queued again. Returns how many were new. THE QUEUE STAYS IN THE ORDER THE PACKS WERE FIRST ASKED IN (`keys`,
+        the order `eta` counts in). A read more of a pack asked before goes behind that pack's own reads, not behind
+        every other pack's: the build that takes the pre-open pass's reads over names the universe's symbols, a few of
+        which the night's pack did not hold (23 of the 5m's 3,639 in the build of 2026-12-25). Behind the 28,000 other
+        reads those few held the 5m's hand-over for all the room there was, for records that could not come in time.
+        A pack not asked before goes behind them all."""
         n = 0
         with self._cv:
+            before, more = set(self._left), False
             for job in jobs:
                 tf, sym = job[0], job[1]
                 if (tf, sym) in self._known:
@@ -777,7 +786,11 @@ class Reader:
                 self._left[tf] = self._left.get(tf, 0) + 1
                 self.asked[tf] = self.asked.get(tf, 0) + 1
                 self._gone.discard(tf)                # (asked again: its reads count again)
+                more = more or tf in before
                 n += 1
+            if more:
+                place = {tf: i for i, tf in enumerate(self._left)}
+                self._jobs = deque(sorted(self._jobs, key=lambda job: place[job[0]]))     # (stable: inside a pack, as queued)
             self.total += n
             self._cv.notify_all()
         if n and self._started:
@@ -1688,7 +1701,8 @@ class Run:
               budget: Optional[float] = None) -> "Run":
         """THE BUILD TAKES OVER reads begun before it (`confirm_begin`: the pre-open pass's start; a main build's
         `later` reads, for the extended publish): its id, its packs and their symbols (a read not asked yet is queued
-        behind the others), and the room its caller gives it. `budget` (the extended publish): a budget of its own."""
+        behind its pack's others: `Reader.add`), and the room its caller gives it. `budget` (the extended publish): a
+        budget of its own."""
         self.build = build
         self.tfs = tuple(by_tf)
         self.skipped = frozenset(skipped)
@@ -1774,7 +1788,8 @@ class Run:
         """THE READS OF THIS RUN, in one line at its end (each pre-open pass's, each build's): GETs made in all and per
         pack; per pack the reads asked, the ones that landed (an answer that can be used), the ones that did not, and
         of those the ones taken off the queue when their pack's turn was over; the seconds; the rate (the pass's own
-        setting or None, the pace of this moment after any halving, the reads in flight). Never raises."""
+        setting or None, the pace of this moment after any halving, the reads in flight); the order the queue was read
+        in. Never raises."""
         try:
             r = self.reader
             with r._cv:
@@ -1785,7 +1800,7 @@ class Run:
             log.warning("[ffseed-served] %s build=%s reads: %s", self.how, self.build, json.dumps({
                 "gets": gets, "gets_by_series": made, "series": series, "secs": round(r._mono() - r.began, 1),
                 "rate": {"set": r.rate, "now": round(r.pace(), 2), "in_flight": r._threads},
-                "order": list(self.read_tfs), "preopen_pass": self.confirming}, sort_keys=True))
+                "order": r.keys(), "preopen_pass": self.confirming}, sort_keys=True))
         except Exception:  # noqa: BLE001
             log.exception("[ffseed-served] the run's reads line failed")
 

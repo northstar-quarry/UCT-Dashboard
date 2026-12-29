@@ -16,7 +16,8 @@ What is pinned here (each proven able to fail):
   G11 the pre-open pass holds the step's seconds before its extended publish
   G12 the order: the main packs before the `e` packs on EVERY night; the pre-open pass's confirmations have their own
   G16b a main rebuild that loses a main pack with no extended publish after it still leaves the `e` symbols out
-  G18 the pass's order at 3 a second: 5m, 15m, the daily and `e5` land; no `e` pack is read whose main pack did not
+  G18 the pass's order at 3 a second: 5m, 15m, the daily and `e5` land; no `e` pack is read whose main pack did not;
+      a moved record costs a second read (G18e)
   G19 the pass's one rate: a setting with a ceiling in code, the reads in flight and the rests scaled with it
   G20 a pack whose turn is over gives the queue up, and each run's reads are counted in one line
 """
@@ -1216,22 +1217,22 @@ PASS_AT = NOW.replace(hour=6, minute=30, second=0, microsecond=0) + timedelta(da
 MAIN_TFS = ("1", "5", "15", "30", "60")
 
 
-def _pass(monkeypatch, n, *, confirming=True, rate=3.0, at=PASS_AT):
+def _pass(monkeypatch, n, *, confirming=True, rate=3.0, at=PASS_AT, moved=0):
     """The run the pre-open pass begins over a night that served EVERY pack: `n` symbols a pack, each intraday record of
-    the five main and the five `e` packs kept (ONE short read confirms it, and it has not moved), the daily read in
-    full and answered stale-marked first, so two GETs a record (as on the worker since 2026-12-28: GETS_PER_READ).
-    The reads are made by `_pump`, as the reader threads make them while the pass does its own work. Returns
-    (the run, the door)."""
+    the five main and the five `e` packs kept (ONE short read confirms it; `moved` in ten of them the server has
+    rewritten since the night: a full read more), the daily read in full and answered stale-marked first, so two GETs a
+    record (as on the worker since 2026-12-28: GETS_PER_READ). The reads are made by `_pump`, as the reader threads make
+    them while the pass does its own work. Returns (the run, the door)."""
     names = [f"S{i:02d}" for i in range(n)]
     door = Door(at=at, latency=0.0)
     day = _daily(vol=2222)[-600:]
-    one = [{"t": 1_795_000_200, "o": 10.0, "h": 11.0, "l": 9.5, "c": 10.5, "v": 100}]
+    one = [{"t": 1_795_014_000, "o": 10.0, "h": 11.0, "l": 9.5, "c": 10.5, "v": 100}]      # (10:00 ET of the as-of session)
     for sym in names:
         door.rows[(sym, "D")] = day
         door.script[(sym, "D")] = [_ok(day, stale=True)]
         for tf in MAIN_TFS:
             door.rows[(sym, tf)] = one
-    monkeypatch.setattr(sv.Run, "_confirmed", lambda self, tf, sym, a: None)      # every kept record: unchanged
+    monkeypatch.setattr(sv.Run, "_confirmed", lambda self, tf, sym, a: "rev" if int(sym[1:]) % 10 < moved else None)
     keys = [*MAIN_TFS, *(f"eth/{tf}" for tf in MAIN_TFS)]
     keep = {key: sv.Kept("NIGHT", b"", {"symbols": {}}, {sym: [7, None] for sym in names}) for key in keys}
     by_tf = {key: list(names) for key in (*keys, "D")}
@@ -1340,6 +1341,30 @@ def test_G18b_at_six_a_second_everything_lands_but_the_main_1m(monkeypatch):
     # the same allowance changes nothing at 3 a second: no pack that missed there was near
     run, main, built, carried = _morning(monkeypatch, n, wait_s=240.0)
     assert main == {"5": True, "15": True, "D": True, "1": False, "30": False, "60": False} and built == ["eth/5"]
+    run.end()
+
+
+def test_G18e_a_moved_record_costs_a_second_read_and_the_first_packs_still_land(monkeypatch):
+    """G18's clock with records that MOVED. Measured 2026-12-29 between two passes four hours apart: `history_rev` moved
+    on every one of ten liquid names and on three in ten of the others, and a moved record is read again in full. With
+    three in ten moved, at 3 a second: the 5m and the 15m are still in before their hand-over; the daily's last reads
+    are not (each record that is in is taken, the least traded ones are left out), and `e5` is whole only when the ext
+    packs are carried. What 6 a second lands in G18b then needs the ceiling, 8."""
+    n = 30
+    run, main, built, carried = _morning(monkeypatch, n, moved=3)
+    r = run.reader
+    assert r.made["5"] == r.made["15"] == n + 9 and r.moved["5"] == {"rev": 9}, "nine of thirty: the short read, then the full one"
+    assert main == {"5": True, "15": True, "D": False, "1": False, "30": False, "60": False}
+    assert 0.8 * n <= r.landed["D"] < n and built == [] and carried == ["eth/5"]
+    assert "eth/30" not in r.made and all(tf not in r.made for tf in ("1", "30", "60"))
+    run.end()
+    run, main, built, carried = _morning(monkeypatch, n, wait_s=240.0, rate=6.5, moved=3)
+    assert main == {"5": True, "15": True, "D": True, "30": False, "60": False, "1": False}
+    assert built == carried == ["eth/1", "eth/15", "eth/5", "eth/60"]
+    run.end()
+    run, main, built, carried = _morning(monkeypatch, n, wait_s=240.0, rate=sv.PACE_MAX, moved=3)
+    assert main == {"5": True, "15": True, "D": True, "30": True, "60": True, "1": False}
+    assert built == carried == sorted(f"eth/{tf}" for tf in MAIN_TFS)
     run.end()
 
 
