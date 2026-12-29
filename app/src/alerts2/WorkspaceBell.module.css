@@ -72,6 +72,10 @@
 .row:has(.armedDot) .rowSym { line-height: 1.35; padding-top: 0; }
 /* Inbox rows: hover actions (Set again, Delete), the widget's look; Delete and Clear all ask first. */
 .rowWrap { position: relative; }
+.rowPaused .rowSym, .rowPaused .rowTitle { opacity: .55; }
+.pausedDot { width: 7px; height: 7px; flex: none; border-radius: 50%; border: 1.5px solid var(--signature-dim, #a9a59b); box-sizing: border-box; }
+.armedErr { margin: 6px 10px; font-size: 11.5px; color: var(--signature-down, #e8665a); }
+.actBtn:disabled, .actIcon:disabled { opacity: .5; cursor: default; }
 .rowActs { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: none; gap: 3px; align-items: center;
   padding-left: 14px; background: linear-gradient(90deg, transparent, var(--signature-card, #1a1b1f) 14px); }
 .rowWrap:hover .rowActs, .rowWrap:focus-within .rowActs { display: inline-flex; }

@@ -113,6 +113,25 @@ describe('on the card', () => {
   })
 })
 
+describe('before the open, when the prices move and the groups are still as they closed', () => {
+  const answers = state => { const rows = net.scan; net.scan = body => ({ rows: rows(body), total: 5, says: { snapshot_date: '2026-12-29', snapshot: { live: { state } } } }) }
+  test('the card and every heading name the day', async () => {
+    answers('nightly')
+    board(BEST)
+    open()
+    const card = await pickStock('FRO')
+    expect(within(card).getByRole('group', { name: 'Its group today' })).toHaveTextContent(/\+1\.5% · 20 of 22 up on Mon$/)
+    expect(listed().filter(l => / of /.test(l))).toEqual(['Semiconductor Equipment+2.0%19 of 20 up Mon', 'Shipping+1.5%20 of 22 up Mon'])
+  })
+  test('and none once the prices are live', async () => {
+    answers('live')
+    board(BEST)
+    open()
+    expect(its(await pickStock('FRO'))).toHaveTextContent(/20 of 22 up today$/)
+    expect(listed().filter(l => / of /.test(l))).toEqual(['Semiconductor Equipment+2.0%19 of 20 up', 'Shipping+1.5%20 of 22 up'])
+  })
+})
+
 describe('the list in the order of the groups', () => {
   const HEADED = ['Semiconductor Equipment+2.0%19 of 20 up', 'LRCX', 'AMAT', 'KLAC', 'Shipping+1.5%20 of 22 up', 'FRO', 'ZIM']
   test.each(['line', 'two', 'compact', 'cards', 'table'])('stands under their names, each with its change and how many are up (%s)', async rows => {

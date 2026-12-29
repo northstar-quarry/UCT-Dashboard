@@ -20,7 +20,7 @@ export const META = {
   views: [{ key: 'overview', columns: ['ticker', 'price'] }],
 }
 
-// What a test can move. `scan(body)` may return rows, or {rows, total}. `meta` replaces the small
+// What a test can move. `scan(body)` may return rows, or {rows, total} (`says`: whatever else the answer says). `meta` replaces the small
 // registry above (the request-capture test hands the page the server's own entries).
 export const net = {
   starters: STARTERS_ON, saved: [], prefs: {}, rows: RS_ROWS, scan: null, savedDelay: 0, prefsDelay: 0,
@@ -55,7 +55,7 @@ export function installFetch() {
       const body = JSON.parse(o.body)
       const out = net.scan ? net.scan(body) : net.rows
       const rows = Array.isArray(out) ? out : out.rows
-      return { ok: true, json: async () => ({ rows, total: Array.isArray(out) ? rows.length : out.total, page: body.page || 1, ...(out.coverage ? { coverage: out.coverage } : {}), ...(out.whole != null ? { whole: out.whole } : {}), ...(out.joins ? { scan_joins: out.joins } : {}) }) }
+      return { ok: true, json: async () => ({ rows, total: Array.isArray(out) ? rows.length : out.total, page: body.page || 1, ...(out.coverage ? { coverage: out.coverage } : {}), ...out.says, ...(out.whole != null ? { whole: out.whole } : {}), ...(out.joins ? { scan_joins: out.joins } : {}) }) }
     }
     if (url === '/api/screener/count') {
       const n = net.count ? net.count(JSON.parse(o.body)) : net.rows.length

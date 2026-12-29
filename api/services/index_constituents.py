@@ -4,7 +4,7 @@
 STDLIB-ONLY (urllib) on purpose: both consumers must be able to import it —
   • tools/build_prebuilt_lists.py, run under a dep-less local python via
     `railway run --service web -- python tools/build_prebuilt_lists.py`, and
-  • api/services/watchlist_prebuilt_refresh (the on-pod monthly refresh).
+  • api/services/watchlist_prebuilt_refresh (the on-pod refresh, every day).
 
 Two source shapes on the FMP stable plan (probe-confirmed 2026-08):
   • constituent endpoints — sp500 / nasdaq / dowjones-constituent → ticker in `symbol`
