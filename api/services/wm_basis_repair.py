@@ -22,8 +22,8 @@ applied), and only when the daily is proven, period by period:
   * the vendor has none (before 2003-09-10, or before a symbol change; and in the period its series begins in, of which it
     has a part): only a row at ONE ratio to the resample (four price ratios within ONE_RATIO of their median: another
     scale, not a print), in the range a second source backs in api/data/wm_second_source.json.
-  * an entry with `over` counts against the vendor too, for the same rows: a real split or share exchange the vendor's
-    series does not carry (CNI and HTLD's 3-for-2 of 2004, the CANG / LSBK / RBKB exchanges).
+A wrong print whose open and close are the daily's is not made WIDER (`wider`, named): the vendor is no second witness for
+its own print (TD 2018-05-17: a high of 75.455 no other source has), and the daily chart clamps such a wick when it is read.
 A row that is NOT at one ratio needs every session of its period in the daily (`incomplete` else); at one ratio the daily
 has the whole candle, whatever the calendar says (it knows no holiday before 2000, nor a day a thin name did not trade).
 ALL OR NOTHING, per ticker and timeframe (review of #6794, 2026-12-29: single weeks left at the old scale inside a mended
@@ -36,7 +36,12 @@ there (the vendor's close, or the list). Then the series is left WHOLE, exactly 
   * `held`: the ticker is in the file's `hold`: its DAILY has a false step (BVFL -43% on 2023-08-01, IEP +72% on 2012-03-13:
     in both stores, and the vendor may agree with it), so the W / M may be the right one. Out until the daily is mended;
   * `unreviewed` / `list-changed`: it has periods at another scale and is not in the file, or the file's reviewed closes
-    (one a year) are not this store's daily's (the worker's is not always bars-api's). A new one is added by a review.
+    (one a year) are not this store's daily's (the worker's is not always bars-api's). A new one is added by a review;
+  * `flips`: the ticker is in the file's `flip`: a chart request that finds too few W / M rows fetches the vendor's (or
+    Yahoo's, before 2003) and REPLACES the stored ones, and theirs miss a real split or share exchange (CNI and HTLD's 3-for-2
+    of 2004, CANG, LSBK, RBKB; ADI, CRD-B, KELYA at Yahoo): the old candles would come back, and go, and come back;
+  * `rebuilt`: members get the ticker's daily from bars_rebuild, not from this store.
+The corrections ledger not loaded in this process (`ledger-unread`): the daily is not what members get, nothing is planned.
 A series with a wrong print only, and nothing at another scale, needs no list. 2026-12-29: ~208 tickers carried 3 or more
 periods at another scale (AA W x0.8 to 2016-10, ENVX W x0.8 to 2026-11-06, CNI x3, PENN x4.4): spin-off and split repairs,
 and old rows joined without their scale, wrote the W / M; the daily was repaired since and nothing made the W / M again. So
@@ -67,7 +72,7 @@ WHEN. bars-api: the leader's settle loop, after `bars_regrain`. Worker: its nigh
 (`ffseed._nightly`). Each tier repairs ITS OWN store. Quiet hours only (`bars_vendor_check._must_stop`), once per night
 and mode, at most CAP rows, VENDOR_CAP vendor reads and BUDGET_S seconds a night, resumable (DATA_DIR/<job>.json). The
 tickers the list file names under `first` are read before the rest (the known ones, in the first night). A ticker the
-vendor gave no answer for is asked again after the rest (`unread` in the line), UNREAD_TRIES times in all;
+vendor gave no answer for is asked again after the rest (`unread` in the line; counted once, when it is settled), UNREAD_TRIES times in all;
 UNREAD_IN_A_ROW of them one after the other end the night.
 SWITCHES, on bars-api AND worker, read per night: BARS_WM_BASIS_REPAIR / BARS_REGRAIN_HELD = "dry" (DEFAULT: the same
 scan, writes nothing, one line `[wm-basis] (dry) {...}` / `[regrain-held] (dry) {...}` per night) | "1" | "undo" | "0".
@@ -101,6 +106,7 @@ CAP_DEFAULT = 50_000
 VENDOR_CAP_DEFAULT = 600
 BUDGET_S_DEFAULT = 600.0
 BATCH = 2000
+GRAIN = 1e-4                      # the prices of a cheap row are this coarse
 TOP = 20
 UNREAD_IN_A_ROW = 3               # tickers the vendor did not answer for, one after the other: it is down, the night ends
 UNREAD_TRIES = 3                  # ...and such a ticker is asked again at the end of the pass, this often in all
@@ -119,7 +125,8 @@ _UNDO_DDL = ("CREATE TABLE IF NOT EXISTS wm_basis_undo (ticker TEXT NOT NULL, tf
              "c2 REAL, v2 INTEGER, holders TEXT, reverted INTEGER, PRIMARY KEY (ticker, tf, at_ms, ts)) WITHOUT ROWID")
 _COUNTS = ("tickers", "candidates", "rows", "written", "raced", "held_moved", "daily-off", "no-vendor", "vendor-unread",
            "incomplete", "earlier-listing", "undone", "split_pending", "zero", "subpenny", "vendor_calls", "failed",
-           "vendor-between", "list-changed", "listed", "scale", "held", "stretch", "refused")
+           "vendor-between", "list-changed", "listed", "scale", "held", "stretch", "refused",
+           "wider", "ledger-unread")
 _state: dict = {"basis": {"running": False, "ended": None}, "held": {"running": False, "ended": None}}
 
 
@@ -151,13 +158,13 @@ def budget_s() -> float:
 
 
 def second_source() -> Optional[dict]:
-    """{"first": [ticker], "hold": {ticker: YYYYMMDD}, "tickers": {ticker: {tf: [first key, last key, [[key, the daily's
-    close], ...]], "over": why}}} of LIST_FILE, or None: it cannot be read, and without `hold` nothing may be written."""
+    """{"first": [ticker], "hold": {ticker: YYYYMMDD}, "flip": [ticker], "tickers": {ticker: {tf: [first key, last key,
+    [[key, the daily's close], ...]]}}} of LIST_FILE, or None: it cannot be read, and without `hold` nothing may be written."""
     try:
         with open(LIST_FILE, encoding="utf-8") as f:
             d = json.load(f)
         return {"first": [str(x) for x in d["first"]], "hold": {str(k): int(v) for k, v in d["hold"].items()},
-                "tickers": dict(d["tickers"])}
+                "flip": [str(x) for x in d["flip"]], "tickers": dict(d["tickers"])}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
@@ -166,7 +173,7 @@ def _rule(job: str) -> str:
     """The rule a pass was made under: another list or another rule is another pass (the state file is not carried)."""
     if job != "basis":
         return ""
-    return "own-daily-2:%08x" % zlib.crc32(json.dumps(second_source(), sort_keys=True).encode())
+    return "own-daily-3:%08x" % zlib.crc32(json.dumps(second_source(), sort_keys=True).encode())
 
 
 def _path(name: str) -> str:
@@ -285,11 +292,21 @@ def _same(a, b) -> bool:
     return bool(a and b) and abs(float(a) / float(b) - 1.0) <= VENDOR_TOL
 
 
+def _one_candle(own, ref, k: float = 1.0) -> bool:
+    """`own` (a row stored at scale `k`, divided by it) is `ref`: within VENDOR_TOL, or the grain its prices were stored at."""
+    return all(abs(float(x) - float(y)) <= max(VENDOR_TOL * float(y), 1.5 * GRAIN / k) for x, y in zip(own[:4], ref[:4]))
+
+
+def _wider(own, ref) -> bool:
+    """The same open and close, and `ref` only reaches further: a session the row misses, or a bad print in the daily."""
+    return _same(own[0], ref[0]) and _same(own[3], ref[3]) and float(ref[1]) >= float(own[1]) and float(ref[2]) <= float(own[2])
+
+
 def _with_the_stretch(row, ref, a: Optional[float], b: Optional[float], whole: bool) -> Tuple[Optional[float], Optional[tuple]]:
     """(the scale of the stretch this left row belongs to, or None: a print on the daily's own scale; the row to write, or
     None: it cannot be told). `a`, `b`: the scale before and after it (`_sides`); `whole`: the daily has every session.
-    A whole period is the daily's resample. One that misses a session keeps its own shape, divided by the scale, unless
-    that IS the resample (a holiday the calendar does not know, a day without a trade)."""
+    A whole period is the daily's resample, but never a wider one (`_wider`). One that misses a session keeps its own shape,
+    divided by the scale, unless that IS the resample (a holiday the calendar does not know, a day without a trade)."""
     q = [float(x) / float(y) for x, y in zip(row[:4], ref[:4])]
     off = [x for x in (a, b) if x and not _same(x, 1.0)]
     if not off:
@@ -304,19 +321,19 @@ def _with_the_stretch(row, ref, a: Optional[float], b: Optional[float], whole: b
             return (on or off)[0] if on or len(off) == 2 else None, ref if whole else None
     else:
         k = off[0]
-    if whole:
+    by = q[3] if _same(q[3], k) else k
+    own = tuple(float(x) / by for x in row[:4]) + (ref[4],)
+    if _one_candle(own, ref, k) or (whole and not _wider(own, ref)):
         return k, ref
     if abs(math.log(q[3])) < abs(math.log(q[3] / k)):
         return k, None                                           # its close is on the daily's scale already
-    by = q[3] if _same(q[3], k) else k
-    own = tuple(float(x) / by for x in row[:4]) + (ref[4],)
-    return k, ref if near(own, ref) else own
+    return k, own
 
 
 def plan_series(S: str, tf: str, stored: Dict[int, tuple], daily: Dict[int, tuple], vendor: Callable, entry: dict,
-                hold: bool = False, cut: bool = False, reverted=frozenset()) -> Tuple[List[tuple], Dict[str, int], Optional[str]]:
+                keep: Optional[str] = None, cut: bool = False, reverted=frozenset()) -> Tuple[List[tuple], Dict[str, int], Optional[str]]:
     """([(key, stored, new)], counts, why the series is left whole or None) of one W / M series (module doc, ALL OR
-    NOTHING). `cut`: `daily` is only the current listing's."""
+    NOTHING). `keep`: why the ticker is not to be touched. `cut`: `daily` is only the current listing's."""
     from api.services import bars_fetch as bf, bars_sqlite as bs
     counts: Dict[str, int] = {}
 
@@ -335,9 +352,9 @@ def plan_series(S: str, tf: str, stored: Dict[int, tuple], daily: Dict[int, tupl
     scaled = sum(r is not None for r in ratio.values())
     if not ratio:
         return [], counts, None
-    if hold:
+    if keep:
         n("held", len(ratio))
-        return [], counts, "held" if scaled else None
+        return [], counts, keep if scaled else None
     span_ok = _listed(entry[tf], refs) if tf in entry else None
     if scaled and span_ok is None and S not in PROVEN_DAILY:     # which side is right, the row or the daily, needs a review
         n("list-changed", int(tf in entry))
@@ -371,15 +388,14 @@ def plan_series(S: str, tf: str, stored: Dict[int, tuple], daily: Dict[int, tupl
         """The daily's SCALE is proven in this period: the vendor closes it there (or where the row on scale `k` closes:
         a last session the daily misses), or the list where it has no row."""
         v = V.get(key)
-        if S in PROVEN_DAILY or (listed(key) and (v is None or entry.get("over"))):
-            return True
-        return v is not None and (_same(v[3], refs[key][3]) or bool(k) and _same(v[3], float(stored[key][3]) / k)) \
+        if S in PROVEN_DAILY or v is None:
+            return S in PROVEN_DAILY or listed(key)
+        return (_same(v[3], refs[key][3]) or bool(k) and _same(v[3], float(stored[key][3]) / k)) \
             and (key != begins or listed(key))
     plan: Dict[int, tuple] = {}
     for key in cands:
         row, ref, v = stored[key], refs[key], V.get(key)
-        if ratio[key] and (S in PROVEN_DAILY or (listed(key) and backed(key) and (v is None or key == begins
-                                                                                 or entry.get("over")))):
+        if ratio[key] and (S in PROVEN_DAILY or (v is None or key == begins) and listed(key) and backed(key)):
             n("listed", int(S not in PROVEN_DAILY))
         elif v is None:
             why[key] = "no-vendor"
@@ -390,10 +406,13 @@ def plan_series(S: str, tf: str, stored: Dict[int, tuple], daily: Dict[int, tupl
         elif near(row, v):
             why[key] = "vendor-between"
             continue
+        elif ratio[key] is None and _wider([float(x) * float(ref[3]) / float(row[3]) for x in row[:4]], ref):
+            why[key] = "wider"
+            continue
         plan[key] = ref
     # THE STRETCH: a period left so far that lies in a stretch of mended ones, or at its end, goes with it
     at = {k: 1.0 for k in line if k not in ratio}
-    at.update({k: ratio[k] or 1.0 for k in plan})
+    at.update({k: ratio[k] for k in plan if ratio[k]})
     stays = None
     for key, (a, b) in _sides(line, at).items():
         if key not in why:
@@ -445,6 +464,10 @@ def plan_basis(sym: str, vendor: Callable = vendor_rows, lists: Optional[dict] =
     lists = second_source() if lists is None else lists
     if lists is None:
         return out, {"failed": 1}
+    from api.services import bars_rebuild, wm_from_daily
+    if wm_from_daily.ledger(S) is None:
+        return out, {"ledger-unread": 1}
+    keep = "held" if S in lists["hold"] else "flips" if S in lists["flip"] else "rebuilt" if bars_rebuild.active(S) else None
     daily = _own_daily(S)
     if not daily:
         return out, counts
@@ -457,7 +480,7 @@ def plan_basis(sym: str, vendor: Callable = vendor_rows, lists: Optional[dict] =
         if not stored:
             continue
         rows, got, why = plan_series(S, tf, stored, daily, vendor, lists["tickers"].get(S) or {},
-                                     S in lists["hold"], bool(cut), bf._wm_reverted_keys(S, tf))
+                                     keep, bool(cut), bf._wm_reverted_keys(S, tf))
         for k, v in got.items():
             counts[k] = counts.get(k, 0) + v
         if rows:
@@ -593,8 +616,9 @@ def apply_series(sym: str, tf: str, rows: List[tuple], kind: str, at_ms: Optiona
     return written, len(rows) - written, moved_n
 
 
-def undo(kind: Optional[str] = None) -> int:
-    """Put back every logged row (of `kind`, or all) still exactly as written, and the holders' post-images. How many."""
+def undo(kind: Optional[str] = None, kept: Optional[list] = None) -> int:
+    """Put back every logged row (of `kind`, or all) still exactly as written, and the holders' post-images. How many.
+    `kept`: filled with the (ticker, tf, key) of a row somebody changed since, which stays as it is."""
     from api.services import bars_sqlite as bs
     from api.services import intraday_split_heal as ish
     try:
@@ -611,6 +635,7 @@ def undo(kind: Optional[str] = None) -> int:
     for (sym, tf), rs in by.items():
         parts = _parts(tf, rs)
         acc: dict = {}
+        open_: Dict[int, bool] = {}                   # (a row two passes wrote: what counts is the oldest image)
         for part in parts:
             with bs._WRITE_LOCK:
                 c = bs._conn()
@@ -624,8 +649,11 @@ def undo(kind: Optional[str] = None) -> int:
                         if c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? "
                                      "AND o IS ? AND h IS ? AND l IS ? AND c IS ? AND v IS ?",
                                      (*r[4:9], sym, tf, r[3], *r[9:14])).rowcount:
+                            open_[int(r[3])] = False
                             _put_back(c, sym, tf, r[3], json.loads(r[14] or "[]"), tuple(r[9:14]), tuple(r[4:9]))
                             back.append(int(r[3]))
+                        else:
+                            open_[int(r[3])] = True
                     c.executemany("UPDATE wm_basis_undo SET reverted=1 WHERE ticker=? AND tf=? AND at_ms=? AND ts=?",
                                   [(sym, tf, r[2], r[3]) for r in part])
                     if back:
@@ -646,6 +674,8 @@ def undo(kind: Optional[str] = None) -> int:
             n += len(back)
         if acc.get("hist"):
             bs.bump_history_once(acc)
+        if kept is not None:
+            kept.extend((sym, tf, k) for k, x in sorted(open_.items()) if x)
         ish._invalidate_served_caches(sym, [tf])
     return n
 
@@ -774,13 +804,13 @@ def run(night: int, *, job: str = "basis", clock: Optional[Callable[[], datetime
     st = _load_state(job)
     if st.get("mode") != how or (st.get("rule") or "") != _rule(job) or _stale(job, st, night):
         st = {"mode": how, "rule": _rule(job), "first": 0, "cursor": "", "done": False, "nights": 0, "counts": {},
-              "per_tf": {}, "top": [], "named": {}, "left": {}}
+              "per_tf": {}, "top": [], "named": {}, "left": {}, "wide": []}
     st["nights"] = int(st.get("nights") or 0) + 1
     st["last_night"] = int(night)
     total = {k: int((st.get("counts") or {}).get(k, 0)) for k in _COUNTS}
     per_tf = dict(st.get("per_tf") or {})
     named = dict(st.get("named") or {})
-    left = dict(st.get("left") or {})
+    left, wide = dict(st.get("left") or {}), list(st.get("wide") or [])
     tonight = {k: 0 for k in _COUNTS}
     top = list(st.get("top") or [])
     unread = dict(st.get("unread") or {})
@@ -788,7 +818,9 @@ def run(night: int, *, job: str = "basis", clock: Optional[Callable[[], datetime
     _state[job].update(running=True, ended=None)
     try:
         if how == "undo":
-            tonight["written"] = total["written"] = undo(job)
+            kept: list = []
+            tonight["written"] = total["written"] = undo(job, kept)
+            tonight["raced"] = total["raced"] = len(kept)            # (changed by somebody since: not put back)
         else:
             pending = bars_regrain._split_pending()
             if pending is None:
@@ -815,7 +847,7 @@ def run(night: int, *, job: str = "basis", clock: Optional[Callable[[], datetime
                     ended = "tonight's vendor reads are spent"
                     break
                 busy = time.thread_time()
-                got = {"tickers": 1}
+                got, asked, again = {"tickers": 1}, 0, False
                 try:
                     if split_auto._norm(sym) in pending:
                         got["split_pending"] = 1
@@ -825,7 +857,13 @@ def run(night: int, *, job: str = "basis", clock: Optional[Callable[[], datetime
                         for tf in TFS:
                             left.pop(f"{sym}:{tf}", None)
                         left.update({f"{sym}:{tf}": x for tf, x in why.items()})
+                        asked = counts.get("vendor_calls", 0)
+                        again = bool(counts.get("vendor-unread") or counts.get("ledger-unread"))
+                        if again and unread.get(sym, 0) + 1 < UNREAD_TRIES:
+                            plan, counts, got = {}, {"vendor_calls": asked}, {}      # (counted once, when it is settled)
                         got.update({k: got.get(k, 0) + v for k, v in counts.items()})
+                        if counts.get("wider") and sym not in wide:
+                            wide.append(sym)
                         changed = []
                         for tf, rows in plan.items():
                             per_tf[tf] = per_tf.get(tf, 0) + len(rows)
@@ -850,7 +888,7 @@ def run(night: int, *, job: str = "basis", clock: Optional[Callable[[], datetime
                     if k in tonight:
                         tonight[k] += v
                         total[k] += v
-                if got.get("vendor-unread"):
+                if again:
                     fails += 1
                     unread[sym] = unread.get(sym, 0) + 1
                     if unread[sym] >= UNREAD_TRIES:
@@ -859,18 +897,18 @@ def run(night: int, *, job: str = "basis", clock: Optional[Callable[[], datetime
                         todo.append(sym)
                 else:
                     unread.pop(sym, None)
-                    fails = 0 if got.get("vendor_calls") else fails
+                    fails = 0 if asked else fails
                 if i < walk:
                     st.update({"first": int(st.get("first") or 0) + 1} if i < len(ahead) else {"cursor": sym})
-                st.update(counts=total, per_tf=per_tf, top=top, named=named, left=left, unread=unread)
+                st.update(counts=total, per_tf=per_tf, top=top, named=named, left=left, wide=wide, unread=unread)
                 _save_state(job, st)
                 if fails >= UNREAD_IN_A_ROW:
-                    ended = f"{fails} tickers in a row without the vendor's answer"
+                    ended = f"{fails} tickers in a row unread (the vendor, or the corrections ledger)"
                     break
                 time.sleep(vc.REST * (time.thread_time() - busy))
         if ended == "done" and not unread:
             st["done"] = True
-        st.update(counts=total, per_tf=per_tf, top=top, named=named, left=left)
+        st.update(counts=total, per_tf=per_tf, top=top, named=named, left=left, wide=wide)
         _save_state(job, st)
     finally:
         _state[job].update(running=False, ended=ended)
@@ -879,7 +917,7 @@ def run(night: int, *, job: str = "basis", clock: Optional[Callable[[], datetime
         by_why.setdefault(left[k], []).append(k)
     res = {"mode": how, "job": job, "tier": tier, "night": int(night), "ended": ended, "done": bool(st.get("done")),
            "cursor": st.get("cursor"), "tonight": tonight, "total": total, "per_tf": per_tf, "named": named, "top": top,
-           "left": by_why, "left_series": {k: len(v) for k, v in by_why.items()},
+           "wider": wide, "left": by_why, "left_series": {k: len(v) for k, v in by_why.items()},
            "unread": sorted(unread), "seconds": round(time.monotonic() - t0, 1)}
     _log.warning("[%s]%s %s", tag, "" if how == "on" else f" ({how})", json.dumps(res, sort_keys=True))
     return res
