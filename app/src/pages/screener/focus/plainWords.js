@@ -151,6 +151,11 @@ export const PLAIN_COLUMN_LABELS = {
   rsi14_weekly: 'Weekly RSI',
   weeks_up: 'Up weeks in a row',
   on_lists: 'On ready-made lists',
+  group_name: 'Group',
+  group_chg_1d: 'Its group today',
+  group_up_pct: 'Group stocks up today',
+  vs_group_1d: 'Against its group today',
+  group_place_1d: "Its group's place today",
   weekly_tight_pct: 'Last 3 weekly closes, spread',
   weekly_vol_ratio: 'Weekly volume vs the 10 weeks before',
   weekly_close_pos: 'Weekly close in its range',
@@ -246,6 +251,11 @@ const GROWTH = {
 }
 const RISING = { eps_accel_reports: 'EPS', sales_accel_reports: 'Sales' }
 const THREE_DAYS = { min_volume_3d_prior: 'shares on each of the 3 days before' }
+const MOVES = {
+  chg_pct_1d: [n => `Up ${n}%+ today`, n => `Down ${n}%+ today`],
+  group_chg_1d: [n => `Its group is up ${n}%+ today`, n => `Its group is down ${n}%+ today`],
+  vs_group_1d: [n => `${n}%+ ahead of its group today`, n => `${n}%+ behind its group today`],
+}
 export function wholeWords(key, spec) {
   const { op, min, max, values } = spec || {}
   const least = op === 'gt' || op === 'gte'
@@ -264,6 +274,16 @@ export function wholeWords(key, spec) {
   if (key === 'close_cv_pct') return op === 'lte' && max > 0 ? `Closes vary ${max}% or less over 10 days` : null
   if (key === 'market_cap' && least && min > 0) return `Market cap ${op === 'gt' ? 'over ' : ''}$${compact(min) ?? min}${op === 'gt' ? '' : '+'}`
   if (THREE_DAYS[key] && least && min > 0) return `${op === 'gt' ? 'Over ' : ''}${compact(min) ?? min}${op === 'gt' ? '' : '+'} ${THREE_DAYS[key]}`
+  // Today's move, the stock's own and its group's (itsGroup.js).
+  if (key === 'group_name') return op === 'in' && values?.length === 1 ? `Its group is ${values[0]}` : null
+  if (key === 'group_place_1d') return op !== 'lte' || !(max >= 1) ? null : max === 1 ? 'In the group rising most today' : `In one of the ${max} groups rising most today`
+  if (MOVES[key]) {
+    const [up, down] = MOVES[key]
+    if (op === 'gte' && min > 0) return up(min)
+    if (op === 'lte' && max < 0) return down(-max)
+    return key === 'group_chg_1d' && op === 'lt' && max > 0 ? `Its group is up less than ${max}% today` : null
+  }
+  if (key === 'group_up_pct') return op === 'gte' && min > 0 ? `${min}%+ of its group is up today` : op === 'lte' && max > 0 ? `${max}% or less of its group is up today` : null
   if (op !== 'gte' || !Number.isFinite(min)) return null
   if (HIGHS[key]) return min < 0 ? `Within ${-min}% of the ${HIGHS[key]}` : null
   if (key === 'dist_52w_low_pct') return min > 0 ? `${min}%+ above the 52-week low` : null

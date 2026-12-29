@@ -23,6 +23,9 @@ test('a screen is about its buy point first, then earnings, then sales, or about
   expect(factColumns('lists')).toEqual(['on_lists'])
   expect([factWords('lists', { on_lists: 7 }), factWords('lists', { on_lists: 1 }), factWords('lists', {})]).toEqual(['7 lists', '1 list', null])
   expect(factColumns(null)).toEqual([])
+  expect([on('group_chg_1d'), on('vs_group_1d', 'eps_yoy_last'), on('group_chg_1d', 'on_lists'), on('group_place_1d')]).toEqual(['group', 'group', 'lists', null])
+  expect(factColumns('group')).toEqual(['group_chg_1d'])
+  expect([0.2, -5.1, 0.04, null].map(v => factWords('group', { group_chg_1d: v }))).toEqual(['Group +0.2%', 'Group −5.1%', 'Group 0.0%', null])
 })
 test('a screen for one pattern leads with the buy point when that pattern has one', () => {
   const meta = [{ key: 'base_structure', presets: [{ label: 'Any' }, { label: 'Flat Base', op: 'contains', value: ',flat-base,', pivot: true }, { label: 'EMA Crossback', op: 'contains', value: ',ema-crossback,' }] }]

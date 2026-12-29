@@ -50,6 +50,8 @@
 .wHints > :global(span), .wFoot > :global(span:first-child) { white-space: nowrap; }
 .wHints b { color: var(--scr-rest); font-weight: 600; }
 .groupHead { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 6px 14px 5px; background: var(--scr-raised); font-size: calc(11.5px * var(--scr-size, 1)); font-weight: 600; color: var(--scr-rest); border-bottom: 1px solid var(--scr-line); }
+.groupHead > * { flex: none; }
+.groupHead > .groupName { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .groupN { color: var(--scr-faint); font-weight: 500; }
 
 /* rows and their column header share the cell classes */

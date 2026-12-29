@@ -14,11 +14,10 @@ nothing about what a stock does next.
 """
 from __future__ import annotations
 
-import copy
 import json
 import logging
-import threading
-import time
+
+from .worked_out import Kept, holds
 
 log = logging.getLogger(__name__)
 
@@ -54,20 +53,6 @@ WITHIN = {
     "starter_setup_base_on_base": "starter_setup_flat_base",      # the second base is a flat base (`base_catalog`)
 }
 
-#: How long an answer is kept while the data has not moved (the takeovers left out can change without it).
-KEEP_S = 60.0
-
-#: {op: (the numbers it needs, does n pass)}
-_OPS = {
-    "gte": (("min",), lambda n, f: n >= f["min"]), "gt": (("min",), lambda n, f: n > f["min"]),
-    "lte": (("max",), lambda n, f: n <= f["max"]), "lt": (("max",), lambda n, f: n < f["max"]),
-    "between": (("min", "max"), lambda n, f: f["min"] <= n <= f["max"]), "eq": (("value",), lambda n, f: n == f["value"]),
-}
-
-_kept: dict = {}                    # {"answer": (stamp, when, answer)}, swapped whole
-_one_at_a_time = threading.Lock()
-
-
 def counted() -> list[dict]:
     """The lists that count, in the menu's order."""
     from . import saved_screens
@@ -97,15 +82,6 @@ class _Told(list):
         return self[0] if self else None
 
 
-def _plain(overlay):
-    """The live values and nothing of the screen that asks: not the one pattern it is about, nor its extended hours (no list
-    that counts reads them, and one answer then serves every member)."""
-    plain = copy.copy(overlay)
-    plain.own_pivot = plain.lists = None
-    plain.pm_on, plain.pm_params = False, []
-    return plain
-
-
 def _names(conn, overlay, starters) -> dict:
     """``{list id: its stocks}``, all of them in one read of the table: each list's own condition, side by side. A ranked list is
     read by itself (which stocks it holds depends on every other). One that cannot run now is left out, as when it is opened."""
@@ -113,7 +89,8 @@ def _names(conn, overlay, starters) -> dict:
     asked, plans, out = _Once(conn), [], {}
     for s in starters:
         try:
-            plan = query.build_scan_sql({**s["spec"], "columns": ["ticker"], "page": 1, "page_size": MOST + 1}, overlay, conn=asked)
+            plan = query.build_scan_sql({**s["spec"], "sort": {"key": "ticker"}, "columns": ["ticker"], "page": 1, "page_size": MOST + 1},
+                                        overlay, conn=asked)
         except Exception as e:  # noqa: BLE001 - one list
             log.warning("[on-lists] %s left out: %s", s["id"], e)
             continue
@@ -145,45 +122,24 @@ def _work_out(conn, overlay) -> dict:
     return {"lists": lists, "on": on}
 
 
-def now(conn, overlay) -> dict:
-    """``{"lists": [{id, name}], "on": {ticker: [list ids, in the menu's order]}}`` for the data as it is now. One thread works
-    it out; the others that ask meanwhile get its answer. ⛔ Never changed by a caller: it is the kept one."""
-    from . import query, snapshot_db
-    if conn is None:
-        with snapshot_db.connect() as own:
-            return now(own, overlay)
-    overlay = _plain(overlay)
-    stamp = query._snapshot_stamp(conn, overlay)
-    if stamp is None:
-        return _work_out(conn, overlay)
+_kept = Kept(lambda *a: _work_out(*a))
 
-    def kept():
-        hit = _kept.get("answer")
-        return hit[2] if hit and hit[0] == stamp and time.monotonic() - hit[1] < KEEP_S else None
-    got = kept()
-    if got is None:
-        with _one_at_a_time:
-            got = kept()
-            if got is None:
-                got = _work_out(conn, overlay)
-                _kept["answer"] = (stamp, time.monotonic(), got)
-    return got
+
+def now(conn, overlay) -> dict:
+    """``{"lists": [{id, name}], "on": {ticker: [list ids, in the menu's order]}}`` for the data as it is now."""
+    return _kept.now(conn, overlay)
 
 
 def passing(conn, overlay, rule) -> tuple[bool, list[str]]:
     """The stocks one rule of a screen is about (`{"key": "on_lists", "op": "gte", "min": 4}`): `(True, the ones that pass)`, or
     `(False, the ones that fail)` when a stock on no list passes too ("on 2 or fewer")."""
-    need, holds = _OPS.get(rule.get("op"), ((), None))
-    if holds is None:
-        raise ValueError(f"bad op {rule.get('op')} for {KEY}")
-    if any(isinstance(rule.get(k), bool) or not isinstance(rule.get(k), (int, float)) for k in need):
-        raise ValueError(f"{FIELD['label']} needs a number.")
-    most = holds(0, rule)
-    return not most, sorted(t for t, ids in now(conn, overlay)["on"].items() if holds(len(ids), rule) != most)
+    ok = holds(rule, FIELD)
+    most = ok(0)
+    return not most, sorted(t for t, ids in now(conn, overlay)["on"].items() if ok(len(ids)) != most)
 
 
 def counts_json(conn, overlay) -> str:
-    """``{"FRO": 7, ...}`` for the join that puts the number on a row (`query._Overlay.with_lists`)."""
+    """``{"FRO": 7, ...}`` for the join that puts the number on a row (`query._Overlay.with_worked_out`)."""
     return json.dumps({t: len(ids) for t, ids in now(conn, overlay)["on"].items()}, separators=(",", ":"))
 
 
@@ -198,4 +154,4 @@ def answer(user=None) -> dict:
 
 def forget() -> None:
     """For tests: the next question is worked out again."""
-    _kept.clear()
+    _kept.forget()

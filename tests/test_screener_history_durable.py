@@ -157,6 +157,7 @@ def ticking(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setattr(sup, "other_backfill_running", lambda own_pid=None: False)
     monkeypatch.setattr(sup, "_repair_and_coverage", lambda: {"coverage": {}})
+    monkeypatch.setattr(sup, "refresh_earnings", lambda: {"state": "fresh"})   # the real one downloads 1.6 GB from the SEC
     runs = []
 
     def install(result):

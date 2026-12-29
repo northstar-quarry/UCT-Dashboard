@@ -66,8 +66,7 @@ TODAY_ONLY = frozenset({
     "pattern_stop_dist_pct",
 })
 #: Spec keys that scope or join rather than describe a stock.
-UNSUPPORTED_KEYS = {"scan": "another saved scan", "list": "one of your lists", "tickers": "a ticker list",
-                    "on_lists": "The number of ready-made lists"}
+UNSUPPORTED_KEYS = {"scan": "another saved scan", "list": "one of your lists", "tickers": "a ticker list"}
 
 
 # ── sessions ──────────────────────────────────────────────────────────────────
@@ -252,8 +251,10 @@ def refusals(spec: dict, history_columns) -> list:
     for f in (spec or {}).get("filters") or []:
         key = f.get("key")
         if key in UNSUPPORTED_KEYS:
-            out.append({"key": key, "label": UNSUPPORTED_KEYS[key], "reason": "is known for today only"
-                        if key == "on_lists" else "can't be scoped on a past day"})
+            out.append({"key": key, "label": UNSUPPORTED_KEYS[key], "reason": "can't be scoped on a past day"})
+            continue
+        if key in scr_filters.worked_out():
+            out.append({"key": key, "label": scr_filters.field(key)["label"], "reason": "is known for today only"})
             continue
         meta = scr_filters.FILTERS.get(key)
         if not meta:
