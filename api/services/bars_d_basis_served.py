@@ -14,7 +14,7 @@ Two old causes, both closed in code, neither ever cleaned up on this store:
     before the ticker's change of name). Closed 2026-11-21 by the proven join (`bars_fetch._yf_join_factor`); the re-graft
     that mended the stores (`bars_regraft`) has a door on web and on bars-api, none on the worker.
 WHY NOT `bars_d_basis_repair`. Its reference is the vendor, which holds nothing before 2003-09-10 (nor before a change of
-name), and it moves only runs of 3 sessions at one ratio: LH would keep 3,383 days at x0.16 beside a repaired 2003 (a
+name), and it moves only runs of 3 sessions at one ratio: LH would keep 3,379 days at x0.16 beside a repaired 2003 (a
 cliff of 6x) and its ramp. It also leaves a whole ticker for one corrections-ledger entry, and 23 of these have one.
 
 THE RULE, per listed ticker. ALL OF IT OR NOTHING OF IT.
