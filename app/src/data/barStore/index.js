@@ -252,7 +252,8 @@ export function createBarStore(o = {}) {
     const want = a.sessions.has('eth') ? 'eth' : 'rth'
     if (a.live.session === want) return
     try { a.live.off?.() } catch { /* ignore */ }
-    a.live = { off: live.attach(key, { session: want, answerDue: network.answered?.(key) === false }), session: want }
+    const due = network.answered?.(key) === false   // (its first answer is still on its way: liveFeed `_answerFirst`)
+    a.live = { off: live.attach(key, { session: want, ...(due ? { answerDue: true } : {}) }), session: want }
   }
 
   const api = {
