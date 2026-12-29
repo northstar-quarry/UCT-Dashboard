@@ -84,7 +84,7 @@ const ResultList = forwardRef(function ResultList(
     const g = byGroup ? groupOf(rows[i]) : null
     return (
       <div key={`g-${i}`} className={boardStyles.groupHead} role="presentation">
-        {labels[i]}{g && <span className={g.chg > 0 ? styles.up : g.chg < 0 ? styles.down : styles.flat}>{fmtChg(g.chg)}</span>}<span className={boardStyles.groupN}>{g ? g.said : groupCounts[labels[i]]}</span>
+        <span className={boardStyles.groupName}>{labels[i]}</span>{g && <span className={g.chg > 0 ? styles.up : g.chg < 0 ? styles.down : styles.flat}>{fmtChg(g.chg)}</span>}<span className={boardStyles.groupN}>{g ? g.said : groupCounts[labels[i]]}</span>
       </div>
     )
   }
