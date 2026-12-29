@@ -141,7 +141,8 @@ export function boot({ pool, createBarStore, createPrefetch, extended = false, m
   const answer = async (lat) => { for (const c of server.open()) { if (!seen.has(c)) seen.set(c, Date.now()); if (real && !made.has(c) && Date.now() - seen.get(c) >= lat * built) made.set(c, realBody(c.q)); if (Date.now() - seen.get(c) >= lat) c.respond() } await server.flush() }
   const run = async (ms, lat, look) => { for (let t = 0; t < ms; t += 10) { await answer(lat); look?.(); await tick(10) } await answer(lat) }
   const session = extended ? 'eth' : 'rth'
-  return { server, store, pf, run, session, candle, key: (sym, tf) => pf.keyFor(sym, tf) }
+  const make = (c) => { if (real && !made.has(c)) made.set(c, realBody(c.q)) }
+  return { server, store, pf, run, make, session, candle, key: (sym, tf) => pf.keyFor(sym, tf) }
 }
 
 /** The closed candles of the copy that are missing, or that differ from the server's; `lacks`: those after its newest one. */

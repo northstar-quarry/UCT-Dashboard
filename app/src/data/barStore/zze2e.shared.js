@@ -2,7 +2,7 @@
 // charts (1m, 5m), a list; hovers, typed names, arrow keys with rows ahead, clicks, a broken stream, slow answers. Every 10 ms each
 // chart on screen is judged against the server's own candles (zzpress.shared `faults`).
 import { vi } from 'vitest'
-import { Stream, boot, name, faults, tick } from './zzpress.shared'
+import { Stream, Real, boot, name, faults, tick } from './zzpress.shared'
 import { OPEN } from './testing/fakeBarsServer'
 
 export function rng(seed) { let s = seed % 2147483647; if (s <= 0) s += 2147483646; return () => { s = (s * 48271) % 2147483647; return s / 2147483647 } }
@@ -15,6 +15,8 @@ export async function session(V, seed, { ms = 20_000 } = {}) {
   Stream.am = Math.round(u(100, 1500)); Stream.first = 'newest'
   // (how soon each name trades in a new minute: most at once, some after half a second, some after seconds)
   Stream.lagOf = (sym) => { const h = [...sym].reduce((x, c) => (x * 31 + c.charCodeAt(0)) % 9973, seed) % 100; return h < 60 ? 100 : h < 85 ? 200 + (h % 8) * 100 : 1000 + (h % 4) * 900 }
+  // (V.real: the server as bars-api answers around a roll: a name's row a little after its minute bar, the market's first ones before)
+  if (V.real) { const store = 150 + (seed * 37) % 350; Real.market = 350 + (seed * 53) % 250; Real.dev = seed % 3 !== 0; Real.lagOf = (sym) => Math.max(Real.market, Stream.am + store + ([...sym].reduce((x, c) => x + c.charCodeAt(0), 0) % 5) * 60) }
   let n = 0
   Stream.rttOf = () => { n++; return slow && chance(0.3) ? u(400, 1500) : u(60, 260) }
   vi.setSystemTime(roll - 400_000)
@@ -22,10 +24,10 @@ export async function session(V, seed, { ms = 20_000 } = {}) {
   const w = boot({ ...V })
   const TFS = ['1', '5'], S = { session: w.session }
   const list = Array.from({ length: 10 }, () => name())
-  const lat = new Map()
+  const lat = new Map(), half = new Map()                       // (V.real: an answer is made half of its way there)
   const latOf = () => (slow && chance(0.25) ? u(400, 1500) : u(40, 220))
   const step = async () => {
-    for (const c of w.server.open()) { if (!lat.has(c)) lat.set(c, Date.now() + latOf()); if (Date.now() >= lat.get(c)) c.respond() }
+    for (const c of w.server.open()) { if (!lat.has(c)) { const d = latOf(); lat.set(c, Date.now() + d); half.set(c, Date.now() + d / 2) } if (Date.now() >= half.get(c)) w.make(c); if (Date.now() >= lat.get(c)) c.respond() }
     await w.server.flush(12); Stream.rtt = Math.round(Stream.rttOf()); await tick(10)
   }
   // the copies were read a while ago (some rows never)
