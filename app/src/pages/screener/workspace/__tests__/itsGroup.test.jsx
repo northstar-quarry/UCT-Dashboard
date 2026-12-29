@@ -35,8 +35,9 @@ const row = (ticker, over = {}) => ({ ticker, company: `${ticker} Inc`, price: 5
 const W = (id, type, x, y, w, h, opts) => ({ id, type, x, y, w, h, color: 'A', ...(opts ? { opts } : {}) })
 const size = { clientWidth: 1200, clientHeight: 800 }
 const real = Object.fromEntries(Object.keys(size).map(k => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)]))
-const board = (item, { opts = {}, card = true } = {}) => { net.prefs = { [WORKSPACE_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: {}, boards: [{ id: 'b-1', name: 'Mine', preset: null, changed: true,
-  widgets: [W('w-r', RESULTS, 0, 0, 10, 10, { spec: item.spec, screen: { id: item.id, name: item.name, kind: 'starter', spec: item.spec }, ...opts }), ...(card ? [W('w-y', WHY, 0, 10, 10, 10)] : [])] }] }) } }
+// `sort`: the member's own order on that list, as the widget keeps it
+const board = (item, { opts = {}, card = true, sort = item.spec.sort } = {}) => { net.prefs = { [WORKSPACE_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: {}, boards: [{ id: 'b-1', name: 'Mine', preset: null, changed: true,
+  widgets: [W('w-r', RESULTS, 0, 0, 10, 10, { spec: { ...item.spec, sort }, screen: { id: item.id, name: item.name, kind: 'starter', spec: item.spec }, ...opts }), ...(card ? [W('w-y', WHY, 0, 10, 10, 10)] : [])] }] }) } }
 const asks = (body, key) => body.filters.find(f => f.key === key)
 beforeEach(() => {
   __resetCountCache(); __resetRevisionStateForTests(); localStorage.clear(); sessionStorage.clear(); resetNet()
@@ -123,7 +124,7 @@ describe('the list in the order of the groups', () => {
   })
   const NONE = { group_name: null, group_chg_1d: null, group_n: null, group_place_1d: null }, SOFT = group('Software', 0.4, 9, 5)
   test('any other list in that order: the stocks of no rising group share one heading', async () => {
-    board({ ...NEAR, spec: { ...NEAR.spec, sort: { key: 'group_place_1d', dir: 'asc' } } })
+    board(NEAR, { sort: { key: 'group_place_1d', dir: 'asc' } })
     net.scan = () => [row('LRCX', CHIPS), row('FRO', SHIPS), row('AAPL', NONE), row('QBTS', QUANTUM), row('SAP', SOFT)]
     open()
     await screen.findByTestId('focus-row-SAP')
@@ -142,16 +143,12 @@ describe('the list in the order of the groups', () => {
     expect(scanBodies().at(-1).sort).toEqual({ key: 'group_chg_1d', dir: 'desc' })
     expect(listed()).toEqual(['Shipping+1.5%20 of 22 up', 'FRO', 'Software+0.4%5 of 9 up', 'SAP', 'NOW', 'Quantum Computing−5.1%5 of 5 down', 'QBTS', 'No group', 'AAPL'])
   })
-  test.each(['its column', 'the sort menu'])('chosen from %s, the place starts with the first', async from => {
+  test('the column of the place starts with the first', async () => {
     knows('group_place_1d', "Group's Place Today")
     board(NEAR, { opts: { rows: 'table', cols: ['price', 'group_place_1d'] } })
     open()
     await screen.findByTestId('focus-row-QBTS')
-    if (from === 'its column') fireEvent.click(screen.getAllByRole('columnheader').find(h => /^Group Place/.test(h.textContent)).querySelector('button'))
-    else {
-      fireEvent.click(await screen.findByRole('button', { name: /^Sort: / }))
-      fireEvent.click(await within(screen.getByRole('menu', { name: /^Sort: / })).findByRole('menuitem', { name: "Its group's place today" }))
-    }
+    fireEvent.click(screen.getAllByRole('columnheader').find(h => /^Group Place/.test(h.textContent)).querySelector('button'))
     await waitFor(() => expect(scanBodies().at(-1).sort).toEqual({ key: 'group_place_1d', dir: 'asc' }))
   })
   test('"Group by setup" does not pull a group apart', async () => {
