@@ -31,7 +31,8 @@ const state = {
   rows: [],            // newest last, ≤ KEEP
   orphans: 0,          // pushes / records while NO row was open (the route census requires 0; AUDIT: 0 before any `on`)
   targetChecks: null,  // PR2a: per-step target verdicts, counted for the shadow report (freshTargetChecks)
-  afterAbandon: 0,     // events of an ABANDONED owner (unmounted mid-turn) whose row is no longer held (explained, not orphans)
+  afterAbandon: 0,     // events whose row is no longer held (a reset, clear()): an ABANDONED owner's, or a closed row's own tail (explained, not orphans)
+  droppedTail: false,  // (per event) target() found the event to be a dropped closed row's own tail: orphan() explains it
   abandonedRows: 0,    // rows closed as abandoned (an owner unmounted, or a test ended, while the row was open)
   slot: null,          // the owner slot of the call in progress (views swap it in: see view())
   orphanKinds: {},
@@ -66,6 +67,13 @@ const newRowId = () => {
   return `r-${Date.now().toString(36)}-${state.seq}`
 }
 const rowById = (id) => (state.open?.id === id ? state.open : state.rows.find(r => r.id === id) || null)
+// (AUDIT-1 gate, #4116) a row an owner's slot points at is held by IDENTITY (the row object), never looked up by id: ids are turn
+// ids, and a later row may carry the SAME turn id once the first is no longer held (a reset, clear()), so a lookup by id would
+// hand an abandoned owner's late tail to that NEW row. Still held = the open row or one of the kept rows; else it was dropped.
+const held = (row) => !!row && (state.open === row || state.rows.includes(row))
+// a turn id an owner's slot still answers for (its OPEN row — another owner's clear() may have dropped it from the kept rows —, its
+// abandoned row, or the row whose async tail it still accepts): never reused for a new row
+const slotHoldsTurn = (tid) => { for (const sl of slots.values()) if (sl.open?.id === tid || sl.lastRowRef?.id === tid || sl.lastClosedRef?.id === tid) return true; return false }
 const clickKind = (entry) => (entry === 'undo' ? 'undo' : entry === 'openChart' ? 'write' : 'control')
 /** An op's identity across a JSON round trip / structuredClone (S7): action, target, args — the tag itself is dropped there. */
 export function sigOf(op) {
@@ -197,7 +205,7 @@ function keep(row) {
 function newRow(entry, message, mode) {
   // (the turn id, unless a row already has it: a turn an unmounted owner left open is still trace's current turn)
   const tid = currentTurnId()
-  const id = tid && !rowById(tid) ? tid : newRowId()
+  const id = tid && !rowById(tid) && !slotHoldsTurn(tid) ? tid : newRowId()
   const row = {
     v: 1, id, mode, entry, at: Date.now(),
     message: message == null ? null : { len: String(message).length, h: hash32(message) },
@@ -230,17 +238,25 @@ const LATE_FAULT_KINDS = new Set(['failed', 'applied-unsaved', 'save-late'])
 /** The row a funnel event lands on: a late event's row this tick, else the open row, else (an owner that unmounted
  *  mid-turn: its turn still runs) that owner's abandoned row, as a late event. */
 function target() {
+  state.droppedTail = false
   if (state.lateTarget) return rowById(state.lateTarget)
   if (state.open) return state.open
   const sl = state.slot
-  if (sl?.abandoned && sl.lastRow) { const r = rowById(sl.lastRow); if (r) { r.census.late += 1; return r } }
+  if (sl?.abandoned && sl.lastRowRef) { const r = sl.lastRowRef; if (held(r)) { r.census.late += 1; return r } }
   // (follow-up, AUDIT 2b) the owner's row CLOSED and its request left an async tail (dismiss's un-awaited read-back of a step
   // plan): until that owner opens its next row, what it still says is that row's — a late event, never an orphan
-  if (sl?.lastClosed && tailOf(sl)) { const r = rowById(sl.lastClosed); if (r) { r.census.late += 1; return r } }
+  if (sl?.lastClosedRef && tailOf(sl)) {
+    const r = sl.lastClosedRef
+    if (held(r)) { r.census.late += 1; return r }
+    // (AUDIT-2, #4119) the closed row was DROPPED (another panel's clear(), a reset) while its own tail was in flight: the event
+    // is that row's — EXPLAINED like an abandoned owner's tail after its row was dropped, never an orphan and never another row
+    state.droppedTail = true
+  }
   return null
 }
 function orphan(what) {
-  if (state.slot?.abandoned) { state.afterAbandon += 1; return }     // the abandoned row is no longer held (a reset): explained
+  // the abandoned row, or a closed row whose own tail this is, is no longer held (a reset, clear()): explained, never an orphan
+  if (state.slot?.abandoned || state.droppedTail) { state.droppedTail = false; state.afterAbandon += 1; return }
   state.orphans += 1
   state.orphanKinds[what] = (state.orphanKinds[what] || 0) + 1
 }
@@ -317,7 +333,7 @@ const live = {
     }
     if (entry !== 'send') defaultStep(row)
     state.open = row
-    if (state.slot) state.slot.lastClosed = null
+    if (state.slot) state.slot.lastClosedRef = null
     state.depth = 1
     keep(row)
   },
@@ -331,7 +347,7 @@ const live = {
     state.open = null
     state.depth = 0
     if (state.slot) {                                // its async tail (this request's own, bound: tailOf) lands here, late
-      state.slot.lastClosed = row.id
+      state.slot.lastClosedRef = row
       state.slot.lastClosedTurn = currentTurnId()
       state.slot.lastClosedAt = Date.now()
     }
@@ -376,7 +392,7 @@ const live = {
     for (const st of row.steps) if (!st.outcome) p.evidence.get(st.id).push({ src: 'note', kind: 'abandoned', outcome: 'refused', cause: 'abandoned' })
     finalize(row)
     row.closed = true
-    sl.lastRow = row.id
+    sl.lastRowRef = row
     state.open = null
     state.depth = 0
     state.abandonedRows += 1
@@ -634,9 +650,9 @@ export function peekRow() {
 // never close, attribute to or reuse each other's row. A view is the ledger as one owner calls it: it swaps that owner's slot
 // (its open row and depth) in for the call. Every method is timed (the < 2 ms p95 budget) and can never throw into a turn.
 const DEFAULT_OWNER = Object.freeze({ name: 'default' })
-const slots = new Map()          // owner → { open, depth, abandoned, lastRow }
+const slots = new Map()          // owner → { open, depth, abandoned, lastRowRef, lastClosedRef, … }
 const views = new WeakMap()      // owner → its frozen view
-const slotOf = (owner) => { let sl = slots.get(owner); if (!sl) { sl = { open: null, depth: 0, abandoned: false, lastRow: null, lastClosed: null, lastClosedTurn: null, lastClosedAt: 0 }; slots.set(owner, sl) } return sl }
+const slotOf = (owner) => { let sl = slots.get(owner); if (!sl) { sl = { open: null, depth: 0, abandoned: false, lastRowRef: null, lastClosedRef: null, lastClosedTurn: null, lastClosedAt: 0 }; slots.set(owner, sl) } return sl }
 function view(owner) {
   let v = views.get(owner)
   if (v) return v
