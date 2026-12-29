@@ -151,7 +151,7 @@ export const PLAIN_COLUMN_LABELS = {
   rsi14_weekly: 'Weekly RSI',
   weeks_up: 'Up weeks in a row',
   on_lists: 'On ready-made lists',
-  group_name: 'Its group',
+  group_name: 'Group',
   group_chg_1d: 'Its group today',
   group_up_pct: 'Group stocks up today',
   vs_group_1d: 'Against its group today',

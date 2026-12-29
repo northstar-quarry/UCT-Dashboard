@@ -250,6 +250,9 @@ def test_a_list_is_drawn_by_group_and_every_stock_counts_once():
         [("Mixed", 3, 6.0), ("Oil", 3, 5.0), ("Chips", 4, 2.5), ("Hardware", 3, 0.5), ("Quantum", 5, -5.1)], "the numbers its rows show"
     assert said[0]["blank"] == 4
     assert {g["key"]: (g["n"], g["of"]) for g in said[1]["groups"]} == {"Mixed": (2, 3), "Oil": (1, 3), "Hardware": (1, 3)}
+    heat = analysis.run_batch([{"kind": "points", "spec": ask["spec"], "fields": ["chg_pct_1d", "group_name"], "limit": 300}])[0]
+    rows = query.run_scan({**ask["spec"], "columns": ["chg_pct_1d", "group_name"], "page_size": 100})["rows"]
+    assert {t: name for t, _move, name in heat["points"]} == {r["ticker"]: r["group_name"] for r in rows if r["chg_pct_1d"] is not None}, "a heat map by group"
     offered = {f["key"]: f for f in filters.meta()["filters"]}["group_name"]
     assert (offered["type"], offered["picker_hidden"], offered["to_group_by"]) == ("enum", True, True)
 
