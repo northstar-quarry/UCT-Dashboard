@@ -26,8 +26,10 @@ import { HubProvider } from '../hub/HubContext'
 // It renders nothing while closed (every fetch inside waits for `open`), so nothing on screen changes: on touch it is
 // warmed first in the idle tab warm (lib/idleWarm.js, signed in, touch) and again on the More tab's press, so the first
 // tap finds it loaded and lazyDoor resolves it in the same frame (no fallback). Rail: components/Layout.moreSheetLazy.test.jsx.
-import { DoorBoundary, DoorBody } from './lazyDoor'
+// (UX audit 2026-12-27, finding 4) A tap that still beats the load draws the instant menu: mobile/MoreSheetHost.jsx,
+// which holds the door's boundary and that one choice (no state of its own is added here).
 import { moreDoor, warmMore } from './mobile/moreSheetDoor'
+import MoreSheetHost from './mobile/MoreSheetHost'
 import AppTabBar from './mobile/AppTabBar'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import { MoreSheetContext } from './mobile/MoreSheetContext'
@@ -371,11 +373,7 @@ export default function Layout({ children }) {
           {/* The touch tab bar: an IN-FLOW last row of the column shell (AppTabBar.module.css), so <main> ends where it
               begins. Display none at >= 1025 px and on the full-screen phone chart. */}
           <AppTabBar onMore={toggleMore} onMoreIntent={warmMore} moreOpen={moreOpen} onSearch={openPalette} />
-          {(moreOpen || moreDoor.loaded()) && (
-            <DoorBoundary door={moreDoor} fallback={() => null}>
-              <Suspense fallback={null}><DoorBody door={moreDoor} open={moreOpen} onClose={() => setMoreOpen(false)} /></Suspense>
-            </DoorBoundary>
-          )}
+          <MoreSheetHost open={moreOpen} onClose={() => setMoreOpen(false)} />
           <TickerHubDoor />
           {/* X7: `?hub=SYM` on any page opens the hub over it (one-shot, stripped); Y4: the member's places. */}
           <Suspense fallback={null}><ContinuityHost /></Suspense>

@@ -9,7 +9,7 @@ import { useState, useEffect, useContext, Suspense } from 'react'
 import { lazyDoor, DoorBoundary, DoorBody } from './lazyDoor'
 import { SkeletonTable } from './Skeleton'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { backTargetFor, canGoBackInApp } from '../lib/backTarget'
+import { backTargetFor, backLabelFor, canGoBackInApp } from '../lib/backTarget'
 import AlertBell from './AlertBell'
 import UIcon from './ui/UIcon'
 import useKeyboardVisible from '../hooks/useKeyboardVisible'
@@ -126,6 +126,9 @@ export default function MobileNav({ onOpenPalette }) {
 
   const pageTitle = titleFor(location.pathname)
   const back = backTargetFor(location.pathname)
+  // Read while drawing: the router writes the new entry's index before it tells React the address changed, and this
+  // bar draws again on every address. The name then says what the press will do (lib/backTarget.js, backLabelFor).
+  const backLabel = backLabelFor(back, back ? canGoBackInApp() : false)
   const goBack = () => {
     if (canGoBackInApp()) navigate(-1)
     else navigate(back.to, { replace: true })
@@ -139,7 +142,7 @@ export default function MobileNav({ onOpenPalette }) {
         style={{ transform: keyboardOpen ? 'translateY(-100%)' : 'none', transition: 'transform 0.2s ease' }}
       >
         {back && (
-          <button type="button" className={styles.backBtn} onClick={goBack} aria-label={`Back to ${back.label}`}>
+          <button type="button" className={styles.backBtn} onClick={goBack} aria-label={backLabel}>
             <UIcon name="chevronLeft" size={22} gold={false} />
           </button>
         )}
