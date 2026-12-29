@@ -817,5 +817,7 @@ manifest says `"session": "eth"`, and its 60 is the extended clock grid, the cha
 - (2026-12-29) THE EXTENDED 1m, AS FAR BACK AS IT IS PROVEN (`e1`, `y1`; `ffseed_eth.py` THE 1m): a symbol the post-close
   pass proved quiet on the as-of session now has its 1m too (its 5m to 60m were packed already), and a 5m bucket the 1m is
   short of cuts the copy after that bucket, where it dropped the symbol. A cut copy holds fewer rows than `depth` and never
-  carries `series_from`. No format, manifest entry or device rule changes; the manifest's `counts` name `1m_quiet`,
-  `1m_cut` and `1m_short`. `FFSEED_ETH_1M_PARTS=0` on the worker = as before.
+  carries `series_from`. One that would begin in the as-of session itself is still dropped: until the history lake's
+  morning run (about 07:49 ET) its rows end the session before, so the copy shares no bar with them and the page would
+  draw it alone. No format, manifest entry or device rule changes; the manifest's `counts` name `1m_quiet`, `1m_cut` and
+  `1m_short`. `FFSEED_ETH_1M_PARTS=0` on the worker = as before.

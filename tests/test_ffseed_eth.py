@@ -250,49 +250,84 @@ def _bucket(t):
     return t // 300 * 300
 
 
+DAY = 192                   # the 5m buckets of one session (04:00 to 20:00 ET) in these rows
+
+
 def _without(rows, *back):
     """`rows` (1m) with one minute missing in the 5m bucket `back` buckets before the newest, for each of `back`."""
-    last = _bucket(rows[-1][0])
-    gone = {last - 300 * k + 60 for k in back}
+    buckets = sorted({_bucket(r[0]) for r in rows})
+    gone = {buckets[-1 - k] + 60 for k in back}
     assert gone <= {r[0] for r in rows}, "NON-VACUITY: those minutes are there"
     return [r for r in rows if r[0] not in gone]
 
 
 def test_a_short_bucket_cuts_the_1m_there_instead_of_dropping_it(monkeypatch):
     """⭐ 472 symbols of the whole build of 2026-12-25 had no extended 1m for ONE short 5m bucket in up to twelve sessions."""
+    monkeypatch.setenv("FFSEED_ETH_DEPTH", "1800")
     t, asked = _store(), []
-    t[("AAA", "1")] = _without(t[("AAA", "1")], 18, 40)
+    t[("AAA", "1")] = _without(t[("AAA", "1")], DAY + 18, DAY + 40)
     m, packs = _build(_fake_read(t), series_from=lambda s, tf, n: asked.append(tf) or 12345)
     got = _of(packs, "1")
-    newest_short = _bucket(t[("AAA", "1")][-1][0]) - 300 * 18
+    newest_short = t[("AAA", "5")][-1 - DAY - 18][0]
     assert [b["t"] for b in got] == [r[0] for r in t[("AAA", "1")] if r[0] >= newest_short + 300], "after the NEWEST one"
-    assert len(got) == 90 and m["counts"]["1m_cut"] == 1 and m["counts"]["1m_short"] == 0
+    assert len(got) == 5 * (DAY + 18) and m["counts"]["1m_cut"] == 1 and m["counts"]["1m_short"] == 0
     assert "1" not in asked and "series_from" not in fmt.read_trailer(packs["1"]), "a cut copy claims nothing"
     monkeypatch.setenv("FFSEED_ETH_1M_PARTS", "0")
     m, packs = _build(_fake_read(t))
     assert "1" not in packs and m["counts"]["1m_short"] == 1, "the way back: whole or none"
 
 
-def test_a_cut_1m_of_a_young_series_never_states_its_start():
-    """Every stored minute is read here (`raw < n`), so only the cut keeps the copy from naming its first row the series'."""
+def test_a_cut_1m_that_begins_in_the_as_of_session_is_no_copy(monkeypatch):
+    """Until its morning run the history lake ends with the session before: the page could join nothing below such a copy."""
+    monkeypatch.setenv("FFSEED_ETH_DEPTH", "1800")
+    # a short bucket in the as-of session, its first one (04:00), and the last one of the session before: what is left
+    # begins at 18:30, at 04:05 and at 04:00 of the as-of session
+    for back, first in ((18, (18, 30)), (DAY - 1, (4, 5)), (DAY, (4, 0))):
+        t = _store()
+        t[("AAA", "1")] = _without(t[("AAA", "1")], back)
+        left = eth.minutes_proven(*([dict(zip("tohlcv", r)) for r in t[("AAA", tf)]] for tf in ("1", "5")))
+        at = datetime.fromtimestamp(left[0]["t"], ET)
+        assert (at.date(), at.hour, at.minute) == (ASOF, *first), "NON-VACUITY"
+        m, packs = _build(_fake_read(t))
+        assert set(packs) == {"5", "15", "30", "60"} and (m["counts"]["1m_short"], m["counts"]["1m_cut"]) == (1, 0), back
+    # ...one bucket earlier, and what is left holds the last bucket of the session before: a copy
     t = _store()
-    day = t[("AAA", "1")][-120:]
+    t[("AAA", "1")] = _without(t[("AAA", "1")], DAY + 1)
+    m, packs = _build(_fake_read(t))
+    assert len(_of(packs, "1")) == 5 * (DAY + 1) and (m["counts"]["1m_short"], m["counts"]["1m_cut"]) == (0, 1)
+
+
+def test_a_whole_1m_may_begin_in_the_as_of_session(monkeypatch):
+    """Nothing was cut from it: a symbol listed that day, whose copy is its series."""
+    monkeypatch.setenv("FFSEED_ETH_DEPTH", "1800")
+    t = _store()
+    t = {key: [r for r in rows if r[0] >= t[("AAA", "1")][-5 * DAY][0]] for key, rows in t.items()}
+    m, packs = _build(_fake_read(t))
+    assert len(_of(packs, "1")) == 5 * DAY and (m["counts"]["1m_short"], m["counts"]["1m_cut"]) == (0, 0)
+
+
+def test_a_cut_1m_of_a_young_series_never_states_its_start(monkeypatch):
+    """Every stored minute is read here (`raw < n`), so only the cut keeps the copy from naming its first row the series'."""
+    monkeypatch.setenv("FFSEED_ETH_DEPTH", "1800")
+    t = _store()
+    day = t[("AAA", "1")][-5 * DAY - 120:]
     t[("AAA", "1")] = day
     t[("AAA", "5")] = [r for r in t[("AAA", "5")] if r[0] >= day[0][0]]
     sf = lambda s, tf, n: {"1": day[0][0]}.get(tf)
     assert fmt.read_trailer(_build(_fake_read(t), series_from=sf)[1]["1"])["series_from"] == {"AAA": day[0][0]}, "NON-VACUITY"
-    t[("AAA", "1")] = _without(day, 5)
+    t[("AAA", "1")] = _without(day, DAY + 5)
     _m, packs = _build(_fake_read(t), series_from=sf)
-    assert len(_of(packs, "1")) == 25 and "series_from" not in fmt.read_trailer(packs["1"])
+    assert len(_of(packs, "1")) == 5 * (DAY + 5) and "series_from" not in fmt.read_trailer(packs["1"])
 
 
-def test_minutes_older_than_the_proven_5m_reaches_are_not_in_the_copy():
+def test_minutes_older_than_the_proven_5m_reaches_are_not_in_the_copy(monkeypatch):
+    monkeypatch.setenv("FFSEED_ETH_DEPTH", "1800")
     t = _store()
-    first = t[("AAA", "5")][-20][0]
+    first = t[("AAA", "5")][-DAY - 20][0]
     t[("AAA", "5")] = [r for r in t[("AAA", "5")] if r[0] >= first]
     _m, packs = _build(_fake_read(t))
     got = _of(packs, "1")
-    assert got[0]["t"] == first and len(got) == 100, "the 5m holds nothing older to prove them by"
+    assert got[0]["t"] == first and len(got) == 5 * (DAY + 20), "the 5m holds nothing older to prove them by"
 
 
 def test_a_quiet_day_proves_no_1m_that_lacks_the_last_days_trades():
@@ -304,6 +339,7 @@ def test_a_quiet_day_proves_no_1m_that_lacks_the_last_days_trades():
 
 
 def test_a_quiet_1m_can_be_cut_too():
+    """Inside its last session as well: that one is before the as-of session, and in the lake."""
     t = _before_asof(_store())
     t[("AAA", "1")] = _without(t[("AAA", "1")], 30)
     m, packs = _build(_fake_read(t), quiet=lambda s: PREV)
