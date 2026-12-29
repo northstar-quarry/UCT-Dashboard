@@ -26,9 +26,9 @@ import { deviceCopyFresh, deviceDayProven } from '../deviceStore/fresh'
  * ⭐ (2026-12-29) IS THIS D ENTRY THE SERVER'S WHOLE DAILY THOUGH ITS NEWEST ROW IS BEFORE THE PAINT FRONTIER? It holds a device
  * copy's rows and no server answer, and the build named that copy (deviceStore/fresh.deviceDayProven): the ticker did not
  * trade in the last session. Read off the entry as it is: its rows, the copy's stamp (`deviceThrough`, null after a kill)
- * and the copy's word (`deviceDayOk`, gone when any other copy lands). ⛔ THE ONE FUNCTION for the rules that judge a daily
- * copy (deriveStatus below, prefetch.dailyCopyRefused, the typed warm, the chart's useBarSnapshotBars): none of them asks
- * it yet; they do together, in their own change, or two of them would disagree. `nowMs`: the SERVER'S time.
+ * and the copy's word (`deviceDayOk`, gone when any other copy lands). ⛔ THE ONE FUNCTION of the rules that judge a daily
+ * copy, so no two of them disagree: deriveStatus below, prefetch.dailyCopyRefused, the typed warm, the chart
+ * (useBarSnapshotBars). `nowMs`: the SERVER'S time.
  */
 export function deviceDayProvenOf(s, nowMs) {
   if (!s || s.deviceDayOk == null || s.restSeen || s.deviceRows !== true || s.developing || String(s.tf) !== 'D' || !s.bars?.length) return false
@@ -43,7 +43,8 @@ export function deviceDayProvenOf(s, nowMs) {
  * copy is fresh by its own stamp (deviceStore/fresh.deviceCopyFresh, the ONE rule the device's paint already answers to)
  * nothing newer exists, exactly what the server's `verified_through` says of its own answer. Only an entry that holds
  * the device's rows and no server answer, and an extended-hours judgement only of an extended-hours copy (`deviceExt`).
- * INTRADAY ONLY: a daily copy behind its paint frontier keeps the chart's own daily age rule (the caller below).
+ * INTRADAY ONLY: a daily copy behind its paint frontier keeps the chart's own daily age rule (the caller below), but for the
+ * one the build named (deviceDayProvenOf).
  */
 function _deviceProves(s, ctx, nowMs) {
   const extended = ctx.session === 'eth'
@@ -71,7 +72,7 @@ export function deriveStatus(s, ctx = {}) {
 
   if (isDateTf(s.tf)) {
     let behind = false
-    if (s.tf === 'D') behind = unixToDateLabel(tailT) < expectedDailyTailForPaintET(nowMs)
+    if (s.tf === 'D') behind = unixToDateLabel(tailT) < expectedDailyTailForPaintET(nowMs) && !deviceDayProvenOf(s, nowMs)
     if (!s.restSeen) return behind || !s.bars.length ? STATUS.PROVISIONAL : STATUS.CONTEXT   // (no bar but the forming one: below)
     return behind ? STATUS.UPDATING : STATUS.CURRENT
   }

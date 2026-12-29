@@ -76,6 +76,7 @@ import { getTodayBar, todayPackUsable } from '../../lib/todayPackClient'
 import { getExtSessionCached } from '../../utils/extSession'
 import { getSnapshot as livePriceSnapshot } from '../../hooks/livePriceStore'
 import { deviceCopyFresh, inRegularSession, savedWmBehind } from '../deviceStore/fresh'
+import { deviceDayProvenOf } from './status'
 import { deviceTfOf, noteChartSession } from '../deviceStore/extHours'
 import { deviceSource } from '../deviceStore/source'
 import { batchPhase } from '../deviceStore/readSchedule'
@@ -1428,6 +1429,8 @@ export function createPrefetch(o = {}) {
     // (2026-12-12) a saved copy the device has not answered for yet (persist.dWaits, the chart's own rule too): not shown
     // and then changed; the device's copy takes its place a few ms later
     if (S().persist?.dWaits?.(key) === true) return true
+    // ⭐ (2026-12-29) the device's copy, named the server's whole daily by the build: the chart paints it too (the same call)
+    if (deviceDayProvenOf(s, now())) return false
     return dailyCachePaintVerdict(unixToDateLabel(last.t), S().persist?.savedAtOf?.(key) ?? null,
       { hasSeed: seedable(String(sym).toUpperCase()) }, now()) !== 'ok'
   }
@@ -4311,7 +4314,8 @@ export function createPrefetch(o = {}) {
         _tellTyped(typedSym, tf, alsoTfs, originGate)
         _fetchLinked(typedSym, tf, alsoTfs, ctl.signal, cover, originGate)
         const last = s0.developing ? s0.developing.t : s0.bars[s0.bars.length - 1].t
-        if (!deep && _typedCachePaints(key.split('_')[0], String(tf), unixToDateLabel(last), S().persist.savedAtOf?.(key) ?? null)) return 'cache'
+        // (2026-12-29) ...or the copy the build named the server's whole daily (status.deviceDayProvenOf): the chart paints it
+        if (!deep && (deviceDayProvenOf(S().peek(key), now()) || _typedCachePaints(key.split('_')[0], String(tf), unixToDateLabel(last), S().persist.savedAtOf?.(key) ?? null))) return 'cache'
       }
       // ⛔ A PREFIX IS NOT A TICKER: uncached text is asked only when an authority says it is one.
       // ⭐⭐ (2026-11-28, cold-arch 3.3 item 2) ...AND THE UNIVERSE IS THE FIRST AUTHORITY. This line was

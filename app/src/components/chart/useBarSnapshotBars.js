@@ -42,6 +42,7 @@ import { fullBarsFor } from '../../utils/barsBackfill'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
 import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix, PERIOD_SEC } from '../../data/barStore/types'
+import { deviceDayProvenOf } from '../../data/barStore/status'
 import { isNativeTf, fetchTf, resampleSpec, baseBarsFor } from './timeframes'
 import { savedWmBehind } from '../../data/deviceStore/fresh'
 import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
@@ -503,7 +504,10 @@ export function useBarSnapshotBars({
     // (the SERVER'S time, 2026-12-08: `savedAt` is a server-clock stamp, persist's `now` or a device copy's `through`, and
     // the device's own rule reads the same clock, deviceStore/fresh.js: on the member's clock a copy read 48 s older or
     // younger than it was on a clock that far off, and the two rules disagreed)
-    dailyCachePaintVerdict(tailT, savedAt, { hasSeed: !!_dailyTodaySeed, breadth: !!breadthSeries }, serverNow()) !== 'ok'
+    // ⭐ (2026-12-29) ...unless the build named the device's copy the server's whole daily (a ticker that did not trade in the last
+    // session): the one exemption, the switch's too (prefetch.dailyCopyRefused), so the two never disagree
+    (dailyCachePaintVerdict(tailT, savedAt, { hasSeed: !!_dailyTodaySeed, breadth: !!breadthSeries }, serverNow()) !== 'ok'
+      && !deviceDayProvenOf(snap, serverNow()))
     || lastDailyBarInsane(all))
   // ── ...and for a LOCAL W / M copy (2026-12-10) ───────────────────────────────
   // ⛔ A weekly or monthly copy saved in this browser painted at once however old on a timeframe press or a page load (the
