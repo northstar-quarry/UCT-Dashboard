@@ -786,9 +786,10 @@ def run(asof: date, *, symbols: Optional[Iterable[str]] = None) -> dict:
     a crash or a failed write never makes it unbounded."""
     from api.services import ffseed_served
     if main_enabled():
-        # (ONE SOURCE, review H2 of #6670) the records the night's packs took from the server are CONFIRMED from now on,
-        # beside this pass's own reads, so the main build this pass may publish keeps them (`ffseed_served.begin` takes
-        # the reads over). Nothing with the switch off or nothing to keep; never raises.
+        # (ONE SOURCE, review H2 of #6670) the records the night's packs took from the server are CONFIRMED beside this
+        # pass's own reads, so the main build this pass may publish keeps them (`ffseed_served.begin` takes the reads
+        # over): since their own hour, ahead of this one (`ffseed_served.confirm_tick`), else from now on. Nothing with
+        # the switch off or nothing to keep; never raises.
         ffseed_served.confirm_begin(asof)
     try:
         return _run(asof, symbols)
@@ -829,7 +830,7 @@ def _run(asof: date, symbols: Optional[Iterable[str]] = None) -> dict:
     for part, need, publish in (
             ("main", publish_s("main"), lambda: _publish_main(asof, eth_owed)),
             ("eth", eth_need, lambda: ffseed_eth.publish(asof, ffseed._read_published_manifest() or {},
-                                                         ext="build" if ext_built else "carry"))):
+                                                         ext="build" if ext_built else "carry", owed_s=wm_owed))):
         moved = st["changed"].get(part) or (part == "eth" and (
             ext_built or (follows and str(pub.get("main") or "too-late") != "too-late")))
         if not (moved and not pub.get(part)):

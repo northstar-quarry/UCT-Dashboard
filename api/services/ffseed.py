@@ -4067,6 +4067,8 @@ def start_ffseed_builder() -> bool:
     except Exception as e:  # noqa: BLE001
         log.warning("[ffseed] derive peer start failed: %s", e)
     threading.Thread(target=_loop, daemon=True, name="ffseed-builder").start()
+    from api.services import ffseed_served
+    ffseed_served.clock_start()        # (ONE SOURCE, dark) the confirmations of the night's packs begin at their own hour
     log.info("[ffseed] builder started (tfs=%s)", ",".join(publish_tfs()))
     return True
 

@@ -5,14 +5,16 @@ What is pinned here, one rule of the design's containment table a test (each pro
      the server's rows; only the nightly path passes it
   T  a record is TAKEN only when every check holds; a short, stale, other-basis, unencodable, bar-lacking or
      whole-contradicting answer keeps the worker's record, byte for byte, and is counted; no pack loses a symbol
-  D  the daily: the tail joined to the worker's deeper rows by the seam rule; the version 1 copy's counts
+  D  the daily: the tail joined to the worker's deeper rows by the seam rule; read by its date, once; the version 1
+     copy's counts
   R  the reads: the door's own first reads, this module's User-Agent, 5 a second (3 in the overlap window), back-off on
      401 / 429 / 5xx / network, never an answer web gave, never in market hours, a stale-marked answer read twice,
      the read budget
   C  the check before publish reads the FINAL bytes: every replaced record decodes to the rows that were judged, and a
      sample of them is compared with a second answer's rows AS THEY CAME; a difference with an unmoved history_rev
-     refuses the pack
-  O  the one writer stands down for a pack published here; K  a known-wrong bar is never taken from the server
+     refuses the pack, but for the as-of volume of a daily
+  O  the one writer stands down for a pack published here, so one read in part is not taken; K  a known-wrong bar is
+     never taken from the server
 """
 import copy
 import hashlib
@@ -53,8 +55,9 @@ def _offline(monkeypatch, tmp_path):
     monkeypatch.setattr(sv, "_http_get", _no_door)
     # bars-api's daily of the session has been final since long before any read here (its own tests: F)
     monkeypatch.setattr(sv, "daily_final", lambda asof: (None, 0.0))
+    monkeypatch.setattr(sv, "_begun_for", None)
     for k in ("FFSEED_SERVED", "FFSEED_SERVED_TFS", "FFSEED_SERVED_BUDGET_S", "FFSEED_SERVED_PACE", "FFSEED_SERVED_BASE",
-              "FFSEED_SERVED_PREOPEN_S", "FFSEED_DEPTH_D"):
+              "FFSEED_SERVED_PREOPEN_S", "FFSEED_DEPTH_D", "ONE_WRITER_PUBLISH"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("FFSEED_DEPTH_5", str(DEPTH))
 
@@ -69,7 +72,8 @@ def _ok(rows, rev=7, stale=False, edge="tier", **more):
 
 
 class Door:
-    """`/api/bars` as a table {(symbol, tf): rows}. Time moves only by `sleep` and by a read's `latency`."""
+    """`/api/bars` as a table {(symbol, tf): rows}. Time moves only by `sleep` and by a read's `latency`. `script`: the
+    answers of (symbol, tf) in order, before the table's; of a daily asked by its date, (symbol, "D", that date)'s."""
 
     def __init__(self, at: datetime = NIGHT, latency: float = 0.05):
         self.t, self.m, self.latency = at.timestamp(), 5000.0, latency
@@ -88,16 +92,19 @@ class Door:
     def fetch(self, path):
         sym = path.split("/api/bars/")[1].split("?")[0]
         tf = path.split("tf=")[1].split("&")[0]
+        to = path.split("&to=")[1].split("&")[0] if "&to=" in path else None
         self.calls.append((round(self.m, 6), sym, tf, path))
         self.sleep(self.latency)
-        todo = self.script.get((sym, tf))
+        todo = self.script.get((sym, tf) if to is None else (sym, tf, to))
         if todo:
             r = todo.pop(0)
             if isinstance(r, Exception):
                 raise r
             return r
         rows = self.rows.get((sym, tf))
-        if rows is None:
+        if rows is not None and to is not None:
+            rows = [b for b in rows if b["t"] <= to]
+        if not rows:
             return 200, {"x-bars-edge": "tier"}, json.dumps({"ticker": sym, "bars": [], "no_data": True}).encode()
         return _ok(rows, self.rev.get((sym, tf), 7))
 
@@ -483,7 +490,7 @@ def test_D1_the_daily_tail_is_joined_to_the_workers_deeper_rows():
     got = fmt.read_served(built["packs"]["D"], "AAA")
     assert got == worker[:300] + tail                            # the rows older than the tail's first day, then the tail
     assert rep["replaced"] == 2 and rep["bars"] == {"changed": 1200, "added": 0}
-    assert door.asked("AAA", "D")[0][3] == "/api/bars/AAA?tf=D&bars=600"
+    assert door.asked("AAA", "D")[0][3] == "/api/bars/AAA?tf=D&bars=600&to=2026-11-18"
     tr, tr0 = fmt.read_trailer(built["packs"]["D"]), fmt.read_trailer(plain["packs"]["D"])
     assert tr["whole"] is True and tr["partial"] == tr0["partial"]
     assert built["manifest"]["tfs"]["D"]["whole"] == plain["manifest"]["tfs"]["D"]["whole"]
@@ -562,6 +569,25 @@ def test_D6_a_partial_record_takes_a_deeper_tail_and_stays_partial():
     assert run.report["D"]["bars"] == {"changed": 400, "added": 200}
 
 
+def test_D7_the_daily_is_read_by_its_date_one_read_a_record():
+    """(2026-12-29) Asked with no date at night, the door answers the stored daily marked stale and has the vendor asked
+    behind it: never taken, read again 2 s and 32 s later. Asked by the as-of session's date it answers the same rows
+    once, unmarked, and holds no later day."""
+    tail = _daily(vol=2222)[-600:]
+    table, door = {("AAA", "D"): _daily(), ("BBB", "D"): _daily()}, Door()
+    later = dict(tail[-1], t=(ASOF + timedelta(days=1)).isoformat())
+    for s in ("AAA", "BBB"):
+        door.rows[(s, "D")] = tail + [later]                     # (the next day's row is stored already)
+        door.script[(s, "D")] = [_ok(tail, stale=True)] * 3      # what a read with no date is answered
+    f = _factory(door, "on")
+    built = _build(table, served=f, tfs=("D",))
+    run = f.runs[0]
+    assert [c[3] for c in door.calls[:2]] == [f"/api/bars/{s}?tf=D&bars=600&to=2026-11-18" for s in ("AAA", "BBB")]
+    assert run.reader.made == {"D": 4} and run.reader.n["reread"] == run.reader.n["stale"] == 0, "one read a record, one a check"
+    assert run.report["D"]["result"] == "published" and run.report["D"]["layers"] == {"sqlite": 2}
+    assert fmt.read_served(built["packs"]["D"], "AAA")[-600:] == tail
+
+
 # ---- R: the reads --------------------------------------------------------------------------------------------
 
 def _reader(door, jobs, **kw):
@@ -577,6 +603,11 @@ def test_R1_the_reads_are_the_doors_own_first_reads():
     assert sv.url_for("AAPL", "5") == "/api/bars/AAPL?tf=5&bars=1199&rth_rows=1000"
     assert sv.url_for("AAPL", "60") == "/api/bars/AAPL?tf=60&bars=1199&rth_rows=1000"
     assert sv.url_for("BRK.B", "D") == "/api/bars/BRK.B?tf=D&bars=600"
+    # by its date: the daily alone (a pack's own read of it; what the chart asks has none)
+    assert sv.url_for("BRK.B", "D", to="2026-11-18") == "/api/bars/BRK.B?tf=D&bars=600&to=2026-11-18"
+    assert sv.url_for("AAPL", "5", to="2026-11-18") == sv.url_for("AAPL", "5")
+    assert sv.url_for("AAPL", "5", 256, to="2026-11-18") == sv.url_for("AAPL", "5", 256)
+    assert sv.url_for("AAPL", "5", eth=True, to="2026-11-18") == sv.url_for("AAPL", "5", eth=True)
     assert sv.url_for("A/B C", "D") == "/api/bars/A%2FB%20C?tf=D&bars=600"       # one path segment, whatever the name
     assert sv.DAILY_BARS == ffseed.FIRST_PAINT_READ["D"]
     from api.services import bars_rth_window
@@ -865,8 +896,8 @@ def test_R15_the_packs_are_read_where_the_most_bars_differ_first_whatever_order_
     run = sv.Run(ASOF, "B", by_tf, how="dry", order=lambda a, s: sorted(s),
                  fetch=door.fetch, now=door.now, mono=door.mono, sleep=door.sleep, threads=0)
     # (the daily first: FFSEED_SERVED_ORDER's default, `sv.ORDER`; then the intraday packs where the most bars differ)
-    assert run.reader.eta("D") == 2 * 2 / 5 and run.reader.eta("60") == (2 * 2 + 2) / 5  # a daily read is two GETs
-    assert run.reader.eta("1") == (5 * 2 + 2 * 2) / 5 and run.reader.eta("W") == 0.0
+    assert run.reader.eta("D") == 2 / 5 and run.reader.eta("60") == 4 / 5       # (one GET a record, the daily's too)
+    assert run.reader.eta("1") == 12 / 5 and run.reader.eta("W") == 0.0
     run.reader.wait("1", 1e9)
     assert [(c[2], c[1]) for c in door.calls] == [(tf, s) for tf in ("D", "60", "30", "15", "5", "1")
                                                   for s in (f"A{tf}", f"B{tf}")]
@@ -883,13 +914,13 @@ def test_R17_the_budget_is_kept_for_the_pack_whose_reads_can_still_land():
         door.rows[(s, "D")] = _daily(vol=2222)[-600:]
     door.latency = 1.0
     plain = _build(table, tfs=("5", "D"))
-    f = _factory(door, "on", budget=5.0)
+    f = _factory(door, "on", budget=3.0)
     built = _build(table, served=f, tfs=("5", "D"))
     five, daily = f.runs[0].report["5"], f.runs[0].report["D"]
-    assert five["waited_s"] == 0.0 and five["kept"] == {"unread": 10} and five["not_waited"].startswith("its reads need about 6 s")
+    assert five["waited_s"] == 0.0 and five["kept"] == {"unread": 10} and five["not_waited"].startswith("its reads need about 4 s")
     assert built["packs"]["5"] == plain["packs"]["5"]
-    assert 5.0 <= daily["waited_s"] <= 6.0 and "not_waited" not in daily and daily["replaced"] == 5
-    assert daily["kept"] == {"unread": 5}
+    assert 3.0 <= daily["waited_s"] <= 4.0 and "not_waited" not in daily and daily["replaced"] == 3
+    assert daily["kept"] == {"unread": 7}
 
 
 def test_R16_the_reader_thread_serves_the_same_answers():
@@ -1074,6 +1105,101 @@ def test_C5b_the_check_has_a_time_limit_and_what_it_did_not_reach_counts_as_unre
     assert rep["result"].startswith("REFUSED: the check could not be made")
 
 
+def _daily_world(names):
+    tail = _daily(vol=2222)[-600:]
+    door = Door()
+    for s in names:
+        door.rows[(s, "D")] = tail
+    return {(s, "D"): _daily() for s in names}, door, tail
+
+
+def test_C13_the_dailys_check_asks_its_first_records_as_the_chart_does_and_the_others_by_their_date(monkeypatch):
+    """The records are read by their date, so a part of the check asks what a member's chart asks: an answer with no date
+    that says something else refuses the pack. Only a part: each such read may cost bars-api a vendor call."""
+    assert sv.CHECK_LIVE == 30
+    monkeypatch.setattr(sv, "CHECK_LIVE", 3)
+    names = [f"S{i}" for i in range(8)]
+    table, door, tail = _daily_world(names)
+    f = _factory(door, "on")
+    _build(table, served=f, tfs=("D",))
+    assert ["&to=" in c[3] for c in door.calls] == [True] * 8 + [False] * 3 + [True] * 5
+    assert f.runs[0].report["D"]["check"]["same"] == 8 and f.runs[0].report["D"]["result"] == "published"
+    # the chart is served another close than the dated answers say: seen by the three alone, and the pack is refused
+    table, door, tail = _daily_world(names)
+    plain = _build(table, tfs=("D",))["packs"]["D"]
+    for s in names:
+        door.script[(s, "D")] = [_ok(tail[:-1] + [dict(tail[-1], c=round(tail[-1]["c"] + 0.01, 4))])]
+    f = _factory(door, "on")
+    assert _build(table, served=f, tfs=("D",))["packs"]["D"] == plain
+    assert f.runs[0].report["D"]["result"].startswith("REFUSED: 3 of 8 sampled records differ")
+    # a stale-marked answer to one of them that differs is read once more, with no date again
+    table, door, tail = _daily_world(["AAA"])
+    old = [dict(b, v=1) for b in tail]
+    door.script[("AAA", "D")] = [_ok(old, stale=True), _ok(tail)]
+    f = _factory(door, "on")
+    _build(table, served=f, tfs=("D",))
+    assert ["&to=" in c[3] for c in door.calls] == [True, False, False] and f.runs[0].report["D"]["result"] == "published"
+    # an intraday pack's check asks what it read, as ever
+    table, door = _world()
+    _build(table, served=_factory(door, "on"))
+    assert len({c[3] for c in door.calls}) == 3 and len(door.calls) == 6
+
+
+@pytest.mark.parametrize("live", [30, 0])
+@pytest.mark.parametrize("change, moved", [
+    ({"v": 2230}, True), ({"v": 2214}, True),                    # the as-of volume, by under half a percent
+    ({"v": 2236}, False), ({"v": 2208}, False), ({"v": 0}, False),
+    ({"c": 0.01}, False), ({"v": 2230, "h": 0.01}, False)])      # a price, alone or beside it
+def test_C14_the_as_of_volume_of_a_daily_may_move_between_the_two_reads_and_nothing_else(monkeypatch, live, change, moved):
+    """Measured 2026-12-29: 5 of 100 daily series moved between two reads four hours apart, each in its as-of volume
+    alone, by 1 to 156 shares, with no revision to say so. One such record in the sample refused the whole daily."""
+    monkeypatch.setattr(sv, "CHECK_LIVE", live)
+    table, door, tail = _daily_world(["AAA", "BBB"])
+    plain = _build(table, tfs=("D",))["packs"]["D"]
+    last = dict(tail[-1], **{k: v if k == "v" else round(tail[-1][k] + v, 4) for k, v in change.items()})
+    if live:
+        door.script[("AAA", "D")] = [_ok(tail[:-1] + [last])]
+    else:
+        door.script[("AAA", "D", ASOF.isoformat())] = [_ok(tail), _ok(tail[:-1] + [last])]
+    f = _factory(door, "on")
+    data = _build(table, served=f, tfs=("D",))["packs"]["D"]
+    rep = f.runs[0].report["D"]
+    if moved:
+        assert (rep["check"]["same"], rep["check"]["moved"], rep["check"]["asof_volume"]) == (1, 1, 1)
+        assert rep["result"] == "published" and fmt.read_served(data, "AAA")[-600:] == tail, "the record is the first answer"
+    else:
+        assert rep["result"].startswith("REFUSED: 1 of 2 sampled records differ") and data == plain
+        assert "asof_volume" not in rep["check"]
+
+
+def test_C14b_an_older_volume_or_an_intraday_one_still_refuses():
+    table, door, tail = _daily_world(["AAA", "BBB"])
+    door.script[("AAA", "D")] = [_ok(tail[:-2] + [dict(tail[-2], v=2223), tail[-1]])]          # the day before, by one share
+    f = _factory(door, "on")
+    _build(table, served=f, tfs=("D",))
+    assert f.runs[0].report["D"]["result"].startswith("REFUSED: 1 of 2 sampled records differ")
+    table, door = _world()
+    rows = door.rows[("AAA", "5")]
+    newest = _rth(rows)[-1]["t"]
+    door.script[("AAA", "5")] = [_ok(rows), _ok([dict(b, v=b["v"] + 1) if b["t"] == newest else b for b in rows])]
+    f = _factory(door, "on")
+    _build(table, served=f)
+    assert f.runs[0].report["5"]["result"].startswith("REFUSED: 1 of 3 sampled records differ")
+    # ...nor where the answer holds no extended bar, so that the volume is all the record and the answer differ in
+    table, door = _world()
+    rows = door.rows[("AAA", "5")] = _rth(rows)
+    moved = [*rows[:-1], dict(rows[-1], v=rows[-1]["v"] + 1)]
+    door.script[("AAA", "5")] = [_ok(rows), _ok(moved)]
+    f = _factory(door, "on")
+    _build(table, served=f)
+    assert f.runs[0].report["5"]["result"].startswith("REFUSED: 1 of 3 sampled records differ")
+    # the rule itself: the record against rows that name other days, or none
+    assert sv.asof_volume_moved(tail, [*tail[:-1], dict(tail[-1], v=2223)])
+    for raw in ([], tail, tail[:-1], [None, "x"], [*tail[:-1], dict(tail[-1], v="many")], [*tail[:-1], dict(tail[-1], v=None)]):
+        assert not sv.asof_volume_moved(tail, raw)
+    assert not sv.asof_volume_moved([], tail)
+
+
 def test_C6_only_the_taken_records_may_change():
     table, door = _world()
     plain = _build(table)["packs"]["5"]
@@ -1146,6 +1272,66 @@ def test_O2_the_version_1_copy_of_a_served_daily_pack_says_so_too():
     for e in (m["tfs"]["D"], m["v2"]["tfs"]["D"]):
         assert e["served"] == {"records": 2, "replaced": 2, "of": 2} and one_writer.stood_down(e)
     assert "served" not in plain["manifest"]["tfs"]["D"] and "served" not in plain["manifest"]["v2"]["tfs"]["D"]
+
+
+def _part_read(names, unread, tf="5"):
+    """A world of `names` whose first `unread` symbols the server is still fetching: they stay unread, with no pause."""
+    if tf == "5":
+        table, door = _world(names, shared=True)
+    else:
+        table, door, _tail = _daily_world(names)
+    warming = (503, {"x-bars-edge": "tier", "retry-after": "4"}, b'{"bars":[],"warming":true}')
+    for s in names[:unread]:
+        door.script[(s, tf)] = door.script[(s, tf, ASOF.isoformat())] = [warming]
+    return table, door
+
+
+def test_O3_a_pack_with_over_a_tenth_of_its_records_unread_stays_the_workers_whole(monkeypatch, caplog):
+    """(review P2 of #6773) One replaced record marks a pack as served, and the one writer then stands down for EVERY symbol
+    of it: nothing aligns bars-api to the records that stayed the worker's. So a pack read in part is not taken."""
+    from api.services import one_writer as ow
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    names = [f"S{i:02d}" for i in range(20)]
+    table, door = _part_read(names, 3)                           # 3 of 20 unread
+    plain = _build(table)
+    f = _factory(door, "on")
+    with caplog.at_level(logging.WARNING):
+        built = _build(table, served=f)
+    rep = f.runs[0].report["5"]
+    assert rep["result"].startswith("not taken: 3 of 20 records are not read at this pack's turn, over 10% of it")
+    assert rep["unread"] == 3 and "replaced" not in rep and built["packs"] == plain["packs"]
+    assert built["manifest"] == plain["manifest"] and not ow.stood_down(built["manifest"]["tfs"]["5"]), "no mark"
+    stood = set()
+    assert ow.packed_symbols(built["manifest"], "5", lambda *_a: built["packs"]["5"], stood) == names and not stood
+    assert len(door.calls) == 20, "nothing was taken, so nothing is read again"
+    assert any("tf=5" in r.getMessage() and "not taken: 3 of 20" in r.getMessage() for r in caplog.records)
+    # a tenth of it unread is taken, the two records the worker's, and marked
+    table, door = _part_read(names, 2)
+    f = _factory(door, "on")
+    built = _build(table, served=f)
+    rep = f.runs[0].report["5"]
+    assert rep["result"] == "published" and rep["replaced"] == 18 and rep["kept"] == {"warming": 2}
+    assert ow.stood_down(built["manifest"]["tfs"]["5"])
+    # dry says the same
+    table, door = _part_read(names, 3)
+    f = _factory(door, "dry")
+    _build(table, served=f)
+    assert f.runs[0].report["5"]["result"].startswith("not taken: 3 of 20")
+
+
+def test_O3b_where_no_one_writer_writes_each_record_that_is_in_is_taken(monkeypatch):
+    from api.services import one_writer as ow
+    assert set(ow.WRITE_TFS) == {"5", "15", "30", "60"}, "never the 1m, never the daily"
+    names = [f"S{i:02d}" for i in range(20)]
+    table, door = _part_read(names, 12)                          # its switch off: nothing stands down
+    f = _factory(door, "on")
+    _build(table, served=f)
+    assert f.runs[0].report["5"]["result"] == "published" and f.runs[0].report["5"]["replaced"] == 8
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")                # the daily: the one writer writes none
+    table, door = _part_read(names, 12, tf="D")
+    f = _factory(door, "on")
+    _build(table, served=f, tfs=("D",))
+    assert f.runs[0].report["D"]["result"] == "published" and f.runs[0].report["D"]["replaced"] == 8
 
 
 # ---- K: a known-wrong bar is never taken from the server (review H3 of #6670) -------------------------------------

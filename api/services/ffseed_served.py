@@ -14,9 +14,9 @@ less often. This does the same for the main packs' regular session, at 1 / 5 / 1
 WHAT. The build makes each main pack exactly as before (`ffseed.build_tf`, every gate and proof unchanged). Then, for
 that pack alone (`Run.apply`, called by `ffseed._build_loop` on the nightly path only: `ffseed.build_and_publish`):
   1. THE READS. Each symbol's rows are read through the public door members use, `/api/bars/{sym}`, with the read a
-     chart draws its regular-session view from (`url_for`: intraday `bars=1199&rth_rows=1000`, the daily `bars=600`),
-     with no cookie and no login. They begin when the build begins and run beside it, the pack where the most bars
-     differ first (READ_ORDER: 60m, D, 30m, 15m, 5m, 1m), the most traded symbols first.
+     chart draws its regular-session view from (`url_for`: intraday `bars=1199&rth_rows=1000`, the daily `bars=600`,
+     by its date: below), with no cookie and no login. They begin when the build begins and run beside it, the pack
+     where the most bars differ first (READ_ORDER: 60m, D, 30m, 15m, 5m, 1m), the most traded symbols first.
   2. THE RECORD. The server's rows are cut the way the pack's are (`ffseed.select_window`: sessions up to the as-of one,
      the regular session, the newest `depth`). The daily tail is joined to the worker's deeper rows by the client's own
      seam rule (`ffseed.join_daily`'s: the rows older than the tail's first day, the two closes on that day within 2%).
@@ -55,7 +55,7 @@ that pack alone (`Run.apply`, called by `ffseed._build_loop` on the nightly path
           refuses; one whose `history_rev` moved is counted (`moved`: the server rewrote it between the two reads);
           more than half the sample moved, or more than a quarter unreadable, refuses too. Cost: 299 reads a pack, 60 s
           at 5 a second (100 s at 3), about 6 minutes for the six packs; they go ahead of the queued reads
-          (`Reader.front`).
+          (`Reader.front`). The daily's check has two rules of its own (THE DAILY IS READ BY ITS DATE).
   5. Nothing is written to either bar store. On disk: one small sidecar a published pack (THE KEEP, below).
   6. THE ONE WRITER STANDS DOWN FOR A PACK PUBLISHED HERE (review H1). The manifest entry of a pack with replaced
      records carries `served: {records, replaced, of}`; `one_writer` then publishes none of the worker's rows for that
@@ -71,6 +71,20 @@ that pack alone (`Run.apply`, called by `ffseed._build_loop` on the nightly path
      (`differs_from_worker`: `asof_session`, `older`): the bars that went to arbitration before. A night where `older`
      does not fall while BARS_VENDOR_CHECK is dry says nothing is correcting them. Kept records, the ext packs and
      the extended-hours packs are compared and arbitrated as before.
+
+THE DAILY IS READ BY ITS DATE (2026-12-29): `/api/bars/<sym>?tf=D&bars=600&to=<the as-of session>`.
+Asked with no date at night, bars-api answers its stored daily rows marked stale and asks the vendor for the newest days
+behind the answer (98 of 100 symbols, 05:47Z): never taken, read again 2 s and 32 s later, 2.8 reads and a vendor call or
+more for each record. With the date it answers the same stored rows with no vendor behind them, never marked: one read
+(`bars_fetch._get_bars_to_response`; both answers are formatted by the one `_fmt_sqlite_bars`).
+  * THE CHECK BEFORE PUBLISH asks the first CHECK_LIVE of its sample as the chart does, with no date: what the dated
+    answers say must be what a chart is served. The others are asked by the date (299 undated reads inside a minute would
+    be 299 vendor calls).
+  * THE AS-OF BAR'S VOLUME MAY MOVE (`asof_volume_moved`, ASOF_VOL_TOL). The vendor still corrects that one number during
+    the night, bars-api rewrites it behind the next undated read of the symbol, and no revision says so: 5 of 100 daily
+    series between 05:47Z and 10:01Z, by 1 to 156 shares. A sampled record that differs in it alone, by 0.5% at most, is
+    counted (`moved`, `asof_volume`). Held against the pack, one of them in 299 refused the whole daily, on nearly every
+    trading night. A price, an older bar, a larger move still refuse.
 
 THE KEEP (review H2): A REBUILD OF A PUBLISHED SESSION KEEPS THE RECORDS IT CAN PROVE UNCHANGED.
 Every rebuild (the pre-open pass at 01:30 ET, a gated retry, a forced rebuild) started its reads from zero, with less
@@ -90,20 +104,25 @@ time than they need: the records taken at night went back to the worker's rows b
     worker record. A record that MOVED (another revision, a row of the tail, an answer that does not reach back) is
     read in full at once, as any record; one not confirmed by its pack's turn keeps the worker's.
     THE DAILY is never kept: no revision covers the served daily rows, so it is read in full in every build.
-  * BEGUN AT 01:30 ET. The pre-open pass begins the confirmations when IT begins (`confirm_begin`, from
-    `ffseed_preopen.run`), beside its own vendor reads, and the build it makes afterwards takes them over (`begin`).
-    IN THE PASS'S OWN ORDER (ORDER_CONFIRM, 2026-12-29): 5m, 15m, the daily, then `e5`, `e15`, `e60`, then 30m, 60m,
-    `e30`, 1m, `e1`. The pass's build hands its packs over in the order 1, 5, 15, 30, 60, D from about 13 minutes
-    after it begins, and the night's order (the daily, 60, 30, 15, 5, 1) is the reverse of that: at 3 a second every
-    trading morning's 5m, 1m and every `e` pack went back to the worker's rows, unconfirmed by their turn. At 3 a
-    second (FFSEED_SERVED_PREOPEN_PACE, `preopen_pace`: the pass's one rate, PACE_MAX at most) the reads made before
-    the first hand-over are about 14,000 of the 43,440 asked: the 5m and the 15m packs whole and the daily, then
-    `e5` before the extended packs' step; the rest is the worker's, and each pack's `keep` says which. (Counted with
-    no record moved. A moved one is read again in full: with three in ten moved, as measured on 2026-12-29 over four
-    hours, the 5m and the 15m still land whole, the daily for about nine symbols in ten, `e5` in part.) A PACK WHOSE
-    TURN IS OVER GIVES THE QUEUE UP (`Run._turn_over`): its reads not made yet are not made, nor are those of the
-    `e` packs of its series when it did not take the server's rows. A symbol the night's pack did not hold is read
-    with its own pack's (`Reader.add`), not behind every other pack's.
+  * BEGUN AT 00:30 ET, AN HOUR AHEAD OF THE PRE-OPEN PASS (`confirm_tick`, CONFIRM_LEAD_S, 2026-12-29), on a thread of
+    its own: the builder loop is inside the night's 1m pass then. The pass finds the confirmations begun and lets them go
+    on (`confirm_begin`, from `ffseed_preopen.run`: it begins them itself when they are not, before a closed day always),
+    and the build it makes afterwards takes them over (`begin`). WHY. The six main packs of a trading night need about
+    27,000 reads (3,640 symbols each; three intraday records in ten have moved by then and are read again in full). At
+    the 3 a second of the sweep's window, from 01:30 ET, about 12,000 are made before the pass's build hands its first
+    packs over: the 5m, the 15m and the daily land, and the 30m, the 60m and the 1m would go back to the worker's rows on
+    every trading morning. The hour before that window is read at the night's 5 a second: all six are in, with a quarter of
+    an hour to spare, and the 5m, the 15m and the daily still are when the pace is halved at the first read (the tests'
+    G18, on the clock of the pass's publishes). No more reads than before, none of them a vendor call; the time a record
+    has to move between its confirmation and the open is an hour longer.
+    IN THE PASS'S OWN ORDER (ORDER_CONFIRM): 5m, 15m, the daily, then `e5`, `e15`, `e60`, then 30m, 60m, `e30`, 1m, `e1`:
+    that build hands its packs over in the order 1, 5, 15, 30, 60, D, and the night's order (the daily, 60, 30, 15, 5, 1)
+    is the reverse. With the `e` packs named too (43,440 records), at 3 a second, the 30m, the 60m, the 1m and `e30` are
+    the worker's again, and each pack's `keep` says so: FFSEED_SERVED_PREOPEN_PACE at 6 (`preopen_pace`: PACE_MAX at
+    most), or a lead of 90 minutes, brings in all but the main 1m. A PACK WHOSE TURN IS OVER GIVES THE QUEUE UP
+    (`Run._turn_over`): its reads not made yet are not made, nor are those of the `e` packs of its series when it did not
+    take the server's rows. A symbol the night's pack did not hold is read with its own pack's (`Reader.add`), not behind
+    every other pack's.
   * A DEADLINE PASSED IN (`room_s`). The pre-open pass hands the build the seconds this step may ADD to it: what is
     left before the extended-hours packs must begin their own publish, beyond the main publish's reserve. Every second
     the step spends on the build's thread counts against it (the wait, the check, its own work); a pack whose step
@@ -139,12 +158,15 @@ CONTAINMENT (the design's table "What can go wrong with (b1)", each a rule here 
     it spends on the build's thread counts against it (review M7): the wait for a pack's reads, the check before
     publish (60 to 100 s a pack), its own work. The build waits for one pack only when its reads can land inside what
     is left; a record not read by its pack's turn keeps the worker's.
+  * a pack read in part (UNREAD_MAX; review P2 of #6773): one of a timeframe the one writer aligns bars-api to (5 / 15 /
+    30 / 60, main and ext; its switch on) with over a tenth of its records unread at its turn keeps the worker's rows
+    WHOLE. A single replaced record would make the one writer stand down for every symbol of the pack, and nothing would
+    align bars-api to the records that stayed the worker's.
 
-COST. One pack's reads are its symbols / the pace (3,620 / 5 a second: 12 min; the daily twice that while every daily
-answer is marked stale), and the six packs' reads end about 72 to 84 min after the build begins. The build's own packs
-are ready sooner, so the manifest waits (the budget), and a rebuild of a published session (the pre-open pass) has less
-time than the reads need: what it does not read in time is the worker's record again. The reads are the public door's
-ordinary first reads: 12 to 190 ms of bars-api's time each.
+COST. One pack's reads are its symbols / the pace (3,620 / 5 a second: 12 min), and the six packs' reads end about 73
+min after the build begins. The build's own packs are ready sooner, so the manifest waits (the budget), and what a build
+does not read in time is the worker's record again. The reads are the public door's ordinary first reads: 12 to 190 ms
+of bars-api's time each.
 
 UNDO. FFSEED_SERVED=0 and one forced rebuild (FFSEED_FORCE_ASOF): devices take the delta within 25 minutes.
 
@@ -157,8 +179,8 @@ ext packs), `ext/<tf>` (one of them); FFSEED_SERVED_TFS still narrows the timefr
     checked before the pack is uploaded (THE KEEP, above, is the main packs' alone: the worker keeps no copy of an ext
     pack to keep from). An ext pack the list does not name, or whose reads did not land, is the worker's own rows,
     and its line says so (`not read in this build`, `unread`).
-  * THE FULL PASS. All of main + ext is about 79,000 reads (87,000 while every daily answer is read twice): 4.4 to 5
-    hours at 5 a second. That is a forced rebuild on a closed night with FFSEED_SERVED_BUDGET_S above it.
+  * THE FULL PASS. All of main + ext is about 79,000 reads: 4.4 hours at 5 a second. That is a forced rebuild on a
+    closed night with FFSEED_SERVED_BUDGET_S above it.
   * THE DRY PASS THAT PUBLISHES NOTHING (`pass_due`, `run_pass`; FFSEED_SERVED_PASS=<session>[#token] on the worker).
     A forced rebuild publishes a new build, and every open device then downloads the ext packs whole (322 MB: they have
     no delta). So the dry count of the ext packs is one LOCAL build of the published session, by the builder loop on a
@@ -174,8 +196,8 @@ ext packs), `ext/<tf>` (one of them); FFSEED_SERVED_TFS still narrows the timefr
     next of them is due (the pre-open pass's start, the next session's 04:00 ET, the next market hours); with less
     than `PASS_MIN_S` of room (5 hours) it is not begun, and its value is not spent: it runs on a closed day, after
     that day's pre-open pass. The share steps and the 1m top-up, which hold no deadline of their
-    own, wait for it. With the vendor-fetch share above 5% the pace halves once: all of main + ext is then 9 to 10
-    hours, not 4.4 to 5 (in stages it halves for the ext packs alone: about 8 to 9). The `e` packs add about an hour.
+    own, wait for it. With the vendor-fetch share above 5% the pace halves once: all of main + ext is then about 9
+    hours, not 4.4 (in stages it halves for the ext packs alone: about 7.5). The `e` packs add about an hour.
   * THE DOOR. FFSEED_SERVED_DOOR=direct reads bars-api's own address (RAILWAY_SERVICE_BARS_API_URL, with the service
     bearer the tier's origin gate knows): the same route and store, no edge, so a slow read can no longer send an edge
     location's member reads to web for 5 seconds. Default: the public door, as stage 1. A 401 / 403 there is the
@@ -217,8 +239,8 @@ taken: they stay the worker's rows.
     uploads. While it waits, the builder loop's thread does nothing else (its next turn, the pre-open pass, the one
     writer's extended publish, the share steps): at most the smaller of that budget and that room.
   * THE ORDER (`order`; decided 2026-12-28; every night alike since review T2 of #6748, 12-29): the main DAILY first
-    (every member's D chart paints from it), the main intraday packs, then the `e` packs 60 / 30 / 15 / 5 / 1, then
-    the ext packs. An `e` pack is taken only beside its main pack (THE PAIRING, below), so reading it first helps on
+    (every member's D chart paints from it), the main intraday packs, the ext list's daily where a build names it (the
+    main build waits for it too), then the `e` packs 60 / 30 / 15 / 5 / 1, then the other ext packs. An `e` pack is taken only beside its main pack (THE PAIRING, below), so reading it first helps on
     no night: it only delays the reads it depends on. The pre-open pass's confirmations have their own order
     (ORDER_CONFIRM: THE KEEP, above). FFSEED_SERVED_ORDER, when set, replaces both; no night needs it. Under a
     budget, and before an open, what is read first carries the server's rows and the rest falls back to the
@@ -253,6 +275,7 @@ import re
 import threading
 import time
 import urllib.parse
+import weakref
 from array import array
 from collections import deque
 from datetime import date, datetime, timedelta, timezone
@@ -285,9 +308,6 @@ RTH_ROWS = 1000
 #: reads that land in time must be the ones that remove the most repaints; a pack whose reads cannot land inside what
 #: is left of the budget is not waited for at all (`Run.apply`).
 READ_ORDER = ("60", "D", "30", "15", "5", "1")
-#: GETs one record costs, for the wait's estimate alone: every daily answer was marked stale on 2026-12-28 (read
-#: twice; a third read, where the second is still marked, is not in the estimate)
-GETS_PER_READ = {"D": 2}
 PACE = 5.0                          # reads a second (FFSEED_SERVED_PACE can only lower it)
 PACE_OVERLAP = 3.0                  # ...between OVERLAP_UTC (the cloud rig's nightly sweep and its calibration)
 OVERLAP_UTC = (6 * 60 + 30, 8 * 60 + 30)
@@ -335,6 +355,14 @@ CHECK_SAMPLE = 299
 CHECK_MAX_S = 300.0                 # the longest that second read of a pack's sample may take
 CHECK_UNREAD_MAX = 0.25             # more of the sample unreadable than this: no check was made, the pack is refused
 CHECK_MOVED_MAX = 0.5               # more of the sample rewritten between the two reads than this: the reads are stale
+#: (the daily) the sampled records read as the chart asks, with no date (THE DAILY IS READ BY ITS DATE): each may cost
+#: bars-api one vendor call; the others are read as the records were
+CHECK_LIVE = 30
+#: (the daily) the as-of bar's volume may move this much between the two reads with no revision to say so (`_check`)
+ASOF_VOL_TOL = 0.005
+#: a pack the one writer aligns bars-api to (`one_writer.WRITE_TFS`) with more of its records unread than this stays the
+#: worker's, whole (`Run._apply`; review P2 of #6773)
+UNREAD_MAX = 0.10
 EXAMPLES = 5                        # symbols named per reason in a pack's line
 
 #: (slice A) the ext packs' family name in a pack key (`ext/<tf>`: ffseed.EXT_DIR) and in FFSEED_SERVED_PACKS
@@ -354,15 +382,19 @@ ETH_READ_ORDER = ("60", "30", "15", "5", "1")
 #:     ext packs (review T2 of #6748, decided 12-29). THE PAIRING takes an `e` pack only beside a main pack of its
 #:     series that carries the server's rows, so an `e` pack read before its main pack only delays the reads it
 #:     depends on: under a short budget the main pack is dropped first and the `e` pack, though read, is refused. The
-#:     `e`-first order of a closed night (#6744) is gone with it.
+#:     `e`-first order of a closed night (#6744) is gone with it. The ext list's DAILY, on the closed day a build names
+#:     it (`ext/D`), comes behind the main packs and before the `e` packs (2026-12-29): the MAIN build hands it over, so
+#:     read behind the `e` packs it would hold every main pack back by their hour of reads. A trading night never
+#:     names it.
 #:   * unset, the confirmations the pre-open pass begins (`confirm_begin`): ORDER_CONFIRM, then ORDER for the rest.
-ORDER = ("D", "main", ETH, EXT)
+ORDER = ("D", "main", EXT + "/D", ETH, EXT)
 #: THE ORDER OF THE PRE-OPEN PASS'S CONFIRMATIONS (decided 2026-12-29). The pass's main build hands its packs over in
 #: the order 1, 5, 15, 30, 60, D, from about 13 minutes after it begins (worker log 2026-12-23, build 20261223T0754Z:
 #: 1m +13:12, 5m +13:35, 15m +13:56, 30m +19:12, 60m +24:27, D +27:12), and the extended packs' step comes after that
 #: build. READ_ORDER's order (D, 60, 30, 15, 5, 1) is the reverse: at the window's 3 reads a second the 5m, the 1m and
-#: every `e` pack went back to the worker's rows each trading morning, their confirmations not made by their turn
-#: (43,440 GETs are asked; about 14,000 are made before the first hand-over). So: what members open most outside
+#: every `e` pack would go back to the worker's rows each trading morning, their confirmations not made by their turn
+#: (43,440 are asked; from the pass's own hour about 12,000 are made before the first hand-over, from the
+#: confirmations' own, CONFIRM_LEAD_S, about 30,000). So: what members open most outside
 #: regular hours first (5m, 15m), each in time for its main pack's hand-over; the daily, handed over last; then the
 #: `e` packs, each AFTER the main pack of its series (THE PAIRING: an `e` pack is never confirmed beside a main pack
 #: that was not); 30m, 60m and 1m, which the hand-over reaches before their reads at that pace, after the pairs they
@@ -372,6 +404,11 @@ ORDER_CONFIRM = ("5", "15", "D", "eth/5", "eth/15", "eth/60", "30", "60", "eth/3
 #: `EXT_FIRST_PAGE` 960 at 1 / 5 / 15 / 30; at 60 `FIRST_PAINT_BARS` 600, clock hours the server builds from its 15m)
 ETH_PAGE = {"1": 960, "5": 960, "15": 960, "30": 960, "60": 600}
 PARK_S = 3 * 3600
+#: THE CONFIRMATIONS' OWN HOUR (`confirm_due`, FFSEED_SERVED_CONFIRM_LEAD_S): they begin this long before the pre-open
+#: pass's hour (00:30 ET for a pass at 01:30), on a thread of their own that looks once in CLOCK_S. An hour is the least
+#: that brings in all six main packs at the window's 3 a second, the 1m too, and still the daily at half that pace
+CONFIRM_LEAD_S = 60 * 60
+CLOCK_S = 60.0
 _ETH_CACHE_DIR = "ffseed_eth_cache"
 #: an extended 60m bar is made of the quarters of its hour: the confirmation of a kept one looks an hour further back
 ETH_HOUR_S = 3600
@@ -570,6 +607,16 @@ def preopen_pace() -> float:
     return max(PACE_FLOOR, min(PACE_MAX, v))
 
 
+def confirm_lead_s() -> float:
+    """How long before the pre-open pass's hour the confirmations begin (CONFIRM_LEAD_S; 0: with the pass, as before;
+    3 hours at most)."""
+    try:
+        v = float(os.environ.get("FFSEED_SERVED_CONFIRM_LEAD_S", "") or CONFIRM_LEAD_S)
+    except (TypeError, ValueError):
+        v = float(CONFIRM_LEAD_S)
+    return max(0.0, min(3 * 3600.0, v)) if math.isfinite(v) else float(CONFIRM_LEAD_S)
+
+
 def in_flight(rate: float) -> int:
     """Reads in flight at once for a run that reads `rate` a second: THREADS up to PACE, and in proportion above it
     (7 at PACE_MAX). Four in flight hold 5 a second only while a read takes under 0.8 s; the same margin at 8."""
@@ -607,18 +654,19 @@ def in_market_hours(now: datetime) -> bool:
     return cal.is_trading_day(et.date()) and cal.RTH_OPEN_MIN <= em < cal.rth_close_min(int(et.strftime("%Y%m%d")))
 
 
-def url_for(sym: str, tf: str, bars: Optional[int] = None, eth: bool = False) -> str:
+def url_for(sym: str, tf: str, bars: Optional[int] = None, eth: bool = False, to: Optional[str] = None) -> str:
     """The path and query of the read whose rows a chart draws first for (sym, tf), regular session. `bars`: the short
     read that confirms a kept record (the newest `bars` rows, as stored). `eth` (an `e` pack): the request an
     extended-hours chart makes first (ETH_PAGE rows, `session=eth`: the stored rows of both sessions; at 60 the
-    server's extended hours)."""
+    server's extended hours). `to` (the daily alone): the same rows asked up to that session (THE DAILY IS READ BY ITS
+    DATE, the module doc)."""
     s = urllib.parse.quote(str(sym), safe="")
     if eth:
         return f"/api/bars/{s}?tf={tf}&bars={int(bars or ETH_PAGE[tf])}&session=eth"
     if bars:
         return f"/api/bars/{s}?tf={tf}&bars={int(bars)}"
     if tf == "D":
-        return f"/api/bars/{s}?tf=D&bars={DAILY_BARS}"
+        return f"/api/bars/{s}?tf=D&bars={DAILY_BARS}" + (f"&to={to}" if to else "")
     return f"/api/bars/{s}?tf={tf}&bars={INTRADAY_BARS}&rth_rows={RTH_ROWS}"
 
 
@@ -729,8 +777,9 @@ class Reader:
                  now: Callable[[], float] = time.time, mono: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], None] = time.sleep, threads: int = THREADS,
                  confirm: Optional[Callable[[str, str, "Answer"], Optional[str]]] = None, direct: bool = False,
-                 deadline: Optional[float] = None, rate: Optional[float] = None):
+                 deadline: Optional[float] = None, rate: Optional[float] = None, to: Optional[str] = None):
         self._direct = bool(direct)                   # the door is bars-api itself: no edge stamps its answers
+        self._to = to                                 # the as-of session (ISO): the daily is read by its date
         self._deadline = deadline                     # no read is made at or after this (unix s)
         #: (the pre-open pass: `preopen_pace`) this run's OWN rate inside the sweep's window, where every other run
         #: reads at PACE_OVERLAP; None: the night's paces. Never above PACE_MAX, whoever passes it.
@@ -952,11 +1001,13 @@ class Reader:
             self._stop_locked(why)
 
     # ---- one read
-    def _read(self, tf: str, sym: str, *, raw: bool = False, front: bool = False, bars: Optional[int] = None) -> Answer:
+    def _read(self, tf: str, sym: str, *, raw: bool = False, front: bool = False, bars: Optional[int] = None,
+              live: bool = False) -> Answer:
         """One read, tried up to ATTEMPTS times. `raw`: the answer keeps the door's rows as they came (`Answer.raw`)
         instead of the pack's cut of them; `front`: the caller's own read (`front()`); `bars`: the short read of a
-        confirmation (`url_for`)."""
-        path = url_for(sym, tf_of(tf), bars, is_eth(tf))  # (`tf` is the pack's key here: `5`, `ext/5`, `eth/5`)
+        confirmation (`url_for`); `live` (the daily): asked as the chart asks, with no date."""
+        # (`tf` is the pack's key here: `5`, `ext/5`, `eth/5`)
+        path = url_for(sym, tf_of(tf), bars, is_eth(tf), None if live else self._to)
         bare, why = 0, "http"
         for attempt in range(ATTEMPTS):
             if self.stopped:
@@ -1180,7 +1231,7 @@ class Reader:
         with self._cv:
             gets = 0
             for t in self._left:                          # (in the order the packs are read)
-                gets += max(0, self._left[t]) * GETS_PER_READ.get(tf_of(t), 1)
+                gets += max(0, self._left[t])
                 if t == tf:
                     break
             else:
@@ -1203,15 +1254,15 @@ class Reader:
                 del self._ans[k]
         return len(gone)
 
-    def read_now(self, tf: str, sym: str, after: float = 0.0) -> Answer:
+    def read_now(self, tf: str, sym: str, after: float = 0.0, live: bool = False) -> Answer:
         """One read made now (or `after` seconds from now), by the caller, through the same pace and pauses, ahead of
         the queued reads inside `front()`: the check before publish. The answer carries the door's rows as they came
-        (`Answer.raw`), stale-marked or not (`Answer.stale`): the caller decides."""
+        (`Answer.raw`), stale-marked or not (`Answer.stale`): the caller decides. `live`: `_read`."""
         if after > 0:
             self._sleep(after)
             with self._cv:
                 self.n["reread"] += 1
-        return self._read(tf, sym, raw=True, front=True)
+        return self._read(tf, sym, raw=True, front=True, live=live)
 
 
 # --------------------------------------------------------------------------------------------
@@ -1436,6 +1487,23 @@ def raw_fault(tf: str, final: List[dict], raw: list, eth: bool = False) -> Optio
         if (t <= hi if eth else lo <= t <= hi) and t not in have and (daily or eth or _regular(t)):
             return f"the answer's bar {t} is not in the record"
     return None
+
+
+def asof_volume_moved(final: List[dict], raw: list) -> bool:
+    """(THE CHECK, the daily) Is the volume of the record's newest bar, by at most ASOF_VOL_TOL of it, the ONLY thing in
+    which the daily record `final` is not what the answer's rows `raw` say? That one number the vendor still corrects
+    during the night, and no revision covers the served daily rows (THE KEEP): bars-api rewrites it, silently, behind
+    any read of the symbol that names no date. Measured 2026-12-29 between two reads four hours apart: 5 of 100 daily
+    series moved, each in that number alone, by 1 to 156 shares, `history_rev` unmoved on every one."""
+    try:
+        last = str(final[-1]["t"])[:10]
+        at = next(i for i, b in enumerate(raw) if isinstance(b, dict) and str(b.get("t"))[:10] == last)
+        mine, theirs = float(final[-1]["v"]), float(raw[at]["v"])
+    except (StopIteration, KeyError, IndexError, TypeError, ValueError):
+        return False
+    if mine == theirs or not abs(mine - theirs) <= ASOF_VOL_TOL * max(mine, theirs):
+        return False
+    return raw_fault("D", final, [*raw[:at], dict(raw[at], v=final[-1]["v"]), *raw[at + 1:]]) is None
 
 
 _MARKS = ("partial", "rth_whole", "series_from", "ended", "t_base")
@@ -1676,8 +1744,10 @@ class Run:
         self._room = None if room is None else max(0.0, float(room))
         self._spent = 0.0
         self._todo: List[str] = list(self.tfs)             # the packs of this build not handed to `apply` yet
+        _runs.add(self)
         self.read_tfs = self._read_order({**by_tf, **later})
-        self.reader = Reader(self._jobs({**by_tf, **later}), self._select, confirm=self._confirmed, **reader_kw)
+        self.reader = Reader(self._jobs({**by_tf, **later}), self._select, confirm=self._confirmed, to=asof.isoformat(),
+                             **reader_kw)
         self.report: Dict[str, dict] = {}
         self._moved: Dict[str, Dict[str, dict]] = {}       # tf -> {symbol: what taking it changed in the pack's stats}
 
@@ -1793,6 +1863,10 @@ class Run:
             log.exception("[ffseed-served] the reads could not be stopped")
         self._reads_line()
         self._last_line()
+
+    def reading(self) -> bool:
+        """Is a read of this run still to be made?"""
+        return not self.reader.stopped and any(self.reader.left(key) for key in self.reader.keys())
 
     def _reads_line(self) -> None:
         """THE READS OF THIS RUN, in one line at its end (each pre-open pass's, each build's): GETs made in all and per
@@ -1959,6 +2033,23 @@ class Run:
         self._waited += waited
         if need > had:
             rep["not_waited"] = f"its reads need about {need:.0f} s more, the budget has {had:.0f} s left"
+        # (review P2 of #6773) A PACK READ IN PART IS WORSE THAN ONE NOT READ. One replaced record marks the whole pack
+        # as served, and the one writer then publishes none of the worker's rows for ANY of its symbols: nothing aligns
+        # bars-api to the records that stayed the worker's until the next night. So a pack of a timeframe the one writer
+        # writes, with more than UNREAD_MAX of its records unread at its turn, stays the worker's whole: no mark, every
+        # symbol of it aligned as with the switch off, and its `e` packs not read (`_turn_over`). Not the daily and the
+        # 1m, which the one writer never writes: there each record that is in only adds. Nor an `e` pack, whose regular
+        # session nothing aligns once its main pack is served.
+        from api.services import one_writer
+        if not eth and frame in one_writer.WRITE_TFS and one_writer.publish_mode() == "1":
+            answers = (self.reader.answer(tf, sym) for sym in tr["symbols"])
+            unread = sum(1 for a in answers if a is None or not a.ok)
+            if unread > UNREAD_MAX * len(tr["symbols"]):
+                rep["result"] = (f"not taken: {unread} of {len(tr['symbols'])} records are not read at this pack's turn, "
+                                 f"over {UNREAD_MAX:.0%} of it: the worker's own rows, which the one writer aligns bars-api to")
+                rep["unread"] = unread
+                log.warning("[ffseed-served] %s tf=%s build=%s: %s", self.how, tf, self.build, rep["result"])
+                return data, stats
         partial = frozenset(tr.get("partial") or ())
         rth_whole = frozenset(tr.get("rth_whole") or ())
         series_from = tr.get("series_from") or {}
@@ -2173,7 +2264,9 @@ class Run:
         """THE CHECK BEFORE PUBLISH, part b: a seeded sample of the replaced records `taken` read again, each compared
         with its record decoded from `new` (the bytes that would be published) by `raw_fault`: against the answer's
         rows as they came. `why`: the refusal, when there is one. A stale-marked answer that differs is read once
-        more (the stored rows, a refresh behind them) and that answer decides."""
+        more (the stored rows, a refresh behind them) and that answer decides. A daily's first CHECK_LIVE are asked as
+        the chart asks; one whose as-of volume alone moved (`asof_volume_moved`) is `moved`, never `differ`: before
+        (2026-12-29) one such record in the 299 refused the whole daily pack, on nearly every trading night."""
         seed = int.from_bytes(hashlib.sha256(f"{self.build}/{tf}/served".encode()).digest()[:8], "big")
         sample = random.Random(seed).sample(taken, min(CHECK_SAMPLE, len(taken)))
         out: dict = {"sample": len(sample), "of": len(taken), "same": 0, "moved": 0, "unread": 0, "differ": []}
@@ -2184,16 +2277,18 @@ class Run:
         first_why = None
         # (`max_s`: A DEADLINE PASSED IN leaves the check no more than this)
         max_s = CHECK_MAX_S if max_s is None else min(CHECK_MAX_S, max_s)
+        daily = tr["tf"] == "D"
         with self.reader.front():
-            for sym in sample:
+            for i, sym in enumerate(sample):
                 if self.reader._mono() - t0 > max_s:
                     out["unread"] += 1
                     continue
-                a = self.reader.read_now(tf, sym)
+                live = daily and i < CHECK_LIVE
+                a = self.reader.read_now(tf, sym, live=live)
                 why = raw_fault(tr["tf"], _record_rows(new, tr, sym), a.raw, is_eth(tf)) if a.ok else None
                 if a.ok and why is not None and a.stale:
                     out["stale"] = out.get("stale", 0) + 1
-                    a = self.reader.read_now(tf, sym, after=STALE_REREAD_S)
+                    a = self.reader.read_now(tf, sym, after=STALE_REREAD_S, live=live)
                     why = raw_fault(tr["tf"], _record_rows(new, tr, sym), a.raw, is_eth(tf)) if a.ok else None
                 if not a.ok:
                     out["unread"] += 1
@@ -2201,6 +2296,9 @@ class Run:
                     out["same"] += 1
                 elif a.rev is not None and revs.get(sym) is not None and a.rev != revs[sym]:
                     out["moved"] += 1                      # the server rewrote this series between the two reads
+                elif daily and asof_volume_moved(_record_rows(new, tr, sym), a.raw):
+                    out["moved"] += 1                      # ...or the one number of a daily no revision covers
+                    out["asof_volume"] = out.get("asof_volume", 0) + 1
                 else:
                     out["differ"].append(sym)
                     first_why = first_why or f"{sym}: {why}"
@@ -2240,6 +2338,8 @@ class Run:
 _early: Optional[Run] = None
 _early_lock = threading.Lock()
 _wall = time.time
+#: every run of this process that is still held somewhere (`confirm_due`: does one of them still read?)
+_runs: "weakref.WeakSet" = weakref.WeakSet()
 
 
 def _park(run: Run) -> bool:
@@ -2257,6 +2357,8 @@ def _park(run: Run) -> bool:
         old, _early = _early, run
     if old is not None and old is not run:
         old.end()
+    if run._park_timer is not None:
+        run._park_timer.cancel()                           # (begun at the confirmations' own hour: `confirm_begin`)
     t = run._park_timer = threading.Timer(PARK_S, _cpu_pin.bg(_unpark), args=(run,))
     t.daemon = True
     t.start()
@@ -2266,7 +2368,7 @@ def _park(run: Run) -> bool:
 
 
 def _unpark(run: Run) -> None:
-    """(the park's timer) No extended publish took the parked reads over: they end here. Never raises."""
+    """(the timer of a run no build owns) No publish took its reads over: they end here. Never raises."""
     global _early
     try:
         with _early_lock:
@@ -2274,8 +2376,8 @@ def _unpark(run: Run) -> None:
             if mine:
                 _early = None
         if mine:
-            log.warning("[ffseed-served] the extended packs' reads were parked %d s and no extended publish took them "
-                        "over: they end", PARK_S)
+            log.warning("[ffseed-served] the reads waiting for a publish since %.0f s were taken over by none: they end",
+                        run.reader._mono() - run.reader.began)
             run.end()
     except Exception:  # noqa: BLE001
         log.exception("[ffseed-served] the parked reads could not be ended")
@@ -2343,16 +2445,26 @@ def _begin(asof: date, build: str, by_pack: Dict[str, List[str]], how: str, room
     return run
 
 
-def confirm_begin(asof: date) -> Optional[Run]:
-    """THE KEEP, BEGUN EARLY (the pre-open pass, when it begins: `ffseed_preopen.run`): the confirmations of the
-    records the published build of `asof` keeps, the full reads of its other records and of the daily, started now
-    and read beside the pass's own work; the build the pass makes afterwards takes them over (`begin`). None with the
-    switch off or nothing to keep (the build then begins its reads itself, as before). Never raises."""
-    global _early
+def confirm_begin(asof: date, until: Optional[float] = None) -> Optional[Run]:
+    """THE KEEP, BEGUN EARLY (at the confirmations' own hour, `confirm_tick`, and by the pre-open pass when it begins:
+    `ffseed_preopen.run`): the confirmations of the records the published build of `asof` keeps, the full reads of its
+    other records and of the daily, started now and read beside the pass's own work; the build the pass makes
+    afterwards takes them over (`begin`). The pass finds the ones begun at their own hour and lets them go on. `until`
+    (unix s): no read at or after it, and a run no build has taken over by then ends. None with the switch off or
+    nothing to keep (the build then begins its reads itself, as before). Never raises."""
+    global _early, _begun_for
     try:
         how = mode()
         if how == "off":
             return None
+        _begun_for = asof.isoformat()                         # (before the work: a failure is not tried every minute)
+        with _early_lock:
+            early = _early
+        if early is not None and early.confirming and (early.asof, early.how) == (asof, how) and not early.reader.stopped:
+            log.warning("[ffseed-served] %s as-of %s: the confirmations begun %.0f s ago go on: %s", how, asof,
+                        early.reader._mono() - early.reader.began,
+                        json.dumps({key: early.reader.left(key) for key in early.reader.keys()}))
+            return early
         want = [tf for tf in tfs() if wanted(tf)]             # (the main packs FFSEED_SERVED_PACKS and _TFS name)
         want += list(eth_keys())                              # ...and the `e` packs: the pass may publish them again
         keep, cost = load_keep(asof, want)
@@ -2368,11 +2480,15 @@ def confirm_begin(asof: date) -> Optional[Run]:
         # most, first), at `preopen_pace` (one setting, a ceiling in code), with the reads in flight that rate needs
         rate = preopen_pace()
         run = Run(asof, "(before its build)", by_tf, how=how, keep=keep, cost=cost, direct=door()[1], confirming=True,
-                  rate=rate, threads=in_flight(rate))
+                  rate=rate, threads=in_flight(rate), deadline=until)
         with _early_lock:
             old, _early = _early, run
         if old is not None:
             old.end()
+        if until is not None:
+            t = run._park_timer = threading.Timer(max(1.0, until - _wall()), _cpu_pin.bg(_unpark), args=(run,))
+            t.daemon = True
+            t.start()
         run.start()
         return run
     except Exception:  # noqa: BLE001 - the build begins its own reads, as before
@@ -2390,6 +2506,71 @@ def confirm_end() -> None:
             early.end()
     except Exception:  # noqa: BLE001
         log.exception("[ffseed-served] the early reads could not be stopped")
+
+
+# ---- the confirmations' own hour (THE KEEP, the module doc) ----------------------------------------------------------------
+_begun_for: Optional[str] = None                               # the session whose confirmations this process began last
+
+
+def confirm_due(now: Optional[datetime] = None) -> Optional[date]:
+    """The session whose confirmations should begin now, ahead of its pre-open pass, or None:
+      * the switch off, the lead 0, that pass's hour more than `confirm_lead_s` away, or the confirmations begun already
+        (by either: once a session);
+      * no session the next morning (a weekend, a holiday): the pass then reads every symbol for hours and its build is
+        made long after these reads would be: they begin with it, as before;
+      * no such pass to come (`ffseed_preopen.starts_in`: off, done, too late, the session's own packs not out);
+      * a build under way, or another run's reads: going on, or waiting for their publish (a night's `e` reads, PARKED);
+      * `e` packs named that the night has not published yet (what is confirmed is what devices hold), until the pass's
+        own hour."""
+    lead = confirm_lead_s()
+    if mode() == "off" or lead <= 0:
+        return None
+    from api.services import ffseed, ffseed_eth, ffseed_intraday, ffseed_preopen
+    now = now or datetime.fromtimestamp(_wall(), ffseed.ET)
+    asof = ffseed.last_closed_session(now, after_min=ffseed.BUILD_AFTER_MIN)
+    begins = ffseed_preopen.start_ts(asof)
+    if (begins - now.timestamp() > lead or asof.isoformat() == _begun_for or not ffseed_preopen.main_enabled()
+            or ffseed_intraday.gap_end(asof) - begins > 12 * 3600):
+        return None
+    ahead = ffseed_preopen.starts_in(now)
+    if ahead is None or ffseed.building() or _early is not None or any(run.reading() for run in list(_runs)):
+        return None
+    if ahead > 0 and eth_keys() and ffseed_eth.enabled() and str((ffseed_eth._held() or {}).get("asof") or "") != asof.isoformat():
+        return None
+    return asof
+
+
+def confirm_tick(now: Optional[datetime] = None) -> Optional[Run]:
+    """One look at the clock: the confirmations begin when `confirm_due` names a session, once, to the end of its quiet
+    gap at most. Never raises."""
+    try:
+        asof = confirm_due(now)
+        if asof is None:
+            return None
+        from api.services import ffseed_intraday
+        return confirm_begin(asof, until=float(ffseed_intraday.gap_end(asof)))
+    except Exception:  # noqa: BLE001 - the pre-open pass begins them, as before
+        log.exception("[ffseed-served] the confirmations' own hour could not be judged (the pre-open pass begins them)")
+        return None
+
+
+def _clock_loop() -> None:
+    while True:
+        time.sleep(CLOCK_S)
+        confirm_tick()
+
+
+def clock_start() -> bool:
+    """(`ffseed.start_ffseed_builder`) The thread of the confirmations' own hour. None with the switch off (a variable
+    changes with a restart). Never raises: without it the pre-open pass begins them."""
+    try:
+        if mode() == "off" or confirm_lead_s() <= 0:
+            return False
+        threading.Thread(target=_cpu_pin.bg(_clock_loop), daemon=True, name="ffseed-served-clock").start()
+        return True
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed-served] the confirmations' clock did not start (the pre-open pass begins them)")
+        return False
 
 
 # --------------------------------------------------------------------------------------------

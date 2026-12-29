@@ -624,12 +624,13 @@ def _put(key: str, data: bytes, kind: str) -> bool:
     return bool(data_sync.put_bytes(key, data, kind))
 
 
-def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "build") -> dict:
+def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "build", owed_s: float = 0.0) -> dict:
     """Build, upload every pack (with the delta from the build devices hold, while there is time for one), then the
     manifest, then drop old builds. Raises when nothing is fit to publish, or when a timeframe in `need` (a rebuild:
     the timeframes devices hold already, `rebuild_due`) is not, before anything is uploaded. `ext` (THE EXT PACKS, only
     with `ext_enabled`): "build" them too, or "carry" the held ones of this session (`ffseed_preopen`, when no row of an
-    ext symbol moved in its re-read: THE EXT PACKS' SYMBOLS TOO)."""
+    ext symbol moved in its re-read: THE EXT PACKS' SYMBOLS TOO). `owed_s`: what the caller still publishes after this one
+    before the open (the pre-open pass: the W / M of its main build); the served rows' step leaves it free."""
     began = time.monotonic()
     base = _held()
     m, packs = build(asof)
@@ -643,7 +644,7 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
         m["splits"] = main["splits"]            # what tomorrow's deltas must not carry across (ffseed.attach_delta)
     # (ONE SOURCE, 2026-12-29) the packs FFSEED_SERVED_PACKS names carry the server's rows (`_served_step`); off, dry or
     # on any doubt, these very packs.
-    began += _served_step(asof, m, packs, ext, main)            # (its seconds are no part of this publish's own length)
+    began += _served_step(asof, m, packs, ext, main, owed_s)    # (its seconds are no part of this publish's own length)
     # THE DELTA CLOCK STARTS HERE, WITH THE UPLOADS (see DELTA_UNTIL_S): after the reads and after that step, so neither
     # can use the window up; and no delta is begun too near the quiet gap's end (`delta_room`).
     t0 = time.monotonic()
@@ -678,17 +679,18 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
     return m
 
 
-def _served_step(asof: date, m: dict, packs: Dict[str, bytes], ext: str, main: Optional[dict] = None) -> float:
+def _served_step(asof: date, m: dict, packs: Dict[str, bytes], ext: str, main: Optional[dict] = None,
+                 owed_s: float = 0.0) -> float:
     """(ONE SOURCE) `ffseed_served.eth_step` on the build `m` and its `packs`, both changed in place for a pack that is
     published with the server's rows, with the room this publish has for it: what is left of the session's quiet gap
-    beyond SERVED_AFTER_S and, when the ext packs are built after it, their own room (`ext_room_s`). Returns the
-    seconds it took. `main`: the published main manifest this build follows (the step's PAIRING). Nothing with
-    FFSEED_SERVED off or no `e` pack named. Never raises."""
+    beyond SERVED_AFTER_S, `owed_s` (`publish`) and, when the ext packs are built after it, their own room
+    (`ext_room_s`). Returns the seconds it took. `main`: the published main manifest this build follows (the step's
+    PAIRING). Nothing with FFSEED_SERVED off or no `e` pack named. Never raises."""
     t = time.monotonic()
     try:
         from api.services import ffseed_intraday, ffseed_served
         if ffseed_served.mode() != "off" and ffseed_served.eth_keys():
-            room = (ffseed_intraday.gap_end(asof) - _wall() - SERVED_AFTER_S
+            room = (ffseed_intraday.gap_end(asof) - _wall() - SERVED_AFTER_S - owed_s
                     - (ext_room_s() if ext_enabled() and ext == "build" else 0))
             ffseed_served.eth_step(asof, m, packs, room_s=max(0.0, room), main=main)
     except Exception:  # noqa: BLE001 - the worker's own packs are published, as before
