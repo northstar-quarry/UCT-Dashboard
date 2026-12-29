@@ -239,8 +239,8 @@ taken: they stay the worker's rows.
     uploads. While it waits, the builder loop's thread does nothing else (its next turn, the pre-open pass, the one
     writer's extended publish, the share steps): at most the smaller of that budget and that room.
   * THE ORDER (`order`; decided 2026-12-28; every night alike since review T2 of #6748, 12-29): the main DAILY first
-    (every member's D chart paints from it), the main intraday packs, then the `e` packs 60 / 30 / 15 / 5 / 1, then
-    the ext packs. An `e` pack is taken only beside its main pack (THE PAIRING, below), so reading it first helps on
+    (every member's D chart paints from it), the main intraday packs, the ext list's daily where a build names it (the
+    main build waits for it too), then the `e` packs 60 / 30 / 15 / 5 / 1, then the other ext packs. An `e` pack is taken only beside its main pack (THE PAIRING, below), so reading it first helps on
     no night: it only delays the reads it depends on. The pre-open pass's confirmations have their own order
     (ORDER_CONFIRM: THE KEEP, above). FFSEED_SERVED_ORDER, when set, replaces both; no night needs it. Under a
     budget, and before an open, what is read first carries the server's rows and the rest falls back to the
@@ -382,9 +382,12 @@ ETH_READ_ORDER = ("60", "30", "15", "5", "1")
 #:     ext packs (review T2 of #6748, decided 12-29). THE PAIRING takes an `e` pack only beside a main pack of its
 #:     series that carries the server's rows, so an `e` pack read before its main pack only delays the reads it
 #:     depends on: under a short budget the main pack is dropped first and the `e` pack, though read, is refused. The
-#:     `e`-first order of a closed night (#6744) is gone with it.
+#:     `e`-first order of a closed night (#6744) is gone with it. The ext list's DAILY, on the closed day a build names
+#:     it (`ext/D`), comes behind the main packs and before the `e` packs (2026-12-29): the MAIN build hands it over, so
+#:     read behind the `e` packs it would hold every main pack back by their hour of reads. A trading night never
+#:     names it.
 #:   * unset, the confirmations the pre-open pass begins (`confirm_begin`): ORDER_CONFIRM, then ORDER for the rest.
-ORDER = ("D", "main", ETH, EXT)
+ORDER = ("D", "main", EXT + "/D", ETH, EXT)
 #: THE ORDER OF THE PRE-OPEN PASS'S CONFIRMATIONS (decided 2026-12-29). The pass's main build hands its packs over in
 #: the order 1, 5, 15, 30, 60, D, from about 13 minutes after it begins (worker log 2026-12-23, build 20261223T0754Z:
 #: 1m +13:12, 5m +13:35, 15m +13:56, 30m +19:12, 60m +24:27, D +27:12), and the extended packs' step comes after that

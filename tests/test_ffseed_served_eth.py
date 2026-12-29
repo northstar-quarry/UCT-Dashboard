@@ -1178,10 +1178,12 @@ def test_G12_the_main_packs_are_read_before_the_e_packs_on_every_night_and_the_p
     from api.services import ffseed_intraday
     by = {"ext/5": [], "eth/1": [], "5": [], "eth/5": [], "60": [], "eth/60": [], "D": [], "ext/D": [], "30": []}
     gap = float(ffseed_intraday.gap_end(ASOF))
-    assert sv.ORDER == ("D", "main", "eth", "ext") and sv.ETH_READ_ORDER == ("60", "30", "15", "5", "1")
+    assert sv.ORDER == ("D", "main", "ext/D", "eth", "ext") and sv.ETH_READ_ORDER == ("60", "30", "15", "5", "1")
     assert not hasattr(sv, "ORDER_TRADING") and not hasattr(sv, "closed_night") and not hasattr(sv, "CLOSED_NIGHT_S")
     assert sv.order() == sv.ORDER
-    assert sv.read_order(by) == ("D", "60", "30", "5", "eth/60", "eth/5", "eth/1", "ext/D", "ext/5")
+    # (the ext list's daily is the MAIN build's too: read behind the `e` packs it would hold every main pack back)
+    assert sv.read_order(by) == ("D", "60", "30", "5", "ext/D", "eth/60", "eth/5", "eth/1", "ext/5")
+    assert sv.read_order({k: [] for k in by if k != "ext/D"}) == ("D", "60", "30", "5", "eth/60", "eth/5", "eth/1", "ext/5")
     # a trading night (this file's clock), a night twelve hours before the next extended open, a long weekend: one order
     door = Door()
     for wall in (NOW.timestamp(), gap - 12 * 3600, gap - 80 * 3600):
@@ -1196,7 +1198,7 @@ def test_G12_the_main_packs_are_read_before_the_e_packs_on_every_night_and_the_p
     # the `e` packs, each AFTER the main pack of its series; a pack the order does not name follows in the night's
     assert sv.ORDER_CONFIRM == ("5", "15", "D", "eth/5", "eth/15", "eth/60", "30", "60", "eth/30", "1", "eth/1")
     assert all(sv.ORDER_CONFIRM.index(f"eth/{e}") > sv.ORDER_CONFIRM.index(main) for e, main in sv.ETH_PAIR.items())
-    assert sv.order(confirm=True) == (*sv.ORDER_CONFIRM, "main", "eth", "ext")
+    assert sv.order(confirm=True) == (*sv.ORDER_CONFIRM, "main", "ext/D", "eth", "ext")
     every = {key: [] for key in ("1", "5", "15", "30", "60", "D", "eth/1", "eth/5", "eth/15", "eth/30", "eth/60", "ext/5", "ext/D")}
     assert sv.read_order(every, confirm=True) == (*sv.ORDER_CONFIRM, "ext/D", "ext/5")
     assert sv.read_order(by, confirm=True) == ("5", "D", "eth/5", "eth/60", "30", "60", "eth/1", "ext/D", "ext/5")
@@ -1208,12 +1210,12 @@ def test_G12_the_main_packs_are_read_before_the_e_packs_on_every_night_and_the_p
     run.end()
     # the variable, when set, is the order of every run, the pass's too
     monkeypatch.setenv("FFSEED_SERVED_ORDER", "D, ETH, main")
-    assert sv.order() == ("D", "eth", "main", "ext") and sv.order(confirm=True)[:3] == ("D", "eth", "main")
+    assert sv.order() == ("D", "eth", "main", "ext/D", "ext") and sv.order(confirm=True)[:3] == ("D", "eth", "main")
     assert sv.read_order(every, confirm=True)[:3] == ("D", "eth/60", "eth/30")
     monkeypatch.setenv("FFSEED_SERVED_ORDER", "ext")
-    assert sv.order() == ("ext", "D", "main", "eth"), "what the variable does not name follows in the default order"
+    assert sv.order() == ("ext", "D", "main", "ext/D", "eth"), "what the variable does not name follows in the default order"
     monkeypatch.setenv("FFSEED_SERVED_ORDER", "main")
-    assert sv.order() == ("main", "D", "eth", "ext") and sv.read_order(by)[:4] == ("60", "D", "30", "5")
+    assert sv.order() == ("main", "D", "ext/D", "eth", "ext") and sv.read_order(by)[:4] == ("60", "D", "30", "5")
     monkeypatch.setenv("FFSEED_SERVED_ORDER", "eth/5,d,60,bogus,eth/7,ext/d")
     assert sv.order() == ("eth/5", "D", "60", "ext/D", "main", "eth", "ext")
     assert sv.read_order(by) == ("eth/5", "D", "60", "ext/D", "30", "5", "eth/60", "eth/1", "ext/5")
@@ -1402,10 +1404,11 @@ def test_G18b_with_the_e_packs_named_too_a_faster_setting_or_a_longer_lead_bring
 
 
 def test_G18e_begun_with_the_pass_no_setting_brings_the_30m_in_once_three_records_in_ten_moved(monkeypatch):
-    """What the setting buys on a morning whose own hour passed with nothing begun: at 3 a second the 5m, the 15m and
-    `e5`; from 6.5 to the ceiling the daily too, and every `e` pack but the 30m's."""
+    """What the setting buys on a morning whose own hour passed with nothing begun, with four minutes a pack may be waited
+    for: the 5m, the 15m and the daily at any setting; at 3 a second `e5` alone beside them, from 6.5 to the ceiling
+    every `e` pack but the 30m's. Never the 30m, the 60m or the 1m."""
     n = 30
-    for rate, lands, held in ((3.0, ("5", "15"), ["eth/5"]), (6.5, ("5", "15", "D"), ["eth/1", "eth/15", "eth/5", "eth/60"]),
+    for rate, lands, held in ((3.0, ("5", "15", "D"), ["eth/5"]), (6.5, ("5", "15", "D"), ["eth/1", "eth/15", "eth/5", "eth/60"]),
                               (sv.PACE_MAX, ("5", "15", "D"), ["eth/1", "eth/15", "eth/5", "eth/60"])):
         run, main, in_time = _morning(monkeypatch, n, wait_s=240.0, rate=rate, moved=3)
         assert main == _lands(*lands) and in_time == held, rate
