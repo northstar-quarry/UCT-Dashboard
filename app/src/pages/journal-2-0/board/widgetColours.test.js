@@ -127,3 +127,25 @@ describe("a widget's own colours and layout", () => {
     for (const k of Object.keys(kept)) expect(Object.hasOwn(RESET_COLOURS, k)).toBe(true)
   })
 })
+
+// A heading that stays put while rows pass under it, a fade at a card's foot and the small marks on a chart are drawn on
+// `--jb-ground`: it has to be what is really behind them, for every kind of card.
+describe("--jb-ground is the card's real ground", () => {
+  const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/board/Board.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const rule = (sel) => css.split('}').find((r) => r.split('{')[0].trim() === sel)?.split('{')[1] || ''
+  it('a plain card: its own colour; one without a fill: the page', () => {
+    expect(rule('.w')).toMatch(/--jb-ground: var\(--set-card\);/)
+    expect(rule('.w')).toMatch(/background: var\(--jb-card, var\(--set-card\)\);/)
+    for (const kind of ['outlined', 'bare']) expect(css).toMatch(new RegExp(`\\.w\\[data-card='${kind}'\\][^{]*\\{ background: transparent;`))
+    expect(rule(".w:is([data-card='outlined'], [data-card='bare'])")).toMatch(/--jb-ground: var\(--set-panel\);/)
+  })
+  it('a colour of its own: that colour, on every kind of card, and the flat middle one of two', () => {
+    expect(rule(".w[data-own-colours]:is([data-card='outlined'], [data-card='bare'], [data-card='bare']:hover)")).toMatch(/background: var\(--jb-card, transparent\);/)
+    expect(colourVars({ bg: '#101820' })['--jb-ground']).toBe('#101820')
+    const two = colourVars({ bg: '#ffffff', bg2: '#9a9a9a' })
+    expect(two['--jb-card']).toMatch(/^linear-gradient/)
+    expect(two['--jb-ground']).toMatch(/^#[0-9a-f]{6}$/i)
+    expect(contrastRatio(two['--jb-ground'], '#ffffff')).toBeGreaterThan(1)
+    expect(contrastRatio(two['--jb-ground'], '#9a9a9a')).toBeGreaterThan(1)
+  })
+})

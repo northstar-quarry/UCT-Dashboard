@@ -134,6 +134,30 @@ describe('AudioPlayerBar', () => {
     expect(state()).toBe('null idle')
   })
 
+  // While something was read aloud Space did nothing for anybody's button (2026-12-28).
+  it('Space pauses and goes on; in a field, on a control the keyboard is on, or once it is used up, it stays theirs', async () => {
+    render(<VoiceProvider><AudioPlayerBar /><OrphanHarness /><input aria-label="Notes" /></VoiceProvider>)
+    const state = () => screen.getAllByRole('status').map((s) => s.textContent).find((t) => /^a /.test(t))
+    const space = (el) => fireEvent.keyDown(el, { code: 'Space' })     // false = taken
+    fireEvent.click(screen.getByText('read-aloud'))
+    await waitFor(() => expect(state()).toBe('a playing'))
+    expect(space(document.body)).toBe(false)
+    expect(state()).toBe('a paused')
+    expect(space(document.body)).toBe(false)
+    await waitFor(() => expect(state()).toBe('a playing'))
+
+    expect(space(screen.getByLabelText('Notes'))).toBe(true)
+    const button = screen.getByText('rt-sound')
+    button.focus()
+    vi.spyOn(button, 'matches').mockImplementation((sel) => /button:focus-visible/.test(sel))
+    expect(space(button)).toBe(true)
+    const used = (e) => e.preventDefault()
+    document.body.addEventListener('keydown', used)
+    space(document.body)
+    document.body.removeEventListener('keydown', used)
+    expect(state()).toBe('a playing')
+  })
+
   it('Stop while it is still loading is not a failure', async () => {
     let refuse
     HTMLMediaElement.prototype.play = vi.fn(() => new Promise((_, no) => { refuse = no }))
