@@ -1,0 +1,251 @@
+// ⚡⚡ (2026-12-29) THE SAME PICTURE FROM OTHER ROWS (samePicture.js, and doubleBuffer flipDecision which asks it): a
+// regular-hours chart that drew a device's rows shows what the normal switch would draw once the server's whole day has
+// joined them, because the rows that joined are never drawn. All prices are synthetic.
+//   SP1 pre- and post-market rows joined (a half day's 13:00 close included): the flip, marked `tail` (its catch-up after the
+//       paint) and `same`; the whole-array rules call it 'stale' (non-vacuity), and so does the switch off, answer for answer
+//   SP2 a price, a volume, a bar missing on either side, a newer bar: refused, each by its name
+//   SP3 older rows joined as well: the equal rows must cover the view, two sessions, and what the studies read back
+//   SP4 the gold bar (the highest volume held) crossing the edge of the equal rows: refused; staying on its side: not
+//   SP5 a regular-session row off the grid: refused; an off-grid row outside the session: never drawn, never counted
+//   SP6 what is never asked: the extended view, D / W / M, a custom timeframe, a replay, a date, no need, a chart that
+//       reads more than its rows (`rowsBack` null)
+//   SP7 the older rules answer first and as before (same array, same bars, older rows, the developing bar): no walk
+//   SP8 a pair is walked once
+//   SP9 THE ORACLE: on random edits, a yes means chartDerived.sessionBarsOf gives the same newest rows for both arrays
+//       (what the chart draws), and two arrays it draws alike are never refused by a price, a volume or a missing bar
+//   SP10 the counts per press: let through, refused and why, and a press another rule refused afterwards ('after')
+//   SP11 the cost, printed: 1,500 and 45,000 rows, as a press asks (its view alone) and the whole arrays
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { flipDecision, noteDecision, doubleBufferStats, barsCurrentFor, barsCurrentButTail, __resetDoubleBufferStatsForTests } from './doubleBuffer'
+import { samePictureRefusal, samePictureWalk, samePictureStats, samePictureWhy, SAME_PICTURE_MAX } from './samePicture'
+import { __setPressSamePictureForTests } from './pressSwitch'
+import { sessionBarsOf } from './chartDerived'
+import { isRthBar } from './barTime'
+import { etUnix } from '../../data/barStore/__fixtures__/seededSeries'
+
+const HALF = '2026-11-27'   // the day after Thanksgiving: the regular session ends at 13:00 ET
+/** `n` weekdays (Thanksgiving left out), oldest first, the last on or before 2026-12-04. */
+function days(n) {
+  const out = []
+  for (let ms = Date.UTC(2026, 11, 4); out.length < n; ms -= 86_400_000) {
+    const d = new Date(ms), iso = d.toISOString().slice(0, 10)
+    if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6 && iso !== '2026-11-26') out.push(iso)
+  }
+  return out.reverse()
+}
+// (the volume grows with time, so the highest one held is the newest bar's unless a test says otherwise)
+const bar = (t, x = {}) => Object.freeze({ t, o: 50 + (t / 300) % 7, h: 60, l: 40, c: 51 + (t / 300) % 5, v: (t - 1.7e9) / 60, ...x })
+/** Whole days (04:00 to 20:00 ET) of `step`-minute rows; the undrawn ones at prices no regular bar has. */
+function wholeDays(n, step = 5) {
+  const out = []
+  for (const d of days(n)) {
+    const close = d === HALF ? 780 : 960
+    for (let m = 240; m < 1200; m += step) out.push(m >= 570 && m < close ? bar(etUnix(d, m)) : bar(etUnix(d, m), { o: 200, h: 220, l: 190, c: 210, v: 9e6 }))
+  }
+  return Object.freeze(out)
+}
+const copy = (rows) => Object.freeze(rows.map((b) => Object.freeze({ ...b })))
+const drawnOf = (rows) => copy(rows.filter((b) => isRthBar(b.t)))
+const NOW = wholeDays(16)                 // 16 days of 5-minute rows, the half day among them
+const DRAWN = drawnOf(NOW)                // what a device's copy of the same days holds
+const settings = { a: 1 }
+const want = { sym: 'BBB', tf: '5', ext: false, settings, need: 600 }
+const rep = (bars, x = {}) => ({ sym: 'BBB', tf: '5', ext: false, bars, settings, rowsBack: 200, ...x })
+const ok = () => 'ok'
+const at = (rows, i, x) => { const r = [...rows]; const k = i < 0 ? r.length + i : i; r[k] = Object.freeze({ ...r[k], ...x }); return Object.freeze(r) }
+
+beforeEach(() => { __setPressSamePictureForTests(true); __resetDoubleBufferStatsForTests() })
+afterEach(() => { __setPressSamePictureForTests(null) })
+
+describe('the same picture from other rows', () => {
+  it('SP1 the whole day joined a copy of its regular hours: the flip, caught up after the paint', () => {
+    expect(NOW.length).toBe(16 * 192)
+    expect(DRAWN.length, 'the half day holds 42 bars, the others 78').toBe(15 * 78 + 42)
+    expect(barsCurrentFor(NOW, DRAWN, 600), 'NON-VACUITY: the whole-array rule says yes').toBe(false)
+    expect(barsCurrentButTail(NOW, DRAWN, 600)).toBe(false)
+    expect(flipDecision(want, rep(DRAWN), () => NOW, ok)).toEqual({ flip: true, why: 'flip', byContent: true, tail: true, same: true })
+    __setPressSamePictureForTests(false)
+    expect(flipDecision(want, rep(DRAWN), () => NOW, ok), 'off is not the decision it was').toEqual({ flip: false, why: 'stale' })
+  })
+
+  it('SP1b only post-market rows newer than the drawn newest bar, or only pre-market ones joined', () => {
+    const morning = Object.freeze(NOW.filter((b, i) => isRthBar(b.t) || i > NOW.length - 49))   // the last evening alone
+    expect(morning.length).toBe(DRAWN.length + 48)
+    expect(samePictureRefusal(rep(DRAWN), morning, 600)).toBe(null)
+    expect(samePictureRefusal(rep(morning), NOW, 600), 'both sides hold undrawn rows, not the same ones').toBe(null)
+  })
+
+  it('SP2 a drawn bar that differs is refused by its name', () => {
+    const no = (now, drawn = DRAWN) => flipDecision(want, rep(drawn), () => now, ok)
+    const idx = NOW.findLastIndex((b) => isRthBar(b.t)) - 5
+    for (const k of ['o', 'h', 'l', 'c']) expect(no(at(NOW, idx, { [k]: 55.5 })), k).toEqual({ flip: false, why: 'stale', same: 'price' })
+    expect(no(at(NOW, idx, { v: 4 }))).toEqual({ flip: false, why: 'stale', same: 'volume' })
+    expect(no(Object.freeze(NOW.filter((_, i) => i !== idx)))).toEqual({ flip: false, why: 'stale', same: 'missing' })
+    expect(no(NOW, Object.freeze(DRAWN.filter((_, i) => i !== DRAWN.length - 9)))).toEqual({ flip: false, why: 'stale', same: 'missing' })
+    // the newest bar: the drawn rows end one bar before the store's
+    expect(no(NOW, Object.freeze(DRAWN.slice(0, -1)))).toEqual({ flip: false, why: 'stale', same: 'missing' })
+    // a half day's afternoon is not regular session; a full day's is
+    const aft = NOW.findIndex((b) => b.t === etUnix(HALF, 800))
+    expect(aft).toBeGreaterThan(0)
+    expect(no(at(NOW, aft, { c: 1 }))).toMatchObject({ flip: true })
+    const full = NOW.findIndex((b) => b.t === etUnix('2026-12-03', 800))
+    expect(no(at(NOW, full, { c: 1 }))).toMatchObject({ flip: false, same: 'price' })
+  })
+
+  it('SP3 older rows joined too: the equal rows cover the view, two sessions and the studies\' reach', () => {
+    const drawn = Object.freeze(DRAWN.slice(-700))
+    expect(samePictureRefusal(rep(drawn), NOW, 600)).toBe(null)
+    expect(samePictureRefusal(rep(drawn), NOW, 700)).toBe(null)
+    expect(samePictureRefusal(rep(drawn), NOW, 701), 'short of the view').toBe('short')
+    // `need` holds the view and 400 rows for the averages: 700 equal rows leave a study 500 left of a 200-bar view
+    expect(samePictureRefusal(rep(drawn, { rowsBack: 500 }), NOW, 600)).toBe(null)
+    expect(samePictureRefusal(rep(drawn, { rowsBack: 501 }), NOW, 600), 'a study reads past the equal rows').toBe('reach')
+    // ...and a study that reads every row held is answered only by a pair that differs in nothing it draws
+    expect(samePictureRefusal(rep(DRAWN, { rowsBack: Infinity }), NOW, 600)).toBe(null)
+    // on 1 minute the previous day's levels are up to 780 rows back
+    const m1 = wholeDays(4, 1), d1 = drawnOf(m1)
+    expect(samePictureRefusal(rep(Object.freeze(d1.slice(-779)), { tf: '1' }), m1, 600)).toBe('short')
+    expect(samePictureRefusal(rep(Object.freeze(d1.slice(-780)), { tf: '1' }), m1, 600)).toBe(null)
+    // a difference older than all of that does not matter, a difference inside it keeps its name
+    expect(samePictureRefusal(rep(at(DRAWN, 3, { c: 1 })), NOW, 600)).toBe(null)
+    expect(samePictureRefusal(rep(at(DRAWN, -599, { c: 1 })), NOW, 600)).toBe('price')
+  })
+
+  it('SP4 the gold bar may not cross the edge of the equal rows', () => {
+    const drawn = Object.freeze(DRAWN.slice(-700))
+    const first = NOW.findIndex((b) => b.t === drawn[0].t)
+    const older = NOW.slice(0, first).findLastIndex((b) => isRthBar(b.t))
+    // the store's older rows hold the highest volume: gold leaves the bar the hidden chart painted
+    expect(samePictureRefusal(rep(drawn), at(NOW, older, { v: 5e6 }), 600)).toBe('gold')
+    // ...the equal rows hold it on both sides: nothing moves
+    const top = etUnix('2026-12-03', 600)
+    const now = at(at(NOW, older, { v: 5e6 }), NOW.findIndex((b) => b.t === top), { v: 7e6 })
+    expect(samePictureRefusal(rep(at(drawn, drawn.findIndex((b) => b.t === top), { v: 7e6 })), now, 600)).toBe(null)
+    // an undrawn row's volume (9,000,000 here) is no candidate
+    expect(samePictureRefusal(rep(drawn), NOW, 600)).toBe(null)
+  })
+
+  it('SP5 rows off the grid', () => {
+    const add = (rows, b) => Object.freeze([...rows, b].sort((x, y) => x.t - y.t))
+    const rth = bar(etUnix('2026-12-04', 700) + 50)
+    expect(samePictureRefusal(rep(add(DRAWN, rth)), add(NOW, rth), 600), 'a regular-session stray is folded before it is drawn').toBe('offgrid')
+    expect(samePictureRefusal(rep(DRAWN), add(NOW, bar(etUnix('2026-12-04', 995) + 50, { c: 1 })), 600), 'a post-market stray').toBe(null)
+    // hourly: 09:30, 10:30 ... are regular starts, 09:00 and 16:00 are not drawn
+    const h = Object.freeze(days(120).flatMap((d) => [480, 540, 570, 630, 690, 750, 810, 870, 930, 960, 1020]
+      .filter((m) => d !== HALF || m < 780 || m >= 960).map((m) => bar(etUnix(d, m)))))
+    expect(samePictureRefusal(rep(drawnOf(h), { tf: '60' }), h, 600)).toBe(null)
+  })
+
+  it('SP6 what is never asked', () => {
+    const no = (x, need = 600, now = NOW) => samePictureRefusal(rep(DRAWN, x), now, need)
+    expect(no({ ext: true })).toBe('ext')
+    for (const tf of ['D', 'W', 'M', '240', '10', '2']) expect(no({ tf }), tf).toBe('tf')
+    expect(no({ cutoff: '2026-11-20' })).toBe('dated')
+    expect(no({ anchor: '2026-11-20|120' })).toBe('dated')
+    for (const rowsBack of [null, undefined, NaN, '200']) expect(no({ rowsBack }), String(rowsBack)).toBe('reads')
+    expect(no({}, 0)).toBe('need')
+    expect(no({}, 600, null)).toBe('bars')
+    expect(no({}, 600, Object.freeze([]))).toBe('bars')
+    expect(no({}, 600, { length: 3 })).toBe('bars')
+    expect(samePictureRefusal(rep(DRAWN), Object.freeze(new Array(SAME_PICTURE_MAX + 1).fill(NOW[0])), 600)).toBe('long')
+    expect(samePictureRefusal(rep(Object.freeze([{ t: '2026-12-04' }])), Object.freeze([{ t: '2026-12-04' }]), 1)).toBe('row')
+    // nothing drawn on either side proves nothing
+    const eve = Object.freeze(NOW.slice(-48))
+    expect(samePictureRefusal(rep(Object.freeze(NOW.slice(-40))), eve, 1)).toBe('bars')
+    __setPressSamePictureForTests(false)
+    expect(no({})).toBe('off')
+  })
+
+  it('SP7 the older rules answer first, unchanged, and nothing is walked', () => {
+    const d = (now, drawn) => flipDecision(want, rep(drawn, { rowsBack: null }), () => now, ok)
+    expect(d(DRAWN, DRAWN)).toEqual({ flip: true, why: 'flip' })
+    expect(d(copy(DRAWN), DRAWN)).toEqual({ flip: true, why: 'flip', byContent: true })
+    expect(d(copy(DRAWN), Object.freeze(DRAWN.slice(-700)))).toEqual({ flip: true, why: 'flip', byContent: true })
+    expect(d(at(DRAWN, -1, { c: 52.5 }), DRAWN)).toEqual({ flip: true, why: 'flip', byContent: true, tail: true })
+    expect(samePictureStats().walks).toBe(0)
+    // a chart that cannot say what it reads: refused as before, with the rule's name beside it
+    expect(d(NOW, DRAWN)).toEqual({ flip: false, why: 'stale', same: 'reads' })
+    // a later rule still decides
+    expect(flipDecision(want, rep(DRAWN), () => NOW, () => 'view-zoom')).toEqual({ flip: false, why: 'view-zoom', same: 'after' })
+  })
+
+  it('SP8 a pair is walked once', () => {
+    const now = copy(NOW), drawn = copy(DRAWN)
+    for (let i = 0; i < 4; i++) expect(samePictureRefusal(rep(drawn), now, 600)).toBe(null)
+    expect(samePictureStats()).toMatchObject({ walks: 1, memo: 3 })
+    // no further than the picture needs; a pair asked for more is walked again, and that walk answers both from then on
+    expect(samePictureWalk(now, drawn, '5', 600)).toEqual({ n: 600, end: 'enough', gold: false })
+    expect(samePictureStats().walks).toBe(1)
+    expect(samePictureWalk(now, drawn, '5')).toEqual({ n: DRAWN.length, end: 'whole', gold: false })
+    expect(samePictureWalk(now, drawn, '5', 600).end).toBe('whole')
+    expect(samePictureStats().walks).toBe(2)
+    // the studies' reach is walked too when it is the longest: 700 rows back of the oldest bar in view (600 less the lookback)
+    const deep = copy(NOW)
+    expect(samePictureRefusal(rep(drawn, { rowsBack: 500 }), deep, 600)).toBe(null)
+    expect(samePictureWalk(deep, drawn, '5', 700)).toMatchObject({ n: 700, end: 'enough' })
+  })
+
+  it('SP9 the oracle: what sessionBarsOf draws', () => {
+    let seed = 20261229
+    const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n }
+    const P = { intradayLike: true, isIntraday: true, showExtended: false, tf: '5' }
+    const seen = { yes: 0, no: 0 }
+    const eq = (a, b) => a.length === b.length && a.every((x, i) => ['t', 'o', 'h', 'l', 'c', 'v'].every((k) => x[k] === b[i][k]))
+    for (let r = 0; r < 400; r++) {
+      let now = NOW, drawn = rnd(2) ? DRAWN : Object.freeze(DRAWN.slice(-(600 + rnd(500))))
+      const edits = rnd(3)
+      for (let e = 0; e < edits; e++) {
+        const side = rnd(2), src = side ? now : drawn
+        // (half the edits near the newest rows, where they are drawn in view)
+        const i = rnd(2) ? src.length - 1 - rnd(300) : rnd(src.length)
+        const kind = rnd(4)
+        const out = kind === 0 ? src.filter((_, k) => k !== i) : kind === 1 ? at(src, i, { c: 7 }) : kind === 2 ? at(src, i, { v: 3 })
+          : [...src, bar(src[i].t + 60 * rnd(5))].sort((x, y) => x.t - y.t)
+        if (side) now = Object.freeze(out); else drawn = Object.freeze(out)
+      }
+      const no = samePictureRefusal(rep(drawn), now, 600)
+      const A = sessionBarsOf(now, P), B = sessionBarsOf(drawn, P)
+      if (no === null) { seen.yes += 1; expect(eq(A.slice(-600), B.slice(-600)), `round ${r}: a yes over two pictures`).toBe(true) }
+      else {
+        seen.no += 1
+        if (eq(A, B)) expect(['offgrid', 'order'], `round ${r}: the same picture refused as ${no}`).toContain(no)
+      }
+    }
+    expect(seen.yes, 'NON-VACUITY').toBeGreaterThan(60)
+    expect(seen.no, 'NON-VACUITY').toBeGreaterThan(60)
+  })
+
+  it('SP10 the counts per press', () => {
+    const press = (report, now, view = ok) => noteDecision(flipDecision(want, report, () => now, view), 'BBB')
+    press(rep(DRAWN), DRAWN)                                     // current by array: not this rule's press
+    press(rep(DRAWN), NOW)
+    press(rep(DRAWN), at(NOW, NOW.findIndex((b) => b.t === etUnix('2026-12-04', 700)), { c: 1 }))
+    press(rep(DRAWN, { rowsBack: null }), NOW)
+    press(rep(DRAWN), NOW, () => 'view-zoom')
+    expect(doubleBufferStats().samePicture).toMatchObject({ let: 1, refused: 3 })
+    expect(doubleBufferStats().samePictureWhy).toEqual({ price: 1, reads: 1, after: 1 })
+    // where the rig reads them: on the page's object, each holding nothing but numbers (it drops a counter object that does not)
+    expect(window.__uctDoubleBuffer.samePicture).toBe(samePictureStats())
+    expect(window.__uctDoubleBuffer.samePictureWhy).toBe(samePictureWhy())
+    for (const o of [samePictureStats(), samePictureWhy()]) expect(Object.values(o).every((v) => typeof v === 'number')).toBe(true)
+    expect(doubleBufferStats()).toMatchObject({ flips: 2, why: { flip: 2, stale: 2, 'view-zoom': 1 } })
+    expect(doubleBufferStats().log.map((x) => x.same)).toEqual([null, true, 'price', 'reads', 'after'])
+  })
+
+  it('SP11 the cost of one walk, printed (never a gate: a shared runner)', () => {
+    const line = []
+    for (const [n, step] of [[8, 5], [47, 1], [235, 5]]) {
+      const now = wholeDays(n, step), drawn = drawnOf(now)
+      const one = (max) => {
+        const ms = []
+        for (let k = 0; k < 21; k++) { const a = Object.freeze([...now]); const s = performance.now(); samePictureWalk(a, drawn, String(step), max); ms.push(performance.now() - s) }
+        const first = ms[0]
+        ms.sort((x, y) => x - y)
+        return `first ${first.toFixed(3)} ms, p50 ${ms[10].toFixed(3)}, worst ${ms[20].toFixed(3)}`
+      }
+      line.push(`${now.length} rows (${drawn.length} drawn, ${step}m): a press ${one(1000)}; whole ${one(Infinity)}`)
+    }
+    console.info(`samePicture walk: ${line.join(' | ')}`)
+    expect(line.length).toBe(3)
+  })
+})

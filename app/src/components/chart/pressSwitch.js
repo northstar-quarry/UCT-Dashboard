@@ -19,12 +19,17 @@
 //     (the dates lane) A D / W / M switch held for its bars is shown when a device copy lands that says it is the ticker's
 //     WHOLE series, however short of the view, instead of at the hold's 400 ms timer (hooks/useSymbolHandoff `ready`; the
 //     mark is readable in the landing's own wake: data/barStore/persist `_deviceHit`).
+//   THE SAME PICTURE FROM OTHER ROWS   localStorage 'uct.press.samePicture'   build VITE_PRESS_SAME_PICTURE
+//     A hidden layer whose rows differ from the store's only in rows its regular-hours view never draws swaps
+//     (chart/samePicture, asked by doubleBuffer flipDecision). Under the server's chart-speed kill (lib/chartSpeed).
 //
 // ⛔ OFF UNLESS ASKED FOR: no member gets a change here until its count test and the scoreboard say so. Per browser:
 // localStorage '<key>' = '1' turns it on, '0' turns it off, and either wins over the build. Build time: VITE_... = '1'
 // turns it on for every browser that has not set the key. Anything else: off. Read once a page.
 // (Each key is read by NAME, never through a parameter: the settings census resolves a storage key from the call that
 // names it. lib/persistence/persistenceManifest.test.js; the same shape as conflationSwitch.js.)
+
+import { chartSpeedKilled } from '../../lib/chartSpeed'
 
 export const PRESS_FRESHEN_KEY = 'uct.press.freshen'
 
@@ -105,3 +110,23 @@ export function pressWholeCopyOn() {
 }
 /** Tests: force the switch (null re-reads it). */
 export function __setPressWholeCopyForTests(v) { _wholeCopy = v === null || v === undefined ? null : !!v }
+
+export const PRESS_SAME_PICTURE_KEY = 'uct.press.samePicture'
+
+let _buildSamePicture
+try { _buildSamePicture = import.meta.env.VITE_PRESS_SAME_PICTURE } catch { _buildSamePicture = undefined }
+
+function _storedSamePicture() {
+  try { return globalThis.localStorage?.getItem(PRESS_SAME_PICTURE_KEY) ?? null } catch { return null }
+}
+
+let _samePicture = null
+/** Is a hidden layer current when every bar its regular-hours view DRAWS is the store's (chart/samePicture)? Never under
+ *  the server's kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1' and the build's. */
+export function pressSamePictureOn() {
+  if (chartSpeedKilled()) return false
+  if (_samePicture === null) _samePicture = resolvePressSwitch({ stored: _storedSamePicture(), buildConst: _buildSamePicture })
+  return _samePicture
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressSamePictureForTests(v) { _samePicture = v === null || v === undefined ? null : !!v }
