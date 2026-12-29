@@ -46,7 +46,7 @@ the worker that is this pass's: `bars_d_basis_repair` has only ever been dry the
 A ticker over 2,000 rows is written in parts and announced (history_rev) after the last one: when an earlier night was cut
 between two parts, the next one announces the whole stretch, also when nothing is left to write. Rows that changed under the
 write (`raced`) are in the line, and the ticker is asked again. FAILS_IN_A_ROW failed reads end the night's pass (the unread
-tickers are asked last the next night).
+tickers are asked last the next night); a read counts as failed after three tries, the vendor's 10 and 30 s apart.
 WHEN. The worker, once per ticker, mode and list, in its nightly build before the packs (`ffseed._nightly`), in the quiet
 hours, at most BUDGET_S seconds a night, ahead of `bars_d_basis_repair` (keep that one dry on the worker: it would move the
 half of a listed ticker it can prove). State: DATA_DIR/d_basis_served.json. Adding a ticker = a reviewed change of the list, never at run time.
@@ -82,6 +82,7 @@ LONE_MAX = 5             # days off on all four prices outside the stretch that 
 BUDGET_S = 900.0
 GAP_S = 1.0              # between two reads of the served rows
 READ_TRIES = 3
+VENDOR_WAIT_S = (10.0, 30.0)   # the vendor is asked again after these pauses: one refusal is not an outage
 FAILS_IN_A_ROW = 3       # this many tickers unread one after the other: somebody is down, the rest is the next night's
 VENDOR_FROM = 20030910   # the vendor's first day
 PROVEN = 0.9             # an ok ticker the vendor holds a smaller share of (of its sessions since then) is named
@@ -268,7 +269,19 @@ def run(night: int, *, clock: Optional[Callable[[], datetime]] = None, vendor: O
     if how == "off" or not entries:
         return None
     clock = clock or (lambda: datetime.now(_ET))
-    vendor, served = vendor or db.vendor_days, served or served_days
+    ask, served = vendor or db.vendor_days, served or served_days
+
+    def vendor(*a):
+        """The vendor's answer, or None once every try failed (or the quiet hours are over)."""
+        V = ask(*a)
+        for wait in VENDOR_WAIT_S:
+            if V is not None:
+                break
+            sleep(wait)
+            if vc._must_stop(clock()):
+                break
+            V = ask(*a)
+        return V
     key = [how, _digest(entries)]
     st = db._load(STATE_FILE)
     if st.get("key") != key:

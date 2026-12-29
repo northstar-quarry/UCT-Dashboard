@@ -249,6 +249,39 @@ def test_three_failed_reads_in_a_row_end_the_night_and_go_last_the_next(env):
     assert run(reads=reads)["tickers"] == {"ok": 5} and reads == ["DDD", "EEE", "AAA", "BBB", "CCC"]
 
 
+def _asking(env, answers, stop_after=None):
+    """The pass over four tickers with a vendor that answers `answers` in turn (True = its rows). (line, asked, pauses)."""
+    names, asked, pauses, left = ["AAA", "BBB", "CCC", "DDD"], [], [], iter(answers)
+    env.setattr(ds, "listed", lambda: {s: ENTRY for s in names})
+    for s in names:
+        seed(s)
+    if stop_after is not None:
+        env.setattr(vc, "_must_stop", lambda now: len(asked) >= stop_after)
+
+    def vendor(sym, lo, hi):
+        asked.append(sym)
+        return {t: r[:4] for t, r in SERVED.items() if t >= FIRST_VENDOR and lo <= t <= hi} if next(left) else None
+    out = ds.run(20261230, clock=lambda: datetime(2026, 12, 30, 21, 0), served=lambda s: dict(SERVED), vendor=vendor,
+                 sleep=lambda x: pauses.append(x) if x != ds.GAP_S else None)
+    return out, asked, pauses
+
+
+def test_the_vendor_is_asked_three_times_before_a_ticker_counts_as_unread(env):
+    out, asked, pauses = _asking(env, [False, False, True] * 4)
+    assert out["ended"] == "done" and out["tickers"] == {"ok": 4} and out["written"] == 4 * len(STRETCH)
+    assert asked == [s for s in ("AAA", "BBB", "CCC", "DDD") for _ in range(3)] and pauses == [10.0, 30.0] * 4
+
+
+def test_a_vendor_that_is_down_ends_the_night_after_three_tickers(env):
+    out, asked, _ = _asking(env, [False] * 12)
+    assert out["ended"] == "3 failed reads in a row" and out["tickers"] == {"vendor-unread": 3} and len(asked) == 9
+
+
+def test_the_vendor_is_not_asked_again_past_the_quiet_hours(env):
+    out, asked, pauses = _asking(env, [False] * 12, stop_after=1)
+    assert asked == ["AAA"] and pauses == [10.0] and out["ended"] == "out of time" and out["written"] == 0
+
+
 def test_the_line_gives_the_longest_undo_log(env):
     seed()
     c = bs._conn()
