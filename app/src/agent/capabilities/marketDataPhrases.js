@@ -123,7 +123,9 @@ export function parsePriceSentence(text) {
   if (!candidates || !candidates.length || candidates.length > MAX_TICKERS) return null
   // a sentence that leaned on an everyday word ("add a horizontal level at 200", "close the Swing tab") is not a price
   // question unless it SAYS so — a clear quote frame or a $ ticker keeps the rest ("price of nvda and set" → NVDA)
-  if (all.length !== candidates.length && !QUOTE_FRAME.test(low) && !candidates.some(c => c.form === 'cashtag')) return null
+  // …and a frame word that MODIFIES a word dropped above ("narrow the price column to 50": "price" names the column, it asks no
+  // price) says no such thing: a frame counts only where the first word after it is not one the reader set aside
+  if (all.length !== candidates.length && !low.split(QUOTE_FRAME).slice(1).some(after => { const w = (candidatesOf(after) || [])[0]; return !w || !all.some(c => c.text === w.text && !candidates.includes(c)) }) && !candidates.some(c => c.form === 'cashtag')) return null
   const allCash = candidates.every(c => c.form === 'cashtag')
   if (candidates.length > 1 && !allCash && !/(\band\b|,)/i.test(s)) return null
   // a list ("X and Y", "X, Y") must have a candidate in EVERY item: "nvda and on price" names two things, one of which

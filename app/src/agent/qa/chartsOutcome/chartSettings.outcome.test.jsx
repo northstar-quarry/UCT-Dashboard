@@ -184,7 +184,9 @@ describe('chart display settings, through the real panel (one table)', () => {
 // turns RED once it is fixed: then make it a plain `it`). `it` = already holds. No product change here.
 import { parsePriceSentence } from '../../capabilities/marketDataPhrases'
 const NOUN_HELD_OUT = [
-  { noun: 'axis', text: 'hide the price label on the axis', holds: false },
+  // FIXED (C1-054's first phrasing): "price" there modifies the label, it asks no price — the price reader no longer claims it
+  // (marketDataPhrases.parsePriceSentence), so the request reaches the model and the plan runs on the selected chart.
+  { noun: 'axis', text: 'hide the price label on the axis', holds: false, fixed: { ops: [set('showPriceLabels', false)], expect: [['showPriceLabels', false]] } },
   { noun: 'scale', text: 'show me the price scale', holds: false },
   { noun: 'crosshair', text: 'show the price on the crosshair', holds: false },
   { noun: 'legend', text: 'show the price legend', holds: false },
@@ -197,7 +199,19 @@ describe('held-out routing: chart nouns are never ticker symbols (pre-model pric
     const name = `ROUTE-NOUN ${c.noun} "${c.text}": not read as a price question for ${c.noun.toUpperCase()} (reaches the model)`
     const body = () => expect(parsePriceSentence(c.text), `${c.text} → ${JSON.stringify(parsePriceSentence(c.text))}`).toBeNull()
     if (c.holds) it(name, body)
-    else {
+    else if (c.fixed) {
+      it(`${name} — FIXED: the price reader no longer claims "${c.noun}" (marketDataPhrases.parsePriceSentence)`, body)
+      it(`FIXED ROUTE-NOUN ${c.noun} "${c.text}": the selected chart reads ${c.fixed.expect.map(([k, v]) => `${k}=${v}`).join(', ')}, and no "which instrument" ask`, async () => {
+        const m = open(board(), QUAD_SYMS, { selected: TARGET })
+        const rest = others(m)
+        for (const [id, v] of c.fixed.expect) expect(read(m, TARGET, id), `seed already holds ${id}`).not.toEqual(v)
+        const out = await m.say(c.text, (ctx) => { const ref = selectedChart(ctx).ref; return c.fixed.ops.map(o => ({ ...o, target: ref })) })
+        if (proposalsNow().length) await m.apply()
+        await waitFor(() => { for (const [id, v] of c.fixed.expect) expect(read(m, TARGET, id), `${id} — ${out}`).toEqual(v) })
+        expect(String(out || '')).not.toMatch(/which instrument/i)
+        expect(others(m), 'the other charts are untouched').toBe(rest)
+      }, 40000)
+    } else {
       it.fails(`${name} — KNOWN GAP: "${c.noun}" is not in NOT_A_TICKER (marketDataPhrases.js:31), so it is a candidate and the resolver asks which instrument it means`, body)
       // the PIN: the exact wrong reading today. It goes red when the parser is fixed (then this pair becomes one plain `it`,
       // in pl-exec's NOT_A_TICKER fix commit) and also if the wrong behaviour changes shape (the bare it.fails would not notice).
