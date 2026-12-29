@@ -64,6 +64,7 @@ import { drawnWithLookback, pageWindowLookback } from './windowLookback'
 import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, isBreadthSymbol, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
 import { bucketOf } from './reducer'
 import { DAILY_POLL_MS, barsCountFor } from './network'
+import { appHeldVouch } from './heldVouchSwitch'
 import { legacyBars } from './adapter'
 import { fullBarsFor, firstPaintBarsFor, RTH_VISIBLE_FRACTION } from '../../utils/barsBackfill'
 import { PREFETCH_WINDOWS, HISTORY_WINDOW_BARS, prefetchTargetBars } from '../../utils/historyPrepend'
@@ -541,6 +542,11 @@ export function createPrefetch(o = {}) {
   /** key → Set of the waiters `watch` holds for it: woken once more when `ensure` notes the key's answer (see watch). */
   const watchers = new Map()
   const _wakeWatchers = (key) => { const set = watchers.get(key); if (set) for (const fn of [...set]) fn() }
+  /** ⭐ (2026-12-29, `uct.press.vouch`) WHO SAYS THAT NOTHING TRADED SINCE A HELD COPY (heldVouch.js: the rule), or null: off. */
+  const vouch = (o.heldVouch ?? appHeldVouch)({
+    peek: (key) => S().peek(key), keys: () => S().registry.keys(), answeredAt: (key) => S().network?.lastAnsweredAt?.(key) ?? null,
+    wake: _wakeWatchers, now, visible, source: o.deviceSource ?? deviceSource,
+  })
   /** key → number of prepares running (they own the key's request; see header). */
   const preparing = new Map()
   /** Deferred prefetch batch: key → {priority, depth} (flushed on a microtask). */
@@ -808,6 +814,7 @@ export function createPrefetch(o = {}) {
       if (isIntradayTf(s.tf ?? parseKey(key)?.tf)) _noteFull(key)   // every request asks a full window
       // ...and a waiter reads the rules that key on this answer (`_behindClock`) only from here on: wake it (see watch)
       _wakeWatchers(key)
+      vouch?.landed(key)
     }
     return s
   }
@@ -1136,7 +1143,7 @@ export function createPrefetch(o = {}) {
   }
   /** The switch's own answer, still `n` buckets behind (or, outside the session, any answer proved through the close): is it
    *  the name not printing (painted as it is), see below. */
-  function _ownGrace(key, s, n, showExtended) {
+  function _ownGrace(key, s, n, showExtended, witnessed = true) {
     // ⭐ (2026-12-08, the warm click on a quiet name after the close: WLCOW, GUAC, HACQU, IRAB... 40-90 ms each, every build)
     // OUTSIDE THE SESSION A PROOF THROUGH THE CLOSE THAT LANDED AFTER IT IS THE NAME NOT PRINTING, WHOEVER ASKED AND HOWEVER
     // LONG AGO. The view's frontier stands still at the close until the next session opens, so nothing the server could add
@@ -1146,6 +1153,12 @@ export function createPrefetch(o = {}) {
     // evening (edgeSettled 'closed', useBarSnapshotBars): the one rule both read, _closedSettled. In the session the rule
     // below is unchanged.
     if (_closedSettled(s, _viewExt(key, showExtended))) return true
+    // ⭐ (2026-12-29, `uct.press.vouch`, heldVouch.js) IN THE SESSION, A WITNESS THAT NOTHING TRADED SINCE IS THE NAME NOT PRINTING
+    // TOO: the device's copy of today, or the server's proof through the newest closed bucket, whoever asked for it, landed
+    // TAIL_LAG_WINDOW_MS or more after that bucket's end. The reason written below for "own ask only" is an answer that came
+    // back a few seconds after a boundary, still short; the 8 s after the roll measured at the landing removes that case, as
+    // `_closedSettled` already does after the close.
+    if (witnessed && vouch?.witness(key, s, _viewExt(key, showExtended))) return true
     const a = asked.get(key)
     // ⛔ (review of #2619, MEDIUM-1, and its re-review (A)) THE GRACE IS THE SWITCH'S OWN, BY CONSTRUCTION: only an answer to
     // an ask marked `own` (prepareForDisplay's and askForDisplay's, at `visible` rank) starts it. Any other ask made a few
@@ -1312,6 +1325,20 @@ export function createPrefetch(o = {}) {
   function _justAnswered(key) {
     const a = asked.get(key)
     return !!(a?.answered && steady() - a.at < BEHIND_RECHECK_MS)
+  }
+
+  /** (2026-12-29, heldVouch.js) Who says that nothing traded since the held copy of (sym, tf): 'device' | 'server' | null. A
+   *  timeframe press reads it. `ending`: only when that word is what ends a switch's wait (the copy is behind the clock and
+   *  no other rule says the name did not print): the switch's record names it. Asks nothing. */
+  function vouchedBy(sym, tf, { showExtended, viewWindow = null, ending = false } = {}) {
+    const key = vouch && isNativeTf(tf) && isIntradayTf(tf) ? viewKeyFor(sym, tf, { showExtended: extOf(showExtended), window: viewWindow }) : null
+    const s = key ? S().peek(key) : null
+    if (!s) return null
+    if (ending) {
+      const n = _bucketsBehind(key, s, showExtended)
+      if (n < 1 || _ownGrace(key, s, n, showExtended, false)) return null
+    }
+    return vouch.witness(key, s, _viewExt(key, showExtended))
   }
 
   // ── the handoff ─────────────────────────────────────────────────────────────
@@ -4501,7 +4528,7 @@ export function createPrefetch(o = {}) {
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
     prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, createNeighborHold, abortUrgentFamily, edgeWarmList,
-    releaseRefusedCopy, tailAhead, liveAhead, keepTails, tailWarmed,
+    releaseRefusedCopy, tailAhead, liveAhead, keepTails, tailWarmed, vouchedBy,
     settledRows,
     /** @internal */ _stats: () => ({ asked: asked.size, preparing: preparing.size, urgent: urgentCtl.size }),
   }
@@ -4572,6 +4599,7 @@ export function tailAhead(sym, tf, opts = {}) { return _f().tailAhead(sym, tf, o
 export function keepTails(sym, tfs, opts = {}) { return _f().keepTails(sym, tfs, opts) }
 /** (2026-12-14) a tail asked ahead proved the copy current in this bucket (createPrefetch `tailWarmed`): the press paints it */
 export function tailWarmed(sym, tf, opts = {}) { return _f().tailWarmed(sym, tf, opts) }
+export function vouchedBy(sym, tf, opts = {}) { return _f().vouchedBy(sym, tf, opts) }
 export function deviceHold(sym, tf, opts = {}) { return _f().deviceHold(sym, tf, opts) }
 export function savedHold(sym, tf, opts = {}) { return _f().savedHold(sym, tf, opts) }
 export function heldPaints(sym, tf, opts = {}) { return _f().heldPaints(sym, tf, opts) }
