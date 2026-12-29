@@ -1656,11 +1656,17 @@ CATEGORIES = [
 ]
 
 
+def worked_out() -> dict:
+    """The rules whose number is no column of the snapshot: how many ready-made lists a stock is on (`on_lists`), and how its
+    group moves today (`its_group`)."""
+    from api.services.screener import its_group, on_lists  # noqa: PLC0415 - lazy: they read the lists, which read this module
+    return {on_lists.KEY: on_lists.FIELD, **its_group.FIELDS}
+
+
 def field(key):
-    """What a rule is called, whether its number is a column of the snapshot (`FILTERS`) or worked out from the ready-made lists
-    as they are now (`on_lists`). None for anything else."""
-    from api.services.screener import on_lists  # noqa: PLC0415 - lazy: it reads the lists, which read this module
-    return on_lists.FIELD if key == on_lists.KEY else FILTERS.get(key)
+    """What a rule is called, whether its number is a column of the snapshot (`FILTERS`) or worked out from the rows as they are
+    now. None for anything else."""
+    return FILTERS.get(key) or worked_out().get(key)
 
 
 def column_for(key):
@@ -2454,7 +2460,7 @@ def meta(user_id=None, user=None) -> dict:
     picker_hidden = picker_hidden_keys()
     out_filters = [{**f, "picker_hidden": True} if f["key"] in picker_hidden else f
                    for f in out_filters]
-    out_filters.append(dict(field("on_lists")))
+    out_filters += [dict(f) for f in worked_out().values()]
     categories = CATEGORIES
     if not any(f.get("category") == "relative_strength" for f in out_filters):
         categories = [c for c in CATEGORIES if c["key"] != "relative_strength"]

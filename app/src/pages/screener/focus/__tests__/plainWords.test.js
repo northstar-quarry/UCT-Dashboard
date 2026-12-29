@@ -129,7 +129,7 @@ test('a distance from a line and the weekly rules read as a trader says them, an
   expect(says('weekly_close_pos', { op: 'gte', min: 70 })).toBe("Closed in the top 30% of the week's range")
   // A rule the sentences do not fit is said by its chip, never by a sentence that means something else.
   for (const [k, spec] of [['pct_vs_40wk', { op: 'gt', min: 5 }], ['pct_vs_10wk', { op: 'between', min: 1, max: 2 }], ['pct_vs_10wk', { op: 'lte', max: 5 }],
-    ['weeks_up', { op: 'lte', max: 1 }], ['weeks_up', { op: 'gte', min: 0 }], ['on_lists', { op: 'lte', max: 2 }], ['on_lists', { op: 'gte', min: 0 }], ['weekly_close_pos', { op: 'gte', min: 100 }], ['weekly_close_pos', { op: 'between', min: 70, max: 90 }], ['rs_rank', { op: 'gte', min: 80 }]]) {
+    ['weeks_up', { op: 'lte', max: 1 }], ['weeks_up', { op: 'gte', min: 0 }], ['on_lists', { op: 'lte', max: 2 }], ['on_lists', { op: 'gte', min: 0 }], ['chg_pct_1d', { op: 'gte', min: -2 }], ['chg_pct_1d', { op: 'lt', max: 5 }], ['group_chg_1d', { op: 'gte', min: 0 }], ['vs_group_1d', { op: 'lt', max: 1 }], ['group_name', { op: 'in', values: ['A', 'B'] }], ['group_place_1d', { op: 'gte', min: 3 }], ['group_up_pct', { op: 'gte', min: 0 }], ['weekly_close_pos', { op: 'gte', min: 100 }], ['weekly_close_pos', { op: 'between', min: 70, max: 90 }], ['rs_rank', { op: 'gte', min: 80 }]]) {
     expect(wholeWords(k, spec), `${k} ${JSON.stringify(spec)}`).toBeNull()
   }
   expect(says('pct_vs_40wk', { op: 'gt', min: 5 })).toContain('vs 40-week line')
@@ -144,6 +144,13 @@ test('a distance from a line and the weekly rules read as a trader says them, an
     ['sales_yoy_last', { op: 'gte', min: 20 }, 'Sales up 20%+ in the last report'],
     ['eps_accel_reports', { op: 'gte', min: 2 }, 'EPS growth rising 2+ reports in a row'],
     ['dollar_vol_30d', { op: 'gte', min: 20000000 }, 'Trades $20M+ a day'],
+    ['chg_pct_1d', { op: 'gte', min: 4 }, 'Up 4%+ today'], ['chg_pct_1d', { op: 'lte', max: -4 }, 'Down 4%+ today'],
+    ['group_name', { op: 'in', values: ['Quantum Computing'] }, 'Its group is Quantum Computing'],
+    ['group_place_1d', { op: 'lte', max: 5 }, 'In one of the 5 groups rising most today'], ['group_place_1d', { op: 'lte', max: 1 }, 'In the group rising most today'],
+    ['group_chg_1d', { op: 'gte', min: 2 }, 'Its group is up 2%+ today'], ['group_chg_1d', { op: 'lt', max: 1 }, 'Its group is up less than 1% today'],
+    ['group_chg_1d', { op: 'lte', max: -1 }, 'Its group is down 1%+ today'],
+    ['vs_group_1d', { op: 'gte', min: 4 }, '4%+ ahead of its group today'], ['vs_group_1d', { op: 'lte', max: -2 }, '2%+ behind its group today'],
+    ['group_up_pct', { op: 'gte', min: 75 }, '75%+ of its group is up today'], ['group_up_pct', { op: 'lte', max: 25 }, '25% or less of its group is up today'],
     ['market_cap', { op: 'gt', min: 250000000 }, 'Market cap over $250M'],
     ['market_cap', { op: 'gte', min: 1e10 }, 'Market cap $10B+'],
     ['min_volume_3d_prior', { op: 'gt', min: 600000 }, 'Over 600K shares on each of the 3 days before'],

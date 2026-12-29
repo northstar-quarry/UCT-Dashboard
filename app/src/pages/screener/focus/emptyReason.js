@@ -17,8 +17,9 @@ import { bareName } from './bareDef'
 // Every range column is a finite number, so this matches exactly the rows that hold a value.
 export const PRESENCE_MIN = -1e15
 
-// Not column criteria: the place searched, a scan receipt, a ticker scope, an arithmetic term.
-const NOT_A_COLUMN = new Set(['universe', 'list', 'scan', 'tickers', 'arith'])
+// Not column criteria: the place searched, a scan receipt, a ticker scope, an arithmetic term. And a place no stock has when
+// no group is rising together: that is the answer, not a column still to come.
+const NOT_A_COLUMN = new Set(['universe', 'list', 'scan', 'tickers', 'arith', 'group_place_1d'])
 
 // Only the criteria a row MUST satisfy: leaves reached through all-of groups. A column inside an
 // any-of is one alternative (Gap Movers reads live volume in the session and last night's

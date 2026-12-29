@@ -43,15 +43,15 @@ class SpecError(ValueError):
 
 
 def catalog_keys() -> frozenset:
-    """The live filter registry's keys (`filters.field_catalog`, the same list `/api/screener/fields` serves), and the one
-    rule that is no column of the snapshot: a member's screen or a ready-made one can carry it."""
-    from api.services.screener import filters, on_lists
-    return frozenset(f["key"] for f in filters.field_catalog()) | {on_lists.KEY}
+    """The live filter registry's keys (`filters.field_catalog`, the same list `/api/screener/fields` serves), and the rules
+    whose number is no column of the snapshot: a member's screen or a ready-made one can carry them."""
+    from api.services.screener import filters
+    return frozenset(f["key"] for f in filters.field_catalog()) | filters.worked_out().keys()
 
 
 def column_keys() -> frozenset:
-    from api.services.screener import on_lists, snapshot_db
-    return frozenset(snapshot_db.COLUMNS) | {on_lists.KEY}
+    from api.services.screener import filters, snapshot_db
+    return frozenset(snapshot_db.COLUMNS) | filters.worked_out().keys()
 
 
 def view_names() -> frozenset:

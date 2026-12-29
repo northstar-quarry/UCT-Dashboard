@@ -21,7 +21,7 @@ export function readFields(meta) {
     ready: all.size > 0,
     of: key => all.get(key) || null,
     groups: (type, chosen = []) => (meta?.categories || []).map(c => ({ key: c.key, label: c.label,
-      items: [...all.values()].filter(f => f.type === type && f.category === c.key && (!f.picker_hidden || chosen.includes(f.key))).map(f => ({ key: f.key, label: labelOf(f) })) }))
+      items: [...all.values()].filter(f => f.type === type && f.category === c.key && (!f.picker_hidden || f.to_group_by || chosen.includes(f.key))).map(f => ({ key: f.key, label: labelOf(f) })) }))
       .filter(g => g.items.length),
   }
 }
