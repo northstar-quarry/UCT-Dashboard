@@ -35,10 +35,10 @@ THE PROOF, per name (`plan`), or it is refused, keeps today's state and is named
 A name bars-api does not answer (`unread`) gets no new mark and is asked again the next night. A copy once found not to be
 the whole series stays PARTIAL until an answer says otherwise, also when it grows past the 600 rows the older rule asks of.
 ⛔ A jump that is in bars-api's OWN series is not seen: members are served it already.
-⛔ BARS-API CAN START TOO LATE ITSELF, after a change of ticker (SPYM, PTN, SPWR: another vendor has years more). LATE
-names the ones found; their copy stays PARTIAL, so their history goes on being asked for. A ticker the lake stitches a
-predecessor into (MS, RBC: `bars_series_start`, the server never states such a series' first row as its start) gets its
-missing days, and its mark from the older rules alone.
+⛔ BARS-API CAN START TOO LATE ITSELF, after a change of ticker (SPYM, PTN, SPWR: another vendor has years more):
+`ffseed_starts_late` names the ones found; their copy stays PARTIAL, so their history goes on being asked for. A ticker the
+lake stitches a predecessor into (MS, RBC: `bars_series_start`, the server never states such a series' first row as its
+start) gets its missing days, and its mark from the older rules alone.
 
 THE WRITE. INSERT OR IGNORE through the store's own door (`bars_sqlite.put_bars`), the newest of the missing days first, so
 a pass cut short leaves no hole; `history_rev` moves once. No stored row is changed or removed. The added days are logged
@@ -68,7 +68,7 @@ from datetime import date, datetime
 from typing import Callable, Dict, Iterable, Optional, Tuple
 from zoneinfo import ZoneInfo
 
-from api.services import ffseed
+from api.services import ffseed, ffseed_starts_late as late
 
 _log = logging.getLogger(__name__)
 _ET = ZoneInfo("America/New_York")
@@ -84,12 +84,6 @@ SEAM_BAD = 1
 GRAIN = 0.00005001               # half of the store's 4th decimal: two prices the store holds as one
 SLICE = 2000                     # rows a write transaction
 FOUND = ("same", "joined")       # what needs no second look while neither start moves
-#: {ticker: the first day Yahoo holds}: bars-api itself starts these later (read 2026-12-29 for the 523 PARTIAL copies). Take
-#: one out once bars-api holds its older days.
-LATE = {"ACMG": "2020-07-27", "AIED": "2019-05-21", "CASK": "1988-10-21", "DCM": "1981-11-12", "EOCN": "2014-03-13",
-        "FDGX": "2025-09-19", "FFTT": "2025-07-08", "NTAQ": "2026-03-20", "OBMT": "2000-04-06", "PTN": "1997-10-15",
-        "RINO": "1994-10-31", "RMTX": "2020-02-28", "SPWR": "2023-01-03", "SPYM": "2005-11-15", "TONT.U": "2026-01-02",
-        "TSGB": "2022-08-11", "WW": "2025-06-27"}
 #: one row a write: `days` = zlib of [[ts, o, h, l, c, v], ...] as the store holds them (20 bytes a day; as rows, 65)
 _DDL = ("CREATE TABLE IF NOT EXISTS daily_start_log (ticker TEXT NOT NULL, at_ms INTEGER NOT NULL, days BLOB NOT NULL, "
         "undone REAL, PRIMARY KEY (ticker, at_ms))")
@@ -118,13 +112,6 @@ def _save(rec: dict) -> None:
 def _iso(ymd: int) -> str:
     s = str(int(ymd))
     return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
-
-
-def _mark(sym: str) -> Optional[bool]:
-    """Is a copy of `sym` that starts where bars-api's answer does the whole series? False: never (LATE). None: the older
-    rules decide (a stitched ticker, see the header)."""
-    from api.services import bars_series_start
-    return False if sym in LATE else None if sym in bars_series_start._stitched() else True
 
 
 def stated(get: Callable[[str], Optional[bytes]], asof: date) -> Optional[Dict[str, int]]:
@@ -244,7 +231,8 @@ def undo(only: Optional[str] = None, since: int = 0) -> dict:
     out = {"removed": 0, "kept": 0, "tickers": len(by)}
     for s, rows in by.items():
         gone = bs.delete_rows_if_unchanged(s, "D", rows, before_commit=lambda c, _keys, _s=s: c.execute(
-            "UPDATE daily_start_log SET undone=? WHERE ticker=? AND undone IS NULL AND at_ms >= ?", (time.time(), _s, since)))
+            "UPDATE daily_start_log SET undone=? WHERE ticker=? AND undone IS NULL AND at_ms >= ?",
+            (time.time(), _s, since)))
         out["removed"] += len(gone)
         out["kept"] += len(rows) - len(gone)
         _forget(s)
@@ -298,7 +286,7 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
         own, theirs, r = bs.get_first_ts(s, "D"), first.get(s), held.get(s) or {}
         known = r.get("why") in FOUND and r.get("at") == [theirs, own]
         if known:
-            names[s] = {**r, "whole": _mark(s)}
+            names[s] = {**r, "whole": late.mark(s)}
         elif r.get("whole") is False:
             names[s] = r                                 # (until an answer says otherwise)
         if not known and None not in (own, theirs) and (theirs < own or short(s)):
@@ -324,7 +312,7 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
             # vendor) has more. Neither: a refused name keeps today's mark
             no = short(s) or (names.get(s) or {}).get("whole") is False
             names[s] = {"at": [first[s], bs.get_first_ts(s, "D")], "first": _iso(min(server)), "why": why,
-                        "whole": _mark(s) if why in FOUND else (False if no else None)}
+                        "whole": late.mark(s) if why in FOUND else (False if no else None)}
         fails = 0 if server else fails + 1
         if fails >= FAILS_IN_A_ROW:
             ended = f"{fails} names unread in a row"
@@ -335,7 +323,7 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
            "left": len(ask) - sum(map(len, by.values())), "rows": rows, "secs": round(time.monotonic() - t0, 1),
            "found": {k: len(v) for k, v in sorted(by.items())}}
     _log.warning("[%s] %s", TAG, json.dumps(res, sort_keys=True))
-    by["not whole, the series starts before bars-api's"] = [s for s in LATE if s in names]
+    by["not whole, the series starts before bars-api's"] = [s for s in late.LATE if s in names]
     for why, who in sorted(by.items()):
         if who and why != "same":
             _log.warning("[%s] (%s) %s %d: %s", TAG, how, why, len(who), ",".join(sorted(who)))

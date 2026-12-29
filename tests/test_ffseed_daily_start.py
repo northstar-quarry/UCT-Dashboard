@@ -166,7 +166,7 @@ def test_J2_the_weeks_and_months_of_the_same_build_reach_as_far(api, monkeypatch
 
 def test_S1_a_short_copy_that_starts_where_bars_apis_does_is_whole_only_at_1(api, monkeypatch):
     monkeypatch.setattr(bars_series_start, "_stitched", lambda: {"RBC": ("2005-08-10", 0), "MS": ("2003-09-10", 0)})
-    monkeypatch.setattr(ds, "LATE", {"PTN": "1997-10-15"})
+    monkeypatch.setattr(ds.late, "LATE", {"PTN": "1997-10-15"})
     for s in ("NBIS", "PTN", "RBC"):
         _put(s, _daily(DAYS[-300:]))
         api[s] = _daily(DAYS[-300:])
@@ -194,7 +194,7 @@ def test_S1_a_short_copy_that_starts_where_bars_apis_does_is_whole_only_at_1(api
 
 
 def test_S2_a_copy_found_not_whole_stays_partial_past_600_rows(api, monkeypatch):
-    monkeypatch.setattr(ds, "LATE", {"PTN": "1997-10-15"})
+    monkeypatch.setattr(ds.late, "LATE", {"PTN": "1997-10-15"})
     for s in ("PTN", "OFF"):
         _put(s, _daily(DAYS[-605:-10], 1.0 if s == "PTN" else 0.5))              # 595 rows; OFF on another scale
     api["PTN"], api["OFF"] = _daily(DAYS[-605:]), _daily(DAYS[-800:])
@@ -256,7 +256,8 @@ def test_R3_a_day_the_store_did_not_take_takes_them_all_out_again(api, monkeypat
     assert _night(api)["found"] == {"joined": 1}
     api["REF"] = _daily(DAYS)                            # a hundred more days since
     before, real = _rows("REF"), bs.put_bars
-    monkeypatch.setattr(bs, "put_bars", lambda s, tf, bars, **k: real(s, tf, [b for b in bars if b["t"] != ds._iso(DAYS[77])], **k))
+    monkeypatch.setattr(bs, "put_bars", lambda s, tf, bars, **k:
+                        real(s, tf, [b for b in bars if b["t"] != ds._iso(DAYS[77])], **k))
     assert _night(api)["found"] == {"raced": 1} and _rows("REF") == before and _marks() == {"REF": None}
     assert ds.undo() == {"removed": 100, "kept": 0, "tickers": 1}, "the log holds the first night's days alone"
 
@@ -323,7 +324,7 @@ def test_K1_what_was_found_is_remembered_until_a_start_moves(api, monkeypatch):
     api["QQQ"] = _daily(DAYS)                            # bars-api took older days since
     res = _night(api)
     assert api.asked == ["QQQ"] and res["found"] == {"joined": 1} and _pack("QQQ")[0] == {"QQQ": (True, DAYS[0])}
-    monkeypatch.setattr(ds, "LATE", {"NBIS": "2011-05-24"})
+    monkeypatch.setattr(ds.late, "LATE", {"NBIS": "2011-05-24"})
     assert _night(api)["asked"] == 0 and _marks() == {"NBIS": False, "QQQ": True}
     assert _pack("NBIS")[0]["NBIS"][0] is False
 
