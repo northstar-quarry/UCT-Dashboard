@@ -175,8 +175,9 @@ def _answer(sym: str, tf: str, n: int) -> list:
 def answered(sym: str, tf: str) -> Tuple[Optional[list], object]:
     """(the rows /api/bars answers (sym, tf) with, their history_rev), or (None, why not): "no-rows", "pre-1970", "depth" (the
     page's first depth and the deepest a view asks are cleaned into different rows), "moved" (written meanwhile).
-    ⚠ A stored tail behind the daily (`_wm_cold_behind`) makes the page wait for the provider first, so these rows are not its
-    answer then: the seed build refuses such a ticker by its period in progress."""
+    ⚠ A stored tail behind the daily (`_wm_cold_behind`) makes the page wait for the provider first, whose rows replace the
+    newest period: of these rows only the completed ones are its answer then. The seed build ships no period in progress, and
+    holds the newest of these rows against the daily."""
     from api.services import ffseed
     before = history_rev(sym, tf, [])
     rows = _answer(sym, tf, ffseed.WM_TAIL_READ)

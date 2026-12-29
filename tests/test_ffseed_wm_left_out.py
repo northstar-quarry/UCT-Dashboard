@@ -232,6 +232,7 @@ def test_P1_the_candle_of_the_period_in_progress(r2):  # noqa: F811
             then = _resample(tf, inside[:n])[-1]
             assert _proven("HOLE", tf, [*rows[:-1], then]) == (got, "ok-behind"), (tf, n)
             assert _proven("HOLE", tf, [*rows[:-1], {**then, "l": then["l"] - 0.01}]) == (None, "running"), (tf, n)
+            assert _proven("HOLE", tf, [*rows[:-3], rows[-2], then]) == (None, "server-lacks"), "behind, and a period missing"
         assert _proven("HOLE", tf, rows[:-1]) == (None, "running-absent")
         later = {**rows[-1], "t": "2026-11-27" if tf == "W" else "2026-12-01"}
         assert _proven("HOLE", tf, [*rows, later]) == (None, "ahead")
@@ -251,6 +252,11 @@ def test_P2_another_price_scale(r2):  # noqa: F811
         got, why = _proven("SAN", "W", scaled(*at))
         assert why == "ok" and [b["t"] for b in got] == [rows[i]["t"] for i in at or (-2,)]
     assert _proven("SAN", "W", scaled(10, 11, 12, k=1.01))[1] == "ok", "a dividend's worth: the server's candles"
+    # the period in progress is no third one in a row: a day's jump is no scale
+    leap = _seed("LEAP", [*daily[:-1], {**daily[-1], **{x: round(daily[-1][x] * 1.05, 2) for x in "ohlc"}}])
+    rows, behind = _resample("W", leap), _resample("W", leap[:-1])[-1]
+    assert behind["t"] == rows[-1]["t"] and abs(behind["c"] / rows[-1]["c"] - 1) > lw.STEP_TOL, "NON-VACUITY"
+    assert _proven("LEAP", "W", [*scaled(len(rows) - 3, len(rows) - 2)[:-1], behind])[1] == "ok-behind"
 
 
 def test_P3_a_period_the_server_lacks(r2):  # noqa: F811
