@@ -14,6 +14,7 @@ import gzip
 import io
 import json
 import math
+import os
 import pathlib
 import sqlite3
 import threading
@@ -101,6 +102,16 @@ def test_c1_the_days_that_differ_and_the_highest_price_are_kept(pod):
 def test_c1_a_stock_listed_this_week_has_no_older_high():
     got = cp._beside([(20261223, 12.0, 11.0), (20261228, 13.0, 12.5)], {20261223: 5.5}, TODAY)
     assert math.isnan(got.high) and got.upto == 0 and got.day.tolist() == [20261223]
+
+
+def test_c1_what_was_just_written_is_what_is_read(pod):
+    cp._save({"IHG": cp.Kept(20261229)}, 20261229)
+    first = pod.path.stat()
+    assert cp._kept()[1] == 20261229
+    cp._save({"IHG": cp.Kept(20261230)}, 20261230)
+    os.utime(pod.path, ns=(first.st_atime_ns, first.st_mtime_ns))       # within the same tick of the clock
+    assert (pod.path.stat().st_mtime_ns, pod.path.stat().st_size) == (first.st_mtime_ns, first.st_size)
+    assert cp._kept()[0]["IHG"].asked == 20261230 == cp._kept()[1]
 
 
 def test_c1_the_edge_of_another_price():

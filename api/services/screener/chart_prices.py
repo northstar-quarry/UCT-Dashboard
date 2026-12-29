@@ -89,6 +89,7 @@ def _save(kept: dict, night: int) -> None:
                  held=np.concatenate([Kept(0).held, *(r.held for r in rows)]),
                  close=np.concatenate([Kept(0).close, *(r.close for r in rows)]))
     os.replace(tmp, path)
+    _file["stamp"] = None      # (two files of one size within a tick of the clock look the same)
 
 
 _file: dict = {"next": 0.0, "stamp": None, "got": None}
