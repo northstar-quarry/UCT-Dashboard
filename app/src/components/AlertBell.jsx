@@ -90,7 +90,6 @@ const TYPE_ICONS = {
 const SEV_CLASS = {
   critical: 'sevCritical',
   warning: 'sevWarning',
-  info: 'sevInfo',
 }
 
 // timeAgo extracted to ../utils/timeAgo.js for reuse across MoversSidebar
@@ -378,13 +377,16 @@ export default function AlertBell() {
                   }
                 }}
               >
-                <span className={styles.itemIcon}><UIcon name={TYPE_ICONS[a.type] || 'bell'} size={16} /></span>
+                <span className={styles.itemIcon}><UIcon name={TYPE_ICONS[a.type] || 'bell'} size={16} gold={false} /></span>
                 <div className={styles.itemBody}>
                   {/* the server writes these as markdown: render it, never show raw `**` (mobile UX audit problem 6) */}
                   <div className={styles.itemTitle}>{renderInlineMarkdown(a.title)}</div>
                   <div className={styles.itemMsg}>{renderInlineMarkdown(a.message)}</div>
                 </div>
-                <span className={styles.itemTime}>{timeAgo(a.timestamp)}</span>
+                <span className={styles.itemSide}>
+                  <span className={styles.itemTime}>{timeAgo(a.timestamp)}</span>
+                  {!a.read && <span className={styles.dot} aria-hidden="true" />}
+                </span>
               </div>
             ))}
           </div>
