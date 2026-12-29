@@ -976,13 +976,11 @@ def test_G11_the_pre_open_pass_holds_the_steps_seconds_before_its_extended_publi
     base = pre.reserve_s()
     monkeypatch.setenv("FFSEED_SERVED_PACKS", "main,eth/5")
     assert sv.preopen_reserve_s(eth=True) == 600 and pre.eth_own_s() == pre.ETH_PUBLISH_S + 600
-    assert pre.eth_publish_s() == pre.eth_own_s() and pre.reserve_s() == base + 600
+    assert pre.reserve_s() == base + 600
     monkeypatch.setenv("FFSEED_SERVED_PREOPEN_S", "240")
     assert pre.eth_own_s() == pre.ETH_PUBLISH_S + 240
     monkeypatch.setenv("FFSEED_SERVED", "dry")
     assert pre.eth_own_s() == pre.ETH_PUBLISH_S + 240, "dry holds it too: the lines are the same"
-    src = (REPO / "api" / "services" / "ffseed_preopen.py").read_text(encoding="utf-8")
-    assert src.count("eth_publish_s() if ext_built else eth_own_s()") == 2, "both the reserve and the too-late test"
 
 
 @pytest.mark.parametrize("switch, named, changed, room, want", [
@@ -1036,7 +1034,7 @@ def test_G15_the_e_packs_follow_the_pre_open_main_republish_in_the_same_turn(mon
         if main_fits:
             assert owed == [pre.eth_own_s() if follows or changed.get("eth") else 0], "the main build is told what the turn still owes"
     if follows and main_fits:
-        late = room - 1500.0 < pre.eth_own_s() + pre.OPEN_MARGIN_S
+        late = room - 1500.0 < pre.eth_own_s() + pre.wm_s() + pre.OPEN_MARGIN_S       # (the main build's W / M come after)
         assert state["published"].get("eth") == ("too-late" if late else "E2") and ("eth" in order) is not late
     if follows and not main_fits:
         assert "eth" not in state["published"], "no main republish this turn: nothing for the `e` packs to follow"

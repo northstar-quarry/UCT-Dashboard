@@ -1891,7 +1891,7 @@ def test_H12_the_pre_open_pass_holds_time_for_the_step_and_hands_it_a_deadline(c
     monkeypatch.setattr(ffseed_eth, "enabled", lambda: True)
     monkeypatch.setattr(pre, "ext_enabled", lambda: False)
     monkeypatch.delenv("FFSEED_PREOPEN_MAIN", raising=False)
-    base = pre.OPEN_MARGIN_S + pre.MAIN_PUBLISH_S + pre.ETH_PUBLISH_S
+    base = pre.OPEN_MARGIN_S + pre.MAIN_PUBLISH_S + pre.wm_s() + pre.ETH_PUBLISH_S
     assert pre.served_s() == 0 and pre.reserve_s() == base, "the switch off: the pass is what it was"
     for value in ("1", "dry"):
         monkeypatch.setenv("FFSEED_SERVED", value)
@@ -1907,7 +1907,7 @@ def test_H12_the_pre_open_pass_holds_time_for_the_step_and_hands_it_a_deadline(c
     monkeypatch.setattr(ffseed, "note_refused", lambda *a, **k: None)
     monkeypatch.setattr(ffseed_intraday, "gap_end", lambda asof: 1_000_000.0)
     import types
-    clock = [1_000_000.0 - pre.OPEN_MARGIN_S - pre.MAIN_PUBLISH_S - 480 - 240]
+    clock = [1_000_000.0 - pre.OPEN_MARGIN_S - pre.MAIN_PUBLISH_S - pre.wm_s() - 480 - 240]
     monkeypatch.setattr(pre, "time", types.SimpleNamespace(time=lambda: clock[0]))
     monkeypatch.setattr(pre, "note_publish", lambda *a: None)     # (a measured build would be the next call's reserve)
     pre._publish_main(ASOF, 480)
