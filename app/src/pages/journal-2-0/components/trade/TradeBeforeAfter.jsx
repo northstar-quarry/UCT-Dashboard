@@ -26,7 +26,7 @@ import { Fold } from '../pageParts'
 import p from '../pageParts.module.css'
 import styles from './TradeBeforeAfter.module.css'
 import { planRoleColor } from '../../lib/planColors'
-import { useTradeInk } from '../../lib/tradeInk'
+import useTradeInk from '../../lib/useTradeInk'
 import useChartCanvas from '../../lib/useChartCanvas'
 import { dateWord } from '../../../../lib/journal-2-0'
 

@@ -23,7 +23,8 @@ import useJ2Positions from './useJ2Positions'
 import useJ2Trades from './useJ2Trades'
 import { computeBarTime } from '../../../components/chart/barTime'
 import { parseFillTime } from '../../../components/chart/myTradeMarkers'
-import { exitInk, useTradeInk } from '../lib/tradeInk'
+import { exitInk } from '../lib/tradeInk'
+import useTradeInk from '../lib/useTradeInk'
 
 const EMPTY = { markers: [], priceLines: [] }
 

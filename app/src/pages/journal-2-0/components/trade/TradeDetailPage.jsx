@@ -13,7 +13,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, Suspense } from 'react'
 import { Link, useNavigate, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import useSWR, { useSWRConfig } from 'swr'
-import { useTradeInk } from '../../lib/tradeInk'
+import useTradeInk from '../../lib/useTradeInk'
 import { closedLast, tradeInScope } from '../../lib/tradeLog'
 import { noteOnItsWay, saveTrade, saveTradeNote, tradeUrl, typedOn, unsentNote, withOpenChanges } from '../../lib/tradeSaves'
 import { SkeletonLine } from '../../../../components/Skeleton'

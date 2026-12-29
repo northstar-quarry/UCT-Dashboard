@@ -3,12 +3,12 @@
 // a flat exit says neither. Where it was bought and its stop keep a plan's own rule (planColors.js: gold, and the loss
 // colour), so a trade and its plan read the same.
 //
-// A canvas cannot read `var()`, so these are the tokens' values now: `useTradeInk` asks again when the theme or the
-// member's chart changes. `canvas` is the colour of the chart they are drawn on (planColors.js onChart).
-import { useMemo } from 'react'
-import { useThemeVersion } from '../../../lib/theme'
+// A canvas cannot read `var()`, so these are the tokens' values now: a piece on the page asks through useTradeInk.js,
+// which asks again when the theme or the member's chart changes. `canvas` is the colour of the chart they are drawn on
+// (planColors.js onChart).
+// The hook is a file of its own: it knows the member's chart, and with it the whole chart engine (780 KB). The Journal's
+// lists take these plain colours, so its first page does not carry a chart (__tests__/entryExcludesChartEngine.test.js).
 import { onChart } from './planColors'
-import useChartCanvas from './useChartCanvas'
 
 export function tradeInk(canvas = null) {
   const up = onChart('--gain', canvas), down = onChart('--loss', canvas), flat = onChart('--text-muted', canvas)
@@ -16,11 +16,3 @@ export function tradeInk(canvas = null) {
 }
 /** An exit's colour from the trade's result. */
 export const exitInk = (result, ink) => (result === 'Win' ? ink.win : result === 'Loss' ? ink.loss : ink.flat)
-
-/** `own`: a chart with a canvas of its own (a board's); without it, the member's chart as it is everywhere. */
-export function useTradeInk(own = null) {
-  const theme = useThemeVersion(), main = useChartCanvas()
-  const canvas = own || main
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `theme`: the colours are read off the page
-  return useMemo(() => tradeInk(canvas), [theme, canvas])
-}

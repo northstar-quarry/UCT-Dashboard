@@ -172,7 +172,7 @@ describe('TickerPopup / Ticker Hub chart header: identity label and info values 
     // (owner 11-16) the item builder moved to headerStatCatalog.js (the stat library); (12-05) ChartPane and the Multi chart
     // cells call it through useHeaderStatItems.js
     expect(read('components/chart/pane/useHeaderStatItems.js')).toMatch(/headerStatItems\(infoFieldKeys, statLabels, hdrColors, ctx\)/)
-    expect(read('components/chart/headerStatCatalog.js')).toMatch(/sign: f\.signed \? \(sign \|\| 'pos'\) : null/)
+    expect(read('components/chart/headerStatCatalog.js')).toMatch(/sign: f\.signed && !none \? \(sign \|\| 'pos'\) : null/)   // a missing one is neither up nor down
     // and the registry gives them no colour of their own either
     const fields = read('components/chart/headerFields.js')
     for (const key of VALUE_KEYS) expect(fields, key).toMatch(new RegExp(`key: '${key}'[^}]*dflt: null`))

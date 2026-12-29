@@ -236,6 +236,17 @@
   /* and on a light ground that is not the page's (the title row of a light chart in a dark theme): in its light-theme inks */
   --paper-up: #1a703f;
   --paper-down: #b12f2f;
+  /* the light theme's inks and grounds for that same row, whatever the page's theme is */
+  --paper-text: #1f2328;
+  --paper-text-muted: #57606a;
+  --paper-text-bright: #0b0e11;
+  --paper-text-heading: #161a1e;
+  --paper-surface: #f4f5f6;
+  --paper-elevated: #ffffff;
+  --paper-hover: rgba(0, 0, 0, 0.05);
+  --paper-border: #e3e5e7;
+  --paper-border-accent: #cbced1;
+  --paper-gold: #7a5c16;
 
   /* UCT Signature (docs/uct-signature-style.md section 2): the graphite panel and its text
      levels. DARK-ONLY by the spec (section 6: the light theme is not designed yet), so no theme

@@ -215,6 +215,9 @@ describe('⛔ the Notebook and Journal routes do not statically reach the chart 
   const STARTS = [
     ['pages/journal-2-0/surfaces/NotebookSurface.jsx', 'pages/journal-2-0/lib/widgetEmbedCore.js'],
     ['pages/journal-2-0/JournalLayout.jsx', 'pages/journal-2-0/LogTradeButton.jsx'],
+    // 2026-12-29: /journal's own root, with its lists. The colours of a trade's marks (lib/tradeInk.js) held their hook too,
+    // and the hook knows the member's chart: 780 KB compressed on every first opening of the Journal. lib/useTradeInk.js.
+    ['pages/journal-2-0/JournalTwoRoot.jsx', 'pages/journal-2-0/lib/tradeInk.js'],
   ]
   for (const [start, anchor] of STARTS) {
     it(`${start}: no components/chart/engine/ module on its static closure`, () => {

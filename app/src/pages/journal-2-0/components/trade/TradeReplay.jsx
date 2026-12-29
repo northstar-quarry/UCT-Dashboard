@@ -17,7 +17,8 @@ import { useCallback, useMemo } from 'react'
 import BarReplay, { barTs } from '../notebook/BarReplay'
 import { money, moneySigned } from '../../../../lib/journal-2-0'
 import { hideIfPrivate } from '../../../../lib/privacyMode'
-import { exitInk, useTradeInk } from '../../lib/tradeInk'
+import { exitInk } from '../../lib/tradeInk'
+import useTradeInk from '../../lib/useTradeInk'
 import { netOf } from '../../lib/tradeLog'
 
 const PAD_BEFORE = 20        // context bars before entry

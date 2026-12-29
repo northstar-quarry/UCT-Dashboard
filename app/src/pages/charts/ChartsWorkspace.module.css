@@ -2849,20 +2849,20 @@
 }
 /* (2026-12-29) A LIGHT chart on a DARK page. The row is painted with the chart's own canvas, and the app-surface inks in the lists
    above are the dark page's: in the ticker window, the phone's sheet and a stock's page the symbol, the clock and the day's
-   change stood white on white. On such a row the tokens those lists read are the light family's (tokens.css), as plain values:
-   the canvas is not one of the app's surfaces. Rail: components/TickerPopup.chartHeaderInk.test.js. */
+   change stood white on white. On such a row the tokens those lists read are the light family's (tokens.css, --paper-*): the
+   canvas is not one of the app's surfaces. Rail: components/TickerPopup.chartHeaderInk.test.js. */
 :global(:root:not([data-theme='light'])) .widgetIntegrated.paneHeadScope[data-light-canvas] {
-  --text: #1f2328;
-  --text-muted: #57606a;
-  --text-bright: #0b0e11;
-  --text-heading: #161a1e;
-  --bg-surface: #f4f5f6;
-  --bg-elevated: #ffffff;
-  --bg-hover: rgba(0, 0, 0, 0.05);
-  --border: #e3e5e7;
-  --border-accent: #cbced1;
-  --ut-gold: #7a5c16;
-  --accent: #7a5c16;
+  --text: var(--paper-text);
+  --text-muted: var(--paper-text-muted);
+  --text-bright: var(--paper-text-bright);
+  --text-heading: var(--paper-text-heading);
+  --bg-surface: var(--paper-surface);
+  --bg-elevated: var(--paper-elevated);
+  --bg-hover: var(--paper-hover);
+  --border: var(--paper-border);
+  --border-accent: var(--paper-border-accent);
+  --ut-gold: var(--paper-gold);
+  --accent: var(--paper-gold);
   --success-ink: var(--paper-up);
   --danger-ink: var(--paper-down);
 }

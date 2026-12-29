@@ -67,11 +67,11 @@ addReloadCheck(() => (pcRef.current ? 'a live voice conversation' : null))
 const ACCOUNT_KEY = 'uct.j2.selectedAccountId'
 const ACCOUNT_CHANGED = 'uct:j2:selected-account-changed'
 
-/** What the end of a talk tells the server. The account says which of the member's Compass chats gets the note of it. */
-function endOf(sess) {
-  let account = null
-  try { account = window.localStorage.getItem(ACCOUNT_KEY) } catch { /* nothing is kept here: the server takes the default account */ }
-  return JSON.stringify({ session_id: sess.id, duration_seconds: Math.max(0, Math.round((Date.now() - sess.startedAt) / 1000)), account_id: account })
+/** What the end of a talk tells the server: how long it was, and the account, which says which of the member's Compass chats
+ *  gets the note of it. (Both requests write their body out: tests/test_voice_client_request_shapes.py reads it there.) */
+const lasted = (sess) => Math.max(0, Math.round((Date.now() - sess.startedAt) / 1000))
+const chosenAccount = () => {
+  try { return window.localStorage.getItem(ACCOUNT_KEY) } catch { return null /* nothing is kept here: the server takes the default account */ }
 }
 
 // Tab close / reload: the component-unmount path no longer ends sessions, so
@@ -82,7 +82,10 @@ if (typeof window !== 'undefined') {
     const sess = sessionRef.current
     if (!sess.id || typeof navigator === 'undefined' || !navigator.sendBeacon) return
     try {
-      navigator.sendBeacon('/api/voice/session/end', new Blob([endOf(sess)], { type: 'application/json' }))
+      navigator.sendBeacon('/api/voice/session/end', new Blob(
+        [JSON.stringify({ session_id: sess.id, duration_seconds: lasted(sess), account_id: chosenAccount() })],
+        { type: 'application/json' }
+      ))
     } catch { /* best effort */ }
   })
 }
@@ -117,7 +120,7 @@ export default function useRealtimeSession() {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: endOf(sess),
+        body: JSON.stringify({ session_id: sess.id, duration_seconds: lasted(sess), account_id: chosenAccount() }),
       })
     } catch (e) {
       console.warn('[useRealtimeSession] end-session failed', e)

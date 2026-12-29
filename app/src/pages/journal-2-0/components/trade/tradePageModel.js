@@ -144,7 +144,7 @@ function compareTime(a, b) {
  * @param {object} trade
  * @param {string} tf  "1"|"5"|"15"|"30"|"60"|"D"|"W"|"M"
  * @param {object|null} [excursion]  {mfePrice, maePrice, ...} or null
- * @param {object} [ink]  the colours for the chart it goes on (lib/tradeInk.js useTradeInk)
+ * @param {object} [ink]  the colours for the chart it goes on (lib/useTradeInk.js)
  * @returns {{ markers: Array, priceLines: Array }}
  */
 export function buildTradeMarkers(trade, tf, excursion = null, ink = tradeInk()) {
