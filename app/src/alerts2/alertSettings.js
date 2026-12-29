@@ -132,6 +132,18 @@ export function soundFor(settings, { template, direction } = {}, defaultSound = 
   return s.customDefault || defaultSound || 'chime'
 }
 
+/** Only the alert settings blob, plus its merged writer: for a reader that must not render on a sound-key save
+ *  (the shell's AlertBell, usePreferences.keyedOnCharts KS3). */
+const BLOB_KEYS = [SETTINGS_KEY]
+export function useAlertCenterSettings() {
+  const { prefs, setPrefMerged } = usePreferences(true, { keys: BLOB_KEYS })
+  const raw = prefs[SETTINGS_KEY]
+  const settings = useMemo(() => normalizeSettings(readBlob(raw)), [raw])
+  const save = useCallback((patch) => setPrefMerged('alert_center_settings',
+    (cur) => JSON.stringify(normalizeSettings({ ...(normalizeSettings(readBlob(cur)) || {}), ...patch }))), [setPrefMerged])
+  return { settings, save }
+}
+
 /** The member's alert settings, plus writers. */
 export default function useAlertSettings() {
   const { prefs, setPref, setPrefMerged } = usePreferences(true, { keys: KEYS })
