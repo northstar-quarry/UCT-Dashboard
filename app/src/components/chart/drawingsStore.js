@@ -39,6 +39,7 @@ export const EMPTY_SNAPSHOT = Object.freeze({
 })
 
 const _entries = new Map()   // sym -> { drawings, past, future, refs, snapshot }
+const _boardLists = new WeakSet([EMPTY_SNAPSHOT.drawings])   // every list a chart was handed (`isBoardList`)
 const _subs = new Map()      // sym -> Set<callback>
 
 // ── Fan-out guards ──────────────────────────────────────────────────────────
@@ -77,6 +78,7 @@ function _buildSnapshot(e) {
   // `EMPTY_SNAPSHOT` with the new entry's snapshot right after the switch commits. A fresh-but-equal object
   // there re-rendered the whole StockChart, before the switch could paint, on every symbol with no drawings.
   if (!e.drawings.length && !e.past.length && !e.future.length) return EMPTY_SNAPSHOT
+  _boardLists.add(e.drawings)
   return { drawings: e.drawings, canUndo: e.past.length > 0, canRedo: e.future.length > 0 }
 }
 
@@ -669,14 +671,15 @@ export function reloadFromStorage() {
 }
 
 // ── Is a line still on any board? (2026-12-29) ──────────────────────────────
-// An alert that follows a line goes when that line is on none of the member's boards (useBoundDrawingAlerts.js). A chart
-// cannot tell: it holds one ticker of the board on show.
+// An alert that follows a line goes when the member took that line off by hand and it is on none of their boards
+// (useBoundDrawingAlerts.js). A chart cannot tell: it holds one ticker of the board on show.
 let _boardsAwaited = false
 let _leftQueued = false
 const _leftSubs = new Set()
 let _leftIds = new Set()
-/** Lines may have gone: another board shown, or read in; or taken off by the member, by hand: `before` without `after`.
- *  Told (with the ids taken off by hand) when the task is over, and with it every write of the storage. */
+/** The member took lines off by hand: `before` without `after`. ⛔ Boards read in, or another board shown, name none: a line
+ *  missing there was perhaps never deleted. (They call it all the same: boards that were not known may be known now.)
+ *  Told when the task is over, and with it every write of the storage. */
 function _linesLeft(before = [], after = []) {
   if (!_leftSubs.size) return
   const still = new Set(after.map((d) => d.id))
@@ -690,6 +693,8 @@ function _linesLeft(before = [], after = []) {
   })
 }
 export function onLinesLeft(cb) { _leftSubs.add(cb) }
+/** Is `list` a ticker's lines as this store handed them to a chart, now or before? */
+export function isBoardList(list) { return _boardLists.has(list) }
 /** The sync: the account's boards are still to be read (true), or read (false). */
 export function awaitBoards(v) { _boardsAwaited = !!v; if (!v) _linesLeft() }
 /** The id of every line on every board, or null: not known now (still to be read; the storage taken away, as at a sign-out,

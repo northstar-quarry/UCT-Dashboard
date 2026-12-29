@@ -1,17 +1,17 @@
 // @vitest-environment jsdom
-/* AN ALERT THAT FOLLOWS A LINE LIVES AS LONG AS THE LINE: it goes when the line is on none of the member's drawing boards, and
- * only then (2026-12-29). The real store of drawings and the real hook; one chart on 5 minutes. All prices are synthetic.
+/* AN ALERT THAT FOLLOWS A LINE LIVES AS LONG AS THE LINE: it goes when the member took the line off by hand, here, and it is on
+ * none of their drawing boards; and only then (2026-12-29). The real store of drawings and the real hook; one chart on 5 minutes. All prices are synthetic.
  *   D1-D3  the only line of a ticker is deleted, "Clear all", one of two lines (D1 to D5: the reviewer's cases, red before)
  *   D4 D5  another board is shown: the alert stays
  *   D6     deleted, and the next ticker at once
  *   D7     a line with an alert on two of its levels: both
  *   D8     a board is deleted: the alerts of its lines, on tickers no chart here showed too; the other board's stay
  *   D9     the boards are not known (still being read; signed out; unreadable): nothing is deleted, until they are
- *   D10    read in from another device: the line is gone, or on another board
+ *   D10    boards read in from another device, the line on another board or on none: the alert stays, on every ticker
  *   D11    deleted while a write for it is in the air, the ticker left at once
  *   D12    a refused delete: again after 5 and 30 seconds, not once the line is back
  *   D13    a refused move, the ticker left: again after 5 and 30 seconds, not once it moved elsewhere
- *   D14    a chart with a list of its own loses a line that is on a board: the alert stays; on none: it goes
+ *   D14    taken back while the list of alerts was being read: the alert stays
  *   D15    "undo" of a line just drawn, "redo" of a deletion: the alert goes
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -21,6 +21,7 @@ import useBoundDrawingAlerts, { _resetBoundAlertSync } from './useBoundDrawingAl
 import useChartDrawings from './useChartDrawings'
 import * as store from './drawingsStore'
 import { OWNER_KEY } from '../../lib/persistence/memberOwner'
+import { __resetPrefsSessionForTests, publishPrefsUser } from '../../lib/prefsSession'
 
 vi.mock('../../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: true, isPremarket: false, isExtended: false }) }))
 
@@ -39,7 +40,7 @@ beforeEach(async () => {
   }))
   await mutate(() => true, undefined, { revalidate: false })
 })
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.clear() })
+afterEach(() => { cleanup(); __resetPrefsSessionForTests(); vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.clear() })
 
 const rest = (ms = 250) => act(() => new Promise((r) => setTimeout(r, ms)))
 const getBars = () => []
@@ -154,8 +155,8 @@ describe('D9 the boards are not known: nothing is deleted', () => {
     act(() => { store.awaitBoards(false) }); await rest(400)
     expect(deletes()).toEqual([did])
   })
-  it('signed out', async () => {
-    await gone('JJJ', () => { localStorage.setItem(OWNER_KEY, '~out:u1') })
+  it.each([['by the mark in the storage', () => localStorage.setItem(OWNER_KEY, '~out:u1')], ['by the page', () => publishPrefsUser(null)]])('signed out (%s)', async (_, out) => {
+    await gone('JJJ', out)
     expect(sent).toEqual([])
   })
   it('the storage was taken away under the page', async () => {
@@ -167,20 +168,32 @@ describe('D9 the boards are not known: nothing is deleted', () => {
     expect(sent).toEqual([])
   })
   it('another window shows another board', async () => {
-    await gone('MMM', () => {}, () => localStorage.setItem('uct-chart-tracings', JSON.stringify({ v: 1, tracings: [{ id: 'x' }], activeId: 'x', visibleIds: ['x'], archive: {} })))
+    const did = await gone('MMM', () => {}, () => localStorage.setItem('uct-chart-tracings', JSON.stringify({ v: 1, tracings: [{ id: 'x' }], activeId: 'x', visibleIds: ['x'], archive: {} })))
     expect(sent).toEqual([])
+    act(() => { store.reloadFromStorage() }); await rest(400)
+    expect(deletes(), 'this page has read them: the line taken off by hand is on none').toEqual([did])
   })
 })
-it('D10 read in from another device: on another board the alert stays; on none it goes', async () => {
-  const h = chart('NNN'), did = lineWithAlert('NNN', 113)
-  await known(h, did)
+it('D10 read in from another device, the line on another board or on none: the alert stays, on every ticker', async () => {
+  const h = chart('NNN'), did = lineWithAlert('NNN', 113), other = lineWithAlert('NNN', 114)
+  await known(h, did, other)
+  h.rerender({ sym: 'SEEN' })
+  const away = lineWithAlert('SEEN', 115)
+  await known(h, away)
+  h.rerender({ sym: 'NNN' }); await rest()
   const mine = store.getSnapshot('NNN').drawings
   const doc = (lines) => ({ v: 1, tracings: [{ id: 'default' }, { id: 'two' }], activeId: 'default', visibleIds: ['default'], byTracing: { default: {}, two: { NNN: lines } } })
   act(() => { store.importTracings(doc(mine)) }); await rest(400)
   expect(h.result.current.drawings, 'NON-VACUITY: the chart has lost the line').toEqual([])
   expect(sent).toEqual([])
-  act(() => { store.importTracings(doc([])) }); await rest(400)
-  expect(deletes()).toEqual([did])
+  // (a phone that still held this morning's boards drew one line: the newest document wins, and nobody deleted anything)
+  act(() => { store.importTracings({ ...doc([]), byTracing: { default: { NNN: [{ id: 'phone', ...flat(99) }] }, two: {} } }) }); await rest(400); await reread()
+  expect(h.result.current.drawings.map((d) => d.id), 'NON-VACUITY: the lines are on none').toEqual(['phone'])
+  h.rerender({ sym: 'SEEN' }); await rest(400); await reread()
+  expect(sent).toEqual([]); expect(still()).toEqual([113, 114, 115])
+  act(() => { store.addDrawing('SEEN', flat(98)) }); await rest(); await reread()
+  act(() => { store.removeDrawing('SEEN', store.getSnapshot('SEEN').drawings[0].id) }); await rest(400)
+  expect(sent, 'nor by a later deletion of another line').toEqual([])
 })
 it('D11 deleted while a move of it is in the air, the ticker left at once: one delete, after the answer', async () => {
   const h = chart('OOO'), did = lineWithAlert('OOO', 114)
@@ -193,16 +206,13 @@ it('D11 deleted while a move of it is in the air, the ticker left at once: one d
   await rest(500)
   expect(sent.map((s) => s.method)).toEqual(['PATCH', 'DELETE']); expect(still()).toEqual([])
 })
-it.each([['on a board', true], ['on none', false]])('D14 a chart with a list of its own loses a line that is %s', async (_, there) => {
-  let did = 'own1'
-  if (there) act(() => { did = store.addDrawing('TTT', flat(119)) })
-  alertOn('TTT', did, 119); list = [...list, { ...list[0], id: ++id, drawing_id: 'other', target_price: 90 }]
-  const own = [{ id: did, ...flat(119) }, { id: 'other', ...flat(90) }]
-  const h = renderHook(({ drawings }) => useBoundDrawingAlerts({ sym: 'TTT', drawings, tf: '5', etOffset: 0, getBars }), { initialProps: { drawings: own } })
-  await rest()
-  expect(h.result.current, 'NON-VACUITY: the alerts are known').toHaveLength(2)
-  h.rerender({ drawings: own.slice(1) }); await rest(400)
-  expect(deletes()).toEqual(there ? [] : [did])
+it('D14 taken off here while the list is being read, and taken back before it is there: the alert stays', async () => {
+  const did = lineWithAlert('TTT', 119)
+  chart('EMPTY'); await rest(100)                                   // (no chart has read the list)
+  act(() => { store.removeDrawing('TTT', did) }); await act(async () => { await Promise.resolve() })
+  act(() => { store.undo('TTT') }); await rest(400)
+  expect(store.getSnapshot('TTT').drawings.map((d) => d.id), 'NON-VACUITY: it is back').toEqual([did])
+  expect(sent).toEqual([])
 })
 it('D15 "undo" of a line just drawn, and "redo" of a deletion', async () => {
   const h = chart('UUU'), a = lineWithAlert('UUU', 120), b = lineWithAlert('UUU', 121)
