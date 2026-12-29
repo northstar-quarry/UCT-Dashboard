@@ -88,7 +88,7 @@ export class Stream {
  * proof reaches min(the market's newest stored minute, max(the end of the name's own newest row, now - 30 s)); a tail one bucket short
  * without that proof is `unverified`; the running candle comes from the live stream where that process has it (`Real.dev`).
  */
-export const Real = { lag: 900, market: 300, dev: true, lagOf: null, quiet: null, from: OPEN }
+export const Real = { lag: 900, market: 300, dev: true, lagOf: null, quiet: null, from: OPEN, rev: 'store' }
 export function realBody(q, ms = Date.now()) {
   const tf = Number(q.tf), sec = ms / 1000, grid = {}
   const lag = (Real.lagOf ? Real.lagOf(q.sym) : Real.lag) / 1000
@@ -110,9 +110,11 @@ export function realBody(q, ms = Date.now()) {
   const near = tail != null && tail >= F - tf * 60
   const status = near ? (tail < F && !proven ? 'unverified' : 'current') : proven ? 'verified' : 'unverified'
   const sealed = all.filter((b) => b.t + tf * 60 <= sec - 45).at(-1)
+  let wrote = mine; for (let i = 0; i < 240 && Real.quiet?.(q.sym, wrote - 60); i++) wrote -= 60
+  const rev = Real.rev === 'now' ? Math.round(ms) : Math.round((wrote + lag) * 1000)
   const traded = ms >= cur * 1000 + (Stream.lagOf ? Stream.lagOf(q.sym, cur) : Stream.lag) && !Real.quiet?.(q.sym, cur)
-  const stored = tf >= 5 && all.some((b) => b.t === cur) ? { t: cur, ...forming(), rev: Math.round(ms) } : null
-  return { ticker: q.sym, tf: q.tf, bars: rows, contract: 1, grid: 'eth-clock', session: 'rth', cache_key: `b1:${q.sym}:${q.tf}:eth-clock`, series_rev: Math.round(ms), history_rev: 1,
+  const stored = tf >= 5 && all.some((b) => b.t === cur) ? { t: cur, ...forming(), rev } : null
+  return { ticker: q.sym, tf: q.tf, bars: rows, contract: 1, grid: 'eth-clock', session: 'rth', cache_key: `b1:${q.sym}:${q.tf}:eth-clock`, series_rev: rev, history_rev: 1,
     verified_through: vt, complete_through: sealed ? sealed.t + tf * 60 : null, tail_status: status, ...(status === 'unverified' ? { retry_after: 3 } : {}),
     developing: stored ?? (Real.dev && traded ? { t: cur, ...forming(), rev: Math.round(ms) } : null) }
 }

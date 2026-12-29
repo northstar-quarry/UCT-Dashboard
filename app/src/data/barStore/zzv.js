@@ -6,10 +6,13 @@ import { createBarStore as newStore } from './index'
 import { createBarStore as oldStore } from './zzold_index'
 import { createBarStore as candStore } from './zznew_index'
 import { createBarStore as candFixStore } from './zznewfix_index'
+import { createBarStore as foStore } from './zzfo_index'
+import { createPrefetch as foPf } from './zzfo_prefetch'
 import { createPrefetch as newPf } from './prefetch'
 import { createPrefetch as oldPf } from './zzold_prefetch'
 import { createPrefetch as fixPf } from './zzfix_prefetch'
 export const V = {
+  headfix: { pool: newPool, createBarStore: foStore, createPrefetch: foPf },
   head: { pool: newPool, createBarStore: newStore, createPrefetch: newPf },
   old: { pool: oldPool, createBarStore: oldStore, createPrefetch: oldPf },
   cand: { pool: fixPool, createBarStore: candStore, createPrefetch: fixPf },
