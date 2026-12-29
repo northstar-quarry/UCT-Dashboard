@@ -73,11 +73,11 @@ export function __resetSamePictureStatsForTests() {
   for (const k of Object.keys(_why)) delete _why[k]
 }
 
-/** The highest volume of the drawn rows of `rows[0..from]` (-1: none). */
-function _topVolume(rows, from) {
-  let top = -1
-  for (let i = from; i >= 0; i--) { const b = rows[i]; if (b && b.v > top && isRthBar(b.t)) top = b.v }
-  return top
+/** Does a drawn row of `rows[0..from]` hold at least the volume `v`? (Newest first, and the first one answers: on most charts it
+ *  is a few weeks back, so the older rows are not read.) */
+function _loudBefore(rows, from, v) {
+  for (let i = from; i >= 0; i--) { const b = rows[i]; if (b && b.v >= v && isRthBar(b.t)) return true }
+  return false
 }
 
 function _walk(now, drawn, tf, max) {
@@ -90,7 +90,7 @@ function _walk(now, drawn, tf, max) {
   const end = (why) => {
     // is the gold bar (the highest volume held, the earliest of equals: chartDerived highestVolumeBar) the same bar on both
     // sides, or older than the equal rows on both? (0: older)
-    const gold = n > 0 && (_topVolume(now, i) < nv ? nt : 0) !== (_topVolume(drawn, j) < dv ? dt : 0)
+    const gold = n > 0 && (_loudBefore(now, i, nv) ? 0 : nt) !== (_loudBefore(drawn, j, dv) ? 0 : dt)
     if (near) _stats.near += 1
     return { n, end: why, gold, near }
   }

@@ -123,6 +123,9 @@ describe('the same picture from other rows', () => {
     const top = etUnix('2026-12-03', 600)
     const now = at(at(NOW, older, { v: 5e6 }), NOW.findIndex((b) => b.t === top), { v: 7e6 })
     expect(samePictureRefusal(rep(at(drawn, drawn.findIndex((b) => b.t === top), { v: 7e6 })), now, 600)).toBe(null)
+    // ...an older bar just as loud as the loudest of them: the earliest of equals is gold
+    expect(samePictureRefusal(rep(drawn), at(NOW, older, { v: drawn[699].v }), 600)).toBe('gold')
+    expect(samePictureRefusal(rep(drawn), at(NOW, older, { v: drawn[699].v - 1 }), 600)).toBe(null)
     // an undrawn row's volume (9,000,000 here) is no candidate
     expect(samePictureRefusal(rep(drawn), NOW, 600)).toBe(null)
   })
