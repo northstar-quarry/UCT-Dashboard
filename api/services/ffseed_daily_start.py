@@ -36,8 +36,9 @@ A name bars-api does not answer (`unread`) gets no new mark and is asked again t
 the whole series stays PARTIAL until an answer says otherwise, also when it grows past the 600 rows the older rule asks of.
 ⛔ A jump that is in bars-api's OWN series is not seen: members are served it already.
 ⛔ BARS-API CAN START TOO LATE ITSELF, after a change of ticker (SPYM, PTN, SPWR: another vendor has years more). LATE
-names the ones found; their copy stays PARTIAL, so their history goes on being asked for. So does every ticker the lake
-stitches a predecessor into (`bars_series_start`: the server never states such a series' first row as its start).
+names the ones found; their copy stays PARTIAL, so their history goes on being asked for. A ticker the lake stitches a
+predecessor into (MS, RBC: `bars_series_start`, the server never states such a series' first row as its start) gets its
+missing days, and its mark from the older rules alone.
 
 THE WRITE. INSERT OR IGNORE through the store's own door (`bars_sqlite.put_bars`), the newest of the missing days first, so
 a pass cut short leaves no hole; `history_rev` moves once. No stored row is changed or removed. The added days are logged
@@ -119,10 +120,11 @@ def _iso(ymd: int) -> str:
     return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
 
 
-def late() -> frozenset:
-    """The tickers whose series starts before bars-api's own (see the header)."""
+def _mark(sym: str) -> Optional[bool]:
+    """Is a copy of `sym` that starts where bars-api's answer does the whole series? False: never (LATE). None: the older
+    rules decide (a stitched ticker, see the header)."""
     from api.services import bars_series_start
-    return frozenset(LATE) | frozenset(bars_series_start._stitched())
+    return False if sym in LATE else None if sym in bars_series_start._stitched() else True
 
 
 def stated(get: Callable[[str], Optional[bytes]], asof: date) -> Optional[Dict[str, int]]:
@@ -289,14 +291,14 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
     if first is None:
         _log.warning("[%s] bars-api has not stated its dailies' first days: nothing compared, every mark stays", TAG)
         return {"mode": how, "asof": asof.isoformat(), "ended": "no statement"}
-    served, not_yet = served or door.served_days, late()
+    served = served or door.served_days
     held, names, ask = _load().get("names") or {}, {}, []
     symbols = ffseed.main_first(ffseed.fill_universe()) if symbols is None else list(symbols)
     for n, s in enumerate(symbols):
         own, theirs, r = bs.get_first_ts(s, "D"), first.get(s), held.get(s) or {}
         known = r.get("why") in FOUND and r.get("at") == [theirs, own]
         if known:
-            names[s] = {**r, "whole": s not in not_yet}
+            names[s] = {**r, "whole": _mark(s)}
         elif r.get("whole") is False:
             names[s] = r                                 # (until an answer says otherwise)
         if not known and None not in (own, theirs) and (theirs < own or short(s)):
@@ -322,7 +324,7 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
             # vendor) has more. Neither: a refused name keeps today's mark
             no = short(s) or (names.get(s) or {}).get("whole") is False
             names[s] = {"at": [first[s], bs.get_first_ts(s, "D")], "first": _iso(min(server)), "why": why,
-                        "whole": s not in not_yet if why in FOUND else (False if no else None)}
+                        "whole": _mark(s) if why in FOUND else (False if no else None)}
         fails = 0 if server else fails + 1
         if fails >= FAILS_IN_A_ROW:
             ended = f"{fails} names unread in a row"
@@ -333,7 +335,7 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
            "left": len(ask) - sum(map(len, by.values())), "rows": rows, "secs": round(time.monotonic() - t0, 1),
            "found": {k: len(v) for k, v in sorted(by.items())}}
     _log.warning("[%s] %s", TAG, json.dumps(res, sort_keys=True))
-    by["not whole, the series starts before bars-api's"] = [s for s in not_yet if s in names]
+    by["not whole, the series starts before bars-api's"] = [s for s in LATE if s in names]
     for why, who in sorted(by.items()):
         if who and why != "same":
             _log.warning("[%s] (%s) %s %d: %s", TAG, how, why, len(who), ",".join(sorted(who)))

@@ -4,8 +4,8 @@ FFSEED_DAILY_START): the worker's dailies held against the first day bars-api st
   J1 a daily that starts later than bars-api's: every missing day is added as bars-api has it, no stored row changes, the
      history moves once, and the copy packed WHOLE starts on bars-api's first day; nothing is asked the next night
   J2 the weeks and months of the same build reach as far: daily + W / M pack = what bars-api serves, every finished period
-  S1 a short copy that starts where bars-api's answer does is WHOLE only with the switch at 1; a ticker of LATE and one the
-     lake stitches stay PARTIAL
+  S1 a short copy that starts where bars-api's answer does is WHOLE only with the switch at 1; a ticker of LATE stays
+     PARTIAL; one the lake stitches keeps the older rules' mark: a short copy PARTIAL, a long one WHOLE, its days added
   S2 a copy once found not to be the whole series stays PARTIAL when it grows past 600 rows, also while bars-api is silent
   R1 every refusal: no row written, today's mark kept, the ticker named, asked again the next night after the new ones
   R2 one lone print off at the seam joins; a stretch on another scale joins the night after it was mended
@@ -165,7 +165,7 @@ def test_J2_the_weeks_and_months_of_the_same_build_reach_as_far(api, monkeypatch
 
 
 def test_S1_a_short_copy_that_starts_where_bars_apis_does_is_whole_only_at_1(api, monkeypatch):
-    monkeypatch.setattr(bars_series_start, "_stitched", lambda: {"RBC": ("2005-08-10", 0)})
+    monkeypatch.setattr(bars_series_start, "_stitched", lambda: {"RBC": ("2005-08-10", 0), "MS": ("2003-09-10", 0)})
     monkeypatch.setattr(ds, "LATE", {"PTN": "1997-10-15"})
     for s in ("NBIS", "PTN", "RBC"):
         _put(s, _daily(DAYS[-300:]))
@@ -180,8 +180,11 @@ def test_S1_a_short_copy_that_starts_where_bars_apis_does_is_whole_only_at_1(api
     assert _night(api)["asked"] == 0, "(two equal starts are two equal starts, found dry or not)"
     got, st = _pack(*names)
     assert got == {"NBIS": (True, DAYS[-300]), "PTN": (False, DAYS[-300]), "RBC": (False, DAYS[-300])}
-    assert st["served_same_names"] == ["NBIS"] and st["starts_late_names"] == ["PTN", "RBC"]
+    assert st["served_same_names"] == ["NBIS"] and st["starts_late_names"] == ["PTN"]
     assert sorted(st["unproven_names"]) == ["PTN", "RBC"], "their older days go on being asked for"
+    _put("MS", _daily(DAYS[200:]))
+    api["MS"] = _daily(DAYS)
+    assert _night(api)["found"] == {"joined": 1} and _pack("MS")[0] == {"MS": (True, DAYS[0])}
     # a copy that starts LATER than what was found (a row lost since) is not the whole series
     bs.delete_rows("NBIS", "D", [DAYS[-300]])
     assert _pack("NBIS")[0] == {"NBIS": (False, DAYS[-299])}
