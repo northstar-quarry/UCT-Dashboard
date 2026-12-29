@@ -69,7 +69,7 @@ class Reviewed(dict):
     the vendor decides every other period, as for a ticker whose wrong rows all lie in the vendor's years."""
     def get(self, sym, default=None):
         rs = {tf: wb.resample(_current(wb._own_daily(sym)), tf) for tf in wb.TFS}
-        return {tf: [max(r), max(r), [[max(r), r[max(r)][3]]]] for tf, r in rs.items() if r}
+        return {tf: [max(r), max(r), [[max(r), wb.mark(sym, max(r), r[max(r)][3])]]] for tf, r in rs.items() if r}
 
 
 def _current(daily):
@@ -194,7 +194,7 @@ def test_a_vendor_near_both_the_row_and_the_daily_decides_nothing(wbs):
 
 def listing(sym, rs, lo=WK, hi=WK2, close=None, hold=None, flip=()):
     return {"first": [], "hold": hold or {}, "flip": list(flip), "tickers": {sym: {
-        "W": [lo, hi, [[WK, rs[WK][3] if close is None else close], [WK2, rs[WK2][3]]]]}}}
+        "W": [lo, hi, [[WK, wb.mark(sym, WK, rs[WK][3] if close is None else close)], [WK2, wb.mark(sym, WK2, rs[WK2][3])]]]}}}
 
 
 def test_a_listed_ticker_is_made_from_its_daily_where_the_vendor_has_no_row(wbs):
@@ -238,9 +238,20 @@ def test_a_ticker_nobody_reviewed_is_named_and_left_at_its_scale(wbs):
     assert [k for k, _o, _n in wb.plan_basis("NEWT", vendor_of(), nobody, left)[0]["W"]] == [WK] and left == {}
 
 
+def test_a_reviewed_close_is_known_again_within_a_percent():
+    refs = lambda c: {WK: (1, 1, 1, c, 1)}   # noqa: E731
+    for close in (0.0213, 1.0, 37.4, 71234.5):
+        entry = [WK, WK, [[WK, wb.mark("MRKS", WK, close)]]]
+        for f in (0.9905, 0.996, 1.0, 1.004, 1.0095):
+            assert wb._listed("MRKS", entry, refs(close * f)) == (WK, WK), (close, f)
+        for f in (0.5, 0.982, 1.018, 3.0):
+            assert wb._listed("MRKS", entry, refs(close * f)) is None, (close, f)
+        assert wb._listed("OTHR", entry, refs(close)) is None
+
+
 def test_a_listed_close_the_daily_does_not_hold_is_refused(wbs):
     rs = seed("GONE")
-    entry = {"first": [], "hold": {}, "flip": [], "tickers": {"GONE": {"W": [WK, WK2, [[19990108, 1.0], [WK, rs[WK][3]]]]}}}
+    entry = {"first": [], "hold": {}, "flip": [], "tickers": {"GONE": {"W": [WK, WK2, [[19990108, 1], [WK, wb.mark("GONE", WK, rs[WK][3])]]]}}}
     assert wb.plan_basis("GONE", vendor_of({}), lists=entry)[0] == {}
 
 
@@ -322,7 +333,7 @@ def test_a_daily_whose_corrections_are_not_read_here_is_no_daily(wbs, monkeypatc
 
 
 def test_a_print_is_never_made_wider(wbs):
-    """TD 2018-05-17: a high of 75.455 no other source has, the vendor's week carrying the vendor's day. The daily chart
+    """TD 2018-05-17: a high 28% over any other source's, the vendor's week carrying the vendor's day. The daily chart
     clamps such a wick when it is read; written into the week it would stay."""
     days = {ymd(d): DAY for d in DAYS}
     clean = wb.resample(days, "W")
@@ -335,6 +346,22 @@ def test_a_print_is_never_made_wider(wbs):
     plan, counts = wb.plan_basis("WIDE", vendor_of())                       # in a stretch: its own shape, on the daily's scale
     assert {k: n for k, _o, n in plan["W"]} == {k: clean[k] for k in (20250502, WK, WK2)}
     assert run()["wider"] == [] and wb._load_state("basis")["wide"] == []
+
+
+def test_wider_is_told_whatever_the_rounding():
+    """58.07 x 58.67 / 58.67 is not 58.07: a row that is only wider must not pass for one that reaches less, too."""
+    odd = 0
+    for i in range(400):
+        c = round(20 + i * .37, 2)
+        row = (round(c - .06, 2), round(c + .47, 2), round(c - .6, 2), c, 500)
+        own = [x * c / c for x in row[:4]]
+        odd += own[1] > row[1] or own[2] < row[2]
+        for ref in ((row[0], round(c * 1.28, 2), row[2], c), (row[0], row[1], round(c * .7, 2), c),
+                    (row[0], round(row[1] * .997, 2), round(c * .7, 2), c)):
+            assert wb._wider(own, ref), (row, ref)
+        assert not wb._wider(own, (row[0], round((row[0] + c) / 2 * .98, 2), row[2], c)), row          # (it reaches less)
+    assert not wb._wider((10, 11, 9, 10.5), (10, 11, 9.5, 10.5)) and not wb._wider((10, 11, 9, 10.5), (10, 12, 9.5, 10.5))
+    assert odd > 5                                                          # (the rounding is there)
 
 
 def test_the_line_names_a_print_left_wider(wbs):
@@ -357,7 +384,7 @@ def test_the_list_file_is_whole():
         for lo, hi, anchors in by.values():
             ks = [k for k, _c in anchors]
             assert 19600101 < lo <= hi < 20261229 and ks == sorted(set(ks)) and ks[0] >= lo and ks[-1] <= hi, sym
-            assert all(c > 0 for _k, c in anchors), sym
+            assert all(isinstance(c, int) and 0 <= c < 2 ** 32 for _k, c in anchors), sym       # (check words, no prices)
             years = {k // 10000 for k in ks}
             assert len(years) >= 0.5 * (hi // 10000 - lo // 10000 + 1), sym          # a close a year
 
@@ -377,7 +404,7 @@ def old_weeks(sym, k=0.8, days=OLD, edit=None, upto=END, start=0):
     rows = {key: (tuple(x * k for x in r[:4]) + (r[4],) if start <= key <= upto else r) for key, r in rs.items()}
     put(sym, "W", sorted({**rows, **(edit(rs) if edit else {})}.items()))
     keys = sorted(rs)
-    return rs, {"first": [], "hold": {}, "flip": [], "tickers": {sym: {"W": [keys[0], keys[-1], [[x, rs[x][3]] for x in keys[::5]]]}}}
+    return rs, {"first": [], "hold": {}, "flip": [], "tickers": {sym: {"W": [keys[0], keys[-1], [[x, wb.mark(sym, x, rs[x][3])] for x in keys[::5]]]}}}
 
 
 def plan_of(sym, lists, vendor=None):
@@ -467,7 +494,7 @@ def test_the_week_the_vendors_series_begins_in(wbs):
     plan, _counts, why = plan_of("BGIN", lists, vendor_of(part))
     assert why is None and after("BGIN", plan) == rs
     lists["tickers"]["BGIN"]["W"][1] = 20250502                      # (the reviewed range ends before it)
-    lists["tickers"]["BGIN"]["W"][2] = [[20250502, rs[20250502][3]]]
+    lists["tickers"]["BGIN"]["W"][2] = [[20250502, wb.mark("BGIN", 20250502, rs[20250502][3])]]
     assert plan_of("BGIN", lists, vendor_of(part))[::2] == ({}, "daily-off")
 
 

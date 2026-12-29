@@ -23,7 +23,7 @@ applied), and only when the daily is proven, period by period:
     has a part): only a row at ONE ratio to the resample (four price ratios within ONE_RATIO of their median: another
     scale, not a print), in the range a second source backs in api/data/wm_second_source.json.
 A wrong print whose open and close are the daily's is not made WIDER (`wider`, named): the vendor is no second witness for
-its own print (TD 2018-05-17: a high of 75.455 no other source has), and the daily chart clamps such a wick when it is read.
+its own print (TD 2018-05-17: a high 28% over any other source's), and the daily chart clamps such a wick when it is read.
 A row that is NOT at one ratio needs every session of its period in the daily (`incomplete` else); at one ratio the daily
 has the whole candle, whatever the calendar says (it knows no holiday before 2000, nor a day a thin name did not trade).
 ALL OR NOTHING, per ticker and timeframe (review of #6794, 2026-12-29: single weeks left at the old scale inside a mended
@@ -106,6 +106,7 @@ CAP_DEFAULT = 50_000
 VENDOR_CAP_DEFAULT = 600
 BUDGET_S_DEFAULT = 600.0
 BATCH = 2000
+MARK_STEP = 0.005                 # `mark`: one step of a close, relative
 GRAIN = 1e-4                      # the prices of a cheap row are this coarse
 TOP = 20
 UNREAD_IN_A_ROW = 3               # tickers the vendor did not answer for, one after the other: it is down, the night ends
@@ -159,7 +160,7 @@ def budget_s() -> float:
 
 def second_source() -> Optional[dict]:
     """{"first": [ticker], "hold": {ticker: YYYYMMDD}, "flip": [ticker], "tickers": {ticker: {tf: [first key, last key,
-    [[key, the daily's close], ...]]}}} of LIST_FILE, or None: it cannot be read, and without `hold` nothing may be written."""
+    [[key, `mark` of the daily's close], ...]]}}} of LIST_FILE, or None: it cannot be read, and without `hold` nothing may be written."""
     try:
         with open(LIST_FILE, encoding="utf-8") as f:
             d = json.load(f)
@@ -173,7 +174,7 @@ def _rule(job: str) -> str:
     """The rule a pass was made under: another list or another rule is another pass (the state file is not carried)."""
     if job != "basis":
         return ""
-    return "own-daily-3:%08x" % zlib.crc32(json.dumps(second_source(), sort_keys=True).encode())
+    return "own-daily-4:%08x" % zlib.crc32(json.dumps(second_source(), sort_keys=True).encode())
 
 
 def _path(name: str) -> str:
@@ -261,10 +262,25 @@ def _own_daily(sym: str) -> Dict[int, tuple]:
             if all(x is not None and float(x) > 0 for x in r[1:5])}
 
 
-def _listed(entry, refs: Dict[int, tuple]) -> Optional[Tuple[int, int]]:
-    """(first key, last key) a second source backs this store's daily over, or None: a reviewed close is not this daily's."""
-    lo, hi, anchors = entry
-    if not anchors or any(k not in refs or not abs(float(refs[k][3]) / float(c) - 1.0) <= VENDOR_TOL for k, c in anchors):
+def _step(close) -> int:
+    return round(math.log(float(close)) / MARK_STEP)
+
+
+def _mark(sym: str, key: int, step: int) -> int:
+    return zlib.crc32(f"{sym}|{int(key)}|{step}".encode())
+
+
+def mark(sym: str, key: int, close) -> int:
+    """A reviewed close as LIST_FILE holds it: a check word, not the price (the repo is public, the prices are licensed)."""
+    return _mark(sym, key, _step(close))
+
+
+def _listed(sym: str, entry, refs: Dict[int, tuple]) -> Optional[Tuple[int, int]]:
+    """(first key, last key) a second source backs this store's daily over, or None: a reviewed close is not this daily's
+    (more than 1.0 to 1.5% off)."""
+    lo, hi, marks = entry
+    if not marks or any(k not in refs or word not in {_mark(sym, k, _step(refs[k][3]) + j) for j in range(-2, 3)}
+                        for k, word in marks):
         return None
     return int(lo), int(hi)
 
@@ -298,8 +314,10 @@ def _one_candle(own, ref, k: float = 1.0) -> bool:
 
 
 def _wider(own, ref) -> bool:
-    """The same open and close, and `ref` only reaches further: a session the row misses, or a bad print in the daily."""
-    return _same(own[0], ref[0]) and _same(own[3], ref[3]) and float(ref[1]) >= float(own[1]) and float(ref[2]) <= float(own[2])
+    """The same open and close, and `ref` only reaches further: a session the row misses, or a bad print in the daily.
+    What it reaches less, inside VENDOR_TOL, is no reason to write it (a row divided by its scale is rounded, too)."""
+    return _same(own[0], ref[0]) and _same(own[3], ref[3]) and float(ref[1]) >= float(own[1]) * (1.0 - VENDOR_TOL) \
+        and float(ref[2]) <= float(own[2]) * (1.0 + VENDOR_TOL)
 
 
 def _with_the_stretch(row, ref, a: Optional[float], b: Optional[float], whole: bool) -> Tuple[Optional[float], Optional[tuple]]:
@@ -355,7 +373,7 @@ def plan_series(S: str, tf: str, stored: Dict[int, tuple], daily: Dict[int, tupl
     if keep:
         n("held", len(ratio))
         return [], counts, keep if scaled else None
-    span_ok = _listed(entry[tf], refs) if tf in entry else None
+    span_ok = _listed(S, entry[tf], refs) if tf in entry else None
     if scaled and span_ok is None and S not in PROVEN_DAILY:     # which side is right, the row or the daily, needs a review
         n("list-changed", int(tf in entry))
         return [], counts, "list-changed" if tf in entry else "unreviewed"
