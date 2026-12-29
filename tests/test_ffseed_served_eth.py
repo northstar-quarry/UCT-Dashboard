@@ -14,6 +14,7 @@ What is pinned here (each proven able to fail):
       clock does not count the step; the room is what the quiet gap leaves; a failure publishes the worker's packs
   G10 the one writer stands down for a served `e` pack (a 60m pack takes its 15m object's symbols with it)
   G11 the pre-open pass holds the step's seconds before its extended publish
+  G16b a main rebuild that loses a main pack with no extended publish after it still leaves the `e` symbols out
 """
 import hashlib
 import json
@@ -44,7 +45,8 @@ def _offline(monkeypatch, tmp_path):
         raise AssertionError(f"a test reached the real door: {path}")
     monkeypatch.setattr(sv, "_http_get", _no_door)
     for k in ("FFSEED_SERVED", "FFSEED_SERVED_TFS", "FFSEED_SERVED_PACKS", "FFSEED_SERVED_BUDGET_S", "FFSEED_SERVED_PACE",
-              "FFSEED_SERVED_PREOPEN_S", "FFSEED_ETH_DEPTH", "FFSEED_ETH_ENABLED", "FFSEED_ETH_EXT", "FFSEED_SERVED_DOOR"):
+              "FFSEED_SERVED_PREOPEN_S", "FFSEED_ETH_DEPTH", "FFSEED_ETH_ENABLED", "FFSEED_ETH_EXT", "FFSEED_SERVED_DOOR",
+              "FFSEED_ETH_REBUILD"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("FFSEED_ETH_FLOOR", FLOOR.isoformat())
     monkeypatch.setenv("FFSEED_ETH_SYMBOLS", "0")
@@ -877,6 +879,113 @@ def test_G16_the_main_objects_leave_out_an_e_packs_symbols_only_beside_a_main_pa
     monkeypatch.setattr(eth, "pack_symbols", lambda asof: 1 / 0)
     m, stood = publish("1", "main,eth", served=("5",))
     assert ow.eth_served_out(ASOF, "5", m) == frozenset() and stood == {"5": {"AAA", "BBB"}}
+
+
+def test_G16b_a_main_rebuild_that_loses_a_main_pack_with_no_extended_publish_after_it_still_leaves_the_symbols_out(monkeypatch):
+    """Review T1 of #6748, in the order the events come. The night's pair is served at 15m: the main 15m pack, and
+    beside it the `e` 15m and the `e` 60m (its hours are the 15m's quarters). The pre-open pass republishes the main
+    packs and its 15m goes back to the worker's rows (the confirmations did not land in time); the pass's extended
+    publish is `too-late`, and the builder loop's next turn, where the one writer publishes that main build's rows, is
+    past 04:00 ET. The night's `e` packs stay, made of bars-api's rows: the 15m object must not carry the worker's
+    regular-session rows of their symbols, or bars-api installs them UNDER those packs."""
+    from api.services import ffseed_intraday
+    for name, value in (("FFSEED_ETH_ENABLED", "1"), ("FFSEED_SERVED", "1"), ("FFSEED_SERVED_PACKS", "main,eth")):
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("ONE_WRITER_TFS", raising=False)
+    monkeypatch.setattr(ffseed, "universe", lambda: ["AAA", "BBB"])
+    monkeypatch.setattr(eth, "_rebuilt", set())
+    files = {f"m{tf}": _tiny(tf, ["AAA", "BBB"]) for tf in ("5", "15", "30", "60")}
+    took = {}
+
+    def obj(conn, syms, tf, windows, path, **kw):
+        took[tf] = list(syms)
+        with open(path, "wb") as f:
+            f.write(b"x")
+        return {"symbols": len(syms), "rows": 0}
+    monkeypatch.setattr(ow, "build_tf_object", obj)
+    monkeypatch.setattr(ow, "older_days", lambda *a, **k: {})
+
+    def mark(replaced=2):
+        return {"served": {"records": 2, "replaced": replaced, "of": 2}}
+
+    def main(build, served=()):
+        return {"build": build, "asof": ASOF.isoformat(),
+                "tfs": {tf: dict({"key": f"m{tf}"}, **(mark() if tf in served else {})) for tf in ("5", "15", "30", "60")}}
+
+    def held(follows, served=("15", "60"), asof=ASOF, replaced=2):
+        return {"build": "E1", "asof": asof.isoformat(), "main_build": follows,
+                "tfs": {tf: mark(replaced) if tf in served else {} for tf in ("1", "5", "15", "30", "60")}}
+
+    def publish(m):
+        took.clear()
+        stood = {}
+        ow.publish(m, put=lambda *a: True, pack_bytes=lambda entry, build, name: files[entry["key"]], now=1.0, carry={},
+                   stood_out=stood)
+        return dict(took), stood
+    full = {tf: ["AAA", "BBB"] for tf in ("5", "15", "30", "60")}
+    gap = float(ffseed_intraday.gap_end(ASOF))
+    # 1. the night: the main 15m stands down by itself, and the extended build that follows it is the held one
+    night, state = main("N1", served=("15",)), {"held": held("N1")}
+    monkeypatch.setattr(eth, "_held", lambda: state["held"])
+    assert publish(night) == (dict(full, **{"15": []}), {"15": {"AAA", "BBB"}})
+    # 2. the pre-open republish: its 15m carries the worker's rows. While the session's quiet gap is open and the
+    #    extended rebuild after this build is still due, that rebuild follows: THE PAIRING makes its `e` packs the
+    #    worker's, and the 15m rows are published, as for any pair that is the worker's on both sides
+    morning = main("N2")
+    assert eth.rebuild_due(ASOF, morning, state["held"]) == ("main", ["1", "15", "30", "5", "60"])
+    assert not ow.eth_held_served(ASOF, "15", morning) and publish(morning) == (full, {})
+    # 3. ...but the pass's extended publish was too late and this turn is past 04:00 ET: nothing follows. The symbols
+    #    of the night's `e` packs are left out of the 15m object, and of no other (the 5m and 30m `e` packs are the
+    #    worker's rows; the stored 60m is no `e` pack's source)
+    monkeypatch.setattr(eth, "_wall", lambda: gap + 60.0)
+    assert ffseed_intraday.cannot_run(ASOF, gap + 60.0) and ow.eth_held_served(ASOF, "15", morning)
+    assert publish(morning) == (dict(full, **{"15": []}), {"15": {"AAA", "BBB"}})
+    assert ow.eth_served_out(ASOF, "15", morning) == {"AAA", "BBB"} and ow.eth_served_out(ASOF, "60", morning) == frozenset()
+    monkeypatch.setattr(eth, "_wall", lambda: gap)                        # the open itself: over
+    assert publish(morning)[0]["15"] == []
+    # 4. the same shape inside the gap: the rebuild after this build was tried and the night's packs are still held
+    monkeypatch.setattr(eth, "_wall", lambda: NOW.timestamp())
+    eth._rebuilt.add(f"{ASOF.isoformat()}/main/N2")
+    assert eth.rebuild_due(ASOF, morning, state["held"]) is None and publish(morning)[0]["15"] == []
+    monkeypatch.setenv("FFSEED_ETH_REBUILD", "0")                         # ...or no rebuild is made at all
+    eth._rebuilt.clear()
+    assert publish(morning)[0]["15"] == []
+    monkeypatch.delenv("FFSEED_ETH_REBUILD")
+    eth._rebuilt.add(f"{ASOF.isoformat()}/main/N2")
+    # which series: the mark of the held pack read from it (the 60m alone still means the 15m; the 5m is the 5m's)
+    for served, out in ((("60",), "15"), (("15",), "15"), (("5",), "5"), (("30",), "30"), (("1",), None), ((), None)):
+        state["held"] = held("N1", served)
+        assert publish(morning)[0] == dict(full, **({out: []} if out else {})), served
+    state["held"] = held("N1", ("15",), replaced=0)                      # records equal to the worker's alone: no stand-down
+    assert publish(morning)[0] == full
+    # not left out: the held extended build is another session's; the extended build that followed N2 is held (the
+    # pairing made it the worker's); the switch is not on (the undo's own rebuild feeds bars-api again, as before)
+    state["held"] = held("N1", asof=ASOF - timedelta(days=1))
+    assert publish(morning)[0] == full
+    state["held"] = held("N2", served=())
+    assert publish(morning)[0] == full
+    state["held"] = held("N1")
+    for switch in ("dry", "0"):
+        monkeypatch.setenv("FFSEED_SERVED", switch)
+        assert publish(morning)[0] == full, switch
+    monkeypatch.setenv("FFSEED_SERVED", "1")
+    assert publish(morning)[0]["15"] == []
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", "main")                     # what is named NOW changes nothing: the held mark is the fact
+    assert publish(morning)[0]["15"] == []
+    # a held manifest that cannot be read: nothing is left out, and the publish goes on
+    monkeypatch.setattr(eth, "_held", lambda: 1 / 0)
+    assert publish(morning) == (full, {})
+    monkeypatch.setattr(eth, "_held", lambda: None)
+    assert publish(morning) == (full, {})
+    # the extended packs switched off since the night: their symbols cannot be named, and nothing is left out (the rule
+    # of #6744 answered the same)
+    monkeypatch.setattr(eth, "_held", lambda: state["held"])
+    assert publish(morning)[0]["15"] == []
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "0")
+    assert publish(morning) == (full, {})
+    eth._rebuilt.clear()
+    assert eth.rebuild_due(ASOF, morning, state["held"]) is not None and ow.eth_held_served(ASOF, "15", morning), \
+        "with the packs off no rebuild is made, whatever is due"
 
 
 def test_G17_an_e_pack_is_taken_only_beside_a_main_pack_of_its_series_that_carries_the_servers_rows(on, monkeypatch, caplog):
