@@ -20,6 +20,8 @@ What is pinned here (each proven able to fail):
       a moved record costs a second read (G18e)
   G19 the pass's one rate: a setting with a ceiling in code, the reads in flight and the rests scaled with it
   G20 a pack whose turn is over gives the queue up, and each run's reads are counted in one line
+  G21 the dry pass that publishes nothing judges these packs too, in a stage of its own between the main packs' and
+      the ext packs': beside what its main stage would have published, whatever the switch says, writing nothing
 """
 import hashlib
 import json
@@ -1611,3 +1613,148 @@ def test_G20c_each_run_ends_with_one_line_that_counts_its_reads(monkeypatch, cap
         other.end()
     line = json.loads(next(rec.getMessage() for rec in caplog.records if " reads: " in rec.getMessage()).split(" reads: ", 1)[1])
     assert line["rate"]["set"] is None and line["preopen_pass"] is False and line["series"] == {"5": {"asked": 1, "landed": 0, "not_landed": 1}}
+
+
+# ---- G21: the dry pass that publishes nothing judges these packs too -----------------------------------------
+
+class BothDoor(EthDoor):
+    """`/api/bars` for both charts: the extended one's page, and the regular one's read (`rth_rows`) from the same rows."""
+
+    def fetch(self, path):
+        return super().fetch(path) if "session=eth" in path else Door.fetch(self, path)
+
+
+@pytest.fixture
+def dry_pass(on, monkeypatch):
+    """`sv.run_pass` over the REAL builders (the main build at 5m and 15m), as the builder loop runs it on a closed day:
+    `go(named, **stand_ins)` -> (its report, the door, the stages' builds in order as (stage, reads made before it), the
+    runs it made)."""
+    from api.services import data_sync
+    table = _table(SYMS + ("XXX",))
+    real_main, real_eth = ffseed.build, eth.build
+    uploads = []
+
+    def _no_vendor(session_iso):
+        raise RuntimeError("offline in tests")
+
+    def go(named, main_build=None, eth_build=None, switch=None):
+        door = BothDoor(at=NOW)
+        door.rows = _server(table)
+        made, built = on(door), []
+        before = len(made)                                                  # (`on` keeps one list for the whole test)
+        monkeypatch.setenv("FFSEED_SERVED_PACKS", named)
+        monkeypatch.setenv("FFSEED_SERVED_PASS", ASOF.isoformat())
+        monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+        monkeypatch.setenv("FFSEED_SERVED", switch or "")                   # (unset: the pass asks no switch)
+        monkeypatch.setattr(ffseed, "universe", lambda: list(SYMS))
+        monkeypatch.setattr(ffseed, "_massive_split_rows", _no_vendor)
+        monkeypatch.setattr(ffseed, "_fmp_cached_splits", lambda sym: [])
+        monkeypatch.setattr(ffseed, "_read_published_manifest", _mainm)
+        monkeypatch.setattr(sv, "pass_room", lambda asof, now=None: (40 * 3600.0, "the next session's 04:00 ET"))
+        monkeypatch.setattr(data_sync, "put_bytes", lambda *a, **k: uploads.append(a[0]) or True)
+
+        def main(**kw):
+            built.append(("main" if kw.get("ext_symbols") == [] else "ext", len(door.calls)))
+            assert ffseed.building() and kw["asof"] == ASOF
+            if main_build is not None and built[-1][0] == "main":
+                return main_build(kw)
+            return real_main(**{"tfs": ["5", "15"], "symbols": list(SYMS), "ext_symbols": ["XXX"], "read": _fake_read(table),
+                                "now": NOW, "min_symbols": 1, "complete": YES, **kw})
+
+        def extended(asof):
+            built.append(("eth", len(door.calls)))
+            assert ffseed.building()
+            if eth_build is not None:
+                return eth_build()
+            return real_eth(asof, read=_fake_read(table), symbols=list(SYMS), complete=YES, series_from=lambda *a: None,
+                            floor=lambda tf: 1, now=NOW)
+        monkeypatch.setattr(ffseed, "build", main)
+        monkeypatch.setattr(eth, "build", extended)
+        out = sv.run_pass(ASOF)
+        assert uploads == [] and not ffseed.building() and sv._early is None, "nothing published, nothing left running"
+        return out, door, built, made[before:]
+    return go
+
+
+@pytest.mark.parametrize("switch", [None, "1"])
+def test_G21_the_dry_pass_judges_the_e_packs_between_the_main_and_the_ext_packs_and_publishes_nothing(dry_pass, tmp_path, caplog, switch):
+    import logging
+    with caplog.at_level(logging.WARNING):
+        out, door, built, made = dry_pass("main,eth,ext", switch=switch)
+    assert [name for name, _ in built] == ["main", "eth", "ext"] and len(made) == 2
+    assert set(out) == {"5", "15", "ext/5", "ext/15"} | {f"eth/{tf}" for tf in eth.ETH_TFS}
+    # each pack judged as at night: every record read, decoded and checked by a second read
+    for key in ("5", "15", "eth/1", "eth/5", "eth/15", "eth/60", "ext/5", "ext/15"):
+        n = 1 if key.startswith("ext/") else 3
+        assert (out[key]["result"], out[key]["replaced"], out[key]["decoded"], out[key]["check"]["same"]) == \
+               ("dry: would publish", n, n, n), key
+    # THE PAIRING, by what the main stage would have published (5m and 15m), not by the published manifest (none served)
+    assert out["eth/30"]["result"].startswith("not taken: the main 30m pack of build 20261119T0100Z would not carry")
+    # the `e` reads were queued behind the main stage's own and taken over by theirs: one run, no read begun again
+    assert made[0].reader.stopped == made[1].reader.stopped == "closed" and made[0].how == made[1].how == "dry"
+    first = {}
+    for i, (_t, sym, tf, path) in enumerate(door.calls):
+        first.setdefault("ext" if sym == "XXX" else "eth" if "session=eth" in path else "main", i)
+    assert first["main"] < first["eth"] < first["ext"]
+    assert first["ext"] >= built[2][1] > built[1][1], "the main and the `e` verdicts are in before the first ext read"
+    assert len([c for c in door.calls if c[1] != "XXX" and "session=eth" not in c[3]]) == 2 * 6, "no main pack is read again"
+    said = [r.getMessage() for r in caplog.records if "dry pass of as-of" in r.getMessage()]
+    assert "in the stages main,eth,ext, nothing is published" in said[0]
+    assert [x.split("the stage ")[1].split(" ")[0] for x in said if " the stage " in x] == ["main", "eth", "ext"]
+    assert not (tmp_path / sv._ETH_CACHE_DIR).exists() and not list(tmp_path.rglob("*.served.json")), "no copy, no sidecar"
+
+
+def test_G21b_a_stage_that_fails_or_is_cut_ends_what_depends_on_it(dry_pass, monkeypatch, caplog):
+    import logging
+
+    def begun(kw, then):
+        """A main build that begins its reads (the `e` packs' queued behind them) and then does `then`."""
+        run = kw["served"](ASOF, "MAIN", {"5": list(SYMS)})
+        try:
+            then(run)
+        finally:
+            run.close()
+        return {}
+
+    def boom(run):
+        raise ffseed.SeedBuildError("tf D: 0 symbols")
+    # the main packs cannot be built: no other stage, and the reads queued for the `e` stage end
+    with caplog.at_level(logging.WARNING):
+        out, door, built, made = dry_pass("main,eth,ext", main_build=lambda kw: begun(kw, boom))
+    assert out is None and [name for name, _ in built] == ["main"] and made[0].reader.stopped == "closed"
+    assert any("the stages eth,ext are not begun (the main packs could not be built)" in r.getMessage() for r in caplog.records)
+    # the reads were stopped: the same
+    for why in ("door_failing", "deadline", "market_hours"):
+        monkeypatch.setenv("FFSEED_SERVED_PASS", ASOF.isoformat())
+        out, door, built, made = dry_pass("main,eth,ext", main_build=lambda kw: begun(
+            kw, lambda run: run.report.update({"5": {"result": "dry: would publish", "replaced": 1, "kept": {why: 2}}})))
+        assert set(out) == {"5"} and [name for name, _ in built] == ["main"] and made[0].reader.stopped == "closed", why
+    # the extended packs cannot be built: the ext stage runs, the reads queued for them end
+    def no_eth():
+        raise ffseed.SeedBuildError("no extended-hours pack")
+    out, door, built, made = dry_pass("main,eth,ext", eth_build=no_eth)
+    assert [name for name, _ in built] == ["main", "eth", "ext"] and set(out) == {"5", "15", "ext/5", "ext/15"}
+    assert made[0].reader.stopped == "closed" and out["ext/5"]["result"] == "dry: would publish"
+
+
+def test_G21c_the_stages_are_the_families_the_list_names_and_share_one_deadline(dry_pass, monkeypatch):
+    for named, env, want in (("", {}, ("main",)), ("main,eth,ext", {}, ("main", "eth", "ext")), ("main,ext", {}, ("main", "ext")),
+                             ("eth/5,ext/30", {}, ("eth", "ext")), ("foo", {}, ()),
+                             ("main,eth", {"FFSEED_ETH_ENABLED": "0"}, ("main",)),            # the worker makes none
+                             ("main,eth", {"FFSEED_SERVED_TFS": "D"}, ("main",))):            # an `e` pack has no daily
+        with monkeypatch.context() as m:
+            m.setenv("FFSEED_SERVED_PACKS", named)
+            m.setenv("FFSEED_ETH_ENABLED", "1")
+            for k, v in env.items():
+                m.setenv(k, v)
+            assert sv.pass_stages() == want, (named, env)
+    # `eth` alone: no main stage says what it would publish, so none is refused (a dry step with no build behind it)
+    out, door, built, made = dry_pass("eth")
+    assert [name for name, _ in built] == ["eth"] and set(out) == {f"eth/{tf}" for tf in eth.ETH_TFS}
+    assert all(r["result"] == "dry: would publish" for r in out.values())
+    # one deadline: every stage's reads end at the same moment, and a later stage's budget is what is left of it
+    monkeypatch.setenv("FFSEED_SERVED_PASS_MAX_S", "7200")
+    out, door, built, made = dry_pass("main,eth,ext")
+    ends = {round(r.reader._deadline) for r in made}
+    assert len(made) == 2 and len(ends) == 1 and 0 < made[1].budget < made[0].budget <= 7200
+    assert made[0].budget < 7200 - 1e-6, "the `e` stage's budget is what was left when it began, not another 7200"

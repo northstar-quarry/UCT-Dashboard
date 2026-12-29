@@ -286,17 +286,21 @@ def test_E10_the_dry_pass_judges_every_named_pack_and_publishes_nothing(monkeypa
     real_build, real_run = ffseed.build, sv.Run
 
     def build(**kw):
-        order.append(("build", sv._pass_spent(), ffseed.building()))
+        order.append((kw.get("ext_symbols", "all"), sv._pass_spent(), ffseed.building(), len(door.calls)))
         assert kw["asof"] == date(2026, 11, 20)                   # the session the pass was asked for
-        return real_build(tfs=["5"], symbols=list(MAIN), ext_symbols=list(EXT), read=_fake_read(table), now=NIGHT,
-                          min_symbols=1, complete=_ALL, **{**kw, "asof": ASOF})    # (this table's rows end on ASOF)
+        return real_build(**{"tfs": ["5"], "symbols": list(MAIN), "ext_symbols": list(EXT), "read": _fake_read(table),
+                             "now": NIGHT, "min_symbols": 1, "complete": _ALL, **kw, "asof": ASOF})    # (this table ends on ASOF)
     monkeypatch.setattr(ffseed, "build", build)
     monkeypatch.setattr(sv, "Run", lambda *a, **k: real_run(*a, **{
         **k, "order": lambda _a, syms: list(syms), "splits": lambda s, rows: [], "fetch": door.fetch, "now": door.now,
         "mono": door.mono, "sleep": door.sleep, "threads": 0, "deadline": None}))
     with caplog.at_level(logging.WARNING):
         out = sv.run_pass(date(2026, 11, 20))
-    assert order == [("build", "2026-11-20#a", True)]             # recorded as run BEFORE the work; the builder is busy
+    # two stages, each its own build: the main packs with no ext symbol, then the ext packs (2026-12-29: the main packs'
+    # verdicts are in before the first ext read). Recorded as run BEFORE the work; the builder is busy throughout
+    assert [o[:3] for o in order] == [([], "2026-11-20#a", True), ("all", "2026-11-20#a", True)]
+    n = order[1][3]
+    assert {c[1] for c in door.calls[:n]} == set(MAIN) and {c[1] for c in door.calls[n:]} == set(EXT)
     assert uploads == [] and not ffseed.building()                # nothing uploaded, named or pruned
     assert out["5"]["result"] == "dry: would publish" and out["5"]["replaced"] == 2
     assert out["ext/5"]["result"] == "dry: would publish" and out["ext/5"]["kept"] == {"no_rows": 1, "short": 1}
@@ -485,7 +489,7 @@ def test_E14_a_pass_reads_no_longer_than_its_room_and_is_not_spent_when_it_is_no
     with caplog.at_level(logging.WARNING):
         sv.run_pass(date(2026, 11, 20))
     how, kw = seen[0]
-    assert how == "dry" and kw["budget"] == 6 * 3600 - sv.PASS_MARGIN_S == 19800
+    assert how == "dry" and 6 * 3600 - sv.PASS_MARGIN_S == 19800 and 19790 < kw["budget"] <= 19800
     assert t0 + 19800 <= kw["deadline"] <= time.time() + 19800, "the reads end half an hour before that step"
     assert any("reads for at most 19800 s: the pre-open pass's start is 21600 s away" in r.getMessage() for r in caplog.records)
     assert sv._pass_spent() == "2026-11-20#a"

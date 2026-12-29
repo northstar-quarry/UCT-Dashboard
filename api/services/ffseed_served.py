@@ -165,6 +165,9 @@ ext packs), `ext/<tf>` (one of them); FFSEED_SERVED_TFS still narrows the timefr
     closed day: every pack is built and judged exactly as the nightly path does it, every line is logged, and nothing
     is uploaded, named or pruned (the build's own history asks run as in any build: `ffseed.ask_history`). Once per
     value of the variable (recorded BEFORE the work). It is its OWN switch: it reads whatever FFSEED_SERVED says.
+    IN STAGES (`run_pass`): the main packs, then the `e` packs (built locally too, judged beside what the main stage
+    would have published), then the ext packs, those FFSEED_SERVED_PACKS names; each stage's verdicts are logged when
+    it ends, so the main packs' are read about 90 minutes in, the `e` packs' an hour later, and the ext packs' last.
     ⛔ THE PASS HOLDS THE BUILDER LOOP'S TURN (review M6b): no build, pre-open pass or held build's release runs
     beside it. So it is begun only when none of them is due or waiting (`pass_room`: a held rebuild, the
     extended-hours packs of the published session, the pre-open pass) and its reads END `PASS_MARGIN_S` before the
@@ -172,7 +175,7 @@ ext packs), `ext/<tf>` (one of them); FFSEED_SERVED_TFS still narrows the timefr
     than `PASS_MIN_S` of room (5 hours) it is not begun, and its value is not spent: it runs on a closed day, after
     that day's pre-open pass. The share steps and the 1m top-up, which hold no deadline of their
     own, wait for it. With the vendor-fetch share above 5% the pace halves once: all of main + ext is then 9 to 10
-    hours, not 4.4 to 5.
+    hours, not 4.4 to 5 (in stages it halves for the ext packs alone: about 8 to 9). The `e` packs add about an hour.
   * THE DOOR. FFSEED_SERVED_DOOR=direct reads bars-api's own address (RAILWAY_SERVICE_BARS_API_URL, with the service
     bearer the tier's origin gate knows): the same route and store, no edge, so a slow read can no longer send an edge
     location's member reads to web for 5 seconds. Default: the public door, as stage 1. A 401 / 403 there is the
@@ -234,7 +237,7 @@ taken: they stay the worker's rows.
   * THE ONE WRITER STANDS DOWN for them (`one_writer.publish_eth`): the worker's rows of a symbol whose `e` pack carries
     the server's rows are in no extended object, so bars-api never installs them over the rows the pack was made of.
   * DRY (FFSEED_SERVED=dry) runs every step and line of the above at each extended publish and publishes the worker's
-    packs. The dry pass that publishes nothing (`run_pass`) does not build these packs.
+    packs. The dry pass that publishes nothing (`run_pass`) builds and judges these packs in its second stage.
 """
 from __future__ import annotations
 
@@ -2301,8 +2304,9 @@ def begin(asof: date, build: str, by_tf: Dict[str, List[str]], room_s: Optional[
 
 
 def _begin(asof: date, build: str, by_pack: Dict[str, List[str]], how: str, room_s: Optional[float] = None,
-           **kw) -> Optional[Run]:
-    """`begin` for the mode `how` (`run_pass`: "dry", with its own budget and deadline in `kw`)."""
+           follow: bool = False, **kw) -> Optional[Run]:
+    """`begin` for the mode `how` (`run_pass`: "dry", with its own budget and deadline in `kw`; `follow`: its stage
+    that judges the `e` packs comes next, so their reads are queued behind this one's, as behind a nightly build's)."""
     global _early
     with _early_lock:
         early, _early = _early, None
@@ -2321,9 +2325,9 @@ def _begin(asof: date, build: str, by_pack: Dict[str, List[str]], how: str, room
     if early is not None:
         # (reads of `e` packs it holds stay queued and owed: this build's `close` parks them for the extended publish)
         return early.adopt(build, mine, room_s, skipped)
-    # (the `e` packs) their reads are queued behind this build's own and outlive it: `Run.close`, `eth_step`. Never
-    # by a pass that publishes nothing.
-    later = {} if kw else _eth_later(asof)
+    # (the `e` packs) their reads are queued behind this build's own and outlive it: `Run.close`, `eth_step`. By a
+    # pass that publishes nothing only for its own next stage (`follow`)
+    later = _eth_later(asof) if follow or not kw else {}
     if not mine and not later:
         return None
     keep, cost = load_keep(asof, [*mine, *later])
@@ -2407,7 +2411,7 @@ def _keep_copy(build: str, key: str, data: bytes) -> None:
 
 
 def eth_step(asof: date, m: dict, packs: Dict[str, bytes], room_s: Optional[float] = None,
-             main: Optional[dict] = None) -> Optional[dict]:
+             main: Optional[dict] = None, *, dry_until: Optional[float] = None) -> Optional[dict]:
     """THE EXTENDED-HOURS PACKS (`ffseed_eth.publish`, after its build and before its uploads): each `e` pack of the
     extended build `m` that FFSEED_SERVED_PACKS names, with every taken record replaced by the server's rows (the
     module doc). `packs` {timeframe: bytes} and that pack's entry in `m["tfs"]` (bytes, sha256, bars, short, and the
@@ -2416,11 +2420,14 @@ def eth_step(asof: date, m: dict, packs: Dict[str, bytes], room_s: Optional[floa
     build queued (parked), the pre-open pass began (`confirm_begin`), or begun here. `room_s`: the seconds this step
     may add to the publish. `main`: the published main manifest this extended build follows (THE PAIRING, `unpaired`:
     an `e` pack is taken only beside a main pack of its series that carries the server's rows; one that is not says
-    why, is the worker's pack, and none of its reads is begun here). Returns each pack's report; None with the switch
-    off or no `e` pack named. Never raises."""
+    why, is the worker's pack, and none of its reads is begun here). `dry_until` (`run_pass` alone: its stage of these
+    packs): judged as in dry whatever FFSEED_SERVED says, the reads ending at that moment (unix seconds), which is the
+    step's budget too. Returns each pack's report; None with the switch off or no `e` pack named. Never raises."""
     global _early
     try:
-        how = mode()
+        how, budget, limit = mode(), budget_s(), {}
+        if dry_until is not None:
+            how, budget, limit = "dry", max(0.0, dry_until - time.time()), {"deadline": dry_until}
         with _early_lock:
             early, _early = _early, None
         if early is not None and how != "off" and (early.asof != asof or early.how != how or early.reader.stopped):
@@ -2452,10 +2459,11 @@ def eth_step(asof: date, m: dict, packs: Dict[str, bytes], room_s: Optional[floa
             return refused
         by_key = {key: [str(sym) for sym in fmt.read_trailer(packs[tf_of(key)])["symbols"]] for key in keys}
         if early is not None:
-            run = early.adopt(build, by_key, room_s, budget=budget_s())
+            run = early.adopt(build, by_key, room_s, budget=budget)
         else:
             keep, cost = load_keep(asof, by_key)
-            run = Run(asof, build, by_key, how=how, keep=keep, cost=cost, room=room_s, direct=door()[1])
+            run = Run(asof, build, by_key, how=how, keep=keep, cost=cost, room=room_s, direct=door()[1], budget=budget,
+                      **limit)
             run.start()
         run.report.update(refused)                         # (its last line names them too: `got` server 0)
         try:
@@ -2587,12 +2595,40 @@ def pass_room(asof: date, now: Optional[datetime] = None) -> Tuple[float, str]:
         return 0.0, "the builder loop's next step could not be read"
 
 
+def pass_stages() -> Tuple[str, ...]:
+    """The stages of a dry pass, in order: the families of packs FFSEED_SERVED_PACKS names (the `e` packs only while
+    the worker makes them)."""
+    from api.services import ffseed_eth
+    named = (("main", "main" in packs()), (ETH, bool(eth_keys()) and ffseed_eth.enabled()), (EXT, ext_named()))
+    return tuple(name for name, on in named if on)
+
+
+def _cut_short(report: Dict[str, dict]) -> Optional[str]:
+    """Why the reads behind `report` were stopped before every pack of it was read, or None."""
+    for r in report.values():
+        for why in ("door_failing", "market_hours", "deadline"):
+            if (r.get("kept") or {}).get(why):
+                return why
+    return None
+
+
 def run_pass(asof: date) -> Optional[dict]:
-    """ONE DRY PASS of `asof`, publishing nothing: a local build of the session (`ffseed.build`: nothing is uploaded,
-    named or pruned), each pack FFSEED_SERVED_PACKS names judged against the server's rows as the nightly path judges
-    it, every line logged as `dry`. Whatever FFSEED_SERVED says (this never publishes). The value of the variable is
-    recorded as run BEFORE the work. Returns {pack: its report}, or None. Never raises."""
-    from api.services import ffseed, ffseed_parallel
+    """ONE DRY PASS of `asof`, publishing nothing: local builds of the session (nothing is uploaded, named or pruned),
+    each pack FFSEED_SERVED_PACKS names judged against the server's rows as the nightly path judges it, every line
+    logged as `dry`. Whatever FFSEED_SERVED says (this never publishes). The value of the variable is recorded as run
+    BEFORE the work. Returns {pack: its report}, or None. Never raises.
+
+    IN STAGES (2026-12-29), one family of packs each, in the order their verdicts are needed (`pass_stages`):
+      main  `ffseed.build` with no ext symbol;
+      eth   `ffseed_eth.build`, judged by `eth_step`, the extended publish's own step: beside what the stage before it
+            would have published (THE PAIRING), with the reads that stage queued behind its own;
+      ext   `ffseed.build` again: its main packs are built (an ext pack is made only beside a fit one) and not judged.
+    One build judged them all before, and never the `e` packs. It hands each ext pack over right behind its main pack,
+    1m first, and the 1m is what an ext pass reads last: the main 5m to daily were judged only after every ext read, 4
+    to 8 hours later. The stages share one deadline. A stage whose reads were stopped (the door failing, the deadline,
+    the market hours) is the last one, and so is a main stage that could not be built; the `e` stage failing costs the
+    ext stage nothing."""
+    from api.services import ffseed, ffseed_eth, ffseed_parallel
     raw = os.environ.get(PASS_ENV, "").strip()
     try:
         longest = max(60.0, float(os.environ.get("FFSEED_SERVED_PASS_MAX_S", "") or PASS_MAX_S))
@@ -2613,27 +2649,52 @@ def run_pass(asof: date) -> Optional[dict]:
         log.warning("[ffseed-served] the pass of %s could not be recorded in %s: not run (it would run every turn)",
                     asof, _pass_path())
         return None
-    runs: List[Run] = []
+    stages, end = pass_stages(), time.time() + longest
 
-    def served(a: date, build: str, by_pack: Dict[str, List[str]]) -> Optional[Run]:
-        run = _begin(a, build, by_pack, "dry", budget=longest, deadline=time.time() + longest)
-        if run is not None:
-            runs.append(run)
-        return run
-
-    def drop(*_a, **_k) -> None:                           # a pack of this build goes nowhere
+    def drop(*_a, **_k) -> None:                           # a pack of these builds goes nowhere
         return None
-    log.warning("[ffseed-served] dry pass of as-of %s begins: packs %s, nothing is published (at most %.0f s)",
-                asof, ",".join(packs()), longest)
+
+    def judge(stage: str) -> Dict[str, dict]:
+        if stage == ETH:
+            m, made = ffseed_eth.build(asof)               # (local: `ffseed_eth.publish` uploads, never `build`)
+            return eth_step(asof, m, made, main=ffseed._read_published_manifest() or {}, dry_until=end) or {}
+        runs: List[Run] = []
+
+        def served(a: date, build: str, by_pack: Dict[str, List[str]]) -> Optional[Run]:
+            mine = {key: syms for key, syms in by_pack.items() if is_ext(key) == (stage == EXT)}
+            run = _begin(a, build, mine, "dry", follow=stage == "main" and ETH in stages,
+                         budget=max(0.0, end - time.time()), deadline=end)
+            if run is not None:
+                runs.append(run)
+            return run
+        with ffseed_parallel.nightly_packs():
+            ffseed.build(asof=asof, on_pack=drop, on_ext=drop, served=served,
+                         **({} if stage == EXT else {"ext_symbols": []}))
+        return dict(runs[0].report) if runs else {}
+
+    log.warning("[ffseed-served] dry pass of as-of %s begins: packs %s, in the stages %s, nothing is published (at most "
+                "%.0f s)", asof, ",".join(packs()), ",".join(stages), longest)
+    out: Dict[str, dict] = {}
     ffseed._building.set()
     try:
-        with ffseed_parallel.nightly_packs():
-            ffseed.build(asof=asof, on_pack=drop, on_ext=drop, served=served)
-    except Exception:  # noqa: BLE001 - a pass never costs the builder loop its turn
-        log.exception("[ffseed-served] the dry pass of %s did not finish", asof)
+        for i, stage in enumerate(stages):
+            t0, why = time.time(), None
+            try:
+                got = judge(stage)
+                out.update(got)
+                why = _cut_short(got) or ("deadline" if time.time() >= end else None)
+                log.warning("[ffseed-served] dry pass of as-of %s: the stage %s ended after %.0f s: %s", asof, stage,
+                            time.time() - t0, json.dumps({k: v.get("result") for k, v in got.items()}, sort_keys=True))
+            except Exception:  # noqa: BLE001 - a pass never costs the builder loop its turn
+                log.exception("[ffseed-served] the dry pass of %s: the stage %s did not finish", asof, stage)
+                why = "the main packs could not be built" if stage == "main" else None
+            if why is not None and stages[i + 1:]:
+                log.warning("[ffseed-served] dry pass of as-of %s: the stages %s are not begun (%s)", asof,
+                            ",".join(stages[i + 1:]), why)
+                break
     finally:
+        confirm_end()                                      # (reads queued for an `e` stage that did not take them over)
         ffseed._building.clear()
-    out = dict(runs[0].report) if runs else None
     log.warning("[ffseed-served] dry pass of as-of %s ended: %s", asof,
-                json.dumps({k: v.get("result") for k, v in (out or {}).items()}, sort_keys=True))
-    return out
+                json.dumps({k: v.get("result") for k, v in out.items()}, sort_keys=True))
+    return out or None
