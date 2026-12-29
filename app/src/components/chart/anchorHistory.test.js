@@ -2,7 +2,8 @@
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { anchorHistoryDone, anchorInGap, anchorGapProved } from './anchorHistory'
+import { anchorHistoryDone, anchorInGap, anchorGapProved, intradayBarsStopShort } from './anchorHistory'
+import { isTradingDay } from '../../lib/marketClock/sessionCalendar'
 
 const base = { anchorEarliest: true, hasOverride: false, overridePending: false, intraday: false, validating: false, fetchDepth: 12500, fullTarget: 12500, store: true, deepPending: () => false }
 
@@ -138,10 +139,27 @@ describe('anchorHistoryDone', () => {
     expect(passing).toEqual(['components/StockChart.jsx'])
     const sc = strip(readFileSync(resolve(root, 'components/StockChart.jsx'), 'utf8'))
     expect(sc.match(/storeSettledRows\(/g)).toHaveLength(1)
-    expect(sc).toMatch(/anchorGapProved\(\{[\s\S]{0,400}?settledRows: \(t\) => \{ try \{ return storeSettledRows\(sym, t, t === resolvedTf \? \{ showExtended, viewWindow: _anchorViewWindow, pastWindow: true \} : \{\}\)/)
+    expect(sc).toMatch(/const _noteRows = \(t\) => \{ try \{ return storeSettledRows\(sym, t, t === resolvedTf \? \{ showExtended, viewWindow: _anchorViewWindow, pastWindow: true \} : \{\}\)/)
+    expect(sc.match(/\b_noteRows\b/g), 'its two readers are the note\'s own rules').toHaveLength(3)
+    expect(sc).toMatch(/anchorGapProved\(\{[\s\S]{0,300}?settledRows: _noteRows,/)
+    expect(sc).toMatch(/intradayBarsStopShort\(\{[\s\S]{0,200}?settledRows: _noteRows,/)
     const pf = strip(readFileSync(resolve(root, 'data/barStore/prefetch.js'), 'utf8'))
     expect(pf.match(/\bpastWindow\b/g), 'its default is off, and one line reads it').toHaveLength(2)
     expect(pf).toMatch(/pastWindow = false/)
+  })
+  // ⭐ (2026-12-29, the goal scorecard GOAL1228N2) the two tickers' own dates and last bars
+  it('intradayBarsStopShort: a whole session went by between the last bar and the date', () => {
+    const ask = (o) => intradayBarsStopShort({ date: '2026-09-24', barDay: '2026-09-17', tf: '1', tradingDay: isTradingDay, settledRows: () => [{ t: 1 }], ...o })
+    expect(ask({}), 'BSAAU 1m').toBe(true)
+    expect(ask({ date: '2026-06-06', barDay: '2026-05-04', tf: '5' }), 'RCLY 5m').toBe(true)
+    expect(ask({ barDay: '2026-09-23' }), 'one session is enough').toBe(true)
+    expect(ask({ date: '2026-09-26', barDay: '2026-09-24' }), 'a Saturday, Friday missing').toBe(true)
+    // the last session before the date shown is what the date asks for
+    expect(ask({ barDay: '2026-09-24' }), 'bars on the day').toBe(false)
+    expect(ask({ date: '2026-09-26', barDay: '2026-09-25' }), 'a Saturday, Friday shown').toBe(false)
+    expect(ask({ date: '2026-09-07', barDay: '2026-09-04' }), 'Labor Day, the Friday before shown').toBe(false)
+    expect(ask({ settledRows: () => null }), 'its rows still filling, or failed').toBe(false)
+    expect(ask({ barDay: null })).toBe(false)
   })
   it('StockChart decides its note with this function, passing the store\'s deepPending', () => {
     const src = readFileSync(resolve(globalThis.process.cwd(), 'src/components/StockChart.jsx'), 'utf8')

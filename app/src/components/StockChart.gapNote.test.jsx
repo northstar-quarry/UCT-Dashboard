@@ -6,7 +6,12 @@
 // history lake or the held rows give it (no word on its tail, so by today's clock it reads UPDATING: prefetch settledRows), a daily
 // (or weekly) chart of the same symbol beside it, as on a board. Which bars are drawn never changes.
 //   G1 a daily chart beside it: the note, naming the last bar before the date (red without the rule); G2 a weekly one: the same
-//   G3 silent: the symbol's own days run through the date (a quiet name whose minutes we lack); G4 silent: a gap under 150 days
+//   G3 the symbol's own days run through the date (a quiet name whose minutes we lack), G4 a gap under 150 days: never "no bars",
+//      it says where the bars it holds end (2026-12-29; both were silent)
+// ⭐ (2026-12-29, the goal scorecard GOAL1228N2) BSAAU 1m AT 9/24/2026 AND RCLY 5m AT 6/6/2026 DREW THE RIGHT LAST BARS, a week and a month
+// before the date, AND SAID NOTHING (chart/anchorHistory intradayBarsStopShort): the chart says where the bars it holds end
+//   G5 seven days before, nothing traded between; G6 a month before, days between whose minutes we lack: the same sentence, which
+//      claims nothing about trading; G7 silent: a Saturday, with Friday's bars shown
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
@@ -28,7 +33,7 @@ vi.mock('../context/AuthContext', () => ({
 
 const clock = pinWallClock('2026-12-22T22:00:00Z')
 afterAll(() => clock.restore())
-const DATE = '2015-09-11'
+let DATE = '2015-09-11'
 const wait = (ms) => act(() => new Promise((r) => setTimeout(r, ms)))
 const until = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await wait(20) } return false }
 const row = (t, i) => ({ t, o: 10, h: 10.5, l: 9.5, c: 10 + (i % 5) * 0.1, v: 1000 + i })
@@ -77,7 +82,7 @@ async function board(tf) {
   // the bars drawn at the date are the ones they always were
   expect(drawn().map((d) => d.length), 'NON-VACUITY: the 1m chart draws its window').toContain(minutes.length)
 }
-beforeEach(() => { minutes = OLD; days = weekdays('2025-07-31', '2026-12-22') })
+beforeEach(() => { DATE = '2015-09-11'; minutes = OLD; days = weekdays('2025-07-31', '2026-12-22') })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('a date between two companies of one symbol says so, its listing not final', () => {
@@ -90,13 +95,39 @@ describe('a date between two companies of one symbol says so, its listing not fi
     await board('W')
     expect(note()?.textContent).toBe('No 1m bars at 9/11/2015: showing the last before it, 8/9/2007')
   }, 60_000)
-  it('G3 silent: its own days run through the date', async () => {
+  it('G3 its own days run through the date: where the bars held end, never "no bars"', async () => {
     days = weekdays('2014-01-02', '2026-12-22')
     await board('D')
-    expect(note()).toBeNull()
+    expect(note()?.textContent).toBe('The 1m bars we hold before 9/11/2015 end 8/9/2007')
   }, 60_000)
-  it('G4 silent: the rows end under 150 days before the date', async () => {
+  it('G4 the rows end under 150 days before the date: the same', async () => {
     minutes = ['2015-05-13', '2015-05-14'].flatMap(session)
+    await board('D')
+    expect(note()?.textContent).toBe('The 1m bars we hold before 9/11/2015 end 5/14/2015')
+  }, 60_000)
+})
+
+describe('a date some sessions after the last bar says where the bars end', () => {
+  // (its days run on to today, as both tickers' do: a daily copy behind the clock is not settled, and proves nothing)
+  const only = (...isos) => [...isos.map((t, i) => row(t, i)), ...weekdays('2026-12-01', '2026-12-22')]
+  it('G5 seven days before the date', async () => {
+    DATE = '2026-09-24'
+    minutes = [row(etUnix('2026-09-16', 646), 0), row(etUnix('2026-09-17', 570), 1)]
+    days = only('2026-09-01', '2026-09-16', '2026-09-17', '2026-10-02', '2026-10-07')
+    await board('D')
+    expect(note()?.textContent).toBe('The 1m bars we hold before 9/24/2026 end 9/17/2026')
+  }, 60_000)
+  it('G6 a month before it, with days between whose minutes we lack', async () => {
+    DATE = '2026-06-06'
+    minutes = [row(etUnix('2026-05-04', 610), 0), row(etUnix('2026-05-04', 620), 1)]
+    days = only('2026-03-17', '2026-05-04', '2026-05-07', '2026-05-08', '2026-05-12', '2026-06-04', '2026-06-26')
+    await board('D')
+    expect(note()?.textContent).toBe('The 1m bars we hold before 6/6/2026 end 5/4/2026')
+  }, 60_000)
+  it('G7 silent: a Saturday, with Friday\'s bars shown', async () => {
+    DATE = '2026-09-26'
+    minutes = ['2026-09-24', '2026-09-25'].flatMap(session)
+    days = weekdays('2026-01-02', '2026-12-22')
     await board('D')
     expect(note()).toBeNull()
   }, 60_000)

@@ -6,7 +6,8 @@ import { openExternal } from '../lib/openExternal'
 import './chart/engine/jsLane/install.js'
 import { volumeProfile, profileRange } from './chart/volumeProfileCompute'
 import useDelisted from '../hooks/useDelisted'
-import { anchorHistoryDone, anchorGapProved } from './chart/anchorHistory'
+import { anchorHistoryDone, anchorGapProved, intradayBarsStopShort } from './chart/anchorHistory'
+import { isTradingDay } from '../lib/marketClock/sessionCalendar'
 import DateLoadingNote from './chart/DateLoadingNote'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
@@ -23087,10 +23088,18 @@ function StockChartBody({
   // (2026-12-22) ...and a date before the symbol's CURRENT LISTING (its final first-trade day, `_firstTradeDate`): a reused
   // symbol's intraday rows from before it are the last before the date, and its days start at the listing (anchorGapProved)
   const _listedMs = _firstTradeDate ? _dateToMs(_firstTradeDate) : null
+  const _noteRows = (t) => { try { return storeSettledRows(sym, t, t === resolvedTf ? { showExtended, viewWindow: _anchorViewWindow, pastWindow: true } : {}) } catch { return null } }
   const _anchorGap = !!_gapBar && !barsOverridePending && (!!barsOverride || (BARSTORE && !isValidating)) && anchorGapProved({
     dateMs: _dateToMs(anchorDate), barMs: _dateToMs(_gapBar.t), tf: resolvedTf, toMs: _dateToMs, listedMs: _listedMs,
     ownRows: barsOverride ? __heavy.filteredBars : null,
-    settledRows: (t) => { try { return storeSettledRows(sym, t, t === resolvedTf ? { showExtended, viewWindow: _anchorViewWindow, pastWindow: true } : {}) } catch { return null } },
+    settledRows: _noteRows,
+  })
+  // ⭐ (2026-12-29) ...and an intraday chart whose bars stop a session or more before the date, no gap proved, says where the bars it holds
+  // end (chart/anchorHistory intradayBarsStopShort). Not a symbol that trades round the clock: the exchange's sessions are
+  // not its own.
+  const _barsEndDay = _gapBar && isIntraday && !_anchorGap && !roundTheClock && typeof _gapBar.t === 'number' ? etDateLabel(_gapBar.t) : null
+  const _barsStopShort = !!_barsEndDay && !barsOverride && BARSTORE && !isValidating && intradayBarsStopShort({
+    date: anchorDate, barDay: _barsEndDay, tf: resolvedTf, tradingDay: isTradingDay, settledRows: _noteRows,
   })
   const _gapBeforeListing = _anchorGap && Number.isFinite(_listedMs) && _listedMs > _dateToMs(anchorDate)
   const _anchorHistoryDone = anchorHistoryDone({
@@ -23111,6 +23120,11 @@ function StockChartBody({
           {_gapBeforeListing
             ? `No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}. ${sym}'s current listing began ${_mdy(_firstTradeDate)}; shown: earlier rows under the symbol, to ${_mdy(_gapBar.t)}`
             : `No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}: showing the last before it, ${_mdy(_gapBar.t)}`}
+        </div>
+      )}
+      {_barsStopShort && (
+        <div className={styles.replayBadge} role="status" data-view-date-note="">
+          {`The ${tfWatermarkLabel(resolvedTf)} bars we hold before ${_mdy(anchorDate)} end ${_mdy(_barsEndDay)}`}
         </div>
       )}
       {/* (2026-12-28) a date whose bars are not in hand after 200 ms says so, over the chart it leaves; then the loading cover */}
