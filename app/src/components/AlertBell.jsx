@@ -57,6 +57,18 @@ const fetcher = url =>
 const deliveryFetcher = url =>
   sectionFetcher(url).then(b => (b && typeof b === 'object' && !b.paywalled ? b : null))
 
+// (UX audit 2026-12-27, finding 2) A delivery that failed is news for a week, not for ever: the panel pinned "SPY
+// failed on email · 35d ago" above everything, a month later. A fire older than FAILURE_SHOW_DAYS leaves the banner
+// and the bell's dot (the server's read is unchanged). A row with no readable time stays: never hidden on a guess.
+export const FAILURE_SHOW_DAYS = 7
+export function recentFailures(failures, now = Date.now()) {
+  const floor = now - FAILURE_SHOW_DAYS * 86400000
+  return failures.filter((f) => {
+    const t = Number(f && f.fired_at)
+    return !(t > 0) || (t < 1e12 ? t * 1000 : t) >= floor     // unix seconds or ms, as the server sends either
+  })
+}
+
 /** Which channels a fire FAILED on — from the server's own per-channel map.
  *
  *  ⛔ THE STATUS STRINGS ARE THE SERVER'S (`api/services/alerts.py`), and this
@@ -163,7 +175,7 @@ export default function AlertBell() {
   // `health.trouble` total and the failing rows; rendering the total beside a
   // list built from the rows would be two answers to one question, and the
   // header would say "2" over one row the first time the limit clipped it.
-  const failures = userId && Array.isArray(delivery?.failures) ? delivery.failures : []
+  const failures = userId && Array.isArray(delivery?.failures) ? recentFailures(delivery.failures) : []
   // A failed delivery check with no earlier answer to stand on. Once an answer has
   // landed, SWR keeps it through a failed refresh and this stays false.
   const deliveryUnknown = Boolean(userId && deliveryError && delivery === undefined)
