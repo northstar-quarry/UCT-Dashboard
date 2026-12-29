@@ -351,6 +351,15 @@ def test_a_ticker_the_vendor_gave_no_answer_for_is_asked_again_after_the_rest(wb
     assert calls == ["AAA"] and out["done"] and out["unread"] == [] and out["total"]["written"] == 6
 
 
+def test_only_tickers_in_a_row_mean_the_vendor_is_down(wbs):
+    names = ["AAA", "BBB", "CCC", "DDD", "EEE"]
+    for sym in names:
+        seed(sym)
+    calls = []
+    out = run(vendor=_down({"AAA", "CCC", "EEE"}, calls))
+    assert calls == names + ["AAA", "CCC"] and out["unread"] == ["AAA", "CCC", "EEE"]     # EEE, AAA, CCC: three in a row
+
+
 def test_a_ticker_that_never_answers_does_not_keep_the_pass_open(wbs):
     seed("AAA")
     seed("BBB")
