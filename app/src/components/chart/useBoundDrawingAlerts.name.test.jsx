@@ -19,14 +19,16 @@ const RTH = [17, 18].flatMap((d) => Array.from({ length: 78 }, (_, i) => ({ t: a
 const ALL = Array.from({ length: 500 }, (_, i) => ({ t: at(17, 0) + i * 300, c: 104 }))
 const WEEKS = Array.from({ length: 30 }, (_, i) => ({ t: new Date(Date.UTC(2026, 4, 1 + 7 * i)).toISOString().slice(0, 10), c: 104 }))
 const line = (id, rows, price = 104) => ({ id, type: 'trendline', tb: 'unix', points: [{ time: rows[5].t, price: 100 }, { time: rows[28].t, price }] })
+/** What the door for the mark gets: the mark, and nothing a server could take for a move. */
+const said = (d, rows, tf) => ({ candle_mark: body(d, rows, tf).candle_mark, door: 'mark' })
 const body = (d, rows, tf) => anchorsForDrawing(d, { bars: rows, tf, etOffset: fromChartTime })
 
 let list = [], sent = []
 const rest = (ms = 150) => act(() => new Promise((r) => setTimeout(r, ms)))
 beforeEach(async () => {
   _resetBoundAlertSync(); list = []; sent = []
-  vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
-    if (init?.method === 'PATCH') { sent.push(JSON.parse(init.body)); return { ok: true, status: 200, json: async () => ({ ok: true }) } }
+  vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+    if (init?.method === 'PATCH') { sent.push({ ...JSON.parse(init.body), ...(url.endsWith('/mark') ? { door: 'mark' } : {}) }); return { ok: true, status: 200, json: async () => ({ ok: true }) } }
     return { ok: true, status: 200, json: async () => list.map((a) => ({ ...a })) }
   }))
   await mutate(() => true, undefined, { revalidate: false })
@@ -53,7 +55,7 @@ it('N1 the chart on screen names itself, once, and marks it as no move', async (
   const d = line('N1', RTH)
   held('AAA', d, RTH, '5')
   const w = await show('AAA', d, RTH, '5')
-  expect(sent).toEqual([{ ...body(d, RTH, '5'), mark_only: true }])
+  expect(sent).toEqual([said(d, RTH, '5')])
   expect(sent[0].candle_mark).toMatch(/^5:rth 100 100 /)
   await w.again(); await show('AAA', d, RTH, '5')
   expect(sent).toHaveLength(1)
@@ -65,7 +67,7 @@ it('N2 a hidden layer says nothing; shown, it does', async () => {
   const w = await show('AAA', d, RTH, '5', false)
   expect(sent).toEqual([])
   act(() => w.vis.set('visible')); await w.again()
-  expect(sent.map((s) => s.mark_only)).toEqual([true])
+  expect(sent).toEqual([said(d, RTH, '5')])
 })
 
 it.each([
@@ -78,11 +80,11 @@ it.each([
   expect(sent).toEqual([])
 })
 
-it.each([['a future', 'ES1!', []], ['a coin', 'BTCUSD', ['5:all 100 100']]])('N4 candles round the clock: %s', async (_, sym, said) => {
+it.each([['a future', 'ES1!', []], ['a coin', 'BTCUSD', ['5:all 100 100']]])('N4 candles round the clock: %s', async (_, sym, marks) => {
   const d = line('N4', ALL)
   held(sym, d, ALL, '5')
   await show(sym, d, ALL, '5')
-  expect(sent.map((s) => s.candle_mark.split(' ').slice(0, 3).join(' '))).toEqual(said)
+  expect(sent.map((s) => s.candle_mark.split(' ').slice(0, 3).join(' '))).toEqual(marks)
 })
 
 it('N5 a weekly chart does not say it: the line can be a daily one', async () => {
@@ -105,7 +107,7 @@ it('N8 an old line past the last candle: another chart gives its end another tim
   held('AAA', d, rows, '5')
   expect(body(d, wide, '15').anchor_t2, 'NON-VACUITY: another time').not.toBe(list[0].anchor_t2)
   await show('AAA', d, wide, '15')
-  expect(sent).toEqual([{ ...body(d, wide, '15'), mark_only: true }])
+  expect(sent).toEqual([said(d, wide, '15')])
 })
 
 it('N6 a line somebody moved is written as a move, with its chart', async () => {

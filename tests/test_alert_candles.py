@@ -5,7 +5,8 @@ through 100 at 2 PM and 104 at 3:55 PM is drawn at 104.17 the next morning at 9:
 
   C  the count itself: against rows spelled out candle by candle, and against tests/fixtures/alert_candles.json, whose
      prices the drawn line is held to as well (app/src/components/StockChart.alertCandles.test.jsx)
-  K  the check: the switch off changes nothing; a changed rule never sets an alert off, in either direction
+  K  the check: the switch off changes nothing (and says once a day what it would change); a changed rule never sets an
+     alert off, in either direction
   M  what a page may say of a line's chart, and that it never moves the alert
 """
 import json
@@ -21,6 +22,7 @@ from fastapi.testclient import TestClient
 import api.routers.watchlist_alerts as router_mod
 from api.middleware.auth_middleware import get_current_user
 from api.services import auth_db, candle_count as cc
+from api.services import price_alert_evaluator as ev
 from api.services import watchlist_alert_service as wls
 from api.services.alert_taxonomy import price_level as pl
 from api.services.alert_taxonomy import price_level_projection as proj
@@ -143,7 +145,7 @@ def db(tmp_path, monkeypatch):
     path = tmp_path / "auth.db"
     monkeypatch.setenv("AUTH_DB_PATH", str(path))
     monkeypatch.setattr(auth_db, "_DB_PATH", str(path))
-    monkeypatch.delenv("ALERT_CANDLE_COUNT", raising=False)
+    monkeypatch.delenv("ALERT_CANDLE_COUNT_ENABLED", raising=False)
     auth_db.init_db()
     conn = auth_db.get_connection()
     for uid in ("u1", "u2"):
@@ -158,7 +160,7 @@ def db(tmp_path, monkeypatch):
 
 @pytest.fixture
 def switch(monkeypatch):
-    return lambda on: monkeypatch.setenv("ALERT_CANDLE_COUNT", "1" if on else "0")
+    return lambda on: monkeypatch.setenv("ALERT_CANDLE_COUNT_ENABLED", "1" if on else "0")
 
 
 def row(aid):
@@ -167,6 +169,10 @@ def row(aid):
         return dict(conn.execute("SELECT * FROM watchlist_alerts WHERE id = ?", (aid,)).fetchone())
     finally:
         conn.close()
+
+
+def but_the_count(r):
+    return {k: v for k, v in r.items() if k != "candle_due"}
 
 
 def check(price, sym="AAA"):
@@ -179,7 +185,7 @@ OLD = 100 + 4 * (NIGHT["now"] - T1) / (T2 - T1)      # the clock-time level that
 def test_K1_off_nothing_changes(db):
     a = wls.create_alert("u1", "AAA", 104.0, "above", drawing_id="d", **LINE, **MARK)
     before = row(a["id"])
-    assert check(110.0) == [] and row(a["id"]) == before
+    assert check(110.0) == [] and but_the_count(row(a["id"])) == but_the_count(before)
     assert "level_now" not in wls.list_user_alerts("u1")[0]
     assert check(OLD + 0.01) == [a["id"]]
 
@@ -270,10 +276,130 @@ def test_K9_its_rows_name_the_chart_only_while_the_switch_is_on(db, switch):
     assert proj._anchor_fingerprint(mine()) != plain, "a check armed under the old rule is replaced"
 
 
+def test_K10_while_it_is_off_one_line_a_day_says_what_would_change(db, switch, caplog, monkeypatch):
+    aid = wls.create_alert("u1", "AAA", 104.0, "above", drawing_id="d", **LINE, **MARK)["id"]
+    wls.create_alert("u2", "BBB", 104.0, "above", **LINE)
+    monkeypatch.setattr(wls, "_counted_on", None)
+    monkeypatch.setenv(ev.FLAG, "1")
+    monkeypatch.setattr(ev, "_market_open_now", lambda: True)
+    ev._reset_for_tests()
+    before, now = row(aid), float(NIGHT["now"])
+
+    def said(t):
+        caplog.clear()
+        with caplog.at_level(logging.INFO):
+            r = ev.run_cycle(lambda syms: {s: {"price": 120.0} for s in syms}, t)
+        assert (r["error"], r["triggered"]) == (None, 0)
+        return [x.getMessage() for x in caplog.records if "[alert-candles]" in x.getMessage()]
+    line, fires = said(now)
+    assert "2 sloped alert(s), 1 say" in line and "1 are past" in line
+    assert "%.2f%% (most)" % (100 * abs(NIGHT["price"] / OLD - 1)) in line
+    assert "since 11-17 09:31 ET 0 of those went off; counted in candles 0 at the same time, 0 at another time" in fires
+    assert not any(x in line + fires for x in ("AAA", "BBB", "u1", aid, "local.test")), "numbers only"
+    assert but_the_count(row(aid)) == but_the_count(before)
+    assert said(now + 60) == [], "once a day"
+    assert len(said(now + 86400)) == 2
+    switch(True)
+    assert not [x for x in said(now + 2 * 86400) if "off:" in x]
+
+
+def test_K11_a_count_that_fails_costs_no_check(db, monkeypatch):
+    aid = wls.create_alert("u1", "AAA", 100.0, "above")["id"]
+    monkeypatch.setenv(ev.FLAG, "1")
+    monkeypatch.setattr(ev, "_market_open_now", lambda: True)
+    monkeypatch.setattr(wls, "log_candle_count", lambda *a: 1 / 0)
+    ev._reset_for_tests()
+    assert ev.run_cycle(lambda syms: {"AAA": {"price": 101.0}}, float(NIGHT["now"]))["triggered"] == 1
+    assert row(aid)["is_active"] == 0
+
+
+def test_K12_what_the_count_would_have_done_is_noted_and_nothing_goes_off_by_it(db, monkeypatch):
+    now, clock = float(NIGHT["now"]), [float(NIGHT["now"])]
+    monkeypatch.setattr(wls.time, "time", lambda: clock[0])
+    aid = wls.create_alert("u1", "AAA", 104.0, "above", drawing_id="d", **LINE, **MARK)["id"]
+    plain = wls.create_alert("u2", "AAA", 104.0, "above", **LINE)["id"]
+    due = lambda: row(aid)["candle_due"]
+    assert due() is None
+    assert check(120.0) == [] and due() == -1, "past it when first looked at: it would wait"
+    assert check(104.1) == [] and due() == -1, "not back by the band yet"
+    assert check(103.0) == [] and due() == 0
+    clock[0] = now + 60
+    assert check(104.3) == [] and due() == now + 60
+    clock[0] = now + 120
+    assert check(103.0) == [] and check(105.0) == [] and due() == now + 60, "the first time stands"
+    assert row(plain)["candle_due"] is None and row(aid)["is_active"] == 1
+    wls._note_candle_due([(1, aid, NIGHT["mark"])])
+    assert due() == now + 60, "a second checker, a moment later"
+
+
+def test_K12b_a_note_for_where_the_line_was_is_not_kept(db):
+    aid = wls.create_alert("u1", "AAA", 104.0, "above", drawing_id="d", **LINE, **MARK)["id"]
+    wls._note_candle_due([(1, aid, OTHER)])
+    assert row(aid)["candle_due"] is None
+
+
+def test_K13_a_below_alert_a_repeat_and_a_fire_by_both(db):
+    below = wls.create_alert("u1", "AAA", 104.0, "below", drawing_id="d", **LINE, **MARK)["id"]
+    assert check(OLD + 1) == [] and row(below)["candle_due"] == 0
+    assert check(104.0) == [below] and row(below)["candle_due"] == NIGHT["now"], "past both levels: the same moment"
+    every = wls.create_alert("u1", "BBB", 104.0, "above", drawing_id="e", repeat=True, **LINE, **MARK)["id"]
+    assert check(OLD + 1, "BBB") == [every] and row(every)["candle_due"] == NIGHT["now"]
+    again = next(r["id"] for r in wls.list_user_alerts("u1") if r["sym"] == "BBB")
+    assert row(again)["candle_due"] is None
+    assert check(OLD + 1, "BBB") == [] and row(again)["candle_due"] == -1, "it waits by both rules"
+
+
+def test_K14_with_the_switch_on_nothing_is_noted(db, switch):
+    switch(True)
+    aid = wls.create_alert("u1", "AAA", 104.0, "above", drawing_id="d", **LINE, **MARK)["id"]
+    assert check(103.0) == [] and row(aid)["candle_due"] is None
+
+
+@pytest.mark.parametrize("broken", ["_candle_due", "_note_candle_due"])
+def test_K15_a_note_that_fails_costs_no_check(db, monkeypatch, broken):
+    aid = wls.create_alert("u1", "AAA", 104.0, "above", drawing_id="d", **LINE, **MARK)["id"]
+    monkeypatch.setattr(wls, broken, lambda *a: 1 / 0)
+    assert check(OLD + 1) == [aid]
+
+
+H = 3600.0
+@pytest.mark.parametrize("fired,due,want", [
+    (-2 * H, -2 * H - 200, (1, 1, 0, 0)),              # the same time, a check or two apart
+    (-2 * H, -2 * H - 400, (1, 0, 1, 0)),              # by candles earlier
+    (-2 * H, -50 * H, (1, 0, 1, 0)),                   # by candles days earlier
+    (None, -3 * H, (0, 0, 1, 0)),                      # by candles, and not gone off yet
+    (-2 * H, None, (1, 0, 0, 1)),                      # went off, by candles not yet
+    (None, None, (0, 0, 0, 0)), (-90 * H, -90 * H, (0, 0, 0, 0)), (None, -90 * H, (0, 0, 0, 0)),     # before the last day
+])
+def test_K16_the_fires_of_the_last_day(db, monkeypatch, caplog, fired, due, want):
+    now = at(2026, 12, 16, 12, 0)
+    aid = wls.create_alert("u1", "AAA", 104.0, "above", drawing_id="d", **LINE, **MARK)["id"]
+    iso = datetime.fromtimestamp(now + fired, timezone.utc).isoformat() if fired else None
+    conn = auth_db.get_connection()
+    conn.execute("UPDATE watchlist_alerts SET is_active = ?, triggered_at = ?, candle_due = ? WHERE id = ?",
+                 (int(fired is None), iso, int(now + due) if due else 0, aid))
+    conn.commit()
+    conn.close()
+    monkeypatch.setattr(wls, "_counted_on", None)
+    with caplog.at_level(logging.INFO):
+        wls.log_candle_count({}, now)
+    line = next(r.getMessage() for r in caplog.records if "since " in r.getMessage())
+    went, same, early, late = want
+    assert "since 12-15 12:00 ET %d of those went off" % went in line
+    assert "%d at the same time, %d at another time (%d earlier, or have not gone off yet; %d not yet" % (same, early + late, early, late) in line
+
+
+def test_K17_the_last_day_of_a_monday_begins_on_friday():
+    monday = at(2026, 12, 14, 9, 31)
+    assert wls._session_before(monday) == at(2026, 12, 11, 9, 31)
+    assert wls._session_before(at(2026, 11, 27, 9, 31)) == at(2026, 11, 25, 9, 31), "over Thanksgiving"
+
+
 # ── what a page may say ─────────────────────────────────────────────────────
 
 @pytest.fixture
-def client(db):
+def client(db, monkeypatch):
+    monkeypatch.setattr(router_mod.alert_checkability, "require", lambda *a, **k: None)      # (no price source here)
     app = FastAPI()
     app.include_router(router_mod.router)
     app.dependency_overrides[get_current_user] = lambda: {"id": "u1", "role": "admin"}
@@ -300,8 +426,8 @@ def test_M2_a_chart_the_server_has_no_hours_for(client, sym, said, kept):
 def test_M3_named_later_once_and_nothing_else_of_the_alert_moves(client):
     aid = wls.create_alert("u1", "AAA", 104.0, "above", drawing_id="d", **LINE)["id"]
     before = row(aid)
-    say = lambda **kw: client.patch("/api/watchlist-alerts/bound/d", json={**BODY, "target_price": 999.0, "anchor_p2": 999.0, **MARK, "mark_only": True, **kw})
-    assert say().status_code == 200
+    say = lambda **kw: client.patch("/api/watchlist-alerts/bound/d/mark", json={**BODY, "target_price": 999.0, "anchor_p2": 999.0, **MARK, **kw})
+    assert say().json() == {"ok": True, "updated": 1}
     assert row(aid) == {**before, "candle_mark": NIGHT["mark"]}
     say(candle_mark=OTHER)
     assert row(aid) == {**before, "candle_mark": NIGHT["mark"]}, "the first chart's word stands"
@@ -311,7 +437,7 @@ def test_M4_named_with_the_switch_on_it_does_not_go_off_by_that(client, switch):
     switch(True)
     aid = wls.create_alert("u1", "AAA", 104.0, "above", drawing_id="d", **LINE)["id"]
     assert check(120.0) == []
-    client.patch("/api/watchlist-alerts/bound/d", json={**BODY, **MARK, "mark_only": True})
+    client.patch("/api/watchlist-alerts/bound/d/mark", json=MARK)
     assert check(120.0) == [] and row(aid)["wait_reset"] == 1
 
 
@@ -321,11 +447,42 @@ def test_M5_a_moved_line_carries_its_chart_and_can_go_off_at_once(client, switch
     moved = "5:rth 100 100 %d 103 0.1" % T2
     client.patch("/api/watchlist-alerts/bound/d", json={**BODY, "anchor_p2": 103.0, "target_price": 103.0, "candle_mark": moved})
     assert (row(aid)["candle_mark"], row(aid)["level_rule"], row(aid)["anchor_p2"]) == (moved, 1, 103.0)
+    client.patch("/api/watchlist-alerts/bound/d", json={**BODY, "anchor_p2": 103.0, "anchor_t2": int(T2) + 300, "target_price": 103.0, "candle_mark": moved})
+    assert row(aid)["candle_mark"] == moved, "its ends moved and its mark did not: the mark stands"
     assert check(104.0) == [aid]
 
 
 def test_M6_only_the_members_own_and_only_sloped_ones(client):
     theirs = wls.create_alert("u2", "AAA", 104.0, "above", drawing_id="d", **LINE)["id"]
     flat = wls.create_alert("u1", "AAA", 104.0, "above", alert_type="line", drawing_id="d")["id"]
-    client.patch("/api/watchlist-alerts/bound/d", json={**BODY, **MARK, "mark_only": True})
+    client.patch("/api/watchlist-alerts/bound/d/mark", json=MARK)
     assert row(theirs)["candle_mark"] is None and row(flat)["candle_mark"] is None
+
+
+def test_M7_a_line_moved_by_code_that_does_not_know_the_mark_loses_it(client):
+    """This server rolled back, a member moves the line, the server comes back."""
+    aid = wls.create_alert("u1", "AAA", 104.0, "above", drawing_id="d", **LINE, **MARK)["id"]
+    check(103.0)
+    as_before = "UPDATE watchlist_alerts SET target_price = ?, anchor_t1 = ?, anchor_p1 = ?, anchor_t2 = ?, anchor_p2 = ? WHERE id = ?"
+
+    def write(p2):
+        conn = auth_db.get_connection()
+        assert conn.execute(as_before, (p2, int(T1), 100.0, int(T2), p2, aid)).rowcount == 1
+        conn.commit()
+        conn.close()
+        return row(aid)["candle_mark"], row(aid)["candle_due"]
+    assert write(104.0) == (NIGHT["mark"], 0), "written again where it stood"
+    assert write(99.0) == (None, None)
+    client.patch("/api/watchlist-alerts/bound/d/mark", json={"candle_mark": OTHER})
+    assert row(aid)["candle_mark"] == OTHER, "the next chart says it again"
+
+
+def test_M8_the_columns_come_once_and_the_code_from_before_them_still_writes(db):
+    auth_db.init_db()
+    conn = auth_db.get_connection()
+    conn.execute("INSERT INTO watchlist_alerts (id, user_id, sym, target_price, direction, is_active, created_at, alert_type) "
+                 "VALUES ('old', 'u1', 'AAA', 104.0, 'above', 1, '2026-12-01T00:00:00+00:00', 'price')")
+    conn.commit()
+    conn.close()
+    assert [row("old")[k] for k in ("candle_mark", "level_rule", "candle_due")] == [None, None, None]
+    assert check(105.0) == ["old"]

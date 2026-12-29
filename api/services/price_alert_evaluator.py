@@ -426,7 +426,11 @@ def run_cycle(fetch_prices, now: float) -> dict:
         if report["error"] and not prices:
             return report  # fired nothing; next cycle retries
         if prices:
-            from api.services.watchlist_alert_service import check_alerts_against_prices
+            from api.services.watchlist_alert_service import check_alerts_against_prices, log_candle_count
+            try:
+                log_candle_count(prices, now)
+            except Exception as e:  # noqa: BLE001 - a count never costs the check
+                _logger.warning("[alert-candles] count failed: %s", type(e).__name__)
             reports: list = []
             triggered = check_alerts_against_prices(prices, reports=reports, prev_closes=prev)
             report["triggered"] = len(triggered)

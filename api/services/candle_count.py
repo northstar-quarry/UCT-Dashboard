@@ -50,8 +50,8 @@ class Mark(NamedTuple):
 
 
 def on() -> bool:
-    """The switch, read at every check (``ALERT_CANDLE_COUNT``; unset is off)."""
-    return os.environ.get("ALERT_CANDLE_COUNT", "").strip().lower() in ("1", "true", "on", "yes")
+    """The switch, read at every check (``ALERT_CANDLE_COUNT_ENABLED``; unset is off)."""
+    return os.environ.get("ALERT_CANDLE_COUNT_ENABLED", "").strip().lower() in ("1", "true", "on", "yes")
 
 
 def parse(raw) -> Mark | None:

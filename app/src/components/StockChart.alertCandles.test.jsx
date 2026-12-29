@@ -80,6 +80,7 @@ const { mergeChartSettings } = await import('./chart/chartDefaults')
 const { fromChartTime, toChartTime } = await import('./chart/barTime')
 const drawingsStore = await import('./chart/drawingsStore')
 const { anchorsForDrawing } = await import('./chart/drawingAlertAnchors')
+const { _resetBoundAlertSync } = await import('./chart/useBoundDrawingAlerts')
 
 const CS = mergeChartSettings(null)
 const row = (t, i) => { const c = 105 + 3 * Math.sin(i / 9); return { t, o: c - 0.1, h: c + 0.5, l: c - 0.5, c, v: 1000 } }

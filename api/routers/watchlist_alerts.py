@@ -123,8 +123,6 @@ class BoundGeometry(BaseModel):
     anchor_t2: Optional[int] = None
     anchor_p2: Optional[float] = None
     candle_mark: Optional[str] = None
-    #: Nobody moved the line: only `candle_mark` is written, and only where it is not known yet.
-    mark_only: bool = False
 
 
 # ⛔ DECLARED BEFORE `/{alert_id}`. FastAPI answers on FIRST MATCH, and
@@ -141,12 +139,24 @@ def resync_bound(drawing_id: str, body: BoundGeometry, user: dict = Depends(get_
     n = watchlist_alert_service.resync_bound_alerts(
         user["id"], drawing_id, target_price=body.target_price,
         alert_type=alert_type, anchors=anchors,
-        candle_mark=body.candle_mark, mark_only=body.mark_only,
+        candle_mark=body.candle_mark,
     )
     # ⛔ 0 IS NOT AN ERROR. The chart pushes on any move of a line it has seen; a
     # line with no bound alert is the common case, and a 404 there would turn
     # ordinary drawing into a stream of console noise.
     return {"ok": True, "updated": n}
+
+
+class BoundMark(BaseModel):
+    candle_mark: str
+
+
+# ⛔ A DOOR OF ITS OWN, not a flag on the one above: a server from before it (a rollback, a page still open) answers "no such
+# door"; it would have read past the flag and taken the body for a move.
+@router.patch("/api/watchlist-alerts/bound/{drawing_id}/mark")
+def mark_bound(drawing_id: str, body: BoundMark, user: dict = Depends(get_current_user)):
+    """Where a line nobody moved stands on the chart that shows it."""
+    return {"ok": True, "updated": watchlist_alert_service.mark_bound_alerts(user["id"], drawing_id, body.candle_mark)}
 
 
 @router.delete("/api/watchlist-alerts/bound/{drawing_id}")
