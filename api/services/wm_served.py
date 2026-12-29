@@ -155,8 +155,10 @@ def export(asof: date, *, names: Optional[Iterable[str]] = None, recent=None, pu
     put = put or data_sync.put_bytes
     ymd = int(asof.strftime("%Y%m%d"))
     recent = ffseed.wm_recent_splits(asof) if recent is None else recent
-    pbs = {tf: fmt.PackBuilder(tf, asof=asof.isoformat(), build=ffseed.build_id(), depth=ffseed.WM_TAIL_READ)
-           for tf in ffseed.WM_TFS}
+    # (2026-12-29, FFSEED_ROUND_TO_GRAIN) a price past the store's grain at the grain: every row here is one the first answer
+    # of a W / M chart holds, so `at_grain` asks the strict rule of each (was `error-OffGrainError`)
+    pbs = {tf: fmt.PackBuilder(tf, asof=asof.isoformat(), build=ffseed.build_id(), depth=ffseed.WM_TAIL_READ,
+                               to_grain=ffseed.round_to_grain()) for tf in ffseed.WM_TFS}
     stats: dict = {"asof": asof.isoformat(), "failed": 0, "why": {}, "ended": 0}
     left: dict = {tf: {} for tf in ffseed.WM_TFS}           # {tf: {ticker: why it is in no pack}} (LEFT_KEY)
     if names is not None:
@@ -196,6 +198,9 @@ def export(asof: date, *, names: Optional[Iterable[str]] = None, recent=None, pu
     for tf, pb in pbs.items():
         data = pb.finish()
         stats[tf] = {"symbols": len(pb), "bytes": len(data), "left": len(left[tf])}
+        if pb.grained:                                      # {ticker: its rows that changed}, the first 40 named
+            stats[tf]["grained"] = {"series": len(pb.grained), "most": round(max(m for _n, m in pb.grained.values()), 7),
+                                    "names": {s: pb.grained[s][0] for s in sorted(pb.grained)[:40]}}
         if not put(KEY.format(tf=tf), data, ffseed.CONTENT_TYPE):
             raise RuntimeError(f"upload failed: {tf}")
     _log.warning("[wm-served] %s", json.dumps(stats, sort_keys=True))

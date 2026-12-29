@@ -238,6 +238,15 @@ such scale can hold. Division of an exact integer by a power of ten is correctly
 Python and JavaScript, so `o / pscale` IS the double the JSON answer parses to. Every decoded value
 is below 2^53, so plain Numbers hold them.
 
+**A price past the store's grain (2026-12-29, `FFSEED_ROUND_TO_GRAIN`, on unless `0`).** The store keeps 4 decimals; a few
+old rows a split repair wrote hold 6, and until then one of them kept the whole ticker out of that timeframe's packs (GE, DHR,
+IP and KMB had no daily copy). The builder now packs such a price at the grain (`ffseed_format.at_grain`, the store's own
+rounding), so the pack holds what the store will hold once it is re-grained; nothing in the format changes. Only where no
+candle can move: from a dollar up, where the page keeps the drawn price when the server's is the same at the grain, or in a
+bar older than the 600 rows of the server's first D / W / M answer; never a price the rounding moves by over half a percent, never
+a volume that is not whole. Any other such row leaves the ticker out as before (`skipped.off_grain`). One line a build names them:
+`[ffseed] build=...: N series hold prices past the store's grain and are packed at the grain (...)`.
+
 ## 5. Decoding, step by step (the browser)
 
 1. **Trailer** (once per file, keep it in the Worker): `n = file.length`; check bytes
@@ -750,7 +759,8 @@ tf=W v2: N of M main tickers have a device copy (P%), K without: {reason: [EVERY
 0 = no ERROR line). The reasons are the build's own (`seam`, `server-lacks`, `split`, `ended-moved`, `before-floor`,
 `too-many`), `d-partial` (the ticker's D copy is not its whole series) and, for a ticker bars-api published no rows of,
 `not-served:<its reason>` from `wm-served/left-out.json` (`api/services/wm_served.py` `LEFT_KEY`, written before its
-packs: `overlay-daily-hole`, `error-OffGrainError`, `ended:ended-unsettled`, `no-completed` ...). From outside:
+packs: `overlay-daily-hole`, `error-OffGrainError` (since 2026-12-29 only a price under a dollar, "A price past the store's
+grain" above), `ended:ended-unsettled`, `no-completed` ...). From outside:
 `python tools/ffseed_wm_parity.py --packs --symbols KO,XOM` prints the same count and compares the device's answer
 (this build's D pack record with the pack's bars laid over, through the shipped `resample.js`) with what a chart holds.
 
