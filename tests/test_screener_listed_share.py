@@ -98,8 +98,8 @@ def test_a_dollar_company_stays_as_it_is_and_shows_its_reported_diluted_eps():
     row = ls.settle("AAPL", before, 344.0 * 14_700)
     assert row["eps_ttm"] == pytest.approx(8.97)                       # not the profit over the newest count, 8.98
     assert row["earnings_yield"] == pytest.approx(100 * 8.97 / 344.0)
-    changed = {c for c in row if row[c] != before[c]}
-    assert changed <= {"eps_ttm", "earnings_yield"} and ls.CARRIER not in row     # the rest to the digit
+    changed = {c for c in row if row[c] != before.get(c)}
+    assert changed <= {"eps_ttm", "earnings_yield", "reporting_currency"} and ls.CARRIER not in row     # the rest to the digit
     fits(row, 344.0)
 
 
@@ -167,6 +167,14 @@ def test_without_tonights_exchange_rates_the_price_still_says_what_the_row_is_in
 def test_without_the_list_of_currencies_the_country_says_it():
     assert settled("TSM", currency=None, **TSMC) == settled("TSM", currency="TWD", **TSMC)
     assert settled("AAPL", currency=None, **APPLE) == settled("AAPL", **APPLE)
+
+
+def test_the_row_keeps_the_currency_of_the_statements():
+    """What a past day is read with (asof_money). A filing of Petrobras is in dollars, whatever FMP's row is written in."""
+    assert settled("TSM", currency="TWD", **TSMC)["reporting_currency"] == settled("TSM", currency=None, **TSMC)["reporting_currency"] == "TWD"
+    assert settled("AAPL", **APPLE)["reporting_currency"] == settled("AAPL", currency=None, **APPLE)["reporting_currency"] == "USD"
+    assert settled("PBR", **PETROBRAS)["reporting_currency"] == "USD"
+    assert settled("TSM", currency=None, rates={}, **TSMC)["reporting_currency"] is None
 
 
 def test_with_neither_a_receipts_figures_hold_and_the_companys_money_is_withheld():

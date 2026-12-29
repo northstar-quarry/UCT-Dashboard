@@ -364,6 +364,9 @@ COLUMNS = [
     "post_earn_drift_5d",
     "factor_mkt", "factor_size", "factor_growth", "factor_mom", "factor_r2",
     "up_capture_1y", "down_capture_1y",
+    # The currency of the company's own statements, as FMP lists it (TEXT, 2026-12-29; `listed_share.settle`). No filter and
+    # nothing a member sees: a past day is read with it (`asof_money`), and a kept session holding it has its money in dollars.
+    "reporting_currency",
     # meta
     "snapshot_date", "bars_asof", "built_at",
 ]
@@ -418,7 +421,8 @@ _TEXT = {"ticker", "company", "sector", "industry", "exchange", "security_type",
          # trader archive (display only)
          "archive_last_call_date", "archive_last_setup", "archive_setup",
          # held-store columns (2026-11-23): DVD MARKET's next ex-dividend date, YYYY-MM-DD
-         "next_ex_div_date"}
+         "next_ex_div_date",
+         "reporting_currency"}
 _INT = {"uct_composite", "rs_rank", "inside_bar_run", "higher_lows_run",
         "candle_recent_bars_ago",
         "consecutive_up", "consecutive_down", "built_at",

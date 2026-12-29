@@ -149,6 +149,8 @@ def settle(sym: str, row: dict, market_cap: Optional[float] = None) -> dict:
     if not raw:
         return out
     unit = unit_of(sym, raw)
+    # FMP's word for the statements (what a filing is in, `asof_money`), or what the row shows when its list was not to be had
+    out["reporting_currency"] = raw.get("currency") or ("USD" if unit.rate == 1.0 else HOME.get(raw.get("country")) if unit.rate else None)
     receipt, whole_company = bool(raw.get("receipt")), _within(_over(raw.get("book"), raw.get("equity")), AGREE)
 
     def put(column: str, value: Optional[float]) -> None:
