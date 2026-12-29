@@ -119,6 +119,7 @@ def test_J1_the_missing_days_are_added_as_bars_api_has_them_and_the_copy_is_whol
     assert bs.series_meta("QQQ", "D")["history_rev"] == rev, "no day anybody holds changed: no chart is read again"
     assert _pack("QQQ")[0] == {"QQQ": (True, DAYS[0])}
     assert _night(api)["asked"] == 0 and api.asked == [] and _marks() == {"QQQ": True}
+    assert ds._unfinished() == set(), "proven, and closed in the log"
 
 
 def test_J2_the_weeks_and_months_of_the_same_build_reach_as_far(api, monkeypatch):
@@ -226,15 +227,15 @@ def test_R1_a_refused_ticker_keeps_its_rows_and_its_mark(api, monkeypatch, why, 
     if why == "rebuilt":
         monkeypatch.setattr(bars_rebuild, "active", lambda s: s == "REF")
     _put("REF", ours)
-    _put("NEW", _daily(DAYS[200:]))
-    api["REF"], api["NEW"] = theirs, _daily(DAYS[200:])
+    _put("XNEW", _daily(DAYS[200:]))
+    api["REF"], api["XNEW"] = theirs, _daily(DAYS[200:])
     before, mark = _rows("REF"), _pack("REF")[0]
     res = _night(api)
     assert res["found"] == {why: 1} and res["names"][why] == ["REF"] and res["rows"] == 0
     assert _rows("REF") == before and _pack("REF")[0] == mark and _marks() == {"REF": None}
-    api["NEW"] = _daily(DAYS[199:])                      # a ticker not judged before goes first
+    api["XNEW"] = _daily(DAYS[199:])                     # a ticker not judged before goes first, whatever the list's order
     _night(api)
-    assert api.asked == ["NEW", "REF"]
+    assert api.asked == ["XNEW", "REF"]
 
 
 def test_R2_a_lone_print_joins_and_a_mended_scale_joins_the_night_after(api):
@@ -260,16 +261,17 @@ def test_R3_a_day_the_store_did_not_take_takes_them_all_out_again(api, monkeypat
 
 
 def test_U1_no_answer_and_no_statement_change_nothing(api, monkeypatch):
-    for s in ("A", "B", "C", "D"):
+    for s in ("A", "B", "C", "D", "E"):
         _put(s, _daily(DAYS[-300:]))
         api[s], api.first[s] = None, DAYS[0]
     before = _pack("A", "D")[0]
     res = _night(api)
-    assert (res["found"], res["left"], res["ended"]) == ({"unread": 3}, 1, "3 names unread in a row")
+    assert (res["found"], res["left"], res["ended"]) == ({"unread": 3}, 2, "3 names unread in a row")
     assert _marks() == {} and _pack("A", "D")[0] == before
-    api["B"] = _daily(DAYS[-300:])                       # one answer between them: not a row of three
+    api["B"] = _daily(DAYS[-300:])                       # three again, with an answer between them: not in a row
     api["D"] = _daily(DAYS[-300:])
-    assert _night(api)["found"] == {"unread": 2, "same": 2} and _marks() == {"B": True, "D": True}
+    res = _night(api)
+    assert (res["found"], res["ended"], _marks()) == ({"unread": 3, "same": 2}, "done", {"B": True, "D": True})
     for asof in (date(2026, 11, 7), date(2026, 11, 19)):     # eleven days old; of a session to come
         api.asof = asof
         assert _night(api)["ended"] == "no statement" and api.asked == [] and _marks() == {"B": True, "D": True}
