@@ -11,6 +11,7 @@
 //   U8 a saved PROGRAM is used the same way: its copy is its text and settings, run by the script lane on these bars
 //   U9 a used program may read other symbols, timeframes and UCT data: its copy carries them, its user lists them
 //   U10 a used program may itself use saved indicators: its copy carries the copies it was saved with, three layers deep
+//   U11 a used program whose symbol is a setting is read at the choice it was saved with
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import * as shipped from './nativeRegistry'
 import { resetScriptColumns, warmScriptLane, scriptSupplyFor, forgetScriptSandboxForTests } from './scriptColumns'
@@ -490,5 +491,44 @@ describe('U10 a used program may itself use saved indicators', () => {
     // the middle copy's own run asks the registry for its inner copy; while the top is asked through a door that
     // answers "still running" for the middle one, the top is held
     expect(scriptSupplyFor(def, BARS, {}, CTX, (d, b, i, c) => (String(d.id).includes(':mid:') ? {} : computeFor(d, b, i, c)))).toEqual({ pending: true })
+  })
+})
+
+describe('U11 a used program whose symbol is a setting is read at the choice it was saved with', () => {
+  const benchText = (sym) => `indicator({
+  name: 'Against a benchmark', inputs: { bench: { type: 'symbol', default: '${sym}' } },
+  outputs: { ratio: { type: 'line' } },
+  compute(bar) { const s = bar.symbol(bar.input.bench, 'close'); return { ratio: s === null ? null : bar.close / s } },
+})`
+  // as the server copies it: the saved setting is handed to its run, and its reads list the symbol that setting names
+  const COPY = { alias: 'rel', def_id: 'u_0123456789e0', version: 2, output: 'ratio', name: 'Against a benchmark', tree_hash: 'js1:bench',
+    source: benchText('SPY'), settings: { bench: 'SPY' }, reads: { symbols: ['SPY'] } }
+  const OVER = `indicator({
+  name: 'Over', pane: 'own', uses: { rel: 'Against a benchmark' },
+  outputs: { got: { type: 'line' } },
+  compute(bar) { return { got: bar.use('rel') } },
+})`
+  const SPY = BARS.map((b, i) => ({ t: b.t, o: 600 + i, h: 601 + i, l: 599 + i, c: 600.5 + i, v: 5000 }))
+  const QQQ = BARS.map((b, i) => ({ t: b.t, o: 400 + i, h: 401 + i, l: 399 + i, c: 400.5 + i, v: 5000 }))
+  const ctxWith = (secondary) => ({ ...CTX, historyFromListing: false, exchangeOf: () => null, secondary, hostPane: 'p1' })
+  const store = () => new Map([['SPY', { status: 'available', bars: SPY }], ['QQQ', { status: 'available', bars: QQQ }]])
+
+  it('⭐ the program lists the copy\'s symbol, the chart fetches it, and the copy reads it at the saved choice', () => {
+    const def = defOf(OVER, [COPY])
+    expect(def.compute.symbols).toEqual(['SPY'])
+    expect(symTickersOf(def)).toEqual(['SPY'])
+    const cols = shipped.computeFor(def, BARS, {}, ctxWith(store()))
+    expect(columnErrors(cols)).toEqual({})
+    for (const i of [0, 11, 39]) expect(cols.got[i]).toBeCloseTo(BARS[i].c / SPY[i].c, 9)
+  })
+
+  it('CONTROL: another saved choice is another read and another number', () => {
+    const q = { ...COPY, tree_hash: 'js1:bench-q', source: benchText('QQQ'), settings: { bench: 'QQQ' }, reads: { symbols: ['QQQ'] } }
+    const cols = shipped.computeFor(defOf(OVER, [q]), BARS, {}, ctxWith(store()))
+    expect(cols.got[11]).toBeCloseTo(BARS[11].c / QQQ[11].c, 9)
+    // a copy whose reads list ANOTHER symbol than its setting names is refused by the indicator's name, never read empty
+    const wrong = scriptSupplyFor(defOf(OVER, [{ ...COPY, tree_hash: 'js1:bench-w', reads: { symbols: ['QQQ'] } }]), BARS, {}, ctxWith(store()), shipped.computeFor)
+    expect(wrong.data).toBeUndefined()
+    expect(wrong.refused.message).toMatch(/^This indicator uses Against a benchmark: the script declares SPY, which this indicator was not saved with/)
   })
 })
