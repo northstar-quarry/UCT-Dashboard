@@ -14,6 +14,7 @@ import { createBarStore } from '../../data/barStore/index'
 import { createPrefetch } from '../../data/barStore/prefetch'
 import { keyOf, STATUS } from '../../data/barStore/types'
 import { fakeCandle, fakePrices } from '../../data/barStore/testing/fakeFeeds'
+import { DATE_COVER_MAX } from '../../utils/barsBackfill'
 vi.hoisted(() => { vi.stubGlobal('localStorage', { getItem: (k) => (k === 'uct.deviceWM' ? '0' : null), setItem() {}, removeItem() {} }) })
 vi.unstubAllGlobals()
 
@@ -31,19 +32,19 @@ const N = 400
 const GOOD = 57, ANSWER = 77                                     // the close of the third newest bar: device copy, server answer
 const et = (d, hh, mm = 0) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10), hh + 5, mm)   // EST
 const dayUnix = (d) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 1000
-const rows = (last, c) => Array.from({ length: N }, (_, i) => ({ t: dayUnix(last) - (N - 1 - i) * DAY, o: 50, h: 60, l: 40, c: i === N - 3 ? c : 50, v: 100 }))
+const rows = (last, c, n = N) => Array.from({ length: n }, (_, i) => ({ t: dayUnix(last) - (n - 1 - i) * DAY, o: 50, h: 60, l: 40, c: i === n - 3 ? c : 50, v: 100 }))
 const wait = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 const TUE = '2026-12-08', WED = '2026-12-09', THU = '2026-12-10'
 
 /** The device's D copy of a pack as of Wednesday: it ends on Tuesday; `dayOk` its word (source.js `_hit`). */
-function world({ dayOk = null, answerClose = ANSWER } = {}) {
+function world({ dayOk = null, answerClose = ANSWER, n = N } = {}) {
   const through = dayUnix(WED) + DAY
   const pending = []
   const request = vi.fn((url) => new Promise((resolve, reject) => pending.push({ url, resolve, reject })))
   const hit = (tf) => {
     if (tf !== 'D') return null
-    const r = rows(TUE, GOOD)
-    return { n: N, rows: r, through, savedAt: through * 1000, lastT: r[N - 1].t, dayOk }
+    const r = rows(TUE, GOOD, n)
+    return { n, rows: r, through, savedAt: through * 1000, lastT: r[n - 1].t, dayOk }
   }
   const dev = { packsHere: () => true, peek: vi.fn(() => null), read: vi.fn((s, tf) => new Promise((r) => setTimeout(() => r(hit(tf)), 5))) }
   const store = createBarStore({
@@ -137,6 +138,7 @@ describe('a daily copy that ends before the last session', () => {
 
   it('P4 typed: a named copy is enough, one with no word is asked for', async () => {
     vi.setSystemTime(et(THU, 7))
+    const whole = DATE_COVER_MAX.D + 100                         // (a shorter copy's older history is asked for either way)
     const typed = async (w) => {
       let got = 'waiting'
       w.pf.warmTypedSymbol(SYM, 'D')?.then((r) => { got = r })
@@ -144,7 +146,7 @@ describe('a daily copy that ends before the last session', () => {
       expect(w.store.peek(w.key)?.deviceRows, 'NON-VACUITY: the device copy is held').toBe(true)
       return [got, w.request.mock.calls.length > 0]
     }
-    expect(await typed(world({ dayOk: WED }))).toEqual(['cache', false])
-    expect((await typed(world()))[0]).not.toBe('cache')
+    expect(await typed(world({ dayOk: WED, n: whole }))).toEqual(['cache', false])
+    expect(await typed(world({ n: whole }))).toEqual(['waiting', true])
   })
 })
