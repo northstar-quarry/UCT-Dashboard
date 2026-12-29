@@ -745,7 +745,7 @@ def plan(asof: date, symbols: Iterable[str],
 # --------------------------------------------------------------------------------------------
 # THE EXTENDED PACKS' SYMBOLS FIRST (2026-12-12)
 # --------------------------------------------------------------------------------------------
-# The extended 1m pack holds a symbol only when its 1m holds every trade of the proven 5m (`ffseed_eth.minutes_whole`),
+# The extended 1m pack holds a symbol only when its newest minutes hold every trade of the proven 5m (`ffseed_eth`, THE 1m),
 # the post-market included, and it is refused under 1,000 symbols. It was refused both nights it was built: 378 symbols
 # (as-of 12-10, before this pass read the post-market at all) and 822 of 1,482 (as-of 12-11, build 20261212T0400Z).
 # On 12-11 the build's own post-market pass ran 20:43-21:00 ET (FFSEED_1M_BUILD_BY_MIN) and read 2,252 of 12,443 symbols

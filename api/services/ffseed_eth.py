@@ -16,8 +16,8 @@ the same function, the same grid, the same rule for a first hour read in part). 
 
 ONLY ON PROOF, as the main packs: 5 / 15 / 30 by the post-close pass's ledger (`ffseed_intraday.known_complete`: the whole
 day, asked after its extended session ended), 60 by its 15m's. The 1m pass may run before the post-market ends, so a 1m is
-held to the proven 5m instead (`minutes_whole`: every 5m bucket it spans, by volume). Anything else is left out: a device
-that does not hold a symbol waits for the server, as it did.
+held to the proven 5m instead, as far back as every 5m bucket is whole by volume (THE 1m, AS FAR BACK AS IT IS PROVEN,
+below). Anything else is left out: a device that does not hold a symbol waits for the server, as it did.
 
 ⛔ NO ROW OLDER THAN THE JUNK FLOOR (2026-12-26, `FFSEED_ETH_FLOOR`): e and y packs alike; see THE JUNK FLOOR below.
 
@@ -215,8 +215,9 @@ def _last_rows(served: List[dict], n: int, asof_ymd: int, tf: str,
 # and the y60 pack did not, each a network paint. The main build's two proofs, unchanged (`ffseed_intraday.quiet_day`:
 # the 15m proven complete for the session and the stored 15m, both sessions, ends on an earlier day, with no daily of the
 # as-of day; `thin_day`: proven complete and the stored daily under the thin-day limit), now hold here too, for 5 / 15 /
-# 30 / 60 (the 1m never: as the main build's). A device holds such a copy complete through the as-of day, as the server
-# answers it. The default proofs go with the default gate only (a caller's own `complete` names its own, or none).
+# 30 / 60, and since 2026-12-29 for the 1m (THE 1m, below). A device holds such a copy complete through the as-of day, as
+# the server answers it. The default proofs go with the default gate only (a caller's own `complete` names its own, or
+# none).
 
 def _ended(sym: str, asof_ymd: int, quiet: Optional[Callable[[str], Optional[date]]],
            thin: Optional[Callable[[str], bool]]) -> Callable[[int], bool]:
@@ -260,14 +261,55 @@ def minutes_whole(ones: List[dict], fives: List[dict]) -> bool:
                for b in fives if int(b["t"]) >= start)
 
 
+# ── THE 1m, AS FAR BACK AS IT IS PROVEN (2026-12-29) ──────────────────────────────────────────────────────────────────
+# A 1m was packed only when it reached the as-of session itself and every 5m bucket of its ~1,000 rows was whole. Counted
+# on the whole build of 2026-12-25 (both lists): 13,310 symbols with an extended 5m, 10,443 with an extended 1m. Of the
+# 2,867 between them 2,395 had not traded on the as-of session (their 5m was packed by QUIET, their 1m "never"), and 472
+# held a single 5m bucket the 1m was short of, anywhere in up to twelve sessions; it cost them the whole copy.
+#   * NO TRADE THAT SESSION: `ended` (QUIET's own two proofs) now speaks for the 1m too. It needs nothing of its own: the
+#     proven 5m ends where the symbol's trades end, and the 1m must hold that last bucket whole and nothing after it. (The
+#     main build's 1m has a proof of its own for this, `ffseed_onemin.known_quiet`: there no proven 5m stands beside it.)
+#   * A SHORT BUCKET CUTS THE COPY THERE: the minutes after the newest short bucket are kept, each of their buckets whole.
+#     Such a copy is never "every stored row" (no `series_from`), so a device joins what is older to it as to any other
+#     copy, and only where the older rows hold the copy's first bar (network.js `_joinLakeWindow`): never across the cut.
+#     The newest bucket short, or a minute after it (a trade the proven 5m does not hold): no copy, as before.
+# The build's counts say how many of each: `1m_quiet`, `1m_cut`, and `1m_short` (stored minutes, a proven 5m, no copy).
+# Off: FFSEED_ETH_1M_PARTS=0 on the worker (whole and of the as-of session, or none; read per symbol, in each child too).
+
+def one_min_parts() -> bool:
+    return os.environ.get("FFSEED_ETH_1M_PARTS", "1").strip() != "0"
+
+
+def minutes_proven(ones: List[dict], fives: List[dict]) -> List[dict]:
+    """The newest of these 1m rows that hold every trade the proven 5m rows hold: all of them where `minutes_whole` says
+    so, else those after the newest 5m bucket they are short of (and none older than the 5m rows reach). [] when that
+    bucket is the newest one, or when a minute lies past it."""
+    if not ones or not fives or int(ones[-1]["t"]) >= int(fives[-1]["t"]) + 300:
+        return []
+    from api.services.ffseed_onemin import BUCKET_VOL_SHARE
+    start = max(int(ones[0]["t"]), int(fives[0]["t"]))
+    vol: Dict[int, float] = {}
+    for b in ones:
+        k = int(b["t"]) // 300 * 300
+        vol[k] = vol.get(k, 0.0) + float(b.get("v") or 0)
+    for b in reversed(fives):
+        k = int(b["t"])
+        if k < start:
+            break
+        if vol.get(k, 0.0) < BUCKET_VOL_SHARE * float(b.get("v") or 0) - TRUNCATED_SHARES:
+            start = k + 300
+            break
+    return [b for b in ones if int(b["t"]) >= start]
+
+
 def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[str, str], bool],
                 quiet: Optional[Callable[[str], Optional[date]]] = None, thin: Optional[Callable[[str], bool]] = None,
-                floor_ymd: Optional[int] = None, floored: Optional[set] = None
+                floor_ymd: Optional[int] = None, floored: Optional[set] = None, said: Optional[set] = None
                 ) -> Dict[str, Tuple[List[dict], bool]]:
     """{timeframe: (rows, are they every stored row?)} of the timeframes proven complete for the as-of session.
     `quiet` / `thin`: the main build's proofs that the symbol did not trade that session (QUIET, above). `floor_ymd`
     (THE JUNK FLOOR): no row of an earlier session; a timeframe it cut is never "every stored row" (and is added to
-    `floored`)."""
+    `floored`). `said` (a set, when given) gets what the counts say of the 1m (THE 1m, above)."""
     out: Dict[str, Tuple[List[dict], bool]] = {}
     ended = _ended(sym, asof_ymd, quiet, thin) if quiet is not None or thin is not None else None
 
@@ -302,13 +344,19 @@ def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[st
             # kept row opens a session (a thin name's first quarter may be 04:15) and nothing of that hour is older.
             take("60", eth_hours(served, raw >= want and not cut), raw < want, cut)
     if "5" in out:
+        parts = one_min_parts()
         served, raw, cut = read_day("1", n)
-        rows = _last_rows(served, n, asof_ymd, "1")
+        rows = _last_rows(served, n, asof_ymd, "1", ended if parts else None)
         rows = ffseed_known_wrong.checked(sym, "1", rows) if rows else rows
-        if rows and minutes_whole(rows, out["5"][0]):
-            out["1"] = (rows, raw < n and not cut)
-            if cut and len(rows) < n and floored is not None:
+        kept = rows if rows and minutes_whole(rows, out["5"][0]) else (
+            minutes_proven(rows, out["5"][0]) if rows and parts else [])
+        if kept:
+            out["1"] = (kept, raw < n and not cut and len(kept) == len(rows))
+            if cut and len(kept) < n and floored is not None:
                 floored.add("1")
+        if served and said is not None:
+            said |= {w for w, yes in (("1m_short", not kept), ("1m_cut", 0 < len(kept) < len(rows or ())),
+                                      ("1m_quiet", kept and ffseed.session_ymd_of(kept[-1], "1") < asof_ymd)) if yes}
     return out
 
 
@@ -341,15 +389,17 @@ def read_part(asof: date, symbols: Iterable[str], n: int, limit: float, *, read=
     t0, asof_ymd = clock(), int(asof.strftime("%Y%m%d"))
     floor_ymd = _ymd(junk_floor() if junk_floor_at is _ENV else junk_floor_at)
     pbs = {tf: fmt.PackBuilder(tf, asof=asof.isoformat(), build="", depth=n) for tf in ETH_TFS}
-    out: dict = {"tfs": {tf: {} for tf in ETH_TFS}, "count": {"not_reached": 0, "error": 0, "inexact": 0, "floored": 0}}
+    out: dict = {"tfs": {tf: {} for tf in ETH_TFS}, "count": {"not_reached": 0, "error": 0, "inexact": 0, "floored": 0,
+                                                              "1m_quiet": 0, "1m_cut": 0, "1m_short": 0}}
     for sym in symbols:
         if clock() - t0 > limit:
             out["count"]["not_reached"] += 1
             continue
         cut: set = set()
+        said: set = set()
         try:
             got = symbol_rows(sym, asof_ymd, n, read=read, complete=complete, quiet=quiet, thin=thin,
-                              floor_ymd=floor_ymd, floored=cut)
+                              floor_ymd=floor_ymd, floored=cut, said=said)
         except Exception:  # noqa: BLE001 - one bad series never sinks the build
             log.exception("[ffseed-eth] read failed %s", sym)
             out["count"]["error"] += 1
@@ -363,6 +413,8 @@ def read_part(asof: date, symbols: Iterable[str], n: int, limit: float, *, read=
             first = series_start(sym, tf, n, series_from) if every and len(rows) < n else None
             out["tfs"][tf][sym] = (*pbs[tf]._items[sym], None if first is None else int(first))
             out["count"]["floored"] += tf in cut
+        for word in said:
+            out["count"][word] += 1
     return out
 
 
