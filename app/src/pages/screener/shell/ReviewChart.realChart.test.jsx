@@ -5,14 +5,16 @@
  *   A1 the next chart is drawn before its key: Down flips to it in the key's own task, whole, one paint; again; and Up, once the walk has turned
  *   A2 nothing is named before this chart is up, and what is read ahead of the member is the next ticker's days alone
  *   A3 its switch off, a metered line, a touch screen: one chart, nothing read ahead
- * Mutation proof: useNameNextRows out of it -> A1 red; `on: layers.settled` -> `on: true` -> A2 red; the switch, the line, the device not asked -> A3 red.
+ *   A4 every indicator hidden (Alt+Shift+I) on one ticker is hidden on the next and on the one after
+ * Mutation proof: useNameNextRows out of it -> A1 red; `on: layers.settled` -> `on: true` -> A2 red; the switch, the line, the device not asked -> A3 red; the
+ * layers without the widget's choices (chart/useSoloLayers.jsx) -> A4 red.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { pinWallClock } from '../../../testing/pinnedWallClock'
-import { pricesIn } from '../../../testing/chartLibrary'
+import { hiddenIn, pricesIn } from '../../../testing/chartLibrary'
 import { loadWithBarStore } from '../../../testing/barStoreModes'
 
 const lib = vi.hoisted(() => ({ charts: [] }))
@@ -87,6 +89,8 @@ const step = async (key, t) => {
   return { ...frame, after: pricesOf(layer('front')), again: shown ? new Set(shown.drawn.slice(drew - 1)).size : null }
 }
 const FLIP = t => ({ front: true, prices: [PRICE[t]], flips: 1, after: [PRICE[t]], again: 1 })
+const hideOrShowAll = async () => { fireEvent.keyDown(document.body, { key: 'I', code: 'KeyI', altKey: true, shiftKey: true }); await wait(400) }
+const hidden = () => hiddenIn(lib, layer('front'))
 
 describe('Review charts', () => {
   test('A1 the next chart is there before its key', async () => {
@@ -98,6 +102,19 @@ describe('Review charts', () => {
     fireEvent.keyDown(window, { key: 'ArrowUp' }) // (the walk turns: this one may be an ordinary switch)
     await waitFor(() => expect(pricesOf(layer('front'))).toEqual([PRICE.AMD]), { timeout: 5000 })
     expect(await step('ArrowUp', 'NVDA'), why()).toEqual(FLIP('NVDA'))
+  }, 300_000)
+
+  test('A4 every indicator hidden stays hidden on the next two tickers', async () => {
+    open()
+    await waitFor(() => expect(pricesOf(layer('front'))).toEqual([PRICE.NVDA]), { timeout: 20000 })
+    await wait(500)
+    expect(hidden()).toBe(0)
+    await hideOrShowAll()
+    expect(hidden(), 'NON-VACUITY: the key hides them').toBeGreaterThan(0)
+    expect(await step('ArrowDown', 'AMD'), why()).toEqual(FLIP('AMD'))
+    expect(hidden(), 'AMD').toBeGreaterThan(0)
+    expect(await step('ArrowDown', 'ARM'), why()).toEqual(FLIP('ARM'))
+    expect(hidden(), 'ARM').toBeGreaterThan(0)
   }, 300_000)
 
   test('A2 nothing before this chart is up, then the next one alone', async () => {

@@ -6,10 +6,10 @@
 export function chartLibrary(real, lib) {
   const seriesOf = (chart, type) => {
     const s = {
-      kind: type === real.CandlestickSeries ? 'candle' : 'other', points: [],
+      kind: type === real.CandlestickSeries ? 'candle' : 'other', points: [], visible: true,
       setData: d => { chart.sets += 1; s.points = Array.isArray(d) ? d.map(p => ({ ...p })) : []; if (s.kind === 'candle') chart.drawn.push(closes(s)) },
       update: p => { chart.sets += 1; const last = s.points.at(-1); if (last && String(last.time) === String(p.time)) s.points[s.points.length - 1] = { ...p }; else s.points.push({ ...p }); if (s.kind === 'candle') chart.drawn.push(closes(s)) },
-      data: () => s.points, applyOptions: () => {}, options: () => ({}), priceScale: () => ({ applyOptions: () => {}, options: () => ({ autoScale: true }), width: () => 60 }),
+      data: () => s.points, applyOptions: o => { if (typeof o?.visible === 'boolean') s.visible = o.visible }, options: () => ({}), priceScale: () => ({ applyOptions: () => {}, options: () => ({ autoScale: true }), width: () => 60 }),
       createPriceLine: o => { chart.lines += 1; return { applyOptions: () => {}, options: () => o } }, removePriceLine: () => {}, setMarkers: () => {}, attachPrimitive: () => {}, detachPrimitive: () => {},
       priceToCoordinate: () => 0, coordinateToPrice: () => 0, getPane: () => ({ paneIndex: () => 0, getSeries: () => [] }), priceFormatter: () => ({ format: x => String(x) }),
       dataByIndex: () => null, barsInLogicalRange: () => null, subscribeDataChanged: () => {}, unsubscribeDataChanged: () => {},
@@ -40,3 +40,6 @@ export function chartLibrary(real, lib) {
 
 /** The candles' prices in the chart drawn inside `el` (each once), as they stand now. */
 export const pricesIn = (lib, el) => [...new Set((lib.charts.filter(c => el?.contains(c.box)).at(-1)?.series.filter(s => s.kind === 'candle').at(-1)?.points || []).map(p => p.close).filter(Number.isFinite))]
+
+/** How many of the chart's other series (volume, averages) are switched off: 0, until the member hides every indicator (Alt+Shift+I). */
+export const hiddenIn = (lib, el) => (lib.charts.filter(c => el?.contains(c.box)).at(-1)?.series || []).filter(s => s.kind === 'other' && !s.visible).length
