@@ -27,7 +27,9 @@
 //   E14 the panes of one task share ONE slice: a pane whose turn comes after it is spent has not started
 //   E15 (the clipped header at a swap's first frame) a row that changed after its early fit with no commit of the pane
 //       (`rowMoved`: a leaf that renders by itself) is fitted again by the show, before the paint; an unchanged row
-//       costs the show nothing
+//       costs the show nothing. IN THE REAL ORDER (the review of 3630752fe8): the leaf's hooks are muted while hidden
+//       and its change commits AT the show, after the show's listeners have run, so the row is asked in the show's
+//       microtask; asked in the listener, it is still the row the early fit read
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useState } from 'react'
@@ -334,11 +336,15 @@ describe('useRowLadder: a row-aimed hidden pane fits in the task that owed it', 
     await endOfTask()
     expect(h.result.current, 'NON-VACUITY: fitted early').toBe(4)
     expect(owedFitsPending()).toBe(0)
-    // a leaf of the row renders by itself (a quote that lands late): the row is wider now, and the pane has not committed
-    need = 6
-    moved = true
+    // a leaf of the row renders by itself (a quote that landed while the layer was hidden: its hooks were muted). It
+    // commits AT the show, AFTER the show's listeners have run: the row is wider from then, and the pane has not committed
     reads = 0
-    await act(async () => { show(); for (let i = 0; i < 5; i++) await Promise.resolve() })
+    await act(async () => {
+      show()
+      need = 6
+      moved = true
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+    })
     expect(h.result.current, 'the header was shown as its early fit left it: clipped at the first frame').toBe(6)
     expect(reads, 'the show own read and steps: levels 4, 5 clip, 6 fits').toBe(3)
     expect([owedFitStats().earlyRefit, owedFitStats().onShow]).toEqual([1, 1])

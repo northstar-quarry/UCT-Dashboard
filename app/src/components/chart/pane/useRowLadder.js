@@ -538,22 +538,37 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   useEffect(() => {
     if (typeof subscribeVisibility !== 'function') return undefined
     const runIfOwed = () => { if (owedRef.current && !isHidden()) runOwed() }
-    const off = subscribeVisibility(() => {
-      if (isHidden()) return
-      // ⛔ (2026-12-29, the referee's reading of part 3 alone: a swapped chart's header clipped at its first frame, KE, and
-      // whole 2.1 s later) A FIT TAKEN EARLY IS CHECKED AGAINST THE ROW AT THE SHOW. A fit is owed by a COMMIT of the pane.
-      // The row also holds leaves that render by themselves and never commit the pane (the day gain and its extended-hours
-      // box: a quote that lands late; the market clock): their change after the early fit owed nothing, and the show,
-      // which used to read the row as it stood at the show, read nothing. Now the show asks whether the row is still the
-      // row the last read was taken on (`rowMoved`: its markup's signature, no layout); if not, the fit is owed again
-      // and the show takes it as it takes any owed fit, before the paint. An unchanged row costs the show no layout.
-      if (!owedRef.current && earlyFitRef.current && live.current.on) {
+    // ⛔ (2026-12-29, the referee's reading of part 3 alone: a swapped chart's header clipped at its first frame, KE, and
+    // whole 2.1 s later) A FIT TAKEN EARLY IS CHECKED AGAINST THE ROW AT THE SHOW. A fit is owed by a COMMIT of the pane.
+    // The row also holds leaves that render by themselves and never commit the pane (the day gain and its extended-hours
+    // box, the market clock). Their change owes nothing; before the early fit the show read the row as it stood at the
+    // show, and with it the show read nothing. So the show of a pane fitted early asks whether the row is still the row
+    // the last read was taken on (`rowMoved`: its markup's signature, no layout); if not, the fit is owed again and taken
+    // as a show takes any owed fit, before the paint. An unchanged row costs the show no layout.
+    // ⛔ (the review of 3630752fe8) ASKED IN THE SHOW'S MICROTASK, NEVER IN THE LISTENER BELOW. Those leaves' price hooks
+    // are MUTED while their layer is hidden (boardVisibility forwardWhileShown): the quote that landed meanwhile is
+    // handed to React by the show's own listeners, and commits after them, when the press's batch ends (or, outside a
+    // React event, in React's own microtask). In the listener the row is still the row the early fit read. Two
+    // microtasks deep: the second runs after every microtask the show's own work queued.
+    const checkEarly = () => {
+      if (goneRef.current || owedRunRef.current || !live.current.on || isHidden()) return
+      if (!owedRef.current) {
         let moved = false
         try { moved = live.current.rowMoved?.() === true } catch { moved = false }
-        if (moved) { owedRef.current = true; _owedStats.earlyRefit += 1 }
+        if (!moved) return
+        owedRef.current = true
+        _owedStats.earlyRefit += 1
       }
+      runOwed()
+    }
+    const off = subscribeVisibility(() => {
+      if (isHidden()) return
+      const early = earlyFitRef.current
       earlyFitRef.current = false
-      if (!owedRef.current) return
+      if (!owedRef.current) {
+        if (early && live.current.on && typeof live.current.rowMoved === 'function') queueMicrotask(() => queueMicrotask(checkEarly))
+        return
+      }
       let aimed = false
       try { aimed = live.current.aimedNow?.() === true } catch { aimed = false }
       if (!aimed || typeof requestAnimationFrame !== 'function') { queueMicrotask(runIfOwed); return }
