@@ -15,6 +15,7 @@ function (``alert_user_series._script_data_fns``), handed to the run under ``use
   S8 the list the Code tab shows
   S9 a saved PROGRAM is used the same way: its text, the settings it was saved with and one number output
   S10 a used program may read other symbols, timeframes and UCT data: its copy carries them, its user lists them
+  S11 a used program may itself use saved indicators: its copy carries the copies it was saved with, three layers deep
 """
 from __future__ import annotations
 
@@ -450,11 +451,10 @@ def test_a_program_with_a_read_setting_or_no_number_or_no_text_is_refused_by_wha
     assert str(exc.value).startswith(said)
 
 
-def test_a_program_that_uses_saved_indicators_itself_is_not_copied():
+def test_a_program_that_uses_saved_indicators_itself_is_copied_with_them():
     row = {"def_id": BASE, "version": 1, "definition": base_program(compute={"uses": [good_use()]})}
-    with pytest.raises(du.UseRefused) as exc:
-        du.copy_for_script(row, None)
-    assert str(exc.value) == ("Scaled close itself uses saved indicators (Slow average); use those in this program directly")
+    use = du.copy_for_script(row, None)
+    assert use["uses"] == [good_use()]                                         # (S11 has the rest)
 
 
 def test_a_pasted_pine_script_is_not_copied():
@@ -677,3 +677,147 @@ def test_the_update_lists_what_the_new_copy_reads_in_the_programs_own_lists(stor
     assert after["symbols"] == ["AAPL", "qqq", "SPY"]                           # added once, the member's own kept as written
     assert after["timeframes"] == ["W"] and after["data"] == ["CBOE:VVIX"]
     sd.validate(ud.get(USER, PROG)["definition"])                              # and the store's check agrees
+
+
+# ─── S11 a used PROGRAM may itself use saved indicators: its copy carries the copies it was saved with ────────────
+
+MID = "u_5100aa0000c0"
+TOP = ("indicator({ name: 'Top', uses: { mid: 'Above my average' }, outputs: { got: {} }, "
+       "compute(bar) { return { got: bar.use('mid') } } })")
+
+
+def mid_use(nested=None, **over):
+    """The copy of 'Above my average' (``SOURCE``: gap = close - its own copy of Slow average), copies included."""
+    use = {"alias": "mid", "def_id": MID, "version": 1, "output": "gap", "name": "Above my average",
+           "source": SOURCE, "settings": {}, "uses": [good_use()] if nested is None else nested, **over}
+    if "tree_hash" not in use:
+        use["tree_hash"] = du.program_copy_hash(use["source"], use["output"], use["settings"], use.get("reads"), use.get("uses"))
+    return use
+
+
+def top(uses):
+    doc = program(uses, source=TOP)
+    doc["plots"] = [{"key": "got", "style": "line"}]
+    return doc
+
+
+def test_the_copy_of_a_program_carries_the_copies_it_was_saved_with():
+    row = {"def_id": MID, "version": 4, "definition": program([good_use()], def_id=MID)}
+    use = du.copy_for_script(row, None)
+    assert use["uses"] == [good_use()] and use["source"] == SOURCE and use["output"] == "gap" and use["version"] == 4
+    assert use["tree_hash"] == du.program_copy_hash(SOURCE, "gap", {}, None, [good_use()])
+    # the copies are part of what it computes: another tree inside is another copy, and so is none
+    five = good_use(tree=copy.deepcopy(SMA5), tree_hash=ud.ast_hash(SMA5))
+    assert du.program_copy_hash(SOURCE, "gap", {}, None, [five]) != use["tree_hash"]
+    assert du.program_copy_hash(SOURCE, "gap", {}, None, None) != use["tree_hash"]
+    assert du.program_copy_hash(SOURCE, "gap", {}, None, [good_use(alias="other")]) != use["tree_hash"]
+    assert du.program_copy_hash(SOURCE, "gap", {}) == du.program_copy_hash(SOURCE, "gap", {}, None, [])
+    # the copy is its own: changing it does not reach the saved document
+    use["uses"][0]["tree"]["name"] = "ema"
+    assert row["definition"]["compute"]["uses"][0]["tree"]["name"] == "sma"
+    # CONTROL: a program that uses none carries no list
+    assert "uses" not in du.copy_for_script({"def_id": BASE, "version": 1, "definition": base_program()}, None)
+
+
+def test_saved_indicators_are_used_three_layers_deep_and_the_fourth_is_said():
+    assert du.copies_depth(None) == 0 and du.copies_depth([]) == 0 and du.copies_depth([good_use()]) == 1
+    one = du.copy_for_script({"def_id": MID, "version": 1, "definition": program([good_use()], def_id=MID)}, None)
+    two = du.copy_for_script({"def_id": MID, "version": 2, "definition": program([{**one, "alias": "avg"}], def_id=MID)}, None)
+    assert du.copies_depth([one]) == 2 and du.copies_depth([two]) == 3
+    du.check_script_uses(top([{**two, "alias": "mid"}]))                       # three layers: taken
+    with pytest.raises(du.UseRefused) as exc:
+        du.copy_for_script({"def_id": MID, "version": 3, "definition": program([{**two, "alias": "avg"}], def_id=MID)}, None)
+    assert str(exc.value) == ("Above my average already uses saved indicators 3 layers deep (Above my average), and a "
+                              "program reads saved indicators at most 3 layers deep; use Above my average in this "
+                              "program directly")
+    # and a list that is not copies is never taken as "uses none"
+    for held in ("x", [{"alias": "a"}], [good_use(), 7]):
+        with pytest.raises(du.UseRefused) as exc:
+            du.copy_for_script({"def_id": BASE, "version": 1, "definition": base_program(compute={"uses": held})}, None)
+        assert str(exc.value) == "Scaled close holds a list of used indicators a copy cannot take; save Scaled close again"
+
+
+def test_the_stores_check_reaches_the_copies_inside_a_copy():
+    du.check_script_uses(top([mid_use()]))
+    sd.validate(top([mid_use()]))
+    reading = reading_use(alias="r")
+    du.check_script_uses(listing([mid_use([good_use(), reading], reads=copy.deepcopy(READS))], **READS))
+    deep = mid_use([{**mid_use([{**mid_use([{**mid_use(), "alias": "avg"}]), "alias": "avg"}]), "alias": "avg"}])
+    for bad, said in (
+        # a forged tree inside: the inner pin no longer names it
+        (mid_use([good_use(tree=copy.deepcopy(SMA5))]), "'mid > avg''s tree is not the one its pin names"),
+        # an inner copy swapped whole (its own hash right): the OUTER pin no longer names what it computes
+        (mid_use(tree_hash=du.program_copy_hash(SOURCE, "gap", {}, None,
+                                                [good_use(tree=copy.deepcopy(SMA5), tree_hash=ud.ast_hash(SMA5))])),
+         "'mid''s program is not the one its pin names"),
+        (mid_use(tree_hash=du.program_copy_hash(SOURCE, "gap", {})), "'mid''s program is not the one its pin names"),
+        (mid_use([], tree_hash="js1:x"), "mid > a list of at most 8 saved indicators"),
+        (mid_use("x", tree_hash="js1:x"), "mid > a list of at most 8 saved indicators"),
+        (mid_use([good_use(), good_use()], tree_hash="js1:x"), "mid > each entry has its own name"),
+        (mid_use([7], tree_hash="js1:x"), "mid > each entry is one pinned saved indicator"),
+        (deep, "saved indicators are used at most 3 layers deep"),
+        ({**good_use(alias="mid"), "uses": [good_use()]}, "'mid' carries a list of used indicators a formula's copy cannot hold"),
+        # a copy inside reads what the copy holding it does not list: nothing would be fetched for it
+        (mid_use([good_use(), reading], tree_hash="js1:x"), "'mid > r' reads SPY, QQQ, W, CBOE:VVIX, which"),
+        (mid_use([good_use(), reading], reads={"symbols": ["SPY"], "timeframes": ["W"], "data": ["CBOE:VVIX"]}, tree_hash="js1:x"),
+         "'mid > r' reads QQQ, which"),
+    ):
+        with pytest.raises(ValueError) as exc:
+            du.check_script_uses(listing([bad], **READS))
+        assert said.replace("''", "'") in str(exc.value).replace('"', "'").replace("''", "'"), str(exc.value)
+
+
+def test_a_server_run_computes_the_layers_from_the_inside_out():
+    pytest.importorskip("quickjs")
+    doc = top([mid_use()])
+    got = aus.call_series(aus._make_script_value_fn(PROG, "got", doc).column, BARS, {}, tf="D", sym="AAPL")
+    assert got[0] is None or got[0] != got[0]                                  # no average yet: no value
+    for i in (2, 9, 29):
+        assert got[i] == pytest.approx(BARS[i]["c"] - sma3_at(i))
+    # the copy INSIDE is what the middle one computes from: another tree there is another number here
+    five = top([mid_use([good_use(tree=copy.deepcopy(SMA5), tree_hash=ud.ast_hash(SMA5))])])
+    got5 = aus.call_series(aus._make_script_value_fn(PROG, "got", five).column, BARS, {}, tf="D", sym="AAPL")
+    assert got5[9] == pytest.approx(BARS[9]["c"] - sum(BARS[i]["c"] for i in range(5, 10)) / 5)
+    # three layers: a program over the top one
+    over = ("indicator({ name: 'Over top', uses: { t: 'Top' }, outputs: { got: {} }, "
+            "compute(bar) { const v = bar.use('t'); return { got: v === null ? null : v * 2 } } })")
+    t = {"alias": "t", "def_id": PROG, "version": 1, "output": "got", "name": "Top", "source": TOP, "settings": {},
+         "uses": [mid_use()]}
+    t["tree_hash"] = du.program_copy_hash(TOP, "got", {}, None, t["uses"])
+    three = program([t], source=over)
+    three["plots"] = [{"key": "got", "style": "line"}]
+    du.check_script_uses(three)
+    got3 = aus.call_series(aus._make_script_value_fn("u_5100aa0000d0", "got", three).column, BARS, {}, tf="D", sym="AAPL")
+    assert got3[9] == pytest.approx((BARS[9]["c"] - sma3_at(9)) * 2)
+    # a copy inside that the formula lane refuses refuses the whole, naming each layer
+    spy = {"type": "sym", "value": "NOT A TICKER", "args": [CLOSE]}
+    bad = top([mid_use([good_use(tree=spy, tree_hash=ud.ast_hash(spy))])])
+    with pytest.raises(aus.AdmissionRefused) as exc:
+        aus._make_script_value_fn(PROG, "got", bad)
+    assert str(exc.value).startswith(f"{PROG!r} uses Above my average: '{PROG}[use:mid]' uses Slow average: ")
+
+
+def test_a_pin_of_a_layered_program_is_told_and_updated_with_its_copies(store):
+    (slow,) = pins([{"alias": "avg", "name": "Slow average"}])["uses"]
+    ud.save(USER, MID, program([slow], def_id=MID))
+    (use,) = pins([{"alias": "mid", "name": "Above my average"}])["uses"]
+    assert use["uses"] == [slow] and use["output"] == "gap"
+    ud.save(USER, PROG, {**top([use]), "meta": {"name": "Top"}})
+    row = ud.get(USER, PROG)
+    (st,) = du.status_for(USER, row)
+    assert st["state"] == du.STATE_CURRENT
+    # what the member is told of a pin never carries a copy (text, tree or the copies inside)
+    (told,) = du.uses_of(row["definition"])
+    assert set(told) == {"alias", "def_id", "version", "output", "name", "tree_hash"}
+    # the SOURCE OF THE INNER COPY changes: the middle program still computes its own pinned copy, so the top is current
+    ud.save(USER, SLOW, formula(SLOW, "Slow average", SMA5), expected_version=1)
+    (st,) = du.status_for(USER, ud.get(USER, PROG))
+    assert st["state"] == du.STATE_CURRENT
+    # the middle program takes the new one: now the top's copy is behind, and its update carries the new inner copy
+    du.update(USER, MID)
+    (st,) = du.status_for(USER, ud.get(USER, PROG))
+    assert st["state"] == du.STATE_CHANGED and st["offer_update"] is True
+    (now,) = du.update(USER, PROG)["definition"]["compute"]["uses"]
+    assert now["uses"][0]["tree"] == SMA5 and now["uses"][0]["version"] == 2 and now["version"] == 2
+    (st,) = du.status_for(USER, ud.get(USER, PROG))
+    assert st["state"] == du.STATE_CURRENT
