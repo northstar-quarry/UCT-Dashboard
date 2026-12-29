@@ -566,6 +566,10 @@ def _apply_overlay(lists):
     ov = _read_overlay()
     liquid = [str(t).upper() for t in (ov.get("liquid_ranking") or []) if t]
     delisted = {str(t).upper() for t in (ov.get("delisted") or []) if t}
+    if not ov.get("class_shares_looked_up"):
+        # Written before 2026-12-29: that refresh looked for BRK-B in a feed that writes BRK.B, and called every class
+        # share delisted. What such a file says about one is not taken.
+        delisted = {t for t in delisted if "-" not in t}
     # {lowercased list name: [tickers]} — fresh index membership from watchlist_prebuilt_refresh.
     index_ov = ov.get("index_constituents") if isinstance(ov.get("index_constituents"), dict) else {}
     for l in lists:

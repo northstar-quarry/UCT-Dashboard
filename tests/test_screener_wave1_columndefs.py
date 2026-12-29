@@ -42,6 +42,8 @@ def test_every_filterable_and_viewed_column_has_a_def():
 _PROVENANCE_ONLY = {
     "live_base_close_1w": "a live-tier base: the session-shifted level live_tier restates a member column from; the member reads that column, never this",
     "live_base_close_1m": "a live-tier base: the session-shifted level live_tier restates a member column from; the member reads that column, never this",
+    "live_base_close_3m": "a live-tier base: the session-shifted level live_tier restates a member column from; the member reads that column, never this",
+    "live_base_close_6m": "a live-tier base: the session-shifted level live_tier restates a member column from; the member reads that column, never this",
     "live_base_close_1y": "a live-tier base: the session-shifted level live_tier restates a member column from; the member reads that column, never this",
     "live_base_min_volume_3d": "a live-tier base: the session-shifted level live_tier restates a member column from; the member reads that column, never this",
     "live_base_prev_open": "a live-tier base: the session-shifted level live_tier restates a member column from; the member reads that column, never this",

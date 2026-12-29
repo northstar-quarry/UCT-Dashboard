@@ -37,6 +37,13 @@ _LEV_EXCLUDE = [
 ]
 
 
+def _trades(ticker, alive) -> bool:
+    """Did `ticker` print in one of the sessions `alive` was read from? A class share is hyphenated in the lists and
+    dotted in grouped-daily (BRK-B / BRK.B)."""
+    t = ticker.upper()
+    return t in alive or t.replace("-", ".") in alive
+
+
 def overlay_age_days():
     ts = wp._read_overlay().get("updated_at")
     try:
@@ -140,7 +147,9 @@ def refresh_prebuilt_lists(apply=True):
     committed = set()
     for l in wp._load_committed():
         committed.update(t.upper() for t in l["tickers"] if not wp._is_synthetic_ticker(t))
-    delisted = sorted(committed - alive)
+    # A class share is looked for both ways, like an index member below: found under its hyphen alone, every one of them
+    # was "delisted", and Berkshire and Brown-Forman were missing from the S&P 500 until 2026-12-29.
+    delisted = sorted(t for t in committed if not _trades(t, alive))
 
     # UCT Index Components — re-fetch constituents from FMP so a name added to / dropped from
     # an index flows through automatically. $vol-sorted (most liquid first). A list FMP can't
@@ -152,10 +161,10 @@ def refresh_prebuilt_lists(apply=True):
     try:
         for name, ticks in ic.fetch_index_lists().items():
             # A member must TRADE to paint: drop what no recent session printed (a stale
-            # holdings row, a symbol the provider does not know). Class shares are
-            # hyphenated here and dotted in grouped-daily (BRK-B / BRK.B).
-            ticks = [t for t in ticks if t.upper() in alive or t.upper().replace("-", ".") in alive]
-            ticks = sorted(ticks, key=lambda t: latest_dvol.get(t.upper(), 0), reverse=True)
+            # holdings row, a symbol the provider does not know).
+            ticks = [t for t in ticks if _trades(t, alive)]
+            ticks = sorted(ticks, key=lambda t: latest_dvol.get(t.upper()) or latest_dvol.get(t.upper().replace("-", "."), 0),
+                           reverse=True)
             new_idx[name.strip().lower()] = ticks
     except Exception as e:
         _log.warning("[prebuilt-refresh] index-constituent fetch failed: %s", e)
@@ -164,6 +173,7 @@ def refresh_prebuilt_lists(apply=True):
     overlay = {
         "liquid_ranking": liquid,
         "delisted": delisted,
+        "class_shares_looked_up": True,        # `watchlist_prebuilt._apply_overlay`
         "index_constituents": index_constituents,
         "updated_at": time.time(),
         "checked_days": [d for d, _ in days],

@@ -14,3 +14,56 @@ def test_dollar_vol_derivation():
     assert row["dollar_vol_30d"] == row["price"] * row["avg_volume_30d"]
     row = snapshot_builder.build_row("T", [], None, None)
     assert row["dollar_vol_30d"] is None
+
+
+# --------------------------------------------------------------------------- #
+# the changes since 3 and 6 months ago: every row's own bars
+# --------------------------------------------------------------------------- #
+
+RATED = {"rs_rank": 91, "rs_score": 44.2, "returns": {"1w": 2.0, "1m": 8.0, "3m": 30.5, "6m": 55.1}}
+
+
+def _closes(n):
+    return [round(50 + i * 0.25 + (i * 7 % 11) * 0.3, 2) for i in range(n)]
+
+
+def _row(closes, rs_row=None):
+    from api.services.screener import snapshot_builder
+    bars = [{"t": 20260101 + i, "o": c, "h": c, "l": c, "c": c, "v": 2_000_000} for i, c in enumerate(closes)]
+    return snapshot_builder.build_row("T", bars, None, None, rs_row=rs_row, identity_state={})
+
+
+def _change(closes, back):
+    return round((closes[-1] / closes[-1 - back] - 1) * 100, 2)
+
+
+def test_every_row_with_the_bars_has_its_change_over_three_and_six_months():
+    """2026-12-29: 2,109 of 5,129 stocks and 5,328 of 5,333 funds had no 3-month change, and were missing from every scan
+    that asked for one: it came with the strength rating alone, which follows some 3,700 companies."""
+    closes = _closes(200)
+    row = _row(closes)
+    assert (row["chg_pct_3m"], row["chg_pct_6m"]) == (_change(closes, 63), _change(closes, 126))
+    assert row["rs_rank"] is None
+    # a rated company reads the same way as every other row: the sessions its 1 week and 1 month are counted on
+    assert (_row(closes, RATED)["chg_pct_3m"], _row(closes, RATED)["chg_pct_6m"]) == (row["chg_pct_3m"], row["chg_pct_6m"])
+    assert _row(closes, RATED)["rs_rank"] == 91
+
+
+def test_the_ratings_change_stands_in_where_the_bars_do_not_reach_back():
+    assert (_row(_closes(64))["chg_pct_3m"], _row(_closes(63))["chg_pct_3m"]) == (_change(_closes(64), 63), None)
+    assert (_row(_closes(127))["chg_pct_6m"], _row(_closes(126))["chg_pct_6m"]) == (_change(_closes(127), 126), None)
+    row = _row(_closes(100), RATED)
+    assert (row["chg_pct_3m"], row["chg_pct_6m"]) == (_change(_closes(100), 63), 55.1)
+    assert (_row(_closes(20), RATED)["chg_pct_3m"], _row(_closes(20), RATED)["chg_pct_6m"]) == (30.5, 55.1)
+
+
+def test_a_series_that_contradicts_itself_gives_neither():
+    """Two steps down and back up by half inside a week, as a chart with two price scales: no change is counted across
+    them, and nothing is left for the live price to count from. The rating reads another source and may say its own."""
+    closes = _closes(200)
+    broken = closes[:-30] + [c * 0.5 for c in closes[-30:-28]] + closes[-28:-26] + [c * 0.5 for c in closes[-26:-24]] + closes[-24:]
+    row = _row(broken)
+    assert (row["chg_pct_3m"], row["chg_pct_6m"], row["live_base_close_3m"], row["live_base_close_6m"]) == (None,) * 4
+    assert row["chg_pct_1w"] is not None, "a week does not reach the break"
+    row = _row(broken, RATED)
+    assert (row["chg_pct_3m"], row["chg_pct_6m"], row["live_base_close_3m"]) == (30.5, 55.1, None)
