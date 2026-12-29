@@ -51,19 +51,25 @@ const label = (t) => LABEL[t] || t
     if (!w) return null
     // F2: a widget the words set aside is never acted on (refused when it is the only one of its type)
     const aside = asideOf(member, raw, s?.groupSyms)
-    if (aside.has(String(w.id))) return amongRest(args, w, raw, aside, member, s)
+    if (aside.has(String(w.id))) return amongRest(args, w, raw, aside, member, s, how)
     const same = raw.filter(x => x.type === w.type)
     if (same.length < 2) return null
     const said = WORDS(member)
-    const named = same.filter(x => callNames(x, same, s?.groupSyms, raw).some(n => said.includes(n)))
+    const named = same.filter(x => callNames(x, same, s?.groupSyms, raw).filter(notRequested(how)).some(n => said.includes(n)))   // (added) requested list, below
     for (let i = named.length - 1; i >= 0; i--) if (aside.has(String(named[i].id))) named.splice(i, 1)
     if (named.length === 1) return named[0].id === w.id ? null : { args: { ...args, widget: named[0].id } }
-    if (aside.size) return amongRest(args, w, raw, aside, member, s)
+    if (aside.size) return amongRest(args, w, raw, aside, member, s, how)
     const lbl = (x) => `${label(x.type)}${positionWord(x, same) ? ` (${positionWord(x, same)})` : ''}`
     return { ask: { arg: 'widget', text: `Which ${label(w.type)} — ${same.map(lbl).join(' or ')}?`, choices: same.map(x => ({ ref: String(x.id), label: lbl(x) })) } }
   }
 
 // ── additions (AUDIT #1027 F1 / F2) ──
+// THE REQUESTED LIST IS NO NAME (needless-ask probe 2, 2026-12-07, TW3): a watchlist.showList request says the list it wants
+// shown ("show Flagged in the other one"); that name is not the member naming the widget that ALREADY shows it, so it never picks
+// that widget (it was re-aimed there and ran as a silent no-op). `how.requested` = the list asked for, read from the OP's args (not
+// the member's words: watchlistTarget.js requestedList); the other words decide, or the member is asked. A list the request does not
+// ask for still names its widget ("put the Flagged watchlist back on its picker"); exportList passes none (the list IS the widget's).
+const notRequested = (how) => (n) => !how?.requested || n !== WORDS(how.requested)
 // "right" that only means "immediately" ("move volume right after symbol", "right before price", "right now") is not a place, so it
 // never names the widgets on the right (u18-cols-06: the static count's one over-ask). "the right one" / "right watchlist" still do.
 const notAPlace = (m) => (typeof m === 'string' ? m.replace(/\bright(?=\s+(?:after|before|next to|beside|below|above|under|over|now|away|then)\b)/gi, ' ') : m)
@@ -112,12 +118,12 @@ const asideWhy = (w, member, raw, aside) => {
   return `You asked me to leave the ${label(w.type)} alone, so I didn’t touch it. The change I had planned was for the ${label(w.type)}.${elsewhere} Nothing changed.`
 }
 /** The op's widget is set aside, or another of its type is: the rest are the candidates (named one → it; none left → refused). */
-function amongRest(args, w, raw, aside, member, s) {
+function amongRest(args, w, raw, aside, member, s, how = {}) {
   const all = raw.filter(x => x.type === w.type)
   const rest = all.filter(x => !aside.has(String(x.id)))
   if (!rest.length) return { refuse: asideWhy(w, member, raw, aside) }
   const said = WORDS(member)
-  const named = rest.filter(x => callNames(x, all, s?.groupSyms, raw).some(n => said.includes(n)))
+  const named = rest.filter(x => callNames(x, all, s?.groupSyms, raw).filter(notRequested(how)).some(n => said.includes(n)))
   if (named.length === 1) return String(named[0].id) === String(w.id) ? null : { args: { ...args, widget: named[0].id } }
   const lbl = (x) => `${label(x.type)}${positionWord(x, all) ? ` (${positionWord(x, all)})` : ''}`
   return { ask: { arg: 'widget', text: `Which ${label(w.type)} — ${rest.map(lbl).join(' or ')}?`, choices: rest.map(x => ({ ref: String(x.id), label: lbl(x) })) } }

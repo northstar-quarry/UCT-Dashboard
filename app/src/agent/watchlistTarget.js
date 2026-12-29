@@ -10,6 +10,13 @@ import { whichWidget, listSwitchable } from './whichWidget'
 
 const SHOW_ACTIONS = new Set(['watchlist.showList', 'watchlist.exportList'])
 
+/** The list a watchlist.showList op asks for (from its ARGS, never the member's words), as a widget would show its name (the
+ *  flagged source → Flagged), or null. whichWidget never reads it as a name for the widget already showing it (probe 2 TW3). */
+export function requestedList(args) {
+  if (args?.source === 'flagged') return 'Flagged'
+  return ['mine', 'prebuilt', 'community'].includes(args?.source) && typeof args?.name === 'string' && args.name.trim() ? args.name : null
+}
+
 /** → null (nothing to screen) | { ops } (aimed at the widget the words name) | { ask: text } (nothing runs). */
 export function screenWatchlistWidget({ host, ops, text }) {
   if (!(ops || []).some(o => SHOW_ACTIONS.has(o?.action))) return null
@@ -21,7 +28,9 @@ export function screenWatchlistWidget({ host, ops, text }) {
   for (let i = 0; i < out.length; i++) {
     const o = out[i]
     if (!SHOW_ACTIONS.has(o?.action)) continue
-    const r = whichWidget(o.args || {}, host, String(text || ''), { type: 'watchlist', can: listSwitchable })
+    // the list a showList asks for is no name for the widget already showing it (whichWidget.js requestedList)
+    const requested = o.action === 'watchlist.showList' ? requestedList(o.args) : null
+    const r = whichWidget(o.args || {}, host, String(text || ''), { type: 'watchlist', can: listSwitchable, requested })
     if (r?.refuse) return { ask: r.refuse }
     if (r?.ask) {
       const which = r.ask.choices.map(c => `the ${(/\(([^)]+)\)/.exec(c.label) || [])[1] || 'unplaced'} one`).join(' or ')
