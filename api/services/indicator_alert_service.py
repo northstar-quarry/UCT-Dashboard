@@ -526,8 +526,10 @@ def _with_instance_label(row: dict) -> dict:
     """
     try:
         from api.services import indicator_alert_evaluator as ev
-        address = ev.resolve_address(row.get("indicator"))
-        row["instance_label"] = ev.instance_label(address, ev._parse_params(row))
+        # ⭐ (2026-12-29) `ev.label_for_alert`: the one name of an alert row, the notification's too. A member's own
+        # indicator was listed as "u_7c9a23037d72.value Above threshold @ 0.086" (seen in a real browser) while the
+        # confirmation a moment earlier, and the picker, said "Gap from average".
+        row["instance_label"] = ev.label_for_alert(row)
     except Exception:  # noqa: BLE001 - a display label must not break a listing
         row["instance_label"] = row.get("indicator")
     return row
