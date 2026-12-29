@@ -30,6 +30,7 @@
 //   Q20 a board with a 60m chart in extended hours needs two connections: a switch gets its two beside them, never a fifth
 //   Q21 a pair on two connections (a row ahead the server refused, and its chart's own): its own one decides
 //   Q22 a page of more than MAX_BARS_PAIRS pairs still gets its quick connection
+//   Q23 (red first) room for one connection when the press needs two: the pool regroups, never one too many
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { REBUILD_GATHER_MS, QUICK_MAX, QUICK_MAX_SHOWN, QUICK_WINDOW_MS, quickLeft } from './streamRebuildDelay'
 import * as bars from './barsStreamManager'
@@ -283,6 +284,17 @@ describe("a chart's own pair, at once", () => {
     tick(1)
     expect(MockES.all.length).toBe(n + 1)
     expect(pairs(live()[0]).sort()).toEqual(['SPY:5', 'TSLA:5'])
+  })
+
+  it('Q23 (red first) room for one connection when the press needs two (5m, and 60m in extended hours): the pool regroups', () => {
+    MockES.answers = 20
+    settled()
+    chart('SPY', '60', { shown: true, session: 'eth' }); tick(bars.REBUILD_DEBOUNCE_MS + 50)
+    chart('X', '1')(); tick(10)                                // the pool is busy
+    chart('A', '5'); tick(REBUILD_GATHER_MS + 50)              // the board needs two: one beside them
+    expect(live().length).toBe(3)
+    chart('B', '60', { shown: true, session: 'eth' }); chart('B', '5', { shown: true }); tick(REBUILD_GATHER_MS + 50)
+    expect(live().map((e) => pairs(e).sort())).toEqual([['A:5', 'B:5', 'SPY:5'], ['B:60', 'SPY:60']])
   })
 
   it('Q9b (red first) a server that takes connections and never answers is asked no faster than before', () => {

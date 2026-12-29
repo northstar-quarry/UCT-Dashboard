@@ -41,6 +41,8 @@ const secs = () => Date.now() / 1000
 // ── one truth for the server and the stream: a candle that is still forming has fewer trades than when it closes ──
 const CLOSED = { o: 10, h: 11, l: 9, c: 10.5, v: 100 }
 const forming = () => ({ o: 10, h: 10.2, l: 9.9, c: 10.1 + (Math.floor(Date.now() / 100) % 50) / 1000, v: 40 })
+/** The day so far, `k` minutes after the open. */
+const today = () => { const k = Math.floor((secs() - OPEN) / 60); return { o: 10, h: 10 + k / 10, l: 10 - k / 10, c: 10 + k / 100, v: 1000 * k } }
 /** The grid of a pair: 60m bars start on the half hour in the regular session, on the hour in extended hours. */
 const gridOf = (session) => ({ session })
 
@@ -96,7 +98,10 @@ function boot({ stream = pool, extended = false, modeFor } = {}) {
     const part = (b, tf) => (b && typeof b.t === 'number' && bucketEndUnix(b.t, tf, {}) > secs() ? { ...b, ...forming() } : b)
     // (its 60m grid as the real one names it, bar_contract.grid_for: the fake server says the clock's for every timeframe)
     const grid = (b) => (b.tf === '60' && b.contract && !/[?&]session=eth/.test(String(a[0])) ? { grid: 'rth-tv', cache_key: `b1:${b.ticker}:60:rth-tv` } : {})
-    const out = { ...r, json: async () => { const b = await json(); return Array.isArray(b?.bars) ? { ...b, ...grid(b), bars: b.bars.map((x) => part(x, b.tf)), developing: part(b.developing, b.tf) } : b }, clone: () => out }
+    // (its daily answer has no running day: the real one has)
+    const daily = (b) => ({ ...b, bars: [{ t: '2026-11-09', ...CLOSED }, { t: '2026-11-10', ...today() }], contract: 1, grid: 'plain', cache_key: `b1:${b.ticker}:D:plain`,
+      series_rev: Date.now(), history_rev: 1, complete_through: null, developing: { t: '2026-11-10', ...today(), rev: Date.now() } })
+    const out = { ...r, json: async () => { const b = await json(); if (b?.tf === 'D' && !b.sealed) return daily(b); return Array.isArray(b?.bars) ? { ...b, ...grid(b), bars: b.bars.map((x) => part(x, b.tf)), developing: part(b.developing, b.tf) } : b }, clone: () => out }
     return out
   })
   const prices = fakePrices(), candle = fakeCandle()
@@ -342,14 +347,14 @@ describe('B what waits, and until when', () => {
 
   it('B6 (red first) a daily bar folds the minutes into the answer\'s bar, never into the older copy\'s', async () => {
     const w = await copy({ tf: 'D' })
-    const seen = []
+    const day = () => { const d = w.store.peek(w.key).developing; return [d.h, d.l, d.c, d.v].map((x) => Math.round(x * 100) / 100) }
     w.store.subscribe(w.key, () => {})
-    const before = w.last()
-    w.send(CUR, { o: 10, h: 99, l: 9, c: 98, v: 5 }, false, '1')
-    seen.push(w.last())
-    expect(seen).toEqual([before])
-    await tick(10); await w.answer(); await tick(0)
-    expect(w.store.network.answered(w.key)).toBe(true)
+    expect(day()).toEqual([13.3, 6.7, 10.33, 33000])           // the day as it was at 10:03
+    w.send(CUR, { o: 10, h: 10.5, l: 10, c: 10.42, v: 5 }, false, '1')
+    expect(day()).toEqual([13.3, 6.7, 10.33, 33000])           // never 10:04's price on 10:03's high, low and volume
+    await tick(10); await w.answer(); await tick(20)
+    w.send(CUR, { o: 10, h: 10.5, l: 10, c: 10.43, v: 6 }, false, '1')
+    expect(day()).toEqual([13.4, 6.6, 10.43, 34000])
     w.store.dispose?.()
   })
 
