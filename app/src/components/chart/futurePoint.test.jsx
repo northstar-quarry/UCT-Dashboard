@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /* A POINT PAST THE LAST CANDLE IS COUNTED FROM THE CANDLE STORED WITH IT (2026-12-29), never from the newest one.
- *   S1-S7  its place among the candles of a chart (drawingTimeBase.futureSlot)
- *   P1-P3  the place of an end older than every row loaded (drawingTimeBase.placeOf)
+ *   S1-S8  its place among the candles of a chart (drawingTimeBase.futureSlot)
+ *   P1-P4  the place of an end older than every row loaded (drawingTimeBase.placeOf)
  *   M1-M5  who writes it: a sideways move stores the bars and their timeframe, a move onto a candle takes both off, a move
  *          up or down leaves the point alone
- *   A1-A7  its alert's time (drawingAlertAnchors): the same whatever candles came since
+ *   A1-A9  its alert's time (drawingAlertAnchors): the same whatever candles came since
  *   R1-R5  an alert row counted from the newest candle is put right once, by a chart on screen of the line's own kind
  * StockChart.futurePoint.test.jsx has the drawn line itself. All prices are synthetic.
  */
@@ -19,6 +19,9 @@ import { measurementFor } from './drawingMeasure'
 import { anchorsForDrawing, futureTimesStand } from './drawingAlertAnchors'
 import useBoundDrawingAlerts, { _resetBoundAlertSync } from './useBoundDrawingAlerts'
 import { fromChartTime } from './barTime'
+import { resampleSpec } from './timeframes'
+import { resampleForSpec, resampleDailyToMonthly, resampleDailyToWeekly } from '../../utils/resampleBars'
+import { isTradingDay } from '../../lib/marketClock/sessionCalendar'
 
 vi.mock('../../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: true, isPremarket: false, isExtended: false }) }))
 
@@ -63,6 +66,14 @@ describe('its place among the candles', () => {
     expect(slot({ time: '2026-11-10', futureBars: 3 }, FIVES.slice(0, 101), '5')).toBe(103)
     expect(slot({ time: FIVES[3].t }, FIVES, '5')).toBeNull()
   })
+  it('S8 a custom timeframe: the same moment on the others, and it counts its own bars', () => {
+    const four = { time: FIVES[78].t, price: 1, futureBars: 10, futureTf: '240' }       // ten bars of four hours: 2400 minutes
+    expect(slot(four, FIVES.slice(0, 101), '5')).toBe(78 + 480)
+    expect(slot(four, resampleForSpec(FIVES, resampleSpec('240')), '240')).toBe(2 + 10)
+    expect(slot({ ...p, futureBars: 48 }, resampleForSpec(FIVES, resampleSpec('240')), '240')).toBe(2 + 1)
+    expect(slot({ time: '2026-11-13', futureBars: 2, futureTf: '2W' }, DAYS.slice(0, 10), 'D')).toBe(9 + 20)
+    expect(slot({ time: '2026-11-13', futureBars: 2, futureTf: '3M' }, DAYS.slice(0, 10), 'D')).toBe(9 + 126)
+  })
   it('S7 a measure to that point keeps its number of bars', () => {
     const span = [{ time: FIVES[90].t, price: 1 }, { ...p, price: 2 }]
     for (const n of [101, 130]) {
@@ -86,12 +97,29 @@ describe('a time older than every row loaded', () => {
     weekly: ['W', Array.from({ length: 12 }, (_, i) => ({ t: new Date(Date.UTC(2026, 8, 4 + 7 * i)).toISOString().slice(0, 10) }))],
     monthly: ['M', Array.from({ length: 12 }, (_, i) => ({ t: new Date(Date.UTC(2026, i, 1)).toISOString().slice(0, 10) }))],
   }
+  // the custom ones, built by the chart's own code
+  const full = step(null, 5, 0, WEEK, (d) => (d === 27 ? 42 : 78)), wide = step(null, 5, -330, WEEK, () => 192)
+  for (const tf of ['45', '120', '240']) {
+    cases[`${tf} minutes, regular hours`] = [tf, resampleForSpec(full, resampleSpec(tf))]
+    cases[`${tf} minutes, extended hours`] = [tf, resampleForSpec(wide, resampleSpec(tf, { extended: true }))]
+  }
+  const year = Array.from({ length: 700 }, (_, i) => ({ t: new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10) })).filter((r) => isTradingDay(r.t))
+  cases['two weeks'] = ['2W', resampleForSpec(resampleDailyToWeekly(year), resampleSpec('2W'))]
+  cases['three months'] = ['3M', resampleForSpec(resampleDailyToMonthly(year), resampleSpec('3M'))]
   it.each(Object.keys(cases))('P1 %s: each older row stands where it is when the older rows join', (name) => {
     const [tf, all] = cases[name]
     for (const cut of [1, Math.floor(all.length / 3), all.length - 9]) {
       if (cut < 1) continue
       const rows = all.slice(cut)
       expect(all.slice(0, cut).map((r) => place(r.t, rows, tf))).toEqual(all.slice(0, cut).map((_, i) => i - cut))
+    }
+  })
+  it('P4 a chart that skips candles (a thin ticker: one five-minute candle in four; two days over weekends): close to where they will be', () => {
+    const thin = wide.filter((_, i) => i % 4 === 0), pairs = resampleForSpec(year, resampleSpec('2D'))
+    for (const [tf, all, off] of [['5', thin, 1], ['2D', pairs, 3]]) {
+      const cut = Math.floor(all.length / 2), rows = all.slice(cut)
+      const got = all.slice(0, cut).map((r) => place(r.t, rows, tf))
+      expect(Math.max(...got.map((g, i) => Math.abs(g - (i - cut)))), tf).toBeLessThanOrEqual(off)
     }
   })
   it('P2 a loaded row keeps its own place; a time of another kind has none', () => {
@@ -191,6 +219,17 @@ describe("its alert's time", () => {
   })
   it('A6 weekly and monthly: weeks and months, from its candle', () => {
     expect(at(line('2026-11-13', 2), [{ t: '2026-11-13' }, { t: '2026-11-20' }], 'W')).toBe(noon('2026-11-27'))
+  })
+  it.each([['45', 45 * 60], ['120', 7200], ['240', 14400]])('A8 a custom timeframe, %s minutes: ten of its bars', (tf, sec) => {
+    expect(at(line(FIVES[20].t, 10, tf), FIVES.slice(0, 40), '5')).toBe(FIVES[20].t + 10 * sec)
+    expect(at(line(FIVES[20].t, 10), FIVES.slice(0, 21), tf)).toBe(FIVES[20].t + 10 * sec)
+  })
+  it.each([['2D', 2], ['2W', 14], ['3M', 90]])('A8 a custom timeframe, %s: three of its bars', (tf, days) => {
+    expect(at(line('2026-11-13', 3, tf), DAYS, 'D')).toBe(noon('2026-11-13') + 3 * days * 86400)
+  })
+  it('A9 an older point whose alert was written as ten DAYS by a 4-hour chart: left as it is', () => {
+    const old = line(FIVES[20].t, 10), held = { anchor_t1: 0, anchor_t2: FIVES[20].t + 10 * 86400 }
+    for (const tf of ['240', '5']) expect(futureTimesStand(held, old, { bars: FIVES.slice(0, 40), tf, etOffset: fromChartTime })).toBe(true)
   })
   it('A7 what may stand', () => {
     const bars = FIVES.slice(0, 40), stands = (held, d, tf = '5', b = bars) => futureTimesStand({ anchor_t1: 0, anchor_t2: held }, d, { bars: b, tf, etOffset: fromChartTime })

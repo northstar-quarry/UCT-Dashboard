@@ -109,7 +109,6 @@ export default function GlobalAddPositionProvider() {
         clientX: d.clientX,
         clientY: d.clientY,
         sym: d.sym,
-        tf: d.tf,
         bar: d.bar,
         getScreenshotBlob: d.getScreenshotBlob,
         sections: Array.isArray(d.sections) ? d.sections : [],
@@ -126,15 +125,10 @@ export default function GlobalAddPositionProvider() {
 
   const handleAddFromBar = useCallback(() => {
     if (!menu) return
-    // The candle's trading day. A daily, weekly or monthly candle carries it as text, or as that day's midnight UTC; an
-    // intraday one is a moment, read in New York. ⚰️ By UTC a candle after 7 PM was dated tomorrow, and the text was no
-    // number: on a daily chart, with no candle under the pointer, the row did nothing.
-    const { t } = menu.bar
-    const day = typeof t === 'string' ? t.slice(0, 10) : new Date(t * 1000).toLocaleDateString('en-CA', { timeZone: /[DWM]$/.test(menu.tf || '') ? 'UTC' : 'America/New_York' })
     setPrefill({
       symbol: menu.sym,
       entryPrice: menu.bar.c,
-      entryDate: day,
+      entryDate: menu.bar.day,   // (the trading day of that close, by the chart: chart/candleDay.js)
       // Pass bar OHLC so AddPositionModal can compute chart-aware stops
       // (bar_low_high mode uses the clicked bar's low/high directly).
       barLow: menu.bar.l,

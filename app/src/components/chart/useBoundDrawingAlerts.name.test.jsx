@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/* AN ALERT FROM BEFORE THE SERVER COUNTED CANDLES does not say which chart its line was drawn on (`candle_clock` null).
+/* AN ALERT FROM BEFORE THE SERVER COUNTED CANDLES does not say where its line stands on a chart (`candle_mark` null).
  * The first chart on screen that shows the line says it, once; the price of the alert is not touched (2026-12-29).
  * The charts are the hook itself, with the board handle a widget gives its layers. All prices are synthetic.
  */
@@ -34,8 +34,8 @@ beforeEach(async () => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 /** The alert as the server holds it: the line's own geometry, and what it knows of the chart. */
-const held = (sym, d, rows, tf, more = { candle_clock: null, anchor_bars: null }) => {
-  const { candle_clock: _c, anchor_bars: _n, ...geom } = body(d, rows, tf)
+const held = (sym, d, rows, tf, more = { candle_mark: null }) => {
+  const { candle_mark: _m, ...geom } = body(d, rows, tf)
   list = [...list, { id: list.length + 1, sym, is_active: true, direction: 'above', drawing_id: d.id, ...geom, ...more }]
 }
 const show = async (sym, d, rows, tf, shown = true) => {
@@ -53,7 +53,8 @@ it('N1 the chart on screen names itself, once, and marks it as no move', async (
   const d = line('N1', RTH)
   held('AAA', d, RTH, '5')
   const w = await show('AAA', d, RTH, '5')
-  expect(sent).toEqual([{ ...body(d, RTH, '5'), candle_clock: '5:rth', anchor_bars: 23, mark_only: true }])
+  expect(sent).toEqual([{ ...body(d, RTH, '5'), mark_only: true }])
+  expect(sent[0].candle_mark).toMatch(/^5:rth 100 100 /)
   await w.again(); await show('AAA', d, RTH, '5')
   expect(sent).toHaveLength(1)
 })
@@ -68,7 +69,7 @@ it('N2 a hidden layer says nothing; shown, it does', async () => {
 })
 
 it.each([
-  ['the chart is known', { candle_clock: '5:ext', anchor_bars: 23 }],
+  ['the server knows it', { candle_mark: '5:ext 100 40 1795012200 104 0.1' }],
   ['a server that does not count candles yet', {}],
 ])('N3 nothing to say: %s', async (_, more) => {
   const d = line('N3', RTH)
@@ -77,11 +78,11 @@ it.each([
   expect(sent).toEqual([])
 })
 
-it.each([['a future', 'ES1!', []], ['a coin', 'BTCUSD', ['5:all']]])('N4 candles round the clock: %s', async (_, sym, said) => {
+it.each([['a future', 'ES1!', []], ['a coin', 'BTCUSD', ['5:all 100 100']]])('N4 candles round the clock: %s', async (_, sym, said) => {
   const d = line('N4', ALL)
   held(sym, d, ALL, '5')
   await show(sym, d, ALL, '5')
-  expect(sent.map((s) => s.candle_clock)).toEqual(said)
+  expect(sent.map((s) => s.candle_mark.split(' ').slice(0, 3).join(' '))).toEqual(said)
 })
 
 it('N5 a weekly chart does not say it: the line can be a daily one', async () => {
@@ -93,9 +94,9 @@ it('N5 a weekly chart does not say it: the line can be a daily one', async () =>
 
 it('N6 a line somebody moved is written as a move, with its chart', async () => {
   const d = line('N6', RTH), moved = line('N6', RTH, 103)
-  held('AAA', d, RTH, '5', { candle_clock: '5:rth', anchor_bars: 23 })
+  held('AAA', d, RTH, '5', { candle_mark: body(d, RTH, '5').candle_mark })
   const w = await show('AAA', d, RTH, '5')
   await w.again([moved])
   expect(sent).toEqual([body(moved, RTH, '5')])
-  expect(sent[0]).toMatchObject({ target_price: 103, candle_clock: '5:rth', anchor_bars: 23 })
+  expect(sent[0]).toMatchObject({ target_price: 103, candle_mark: expect.stringMatching(/^5:rth 100 100 /) })
 })

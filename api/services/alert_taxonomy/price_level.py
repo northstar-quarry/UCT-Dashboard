@@ -128,9 +128,8 @@ PARAMS_SCHEMA = {
                  "level_kind == 'trendline'; must differ from anchor_t1 (the legacy "
                  "path guards `t2 != t1` and falls back to the fixed level otherwise)",
     "anchor_p2": "number | null -- second anchor's price. REQUIRED when level_kind == 'trendline'",
-    "candle_clock": "string | null -- the chart the line was drawn on ('5:rth'): the level is then counted in that "
-                    "chart's candles (services/candle_count.py); absent or null: in plain clock time",
-    "anchor_bars": "integer | null -- the candles between the two anchors on that chart; null: counted",
+    "candle_mark": "string | null -- where the line stands on the chart it was drawn on: the level is then counted in "
+                   "that chart's candles (services/candle_count.py); absent or null: in plain clock time",
 
     # --- provenance of the level ---------------------------------------------
     "drawing_id": "string | null -- the chart drawing this level is bound to, when it "
@@ -206,7 +205,7 @@ def level_at(params: dict[str, Any], now_sec: float) -> Optional[float]:
         t1, p1 = params.get("anchor_t1"), params.get("anchor_p1")
         t2, p2 = params.get("anchor_t2"), params.get("anchor_p2")
         if None not in (t1, p1, t2, p2) and t2 != t1:
-            return candle_count.level(t1, p1, t2, p2, now_sec, params.get("candle_clock"), params.get("anchor_bars"))
+            return candle_count.level(t1, p1, t2, p2, now_sec, params.get("candle_mark"))
         # Legacy falls back to the fixed level when the geometry is unusable
         # (its own `t2 != t1` guard). Mirrored deliberately: diverging here
         # would make the comparison disagree for a reason that is not the

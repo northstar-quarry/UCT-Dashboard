@@ -150,11 +150,11 @@ def create_alert(user_id: str, sym: str, target_price: float, direction: str,
                  alert_type: str = "price", anchors: tuple | None = None,
                  drawing_id: str | None = None, *, expires_at: str | None = None,
                  repeat: bool = False, note: str | None = None, template_id: str | None = None,
-                 candle_clock: str | None = None, anchor_bars: int | None = None) -> dict:
+                 candle_mark: str | None = None) -> dict:
     """Create a price/line/trendline alert.
 
-    `candle_clock` / `anchor_bars` (trendline only): the chart the line was drawn on and the candles between its ends
-    there (`candle_count`); None for a chart that does not say.
+    `candle_mark` (trendline only): where the line stands on the chart it was drawn on (`candle_count`); None for a
+    page that does not say.
 
     anchors (trendline only) = (t1, p1, t2, p2) — two chart-line anchor points as
     (unix-seconds, price). The server-side checker interpolates the line's level at
@@ -178,8 +178,8 @@ def create_alert(user_id: str, sym: str, target_price: float, direction: str,
     at1 = ap1 = at2 = ap2 = None
     if alert_type == "trendline" and anchors and len(anchors) == 4:
         at1, ap1, at2, ap2 = anchors
-    clock, bars = _mark(sym, candle_clock, anchor_bars) if at1 is not None else (None, None)
-    rule = _level_rule({"alert_type": alert_type, "candle_clock": clock})
+    mark = _mark(sym, candle_mark) if at1 is not None else None
+    rule = _level_rule({"alert_type": alert_type, "candle_mark": mark})
     conn = get_connection()
     try:
         alert_id = str(uuid.uuid4())[:12]
@@ -187,11 +187,11 @@ def create_alert(user_id: str, sym: str, target_price: float, direction: str,
         conn.execute(
             "INSERT INTO watchlist_alerts (id, user_id, sym, target_price, direction, is_active, created_at, "
             "alert_type, anchor_t1, anchor_p1, anchor_t2, anchor_p2, drawing_id, expires_at, repeat, wait_reset, "
-            "note, template_id, paused, candle_clock, anchor_bars, level_rule) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,0,?,?,?)",
+            "note, template_id, paused, candle_mark, level_rule) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,0,?,?)",
             (alert_id, user_id, sym.upper(), target_price, direction, 1, now,
              alert_type, at1, ap1, at2, ap2, drawing_id or None, expires_at, 1 if repeat else 0,
-             note or None, template_id or None, clock, bars, rule),
+             note or None, template_id or None, mark, rule),
         )
         conn.commit()
         return {"id": alert_id, "user_id": user_id, "sym": sym.upper(),
@@ -201,7 +201,7 @@ def create_alert(user_id: str, sym: str, target_price: float, direction: str,
                 "drawing_id": drawing_id or None, "expires_at": expires_at,
                 "repeat": 1 if repeat else 0, "wait_reset": 0,
                 "note": note or None, "template_id": template_id or None, "paused": 0,
-                "candle_clock": clock, "anchor_bars": bars}
+                "candle_mark": mark}
     finally:
         conn.close()
 
@@ -219,22 +219,20 @@ def _move_level(alert: dict, prev_close) -> float | None:
     return pc * (1 + pct / 100.0) if alert.get("direction") == "above" else pc * (1 - pct / 100.0)
 
 
-def _mark(sym: str, clock, bars) -> tuple[str | None, int | None]:
-    """What a page says of its chart, checked: (clock, candles between the ends), or (None, None). Round the clock is a
-    coin's; anything else drawn at night (futures, the overnight view) has no clock and keeps the plain rule."""
-    clock = candle_count.clock_of(clock)
-    if clock is None:
-        return None, None
+def _mark(sym: str, raw) -> str | None:
+    """What a page says of the line on its chart, checked, or None. Round the clock is a coin's; anything else drawn at
+    night (futures, the overnight view) keeps the plain rule."""
+    mark = candle_count.parse(raw)
+    if mark is None:
+        return None
     from api.services import crypto_rows
-    if clock.endswith(":all") != bool(crypto_rows.round_the_clock(sym)):
-        return None, None
-    return clock, candle_count.bars_of(bars)
+    return raw if (mark.hours == "all") == bool(crypto_rows.round_the_clock(sym)) else None
 
 
 def _level_rule(alert: dict) -> int:
     """How this alert's level is worked out today: 1 = by the candles its chart draws, 0 = in plain clock time."""
     return int(alert.get("alert_type") == "trendline" and candle_count.on()
-               and candle_count.clock_of(alert.get("candle_clock")) is not None)
+               and candle_count.parse(alert.get("candle_mark")) is not None)
 
 
 def _alert_level_now(alert: dict, now_sec: float, rule: int | None = None) -> float:
@@ -246,8 +244,7 @@ def _alert_level_now(alert: dict, now_sec: float, rule: int | None = None) -> fl
         t2, p2 = alert.get("anchor_t2"), alert.get("anchor_p2")
         if None not in (t1, p1, t2, p2) and t2 != t1:
             by_candles = _level_rule(alert) if rule is None else rule
-            return candle_count.level(t1, p1, t2, p2, now_sec, alert.get("candle_clock") if by_candles else None,
-                                      alert.get("anchor_bars"))
+            return candle_count.level(t1, p1, t2, p2, now_sec, alert.get("candle_mark") if by_candles else None)
     return alert["target_price"]
 
 
@@ -367,8 +364,7 @@ def edit_alert(user_id: str, alert_id: str, *, target_price: float, direction: s
 
 def resync_bound_alerts(user_id: str, drawing_id: str, *, target_price: float,
                         alert_type: str = "trendline", anchors: tuple | None = None,
-                        candle_clock: str | None = None, anchor_bars: int | None = None,
-                        mark_only: bool = False) -> int:
+                        candle_mark: str | None = None, mark_only: bool = False) -> int:
     """Re-point every ACTIVE alert bound to `drawing_id` at the line's new geometry.
 
     ⛔ ACTIVE ROWS ONLY, and that is the whole safety property. A TRIGGERED alert
@@ -376,8 +372,8 @@ def resync_bound_alerts(user_id: str, drawing_id: str, *, target_price: float,
     line on Thursday must not rewrite what Tuesday said. Scoping the UPDATE to
     `is_active = 1` is what keeps a bound alert from editing its own past.
 
-    `mark_only`: nobody moved the line; a chart that shows it says which chart it was drawn on (`candle_clock`,
-    `anchor_bars`). Written once, on rows that do not know it, and nothing else of the row changes: ⛔ never its price.
+    `mark_only`: nobody moved the line; a chart that shows it says where it stands there (`candle_mark`). Written once, on
+    rows that do not know it, and nothing else of the row changes: ⛔ never its price or its ends.
 
     Returns the number of rows re-pointed (0 = nothing bound here, which is a
     normal answer, not an error).
@@ -389,14 +385,14 @@ def resync_bound_alerts(user_id: str, drawing_id: str, *, target_price: float,
     try:
         row = conn.execute("SELECT sym FROM watchlist_alerts WHERE user_id = ? AND drawing_id = ? AND is_active = 1 LIMIT 1",
                            (user_id, drawing_id)).fetchone()
-        clock, bars = _mark(row["sym"], candle_clock, anchor_bars) if row and (at1 is not None or mark_only) else (None, None)
+        mark = _mark(row["sym"], candle_mark) if row and (at1 is not None or mark_only) else None
         if mark_only:
-            if clock is None:
+            if mark is None:
                 return 0
             cur = conn.execute(
-                "UPDATE watchlist_alerts SET candle_clock = ?, anchor_bars = ? WHERE user_id = ? AND drawing_id = ? "
-                "AND is_active = 1 AND alert_type = 'trendline' AND candle_clock IS NULL",
-                (clock, bars, user_id, drawing_id),
+                "UPDATE watchlist_alerts SET candle_mark = ? WHERE user_id = ? AND drawing_id = ? "
+                "AND is_active = 1 AND alert_type = 'trendline' AND candle_mark IS NULL",
+                (mark, user_id, drawing_id),
             )
             conn.commit()
             return cur.rowcount
@@ -404,10 +400,10 @@ def resync_bound_alerts(user_id: str, drawing_id: str, *, target_price: float,
         cur = conn.execute(
             "UPDATE watchlist_alerts SET target_price = ?, alert_type = ?, "
             "anchor_t1 = ?, anchor_p1 = ?, anchor_t2 = ?, anchor_p2 = ?, "
-            "candle_clock = ?, anchor_bars = ?, level_rule = ? "
+            "candle_mark = ?, level_rule = ? "
             "WHERE user_id = ? AND drawing_id = ? AND is_active = 1",
-            (target_price, alert_type, at1, ap1, at2, ap2, clock, bars,
-             _level_rule({"alert_type": alert_type, "candle_clock": clock}), user_id, drawing_id),
+            (target_price, alert_type, at1, ap1, at2, ap2, mark,
+             _level_rule({"alert_type": alert_type, "candle_mark": mark}), user_id, drawing_id),
         )
         conn.commit()
         return cur.rowcount
@@ -461,13 +457,12 @@ def _trigger_alert(alert_id: str) -> dict | None:
             conn.execute(
                 "INSERT INTO watchlist_alerts (id, user_id, sym, target_price, direction, is_active, created_at, "
                 "alert_type, anchor_t1, anchor_p1, anchor_t2, anchor_p2, drawing_id, expires_at, repeat, wait_reset, "
-                "note, template_id, paused, candle_clock, anchor_bars, level_rule) "
-                "VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?,?,1,1,?,?,0,?,?,?)",
+                "note, template_id, paused, candle_mark, level_rule) "
+                "VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?,?,1,1,?,?,0,?,?)",
                 (nxt, row["user_id"], row["sym"], row["target_price"], row["direction"], now,
                  row.get("alert_type") or "price", row.get("anchor_t1"), row.get("anchor_p1"),
                  row.get("anchor_t2"), row.get("anchor_p2"), row.get("drawing_id"), row.get("expires_at"),
-                 row.get("note"), row.get("template_id"), row.get("candle_clock"), row.get("anchor_bars"),
-                 row.get("level_rule")),
+                 row.get("note"), row.get("template_id"), row.get("candle_mark"), row.get("level_rule")),
             )
             row["next_id"] = nxt
         conn.commit()

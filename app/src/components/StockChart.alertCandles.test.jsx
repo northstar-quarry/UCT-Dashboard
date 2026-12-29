@@ -1,7 +1,7 @@
 // WHERE THE CHART DRAWS A SLOPED LINE AT ITS NEWEST CANDLE, against the cases the server's alert level is held to
 // (tests/fixtures/alert_candles.json, read by tests/test_alert_candles.py as well): the same line, the same candle, the same
-// price, over a night, a weekend, a holiday, a half day, in extended hours and on daily candles. And what the page tells the
-// server of that line: the chart it stands on, and the candles between its ends.
+// price, over a night, a weekend, a holiday, a half day, in extended hours, on timeframes made of others, on days, weeks and
+// months, and for a line whose end is still to come. And what the page tells the server of that line (`candle_mark`).
 // The real chart on the real library (a stubbed canvas), as in StockChart.futurePoint.test.jsx. All prices are synthetic.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -73,7 +73,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, headers: { get: () => 'application/json' }, clone() { return this }, json: async () => ({}), text: async () => '{}' })))
   await mutate(() => true, undefined, { revalidate: false })
 })
-afterEach(() => { cleanup(); drawingsStore.clearAll('AAA'); localStorage.clear() })
+afterEach(() => { cleanup(); for (const sym of ['AAA', 'BTCUSD']) drawingsStore.clearAll(sym); localStorage.clear() })
 
 const { default: StockChart } = await import('./StockChart')
 const { mergeChartSettings } = await import('./chart/chartDefaults')
@@ -94,9 +94,9 @@ const lineAt = (i) => {
   const [, x0, y0] = st[0], [, x1, y1] = st[1]
   return candles().coordinateToPrice(y0 + ((x - x0) * (y1 - y0)) / (x1 - x0))
 }
-const Page = ({ tf, rows, ext }) => <StockChart sym="AAA" tf={tf} barsOverride={rows} settingsOverride={CS} forceExtendedHours={ext} showDrawingTools />
-const open = async (tf, rows, ext) => {
-  render(<Page tf={tf} rows={rows} ext={ext} />)
+const Page = ({ sym, tf, rows, ext }) => <StockChart sym={sym} tf={tf} barsOverride={rows} settingsOverride={CS} forceExtendedHours={ext} showDrawingTools />
+const open = async (sym, tf, rows, ext) => {
+  render(<Page sym={sym} tf={tf} rows={rows} ext={ext} />)
   await waitFor(() => expect(held(), 'the candles this chart draws').toBe(rows.length), { timeout: 10000 })
   await wait(600)
   expect(strokes(), 'NON-VACUITY: the line is drawn').not.toBeNull()
@@ -104,13 +104,30 @@ const open = async (tf, rows, ext) => {
 const { cases } = JSON.parse(readFileSync('../tests/fixtures/alert_candles.json', 'utf8'))
 
 for (const c of cases) {
-  it(`${c.name} (${c.clock})`, async () => {
-    const times = c.rows || c.days.flatMap(([t, n]) => Array.from({ length: n }, (_, i) => t + i * c.step))
-    const rows = times.slice(0, c.candle + 1).map(row), [tf, hours] = c.clock.split(':')
-    const d = { type: 'trendline', color: '#ff00ff', lineWidth: 2, lineStyle: 'solid', tb: 'unix', points: [{ time: times[c.from], price: c.p1 }, { time: times[c.to], price: c.p2 }] }
-    act(() => { drawingsStore.addDrawing('AAA', d) })
-    await open(tf, rows, hours === 'ext')
+  it(`${c.name} (${c.chart})`, async () => {
+    const times = c.rows || c.days.flatMap(([t, n, step]) => Array.from({ length: n }, (_, i) => t + i * step))
+    const rows = times.slice(0, c.candle + 1).map(row), [tf, hours] = c.chart.split(':'), sym = c.sym || 'AAA'
+    const end = c.to > c.made ? { time: times[c.made], price: c.p2, futureBars: c.to - c.made, futureTf: tf } : { time: times[c.to], price: c.p2 }
+    const d = { type: 'trendline', color: '#ff00ff', lineWidth: 2, lineStyle: 'solid', tb: 'unix', points: [{ time: times[c.from], price: c.p1 }, end] }
+    // what the page says when the alert is set
+    const said = (bars) => anchorsForDrawing(d, { bars, tf, etOffset: fromChartTime }).candle_mark
+    expect(said(rows.slice(0, c.made + 1))).toBe(c.mark)
+    if (c.made - c.from > 9 && !c.within) expect(said(rows.slice(c.from + 1, c.made + 1)), 'its first end is older than the rows loaded').toBe(c.mark)
+    // where the chart draws the line at the later moment
+    act(() => { drawingsStore.addDrawing(sym, d) })
+    await open(sym, tf, rows, hours === 'ext')
     expect(lineAt(c.candle), 'the line at the newest candle').toBeCloseTo(c.price, 1)
-    expect(anchorsForDrawing(d, { bars: rows, tf, etOffset: fromChartTime })).toMatchObject({ candle_clock: c.clock, anchor_bars: c.to - c.from, anchor_p1: c.p1, anchor_p2: c.p2 })
   }, 60000)
 }
+
+it('nothing is said of a line this chart cannot place', () => {
+  const FIVES = Array.from({ length: 78 }, (_, i) => row(1794925800 + i * 300, i)), DAYS = ['2026-11-16', '2026-11-17', '2026-11-18'].map(row)
+  const said = (points, bars, tf) => 'candle_mark' in anchorsForDrawing({ type: 'trendline', tb: 'unix', points }, { bars, tf, etOffset: fromChartTime })
+  const five = [{ time: FIVES[3].t, price: 100 }, { time: FIVES[9].t, price: 101 }], day = [{ time: '2026-11-16', price: 100 }, { time: '2026-11-17', price: 101 }]
+  expect(said(five, FIVES, '5')).toBe(true)
+  expect(said(day, DAYS, 'D')).toBe(true)
+  expect(said(five, DAYS, 'D'), 'a five-minute line on daily candles').toBe(false)
+  expect(said(day, FIVES, '5'), 'a daily line on five-minute candles').toBe(false)
+  expect(said(day, [], 'D'), 'no candles yet').toBe(false)
+  expect(said([five[0], { time: five[0].time, price: 103 }], FIVES, '5'), 'both ends on one candle').toBe(false)
+})

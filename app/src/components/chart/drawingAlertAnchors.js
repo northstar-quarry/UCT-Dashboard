@@ -18,14 +18,18 @@
 
 import { fibLevelPrice, isFib as isFibType } from './drawingFib'
 import { isTradingDay } from '../../lib/marketClock/sessionCalendar'
-import { clockOf, everyDay, futureSlot, placeOf, pointUnixTime } from './drawingTimeBase'
+import { chartOf, everyDay, futureSlot, placeOf, pointUnixTime, spanOf } from './drawingTimeBase'
+import { NATIVE_TFS, parseTf } from './timeframes'
 
 // Bar spacing for a timeframe, in seconds. Matches how the chart lays out its
 // uniform logical axis, so a point placed PAST the last candle resolves to a real
 // future time consistent with the visual line — not a fragile median.
-const PERIOD_SECONDS = { '1': 60, '5': 300, '15': 900, '30': 1800, '60': 3600 }
-export const barSeconds = (tf) =>
-  PERIOD_SECONDS[tf] || (tf === 'W' ? 604800 : tf === 'M' ? 2592000 : 86400)
+// ⚰️ (2026-12-29) A custom timeframe (2h, 4h, 45m, 2D, 2W, 3M) had no entry here and was a day: ten 4h bars were ten days.
+const UNIT_SECONDS = { days: 86400, weeks: 604800, months: 2592000 }
+export const barSeconds = (tf) => {
+  const { unit, count, minutes } = parseTf(tf)
+  return (minutes != null ? minutes * 60 : count * UNIT_SECONDS[unit]) || 86400
+}
 
 /** Which alert shape a drawing type produces — or null if it cannot carry one.
  *  A flat line has a single fixed level; a sloped one needs two anchors.
@@ -171,8 +175,7 @@ function futureTime(p, drawing, { bars, tf, etOffset }) {
 }
 
 /** The charts that show a point: days on days, minutes on minutes. */
-const DAYS = ['D', 'W', 'M'], MINUTES = Object.keys(PERIOD_SECONDS)
-const KIN = (t) => (isDay(t) ? DAYS : MINUTES)
+const showsIt = (t, tf) => isDay(t) !== spanOf(tf).intraday
 
 /**
  * May the server keep the times it holds for a line that ends past the last candle, though this chart gives others?
@@ -186,20 +189,20 @@ export function futureTimesStand(alert, drawing, { bars = [], tf = 'D', etOffset
     if (!(p?.futureBars > 0) || p.time == null) return true
     const at = typeof p.time === 'number' ? pointUnixTime(p.time, drawing) : p.time
     const counted = (k) => Math.round(barsAfter(at, p.futureBars, k, bars, etOffset))
-    if (!p.futureTf) return !KIN(at).includes(tf) || [...DAYS, ...MINUTES].some((k) => counted(k) === held)
+    if (!p.futureTf) return !showsIt(at, tf) || [tf, ...NATIVE_TFS].some((k) => counted(k) === held)
     return p.futureTf !== tf || held !== counted(tf) || held === Math.round(futureTime(p, drawing, { bars, tf, etOffset }))
   })
 }
 
 /**
- * The chart a sloped line stands on and the candles between its ends there. The server counts the line's price in those
- * candles, as the chart draws it: a night, a weekend and a holiday have none (api/services/candle_count.py). Nothing when
- * this chart is of another kind than the line, or has no candles yet.
+ * WHERE THE LINE STANDS on this chart, for the server (api/services/candle_count.py): the newest candle, the line's price
+ * there and what it gains per candle, as the drawing layer places it (`futureSlot`, `placeOf`). The server counts on from
+ * that candle: a night, a weekend and a holiday have none. Nothing when this chart is of another kind than the line, or
+ * has no candles yet.
  */
 function markOf(a, b, drawing, { bars, tf }) {
-  const clock = clockOf(bars, tf), day = isDay(a.time)
-  if (!clock || day !== isDay(b.time) || day !== DAYS.includes(tf)) return {}
-  if (!bars.length) return { candle_clock: clock }
+  const day = isDay(a.time), chart = chartOf(bars, tf)
+  if (!bars.length || !chart || day !== isDay(b.time) || day === spanOf(tf).intraday) return {}
   const indexOf = (t) => {
     let lo = 0, hi = bars.length - 1
     while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (bars[mid].t <= t) lo = mid; else hi = mid - 1 }
@@ -207,14 +210,16 @@ function markOf(a, b, drawing, { bars, tf }) {
   }
   const place = (t) => placeOf(day ? t : pointUnixTime(t, drawing), bars, indexOf, tf)
   const at = (p) => futureSlot(p, bars, place, tf) ?? place(p.time)
-  const n = at(b) - at(a)
-  return n ? { candle_clock: clock, anchor_bars: n } : { candle_clock: clock }
+  const last = bars.length - 1, gain = (b.price - a.price) / (at(b) - at(a))
+  if (!Number.isFinite(gain)) return {}
+  const say = (n) => String(+n.toPrecision(12))
+  return { candle_mark: `${chart} ${Math.round(toUtcSec(bars[last].t, 0))} ${say(a.price + gain * (last - at(a)))} ${say(gain)}` }
 }
 
 /**
  * The alert body a drawing describes, or `null` when it cannot describe one.
  *
- * Returns only the GEOMETRY — `{ alert_type, target_price, anchor_*, candle_clock }`. The
+ * Returns only the GEOMETRY — `{ alert_type, target_price, anchor_*, candle_mark }`. The
  * caller owns `sym`, `direction` and whether the alert is bound, because those
  * are decisions rather than measurements.
  */
@@ -286,7 +291,7 @@ export function geometrySignature(body) {
   // ⛔ ROUNDED, because one side of the comparison has been through SQLite REAL.
   // `114.26` can come back as `114.25999999999999`, and an unrounded signature
   // would read that as "the line moved" on every single poll — a PATCH storm off
-  // a chart nobody touched. (`candle_clock` / `anchor_bars` are no part of it: they say how to count, not where the line is.)
+  // a chart nobody touched. (`candle_mark` is no part of it: it moves with every candle, the line does not.)
   const n = (v) => (v == null || !Number.isFinite(+v) ? '' : String(Math.round(+v * 1e6) / 1e6))
   return [body.alert_type, n(body.target_price), n(body.anchor_t1), n(body.anchor_p1),
     n(body.anchor_t2), n(body.anchor_p2)].join('|')
