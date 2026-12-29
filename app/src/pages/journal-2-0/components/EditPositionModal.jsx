@@ -2,7 +2,8 @@
  * Edit an open position (spec §9). Only what the member changed is sent.
  *
  * ⛔ "Raise stop to breakeven" has its own number and never touches the original stop (spec §18): the closed trade's R stays on the
- * stop it was opened with. So `stopPrice` goes along only when that field, or the side it is checked against, was changed.
+ * stop it was opened with. So `stopPrice` goes along only when that field was changed; and as none, when it is empty and the side or
+ * the entry is another one now: a broker's import is stored with its entry price as its stop, which would read as a stop from then on.
  */
 import { useId, useRef, useState } from 'react'
 import { realStop } from '../../../lib/journal-2-0'
@@ -56,7 +57,7 @@ export default function EditPositionModal({ position, settings, onSave, onClose 
         ...(has('entryDate') && { entryDate }),
         ...(has('shares') && { shares: Number(shares) }),
         ...(has('entryPrice') && { entryPrice: Number(entryPrice) }),
-        ...((has('stopPrice') || (has('side') && stopPrice === '')) && { stopPrice: Number(stopPrice) }),
+        ...((has('stopPrice') || ((has('side') || has('entryPrice')) && stopPrice === '')) && { stopPrice: Number(stopPrice) }),
         ...(has('setup') && { setup: setup.trim() || null }),
         ...(has('notes') && { notes: notes.trim() || null }),
         // Always sent: turning it off takes its stop away with it.

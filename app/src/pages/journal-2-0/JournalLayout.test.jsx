@@ -90,9 +90,11 @@ vi.mock('./surfaces/TodaySurface', () => ({
 }))
 
 // Release 2 of Help (2026-12-23): the corner "?" (FeedbackWidget) is deleted. The Help host answers the same door and
-// draws the same one Help menu; the menu's chunk is imported here so the host's lazy load resolves at once.
+// draws the same one Help menu; the menu's chunk is imported here so the host's lazy load resolves at once, and so is the
+// shortcuts window's (its first load took longer than a test waits on a busy machine).
 import HelpHost from '../../components/help/HelpHost'
 import '../../components/help/HelpMenu'
+import './components/ShortcutCheatSheet'
 import JournalLayout, { HOTKEY_ROUTES } from './JournalLayout'
 import TodaySurface from './surfaces/TodaySurface'
 import TradesSurface from './surfaces/TradesSurface'

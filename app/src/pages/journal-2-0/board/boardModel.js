@@ -174,8 +174,10 @@ export function cleanWidgets(list, types) {
   return settle(repairOffGrid(out))
 }
 
-// A widget the board no longer has becomes what replaced it, in the same place. Its new self is not put on a board that
-// already shows it (the open book holds its own summary strip), and one replacement stands for several old tiles.
+// A widget the board no longer has becomes what replaced it, in the same place, with the name and the look the member gave
+// it. The old tiles of the open book were several for one: one replacement stands for them all, and a board that shows the
+// open book, which holds that strip, needs none. Nothing else a member put on a board is ever taken off it.
+const ONE_FOR_ALL = Object.freeze(['open-summary', 'open-book'])
 function replaceRetired(list, retired) {
   if (!Array.isArray(list) || !list.some(w => isObj(w) && Object.hasOwn(retired, w.type))) return list
   const has = new Set(list.filter(isObj).map(w => (Object.hasOwn(retired, w.type) ? null : w.type)))
@@ -183,8 +185,10 @@ function replaceRetired(list, retired) {
   return list.flatMap((w) => {
     if (!isObj(w) || !Object.hasOwn(retired, w.type)) return [w]
     const type = retired[w.type]
-    if (has.has(type)) return []
-    has.add(type)
+    if (ONE_FOR_ALL.includes(type)) {
+      if (has.has(type)) return []
+      has.add(type)
+    }
     return [{ ...w, type }]
   })
 }
@@ -264,22 +268,26 @@ export function withSections(state, presets, types) {
 }
 
 // The starter boards were cut from eight to six on 2026-12-28: Overview, Edge and Risk became one, Performance. Done ONCE
-// to boards from before that (`settings.tidy`). Nothing a member changed is touched: a board of those three they never
-// changed becomes the one, in its place, and every other board stays. 1: done. 2: a starter they changed has a new layout
-// they do not have, so the new set is offered to them (BoardLead.jsx, takeStarters below) and nothing is taken.
-const FOLDED = Object.freeze(['overview', 'edge', 'risk'])
+// to boards from before that (`settings.tidy`). Nothing a member changed, named or made is touched: those of the three that
+// are still exactly what they were given become the one, and every other board stays. 1: done. 2: a starter they changed
+// has a new layout they do not have, so the new set is offered to them (BoardLead.jsx, takeStarters below) and nothing is
+// taken.
+const WAS = Object.freeze({ overview: 'Overview', edge: 'Edge', risk: 'Risk' })      // the names they were given
+const FOLDED = Object.freeze(Object.keys(WAS))
 // The starters whose own layout changed that day, and the board that holds the new one.
 const REDONE = Object.freeze([...FOLDED, 'today', 'calendar'])
 export function tidied(state, presets, types) {
   if (state.settings.tidy) return state
   const perf = presets.find(p => p.id === 'overview')
-  const folds = b => FOLDED.includes(b.preset) && !b.changed
-  const at = state.boards.find(folds)
+  const folds = b => FOLDED.includes(b.preset) && !b.changed && b.name === WAS[b.preset]
+  // An Overview they only gave a name is laid out anew already (cleanBoard): the other two go into it.
+  const first = is => state.boards.find(is)
+  const at = first(b => b.preset === 'overview' && folds(b)) || first(b => b.preset === 'overview' && !b.changed) || first(folds)
   let { boards, boardId } = state
   if (perf && at) {
-    const rest = { ...state, boards: state.boards.filter(b => !folds(b)) }
-    const own = at.preset === 'overview' && at.name !== 'Overview' ? at.name : freeName(rest, perf.name)     // a name they gave it stays
-    const session = state.boards.filter(folds).find(b => b.session)?.session || null
+    const rest = { ...state, boards: state.boards.filter(b => b !== at && !folds(b)) }
+    const own = folds(at) ? freeName(rest, perf.name) : at.name
+    const session = at.session || state.boards.filter(folds).find(b => b.session)?.session || null
     const made = withSession({ ...boardFromPreset(perf, at.id, types), name: own }, session)
     if (state.boards.some(b => folds(b) && b.id === boardId)) boardId = made.id
     boards = state.boards.filter(b => b === at || !folds(b)).map(b => (b === at ? made : b))
@@ -305,7 +313,9 @@ export function takeStarters(state, presets, types) {
     room -= 1
     const id = newId('b-', p.id, taken)
     taken.add(id)
-    return [boardFromPreset(p, id, types)]
+    const b = boardFromPreset(p, id, types)
+    // the part of the day one of their other boards is for stays with that board
+    return [b.session && state.boards.some(o => o.session === b.session && o.preset !== p.id) ? withSession(b, null) : b]
   })
   const made = first.filter(b => !state.boards.includes(b))
   const kept = state.boards.filter(b => !first.includes(b)).map((b) => {

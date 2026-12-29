@@ -217,12 +217,26 @@ NVDA,Long,100,500,{day},520,2026-12-31
     @pytest.mark.parametrize("word,side", [
         ("Buy", "Long"), ("B", "Long"), ("buy to open", "Long"), ("LONG", "Long"),
         ("Sell", "Short"), ("S", "Short"), ("Sell Short", "Short"), ("short", "Short"),
+        ("Sell to close", "Long"), ("STC", "Long"), ("Buy to close", "Short"), ("Buy to cover", "Short"), ("BTC", "Short"), ("Cover", "Short"),
+        ("Short (closed)", "Short"), ("Closed long", "Long"), ("Buy to cover short", "Short"),
     ])
-    def test_how_a_trade_was_opened_is_its_side(self, word, side):
+    def test_how_a_trade_was_opened_or_closed_is_its_side(self, word, side):
         csv = f"""symbol,side,shares,entry_price,entry_date,exit_price,exit_date
 NVDA,{word},100,500,2026-04-01,520,2026-04-02
 """.encode()
         assert parse_csv(csv).trades[0]["side"] == side
+
+    @pytest.mark.parametrize("word", ["Covered call", "Close", "Spread"])
+    def test_what_names_no_side_is_refused(self, word):
+        out = parse_csv(f"symbol,side,shares,entry_price,entry_date,exit_price,exit_date\nNVDA,{word},100,500,2026-04-01,520,2026-04-02\n".encode())
+        assert out.trades == [] and len(out.errors) == 1
+
+    def test_a_bare_sell_is_read_as_a_short_and_that_is_said(self):
+        file = """symbol,side,shares,entry_price,entry_date,exit_price,exit_date
+NVDA,{},100,500,2026-04-01,520,2026-04-02
+"""
+        assert [w.startswith("“Sell” in the Side column") for w in parse_csv(file.format("Sell").encode()).warnings] == [True]
+        assert parse_csv(file.format("Sell short").encode()).warnings == parse_csv(file.format("Long").encode()).warnings == []
 
     def test_a_short_written_with_a_minus(self):
         csv = b"""symbol,side,shares,entry_price,entry_date,exit_price,exit_date

@@ -15,7 +15,8 @@ import LoadFailed from './LoadFailed'
 import Toast from './Toast'
 
 export const WINDOW_STOPPED = 'That window stopped working, so it was closed. Open it again.'
-const reload = () => globalThis.location.reload()
+// (offline a reload would end on the browser's own page; ErrorBoundary's onError reloads once the connection is back)
+const reload = () => { if (globalThis.navigator?.onLine !== false) globalThis.location.reload() }
 
 export default function Guard({ name, resetKey, children }) {
   const [tries, setTries] = useState(0)

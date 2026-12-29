@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { keepShown, leftOutWords, tradingMode } from './tradingMode'
+import { accountForNew, keepShown, leftOutWords, tradingMode } from './tradingMode'
 
 const row = (accountId) => ({ accountId })
 const shown = (t, of) => [t.showsShare(row(of)), t.showsOption(row(of))]
@@ -26,6 +26,14 @@ describe('what an account trades', () => {
     expect(keepShown(rows, () => true)).toBe(rows)
     expect(keepShown(rows, (r) => r.accountId === 'b')).toEqual([row('b')])
   })
+})
+
+it('a new trade goes to the first account that shows its kind; where none does, to the first', () => {
+  const [shares, options, both] = [{ id: 'a', tradingMode: 'shares' }, { id: 'b', tradingMode: 'options' }, { id: 'c' }]
+  expect([accountForNew('share', [options, both, shares]), accountForNew('option', [shares, both, options])]).toEqual([both, both])
+  expect([accountForNew('option', [shares, options]), accountForNew('share', [shares, options])]).toEqual([options, shares])
+  expect(accountForNew('option', [shares])).toBe(shares)
+  expect([accountForNew('share', []), accountForNew('share', undefined)]).toEqual([null, null])
 })
 
 it('an empty list says what is hidden and where that is chosen, or nothing', () => {

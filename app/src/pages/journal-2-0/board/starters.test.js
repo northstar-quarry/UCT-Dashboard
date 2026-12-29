@@ -39,6 +39,25 @@ describe('boards from before the starters were cut to six', () => {
     expect(names(s)).toEqual(['Today', 'Trades', 'Calendar', 'Notebook', 'Performance', 'Compass', 'My edge'])
     expect(tidy(before({ overview: { name: 'Money' } })).boards.map(b => b.name)).toContain('Money')     // only its name was theirs
   })
+  // Renaming and duplicating never marked a board as changed, so all of these were folded away with their names.
+  it('nor is one they named or copied without changing anything on it', () => {
+    const copy = { ...board('risk'), id: 'b-copy', name: 'Prop account risk' }
+    const was = before({ edge: { name: 'Setups I trade' } })
+    const s = tidy({ ...was, boards: [...was.boards, copy] })
+    expect(names(s)).toEqual(['Today', 'Trades', 'Calendar', 'Notebook', 'Performance', 'Compass', 'Setups I trade', 'Prop account risk'])
+    for (const [id, preset] of [['b-edge', 'edge'], ['b-copy', 'risk']]) expect(s.boards.find(b => b.id === id).preset).toBe(preset)
+    expect(s.boards.find(b => b.id === 'b-copy')).toEqual(copy)
+  })
+  it('an Overview with a name of its own keeps it, wherever it stands, and is the one the other two go into', () => {
+    const named = { overview: { name: 'Money' } }
+    for (const ids of [OLD, ['today', 'edge', 'risk', 'overview']]) {
+      const s = tidy(before(named, ids, 'b-edge'))
+      expect(names(s).filter(n => ['Money', 'Performance', 'Edge', 'Risk'].includes(n))).toEqual(['Money'])
+      expect(m.currentBoard(s).name).toBe('Money')
+    }
+    const plain = { ...board('overview'), id: 'b-plain' }, was = before(named)
+    expect(names(tidy({ ...was, boards: [...was.boards, plain] })).filter(n => ['Money', 'Performance'].includes(n)).sort()).toEqual(['Money', 'Performance'])
+  })
   it('the time of day a folded board was for goes to the board it became', () => {
     expect(tidy(before({ risk: { session: 'postclose' } })).boards.find(b => b.name === 'Performance').session).toBe('postclose')
   })
@@ -72,6 +91,14 @@ describe('taking the new starters', () => {
     // one board for each part of the day
     const held = s.boards.map(b => b.session).filter(Boolean)
     expect(new Set(held).size).toBe(held.length)
+  })
+  it('leaves the part of the day with a board of theirs that is for it', () => {
+    const mine = { id: 'b-mine', name: 'My day', preset: 'swing', changed: true, widgets: [], session: 'market' }
+    const was = tidy(before({ today: { changed: true, session: undefined } }))
+    const s = take({ ...was, boards: [...was.boards, mine] })
+    expect(s.boards.find(b => b.id === 'b-mine').session).toBe('market')
+    expect(s.boards.filter(b => b.session === 'market')).toHaveLength(1)
+    expect(names(s)[0]).toBe('Today')
   })
   it('never drops a board to make room for one of ours', () => {
     const own = Array.from({ length: m.MAX_BOARDS - 1 }, (_, i) => ({ id: `b-own-${i}`, name: `Own ${i}`, preset: null, changed: false, widgets: [] }))

@@ -11,13 +11,11 @@
  *                                  trade only (useJ2ChartMarkers builds them
  *                                  for EVERY trade in a symbol, so it can't be
  *                                  reused for a single-trade page)
- *   neighborIds(trades, filters, currentId) → { prevId, nextId } honoring the
- *                                  SAME filters the table linked with
+ *   neighborIds(ids, currentId)  → { prevId, nextId } in a list of trade ids
  *   tradeChartWindow(trade)      → { from, to } of a chart saved with this trade
  */
 
-import { rMultiple as fmtR } from '../../../../lib/journal-2-0'
-import { applyFilters } from '../../hooks/useJ2Filters'
+import { isStop, rMultiple as fmtR } from '../../../../lib/journal-2-0'
 import { computeBarTime } from '../../../../components/chart/barTime'
 import { parseFillTime } from '../../../../components/chart/myTradeMarkers'
 import { exitInk, tradeInk } from '../../lib/tradeInk'
@@ -26,15 +24,14 @@ import { exitInk, tradeInk } from '../../lib/tradeInk'
 const EMPTY_MARKERS = { markers: [], priceLines: [] }
 
 /**
- * The R-multiple is undefined when no stop was ever logged. The Task-1 payload
- * signals this as `rMultiple == null` AND `originalStop === entryPrice` (broker
- * imports store the entry as a placeholder stop). Distinct from "R just isn't
+ * The R-multiple is undefined when no stop was ever logged: the trade has no R
+ * and what is stored as its stop is none (`isStop`). Distinct from "R just isn't
  * computed" — a real stop with a null R still shows a plain dash.
  */
 export function isNoStop(trade) {
   return (
     trade.rMultiple == null &&
-    Number(trade.originalStop) === Number(trade.entryPrice)
+    !isStop(Number(trade.originalStop), Number(trade.entryPrice))
   )
 }
 
@@ -193,7 +190,7 @@ export function buildTradeMarkers(trade, tf, excursion = null, ink = tradeInk())
   }
 
   const stop = Number(trade.originalStop)
-  if (Number.isFinite(stop) && stop > 0 && stop !== entryPrice) {
+  if (isStop(stop, entryPrice)) {
     priceLines.push({
       price: stop,
       color: ink.stop,
@@ -251,22 +248,10 @@ export function tradeChartWindow(trade) {
 // ── Prev/next neighbors ─────────────────────────────────────────────────────
 
 /**
- * Previous/next trade ids for the header ‹ › nav + j/k/arrow keys. Applies the
- * SAME URL filters the table linked with so the page walks the exact set the
- * user was looking at, in array order. Nulls at the ends and when the current
- * id isn't in the filtered set (e.g. an option id, or a filtered-out trade).
- *
- * @param {Array<object>} trades   equity trades from useJ2Trades
- * @param {object} filters         a useJ2Filters filter object
- * @param {string} currentId
- * @returns {{ prevId: string|null, nextId: string|null }}
+ * The trade before and the one after `currentId` in a list of trade ids: for ‹ ›, J / K and the arrow keys. Null at the ends, and for a
+ * trade that is not in the list.
  */
-export function neighborIds(trades, filters, currentId) {
-  const list = applyFilters(trades || [], filters)
-  const i = list.findIndex((t) => t.id === currentId)
-  if (i === -1) return { prevId: null, nextId: null }
-  return {
-    prevId: i > 0 ? list[i - 1].id : null,
-    nextId: i < list.length - 1 ? list[i + 1].id : null,
-  }
+export function neighborIds(ids, currentId) {
+  const i = ids.indexOf(String(currentId))
+  return { prevId: i > 0 ? ids[i - 1] : null, nextId: i === -1 ? null : ids[i + 1] ?? null }
 }

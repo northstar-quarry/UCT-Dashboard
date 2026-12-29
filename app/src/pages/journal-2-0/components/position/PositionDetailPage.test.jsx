@@ -470,14 +470,14 @@ describe('PositionDetailPage: what is open can be changed, closed and deleted he
     fireEvent.click(inHead().getByRole('button', { name: 'Options for AAPL' }))
     expect(choices()).toEqual(['Edit', 'Close position', 'Delete'])      // not "Open the position": it is open
   })
-  it('closing it sends the price and says what it made', async () => {
+  it('closing it sends the price and says what it made, after fees like the form and the log', async () => {
     const sent = []
-    globalThis.fetch = vi.fn(async (url, opts) => { if (opts?.method) sent.push([opts.method, String(url), JSON.parse(opts.body)]); return { ok: true, status: 200, json: async () => ({ trade: { pnlDollar: 100 } }) } })
+    globalThis.fetch = vi.fn(async (url, opts) => { if (opts?.method) sent.push([opts.method, String(url), JSON.parse(opts.body)]); return { ok: true, status: 200, json: async () => ({ trade: { pnlDollar: 100, pnlDollarNet: 97.5 } }) } })
     renderPage()
     fireEvent.click(inHead().getByRole('button', { name: 'Close position' }))
     const form = await screen.findByRole('dialog')
     fireEvent.click(within(form).getByRole('button', { name: 'Close position' }))      // the price now stands in it
-    expect(await screen.findByText('Closed 10 AAPL at $110.00: +$100.00')).toBeInTheDocument()
+    expect(await screen.findByText('Closed 10 AAPL at $110.00: +$97.50')).toBeInTheDocument()
     expect(sent[0].slice(0, 2)).toEqual(['POST', '/api/j2/positions/1/close'])
     expect(sent[0][2]).toMatchObject({ shares: 10, exitPrice: 110 })
     expect(world.refresh).toHaveBeenCalled()

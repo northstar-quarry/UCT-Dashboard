@@ -1,5 +1,7 @@
 /* The goals of an account: rows (GoalRow.module.css), and the small form that sets or changes one. */
 .goals { container-type: inline-size; }
+/* the account a group of goals belongs to, with All accounts */
+.of { margin: 0; color: var(--set-dim); font-size: 11.5px; font-weight: 600; line-height: 18px; }
 .none { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .none > p { flex: 1 1 220px; }
 

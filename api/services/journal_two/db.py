@@ -2670,6 +2670,12 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         conn.rollback()
         print(f"[j2-schema] account_size_set backfill aborted: {e}")
 
+    try:
+        _clear_r_without_a_stop(conn)
+    except Exception as e:  # noqa: BLE001 -- never crash startup over this
+        conn.rollback()
+        print(f"[j2-schema] R of trades without a stop: repair aborted: {e}")
+
     # Wave 7 (lane I): read-path indexes. An index is an optimisation, never a
     # correctness requirement, so one that cannot be built is LOGGED and skipped
     # rather than allowed to stop the process: a missing index makes a read
@@ -2907,6 +2913,24 @@ def _backfill_account_size_marker(conn: sqlite3.Connection) -> int:
     ).rowcount
     conn.commit()
     return n
+
+
+def _clear_r_without_a_stop(conn: sqlite3.Connection) -> int:
+    """A trade that had no stop has no R. Until 2026-12-28 one closed from a position without a stop (stored as 0) got one against
+    a stop of $0, and it counted in every average. Idempotent: `calculations.trade_r_multiple` writes none of these any more, so a
+    second boot finds nothing. The rule is placeholder_stop.py's, asked row by row."""
+    from api.services.journal_two.trade_refs import trade_ref_for_row
+    from api.services.placeholder_stop import is_placeholder_stop
+    refs = [(user, trade_ref_for_row({"id": trade, "external_id": external, "source": source}), trade)
+            for trade, user, external, source, stop, entry in conn.execute(
+                "SELECT id, user_id, external_id, source, original_stop, entry_price FROM j2_trades WHERE r_multiple IS NOT NULL")
+            if is_placeholder_stop(stop, entry)]
+    conn.executemany("UPDATE j2_trades SET r_multiple = NULL WHERE id = ?", [(trade,) for _, _, trade in refs])
+    conn.executemany(
+        "UPDATE j2_trade_excursions SET mfe_r = NULL, mae_r = NULL, missed_r = NULL WHERE user_id = ? AND trade_ref = ?",
+        [(user, ref) for user, ref, _ in refs])
+    conn.commit()
+    return len(refs)
 
 
 def _data_dir() -> Path:

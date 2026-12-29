@@ -3,6 +3,7 @@ import useNoteProperties from '../../hooks/useNoteProperties'
 import LoadFailed, { SaveFailed } from '../LoadFailed'
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import plainReason from '../../lib/plainReason'
+import { createLine } from '../../lib/inLine'
 import useJ2PropertyDefs from '../../hooks/useJ2PropertyDefs'
 import UIcon from '../../../../components/ui/UIcon'
 import RelationPropertyValue from './RelationPropertyValue'
@@ -91,6 +92,8 @@ const NO_OMIT = Object.freeze([])
 /** What the server knows from the note's ticker: read-only, so one line instead of a row each. */
 const FROM_TICKER = new Set(['builtin:sector', 'builtin:industry', 'builtin:theme'])
 const NOT_SAVED = 'That did not save. Try again.'
+/** Quick ticks in "Choose several": each save holds the whole choice, so they go one after the other and the last one stays. */
+const oneByOne = createLine()
 
 /**
  * Wave E — the note's own properties, as rows of its details. Progressive
@@ -156,8 +159,9 @@ export default function PropertiesSection({ noteId, updateNote, ticker, autofill
   const [newPropName, setNewPropName] = useState('')
   const [newPropType, setNewPropType] = useState('text')
   const [newPropOptions, setNewPropOptions] = useState('')
-  // { id, value } while a value is on its way to the server: the row shows it at once, and goes back if it is refused.
-  const [pending, setPending] = useState(null)
+  // A property's id -> { value } while that is on its way to the server: the row shows it at once, and goes back if it is refused.
+  const [pending, setPending] = useState({})
+  const newest = useRef({})      // the last one chosen for each: what an earlier save comes back with takes nothing of it away
   const [error, setError] = useState(null)
   // Wave 10 (G-165, R-3): Compass's SUGGESTED values -- held here, never in the
   // note, until the member accepts one (lib/propertyAutofill.js says why).
@@ -262,17 +266,20 @@ export default function PropertiesSection({ noteId, updateNote, ticker, autofill
   // The property door: ONE property, through the note's own `update` (which
   // lands its revision). -> true when it saved.
   const setValue = async (propertyId, value) => {
-    setPending({ id: propertyId, value })
+    const mine = { value }
+    newest.current[propertyId] = mine
+    setPending((all) => ({ ...all, [propertyId]: mine }))
     setError(null)
     try {
-      await updateNote({ properties: { [propertyId]: value } })
+      await oneByOne(`${noteId} ${propertyId}`, () => updateNote({ properties: { [propertyId]: value } }))
       await refresh()
       return true
     } catch (e) {
-      setError(plainReason(e, NOT_SAVED))
+      // What was chosen after it is still being saved, and says for itself how that went.
+      if (newest.current[propertyId] === mine) setError(plainReason(e, NOT_SAVED))
       return false
     } finally {
-      setPending(null)
+      setPending((all) => (all[propertyId] === mine ? Object.fromEntries(Object.entries(all).filter(([id]) => id !== propertyId)) : all))
     }
   }
 
@@ -374,7 +381,7 @@ export default function PropertiesSection({ noteId, updateNote, ticker, autofill
                 <span className={styles.text}>{String(s.display ?? '')}</span>
                 {s.evidence ? <q className={styles.evidence}>{s.evidence}</q> : null}
                 <span className={styles.suggestActions}>
-                  <button type="button" className={styles.softBtn} disabled={pending?.id === s.propertyId}
+                  <button type="button" className={styles.softBtn} disabled={!!pending[s.propertyId]}
                     onClick={() => acceptSuggestion(s)} aria-label={`Accept ${s.name}: ${String(s.display ?? '')}`}>
                     Accept
                   </button>
@@ -575,7 +582,7 @@ export default function PropertiesSection({ noteId, updateNote, ticker, autofill
               <span className={styles.label} id={labelId} title={p.name}>{p.name}</span>
               <span className={styles.control}>
                 <PropertyControl
-                  prop={pending?.id === p.id ? { ...p, value: pending.value } : p}
+                  prop={pending[p.id] ? { ...p, value: pending[p.id].value } : p}
                   noteId={noteId}
                   fixed={p.source !== 'user_set'}
                   onChange={(v) => setValue(p.id, v)}

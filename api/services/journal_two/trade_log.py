@@ -21,14 +21,19 @@ Kind = Literal["all", "shares", "options"]
 
 def option_row(s: dict) -> dict[str, Any]:
     """A finished option trade in the shape of a share trade (the screen's `optionClosedToRow`), with its legs. `symbol` is the name
-    the log shows; `underlying` is the stock; `shares` counts contracts and the prices are the premium of one."""
+    the log shows; `underlying` is the stock; `shares` counts contracts and the prices are the premium of one. It has every field a
+    share trade has (somebody's program reads the JSON file), the ones an option trade doesn't know as None."""
     face = option_face(s)
+    fees = round((s.get("fees") or 0) + (s.get("exitFees") or 0), 2)
+    net = s.get("pnlDollar")                          # an option's result is stored after its fees, a share trade's before them
+    gross = None if net is None else round(net + fees, 2)
     return {
+        "userId": s.get("userId"), "positionId": None, "originalStop": None, "regime": None, "contextAtEntry": s.get("contextAtEntry"),
+        "createdAt": s.get("createdAt"), "analyticsExcluded": False, "analyticsExcludedReason": None,
         "id": s["id"], "accountId": s.get("accountId"), "isOption": True, "symbol": face["symbol"], "underlying": s.get("underlying"),
         "side": face["side"], "strategyType": s.get("strategyType"), "result": s.get("result"), "shares": face["contracts"],
         "entryPrice": face["entryPrice"], "entryDate": s.get("entryDate"), "exitPrice": face["exitPrice"], "exitDate": s.get("closedAt"),
-        "pnlDollar": s.get("pnlDollar"), "pnlDollarNet": s.get("pnlDollar"),      # an option's result is stored after its fees
-        "fees": (s.get("fees") or 0) + (s.get("exitFees") or 0), "pnlPercent": s.get("pnlPercent"), "rMultiple": s.get("rMultiple"),
+        "pnlDollar": gross, "pnlDollarGross": gross, "pnlDollarNet": net, "fees": fees, "pnlPercent": s.get("pnlPercent"), "rMultiple": s.get("rMultiple"),
         "holdDays": hold_days(s["entryDate"], s["closedAt"]) if s.get("entryDate") and s.get("closedAt") else None, "setup": s.get("setup"), "mistakeTags": [], "emotionTags": [],
         "notes": s.get("notes"), "source": s.get("source"), "tradeRef": s.get("tradeRef"), "legs": s.get("legs") or [],
     }

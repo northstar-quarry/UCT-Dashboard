@@ -9,7 +9,7 @@
  * built, so nothing is fetched and every surface renders nothing.
  */
 import { useCallback, useMemo } from 'react'
-import useSWR from 'swr'
+import useSWR, { useSWRConfig } from 'swr'
 import { notebookFlag } from '../lib/offline/notebookFlags'
 
 export const PLAN_GRADING_FLAG = 'notebook_plan_grading_enabled'
@@ -50,6 +50,7 @@ export default function usePlanGrade(tradeId) {
   const on = planGradingEnabled()
   const key = on && tradeId ? `${BASE}/trades/${encodeURIComponent(tradeId)}` : null
   const { data, error, isLoading, mutate } = useSWR(key, getJson, SWR_OPTS)
+  const { mutate: write } = useSWRConfig()
 
   const relink = useCallback(async (choice) => {
     if (!key) return null
@@ -64,9 +65,9 @@ export default function usePlanGrade(tradeId) {
       throw new Error(body.detail || `Re-link failed (${res.status})`)
     }
     const next = await res.json()
-    await mutate(next, { revalidate: false })
+    await write(key, next, { revalidate: false })      // to the trade it was for, whichever is on screen by now
     return next
-  }, [key, mutate])
+  }, [key, write])
 
   return { enabled: on, grade: data || null, error: error || null, isLoading: Boolean(key) && isLoading, relink, mutate }
 }

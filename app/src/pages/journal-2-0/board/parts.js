@@ -73,9 +73,6 @@ export const PARTS = Object.freeze([
   { id: 'community-page', name: 'Community', group: PARTS_GROUP, part: 'community-page', ownRange: true, w: 12, h: 12, minW: 6, minH: 6,
     blurb: 'Traders who share their record, and what they hold.' },
 ].map(Object.freeze))
-// Three widgets worked out the open book a second time and could disagree with it.
-export const RETIRED = Object.freeze({
-  'open-risk': 'open-summary', 'open-pnl': 'open-summary', 'open-positions': 'open-book',
-  // the same widget under a second name, or one whose figures another shows with more beside them (2026-12-28)
-  goal: 'goals', 'side-table': 'long-short', 'plan-table': 'plan-linked', 'stop-table': 'stop-use', fees: 'gross-net', 'expectancy-r': 'expectancy', 'days-traded': 'profitable-days',
-})
+// Three widgets worked out the open book a second time, and one the month's goal: they could disagree with what replaced them.
+// A widget that is only no longer offered is not here: it stays in catalogue.json as `old`, and on the boards that have it.
+export const RETIRED = Object.freeze({ 'open-risk': 'open-summary', 'open-pnl': 'open-summary', 'open-positions': 'open-book', goal: 'goals' })

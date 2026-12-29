@@ -162,4 +162,18 @@ describe('EditPositionModal: a position with no stop', () => {
     await save(user)
     expect(onSave.mock.calls[0][0]).toMatchObject({ side: 'Short', stopPrice: 0 })
   })
+  it('nor does another entry price leave the old one behind as a stop; a real stop is left alone', async () => {
+    const user = userEvent.setup()
+    const change = async (position) => {
+      const onSave = vi.fn().mockResolvedValue({})
+      const { unmount } = render(<EditPositionModal position={position} settings={SETTINGS} onSave={onSave} onClose={vi.fn()} />)
+      const entry = screen.getByRole('spinbutton', { name: 'Entry price *' })
+      await user.clear(entry); await user.type(entry, '30.25')
+      await save(user)
+      unmount()
+      return onSave.mock.calls[0][0]
+    }
+    expect(await change({ ...YSS, source: 'broker', stopPrice: 29.57 })).toMatchObject({ entryPrice: 30.25, stopPrice: 0 })
+    expect(await change(YSS)).not.toHaveProperty('stopPrice')
+  })
 })

@@ -999,7 +999,7 @@ describe('the Journal workspace', () => {
       const popout = screen.getByTestId('popout-window')
       expect(popout.dataset.title).toBe('Net P&L')
       expect(within(popout).getByTestId('board-widget')).toBeTruthy()
-      // settings and placement live on the board: the window has no menu that would do nothing there
+      // settings and placement live on the board, and a figure offers nothing else (JournalBoard.ownWindow.test.jsx)
       expect(within(popout).queryByRole('button', { name: /^Options for/ })).toBeNull()
       expect(screen.getByTestId('popped').textContent).toContain('Showing in its own window.')
       await settle()

@@ -11,11 +11,12 @@ import { SHELF, kindOfType } from './families'
 export { RETIRED }
 
 const OWN = catalogue.widgets.map(w => Object.freeze(w))
-const ALL = [...PARTS, RESULTS, ...OWN]
+// `old`: no longer offered, because another widget shows the same with more beside it. A board that has one keeps it as it is.
+const ALL = [...PARTS, RESULTS, ...OWN.filter(w => !w.old)]
 export const GROUPS = Object.freeze([PARTS_GROUP, MARKET_GROUP, ...catalogue.groups])
 // `saved` (a widget the member built) is a real type the board draws, but not a row of the list: the picker
 // lists the member's own widgets by name instead.
-export const WIDGETS = Object.freeze(Object.fromEntries([...ALL, SAVED].map(w => [w.id, w])))
+export const WIDGETS = Object.freeze(Object.fromEntries([...ALL, ...OWN, SAVED].map(w => [w.id, w])))
 export const WIDGET_LIST = Object.freeze(ALL)
 // What the board model needs to know about a type: its sizes and nothing else.
 export const TYPES = Object.freeze(Object.fromEntries(Object.values(WIDGETS).map(w => [w.id, Object.freeze({ minW: w.minW, minH: w.minH, w: w.w, h: w.h })])))
@@ -80,8 +81,14 @@ export function cardFor(widget, board) {
   const settings = settingsFor(widget, def, board)
   return defId ? { key: widget.id, defId, settings } : { key: widget.id, def: def.plan, settings }
 }
+/** The range a widget keeps for itself, or null. One of a kind that has a range of its own (`ownRange`, `ownDates`) keeps none: what is
+ *  stored is from what it showed before ("Show" in its settings), and is there again when it goes back to that. */
+export function ownRangeOf(widget) {
+  const def = widgetDef(widget?.type)
+  return !def?.ownRange && !def?.ownDates && RANGE_KEYS.includes(widget?.opts?.range) ? widget.opts.range : null
+}
 function settingsFor(widget, def, board) {
-  const own = RANGE_KEYS.includes(widget.opts?.range) ? widget.opts.range : null
+  const own = ownRangeOf(widget)
   const settings = {}
   if (own) settings.range = { token: own }
   else if (!def.ownRange && RANGE_KEYS.includes(board?.range)) settings.range = { token: board.range }

@@ -1,13 +1,15 @@
 /**
  * An account's goals: what it is to make in a day, a week, a month or a year, and how far it is. A goal that is set has a
  * row; until there is one, a sentence and the way to set it. `children` are further rows of the same list (Milestones).
+ * Without an `account` (All accounts) the goals of each account that has some stand under its name: they are never added up, one
+ * account's month is not on its way to another's goal.
  */
 import { useContext, useId, useRef, useState } from 'react'
 import useSWR, { useSWRConfig } from 'swr'
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import Input from '../../../../components/ui/Input'
 import UIcon from '../../../../components/ui/UIcon'
-import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
+import useJ2Accounts from '../../hooks/useJ2Accounts'
 import { fmtSignedDollar } from '../../lib/calendar'
 import { BoardPartContext } from '../../lib/tabHotkey'
 import RemovedLine from '../calendar/RemovedLine'
@@ -24,6 +26,9 @@ const PERIODS = [
   { key: 'yearly', now: 'This year', per: 'A year' },
 ]
 
+const isSetIn = (account, key) => Number(account.goals?.[key]) > 0
+const hasGoals = (account) => PERIODS.some((d) => isSetIn(account, d.key))
+
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((res) => {
     if (!res.ok) throw new Error(`${res.status}`)
@@ -32,24 +37,33 @@ const fetcher = (url) =>
 
 export default function GoalProgress({ account, progress = null, bare = false, children = null }) {
   const onBoard = useContext(BoardPartContext)
-  const body = account ? <Goals key={account.id} account={account} progress={progress}>{children}</Goals> : <NoAccount />
+  const body = account ? <Goals key={account.id} account={account} progress={progress}>{children}</Goals> : <EveryAccount />
   if (bare || onBoard) return body
   return <section className={p.card} aria-label="Goals"><h3 className={p.title}>Goals</h3>{body}</section>
 }
 
-function NoAccount() {
-  const { isLoading } = useJ2SelectedAccount()
-  return isLoading ? null : <p className={p.quiet}>Pick one account to see its goals.</p>
+function EveryAccount() {
+  const { accounts, isLoading, failed, error, refresh } = useJ2Accounts()
+  if (failed) return <LoadFailed compact what="your goals" error={error} onRetry={refresh} />
+  if (isLoading) return null
+  if (accounts.length === 1) return <Goals account={accounts[0]} />
+  return (
+    <div className={s.goals}>
+      <div className={r.every}>{accounts.map((a) => <Goals key={a.id} account={a} named />)}</div>
+      {!accounts.some(hasGoals) && <p className={p.quiet}>No goals yet. Choose a single account to set one.</p>}
+    </div>
+  )
 }
 
-function Goals({ account, progress, children }) {
+/** `named`: one of several accounts, under its name; nothing at all while it has no goal. */
+function Goals({ account, progress = null, named = false, children = null }) {
   const { mutate } = useSWRConfig()
   // Today hands over the progress it already read with the coach's overview; anywhere else it is asked for here.
-  const url = progress ? null : `/api/j2/accounts/${account.id}/goal-progress`
+  const url = progress || (named && !hasGoals(account)) ? null : `/api/j2/accounts/${account.id}/goal-progress`
   const { data, error, mutate: again } = useSWR(url, fetcher, { refreshInterval: 30_000, revalidateOnFocus: false })
   const periods = (progress || data)?.periods
   const goals = account.goals || {}
-  const isSet = (d) => Number(goals[d.key]) > 0
+  const isSet = (d) => isSetIn(account, d.key)
   const open = PERIODS.filter((d) => !isSet(d))
 
   const [form, setForm] = useState(null)         // { key, words, isNew }
@@ -118,7 +132,7 @@ function Goals({ account, progress, children }) {
   const said = wrong && <p id={wrongId} role="alert" className={`${p.wrong} ${s.said}`}>{wrong}</p>
 
   if (open.length === PERIODS.length && !form && !children && !removed) {
-    return (
+    return named ? null : (
       <div ref={box} className={s.none}>
         <p className={p.quiet}>What do you want to make in a day, a week or a month?</p>
         <button type="button" className={p.btn} data-add="" data-testid="goal-nudge" onClick={() => edit({ key: 'daily', words: '', isNew: true })}>Set a goal</button>
@@ -126,7 +140,8 @@ function Goals({ account, progress, children }) {
     )
   }
   return (
-    <div ref={box} className={s.goals}>
+    <div ref={box} className={named ? r.one : s.goals}>
+      {named && <h4 className={s.of}>{account.name}</h4>}
       <ul className={r.rows}>
         {PERIODS.filter(isSet).map((d) => {
           if (form?.key === d.key) return <li key={d.key} className={s.editing}>{field}{said}</li>
@@ -141,7 +156,7 @@ function Goals({ account, progress, children }) {
               amount={<>{pnl == null ? '—' : <b data-private className={made > 0 ? r.pos : made < 0 ? r.neg : ''}>{fmtSignedDollar(made, dp)}</b>} of <span data-private>{fmtSignedDollar(target, dp).slice(1)}</span></>}
               end={pnl == null ? '' : done >= 1 ? 'Reached' : `${Math.max(0, Math.floor(done * 100))}%`}
             >
-              <button type="button" className={s.edit} data-edit={d.key} aria-label={`Edit the goal for ${d.now.toLowerCase()}`} title="Edit this goal"
+              <button type="button" className={s.edit} data-edit={d.key} aria-label={`Edit the goal for ${d.now.toLowerCase()}${named ? `, ${account.name}` : ''}`} title="Edit this goal"
                 onClick={() => edit({ key: d.key, words: String(target), isNew: false })}><UIcon name="edit" size={13} gold={false} /></button>
             </GoalRow>
           )
@@ -150,7 +165,7 @@ function Goals({ account, progress, children }) {
       </ul>
       {error && !periods && <LoadFailed compact what="the progress of your goals" error={error} onRetry={again} />}
       {removed && <RemovedLine isPrivate what={`${fmtSignedDollar(removed.target, 0).slice(1)} ${removed.per}`} onUndo={undo} onDone={() => setRemoved(null)} />}
-      {form?.isNew ? field : open.length > 0 && !removed && (
+      {form?.isNew ? field : !named && open.length > 0 && !removed && (
         <button type="button" className={`${p.btn} ${s.add}`} data-add="" data-testid={open.length === PERIODS.length ? 'goal-nudge' : undefined}
           onClick={() => edit({ key: open[0].key, words: '', isNew: true })}>{open.length === PERIODS.length ? 'Set a goal' : 'Add a goal'}</button>
       )}

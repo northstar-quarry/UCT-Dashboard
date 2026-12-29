@@ -20,6 +20,7 @@ import { firstFocusable, keysInOrder, neighbourFallback, neighbourKeys } from '.
 import { buildStrategyLabel } from '../lib/optionCalcs'
 import { isFractional } from '../lib/positionColumns'
 import { sendJson } from '../lib/sendJson'
+import { netOf } from '../lib/tradeLog'
 import ClosePositionModal from '../components/ClosePositionModal'
 import CloseOptionStrategyModal from '../components/options/CloseOptionStrategyModal'
 import ConfirmModal from '../components/ConfirmModal'
@@ -59,7 +60,7 @@ export default function usePositionActions({ settings, prices, refreshPositions,
   }
   const closeIt = async (p, payload) => {
     const { trade } = await sendJson(`/api/j2/positions/${p.id}/close`, 'POST', payload)
-    await saved(refreshPositions, `Closed ${hideIfPrivate(fmtShares(payload.shares, isFractional(payload)))} ${p.symbol} at ${/* privacy: price */ money(payload.exitPrice)}: ${/* privacy: hidden by hideIfPrivate */ hideIfPrivate(moneySigned(trade.pnlDollar))}`)
+    await saved(refreshPositions, `Closed ${hideIfPrivate(fmtShares(payload.shares, isFractional(payload)))} ${p.symbol} at ${/* privacy: price */ money(payload.exitPrice)}: ${/* privacy: hidden by hideIfPrivate */ hideIfPrivate(moneySigned(netOf(trade)))}`)
     onClosed?.(trade)
   }
   const closeStrategy = async (o, payload) => {

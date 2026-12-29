@@ -3563,6 +3563,10 @@
 }
 .indTplToggle {
   align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   background: transparent;
   border: 1px solid var(--menu-border, #2c2c30);
   border-radius: 7px;

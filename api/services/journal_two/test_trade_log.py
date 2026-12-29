@@ -160,6 +160,8 @@ def test_as_json_an_option_trade_carries_its_legs(client, book):
     assert [r.get("isOption", False) for r in rows] == [True, False]
     assert rows[0]["strategyType"] == "long_call" and [leg["strike"] for leg in rows[0]["legs"]] == [100.0]
     assert (rows[0]["pnlDollarNet"], rows[0]["fees"], rows[0]["holdDays"]) == (298, 2, 7)
+    assert rows[0]["pnlDollar"] == rows[0]["pnlDollarGross"] == 300, "before fees, as in a share trade"
+    assert set(rows[1]) - set(rows[0]) == set(), "a program that reads the file finds every field in every row"
 
 
 def test_an_option_trade_of_the_file_is_not_read_back_as_shares():

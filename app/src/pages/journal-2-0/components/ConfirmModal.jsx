@@ -10,23 +10,25 @@
  *     element, or a function that finds one, asked as the window closes (helpers: lib/focusAfterRemoval.js).
  */
 import { useEffect, useRef, useState } from 'react'
+import { useOwnPage } from '../../../components/mobile/ownPage'
 import { firstFocusable } from '../lib/focusAfterRemoval'
 import { CancelButton, DangerButton, FormWindow, MainButton } from './formParts'
 import f from './formParts.module.css'
 
-const onPage = (el) => !!el && el !== document.body && el.isConnected && typeof el.focus === 'function'
+const onPage = (el) => !!el && el !== el.ownerDocument?.body && el.isConnected && typeof el.focus === 'function'
 
 export default function ConfirmModal({ title, body, confirmLabel = 'Delete', cancelLabel = 'Cancel', tone = 'danger', onConfirm, onClose, fallbackFocus = null }) {
   const [busy, setBusy] = useState(false)
+  const page = useOwnPage()
   // The latest fallback: a caller's function reads the page as it is when the window closes.
   const fallback = useRef(fallbackFocus)
   useEffect(() => { fallback.current = fallbackFocus })
   // Where the focus goes, worked out by the window at the moment it closes.
   const [goTo] = useState(() => {
-    const opener = document.activeElement
+    const opener = page.activeElement
     return {
       get current() {
-        if (onPage(document.activeElement)) return document.activeElement
+        if (onPage(page.activeElement)) return page.activeElement
         return onPage(opener) ? opener : firstFocusable(fallback.current)
       },
     }

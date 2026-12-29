@@ -5,7 +5,7 @@
  *                 (save it, share it, customize this page)
  *   the panels    in the member's own order (lib/pageLayouts.js): the result, the chart, plan vs execution, notes and
  *                 tags, linked notes, executions, before and after, the Compass review, the market at entry
- *   the keys      j / → and k / ← walk the trades the log's filters show; Esc goes back
+ *   the keys      j / → and k / ← walk the trades of the list it was opened from; Esc goes back
  *
  * A card with nothing to say is one quiet line, and what is seldom read is folded (components/pageParts.jsx).
  */
@@ -14,18 +14,19 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, Suspense }
 import { Link, useNavigate, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import useSWR, { useSWRConfig } from 'swr'
 import { useTradeInk } from '../../lib/tradeInk'
-import { closedLast } from '../../lib/tradeLog'
+import { closedLast, tradeInScope } from '../../lib/tradeLog'
+import { saveTrade, saveTradeNote, tradeUrl, unsentNote } from '../../lib/tradeSaves'
 import { SkeletonLine } from '../../../../components/Skeleton'
 import useJ2Trades from '../../hooks/useJ2Trades'
 import lazyChunk from '../../lib/lazyChunk'
 import { invalidateJournal } from '../../lib/invalidateJournal'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useJ2Settings from '../../hooks/useJ2Settings'
-import useTradeReview from '../../hooks/useTradeReview'
-import TradeReviewCard from '../TradeReviewCard'
+import TradeReview from '../TradeReview'
 import TagChipPicker from '../TagChipPicker'
-import { filtersFromSearchParams } from '../../hooks/useJ2Filters'
-import { money, moneySigned, percent, dateWord } from '../../../../lib/journal-2-0'
+import { money, moneySigned, percent, dateWord, isStop } from '../../../../lib/journal-2-0'
+import { scopeFromSearchParams } from '../../../../lib/journal-2-0/scope'
+import { showAppToast } from '../../../../lib/appToast'
 import { useIsPaid } from '../../../../context/AuthContext'
 import UIcon from '../../../../components/ui/UIcon'
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
@@ -90,21 +91,6 @@ const INTRADAY = new Set(['5', '30', '60'])
 // is still "not available"; any other failure now says the read failed, with a Retry.
 const fetcher = (url) => sectionFetcher(url).then((d) => (d?.paywalled ? null : d))
 
-async function patchJson(url, body) {
-  const res = await fetch(url, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    body: JSON.stringify(body),
-  })
-  if (!res.ok) {
-    let msg = `${res.status}`
-    try { const j = await res.json(); if (j?.detail) msg = j.detail } catch { /* non-JSON */ }
-    throw new Error(msg)
-  }
-  return res.json()
-}
-
 /** Said at the field that did not save, where the member is looking. */
 const NotSaved = () => <p className={`${p.wrong} ${styles.notSaved}`} role="alert">That was not saved. Nothing is lost: try again.</p>
 
@@ -132,11 +118,10 @@ export default function TradeDetailPage() {
   const { openSettings } = useOutletContext() || {}
 
   const [tf, setTf] = useState('D')
-  const [notesDraft, setNotesDraft] = useState('')
-  const [addingStop, setAddingStop] = useState(false)
-  const [stopInput, setStopInput] = useState('')
-  const [stopError, setStopError] = useState(null)
-  const [failed, setFailed] = useState(null)      // the field whose last change did not save
+  const [note, setNote] = useState({ of: null, from: '', text: '' })      // whose note it is, what is stored, what the box says
+  const [stopForm, setStopForm] = useState(null)      // { of, text, wrong }: the form that adds a stop, on the trade it was opened on
+  const [notSaved, setNotSaved] = useState(null)      // { id, field } of the last change that did not save
+  const failed = notSaved?.id === id ? notSaved.field : null
   // The Customize editor (P4a). What the page has to say is shown HERE, on the page, because the sheet that raises
   // "Layout saved." is unmounted by the very save that raises it, and a menu closes on the row that was pressed.
   const [customizing, setCustomizing] = useState(false)
@@ -154,10 +139,11 @@ export default function TradeDetailPage() {
   }, [findingLayouts])
 
   const { data, error: loadError, isLoading, mutate } = useSWR(
-    id ? `/api/j2/trades/${encodeURIComponent(id)}` : null,
+    id ? tradeUrl(id) : null,
     fetcher,
     { revalidateOnFocus: false, shouldRetryOnError: false },
   )
+  // ⛔ A save is written back with this one, never with useSWR's own `mutate`: that one writes into the trade on screen by then (lib/tradeSaves.js).
   const { mutate: everywhere } = useSWRConfig()
   const trade = data?.trade || null
   const brokerActivities = data?.brokerActivities || []
@@ -172,17 +158,6 @@ export default function TradeDetailPage() {
   const tagSuggestOn = useFeatureFlag('tagSuggest')
   const { suggestions: tagSuggestions } = useTagSuggestions(tagSuggestOn ? id : null)
 
-  const {
-    review, isLoading: reviewLoading,
-    generate: generateReview,
-    regenerate: regenerateReview,
-    feedback: reviewFeedback,
-    forget: forgetReview,
-    reset: resetReview,
-    error: reviewError,
-  } = useTradeReview(accountId)
-  useEffect(() => { resetReview() }, [id, resetReview])
-
   // Fire-and-forget page-open telemetry per trade viewed. Keyed on `id` (not
   // []) so prev/next browsing — which changes the param without remounting —
   // counts each trade opened, matching the "trade-page opens per session" goal.
@@ -196,31 +171,28 @@ export default function TradeDetailPage() {
     }).catch(() => {})
   }, [id])
 
-  // Seed / reset per-trade local drafts when the LOADED trade changes — keyed
-  // on trade?.id (not the route id) so notes populate once the async fetch
-  // resolves, and reseed on prev/next navigation. An optimistic PATCH keeps the
-  // same trade.id, so it never clobbers the user's in-progress edit.
-  useEffect(() => {
-    setNotesDraft(trade?.notes || '')
-    setAddingStop(false)
-    setStopInput('')
-    setStopError(null)
-    setFailed(null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trade?.id])
+  // The note in the box follows the trade: another one, and this one when it was changed elsewhere and nothing is being written here.
+  const stored = trade?.notes || ''
+  if (trade && (note.of !== trade.id || note.from !== stored)) {
+    const asItWas = note.of !== trade.id ? unsentNote(trade.id) ?? stored : note.text === note.from ? stored : note.text
+    setNote({ of: trade.id, from: stored, text: asItWas })
+  }
+  const addingStop = !!trade && stopForm?.of === trade.id
 
-  // Neighbors honor the SAME URL filters the table linked with.
-  const filters = useMemo(() => filtersFromSearchParams(searchParams), [searchParams])
-  const { prevId, nextId } = useMemo(
-    () => neighborIds([...(trades || [])].sort(closedLast), filters, id),      // in the log's own order
-    [trades, filters, id],
-  )
+  // The trade before and the one after: as the list it was opened from stood (TradesTable.jsx hands it over), else those the filter in the
+  // address names, in the log's own order.
+  const walk = location.state?.walk
+  const { prevId, nextId } = useMemo(() => {
+    if (Array.isArray(walk)) return neighborIds(walk, id)
+    const scope = scopeFromSearchParams(searchParams)
+    return neighborIds((trades || []).filter((t) => tradeInScope(t, scope)).sort(closedLast).map((t) => String(t.id)), id)
+  }, [walk, trades, searchParams, id])
 
   const go = useCallback(
     (targetId) => {
-      if (targetId) navigate(`/journal-2-0/trade/${targetId}${location.search}`)
+      if (targetId) navigate(`/journal-2-0/trade/${targetId}${location.search}`, { state: walk ? { walk } : null })
     },
-    [navigate, location.search],
+    [navigate, location.search, walk],
   )
 
   // Keyboard: j/ArrowRight → next, k/ArrowLeft → prev, Esc → back. Not while typing, not for a key something on the page
@@ -240,52 +212,44 @@ export default function TradeDetailPage() {
     return () => window.removeEventListener('keydown', onKey)
   }, [prevId, nextId, go, navigate, customizing, findingLayouts])
 
-  // Optimistic PATCH: write local override immediately, reconcile from the
-  // server's recomputed trade, roll back to server truth on error. Answers whether it saved.
-  const patchTrade = useCallback(
-    async (patch) => {
-      setFailed(null)
-      mutate((cur) => (cur ? { ...cur, trade: { ...cur.trade, ...patch } } : cur), { revalidate: false })
-      try {
-        const updated = await patchJson(`/api/j2/trades/${encodeURIComponent(id)}`, patch)
-        mutate((cur) => (cur ? { ...cur, trade: updated } : cur), { revalidate: false })
-        // A setup, a stop, a tag is in the log and in the numbers of every board. A note is in none of them.
-        if (!('notes' in patch)) invalidateJournal(everywhere)
-        return true
-      } catch (e) {
-        console.error('Failed to save trade change:', e)
-        setFailed(Object.keys(patch)[0])
-        mutate()  // revalidate → server truth
-        return false
-      }
-    },
-    [id, mutate, everywhere],
-  )
+  // A setup, a stop, a tag. Answers whether it was saved; one that was not is said at its field.
+  const patchTrade = useCallback(async (change) => {
+    const field = Object.keys(change)[0]
+    setNotSaved(null)
+    const saved = await saveTrade(id, change, everywhere)
+    if (saved) invalidateJournal(everywhere)      // it is in the log, and in the numbers of every board
+    else setNotSaved({ id, field })
+    return saved
+  }, [id, everywhere])
 
-  // Seam 12 fix (Journal / Trade Lifecycle Convergence V1): a confirmed
-  // data-loss bug — the Notes textarea previously flushed ONLY on blur, so
-  // navigating away (Full research/Ask the UCT Agent/Compare, the back link, browser
-  // back) while an edit was uncommitted silently discarded it. Removing a
-  // focused element from the DOM does not reliably fire `blur` first, so
-  // onBlur alone is not a safety net for unmount — this ref-backed cleanup
-  // effect is. The ref (not the raw closed-over values) is required because
-  // a cleanup registered with an empty dependency array only ever sees the
-  // values captured at mount unless read through a ref kept current on every
-  // render. It runs on unmount AND when `id` changes: Previous / Next reuse
-  // this page, the reseed effect above replaces the draft, and an iPhone keeps
-  // the box focused through a tap on a button, so no blur saves it first. A
-  // cleanup runs before the effect that updates the ref, so it still holds the
-  // trade being left. `id: null` while a trade loads: no draft belongs to it.
-  const notesFlushRef = useRef({ draft: '', saved: '', id: null })
+  // The note saves itself: when the box is left, when the window goes into the background, and when the page is. ⛔ The last one in an
+  // effect's cleanup, never by blur alone: taking a focused box off the page fires none, and Previous / Next reuse this page while an
+  // iPhone keeps the box focused through a tap on a button. A cleanup runs before the effect that moves the ref on, so it still holds the
+  // trade being left. What did not get through by then is said in the app's own message, and the trade opens with it the next time.
+  const noteRef = useRef(null)
+  useEffect(() => { noteRef.current = trade ? { ...note, symbol: trade.symbol } : null })
+  const sendNote = useCallback((of, text, symbol) => saveTradeNote(of, text, everywhere).then((saved) => {
+    if (noteRef.current?.of !== of) { if (!saved) showAppToast(`Your note on ${symbol} was not saved. Open the trade to try again.`) }
+    else setNotSaved((was) => (saved ? (was?.field === 'notes' ? null : was) : { id: of, field: 'notes' }))
+  }), [everywhere])
+  const saveNote = useCallback(() => {
+    const { of, from, text, symbol } = noteRef.current || {}
+    if (of && text !== from) sendNote(of, text, symbol)
+  }, [sendNote])
   useEffect(() => {
-    notesFlushRef.current = { draft: notesDraft, saved: trade?.notes || '', id: trade ? id : null }
-  })
-  useEffect(() => () => {
-    const { draft, saved, id: flushId } = notesFlushRef.current
-    if (flushId && draft !== saved) {
-      patchJson(`/api/j2/trades/${encodeURIComponent(flushId)}`, { notes: draft }).catch(() => {})
+    const onHide = () => { if (document.visibilityState === 'hidden') saveNote() }
+    document.addEventListener('visibilitychange', onHide)
+    return () => {
+      document.removeEventListener('visibilitychange', onHide)
+      saveNote()
+      noteRef.current = null
     }
-  }, [id])
+  }, [id, saveNote])
+  const [shown, symbol] = [trade?.id ?? null, trade?.symbol]
+  useEffect(() => {      // it did not get through the last time
+    const words = shown && unsentNote(shown)
+    if (words != null) sendNote(shown, words, symbol)
+  }, [shown, symbol, sendNote])
 
   // Opened from a link, it goes back to the trade log with the filters the address carries.
   const back = <BackLink fallback={{ to: `/journal?j2tab=journal${location.search ? `&${location.search.slice(1)}` : ''}`, label: 'Trades' }} />
@@ -335,14 +299,17 @@ export default function TradeDetailPage() {
   const setups = settings?.setups || []
   const setupChoices = [{ value: '', label: 'No setup' }, ...(trade.setup && !setups.includes(trade.setup) ? [trade.setup] : []).concat(setups).map((v) => ({ value: v, label: v }))]
 
-  const closeStop = () => { setAddingStop(false); setStopInput(''); setStopError(null) }
+  const closeStop = () => setStopForm(null)
   const submitStop = (e) => {
     e.preventDefault()
-    const v = Number(stopInput)
-    if (!Number.isFinite(v) || v <= 0) { setStopError('Enter a stop price above 0.'); return }
-    // A stop equal to entry is the "no stop logged" sentinel (R stays null), so
-    // saving it would silently leave the same dash. Say why instead.
-    if (trade.entryPrice != null && v === Number(trade.entryPrice)) { setStopError('The stop has to differ from the entry price.'); return }
+    const wrong = (words) => setStopForm((was) => ({ ...was, wrong: words }))
+    const v = Number(stopForm.text)
+    if (!Number.isFinite(v) || v <= 0) { wrong('Enter a stop price above 0.'); return }
+    // One at the entry price is stored for "no stop", so saving it would leave the same dash; one on the wrong side the server
+    // refuses. Say why here instead, in the words of the form that logs a trade.
+    const entry = Number(trade.entryPrice)
+    if (!isStop(v, entry)) { wrong('The stop has to differ from the entry price.'); return }
+    if (trade.side === 'Long' ? v > entry : v < entry) { wrong(trade.side === 'Long' ? 'On a long trade the stop goes below the entry.' : 'On a short trade the stop goes above the entry.'); return }
     patchTrade({ originalStop: v })
     closeStop()
   }
@@ -364,7 +331,7 @@ export default function TradeDetailPage() {
             {!out.noStop ? <Signed n={out.r}>{out.rLabel.replace(/^R: /, '')}</Signed> : (
               <>
                 <NoFigure why="No stop was logged, so there is no risk to measure by." />
-                {!addingStop && <button type="button" className={`${p.btn} ${styles.addStop}`} onClick={() => setAddingStop(true)}>+ Add stop</button>}
+                {!addingStop && <button type="button" className={`${p.btn} ${styles.addStop}`} onClick={() => setStopForm({ of: trade.id, text: '', wrong: null })}>+ Add stop</button>}
               </>
             )}
           </Figure>
@@ -381,11 +348,11 @@ export default function TradeDetailPage() {
         {addingStop && (
           <form className={styles.stopForm} noValidate onSubmit={submitStop}>
             <label htmlFor="trade-stop">Your stop when you entered</label>
-            <input id="trade-stop" type="number" step="0.01" min="0" inputMode="decimal" className={styles.stopInput} value={stopInput}
-              onChange={(e) => setStopInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); closeStop() } }} autoFocus />
+            <input id="trade-stop" type="number" step="0.01" min="0" inputMode="decimal" className={styles.stopInput} value={stopForm.text}
+              onChange={(e) => { const text = e.target.value; setStopForm((was) => ({ ...was, text })) }} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); closeStop() } }} autoFocus />
             <button type="submit" className={p.btn}>Save</button>
             <button type="button" className={p.btn} onClick={closeStop}>Cancel</button>
-            {stopError && <span className={p.wrong} role="alert">{stopError}</span>}
+            {stopForm.wrong && <span className={p.wrong} role="alert">{stopForm.wrong}</span>}
           </form>
         )}
         {failed === 'originalStop' && <NotSaved />}
@@ -441,6 +408,7 @@ export default function TradeDetailPage() {
     planGrade: () => planGradingEnabled() && (
       <Suspense fallback={null}>
         <PlanGradeCard
+          key={trade.id}
           tradeId={trade.id}
           trade={trade}
           onTagSetup={(setup) => patchTrade({ setup })}
@@ -459,7 +427,7 @@ export default function TradeDetailPage() {
           </Field>
 
           {/* This setup's own rules, ticked for this trade (P5-A4). Nothing where there is nothing to tick. */}
-          <AdherenceChecklist trade={trade} settings={settings} />
+          <AdherenceChecklist key={trade.id} trade={trade} settings={settings} />
 
           {/* Accepting a suggested tag is the SAME write as picking it below. */}
           <TagSuggestions
@@ -487,16 +455,16 @@ export default function TradeDetailPage() {
               aria-label="Notes"
               className={p.area}
               rows={4}
-              value={notesDraft}
-              onChange={(e) => setNotesDraft(e.target.value)}
-              onBlur={() => { if ((notesDraft || '') !== (trade.notes || '')) patchTrade({ notes: notesDraft }) }}
+              value={note.text}
+              onChange={(e) => { const text = e.target.value; setNote((n) => ({ ...n, text })) }}
+              onBlur={saveNote}
               placeholder="Why you took it, what happened, what you would do differently"
             />
             {failed === 'notes' && <NotSaved />}
           </Field>
 
           <Field label="Screenshots" data-trade-screenshots-mount="">
-            <TradeScreenshots tradeId={id} />
+            <TradeScreenshots key={id} tradeId={id} />
           </Field>
         </div>
       </section>
@@ -555,28 +523,8 @@ export default function TradeDetailPage() {
       </Suspense>
     ),
 
-    review: () => isPaid && (
-      <section className={`${p.card} ${!review && !reviewLoading ? p.line : ''}`} aria-labelledby="trade-review">
-        <h2 id="trade-review" className={p.title}>Compass review</h2>
-        {!review && !reviewLoading ? (
-          <>
-            <p className={p.quiet}>What went right, what went wrong and what to try next.</p>
-            <button type="button" className={p.btn} onClick={() => trade.id && generateReview(trade.id)} disabled={!trade.id}>
-              <UIcon name="compass" size={13} gold={false} />Review this trade
-            </button>
-          </>
-        ) : (
-          <TradeReviewCard
-            review={review}
-            isLoading={reviewLoading}
-            onFeedback={(v) => review && reviewFeedback(review.id, v)}
-            onRegenerate={() => review && regenerateReview(review.id)}
-            onForget={() => review && forgetReview(review.id)}
-          />
-        )}
-        {reviewError && <p className={p.wrong} role="alert">{reviewError}</p>}
-      </section>
-    ),
+    // One per trade: a review still being written when the member moves on is not the next trade's.
+    review: () => isPaid && <TradeReview key={trade.id} trade={trade} accountId={accountId} className={p.card} askingClass={p.line} />,
 
     /* The market as it stood at the fill, frozen on that day: the SAME row the position page showed (the backend key is
        symbol + entry day, not an id), so it stays after the trade closes. Dark behind notebook_entry_context_enabled. */

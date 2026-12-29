@@ -16,6 +16,7 @@
 .tool:hover:not(:disabled) { background: var(--set-soft); color: var(--set-bright); }
 .tool[aria-label='End the talk'] { padding: 0 8px; color: var(--set-bright); font: 500 12.5px var(--font-sans, inherit); }   /* in words: a bare cross beside the microphone does not say what it ends */
 .hint { margin: 5px 0 0; color: var(--set-dim); font-size: 12px; line-height: 1.45; }
+.toList { padding: 0; border: 0; background: none; color: var(--set-text); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .input, .money, .area {
   box-sizing: border-box; width: 100%; border: 1px solid var(--field-edge); border-radius: 7px; background: var(--set-well);
   color: var(--set-text); font: 500 13px/1.4 var(--font-sans, inherit);
@@ -103,7 +104,7 @@
   .main, .plain, .danger { min-height: var(--tap-min); font-size: 14px; }
   .main, .danger { padding: 0 18px; }
   .tick { min-height: var(--tap-min); align-items: center; }
-  .picked, .finds button { min-height: var(--tap-min); }
+  .picked, .finds button, .toList { min-height: var(--tap-min); }
   .finds button { font-size: 14px; }
 }
 @media (max-width: 640px) {

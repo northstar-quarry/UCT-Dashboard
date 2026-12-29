@@ -105,6 +105,8 @@ const T1 = {
   result: 'Win', setup: 'VCP', entryDate: '2026-05-01', exitDate: '2026-05-04',
   notes: '', source: null, mistakeTags: [], emotionTags: [],
 }
+// One function for good, as SWR's own: a new one at every draw would send an unsaved note again and again.
+const everywhere = vi.hoisted(() => vi.fn())
 vi.mock('swr', () => ({
   default: (key) => ({
     data: key === '/api/j2/trades/t1' ? { trade: T1, brokerActivities: [] } : null,
@@ -112,7 +114,7 @@ vi.mock('swr', () => ({
     isLoading: false,
     mutate: vi.fn(),
   }),
-  useSWRConfig: () => ({ mutate: vi.fn() }),
+  useSWRConfig: () => ({ mutate: everywhere }),
 }))
 
 import TradeDetailPage from './TradeDetailPage'
@@ -289,6 +291,8 @@ describe('TradeDetailPage renders from the page layout', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Enter a stop price above 0.')
     type('50')          // the entry price: the sentinel for "no stop"
     expect(screen.getByRole('alert')).toHaveTextContent('The stop has to differ from the entry price.')
+    type('52')          // the server refused this one, and the page said "try again"
+    expect(screen.getByRole('alert')).toHaveTextContent('On a long trade the stop goes below the entry.')
     expect(globalThis.fetch.mock.calls.filter(([, i]) => i?.method === 'PATCH')).toHaveLength(0)
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByLabelText('Your stop when you entered')).toBeNull()

@@ -15,6 +15,7 @@ import { menusOfPage } from '../../../components/chart/menusOf'
 import useFollowButton from '../../../hooks/useFollowButton'
 import styles from './LeverageInverseControl.module.css'
 import { formatCompact } from '../../../lib/presentation/presentationPrimitives'
+import UIcon from '../../../components/ui/UIcon'
 
 // TERM-066: the K/M/B suffix comes from lib/presentation (formatCompact) on this row's own
 // ladder. Exported for the frozen-oracle test (widgetFormatters.term066.test.js).
@@ -230,7 +231,7 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
           aria-expanded={open}
           onClick={toggleOpen}
         >
-          ▾
+          <UIcon name="chevronDown" size={12} gold={false} />
         </button>
       </div>
 

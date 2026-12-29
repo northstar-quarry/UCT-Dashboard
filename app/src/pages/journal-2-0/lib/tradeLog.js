@@ -1,7 +1,8 @@
 // The trade log: every figure of a closed trade, what its columns are called, which of them a member sees first, how each one sorts,
 // and what the trades come to together. The table draws a row's figures and sorts by the same ones (as positionColumns.js does for
 // what is open), so a column cannot sort by a number it does not show.
-import { dateWord } from '../../../lib/journal-2-0'
+import { dateWord, isStop } from '../../../lib/journal-2-0'
+import { tradeDay } from './calendar'
 import { optionFits } from './optionCalcs'
 
 export const TRADE_COLUMNS = [
@@ -53,14 +54,13 @@ const RESULTS = { Win: 'Win', Loss: 'Loss', BE: 'Break-even' }
 export const netOf = t => num(t.pnlDollarNet) ?? num(t.pnlDollar)
 
 /** Every figure of one row. null: there is none. `accountNames` (hooks/useAccountNames.js): by id, while several accounts stand in one table.
- *  ⛔ A trade logged without a stop is stored with a stop of 0, and a broker's import with its entry price: neither is a stop. */
+ */
 export function tradeFigures(t, accountNames = null) {
-  const stop = num(t.originalStop)
   return {
     symbol: t.symbol, side: t.side || null, account: accountNames?.get(t.accountId) ?? null, entryDate: t.entryDate || null, exitDate: t.exitDate || null, shares: num(t.shares),
     entryPrice: num(t.entryPrice), exitPrice: num(t.exitPrice), pnlDollarNet: netOf(t), pnlPercent: num(t.pnlPercent), rMultiple: num(t.rMultiple),
     holdDays: num(t.holdDays), setup: t.setup || null, result: RESULTS[t.result] || null, pnlDollar: num(t.pnlDollar), fees: num(t.fees) > 0 ? t.fees : null,
-    originalStop: stop > 0 && stop !== num(t.entryPrice) ? stop : null,
+    originalStop: isStop(t.originalStop, t.entryPrice) ? t.originalStop : null,
   }
 }
 
@@ -107,11 +107,27 @@ export function everyMatch(apiParams) {
   return rest
 }
 
+/** Closed on one of the days a filter asks for: the trading day in New York, as the server counts it and the log writes it. (It read the
+ *  day in Greenwich: an option closed on Friday evening was left out of a week that ended on that Friday, 2026-12-28.) */
+const onItsDays = (row, { from, to }) => {
+  const day = tradeDay(row.exitDate) || ''
+  return !(from && day < from) && !(to && day > to)
+}
+
 /**
  * Whether a closed option strategy (a row of optionClosedToRow) belongs among the trades a filter shows: by the filter (optionFits)
  * and by the day it was closed. The server filters the shares; the options are added here.
  */
-export function optionInScope(row, scope) {
-  const day = String(row.exitDate || '').slice(0, 10)
-  return optionFits(row.strategy, scope) && !(scope.from && day < scope.from) && !(scope.to && day > scope.to)
+export const optionInScope = (row, scope) => optionFits(row.strategy, scope) && onItsDays(row, scope)
+
+/** The same for a share trade, by the server's own rule (filters.py `trades_where`), for a list that is already here: a trade's own page
+ *  finds the one before and the one after among them. A trade fits a tag when it is one of its mistakes or one of its feelings. */
+export function tradeInScope(t, scope) {
+  const { symbol, sides, setups, tags } = scope
+  const want = String(symbol || '').trim().toUpperCase()
+  if (want && !String(t.symbol || '').toUpperCase().startsWith(want)) return false
+  if (sides?.length && !sides.includes(t.side)) return false
+  if (setups?.length && !setups.includes(t.setup)) return false
+  if (tags?.length && !tags.some((x) => t.mistakeTags?.includes(x) || t.emotionTags?.includes(x))) return false
+  return onItsDays(t, scope)
 }

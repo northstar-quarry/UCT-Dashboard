@@ -3,7 +3,8 @@
  * they trade (lib/logChoices.js): an open position, a closed trade, an option strategy, a file from a broker. The cards of a board
  * have no add buttons of their own.
  *
- * What is saved goes to the account the member is looking at, and every number on the page is read again.
+ * What is saved goes to the account the member is looking at; with All accounts, to the first that shows this kind of trade
+ * (lib/tradingMode.js), and the form names it. Every number on the page is read again.
  */
 import { Suspense, useCallback, useImperativeHandle, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -15,6 +16,7 @@ import lazyChunk from './lib/lazyChunk'
 import MenuButton from './board/MenuButton'
 import { logChoices } from './lib/logChoices'
 import { invalidateJournal } from './lib/invalidateJournal'
+import { accountForNew } from './lib/tradingMode'
 import { sendJson } from './lib/sendJson'
 import Toast from './components/Toast'
 import { WindowGuard } from './components/Guard'
@@ -39,8 +41,8 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
   const { accountId, account, accounts } = useJ2SelectedAccount()
   const [form, setForm] = useState(null)      // 'position' | 'trade' | 'strategy' | 'import'
   const [toast, setToast] = useState(null)
-  const accountName = account?.name || accounts?.[0]?.name
-  const accountFor = useCallback((payload) => payload.accountId || accountId || accounts?.[0]?.id || null, [accountId, accounts])
+  const into = account || accountForNew(form === 'strategy' ? 'option' : 'share', accounts)
+  const accountName = into?.name
   const close = useCallback(() => setForm(null), [])
   const said = (message) => setToast({ message, tone: 'success' })
   useImperativeHandle(openRef, () => () => setForm('trade'), [])
@@ -48,7 +50,7 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
   // The forms close themselves once this resolves, so it only saves. It hands back what was saved: the form writes the thesis note
   // and the checklist under the new row's id (P0-18; Notebook P2a).
   const saveTo = (url, where, words) => async (payload) => {
-    const saved = await sendJson(url, 'POST', { ...payload, accountId: accountFor(payload) })
+    const saved = await sendJson(url, 'POST', { ...payload, accountId: payload.accountId || accountId || into?.id || null })
     await invalidateJournal(mutate)
     said(words(saved, payload))
     if (!stay) navigate(where)
@@ -68,7 +70,7 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
             <AddTradeModal settings={settings} preEntryChecklist accountName={accountName} accountId={accountId} onClose={close}
               onSave={saveTo('/api/j2/trades', '/journal/trades?seg=closed', (saved) => `Logged ${saved.symbol} closed trade`)} />
           ) : (
-            <LogExtraDialog kind={form} settings={settings} accountId={accountFor({})} accountName={accountName} onClose={close} say={said} />
+            <LogExtraDialog kind={form} settings={settings} accountId={accountId || into?.id || null} accountName={accountName} onClose={close} say={said} />
           )}
         </Suspense>
       )}</WindowGuard>

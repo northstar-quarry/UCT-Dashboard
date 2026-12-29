@@ -197,6 +197,7 @@ export function VoiceProvider({ children }) {
     const el = audioRef.current
     if (!el) { soundFailed(); return }
     try {
+      if (el.srcObject) el.srcObject = null      // a talk's stream wins over an address, and after the talk it is silent
       el.src = url
       el.playbackRate = state.speed
       await el.play()

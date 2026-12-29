@@ -3,7 +3,7 @@
  * What it made, its legs, what the member wrote, Compass's review, and what can be done with it.
  *
  *   trade      null, or a row of optionClosedToRow (lib/optionCalcs.js)
- *   accountId  whose review it is
+ *   accountId  whose review it is, for a trade that names no account of its own
  *   onClose()
  */
 import { useState } from 'react'
@@ -13,14 +13,13 @@ import UIcon from '../../../components/ui/UIcon'
 import { useIsPaid } from '../../../context/AuthContext'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import { money, moneySigned, percent, rMultiple as fmtR, dateWord } from '../../../lib/journal-2-0'
-import useTradeReview from '../hooks/useTradeReview'
 import { useJournalToast, JournalToast } from '../lib/useJournalToast'
 import CaptureMenu from './CaptureMenu'
 import LinkedNotesPanel from './notebook/LinkedNotesPanel'
 import { Field, Figure, NoFigure, Signed } from './pageParts'
 import ResearchMenu from './ResearchMenu'
 import { outcomeModel, tradeChartWindow } from './trade/tradePageModel'
-import TradeReviewCard from './TradeReviewCard'
+import TradeReview from './TradeReview'
 import f from './formParts.module.css'
 import p from './pageParts.module.css'
 import s from './TradeDrawer.module.css'
@@ -53,7 +52,6 @@ function OptionTrade({ trade, accountId, onClose }) {
   const isPaid = useIsPaid()
   const [capture, setCapture] = useState(null)
   const [said, setSaid] = useJournalToast()
-  const { review, isLoading: writing, generate, regenerate, feedback, forget, error } = useTradeReview(accountId)
   // How the option itself moved, when its own daily prices are known; the stock's say nothing about what it could be sold for.
   const { data: moves } = useMobileSWR(trade.id ? `/api/j2/strategies/${trade.id}/excursion` : null, fetcher, { revalidateOnFocus: false, refreshInterval: 0 })
   const own = moves?.dataQuality === 'option_daily' ? moves : null
@@ -126,21 +124,7 @@ function OptionTrade({ trade, accountId, onClose }) {
           )}
           {trade.id != null && <LinkedNotesPanel tradeRef={String(trade.id)} tradeRefType={trade.isOption ? 'option_strategy' : 'equity_trade'} />}
           {isPaid && (
-            <section className={s.review} data-line={!review && !writing ? '' : undefined} aria-labelledby="option-review">
-              <h3 id="option-review" className={p.title}>Compass review</h3>
-              {!review && !writing ? (
-                <>
-                  <p className={p.quiet}>What went right, what went wrong and what to try next.</p>
-                  <button type="button" className={p.btn} onClick={() => generate(trade.id)} disabled={!trade.id}><UIcon name="compass" size={13} gold={false} />Review this trade</button>
-                </>
-              ) : (
-                <TradeReviewCard
-                  review={review} isLoading={writing} onFeedback={(v) => review && feedback(review.id, v)}
-                  onRegenerate={() => review && regenerate(review.id)} onForget={() => review && forget(review.id)}
-                />
-              )}
-              {error && <p className={p.wrong} role="alert">{error}</p>}
-            </section>
+            <TradeReview trade={trade} accountId={accountId} heading="h3" className={s.review} askingClass={s.asking} />
           )}
         </div>
       </Sheet>

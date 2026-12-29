@@ -5,13 +5,13 @@ import GoalProgress from './GoalProgress'
 import Milestones from './Milestones'
 import { BoardPartContext } from '../../lib/tabHotkey'
 
-const picked = vi.hoisted(() => ({ isLoading: false }))
-vi.mock('../../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: null, account: null, isLoading: picked.isLoading }) }))
+const every = vi.hoisted(() => ({ now: null }))      // what useJ2Accounts answers: read only with All accounts
+vi.mock('../../hooks/useJ2Accounts', () => ({ default: () => ({ accounts: [], isLoading: false, failed: false, error: null, refresh: vi.fn(), ...every.now }) }))
 
 let periods, readOk, saveOk, saved
 beforeEach(() => {
   periods = { daily: { pnl: 250 }, weekly: { pnl: -120.5 }, monthly: { pnl: 1974.2 }, yearly: { pnl: 30000 } }
-  readOk = true; saveOk = true; saved = []; picked.isLoading = false
+  readOk = true; saveOk = true; saved = []; every.now = null
   globalThis.fetch = vi.fn(async (url, init = {}) => {
     if (init.method === 'PUT') { saved.push([String(url), JSON.parse(init.body)]); return { ok: saveOk, status: saveOk ? 200 : 500, json: async () => ({}) } }
     return { ok: readOk, status: readOk ? 200 : 500, json: async () => ({ periods }) }
@@ -118,13 +118,56 @@ describe('GoalProgress', () => {
     expect(outer).not.toHaveBeenCalled()
   })
 
-  it('goals belong to one account: with none picked it asks for one, and says nothing while the accounts load', () => {
-    const { unmount } = show(null)
-    expect(screen.getByText('Pick one account to see its goals.')).toBeInTheDocument()
-    unmount()
-    picked.isLoading = true
-    show(null)
-    expect(screen.queryByText(/Pick one account/)).toBeNull()
+  describe('All accounts', () => {
+    const ACCOUNTS = [{ id: 'a1', name: 'Default', goals: { daily: 500, monthly: 2000 } }, { id: 'a2', name: 'Old', goals: { weekly: 0 } }, { id: 'a3', name: 'Swing IRA', goals: { monthly: 1500 } }]
+    const groups = () => screen.getAllByRole('list').map((ul) => [ul.previousElementSibling.textContent, ...within(ul).getAllByRole('listitem').map((li) => li.textContent)])
+    it('each account that has goals stands under its name; they are never added up', async () => {
+      every.now = { accounts: ACCOUNTS }
+      show(null)
+      await waitFor(() => expect(groups()).toEqual([
+        ['Default', 'Today+$250 of $50050%', 'This month+$1,974 of $2,00098%'], ['Swing IRA', 'This month+$1,974 of $1,500Reached']]))
+      expect(globalThis.fetch.mock.calls.map(([url]) => url)).toEqual(['/api/j2/accounts/a1/goal-progress', '/api/j2/accounts/a3/goal-progress'])
+      expect(screen.queryByText('Old')).toBeNull()
+      expect(screen.queryByTestId('goal-nudge')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Add a goal' })).toBeNull()          // which account would it be for?
+      expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(
+        ['Edit the goal for today, Default', 'Edit the goal for this month, Default', 'Edit the goal for this month, Swing IRA'])
+    })
+    it('the last goal of one of them can be taken away and put back', async () => {
+      every.now = { accounts: ACCOUNTS }
+      const { rerender } = show(null)
+      fireEvent.click(screen.getByRole('button', { name: 'Edit the goal for this month, Swing IRA' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Remove goal' }))
+      expect(await screen.findByText('$1,500 a month')).toBeInTheDocument()
+      expect(saved.at(-1)).toEqual(['/api/j2/accounts/a3/goals', {}])
+      every.now = { accounts: [ACCOUNTS[0], { ...ACCOUNTS[2], goals: {} }] }      // what the list says from now on
+      rerender(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><GoalProgress account={null} /></SWRConfig>)
+      expect(screen.getByText('Swing IRA')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+      await waitFor(() => expect(saved.at(-1)).toEqual(['/api/j2/accounts/a3/goals', { monthly: 1500 }]))
+    })
+    it('says that none has a goal, and how to set one; a member with one account sets it right there', () => {
+      every.now = { accounts: [ACCOUNTS[1], { id: 'a4', name: 'New', goals: null }] }
+      const { unmount } = show(null)
+      expect(screen.getByText('No goals yet. Choose a single account to set one.')).toBeInTheDocument()
+      expect(screen.queryByRole('button')).toBeNull()
+      unmount()
+      every.now = { accounts: [ACCOUNTS[1]] }
+      show(null)
+      expect(screen.getByRole('button', { name: 'Set a goal' })).toBeInTheDocument()
+    })
+    it('claims nothing while the accounts are read, and says so when they could not be', () => {
+      every.now = { isLoading: true }
+      const { container, unmount } = show(null, { bare: true })
+      expect(container.textContent).toBe('')
+      unmount()
+      const refresh = vi.fn()
+      every.now = { failed: true, error: new Error('500'), refresh }
+      show(null)
+      expect(screen.getByText("Couldn't load your goals.")).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(refresh).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('has a card and a heading of its own on a page, and neither on a board or in the card of a page', () => {

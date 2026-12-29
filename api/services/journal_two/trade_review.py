@@ -18,6 +18,7 @@ from api.services.journal_two import accounts as accounts_service
 from api.services.journal_two import coach_data_assembler
 from api.services.journal_two import options as options_service
 from api.services.journal_two import regime as regime_service
+from api.services.placeholder_stop import is_placeholder_stop
 
 
 class AnthropicReviewClient:
@@ -73,17 +74,18 @@ def _trade_row_to_dict(row) -> dict:
 
 
 def _share_lines(trade: dict) -> list[str]:
+    stop = None if is_placeholder_stop(trade.get("original_stop"), trade.get("entry_price")) else trade["original_stop"]
     return [
         f"- Symbol: {trade.get('symbol')}",
         f"- Side: {trade.get('side')}",
         f"- Shares: {trade.get('shares')}",
         f"- Entry: {trade.get('entry_price')} on {trade.get('entry_date')}",
         f"- Exit: {trade.get('exit_price')} on {trade.get('exit_date')}",
-        f"- Stop: {trade.get('original_stop')}",
+        f"- Stop: {'(none recorded)' if stop is None else stop}",
         f"- Setup: {trade.get('setup') or '(unspecified)'}",
         f"- Result: {trade.get('result')}",
         f"- R-multiple: {trade.get('r_multiple')}",
-        f"- $P&L: {trade.get('pnl_dollar')}",
+        f"- $P&L after fees: {round((trade.get('pnl_dollar') or 0) - (trade.get('fees') or 0), 2)}",
         f"- Hold days: {trade.get('hold_days')}",
         # F-O8-SERVER: the model reads the member word (amber's is Yellow); the
         # stored id is still what metadata below records.
@@ -156,7 +158,7 @@ def generate_review(
         trade_row = _conn.execute(
             """SELECT id, symbol, side, shares, entry_price, exit_price,
                       entry_date, exit_date, original_stop, setup, notes,
-                      pnl_dollar, pnl_percent, r_multiple, hold_days, result,
+                      pnl_dollar, fees, pnl_percent, r_multiple, hold_days, result,
                       mistake_tags, emotion_tags, regime
                FROM j2_trades WHERE id = ? AND user_id = ?""",
             (trade_id, user_id),

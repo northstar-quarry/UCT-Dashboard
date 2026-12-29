@@ -86,6 +86,8 @@ describe('a window', () => {
     fireEvent.click(screen.getByText('Open it'))
     expect(screen.getByText('the piece')).toBeTruthy()
     act(() => { vi.advanceTimersByTime(5000) })
+    expect(screen.getByRole('status')).toBeTruthy()          // what went wrong stands longer than "Saved" (Toast.jsx)
+    act(() => { vi.advanceTimersByTime(4000) })
     expect(screen.queryByRole('status')).toBeNull()
     vi.useRealTimers()
   })

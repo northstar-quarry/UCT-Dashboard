@@ -15,6 +15,9 @@
  * network that drops it) every reload loaded the other parts, cleared the mark and reloaded again: 109 page loads in
  * 40 seconds. A later deploy's stale file still gets its own reload.
  *
+ * Offline a file fails in the same words, and a reload would end on the browser's own "no internet" page: there the error
+ * goes to the boundary, which waits for the connection (staleChunk.js recoverFromStaleChunk).
+ *
  * Usage:
  *   import lazy from './utils/lazyWithRetry'
  *   const Page = lazy(() => import('./pages/Page'))
@@ -81,7 +84,7 @@ function retryingFactory(importer) {
         return { default: UpdateRequiredNotice }
       }
 
-      if (isChunkLoadError(err) && !reloadedJustNow()) {
+      if (isChunkLoadError(err) && globalThis.navigator?.onLine !== false && !reloadedJustNow()) {
         try { sessionStorage.setItem(RELOAD_FLAG, String(Date.now())) } catch {}
         // Hard-reload to pick up new HTML with current asset hashes.
         window.location.reload()

@@ -2,10 +2,6 @@ import { describe, it, expect } from 'vitest'
 import { outcomeModel, buildTradeMarkers, hasDateOnlyFill, neighborIds } from './tradePageModel'
 import { tradeInk } from '../../lib/tradeInk'
 
-const emptyFilters = () => ({
-  dateFrom: '', dateTo: '', symbol: '', sides: new Set(), setups: new Set(),
-})
-
 describe('outcomeModel', () => {
   it('detects the no-stop contract: null R + stop == entry → noStop, special rLabel', () => {
     const m = outcomeModel({
@@ -252,29 +248,13 @@ describe('hasDateOnlyFill — the chart card caption\'s test', () => {
 })
 
 describe('neighborIds', () => {
-  const trades = [
-    { id: 'a', symbol: 'AAA', side: 'Long', setup: 'VCP', entryDate: '2026-05-01' },
-    { id: 'b', symbol: 'BBB', side: 'Short', setup: 'HTF', entryDate: '2026-05-02' },
-    { id: 'c', symbol: 'CCC', side: 'Long', setup: 'VCP', entryDate: '2026-05-03' },
-  ]
-
-  it('returns the neighbors around the current id in array order', () => {
-    expect(neighborIds(trades, emptyFilters(), 'b')).toEqual({ prevId: 'a', nextId: 'c' })
+  const ids = ['a', 'b', 'c']
+  it('the one before and the one after, and nothing past the ends', () => {
+    expect(ids.map((id) => neighborIds(ids, id))).toEqual([{ prevId: null, nextId: 'b' }, { prevId: 'a', nextId: 'c' }, { prevId: 'b', nextId: null }])
   })
-
-  it('returns null at each end', () => {
-    expect(neighborIds(trades, emptyFilters(), 'a')).toEqual({ prevId: null, nextId: 'b' })
-    expect(neighborIds(trades, emptyFilters(), 'c')).toEqual({ prevId: 'b', nextId: null })
-  })
-
-  it('honors active filters so neighbors stay within the filtered set', () => {
-    const f = { ...emptyFilters(), setups: new Set(['VCP']) }  // → [a, c]
-    expect(neighborIds(trades, f, 'a')).toEqual({ prevId: null, nextId: 'c' })
-    expect(neighborIds(trades, f, 'c')).toEqual({ prevId: 'a', nextId: null })
-  })
-
-  it('returns nulls when the current id is not in the filtered set', () => {
-    const f = { ...emptyFilters(), symbol: 'ZZZ' }
-    expect(neighborIds(trades, f, 'a')).toEqual({ prevId: null, nextId: null })
+  it('nothing for a trade that is not in the list, and none for the only one', () => {
+    expect(neighborIds(ids, 'z')).toEqual({ prevId: null, nextId: null })
+    expect(neighborIds(['a'], 'a')).toEqual({ prevId: null, nextId: null })
+    expect(neighborIds([], 'a')).toEqual({ prevId: null, nextId: null })
   })
 })

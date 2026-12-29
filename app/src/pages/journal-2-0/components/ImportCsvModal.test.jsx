@@ -157,6 +157,15 @@ describe('the account the trades go to', () => {
     await waitFor(() => expect(calls('/import/confirm')).toHaveLength(1))
     expect(sent('/import/confirm').accountId).toBe('a2')
   })
+
+  it('starts from the first that shows shares: in one that shows only options they would be hidden at once', async () => {
+    account = { accountId: null, accounts: [{ id: 'a1', name: 'Default', tradingMode: 'options' }, { id: 'a2', name: 'Swing', tradingMode: 'both' }] }
+    const { user } = show()
+    await choose(user)
+    expect(await screen.findByRole('button', { name: 'Add them to: Swing' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Import 1 trade' }))
+    await waitFor(() => expect(sent('/import/confirm').accountId).toBe('a2'))
+  })
 })
 
 describe('add them', () => {

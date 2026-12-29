@@ -22,8 +22,9 @@ const YSS = { id: 't1', symbol: 'YSS', side: 'Long', shares: 100, entryPrice: 29
 const CALL = { id: 't1', isOption: true, symbol: 'NVDA Jan 15 $140C', underlying: 'NVDA', side: 'Long call', shares: 2, entryPrice: 5, exitPrice: 8, entryDate: '2026-04-01', exitDate: '2026-04-07', pnlDollar: 596, pnlDollarNet: 596, fees: 4, pnlPercent: 0.596, rMultiple: null, holdDays: 6, result: 'Win', setup: null, strategy: { id: 't1' } }
 const trade = (id, symbol, day, more) => ({ ...YSS, id, symbol, entryDate: `2026-09-${day}T00:00:00Z`, exitDate: `2026-09-${day}T00:00:00Z`, ...more })
 
-const Where = () => { const l = useLocation(); return <output data-testid="where">{l.pathname + l.search}</output> }
+const Where = () => { const l = useLocation(); return <output data-testid="where" data-walk={JSON.stringify(l.state?.walk)}>{l.pathname + l.search}</output> }
 const at = () => screen.getByTestId('where').textContent
+const walk = () => JSON.parse(screen.getByTestId('where').dataset.walk || 'null')
 function log(trades, { store = null, ...rest } = {}) {
   const props = { columns: TRADE_COLUMNS, setups: ['VCP', 'Flag'], hrefOf: (t) => `/journal-2-0/trade/${t.id}?sc_side=Long`, onOption: vi.fn(), ...rest }
   const grid = <TradesTable trades={trades} {...props} />
@@ -101,6 +102,13 @@ describe('what a press opens', () => {
     log([YSS])
     await userEvent.setup().click(cell('YSS', 'P&L'))
     expect(at()).toBe('/journal-2-0/trade/t1?sc_side=Long')
+  })
+  it('the list as it stands goes along, so Previous and Next on the trade\'s page walk it', () => {
+    log([trade('a', 'ZZZ', '01'), trade('b', 'MMM', '02'), CALL, trade('c', 'AAA', '03')])
+    fireEvent.click(screen.getByRole('button', { name: 'Symbol' }))
+    expect(order()).toEqual(['AAA', 'MMM', 'NVDA Jan 15 $140C', 'ZZZ'])
+    fireEvent.click(cell('MMM', 'P&L'))
+    expect([at(), walk()]).toEqual(['/journal-2-0/trade/b?sc_side=Long', ['c', 'b', 'a']])      // an option trade has no page to stop at
   })
   it('an option strategy: its window, never the share trade that happens to have the same id', async () => {
     const user = userEvent.setup()
@@ -204,7 +212,7 @@ describe('on a phone', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open NVDA Jan 15 $140C' }))
     expect(onOption).toHaveBeenCalledWith(CALL)
     fireEvent.click(screen.getByRole('link', { name: 'Open YSS' }))
-    expect(at()).toBe('/journal-2-0/trade/t1?sc_side=Long')
+    expect([at(), walk()]).toEqual(['/journal-2-0/trade/t1?sc_side=Long', ['t1']])
   })
   it('beside a chart that follows, the row goes to the chart and the symbol opens the trade', () => {
     const store = createPickStore()

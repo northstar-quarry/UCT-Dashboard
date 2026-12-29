@@ -41,6 +41,16 @@ describe('lazyWithRetry with no pop-outs (today exactly)', () => {
     expect(reloadSpy).not.toHaveBeenCalled()
     spy.mockRestore()
   })
+  it('offline it does not reload into the browser\'s "no internet" page: the boundary says it, and the one reload is kept', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const L = lazyWithRetry(() => Promise.reject(chunkErr()))
+    render(<ErrorBoundary fallback={<div>boundary</div>}><Suspense fallback="loading"><L /></Suspense></ErrorBoundary>)
+    await screen.findByText('boundary')
+    expect(reloadSpy).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem(RELOAD_FLAG)).toBeNull()
+    spy.mockRestore(); online.mockRestore()
+  })
   it('one part that cannot be fetched never reloads the page for ever: another part that loads does not clear the mark', async () => {
     // (2026-12-28) measured before: 109 page loads in 40 seconds with one page's file answering 500, because the parts
     // that did load after each reload cleared the mark

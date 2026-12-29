@@ -146,17 +146,18 @@ def _rolling_hits(rows: list[dict], plan: dict, src: Any, cell: dict, fields: di
     return list(reversed(win))
 
 
-def _matches(row: dict, plan: dict, src: Any, cell: dict, fields: dict) -> bool:
+def _matches(row: dict, plan: dict, src: Any, cell: dict, fields: dict, *, word: Any = str) -> bool:
+    """Whether a row stands behind `cell`. `word` is what a label is compared as: itself, or without its capitals."""
     if not cell:
         return True
     split = plan.get("split")
     if not split:
         said = [nw._clip(str(row.get(k) or ""), LABEL_MAX) for k in src.list_labels]
-        return said[0] == cell["label"] and cell.get("label2", said[1]) == said[1]
-    if cell["label"] not in _labels(fields[split["by"]], row):
+        return word(said[0]) == word(cell["label"]) and word(cell.get("label2", said[1])) == word(said[1])
+    if word(cell["label"]) not in map(word, _labels(fields[split["by"]], row)):
         return False
     if split.get("then") and "label2" in cell:
-        return cell["label2"] in _labels(fields[split["then"]], row)
+        return word(cell["label2"]) in map(word, _labels(fields[split["then"]], row))
     return True
 
 
@@ -282,6 +283,9 @@ def drill(user_id: str, plan: dict, settings: Any, cell: Any, *, snapshot_count:
                     hits = _rolling_hits(rows, merged, src, want, fields)
                 else:
                     hits = [r for r in rows if _matches(r, merged, src, want, fields)]
+                    if not hits and src.key == "options_strategies" and "label" in want:
+                        # kept in a note while strategies were called "Long Call"; the rows say "Long call" (option_names.py)
+                        hits = [r for r in rows if _matches(r, merged, src, want, fields, word=str.casefold)]
                 if src.key == "notes":
                     # the titles of the rows shown, and of no other note (never read to measure)
                     shown = [r for r in hits[:MAX_ROWS] if "title" not in r]

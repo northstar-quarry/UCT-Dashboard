@@ -4,6 +4,7 @@ import { useIsTouch } from '../../hooks/useBreakpoint'
 import { trapTabKey } from './useFocusTrap'
 import { acquireFullscreenSheet } from './fullscreenSheetAttr'
 import { inertBackground, openerLayer, MODAL_Z } from './backgroundInert'
+import { useOwnPage } from './ownPage'
 import useSheetHistory from './useSheetHistory'
 import { motion } from './motionLoader'
 import { SheetSkin } from './sheetSkin'
@@ -96,6 +97,7 @@ export default function Sheet({
   backCloses = true,
 }) {
   const isTouch = useIsTouch()
+  const page = useOwnPage()      // the document it opens in: a widget in a window of its own opens its sheets there (ownPage.js)
   const { className: skin = '', ...skinMarks } = useContext(SheetSkin) || {}
   const titleId = useId()
   const nameFromTitle = labelledByTitle && !ariaLabel && title != null
@@ -155,8 +157,8 @@ export default function Sheet({
   // memo the effect's own fallback is exactly the old behaviour.
   // Rail: Sheet.autoFocus.test.jsx.
   const openerAtRender = useMemo(
-    () => (open && typeof document !== 'undefined' ? document.activeElement : null),
-    [open],
+    () => (open && page ? page.activeElement : null),
+    [open, page],
   )
 
   // W11-R80: a sheet opened from inside a layer drawn ABOVE the modal rung (TickerPopup's modal, z 8600) is drawn
@@ -188,18 +190,18 @@ export default function Sheet({
   // Body scroll lock (mirrors MobileNav pattern)
   useEffect(() => {
     if (!open || !lockScroll || isDocked) return
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => { document.body.style.overflow = prev }
-  }, [open, lockScroll, isDocked])
+    const prev = page.body.style.overflow
+    page.body.style.overflow = 'hidden'
+    return () => { page.body.style.overflow = prev }
+  }, [open, lockScroll, isDocked, page])
 
   // A docked panel takes the right of the screen, so the shell narrows <main> while one is open (Layout.module.css).
   useEffect(() => {
     if (!open || !isDocked) return undefined
-    const root = document.documentElement
+    const root = page.documentElement
     root.setAttribute('data-sheet-docked', '')
     return () => root.removeAttribute('data-sheet-docked')
-  }, [open, isDocked])
+  }, [open, isDocked, page])
 
   // 11.20 walk D6: the page behind the scrim is `inert` while this sheet is open (backgroundInert.js), so neither axe
   // nor a screen reader reads the page the modal covers. ⛔ Declared BEFORE the focus effect: cleanups run in
@@ -219,9 +221,9 @@ export default function Sheet({
     // The opener captured at render (see openerAtRender); the live value only
     // when there was none -- never a child that took focus during commit.
     const opener = openerAtRender
-    restoreFocusRef.current = opener && opener !== document.body && !panelRef.current?.contains(opener)
+    restoreFocusRef.current = opener && opener !== page.body && !panelRef.current?.contains(opener)
       ? opener
-      : document.activeElement
+      : page.activeElement
     // ⛔ THE TOPMOST OPEN SHEET ANSWERS, AND ONLY IT. Sheets nest (a chart
     // pop-out inside the phone earnings modal), every one listens here on the
     // same node, and stopPropagation cannot stop a sibling listener — the
@@ -230,7 +232,7 @@ export default function Sheet({
     // Escape close and the Tab trap below share this test; two copies of it is
     // how they would drift apart.
     const isTopmost = () => {
-      const panels = document.querySelectorAll('[data-sheet-panel]')
+      const panels = page.querySelectorAll('[data-sheet-panel]')
       return !panels.length || panels[panels.length - 1] === panelRef.current
     }
 
@@ -239,7 +241,7 @@ export default function Sheet({
         if (!isTopmost()) return
         // Docked beside a live page: Escape belongs to whatever the member is in over there (a menu, a search box, a
         // chart drawing). The pane closes on it only when focus is inside the pane.
-        if (dockedRef.current && !panelRef.current?.contains(document.activeElement)) return
+        if (dockedRef.current && !panelRef.current?.contains(page.activeElement)) return
         // A list, a menu or a window opened from in here hangs on <body>, over this sheet: Escape pressed there, or in the
         // field or button whose list is open, closes that one and leaves the sheet.
         const over = e.target?.closest?.('[role="dialog"],[role="menu"],[role="listbox"]')
@@ -270,7 +272,7 @@ export default function Sheet({
       if (!panel || !isTopmost() || dockedRef.current) return
       trapTabKey(e, panel)
     }
-    document.addEventListener('keydown', onKey, true)
+    page.addEventListener('keydown', onKey, true)
     // Focus the panel for screen readers / Escape handling. ONCE per open:
     // this effect is keyed on `open` alone (see onCloseRef above).
     // ⛔⛔ ONLY WHEN FOCUS IS NOT ALREADY INSIDE THE PANEL. This frame runs AFTER
@@ -288,10 +290,10 @@ export default function Sheet({
     // the arrow keys keep walking the list).
     const t = requestAnimationFrame(() => {
       const panel = panelRef.current
-      if (panel && !dockedRef.current && !panel.contains(document.activeElement)) panel.focus()
+      if (panel && !dockedRef.current && !panel.contains(page.activeElement)) panel.focus()
     })
     return () => {
-      document.removeEventListener('keydown', onKey, true)
+      page.removeEventListener('keydown', onKey, true)
       cancelAnimationFrame(t)
       // ⛔ A caller-named opener wins over the recorded one: on a TAP in WebKit the recorded one is not the opener
       // (a tapped button is never focused there). Independent of the open-time focus logic above, which stays as is.
@@ -300,13 +302,13 @@ export default function Sheet({
       const el = opener && opener.isConnected && typeof opener.focus === 'function' ? opener : restoreFocusRef.current
       // Docked: focus goes back only if it went down with the panel (its ✕, say: the page then holds no focus); a row
       // the member is on elsewhere keeps it. (The panel is already gone here, so this is read from the document.)
-      const lost = !document.activeElement || document.activeElement === document.body
+      const lost = !page.activeElement || page.activeElement === page.body
       if (dockedRef.current && !lost) return
       if (el && typeof el.focus === 'function') el.focus()
     }
     // `openerAtRender` changes exactly when `open` does (it is memoised on it),
-    // so this is still keyed once per open.
-  }, [open, openerAtRender])
+    // so this is still keyed once per open (and the page a sheet opens in never changes).
+  }, [open, openerAtRender, page])
 
   // A fullscreen sheet owns the whole screen, so chrome that floats over the
   // page (the joystick hub) must stand down while it is open. Announced on
@@ -421,7 +423,7 @@ export default function Sheet({
         {footer != null && <div className={styles.footer}>{footer}</div>}
       </div>
     </div>,
-    document.body,
+    page.body,
   )}
   </>)
 }

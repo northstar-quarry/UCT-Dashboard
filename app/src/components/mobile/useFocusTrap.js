@@ -77,7 +77,7 @@ export function trapTabKey(e, container) {
   const ring = stops.length ? stops : nodes
   const first = ring[0]
   const last = ring[ring.length - 1]
-  const active = document.activeElement
+  const active = container.ownerDocument.activeElement
   if (!container.contains(active)) {
     e.preventDefault()
     ;(e.shiftKey ? last : first).focus()

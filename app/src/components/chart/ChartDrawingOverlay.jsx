@@ -6,6 +6,7 @@ import { BoardVisibilityContext, boardHiddenNow, boardLoopGate } from './boardVi
 import { isHiddenDeskKey } from '../../pages/charts/deskKeyGate'
 import { createPortal } from 'react-dom'
 import ColorPanel from './ColorPanel'
+import UIcon from '../ui/UIcon'
 import { menusOfPage } from './menusOf'
 import isModalOpen from '../../utils/modalOpen'
 import { matchOverlayTool } from './keyboardShortcuts'
@@ -3892,7 +3893,7 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
                 ? { display: 'block', width: 22, height: 0, borderTopWidth: Math.max(1, curWidth), borderTopStyle: curStyle === 'solid' ? 'solid' : curStyle, borderTopColor: val }
                 : { display: 'block', width: 22 }}
             />
-            <span style={{ color: 'var(--signature-faint)', fontSize: sheet ? 13 : 11 }} aria-hidden="true">{open ? '▾' : '▸'}</span>
+            <UIcon name={open ? 'chevronDown' : 'chevronRight'} size={sheet ? 14 : 12} gold={false} style={{ color: 'var(--signature-faint)' }} />
           </span>
         </button>
       )
@@ -3969,7 +3970,7 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
               <span style={{ color: 'var(--menu-text-dim, #8a8a8f)', fontSize: sheet ? 13 : 11, fontFamily: fontStackOf(drawing), maxWidth: 96, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {fontLabelFor(cur)}
               </span>
-              <span style={{ color: 'var(--signature-faint)', fontSize: sheet ? 13 : 11 }} aria-hidden="true">{open ? '▾' : '▸'}</span>
+              <UIcon name={open ? 'chevronDown' : 'chevronRight'} size={sheet ? 14 : 12} gold={false} style={{ color: 'var(--signature-faint)' }} />
             </span>
           </button>
           {open && (
@@ -4053,7 +4054,7 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
             onMouseLeave={(e) => { if (!fibOpen) e.currentTarget.style.background = 'none' }}
           >
             <span style={labelStyle}>{item.label}</span>
-            <span style={{ marginLeft: 'auto', color: 'var(--menu-text-dim, #8a8a8f)', fontSize: sheet ? 13 : 11 }} aria-hidden="true">{fibOpen ? '▾' : '▸'}</span>
+            <UIcon name={fibOpen ? 'chevronDown' : 'chevronRight'} size={sheet ? 14 : 12} gold={false} style={{ marginLeft: 'auto', color: 'var(--signature-faint)' }} />
           </button>
           {fibOpen && (
             <div

@@ -65,7 +65,7 @@ export default function AddOptionStrategyModal({ defaultFeePerContract = 0, setu
         direction: ticket.direction,
         entry_date: entryDate,
         fees: Number(feesNow) || 0,
-        setup: setup || null,
+        setup: setup.trim() || null,
         notes: notes.trim() || null,
         linked_playbook_id: null,
         legs: whole.map((l) => ({
@@ -160,7 +160,7 @@ export default function AddOptionStrategyModal({ defaultFeePerContract = 0, setu
         <NumberField label="Fees" money value={feesNow} onChange={setFees} hint={fees == null && usualFees !== '' && 'From your fee per contract.'} />
         <ChoiceField label="Direction" value={ticket.direction} options={DIRECTIONS} onChange={(direction) => change({ direction })} />
       </FormRow>
-      <SetupField value={setup} setups={setups} onChange={setSetup} />
+      <SetupField typed value={setup} setups={setups} onChange={setSetup} />
       <AreaField label="Notes" id={notesId} value={notes} onChange={setNotes} />
     </FormWindow>
   )

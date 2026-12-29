@@ -23,6 +23,7 @@ import useJ2Trades from '../hooks/useJ2Trades'
 import useReviewedTradeIds from '../hooks/useReviewedTradeIds'
 import useScope from '../hooks/useScope'
 import useTradingMode from '../hooks/useTradingMode'
+import { tradeDay } from '../lib/calendar'
 import useCardMenu from '../lib/cardMenu'
 import { triggerExport } from '../lib/exportTrades'
 import useFitColumns from '../lib/fitColumns'
@@ -114,7 +115,7 @@ export default function TradeJournalTab({ settings }) {
   // A trade's own page walks to the one before and after it, among the same trades: it reads the filter from its address.
   const query = useMemo(() => {
     if (!onBoard) return location.search
-    const since = lastN && all.length ? String(all[all.length - 1].exitDate || '').slice(0, 10) || null : null
+    const since = lastN && all.length ? tradeDay(all[all.length - 1].exitDate) : null
     return `?${scopeToSearchParams(since ? { ...scope, from: since } : scope)}`
   }, [onBoard, location.search, lastN, all, scope])
   const hrefOf = useCallback((t) => `/journal-2-0/trade/${t.id}${query}`, [query])

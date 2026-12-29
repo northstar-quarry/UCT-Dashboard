@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import AdherenceChecklist from './AdherenceChecklist'
 
@@ -15,7 +15,8 @@ vi.mock('../../featureFlags', () => ({
 let swrData
 const mutateSpy = vi.fn()
 vi.mock('swr', () => ({
-  default: () => ({ data: swrData, isLoading: false, mutate: mutateSpy }),
+  default: () => ({ data: swrData, isLoading: false }),
+  useSWRConfig: () => ({ mutate: mutateSpy }),
 }))
 
 // P2b Task 8 (R-T8-1 I-3, ruling R-PF-B9): the card reads the selected account's rules through the
@@ -237,14 +238,25 @@ describe('AdherenceChecklist: rules added since the trade (R-T8-2)', () => {
     expect(within(added).getByRole('checkbox', { name: 'Wait 15 minutes' }).checked).toBe(true)
   })
 
-  it('an added rule answered and then unticked is an answer: counted, not followed', () => {
+  it('an added rule answered and then unticked is an answer: counted, not followed', async () => {
     swrData = OLD
     seam = { rules: [WAIT], rulesState: 'ready' }
     render(<AdherenceChecklist trade={TRADE} settings={SETTINGS} />)
     fireEvent.click(screen.getByRole('checkbox', { name: 'Wait 15 minutes' }))
     globalThis.fetch.mockClear()
     fireEvent.click(screen.getByRole('checkbox', { name: 'Wait 15 minutes' }))
-    expect(putBody()).toEqual({ setup: 'VCP', checkedRuleIds: ['r1', 'r2'], totalRules: 3 })
+    // it waits for the first save to end: sent side by side the older list could be the one that stays
+    await waitFor(() => expect(putBody()).toEqual({ setup: 'VCP', checkedRuleIds: ['r1', 'r2'], totalRules: 3 }))
+  })
+  it('a tick that was not saved is said, until one is', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    globalThis.fetch = vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) }))
+    render(<AdherenceChecklist trade={TRADE} settings={SETTINGS} />)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Waited for confirmation' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('That was not saved. Tick it again.')
+    globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Sized at 1R risk' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
 })
 

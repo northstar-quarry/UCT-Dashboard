@@ -11,8 +11,9 @@ import { flushSync } from 'react-dom'
 import GridLayout from 'react-grid-layout'
 import 'react-grid-layout/css/styles.css'
 import { COLS, GAP, ROW_H, fitRowHeight, inOrder, isFloating, isPlaced, openSlot, openTab, pairsOf, rowsOf, tabsOf } from './boardModel'
-import { TYPES, cardOf, emptyOf, widgetDef, widgetTitle, rangeLabel, rowNameOf, RANGE_KEYS } from './widgetRegistry'
+import { TYPES, cardOf, emptyOf, ownRangeOf, widgetDef, widgetTitle, rangeLabel, rowNameOf } from './widgetRegistry'
 import UIcon from '../../../components/ui/UIcon'
+import { OwnPage } from '../../../components/mobile/ownPage'
 import { useIsTouch } from '../../../hooks/useBreakpoint'
 import EngineWidget from './EngineWidget'
 import ResultsStrip from './ResultsStrip'
@@ -79,7 +80,7 @@ function TabStrip({ tabs, open, api, edit, hostId }) {
 function WidgetFrame({ w, card, failure = null, hush = false, view, edit, movable = false, api, onSettings, onSaid, phone, drill = true, slot = null, slim = false, onPop, popped = false, onUnpop, floating = null, focused = false, pageLook = null }) {
   const def = widgetDef(w.type)
   const title = widgetTitle(w)
-  const own = !def?.ownDates && RANGE_KEYS.includes(w.opts?.range) ? w.opts.range : null
+  const own = ownRangeOf(w)
   // The board's filters for a piece of the Journal that follows them, with this widget's own range when it has one.
   const { setFilter, clearFilters } = api
   const partFilters = useMemo(() => (def?.follows ? { view: own ? { ...view, range: own } : view, set: setFilter, clear: clearFilters } : null),
@@ -114,14 +115,15 @@ function WidgetFrame({ w, card, failure = null, hush = false, view, edit, movabl
   // One button holds what a widget can do, in words: the choices of the piece in it, its settings, and taking it off the
   // board. Where it stands (a tab, floating, a window of its own) is a page of its settings. At rest a card shows its name
   // and its figures and nothing else: the button comes with the pointer or the keyboard, and is always out where there is no pointer.
+  // In a window of its own (no `onSettings`) it holds the choices of the piece alone: the rest is done on the board.
   const controls = (
     <span className={s.wCtrl}>
       {floating && <button type="button" className={s.wBtn} aria-label={`Put ${title} back on the board`} title="Put it back on the board" onClick={() => api.dropFloat(w.id)}><UIcon name="collapse" size={15} gold={false} /></button>}
-      {onSettings && <MenuButton label={`Options for ${title}`} menuLabel={title} title="Options" items={[
+      <MenuButton label={`Options for ${title}`} menuLabel={title} title="Options" items={!onSettings ? partItems || [] : [
         ...(partItems || []),
         def && { label: 'Settings', line: Boolean(partItems?.length), name: `Settings for ${title}`, icon: 'sliders', run: el => onSettings(w.id, el) },
         !edit && { label: 'Remove from the board', name: `Remove ${title} from the board`, icon: 'trash', run: () => api.removeWidget(w.id), danger: true, line: true },
-      ].filter(Boolean)} />}
+      ].filter(Boolean)} />
       {edit && <button type="button" className={s.wBtn} aria-label={`Remove ${title}`} title="Remove" onClick={() => api.removeWidget(w.id)}><UIcon name="x" size={14} gold={false} /></button>}
     </span>
   )
@@ -148,7 +150,7 @@ function WidgetFrame({ w, card, failure = null, hush = false, view, edit, movabl
       </header>}
       {/* a canvas chart inside reads the card's colours from here: it cannot read the card's stylesheet */}
       <CardColours.Provider value={ownLook.style || null}>
-      <CardMenuContext.Provider value={onSettings ? setPartItems : null}>
+      <CardMenuContext.Provider value={setPartItems}>
       <div className={s.wBody} data-chrome="body">
         <Guard name={title} resetKey={def?.part ? partFilters : card}>
         {popped
@@ -278,6 +280,17 @@ function StackItem({ id, room, first, half = false, children }) {
   return <div ref={ref} className={s.stackItem} data-half={half ? '' : undefined} style={{ minHeight: Math.max(held, room) || undefined }}>{children}</div>
 }
 
+// The page of a widget's own window, in the look of the board. What the widget opens (a form, a question, a message) is drawn on it too,
+// so the page stands before the widget does: from its first draw on, a widget knows which window it is in.
+function OwnWindow({ look, children }) {
+  const [el, setEl] = useState(null)
+  return (
+    <div ref={setEl} className={`${s.page} ${s.popPage}`} data-jboard="" data-own-page="" {...(look || {})}>
+      {el && <OwnPage.Provider value={el.ownerDocument}>{children}</OwnPage.Provider>}
+    </div>
+  )
+}
+
 // `failure`: the sentence for a board whose one request failed; every widget without an answer says it.
 // `ghost`: { w, h } of a widget about to be added, drawn where it will land. `popped`: ids open in their own window.
 export default function JournalBoard({ board, cards, view, edit = false, movable = edit, api, onSettings, phone = false, failure = null, gap = GAP, drill = true,
@@ -367,10 +380,10 @@ export default function JournalBoard({ board, cards, view, edit = false, movable
     return (
       <PopoutWindow key={id} title={widgetTitle(w)} width={Math.max(480, w.w * 90)} height={Math.max(360, w.h * ROW_H + 80)}
         windowName={`uct-journal-${id}`} onClose={() => onUnpop?.(id)} onBlocked={() => (onBlocked || onUnpop)?.(id)}>
-        <div className={`${s.page} ${s.popPage}`} data-jboard="" {...(pageLook?.attrs || {})}>
-          {/* No gear and no menu in the window: settings and placement live on the board, where changes show too. */}
+        <OwnWindow look={pageLook?.attrs}>
+          {/* No settings in the window: they and the placement live on the board, where changes show too. */}
           <WidgetFrame w={w} card={cardOf(cards, w)} failure={failure} view={view} edit={false} api={api} onSettings={null} onSaid={() => {}} phone={false} drill={drill} pageLook={pageLook} />
-        </div>
+        </OwnWindow>
       </PopoutWindow>
     )
   })

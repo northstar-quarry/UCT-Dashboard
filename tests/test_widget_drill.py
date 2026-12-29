@@ -230,6 +230,10 @@ def test_options_drill_rows_and_owned_ids(conn, monkeypatch):
     assert by_id[s2]["open"] is True and by_id[s1]["open"] is False
     split = dict(plan, split={"by": "strategy"}, view={"type": "bar"})
     assert [r["strategyId"] for r in _drill(split, {"label": "Iron condor"})["rows"]] == [s1]
+    # A widget kept in a note before 2026-12-28 has the names in capitals; it asks for the same trades.
+    assert [r["strategyId"] for r in _drill(split, {"label": "Iron Condor"})["rows"]] == [s1]
+    assert [r["strategyId"] for r in _drill(plan, {"label": "SPY", "label2": "Long Call"})["rows"]] == [s2]
+    assert _drill(split, {"label": "Iron"})["rows"] == []
 
     # Defence in depth: a scan that somehow handed back another member's strategy drops it.
     real = wsources.scan

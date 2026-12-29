@@ -13,6 +13,10 @@ export function tradingMode(settings, accounts = null) {
   return { mode, showsShare: (row) => modeOf(row) !== 'options', showsOption: (row) => modeOf(row) !== 'shares' }
 }
 
+/** The account a new trade goes to while no single one is chosen: the first that shows its kind, 'share' or 'option'. In any other it
+ *  would be hidden the moment it is saved. */
+export const accountForNew = (kind, accounts) => accounts?.find((a) => of(a) !== (kind === 'option' ? 'shares' : 'options')) ?? accounts?.[0] ?? null
+
 /** The rows that are shown: the very same list where none is left out. */
 export const keepShown = (rows, shows) => (rows.every(shows) ? rows : rows.filter(shows))
 

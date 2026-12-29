@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import CaptureDialog from './CaptureDialog'
 import { captureDestination } from '../../lib/capture'
 import { choose, chosen, choices } from '../../lib/testing/card.testkit'
@@ -14,6 +14,9 @@ vi.mock('../../../../hooks/useBreakpoint', async (importOriginal) => {
   const actual = await importOriginal()
   return { ...actual, useIsTouch: () => mockUseIsTouch() }
 })
+
+const told = vi.hoisted(() => vi.fn())
+vi.mock('../../lib/offline/invalidateNoteViews', () => ({ invalidateNoteViews: told }))
 
 const DEST = captureDestination({ noteId: 'n1', ticker: 'NVDA', source: 'palette' })
 const PASSAGE = 'Management expects gross margins to normalize.'
@@ -38,7 +41,7 @@ function openSource(props = {}) {
   return open({ initial: { url: 'https://x.com/a', ...(props.initial || {}) }, ...props })
 }
 
-beforeEach(() => { globalThis.fetch = vi.fn(); mockUseIsTouch.mockReturnValue(false) })
+beforeEach(() => { globalThis.fetch = vi.fn(); mockUseIsTouch.mockReturnValue(false); told.mockClear() })
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('destination is obvious before saving (§4)', () => {
@@ -303,6 +306,7 @@ describe('quick thought: no URL, no source semantics', () => {
     expect(await screen.findByText('Saved as a new note in NVDA research.')).toBeInTheDocument()
     const sent = JSON.parse(globalThis.fetch.mock.calls[0][1].body)
     expect(sent).not.toHaveProperty('noteId')
+    expect(told).toHaveBeenCalledWith({ tags: true })      // the Notebook behind the window lists it at once
     expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Open the note' }))
     expect(onSaved).toHaveBeenLastCalledWith(expect.objectContaining({ noteId: 'n9' }), { open: true })
@@ -385,6 +389,67 @@ describe('the global destination picker (§5)', () => {
     expect(sentTo('/api/j2/notes')).toHaveLength(1)
     expect(sentTo('/api/j2/notes')[0].title).toBe('wsj.com')
     expect(sentTo('/api/j2/capture').map((b) => b.noteId)).toEqual(['n7', 'n7'])
+  })
+
+  describe('the new note, when nothing went into it', () => {
+    let capture, held
+    const deleted = () => globalThis.fetch.mock.calls.filter(([, o]) => o?.method === 'DELETE').map(([url]) => url)
+    const settle = () => act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve() })
+    const save = () => fireEvent.click(screen.getByTestId('capture-save'))
+    beforeEach(() => {
+      held = []
+      capture = async () => fail(422, 'full page')
+      globalThis.fetch.mockImplementation(async (url, o) => (url === '/api/j2/capture' ? capture() : {
+        ok: true, status: 200, json: async () => (o?.method === 'POST' ? { note: { id: 'n7', title: 'wsj.com' } } : { documents: held }),
+      }))
+    })
+
+    it('goes again when a refused save is cancelled', async () => {
+      const onClose = vi.fn(); web({ onClose }); save()
+      expect(await screen.findByText(/can't be saved in full/)).toBeInTheDocument()
+      expect(deleted()).toEqual([])
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); await settle()
+      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(deleted()).toEqual(['/api/j2/notes/n7'])
+    })
+    it('stays when the link did reach it and only the answer was lost', async () => {
+      capture = async () => { throw new TypeError('Failed to fetch') }
+      held = [{ id: 'd1' }]
+      web(); save()
+      expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach UCT.")
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); await settle()
+      expect(deleted()).toEqual([])
+    })
+    it('stays when it was saved at the second try, and goes when that went into another note', async () => {
+      const { unmount } = web(); save()
+      await screen.findByText(/can't be saved in full/)
+      capture = async () => ok()
+      fireEvent.click(screen.getByRole('button', { name: 'Save the link only' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Done' })); await settle()
+      expect(deleted()).toEqual([])
+      unmount()
+      capture = async () => fail(500, '')
+      web(); save(); await screen.findByRole('alert')
+      capture = async () => ok()
+      choose('Save into', 'Earnings Notes'); save()
+      fireEvent.click(await screen.findByRole('button', { name: 'Done' })); await settle()
+      expect(deleted()).toEqual(['/api/j2/notes/n7'])
+    })
+    it('goes as well when the window was closed before the answer came', async () => {
+      let answer
+      capture = () => new Promise((done) => { answer = done })
+      web(); save(); await waitFor(() => expect(answer).toBeTypeOf('function'))
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); await settle()
+      expect(deleted()).toEqual([])
+      await act(async () => answer(fail(500, ''))); await settle()
+      expect(deleted()).toEqual(['/api/j2/notes/n7'])
+    })
+    it('is not made at all for something that is no link', () => {
+      web({ initial: { url: 'wsj.com/a' } }); save()
+      expect(screen.getByRole('alert')).toHaveTextContent('A link starts with https://.')
+      expect(screen.getByLabelText('Source link')).toHaveFocus()
+      expect(globalThis.fetch).not.toHaveBeenCalled()
+    })
   })
 
   it('a strong context is prefilled', () => {

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { INKS, LAYOUT_SETTINGS, RESET_COLOURS, layoutSettingsFor, colourPatch, colourVars, coloursOf, frameLook, inkFor, layoutOf, layoutPatch, themeColours, themePatch } from './widgetColours'
 import { pairFor } from './journalLook'
 import { cleanBag } from './boardModel'
+import { PARTS } from './parts'
 import { CHART_THEMES } from '../../../components/chart/chartThemes'
 import { contrastRatio } from '../../../lib/theme'
 import { UPDOWN_PALETTES } from '../../../lib/displayPrefs'
@@ -123,6 +124,8 @@ describe("a widget's own colours and layout", () => {
     const ids = (of) => layoutSettingsFor(of).map(x => x.id)
     for (const of of [{ kind: 'table' }, { kind: 'list' }, { kind: 'part', part: 'open-book' }, { kind: 'part', part: 'trade-log' }]) expect(ids(of)).toHaveLength(6)
     for (const of of [{ kind: 'number' }, { kind: 'line' }, { kind: 'heat' }, { kind: 'bar' }, { kind: 'part', part: 'month-calendar' }]) expect(ids(of)).toEqual(['header', 'text', 'numbers'])
+    // of the pieces the Journal really has: the three whose rows the board's and Charts' own rules reach
+    expect(PARTS.filter(w => ids({ kind: 'part', part: w.part }).includes('rows')).map(w => w.part).sort()).toEqual(['market-context', 'open-book', 'trade-log'])
   })
   it('every key survives the board model\'s cleaning of a widget\'s opts, and Reset names them all', () => {
     const opts = { ...themePatch(CHART_THEMES[0]), 'c.ink': '#ffffff', 'dn.header': 'compact', 'dn.text': 'large' }

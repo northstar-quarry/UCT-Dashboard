@@ -94,10 +94,21 @@ export function SideField({ value, onChange }) {
   return <ChoiceField label="Side" value={value} options={SIDES} onChange={onChange} />
 }
 
-/** The member's own setups. One the trade already has stays in the list after it was taken off theirs. */
-export function SetupField({ value, setups, onChange, hint }) {
+const OTHER = '\u0000'      // no setup is called this
+/** The member's own setups. One the trade already has stays in the list after it was taken off theirs. `typed`: one that is not in the
+ *  list can be written as well, and is all there is to do while the member has no list. */
+export function SetupField({ value, setups, onChange, hint, typed = false }) {
+  const [writing, setWriting] = useState(false)
+  if (typed && (writing || !setups.length)) {
+    return (
+      <TextField label="Setup" value={value} onChange={onChange} placeholder="e.g. Earnings run-up" autoFocus={writing}
+        hint={writing ? <button type="button" className={f.toList} onClick={() => setWriting(false)}>Choose from your setups</button> : hint} />
+    )
+  }
   const all = value && !setups.includes(value) ? [value, ...setups] : setups
-  return <ChoiceField label="Setup" hint={hint} value={value} onChange={onChange} options={[{ value: '', label: 'None' }, ...all.map((s) => ({ value: s, label: s }))]} />
+  const options = [{ value: '', label: 'None' }, ...all.map((s) => ({ value: s, label: s })), ...(typed ? [{ value: OTHER, label: 'Something else…' }] : [])]
+  const choose = (next) => { if (next === OTHER) { onChange(''); setWriting(true) } else onChange(next) }
+  return <ChoiceField label="Setup" hint={hint} value={value} onChange={choose} options={options} />
 }
 
 /** Longer text. `tools`: buttons at the end of the line with its name. */

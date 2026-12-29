@@ -3708,6 +3708,195 @@
     }
    },
    "ownRange": true
+  },
+  {
+   "id": "expectancy-r",
+   "name": "Expectancy in R",
+   "group": "Performance",
+   "blurb": "What the average trade makes, in units of risk.",
+   "old": true,
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "fees",
+   "name": "Fees",
+   "group": "Performance",
+   "blurb": "What commissions and fees took out of your gross result.",
+   "old": true,
+   "w": 4,
+   "h": 3,
+   "minW": 3,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "fees"
+     },
+     {
+      "key": "gross_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "days-traded",
+   "name": "Trading days",
+   "group": "Performance",
+   "blurb": "Days you traded, and how many of them made money.",
+   "old": true,
+   "w": 4,
+   "h": 3,
+   "minW": 3,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "days_traded"
+     },
+     {
+      "key": "profitable_days"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "side-table",
+   "name": "Long and short scorecard",
+   "group": "Edge",
+   "blurb": "Trades, win rate and net for each side.",
+   "old": true,
+   "w": 6,
+   "h": 4,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "side"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "stop-table",
+   "name": "Stops scorecard",
+   "group": "Risk",
+   "blurb": "Trades with a stop against trades without one.",
+   "old": true,
+   "w": 6,
+   "h": 4,
+   "minW": 4,
+   "minH": 3,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "avg_loss"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "had_stop"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "plan-table",
+   "name": "Planned trades scorecard",
+   "group": "Psychology",
+   "blurb": "Trades that came from a plan against those that did not.",
+   "old": true,
+   "w": 6,
+   "h": 4,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "expectancy_r"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "plan_linked"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
   }
  ]
 }

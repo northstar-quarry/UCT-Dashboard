@@ -76,6 +76,7 @@ export default function AdherenceChecklist({ trade, settings }) {
   // and the added rules they answered. Both are per trade.
   const [answeredFrom, setAnsweredFrom] = useState(null)
   const [answered, setAnswered] = useState(null)
+  const [failed, setFailed] = useState(false)
 
   // Reseed whenever the trade changes OR the stored record arrives/changes.
   // Keyed on tradeId + an order-independent serialization of the stored ids so
@@ -134,7 +135,7 @@ export default function AdherenceChecklist({ trade, settings }) {
     // and an added rule the member has not answered here is neither written nor counted.
     const counted = items.filter((i) => counts(i, ans))
     const nextChecked = [...counted.filter((i) => next.has(i.id)).map((i) => i.id), ...kept]
-    save({ setup, checkedRuleIds: nextChecked, totalRules: counted.length + kept.length })
+    save({ setup, checkedRuleIds: nextChecked, totalRules: counted.length + kept.length }).then((saved) => setFailed(!saved))
   }
 
   const row = (r) => (
@@ -160,6 +161,7 @@ export default function AdherenceChecklist({ trade, settings }) {
       )}
       {total > 0 && <p className={styles.quiet}>{`${checkedCount} of ${total} followed`}</p>}
       {says && <p className={styles.quiet}>{says}</p>}
+      {failed && <p className={p.wrong} role="alert">That was not saved. Tick it again.</p>}
       {kept.length > 0 && (
         <p className={styles.quiet}>
           {`Also counted as followed: ${kept.length} ${kept.length === 1 ? 'rule' : 'rules'} ticked earlier that ${kept.length === 1 ? 'is' : 'are'} not listed here.`}

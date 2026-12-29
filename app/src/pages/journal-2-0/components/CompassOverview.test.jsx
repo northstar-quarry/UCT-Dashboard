@@ -84,9 +84,11 @@ describe('CompassOverview', () => {
   })
 
   it('each reviewed trade leads to its trade', () => {
-    show({ recent_trade_reviews: [{ id: 'r1', trade_id: 't/1', symbol: 'NVDA', r_multiple: 2.1, summary: 'You **waited**.' }, { id: 'r2', trade_id: 't2', symbol: 'AMD', r_multiple: null, summary: null }] })
+    show({ recent_trade_reviews: [{ id: 'r1', trade_id: 't/1', symbol: 'NVDA', r_multiple: 2.1, summary: 'You **waited**.' }, { id: 'r2', trade_id: 't2', symbol: 'AMD', r_multiple: null, summary: null },
+      { id: 'r3', trade_id: 'o1', symbol: 'SPY', r_multiple: null, summary: null, is_option: true }] })
     const links = within(row('Its reviews of your last trades')).getAllByRole('link')
-    expect(links.map((a) => [a.getAttribute('href'), a.textContent])).toEqual([['/journal-2-0/trade/t%2F1', 'NVDA+2.10RYou waited.'], ['/journal-2-0/trade/t2', 'AMD']])
+    expect(links.map((a) => [a.getAttribute('href'), a.textContent])).toEqual([['/journal-2-0/trade/t%2F1', 'NVDA+2.10RYou waited.'], ['/journal-2-0/trade/t2', 'AMD'],
+      ['/journal?j2tab=journal&openTrade=o1', 'SPY']])      // an option trade has no page of its own: the trade log opens it
   })
 
   it('what it knows about the member is not said here: it has its own part', () => {

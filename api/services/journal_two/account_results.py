@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from api.services.journal_two.filters import ANALYTICS_INCLUDED_SQL, FilterSpec, strategies_where, trades_where
+from api.services.journal_two.options import exit_is_date_only
 from api.services.journal_two.timeutil import compute_trading_day_et
 from api.services.journal_two.trade_refs import trade_ref_for_row
 
@@ -64,12 +65,14 @@ def day_net(conn: sqlite3.Connection, user_id: str, account_id: str, day: str) -
 
 
 def newest_loss_at(conn: sqlite3.Connection, user_id: str, account_id: str) -> str | None:
-    """When the account's newest losing trade was closed, shares or options (the stored moment), or None."""
-    row = conn.execute(
-        "SELECT MAX(at) AS at FROM ("
-        " SELECT MAX(exit_date) AS at FROM j2_trades WHERE user_id = ? AND account_id = ? AND result = 'Loss'"
-        " UNION ALL"
-        " SELECT MAX(closed_at) AS at FROM j2_option_strategies"
-        "  WHERE user_id = ? AND account_id = ? AND result = 'Loss' AND status != 'open')",
-        (user_id, account_id, user_id, account_id)).fetchone()
-    return row["at"] if row and row["at"] else None
+    """When the account's newest losing trade was closed, shares or options (the stored moment), or None.
+
+    An option trade closed by hand has only its date and is stored at noon: a loss of 9:45 held the pause until after noon, and one
+    of 2 PM started none. It names no moment, so it is passed over, as every rule about times does (`options.exit_is_date_only`)."""
+    mine = (user_id, account_id)
+    share = conn.execute("SELECT MAX(exit_date) AS at FROM j2_trades WHERE user_id = ? AND account_id = ? AND result = 'Loss'", mine).fetchone()["at"]
+    option = next((r["closed_at"] for r in conn.execute(
+        "SELECT status, closed_at FROM j2_option_strategies"
+        " WHERE user_id = ? AND account_id = ? AND result = 'Loss' AND status != 'open' ORDER BY closed_at DESC", mine)
+        if not exit_is_date_only(r)), None)
+    return max((at for at in (share, option) if at), default=None)

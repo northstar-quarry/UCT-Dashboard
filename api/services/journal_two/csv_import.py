@@ -235,6 +235,7 @@ def parse_pre_matched(headers: list[str], rows: list[list[str]]) -> ParseResult:
     logged with row number."""
     result = ParseResult(format="pre_matched", headers=list(headers))
     col_idx = {_norm_header(h): i for i, h in enumerate(headers)}
+    sold = False
 
     for i, row in enumerate(rows, start=2):  # +1 for header, +1 for 1-indexed
         if all(not (c or "").strip() for c in row):
@@ -314,7 +315,12 @@ def parse_pre_matched(headers: list[str], rows: list[list[str]]) -> ParseResult:
                 "notes": notes,
             }
         )
+        if side_raw.strip().lower() in ("s", "sell", "sold"):
+            sold = True
 
+    if sold:
+        result.warnings.append("“Sell” in the Side column is read as a short trade. If it means a long trade that was sold, "
+                               "change it to Long in the file first.")
     return result
 
 
@@ -660,12 +666,18 @@ _TL_STOP = ("stop_loss", "stop", "stop_price", "initial_stop", "stoploss")
 
 
 def _norm_side(raw: str) -> str | None:
+    """Long or Short of a finished trade, however the file words it: by its side, by how it was opened ("Sell short") or by how it was
+    closed ("Sell to close" ended a long one, "Buy to cover" a short one)."""
     s = (raw or "").strip().lower()
     if not s:
         return None
-    if s in ("b", "bought", "l", "bto") or s.startswith(("long", "buy")):
+    if "long" in s or "short" in s:
+        return "Long" if "long" in s else "Short"
+    if s in ("stc", "btc") or re.search(r"\b(close|cover)\b", s):
+        return "Long" if s.startswith("s") else "Short" if s.startswith(("b", "cover")) else None
+    if s in ("b", "bought", "l", "bto") or s.startswith("buy"):
         return "Long"
-    if s in ("s", "sold", "sht", "ss", "sto") or s.startswith(("short", "sell")):
+    if s in ("s", "sold", "sht", "ss", "sto") or s.startswith("sell"):
         return "Short"
     return None
 

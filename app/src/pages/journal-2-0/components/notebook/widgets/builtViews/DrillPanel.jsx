@@ -209,6 +209,7 @@ export default function DrillPanel({ params, cell, what: pressed, opener, onClos
   const sheet = isTouch || detached
   // The board's page, to float in; null in a note (and wherever a board view is drawn outside a board).
   const [page] = useState(() => (board && !sheet ? container?.current?.closest?.('[data-jboard]') || null : null))
+  const doc = page?.ownerDocument || document, win = doc.defaultView || window      // a widget can stand in a window of its own
   // Asked once per opening (the panel is keyed on the cell, so another cell is another panel), and again by Try again.
   const [tries, setTries] = useState(0)
   useEffect(() => {
@@ -231,14 +232,14 @@ export default function DrillPanel({ params, cell, what: pressed, opener, onClos
     if (page) {
       const float = () => {
         const mark = opener?.isConnected && opener.getBoundingClientRect ? opener.getBoundingClientRect() : box.getBoundingClientRect()
-        const next = floatPosition(mark, window.innerWidth, window.innerHeight)
+        const next = floatPosition(mark, win.innerWidth, win.innerHeight)
         setPos((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
       }
       float()
       const moved = (e) => { if (!panelRef.current?.contains(e.target)) float() }       // its own list scrolling moves nothing
-      window.addEventListener('resize', float)
-      window.addEventListener('scroll', moved, { capture: true, passive: true })
-      return () => { window.removeEventListener('resize', float); window.removeEventListener('scroll', moved, { capture: true }) }
+      win.addEventListener('resize', float)
+      win.addEventListener('scroll', moved, { capture: true, passive: true })
+      return () => { win.removeEventListener('resize', float); win.removeEventListener('scroll', moved, { capture: true }) }
     }
     const place = () => {
       const b = box.getBoundingClientRect()
@@ -254,7 +255,7 @@ export default function DrillPanel({ params, cell, what: pressed, opener, onClos
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(place) : null
     ro?.observe(box)
     return () => { window.removeEventListener('resize', place); ro?.disconnect() }
-  }, [sheet, container, opener, page])
+  }, [sheet, container, opener, page, win])
   useEffect(() => {
     if (sheet) return undefined
     closeRef.current?.focus({ preventScroll: Boolean(page) })
@@ -270,9 +271,9 @@ export default function DrillPanel({ params, cell, what: pressed, opener, onClos
       if (surface && container?.current?.contains(surface)) return
       closeCb.current?.(false)
     }
-    document.addEventListener('mousedown', away)
-    return () => document.removeEventListener('mousedown', away)
-  }, [sheet, opener, container, page])
+    doc.addEventListener('mousedown', away)
+    return () => doc.removeEventListener('mousedown', away)
+  }, [sheet, opener, container, page, doc])
 
   const n = state.status === 'ok' && Array.isArray(state.data?.rows) ? state.data.rows.length + (Number(state.data.more) || 0) : 0
   const unit = unitOf(params?.sourceKey)

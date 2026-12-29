@@ -670,7 +670,7 @@
 }
 
 /* ── The Charts board's chart (JournalChart.jsx): the chart brings its own card and title row. ── */
-.w[data-in-chart] { background: transparent; border-color: transparent; box-shadow: none; }
+.w.w[data-in-chart] { background: transparent; border-color: transparent; box-shadow: none; }
 .w[data-chart] > .wBody { padding: 0; overflow: hidden; }
 /* Until the chart is up its plain title row lies over the card, where the chart's own row will be: nothing moves. */
 .w[data-holds] { position: relative; }

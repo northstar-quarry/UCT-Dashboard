@@ -42,6 +42,10 @@
   background: none;
   border: 0;
   color: var(--text-muted, var(--text));
-  font-size: 18px;
+  display: grid;
+  place-items: center;
   cursor: pointer;
+}
+.dismiss:hover {
+  color: var(--text-bright);
 }

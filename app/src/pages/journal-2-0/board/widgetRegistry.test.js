@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GROUPS, RANGE_KEYS, TYPES, WIDGET_LIST, cardFor, cardOf, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
+import { GROUPS, RANGE_KEYS, TYPES, WIDGET_LIST, cardFor, cardOf, ownRangeOf, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
 import { COLS, MAX_ID } from './boardModel'
 import { BOARD_DATA_KEY } from './useBoardData'
 import { isJournalDataKey } from '../lib/invalidateJournal'
@@ -39,6 +39,13 @@ describe('what a widget asks the engine for', () => {
   it('keeps a range of its own when the widget is set to one', () => {
     expect(cardFor({ id: 'w-1', type: 'net-pnl', opts: { range: 'ytd' } }, board).settings.range).toEqual({ token: 'ytd' })
     expect(cardFor({ id: 'w-1', type: 'net-pnl', opts: { range: 'nonsense' } }, board).settings.range).toEqual({ token: 'last_30d' })
+  })
+  it('days kept from what the widget showed before are not sent while it shows something with days of its own', () => {
+    const was = { id: 'w-1', opts: { range: 'ytd' } }
+    const own = WIDGET_LIST.find(w => w.ownRange && w.plan)
+    expect(ownRangeOf({ ...was, type: own.id })).toBeNull()
+    expect('range' in cardFor({ ...was, type: own.id }, board).settings, own.id).toBe(false)
+    expect(cardFor({ ...was, type: 'net-pnl' }, board).settings.range).toEqual({ token: 'ytd' })      // and they are back with it
   })
   it('never sends the board\'s range to a widget that has none of its own to follow', () => {
     const own = WIDGET_LIST.filter(w => w.ownRange)

@@ -93,6 +93,20 @@ def test_generate_review_writes_row(db_conn):
     assert "Bull Flag" in row["body"]
 
 
+def test_compass_is_told_the_result_after_fees_and_that_there_was_no_stop(db_conn):
+    from api.services.journal_two import trade_review as tr
+    acc = _seed_account(db_conn)
+    said = {}
+    for name, stop in (("none", 0.0), ("a stop", 198.0)):
+        trade_id = _insert_trade(db_conn, user_id="u_r", account_id=acc["id"], exit_iso="2026-05-11T20:00:00+00:00", original_stop=stop)
+        db_conn.execute("UPDATE j2_trades SET pnl_dollar = 400, fees = 2.5 WHERE id = ?", (trade_id,))
+        client = FakeReviewClient("Fine.")
+        tr.generate_review(user_id="u_r", account_id=acc["id"], trade_id=trade_id, client=client, conn=db_conn)
+        said[name] = client.calls[0]["user_message"]
+    assert "- Stop: (none recorded)" in said["none"] and "- Stop: 198.0" in said["a stop"]
+    assert all("- $P&L after fees: 397.5" in words for words in said.values())
+
+
 def _insert_option(conn, *, user_id, account_id, close=True, **kwargs):
     from api.services.journal_two import options
     leg = {"side": "buy", "contract_type": "call", "strike": 550, "expiration": "2099-01-15", "qty": 2, "entry_price": 8.0}

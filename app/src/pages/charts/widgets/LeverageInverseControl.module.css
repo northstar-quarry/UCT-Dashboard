@@ -82,9 +82,9 @@
 }
 
 .caretBtn {
+  display: inline-flex;
+  align-items: center;
   padding: 3px 5px;
-  font-size: 8px;      /* the ▾ glyph renders large for its em box */
-  line-height: 14px;   /* keep the caret cell the same height as the segs */
 }
 .caretBtn:hover { color: var(--widget-accent, var(--accent, #dcbb5e)); }
 

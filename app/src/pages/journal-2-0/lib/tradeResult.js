@@ -9,7 +9,7 @@ export function tradeResult({ side, shares, entryPrice, exitPrice, stop, fees })
   const paid = cost > 0 ? cost : 0
   return {
     net: positionPnlDollar({ side, shares: n, entryPrice: entry }, exit) - paid,
-    r: at > 0 ? tradeRMultiple({ side, entryPrice: entry, exitPrice: exit, originalStop: at }) : null,
+    r: tradeRMultiple({ side, entryPrice: entry, exitPrice: exit, originalStop: at }),
     fees: paid,
   }
 }

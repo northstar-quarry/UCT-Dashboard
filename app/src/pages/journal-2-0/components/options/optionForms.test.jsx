@@ -115,6 +115,30 @@ describe('Log option strategy', () => {
     expect(box('Leg 1 strike')).toHaveValue(550)
   })
 
+  const fill = () => { type('Symbol', 'NVDA'); type('Expiration *', JAN); type('Leg 1 strike', '550'); type('Leg 1 price', '5') }
+  it('a setup that is not on the list can be written, and the list is one press away', async () => {
+    const user = userEvent.setup(); const { onSave } = open(); fill()
+    await pick(user, 'Setup', 'Something else…')
+    expect(box('Setup')).toHaveFocus()
+    await user.type(box('Setup'), ' Earnings run-up ')
+    press('Save strategy')
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    expect(onSave.mock.calls[0][0].setup).toBe('Earnings run-up')
+    press('Choose from your setups')
+    await pick(user, 'Setup', 'VCP')
+    press('Save strategy')
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2))
+    expect(onSave.mock.calls[1][0].setup).toBe('VCP')
+  })
+  it('without a list of setups there is just the field to write one in', async () => {
+    const user = userEvent.setup(); const { onSave } = open({ setups: [] }); fill()
+    expect(box('Setup')).not.toHaveFocus()
+    expect(screen.queryByRole('button', { name: 'Choose from your setups' })).toBeNull()
+    await user.type(box('Setup'), 'Gap fill'); press('Save strategy')
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(onSave.mock.calls[0][0].setup).toBe('Gap fill')
+  })
+
   it('names the account only when there is more than one', () => {
     open({ accountName: 'Roth IRA' }); expect(screen.queryByText('in Roth IRA')).toBeNull()
   })

@@ -4,6 +4,7 @@
 // ⛔ ANY DOUBT KEEPS THE NOTE: words this device has not sent yet, a device or a server that could not be asked, a copy on
 // the server that was written to since the note was made, or the note being on screen again.
 import { checkUnsentWork } from '../../lib/noteBatch'
+import { forgetLastNote } from '../../lib/captureTargets'
 
 const blank = (v) => typeof v !== 'string' || !v.trim()
 const none = (v) => !v || Object.keys(v).length === 0
@@ -30,7 +31,9 @@ export async function removeIfLeftBlank(made, { check = checkUnsentWork, isOnScr
     const res = await fetch(url, { credentials: 'include' })
     if (!res.ok || !isStillBlank((await res.json())?.note, made)) return 'kept'
     if (isOnScreen(made.id)) return 'open'
-    return (await fetch(url, { method: 'DELETE', credentials: 'include' })).ok ? 'gone' : 'kept'
+    if (!(await fetch(url, { method: 'DELETE', credentials: 'include' })).ok) return 'kept'
+    forgetLastNote(made.id)      // or a price saved from a chart next would go into it
+    return 'gone'
   } catch {
     return 'kept'
   }

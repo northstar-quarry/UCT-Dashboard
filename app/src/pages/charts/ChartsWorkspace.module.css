@@ -3018,7 +3018,12 @@
 .chartCtxLabel { padding: 8px 10px 3px; font: 600 10.5px var(--font-sans); letter-spacing: 0; }
 .chartCtxMenu .chartCtxLabel:first-child { padding-top: 5px; }
 .chartCtxMenu .chartCtxItem { gap: 0; padding: 6px 10px; }
-.chartCtxMenu .chartCtxCaret { opacity: 1; font-size: 10px; }
+/* The typed ▸ is a speck at this size: the arrow is drawn, as in every other menu (UIcon chevronRight). */
+.chartCtxMenu .chartCtxCaret { opacity: 1; font-size: 0; }
+.chartCtxMenu .chartCtxCaret::before {
+  content: ''; display: block; width: 5px; height: 5px; margin-right: 3px;
+  border: solid currentColor; border-width: 1.4px 1.4px 0 0; transform: rotate(45deg);
+}
 .chartCtxMenu .chartCtxAi { margin-top: 4px; padding-top: 9px; }
 
 /* Chart-type button centred between its two hairlines (owner 11-15): this header's 8px item gap

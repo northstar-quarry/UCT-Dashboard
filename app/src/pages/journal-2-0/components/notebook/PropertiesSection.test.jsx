@@ -192,6 +192,32 @@ describe('PropertiesSection', () => {
     expect(screen.getByRole('group', { name: 'Setups' })).toHaveTextContent('Flag')
   })
 
+  it('quick ticks in "Choose several" are all kept, and saved one after the other', async () => {
+    const sent = []
+    const update = vi.fn((patch) => new Promise((done, refuse) => sent.push({ value: patch.properties.p4, done, refuse })))
+    const setups = (value) => { notePropsResult = { ...notePropsResult, properties: [{ id: 'p4', name: 'Setups', type: 'multi_select', source: 'user_set', value, options: ['Flag', 'VCP', 'Gap'].map((id) => ({ id, label: id })) }] } }
+    const land = (i) => act(async () => { setups(sent[i].value); sent[i].done({}) })
+    const ticked = () => screen.getAllByRole('checkbox').filter((b) => b.checked).map((b) => b.parentElement.textContent)
+    const press = (name) => fireEvent.click(screen.getByRole('checkbox', { name }))
+    setups(['Flag'])
+    render(<PropertiesSection noteId="n-ticks" updateNote={update} />)
+    press('VCP'); press('Gap')
+    expect(ticked()).toEqual(['Flag', 'VCP', 'Gap'])
+    expect(sent.map((s) => s.value)).toEqual([['Flag', 'VCP']])
+    await land(0)
+    expect(ticked()).toEqual(['Flag', 'VCP', 'Gap'])      // the answer to the first takes nothing of the second away
+    press('Flag')
+    expect(sent.map((s) => s.value).at(-1)).toEqual(['Flag', 'VCP', 'Gap'])
+    await act(async () => sent[1].refuse(new Error('500')))      // what came after it holds that choice too
+    expect(screen.queryByText('That did not save. Try again.')).toBeNull()
+    await land(2)
+    expect([ticked(), sent[2].value]).toEqual([['VCP', 'Gap'], ['VCP', 'Gap']])
+    press('Gap')
+    await act(async () => sent[3].refuse(new Error('500')))
+    expect(ticked()).toEqual(['VCP', 'Gap'])
+    expect(screen.getByText('That did not save. Try again.')).toBeInTheDocument()
+  })
+
   it('a text property commits on blur, never on every keystroke', () => {
     notePropsResult = {
       properties: [

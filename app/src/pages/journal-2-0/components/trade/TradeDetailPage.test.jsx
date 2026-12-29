@@ -273,7 +273,7 @@ describe('TradeDetailPage', () => {
   it('ArrowRight navigates to the next trade in the filtered set, in the log\'s order', () => {
     renderPage()
     fireEvent.keyDown(window, { key: 'ArrowRight' })
-    expect(navigateSpy).toHaveBeenCalledWith('/journal-2-0/trade/t2')
+    expect(navigateSpy.mock.calls.map(([to]) => to)).toEqual(['/journal-2-0/trade/t2'])
   })
 
   it('renders the missing state for an unknown / option id', () => {
@@ -460,13 +460,15 @@ describe('TradeDetailPage — what the member writes', () => {
     fireEvent.blur(screen.getByLabelText('Notes'))
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('/api/j2/trades/t1', expect.objectContaining({ body: JSON.stringify({ notes: 'a thought' }) })))
     await act(async () => {})
-    expect(everywhere).not.toHaveBeenCalled()
+    // the page's own copy of this trade is written by its address; the whole Journal is told with a rule for which addresses
+    const toAll = () => everywhere.mock.calls.filter(([to]) => typeof to === 'function')
+    expect(toAll()).toEqual([])
     fireEvent.click(screen.getByRole('button', { name: '+ Add stop' }))
-    fireEvent.change(screen.getByLabelText('Your stop when you entered'), { target: { value: '95' } })
+    fireEvent.change(screen.getByLabelText('Your stop when you entered'), { target: { value: '47.5' } })
     fireEvent.click(within(screen.getByTestId('trade-outcome-grid')).getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(everywhere).toHaveBeenCalledTimes(1))
-    expect(globalThis.fetch).toHaveBeenCalledWith('/api/j2/trades/t1', expect.objectContaining({ body: JSON.stringify({ originalStop: 95 }) }))
-    expect(everywhere.mock.calls[0][0]('/api/j2/trades')).toBe(true)
+    await waitFor(() => expect(toAll()).toHaveLength(1))
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/j2/trades/t1', expect.objectContaining({ body: JSON.stringify({ originalStop: 47.5 }) }))
+    expect(toAll()[0][0]('/api/j2/trades')).toBe(true)
   })
 
   // Seam 12 fix (Journal / Trade Lifecycle Convergence V1): a confirmed

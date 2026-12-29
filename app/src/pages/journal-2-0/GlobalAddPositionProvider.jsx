@@ -27,6 +27,7 @@ import useJ2Settings from './hooks/useJ2Settings'
 import { invalidateJournal } from './lib/invalidateJournal'
 import { todayET } from './lib/calendar'
 import { chartGroups } from './lib/chartMenuGroups'
+import { accountForNew } from './lib/tradingMode'
 import useJ2SelectedAccount from './hooks/useJ2SelectedAccount'
 import AddPositionModal from './components/AddPositionModal'
 import { WindowGuard } from './components/Guard'
@@ -204,7 +205,7 @@ export default function GlobalAddPositionProvider() {
   }, [menu, goTo])
 
   const handleCreate = useCallback(async (payload) => {
-    const acctId = payload.accountId || accountId || accounts[0]?.id || null
+    const acctId = payload.accountId || accountId || accountForNew('share', accounts)?.id || null
     const created = await postPosition({ ...payload, accountId: acctId })
     await invalidateJournal(mutate)
     const acctName = accounts.find((a) => a.id === acctId)?.name
@@ -300,7 +301,7 @@ export default function GlobalAddPositionProvider() {
           prefill={prefill}
           onSave={handleCreate}
           onClose={() => setPrefill(null)}
-          accountName={accounts.find((a) => a.id === accountId)?.name || accounts[0]?.name}
+          accountName={(accounts.find((a) => a.id === accountId) || accountForNew('share', accounts))?.name}
         />
       )}
       </WindowGuard>

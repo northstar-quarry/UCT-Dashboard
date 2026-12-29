@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { standAt } from '../../../testing/clock'
 import {
-  FORMER_TRADE_DEFAULTS, PRIVATE_TRADE_COLUMNS, SPARE_TRADE_COLUMNS, TRADE_COLUMNS, TRADES_SORT, closedLast, everyMatch, netOf, optionInScope, tradeDays, tradeFigures, tradeTotals,
+  FORMER_TRADE_DEFAULTS, PRIVATE_TRADE_COLUMNS, SPARE_TRADE_COLUMNS, TRADE_COLUMNS, TRADES_SORT, closedLast, everyMatch, netOf, optionInScope, tradeInScope, tradeDays, tradeFigures, tradeTotals,
 } from './tradeLog'
 import { optionClosedToRow } from './optionCalcs'
 
@@ -87,9 +87,38 @@ describe('what is asked for', () => {
     const on = (from, to) => optionInScope(row, { from, to })
     expect([on('2026-10-05', '2026-10-05'), on('2026-10-06', null), on(null, '2026-10-04'), on(null, null)]).toEqual([true, false, false, true])
   })
+  it('the day is the one in New York: closed on a Friday evening it is Friday’s, though it is Saturday in Greenwich', () => {
+    const late = { ...row, exitDate: '2026-10-10T01:30:00Z' }
+    const on = (from, to) => optionInScope(late, { from, to })
+    expect([on('2026-10-05', '2026-10-09'), on('2026-10-10', null)]).toEqual([true, false])
+    // logged with a day and no time, it is stored at noon in New York; an expired one can be a day alone
+    expect([{ ...row, exitDate: '2026-10-09T16:00:00Z' }, { ...row, exitDate: '2026-10-09' }].map((r) => optionInScope(r, { to: '2026-10-09' }))).toEqual([true, true])
+  })
   it('and by its side and its setup, like a share trade; a mistake or a feeling it cannot carry', () => {
     const by = (scope) => optionInScope(row, scope)
     expect([by({ sides: ['Long'] }), by({ sides: ['Short'] }), by({ setups: ['Flag', 'VCP'] }), by({ setups: ['Flag'] }), by({ tags: ['fomo'] })]).toEqual([true, false, true, false, false])
     expect(by({ sides: [], setups: [], tags: [] })).toBe(true)
+  })
+})
+
+describe('which share trades a filter shows, for a list that is already here', () => {
+  const t = { symbol: 'NVDA', side: 'Short', setup: 'VCP', mistakeTags: ['late'], emotionTags: ['calm'], exitDate: '2026-10-10T01:30:00Z' }
+  const by = (scope) => tradeInScope(t, scope)
+  it('as the server picks them (filters.py trades_where): the start of the symbol, the side, the setup, any of its tags', () => {
+    expect([{}, { symbol: ' nv ' }, { symbol: 'VDA' }, { sides: ['Short'] }, { sides: ['Long'] }, { setups: ['Flag', 'VCP'] }, { setups: ['Flag'] }].map(by)).toEqual([true, true, false, true, false, true, false])
+    expect([{ tags: ['late'] }, { tags: ['calm', 'x'] }, { tags: ['x'] }, { sides: [], setups: [], tags: [] }].map(by)).toEqual([true, true, false, true])
+    expect(tradeInScope({ symbol: 'NVDA' }, { tags: ['late'] })).toBe(false)
+  })
+  it('and by the trading day it was closed on', () => {
+    expect([{ to: '2026-10-09' }, { from: '2026-10-10' }, { from: '2026-10-09', to: '2026-10-09' }].map(by)).toEqual([true, false, true])
+    expect(tradeInScope({ ...t, exitDate: '2026-10-09T00:00:00Z' }, { from: '2026-10-09', to: '2026-10-09' })).toBe(true)      // a day typed without a time
+  })
+})
+
+
+describe('a trade without a stop', () => {
+  it('has none to show, whether it was logged without one or a broker reported none', () => {
+    const stop = (entryPrice, originalStop) => tradeFigures({ entryPrice, originalStop }).originalStop
+    expect([stop(126.0049, 126.005), stop(50, 0), stop(50, 49.9)]).toEqual([null, null, 49.9])
   })
 })

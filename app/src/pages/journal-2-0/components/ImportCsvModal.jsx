@@ -12,6 +12,7 @@ import { CancelButton, ChoiceField, FormWindow, MainButton, PlainButton } from '
 import { plural } from './analytics/partWords'
 import { badRows, columnsMissing, formatName, guessColumns, listed, whyNothing } from './importWords'
 import { downloadPreMatchedTemplate, downloadRawExecutionsTemplate } from '../lib/csvTemplates'
+import { accountForNew } from '../lib/tradingMode'
 import { money, dateWord } from '../../../lib/journal-2-0'
 import f from './formParts.module.css'
 import s from './ImportCsvModal.module.css'
@@ -139,7 +140,7 @@ export default function ImportCsvModal({ onConfirmed, onClose }) {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const box = useRef(null)
-  const into = chosen || accountId || accounts?.[0]?.id || null
+  const into = chosen || accountId || accountForNew('share', accounts)?.id || null      // a file holds finished share trades
 
   const show = (data) => {
     const known = data.duplicates || 0

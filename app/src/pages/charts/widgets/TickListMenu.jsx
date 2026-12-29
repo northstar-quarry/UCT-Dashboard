@@ -15,14 +15,15 @@ const TALL = 560
 /** Beside the widget, on the side that faces the middle of the screen; inside the screen always. */
 function placeBeside(host, width) {
   const r = host.getBoundingClientRect()
+  const win = host.ownerDocument.defaultView || window      // a widget in a window of its own
   const right = r.right + GAP, left = r.left - GAP - width
-  const fits = x => x >= EDGE && x + width <= window.innerWidth - EDGE
-  const [first, second] = r.left + r.width / 2 < window.innerWidth / 2 ? [right, left] : [left, right]
+  const fits = x => x >= EDGE && x + width <= win.innerWidth - EDGE
+  const [first, second] = r.left + r.width / 2 < win.innerWidth / 2 ? [right, left] : [left, right]
   const x = fits(first) ? first : fits(second) ? second : first
-  const h = Math.min(Math.round(window.innerHeight * 0.72), TALL)
+  const h = Math.min(Math.round(win.innerHeight * 0.72), TALL)
   return {
-    left: Math.round(Math.max(EDGE, Math.min(x, window.innerWidth - width - EDGE))),
-    top: Math.round(Math.max(EDGE, Math.min(r.top, window.innerHeight - EDGE - h))),
+    left: Math.round(Math.max(EDGE, Math.min(x, win.innerWidth - width - EDGE))),
+    top: Math.round(Math.max(EDGE, Math.min(r.top, win.innerHeight - EDGE - h))),
   }
 }
 
@@ -32,6 +33,7 @@ function placeBeside(host, width) {
 export default function TickListMenu({ title, groups, hidden, onToggle, onClose, opener = null, toggler = null, hostEl, themeVars = null, width = 300 }) {
   const ref = useRef(null)
   const menus = menusOfPage()   // the Journal's menus wear the member's theme (components/chart/menusOf.js)
+  const doc = hostEl?.ownerDocument || document
   const [at, setAt] = useState(null)
   const place = () => setAt(placeBeside(hostEl, width))
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `place` is new every render; the widget and the width are what it stands by
@@ -41,16 +43,16 @@ export default function TickListMenu({ title, groups, hidden, onToggle, onClose,
   useEffect(() => { if (placed) ref.current?.querySelector('button')?.focus({ preventScroll: true }) }, [placed])
   useEffect(() => {
     const away = (e) => { if (!ref.current?.contains(e.target) && !toggler?.contains(e.target)) onClose() }
-    document.addEventListener('pointerdown', away, true)
-    return () => document.removeEventListener('pointerdown', away, true)
-  }, [onClose, toggler])
+    doc.addEventListener('pointerdown', away, true)
+    return () => doc.removeEventListener('pointerdown', away, true)
+  }, [doc, onClose, toggler])
   const onKey = (e) => {
     if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); opener?.focus({ preventScroll: true }); onClose(); return }
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
     if (!step) return
     e.preventDefault()
     const rows = [...ref.current.querySelectorAll('button')]
-    rows[(rows.indexOf(document.activeElement) + step + rows.length) % rows.length]?.focus()
+    rows[(rows.indexOf(doc.activeElement) + step + rows.length) % rows.length]?.focus()
   }
   return createPortal((
     <div ref={ref} className={s.menu} data-menus={menus} role="menu" aria-label={title} onKeyDown={onKey}
@@ -76,5 +78,5 @@ export default function TickListMenu({ title, groups, hidden, onToggle, onClose,
         ))}
       </div>
     </div>
-  ), document.body)
+  ), doc.body)
 }

@@ -90,11 +90,13 @@ export default function TradesTable({ trades, accountNames = null, columns, revi
   }, [statuses])
 
   const marks = (x) => <Marks unplanned={!x.isOption && without(plans?.[x.id]?.status)} reviewed={reviewedIds?.has?.(String(x.id))} />
-  const open = (x) => (x.isOption ? onOption(x) : navigate(hrefOf(x)))
+  // A trade's own page walks to the one before and the one after it as they stand here, sorted and filtered as they are.
+  const walk = useMemo(() => ({ walk: list.sorted.filter((r) => !r.of.isOption).map((r) => String(r.of.id)) }), [list.sorted])
+  const open = (x) => (x.isOption ? onOption(x) : navigate(hrefOf(x), { state: walk }))
   const press = (x) => { if (!toChart?.(pickOfTrade(x))) open(x) }
   const name = (x, className) => (x.isOption
     ? <button type="button" className={className} title="Open the trade" aria-haspopup="dialog" data-row-key={String(x.id)} onClick={() => onOption(x)}>{x.symbol}</button>
-    : <Link className={className} to={hrefOf(x)} title="Open the trade" data-row-key={String(x.id)}>{x.symbol}</Link>)
+    : <Link className={className} to={hrefOf(x)} state={walk} title="Open the trade" data-row-key={String(x.id)}>{x.symbol}</Link>)
 
   if (isPhone) {
     return (
@@ -107,7 +109,7 @@ export default function TradesTable({ trades, accountNames = null, columns, revi
                 ? <button type="button" className={l.cover} aria-label={`Show ${x.symbol} on the chart`} title="Show on the chart" onClick={() => press(x)} />
                 : x.isOption
                   ? <button type="button" className={l.cover} aria-label={`Open ${x.symbol}`} aria-haspopup="dialog" data-row-key={String(x.id)} onClick={() => onOption(x)} />
-                  : <Link className={l.cover} to={hrefOf(x)} aria-label={`Open ${x.symbol}`} data-row-key={String(x.id)} />}
+                  : <Link className={l.cover} to={hrefOf(x)} state={walk} aria-label={`Open ${x.symbol}`} data-row-key={String(x.id)} />}
               name={<>{toChart ? name(x, l.open) : x.symbol}{marks(x)}</>}
               under={<span className={t.one}>{!x.isOption && `${x.side} `}<span data-private>{figure('shares', is.shares, x)}</span>{x.isOption && (is.shares === 1 ? ' contract' : ' contracts')} · {tradeDays(x)}{is.account && ` · ${is.account}`}{x.setup && ` · ${x.setup}`}</span>}
               made={is.pnlDollarNet} pct={is.pnlPercent} dp={x.isOption ? 1 : 2} why="The result is not known."

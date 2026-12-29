@@ -197,11 +197,12 @@ export function Help({ about, children }) {
     if (!at) return undefined
     const away = (e) => { if (!box.current?.contains(e.target) && !btn.current?.contains(e.target)) setAt(null) }
     const gone = () => setAt(null)
-    document.addEventListener('pointerdown', away, true)
-    window.addEventListener('scroll', gone, true)
+    const doc = btn.current.ownerDocument, win = doc.defaultView      // the window the button is in: a widget can have its own
+    doc.addEventListener('pointerdown', away, true)
+    win.addEventListener('scroll', gone, true)
     return () => {
-      document.removeEventListener('pointerdown', away, true)
-      window.removeEventListener('scroll', gone, true)
+      doc.removeEventListener('pointerdown', away, true)
+      win.removeEventListener('scroll', gone, true)
     }
   }, [at])
   // The keys stay with the button (Safari does not give it them on a press): Escape there closes this, not the window under it.
@@ -209,14 +210,14 @@ export function Help({ about, children }) {
   const toggle = () => {
     btn.current.focus()
     if (at) { setAt(null); return }
-    const r = btn.current.getBoundingClientRect()
-    const room = Math.min(320, window.innerWidth - 24)
-    setAt({ left: Math.max(12, Math.min(r.left - 8, window.innerWidth - room - 12)), top: r.bottom + 6 })
+    const r = btn.current.getBoundingClientRect(), wide = btn.current.ownerDocument.defaultView.innerWidth
+    const room = Math.min(320, wide - 24)
+    setAt({ on: btn.current.ownerDocument.body, left: Math.max(12, Math.min(r.left - 8, wide - room - 12)), top: r.bottom + 6 })
   }
   return (
     <>
       <button ref={btn} type="button" className={s.help} aria-label={`About ${inside(about)}`} aria-expanded={!!at} aria-controls={at ? id : undefined} onClick={toggle} onKeyDown={onKey}>?</button>
-      {at && createPortal(<div ref={box} id={id} role="note" className={s.helpBox} style={at}>{typeof children === 'string' ? <p>{children}</p> : children}</div>, document.body)}
+      {at && createPortal(<div ref={box} id={id} role="note" className={s.helpBox} style={{ left: at.left, top: at.top }}>{typeof children === 'string' ? <p>{children}</p> : children}</div>, at.on)}
     </>
   )
 }

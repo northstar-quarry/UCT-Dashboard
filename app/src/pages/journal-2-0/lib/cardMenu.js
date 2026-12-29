@@ -2,7 +2,7 @@
 // puts them there, instead of drawing a second "…" inside the card.
 import { createContext, useContext, useEffect } from 'react'
 
-/** The card's `(items | null) => void`, or null where nothing holds a menu (a page, a widget's own window). */
+/** The card's `(items | null) => void`, or null where nothing holds a menu (a page). */
 export const CardMenuContext = createContext(null)
 
 /** `items`: MenuButton items (board/MenuButton.jsx), memoised by the caller. True when a card took them. */

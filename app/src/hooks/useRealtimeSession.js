@@ -57,6 +57,9 @@ const turnStartRef = { current: 0 }
 // Connect watchdog + a one-shot guard so a drop/timeout only errors once.
 const connectTimerRef = { current: null }
 const droppedRef = { current: false }
+// The newest press on Talk. Ending one that still says "Connecting…" moves it on, and what that press was waiting for is given back
+// when it arrives: it used to come up with the microphone open after it had been ended.
+const attemptRef = { current: 0 }
 // A live conversation (the WebRTC session) would be cut off by a reload: it holds the quiet reload.
 addReloadCheck(() => (pcRef.current ? 'a live voice conversation' : null))
 
@@ -97,9 +100,11 @@ export default function useRealtimeSession() {
     localStreamRef.current = null
   }, [])
 
-  const endSessionOnServer = useCallback(async () => {
-    const sess = sessionRef.current
+  const endSessionOnServer = useCallback(async (one) => {
+    const sess = one || sessionRef.current
     if (!sess.id) return
+    // Let go of before the server answers: the next talk may have its own by then.
+    if (sess === sessionRef.current) sessionRef.current = { id: null, openaiId: null, startedAt: 0 }
     const duration = Math.max(0, Math.round((Date.now() - sess.startedAt) / 1000))
     try {
       await fetch('/api/voice/session/end', {
@@ -111,10 +116,10 @@ export default function useRealtimeSession() {
     } catch (e) {
       console.warn('[useRealtimeSession] end-session failed', e)
     }
-    sessionRef.current = { id: null, openaiId: null, startedAt: 0 }
   }, [])
 
   const disconnect = useCallback(async () => {
+    attemptRef.current += 1
     await cleanup()
     await endSessionOnServer()
     voice.realtimeDisconnect()
@@ -272,6 +277,9 @@ export default function useRealtimeSession() {
       return
     }
 
+    const mine = attemptRef.current + 1
+    attemptRef.current = mine
+    const ended = () => attemptRef.current !== mine
     voice.beginRealtime(context)
 
     let tokenResp
@@ -302,6 +310,7 @@ export default function useRealtimeSession() {
         body: JSON.stringify({ context, page_hint: pageHint }),
       })
       if (!r.ok) {
+        if (ended()) return
         const msg =
           r.status === 402 ? 'Voice needs a paid plan.'
           : r.status === 429 ? "You've hit this month's voice limit."
@@ -312,25 +321,26 @@ export default function useRealtimeSession() {
       }
       tokenResp = await r.json()
     } catch (e) {
+      if (ended()) return
       console.error('[realtime] token fetch failed', e)
       voice.realtimeError('Could not reach the voice service. Check your connection and try again.')
       return
     }
 
-    sessionRef.current = {
-      id: tokenResp.session_id,
-      openaiId: tokenResp.openai_session_id,
-      startedAt: Date.now(),
-    }
+    const session = { id: tokenResp.session_id, openaiId: tokenResp.openai_session_id, startedAt: Date.now() }
+    if (ended()) { await endSessionOnServer(session); return }
+    sessionRef.current = session
 
     let stream
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
     } catch (err) {
+      if (ended()) return
       voice.realtimeError('I need microphone access to hear you — enable it in your browser, then try again.')
       await endSessionOnServer()
       return
     }
+    if (ended()) { stream.getTracks().forEach((track) => track.stop()); return }
     localStreamRef.current = stream
 
     droppedRef.current = false
@@ -414,6 +424,7 @@ export default function useRealtimeSession() {
       const answerSdp = await sdpResponse.text()
       await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp })
     } catch (e) {
+      if (ended()) return      // closed under it
       console.error('[realtime] SDP exchange failed', e)
       voice.realtimeError('Lost the connection to voice. Try again.')
       await cleanup()
@@ -421,6 +432,7 @@ export default function useRealtimeSession() {
       return
     }
 
+    if (ended()) return
     heartbeatTimerRef.current = setInterval(() => {
       // No-op for now; future "ping" event over data channel could go here
     }, HEARTBEAT_MS)

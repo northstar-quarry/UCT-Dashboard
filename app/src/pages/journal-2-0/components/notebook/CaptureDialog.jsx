@@ -1,9 +1,11 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
+import { mutate } from 'swr'
 import {
   buildCaptureIntent, captureConfirmation, captureDestination, submitCapture, TIER_PASSAGE, TIER_REFERENCE,
 } from '../../lib/capture'
 import { looksLikeUrl, submitThought } from '../../lib/thoughtCapture'
 import { createNoteViaApi } from '../../lib/noteCreation'
+import { invalidateNoteViews } from '../../lib/offline/invalidateNoteViews'
 import { smartChipsEnabled } from '../../lib/smartChipsFlag'
 import lazyChunk from '../../lib/lazyChunk'
 import plainReason from '../../lib/plainReason'
@@ -38,6 +40,18 @@ const wentWrong = (e) => {
   return plainReason(e?.kind === 'validation' ? e : null, `Couldn't save that. ${STILL_HERE} Try again.`)
 }
 const siteOf = (url) => { try { return new URL(url.trim()).hostname.replace(/^www\./, '') } catch { return '' } }
+const isWebLink = (url) => /^https?:\/\/[^/\s]/i.test(url.trim())
+
+/** A new note was made for something from the web, and then nothing went into it: it goes to the Trash again. One that has something in
+ *  it after all (the answer was lost on the way), or that could not be asked about, stays. */
+async function putAwayEmpty(noteId) {
+  const url = `/api/j2/notes/${encodeURIComponent(noteId)}`
+  try {
+    const held = await fetch(`${url}/documents`, { credentials: 'include' })
+    if (!held.ok || (await held.json()).documents.length) return
+    if ((await fetch(url, { method: 'DELETE', credentials: 'include' })).ok) invalidateNoteViews()
+  } catch { /* it stays */ }
+}
 
 /**
  * "Save to Notebook", from anywhere: THE ONE capture surface (Wave L Slice 2b §1). Palette, hotkey, note, research
@@ -70,7 +84,11 @@ export default function CaptureDialog({ open, onClose, destination, initial = {}
   const [problem, setProblem] = useState('')
   const [refused, setRefused] = useState(false)
   const [saved, setSaved] = useState(null)   // { said, result }
-  const made = useRef(null)                  // the new note, kept: a second try does not make another
+  const made = useRef(null)                  // the new note while nothing is in it: a second try does not make another
+  const left = useRef(false)
+  const putAway = () => { const note = made.current; made.current = null; if (note) putAwayEmpty(note.id) }
+  /** What is still being saved when the window is closed puts its note away itself, if it fails. */
+  const leave = () => { left.current = true; if (!saving) putAway(); onClose?.() }
 
   // The first FIELD takes focus, not the window. ⛔ requestAnimationFrame, not setTimeout(fn, 0): Sheet's own rAF (which
   // focuses the panel) is scheduled first, so this one runs second and wins.
@@ -98,7 +116,8 @@ export default function CaptureDialog({ open, onClose, destination, initial = {}
   }
 
   const save = async ({ linkOnly = false } = {}) => {
-    const missing = mode === 'thought' ? !thought.trim() && 'Write something first.' : !url.trim() && 'Add the link first.'
+    const missing = mode === 'thought' ? !thought.trim() && 'Write something first.'
+      : (!url.trim() && 'Add the link first.') || (!isWebLink(url) && 'A link starts with https://. Copy it from the browser’s address bar.')
     setProblem(missing || ''); setRefused(false)
     if (missing) { firstFieldRef.current?.focus(); return }
     setSaving(true)
@@ -114,16 +133,21 @@ export default function CaptureDialog({ open, onClose, destination, initial = {}
         // same article is a link (captureConfirmation).
         const intent = buildCaptureIntent({ tier: words.trim() ? TIER_PASSAGE : TIER_REFERENCE, url, title, passage: words, annotation, destination: { ...note, ticker } })
         const result = await submitCapture(intent)
+        if (made.current?.id === note.noteId) made.current = null
         done = { said: `${captureConfirmation(result, note, intent.tier)}.`, result: { ...result, noteId: note.noteId } }
       }
       setSaved(done)
       onSaved?.(done.result)
+      // The Notebook may be open behind this window: its lists, and what the note it went into holds.
+      invalidateNoteViews({ tags: true })
+      mutate(`/api/j2/notes/${done.result.noteId}/documents`)
     } catch (e) {
       // ⛔ NOTHING is cleared here: retry must never mean retype.
       if (e?.kind === 'rights') setRefused(true)
       else setProblem(wentWrong(e))
     } finally {
       setSaving(false)
+      if (left.current) putAway()
     }
   }
 
@@ -132,15 +156,15 @@ export default function CaptureDialog({ open, onClose, destination, initial = {}
   const asSource = () => { setUrl(thought.trim()); setThought(''); setMode('source') }
 
   return (
-    <FormWindow title="Save to Notebook" width={500} onClose={onClose} problem={problem} onEdit={() => setProblem('')}
+    <FormWindow title="Save to Notebook" width={500} onClose={leave} problem={problem} onEdit={() => setProblem('')}
       foot={saved ? (
         <>
-          {saved.result?.noteId && <PlainButton onClick={() => { onSaved?.(saved.result, { open: true }); onClose?.() }}>Open the note</PlainButton>}
-          <MainButton onClick={onClose}>Done</MainButton>
+          {saved.result?.noteId && <PlainButton onClick={() => { onSaved?.(saved.result, { open: true }); leave() }}>Open the note</PlainButton>}
+          <MainButton onClick={leave}>Done</MainButton>
         </>
       ) : (
         <>
-          <CancelButton onClick={onClose} />
+          <CancelButton onClick={leave} />
           <MainButton onClick={() => save()} disabled={saving} data-testid="capture-save">{saving ? 'Saving…' : 'Save'}</MainButton>
         </>
       )}>
@@ -167,7 +191,7 @@ export default function CaptureDialog({ open, onClose, destination, initial = {}
               </>
             ) : (
               <>
-                <TextField ref={firstFieldRef} label="Source link" type="url" value={url} onChange={setUrl} wrong={!!problem && !url.trim()} placeholder="https://" autoComplete="off" />
+                <TextField ref={firstFieldRef} label="Source link" type="url" value={url} onChange={setUrl} wrong={!!problem && !isWebLink(url)} placeholder="https://" autoComplete="off" />
                 <TextField label="Source title" value={title} onChange={setTitle} placeholder={siteOf(url) || 'The site’s name, if you leave this empty'} autoComplete="off" />
                 <FormField label="Selected passage">
                   <textarea className={f.area} rows={4} aria-label="Selected passage" value={passage} onChange={(e) => setPassage(e.target.value)} placeholder="Paste the sentences you want to keep, in the source’s own words" />

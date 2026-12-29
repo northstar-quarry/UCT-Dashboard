@@ -1958,7 +1958,12 @@
   margin-left: auto; padding-left: 14px; max-width: 120px; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--signature-faint);
 }
-.sigCaret { margin-left: auto; padding-left: 10px; font-size: 10px; color: var(--signature-faint); }
+/* The typed ▸ is a speck at this size: the arrow is drawn, as in every other menu (UIcon chevronRight). */
+.sigCaret { margin-left: auto; padding-left: 10px; font-size: 0; color: var(--signature-faint); }
+.sigCaret::before {
+  content: ''; display: block; width: 5px; height: 5px; margin-right: 3px;
+  border: solid currentColor; border-width: 1.4px 1.4px 0 0; transform: rotate(45deg);
+}
 .sigTrail + .sigCaret { margin-left: 0; padding-left: 6px; }
 .sigSoon {
   margin-left: auto; padding: 1px 6px; border-radius: 4px; flex: none;

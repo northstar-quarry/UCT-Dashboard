@@ -101,6 +101,20 @@ describe('the printed report', () => {
   })
 })
 
+describe('a chart on a board', () => {
+  // The chart brings its own card, which may be white on a dark page: whatever the board drew under it showed as a dark
+  // line round it and dark arcs in its corners.
+  it('has nothing of the board\'s own card round it, whatever card the board gives', () => {
+    const sheet = css('board/Board.module.css')
+    const bare = rule(sheet, '.w.w[data-in-chart]')
+    for (const said of ['background: transparent', 'border-color: transparent', 'box-shadow: none']) expect(bare).toContain(said)
+    // the heaviest rule it has to win over (a card with colours of its own) weighs the same, so it stands after them all
+    const at = (sel) => { const i = sheet.indexOf(`\n${sel} {`); expect(i, sel).toBeGreaterThan(-1); return i }
+    const own = ".w[data-own-colours]:is([data-card='outlined'], [data-card='bare'], [data-card='bare']:hover)"
+    for (const sel of [own, ".w[data-card='filled']", ".w[data-card='outlined']"]) expect(at('.w.w[data-in-chart]')).toBeGreaterThan(at(sel))
+  })
+})
+
 describe('a map of trades (one dot each) on a board', () => {
   const params = { view: 'scatter', sourceKey: 'closed_trades', scope: {}, value: {}, coverage: [], measures: [
     { label: 'Days held', fmt: 'number', kind: 'sum', unit: 'trades' }, { label: 'Net P&L', fmt: 'money', kind: 'sum', unit: 'trades' }],

@@ -51,6 +51,17 @@ describe('removeIfLeftBlank', () => {
     expect(sent()).toEqual(['GET /api/j2/notes/n9', 'DELETE /api/j2/notes/n9'])
   })
 
+  it('and nothing is saved into it any more; another note stays the last one', async () => {
+    const last = (id) => localStorage.setItem('uct.jw.lastNote', JSON.stringify({ id, ts: Date.now() }))
+    last('n9')
+    await removeIfLeftBlank(MADE, { check: clean, isOnScreen: away })
+    expect(localStorage.getItem('uct.jw.lastNote')).toBeNull()
+    last('n2')
+    await removeIfLeftBlank(MADE, { check: clean, isOnScreen: away })
+    expect(JSON.parse(localStorage.getItem('uct.jw.lastNote')).id).toBe('n2')
+    localStorage.removeItem('uct.jw.lastNote')
+  })
+
   it('keeps a note the server has words of', async () => {
     note = { ...BLANK, bodyPlain: 'Watch the open' }
     await expect(removeIfLeftBlank(MADE, { check: clean, isOnScreen: away })).resolves.toBe('kept')

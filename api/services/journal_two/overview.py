@@ -166,10 +166,13 @@ def get_overview(*, user_id: str, account_id: str, conn=None) -> dict:
         # Recent 3 trade reviews
         recent_reviews_rows = _conn.execute(
             """SELECT tr.id, tr.body, tr.summary, tr.created_at, tr.trade_id,
-                      t.symbol, t.r_multiple, t.result
+                      COALESCE(t.symbol, o.underlying) AS symbol, COALESCE(t.r_multiple, o.r_multiple) AS r_multiple,
+                      COALESCE(t.result, o.result) AS result, t.id IS NULL AS is_option
                FROM j2_trade_reviews tr
-               LEFT JOIN j2_trades t ON t.id = tr.trade_id
+               LEFT JOIN j2_trades t ON t.id = tr.trade_id AND t.user_id = tr.user_id
+               LEFT JOIN j2_option_strategies o ON o.id = tr.trade_id AND o.user_id = tr.user_id
                WHERE tr.user_id = ? AND tr.account_id = ? AND tr.forgotten = 0
+                 AND COALESCE(t.id, o.id) IS NOT NULL     -- a trade that was deleted since has no name and no page
                ORDER BY tr.created_at DESC LIMIT 3""",
             (user_id, account_id),
         ).fetchall()
@@ -178,7 +181,7 @@ def get_overview(*, user_id: str, account_id: str, conn=None) -> dict:
             recent_reviews.append({
                 "id": r["id"], "trade_id": r["trade_id"],
                 "symbol": r["symbol"], "r_multiple": r["r_multiple"],
-                "result": r["result"], "summary": (r["summary"] or r["body"] or "")[:160],
+                "result": r["result"], "is_option": bool(r["is_option"]), "summary": (r["summary"] or r["body"] or "")[:160],
                 "created_at": r["created_at"],
             })
 

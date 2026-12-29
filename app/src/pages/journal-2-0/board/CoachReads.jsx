@@ -101,5 +101,5 @@ export function DayRecap({ accountId }) {
 
 // What Compass has learnt about the member, which it reads before every answer.
 export function TraderProfile({ accountId }) {
-  return <KnowsYou accountId={accountId} />
+  return <KnowsYou key={accountId ?? 'all'} accountId={accountId} />
 }
