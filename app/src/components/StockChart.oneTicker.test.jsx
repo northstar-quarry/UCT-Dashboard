@@ -78,7 +78,8 @@ const LIST = ['AAA', 'BBB']
 let menu = null
 const onMenu = (p) => { menu = p }
 
-/** A chart and the list that moves it: ArrowDown steps it, a press on a row picks it. `beside`: a second chart, on CCC. */
+/** A chart and the list that moves it: ArrowDown steps it, a press on a row picks it. `lockWatermark` as every member's chart has it (pane/ChartPane.jsx):
+ *  without it a press on the ticker's big letters moves those, and a Ctrl+drag that starts there draws nothing. `beside`: a second chart, on CCC. */
 function Page({ own = false, beside = false }) {
   const [sym, setSym] = useState('AAA')
   const [other, setOther] = useState('CCC')
@@ -89,7 +90,7 @@ function Page({ own = false, beside = false }) {
   }, [])
   const mount = (s, id) => (
     <div data-testid={id}>
-      <StockChart sym={s} tf="D" barsOverride={BARS[s]} settingsOverride={CS} showDrawingTools {...(own ? { onBarContextMenu: onMenu } : {})}
+      <StockChart sym={s} tf="D" barsOverride={BARS[s]} settingsOverride={CS} showDrawingTools lockWatermark {...(own ? { onBarContextMenu: onMenu } : {})}
         {...(beside ? { hotkeysActive: () => id === 'first' } : {})} />
     </div>
   )
