@@ -49,7 +49,7 @@ export function onNamed(plan, find) {
   const beside = put.map(([, rule]) => rule).filter(Boolean), said = new Set(more.map(f => f.key))
   return { ...plan, named, rules: [...ruled(base), ...(plan.rules || []), ...beside.map(() => ({ text: null, sub: [] }))], spec: {
     filters: [...(was.filters || []).filter(f => !said.has(f.key)), ...put.map(([rule]) => rule)], logic: beside.length ? { all: [...partsOf(logic), ...beside] } : logic,
-    sort: add.sort || (add.rank ? null : was.sort) || null, rank: add.rank || was.rank || null } }
+    sort: (add.sort && was.rank && !add.rank ? { ...add.sort, in_rank: true } : add.sort) || (add.rank ? null : was.sort) || null, rank: add.rank || was.rank || null } }
 }
 const ruled = s => partsOf(s.spec.logic).map(() => ({ text: `A rule of ${s.name}`, sub: [] }))
 export const wholeOf = s => ({ filters: s.filters || [], logic: s.logic || null, sort: s.sort || null, rank: s.rank || null })
@@ -126,7 +126,7 @@ export function planParts(plan, meta) {
     ...filters.flatMap((f, i) => (ownOf(f).length ? scanParts(f, i, meta) : [{ id: `f${i}`, text: filterWords(f, plan, meta), sub: [] }])),
     ...partsOf(logic).map((rule, i) => ({ id: `l${i}`, text: (plan.rules?.[i]?.text || (rule.key ? filterWords(rule, plan, meta) : 'A group of rules')).replace(/^NOT: /, 'Not: '), sub: plan.rules?.[i]?.sub || [] })),
     ...(order.length ? [{ id: 'rank', text: rank.top_n ? `The top ${rank.top_n} by ${some(order, 'and')}` : `Ranked by ${some(order, 'and')}`, sub: [] }] : []),
-    ...(sort?.key && !order.length ? [{ id: 'sort', text: `Ordered by ${nameOf(sort.key, meta)}, ${sort.dir === 'asc' ? 'lowest' : 'highest'} first`, sub: [] }] : []),
+    ...(sort?.key && (!order.length || sort.in_rank) ? [{ id: 'sort', text: `Ordered by ${nameOf(sort.key, meta)}, ${sort.dir === 'asc' ? 'lowest' : 'highest'} first`, sub: [] }] : []),
     ...(plan.only || []).map((f, i) => ({ id: `o${i}`, text: `Of those, only${ownOf(f).length ? ':' : ''} ${thoseWords(f, plan, meta)}`, sub: ownOf(f).flatMap(linesOf) })),
   ]
 }

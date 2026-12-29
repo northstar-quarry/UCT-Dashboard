@@ -109,6 +109,28 @@ describe('above the first stock', () => {
     await first()
     expect(scanBodies().some(b => b.columns?.includes('uct_composite'))).toBe(true)
   })
+  test('a ranked list can be sorted: the same stocks in another order, and back to its own', async () => {
+    const RANK = { criteria: [{ key: 'uct_composite', weight: 1 }], top_n: 50 }
+    onScreen({ id: 'starter_ranked', name: 'Best fifty', group: 'Leaders', description: 'x', spec: { filters: [{ key: 'price', op: 'gte', min: 5 }], rank: RANK } })
+    open()
+    await first()
+    const sort = () => screen.getByRole('button', { name: /^Sort: / }), asked = () => scanBodies().filter(b => b.rank).at(-1)
+    const own = sort().textContent
+    fireEvent.click(within(screen.getByRole('group', { name: 'Columns of the list' })).getByRole('button', { name: /^Sort by Price/ }))
+    await waitFor(() => expect(asked()).toMatchObject({ rank: RANK, sort: { key: 'price', in_rank: true } }))
+    await waitFor(() => expect(sort()).toHaveAccessibleName(/^Sort: Price/i))
+    expect(screen.getByRole('button', { name: /^Best fifty/ })).not.toHaveTextContent('edited')
+    fireEvent.click(sort())
+    const menu = within(screen.getByRole('menu', { name: /^Sort: / })), items = menu.getAllByRole('menuitem').map(i => i.textContent)
+    expect(items.filter(t => t.startsWith(own.replace(/^Sort /, '')))).toHaveLength(1) // its own order is offered, once
+    expect(items.at(-1)).toMatch(/^Reverse order/)
+    fireEvent.click(menu.getAllByRole('menuitem')[0])
+    await waitFor(() => expect(sort().textContent).toBe(own))
+    expect(asked().rank).toEqual(RANK)
+    expect(asked().sort.in_rank).toBeUndefined()
+    fireEvent.click(sort())
+    expect(within(screen.getByRole('menu', { name: /^Sort: / })).queryByRole('menuitem', { name: /^Reverse order/ })).toBeNull()
+  })
   test('a plain list with a long name says it under the stocks, never among the controls', async () => {
     const PLAIN = { id: 'starter_long', name: 'A rather long name for a ready-made screen', group: 'Leaders', description: 'x', spec: { filters: [{ key: 'price', op: 'gte', min: 5 }] } }
     onScreen(PLAIN)

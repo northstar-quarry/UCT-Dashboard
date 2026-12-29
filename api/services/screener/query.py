@@ -1805,6 +1805,8 @@ _DISPLAY_COMPANIONS = {
 
 
 _IN_PART = "in_part"
+#: Columns the statement of a ranked list in another order puts it in order by. They never reach a row that is served.
+_PUT_BY = "put_by_"
 
 
 def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
@@ -1947,6 +1949,10 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
         then = None                 # the same column twice orders nothing further
     if then is None and sort_key in its_group.IN_GROUPS:
         then = ("chg_pct_1d", "DESC")
+    # A RANKED list in an order the member chose (UCT 50 by today's change): the rank says WHICH stocks are on it, the
+    # sort only how they stand. It has to say so (`in_rank`): a ranked spec may carry a sort left over from the list
+    # before it, and there the rank owns the order, as it always has.
+    in_rank = bool(rank) and sort.get("in_rank") is True
     page = max(int(spec.get("page", 1)), 1)
     page_size = min(max(int(spec.get("page_size", 50)), 1), _MAX_PAGE)
     offset = (page - 1) * page_size
@@ -2024,15 +2030,22 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
                f"FROM {shown.from_sql()}{where}) "
                f"ORDER BY rank_score DESC NULLS LAST, ticker ASC "
                f"LIMIT ? OFFSET ?")
-        if only:
-            whole = (f"SELECT {select_sql}, {score} AS rank_score, ({only}) AS {_IN_PART} "
+        if only or in_rank:
+            keys = [(_sort_expr(shown, sort_key), sort_dir)] if in_rank else []
+            if in_rank and sort_key == "group_chg_1d":
+                keys.append((shown.col_expr("group_name"), "ASC"))
+            if in_rank and then:
+                keys.append((_sort_expr(shown, then[0]), then[1]))
+            whole = (f"SELECT {select_sql}, {score} AS rank_score{f', ({only}) AS {_IN_PART}' if only else ''}"
+                     f"{''.join(f', {expr} AS {_PUT_BY}{i}' for i, (expr, _) in enumerate(keys))} "
                      f"FROM {shown.from_sql()}{where}")
             order = "ORDER BY rank_score DESC NULLS LAST, ticker ASC"
-            sql = (f"SELECT * FROM (SELECT * FROM ({whole}) {order} LIMIT ?) WHERE {_IN_PART} "
-                   f"{order} LIMIT ? OFFSET ?")
+            put = "".join(f"{_PUT_BY}{i} {way} NULLS LAST, " for i, (_, way) in enumerate(keys))
+            sql = (f"SELECT * FROM (SELECT * FROM ({whole}) {order} LIMIT ?) {f'WHERE {_IN_PART} ' if only else ''}"
+                   f"{f'ORDER BY {put}ticker ASC' if in_rank else order} LIMIT ? OFFSET ?")
         # `top_n` caps the WHOLE ranked list, so it bounds this page rather than
         # being a second LIMIT the pager would fight with.
-        elif rank["top_n"] is not None:
+        if not only and rank["top_n"] is not None:
             page_size = max(min(page_size, rank["top_n"] - offset), 0)
         if "rank_score" not in out_columns:
             out_columns = [*out_columns, "rank_score"]
@@ -2066,7 +2079,7 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
     # Every parameter before the page's own two, and the page size that means every row of the list (-1 is SQLite's
     # "no limit"; a ranked list that keeps its top N is that N).
     top = -1 if not rank or rank["top_n"] is None else rank["top_n"]
-    head = [*only_params, *row_params, top] if only else row_params
+    head = [*only_params, *row_params, top] if only or in_rank else row_params
     return {
         "sql": sql,
         "params": [*head, page_size, offset],
@@ -2616,8 +2629,9 @@ def run_scan(spec, user_id=None, user=None, conn=None, overlay=None):
             # cutoff the join bound, so the clock describes exactly the values served.
             pm_block = premarket_block(conn, plan["overlay"])
     out_rows = [dict(r) for r in rows]
-    for r in out_rows:
-        r.pop(_IN_PART, None)
+    for k in [k for k in (out_rows[0] if out_rows else ()) if k == _IN_PART or k.startswith(_PUT_BY)]:
+        for r in out_rows:
+            del r[k]
     # Phase 8 Package 8G-B: additive-only, admin/pilot + PEG-only overlay.
     # No-ops (returns out_rows unchanged) unless PATTERN_CANONICAL_SCANNER_
     # PILOT_ENABLED=1 AND the caller is an admin -- see pattern_join.py's
