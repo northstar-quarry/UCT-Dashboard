@@ -1,0 +1,117 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  8%]
+........................................................................ [ 16%]
+........................................................................ [ 24%]
+........................................................................ [ 33%]
+........................................................................ [ 41%]
+........................................................................ [ 49%]
+........................................................................ [ 58%]
+........................................................................ [ 66%]
+........................................................................ [ 74%]
+........................................................................ [ 83%]
+........................................................................ [ 91%]
+..........................................................F............. [ 99%]
+..                                                                       [100%]
+=================================== FAILURES ===================================
+_ test_while_it_still_cannot_migrate_every_write_answers_503_in_words_and_stores_nothing _
+
+env = namespace(client=<starlette.testclient.TestClient object at 0x7f75eb352060>, who=<tests.test_support_reports.Who object at 0x7f75eb351c40>, sent=[], pings=[], db='/tmp/pytest-of-runner/pytest-0/test_while_it_still_cannot_mig0/auth_test.db')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f75c44f5b20>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7f75ec30c2c0>
+
+    def test_while_it_still_cannot_migrate_every_write_answers_503_in_words_and_stores_nothing(env, monkeypatch, caplog):
+        me = env.who.member["id"]
+        old = create_ticket(me, "From before", "An older conversation", "bug")["id"]
+        _as_a_failed_start_left_it(monkeypatch)
+        tries = []
+        monkeypatch.setattr(auth_db, "_migrate_support_reports", lambda *a, **k: tries.append(1) or _locked())
+        monkeypatch.setattr(auth_db, "_SUPPORT_HEAL_GAP_S", 0)                         # every request may try
+        client = TestClient(app, raise_server_exceptions=False)                       # a 500 would be an answer here
+    
+        with caplog.at_level(logging.ERROR, logger=auth_db.__name__):
+            report = _send(client)
+            form = client.post("/api/auth/tickets", json={"subject": "Chart froze", "message": "It froze"})
+            env.who.as_("admin")
+            outcome = client.post(f"/api/auth/admin/tickets/{old}/status", json={"status": "resolved", "outcome": "fixed"})
+            seen = client.get(f"/api/auth/admin/tickets/{old}")
+        answers = {"a report": report, "a conversation": form, "an outcome": outcome, "the first seen": seen}
+    
+>       assert {name: (r.status_code, r.json()) for name, r in answers.items()} == dict.fromkeys(answers, (503, NOT_SAVED))
+
+tests/test_support_reports.py:1618: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/httpx/_models.py:832: in json
+    return jsonlib.loads(self.content, **kwargs)
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/json/__init__.py:346: in loads
+    return _default_decoder.decode(s)
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/json/decoder.py:338: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x7f75ee0a8bc0>
+s = 'Internal Server Error', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/json/decoder.py:356: JSONDecodeError
+---------------------------- Captured stdout setup -----------------------------
+[auth] Migrated: added email_verified column to users
+[auth] Migrated: added last_login_at column to users
+[auth] Migrated: added referral_code column to users
+[auth] Migrated: added full_name column to users
+[auth] Migrated: added toolkit column to users
+[auth] Migrated: added user_agent column to sessions
+[auth] Migrated: added ip_address column to sessions
+[auth] Migrated: added last_seen_at column to sessions
+[auth] Migrated: added device_credential_id column to sessions
+[auth] Migrated: added drawing-alert columns to watchlist_alerts
+[auth] Database ready at /tmp/pytest-of-runner/pytest-0/test_while_it_still_cannot_mig0/auth_test.db
+---------------------------- Captured stderr setup -----------------------------
+2026-12-29 22:29:31,635 INFO slowapi: Storage has been reset and all limits cleared
+------------------------------ Captured log setup ------------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+----------------------------- Captured stderr call -----------------------------
+2026-12-29 22:29:33,591 ERROR api.services.auth_db: [auth] support tables are NOT ready and a request could not migrate them: OperationalError: database is locked (in _migrate_support)
+2026-12-29 22:29:33,599 ERROR api.services.auth_db: [auth] support tables are NOT ready and a request could not migrate them: OperationalError: database is locked (in _migrate_support)
+2026-12-29 22:29:33,606 ERROR api.services.auth_db: [auth] support tables are NOT ready and a request could not migrate them: OperationalError: database is locked (in _migrate_support)
+2026-12-29 22:29:33,618 ERROR api.services.auth_db: [auth] support tables are NOT ready and a request could not migrate them: OperationalError: database is locked (in _migrate_support)
+[support] admin seen stamp for a1a93859-da3d-4cc7-ad88-8d1d9610bdb2 failed: OperationalError: database is locked (in _migrate_support)
+------------------------------ Captured log call -------------------------------
+ERROR    api.services.auth_db:auth_db.py:1169 [auth] support tables are NOT ready and a request could not migrate them: OperationalError: database is locked (in _migrate_support)
+ERROR    api.services.auth_db:auth_db.py:1169 [auth] support tables are NOT ready and a request could not migrate them: OperationalError: database is locked (in _migrate_support)
+ERROR    api.services.auth_db:auth_db.py:1169 [auth] support tables are NOT ready and a request could not migrate them: OperationalError: database is locked (in _migrate_support)
+ERROR    api.services.auth_db:auth_db.py:1169 [auth] support tables are NOT ready and a request could not migrate them: OperationalError: database is locked (in _migrate_support)
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-29 22:29:33,927 INFO slowapi: Storage has been reset and all limits cleared
+---------------------------- Captured log teardown -----------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_support_reports.py::test_while_it_still_cannot_migrate_every_write_answers_503_in_words_and_stores_nothing - json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+1 failed, 865 passed, 2 warnings in 681.01s (0:11:21)

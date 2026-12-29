@@ -1,0 +1,97 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  3%]
+........................................................................ [  6%]
+........................................................................ [  9%]
+........................................................................ [ 12%]
+........................................................................ [ 15%]
+........................................................................ [ 18%]
+........................................................................ [ 21%]
+........................................................................ [ 25%]
+........................................................................ [ 28%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+........................................................................ [ 47%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 56%]
+........................................................................ [ 59%]
+........................................................................ [ 62%]
+........................................................................ [ 65%]
+........................................................................ [ 69%]
+........................................................................ [ 72%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+........................................................................ [ 87%]
+........................................................................ [ 91%]
+...........................................................F............ [ 94%]
+........................................................................ [ 97%]
+.......................................ss...................             [100%]
+=================================== FAILURES ===================================
+___ test_CONTROL_a_real_trade_does_change_the_consumer[Compass weekly data] ____
+
+db = None, name = 'Compass weekly data'
+
+    @pytest.mark.parametrize("name", MUST_MOVE)
+    def test_CONTROL_a_real_trade_does_change_the_consumer(db, name):
+        read = CONSUMERS[name]
+        before = _stable(read())
+        _real_trade()
+>       assert _stable(read()) != before, f"{name}: the parity check cannot see a trade"
+E       AssertionError: Compass weekly data: the parity check cannot see a trade
+E       assert {'feedback_signals': [], 'memory': [], 'trader_profile': '', 'week': {'aggregates': {'avg_r': None, 'bes': 0, 'losses'......}, 'psychology': {'emotion_breakdown': [], 'mistake_breakdown': []}, 'range': '2026-12-21 to 2026-12-25', ...}, ...} != {'feedback_signals': [], 'memory': [], 'trader_profile': '', 'week': {'aggregates': {'avg_r': None, 'bes': 0, 'losses'......}, 'psychology': {'emotion_breakdown': [], 'mistake_breakdown': []}, 'range': '2026-12-21 to 2026-12-25', ...}, ...}
+E        +  where {'feedback_signals': [], 'memory': [], 'trader_profile': '', 'week': {'aggregates': {'avg_r': None, 'bes': 0, 'losses'......}, 'psychology': {'emotion_breakdown': [], 'mistake_breakdown': []}, 'range': '2026-12-21 to 2026-12-25', ...}, ...} = _stable({'feedback_signals': [], 'memory': [], 'trader_profile': '', 'week': {'aggregates': {'avg_r': None, 'bes': 0, 'losses'......}, 'psychology': {'emotion_breakdown': [], 'mistake_breakdown': []}, 'range': '2026-12-21 to 2026-12-25', ...}, ...})
+E        +    where {'feedback_signals': [], 'memory': [], 'trader_profile': '', 'week': {'aggregates': {'avg_r': None, 'bes': 0, 'losses'......}, 'psychology': {'emotion_breakdown': [], 'mistake_breakdown': []}, 'range': '2026-12-21 to 2026-12-25', ...}, ...} = <function _with_conn.<locals>.run at 0x7fefe9b70860>()
+
+tests/test_sample_notebook_trade_exclusion.py:241: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[auth] Migrated: added email_verified column to users
+[auth] Migrated: added last_login_at column to users
+[auth] Migrated: added referral_code column to users
+[auth] Migrated: added full_name column to users
+[auth] Migrated: added toolkit column to users
+[auth] Migrated: added user_agent column to sessions
+[auth] Migrated: added ip_address column to sessions
+[auth] Migrated: added last_seen_at column to sessions
+[auth] Migrated: added device_credential_id column to sessions
+[auth] Migrated: added drawing-alert columns to watchlist_alerts
+[auth] Database ready at /tmp/pytest-of-runner/pytest-0/test_CONTROL_a_real_trade_does8/excl.db
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_runtime_repaint_memo.py::test_M6_nothing_else_lexes_a_runtime_script_or_bypasses_the_memo
+tests/test_s6_cp2_migration.py::test_NON_VACUITY_the_sweep_finds_call_sites_at_all
+tests/test_s6_cp2_migration.py::test_CONTROL_the_sweep_survives_an_import_alias
+tests/test_s6_cp2_migration.py::test_every_call_site_is_in_a_module_this_migration_reasoned_about
+tests/test_sample_never_feeds_real_numbers.py::test_the_scan_sees_readers_at_all
+tests/test_sample_never_feeds_real_numbers.py::test_every_reader_of_a_note_table_is_guarded_or_exempt_with_a_reason
+tests/test_sample_never_feeds_real_numbers.py::test_no_ledger_entry_is_stale
+tests/test_sample_never_feeds_real_numbers.py::test_no_reader_restates_the_marker_as_its_own_literal
+tests/test_sample_never_feeds_real_numbers.py::test_no_reader_restates_the_marker_as_its_own_literal
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_runtime_repaint_memo.py::test_M6_nothing_else_lexes_a_runtime_script_or_bypasses_the_memo
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [2] tests/test_scalar_population_rail.py:428: set SCALAR_POPULATION_ARTIFACT=<path to a screener.db> to measure a real snapshot (the suite's own DB is a sandbox)
+FAILED tests/test_sample_notebook_trade_exclusion.py::test_CONTROL_a_real_trade_does_change_the_consumer[Compass weekly data] - AssertionError: Compass weekly data: the parity check cannot see a trade
+assert {'feedback_signals': [], 'memory': [], 'trader_profile': '', 'week': {'aggregates': {'avg_r': None, 'bes': 0, 'losses'......}, 'psychology': {'emotion_breakdown': [], 'mistake_breakdown': []}, 'range': '2026-12-21 to 2026-12-25', ...}, ...} != {'feedback_signals': [], 'memory': [], 'trader_profile': '', 'week': {'aggregates': {'avg_r': None, 'bes': 0, 'losses'......}, 'psychology': {'emotion_breakdown': [], 'mistake_breakdown': []}, 'range': '2026-12-21 to 2026-12-25', ...}, ...}
+ +  where {'feedback_signals': [], 'memory': [], 'trader_profile': '', 'week': {'aggregates': {'avg_r': None, 'bes': 0, 'losses'......}, 'psychology': {'emotion_breakdown': [], 'mistake_breakdown': []}, 'range': '2026-12-21 to 2026-12-25', ...}, ...} = _stable({'feedback_signals': [], 'memory': [], 'trader_profile': '', 'week': {'aggregates': {'avg_r': None, 'bes': 0, 'losses'......}, 'psychology': {'emotion_breakdown': [], 'mistake_breakdown': []}, 'range': '2026-12-21 to 2026-12-25', ...}, ...})
+ +    where {'feedback_signals': [], 'memory': [], 'trader_profile': '', 'week': {'aggregates': {'avg_r': None, 'bes': 0, 'losses'......}, 'psychology': {'emotion_breakdown': [], 'mistake_breakdown': []}, 'range': '2026-12-21 to 2026-12-25', ...}, ...} = <function _with_conn.<locals>.run at 0x7fefe9b70860>()
+1 failed, 2289 passed, 2 skipped, 12 warnings in 753.88s (0:12:33)

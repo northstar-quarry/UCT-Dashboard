@@ -1,0 +1,88 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  3%]
+........................................................................ [  7%]
+........................................................................ [ 11%]
+........................................................................ [ 15%]
+..............................F......................................... [ 19%]
+........................................................................ [ 22%]
+........................................................................ [ 26%]
+........................................................................ [ 30%]
+........................................................................ [ 34%]
+........................................................................ [ 38%]
+........................................................................ [ 41%]
+........................................................................ [ 45%]
+........................................................................ [ 49%]
+........................................................................ [ 53%]
+........................................................................ [ 57%]
+........................................................................ [ 60%]
+........................................................................ [ 64%]
+........................................................................ [ 68%]
+........................................................................ [ 72%]
+........................................................................ [ 76%]
+........................................................................ [ 79%]
+........................................................................ [ 83%]
+........................................................................ [ 87%]
+........................................................................ [ 91%]
+........................................................................ [ 95%]
+........................................................................ [ 98%]
+.....................                                                    [100%]
+=================================== FAILURES ===================================
+_____ test_every_opt_in_pass_shares_the_process_slots_not_only_follow_ups ______
+
+db = <module 'api.services.journal_two.note_connectors.connections' from '/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/connections.py'>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fa5040bdc40>
+
+    async def test_every_opt_in_pass_shares_the_process_slots_not_only_follow_ups(db, monkeypatch):
+        # D4: first syncs and Sync now (not only follow-ups) take a slot, so many members connecting at
+        # once never run more than FOLLOW_UP_CONCURRENCY Evernote passes against a shared limit.
+        monkeypatch.setattr(engine, "PASS_SLOT_POLL_S", 0.01)
+        live = {"now": 0, "peak": 0}
+    
+        class Slow(PerRefProvider):
+            async def list_changed(self, credentials, cursor=None):
+                live["now"] += 1
+                live["peak"] = max(live["peak"], live["now"])
+                try:
+                    await asyncio.sleep(0.05)
+                    return await super().list_changed(credentials, cursor)
+                finally:
+                    live["now"] -= 1
+    
+        def factory(name, source=None):
+            p = Slow()
+            _seed(p, 1)
+            return p
+    
+        monkeypatch.setattr(engine, "_provider_factory", factory)
+        db.upsert_connector("u1", "fake", {"token": "abc"})
+        sids = [db.create_source("u1", "fake", f"graph-{i}")["id"] for i in range(6)]
+        results = await asyncio.gather(*(engine.sync_source(sid, manual=True) for sid in sids))
+>       assert all(r["status"] == "ok" for r in results)
+E       assert False
+E        +  where False = all(<generator object test_every_opt_in_pass_shares_the_process_slots_not_only_follow_ups.<locals>.<genexpr> at 0x7fa4ffdd1b10>)
+
+api/services/journal_two/test_note_connectors_engine_rate_limit_round2.py:319: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  note_connectors.engine:engine.py:2321 [note-sync] note 'fake:graph-3/p0' could not be stored: database is locked
+WARNING  note_connectors.engine:engine.py:1919 [note-sync] source 926bfb80-c676-45e2-8417-281e392875d3 pass finished warning: note 'fake:graph-3/p0' could not be stored: This note couldn't be saved this time. It will be tried again on the next sync.
+=============================== warnings summary ===============================
+api/services/journal_two/note_connectors/providers/obsidian.py:964
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/services/journal_two/test_note_convert_mddoc.py::test_the_invisible_character_class_is_defined_once_under_api
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED api/services/journal_two/test_note_connectors_engine_rate_limit_round2.py::test_every_opt_in_pass_shares_the_process_slots_not_only_follow_ups - assert False
+ +  where False = all(<generator object test_every_opt_in_pass_shares_the_process_slots_not_only_follow_ups.<locals>.<genexpr> at 0x7fa4ffdd1b10>)
+1 failed, 1892 passed, 3 warnings in 523.15s (0:08:43)

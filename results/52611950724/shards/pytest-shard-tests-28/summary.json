@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2801,
+  "passed": 2794,
+  "failed": 4,
+  "errored": 0,
+  "skipped": 3,
+  "wall_s": 832.9,
+  "failed_files": [
+    "tests/test_strategy_authoring.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "4 failed, 2794 passed, 3 skipped, 7441 warnings in 832.90s (0:13:52)",
+  "ok": true
+}

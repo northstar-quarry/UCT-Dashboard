@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1893,
+  "passed": 1892,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 523.15,
+  "failed_files": [
+    "api/services/journal_two/test_note_connectors_engine_rate_limit_round2.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 1892 passed, 3 warnings in 523.15s (0:08:43)",
+  "ok": true
+}

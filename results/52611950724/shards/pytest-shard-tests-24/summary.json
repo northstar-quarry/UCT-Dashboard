@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2292,
+  "passed": 2289,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 2,
+  "wall_s": 753.88,
+  "failed_files": [
+    "tests/test_sample_notebook_trade_exclusion.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 2289 passed, 2 skipped, 12 warnings in 753.88s (0:12:33)",
+  "ok": true
+}

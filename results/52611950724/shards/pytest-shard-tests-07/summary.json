@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 5575,
+  "passed": 5551,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 23,
+  "wall_s": 834.28,
+  "failed_files": [
+    "tests/test_chart_edge_worker_interop.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 5551 passed, 23 skipped, 235 warnings in 834.28s (0:13:54)",
+  "ok": true
+}
