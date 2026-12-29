@@ -3,12 +3,15 @@
 // for the word.
 //   E1 a named D copy behind the frontier: yes; the same rows with no word, or another session's: no
 //   E2 never once the server answered, without device rows, under a forming row, after a kill, on another timeframe
+//   E3 never with its switch off (pressSwitch pressDayMarkOn), nor once a kill was seen on the open page, though the entry holds the word
 //   R1 the word comes with a device copy and goes with any other local copy, an invalidate and a no-data answer
 //   R2 an entry whose newest row is another copy's never carries it
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import { deviceDayProvenOf } from './status'
 import { initialState, reduce } from './reducer'
 import { ACTION, keyOf } from './types'
+import { __setPressDayMarkForTests } from '../../components/chart/pressSwitch'
+import { noteDeviceStoreStopped, __resetChartSpeedForTests } from '../../lib/chartSpeed'
 
 const SAT = Date.UTC(2026, 11, 12, 18)                      // Saturday 2026-12-12 13:00 ET: the frontier is Friday 12-11
 const d = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 1000
@@ -17,6 +20,8 @@ const quiet = (extra = {}) => ({
   key: 'QUIET_D', tf: 'D', restSeen: false, developing: null, deviceRows: true, deviceThrough: FRI_END,
   bars: [{ t: d('2026-12-09') }, { t: d('2026-12-10') }], deviceDayOk: '2026-12-11', ...extra,
 })
+
+afterEach(() => { __resetChartSpeedForTests(); __setPressDayMarkForTests(null) })
 
 describe('an entry the build named', () => {
   it('E1 named for the frontier: yes; no word, or the word for Thursday: no', () => {
@@ -30,6 +35,14 @@ describe('an entry the build named', () => {
       expect(deviceDayProvenOf(quiet(x), SAT), JSON.stringify(x)).toBe(false)
     }
     expect([deviceDayProvenOf(null, SAT), deviceDayProvenOf(quiet(), undefined)]).toEqual([false, false])
+  })
+  it('E3 the switch off, or a kill on the open page: never', () => {
+    __setPressDayMarkForTests(false)
+    expect(deviceDayProvenOf(quiet(), SAT)).toBe(false)
+    __setPressDayMarkForTests(null)
+    expect(deviceDayProvenOf(quiet(), SAT), 'CONTROL').toBe(true)
+    noteDeviceStoreStopped()
+    expect(deviceDayProvenOf(quiet(), SAT)).toBe(false)
   })
 })
 

@@ -18,6 +18,7 @@ import { keyOf, ACTION } from './types'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { memClear } from '../../utils/barsMemCache'
+import { __setPressDayMarkForTests } from '../../components/chart/pressSwitch'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 const page = vi.hoisted(() => ({ rows: {}, leftOutAt: null, pack: { usable: false, date: '', bar: null } }))
@@ -37,7 +38,7 @@ let fakeDb
 beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers(); vi.setSystemTime(NOW); localStorage.clear()
   Object.assign(page, { rows: {}, leftOutAt: null, pack: { usable: false, date: '', bar: null } }) })
-afterEach(() => { vi.useRealTimers(); localStorage.clear() })
+afterEach(() => { vi.useRealTimers(); localStorage.clear(); __setPressDayMarkForTests(null) })
 
 const NONE = { price: 'none', pack: 'none' }
 function boot({ mode = 'off', says = NONE, own = false } = {}) {
@@ -151,6 +152,16 @@ describe('the quiet daily chart', () => {
     await w.land(copy(days(2), { dayOk: '2026-12-09', through: evening / 1000 - 60, savedAt: evening - 60_000 }))
     expect(w.shows()).toBe('quiet')
     w.store.dispose()
+    // the build's mark switched off (pressSwitch `dayMark`): a copy that ends earlier is refused again, one that ends yesterday is not
+    __setPressDayMarkForTests(false)
+    vi.setSystemTime(NOW)
+    for (const [last, shown] of [[2, 'no:status:provisional'], [9, 'quiet']]) {
+      memClear(); fakeDb._clear()
+      const x = boot({ mode: 'two', says })
+      await x.land(copy(days(last), { dayOk: '2026-12-09' }))
+      expect(x.shows(), `ends on 12-${last}`).toBe(shown)
+      x.store.dispose()
+    }
   })
 
   it('QD5 the record, with the switch off, and the server’s answer against it', async () => {

@@ -8,6 +8,9 @@
 //   P2 09:30 ET: the word proves nothing any more, for a switch that lands then
 //   P3 the answer lands on a painted named copy: the same candles, no second picture
 //   P4 a typed name: 'cache' for a named copy
+//   P5 this browser's key, or the server's chart-speed kill at the page's load: the copies carry the mark, and the page is the one it is
+//      without it: the same entry, the same answers of every rule, a typed name asked for
+//   P6 the kill reaches an open page that holds a named copy: refused by every rule from then on
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createBarStore } from '../../data/barStore/index'
@@ -15,6 +18,8 @@ import { createPrefetch } from '../../data/barStore/prefetch'
 import { keyOf, STATUS } from '../../data/barStore/types'
 import { fakeCandle, fakePrices } from '../../data/barStore/testing/fakeFeeds'
 import { DATE_COVER_MAX } from '../../utils/barsBackfill'
+import { PRESS_DAY_MARK_KEY, __setPressDayMarkForTests } from './pressSwitch'
+import { CHART_SPEED_COOKIE, deviceStoreKilledNow, __resetChartSpeedForTests } from '../../lib/chartSpeed'
 vi.hoisted(() => { vi.stubGlobal('localStorage', { getItem: (k) => (k === 'uct.deviceWM' ? '0' : null), setItem() {}, removeItem() {} }) })
 vi.unstubAllGlobals()
 
@@ -101,8 +106,21 @@ async function rules(w) {
   return out
 }
 
+/** This page load's switches: read again. */
+const reload = () => { __resetChartSpeedForTests(); __setPressDayMarkForTests(null) }
+const kill = (on) => { document.cookie = on ? `${CHART_SPEED_COOKIE}=0` : `${CHART_SPEED_COOKIE}=; expires=Thu, 01 Jan 1970 00:00:00 GMT` }
+/** A typed name: what the warm answered, and whether the server was asked. */
+async function typed(w) {
+  let got = 'waiting'
+  w.pf.warmTypedSymbol(SYM, 'D')?.then((r) => { got = r })
+  await wait(60)
+  expect(w.store.peek(w.key)?.deviceRows, 'NON-VACUITY: the device copy is held').toBe(true)
+  return [got, w.request.mock.calls.length > 0]
+}
+const whole = DATE_COVER_MAX.D + 100                             // (a shorter copy's older history is asked for either way)
+
 beforeEach(() => { vi.useFakeTimers() })
-afterEach(() => { try { S.store?.dispose?.() } catch { /* */ } S.store = null; vi.useRealTimers() })
+afterEach(() => { kill(false); localStorage.removeItem(PRESS_DAY_MARK_KEY); reload();  try { S.store?.dispose?.() } catch { /* */ } S.store = null; vi.useRealTimers() })
 
 describe('a daily copy that ends before the last session', () => {
   it.each([['the evening its pack came out', WED, 23, 10], ['before the open', THU, 9, 28]])('P1 %s: painted when it is named, waited for when it is not', async (_n, day, hh, mm) => {
@@ -139,15 +157,48 @@ describe('a daily copy that ends before the last session', () => {
 
   it('P4 typed: a named copy is enough, one with no word is asked for', async () => {
     vi.setSystemTime(et(THU, 7))
-    const whole = DATE_COVER_MAX.D + 100                         // (a shorter copy's older history is asked for either way)
-    const typed = async (w) => {
-      let got = 'waiting'
-      w.pf.warmTypedSymbol(SYM, 'D')?.then((r) => { got = r })
-      await wait(60)
-      expect(w.store.peek(w.key)?.deviceRows, 'NON-VACUITY: the device copy is held').toBe(true)
-      return [got, w.request.mock.calls.length > 0]
-    }
     expect(await typed(world({ dayOk: WED, n: whole, held: true }))).toEqual(['cache', false])
     expect(await typed(world({ n: whole, held: true }))).toEqual(['waiting', true])
+  })
+
+  it.each([
+    ["this browser's key", () => localStorage.setItem(PRESS_DAY_MARK_KEY, '0')],
+    ["the server's chart-speed kill", () => kill(true)],
+  ])('P5 off by %s: the page is the one without the mark', async (_n, off) => {
+    vi.setSystemTime(et(THU, 7))
+    /** What a chart opened now holds and shows before any answer. */
+    const opened = async (o) => {
+      vi.setSystemTime(et(THU, 7))
+      const w = world(o)
+      const c = chart()
+      await wait(40)
+      const s = w.store.peek(w.key)
+      const out = { entry: { ...s }, marked: 'deviceDayOk' in s, rules: [s.status, w.pf.dailyCopyRefused(SYM, 'D'), w.pf.devicePaints(SYM, 'D'), c.paints()] }
+      c.unmount()
+      w.store.dispose()
+      return out
+    }
+    const on = await opened({ dayOk: WED })
+    expect([on.marked, on.rules], 'NON-VACUITY: on, the mark is believed').toEqual([true, [STATUS.CONTEXT, false, true, [GOOD]]])
+    const today = await opened({})
+    off(); reload()
+    const now = await opened({ dayOk: WED })
+    expect(now).toEqual(today)
+    expect(now).toMatchObject({ marked: false, rules: [STATUS.PROVISIONAL, true, false, []] })
+    vi.setSystemTime(et(THU, 7))
+    expect(await typed(world({ dayOk: WED, n: whole, held: true }))).toEqual(['waiting', true])
+  })
+
+  it('P6 the kill reaches an open page', async () => {
+    vi.setSystemTime(et(THU, 7))
+    const w = world({ dayOk: WED })
+    const c = chart()
+    await wait(40)
+    expect([w.pf.dailyCopyRefused(SYM, 'D'), w.pf.devicePaints(SYM, 'D')], 'NON-VACUITY: believed').toEqual([false, true])
+    kill(true)
+    expect(deviceStoreKilledNow(), "the device client's beat reads the cookie").toBe(true)
+    await wait(5)
+    expect([w.pf.dailyCopyRefused(SYM, 'D'), w.pf.devicePaints(SYM, 'D')]).toEqual([true, false])
+    c.unmount()
   })
 })

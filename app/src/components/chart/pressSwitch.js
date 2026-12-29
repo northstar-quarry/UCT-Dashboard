@@ -22,12 +22,19 @@
 //   A DAILY CHART OF A TICKER THAT HAS NOT TRADED TODAY   localStorage 'uct.press.quietDaily'   build VITE_PRESS_QUIET_DAILY
 //     (the dates lane) The device's daily copy is shown at the press, without a candle of today, when the device says the server
 //     holds none and a second witness agrees (data/barStore/quietDaily.js). '1' = that rule; 'word' = the device's word alone.
+//   THE BUILD'S MARK ON A DAILY COPY   localStorage 'uct.press.dayMark'   ⭐ ON FOR EVERYONE: '0' turns it off in this browser
+//     (the dates lane, 2026-12-29) A device's daily copy that ends before the last session paints at once when the nightly build named
+//     it the server's whole daily (data/barStore/status.deviceDayProvenOf). The one switch here that is on by itself: the rule corrects
+//     a wait. Its way back for everyone is the server's chart-speed kill (lib/chartSpeed, CHART_SPEED_ENABLED=0); the key lets one
+//     browser be compared with the others.
 //
-// ⛔ OFF UNLESS ASKED FOR: no member gets a change here until its count test and the scoreboard say so. Per browser:
+// ⛔ OFF UNLESS ASKED FOR (all but the day mark): no member gets a change here until its count test and the scoreboard say so. Per browser:
 // localStorage '<key>' = '1' turns it on, '0' turns it off, and either wins over the build. Build time: VITE_... = '1'
 // turns it on for every browser that has not set the key. Anything else: off. Read once a page.
 // (Each key is read by NAME, never through a parameter: the settings census resolves a storage key from the call that
 // names it. lib/persistence/persistenceManifest.test.js; the same shape as conflationSwitch.js.)
+
+import { chartSpeedKilled, deviceStoreKillSeen } from '../../lib/chartSpeed'
 
 export const PRESS_FRESHEN_KEY = 'uct.press.freshen'
 
@@ -130,3 +137,19 @@ export function pressQuietDaily() {
 }
 /** Tests: force the switch ('off' | 'two' | 'word'; null re-reads it). */
 export function __setPressQuietDailyForTests(v) { _quietDaily = v ?? null }
+
+export const PRESS_DAY_MARK_KEY = 'uct.press.dayMark'
+
+function _storedDayMark() {
+  try { return globalThis.localStorage?.getItem(PRESS_DAY_MARK_KEY) ?? null } catch { return null }
+}
+
+let _dayMark = null
+/** Is the build's mark on a device's daily copy believed? Yes, unless this browser says '0', the server's chart-speed kill was in
+ *  the cookies at the page's load (both read once a page), or a kill has been seen since (a plain boolean: lib/chartSpeed). */
+export function pressDayMarkOn() {
+  if (_dayMark === null) _dayMark = _storedDayMark() !== '0' && !chartSpeedKilled()
+  return _dayMark && !deviceStoreKillSeen()
+}
+/** Tests: force the switch (null re-reads it). */
+export function __setPressDayMarkForTests(v) { _dayMark = v === null || v === undefined ? null : !!v }

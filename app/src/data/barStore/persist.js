@@ -56,7 +56,7 @@ import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, savedWmBehind } from '../deviceStore/fresh'
 import { isRthBar, etDateOf, etMinuteOfDay, RTH_CLOSE_MIN } from '../../components/chart/barTime'
-import { pressWholeCopyOn } from '../../components/chart/pressSwitch'
+import { pressDayMarkOn, pressWholeCopyOn } from '../../components/chart/pressSwitch'
 import { deviceTfOf, askerExtended } from '../deviceStore/extHours'
 import { extBandEnd, sharedSessionKey, legacyBandRow } from './extBand'
 import { deviceDiagOn } from '../deviceStore/diag'
@@ -979,8 +979,10 @@ export function createPersist({
     // (2026-12-23) ...and `built_after_save`: a W / M pack built after the saved copy the entry holds was WRITTEN (`_builtAfterSave`)
     const builtAt = Number.isFinite(got.builtAt) ? { built_at: got.builtAt, ...(afterSave ? { built_after_save: true } : null) } : null
     registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT, ...wholeFrom, ...eth, ...builtAt,
-      // (2026-12-29) `day_ok`: a D copy the build named the server's whole daily (deviceStore/source.js `dayOk`; reducer `deviceDayOk`)
-      ...(p.tf === 'D' && got.dayOk != null ? { day_ok: got.dayOk } : null),
+      // (2026-12-29) `day_ok`: a D copy the build named the server's whole daily (deviceStore/source.js `dayOk`; reducer `deviceDayOk`).
+      // ⛔ Not taken in at all with its switch off (pressSwitch pressDayMarkOn: this browser's key, the chart-speed kill): the entry is then
+      // the one it was before the mark existed, field for field
+      ...(p.tf === 'D' && got.dayOk != null && pressDayMarkOn() ? { day_ok: got.dayOk } : null),
       // (2026-12-10) a W / M copy's own history (deviceStore/source.js `historyRev`)
       ...(Number.isSafeInteger(got.historyRev) ? { history_rev: got.historyRev } : null) } })
     const after = registry.peek(key)

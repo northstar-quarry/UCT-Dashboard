@@ -21,6 +21,7 @@ import {
 } from '../../utils/marketSession'
 import { STATUS, isDateTf, unixToDateLabel } from './types'
 import { deviceCopyFresh, deviceDayProven } from '../deviceStore/fresh'
+import { pressDayMarkOn } from '../../components/chart/pressSwitch'
 
 /**
  * ⭐ (2026-12-29) IS THIS D ENTRY THE SERVER'S WHOLE DAILY THOUGH ITS NEWEST ROW IS BEFORE THE PAINT FRONTIER? It holds a device
@@ -29,9 +30,11 @@ import { deviceCopyFresh, deviceDayProven } from '../deviceStore/fresh'
  * and the copy's word (`deviceDayOk`, gone when any other copy lands). ⛔ THE ONE FUNCTION of the rules that judge a daily
  * copy, so no two of them disagree: deriveStatus below, prefetch.dailyCopyRefused, the typed warm, the chart
  * (useBarSnapshotBars). `nowMs`: the SERVER'S time.
+ * Its switch: chart/pressSwitch pressDayMarkOn. Off, no entry takes the word in (persist `day_ok`); asked here too, for an entry that
+ * holds it when a kill reaches the open page.
  */
 export function deviceDayProvenOf(s, nowMs) {
-  if (!s || s.deviceDayOk == null || s.restSeen || s.deviceRows !== true || s.developing || String(s.tf) !== 'D' || !s.bars?.length) return false
+  if (!s || s.deviceDayOk == null || s.restSeen || s.deviceRows !== true || s.developing || String(s.tf) !== 'D' || !s.bars?.length || !pressDayMarkOn()) return false
   return deviceDayProven({ tailISO: unixToDateLabel(s.bars[s.bars.length - 1].t), through: s.deviceThrough ?? null, dayOk: s.deviceDayOk }, nowMs)
 }
 
