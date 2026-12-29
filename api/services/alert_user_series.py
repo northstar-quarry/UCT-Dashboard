@@ -2101,6 +2101,19 @@ def _script_data_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
             out[ssl.data_field_key(did, field)] = _make_value_fn(f"{def_id}[{did}]", "v", synth)
         except AdmissionRefused as exc:
             raise AdmissionRefused(exc.gate, f"{def_id!r} reads {did}: {exc}") from exc
+    # ⭐⭐ (2026-12-29) THE SAVED INDICATORS IT USES (``compute.uses``, ``bar.use(name)``): each pinned copy is a formula
+    # tree, so it is the formula lane's own value function too, admitted by that lane's gates and handed to the run
+    # under ``use:<name>`` beside the data reads. A copy that lane refuses refuses the program, naming the indicator.
+    from api.services import definition_uses
+    for use in definition_uses.script_uses_of(definition):
+        alias = str(use["alias"])
+        synth = {"id": def_id, "name": alias, "version": 1, "meta": {"semantics": 2},
+                 "plots": [{"key": "v", "style": "line"}],
+                 "compute": {"kind": "ast", "fn": f"script-use:{alias}", "ast": use["tree"]}}
+        try:
+            out[definition_uses.use_key(alias)] = _make_value_fn(f"{def_id}[use:{alias}]", "v", synth)
+        except AdmissionRefused as exc:
+            raise AdmissionRefused(exc.gate, f"{def_id!r} uses {use.get('name') or alias}: {exc}") from exc
     return out
 
 
