@@ -8,7 +8,7 @@
       "file": "app/src/components/chart/engine/jsLane/scriptStops.js",
       "from": "  'interpret:timeframe': (m) => timeframeStopWords(m),",
       "to": "  'interpret:timeframe': (m) => m,",
-      "rail": "cd app && npx vitest run src/components/chart/engine/jsLane/scriptStops.timeframe.test.js --maxWorkers=2",
+      "rail": "cd app && npx vitest run src/components/chart/engine/scriptStops.timeframe.test.js --maxWorkers=2",
       "expectRed": "the strip's sentence is those words"
     },
     {
@@ -17,7 +17,7 @@
       "file": "app/src/components/chart/engine/jsLane/scriptStops.js",
       "from": "  [/'(\\d+)' minutes is read from an intraday chart's own bars only/,",
       "to": "  [/'(\\d+)' minutes is read from a daily chart's own bars only/,",
-      "rail": "cd app && npx vitest run src/components/chart/engine/jsLane/scriptStops.timeframe.test.js --maxWorkers=2",
+      "rail": "cd app && npx vitest run src/components/chart/engine/scriptStops.timeframe.test.js --maxWorkers=2",
       "expectRed": "THE CASE"
     },
     {
@@ -26,7 +26,7 @@
       "file": "app/src/components/chart/engine/jsLane/scriptStops.js",
       "from": "    (m) => (Number(m[1]) < Number(m[2])",
       "to": "    (m) => (Number(m[1]) <= Number(m[2])",
-      "rail": "cd app && npx vitest run src/components/chart/engine/jsLane/scriptStops.timeframe.test.js --maxWorkers=2",
+      "rail": "cd app && npx vitest run src/components/chart/engine/scriptStops.timeframe.test.js --maxWorkers=2",
       "expectRed": "CONTROLS"
     },
     {
@@ -35,7 +35,7 @@
       "file": "app/src/components/chart/engine/jsLane/scriptStops.js",
       "from": "  [/'(\\d+)' minutes is not a whole number of this chart's '(\\d+)' minute bars/,",
       "to": "  [/'(\\d+)' minutes is not a whole multiple of this chart's '(\\d+)' minute bars/,",
-      "rail": "cd app && npx vitest run src/components/chart/engine/jsLane/scriptStops.timeframe.test.js --maxWorkers=2",
+      "rail": "cd app && npx vitest run src/components/chart/engine/scriptStops.timeframe.test.js --maxWorkers=2",
       "expectRed": "do not divide"
     },
     {
@@ -44,7 +44,7 @@
       "file": "app/src/components/chart/engine/jsLane/scriptStops.js",
       "from": "      ? `${reads(m[1])}, and this chart's bars are ${m[2]} minutes: ${SHORTER}. It draws on a chart below ${m[1]} minutes` : null)],",
       "to": "      ? `${reads(m[1])}, and this chart's bars are ${m[2]} minutes: ${SHORTER}. It draws on a chart below ${m[2]} minutes` : null)],",
-      "rail": "cd app && npx vitest run src/components/chart/engine/jsLane/scriptStops.timeframe.test.js --maxWorkers=2",
+      "rail": "cd app && npx vitest run src/components/chart/engine/scriptStops.timeframe.test.js --maxWorkers=2",
       "expectRed": "names the chart"
     },
     {
