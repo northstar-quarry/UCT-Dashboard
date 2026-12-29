@@ -11,7 +11,8 @@ import { whichWidget, listSwitchable } from './whichWidget'
 const SHOW_ACTIONS = new Set(['watchlist.showList', 'watchlist.exportList'])
 
 /** → null (nothing to screen) | { ops } (aimed at the widget the words name) | { ask: text } (nothing runs). */
-export function screenWatchlistWidget({ host, ops, text }) {
+// `recent`: the P8 widget referent (useAgent recentWidget; whichWidget `how.recent`) — the plan's widget stands when it is that one
+export function screenWatchlistWidget({ host, ops, text, recent = null }) {
   if (!(ops || []).some(o => SHOW_ACTIONS.has(o?.action))) return null
   let raw = []
   try { raw = host?.widgets?.snapshot?.()?.raw || [] } catch { raw = [] }
@@ -21,7 +22,7 @@ export function screenWatchlistWidget({ host, ops, text }) {
   for (let i = 0; i < out.length; i++) {
     const o = out[i]
     if (!SHOW_ACTIONS.has(o?.action)) continue
-    const r = whichWidget(o.args || {}, host, String(text || ''), { type: 'watchlist', can: listSwitchable })
+    const r = whichWidget(o.args || {}, host, String(text || ''), { type: 'watchlist', can: listSwitchable, recent })
     if (r?.refuse) return { ask: r.refuse }
     if (r?.ask) {
       const which = r.ask.choices.map(c => `the ${(/\(([^)]+)\)/.exec(c.label) || [])[1] || 'unplaced'} one`).join(' or ')
