@@ -181,6 +181,13 @@ describe('member-facing column descriptions', () => {
     expect(documented).toBeGreaterThanOrEqual(RATCHET_FLOOR)
   })
 
+  it('is written for a member: no signs, no change notes, no names of files or code', () => {
+    // A tip read "⭐ CORRECTED 2026-08-24: ..." and "see api/services/screener/base_catalog.py" until 2026-12-29.
+    const said = Object.keys(COLUMN_DEFS).filter(descFor).map(k => [k, descFor(k)])
+    expect(said.filter(([, d]) => /[\u2600-\u26FF\u2B50\u{1F300}-\u{1FAFF}]|\bCORRECTED\b|\bCHANGED\b|used to say|`|\.py\b|delimiter/u.test(d)).map(([k]) => k)).toEqual([])
+    // The one date a member needs: a saved RSI scan changed its meaning then (below).
+    expect(said.filter(([, d]) => /\b20\d\d-\d\d-\d\d\b/.test(d)).map(([k]) => k)).toEqual(['rsi14'])
+  })
   it('says EPS Gr and Rev Gr are QUARTERLY, because that is what they measure', () => {
     // 🔴 Both said "trailing twelve months against the prior twelve". The
     // values are yfinance earningsGrowth / revenueGrowth — the latest quarter

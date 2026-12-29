@@ -90,3 +90,13 @@ describe('what the chooser offers', () => {
     expect(columnGroups(meta, ['rs_rating_ibd']).at(-1).columns.map(c => c.key)).toContain('rs_rating_ibd')
   })
 })
+
+test("a heading's tip says the column's name, then what it means", () => {
+  const rising = { key: 'sma200_rising', label: 'SMA200 Rising', type: 'bool', category: 'technical', column: 'sma200_rising', description: 'Yes when the average stands above its own value 20 sessions earlier.' }
+  const tip = (key, m = { filters: [rising, { key: 'min_volume_3d_prior', label: 'Min Volume, 3 Days Before', type: 'range' }] }) => describeColumns([key], m)[0].title
+  expect(tip('sma200_rising')).toBe('200-day avg rising. Yes when the average stands above its own value 20 sessions earlier.')
+  expect(tip('sma200_rising', null)).toBe('200-day avg rising')        // the filters are still on their way
+  expect(tip('min_volume_3d_prior')).toBe('Min Volume, 3 Days Before') // no plain name: the server's
+  expect(tip('adr_pct')).toMatch(/^Avg daily range\. Average Daily Range as a percentage of price/)
+  expect(tip('price')).toBeUndefined()                                 // the heading says it all
+})
