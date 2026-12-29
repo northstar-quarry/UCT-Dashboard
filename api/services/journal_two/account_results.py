@@ -26,8 +26,9 @@ _OPTIONS = ("SELECT id, external_id, source, pnl_dollar AS net, result, r_multip
 
 def closed_results(conn: sqlite3.Connection, user_id: str, account_id: str, *,
                    spec: FilterSpec | None = None, since: str | None = None) -> list[dict[str, Any]]:
-    """One account's finished trades, oldest first: `{day, net, result, r, ref, closed_at}`.
-    `r` is the stop's own R; `ref` names the trade where the stop-free R is kept (j2_trade_excursions).
+    """One account's finished trades, oldest first: `{day, net, result, r, ref, closed_at, option}`.
+    `r` is the stop's own R; `ref` names the trade where the stop-free R is kept (j2_trade_excursions); `option` tells an
+    option trade from a share trade.
 
     `spec` is the member's filter, the same one the trade log and the calendar follow. `since` is a New York day:
     nothing closed before it is read."""
@@ -35,9 +36,9 @@ def closed_results(conn: sqlite3.Connection, user_id: str, account_id: str, *,
     if last_n is not None:
         spec = spec.model_copy(update={"last_n": None})     # "the last N" are the newest of both kinds together: below
     out: list[dict[str, Any]] = []
-    for sql, closed, where in (
-        (_SHARES, "exit_date", trades_where(spec, user_id=user_id, account_id=account_id, aggregate=True) if spec else ("", [])),
-        (_OPTIONS, "closed_at", strategies_where(spec)),
+    for sql, closed, option, where in (
+        (_SHARES, "exit_date", False, trades_where(spec, user_id=user_id, account_id=account_id, aggregate=True) if spec else ("", [])),
+        (_OPTIONS, "closed_at", True, strategies_where(spec)),
     ):
         params: list[Any] = [user_id, account_id]
         if since:
@@ -51,7 +52,7 @@ def closed_results(conn: sqlite3.Connection, user_id: str, account_id: str, *,
                 continue
             if spec is not None and ((spec.date_from and day < spec.date_from) or (spec.date_to and day > spec.date_to)):
                 continue
-            out.append({"day": day, "net": float(r["net"] or 0), "result": r["result"], "closed_at": r["closed_at"],
+            out.append({"day": day, "net": float(r["net"] or 0), "result": r["result"], "closed_at": r["closed_at"], "option": option,
                         "r": None if r["r_multiple"] is None else float(r["r_multiple"]), "ref": trade_ref_for_row(r)})
     out.sort(key=lambda r: (r["day"], r["closed_at"] or ""))
     return out[-last_n:] if last_n is not None else out

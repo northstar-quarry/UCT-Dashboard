@@ -119,6 +119,7 @@ def test_the_balance_and_the_comparison_count_option_trades(db_conn, acc):
     _option(db_conn, acc, d + timedelta(days=1), 1.0)
     a = next(x for x in accounts.comparison("u_res", conn=db_conn)["accounts"] if x["id"] == acc)
     assert a["tradeCount"] == 2 and a["winRate"] == 0.5
+    assert a["shareTradeCount"] == 1      # the first edge report reads share trades: ten option trades are no report
     assert a["totalPnl"] == pytest.approx(-2)
     assert a["currentBalance"] == pytest.approx(a["startingBalance"] - 2)
     assert a["maxDrawdown"] == pytest.approx(-102)

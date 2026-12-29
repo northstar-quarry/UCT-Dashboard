@@ -1031,6 +1031,7 @@ def comparison(
                 "totalReturn": total_return,
                 "totalPnl": metrics["totalPnl"],
                 "tradeCount": metrics["tradeCount"],
+                "shareTradeCount": metrics["shareTradeCount"],
                 "winRate": metrics["winRate"],
                 "profitFactor": metrics["profitFactor"],
                 "maxDrawdown": metrics["maxDrawdown"],
@@ -1063,6 +1064,7 @@ def _account_metrics(
             "totalReturn": 0.0,
             "totalPnl": 0.0,
             "tradeCount": 0,
+            "shareTradeCount": 0,
             "winRate": None,
             "profitFactor": None,
             "maxDrawdown": 0.0,
@@ -1120,6 +1122,7 @@ def _account_metrics(
         "totalReturn": total_return,
         "totalPnl": total_pnl,
         "tradeCount": len(pnls),
+        "shareTradeCount": sum(not r["option"] for r in rows),     # what the first edge report is made of
         "winRate": win_rate,
         "profitFactor": profit_factor,
         "maxDrawdown": max_dd,

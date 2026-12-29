@@ -204,6 +204,15 @@ describe('FirstEdgeReport — composition from analytics', () => {
 })
 
 describe('useFirstReport — trigger gating', () => {
+  // the account's own count holds option trades too (2026-12-28), and the report is made of share trades
+  it.each([
+    ['ten option trades and no share trade: no report, it would stand there empty', { tradeCount: 10, shareTradeCount: 0 }, false],
+    ['ten share trades: the report', { tradeCount: 14, shareTradeCount: 10 }, true],
+  ])('%s', (_, counts, shown) => {
+    comparison = [{ id: 'a1', ...counts }]
+    expect(renderHook(() => useFirstReport()).result.current.show).toBe(shown)
+  })
+
   it('shows once the account has ≥10 closed trades and it is unseen', () => {
     comparison = [{ id: 'a1', tradeCount: 12 }]
     const { result } = renderHook(() => useFirstReport())
