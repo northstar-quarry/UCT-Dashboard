@@ -44,11 +44,21 @@ export const columnOfUse = (use) => (isProgramCopy(use) ? String(use.output) : '
 export const READ_KINDS = Object.freeze(['symbols', 'timeframes', 'data'])
 export const MAX_COPY_READS = 64
 const namesOf = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : [])
-/** What a program's copy reads beyond the chart's bars: `{symbols, timeframes, data}`, each a list (empty when none). */
+/**
+ * What a copy reads beyond the chart's bars: `{symbols, timeframes, data}`, each a list (empty when none).
+ * ⭐⭐ (2026-12-29) A FORMULA's copy lists the other symbols its tree reads on the chart's timeframe (`sym('QQQ', close)`,
+ * `definition_uses.tree_symbols`): `reads.symbols` and nothing else. The program that uses it lists them in its own
+ * document (`withCopyReads`), so the chart fetches them, and the formula lane finds their bars where it finds the
+ * program's own (`otherSymbols.js::resolveFormulaSymbols`, the chart's store).
+ */
 export const readsOfUse = (use) => {
-  const r = isProgramCopy(use) && isPlain(use.reads) ? use.reads : {}
-  return { symbols: namesOf(r.symbols), timeframes: namesOf(r.timeframes), data: namesOf(r.data) }
+  const r = use && isPlain(use.reads) ? use.reads : {}
+  return isProgramCopy(use)
+    ? { symbols: namesOf(r.symbols), timeframes: namesOf(r.timeframes), data: namesOf(r.data) }
+    : { symbols: namesOf(r.symbols), timeframes: [], data: [] }
 }
+/** The comparison rule one FORMULA copy is computed under: what it carries (1 or 2), else 2 (`definition_uses.semantics_of_copy`). */
+export const semanticsOfUse = (use) => (use && use.semantics === 1 ? 1 : 2)
 /** `own` (one kind of a program's declared reads) with what its copies read of that kind, each name once. */
 export function withCopyReads(own, uses, kind) {
   const out = namesOf(own)
@@ -96,9 +106,14 @@ export function definitionOfUse(def, use) {
       meta: { name: label }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
       plots: [{ key: columnOfUse(use), label, style: 'line', role: 'primary' }] }
   }
+  // ⭐⭐ (2026-12-29) UNDER THE COMPARISON RULE ITS SOURCE IS COMPUTED UNDER (`use.semantics`, 1 or 2;
+  // `definition_uses.COPY_SEMANTICS`): a comparison with a bar that has no value is unknown under 2, false under 1.
+  // ⚰️ This document carried no rule, so the chart computed every copy under 1 while the server computed it under 2:
+  // where a used `close > sma(close, 50)` had no average yet, the chart handed the program 0 and an alert handed it
+  // nothing. A copy stored before this carries none and is computed under 2 by both.
   return { schemaVersion: 1, id: `__script-use:${def && def.id}:${use.alias}`, version: 1,
     compute: { kind: 'ast', fn: `script-use:${use.alias}:${use.tree_hash || ''}`, rev: 1, ast: use.tree },
-    meta: { name: label }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
+    meta: { name: label, ...(semanticsOfUse(use) === 2 ? { semantics: 2 } : {}) }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
     plots: [{ key: 'v', label, style: 'line', role: 'primary' }] }
 }
 
@@ -117,6 +132,9 @@ export function usesShapeError(uses, depth = 1) {
     seen.add(u.alias)
     if (typeof u.def_id !== 'string' || typeof u.output !== 'string' || !Number.isInteger(u.version)) {
       return `${u.alias} does not say which saved indicator, version and output it copies`
+    }
+    if (u.semantics !== undefined && (u.source !== undefined || (u.semantics !== 1 && u.semantics !== 2))) {
+      return `${u.alias} carries a comparison rule a copy cannot hold`
     }
     if (u.source !== undefined) {
       if (!isProgramCopy(u) || u.source.length > MAX_COPY_SOURCE || typeof u.tree_hash !== 'string' || !u.tree_hash) {
@@ -137,6 +155,12 @@ export function usesShapeError(uses, depth = 1) {
     }
     if (u.uses !== undefined) return `${u.alias} carries a list of used indicators a formula's copy cannot hold`
     if (!isTree(u.tree) || typeof u.tree_hash !== 'string' || !u.tree_hash) return `${u.alias} carries no formula tree`
+    // (2026-12-29) the other symbols its tree reads, and only those (which ones is the server's to check, from the tree)
+    if (u.reads !== undefined && !(isPlain(u.reads) && Object.keys(u.reads).join() === 'symbols' && Array.isArray(u.reads.symbols)
+      && u.reads.symbols.length > 0 && u.reads.symbols.length <= MAX_COPY_READS
+      && u.reads.symbols.every((n) => typeof n === 'string' && n.trim() && n.length <= MAX_USE_NAME))) {
+      return `${u.alias} carries no list of symbols a formula's copy can hold`
+    }
   }
   return null
 }

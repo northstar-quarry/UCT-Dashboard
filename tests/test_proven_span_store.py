@@ -100,3 +100,47 @@ def test_S7_snapshot_names_every_standing_span_and_no_voided_one(persisted):
     c.execute("DELETE FROM ohlcv WHERE ticker='GONE' AND tf='60'")
     c.commit()
     assert pss.snapshot() == {"vspan_SNAP_60": [(old[0]["t"], new[-1]["t"])]}
+
+
+# ---- S8: a span taken back out (`forget`, the undo of a proof: bars_hole_fill.undo) -----------------------------------
+
+def test_S8_forget_takes_a_stretch_out_and_keeps_the_proof_on_each_side(persisted):
+    old, new = _halted("FRGT")
+    bars_fetch.note_provider_span("FRGT", "60", old[0]["t"], new[-1]["t"])
+    lo, hi = old[-1]["t"], new[0]["t"]                        # the gap's two rows: the stretch a fill proved
+    assert pss.forget("FRGT", "60", lo, hi) == []
+    assert pss.spans("FRGT", "60") == [(old[0]["t"], lo - 1), (hi + 1, new[-1]["t"])]
+    _restart()
+    assert len(bars_fetch.read_newest("FRGT", "60", 5000)) == len(new), "the gap is unproven again: the read is cut"
+
+
+def test_S8b_forget_puts_back_what_stood_before_only_while_it_still_stands(persisted):
+    old, new = _halted("KEEP")
+    before = (old[0]["t"], old[-1]["t"])
+    bars_fetch.note_provider_span("KEEP", "60", *before)
+    bars_fetch.note_provider_span("KEEP", "60", old[-1]["t"], new[0]["t"])       # joins it: one stored span
+    assert pss.spans("KEEP", "60") == [(old[0]["t"], new[0]["t"])]
+    assert pss.forget("KEEP", "60", old[-1]["t"], new[0]["t"], [before]) == [before]
+    assert pss.spans("KEEP", "60") == [before], "the earlier proof is there after, whole"
+    # a span void since (a row lost inside it) is never revived by an undo
+    bars_fetch.note_provider_span("KEEP", "60", old[-1]["t"], new[0]["t"])
+    c = bars_sqlite._conn()
+    c.execute("DELETE FROM ohlcv WHERE ticker='KEEP' AND tf='60' AND ts=?", (old[3]["t"],))
+    c.commit()
+    assert pss.spans("KEEP", "60") == []
+    assert pss.forget("KEEP", "60", old[-1]["t"], new[0]["t"], [before]) == []
+    assert pss.spans("KEEP", "60") == []
+
+
+def test_S8c_forget_leaves_other_spans_alone_and_says_when_it_rewrote_nothing(persisted, monkeypatch):
+    old, new = _halted("OTHR")
+    a, b = (old[0]["t"], old[5]["t"]), (new[2]["t"], new[-1]["t"])
+    bars_fetch.note_provider_span("OTHR", "60", *a)
+    bars_fetch.note_provider_span("OTHR", "60", *b)
+    assert pss.forget("OTHR", "60", old[-1]["t"], new[0]["t"]) == []
+    assert pss.spans("OTHR", "60") == [a, b]
+    assert pss.forget("OTHR", "60", 10, 5) is None, "an empty stretch"
+    monkeypatch.setenv("BARS_PROVEN_SPAN_PERSIST", "0")
+    assert pss.forget("OTHR", "60", *a) is None, "the store is off: nothing was rewritten"
+    monkeypatch.setenv("BARS_PROVEN_SPAN_PERSIST", "1")
+    assert pss.spans("OTHR", "60") == [a, b]

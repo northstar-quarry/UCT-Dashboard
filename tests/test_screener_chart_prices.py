@@ -52,7 +52,7 @@ def pod(tmp_path, monkeypatch):
     waits = []
     monkeypatch.setattr(cp.time, "sleep", waits.append)
     db = sqlite3.connect(tmp_path / "bars.db")
-    db.execute("CREATE TABLE ohlcv (ticker TEXT, tf TEXT, ts INTEGER, c REAL, v REAL, PRIMARY KEY (ticker, tf, ts))")
+    db.execute(bars_sqlite.ohlcv_ddl())
     monkeypatch.setattr(bars_sqlite, "_conn", lambda: db)
     listed = ["IHG", "AAPL"]
     monkeypatch.setattr(cp, "_listed", lambda: list(listed))
@@ -65,7 +65,7 @@ def pod(tmp_path, monkeypatch):
 
 def store(db, ticker, rows):
     """(day, close[, volume])"""
-    db.executemany("INSERT OR REPLACE INTO ohlcv VALUES (?, 'D', ?, ?, ?)", [(ticker, *r, *([500.0] if len(r) == 2 else [])) for r in rows])
+    db.executemany("INSERT OR REPLACE INTO ohlcv (ticker, tf, ts, c, v) VALUES (?, 'D', ?, ?, ?)", [(ticker, *r, *([500.0] if len(r) == 2 else [])) for r in rows])
 
 
 def whole(chart):
@@ -192,7 +192,7 @@ def test_c1_the_nights_receipt_names_whom_it_takes_in_part_only(pod):
 
 
 def test_c1_only_daily_bars_are_set_beside_the_daily_chart(pod):
-    pod.db.execute("INSERT INTO ohlcv VALUES ('AAPL', 'W', 20261221, 100.0, 9.0)")
+    pod.db.execute("INSERT INTO ohlcv (ticker, tf, ts, c, v) VALUES ('AAPL', 'W', 20261221, 100.0, 9.0)")
     go()
     assert kept(pod, "AAPL").days == []
 

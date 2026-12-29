@@ -1,0 +1,96 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) A program may use a saved FORMULA that reads other symbols on the chart's timeframe (`sym('SPY', close)`): its copy lists them (`definition_uses.tree_symbols`, `reads.symbols`), the program that uses it lists them in its own `symbols` (`check_script_uses` holds it to the tree; `scriptUses.js::readsOfUse` / `withCopyReads`), and the formula lane finds their bars where it finds the program's own. A UCT data series, another timeframe and a spelling the store cannot hold stay refused by name.",
+  "mutants": [
+    {
+      "id": "UFR-1",
+      "mutant": "a formula's copy carries no list of the symbols it reads",
+      "file": "api/services/definition_uses.py",
+      "from": "COPY_TREE: tree, **({COPY_READS: {\"symbols\": symbols}} if symbols else {}),",
+      "to": "COPY_TREE: tree,",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "copied_with_the_symbols_it_reads"
+    },
+    {
+      "id": "UFR-2",
+      "mutant": "a UCT data series is carried as another symbol",
+      "file": "api/services/definition_uses.py",
+      "from": "    if data_registry.data_source(ticker) is not None or dc.script_data_read_known(ticker):",
+      "to": "    if False:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "what_a_tree_reads_beyond"
+    },
+    {
+      "id": "UFR-3",
+      "mutant": "a spelling the bar store cannot hold is carried",
+      "file": "api/services/definition_uses.py",
+      "from": "    if verdict.code:",
+      "to": "    if False:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "no_lane_can_supply_and_too_many"
+    },
+    {
+      "id": "UFR-4",
+      "mutant": "more other symbols than one indicator may read are carried",
+      "file": "api/services/definition_uses.py",
+      "from": "        if len({data_registry.store_key(t) for t in symbols}) > most:",
+      "to": "        if False:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "no_lane_can_supply_and_too_many"
+    },
+    {
+      "id": "UFR-5",
+      "mutant": "a symbol is listed as it is typed, not as the formula lane reads it",
+      "file": "api/services/definition_uses.py",
+      "from": "            ticker = node[\"value\"].strip().upper()",
+      "to": "            ticker = node[\"value\"].strip()",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "copied_with_the_symbols_it_reads"
+    },
+    {
+      "id": "UFR-6",
+      "mutant": "the store takes a formula copy whose reads are not its tree's",
+      "file": "api/services/definition_uses.py",
+      "from": "        if u.get(COPY_READS) != ({\"symbols\": want} if want else None):",
+      "to": "        if False:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "only_with_the_symbols_its_tree_reads"
+    },
+    {
+      "id": "UFR-7",
+      "mutant": "the store takes a formula copy whose symbols the program does not list",
+      "file": "api/services/definition_uses.py",
+      "from": "        unlisted = reads_not_listed(holder, {\"symbols\": want})",
+      "to": "        unlisted = []",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "only_with_the_symbols_its_tree_reads"
+    },
+    {
+      "id": "UFR-8",
+      "mutant": "the program does not list a formula copy's symbols (nothing fetches them)",
+      "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
+      "from": "    : { symbols: namesOf(r.symbols), timeframes: [], data: [] }",
+      "to": "    : { symbols: [], timeframes: [], data: [] }",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "LISTS the copy's symbols"
+    },
+    {
+      "id": "UFR-9",
+      "mutant": "a formula copy's reads may name timeframes and data",
+      "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
+      "from": "    : { symbols: namesOf(r.symbols), timeframes: [], data: [] }",
+      "to": "    : { symbols: namesOf(r.symbols), timeframes: namesOf(r.timeframes), data: namesOf(r.data) }",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "lists its symbols and nothing else"
+    },
+    {
+      "id": "UFR-10",
+      "mutant": "the schema takes a formula copy that lists more than symbols",
+      "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
+      "from": "Object.keys(u.reads).join() === 'symbols'",
+      "to": "true",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "lists its symbols and nothing else"
+    }
+  ]
+}

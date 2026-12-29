@@ -674,6 +674,27 @@ export const SHORTCUTS = Object.freeze([
   // the board pre-mount (pages/charts/boardPremount.js): every key restarts its quiet spell, so no board is
   // pre-mounted within PREMOUNT_QUIET_MS of a press
   observer('board.premountQuietClock', 'Board pre-mount: a press restarts the quiet spell before the next hidden board mounts.'),
+  // ── the chart waiting hidden beside the one shown (components/chart/boardLayer.js, THE REST) ──
+  // The browser's find, Select all and Tab could reach it: on their keys it goes to `visibility: hidden` until the member is
+  // back on the page. The keys are only HEARD, never prevented or stopped: each still does what it always did.
+  decl({
+    id: 'chart.hiddenFind',
+    chord: { keys: ['f', 'g'], fold: true, mod: 'either', alt: false },
+    target: 'window', capture: true, inEditable: true, repeat: true,
+    why: 'Find: not in a hidden chart.',
+  }),
+  decl({
+    id: 'chart.hiddenAll',
+    chord: { keys: ['a'], fold: true, mod: 'either', alt: false },
+    target: 'window', capture: true, inEditable: false, repeat: true,      // (in a text field it takes the field's text only)
+    why: 'Select all: not a hidden chart.',
+  }),
+  decl({
+    id: 'chart.hiddenTab',
+    chord: { keys: ['Tab', 'F3'], ctrl: false, meta: false, alt: false },
+    target: 'window', capture: true, inEditable: true, repeat: true,
+    why: 'Tab, F3 (find next): not in a hidden chart.',
+  }),
   // An OBSERVER, outside text fields only (inEditable: false): the first key pressed with nothing editable focused
   // means a hardware keyboard (an on-screen one only exists over a text field), so an iPad gets its key hints back
   // (lib/hardwareKeyboard.js). It unbinds itself after that first key.
@@ -742,6 +763,8 @@ export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
     why: 'Escape matches both. When the tour acts it stops propagation in the window capture '
       + 'phase, so the video binding (window bubble) never sees that press.',
   }),
+  ...['palette.trapTab', 'notebook.tourTrapTab'].map((id) => ack(['chart.hiddenTab', id], 'surface',
+    'Tab matches both. The chart only hides its waiting layer from the key: it never prevents or stops it.')),
   Object.freeze({
     ids: ['notebook.tourTrapTab', 'palette.trapTab'],
     kind: 'layer',
