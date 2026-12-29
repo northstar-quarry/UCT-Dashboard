@@ -109,14 +109,15 @@ def test_X1_the_rows_are_the_answer_of_api_bars_itself(r2, page, monkeypatch, so
         assert corrected == {"HOLE": 0, "FROZEN": 2 if source == "d" else 1}, "NON-VACUITY"
     assert st["apart"]["tried"] == 4 and st["apart"]["why"] == {} and st["apart"]["secs"] >= 0
     # the steps are the serve path's own, the overlay's and the cleaning's too: a daily without a hole, stored tails a few shares
-    # behind it, and a lone spike in an old period
-    daily = _seed("WHOLE", spoil=lambda tf, i, p: p.update(h=p["h"] * 2) if i == 3 else None)
+    # behind it, and an old period that is not stored (the cleaning builds it from the daily)
+    daily = _seed("WHOLE")
     for tf in TFS:
-        spike, last = (_resample(tf, daily)[n] for n in (3, -1))
+        gone, last = (_resample(tf, daily)[n] for n in (3, -1))
+        bs.delete_rows("WHOLE", tf, [int(gone["t"].replace("-", ""))])
         _put("WHOLE", tf, {**last, "v": last["v"] - 9})
         told = _rows(wm_served._answer("WHOLE", tf, 600))
         assert told == _rows(page("WHOLE", tf)) and told[last["t"]] == _rows([last])[last["t"]], tf
-        assert told[spike["t"]][1] < spike["h"] * 2, "NON-VACUITY: cleaned"
+        assert told[gone["t"]] == _rows([gone])[gone["t"]], "NON-VACUITY: cleaned"
 
 
 @pytest.mark.parametrize("source", ["stored", "d"])
