@@ -136,5 +136,5 @@ export function samePictureRefusal(report, now, need) {
   if (w.end === 'whole') return w.n > 0 ? null : 'bars'
   if (w.n < Math.max(need, 2 * (sessionRows(report.tf, 'rth') || 0))) return w.end === 'older' ? 'short' : w.end
   if (report.rowsBack > w.n - need + VIEW_LOOKBACK_ROWS) return 'reach'
-  return w.gold ? 'gold' : null
+  return null
 }
