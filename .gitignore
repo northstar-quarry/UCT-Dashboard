@@ -315,3 +315,5 @@ tools/ui_space_audit_out/
 # (2026-12-26) the ticker each renamed index member traded under before (api/services/index_history.py; without it an
 # index's past days cannot be matched, railed by tests/test_breadth_house.py)
 !/api/data/index_member_tickers.json
+# read by api/services/wm_basis_repair.py on bars-api and the worker: tickers whose daily a second source proves (2026-12-29)
+!/api/data/wm_second_source.json
