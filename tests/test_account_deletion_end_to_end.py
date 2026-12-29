@@ -155,7 +155,7 @@ def world(tmp_path, monkeypatch):
                                   wire_feedback_store, education_service, hub_reports, client_errors,
                                   indicator_demand, ai_search_log, study_store, user_definitions,
                                   member_series, ai_search_member, rare_preview, breadth_custom,
-                                  community_store)
+                                  community_store, alert_sound_store, table_test)
         from api.services.pattern_engine import pattern_db
         from api.services.pattern_vision import store as pv
         from api.services.uct_agent import store as agent
@@ -184,6 +184,9 @@ def world(tmp_path, monkeypatch):
             "member_series": lambda: member_series._connect().close(),
             "ai_search_member": lambda: (ai_search_member._reset_for_tests(), ai_search_member._ensure_init()),
             "community": community_store._init_db,
+            # 2026-12-29: beside auth.db, and in DATA_DIR. Each opener builds its own schema.
+            "alert_sounds": lambda: alert_sound_store._conn().close(),
+            "table_tests": lambda: table_test._db().close(),
         }
         for name, fn in steps.items():
             w.attempt(f"build:{name}", fn)
@@ -498,6 +501,7 @@ MUST_BUILD = ("build:workspace_docs", "build:charts_layouts", "build:theme_sets"
               "build:client_errors", "build:flow_explain", "build:breadth_metrics", "build:indicator_demand",
               "build:ai_search_log", "build:study", "build:user_definitions", "build:uct_agent",
               "build:chart_iq_feedback", "build:member_series", "build:ai_search_member", "build:community",
+              "build:alert_sounds", "build:table_tests",
               "build:alert-stores", "build:lazy-auth-tables")
 #: Non-vacuity: tables that MUST have been seeded for both members, by name, across the stores.
 MUST_SEED = {
@@ -528,6 +532,8 @@ MUST_SEED = {
     "ai_search_member.db": {"ais_threads", "ais_saved"},
     "user_definitions.db": {"user_definitions"},
     "alert_taxonomy.db": {"alert_predicates", "alert_fires"},
+    "alert_sounds.db": {"alert_sounds"},
+    "table_tests.db": {"table_tests"},
 }
 
 

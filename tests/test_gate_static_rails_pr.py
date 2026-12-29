@@ -68,6 +68,10 @@ PR_ONLY = {
     "The refusal codes the client writes are on the list the server stores":
         "tools/support_loop/refusal_codes.py --check: refusalCodes.json is generated from app/src, and it sat stale on "
         "master by two codes on 2026-11-23 because only an advisory job checked it; the gate does not run it",
+    "Every table that holds a member's id is erased with the account, or named with its reason":
+        "the account-deletion census (tests/test_alert_erasure.py) and the generated block of the deletion manifest "
+        "(tests/test_account_deletion_manifest.py): red on master 2026-12-28..29 (#6691 added `alert_sounds`, a "
+        "member's recorded audio, with no purge) and only the report-only nightly ran them",
     "This job mirrors the gate's static steps":
         "this file",
     "Run the checks below side by side":
