@@ -18,6 +18,7 @@ import useBrokerMarkPreference from '../../../../hooks/useBrokerMarkPreference'
 import useEarningsTable from '../../../../hooks/useEarningsTable'
 import useJ2Positions from '../../hooks/useJ2Positions'
 import useJ2Trades from '../../hooks/useJ2Trades'
+import lazyChunk from '../../lib/lazyChunk'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useJ2PositionsAttention from '../../hooks/useJ2PositionsAttention'
 import useAnimatedNumber from '../../../../hooks/useAnimatedNumber'
@@ -32,10 +33,14 @@ import NewsSection from './NewsSection'
 import AnalystSection from './AnalystSection'
 import EarningsSection from './EarningsSection'
 import HistorySection from './HistorySection'
-import ChartPane from '../TradeChart'   // (the SAME chart the /charts workspace renders)
 import styles from './PositionDetailPage.module.css'
 import { sectionFetcher } from '../../../../components/research/sections/sectionFetch'
 import { factDay, factSource } from '../../../../lib/attentionWords'
+
+// The SAME chart the /charts workspace renders — identity row, session toggle,
+// market clock, timeframe bar, market-cap/earnings/UCT-rating meta, settings
+// gear and drawing tools. Lazy, so none of it lands in the eager entry chunk.
+const ChartPane = lazyChunk(() => import('../../../../components/chart/pane/ChartPane'))
 
 // TERM-033: a failed read THROWS (sectionFetcher), so SWR keeps the last good answer and a
 // failure is a stated state, never a `null` that reads like an empty answer. The sections

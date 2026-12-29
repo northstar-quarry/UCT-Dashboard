@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import useIdleWhen from '../../hooks/useIdleWhen'
 import { askDaily, chartAheadHere, loadChartCode } from './buildAhead'
 import { useListPointer, useRowAsk } from './useRowAsk'
+// NOT USED HERE, AND IT STAYS. The build puts files in one chunk when the same pages load them. The popup and pane/ReadyChartPane.jsx (by ./buildAhead.js)
+// are one chunk, in the Journal's first load; were these ears to load only the second, the two would be split, and that first load 650 bytes larger.
+// It fetches nothing more: a page with these ears in it has the popup.
+import '../TickerPopup'
 
 const rowUnder = (el) => el.closest?.('[data-opens-chart]')?.dataset.opensChart || null
 /** The list's own reads and pictures come first (as the ticker popup's code waits, components/popupAhead.js). */
