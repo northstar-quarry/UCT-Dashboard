@@ -3,7 +3,8 @@
 // so only the rule can show the chart. D, Thu 2026-12-10 11:00 ET; the copy ends Wed 12-09 and carries the device's word.
 //   QH1 on, its copy already in the store: shown in the press's own task · its copy landing 30 ms later: shown as it lands
 //   QH2 CONTROL off: held, both ways
-//   QH3 on, no second witness (the today pack not loaded): held; on, the pack holds the ticker: held
+//   QH3 on, no second witness (the today pack not loaded): held
+//   QH4 the pack holds the ticker: shown at once with the pack's candle of today, as before this rule, on or off
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 
@@ -73,10 +74,12 @@ describe('a daily press on a quiet ticker', () => {
     expect(await press('off', true)).toEqual({ atPress: false, landed: false })
     expect(await press('off', false)).toEqual({ atPress: false, landed: false })
   })
-  it('QH3 on, without a second witness, or with one that saw a trade: held', async () => {
+  it('QH3 on, without a second witness: held', async () => {
     S.pack = { usable: false, date: '2026-12-10', bar: null }
     expect(await press('two', true)).toEqual({ atPress: false, landed: false })
+  })
+  it('QH4 the pack holds the ticker: shown at once with the pack’s candle of today, on or off (the older rule, not this one)', async () => {
     S.pack = { usable: true, date: '2026-12-10', bar: { o: 50, h: 51, l: 49, c: 50, v: 10 } }
-    expect(await press('two', true)).toEqual({ atPress: false, landed: false })
+    for (const mode of ['off', 'two']) expect(await press(mode, true), mode).toEqual({ atPress: true, landed: true })
   })
 })
