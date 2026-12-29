@@ -38,8 +38,17 @@ def source_of(definition: dict) -> str:
 
 
 def handle(definition: dict) -> str:
-    """The ``ast_hash`` column's value for a script document."""
-    return HASH_PREFIX + hashlib.sha256(source_of(definition).encode("utf-8")).hexdigest()
+    """The ``ast_hash`` column's value for a script document.
+
+    (2026-12-29) What a program COMPUTES is its source and the saved indicators it copies (``compute.uses``), so each
+    copy's hash is part of the handle: an updated copy is a new handle with the same source. A program that uses none
+    hashes its source alone, byte for byte as before."""
+    from api.services import definition_uses
+    text = source_of(definition)
+    pins = [f"{u.get('alias')}={u.get('tree_hash')}" for u in definition_uses.script_uses_of(definition)]
+    if pins:
+        text += "\n//uses:" + ";".join(pins)
+    return HASH_PREFIX + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def repaint_mode(definition: dict) -> str:
@@ -78,6 +87,9 @@ def validate(definition: dict) -> None:
         if (not isinstance(names, list) or len(names) > 64
                 or not all(isinstance(n, str) and n.strip() and len(n) <= 16 for n in names)):
             raise ValueError(f"compute.{key}: a list of names (at most 64, each at most 16 characters)")
+    # ⭐⭐ (2026-12-29) the saved indicators it uses, each a pinned copy (`definition_uses.check_script_uses`)
+    from api.services import definition_uses
+    definition_uses.check_script_uses(definition)
     plots = definition.get("plots")
     if not isinstance(plots, list) or not plots or not all(isinstance(p, dict) and p.get("key") for p in plots):
         raise ValueError("plots: a JavaScript indicator declares at least one plot, each with its output key")
