@@ -128,7 +128,9 @@ describe('H2 the daily chart from the device, window by window', () => {
     ['midnight hour, the day just ended (its seed in, the overlay still on it)', { now: et(THU, 0, 30), asof: WED, day: WED, last: [19, 59] }, { paints: true, tail: WED }],
     ['midnight hour, a page whose seed is one session old', { now: et(THU, 0, 30), asof: TUE, day: WED, last: [19, 59] }, { paints: false, tail: null }],
     ['holiday 08:00', { now: et(HOLIDAY, 8, 0), asof: HALF_PREV }, { paints: true, tail: HALF_PREV }],
-    ['holiday 12:00 (the paint frontier ignores holidays: waits, as with the store off)', { now: et(HOLIDAY, 12, 0), asof: HALF_PREV }, { paints: false, reason: 'status:provisional', tail: HALF_PREV }],
+    // (2026-12-28, CHANGED ON PURPOSE: it waited here, because the paint frontier looked at the weekday only; the same copy already
+    // painted at 08:00 and 17:00. status.dailyHoliday.test.js holds the rule)
+    ['holiday 12:00', { now: et(HOLIDAY, 12, 0), asof: HALF_PREV }, { paints: true, reason: 'paints', tail: HALF_PREV }],
     ['holiday 17:00', { now: et(HOLIDAY, 17, 0), asof: HALF_PREV }, { paints: true, tail: HALF_PREV }],
     ['flag on, regular session 11:31', { now: et(WED, 11, 31, 20), asof: TUE, day: WED, last: [11, 30], formingDaily: true, withAv: true }, { paints: true, tail: WED }],
     ['flag on, after the close 16:30', { now: et(WED, 16, 30, 20), asof: TUE, day: WED, last: [16, 29], formingDaily: true, withAv: true }, { paints: false, reason: 'status:provisional', tail: TUE }],

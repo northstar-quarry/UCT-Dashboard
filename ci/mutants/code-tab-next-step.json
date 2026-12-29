@@ -1,0 +1,78 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) The Code tab says the one known fix for four refusals (a program that only draws; another symbol, a timeframe or a UCT data read that is not declared), read off the sandbox's own sentences, and a refused read is said without its internal code.",
+  "mutants": [
+    {
+      "id": "CNS-1",
+      "mutant": "a program that only draws gets no next step",
+      "file": "app/src/components/chart/builder/editor/jsErrorHint.js",
+      "from": "const NO_OUTPUTS = /the program declares no outputs|indicator\\(\\) needs outputs/",
+      "to": "const NO_OUTPUTS = /the program declares no plots/",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsErrorHint.test.js --maxWorkers=2",
+      "expectRed": "a program that only draws"
+    },
+    {
+      "id": "CNS-2",
+      "mutant": "outputs left out entirely gets no next step",
+      "file": "app/src/components/chart/builder/editor/jsErrorHint.js",
+      "from": "const NO_OUTPUTS = /the program declares no outputs|indicator\\(\\) needs outputs/",
+      "to": "const NO_OUTPUTS = /the program declares no outputs/",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsErrorHint.test.js --maxWorkers=2",
+      "expectRed": "a program that only draws"
+    },
+    {
+      "id": "CNS-3",
+      "mutant": "a list the program already has is written again",
+      "file": "app/src/components/chart/builder/editor/jsErrorHint.js",
+      "from": "  return has ? `Add '${name}' to the program's ${list} list.`",
+      "to": "  return has && false ? `Add '${name}' to the program's ${list} list.`",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsErrorHint.test.js --maxWorkers=2",
+      "expectRed": "another symbol that is not declared"
+    },
+    {
+      "id": "CNS-4",
+      "mutant": "an undeclared timeframe gets no next step",
+      "file": "app/src/components/chart/builder/editor/jsErrorHint.js",
+      "from": "const TF_NOT_DECLARED = /reads the timeframe '([^']+)', which is not declared in the indicator's timeframes list/",
+      "to": "const TF_NOT_DECLARED = /reads the timeframe '([^']+)', which is not listed in the indicator's timeframes list/",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsErrorHint.test.js --maxWorkers=2",
+      "expectRed": "a timeframe and a UCT data read"
+    },
+    {
+      "id": "CNS-5",
+      "mutant": "an undeclared data read gets no next step",
+      "file": "app/src/components/chart/builder/editor/jsErrorHint.js",
+      "from": "const NOT_DECLARED = /'([^']+)'[^']*\\) is not declared in the indicator's (symbols|data) list/",
+      "to": "const NOT_DECLARED = /'([^']+)'[^']*\\) is not declared in the indicator's (symbols) list/",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsErrorHint.test.js --maxWorkers=2",
+      "expectRed": "a timeframe and a UCT data read"
+    },
+    {
+      "id": "CNS-6",
+      "mutant": "a refused read keeps its internal code",
+      "file": "app/src/components/chart/builder/authoring/handEdit.js",
+      "from": "const GUARD = /^[a-z][a-z-]*:[a-z][a-z-]*:\\s*/",
+      "to": "const GUARD = /^script:[a-z-]+:\\s*/",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsErrorHint.test.js --maxWorkers=2",
+      "expectRed": "loses its internal code"
+    },
+    {
+      "id": "CNS-7",
+      "mutant": "an error word with a colon is taken for a code",
+      "file": "app/src/components/chart/builder/authoring/handEdit.js",
+      "from": "const GUARD = /^[a-z][a-z-]*:[a-z][a-z-]*:\\s*/",
+      "to": "const GUARD = /^[A-Za-z][A-Za-z-]*:\\s*/",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsErrorHint.test.js --maxWorkers=2",
+      "expectRed": "CONTROLS: any other error"
+    },
+    {
+      "id": "CNS-8",
+      "mutant": "the Code tab never says the next step",
+      "file": "app/src/components/chart/builder/studio/ScriptCodeView.jsx",
+      "from": "hint: unknownCallHint(read, text) || nextStepHint(read, text) } }",
+      "to": "hint: unknownCallHint(read, text) } }",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptCodeView.test.jsx --maxWorkers=2",
+      "expectRed": "a program that only draws"
+    }
+  ]
+}

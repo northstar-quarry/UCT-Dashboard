@@ -410,7 +410,12 @@ def test_the_scalar_section_PARTITIONS_snapshot_db_COLUMNS_exactly():
     # NULL until the first build after they land (R8). The declared half did not move.
     # (149, 212) -> (149, 213) on 2026-12-27: `base_pivots` (every matched structure's own pivot) lands EXCLUDED: TEXT, a
     # list keyed by name. The declared half did not move.
-    assert (len(declared), len(excluded)) == (149, 213)
+    # (149, 213) -> (149, 217) on 2026-12-29: `report_reaction_pct` (ERX's reaction, `row_columns.drift_fields`) and the live
+    # tier's three bases of the previous day (`live_base_prev_*`) land EXCLUDED, NULL until the first build after they land
+    # (R8). The declared half did not move.
+    # (149, 217) -> (149, 218) on 2026-12-29: `reporting_currency` (what the filings behind a row's money are in) lands
+    # EXCLUDED: TEXT, a currency code. The declared half did not move.
+    assert (len(declared), len(excluded)) == (149, 218)
 
 
 def test_a_scalar_tree_is_non_repainting_AND_as_of_snapshot__both_verdicts_or_neither():

@@ -44,6 +44,12 @@ METRIC_COLUMNS = (
     "peg", "pe_fwd", "op_margin", "roe", "inst_pct", "accdis_ratio",
 )
 
+#: What the company read brings (the other columns come from our own bars) ...
+COMPANY_COLUMNS = ("earnings_growth", "rev_growth", "peg", "pe_fwd", "op_margin", "roe", "inst_pct")
+#: ... and the figures only a whole one does. A row without any of them says nothing about the company: the read failed, or
+#: Yahoo holds no statements for it.
+STATEMENT_COLUMNS = ("rev_growth", "op_margin", "roe", "inst_pct")
+
 # Distributions to build (column -> ranked ascending). The reader inverts the
 # orientation for value metrics (lower peg = stronger).
 _DIST_COLUMNS = (
@@ -160,6 +166,16 @@ def update_price_legs(legs: list[tuple]) -> int:
     except Exception as exc:  # pragma: no cover - defensive
         _logger.warning("ratings_db price legs failed: %s", exc)
         return 0
+
+
+def blank_syms() -> set[str]:
+    """Stored symbols without one statement figure (`STATEMENT_COLUMNS`). Empty when the store cannot be read."""
+    try:
+        with _conn() as c:
+            none = " AND ".join(f"{col} IS NULL" for col in STATEMENT_COLUMNS)
+            return {r["sym"] for r in c.execute(f"SELECT sym FROM ticker_metrics WHERE {none}").fetchall()}
+    except Exception:
+        return set()
 
 
 def get_ticker_metrics(sym: str) -> dict | None:

@@ -24,11 +24,14 @@
 //   a cell   [timeframe class, device store on, trigger, route, inside the regular session] -> 11 counts,
 //            one per bucket of SWITCH_BUCKET_EDGES_MS (0-16, 16-25, 25-33, 33-40, 40-50 ... 500+)
 //   counters switches that produced no sample, by why (SWITCH_COUNTERS)
+//   ds / scr the same samples once more, split by the device store's state (SWITCH_DS) and by the screen the press
+//            was made on (SWITCH_SCREEN): two more lists of counts, never a name
 // The timeframe class of a group is its FINEST chart's (a D + 1m pair is `intraday-1m`): the finest
 // timeframe is the one whose rows are hardest to hold current. The route is the slowest any chart of the
 // group took (SWITCH_ROUTE is in that order).
 //
-// COST. The press: one read of the event in flight, a few comparisons, one small record. A chart's paint
+// COST. The press: one read of the event in flight, a few comparisons, one small record, and (2026-12-29) the
+// screen: one walk up from the pressed element for a host that names itself, else one read of the path. A chart's paint
 // pass: one call that returns at once unless a switch is waiting for it. The clock is read and the count
 // made in the frame callback, never in the handler. No timer, no listener on the key path.
 //
@@ -60,9 +63,27 @@ export const SWITCH_ROUTE = ['other', 'decision', 'now', 'deferred', 'daily-hold
  *   ready             held, no hole                       unserved          the device never serves this timeframe
  *   held:no-room      (2026-12-12, APPENDED: the list is sent by index) held, but a "no room" stands for it: its next
  *                     build cannot land (an older build may paint)
+ *   held:expired      (2026-12-29, APPENDED) held, but it no longer serves: every read of it answers null until the
+ *                     night's build lands, so the switch reads the server (a returning browser's first minutes of a day)
  */
-export const SWITCH_DS = ['unknown', 'off:killed', 'off:stored-0', 'off:stored-other', 'off:rollout', 'off:metered', 'off:no-media', 'off:media-pointer', 'off:media-hover', 'off:media-width', 'off:media', 'no-worker', 'no-opfs', 'no-quota', 'starting', 'seeding', 'gap', 'ready', 'unserved', 'held:no-room']
+export const SWITCH_DS = ['unknown', 'off:killed', 'off:stored-0', 'off:stored-other', 'off:rollout', 'off:metered', 'off:no-media', 'off:media-pointer', 'off:media-hover', 'off:media-width', 'off:media', 'no-worker', 'no-opfs', 'no-quota', 'starting', 'seeding', 'gap', 'ready', 'unserved', 'held:no-room', 'held:expired']
 export const SWITCH_COUNTERS = ['superseded', 'abandoned', 'unpressed', 'untracked', 'unclocked', 'overflow', 'released']
+/**
+ * ⭐ (2026-12-29) THE SCREEN A SWITCH WAS MADE ON (`scr`), per sample: the members' share fell 21 points in two sessions
+ * and nothing stored said on which screen (the report's `page` is where the page was when it SENT, and is not kept).
+ * A fixed list, sent by index and APPEND ONLY (the server holds the same one, pinned equal by
+ * tests/test_perf_beacon_screen.py). Never a path, a ticker or anything typed: a press is one of these eleven or 'other'.
+ *   unknown    never sent: what the server names the samples of a page from before this list
+ *   charts     the /charts board                  screener   the /screener boards
+ *   themes     a row of the Themes widget         terminal   /terminal
+ *   popup      the ticker popup, on any page      dark-pool  /dark-pool
+ *   review     the screener's Review charts       research   /research/SYM
+ *   breadth    the breadth drill (/breadth)       other      any other page
+ */
+export const SWITCH_SCREEN = ['unknown', 'charts', 'screener', 'themes', 'terminal', 'popup', 'dark-pool', 'review', 'research', 'breadth', 'other']
+/** A chart host that is NOT its route's own screen (the popup, the Themes widget, Review charts) wears this on its root
+ *  element, its value one SWITCH_SCREEN name; a value outside the list is not a name, and the route decides. */
+export const SWITCH_SCREEN_ATTR = 'data-switch-screen'
 /** (2026-12-09) WHICH RULE HELD A `daily-hold` switch (hooks/useSymbolHandoff dailyHoldWhy). The members' field data
  *  said only `daily-hold`, 2 of 24 within 60 ms; the report now counts each held switch under its rule(s), per trigger:
  *  `holds`, one pair [switches, of them under SWITCH_GOAL_MS] per (trigger, rule), trigger-major, sent only when one is
@@ -141,6 +162,14 @@ const _dsCounts = new Uint32Array(N_TF * N_DS * NB)
 const _dsUsed = new Uint8Array(N_TF * N_DS)
 const N_HOLD = SWITCH_HOLD_WHY.length
 const _holds = new Uint32Array(N_TRIG * N_HOLD * 2)
+// `scr` (2026-12-29): the same samples once more, per screen (SWITCH_SCREEN); never more than the cells hold
+const N_SCREEN = SWITCH_SCREEN.length
+const _SCREEN_INDEX = new Map(SWITCH_SCREEN.map((n, i) => [n, i]))
+const SCREEN_OTHER = _SCREEN_INDEX.get('other')
+// a route that is one screen, by its first path segment (App.jsx); every other page is 'other'
+const _ROUTE_SCREEN = new Map(['charts', 'screener', 'terminal', 'dark-pool', 'research', 'breadth'].map((n) => [n, _SCREEN_INDEX.get(n)]))
+const _scrCounts = new Uint32Array(N_SCREEN * NB)
+const _scrUsed = new Uint8Array(N_SCREEN)
 let _cellsUsed = 0
 let _total = 0
 
@@ -148,6 +177,7 @@ let _total = 0
 const _pending = new Map()
 let _hint = -1
 let _store = false
+let _eth = null        // (2026-12-29) asks "are the extended-hours copies switched on for this device"; called ONLY as a report is built
 let _ds = null
 let _rth = null
 let _rthAt = -Infinity
@@ -215,6 +245,22 @@ function _onVisibility() {
 }
 
 /**
+ * ⭐ (2026-12-29) THE SCREEN OF THE PRESS `ev` (an index of SWITCH_SCREEN, never 0): the nearest element above the
+ * pressed one that names itself (SWITCH_SCREEN_ATTR), else the route's own screen, else 'other'. Read in the press's own
+ * task: by the frame the popup may be closed and the route another. One ancestor walk and one read of the path; no
+ * layout, no clock. A key pressed with nothing focused has the body as its target: the route decides.
+ */
+export function switchScreenOf(ev) {
+  try {
+    const t = ev && ev.target
+    const host = t && typeof t.closest === 'function' ? t.closest(`[${SWITCH_SCREEN_ATTR}]`) : null
+    const named = host ? _SCREEN_INDEX.get(host.getAttribute(SWITCH_SCREEN_ATTR)) : 0
+    if (named > 0) return named
+    return _ROUTE_SCREEN.get(String(window.location.pathname).split('/')[1] || '') || SCREEN_OTHER
+  } catch { return SCREEN_OTHER }
+}
+
+/**
  * ⭐ (2026-12-09) ONE CHART'S PRESS: `kind` 'tf' (TRIGGER_TF, `tf` the code pressed) or 'range' (TRIGGER_RANGE, `tf` the
  * chart's own timeframe), on the chart painting under `member` (chart/paintLog PaintMemberContext). Called in the
  * handler's own task; the event in flight is the press. Waits under the member itself as its group: a newer press on the
@@ -232,7 +278,7 @@ function chartPress(kind, member, tf) {
   const t0 = ev.timeStamp
   if (typeof t0 !== 'number' || !(t0 > 0)) { _bump(C_UNCLOCKED); return }
   const code = String(tf)
-  _pending.set(member, { sym: null, chart: trig, want: code, t0, trig, kind: evKind, route: ROUTE_OTHER, members: [{ key: member, tf: () => code }], drawn: 0, all: 1, ready: false })
+  _pending.set(member, { sym: null, chart: trig, want: code, t0, trig, kind: evKind, scr: switchScreenOf(ev), route: ROUTE_OTHER, members: [{ key: member, tf: () => code }], drawn: 0, all: 1, ready: false })
   if (!_listening) {
     _listening = true
     try { document.addEventListener('visibilitychange', _onVisibility) } catch { /* no document */ }
@@ -271,7 +317,7 @@ function switchPress(scope, group, sym, members) {
     list.push(m)
   }
   const kind = _kindOf(ev)
-  _pending.set(group, { sym, t0, trig, kind, route: ROUTE_OTHER, members: list, drawn: 0, all: (1 << n) - 1, ready: false })
+  _pending.set(group, { sym, t0, trig, kind, scr: switchScreenOf(ev), route: ROUTE_OTHER, members: list, drawn: 0, all: (1 << n) - 1, ready: false })
   const rum = _rum()
   if (rum) { try { rum.flip(trig, t0, kind) } catch { /* a measurement only */ } }
   if (!_listening) {
@@ -311,11 +357,14 @@ export function hintSwitchTrigger(code) {
 }
 
 /** This page's facts: is the device store on (one answer per page load), a function saying whether the
- *  regular session is open now (asked in the frame callback, at most every 30 s), and `ds`: a function naming the device
+ *  regular session is open now (asked in the frame callback, at most every 30 s), `ds`: a function naming the device
  *  store's state for a chart of a timeframe code (a SWITCH_DS name; asked in the frame callback, once per sample: it must
- *  be a cached read). */
-export function setSwitchEnv({ store = false, rth = null, ds = null } = {}) {
+ *  be a cached read), and `eth` (2026-12-29): a FUNCTION answering true / false, are the extended-hours copies switched
+ *  on for this device. It is not called here, nor at a press or a frame: only when a report is built (_snapshot), since
+ *  the page's first ask fixes the answer for the page load. Anything but a function, or any other answer: not said. */
+export function setSwitchEnv({ store = false, rth = null, ds = null, eth = null } = {}) {
   _store = !!store
+  _eth = typeof eth === 'function' ? eth : null
   _ds = typeof ds === 'function' ? ds : null
   _rth = typeof rth === 'function' ? rth : null
   _rthAt = -Infinity
@@ -401,6 +450,10 @@ function _count(p, now) {
   const i = cell * NB + b
   // (a sample the cell cannot count is counted nowhere: the server caps the holds and the `ds` rows by the cells)
   if (_counts[i] < MAX_SWITCH_COUNT) { _counts[i] += 1; _total += 1 } else return
+  // the screen of the same sample (the press's own; a record without one, or outside the list: 'other')
+  const sc = p.scr > 0 && p.scr < N_SCREEN ? p.scr : SCREEN_OTHER
+  _scrUsed[sc] = 1
+  if (_scrCounts[sc * NB + b] < MAX_SWITCH_COUNT) _scrCounts[sc * NB + b] += 1
   // a daily hold's rules (only for the group's route being that hold: a slower chart's route is the group's sample)
   if (p.route === ROUTE_DAILY_HOLD && p.holds) {
     for (let w = 0; w < N_HOLD; w++) {
@@ -445,10 +498,26 @@ function _snapshot(reset) {
     for (let b = 0; b < NB; b++) row.push(_dsCounts[c * NB + b])
     ds.push(row)
   }
+  const scr = []
+  for (let s = 0; s < N_SCREEN; s++) {
+    if (!_scrUsed[s]) continue
+    const row = [s]
+    for (let b = 0; b < NB; b++) row.push(_scrCounts[s * NB + b])
+    scr.push(row)
+  }
   const holds = _holds.some((n) => n > 0) ? Array.from(_holds) : null
-  if (reset) { _counts.fill(0); _used.fill(0); _counters.fill(0); _holds.fill(0); _cellsUsed = 0; _total = 0; _dsCounts.fill(0); _dsUsed.fill(0) }
+  // (2026-12-29) ONE answer for the report: are the extended-hours copies switched on for this device (setSwitchEnv `eth`)?
+  // ⛔ ASKED HERE AND NOWHERE EARLIER: the first call of the page's ethSwitchOn() fixes its answer for the whole page load,
+  // so a call at module load would decide it before the app's own sign-in answer has. A report is built only once a press
+  // was counted (`worth` above), long after that. Not said, or a throw: the report goes without it (the server: 'unknown')
+  let eth = null
+  if (_eth) { try { eth = _eth() } catch { eth = null } }
+  if (reset) { _counts.fill(0); _used.fill(0); _counters.fill(0); _holds.fill(0); _cellsUsed = 0; _total = 0; _dsCounts.fill(0); _dsUsed.fill(0); _scrCounts.fill(0); _scrUsed.fill(0) }
   const out = { v: SWITCH_VERSION, cells, counters }
   if (ds.length) out.ds = ds
+  if (scr.length) out.scr = scr
+  if (eth === true) out.eth = 1
+  else if (eth === false) out.eth = 0
   if (holds) out.holds = holds
   return out
 }
@@ -456,8 +525,10 @@ function _snapshot(reset) {
 /**
  * Everything counted since the last take, as INTEGERS ONLY, and forget it; null when there is nothing worth
  * sending. `{ v, cells: [[tf, store, trigger, route, rth, n0 .. n10], ...], counters: [one per SWITCH_COUNTERS],
- * ds?: [[tf, ds, n0 .. n10], ...] }`: the first five numbers of a cell are indexes into the lists above, the rest its
- * counts per bucket; `ds` (only when it holds a row) splits the same samples by SWITCH_DS instead.
+ * ds?: [[tf, ds, n0 .. n10], ...], scr?: [[screen, n0 .. n10], ...], eth?: 0 | 1 }`: the first five numbers of a cell are
+ * indexes into the lists above, the rest its counts per bucket; `ds` (only when it holds a row) splits the same samples
+ * by SWITCH_DS instead, and `scr` (whenever a sample was counted) by SWITCH_SCREEN; `eth` (only when the page answered):
+ * the extended-hours copies are switched on for this device, asked as this is built.
  */
 export function takeSwitchCounts() { return _snapshot(true) }
 /** The same, without forgetting (a tester's read in the console: `__uctSwitchSpeed.peek()`). */
@@ -472,6 +543,7 @@ try {
  *  once per page load, and a rail that goes through the handoff must see what it set. */
 export function __resetSwitchSpeedForTests() {
   _counts.fill(0); _used.fill(0); _counters.fill(0); _holds.fill(0); _cellsUsed = 0; _total = 0; _dsCounts.fill(0); _dsUsed.fill(0)
+  _scrCounts.fill(0); _scrUsed.fill(0)
   _pending.clear()
   _hint = -1; _rthAt = -Infinity; _rthVal = 0
   _frameAsked = false; _armed = false

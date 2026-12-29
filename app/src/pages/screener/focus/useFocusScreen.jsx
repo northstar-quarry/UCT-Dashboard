@@ -19,9 +19,10 @@ import { exportScreen } from '../shell/csvExport'
 import { buildScreenerCapture } from '../shell/notebookCapture'
 import { DEFAULT_SORT } from '../shell/specUrl'
 import { joinedScanReceipts } from '../ScanFilterChip'
-import { COLUMN_DEFS } from '../columnDefs'
 import { nextSort } from '../../../lib/presentation/dataGrid/gridSort'
 import { exportQuota, downloadExport } from '../../../lib/dataExport'
+import { fileColumns, fileHeads, fileNameOf } from './listFile'
+import { marketDay } from './dates'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import useWatchlistThemes from '../../../hooks/useWatchlistThemes'
 import usePreferences, { parsePref } from '../../../hooks/usePreferences'
@@ -35,7 +36,7 @@ import NewTodayLine from './NewTodayLine'
 import useNewToday from './useNewToday'
 import { activeStructures, structureLabels, structureDescs, setupLine } from './setupLine'
 import { plainColumnLabel } from './plainWords'
-import { sortableColumns } from './sortKeys'
+import { firstWay, sortableColumns } from './sortKeys'
 import { capToTopN, poolOf } from './counts'
 import { defaultLanding, sameScreen, readLandingSeed, writeLandingSeed, readLastScreen, writeLastScreen, rsExtras } from './landing'
 import { livePriceOf } from './livePrice'
@@ -48,7 +49,7 @@ import { rowFact, factColumns } from './rowFact'
 import { cleanColumns, columnsForScreen } from './tableColumns'
 import { describeEmptying } from './emptyUndo'
 import usePinnedScreens from './usePinnedScreens'
-import { RS_CONTROLS_PREF, RS_NOTE_PREF, RS_LEADERS_ID, controlsOf, applyOption, specWithChoices, choicesFor, withChoice, withoutChoices, controlStarterFor, placeOverride, offeredChoices, sortLabelOf, rankedBy, steadyOf } from './rsScreens'
+import { RS_CONTROLS_PREF, RS_NOTE_PREF, RS_LEADERS_ID, controlsOf, applyOption, specWithChoices, choicesFor, withChoice, withoutChoices, controlStarterFor, placeOverride, offeredChoices, sortOf, sortLabelOf, rankLabelOf, rankedBy, steadyOf } from './rsScreens'
 import { rowConfigOf, rowColumns, ratingsAsOf, sectorShare, rowFacts, setupWords } from './rsRows'
 import { marketLineOf, readMarketHidden, writeMarketHidden } from './rsMarket'
 import RsAlertToggle from './RsAlertToggle'
@@ -61,6 +62,7 @@ import {
   saveFrozenList, saveStandingAlert, saveToNotebook,
 } from './focusActions'
 import { countFilters, joinScans, ownOf } from './ownRules'
+import { GROUP_FIELDS, inGroups } from './itsGroup'
 import styles from './FocusScreener.module.css'
 
 // Every column the list, the chart header and the setup line read. Each must be a
@@ -90,7 +92,7 @@ const screenSigOf = sp => JSON.stringify({ f: sp?.filters || [], l: sp?.logic ||
 // `only`: the part of the list on show, [{ text, filters }], applied after its ranking and top N. A way of looking, never
 // part of the screen: saving, alerts and New today go on being about the whole of it. The same array until it changes.
 // `alsoRead`: fields the widgets beside the list read off its rows, one string. The server leaves out one it does not have.
-export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, warm = true, onMove, table = false, tableCols = null, only = null, alsoRead = '' } = {}) {
+export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, warm = true, onMove, table = false, tableCols = null, tableSetup = false, only = null, alsoRead = '' } = {}) {
   const navigate = useNavigate()
   const { meta, error: metaError, retry: retryMeta } = useScreenerMeta()
   const viewColumnsFor = useMemo(() => {
@@ -144,7 +146,8 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // A Results widget drawn as a table asks for its columns too (tableColumns.js says whose they are).
   const tableOwn = useMemo(() => (table ? cleanColumns(s.columns) || cleanColumns(tableCols) : null), [table, s.columns, tableCols])
   const tableKeys = useMemo(() => (table ? tableOwn || columnsForScreen(s.baseSpec, meta) : null), [table, tableOwn, s.baseSpec, meta])
-  const columns = useMemo(() => [...new Set([...REQUIRED_COLS, ...LIST_COLUMNS, ...whyColumns(s.filters, s.rank), ...factColumns(rowFact(s.filters)), ...(rsCols ? rsCols.split(',') : []), ...(tableKeys || [])])], [s.filters, s.rank, rsCols, tableKeys])
+  const askGroups = inGroups(sortOf(s))
+  const columns = useMemo(() => [...new Set([...REQUIRED_COLS, ...LIST_COLUMNS, ...whyColumns(s.filters, s.rank), ...factColumns(rowFact(s.filters)), ...(askGroups ? [...GROUP_FIELDS, askGroups] : []), ...(rsCols ? rsCols.split(',') : []), ...(tableKeys || [])])], [s.filters, s.rank, askGroups, rsCols, tableKeys])
   const part = useMemo(() => (only?.length ? only.flatMap(p => p.filters) : null), [only])
   const partKey = part ? JSON.stringify(part) : ''
   // Rows already loaded do not hold a column asked for now, so the list is read again from its first page. So it is
@@ -244,6 +247,8 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // board being left is never renumbered by the column of the board being opened.
   const rsPlaceShown = placeOverride(rsControls, { filters: shown.filters, sort: shown.baseSpec?.sort || s.sort, rank: shown.rank })
   const rsRowShown = useMemo(() => rowConfigOf(rsStarter, rsPlaceShown), [rsStarter, rsPlaceShown])
+  // Rows in the order of the groups they belong to stand under their names (ResultList.jsx, itsGroup.js).
+  const byGroup = inGroups(sortOf({ sort: shown.baseSpec?.sort, rank: shown.rank }))
   // S2: a ranked screen lists at most its top_n; every count shown for the list says so.
   const shownTotal = capToTopN(total, shown)
   const hasMore = shownTotal != null && rows.length < shownTotal && !exhausted && !pending
@@ -260,7 +265,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const { prices = {} } = useRealtimePrices(liveTickers) || {}
   useEffect(() => { if (warm && rows.length) prefetchBars(rows.slice(0, 30).map(r => r.ticker), 'D') }, [rows, warm])
   const [liveSortOn, setLiveSortOn] = useState(false)
-  const liveSortEligible = LIVE_SORTABLE.has(s.sort?.key)
+  const liveSortEligible = LIVE_SORTABLE.has(sortOf(s)?.key)
   const displayRows = useMemo(() => (liveSortOn && liveSortEligible ? sortRowsLive(rows, s.sort, prices) : rows),
     [liveSortOn, liveSortEligible, rows, s.sort, prices])
 
@@ -298,13 +303,13 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // `groupRows` (the board's "Group by setup"): the same rows, each setup's stocks together (groups in the order
   // their first stock ranks). Off, and without the board, the list is untouched.
   const listRows = useMemo(() => {
-    if (!groupRows) return listRowsBase
+    if (!groupRows || byGroup) return listRowsBase
     const keyOf = r => (rsRowShown ? setupWords(r) : setupLine(r, {}).text) || 'Other'
     const order = []
     const by = new Map()
     listRowsBase.forEach(r => { const k = keyOf(r); if (!by.has(k)) { by.set(k, []); order.push(k) } by.get(k).push(r) })
     return order.flatMap(k => by.get(k))
-  }, [groupRows, listRowsBase, rsRowShown])
+  }, [groupRows, byGroup, listRowsBase, rsRowShown])
   // New only filters the LOADED rows; paging is held while it is on, or the list's load-more
   // would page through the whole screen looking for rows the filter hides.
   const listHasMore = hasMore && !newOnlyOn
@@ -457,8 +462,8 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // A screen the member chose is the one the next open lands on. Landing itself goes through
   // applyScreen, so a member who only ever landed is still a first-timer.
   // (A widget keeps its own choice. If it moved the last-used screen, a neighbour that has none of its
-  // own would open on it next time.)
-  const chooseScreen = (spec, item) => { if (!home.keep) writeLastScreen(uid, { ...item, spec }); applyScreen(spec, item) }
+  // own would open on it next time.) `stay`: the stock to stand on there, if the list has it; else its first.
+  const chooseScreen = (spec, item, stay = null) => { if (!home.keep) writeLastScreen(uid, { ...item, spec }); sel.stayOn(stay); applyScreen(spec, item) }
   // Landing on a screen, as opposed to the member choosing one: nothing is kept for it.
   const land = fn => { const was = acted.current; fn(); acted.current = was }
   // ── landing (owner decision 2026-11-10, Perf 3) ────────────────────────
@@ -633,12 +638,14 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // ── exports ──────────────────────────────────────────────────────────────
   const [serverExport, setServerExport] = useState(null)
   useEffect(() => { let live = true; exportQuota().then(q => { if (live) setServerExport(q) }); return () => { live = false } }, [])
-  const outColumns = tableKeys ? ['ticker', ...tableKeys] : columns // a table is exported as it is shown
+  const outColumns = tableKeys ? ['ticker', ...(tableSetup ? ['base_render'] : []), ...tableKeys] // a table is exported as it is shown
+    : fileColumns(s.baseSpec, meta, askGroups ? GROUP_FIELDS : [])
   const shownSpec = part ? { ...s.baseSpec, only: part } : s.baseSpec // the stocks on show: what is exported, handed over and frozen
   const exportBody = { ...shownSpec, columns: outColumns }
+  const exportName = () => fileNameOf(`${current?.name || 'Custom screen'}${isEdited ? ' (edited)' : ''}`, marketDay()) // as the head of the list says it
   const serverExportAs = async format => {
     try {
-      const out = await downloadExport('/api/exports/screener', { method: 'POST', format, body: exportBody })
+      const out = await downloadExport('/api/exports/screener', { method: 'POST', format, name: exportName(), body: { ...exportBody, labels: fileHeads(outColumns, colLabel) } })
       say(`Exported ${fmtN(out.rows)} rows (${format.toUpperCase()})`)
       exportQuota().then(setServerExport)
     } catch (e) { say(`${e?.message || 'Export failed.'} Nothing was downloaded.`) }
@@ -646,8 +653,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const exportCsv = async () => {
     if (serverExport) { await serverExportAs('csv'); return }
     try {
-      const labels = Object.fromEntries(outColumns.map(c => [c, COLUMN_DEFS[c]?.label || bareName(c)]))
-      const out = await exportScreen({ spec: exportBody, columns: outColumns, labels, snapshotDate: listed?.snapshot_date })
+      const out = await exportScreen({ spec: exportBody, columns: outColumns, labels: fileHeads(outColumns, colLabel), fileName: exportName() })
       say(`Exported ${fmtN(out.rows)} rows${out.truncated ? ' (capped at 5,000)' : ''}`)
     } catch { say('Export failed. Nothing was downloaded.') }
   }
@@ -706,7 +712,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     say('Saving…')
     say(await saveToNotebook(buildScreenerCapture({
       // With New only on, the capture is what is on screen: the new rows and their count.
-      meta, filters: s.filters, visibleColumns: outColumns, displayRows: listRows, livePrices: prices, only,
+      meta, filters: s.filters, visibleColumns: outColumns.filter(c => columns.includes(c)), displayRows: listRows, livePrices: prices, only,
       spec: { filters: s.filters, sort: s.sort, view: s.view, columns: s.columns, rank: s.rank },
       total: newOnlyOn ? listRows.length : shownTotal, snapshotDate: listed?.snapshot_date, snapshot: listed?.snapshot, scanReceipts,
     })))
@@ -733,7 +739,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const poolKey = JSON.stringify(poolOf(s.baseSpec))
   const pool = useMemo(() => JSON.parse(poolKey), [poolKey])
   const lists = useMemo(() => poolOptions(meta), [meta])
-  const sortKey = s.sort?.key
+  const order = sortOf(s), sortKey = order?.key // null: the list's ranking orders it
   // Structures the rows on screen were screened for: read from the ANSWERED filters, so a
   // structure being edited in the drawer does not relabel rows that answer the previous screen.
   const structures = useMemo(() => ({ matched: activeStructures(shown.filters, meta?.filters), labels: structureLabels(meta?.filters), descs: structureDescs(meta?.filters), fact: rowFact(shown.filters, meta?.filters) }),
@@ -743,7 +749,13 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // A ranked screen is "Your ranking" and a sorted one names its column, unless the open starter
   // names its own order and the working spec still carries it (unit U7: UCT RS Leaders reads
   // "RS Rating"; unit U12: from its plain sort, now that the server keeps the list).
-  const sortLabel = sortLabelOf(rsStarter, { sort: s.sort, rank: s.rank }) || rankedBy(rsStarter, s.rank, colLabel) || (s.rank ? 'Your ranking' : `${colLabel(sortKey) || 'Default'} ${sortArrow}`)
+  const ranking = s.rank && (rankLabelOf(rsStarter, s.rank) || rankedBy(rsStarter, s.rank, colLabel) || 'Your ranking')
+  const sortLabel = ranking && !order ? ranking : sortLabelOf(rsStarter, s) || `${colLabel(sortKey) || 'Default'} ${sortArrow}`
+  // The order the list came with stands first in the menu, so there is a way back to it after a press on a heading: many
+  // go by a number that is none of their columns ("On several lists").
+  const came = current?.spec?.sort
+  const own = ranking ? { label: ranking, hint: order ? undefined : '↓' }
+    : came?.key ? { label: sortLabelOf(rsStarter, { sort: came }) || colLabel(came.key), sort: came, hint: came.key === sortKey ? sortArrow : undefined } : null
   // The sortable set is the view's columns from meta (the server sorts by any snapshot column),
   // restricted to NUMERIC ones: a text column sorts alphabetically, so "Structure ↓" ran Z→A.
   // A column is numeric when meta carries a range filter over it — the type is the server's,
@@ -754,11 +766,12 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     <Menu label={`Sort: ${sortLabel}`} trigger={<>Sort <span className={styles.listHeadValue}>{sortLabel}</span><Down /></>}
       triggerClassName={`${styles.linkBtn} ${styles.choice}`} width={240} testId="focus-sort-menu">
       <MenuHeading>Sort by</MenuHeading>
-      {sortKeys.map(k => (
-        <MenuItem key={k} hint={!s.rank && k === sortKey ? sortArrow : undefined}
-          onSelect={() => ed.setSort({ key: k, dir: k === sortKey && !s.rank ? s.sort.dir : 'desc' })}>{colLabel(k)}</MenuItem>
+      {own && <MenuItem hint={own.hint} onSelect={() => ed.setSort(own.sort || null)}>{own.label}</MenuItem>}
+      {sortKeys.filter(k => k !== own?.sort?.key && colLabel(k) !== own?.label).map(k => (
+        <MenuItem key={k} hint={k === sortKey ? sortArrow : undefined}
+          onSelect={() => ed.setSort({ key: k, dir: k === sortKey ? s.sort.dir : firstWay(k) })}>{colLabel(k)}</MenuItem>
       ))}
-      {!s.rank && (
+      {order && (
         <MenuItem onSelect={() => ed.setSort(nextSort({ key: sortKey, dir: s.sort?.dir }, sortKey))}
           hint={s.sort?.dir === 'asc' ? '↓' : '↑'}>Reverse order</MenuItem>
       )}
@@ -880,7 +893,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   return {
     meta, metaError, retryMeta, s, landed, setRetryNonce, saved, starters, savedError, savedLoaded, refresh, current,
     setCurrent, rsControls, rsRow, rsSteady, result, isLoading, error, count, countLoading, countError, answered, rows,
-    total, rowsKey, lastChange, pending, listed, shown, rsRowShown, shownTotal, hasMore, themeData, prices, liveSortOn,
+    total, rowsKey, lastChange, pending, listed, shown, byGroup, rsRowShown, shownTotal, hasMore, themeData, prices, liveSortOn,
     setLiveSortOn, liveSortEligible, displayRows, isEdited, newSet, newOnlyOn, listRows, listHasMore, toast, armToast,
     say, holdToast, watch, pageRef, focusList, pickList, sel, radar, filtersOpen, setFiltersOpen, openFilters,
     onListKeyDown, askName, nameDialog, ed, setPref, effectivePinned, togglePin, applyScreen, chooseOption,

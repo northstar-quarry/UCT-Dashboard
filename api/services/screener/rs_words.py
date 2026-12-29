@@ -43,12 +43,13 @@ _NO_TIGHT = rs_setup.NOT_BUY_POINT_SETUPS
 
 #: Plain names for the rules "is this stock an RS leader?" may have to say out loud.
 #: The registry's own label is used for every other key (``filters.FILTERS``); these
-#: four are the ones the Focus page renames (``plainWords.js`` PLAIN_COLUMN_LABELS), and
+#: five are the ones the Focus page renames (``plainWords.js`` PLAIN_COLUMN_LABELS), and
 #: the contract forbids "ADR" in member copy. Pinned against the client by the same
 #: cross-lane fixture as the row words.
 PLAIN_RULE_LABELS = {
     "adr_pct": "Avg daily range",
     "pct_vs_sma200": "vs 200-day avg",
+    "sma200_rising": "200-day avg rising",
     "dist_52w_high_pct": "From 52-week high",
     "rs_line_above_ma": "RS line above its 21-day avg",
 }

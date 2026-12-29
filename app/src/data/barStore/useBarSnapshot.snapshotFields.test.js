@@ -8,6 +8,9 @@
 //   F3 control: the classification fails on a field it does not know
 //   F4 sameNonBarFields DOES what the list says: a copy differing only in one COMPARED field is not the same; a copy
 //      differing only in its bars is (the list alone cannot catch a comparison deleted from sameNonBarFields)
+// (2026-12-28) Two of the COMPARED fields, the answer stamps (verifiedThrough, completeThrough), are released at a proved
+// show behind a switch, and only between two snapshots that both hold a server answer (restSeen):
+// useBarSnapshot.answerStamps.test.js lists every reader of them. Every other field stays compared.
 // ⚠️ F2 sees only `snap.<field>` reads. A whole-snapshot hand-off (useBarSnapshotBars: legacyBars(snap) :321,
 // deviceRefusalOf(snap, ...) :379, heldRowsWhole(..., snap) :738, newestBarIsFormingOf(snap) :851,
 // viewDevelopingOf(src, snap, ...) :953) reads fields F2 cannot see: those are covered only by F1 (every field the
@@ -23,7 +26,7 @@ const BARS = ['bars']   // proved by the double buffer (flipDecision, re-checked
 /** fields that cannot change what a shown chart draws once its bars and the compared fields are equal */
 const IGNORED = Object.freeze({
   key: 'the subscription itself (sameAsShown compares the key first)',
-  sealedSpans: 'which rows are final: set by the answers that set completeThrough / verifiedThrough (compared)',
+  sealedSpans: 'which rows are final: set by the answers that set completeThrough / verifiedThrough (compared, and released only between two snapshots that both hold a server answer). The chart reads it in ONE place, heldRowsWhole, inside the kept-copy hold of a press from another timeframe: never for a chart that drew its key (useBarSnapshot.answerStamps.test.js A7). What a sealed bucket changes on screen is the developing bar, compared',
   depth: 'bars.length',
   baseRev: 'a counter of bar / mark changes (the bars and the marks are compared)',
   devRev: 'a counter of developing-bar changes (the developing bar is compared)',
@@ -47,7 +50,7 @@ const IGNORED = Object.freeze({
   keptFrom: 'merge bookkeeping of the store (its effect is in status: updating)',
   awaitingClosed: 'the switch hold of the store (its effect is in status)',
   deviceThrough: 'the device copy stamp (deviceRows is compared)',
-  verifiedAt: 'when the answer that set verifiedThrough landed: changes only with verifiedThrough or restSeen (compared)',
+  verifiedAt: 'when the answer that set verifiedThrough landed. The store reads it into its status (compared) and into prefetch.edgeSettled, which the chart hook calls while rendering: for a provisional or local-only copy (both need restSeen false, where the stamps are never released) or inside a timeframe / session press hold, never for a chart that drew an answered key (useBarSnapshot.answerStamps.test.js A7 counts the call sites)',
   wholeFrom: 'the switch proof of the store (prefetch holdsWholeSeries): it changes no drawn bar',
   seriesStart: 'where a reused ticker\'s series starts (reducer `reduce`): it changes a drawn bar only by changing the bars',
   extAnswered: 'the extended-hours band rule of the store (extBand.js): it changes a drawn bar only by changing the bars',

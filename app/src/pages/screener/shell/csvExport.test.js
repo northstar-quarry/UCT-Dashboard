@@ -12,6 +12,8 @@ describe('exportScreen', () => {
     const out = await exportScreen({ spec: {}, columns: ['ticker', 'price'], snapshotDate: '2026-08-21' })
     expect(out.rows).toBe(1)
     expect(dl).toHaveBeenCalledWith('screen_2026-08-21.csv', expect.stringContaining('AAA'))
+    await exportScreen({ spec: {}, columns: ['ticker'], snapshotDate: '2026-08-21', fileName: 'UCT 50 2026-08-20' })
+    expect(dl).toHaveBeenLastCalledWith('UCT 50 2026-08-20.csv', expect.stringContaining('AAA'))
   })
 
   it('a failed fetch THROWS and downloads nothing — no silent partial file', async () => {

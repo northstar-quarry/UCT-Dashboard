@@ -151,7 +151,7 @@ export default function RrgPanel({ sym, tf, onRun, onRows, ...props }) {
           {(r, i) => (
               <tr key={r.sym} data-testid={`terminal-rrg-row-${r.sym}`}>
                 <td className={styles.phoneWrap}>
-                  <button type="button" className={styles.rowBtn} onClick={() => onRun?.(`$${r.sym}`, { keepFunction: true })} aria-current={linked === r.sym ? 'true' : undefined}
+                  <button type="button" className={styles.rowBtn} data-loads={r.sym} onClick={() => onRun?.(`$${r.sym}`, { keepFunction: true })} aria-current={linked === r.sym ? 'true' : undefined}
                     title={`Load ${r.sym} into the linked panels`}>
                     <span className={styles.rowNum}>{i + 1}</span>
                     <span className={styles.symCell}>{r.sym}</span>

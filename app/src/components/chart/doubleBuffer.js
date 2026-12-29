@@ -536,16 +536,16 @@ function gapFracOf(plotWidthPx) {
   if (!Number.isFinite(plotWidthPx) || plotWidthPx <= 0) return null
   return 1 - lastCandlePos(plotWidthPx)
 }
-/** The pin's frame for the hidden chart at width `w` ({fromRight, toRight}), or null when it is already there or cannot
- *  be known (see mirrorFrameFor). */
-function pinFrameFor(front, shadow, w) {
+/** The pin's frame for the hidden chart at width `w` ({fromRight, toRight}), or null when it is already there (unless
+ *  `restate`) or cannot be known (see mirrorFrameFor). */
+function pinFrameFor(front, shadow, w, restate = false) {
   const ws = spanOf(shadow.frame)
   const own = Number.isFinite(shadow.pinReserve) ? Math.max(0, shadow.pinReserve) : null
   if (near(w, ws)) {
     const g = gapFracOf(shadow.plotWidthPx)
     if (g == null || own == null) return null
     const pin = -(own + ws * g)
-    if (Math.abs(shadow.frame.toRight - pin) <= 0.5) return null
+    if (!restate && Math.abs(shadow.frame.toRight - pin) <= 0.5) return null
     return { fromRight: pin + ws, toRight: pin }
   }
   const gf = gapFracOf(shadow.plotWidthPx) ?? gapFracOf(front.plotWidthPx)
@@ -565,8 +565,17 @@ function pinFrameFor(front, shadow, w) {
  * bar off that pin: the widget was resized while it was hidden (a new plot width, a new margin), or a D/W/M chart got
  * today's first bar while pinned (its reserve went, the library moved the range). Only with its own plot width and
  * pinReserve: without them the pin is not known.
+ * ⭐ (2026-12-28, the review of #6671, finding 2) `ctx.restate` (the press's freshener, useDoubleBuffer `run`): the frame
+ * is given even when the hidden chart READS as already there. A chart's pass states its own frame for the library's NEXT
+ * draw, counted from the newest bar with the reserve the chart had (StockChart: the view is kept as a distance from the
+ * newest bar); until that draw the chart reads at the pin the library's own bookkeeping gives it. Measured on the real
+ * chart (StockChart.freshenPass.test.jsx): a daily chart freshened with today's bar read 3.845 bars from the edge right
+ * after its pass, the pin, and stood at 4.845 once the library had drawn, where nothing moved it again (the mirror never
+ * frames the front). Stating the pin again, after the pass, is what that draw then applies. Still null when the pin is
+ * not known or nothing may be mirrored.
  */
 export function mirrorFrameFor(front, shadow, ctx = {}) {
+  const restate = ctx.restate === true
   if (viewBlocked(front) || viewBlocked(shadow)) return null
   // (owner, 2026-11-27) never over a date anchor: each chart frames its own symbol at it (the prop both layers get)
   if (front.anchor || shadow.anchor) return null
@@ -577,12 +586,12 @@ export function mirrorFrameFor(front, shadow, ctx = {}) {
   const lf = lockFrameFor(front, ctx.tf)
   if (lf && lf.refuse) return null
   if (lf) {
-    if (locksAlike && near(shadow.frame.fromRight, lf.fromRight) && near(shadow.frame.toRight, lf.toRight)) return null
+    if (!restate && locksAlike && near(shadow.frame.fromRight, lf.fromRight) && near(shadow.frame.toRight, lf.toRight)) return null
     return modeOf(lf)
   }
   const w = spanOf(front.frame)
   if (!(w > 0)) return null
-  const pin = pinFrameFor(front, shadow, w)
+  const pin = pinFrameFor(front, shadow, w, restate)
   if (pin) return modeOf(pin)
   return locksAlike ? null : modeOf(shadow.frame)
 }
@@ -632,14 +641,17 @@ export function noteDecision(d, sym, extra = {}) {
   // rows, a live frame that is not developing-only: registry `isDevOnlyChange`), and while the bars the layer drew are
   // still the store's (the same array, or the same bars: flipDecision) the flip is proved, 'flip', or the press is
   // refused for another reason ('shadow-other-row': `pend` is read on the layer decide picked). `stalePending`: refused
-  // 'stale' WITH a re-render waiting (nothing runs it in the press: the normal switch draws the bars of now). `pend` is
-  // on every log entry.
+  // 'stale' WITH a re-render waiting (the normal switch draws the bars of now; with chart/pressSwitch `pressFreshenOn` a
+  // board press that can swap runs it first and never gets here: `freshened`, below). `pend` is on every log entry.
   if (extra.pend && !d.flip && d.why === 'stale') _stats.stalePending[kind] = (_stats.stalePending[kind] || 0) + 1
   _stats.last.push(`${sym}:${d.why}`)
   if (_stats.last.length > 32) _stats.last.splice(0, _stats.last.length - 32)
+  // ⚡ (2026-12-28, design A) a press whose hidden layer was FRESHENED in the press (`extra.fresh`): it swapped (`swap`), or
+  // it was React-rendered after all (`freshenLost`: the count the two-phase ask keeps at 0). `fresh` / `swap` on its log entry.
+  if (extra.fresh) { if (extra.swap) _stats.freshenSwapped += 1; else _stats.freshenLost += 1 }
   // (2026-12-02) the stage clocks: `sinceSched` the widget's re-target scheduled, `sinceAsk` issued for that layer, `sinceSet`
   // committed, `sinceReport` its chart reported, `sincePress` the press before; `view`: what a refusal compared
-  _stats.log.push({ sym, why: d.why, sinceSet: extra.sinceSet ?? null, sinceReport: extra.sinceReport ?? null, sinceAsk: extra.sinceAsk ?? null, sinceSched: extra.sinceSched ?? null, sincePress: extra.sincePress ?? null, press: extra.press ?? 'sym', pend: !!extra.pend, ...(extra.view ? { view: extra.view } : {}) })
+  _stats.log.push({ sym, why: d.why, sinceSet: extra.sinceSet ?? null, sinceReport: extra.sinceReport ?? null, sinceAsk: extra.sinceAsk ?? null, sinceSched: extra.sinceSched ?? null, sincePress: extra.sincePress ?? null, press: extra.press ?? 'sym', pend: !!extra.pend, ...(extra.view ? { view: extra.view } : {}), ...(extra.fresh ? { fresh: true, swap: !!extra.swap } : {}) })
   if (_stats.log.length > 64) _stats.log.splice(0, _stats.log.length - 64)
   try { if (typeof window !== 'undefined') window.__uctDoubleBuffer = _stats } catch { /* no window */ }
   // (2026-12-02) ...and counted for every member (lib/interactionSpeed.js `buf`: flip or the refusal's reason, per press
@@ -647,6 +659,84 @@ export function noteDecision(d, sym, extra = {}) {
   try { if (typeof window !== 'undefined') window[INTERACTION_GLOBAL]?.buffer?.(extra.press ?? 'sym', d.why) } catch { /* a measurement only */ }
 }
 export function noteRetarget() { _stats.retargets += 1 }
+// ⚡⚡ (2026-12-28, the press profile, design A: freshen, then swap; useDoubleBuffer's freshener) WHAT THE FRESHENS DID, for the
+// count test and the rig (`window.__uctDoubleBuffer`): `freshened` a press ran a drawn, stale hidden layer's waiting
+// re-render in its own task; `freshenMissed` it was asked and nothing was waiting any more; `freshenRefused` the layer was
+// freshened and its chart still did not swap (the freshens then stop for useDoubleBuffer FRESHEN_LOST_BACKOFF_MS);
+// `freshenSwapped` / `freshenLost` (noteDecision) the presses that swapped after a freshen / were React-rendered after one;
+// `freshenBy` per press kind; `freshenMs` the last freshens' own cost (the hidden render, its chart pass and the proof
+// asked again), ms. Counts and clocks only.
+_stats.freshened = 0
+_stats.freshenMissed = 0
+_stats.freshenRefused = 0
+_stats.freshenSwapped = 0
+_stats.freshenLost = 0
+_stats.freshenBy = {}
+_stats.freshenMs = []
+// (the review of #6671, findings 3 and 9) `freshenHeld`: presses with a re-render WAITING on a reported layer that were not
+// freshened, by why: `budget` (the freshen's own budget, below) or `backoff` (useDoubleBuffer FRESHEN_LOST_BACKOFF_MS).
+// `freshenThrew`: the flush threw (counted apart from `freshenMissed`). `freshenOver`: the page is over the budget now.
+// ⭐ READ `stalePending.sym` BESIDE `freshenLost` (noteDecision, above): the presses React rendered that were refused 'stale'
+// with a re-render waiting. With the switch on that is every press a freshen could have taken and did not: the backoff
+// caps `freshenLost` at one in 20 s, so a freshen that always fails shows as a few losses and many of these.
+_stats.freshenHeld = { budget: 0, backoff: 0 }
+_stats.freshenThrew = 0
+_stats.freshenOver = false
+/** A press freshened a hidden layer (`ran` false: nothing was waiting). `swaps`: its chart swaps now; `ms`: what it cost;
+ *  `now`: the page clock at its end (the budget's re-probe counts from it). */
+export function noteFreshen(ran, swaps = true, kind = 'sym', ms = null, now = _perfNow()) {
+  if (!ran) { _stats.freshenMissed += 1; return }
+  _stats.freshened += 1
+  _stats.freshenBy[kind] = (_stats.freshenBy[kind] || 0) + 1
+  if (!swaps) _stats.freshenRefused += 1
+  if (Number.isFinite(ms)) { _stats.freshenMs.push(Math.round(ms * 10) / 10); if (_stats.freshenMs.length > 64) _stats.freshenMs.splice(0, _stats.freshenMs.length - 64) }
+  if (Number.isFinite(now) && now > _freshenLastRun) _freshenLastRun = now
+  _stats.freshenOver = freshenOverBudget()
+}
+/** A press that had a re-render waiting on a reported layer was not freshened: `why` 'budget' | 'backoff'. */
+export function noteFreshenHeld(why) { _stats.freshenHeld[why] = (_stats.freshenHeld[why] || 0) + 1 }
+/** The flush of a freshen threw. */
+export function noteFreshenThrew() { _stats.freshenThrew += 1 }
+// ⭐⭐ (2026-12-28, the review of #6671, finding 3) THE FRESHEN HAS A BUDGET OF ITS OWN, PER PAGE, AND IT RECOVERS. A freshen
+// is a hidden chart's render and its whole pass INSIDE the press. It was held back by the page's press pre-render budget
+// (boardVisibility pressRenderOverBudget), which is fed by POINTER presses only: a keyboard session never took a sample
+// and was never over budget, however slow its freshens; and a page that went over on slow pointer draws and was then
+// driven by keys took no new sample (the re-probe is a pointer press's) and never freshened again until reload.
+// The freshen is now judged on what IT costs (`freshenMs`: the hidden render, its chart pass, the frame and the proof):
+//   - with FRESHEN_BUDGET_MIN_SAMPLES of its own samples, the median of the last FRESHEN_BUDGET_SAMPLES against
+//     FRESHEN_BUDGET_MS, the press pre-render's own bound (a hidden draw that slow does not belong in a press);
+//   - before that, the page's pre-render verdict stands in (`pressOver`: the same hidden draw, timed at pointer presses);
+//   - over budget, ONE press per FRESHEN_REPROBE_MS still freshens: a new sample, so a page that was only busy comes
+//     back, and a page judged on pointer draws is judged on its freshens after FRESHEN_BUDGET_MIN_SAMPLES of them.
+export const FRESHEN_BUDGET_MS = 100
+export const FRESHEN_BUDGET_SAMPLES = 5
+export const FRESHEN_BUDGET_MIN_SAMPLES = 3
+export const FRESHEN_REPROBE_MS = 20000
+let _freshenLastRun = -Infinity   // the page clock at the last freshen that ran
+let _freshenOverSeen = null       // ...and when a press first found the page over budget (the first re-probe counts from it)
+/** The median cost of this page's recent freshens, ms; null before FRESHEN_BUDGET_MIN_SAMPLES of them. */
+export function freshenMedian() {
+  const s = _stats.freshenMs.slice(-FRESHEN_BUDGET_SAMPLES)
+  if (s.length < FRESHEN_BUDGET_MIN_SAMPLES) return null
+  s.sort((a, b) => a - b)
+  return s[Math.floor(s.length / 2)]
+}
+/** Is the freshen over its budget on this page? `pressOver`: the page's press pre-render is over ITS budget (asked by the
+ *  caller: this module reads nothing of the board), which decides only while the freshen has too few samples of its own. */
+export function freshenOverBudget(pressOver = false) {
+  const m = freshenMedian()
+  return m != null ? m > FRESHEN_BUDGET_MS : !!pressOver
+}
+/** May a press freshen now (`now`: the page clock)? Not on an over-budget page, except one press per FRESHEN_REPROBE_MS. */
+export function freshenAllowed(now, pressOver = false) {
+  const m = freshenMedian()
+  // judged on its own freshens: the re-probe counts from the last one that ran (the sample that put it over)
+  if (m != null) { _freshenOverSeen = null; return m <= FRESHEN_BUDGET_MS || now - _freshenLastRun >= FRESHEN_REPROBE_MS }
+  if (!pressOver) { _freshenOverSeen = null; return true }
+  // ...or on the page's pre-render verdict: from the first press that found it over, or the last freshen since
+  if (_freshenOverSeen == null) _freshenOverSeen = now
+  return now - Math.max(_freshenLastRun, _freshenOverSeen) >= FRESHEN_REPROBE_MS
+}
 // ⭐ (2026-12-13, the low-end rig) EACH RE-TARGET'S OWN STAGE CLOCKS, readable from the page before any press (the object is
 // on `window.__uctDoubleBuffer` from this module's load, not from the first decision): `retargetLog[]` = { sym, tf, mode
 // ('transition' | 'plain' | 'urgent'), sinceSched (scheduled -> issued), toSet (issued -> committed), toReport (issued -> its
@@ -706,6 +796,9 @@ export function __resetDoubleBufferStatsForTests() {
   _stats.presses = {}; _stats.pendingAtPress = {}; _stats.stalePending = {}
   _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.contentFlips = 0; _stats.last.length = 0; _stats.log.length = 0
   _stats.retargetLog.length = 0; _stats.starvedRetargets = 0
+  _stats.freshened = 0; _stats.freshenMissed = 0; _stats.freshenRefused = 0; _stats.freshenSwapped = 0; _stats.freshenLost = 0; _stats.freshenBy = {}; _stats.freshenMs.length = 0
+  _stats.freshenHeld = { budget: 0, backoff: 0 }; _stats.freshenThrew = 0; _stats.freshenOver = false
+  _freshenLastRun = -Infinity; _freshenOverSeen = null
   __resetTransitionStarveForTests()
 }
 

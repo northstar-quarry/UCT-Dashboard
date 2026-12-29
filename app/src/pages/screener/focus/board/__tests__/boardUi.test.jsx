@@ -259,6 +259,13 @@ describe('the Results widget', () => {
     expect([...container.querySelectorAll('[aria-hidden="true"]')].some(e => e.textContent.startsWith('Symbol'))).toBe(false)
     expect(screen.getByTestId('focus-row-MU').querySelector('[title="Last 3 months, daily closes"]')).not.toBeNull() // the classic row's own cell
   })
+  test('a card has the company in parts, so that "Corp." can go whole where there is no room, and all of it in its tip', () => {
+    render(list(opts({ rows: 'cards' }), { rows: [{ ...ROWS_[0], company: 'Okeanis Eco Tankers Corp.' }, { ...ROWS_[1], company: 'ConocoPhillips' }, { ...ROWS_[2], company: null }] }))
+    const parts = company => [...screen.getByTitle(company).children].map(part => part.textContent)
+    expect(parts('Okeanis Eco Tankers Corp.')).toEqual(['Okeanis Eco Tankers', ' Corp.'])
+    expect(parts('ConocoPhillips')).toEqual(['ConocoPhillips'])
+    expect(screen.getByTestId('focus-row-DAWN').textContent).toMatch(/^DAWN12\.50/)
+  })
   test('chips lay the stocks in a strip, and left / right step it as up / down do', () => {
     const onKeyDown = vi.fn()
     render(list(opts({ rows: 'chips' }), { onKeyDown }))
@@ -309,6 +316,17 @@ describe('the details card', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show all 9 rules' })); expect(onOpenFilters).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: 'Flag' })); expect(onFlag).toHaveBeenCalledWith(row)
     fireEvent.click(screen.getByRole('button', { name: 'Add to watchlist' })); expect(onWatch).toHaveBeenCalledWith(row)
+  })
+  test('the line after the ticker is in parts, each of which can go whole where there is no room, and all of it is in its tip', () => {
+    const line = over => {
+      const { unmount } = render(card({ row: { ...row, ...over } })), el = screen.getByText('MU').nextElementSibling
+      const out = [el.title, ...[...el.children].map(part => part.textContent)]
+      unmount()
+      return out
+    }
+    expect(line({ company: 'Okeanis Eco Tankers Corp.', industry: 'Marine Shipping' })).toEqual(['Okeanis Eco Tankers Corp. · Marine Shipping', 'Okeanis Eco Tankers', ' Corp.', ' · Marine Shipping'])
+    expect(line({})).toEqual(['Micron · Semiconductors', 'Micron', ' · Semiconductors'])
+    expect(line({ company: null })).toEqual(['Semiconductors', 'Semiconductors'])
   })
   test('News is a second tab only when the board has no News widget of its own; its host stays mounted', () => {
     const { rerender } = render(card())

@@ -49,6 +49,14 @@ describe('my sounds', () => {
     expect(calls.filter(([meth]) => meth === 'POST')).toHaveLength(1)          // once per page
   })
 
+  it('an answer that is not a list is no answer: this device\'s sounds show and none is moved up', async () => {
+    globalThis.indexedDB = fakeIdb([{ id: 'mine:old1', name: 'Old', kind: 'recorded', blob: new Blob(['x'], { type: 'audio/webm' }), created: 1000 }])
+    globalThis.fetch = serve({})
+    const m = await import('./alertSounds')
+    expect((await m.listMySounds()).map((r) => r.id)).toEqual(['mine:old1'])
+    expect(calls.filter(([meth]) => meth === 'POST')).toEqual([])
+  })
+
   it('a save goes to this device and the server; the server being down only keeps the device copy', async () => {
     const idb = fakeIdb([])
     globalThis.indexedDB = idb

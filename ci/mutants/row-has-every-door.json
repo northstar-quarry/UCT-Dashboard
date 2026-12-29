@@ -1,0 +1,114 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) An indicator's row in Your indicators has the two doors only its save receipt had: \"Use as a screener column\" and \"Set an alert\" (the chart's own form on that indicator; not on this chart, the row says what to do first). The door runs toolbar -> chart -> pane -> row, and each hand-over is held.",
+  "mutants": [
+    {
+      "id": "RED-1",
+      "mutant": "the column door opens the Screener without the column",
+      "file": "app/src/components/chart/YourIndicatorActions.jsx",
+      "from": "  const columnHref = screenerColumnHref(ownColumn)",
+      "to": "  const columnHref = ownColumn ? '/screener' : null",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "the column door opens the Screener"
+    },
+    {
+      "id": "RED-2",
+      "mutant": "the column door is offered only over a board",
+      "file": "app/src/components/chart/YourIndicatorActions.jsx",
+      "from": "  const columnHref = screenerColumnHref(ownColumn)",
+      "to": "  const columnHref = screenerColumnHref(column)",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "the column door opens the Screener"
+    },
+    {
+      "id": "RED-3",
+      "mutant": "the alert door says nothing when nothing opened",
+      "file": "app/src/components/chart/YourIndicatorActions.jsx",
+      "from": "setBoardSaid(doors.setAlert(def.id) ? '' : ALERT_NEEDS_CHART)",
+      "to": "setBoardSaid(doors.setAlert(def.id) ? '' : '')",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "not on this chart"
+    },
+    {
+      "id": "RED-4",
+      "mutant": "the alert door says to add it even when the form opened",
+      "file": "app/src/components/chart/YourIndicatorActions.jsx",
+      "from": "setBoardSaid(doors.setAlert(def.id) ? '' : ALERT_NEEDS_CHART)",
+      "to": "setBoardSaid(doors.setAlert(def.id) ? ALERT_NEEDS_CHART : ALERT_NEEDS_CHART)",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "opened, the row says nothing"
+    },
+    {
+      "id": "RED-5",
+      "mutant": "a draft is offered the alert door",
+      "file": "app/src/components/chart/YourIndicatorActions.jsx",
+      "from": "      {stored && typeof doors.setAlert === 'function' && (",
+      "to": "      {typeof doors.setAlert === 'function' && (",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "a draft has neither"
+    },
+    {
+      "id": "RED-6",
+      "mutant": "the alert door shows with no host door behind it",
+      "file": "app/src/components/chart/YourIndicatorActions.jsx",
+      "from": "      {stored && typeof doors.setAlert === 'function' && (",
+      "to": "      {stored && (",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "a draft has neither"
+    },
+    {
+      "id": "RED-7",
+      "mutant": "the alert press also presses the row",
+      "file": "app/src/components/chart/YourIndicatorActions.jsx",
+      "from": "          onClick={stop(() => setBoardSaid(doors.setAlert(def.id) ? '' : ALERT_NEEDS_CHART))}>",
+      "to": "          onClick={() => setBoardSaid(doors.setAlert(def.id) ? '' : ALERT_NEEDS_CHART)}>",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "neither press also presses the row"
+    },
+    {
+      "id": "RED-8",
+      "mutant": "the alert form opens on the oldest instance",
+      "file": "app/src/components/chart/builder/studio/receiptAlert.js",
+      "from": "  return mine.length ? { instanceId: mine[mine.length - 1].instanceId } : null",
+      "to": "  return mine.length ? { instanceId: mine[0].instanceId } : null",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "its newest instance on this chart"
+    },
+    {
+      "id": "RED-9",
+      "mutant": "the toolbar opens the form with no target",
+      "file": "app/src/components/chart/ChartToolbar.jsx",
+      "from": "      const target = alertTargetOf(defId, chartInstances, currentSym)\n      if (!target) return false",
+      "to": "      const target = alertTargetOf(defId, chartInstances, currentSym)",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "the chart's door opens the form on that target"
+    },
+    {
+      "id": "RED-10",
+      "mutant": "the chart does not hand the door on",
+      "file": "app/src/components/StockChart.jsx",
+      "from": "        try { return toolbarRef.current?.openAlertsOnDefinition?.(defId) ?? false } catch { return false }",
+      "to": "        try { return toolbarRef.current?.openAlerts?.(defId) ?? false } catch { return false }",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "the chart's door opens the form on that target"
+    },
+    {
+      "id": "RED-11",
+      "mutant": "the window closes when nothing opened",
+      "file": "app/src/components/chart/pane/ChartPane.jsx",
+      "from": "      if (opened) setSettingsOpen(false)\n      return opened",
+      "to": "      setSettingsOpen(false)\n      return opened",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "the chart's door opens the form on that target"
+    },
+    {
+      "id": "RED-12",
+      "mutant": "the receipt and the row call the column door by two names",
+      "file": "app/src/components/chart/builder/studio/SaveReceipt.jsx",
+      "from": "export { SCREENER_COLUMN_LABEL }",
+      "to": "export const SCREENER_COLUMN_LABEL_OLD = 'Add as a screener column'",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "the column door opens the Screener"
+    }
+  ]
+}

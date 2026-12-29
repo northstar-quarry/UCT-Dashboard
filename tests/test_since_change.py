@@ -59,6 +59,13 @@ def test_a_report_is_told_with_only_the_figures_that_are_its_own():
     old = {"next_earnings_date": "2026-12-21", "eps_surprise_last": 3.0, "last_report_move_pct": 1.0}
     fresh = {"next_earnings_date": "2027-03-20", "eps_surprise_last": 7.63, "last_report_move_pct": 1.0}
     assert told(old, fresh) == ["Reported earnings: EPS +7.6% against estimates"]
+    # the move is stored as a size: a fall must not be told as a rise
+    assert told(old, {**fresh, "last_report_move_pct": 18.4}) == ["Reported earnings: EPS +7.6% against estimates, the stock moved as much as 18.4%"]
+    # once the session after it has closed, the row knows which way: then that is told, not the size
+    assert told({**old, "report_reaction_pct": 4.0}, {**fresh, "last_report_move_pct": 18.4, "report_reaction_pct": -12.06}) == [
+        "Reported earnings: EPS +7.6% against estimates, the stock closed -12.1% on it"]
+    # last quarter's reaction still standing there is not this one's
+    assert told({**old, "report_reaction_pct": 4.0}, {**fresh, "report_reaction_pct": 4.0}) == ["Reported earnings: EPS +7.6% against estimates"]
     # not refreshed yet: last quarter's surprise is never passed off as this one
     assert told(old, {**old, "next_earnings_date": "2027-03-20"}) == ["Reported earnings"]
     assert told({"next_earnings_date": "2027-01-20"}, {"next_earnings_date": "2027-01-28"}) == ["Next report moved to Jan 28, 2027, was Jan 20, 2027"]

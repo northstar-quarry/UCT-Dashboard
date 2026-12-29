@@ -46,7 +46,8 @@ const audioUrl = (id) => `${API}/${encodeURIComponent(id)}/audio`
 async function serverList() {
   try {
     const r = await fetch(API, { credentials: 'same-origin' })
-    return r.ok ? await r.json() : null
+    const list = r.ok ? await r.json() : null
+    return Array.isArray(list) ? list : null      // any other answer is no answer: this device's own sounds still show
   } catch { return null }
 }
 function serverPut({ id, name, kind, blob }) {

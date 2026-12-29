@@ -1,0 +1,114 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) An alert on a formula shows only the settings that change its number: the line's width and colour (a plot's own `$key`, never read by the formula) are left out of the form's boxes and the alert's name (it read 'Gap from average(1)' with a 'lineWidth' box). And each shown setting is named as the settings panel names it (`input_labels`).",
+  "mutants": [
+    {
+      "id": "ASC-1",
+      "mutant": "a width the formula reads is dropped too",
+      "file": "api/services/alert_user_series.py",
+      "from": "    return frozenset(looks - named)",
+      "to": "    return frozenset(looks)",
+      "rail": "tests/test_alert_user_inputs.py",
+      "expectRed": "a_formula_that_READS_its_width"
+    },
+    {
+      "id": "ASC-2",
+      "mutant": "a program is asked as a formula is",
+      "file": "api/services/alert_user_series.py",
+      "from": "    if not isinstance(compute, Mapping) or compute.get(\"kind\") != \"ast\":\n        return frozenset()\n    looks: set = set()",
+      "to": "    if not isinstance(compute, Mapping):\n        return frozenset()\n    looks: set = set()",
+      "rail": "tests/test_alert_user_inputs.py",
+      "expectRed": "only_a_formula_is_asked"
+    },
+    {
+      "id": "ASC-3",
+      "mutant": "a plot's own reference is not counted",
+      "file": "api/services/alert_user_series.py",
+      "from": "    walk(definition.get(\"plots\"), True)",
+      "to": "    walk(definition.get(\"plots\"), False)",
+      "rail": "tests/test_alert_user_inputs.py",
+      "expectRed": "a_built_formula_offers_no_line_width_box"
+    },
+    {
+      "id": "ASC-4",
+      "mutant": "the alert's name counts the line's width",
+      "file": "api/services/alert_user_series.py",
+      "from": "    inputs = alert_settings_for(definition, params)      # (2026-12-29) a line's width is no part of its name",
+      "to": "    inputs = _inputs_for(definition, params)",
+      "rail": "tests/test_alert_user_inputs.py",
+      "expectRed": "a_built_formula_offers_no_line_width_box"
+    },
+    {
+      "id": "ASC-5",
+      "mutant": "the form is offered the line's width",
+      "file": "api/services/alert_user_series.py",
+      "from": "                \"inputs\": alert_settings_for(definition),\n                **({\"input_labels\": dict(setting_labels)} if setting_labels else {}),\n                \"instance_label\": _instance_label(definition, def_id),\n                # ⭐ P1 SIGNAL",
+      "to": "                \"inputs\": _inputs_for(definition, None),\n                **({\"input_labels\": dict(setting_labels)} if setting_labels else {}),\n                \"instance_label\": _instance_label(definition, def_id),\n                # ⭐ P1 SIGNAL",
+      "rail": "tests/test_alert_user_inputs.py",
+      "expectRed": "a_built_formula_offers_no_line_width_box"
+    },
+    {
+      "id": "ASC-6",
+      "mutant": "a setting the form does not show is named anyway",
+      "file": "api/services/alert_user_series.py",
+      "from": "        if key in shown and isinstance(label, str) and label.strip():",
+      "to": "        if isinstance(label, str) and label.strip():",
+      "rail": "tests/test_alert_user_inputs.py",
+      "expectRed": "the_catalog_serves_each_shown_settings_own_label"
+    },
+    {
+      "id": "ASC-7",
+      "mutant": "a served name keeps its stray spaces",
+      "file": "api/services/alert_user_series.py",
+      "from": "            out[key] = label.strip()",
+      "to": "            out[key] = label",
+      "rail": "tests/test_alert_user_inputs.py",
+      "expectRed": "the_catalog_serves_each_shown_settings_own_label"
+    },
+    {
+      "id": "ASC-8",
+      "mutant": "the catalog serves no setting names",
+      "file": "api/services/alert_user_series.py",
+      "from": "                \"inputs\": alert_settings_for(definition),\n                **({\"input_labels\": dict(setting_labels)} if setting_labels else {}),\n                \"instance_label\": _instance_label(definition, def_id),\n                # ⭐ P1 SIGNAL",
+      "to": "                \"inputs\": alert_settings_for(definition),\n                \"instance_label\": _instance_label(definition, def_id),\n                # ⭐ P1 SIGNAL",
+      "rail": "tests/test_alert_user_inputs.py",
+      "expectRed": "the_catalog_serves_each_shown_settings_own_label"
+    },
+    {
+      "id": "ASC-9",
+      "mutant": "the form says the stored key beside the box",
+      "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+      "from": "            <span className={styles.label}>{said}</span>",
+      "to": "            <span className={styles.label}>{key}</span>",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.test.jsx --maxWorkers=2",
+      "expectRed": "says the served name beside the box"
+    },
+    {
+      "id": "ASC-10",
+      "mutant": "the box is announced by its stored key",
+      "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+      "from": "              step=\"any\"\n              aria-label={`${said} input`}",
+      "to": "              step=\"any\"\n              aria-label={`${key} input`}",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.test.jsx --maxWorkers=2",
+      "expectRed": "says the served name beside the box"
+    },
+    {
+      "id": "ASC-11",
+      "mutant": "a served name is never used",
+      "file": "app/src/components/chart/alertFormWords.js",
+      "from": "  return typeof said === 'string' && said.trim() ? said.trim() : key",
+      "to": "  return key",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.test.jsx --maxWorkers=2",
+      "expectRed": "settingName: the served name, trimmed"
+    },
+    {
+      "id": "ASC-12",
+      "mutant": "a blank served name is shown as a blank",
+      "file": "app/src/components/chart/alertFormWords.js",
+      "from": "  return typeof said === 'string' && said.trim() ? said.trim() : key",
+      "to": "  return typeof said === 'string' ? said.trim() : key",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.test.jsx --maxWorkers=2",
+      "expectRed": "settingName: the served name, trimmed"
+    }
+  ]
+}

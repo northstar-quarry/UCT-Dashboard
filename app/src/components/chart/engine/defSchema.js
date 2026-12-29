@@ -75,6 +75,7 @@
 // exactly ONE. A second comparison written here by hand would be a second
 // grammar, which is the thing that ruling exists to prevent.
 import { levelTreeProblem } from './levelTree.js'
+import { usesShapeError } from './jsLane/scriptUses.js'
 import { FORMULA_DATA_READS, formulaDataReadOf, OWN_DATA_READ_TICKER } from './ast/parse.js'
 import { astHash, sameCanonicalTree, KEY_RE } from './ast/parse'
 // ⭐ THE THIRD IMPORT, ADDED WITH THE TC2000 READER, AND IT REPLACES A DIRECT
@@ -919,6 +920,10 @@ function validateScriptCompute(compute, errors) {
       errors.push(`compute.${k}: a list of names (at most 64, each at most 16 characters), got ${fmt(compute[k])}`)
     }
   }
+  // ⭐⭐ (2026-12-29) the saved indicators it uses, each a pinned copy of a formula tree (`jsLane/scriptUses.js`): SHAPE
+  // here; the copy's hash is the store's to check (`definition_uses.check_script_uses`)
+  const usesWrong = usesShapeError(compute.uses)
+  if (usesWrong) errors.push(`compute.uses: ${usesWrong}`)
 }
 
 /**

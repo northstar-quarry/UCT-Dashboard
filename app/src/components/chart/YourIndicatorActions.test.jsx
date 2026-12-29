@@ -3,10 +3,27 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react'
 import fs from 'node:fs'
 import path from 'node:path'
+import process from 'node:process'
 import YourIndicatorActions, { nameOfDefinition } from './YourIndicatorActions'
 import WINDOW_SRC from './ChartSettingsIndicators.jsx?raw'
+import { WorkspaceContext } from '../../pages/charts/WorkspaceContext'
+import { PIN_ADDED, PIN_ALREADY, PIN_NEW, PIN_CONFIRM, PIN_REFUSED, PIN_LABEL, PIN_TABLE_LABEL, pinSentence, tableKeyOf } from '../../pages/charts/widgets/indicatorsWidgetModel'
+import { BOARD_LABEL } from './builder/studio/SaveReceipt'
+import { SCREENER_COLUMN_LABEL } from './builder/studio/saveInsight'
+import { SCREENER_COLUMN_LABEL as RECEIPT_COLUMN_LABEL } from './builder/studio/SaveReceipt'
+import { SET_ALERT_LABEL, ALERT_NEEDS_CHART, alertTargetOf, receiptAlertTarget } from './builder/studio/receiptAlert'
+import { screenerColumnHref } from '../../pages/watchlist/indicatorColumns'
+import TOOLBAR_SRC from './ChartToolbar.jsx?raw'
+import PANE_SRC from './pane/ChartPane.jsx?raw'
+import STOCKCHART_SRC from '../StockChart.jsx?raw'
 
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+// (2026-12-28) which indicators can draw a table: the server's list, stood in for (`hooks/useIndicatorTables`)
+const tablesIo = vi.hoisted(() => ({ list: [], asked: [] }))
+vi.mock('../../hooks/useIndicatorTables', () => ({
+  useIndicatorTableCatalog: (enabled, how) => { tablesIo.asked.push([enabled, how]); return enabled ? tablesIo.list : [] },
+}))
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); tablesIo.list = []; tablesIo.asked.length = 0 })
 
 const MINE = { id: 'u_0123456789ab', label: 'My indicator' }
 const doors = (over = {}) => ({ canModify: () => true, modify: vi.fn(), editFormula: vi.fn(), customCopy: vi.fn(), ...over })
@@ -172,3 +189,236 @@ describe('the doors on a member’s own indicator', () => {
     expect(w).not.toMatch(/data-testid="your-indicator-edit"/)       // one implementation, not two
   })
 })
+
+
+// ─── "Show on my board" (2026-12-28) ─────────────────────────────────────────────────────────────────────────
+describe('"Show on my board" on a row of Your indicators', () => {
+  const STORED = {
+    id: 'u_0123456789ab', label: 'My indicator', compute: { kind: 'ast', ast: { type: 'series', name: 'close' } },
+    plots: [{ key: 'guide', style: 'hlines' }, { key: 'line', style: 'line' }, { key: 'sig', style: 'markers' }],
+  }
+  const onBoard = (door, ui) => (
+    <WorkspaceContext.Provider value={{ showIndicatorOnBoard: door }}>{ui}</WorkspaceContext.Provider>
+  )
+
+  it('asks the board for the output a column of it shows, and says the board’s own sentence', () => {
+    const door = vi.fn(() => PIN_ADDED)
+    render(onBoard(door, <YourIndicatorActions def={STORED} doors={doors()} />))
+    const press = screen.getByTestId('your-indicator-board')
+    expect(press.textContent).toBe(PIN_LABEL)
+    expect(screen.queryByTestId('your-indicator-board-said')).toBeNull()
+    fireEvent.click(press)
+    // its signal (a markers plot) before its line, never a level guide: `saveInsight.columnOutputOf`
+    expect(door).toHaveBeenCalledTimes(1)
+    expect(door).toHaveBeenCalledWith('ind:u_0123456789ab.sig')
+    const said = screen.getByTestId('your-indicator-board-said')
+    expect(said.textContent).toBe(pinSentence(PIN_ADDED))
+    expect(said.getAttribute('role')).toBe('status')
+  })
+
+  it('says each answer the board can give', () => {
+    for (const how of [PIN_ALREADY, PIN_NEW, PIN_CONFIRM, PIN_REFUSED]) {
+      render(onBoard(() => how, <YourIndicatorActions def={STORED} doors={doors()} />))
+      fireEvent.click(screen.getByTestId('your-indicator-board'))
+      expect(screen.getByTestId('your-indicator-board-said').textContent).toBe(pinSentence(how))
+      cleanup()
+    }
+  })
+
+  it('the press never also presses the row behind it', () => {
+    const rowClick = vi.fn()
+    render(onBoard(() => PIN_ADDED, <div onClick={rowClick}><YourIndicatorActions def={STORED} doors={doors()} /></div>))
+    fireEvent.click(screen.getByTestId('your-indicator-board'))
+    expect(rowClick).not.toHaveBeenCalled()
+  })
+
+  it('CONTROL: where no board supplies the door, the row does not offer it', () => {
+    render(<YourIndicatorActions def={STORED} doors={doors()} />)
+    expect(screen.queryByTestId('your-indicator-board')).toBeNull()
+    cleanup()
+    render(onBoard(null, <YourIndicatorActions def={STORED} doors={doors()} />))
+    expect(screen.queryByTestId('your-indicator-board')).toBeNull()
+    expect(screen.getByTestId('your-indicator-share')).toBeTruthy()      // the other doors are still there
+  })
+
+  it('CONTROL: a draft, and an indicator with no output a column can show, are not offered it', () => {
+    const door = vi.fn(() => PIN_ADDED)
+    render(onBoard(door, <YourIndicatorActions def={{ ...STORED, id: 'draft_1' }} doors={doors()} />))
+    expect(screen.queryByTestId('your-indicator-board')).toBeNull()
+    cleanup()
+    render(onBoard(door, <YourIndicatorActions def={{ ...STORED, plots: [{ key: 'guide', style: 'hlines' }] }} doors={doors()} />))
+    expect(screen.queryByTestId('your-indicator-board')).toBeNull()
+    expect(door).not.toHaveBeenCalled()
+  })
+
+  it('the Indicators window hands the row a place for the sentence, and the stylesheet defines it', () => {
+    expect(code(WINDOW_SRC)).toMatch(/saidClassName=\{styles\.resSaid\}/)
+    // the stylesheet the window's `styles` reads (`ChartSettingsIndicators.module.css`), where the doors already wrap
+    const css = fs.readFileSync(path.resolve(process.cwd(), 'src/components/chart/ChartSettingsIndicators.module.css'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/\.resSaid\s*\{[^}]*flex:\s*1 1 100%/)
+    expect(css).toMatch(/\.resRowOwn \.resActions\s*\{[^}]*flex-wrap:\s*wrap/)
+  })
+
+  it('the receipt and the row call the door by one name', () => {
+    expect(BOARD_LABEL).toBe(PIN_LABEL)
+  })
+})
+
+// ─── "Show its table on my board" (2026-12-28) ────────────────────────────────────────────────────────────────
+describe('"Show its table on my board" on a row of Your indicators', () => {
+  const SCRIPT = { id: 'u_0123456789ab', label: 'Stats', compute: { kind: 'script', source: 'indicator({})' }, plots: [{ key: 'avg', style: 'line' }] }
+  const BARE = { id: 'u_ba9876543210', label: 'Dashboard', compute: { kind: 'script', source: 'indicator({})' }, plots: [] }
+  const onBoard = (door, ui) => (
+    <WorkspaceContext.Provider value={{ showIndicatorOnBoard: door }}>{ui}</WorkspaceContext.Provider>
+  )
+
+  it('an indicator the server lists as table-drawing offers it, sends the table’s own key, and says the board’s sentence', () => {
+    tablesIo.list = [{ def_id: SCRIPT.id, name: 'Stats' }]
+    const door = vi.fn(() => PIN_NEW)
+    render(onBoard(door, <YourIndicatorActions def={SCRIPT} doors={doors()} />))
+    const press = screen.getByTestId('your-indicator-board-table')
+    expect(press.textContent).toBe(PIN_TABLE_LABEL)
+    fireEvent.click(press)
+    expect(door).toHaveBeenCalledTimes(1)
+    expect(door).toHaveBeenCalledWith(tableKeyOf(SCRIPT.id))
+    expect(screen.getByTestId('your-indicator-board-said').textContent).toBe(pinSentence(PIN_NEW))
+    // its value still has its own door beside it
+    expect(screen.getByTestId('your-indicator-board').textContent).toBe(PIN_LABEL)
+  })
+
+  it('an indicator that plots nothing and only draws a table has the table door alone', () => {
+    tablesIo.list = [{ def_id: BARE.id, name: 'Dashboard' }]
+    render(onBoard(() => PIN_ADDED, <YourIndicatorActions def={BARE} doors={doors()} />))
+    expect(screen.queryByTestId('your-indicator-board')).toBeNull()
+    expect(screen.getByTestId('your-indicator-board-table')).toBeTruthy()
+  })
+
+  it('⛔ an indicator the server does not list has no table door', () => {
+    tablesIo.list = [{ def_id: BARE.id, name: 'Dashboard' }]
+    render(onBoard(() => PIN_ADDED, <YourIndicatorActions def={SCRIPT} doors={doors()} />))
+    expect(screen.queryByTestId('your-indicator-board-table')).toBeNull()
+  })
+
+  it('⛔ the press is the row’s own: the row behind it is not pressed', () => {
+    tablesIo.list = [{ def_id: SCRIPT.id, name: 'Stats' }]
+    const rowClick = vi.fn()
+    render(onBoard(() => PIN_ADDED, <div onClick={rowClick}><YourIndicatorActions def={SCRIPT} doors={doors()} /></div>))
+    fireEvent.click(screen.getByTestId('your-indicator-board-table'))
+    expect(rowClick).not.toHaveBeenCalled()
+  })
+
+  it('⛔ CONTROL: with no board the list is not even asked for, and there is no door', () => {
+    tablesIo.list = [{ def_id: SCRIPT.id, name: 'Stats' }]
+    render(<YourIndicatorActions def={SCRIPT} doors={doors()} />)
+    expect(screen.queryByTestId('your-indicator-board-table')).toBeNull()
+    expect(tablesIo.asked.at(-1)[0]).toBe(false)
+    cleanup()
+    render(onBoard(() => PIN_ADDED, <YourIndicatorActions def={SCRIPT} doors={doors()} />))
+    // over a board it is asked for, fresh: the list is opened right after a save
+    expect(tablesIo.asked.at(-1)).toEqual([true, { fresh: true }])
+  })
+})
+
+// ─── The receipt's other two doors, on the row (2026-12-29) ─────────────────────────────────────────
+describe('"Use as a screener column" and "Set an alert" on a row of Your indicators', () => {
+  const STORED = {
+    id: 'u_0123456789ab', label: 'My indicator', compute: { kind: 'ast', ast: { type: 'series', name: 'close' } },
+    plots: [{ key: 'guide', style: 'hlines' }, { key: 'line', style: 'line' }, { key: 'sig', style: 'markers' }],
+  }
+  const order = () => [...screen.getByTestId('your-indicator-actions').querySelectorAll('button')].map((b) => b.getAttribute('data-testid'))
+
+  it('the column door opens the Screener with THIS indicator\'s column added, under the receipt\'s own name', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    render(<YourIndicatorActions def={STORED} doors={doors()} />)
+    const press = screen.getByTestId('your-indicator-column')
+    expect(press.textContent).toBe(SCREENER_COLUMN_LABEL)
+    expect(RECEIPT_COLUMN_LABEL).toBe(SCREENER_COLUMN_LABEL)
+    fireEvent.click(press)
+    // the output a column of it shows: its signal before its line, never a level guide (`saveInsight.columnOutputOf`)
+    expect(open).toHaveBeenCalledWith(screenerColumnHref('ind:u_0123456789ab.sig'), '_self')
+    expect(screenerColumnHref('ind:u_0123456789ab.sig')).toMatch(/^\/screener\?/)
+  })
+
+  it('the alert door asks the chart for its own form on this indicator; opened, the row says nothing', () => {
+    const setAlert = vi.fn(() => true)
+    render(<YourIndicatorActions def={STORED} doors={doors({ setAlert })} />)
+    const press = screen.getByTestId('your-indicator-alert')
+    expect(press.textContent).toBe(SET_ALERT_LABEL)
+    fireEvent.click(press)
+    expect(setAlert).toHaveBeenCalledWith('u_0123456789ab')
+    expect(screen.queryByTestId('your-indicator-board-said')).toBeNull()
+  })
+
+  it('⭐ not on this chart: nothing opens and the row says what to do first', () => {
+    const setAlert = vi.fn(() => false)
+    render(<YourIndicatorActions def={STORED} doors={doors({ setAlert })} />)
+    fireEvent.click(screen.getByTestId('your-indicator-alert'))
+    const said = screen.getByTestId('your-indicator-board-said')
+    expect(said.textContent).toBe(ALERT_NEEDS_CHART)
+    expect(said.getAttribute('role')).toBe('status')
+    expect(ALERT_NEEDS_CHART).toMatch(/^Add it to this chart first/)
+  })
+
+  it('neither press also presses the row behind it', () => {
+    vi.spyOn(window, 'open').mockImplementation(() => null)
+    const row = vi.fn()
+    render(<div onClick={row}><YourIndicatorActions def={STORED} doors={doors({ setAlert: () => true })} /></div>)
+    fireEvent.click(screen.getByTestId('your-indicator-column'))
+    fireEvent.click(screen.getByTestId('your-indicator-alert'))
+    expect(row).not.toHaveBeenCalled()
+  })
+
+  it('⛔ CONTROL: a draft has neither; one with no output a column can show has no column door; no host door, no alert door', () => {
+    const { unmount } = render(<YourIndicatorActions def={{ ...STORED, id: 'draft' }} doors={doors({ setAlert: () => true })} />)
+    expect(screen.queryByTestId('your-indicator-column')).toBeNull()
+    expect(screen.queryByTestId('your-indicator-alert')).toBeNull()
+    unmount()
+    const none = render(<YourIndicatorActions def={{ ...STORED, plots: [{ key: 'guide', style: 'hlines' }] }} doors={doors({ setAlert: () => true })} />)
+    expect(screen.queryByTestId('your-indicator-column')).toBeNull()
+    expect(screen.getByTestId('your-indicator-alert')).toBeTruthy()
+    none.unmount()
+    render(<YourIndicatorActions def={STORED} doors={doors()} />)
+    expect(screen.queryByTestId('your-indicator-alert')).toBeNull()
+    expect(screen.getByTestId('your-indicator-column')).toBeTruthy()
+  })
+
+  it('the doors read in three runs: change it, use it, keep it', () => {
+    tablesIo.list = [{ def_id: 'u_0123456789ab' }]
+    render(
+      <WorkspaceContext.Provider value={{ showIndicatorOnBoard: () => PIN_ADDED }}>
+        <YourIndicatorActions def={STORED} doors={doors({ setAlert: () => true })} />
+      </WorkspaceContext.Provider>)
+    expect(order()).toEqual(['your-indicator-modify', 'your-indicator-edit', 'your-indicator-copy',
+      'your-indicator-run', 'your-indicator-column', 'your-indicator-alert', 'your-indicator-board', 'your-indicator-board-table',
+      'your-indicator-share'])
+  })
+})
+
+describe('which alert form a saved indicator opens', () => {
+  const INST = [{ instanceId: 'i1', defId: 'u_0123456789ab' }, { instanceId: 'i2', defId: 'u_aaaaaaaaaaaa' }, { instanceId: 'i3', defId: 'u_0123456789ab' }]
+  it('its newest instance on this chart; the receipt asks the same question', () => {
+    expect(alertTargetOf('u_0123456789ab', INST, 'NVDA')).toEqual({ instanceId: 'i3' })
+    expect(receiptAlertTarget({ insight: { defId: 'u_0123456789ab' } }, INST, 'NVDA')).toEqual({ instanceId: 'i3' })
+  })
+  it('⛔ null when it is not on this chart, the chart has no symbol, or there is no id', () => {
+    expect(alertTargetOf('u_ffffffffffff', INST, 'NVDA')).toBeNull()
+    expect(alertTargetOf('u_0123456789ab', INST, null)).toBeNull()
+    expect(alertTargetOf('u_0123456789ab', null, 'NVDA')).toBeNull()
+    expect(alertTargetOf(null, INST, 'NVDA')).toBeNull()
+    expect(receiptAlertTarget({ insight: {} }, INST, 'NVDA')).toBeNull()
+  })
+  it('the chart\'s door opens the form on that target and answers false with none; the window closes only when it opened (source rails; comments stripped)', () => {
+    const t = code(TOOLBAR_SRC)
+    expect(t).toMatch(/openAlertsOnDefinition: \(defId\) => \{\s+const target = alertTargetOf\(defId, chartInstances, currentSym\)\s+if \(!target\) return false\s+setAlertInitial\(target\)\s+setAlertPopoverOpen\(true\)\s+return true\s+\}/)
+    const deps = t.slice(t.indexOf('openAlertsOnDefinition'))
+    expect(deps.slice(0, deps.indexOf('])') + 2)).toMatch(/chartInstances\]\)$/)
+    // ⛔ AND THE CHART HANDS THAT DOOR ON. The settings window reaches the toolbar through the chart's own short list
+    // of doors; a door the toolbar has and that list lacks answers `undefined` to every press. (Found in a real
+    // browser: the first build had the toolbar's half and the pane's half, both tested, and this one missing.)
+    expect(code(STOCKCHART_SRC)).toMatch(/openAlertsOnDefinition: \(defId\) => \{\s+try \{ return toolbarRef\.current\?\.openAlertsOnDefinition\?\.\(defId\) \?\? false \} catch \{ return false \}\s+\}/)
+    const p = code(PANE_SRC)
+    expect(p).toMatch(/setAlert: \(defId\) => \{\s+let opened = false\s+try \{ opened = !!paneToolbarApi\.current\?\.openAlertsOnDefinition\?\.\(defId\) \} catch \{ opened = false \}\s+if \(opened\) setSettingsOpen\(false\)\s+return opened\s+\}/)
+  })
+})
+

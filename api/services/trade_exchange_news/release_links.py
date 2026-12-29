@@ -31,9 +31,10 @@ rows after 7 days), so the verified URL is kept here. The headline archive
 ``trade_exchange_news.db``, so the nightly snapshot already covers it.
 
 ⏱ TIMESTAMP CONTRACT (company news owns ``published_at``). FMP sends Eastern
-wall-clock times without a zone and company news currently stores them as if
-they were UTC (4-5 h early). Until that is fixed upstream, a candidate's time
-is read BOTH ways -- as stored, and as an America/New_York wall clock (DST
+wall-clock times without a zone. Company news stored them as if they were UTC
+(4-5 h early) until 2026-12-28; new rows are right and ``news.clock_repair``
+moves the older ones. A row it has not reached yet can still be the old kind, so a
+candidate's time is read BOTH ways -- as stored, and as an America/New_York wall clock (DST
 aware) -- and must ALSO be bracketed by our own ``ingested_at`` (true UTC), so
 neither the current reading nor a corrected one can pass a stale record.
 """
