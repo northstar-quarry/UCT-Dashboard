@@ -84,9 +84,31 @@ def test_an_intraday_read_is_refused_at_admission_by_the_evaluators_own_refusal(
     with pytest.raises(aus.AdmissionRefused) as exc:
         aus._admit_script_definition({"def_id": DEF_ID}, DEF_ID, _doc(timeframes=[code]), [], {}, tf="5")
     assert exc.value.gate == "withheld" and "interpret:timeframe" in str(exc.value)
-    assert f"'{code}' minutes is a read of a higher intraday timeframe" in str(exc.value)
+    # (2026-12-29) in the member's words: the alert form prints this sentence whole, before a level is typed. It names
+    # the timeframe and the call the member wrote, and none of the engine's own record ("|60|open", "this engine
+    # cannot serve from the bars it was given").
+    said = str(exc.value)
+    assert said == (f"'{DEF_ID}' reads the {code}-minute timeframe (`bar.tf('{code}', ...)`), and an alert cannot build "
+                    f"{code}-minute bars: the chart draws that read, alerts and scans do not (interpret:timeframe). "
+                    "An alert on it would arm and never fire. It still draws on a chart that can supply it. "
+                    "[gate:withheld]")
+    assert "|" not in said and "this engine cannot serve" not in said
+    # what an armed alert's "Withheld" line keeps of it: the clause before the first colon, a whole statement
+    assert aus.withheld_alert_detail(said).startswith(
+        f"Withheld: '{DEF_ID}' reads the {code}-minute timeframe (`bar.tf('{code}', ...)`), and an alert cannot build ")
     # CONTROL: the weekly read beside it is admitted (the refusal is the intraday code's, not every timeframe's)
     assert set(aus._script_read_fns(DEF_ID, _doc(timeframes=["W"]))) == {f"|W|{f}" for f in CROSS["scriptReadFields"]}
+
+
+def test_an_intraday_read_beside_another_symbol_is_refused_in_the_same_words():
+    """(2026-12-29) `symbols: ['SPY'], timeframes: ['60']`: refused on the timeframe, in the sentence a program that
+    reads only its own symbol gets (no read key, no symbol the member has to decode)."""
+    with pytest.raises(aus.AdmissionRefused) as exc:
+        aus._script_read_fns(DEF_ID, _doc(symbols=["SPY"], timeframes=["60"]))
+    said = str(exc.value)
+    assert exc.value.gate == "withheld" and "(interpret:timeframe)" in said
+    assert said.startswith(f"'{DEF_ID}' reads the 60-minute timeframe (`bar.tf('60', ...)`), and an alert cannot build 60-minute bars: ")
+    assert "|" not in said
 
 
 # ─── UCT data: the formula lane's column, number for number ────────────────────────────────────────────────────────

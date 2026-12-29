@@ -23,6 +23,8 @@ const H = vi.hoisted(() => ({
   created: [],
   valueCalls: [],
   currentValue: null,
+  // (2026-12-29) what the server says when it REFUSES the prefill ask (a 400): `(args) => sentence | null`
+  refuses: null,
   // What `createIndicatorAlert` answers. It is `{ok, id} | {ok, error}` now, not
   // `null | {id}` — see the hook's own docstring. A test that wants the refusal
   // path sets this; everything else runs on the accepted answer.
@@ -38,7 +40,12 @@ vi.mock('../../hooks/useIndicatorAlerts', () => ({
   // ⭐ SPEC §8's threshold prefill. `H.currentValue` defaults to null, which is
   // "no answer for this symbol yet" — the state every existing case here ran
   // in, so none of them changes meaning. The prefill's own cases set it.
-  fetchCurrentValue: (args) => { H.valueCalls.push(args); return Promise.resolve(H.currentValue) },
+  fetchCurrentValue: (args, how) => {
+    H.valueCalls.push(args)
+    const said = H.refuses ? H.refuses(args) : null
+    if (said) { how?.onRefused?.(said); return Promise.resolve(null) }
+    return Promise.resolve(H.currentValue)
+  },
 }))
 
 import IndicatorAlertPopover from './IndicatorAlertPopover'
@@ -62,6 +69,7 @@ beforeEach(() => {
   H.alerts = []
   H.created.length = 0
   H.valueCalls.length = 0
+  H.refuses = null
   H.currentValue = null
   H.createResult = { ok: true, id: 1 }
 })
@@ -1023,5 +1031,51 @@ describe('MA cross — rendered from the served entry', () => {
     mockCatalog(RSI_WITH_INPUTS)
     render(<IndicatorAlertPopover sym="AAPL" onClose={() => {}} />)
     expect((await screen.findByLabelText('period input')).tagName).toBe('INPUT')
+  })
+})
+
+// ─── (2026-12-29) THE SERVER REFUSED THE PREFILL ASK: THE FORM SAYS SO BEFORE A LEVEL IS TYPED ───────────────────────
+describe('an indicator the server will not watch says so up front', () => {
+  const SAID = "'u_0123456789ab' reads |60|open (interpret:timeframe): this lane does not resample intraday bars. An alert on it would arm and never fire. [gate:withheld]"
+  const open = () => {
+    H.catalog = { catalog: VWAP_NO_DEFAULT, isLoading: false, error: null }
+    return render(<IndicatorAlertPopover sym="AAPL" onClose={() => {}} />)
+  }
+
+  it('⭐ the server\'s sentence, whole with its gate, as an alert; and the button stays off with a level typed', async () => {
+    H.refuses = () => SAID
+    open()
+    const said = await screen.findByTestId('alert-ask-refused')
+    expect(said.textContent).toBe(SAID)
+    expect(said.getAttribute('role')).toBe('alert')
+    const box = screen.getByLabelText('Threshold')
+    expect(box.value).toBe('')
+    fireEvent.change(box, { target: { value: '100' } })
+    expect(screen.getByRole('button', { name: 'Add Alert' }).disabled).toBe(true)
+  })
+
+  it('⛔ it is the answer to ONE ask: on a timeframe the server answers, the sentence goes and the level arrives', async () => {
+    H.currentValue = 187.5
+    H.refuses = (args) => (args.tf === 'D' ? SAID : null)
+    open()
+    const tf = screen.getByLabelText('Timeframe')
+    fireEvent.change(tf, { target: { value: 'D' } })
+    await screen.findByTestId('alert-ask-refused')
+    fireEvent.change(tf, { target: { value: '15' } })
+    await waitFor(() => expect(screen.queryByTestId('alert-ask-refused')).toBeNull())
+    await waitFor(() => expect(screen.getByLabelText('Threshold').value).toBe('187.5'))
+    expect(screen.getByRole('button', { name: 'Add Alert' }).disabled).toBe(false)
+    // and back: the refusal is asked for again, not remembered wrongly or lost
+    fireEvent.change(tf, { target: { value: 'D' } })
+    expect((await screen.findByTestId('alert-ask-refused')).textContent).toBe(SAID)
+    expect(screen.getByRole('button', { name: 'Add Alert' }).disabled).toBe(true)
+  })
+
+  it('CONTROL: an ask the server answers shows no refusal, and the button is on once the level is in', async () => {
+    H.currentValue = 187.5
+    open()
+    await waitFor(() => expect(screen.getByLabelText('Threshold').value).toBe('187.5'))
+    expect(screen.queryByTestId('alert-ask-refused')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Add Alert' }).disabled).toBe(false)
   })
 })
