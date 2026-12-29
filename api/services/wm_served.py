@@ -39,6 +39,8 @@ candle past the daily's cannot be its candle, and a series that ended before a c
 first and corrected after. Best effort too: whatever goes wrong with it is counted (`apart` in the log line, with the seconds
 it took) and costs the two packs above nothing.
 
+READ ONLY: no store write, no provider call but the one split list the seed build reads too. Leader only, outside 04:00 to
+20:45 ET, busy a third of the time at most. Off: FFSEED_WM=0.
 """
 from __future__ import annotations
 
