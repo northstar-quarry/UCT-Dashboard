@@ -131,7 +131,7 @@ describe("a widget's own colours and layout", () => {
 // A heading that stays put while rows pass under it, a fade at a card's foot and the small marks on a chart are drawn on
 // `--jb-ground`: it has to be what is really behind them, for every kind of card.
 describe("--jb-ground is the card's real ground", () => {
-  const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/board/Board.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const css = readFileSync(join(globalThis.process.cwd(), 'src/pages/journal-2-0/board/Board.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
   const rule = (sel) => css.split('}').find((r) => r.split('{')[0].trim() === sel)?.split('{')[1] || ''
   it('a plain card: its own colour; one without a fill: the page', () => {
     expect(rule('.w')).toMatch(/--jb-ground: var\(--set-card\);/)

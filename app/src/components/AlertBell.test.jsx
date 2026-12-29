@@ -372,7 +372,7 @@ describe('AlertBell -- Seam 5 keyboard accessibility (owner authorization, 2026-
 // How serious a notification is, is not a matter of up and down: with "red up, green down" a critical one was marked green
 // (2026-12-28). The list is the quiet one of the app's other menus.
 describe('the list', () => {
-  const css = readFileSync(join(process.cwd(), 'src/components/AlertBell.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const css = readFileSync(join(globalThis.process.cwd(), 'src/components/AlertBell.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 
   it('takes no colour from the member\'s up and down pair', () => {
     expect(css).toMatch(/\.sevCritical \.itemIcon \{ color: var\(--set-bad\); \}/)   // control: the sheet was read
