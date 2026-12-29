@@ -196,6 +196,7 @@ export const PLAIN_COLUMN_LABELS = {
   seas_month_avg: 'Average return this month, past years',
   seas_month_up_pct: 'Share of past years up this month',
   seas_month_years: 'Years counted for this month',
+  report_reaction_pct: 'Reaction to its last report',
   post_earn_drift_5d: 'Move in the 5 sessions after the last report',
   factor_mkt: 'Market factor loading',
   factor_size: 'Size factor loading (small caps positive)',
@@ -278,6 +279,7 @@ const MOVES = {
   chg_pct_1d: [n => `Up ${n}%+ today`, n => `Down ${n}%+ today`],
   group_chg_1d: [n => `Its group is up ${n}%+ today`, n => `Its group is down ${n}%+ today`],
   vs_group_1d: [n => `${n}%+ ahead of its group today`, n => `${n}%+ behind its group today`],
+  report_reaction_pct: [n => `Closed up ${n}%+ on its last report`, n => `Closed down ${n}%+ on its last report`],
 }
 export function wholeWords(key, spec) {
   const { op, min, max, values } = spec || {}
@@ -312,6 +314,7 @@ export function wholeWords(key, spec) {
   if (key === 'dist_52w_low_pct') return min > 0 ? `${min}%+ above the 52-week low` : null
   if (key === 'dollar_vol_30d') return min > 0 ? `Trades $${compact(min) ?? min}+ a day` : null
   if (key === 'gap_pct') return min > 0 ? `Gapped up ${min}%+` : null
+  if (key === 'last_report_move_pct') return min > 0 ? `Moved ${min}%+ on its last report` : null   // a size: up or down
   if (GROWTH[key]) return min > 0 ? `${GROWTH[key][0]} up ${min}%+ ${GROWTH[key][1]}` : null
   if (RISING[key]) return min > 1 ? `${RISING[key]} growth rising ${min}+ reports in a row` : null
   if (key === 'on_lists') return min === 1 ? 'On a ready-made list' : min > 1 ? `On ${min} or more ready-made lists` : null

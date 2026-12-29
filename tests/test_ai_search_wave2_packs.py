@@ -164,6 +164,10 @@ def test_ctx_earnings_deep_warm_only_quarters(monkeypatch):
     assert "prior pre-report implied moves: ±7.8% (2026-08-26)" in out
     assert "Q2 EPS 5.9 vs 3.31e (+78%)" in out
     assert not warmed, "warm cache → no background warm thread"
+    # the signed reaction is held once the session after the report has closed: then the answer says which way
+    monkeypatch.setattr(sdb, "get_row", lambda s: {"last_report_move_pct": 22.6, "report_reaction_pct": -18.04})
+    out = ai._ctx_earnings_deep("CRM")
+    assert "the stock closed -18.0% on the session that first traded its last report" in out and "22.6" not in out, out
     # cold quarters cache → background warm kicked, no blocking read
     monkeypatch.setattr(c.cache, "get", lambda k: None)
     out2 = ai._ctx_earnings_deep("CRM")

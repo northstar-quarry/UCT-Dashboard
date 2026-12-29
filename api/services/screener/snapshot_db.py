@@ -186,6 +186,7 @@ COLUMNS = [
     # live-tier bases (`technicals.scan_primitives`): not filters, the levels `live_tier` restates the
     # 5-day/1-month/1-year change and MINV3.1 from during the next session. NULL until the next build.
     "live_base_close_1w", "live_base_close_1m", "live_base_close_1y", "live_base_min_volume_3d",
+    "live_base_prev_open", "live_base_prev_high", "live_base_prev_low",
     # ⭐ UCT RELATIVE STRENGTH, bar-derived (Phase 2a, unit 2a-05). ONE writer,
     # `rs_columns.collect_one` (the builder's `_step("bars_rs")`), from the same
     # `relative_strength` functions the chart's rsLine draws, so a scan and a
@@ -353,12 +354,14 @@ COLUMNS = [
     # earnings read's own pass hands over): days to IPO LOCKUP's estimated expiry from the row's listing date
     # (INTEGER, signed: negative = days since it, within IPO LOCKUP's recent window); SEAS's average return (REAL,
     # percent) and share of up years (INTEGER, percent) for the build session's calendar month, and how many years
-    # (INTEGER); ERX's 5-session drift after the last report's reacting session (REAL, percent); FCTX's market, size,
+    # (INTEGER); ERX's reaction to the last report (REAL, percent, signed; 2026-12-29) and its 5-session drift after the
+    # reacting session (REAL, percent); FCTX's market, size,
     # growth vs value and momentum loadings (REAL, only when FCTX shows them clearing its bar) and R-squared (REAL,
     # 0 to 1); STAT's up / down capture against SPY over a year (REAL, x 100). NULL when it cannot be worked out, a
     # drift's sessions have not traded, a loading does not clear the bar, or the series contradicts itself inside the
     # column's read, never a guessed 0. Additive: ALTER-added on init, NULL until the next build.
-    "days_to_lockup", "seas_month_avg", "seas_month_up_pct", "seas_month_years", "post_earn_drift_5d",
+    "days_to_lockup", "seas_month_avg", "seas_month_up_pct", "seas_month_years", "report_reaction_pct",
+    "post_earn_drift_5d",
     "factor_mkt", "factor_size", "factor_growth", "factor_mom", "factor_r2",
     "up_capture_1y", "down_capture_1y",
     # meta
