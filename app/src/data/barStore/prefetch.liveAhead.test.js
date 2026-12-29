@@ -11,12 +11,17 @@
 //   L8  the name let go after its chart opened: the chart's stream lives on
 //   L9  a copy that left the store meanwhile: a candle alone never becomes a chart; the chart that opens starts like any other
 //   L10 the push feed off, or its switch (liveSoonSwitch): nothing; L11 the store's end takes its subscriptions along
+// ...and a ticker typed through others (AA and AAP on the way to AAPL; the text's likeliest name has the lane 'guess'):
+//   L12 (red first) the likeliest name stays on the stream from the letter that told it; the ones passed through never go on it
+//   L13 the text rests on one of them: it goes on the stream too, EARLY_PASSING_MS after it was typed
+//   L14 (red first) the likeliest name's tails are asked, and leave the ticker the text IS its slots
+//   L15 a newer likeliest name lets the older one's request and stream go, and the text's own ticker stays
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { installFakeBarsServer, intradayRows, OPEN } from './testing/fakeBarsServer'
 import { createBarStore } from './index'
-import { createPrefetch, EARLY_LIVE_MS, EARLY_LIVE_MAX_KEYS } from './prefetch'
+import { createPrefetch, EARLY_LIVE_MS, EARLY_LIVE_MAX_KEYS, EARLY_PASSING_MS, TAIL_AHEAD_MAX } from './prefetch'
 import { idbPutMonotonic } from '../../utils/barsIDB'
 import { LIVE_SOON_KEY, __resetLiveSoonForTests } from './liveSoonSwitch'
 
@@ -53,6 +58,7 @@ function boot(o = {}) {
   return { server, stream, candle, prices, store, pf, on, nm, asked, run, frame }
 }
 const typed = { showExtended: false, lane: 'typed' }
+const guess = { showExtended: false, lane: 'guess' }
 const CUR = Math.floor(NOW / 300_000) * 300                    // the running 5m bucket (10:00)
 
 describe('the chart about to open is on the live stream', () => {
@@ -202,5 +208,69 @@ describe('the chart opens', () => {
     w.pf.liveAhead(A, '5', typed)
     w.store.dispose()
     expect(w.on()).toEqual([])
+  })
+})
+
+describe('a ticker typed through others', () => {
+  /** a copy of `sym` on the device that ends twenty minutes ago: its tail is asked */
+  const behind = (sym, tf) => idbPutMonotonic(sym, tf, intradayRows(Number(tf), Math.floor(NOW / 1000) - 1200))
+
+  it('L12 (red first) the likeliest name stays on the stream; the tickers passed through never go on it', async () => {
+    const w = boot(), [AA, AAP, AAPL] = [w.nm(), w.nm(), w.nm()]
+    const ever = new Map()                                     // pair -> how many subscriptions it ever had
+    const plain = w.stream.subscribe
+    w.stream.subscribe = (sym, tf, cbs) => { ever.set(`${sym}:${tf}`, (ever.get(`${sym}:${tf}`) || 0) + 1); return plain(sym, tf, cbs) }
+    for (const s of [AA, AAP]) {
+      for (const tf of ['5', '60']) w.pf.tailAhead(AAPL, tf, guess)      // the text's likeliest name, with the key...
+      for (const tf of ['5', '60']) w.pf.tailAhead(s, tf, typed)         // ...and the ticker it spells
+      await w.run(EARLY_PASSING_MS - 40)
+      for (const tf of ['5', '60']) w.pf.tailAhead(s, tf, typed)         // (told again by the 40 ms lane)
+      expect(w.on()).toEqual([`${AAPL}:5`, `${AAPL}:60`])
+    }
+    for (const tf of ['5', '60']) { w.pf.tailAhead(AAPL, tf, guess); w.pf.tailAhead(AAPL, tf, typed) }   // the text IS it now
+    await w.run(400)
+    expect(w.on()).toEqual([`${AAPL}:5`, `${AAPL}:60`])
+    expect([...ever]).toEqual([[`${AAPL}:5`, 1], [`${AAPL}:60`, 1]])
+  })
+
+  it('L13 the text rests on one of them: it goes on the stream too, on every chart that was told', async () => {
+    const w = boot(), [MS, MSFT, NV] = [w.nm(), w.nm(), w.nm()]
+    for (const tf of ['5', '60']) w.pf.tailAhead(MSFT, tf, guess)
+    for (const tf of ['5', '60']) w.pf.tailAhead(MS, tf, typed)
+    await w.run(EARLY_PASSING_MS - 20)
+    expect(w.on()).toEqual([`${MSFT}:5`, `${MSFT}:60`].sort())
+    await w.run(40)
+    expect(w.on()).toEqual([`${MS}:5`, `${MS}:60`, `${MSFT}:5`, `${MSFT}:60`].sort())
+    w.pf.tailAhead(NV, '5', guess); w.pf.tailAhead(NV, '5', typed)
+    expect(w.on(), 'a new name typed').toEqual([`${NV}:5`])
+  })
+
+  it('L14 (red first) the likeliest name\'s tails are asked, and leave the ticker the text is its slots', async () => {
+    const w = boot(), [MS, MSFT, OTHER] = [w.nm(), w.nm(), w.nm()]
+    const tfs = ['1', '5', '15', '30']
+    expect(tfs.length).toBe(TAIL_AHEAD_MAX)
+    for (const s of [MS, MSFT, OTHER]) for (const tf of tfs) await behind(s, tf)
+    for (const tf of tfs) w.pf.tailAhead(MSFT, tf, guess)
+    await w.run(30)
+    expect(w.asked().sort()).toEqual(tfs.map((tf) => `${MSFT}:${tf}`).sort())
+    for (const tf of tfs) w.pf.tailAhead(MS, tf, typed)
+    await w.run(30)
+    expect(w.asked().filter((k) => k.startsWith(`${MS}:`)).sort(), 'refused for the guess\'s sake').toEqual(tfs.map((tf) => `${MS}:${tf}`).sort())
+    w.pf.tailAhead(OTHER, '5', { showExtended: false, lane: 'hover' })
+    await w.run(30)
+    expect(w.asked().filter((k) => k.startsWith(`${OTHER}:`)), 'CONTROL: beside a full set of the text\'s own, no more').toEqual([])
+  })
+
+  it('L15 a newer likeliest name lets the older one\'s request go, and the text\'s own ticker keeps its own', async () => {
+    const w = boot(), [AMZN, AMD, AM] = [w.nm(), w.nm(), w.nm()]
+    for (const s of [AMZN, AMD, AM]) await behind(s, '5')
+    const got = []
+    w.pf.tailAhead(AMZN, '5', guess).then((ok) => got.push(['AMZN', ok]))
+    w.pf.tailAhead(AM, '5', typed).then((ok) => got.push(['AM', ok]))
+    await w.run(30)
+    w.pf.tailAhead(AMD, '5', guess).then((ok) => got.push(['AMD', ok]))
+    await w.run(30); await w.server.drain(); await w.run(30)
+    expect(got.sort()).toEqual([['AM', true], ['AMD', true], ['AMZN', false]])
+    expect(w.on().filter((k) => k.startsWith(AMZN))).toEqual([])
   })
 })

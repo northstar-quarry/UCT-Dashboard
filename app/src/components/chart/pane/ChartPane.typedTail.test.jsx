@@ -6,9 +6,9 @@
 //   T2 CONTROL a told name that is no exact text (a completion, a candidate's top): nothing asked
 //   T3 the exact lane (onTypedExact, device store on): asked too, beside the host's device reads
 //   T4 a host that throws never breaks the pane's own warm
-// (2026-12-29) ...and the charts of the ticker being typed go on the live stream before Enter (prefetch.liveAhead):
-//   T5 (red first) a decided name: with its tails, the pane's and the host's
-//   T6 (red first) a name not decided: on the stream only, as a guess: the one the text is most likely on its way to
+// (2026-12-29) ...and the ticker the text is most likely on its way to asks its tails (and goes on the live stream) before Enter:
+//   T5 (red first) a decided name, a letter before the text is the ticker: the pane's and the host's, as the guess
+//   T6 (red first) a name not decided: the one the text is most likely on its way to, before the one it already spells
 //   T7 CONTROL one letter, the chart's own ticker, a text with no completions and a closed search: nothing
 import { cleanup, render } from '@testing-library/react'
 import { vi, test, expect, beforeEach, afterEach } from 'vitest'
@@ -20,12 +20,10 @@ vi.mock('../SymbolSearch', async () => {
 })
 const storeWarm = vi.fn()
 const tailAhead = vi.fn(() => Promise.resolve(false))
-const liveAhead = vi.fn()
 vi.mock('../../../data/barStore/prefetch', async (orig) => ({
   ...(await orig()),
   warmTypedSymbol: (...a) => storeWarm(...a),
   tailAhead: (...a) => tailAhead(...a),
-  liveAhead: (...a) => liveAhead(...a),
   lakeJoined: () => Promise.resolve(false),
   heldRows: () => 0,
   deviceWarm: () => Promise.resolve(true),
@@ -51,7 +49,7 @@ vi.mock('../../../utils/extSession', () => ({ getExtSessionCached: () => ({ sess
 import ChartPane from './ChartPane'
 
 const chartSearch = () => [...search.props].reverse().find((p) => typeof p.onTypedIntent === 'function')
-beforeEach(() => { search.props.length = 0; storeWarm.mockReset(); tailAhead.mockClear(); liveAhead.mockClear() })
+beforeEach(() => { search.props.length = 0; storeWarm.mockReset(); tailAhead.mockClear() })
 afterEach(() => { cleanup() })
 const pane = (props = {}) => render(<ChartPane sym="NVDA" tf="5" onTfChange={() => {}} onSymbolChange={vi.fn()} onTypedIntent={vi.fn()} {...props} />)
 
@@ -92,24 +90,22 @@ test('T4 a host that throws never breaks the pane\'s own warm', () => {
 })
 
 const typing = () => [...search.props].reverse().find((p) => typeof p.onTypedLocal === 'function')
-test('T5 (red first) a decided name goes with its tails, the pane\'s own and the linked charts\'', () => {
+const guess = { showExtended: expect.any(Boolean), lane: 'guess' }
+test('T5 (red first) a decided name asks its tails with the key that decides it, the pane\'s own and the linked charts\'', () => {
   const host = vi.fn()
   pane({ onTypedTail: host })
-  typing().onTypedLocal(['AMD', 'AMDL'], { decided: true })
-  expect(tailAhead.mock.calls).toEqual([['AMD', '5', { showExtended: expect.any(Boolean), lane: 'typed' }]])
-  expect(host.mock.calls).toEqual([['AMD', false]])
-  expect(liveAhead, 'tailAhead puts it on the stream itself').not.toHaveBeenCalled()
+  typing().onTypedLocal(['AMZN', 'AMZU'], { decided: true })          // "AMZ"
+  expect(tailAhead.mock.calls).toEqual([['AMZN', '5', guess]])
+  expect(host.mock.calls).toEqual([['AMZN', true]])
 })
 
-test('T6 (red first) a name not decided goes on the live stream only: the one the text is most likely on its way to', () => {
+test('T6 (red first) a name not decided asks them too: the one the text is most likely on its way to', () => {
   const host = vi.fn()
   pane({ onTypedTail: host })
   typing().onTypedLocal(['AMZN', 'AMAT', 'AMD'])                      // "AM": its best completion
   typing().onTypedLocal(['AAP', 'AAPL'], { ahead: 'AAPL' })           // "AAP" is a ticker, and most likely on its way to AAPL
-  expect(liveAhead.mock.calls.map((c) => c.slice(0, 2))).toEqual([['AMZN', '5'], ['AAPL', '5']])
-  expect(liveAhead.mock.calls[0][2]).toEqual({ showExtended: expect.any(Boolean), lane: 'typed' })
+  expect(tailAhead.mock.calls).toEqual([['AMZN', '5', guess], ['AAPL', '5', guess]])
   expect(host.mock.calls).toEqual([['AMZN', true], ['AAPL', true]])
-  expect(tailAhead, 'no request for a guess').not.toHaveBeenCalled()
 })
 
 test('T7 CONTROL one letter, the chart\'s own ticker, an emptied text and a closed search: nothing', () => {
@@ -119,5 +115,5 @@ test('T7 CONTROL one letter, the chart\'s own ticker, an emptied text and a clos
   typing().onTypedLocal(['NVDA'])
   typing().onTypedLocal([])
   typing().onTypedLocal(null, { selected: true })
-  expect([liveAhead, tailAhead, host].map((f) => f.mock.calls)).toEqual([[], [], []])
+  expect([tailAhead, host].map((f) => f.mock.calls)).toEqual([[], []])
 })
