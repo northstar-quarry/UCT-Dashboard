@@ -50,6 +50,15 @@ describe('NewsDeskPanel', () => {
     expect(await screen.findByTestId('news-desk')).toBeInTheDocument()
   })
 
+  it('says when in New York time, never a computer stamp', async () => {
+    renderTab()
+    const row = await screen.findByTestId('news-desk-row')
+    expect(row.textContent).toContain('Sep 30, 2026, 8:00 AM ET')
+    expect(row.textContent).not.toContain('T12:00:00')
+    fireEvent.click(screen.getByTestId('news-edited'))
+    expect((await screen.findByTestId('news-versions')).textContent).toContain('replaced Sep 30, 2026, 9:00 AM ET')
+  })
+
   it('D-7: the label always carries its reason', async () => {
     renderTab()
     const imp = await screen.findByTestId('news-importance')
