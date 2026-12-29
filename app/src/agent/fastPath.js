@@ -18,7 +18,7 @@
 //   { kind: 'undo' } | { kind: 'confirm' } | { kind: 'dismiss' } | { kind: 'subset', count }
 
 import { allCapabilityNames, getCapability, onSurface } from './capabilities'
-import { lexiconFor, correctTypos, setBaseSources } from './nl/lexicon'
+import { lexiconFor, correctTypos, inflectionReadings, setBaseSources } from './nl/lexicon'
 import { chartQualifier, ordinalChart, ORD_RE, timeframeSetOf } from './deixis'
 import { spatialTargetSpan } from './spatialCheck'
 import { sideBySideWords, SIDE_REPLACE } from './sideBySideWords'
@@ -208,7 +208,9 @@ export function matchPosition(snaps, position) {
 // ⭐ PHASE 2: "put the 9 and 20 ema on …" — "put" carries to a bare follow-on clause as "add" does
 const VERB_LEAD = /^(add|remove|show|hide|put)\b/
 
-// ── NL N3: obvious typos in an instant command ("weeky", "hide volumn", "swtich to daily") ──
+// ── NL N3 (REVISED backlog #3, 2026-12-06): an instant command may still be read through a correction ONLY when the
+// correction is an inflection of the typed word ("EMAs" → ema). Real typos ("weeky", "hide volumn") and real words the
+// corrector rewrites ("lime" → line) go to the model. The rest of this note describes the guards that still apply ──
 // The exact parse always runs first and is never changed. Only when it finds nothing is the sentence
 // corrected word by word against the lexicon GENERATED from the registry, the catalog and the member's
 // names (nl/lexicon.js), and parsed again. The corrected parse is used only when it is SAFE: plain
@@ -236,7 +238,9 @@ export function fastParse(text, opts = {}) {
 function fastParseAny(text, opts = {}) {
   const exact = fastParseExact(text, opts)
   if (exact) return exact
-  const variants = correctTypos(text, lexiconFor(opts.host || null))
+  // ⛔ backlog #3 option (c/i): only a reading whose every change is an INFLECTION of the typed word acts instantly
+  // ("EMAs" → ema); any other correction ("make it lime" → line) goes to the model with full context
+  const variants = inflectionReadings(correctTypos(text, lexiconFor(opts.host || null)))
   if (!variants) return null
   // Every equally close reading is parsed; it is used only when exactly ONE distinct action results
   // ("swithc to 5 minuts": minute | minutes → the same 5-minute switch). Two different actions → model.

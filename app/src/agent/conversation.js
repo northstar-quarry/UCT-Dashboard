@@ -31,7 +31,7 @@ import { colorValueOf } from './capabilities/indicatorControls'
 import { selectedChart, ordinalChart } from './deixis'
 import { beforeRowsOf } from './stateRail'
 import { subjectChart } from './references'
-import { correctTypos, lexiconFor } from './nl/lexicon'
+import { correctTypos, inflectionReadings, lexiconFor } from './nl/lexicon'
 
 // ── words ───────────────────────────────────────────────────────────────────────────────────────────────
 // Conversational wrapping that carries no meaning of its own ("actually, …", "can you …", "… instead").
@@ -968,7 +968,8 @@ function readFollowUp(text, { host, memory, epoch = null, working = null } = {})
   const exact = readOnce(t0, ctx)
   if (exact) return exact
   let variants = null
-  try { variants = correctTypos(raw, lexiconFor(host)) } catch { variants = null }
+  // ⛔ backlog #3 option (c/i): only an INFLECTION reading acts here (lexicon.inflectionReadings); any other correction → the model
+  try { variants = inflectionReadings(correctTypos(raw, lexiconFor(host))) } catch { variants = null }
   if (!variants) return null
   const seen = new Map()
   for (const v of variants) {

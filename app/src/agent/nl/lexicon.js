@@ -138,6 +138,24 @@ export function plainSymbolWord(tok, host, raw = tok) {
 export const MAX_VARIANTS = 16
 
 /**
+ * ⛔ INFLECTION ONLY (backlog #3 option c/i, 2026-12-06): the readings of correctTypos that may ACT without the model —
+ * those whose every change is an inflection of the same word (the typed word is the corrected word + "s" / "es":
+ * "EMAs" → ema, "volumes" → volume). Any other correction — a real misspelling, or a real word the corrector does not
+ * know ("make it lime" → line, "slow" → show, 303 measured pairs) — is the model's to read. Shared by the instant path
+ * (fastPath) and the conversation reader (conversation.js); routing still reads every correction (to ADD groups only).
+ * → null when no reading qualifies.
+ */
+const INFLECTION_TAIL = /^e?s$/                           // the typed word = the corrected word + "s" | "es"
+export function inflectionReadings(variants) {
+  if (!Array.isArray(variants)) return null
+  const out = variants.filter(v => (v.changes || []).length && v.changes.every(c => {
+    const from = String(c.from).toLowerCase()
+    return from.startsWith(c.to) && INFLECTION_TAIL.test(from.slice(c.to.length))
+  }))
+  return out.length ? out : null
+}
+
+/**
  * Candidate corrections of `text`. → null (nothing to correct) | [{ text, changes: [{ from, to }] }]
  * — one variant per combination of the closest vocabulary words (a word with two equally close
  * readings, "weeky" → weekly | week, gives two variants). The CALLER keeps a variant only when exactly

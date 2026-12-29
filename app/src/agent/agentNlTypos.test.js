@@ -1,10 +1,11 @@
-// UCT Agent — NL Intent N3: typo-tolerant instant commands. The exact parse is never changed; a
-// corrected parse is used only for SAFE (local, reversible, no tickers from text) actions, and only
-// when every equally close reading leads to the same action.
+// UCT Agent — NL Intent N3, REVISED by backlog #3 option (c) (2026-12-06): the instant path reads ONLY the words as typed.
+// A misspelled command is no longer corrected into an instant action: the corrector also rewrites real words it does not
+// know ("make it lime" → line), so a guessed reading always goes to the model with full context. The corrector itself
+// (nl/lexicon.js correctTypos) still reads typos — routing uses it to ADD groups (routing.js, #4078).
 import { describe, it, expect } from 'vitest'
 import { registerBuiltins } from './builtins'
 import { fastParse } from './fastPath'
-import { correctTypos, SHORT_FIXES } from './nl/lexicon'
+import { correctTypos, SHORT_FIXES, lexiconFor } from './nl/lexicon'
 import { makeBoard } from './__fixtures__/board'
 import corpus from './__fixtures__/nlIntent/corpus.json'
 
@@ -15,21 +16,25 @@ const host = () => makeBoard([{ id: 'c1', type: 'chart', x: 0, y: 0, w: 18, h: 2
 const parse = (t) => fastParse(t, { host: host() })
 const ops = (t) => { const f = parse(t); return f?.kind === 'ops' ? f.ops.map(o => [o.action, o.args]) : f?.kind || null }
 
-describe('obvious typos in safe instant commands are corrected', () => {
+describe('a misspelled instant command goes to the model (no instant action on a guessed reading)', () => {
   it.each([
-    ['weeky', [['chart.setTimeframe', { timeframe: 'W' }]]],
-    ['swtich to daily', [['chart.setTimeframe', { timeframe: 'D' }]]],
-    ['swithc to 5 minuts', [['chart.setTimeframe', { timeframe: '5' }]]],
-    ['hide volumn', [['volume.setState', { state: 'hidden' }]]],
-    ['candels', [['chart.setType', { type: 'candles' }]]],
-    ['logarithmic scael', [['chart.setScale', { scale: 'log' }]]],
-    ['add bolinger bands', [['indicator.add', { defId: 'bb', inputs: null }]]],
-    ['what layuot am i on', [['layout.current', {}]]],
-  ])('%s', (text, want) => expect(ops(text)).toEqual(want))
-  it('undo with a typo is still Undo; the correction is reported for telemetry', () => {
-    expect(parse('undo taht').kind).toBe('undo')
-    // weekly | week are both read as Weekly by the timeframe phrase: one action, so it is used
-    expect(parse('weeky').corrected?.[0]?.from).toBe('weeky')
+    ['weeky', 'weekly'],
+    ['swtich to daily', 'switch to daily'],
+    ['swithc to 5 minuts', 'switch to 5 minutes'],
+    ['hide volumn', 'hide volume'],
+    ['candels', 'candles'],
+    ['logarithmic scael', 'logarithmic scale'],
+    ['add bolinger bands', 'add bollinger bands'],
+    ['what layuot am i on', 'what layout am i on'],
+  ])('%s: not instant; the corrector still reads it (for routing)', (text, reads) => {
+    expect(parse(text)).toBeNull()
+    const lex = lexiconFor(host())
+    expect((correctTypos(text, lex) || []).map(v => v.text.toLowerCase())).toContain(reads)
+    expect(parse(reads)).not.toBeNull()                              // the words as meant are instant
+  })
+  it('undo with a typo is not an instant Undo (the model reads it)', () => {
+    expect(parse('undo taht')).toBeNull()
+    expect(parse('undo that')?.kind).toBe('undo')
   })
   it('an exact command is never "corrected"', () => {
     expect(parse('switch to weekly').corrected).toBeUndefined()
@@ -65,14 +70,14 @@ describe('never corrected into something unsafe or wrong', () => {
     expect(correctTypos('add nvda', lex)).toBeNull()
   })
   // ⭐ PHASE 2: the handful of short words traders mistype most ("ad teh 20 ema", "mak it green") — one meaning each;
-  // still used only when the corrected sentence parses into a safe, reversible action
+  // (since option (c) the corrected sentence never runs instantly; the readings still feed routing)
   it('SHORT_FIXES: "ad teh 20 ema" → add the 20 ema; a capitalised AD (a ticker) is never touched', () => {
     const lex = { words: new Set(['add', 'the', 'make', 'green']), symbols: new Set() }
     expect(correctTypos('ad teh 20 ema', lex).map(v => v.text)).toEqual(['add the 20 ema'])
     expect(correctTypos('mak it green', lex).map(v => v.text)).toEqual(['make it green'])
     expect(correctTypos('add AD to Momentum', lex)).toBeNull()
     expect(Object.values(SHORT_FIXES).every(w => /^[a-z]+$/.test(w))).toBe(true)
-    expect(parse('ad teh 20 ema')).toMatchObject({ kind: 'ops', ops: [{ action: 'indicator.add', args: { defId: 'movingAverage' } }], corrected: expect.any(Array) })
+    expect(parse('ad teh 20 ema')).toBeNull()                       // option (c): the model reads it, not the instant path
   })
   it('across the whole 192-case corpus, a correction never changes what an exactly-parsed request does, and never fires on a request meant for the model or a question', () => {
     const misfires = []

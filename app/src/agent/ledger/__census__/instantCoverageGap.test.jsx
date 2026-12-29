@@ -1,10 +1,13 @@
 // M1 PR2a — THE INSTANT-PATH COVERAGE GAP, PINNED (NL corpus 11-29, deixis#60; evidence for the instant coverage rule).
-// "make TSLA 60m, also swtich this to 1M" on a 4-chart board with a chart clicked, routing v2: the instant reader takes it and
+// "make TSLA 60m, also switch this to 1M" on a 4-chart board with a chart clicked, routing v2: the instant reader takes it and
 // writes ONE chart — TSLA, with the other clause's value — and never writes the clicked chart the second clause points at.
 // Nothing is asked: master writes it silently. The PR2a check, as it stood, could not see it: the reading is one whole-message
 // step (T1 never judges that in a two-clause message — the WHOLE_SPAN false-hit fix) and only one chart is written (T3 needs 2).
 // This file pins master's behaviour and what the check WOULD do (shadow: counted, nothing changes): with the instant coverage
 // rule (stepTargets.js checkSteps) it declines — the reading leaves a clause that points at a chart unserved.
+// #4096 (backlog #3): the corpus phrasing was misspelled ("swtich"); a misspelling now goes to the model before any instant
+// reading, so the gap is pinned on the correctly spelled phrasing (same instant reading, same write), and the misspelled one
+// is pinned below as the model's.
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { cleanup } from '@testing-library/react'
 import { setupPanel, bareSettings } from '../../testing/panelHarness'
@@ -15,7 +18,7 @@ import { ledgerCensus, _resetLedger } from '../ledger'
 afterEach(() => { cleanup(); _setLedgerTestMode(null); _resetLedger() })
 
 const SYMS = ['SPY', 'QQQ', 'NVDA', 'TSLA']
-export const GAP_TEXT = 'make TSLA 60m, also swtich this to 1M'
+export const GAP_TEXT = 'make TSLA 60m, also switch this to 1M'
 
 export async function runGap(mode, { v2 = true, click = 'NVDA', text = GAP_TEXT } = {}) {
   _resetLedger(); _setLedgerTestMode(mode)
@@ -53,4 +56,9 @@ describe('the instant coverage gap (deixis#60, routing v2): master writes ONE ch
       expect([sh.tc.decline, sh.tc.T1, sh.tc.T3]).toEqual([1, { uncovered: 1 }, {}])
     }, 60000)
   }
+  it('the misspelled corpus phrasing ("swtich", #4096) goes to the model: no instant write, the board exactly as it was', async () => {
+    const off = await runGap('off', { text: GAP_TEXT.replace('switch', 'swtich') })
+    expect(off.model).toBe(true)
+    expect(off.board).toEqual({ SPY: 'D', QQQ: 'D', NVDA: 'D', TSLA: 'D' })
+  }, 60000)
 })
