@@ -5730,6 +5730,23 @@ function StockChartBody({
    *  28px, because the legend never saw it. */
   const wrapperRef = useRef(null)
 
+  // ⚡ (2026-12-29: 22 clicks onto a drawn chart traced at 3x CPU) THE PRICE SCALE'S WIDTH GOES ON THE DRAWING TOOLBARS
+  // THEMSELVES (ChartToolbar `rootRef`), the one reader that took it by inheritance (ChartToolbar.module.css `.toolbar`), as it
+  // does on its other readers (`applyPriceAxisW`), never on the wrapper: there a new width restyled the whole chart (336
+  // elements, 11-13 ms, forced by the pass's next read) in the frame that showed the first click onto each layer, and any
+  // click onto a ticker whose scale is wider or narrower. The same value on the same element: the same pixels. A toolbar that
+  // mounts later takes the last width in its ref, inside the commit, as it inherited it before.
+  // Rail: StockChart.lookbackPlacement.test.jsx.
+  const toolbarAxisWRef = useRef('')
+  const toolbarElsRef = useRef(null)
+  if (toolbarElsRef.current == null) toolbarElsRef.current = new Set()
+  const toolbarRootRef = useCallback((el) => {
+    if (!el) return undefined
+    toolbarElsRef.current.add(el)
+    if (toolbarAxisWRef.current) el.style.setProperty('--price-axis-w', toolbarAxisWRef.current)
+    return () => { toolbarElsRef.current.delete(el) }
+  }, [])
+
   /**
    * Publish where the PRICE pane starts, so Price-owned chrome sits on it.
    *
@@ -5782,7 +5799,8 @@ function StockChartBody({
     try { axisW = Math.round(candleSeriesRef.current?.priceScale?.()?.width?.() || 0) } catch { axisW = 0 }
     if (axisW > 0) {
       const wantW = `${axisW}px`
-      if (host.style.getPropertyValue('--price-axis-w') !== wantW) host.style.setProperty('--price-axis-w', wantW)
+      toolbarAxisWRef.current = wantW
+      for (const el of toolbarElsRef.current) if (el.style.getPropertyValue('--price-axis-w') !== wantW) el.style.setProperty('--price-axis-w', wantW)
     }
   }, [])
   const wmCtrlRef = useRef(null)        // watermark primitive controller
@@ -20428,6 +20446,11 @@ function StockChartBody({
     // change; keying on the element as well re-pins it immediately after a remount.
     let lastBottom = -1, lastTop = -1, lastRb = null, lastVl = null
     let lastAvoidKey = '', avoidNode = null, avoidW = 0, avoidH = 0   // (owner 12-27) the lookback bar's box, told to the badge rows under it
+    // ⚡ (2026-12-29, 22 clicks onto a drawn chart traced at 3x CPU: read in the pass, this box forced a style and a layout,
+    // 6.4 ms, in the very frame that showed 10 of them: once per run of this effect, which runs again for each row a hidden
+    // layer draws) IT COMES FROM THE RESIZE OBSERVER, like the container's and the legend's. The pass reads it itself only for
+    // a bar the observer has not delivered for.
+    const measureLookback = (rb) => { avoidNode = rb || null; avoidW = rb ? rb.offsetLeft + rb.offsetWidth : 0; avoidH = rb ? rb.offsetHeight : 0 }
     // The lookback bar is hidden (CSS: `.rangeBar:not([data-placed])`) until it sits at the anchor it
     // will keep -- see `lookbackPlacementSettled`. `rbSeen*` times each bar NODE, so a remount (a
     // symbol flip) waits again, and the time limit can never leave it hidden.
@@ -20595,7 +20618,7 @@ function StockChartBody({
             // the badge rows its box (in the price pane's px) so a badge it would cover steps up above it. The bar's size
             // is read once per node (it changes only with the text size, which remounts nothing — re-read on resize too).
             {
-              if (rb !== avoidNode || !avoidW) { avoidNode = rb; avoidW = rb.offsetLeft + rb.offsetWidth; avoidH = rb.offsetHeight }
+              if (rb !== avoidNode || !avoidW) measureLookback(rb)
               const over = lookbackOverPrice(measured) && avoidW > 0
               const avoid = over ? { right: avoidW + 4, top: Math.round(H - bottom - avoidH - plan.priceTop) } : null
               const key = avoid ? `${avoid.right}|${avoid.top}` : ''
@@ -20745,7 +20768,7 @@ function StockChartBody({
     try {
       ro = new ResizeObserver((entries) => {
         readBox(); boxLive = true
-        try { measureChrome(studyStackRef.current, legendRef.current) } catch { /* the pass measures it */ }
+        try { measureChrome(studyStackRef.current, legendRef.current); measureLookback(rangeBarRef.current) } catch { /* the pass measures it */ }
         if (loop.runPendingStart()) return
         // the container resized: every frame again. Only the legend or the stack did (a readout's text on a live tick, a
         // crosshair move): one pass, which goes back to every frame if what it measures changed
@@ -25537,6 +25560,7 @@ function StockChartBody({
           )}
           <ChartToolbar
             ref={toolbarRef}
+            rootRef={toolbarRootRef}
             hiddenHost={mobileDrawBar}
             /* ⭐ 4-05 — the first add of a toured definition opens its tour here. */
             onIndicatorFirstAdd={handleIndicatorFirstAdd}
@@ -25721,6 +25745,7 @@ function StockChartBody({
           )}
           {annotationsEditable && (
             <ChartToolbar
+              rootRef={toolbarRootRef}
               favBoundsRef={containerRef}
               chartInstances={engineInstancesRef.current}
               chartId={chartId}
@@ -25821,6 +25846,7 @@ function StockChartBody({
           />
           {indexAnnotationsEditable && (
             <ChartToolbar
+              rootRef={toolbarRootRef}
               favBoundsRef={containerRef}
               chartInstances={engineInstancesRef.current}
               chartId={chartId}
