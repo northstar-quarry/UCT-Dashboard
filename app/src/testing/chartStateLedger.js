@@ -41,7 +41,9 @@ export const CHART_STATE = {
     stored: 'scaleOverride',
     // studioPreview*: the docked Create Indicator's, which is `held`; addLists: the list box's rows, read by each layer
     panel: 'settingsInstanceId chipMenu chipPage chipAbout reportFor studioPreview studioPreviewReplaces addLists',
-    moment: 'dpHover legendHeld legendHoverPeek crosshairHeld measureReadout periodDragging chartToast frameFadeAlpha',
+    // priceEase, volumeEase: the smooth zoom's easing of one drawn scale (chart/smoothNav.js createRangeEase); each layer draws its own
+    moment: `dpHover legendHeld legendHoverPeek crosshairHeld measureReadout periodDragging chartToast frameFadeAlpha
+      priceEase volumeEase`,
     drawn: `metaStore _pairDecimals legendInks overlayBounds indexOverlayBounds chartReady chartGen dpSettingsBars _mv deskCallLevels
       archiveRefLines paneLegendKeys lastBarOff extTagInline readoutStore compactLegend studyRowBudget studyMoreRows fetchDepth
       _plotWindowFullKey _intradayDeepArmed originReady originLoading _fpDwellReady _heldLoaded _heldSessions
