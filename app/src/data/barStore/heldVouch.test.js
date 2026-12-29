@@ -253,12 +253,23 @@ describe('S the server\'s own proof', () => {
     expect(said(await proved5(et(FRI, 10, 45, 40), proof, { at: et(FRI, 10, 47, 9) }))).toEqual([true, 'server'])
     expect(said(await proved5(et(FRI, 10, 45, 40), proof, { at: et(FRI, 10, 47, 11) }))).toEqual([false, null])
   })
-  it('S4 a proof whose landing is not known (a saved copy raised it) says nothing', async () => {
-    const w = await proved5(et(FRI, 10, 33))
-    w.store.registry.dispatch('QQ_5', { type: 'idb-hit', key: 'QQ_5', payload: { bars: [OLDER], verified_through: et(FRI, 10, 46, 10) } })
-    const s = w.store.peek('QQ_5')
-    expect([s.restSeen, s.verifiedThrough, s.verifiedAt], 'NON-VACUITY').toEqual([true, et(FRI, 10, 46, 10), null])
-    expect(said(w)).toEqual([false, null])
+  it('S4 a proof whose landing is not known (a saved copy brought it, the answer since states none) says nothing', async () => {
+    const trades = { QQ: quietSince(10, 21) }
+    const proof = et(FRI, 10, 45, 20)
+    for (const restated of [false, true]) {
+      const w = world({ mode: 'server', trades })
+      const lands = async (at, type, verified_through) => {
+        await w.go(at)
+        const answer = answerOf('QQ', trades.QQ, '5', at, { tail: null, over: { verified_through } })
+        w.store.registry.dispatch('QQ_5', { type, key: 'QQ_5', payload: type === 'rest-full' ? answer : { bars: answer.bars, verified_through } })
+      }
+      await lands(et(FRI, 10, 45, 40), 'idb-hit', proof)
+      await lands(et(FRI, 10, 45, 50), 'rest-full', restated ? proof : null)
+      const s = w.store.peek('QQ_5')
+      expect([s.restSeen, s.verifiedThrough, s.verifiedAt != null], 'NON-VACUITY').toEqual([true, proof, restated])
+      await w.go(et(FRI, 10, 46, 20))
+      expect(said(w), restated ? 'CONTROL: the answer restates it' : 'no answer stated it').toEqual(restated ? [true, 'server'] : [false, null])
+    }
   })
   it('S5 with both on, a newer candle on the device silences the server\'s proof too', async () => {
     // the server's answer at 10:45:40 lacks the 10:41 trade it says it proved: its store lags more than 8 s
