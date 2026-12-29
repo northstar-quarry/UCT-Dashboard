@@ -134,6 +134,30 @@ describe('above the first stock', () => {
     fireEvent.click(sort())
     expect(within(screen.getByRole('menu', { name: /^Sort: / })).queryByRole('menuitem', { name: /^Reverse order/ })).toBeNull()
   })
+  test('the order a list came with stands first in its Sort menu, so a press on a heading has a way back', async () => {
+    const OWN = { key: 'on_lists', dir: 'desc', then: { key: 'rs_rank', dir: 'desc' } } // no column of this list
+    onScreen({ id: 'starter_several', name: 'Several', group: 'Leaders', description: 'x', spec: { filters: [{ key: 'price', op: 'gte', min: 5 }], sort: OWN } })
+    const best = net.scan(), top = () => screen.getAllByTestId(/^focus-row-/)[0].dataset.testid.replace('focus-row-', '')
+    net.scan = b => (b.sort?.then ? best : [...best].reverse()) // the order it came with has a second key
+    open()
+    await first()
+    const sort = () => screen.getByRole('button', { name: /^Sort: / }), entries = () => within(screen.getByRole('menu', { name: /^Sort: / })).getAllByRole('menuitem')
+    const own = sort().textContent
+    const price = () => within(screen.getByRole('group', { name: 'Columns of the list' })).getByRole('button', { name: /Price/ })
+    fireEvent.click(price())
+    await waitFor(() => expect(sort()).toHaveAccessibleName(/^Sort: Price/i))
+    await waitFor(() => expect(top()).toBe(best.at(-1).ticker))
+    fireEvent.click(sort())
+    const said = entries().map(i => i.textContent.replace(/[↓↑]/, '').trim())
+    expect(own).toContain(said[0])
+    expect(said.filter(t => t === said[0])).toHaveLength(1)
+    expect(entries()[0].textContent).not.toMatch(/[↓↑]/) // not the order in use
+    fireEvent.click(entries()[0])
+    await waitFor(() => expect(sort().textContent).toBe(own))
+    await waitFor(() => expect(top()).toBe(best[0].ticker))
+    fireEvent.click(sort())
+    expect(entries()[0].textContent).toMatch(/↓$/) // the order in use again
+  })
   test('the live price re-sorts a ranked list only in an order it goes by', async () => {
     const RANK = { criteria: [{ key: 'uct_composite', weight: 1 }], top_n: 50 }, BY_CHANGE = { key: 'chg_pct_1d', dir: 'desc' }
     const stored = net.prefs, starters = net.starters

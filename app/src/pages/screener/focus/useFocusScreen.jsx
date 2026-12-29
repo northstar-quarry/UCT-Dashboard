@@ -749,6 +749,11 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // "RS Rating"; unit U12: from its plain sort, now that the server keeps the list).
   const ranking = s.rank && (rankLabelOf(rsStarter, s.rank) || rankedBy(rsStarter, s.rank, colLabel) || 'Your ranking')
   const sortLabel = ranking && !order ? ranking : sortLabelOf(rsStarter, s) || `${colLabel(sortKey) || 'Default'} ${sortArrow}`
+  // The order the list came with stands first in the menu, so there is a way back to it after a press on a heading: many
+  // go by a number that is none of their columns ("On several lists").
+  const came = current?.spec?.sort
+  const own = ranking ? { label: ranking, hint: order ? undefined : '↓' }
+    : came?.key ? { label: sortLabelOf(rsStarter, { sort: came }) || colLabel(came.key), sort: came, hint: came.key === sortKey ? sortArrow : undefined } : null
   // The sortable set is the view's columns from meta (the server sorts by any snapshot column),
   // restricted to NUMERIC ones: a text column sorts alphabetically, so "Structure ↓" ran Z→A.
   // A column is numeric when meta carries a range filter over it — the type is the server's,
@@ -759,8 +764,8 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     <Menu label={`Sort: ${sortLabel}`} trigger={<>Sort <span className={styles.listHeadValue}>{sortLabel}</span><Down /></>}
       triggerClassName={`${styles.linkBtn} ${styles.choice}`} width={240} testId="focus-sort-menu">
       <MenuHeading>Sort by</MenuHeading>
-      {ranking && <MenuItem hint={order ? undefined : '↓'} onSelect={() => ed.setSort(null)}>{ranking}</MenuItem>}
-      {sortKeys.filter(k => colLabel(k) !== ranking).map(k => (
+      {own && <MenuItem hint={own.hint} onSelect={() => ed.setSort(own.sort || null)}>{own.label}</MenuItem>}
+      {sortKeys.filter(k => k !== own?.sort?.key && colLabel(k) !== own?.label).map(k => (
         <MenuItem key={k} hint={k === sortKey ? sortArrow : undefined}
           onSelect={() => ed.setSort({ key: k, dir: k === sortKey ? s.sort.dir : firstWay(k) })}>{colLabel(k)}</MenuItem>
       ))}
