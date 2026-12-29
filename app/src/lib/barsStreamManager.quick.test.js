@@ -22,7 +22,7 @@
 //   Q15 (red first) ⛔ never in a press's own frame: due before the press has painted, it waits for the paint
 //   Q16 a hidden page draws no frames: at once; Q17 no frame comes: MAX_WAIT_MS at most
 //   Q18 the quiet comes first: the regroup carries the pair, and the waiting one opens nothing
-//   Q19 a press during a hidden chart's wait goes with it, after the press has painted
+//   Q19 a press during a hidden chart's wait starts its own gather, and both go together after the press has painted
 //   Q20 two sessions' pairs at once never make a fourth connection
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { REBUILD_GATHER_MS, QUICK_MAX, QUICK_MAX_SHOWN, QUICK_WINDOW_MS, quickLeft } from './streamRebuildDelay'
@@ -368,13 +368,16 @@ describe("never in a press's own frame", () => {
     expect(MockES.all.length).toBe(n + 1)
   })
 
-  it("Q19 a press during a hidden chart's wait goes with it, after the press has painted", () => {
+  it("Q19 a press during a hidden chart's wait starts its own gather, and both go together", () => {
     settled()
     chart('HID', '5'); tick(REBUILD_GATHER_MS + 5)
     expect(waiting()).toBe(1)
+    const t0 = Date.now()
     chart('TSLA', '5', { shown: true })
-    tick(20)
-    expect(carrying('TSLA:5')).toEqual([])
+    tick(10); paint()                                          // its pixels: the board's other charts may still be on their way
+    expect(carrying('HID:5')).toEqual([])
+    tick(t0 + REBUILD_GATHER_MS - Date.now())
+    expect(waiting()).toBe(1)
     paint()
     expect(live().map(pairs)).toEqual([['SPY:5'], ['HID:5', 'TSLA:5']])
   })

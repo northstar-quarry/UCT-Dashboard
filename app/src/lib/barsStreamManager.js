@@ -112,7 +112,7 @@ let _rebuildTimer = null
 let _lastActivityAt = -Infinity   // the last subscription change or reconnect (streamRebuildDelay.js)
 let _gathering = false            // the pending reconnect is a quiet pool's REBUILD_GATHER_MS wait
 let _timerAt = 0                  // when `_rebuildTimer` fires (Date.now ms)
-let _missAt = null                // a chart asked for a pair no connection carries, first at (ms): `_quick` is due (streamRebuildDelay.quickLeft)
+let _missAt = null                // when a chart asked for a pair no connection carries (ms): `_quick` is due from it (streamRebuildDelay.quickLeft)
 let _missShown = false            // ...and one such chart is on screen
 let _quickAt = []                 // when the last quick connections opened (ms, oldest first)
 let _frame = null                 // a due quick connection waits for the coming frame's paint: cancels that wait
@@ -453,7 +453,8 @@ const _quickIn = () => (_missAt == null || _frame || _gathering || _buckets.some
 
 function _askSoon(key, shown) {
   if (_carried(key)) return
-  _missAt ??= Date.now()
+  // the first ask counts; but a press gathers its own board's charts, never on the tail of a hidden chart's wait
+  if (_missAt == null || (shown && !_missShown)) _missAt = Date.now()
   if (shown) _missShown = true
   _arm()
 }
