@@ -165,6 +165,18 @@ def world(monkeypatch, tmp_path):
     restart()
 
 
+def _check(caplog):
+    """The check's lines of the log: ({ticker: the newest row of its copy}, [part, parts] of each line)."""
+    got, parts = {}, []
+    for r in caplog.records:
+        m = re.fullmatch(r"\[ffseed-dayok\] check as-of 2026-11-18 (\d+)/(\d+): (\{.*\})", r.getMessage())
+        if m:
+            got.update(json.loads(m[3]))
+            parts.append((int(m[1]), int(m[2])))
+    caplog.clear()
+    return got, parts
+
+
 # ---- the mark -------------------------------------------------------------------------------------------------
 
 def test_a_quiet_copy_the_server_holds_nothing_newer_than_is_named_on_its_own_packs_entry(world, caplog):
@@ -275,7 +287,7 @@ def test_a_rebuild_of_the_session_is_marked_by_value_without_a_read(world):
     assert world.lists() == (["LIMI", "QADR"], ["WENNW"])
 
 
-def test_an_entry_that_was_replaced_while_it_was_asked_about_is_left_alone(world):
+def test_an_entry_that_was_replaced_while_it_was_asked_about_is_left_alone(world, caplog):
     _publish(world.store)
     first = world.door.fetch
 
@@ -284,10 +296,13 @@ def test_an_entry_that_was_replaced_while_it_was_asked_about_is_left_alone(world
             _publish(world.store, B2, main={**MAIN, "QADR": _series(0, c=5.0)})
         return first(path)
     world.door.fetch = fetch
-    dk.run_due()
-    assert world.manifest()["build"] == B2 and world.lists() == (None, None) and world.puts == []
-    dk.run_due()
-    assert world.lists() == (["LIMI", "PSET"], ["WENNW"]), "the next turn judges the new packs"
+    with caplog.at_level(logging.WARNING):
+        dk.run_due()
+        assert world.manifest()["build"] == B2 and world.lists() == (None, None) and world.puts == []
+        assert _check(caplog) == ({}, []), "QADR's copy of the old pack is nobody's any more: not to be checked"
+        dk.run_due()
+        assert world.lists() == (["LIMI", "PSET"], ["WENNW"]), "the next turn judges the new packs"
+        assert sorted(_check(caplog)[0]) == ["LIMI", "PSET", "WENNW"]
 
 
 def test_a_new_session_begins_with_no_answer(world):
@@ -328,7 +343,10 @@ def test_a_published_list_is_taken_back_when_the_switch_leaves_1(world, monkeypa
     before = _publish(world.store)
     dk.run_due()
     monkeypatch.setenv("FFSEED_DAY_OK", "dry")
-    dk.run_due()
+    with caplog.at_level(logging.WARNING):
+        _check(caplog)
+        dk.run_due()
+        assert _check(caplog) == ({}, []), "a list taken back is none to check"
     assert world.manifest() == before, "dry"
     monkeypatch.setenv("FFSEED_DAY_OK", "1")
     dk.run_due()
@@ -405,18 +423,6 @@ def test_over_a_weekend_they_are_asked_again_and_a_late_bar_takes_the_mark_back(
 
 
 # ---- what can go wrong -----------------------------------------------------------------------------------------------
-
-def _check(caplog):
-    """The check's lines of the log: ({ticker: the newest row of its copy}, [part, parts] of each line)."""
-    got, parts = {}, []
-    for r in caplog.records:
-        m = re.fullmatch(r"\[ffseed-dayok\] check as-of 2026-11-18 (\d+)/(\d+): (\{.*\})", r.getMessage())
-        if m:
-            got.update(json.loads(m[3]))
-            parts.append((int(m[1]), int(m[2])))
-    caplog.clear()
-    return got, parts
-
 
 def _last(rows):
     return [rows[-1]["t"], *(rows[-1][k] for k in "ohlcv")]
