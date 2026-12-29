@@ -14,9 +14,14 @@ WHAT. Once the packs are out, each copy of the published D packs (main and wider
 session is asked of the server as a member's browser would: a plain GET of the public door, `/api/bars/{sym}?tf=D&bars=9`
 (no cookie, no login: `ffseed_served.Reader`). bars-api asks its vendors BEFORE it answers for a daily that lacks a
 completed session (`bars_fetch._get_bars_body`, cold-stale daily) and names the layer it answered from: `fetch`, or
-`sqlite` for a ticker its live feed keeps. Those two are its word (SURE). Any other answer (`stale-swr`,
+`sqlite` for a ticker its live feed keeps. Those two are taken (SURE). Any other answer (`stale-swr`,
 `delta-deadline`, `mem`, `inflight-wait`, one that names no layer, a failed read) is not: asked once more at the end,
-then not marked.
+then not marked. (`fetch` says that it asked, not that it was answered: a vendor call that failed is swallowed there,
+`_bounded_date_delta`, and the stored rows come back under the same name. In an outage a ticker can be named unheard:
+our own proof of the quiet day still stands behind its copy, and what it can lack is a bar, until the server answers.)
+  ⛔ NOT ASKED BY ITS DATE (`to=`, as the served daily rows are: `ffseed_served`). That answer is the stored rows and no
+  vendor behind them, and the bar that must be seen is not stored until somebody asks without the date: for a day its
+  vendor has no bar of, bars-api takes Yahoo's (`_fill_daily_tail_with_yf`: KAZR, LVWR), only then.
   ⛔ THE MARK IS DECIDED BY VALUE: a ticker is named when the newest row of that answer IS the newest row of the pack's
   record, all six fields, on a day before the pack's session. A bar of the missing day, a newer one, a price or a volume
   that differs: not named, and the device waits for the server as before.
@@ -30,10 +35,15 @@ it (an entry is read by name). The device keeps the list with its generation of 
 the pack's own: from 09:30 ET of the next one its rule asks for that day's bar again (deviceStore/fresh.js
 `deviceDayProven`).
 
-WHEN. After the build and after the pre-open pass (`ffseed._loop`), on a thread of its own at PACE reads a second (about
-17 minutes a night; bars-api asks its vendors once or twice behind each), never in market hours, never at or after the
-next session's 04:00 ET. Asked again after RECHECK_S while that session is still to come (a weekend, a holiday): a
-ticker whose missing bar arrives late loses its mark at a device's next manifest read (25 minutes).
+WHEN. After the build and after the pre-open pass (`ffseed._loop`), on a thread of its own, one ticker in four seconds
+(PACE; about an hour a night), never in market hours, never at or after the next session's 04:00 ET. Asked again after
+RECHECK_S while that session is still to come (a weekend, a holiday): a ticker whose missing bar arrives late loses its
+mark at a device's next manifest read (25 minutes).
+  ⛔ WHY SO SLOWLY (review of 2026-12-29). Behind each of these reads bars-api asks its vendor for the ticker's last days
+  and then, since the vendor has no bar of the quiet day, downloads the ticker's WHOLE daily history from Yahoo
+  (`_fetch_daily_yf`, period='max'), whatever BARS_YF_TAIL_PROOF says. It has one Yahoo breaker for the whole process (60 s,
+  doubling to 15 minutes), and the index charts have no other source. At one a second that was 3,300 downloads an hour,
+  and every 12 hours again over a weekend; now it is 900 an hour, once a night and once more over a weekend.
 
 THE CHECK FROM OUTSIDE: with each list published (and in dry) up to CHECK_N of the named tickers are written to the log with
 the newest row of their copies, `[ffseed-dayok] check as-of <day> <part>/<parts>: {SYM: [day, o, h, l, c, v]}`. The public
@@ -59,13 +69,14 @@ ENV = "FFSEED_DAY_OK"
 KEY = "day_ok"
 #: rows asked for: a count no page asks, so no answer is one that another reader's request left in bars-api's memory
 BARS = 9
-PACE = 1.0
+#: tickers a second: one in four seconds, for the Yahoo download behind each (see WHEN)
+PACE = 0.25
 SLOW_REST_S = 5.0
-#: the layers that are the server's word on a daily (see the header)
+#: the layers whose answer is taken for the server's word on a daily (see the header)
 SURE = frozenset({"fetch", "sqlite"})
 #: an answer that was none is asked once more, no sooner than this (bars-api keeps a refresh it cut short 15 s)
 AGAIN_S = 20.0
-RECHECK_S = 12 * 3600.0
+RECHECK_S = 48 * 3600.0
 #: more of a pack's copies than this ending before its session is a fault of the pack, not quiet tickers: nothing is asked
 SHARE_MAX = 0.25
 SAVE_EVERY = 50

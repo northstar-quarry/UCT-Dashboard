@@ -192,10 +192,10 @@ def test_a_quiet_copy_the_server_holds_nothing_newer_than_is_named_on_its_own_pa
     m["tfs"]["D"].pop("day_ok"), m["ext"]["D"].pop("day_ok")
     assert m == before and world.puts == ["ffseed/latest.json"]
     assert {k: v for k, v in world.store.items() if k.endswith(".ffs")} == packs
-    # asked: each copy that ends before the session, once, a second apart; never one that ends on it
+    # asked: each copy that ends before the session, once, four seconds apart; never one that ends on it
     assert world.door.asked() == ["LIMI", "PSET", "QADR", "WENNW"]
     at = [t for t, _s in world.door.calls]
-    assert min(b - a for a, b in zip(at, at[1:])) >= 0.999
+    assert [round(b - a, 1) for a, b in zip(at, at[1:])] == [4.0] * 3
     line = next(r.getMessage() for r in caplog.records if "quiet daily copies" in r.getMessage())
     assert 'asked 4 quiet daily copies' in line and 'named {"main": 3, "wider": 1} of {"main": 3, "wider": 1}' in line
     # the next turn has nothing to ask and nothing to write
@@ -381,7 +381,7 @@ def test_nothing_is_asked_at_the_next_sessions_extended_open_or_after_it_nor_in_
 
 def test_reads_the_open_cuts_leave_the_rest_unasked_and_what_was_answered_stands(world, caplog):
     _publish(world.store)
-    world.clock.t = OPEN - 1.5
+    world.clock.t = OPEN - 5.5
     with caplog.at_level(logging.WARNING):
         dk.run_due()
     assert world.door.asked() == ["LIMI", "PSET"] and world.lists() == (["LIMI", "PSET"], None)
@@ -422,7 +422,7 @@ def test_a_slow_answer_costs_a_short_rest(world):
 
 def test_a_restart_goes_on_from_the_answers_on_disk(world):
     _publish(world.store)
-    world.clock.t = OPEN - 1.5
+    world.clock.t = OPEN - 5.5
     dk.run_due()
     world.restart()
     world.clock.t = NIGHT
@@ -452,6 +452,21 @@ def test_over_a_weekend_they_are_asked_again_and_a_late_bar_takes_the_mark_back(
     world.clock.t += 120.0
     dk.run_due()
     assert world.lists() == (["PSET"], ["WENNW"]) and len(world.door.calls) == 6
+
+
+def test_a_weekend_is_two_rounds_of_reads_not_five(world):
+    """Behind each read bars-api downloads the ticker's whole daily history from Yahoo: a look every hour from Friday
+    evening to Monday 04:00 ET asks each quiet ticker twice."""
+    fri = date(2026, 11, 20)
+    main = {**{s: _series(0, asof=fri) for s in "ABCDEFGHI"}, "QADR": _series(1, asof=fri)}
+    wider = {**{s: _series(0, asof=fri) for s in "JKLM"}, "WENNW": _series(1, asof=fri)}
+    world.door.rows.update({s: rows for t in (main, wider) for s, rows in t.items()})
+    _publish(world.store, "20261121T0344Z", main=main, wider=wider, asof=fri)
+    world.clock.t = datetime(2026, 11, 20, 22, 50, tzinfo=ET).timestamp()
+    while world.clock.t < datetime(2026, 11, 23, 4, 0, tzinfo=ET).timestamp():
+        dk.run_due()
+        world.clock.t += 3600.0
+    assert sorted(world.door.asked()) == ["QADR", "QADR", "WENNW", "WENNW"]
 
 
 # ---- what can go wrong -----------------------------------------------------------------------------------------------
@@ -625,16 +640,16 @@ def test_the_newest_row_of_a_series_from_before_1970_is_its_own_day():
     assert q == {"asof": "2026-11-18", "symbols": 2, "rows": {"OLD": [_day(1), *(old[-1][k] for k in "ohlcv")]}}
 
 
-def test_the_reads_go_through_the_builds_own_plain_door_one_a_second(world, monkeypatch):
+def test_the_reads_go_through_the_builds_own_plain_door_one_in_four_seconds(world, monkeypatch):
     """`ffseed_served._http_get`: no cookie, no login, its own name; and that reader's rules (the hours, the breaker)."""
     monkeypatch.setattr(sv, "_http_get", world.door.fetch)
     seen = {"layer": None}
     r = world.reader(OPEN, seen, now=world.clock.now, mono=world.clock.mono, sleep=world.clock.sleep)
-    assert isinstance(r, sv.Reader) and r.pace() == 1.0 == dk.PACE and r._deadline == OPEN
+    assert isinstance(r, sv.Reader) and r.pace() == 0.25 == dk.PACE and r._deadline == OPEN
     assert dk.ask(r, seen, "QADR") == ([_day(1), *(MAIN["QADR"][-1][k] for k in "ohlcv")], "fetch")
     assert world.door.asked() == ["QADR"]
     r._factor = 0.5
-    assert r.pace() == 0.5, "a door that fails is asked less often"
+    assert r.pace() == 0.125, "a door that fails is asked less often"
     # an answer that waited for the vendor rests the reads for a moment, not for the half minute of a slow store
     slow = world.clock.t
     r._slow()
