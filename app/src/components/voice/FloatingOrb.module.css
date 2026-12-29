@@ -430,6 +430,35 @@
   .coachTouchOnly { display: inline; }
 }
 
+/* Phone UX audit #6 (2026-12-29): ON TOUCH THE CARD IS A SMALL TIP ANCHORED ABOVE THE ORB, not a band across the page.
+   On a phone it ran the full width (12 px gutters) across the lower middle of every page it showed on. It is now as
+   wide as its short copy needs (one clause shorter on touch: `.coachWideOnly`), its right edge on the orb's right
+   edge (14 px), with a pointer down at the orb it names; the orb is held out at full size while the tip shows
+   (FloatingOrb.jsx `tuckBlocked`). It still leaves by itself: the first press anywhere, 8 s, or the next page. */
+@media (max-width: 1024px) {
+  .coachmark {
+    left: auto;
+    right: 14px;
+    width: min(312px, calc(100vw - 28px));
+    gap: 8px;
+    padding: 8px 8px 8px 12px;
+  }
+  /* the pointer: a 10 px square turned 45 degrees, half under the card, centred over the 64 px orb (14 + 32 px in) */
+  .coachmark::after {
+    content: '';
+    position: absolute;
+    right: 27px;
+    bottom: -6px;
+    width: 10px;
+    height: 10px;
+    transform: rotate(45deg);
+    background: var(--bg-elevated);
+    border-right: 1px solid var(--border-accent);
+    border-bottom: 1px solid var(--border-accent);
+  }
+  .coachWideOnly { display: none; }
+}
+
 /* iOS / Android app (app defect D7, 2026-12-19): the edge tuck left a 14 px sliver of the 64 px orb, which read as
    a broken half-off-screen control (iPad most of all), and the full orb sat over list and table data. In the app the
    tucked orb SHRINKS INTO ITS CORNER instead: fully on screen, about a third of the area it covered, and still the
@@ -471,8 +500,34 @@
    the dot would take the right of "More" and its icon. It is anchored at the dot's left edge instead and runs right,
    past the screen edge: on screen 28 x 44 (the screen ends 4 px past the dot), with no pixel of the More tab under it. */
 @media (max-width: 1024px) {
-  /* parity:exempt the tab-bar dock exists only in the phone apps (browsers and the desktop app keep the edge tuck, at full size); this is that dot's hit area */
+  /* parity:counterpart since 2026-12-29 every shell at this width gets the same dot and hit area from the width-keyed rules at the end of this file; above 1024 px there is no tab bar to dock into */
   :global(html[data-native]) .orbCluster.tuckedRight.tuckDock .orb::after {
+    content: ''; position: absolute; left: 0; top: 50%;
+    width: calc(var(--tap-min, 44px) / 0.375); height: calc(var(--tap-min, 44px) / 0.375);
+    transform: translateY(-50%);
+  }
+}
+
+/* Phone UX audit #6 (2026-12-29): THE DOCK IS THE TOUCH TIER'S, NOT ONLY THE APPS'. The dock above is keyed on the
+   phone apps, so a phone or tablet BROWSER kept the edge tuck: a 28 px sliver of the 64 px orb over the right-hand
+   column just above the tab bar (the Screener's price and %, UCT 20's rating, Today's cards). The audit of 2026-12-27
+   ran in a browser, which is why it still saw the orb over content after the apps' dot had moved into the bar
+   (docs/platform_branches.json already calls those rules drift: "the touch tier would cover both").
+   The tab bar is drawn at this width in a browser too (AppTabBar.module.css), so the resting orb docks into the same
+   corner there: the same 24 px dot, the same offset, the same 44 px-tall hit area. Keyed on the WIDTH, with no
+   platform name: every shell at this width gets it, and in the apps these repeat the values of the rules above.
+   Only an orb at its own corner (`tuckDock`); one the member dragged still tucks where they put it. Above 1024 px
+   nothing changes. A tap on the docked dot in a browser wakes the orb first, as a tap on the sliver did. */
+@media (max-width: 1024px) {
+  .orbCluster.tuckedRight.tuckDock {
+    transform: translate(10px, var(--orb-dock-y)) scale(0.375);
+    transform-origin: right bottom;
+    opacity: 0.8;
+  }
+  :global(html) { --orb-dock-y: min(var(--m-tabbar-h), calc(24px + var(--m-tabbar-row) / 2)); }
+  /* the keyboard hides the bar: nothing to dock into */
+  :global(html[data-keyboard-open]) { --orb-dock-y: 0px; }
+  .orbCluster.tuckedRight.tuckDock .orb::after {
     content: ''; position: absolute; left: 0; top: 50%;
     width: calc(var(--tap-min, 44px) / 0.375); height: calc(var(--tap-min, 44px) / 0.375);
     transform: translateY(-50%);

@@ -88,8 +88,10 @@ function OrbCoachmark({ onDismiss }) {
         <p className={styles.coachmarkBody}>
           Tap the compass button{' '}
           <UIcon name="compass" size={13} style={{ verticalAlign: '-2px' }} />{' '}
-          to talk to your trading coach — markets, setups, and your journal, all by voice.
-          <span className={styles.coachTouchOnly}> Press and hold it for Train Me, specialists and more.</span>
+          to talk to your trading coach
+          {/* one line shorter on touch, where the card is a small tip above the orb (FloatingOrb.module.css) */}
+          <span className={styles.coachWideOnly}> — markets, setups, and your journal, all by voice.</span>
+          <span className={styles.coachTouchOnly}>. Press and hold it for Train Me, specialists and more.</span>
         </p>
       </div>
       <button type="button" className={styles.coachmarkDismiss} onClick={onDismiss}>
@@ -242,6 +244,21 @@ export default function FloatingOrb({ context = 'global' }) {
     const timer = setTimeout(dismissCoachmark, COACHMARK_TOUCH_MS)
     return () => { clearTimeout(timer); window.removeEventListener('pointerdown', onPress, true) }
   }, [coachmarkUp, dismissCoachmark])
+  // Phone UX audit #6 (2026-12-29): nor does it follow the member to the next page. A press already dismisses it, but
+  // a page can change with no press at all (the swipe back from the screen edge, a link that redirects, a page a
+  // notification opens), and the card was then drawn again on the page after. Once it has been DRAWN on a page,
+  // leaving that page dismisses it for good. Touch widths only. A page where it only waited is not "drawn": a
+  // viewport-locked page, the Notebook, a held first-run stage (all in `coachmarkUp`), an open sheet, read-aloud
+  // playback (the two early returns below, which render no card). A layout effect: it goes before the next paint.
+  const cardDrawn = coachmarkUp && !scrollLocked && !(voice.mode === 'a' && voice.status === 'playing')
+  const drawnOnRef = useRef(null)
+  useLayoutEffect(() => {
+    if (drawnOnRef.current != null && drawnOnRef.current !== pathname) {
+      drawnOnRef.current = null
+      if (touchWidth()) { dismissCoachmark(); return }
+    }
+    if (cardDrawn) drawnOnRef.current = pathname
+  }, [pathname, cardDrawn, dismissCoachmark])
   const coachmarkPortal = coachmarkUp
     ? createPortal(<OrbCoachmark onDismiss={dismissCoachmark} />, firstRunSlot)
     : null
