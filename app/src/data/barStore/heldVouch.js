@@ -25,7 +25,7 @@
 // minute, when the device has applied one (lib/minuteFrames/applied), of every held copy without a newer candle; and when a
 // server answer lands and its copy is still behind. A few numbers per name (deviceStore/tailWord), TAILS_PER_ASK names a
 // message, one message at a time. No request leaves the browser. A hidden page asks nothing.
-import { parseKey, isIntradayTf } from './types'
+import { keyOf, parseKey, isIntradayTf, INTRADAY_TFS } from './types'
 import { bucketOf, bucketEnd } from './reducer'
 import { etDateOf, etMinuteOfDay, isRthBar, RTH_OPEN_MIN } from '../../components/chart/barTime'
 import { sessionRunningAt, proofLandedAfterClose, TAIL_STATUS_UNPROVEN } from '../../utils/marketSession'
@@ -41,7 +41,8 @@ export const TAILS_PER_ASK = 8
 const WORDS_MAX = 1000
 const EXT_OPEN_MIN = 240
 const PRICE_EPS = 5e-5   // (the server's rows carry 4 decimals)
-const INTRADAY_CACHE_TFS = ['1', '5', '15', '30', '60', '60e']
+/** A name's intraday series in the store: one a timeframe, and the 60m's extended hours. */
+const SERIES = [...INTRADAY_TFS.map((tf) => ({ tf })), { tf: '60', session: 'extended' }]
 
 /** Entry fields that are empty once an answer settled the copy: a repair due, a gap, local rows kept, a forming candle. */
 const UNSETTLED = ['needsFull', 'error', 'pendingHistoryRev', 'stagedRise', 'liveGapFrom', 'extGapFrom', 'localHoleFrom', 'keptFrom', 'developing']
@@ -86,8 +87,8 @@ export function createHeldVouch({ mode, peek, keys, answeredAt, wake, now, visib
     // a later trade in another timeframe of the name: the copy lacks it, whoever vouches
     const end = bucketEnd(last, s)
     const later = (t) => t >= end && (ext || isRthBar(t))
-    for (const tf of INTRADAY_CACHE_TFS) {
-      const o = peek(`${p.sym}_${tf}`)
+    for (const x of SERIES) {
+      const o = peek(keyOf({ sym: p.sym, ...x }))
       if (o && (later(o.bars?.[o.bars.length - 1]?.t) || later(o.developing?.t))) return null
     }
     return { p, ms, day, open, roll, last }

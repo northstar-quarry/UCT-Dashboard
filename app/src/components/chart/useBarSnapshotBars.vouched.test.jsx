@@ -18,14 +18,14 @@ import { memClear } from '../../utils/barsMemCache'
 import { _resetExtHours } from '../../data/deviceStore/extHours'
 import { deviceDiagLog, clearDeviceDiag, DEVICE_DIAG_KEY } from '../../data/deviceStore/diag'
 
-const S = vi.hoisted(() => ({ store: null, pf: null }))
+const S = vi.hoisted(() => ({ store: null, pf: null, asked: 0 }))
 vi.mock('../../data/barStore/index', async (orig) => {
   const m = await orig()
   return { ...m, getBarStore: () => S.store }
 })
 vi.mock('../../data/barStore/prefetch', async (orig) => {
   const m = await orig()
-  return { ...m, vouchedBy: (...a) => S.pf.vouchedBy(...a) }   // (the facade over THIS test's store, switch and device)
+  return { ...m, vouchedBy: (...a) => { S.asked += 1; return S.pf.vouchedBy(...a) } }   // (the facade over THIS test's store, switch and device)
 })
 const { createPrefetch } = await import('../../data/barStore/prefetch')
 const { useBarSnapshotBars, __resetTfPressDiagForTests } = await import('./useBarSnapshotBars')
@@ -155,15 +155,19 @@ describe.each([['regular hours, 15m to 5m', REG], ['TV4 extended hours, 5m to 60
     expect(on.h.result.current._tfSwitchHold).toBe(false)
   })
 
-  it('TV2 the answer that lands after it changes no candle and adds none', async () => {
+  it('TV2 the answer that lands after it changes no candle and adds none, and a chart that has drawn asks no witness', async () => {
+    S.asked = 0
     const a = await press(c, 'device')
+    expect(S.asked, 'NON-VACUITY: the press asked').toBeGreaterThan(0)
     const shown = a.rows()
     a.drawn()
+    S.asked = 0
     a.h.rerender(a.q)
     await a.w.go(a.pressedAt + 3)
     a.h.rerender(a.q)
     expect(a.rows()).toEqual(shown)
     expect(S.store.network.answered(`${SYM}_${c.key}`), 'NON-VACUITY: the press asked and was answered').toBe(true)
+    expect(S.asked).toBe(0)
   })
 
   it('TV3 a candle closed since, or one forming now, which the copy lacks: held for the answer', async () => {
