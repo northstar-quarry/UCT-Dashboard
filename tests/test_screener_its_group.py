@@ -242,6 +242,18 @@ def test_the_widgets_and_the_open_stock_read_the_same_number():
     assert (said["blank"], said["min"], said["max"], said["median"]) == (4, min(values), max(values), pytest.approx(median(values)))
 
 
+def test_a_list_is_drawn_by_group_and_every_stock_counts_once():
+    ask = {"kind": "groups", "spec": {"filters": [{"key": "price", "op": "gte", "min": 1}]}, "by": "group_name", "field": "chg_pct_1d", "stat": "median", "order": "value"}
+    said = analysis.run_batch([ask, {**ask, "of_all": True, "spec": {"filters": [{"key": "chg_pct_1d", "op": "gte", "min": 6}]}}])
+    assert not [x for x in said if isinstance(x, Exception)], said
+    assert [(g["key"], g["n"], g["value"]) for g in said[0]["groups"]] == \
+        [("Mixed", 3, 6.0), ("Oil", 3, 5.0), ("Chips", 4, 2.5), ("Hardware", 3, 0.5), ("Quantum", 5, -5.1)], "the numbers its rows show"
+    assert said[0]["blank"] == 4
+    assert {g["key"]: (g["n"], g["of"]) for g in said[1]["groups"]} == {"Mixed": (2, 3), "Oil": (1, 3), "Hardware": (1, 3)}
+    offered = {f["key"]: f for f in filters.meta()["filters"]}["group_name"]
+    assert (offered["type"], offered["picker_hidden"], offered["to_group_by"]) == ("enum", True, True)
+
+
 def test_beside_another_list_it_is_read_without_becoming_a_column():
     got = query.run_scan({"filters": [], "columns": ["price"], "also": ["group_name", "group_chg_1d", "no_such"], "sort": {"key": "ticker"}})
     assert got["rows"][0]["group_name"] and "no_such" not in got["rows"][0]

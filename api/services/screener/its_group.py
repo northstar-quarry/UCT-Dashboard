@@ -55,9 +55,11 @@ _WHOSE = "Its group is its UCT theme, or its industry when it has none."
 
 #: The rules, as the registry describes its own. Not in `filters.FILTERS`: those are the snapshot's columns.
 FIELDS = {f["key"]: f for f in (
-    # Which group. Not offered in the picker, where UCT Theme and Industry stand: it is the rule of the list a group's name opens.
+    # Which group. Not offered as a filter, where UCT Theme and Industry stand: it is the rule of the list a group's name opens.
+    # Offered to the widgets that draw a list by its groups (`to_group_by`), where every stock then counts once.
     {"key": "group_name", "label": "Its Group", "category": "context", "type": "enum", "column": "group_name", "unit": None,
-     "presets": [{"label": "Any"}], "options": [], "allow_custom": False, "agent_omit": True, "picker_hidden": True, "description": _WHOSE},
+     "presets": [{"label": "Any"}], "options": [], "allow_custom": False, "agent_omit": True, "picker_hidden": True, "to_group_by": True,
+     "description": _WHOSE},
     _field("group_chg_1d", "Group Today", "%",
            [*({"label": f"Up {n}% or more", "op": "gte", "min": n} for n in (1, 2, 3, 5)),
             {"label": "Under 1% up", "op": "lt", "max": 1}, *({"label": f"Down {n}% or more", "op": "lte", "max": -n} for n in (1, 2, 3))],

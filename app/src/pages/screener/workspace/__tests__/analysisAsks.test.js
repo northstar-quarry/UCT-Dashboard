@@ -13,7 +13,7 @@ const CANDLES = F('candle_type', 'enum', { column: 'candle_matches', label: 'Can
 const SECTOR = F('sector', 'enum', { label: 'Sector', presets: [{ label: 'Technology', op: 'eq', value: 'Technology' }] })
 const META = { categories: [{ key: 'tech', label: 'Technical' }, { key: 'none', label: 'Nothing in it' }], filters: [
   F('rs_rank', 'range', { label: 'RS Rank' }), F('price', 'range', { unit: '$', label: 'Price' }), F('market_cap', 'range', { unit: '$', label: 'Market Cap' }), F('chg_pct_1d', 'range', { unit: '%' }),
-  F('above_50sma', 'bool'), SECTOR, CANDLES, F('old_one', 'range', { picker_hidden: true }), F('last_date', 'range'), F('odd', 'text')] }
+  F('above_50sma', 'bool'), SECTOR, CANDLES, F('old_one', 'range', { picker_hidden: true }), F('group_name', 'enum', { picker_hidden: true, to_group_by: true }), F('last_date', 'range'), F('odd', 'text')] }
 const fields = readFields(META)
 
 /** Does a stock pass these filters, as the server reads them. */
@@ -173,6 +173,7 @@ describe('the fields and their words', () => {
     const keys = (type, chosen) => fields.groups(type, chosen).flatMap(g => g.items.map(i => i.key))
     expect(keys('range')).toEqual(['rs_rank', 'price', 'market_cap', 'chg_pct_1d'])
     expect(keys('range', ['old_one'])).toContain('old_one')
+    expect(keys('enum')).toEqual(['sector', 'candle_type', 'group_name']) // no filter of its own, but something to draw a list by
     expect(fields.groups('enum').map(g => g.label)).toEqual(['Technical'])
     expect([fields.of('odd'), readFields(null).ready]).toEqual([null, false])
   })
