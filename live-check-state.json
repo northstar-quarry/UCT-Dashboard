@@ -1,5 +1,5 @@
 {
-  "fingerprint": "service:econ-ingest=running 052405a4ae, which is NOT on econ/service-v2: a rollback or a hand deploy of other code|tests:nightly NEW failures=run 51421461033 found 19 NEW failures against the previous valid master run|tests:nightly full suite=no VALID master run for over 36 h (newest valid is run 51421461033)",
-  "posted_at": "2026-12-29T19:35:51.303234+00:00",
-  "reason": "morning summary"
+  "fingerprint": "service:econ-ingest=running 052405a4ae, which is NOT on econ/service-v2: a rollback or a hand deploy of other code|service:terminal-next-monitor=running f0d8664aef, which is NOT on master: a rollback or a hand deploy of other code|tests:nightly NEW failures=run 51421461033 found 19 NEW failures against the previous valid master run|tests:nightly full suite=no VALID master run for over 36 h (newest valid is run 51421461033)",
+  "posted_at": "2026-12-29T22:07:17.763918+00:00",
+  "reason": "new stuck item"
 }
