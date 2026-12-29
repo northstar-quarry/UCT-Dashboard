@@ -42,9 +42,9 @@ THE DEFINITIONS (pure, tested on invented figures in tests/test_group_positionin
     share where more funds added (`added` + `new`) than cut (`cut` + `sold_out`), and the median net change in the
     shares held by the funds with both reports, in percent of what they held before (`both_now` against
     `both_prior`; none when they held none before). The index puts a fund's earlier shares in post-split terms
-    across a stock split between its reports; a member with any fund whose change is NOT COMPARABLE (a split may
-    fall between the reports and could not be checked: `not_comparable`) has no known change here, never a guessed
-    add or cut.
+    across a stock split between its reports; a fund whose change is NOT COMPARABLE (a split may fall between the
+    reports and could not be checked: `not_comparable`) is left out, and a member with more than a few of them
+    (`NOT_COMPARABLE_MAX`) has no known change here, never a guessed add or cut.
 MEMORY: the per-stock figures are kept as one short list per stock with a figure (`STOCK_FIELDS`) and each group
 lists its members' symbols; the stores' own rows are let go as soon as their figures are taken.
 """
@@ -175,17 +175,25 @@ def short_figures(row: Optional[dict]) -> Optional[tuple]:
     return si, _finite(row.get("pct_float")), _finite(row.get("days_to_cover")), _finite(row.get("change_pct"))
 
 
+#: A stock's adds and cuts are given while at most this share of its funds cannot be compared; those few are left out.
+#: ⚰️ 2026-12-29: one was enough to blank the stock, so the more funds held it the surer it was blank. One of Apple's
+#: 2,192 funds had an earlier report too old for the split list, 3 of Nvidia's 2,348, and none of the ten largest
+#: companies had a number. A split nobody could check is the other case: it touches most of a stock's funds at once.
+NOT_COMPARABLE_MAX = 0.01
+
+
 def fund_figures(s: Optional[dict]) -> Optional[tuple]:
     """(funds holding it now, funds that added, funds that cut, net change in percent) from one N-PORT summary, or
     None. Added counts `added` + `new` (a new position); cut counts `cut` + `sold_out`. Both are None when no fund's
-    change is known (no fund holding or having held it has a previous report in the data), and when any fund's change
-    is not comparable (a stock split may fall between its reports and could not be checked); the net is the change
+    change is known (no fund holding or having held it has a previous report in the data), and when more than
+    `NOT_COMPARABLE_MAX` of the funds are not comparable (a stock split may fall between a fund's reports and could not
+    be checked); fewer are left out. The net is the change
     in the shares held by the funds with both reports (post-split), in percent of what they held before, None when
     they held none before."""
     if not isinstance(s, dict):
         return None
     funds = _count(s.get("funds"))
-    if _count(s.get("not_comparable")):
+    if _count(s.get("not_comparable")) > NOT_COMPARABLE_MAX * funds:
         return funds, None, None, None
     up = _count(s.get("added")) + _count(s.get("new"))
     down = _count(s.get("cut")) + _count(s.get("sold_out"))

@@ -8310,6 +8310,10 @@ function StockChartBody({
       openAlerts: (initialFor = null) => {
         try { return toolbarRef.current?.openAlerts?.(initialFor) ?? false } catch { return false }
       },
+      // (2026-12-29) the same form on one of the member's saved indicators, by its id (its row in Your indicators)
+      openAlertsOnDefinition: (defId) => {
+        try { return toolbarRef.current?.openAlertsOnDefinition?.(defId) ?? false } catch { return false }
+      },
       // Chart snapshot as a PNG blob — the same takeScreenshot() recipe the bar
       // context menu's "Save to Notebook" path uses (LWC canvases only; DOM
       // overlays like the legend are not captured). Reads chartRef at call

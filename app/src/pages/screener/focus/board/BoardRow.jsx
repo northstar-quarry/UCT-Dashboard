@@ -13,6 +13,7 @@ import focus from '../FocusScreener.module.css'
 import s from './Board.module.css'
 import { shortWords, tightWords } from './shortWords'
 import { NO_FACT } from '../rowFact'
+import { nameParts } from '../companyName'
 
 /** The member's color tag, after the symbol. `mark`: { hex, label } (workspace/useStockMarks.js). */
 export const Mark = ({ mark }) => (mark ? <span className={s.mark} data-mark="" style={{ background: mark.hex }} role="img" aria-label={`Tagged ${mark.label}`} title={mark.label} /> : null)
@@ -65,7 +66,7 @@ const BoardRow = memo(function BoardRow({ r, i, sel, price, chg, onRadar, onSele
       <div {...base} className={`${s.cardRow} ${selCls}`}>
         <div className={s.cardTop}>
           {logo}
-          <span className={s.cardName}><span className={s.cardTicker}>{r.ticker}<Mark mark={mark} /></span>{r.company && <span className={s.cardCompany}>{r.company}</span>}</span>
+          <span className={s.cardName}><span className={s.cardTicker}>{r.ticker}<Mark mark={mark} /></span>{r.company && <span className={s.cardCompany} title={r.company}>{nameParts(r.company).map((part, n) => part && <span key={n}>{part}</span>)}</span>}</span>
           {sparkEl(72, 26)}
           <span className={s.cardNums}><span className={s.cardPrice}>{fmtPrice(price)}</span><span className={chgClass(chg)}>{fmtChg(chg)}</span></span>
         </div>

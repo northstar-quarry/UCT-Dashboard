@@ -26,7 +26,9 @@ import { COLUMN_DEFS, descFor } from './columnDefs'
 // change, ex-dividend dates, estimate revisions) landed WITH theirs.
 // 179 → 191 on 2026-11-24: the twelve row columns (days to lockup, this month's seasonality, the
 // post-earnings drift, factor loadings, up / down capture) landed WITH theirs.
-const RATCHET_FLOOR = 191
+// 191 → 295 on 2026-12-29: the headings nobody could guess (Setup Score, Volume Dry-Up, HVC, the previous
+// day's levels, the earnings and analyst columns) got theirs, each read off the code that writes it.
+const RATCHET_FLOOR = 295
 
 // The columns whose DEFINITION is not guessable from the label, or where the
 // audit measured a member-visible trap. Every one of these must carry text.
@@ -65,6 +67,12 @@ const MUST_DOCUMENT = [
   'uct_composite', 'rs_rank', 'rs_return', 'accdis', 'blended_growth',
   'sector_rs_pct', 'rating_eps', 'rating_growth', 'rating_value',
   'rating_smr', 'sponsorship', 'inst_pct',
+  // 2026-12-29: short headings that said nothing to anyone who had not read the code
+  'candle_score', 'vol_nweek_low', 'vol_updown_ratio', 'close_cv_pct', 'avg_body_pct_5', 'ema_touch_count', 'ema_stack_intact',
+  'atr_ext_sma50', 'rs_line_trend', 'stage2', 'stage4', 'hvc_52w', 'wide_bar', 'narrow_bar', 'tight_consolidation', 'nr7',
+  'inside_bar_run', 'higher_lows_run', 'pullback_depth_pct', 'prev_day_open', 'prev_day_high', 'prev_day_low', 'prev_day_close',
+  'insider_cluster_days', 'earnings_session', 'last_report_move_pct', 'implied_move_pct', 'earnings_setup_grade',
+  'insider_trans_pct', 'inst_trans_pct',
   // 2026-11-18 short interest — a twice-a-month FINRA figure on a table that is
   // rebuilt every night: a member would read it as last night's without the text.
   // (Listed here, before the RS family, because the two slices below are cut
@@ -92,7 +100,7 @@ const MUST_DOCUMENT = [
   'next_ex_div_date', 'days_to_ex_div', 'eps_rev_up_30d', 'eps_rev_down_30d', 'eps_rev_net_30d',
   // 2026-11-24 row columns — an estimated date, a month that changes with the calendar, a drift that is pending
   // until its sessions trade, loadings shown only past a bar, and capture ratios with their own minimums.
-  'days_to_lockup', 'seas_month_avg', 'seas_month_up_pct', 'seas_month_years', 'post_earn_drift_5d',
+  'days_to_lockup', 'seas_month_avg', 'seas_month_up_pct', 'seas_month_years', 'report_reaction_pct', 'post_earn_drift_5d',
   'factor_mkt', 'factor_size', 'factor_growth', 'factor_mom', 'factor_r2', 'up_capture_1y', 'down_capture_1y',
   // 2026-11-06 UCT Relative Strength (Phase 2a, 2a-08) — every one is daily-bar
   // based where a chart reader may be on another timeframe, Mansfield is a DAILY
@@ -181,6 +189,21 @@ describe('member-facing column descriptions', () => {
     expect(documented).toBeGreaterThanOrEqual(RATCHET_FLOOR)
   })
 
+  it('is written for a member: no signs, no change notes, no names of files or code', () => {
+    // A tip read "⭐ CORRECTED 2026-08-24: ..." and "see api/services/screener/base_catalog.py" until 2026-12-29.
+    const said = Object.keys(COLUMN_DEFS).filter(descFor).map(k => [k, descFor(k)])
+    expect(said.filter(([, d]) => /[\u2600-\u26FF\u2B50\u{1F300}-\u{1FAFF}]|\bCORRECTED\b|\bCHANGED\b|used to say|`|\.py\b|delimiter/u.test(d)).map(([k]) => k)).toEqual([])
+    // The one date a member needs: a saved RSI scan changed its meaning then (below).
+    expect(said.filter(([, d]) => /\b20\d\d-\d\d-\d\d\b/.test(d)).map(([k]) => k)).toEqual(['rsi14'])
+  })
+  it('never gives the move after a report a direction: only its size is stored', () => {
+    // It printed "+18.4%" for a stock that had fallen 18.4% (2,888 stocks, not one below zero).
+    expect(COLUMN_DEFS.last_report_move_pct.fmt(18.4)).toBe('±18.4%')
+    expect(COLUMN_DEFS.last_report_move_pct.fmt(null)).toBe('—')
+    expect(descFor('last_report_move_pct')).toMatch(/size only: Reaction says/)
+    expect(COLUMN_DEFS.report_reaction_pct.fmt(-18.4)).toBe('-18.4%') // ERX's, signed
+    expect(COLUMN_DEFS.report_reaction_pct.heat(-18.4)).toBe('r')
+  })
   it('says EPS Gr and Rev Gr are QUARTERLY, because that is what they measure', () => {
     // 🔴 Both said "trailing twelve months against the prior twelve". The
     // values are yfinance earningsGrowth / revenueGrowth — the latest quarter
@@ -283,7 +306,7 @@ describe('member-facing column descriptions', () => {
 
   it('says each row column\'s panel and its blank, and prints values plainly', () => {
     const RC = MUST_DOCUMENT.slice(MUST_DOCUMENT.indexOf('days_to_lockup'), MUST_DOCUMENT.indexOf('down_capture_1y') + 1)
-    expect(RC).toHaveLength(12)
+    expect(RC).toHaveLength(13) // 12 -> 13 on 2026-12-29: the reaction to the last report
     for (const key of RC) expect(descFor(key), key).toMatch(/Blank|blank/)
     expect(descFor('days_to_lockup')).toMatch(/the estimate IPO LOCKUP shows/)
     expect(descFor('days_to_lockup')).toMatch(/Every value is an estimate/)

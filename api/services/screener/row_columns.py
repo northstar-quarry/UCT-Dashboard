@@ -1,5 +1,5 @@
-"""Days to the IPO lockup, this month's seasonality, the last report's 5-session drift, factor loadings and up / down
-capture for the Screener: twelve columns worked out inside the nightly build's own per-stock bars pass, from the same
+"""Days to the IPO lockup, this month's seasonality, the last report's reaction and 5-session drift, factor loadings and up / down
+capture for the Screener: thirteen columns worked out inside the nightly build's own per-stock bars pass, from the same
 stored daily bars every other bar column of the row reads (and, for the drift, the report dates the build's one read of
 the held earnings copies already holds). Never a vendor call, never a second read of the universe.
 
@@ -21,6 +21,10 @@ Every definition is the one a Terminal panel already prints, called here, never 
                         and the prior month's last close are both held; the month still running (the newest held) is
                         never one. All three None under SEAS's own minimum (`seasonality.MIN_YEARS` years: SEAS shows
                         those marked thin).
+  report_reaction_pct   ERX's reaction to the same report the drift reads: the reacting session's close over the close
+                        before it, in percent, so a fall is negative. It is the number the stock's own page shows.
+                        (`last_report_move_pct`, the wire's, is a size without a direction.) None while the reacting
+                        session cannot be chosen yet, and for the drift's other reasons except a pending drift.
   post_earn_drift_5d    ERX's drift (`earnings_reaction_panel.quarter_rows`, its reacting-session choice and `DRIFT`):
                         for the newest reported quarter of the held earnings copy with a report date on or before the
                         build's session, the close `DRIFT` sessions after the reacting session over the reacting
@@ -97,18 +101,18 @@ from api.services.screener import volume_volatility as VV
 #: snapshot columns, in the order the views show them
 LOCKUP_COLUMNS = ("days_to_lockup",)
 SEAS_COLUMNS = ("seas_month_avg", "seas_month_up_pct", "seas_month_years")
-DRIFT_COLUMNS = ("post_earn_drift_5d",)
+DRIFT_COLUMNS = ("report_reaction_pct", "post_earn_drift_5d")
 FACTOR_COLUMNS = ("factor_mkt", "factor_size", "factor_growth", "factor_mom", "factor_r2")
 CAPTURE_COLUMNS = ("up_capture_1y", "down_capture_1y")
 COLUMNS = LOCKUP_COLUMNS + SEAS_COLUMNS + DRIFT_COLUMNS + FACTOR_COLUMNS + CAPTURE_COLUMNS
-#: the whole-number columns (the other nine are REAL)
+#: the whole-number columns (the other ten are REAL)
 INT_COLUMNS = ("days_to_lockup", "seas_month_up_pct", "seas_month_years")
 #: the filter family the factor loadings and capture sit in (no existing family is about how a stock moves with the
 #: market and the style funds)
 FACTOR_CATEGORY = "factors_capture"
 FACTOR_CATEGORY_LABEL = "Factors & Capture"
 #: the filter category each column sits in (where a member looks for it)
-CATEGORY = {"days_to_lockup": "events", "post_earn_drift_5d": "events",
+CATEGORY = {"days_to_lockup": "events", "report_reaction_pct": "events", "post_earn_drift_5d": "events",
             **{c: "performance" for c in SEAS_COLUMNS},
             **{c: FACTOR_CATEGORY for c in FACTOR_COLUMNS + CAPTURE_COLUMNS}}
 #: the parts of the step, each timed apart in the receipt
@@ -411,7 +415,8 @@ def seasonality_fields(bars_full, month: Optional[int]) -> dict:
 
 
 def drift_fields(bars_full, report: Optional[dict]) -> tuple[dict, int]:
-    """`({post_earn_drift_5d}, bars read)` by ERX's rule for one report `{report_date, label}`, or `({}, bars read)`."""
+    """`({report_reaction_pct, post_earn_drift_5d}, bars read)` by ERX's rule for one report `{report_date, label}`, each
+    only when ERX has measured it, or `({}, bars read)`."""
     from api.services import earnings_reaction_panel as ERX        # noqa: PLC0415 -- ERX's own rule
     day = (report or {}).get("report_date")
     ymd = VV._ymd(str(day or "").replace("-", ""))
@@ -424,9 +429,12 @@ def drift_fields(bars_full, report: Optional[dict]) -> tuple[dict, int]:
     rows = ERX.quarter_rows([{"reported": True, "report_date": str(day)[:10], "label": report.get("label")}],
                             window, limit=1)
     r = rows[0] if rows else {}
-    if r.get("drift_state") != "measured" or r.get("drift_pct") is None:
-        return {}, reach
-    return {"post_earn_drift_5d": r["drift_pct"]}, reach
+    out = {}
+    if r.get("reaction_state") == "measured" and r.get("reaction_pct") is not None:
+        out["report_reaction_pct"] = r["reaction_pct"]
+    if r.get("drift_state") == "measured" and r.get("drift_pct") is not None:
+        out["post_earn_drift_5d"] = r["drift_pct"]
+    return out, reach
 
 
 def _fast_window(bars_full, fx: dict) -> Optional[tuple]:
@@ -530,7 +538,7 @@ def capture_fields(bars_full, ctx: Optional[dict]) -> tuple[dict, int]:
 
 def row_fields(bars_full, ctx: Optional[dict] = None, *, ticker: str = "", ipo_date=None, security_type=None,
                seam_since: Optional[int] = None) -> dict:
-    """The twelve columns for one row (every key present, None where it cannot be said).
+    """The thirteen columns for one row (every key present, None where it cannot be said).
 
     `bars_full` is the build's sanitized deep series, `ctx` the build's `build_context` (None: only the lockup, counted
     from today), `seam_since` the bars since the newest seam of a series that contradicts itself (None for an ordinary

@@ -23,6 +23,8 @@ const H = vi.hoisted(() => ({
   created: [],
   valueCalls: [],
   currentValue: null,
+  // (2026-12-29) what the server says when it REFUSES the prefill ask (a 400): `(args) => sentence | null`
+  refuses: null,
   // What `createIndicatorAlert` answers. It is `{ok, id} | {ok, error}` now, not
   // `null | {id}` — see the hook's own docstring. A test that wants the refusal
   // path sets this; everything else runs on the accepted answer.
@@ -38,11 +40,17 @@ vi.mock('../../hooks/useIndicatorAlerts', () => ({
   // ⭐ SPEC §8's threshold prefill. `H.currentValue` defaults to null, which is
   // "no answer for this symbol yet" — the state every existing case here ran
   // in, so none of them changes meaning. The prefill's own cases set it.
-  fetchCurrentValue: (args) => { H.valueCalls.push(args); return Promise.resolve(H.currentValue) },
+  fetchCurrentValue: (args, how) => {
+    H.valueCalls.push(args)
+    const said = H.refuses ? H.refuses(args) : null
+    if (said) { how?.onRefused?.(said); return Promise.resolve(null) }
+    return Promise.resolve(H.currentValue)
+  },
 }))
 
 import IndicatorAlertPopover from './IndicatorAlertPopover'
 import { NATIVE_TFS, tfLabel } from './timeframes'
+import { settingName } from './alertFormWords'
 
 const RSI_ONLY = [{
   indicator: 'rsi',
@@ -62,6 +70,7 @@ beforeEach(() => {
   H.alerts = []
   H.created.length = 0
   H.valueCalls.length = 0
+  H.refuses = null
   H.currentValue = null
   H.createResult = { ok: true, id: 1 }
 })
@@ -389,6 +398,55 @@ const VWAP_NO_DEFAULT = [{
     default_threshold: null,
   }],
 }]
+
+// (2026-12-29) a member's own indicator: the catalog serves what its settings panel calls each setting
+const OWN_WITH_NAMED_SETTING = [{
+  indicator: 'u_a1b2c3d4e5f6',
+  label: 'Slow average',
+  source: 'user',
+  conditions: [{ value: 'above', label: 'Above threshold', needs_threshold: true }],
+  default_threshold: null,
+  plots: [{
+    value: 'u_a1b2c3d4e5f6.average',
+    label: 'Slow average',
+    instance_label: 'Slow average(20)',
+    inputs: { length: 20, bare: 2 },
+    input_labels: { length: 'Length' },
+    conditions: [{ value: 'above', label: 'Above threshold', needs_threshold: true }],
+    default_threshold: null,
+  }],
+}]
+
+describe('a setting is named as the settings panel names it', () => {
+  it('says the served name beside the box, and still sends the setting by its key', async () => {
+    H.catalog = { catalog: OWN_WITH_NAMED_SETTING, isLoading: false, error: null }
+    render(<IndicatorAlertPopover sym="AAPL" onClose={() => {}} />)
+
+    const length = await screen.findByLabelText('Length input')
+    expect(length.value).toBe('20')
+    expect(screen.getByText('Length')).toBeTruthy()
+    expect(screen.queryByText('length')).toBeNull()
+    expect(screen.queryByLabelText('length input')).toBeNull()
+    // a setting the catalog serves no name for says its key, as before
+    expect(screen.getByLabelText('bare input').value).toBe('2')
+    expect(screen.getByText('bare')).toBeTruthy()
+
+    fireEvent.change(length, { target: { value: '50' } })
+    fireEvent.change(screen.getByLabelText('Threshold'), { target: { value: '100' } })
+    fireEvent.click(screen.getByText('Add Alert'))
+    await waitFor(() => expect(H.created).toHaveLength(1))
+    expect(H.created[0].params).toEqual({ length: 50, bare: 2 })
+  })
+
+  it('settingName: the served name, trimmed; the key when none, blank, or not text', () => {
+    expect(settingName({ input_labels: { a: '  Fast length ' } }, 'a')).toBe('Fast length')
+    expect(settingName({ input_labels: { a: '   ' } }, 'a')).toBe('a')
+    expect(settingName({ input_labels: { a: 7 } }, 'a')).toBe('a')
+    expect(settingName({ input_labels: { b: 'Other' } }, 'a')).toBe('a')
+    expect(settingName({}, 'period')).toBe('period')
+    expect(settingName(null, 'period')).toBe('period')
+  })
+})
 
 describe('spec §8 — an alert names its INSTANCE', () => {
   it('⭐ submits the instance, so RSI(7) and RSI(14) are two different alerts', async () => {
@@ -1023,5 +1081,51 @@ describe('MA cross — rendered from the served entry', () => {
     mockCatalog(RSI_WITH_INPUTS)
     render(<IndicatorAlertPopover sym="AAPL" onClose={() => {}} />)
     expect((await screen.findByLabelText('period input')).tagName).toBe('INPUT')
+  })
+})
+
+// ─── (2026-12-29) THE SERVER REFUSED THE PREFILL ASK: THE FORM SAYS SO BEFORE A LEVEL IS TYPED ───────────────────────
+describe('an indicator the server will not watch says so up front', () => {
+  const SAID = "'u_0123456789ab' reads |60|open (interpret:timeframe): this lane does not resample intraday bars. An alert on it would arm and never fire. [gate:withheld]"
+  const open = () => {
+    H.catalog = { catalog: VWAP_NO_DEFAULT, isLoading: false, error: null }
+    return render(<IndicatorAlertPopover sym="AAPL" onClose={() => {}} />)
+  }
+
+  it('⭐ the server\'s sentence, whole with its gate, as an alert; and the button stays off with a level typed', async () => {
+    H.refuses = () => SAID
+    open()
+    const said = await screen.findByTestId('alert-ask-refused')
+    expect(said.textContent).toBe(SAID)
+    expect(said.getAttribute('role')).toBe('alert')
+    const box = screen.getByLabelText('Threshold')
+    expect(box.value).toBe('')
+    fireEvent.change(box, { target: { value: '100' } })
+    expect(screen.getByRole('button', { name: 'Add Alert' }).disabled).toBe(true)
+  })
+
+  it('⛔ it is the answer to ONE ask: on a timeframe the server answers, the sentence goes and the level arrives', async () => {
+    H.currentValue = 187.5
+    H.refuses = (args) => (args.tf === 'D' ? SAID : null)
+    open()
+    const tf = screen.getByLabelText('Timeframe')
+    fireEvent.change(tf, { target: { value: 'D' } })
+    await screen.findByTestId('alert-ask-refused')
+    fireEvent.change(tf, { target: { value: '15' } })
+    await waitFor(() => expect(screen.queryByTestId('alert-ask-refused')).toBeNull())
+    await waitFor(() => expect(screen.getByLabelText('Threshold').value).toBe('187.5'))
+    expect(screen.getByRole('button', { name: 'Add Alert' }).disabled).toBe(false)
+    // and back: the refusal is asked for again, not remembered wrongly or lost
+    fireEvent.change(tf, { target: { value: 'D' } })
+    expect((await screen.findByTestId('alert-ask-refused')).textContent).toBe(SAID)
+    expect(screen.getByRole('button', { name: 'Add Alert' }).disabled).toBe(true)
+  })
+
+  it('CONTROL: an ask the server answers shows no refusal, and the button is on once the level is in', async () => {
+    H.currentValue = 187.5
+    open()
+    await waitFor(() => expect(screen.getByLabelText('Threshold').value).toBe('187.5'))
+    expect(screen.queryByTestId('alert-ask-refused')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Add Alert' }).disabled).toBe(false)
   })
 })

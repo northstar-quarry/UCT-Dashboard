@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) The alert picker's fifth gate: a JavaScript program that reads a higher intraday timeframe is not offered (the build of its value refuses it), and the not-offered list says the build's own sentence. One check (`_refuse_intraday_read`) serves the build and the picker.",
+  "mutants": [
+    {
+      "id": "APG-1",
+      "mutant": "the picker offers a program no alert could watch",
+      "file": "api/services/alert_user_series.py",
+      "from": "            _gate_script_reads(definition, def_id)      # (2026-12-29) a program no alert could ever watch",
+      "to": "            pass",
+      "rail": "tests/test_alert_picker_script_reads.py",
+      "expectRed": "a_program_no_alert_could_watch"
+    },
+    {
+      "id": "APG-2",
+      "mutant": "the not-offered list cannot say why",
+      "file": "api/services/indicator_alert_service.py",
+      "from": "        aus._gate_script_reads(definition, def_id)      # (2026-12-29) the picker's fifth gate, in the picker's order",
+      "to": "        pass",
+      "rail": "tests/test_alert_picker_script_reads.py",
+      "expectRed": "the_not_offered_list_says"
+    },
+    {
+      "id": "APG-3",
+      "mutant": "the gate refuses where the build skips the reads",
+      "file": "api/services/alert_user_series.py",
+      "from": "    if not _sd.is_script(definition) or ssl.read_refusal(definition) is not None:\n        return\n    symbols, timeframes = ssl.script_reads(definition)\n    for _key, sym, tf, field in ssl.read_plan(symbols, timeframes):",
+      "to": "    if not _sd.is_script(definition):\n        return\n    symbols, timeframes = ssl.script_reads(definition)\n    for _key, sym, tf, field in ssl.read_plan(symbols, timeframes):",
+      "rail": "tests/test_alert_picker_script_reads.py",
+      "expectRed": "the_gate_is_silent_where_the_build_is"
+    },
+    {
+      "id": "APG-4",
+      "mutant": "the build stops asking the shared check",
+      "file": "api/services/alert_user_series.py",
+      "from": "        _refuse_intraday_read(def_id, sym, tf, field)\n        out[key] = _script_read_fn(def_id, key, sym, tf, field)",
+      "to": "        out[key] = _script_read_fn(def_id, key, sym, tf, field)",
+      "rail": "tests/test_alert_picker_script_reads.py",
+      "expectRed": "one_read_check_serves_both"
+    }
+  ]
+}

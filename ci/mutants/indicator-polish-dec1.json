@@ -114,8 +114,8 @@
    "id": "PD6",
    "mutant": "the server admits an intraday read that answers nothing",
    "file": "api/services/alert_user_series.py",
-   "from": "        if tf in _lane.INTRADAY_HTF_CODES:",
-   "to": "        if tf in ():",
+   "from": "    if tf not in _lane.INTRADAY_HTF_CODES:\n        return\n    try:\n        _lane.interpret(ssl.read_tree(sym, tf, field)",
+   "to": "    if True:\n        return\n    try:\n        _lane.interpret(ssl.read_tree(sym, tf, field)",
    "rail": "python -m pytest -p no:cacheprovider -q tests/test_script_lane_dec1_reads.py",
    "expectRed": "test_an_intraday_read_is_refused_at_admission_by_the_evaluators_own_refusal"
   },

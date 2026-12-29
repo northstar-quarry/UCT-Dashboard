@@ -13,6 +13,7 @@ import { otherSymbolReport } from '../../engine/astColumns'
 import { loadSandbox, runScript } from '../../engine/jsLane/jsSandbox.js'
 import { definitionFromScript } from '../authoring/jsScriptAnswer'
 import { STUDIO_PREVIEW_DEF_ID } from '../studio/chartPreview'
+import { notDrawnNote, isNotDrawnNote } from '../studio/scriptCodeWords'
 import '../../engine/jsLane/install.js'
 
 const UNIT8 = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '..', 'tests/fixtures/ast/unit8_server_families_parity.json'), 'utf8'))
@@ -146,6 +147,25 @@ describe('a look fed by the chart', () => {
       const waiting = SECONDARY(); waiting.delete(storeTickerOf('CBOE:VVIX'))
       expect(await readNotesOf(PROGRAM, chartWith([runOf({ ctx: () => ctxOf(waiting) })]))).toEqual({ pending: true, notes: [] })
       expect(await readNotesOf(PROGRAM, { bars: BARS, ctx: { sym: 'AAPL', tf: 'D' } })).toEqual({ pending: true, notes: [] })
+    })
+    // ⭐ (2026-12-29) the chart's own last word on this very text (`run.said`, `binder.scriptRuns`)
+    const STOP = { guard: 'interpret:timeframe', sentence: 'not drawn: it reads the 60-minute timeframe, and this chart\'s bars are a day or longer' }
+    it('⭐ a program the chart ran and did not draw: its stop is the one note, and it is marked not drawn', async () => {
+      const got = await readNotesOf(PROGRAM, chartWith([runOf({ said: { source: PROGRAM, pending: false, stop: STOP } })]))
+      expect(got).toEqual({ pending: false, notDrawn: true, notes: [notDrawnNote(STOP.sentence)] })
+      expect(got.notes[0]).toBe('It is not drawn: it reads the 60-minute timeframe, and this chart\'s bars are a day or longer.')
+      expect(isNotDrawnNote(got.notes[0])).toBe(true)
+    })
+    it('while that run is still in the worker the answer is pending', async () => {
+      expect(await readNotesOf(PROGRAM, chartWith([runOf({ said: { source: PROGRAM, pending: true, stop: null } })]))).toEqual({ pending: true, notes: [] })
+    })
+    it('⛔ CONTROLS: a stop said of OTHER text is not this program\'s; a run that drew, and a chart that says nothing, are as before', async () => {
+      const quiet = { pending: false, notes: [] }
+      expect(await readNotesOf(PROGRAM, chartWith([runOf({ said: { source: `${PROGRAM}\n// edited`, pending: false, stop: STOP } })]))).toEqual(quiet)
+      expect(await readNotesOf(PROGRAM, chartWith([runOf({ said: { source: `${PROGRAM}\n// edited`, pending: true, stop: null } })]))).toEqual(quiet)
+      expect(await readNotesOf(PROGRAM, chartWith([runOf({ said: { source: PROGRAM, pending: false, stop: null } })]))).toEqual(quiet)
+      expect(await readNotesOf(PROGRAM, chartWith([runOf({ said: null })]))).toEqual(quiet)
+      expect(await readNotesOf(PROGRAM, chartWith([runOf({ said: { source: PROGRAM, pending: false, stop: { guard: 'x', sentence: '' } } })]))).toEqual(quiet)
     })
     it('never throws: a program that does not declare cleanly has nothing to say here', async () => {
       expect(await readNotesOf('not a program', chartWith([runOf()]))).toEqual({ pending: false, notes: [] })

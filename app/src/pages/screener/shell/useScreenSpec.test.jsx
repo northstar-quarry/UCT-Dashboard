@@ -114,16 +114,48 @@ describe('useScreenSpec', () => {
     expect(result.current.scanSpec).toBe(before)
   })
 
-  it('applySpec carries a rank into baseSpec/scanSpec; an explicit sort clears it', () => {
+  it('applySpec carries a rank into baseSpec/scanSpec, and an explicit sort orders the stocks it keeps', () => {
     const rank = { criteria: [{ key: 'uct_composite' }], top_n: 50 }
     const { result } = renderHook(() => useScreenSpec())
     act(() => result.current.applySpec({ filters: [], view: 'uct_ratings', rank }))
     expect(result.current.rank).toEqual(rank)
     expect(result.current.baseSpec.rank).toEqual(rank)
     expect(result.current.scanSpec.rank).toEqual(rank)
-    // A column-header sort takes over ordering, so the rank (UCT-50 cap) drops.
+    // Sorting the UCT 50 by price: the same fifty, the dearest first.
     act(() => result.current.setSort({ key: 'price', dir: 'desc' }))
-    expect(result.current.rank).toBeNull()
-    expect(result.current.baseSpec.rank).toBeUndefined()
+    expect(result.current.baseSpec).toMatchObject({ rank, sort: { key: 'price', dir: 'desc', in_rank: true } })
+    // and back to the order of its ranking
+    act(() => result.current.setSort(null))
+    expect(result.current.baseSpec).toMatchObject({ rank })
+    expect(result.current.baseSpec.sort).toEqual({ key: 'uct_composite', dir: 'desc' })
+  })
+
+  it('a table heading that hands over a function is given the sort in use, on a ranked list too', () => {
+    const rank = { criteria: [{ key: 'uct_composite' }], top_n: 50 }
+    const { result } = renderHook(() => useScreenSpec())
+    const press = () => act(() => result.current.setSort(s => ({ key: 'price', dir: s.key === 'price' && s.dir === 'desc' ? 'asc' : 'desc' })))
+    press()
+    expect(result.current.sort).toEqual({ key: 'price', dir: 'desc' })
+    press()
+    expect(result.current.sort).toEqual({ key: 'price', dir: 'asc' })
+    act(() => result.current.applySpec({ filters: [], rank, sort: { key: 'uct_composite', dir: 'desc' } }))
+    press()
+    expect(result.current.baseSpec).toMatchObject({ rank, sort: { key: 'price', dir: 'desc', in_rank: true } })
+    press()
+    expect(result.current.baseSpec).toMatchObject({ rank, sort: { key: 'price', dir: 'asc', in_rank: true } })
+  })
+
+  it('the sort of a ranked list is not carried to the next list, and any other sort still is', () => {
+    const rank = { criteria: [{ key: 'uct_composite' }], top_n: 50 }
+    const { result } = renderHook(() => useScreenSpec())
+    act(() => result.current.applySpec({ filters: [], rank }))
+    act(() => result.current.setSort({ key: 'price', dir: 'asc' }))
+    act(() => result.current.applySpec({ filters: [], rank: { ...rank, top_n: 20 } }))
+    expect(result.current.sort).toEqual({ key: 'uct_composite', dir: 'desc' })
+    act(() => result.current.applySpec({ filters: [] }))
+    act(() => result.current.setSort({ key: 'price', dir: 'asc' }))
+    expect(result.current.sort).toEqual({ key: 'price', dir: 'asc' })
+    act(() => result.current.applySpec({ filters: [] }))
+    expect(result.current.sort).toEqual({ key: 'price', dir: 'asc' })
   })
 })

@@ -5,6 +5,7 @@ import Checkbox from '../../../components/ui/Checkbox'
 import Input from '../../../components/ui/Input'
 import UIcon from '../../../components/ui/UIcon'
 import Down from '../focus/Down'
+import { finds } from '../focus/finds'
 import useFloatMenu from '../focus/floatMenus'
 import Menu, { MenuItem } from '../focus/Menu'
 import { COLUMN_DEFS } from '../columnDefs'
@@ -12,7 +13,7 @@ import { MAX_COLUMNS, cleanColumns, columnGroups, moveColumn } from '../focus/ta
 import focus from '../focus/FocusScreener.module.css'
 import css from './Table.module.css'
 
-const WIDTH = 320
+const WIDTH = 370 // the longest column name fits
 
 /** `own`: these columns were chosen (by the member, or saved with the screen); null: they follow the screen. `btn`: the button that opens it;
  *  `drawn: false` when that button is not here but on the list's headings (LineHead.jsx). `setup`: whether the setup's words show. */
@@ -44,7 +45,8 @@ function Panel({ keys, own, meta, failed, onChange, setup, onSetup, table, onClo
   const groups = useMemo(() => columnGroups(meta, keys), [meta, keys])
   const named = useMemo(() => new Map(groups.flatMap(g => g.columns).map(c => [c.key, c.label])), [groups])
   const needle = q.trim().toLowerCase()
-  const found = groups.map(g => ({ ...g, columns: g.columns.filter(c => !needle || `${c.label} ${c.also}`.toLowerCase().includes(needle) || g.label.toLowerCase().includes(needle)) })).filter(g => g.columns.length)
+  const is = finds(needle)
+  const found = groups.map(g => ({ ...g, columns: g.columns.filter(c => is(c.label, c.also) || g.label.toLowerCase().includes(needle)) })).filter(g => g.columns.length)
   const full = keys.length >= MAX_COLUMNS
   const flip = key => onChange(keys.includes(key) ? keys.filter(k => k !== key) : [...keys, key])
   const row = (key, label, i = null) => {

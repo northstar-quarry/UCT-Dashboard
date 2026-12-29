@@ -19,8 +19,28 @@ export const CODE_WORDS = Object.freeze({
   valid: 'No errors on this chart’s newest bars. Apply runs it on every bar and draws it.',
   applying: 'Running it on every bar of this chart…',
   applied: 'Applied. It is drawn on your chart now. It is not saved until you save it in Chat.',
+  // (2026-12-29) the chart ran it and drew nothing: said in place of "drawn", with the chart's reason under it
+  appliedNotDrawn: 'Applied, but this chart does not draw it: the reason is below. It is not saved until you save it in Chat.',
+  sameNotDrawn: 'This is the program on your chart, but this chart does not draw it: the reason is below. Change it here, then apply.',
   hint: 'Type bar. or bar.ta. to see what a program can read and call. Ctrl+Enter (or ⌘ Enter) applies.',
 })
+/** (2026-12-29) The chart's own stop of a program, as the note the Code tab and the Chat's card show: "It is not drawn:
+ *  it reads the 60-minute timeframe ...". `isNotDrawnNote` knows it again, so the status above it never says "drawn". */
+const NOT_DRAWN_LEAD = 'It is not drawn: '
+export function notDrawnNote(sentence) {
+  const why = String(sentence || '').replace(/^not drawn:\s*/i, '').trim().replace(/[.\s]+$/, '')
+  return `${NOT_DRAWN_LEAD}${why}.`
+}
+export const isNotDrawnNote = (note) => typeof note === 'string' && note.startsWith(NOT_DRAWN_LEAD)
+/** The Chat card's line for a program this chart did not draw: the card's own line with its first sentence ("It is drawn
+ *  on your chart now ...") replaced, and what follows it (what is saved, what Undo does) kept. */
+export const CARD_NOT_DRAWN = 'This chart does not draw it: the reason is below.'
+export function cardLineNotDrawn(line) {
+  const text = String(line || '')
+  const end = text.indexOf('. ')
+  return end < 0 ? CARD_NOT_DRAWN : `${CARD_NOT_DRAWN} ${text.slice(end + 2)}`
+}
+
 /** A file name for the program: the indicator's name, as letters, digits and dashes. */
 export function fileNameOf(name) {
   const base = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)

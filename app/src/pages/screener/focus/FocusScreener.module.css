@@ -178,7 +178,7 @@
 /* The screen picker (spec "Picker"): a search well, the groups on a rail at the left, the open
    group's screens at the right, the actions in a foot. One fixed size: it never grows or shrinks
    as the member moves between groups. */
-.screenMenu { width: 640px; max-width: calc(100vw - 40px); height: min(78vh, 620px); padding: 0; gap: 0; overflow: hidden; }
+.screenMenu { width: 810px; max-width: calc(100vw - 40px); height: min(78vh, 620px); padding: 0; gap: 0; overflow: hidden; }
 .smSearch { padding: 8px; border-bottom: 1px solid var(--scr-line); flex: none; }
 .smInput { width: 100%; box-sizing: border-box; height: 34px; background: var(--scr-well); border: 1px solid transparent; border-radius: 7px; color: var(--scr-text); padding: 0 10px; font: inherit; font-family: var(--font-sans); font-size: 13px; }
 .smInput::placeholder { color: var(--scr-faint); }

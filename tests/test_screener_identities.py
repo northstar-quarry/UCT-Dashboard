@@ -197,8 +197,11 @@ _CASES: dict[str, tuple[dict, dict]] = {
     # fundamentals — the two the audit's own identities caught ───────────
     "gross_margin_ge_op_margin": (
         {"gross_margin": 60.0, "op_margin": 20.0},
-        # PLD's published pair, 2026-08-23: arithmetically impossible.
+        # PLD's published pair, 2026-08-23: 74.31 reported against the 29.05.
         {"gross_margin": 29.05, "op_margin": 38.43}),
+    "reported_holdings_band": (
+        # PEB, 2026-12-29: heavily shorted, so its lent shares are reported twice.
+        {"inst_pct": 133.15}, {"inst_pct": 13315.0}),
     "roe_ge_roa_when_both_positive": (
         {"roe": 10.0, "roa": 5.0},
         # GBLI's published pair: ROE wrong by 248x.
@@ -515,6 +518,27 @@ def test_percent_family_ignores_a_column_the_registry_does_not_call_a_percent(
     assert "zzz_ratio_col" not in I.percent_columns()
 
 
+def test_institutions_can_report_more_shares_than_exist():
+    """A band at 100 blanked the first 200 such stocks the build came to, every night: Equinix, Autodesk, Crown Castle,
+    DexCom showed no institutions, while 427 others showed theirs. A lent share is reported by both sides."""
+    assert "inst_pct" not in I._SHARE_OF_TOTAL
+    row = {"ticker": "PEB", "inst_pct": 133.15, "insider_own_pct": 2.5}
+    assert I.proof_violations(row) == [] and row["inst_pct"] == 133.15
+    assert [i.name for i in I.proof_violations({"ticker": "X", "inst_pct": 9100.0})] == ["reported_holdings_band"]
+    assert [i.name for i in I.proof_violations({"ticker": "X", "inst_pct": -1.0})] == ["reported_holdings_band"]
+
+
+@pytest.mark.parametrize("name,gross,op", [("LMT", 11.7, 11.8), ("BA", 9.4, 10.3), ("HST", 10.3, 14.7)])
+def test_a_little_other_operating_income_is_what_the_company_filed(name, gross, op):
+    """The last four filed quarters, 2026-12-29. At a hair's tolerance all three lost both margins."""
+    assert I.proof_violations({"ticker": name, "gross_margin": gross, "op_margin": op}) == []
+
+
+def test_a_rule_can_only_blank_a_column_it_reads():
+    with pytest.raises(ValueError, match="only blank a column it reads"):
+        I.at_least("x", "f", "gross_margin", "op_margin", "s", "w", I._TOL_PCT_POINT_HAIR, withholds=("price",))
+
+
 def test_payout_ratio_is_deliberately_not_banded_at_100():
     """A REIT distributing more than GAAP earnings is correct, not broken.
 
@@ -560,7 +584,7 @@ def test_a_zero_atr_is_excluded_rather_than_counted():
 def test_worst_offenders_are_named_and_ranked():
     ident = _by_name()["gross_margin_ge_op_margin"]
     rows = [
-        {"ticker": "MILD", "gross_margin": 30.0, "op_margin": 31.0},
+        {"ticker": "MILD", "gross_margin": 30.0, "op_margin": 35.5},
         {"ticker": "PLD", "gross_margin": 29.05, "op_margin": 38.43},
         {"ticker": "FINE", "gross_margin": 60.0, "op_margin": 20.0},
     ]

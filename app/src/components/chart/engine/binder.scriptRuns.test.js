@@ -12,6 +12,9 @@ import { describe, it, expect } from 'vitest'
 import { createBinder } from './binder'
 import { createFakeChart, makeBars } from './__tests__/fakeChart'
 import * as nativeRegistry from './nativeRegistry'
+import { withColumnErrors } from './astColumns.js'
+import { scriptRunStopOf } from './jsLane/scriptStops'
+import './jsLane/install.js'
 
 const SCRIPT = { schemaVersion: 1, id: 'u_scriptruns01', version: 1,
   compute: { kind: 'script', fn: 'script:u_scriptruns01', rev: 1, source: 'indicator({ outputs: { a: {} }, compute(bar) { return { a: bar.close } } })', data: [] },
@@ -73,5 +76,66 @@ describe('binder.scriptRuns(): what each JavaScript indicator is computed with',
     expect(b.scriptRuns().length).toBe(1)
     b.sync(ctxFor(reg, [rsiInst]))
     expect(b.scriptRuns()).toEqual([])
+  })
+})
+
+// ⭐ (2026-12-29) `said`: what the last pass said of each run, for a reader beside the chart (the Code tab) that must
+// not say "drawn" over a pane the chart left empty.
+//   S5 a run that drew: not pending, no stop, and the text it is about
+//   S6 a run the lane refused: the strip's own sentence
+//   S7 a run still in the worker: pending
+//   S8 it is the LAST pass's answer, and it goes with the instance
+//   S9 a pass that could not compute it says nothing (the refusal before is not carried over)
+describe('binder.scriptRuns(): what the last pass said of each run', () => {
+  const regWith = (answer) => ({ ...nativeRegistry,
+    getDefinition: (id) => (id === SCRIPT.id ? SCRIPT : nativeRegistry.getDefinition(id)),
+    computeFor: (def, b, inputs, ctx) => (def === SCRIPT ? answer(b) : nativeRegistry.computeFor(def, b, inputs, ctx)) })
+  const drew = (b) => ({ a: Float64Array.from(b, (x) => x.c) })
+  const refused = () => withColumnErrors({}, { a: { guard: 'script:runtime', message: 'boom (line 3)' } })
+  const binderOf = () => { const fake = createFakeChart(); return createBinder({ chart: fake.chart, LWC: fake.LWC }) }
+
+  it('S5 a run that drew', () => {
+    const b = binderOf()
+    b.sync(ctxFor(regWith(drew), [scriptInst]))
+    expect(b.scriptRuns()[0].said).toEqual({ source: SCRIPT.compute.source, pending: false, stop: null })
+  })
+  it('S6 a run the lane refused carries the strip\'s own sentence', () => {
+    const b = binderOf()
+    b.sync(ctxFor(regWith(refused), [scriptInst]))
+    const { said } = b.scriptRuns()[0]
+    expect(said.pending).toBe(false)
+    expect(said.source).toBe(SCRIPT.compute.source)
+    expect(said.stop).toEqual(scriptRunStopOf(SCRIPT, refused()))
+    expect(said.stop.sentence).toContain('its code stopped with an error (boom (line 3))')
+  })
+  it('S7 a run still in the worker is pending, with no stop', () => {
+    const b = binderOf()
+    b.sync(ctxFor(regWith(() => ({})), [scriptInst]))
+    expect(b.scriptRuns()[0].said).toEqual({ source: SCRIPT.compute.source, pending: true, stop: null })
+  })
+  it('S9 ⛔ a pass that could not compute it says nothing of it: the refusal before is not carried over', () => {
+    const b = binderOf()
+    let answer = refused
+    const reg = regWith((bars2) => answer(bars2))
+    b.sync(ctxFor(reg, [scriptInst]))
+    expect(b.scriptRuns()[0].said.stop).not.toBe(null)
+    answer = () => { throw new Error('the lane fell over') }
+    b.sync(ctxFor(reg, [{ ...scriptInst, inputs: { len: 7 } }]))
+    expect(b.scriptRuns().length).toBe(1)
+    expect(b.scriptRuns()[0].said).toBe(null)
+  })
+  it('S8 it is the last pass\'s answer, and it leaves with the instance', () => {
+    const b = binderOf()
+    let answer = refused
+    const reg = regWith((bars2) => answer(bars2))
+    b.sync(ctxFor(reg, [scriptInst]))
+    expect(b.scriptRuns()[0].said.stop).not.toBe(null)
+    answer = drew
+    b.sync({ ...ctxFor(reg, [{ ...scriptInst, inputs: { len: 6 } }]) })          // a moved setting: computed again
+    expect(b.scriptRuns()[0].said).toEqual({ source: SCRIPT.compute.source, pending: false, stop: null })
+    b.sync(ctxFor(reg, [rsiInst]))
+    expect(b.scriptRuns()).toEqual([])
+    b.sync(ctxFor(regWith(drew), [scriptInst]))
+    expect(b.scriptRuns()[0].said.stop).toBe(null)                               // nothing of the refused run is left
   })
 })

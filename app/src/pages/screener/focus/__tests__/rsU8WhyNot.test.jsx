@@ -88,8 +88,10 @@ describe('the door', () => {
     const user = await open(LEADERS.id, LEADERS.name)
     expect(toggle()).toHaveAttribute('aria-expanded', 'true')
     expect(box()).toHaveFocus()
+    expect(screen.getByTestId('rs-why-not')).toHaveAttribute('data-open') // the foot of a board's list makes room for it (Board.module.css)
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('textbox', { name: 'Ticker' })).toBeNull()
+    expect(screen.getByTestId('rs-why-not')).not.toHaveAttribute('data-open')
     expect(toggle()).toHaveAttribute('aria-expanded', 'false')
     expect(toggle()).toHaveFocus()
     // the Close button does the same
@@ -133,9 +135,10 @@ describe('the answer', () => {
     const cols = url.searchParams.get('columns').split(',')
     for (const f of LEADERS.spec.filters) expect(cols).toContain(f.key)
     expect(cols).toContain('rs_rating_score')
-    // every rule of the screen is listed, in the screen's order
+    // every rule of the screen is listed, the one it misses first
     const got = items()
     expect(got).toHaveLength(LEADERS.spec.filters.length)
+    expect(got[0][0]).toBe('fail')
     expect(got.filter(([k]) => k === 'fail')).toHaveLength(1)
     const miss = got.find(([k]) => k === 'fail')[1]
     expect(miss).toMatch(/^✕Misses: RS R.*: 74$/)

@@ -66,8 +66,7 @@ TODAY_ONLY = frozenset({
     "pattern_stop_dist_pct",
 })
 #: Spec keys that scope or join rather than describe a stock.
-UNSUPPORTED_KEYS = {"scan": "another saved scan", "list": "one of your lists", "tickers": "a ticker list",
-                    "on_lists": "The number of ready-made lists"}
+UNSUPPORTED_KEYS = {"scan": "another saved scan", "list": "one of your lists", "tickers": "a ticker list"}
 
 
 # ── sessions ──────────────────────────────────────────────────────────────────
@@ -252,8 +251,10 @@ def refusals(spec: dict, history_columns) -> list:
     for f in (spec or {}).get("filters") or []:
         key = f.get("key")
         if key in UNSUPPORTED_KEYS:
-            out.append({"key": key, "label": UNSUPPORTED_KEYS[key], "reason": "is known for today only"
-                        if key == "on_lists" else "can't be scoped on a past day"})
+            out.append({"key": key, "label": UNSUPPORTED_KEYS[key], "reason": "can't be scoped on a past day"})
+            continue
+        if key in scr_filters.worked_out():
+            out.append({"key": key, "label": scr_filters.field(key)["label"], "reason": "is known for today only"})
             continue
         meta = scr_filters.FILTERS.get(key)
         if not meta:
@@ -368,7 +369,8 @@ def evaluate(spec: dict, rows: dict) -> list:
     """The tickers that pass the scan, in its order: the screener's OWN WHERE (`query.build_where`, and for typed
     groups `logic.to_sql` over the same) on an in-memory `screener_rows` holding just the columns the scan reads.
     A ranked scan (`rank`) keeps the rows holding every rank criterion and orders them by the screener's own
-    weighted percentile (`ranking.score_expr`) over that day's matches, top N."""
+    weighted percentile (`ranking.score_expr`) over that day's matches, top N; a sort of its own (`sort.in_rank`)
+    orders those N, as `query.build_scan_sql` does today."""
     from . import query, filters as scr_filters
     spec = spec or {}
     cols = ["ticker", *[c for c in spec_columns(spec) if c != "ticker"]]
@@ -387,6 +389,8 @@ def evaluate(spec: dict, rows: dict) -> list:
             group_sql, group_params = _logic.to_sql(spec["logic"], lambda leaf: query.build_where([leaf], None, None, conn=mem))
             where = f"{where}{' AND ' if where.strip() else ' WHERE '}{group_sql}"
             params = [*params, *group_params]
+        order = (f" ORDER BY {_q(sort_col)} IS NULL, {_q(sort_col)} {'ASC' if sort.get('dir') == 'asc' else 'DESC'}"
+                 if sort_col else "")
         rank = None
         if spec.get("rank"):
             from . import ranking
@@ -394,11 +398,10 @@ def evaluate(spec: dict, rows: dict) -> list:
         if rank:
             extra = ranking.completeness_clauses(rank, _q)
             where = f"{where}{' AND ' if where.strip() else ' WHERE '}{' AND '.join(extra)}"
-            inner = f"SELECT ticker, {ranking.score_expr(rank, _q)} AS _score FROM screener_rows{where}"
-            sql = f"SELECT json_group_array(ticker) FROM (SELECT ticker FROM ({inner}) ORDER BY _score DESC, ticker LIMIT {int(rank['top_n'])})"
+            inner = f"SELECT *, {ranking.score_expr(rank, _q)} AS _score FROM screener_rows{where}"
+            best = f"SELECT * FROM ({inner}) ORDER BY _score DESC, ticker LIMIT {int(rank['top_n'])}"
+            sql = f"SELECT json_group_array(ticker) FROM (SELECT ticker FROM ({best}){f'{order}, ticker' if order and sort.get('in_rank') is True else ''})"
         else:
-            order = (f" ORDER BY {_q(sort_col)} IS NULL, {_q(sort_col)} {'ASC' if sort.get('dir') == 'asc' else 'DESC'}"
-                     if sort_col else "")
             # `build_where` hands back " WHERE …" (or "" for no filters), ready to append
             sql = f"SELECT json_group_array(ticker) FROM (SELECT ticker FROM screener_rows{where}{order})"
         raw = _one_step(mem, sql, params)
