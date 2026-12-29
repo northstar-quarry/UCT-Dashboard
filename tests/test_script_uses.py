@@ -39,6 +39,8 @@ CLOSE = {"type": "series", "name": "close"}
 SMA3 = {"type": "call", "name": "sma", "args": [CLOSE, {"type": "num", "value": 3}]}
 SMA5 = {"type": "call", "name": "sma", "args": [CLOSE, {"type": "num", "value": 5}]}
 TIMES_MULT = {"type": "op", "name": "*", "args": [CLOSE, {"type": "series", "name": "mult"}]}
+VERSUS_SPY = {"type": "op", "name": "/", "args": [CLOSE, {"type": "sym", "value": "SPY", "args": [CLOSE]}]}
+VERSUS_WEEK = {"type": "op", "name": "/", "args": [CLOSE, {"type": "tf", "value": "W", "args": [CLOSE]}]}
 SOURCE = ("indicator({ name: 'Above my average', uses: { avg: 'Slow average' }, outputs: { gap: {}, avg: {} }, "
           "compute(bar) { const a = bar.use('avg'); return { gap: a === null ? null : bar.close - a, avg: a } } })")
 
@@ -185,26 +187,27 @@ def test_a_tree_of_the_charts_own_bars_reads_nothing_beyond_them(tree):
 
 
 @pytest.mark.parametrize("tree,words", [
-    ({"type": "sym", "value": "SPY", "args": [CLOSE]}, "SPY, another symbol or a UCT data series"),
+    ({"type": "sym", "value": "SCR:RS_RATING_3M", "args": [CLOSE]}, "SCR:RS_RATING_3M, a UCT data series"),
+    ({"type": "sym", "value": "SPY", "args": [{"type": "tf", "value": "W", "args": [CLOSE]}]}, "a higher timeframe"),
+    ({"type": "sym", "args": [CLOSE]}, "another symbol or a UCT data series"),
     ({"type": "op", "name": "/", "args": [CLOSE, {"type": "tf", "value": "W", "args": [CLOSE]}]}, "a higher timeframe"),
     ({"type": "ltf", "value": "5", "args": [CLOSE]}, "a lower timeframe"),
     ({"type": "call", "name": "sma", "args": [{"type": "series", "name": "beta"}, {"type": "num", "value": 3}]},
      "beta, which is not one of the chart's own bar fields"),
     ({"type": "symtext", "value": "x"}, "something beyond the chart's own bars"),
-], ids=["sym", "tf", "ltf", "scalar", "other"])
+], ids=["data", "tf-inside-sym", "sym-unnamed", "tf", "ltf", "scalar", "other"])
 def test_what_a_tree_reads_beyond_the_bars_is_said(tree, words):
     assert du.beyond_bars(tree) == words
 
 
-def test_a_source_that_reads_another_symbol_is_refused_by_what_it_reads(store):
-    rows = [{"def_id": GAP, "version": 2, "definition": formula(GAP, "Versus SPY", {
-        "type": "op", "name": "/", "args": [CLOSE, {"type": "sym", "value": "SPY", "args": [CLOSE]}]})}]
-    got = du.resolve_for_script(USER, [{"alias": "rel", "name": "Versus SPY"}], rows=rows)
+def test_a_source_that_reads_another_timeframe_is_refused_by_what_it_reads(store):
+    rows = [{"def_id": GAP, "version": 2, "definition": formula(GAP, "Versus the week", VERSUS_WEEK)}]
+    got = du.resolve_for_script(USER, [{"alias": "rel", "name": "Versus the week"}], rows=rows)
     assert got["uses"] == []
     assert got["refused"][0]["sentence"] == (
-        "Versus SPY reads SPY, another symbol or a UCT data series; a program uses a saved indicator that is computed "
-        "from the chart's own bars. Read that in the program itself (its symbols, timeframes or data list) and do the "
-        "rest of the maths there")
+        "Versus the week reads a higher timeframe; a program uses a saved formula that is computed from the chart's own "
+        "bars and other symbols on the chart's timeframe. Read that in the program itself (its timeframes or data list) "
+        "and do the rest of the maths there")
 
 
 # ─── S4 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -337,18 +340,17 @@ def test_the_route_answers_the_members_own_copies(store):
 # ─── S8 the list the Code tab shows: every saved indicator, usable or why not, from the check itself ─────────────────
 
 def test_the_list_says_which_saved_indicators_a_program_can_use_and_why_not(store):
-    ud.save(USER, GAP, formula(GAP, "Versus SPY", {"type": "op", "name": "/", "args": [
-        CLOSE, {"type": "sym", "value": "SPY", "args": [CLOSE]}]}))
+    ud.save(USER, GAP, formula(GAP, "Versus the week", VERSUS_WEEK))
     ud.save(USER, PROG, program(source="indicator({ outputs: { gap: {}, avg: {} }, compute(bar) { return { gap: 1, avg: 1 } } })"))
     got = du.usable_for_script(USER)
-    assert [(e["name"], e["usable"]) for e in got] == [("Above my average", True), ("Slow average", True), ("Versus SPY", False)]
+    assert [(e["name"], e["usable"]) for e in got] == [("Above my average", True), ("Slow average", True), ("Versus the week", False)]
     by = {e["name"]: e for e in got}
     assert by["Slow average"] == {"def_id": SLOW, "name": "Slow average", "version": 1, "usable": True, "why": None,
                                   "output": "value", "outputs": ["value"]}
     assert (by["Above my average"]["output"], by["Above my average"]["outputs"]) == ("gap", ["gap", "avg"])
-    assert "output" not in by["Versus SPY"] and "outputs" not in by["Versus SPY"]
+    assert "output" not in by["Versus the week"] and "outputs" not in by["Versus the week"]
     assert by["Above my average"]["usable"] is True and by["Above my average"]["why"] is None
-    assert by["Versus SPY"]["why"].startswith("Versus SPY reads SPY, another symbol or a UCT data series")
+    assert by["Versus the week"]["why"].startswith("Versus the week reads a higher timeframe; a program uses a saved formula")
     assert all("tree" not in e and "source" not in e for e in got)
 
 
@@ -932,3 +934,117 @@ def test_an_indicator_cannot_use_its_own_saved_version(store):
         ud.save(USER, BASE, mine, expected_version=1)                          # and the store never takes it
     # a copy INSIDE another may be an earlier version of this one: a snapshot, held by the depth limit
     du.check_script_uses(top([mid_use([good_use(def_id=PROG)])]))
+
+
+# ─── S13 a used FORMULA may read other symbols on the chart's timeframe: its copy lists them ───────────────────────
+
+REL = "u_5100aa0000e0"
+OVER_REL = ("indicator({ name: 'Above my average', uses: { rel: 'Versus SPY' }, outputs: { gap: {}, avg: {} }, "
+            "compute(bar) { const r = bar.use('rel'); return { gap: r === null ? null : r * 100, avg: r } } })")
+
+
+def rel_use(tree=None, **over):
+    tree = copy.deepcopy(VERSUS_SPY if tree is None else tree)
+    return {"alias": "rel", "def_id": REL, "version": 1, "output": "value", "name": "Versus SPY",
+            "tree_hash": ud.ast_hash(tree), "tree": tree, "reads": {"symbols": ["SPY"]}, **over}
+
+
+def test_a_formula_that_reads_another_symbol_is_copied_with_the_symbols_it_reads(store):
+    ud.save(USER, REL, formula(REL, "Versus SPY", VERSUS_SPY))
+    (use,) = pins([{"alias": "rel", "name": "Versus SPY"}])["uses"]
+    assert use == {"alias": "rel", "def_id": REL, "version": 1, "output": "value", "name": "Versus SPY",
+                   "tree_hash": ud.ast_hash(VERSUS_SPY), "tree": VERSUS_SPY, "reads": {"symbols": ["SPY"]}}
+    assert use == rel_use()
+    by = {e["name"]: e for e in du.usable_for_script(USER)}
+    assert by["Versus SPY"]["usable"] is True and by["Versus SPY"]["why"] is None
+    # each symbol once, upper-cased (the formula lane upper-cases a sym before it looks its bars up), sorted
+    two = {"type": "op", "name": "-", "args": [{"type": "sym", "value": "qqq", "args": [CLOSE]}, {"type": "op", "name": "+", "args": [
+        {"type": "sym", "value": "SPY", "args": [CLOSE]}, {"type": "sym", "value": " QQQ ", "args": [{"type": "series", "name": "high"}]}]}]}
+    assert du.tree_symbols(two) == ["QQQ", "SPY"] and du.beyond_bars(two) is None
+    # CONTROL: a tree of the chart's own bars lists none, and its copy carries no reads at all
+    assert du.tree_symbols(SMA3) == []
+    assert "reads" not in pins([{"alias": "avg", "name": "Slow average"}])["uses"][0]
+
+
+def test_a_symbol_no_lane_can_supply_and_too_many_symbols_are_said_when_the_copy_is_asked_for():
+    def asked(tree):
+        with pytest.raises(du.UseRefused) as exc:
+            du.copy_for_script({"def_id": REL, "version": 1, "definition": formula(REL, "Versus", tree)}, None)
+        return str(exc.value)
+    from api.services import data_registry
+    ambiguous = data_registry.cross_context()["ambiguousBare"][0]
+    said = asked({"type": "sym", "value": ambiguous, "args": [CLOSE]})
+    assert said.startswith(f"Versus reads {ambiguous}, which cannot be read as another symbol (")
+    most = int(data_registry.cross_context()["maxOtherSymbols"])
+    names = [f"AA{chr(65 + i)}" for i in range(most + 1)]
+    many = {"type": "op", "name": "+", "args": [{"type": "sym", "value": n, "args": [CLOSE]} for n in names[:2]]}
+    for n in names[2:]:
+        many = {"type": "op", "name": "+", "args": [many, {"type": "sym", "value": n, "args": [CLOSE]}]}
+    assert asked(many).startswith(f"Versus reads {most + 1} other symbols ({', '.join(names)}), and one indicator may read at most {most}")
+    assert asked({"type": "sym", "value": "CBOE:VVIX", "args": [CLOSE]}).startswith("Versus reads CBOE:VVIX, a UCT data series; ")
+
+
+def test_the_store_takes_a_formulas_copy_only_with_the_symbols_its_tree_reads_and_the_program_listing_them():
+    du.check_script_uses(listing([rel_use()], symbols=["SPY"]))
+    du.check_script_uses(listing([rel_use()], symbols=["AAPL", "spy"]))                 # whatever its case, among others
+    sd.validate(listing([rel_use()], symbols=["SPY"]))
+    for doc, words in [
+        (listing([rel_use()]), "'rel' reads SPY, which this program's own symbols, timeframes or data lists do not hold"),
+        (listing([rel_use()], symbols=["QQQ"]), "'rel' reads SPY, which this program's own symbols"),
+        (listing([rel_use(reads=None)], symbols=["SPY"]), "'rel' does not list the other symbols its formula reads (SPY)"),
+        (listing([{k: v for k, v in rel_use().items() if k != "reads"}], symbols=["SPY"]), "does not list the other symbols its formula reads (SPY)"),
+        (listing([rel_use(reads={"symbols": ["SPY", "QQQ"]})], symbols=["SPY", "QQQ"]), "does not list the other symbols its formula reads (SPY)"),
+        (listing([rel_use(reads={"symbols": ["SPY"], "timeframes": ["W"]})], symbols=["SPY"], timeframes=["W"]), "does not list the other symbols"),
+        (listing([good_use(reads={"symbols": ["SPY"]})], symbols=["SPY"]), "'avg' does not list the other symbols its formula reads (none)"),
+    ]:
+        with pytest.raises(ValueError) as exc:
+            du.check_script_uses(doc)
+        assert words in str(exc.value), (words, str(exc.value))
+    # a formula's copy INSIDE a program's copy: its symbols are held by the reads of the copy that holds it
+    held = mid_use([rel_use()], reads={"symbols": ["SPY"]})
+    held["tree_hash"] = du.program_copy_hash(held["source"], held["output"], held["settings"], held["reads"], held["uses"])
+    doc = top([held])
+    doc["compute"]["symbols"] = ["SPY"]
+    du.check_script_uses(doc)
+    bare = mid_use([rel_use()])
+    with pytest.raises(ValueError) as exc:
+        du.check_script_uses(top([bare]))
+    assert "compute.uses: 'mid > rel' reads SPY, which this program's own symbols" in str(exc.value)
+
+
+def test_a_server_run_gives_a_formulas_copy_the_other_symbols_bars(monkeypatch):
+    pytest.importorskip("quickjs")
+    spy_bars = [{**b, "c": 50.0 + i, "o": 50.0 + i, "h": 51.0 + i, "l": 49.0 + i} for i, b in enumerate(BARS)]
+    asked = []
+
+    def bars_of(ticker, tf, want=None, *a, **k):
+        asked.append(ticker)
+        return spy_bars if str(ticker).upper() == "SPY" else None
+    monkeypatch.setattr(aus, "_symbol_bars", bars_of)
+    doc = listing([rel_use()], symbols=["SPY"])
+    doc["compute"]["source"] = OVER_REL
+    avg = aus.call_series(aus._make_script_value_fn(PROG, "avg", doc).column, BARS, {}, tf="D", sym="AAPL")
+    gap = aus.call_series(aus._make_script_value_fn(PROG, "gap", doc).column, BARS, {}, tf="D", sym="AAPL")
+    assert "SPY" in asked
+    for i in (0, 9, 29):
+        assert avg[i] == pytest.approx(BARS[i]["c"] / spy_bars[i]["c"])
+        assert gap[i] == pytest.approx(100 * BARS[i]["c"] / spy_bars[i]["c"])
+    # and it is the saved formula's own column, bar for bar
+    own = aus.call_series(aus._make_value_fn(REL, "value", formula(REL, "Versus SPY", VERSUS_SPY)).column, BARS, {}, tf="D", sym="AAPL")
+    assert [None if v is None or v != v else round(v, 9) for v in own] == [None if v is None or v != v else round(v, 9) for v in avg]
+
+
+def test_a_new_version_that_reads_another_symbol_reaches_the_program_through_its_update(store):
+    ud.save(USER, REL, formula(REL, "Versus SPY", copy.deepcopy(SMA3)))
+    (use,) = pins([{"alias": "rel", "name": "Versus SPY"}])["uses"]
+    assert "reads" not in use
+    doc = program([use], source=OVER_REL)
+    doc["compute"]["symbols"] = ["AAPL"]
+    ud.save(USER, PROG, doc)
+    ud.save(USER, REL, formula(REL, "Versus SPY", VERSUS_SPY), expected_version=1)
+    (st,) = du.status_for(USER, ud.get(USER, PROG))
+    assert st["state"] == du.STATE_CHANGED and st["offer_update"] is True
+    after = du.update(USER, PROG)["definition"]["compute"]
+    assert after["uses"][0]["reads"] == {"symbols": ["SPY"]} and after["uses"][0]["tree"] == VERSUS_SPY
+    assert after["symbols"] == ["AAPL", "SPY"]                              # listed, so it is fetched
+    sd.validate(ud.get(USER, PROG)["definition"])
