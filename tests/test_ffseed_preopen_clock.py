@@ -79,7 +79,7 @@ def test_K1a_the_reads_stop_before_the_main_build_its_W_M_and_the_extended_packs
     assert pre.wm_s() == 0 and pre.reserve_s() == 720 + 791, "no main build: nothing of its own to hold"
     monkeypatch.setattr(ffseed, "wm_need_s", lambda: 600.0)
     monkeypatch.delenv("FFSEED_PREOPEN_MAIN")
-    assert pre.wm_s() == 0, "inside the margin: nothing more"
+    assert pre.wm_s() == 1500 - 720, "one quick W / M (631 s on 12-18) never leaves the next ones (1,388 s) the margin alone"
 
 
 @pytest.mark.parametrize("record", ["", "{", "[]", "{\"main\": 5}", "{\"main\": {\"secs\": null}}", "{\"main\": {\"build\": \"B\"}}"])

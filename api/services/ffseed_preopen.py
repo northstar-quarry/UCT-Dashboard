@@ -126,6 +126,9 @@ ETH_PUBLISH_S = 14 * 60
 PUBLISH_OVER = 0.15
 #: and never under nor over this, whatever was measured: {publish: (least, most) seconds}
 PUBLISH_BOUNDS = {"main": (30 * 60, 50 * 60), "eth": (8 * 60, 25 * 60), "ext": (10 * 60, 25 * 60)}
+#: the W / M of its main build are held for at least this (`wm_s`): 1,124 to 1,452 s on four of the log's five mornings
+#: and 631 on one, which alone would have held 15 minutes for the next one's 23
+WM_LEAST_S = 25 * 60
 #: never begun with less than this much reading left
 MIN_READ_S = 10 * 60
 #: symbols read whole (5m, 15m, 30m / 60m, 1m, D) before the next ones begin
@@ -206,9 +209,12 @@ def publish_s(part: str) -> int:
 
 
 def wm_s() -> int:
-    """What the W / M of this pass's main build need (`ffseed.wm_need_s`) beyond OPEN_MARGIN_S. They are the pass's last
-    work (`wm_now`, after the extended packs) and devices take the new main build only with them (ffseed `hold_due`)."""
-    return max(0, round(ffseed.wm_need_s()) - OPEN_MARGIN_S) if main_enabled() and ffseed.wm_exceptions_enabled() else 0
+    """What the W / M of this pass's main build need (`ffseed.wm_need_s`, WM_LEAST_S at least) beyond OPEN_MARGIN_S. They
+    are the pass's last work (`wm_now`, after the extended packs) and devices take the new main build only with them
+    (ffseed `hold_due`)."""
+    if not (main_enabled() and ffseed.wm_exceptions_enabled()):
+        return 0
+    return max(WM_LEAST_S, round(ffseed.wm_need_s())) - OPEN_MARGIN_S
 
 
 def eth_own_s() -> int:
