@@ -439,7 +439,7 @@ def test_a_long_weekly_series_is_written_and_announced_in_one_transaction(wbs, m
     real = bs.bump_series_revs
     monkeypatch.setattr(bs, "bump_series_revs", lambda c, keys, **kw: told.append((list(keys), kw)) or real(c, keys, **kw))
     monkeypatch.setattr(bs, "bump_history_once", lambda acc: pytest.fail("announced after the write"))
-    assert run()["written"] == 2
+    assert run()["tonight"]["written"] == 2
     assert told == [([("AAX", "W")], {"history": True, "changed_from": WK})]
     told.clear()
     assert wb.undo() == 2 and held("AAX", "W") == before
