@@ -2,7 +2,7 @@
 //
 // A NEW STATE UNDER THE CHART PANE IS FILED, OR THIS FAILS (testing/chartStateLedger.js says why and what to ask).
 import { describe, expect, it } from 'vitest'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { CHART_STATE, KINDS, OUTSIDE, WHOLE_FILES } from '../testing/chartStateLedger'
 
@@ -106,6 +106,15 @@ describe('every state under the chart pane is filed', () => {
   it('L6: the kinds are the ones the file explains', () => {
     for (const rows of Object.values(CHART_STATE)) for (const [n, k] of rows) expect(KINDS, n).toContain(k)
     for (const [f, k] of WHOLE_FILES) expect(KINDS, f).toContain(k)
+  })
+
+  it('L8: every chart that is drawn twice hands both layers one store', () => {
+    const twice = readdirSync(SRC, { recursive: true }).map((f) => slash(String(f)))
+      .filter((f) => /\.jsx?$/.test(f) && !/\.test\.jsx?$/.test(f) && f !== 'components/chart/useDoubleBuffer.js' && /\buseDoubleBuffer\(/.test(code(read(f)))).sort()
+    expect(twice, 'NON-VACUITY: the /charts widget, and the one-chart screens (Terminal, Research, Review charts)')
+      .toEqual(expect.arrayContaining(['components/chart/useSoloLayers.jsx', 'pages/charts/widgets/ChartWidget.jsx']))
+    const without = twice.filter((f) => { const s = code(read(f)); return !/useDoubleBuffer\(\{[^]*?\bchoices,[^]*?\}\)/.test(s) || !s.includes('<LayerChoicesContext.Provider value={choices.layers[i]}>') })
+    expect(without, "createWidgetChoices() to useDoubleBuffer({ choices }) and to each layer's LayerChoicesContext, or a switch is back on every second ticker").toEqual([])
   })
 
   it('L7: the reader sees what it must: a plain state, a nameless one, a holder, one in a comment, one it cannot name', () => {

@@ -10,6 +10,8 @@
 //   T2 the calculator: empty on another ticker, so it starts from that ticker's own last price; its lines and share count too
 //   T3 a timeframe change keeps the calculator's numbers, on both layers
 //   T4 the Agent reads and sets the numbers of the ticker on screen
+//   T5 the same with the props of the three one-chart screens that are drawn twice (chart/useSoloLayers.jsx): Terminal, Research,
+//      Review charts. None has the calculator, the first two can open a pattern
 // All prices are synthetic.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
@@ -59,6 +61,7 @@ afterEach(() => { cleanup(); localStorage.clear() })
 const { default: StockChart } = await import('./StockChart')
 const { mergeChartSettings } = await import('./chart/chartDefaults')
 const { LayerChoicesContext, createWidgetChoices } = await import('./chart/widgetChoices')
+const { OVERVIEW_CHART } = await import('../pages/research/overviewChart')
 
 const rowsAt = (mid) => Array.from({ length: 120 }, (_, i) => { const c = mid * (1 + 0.08 * Math.sin(i / 7)); return { t: 1_700_000_000 + i * 86400, o: c * 0.996, h: c * 1.01, l: c * 0.988, c, v: 1e6 } })
 const ROWS = { AAA: rowsAt(100), BBB: rowsAt(500), CCC: rowsAt(20) }
@@ -74,12 +77,12 @@ const setApi = [0, 1].map((i) => (a) => { api[i] = a })
 const rest = (ms = 500) => act(async () => { await new Promise((r) => setTimeout(r, ms)) })
 
 /** A widget: [ticker, timeframe] per layer. `store` null = one chart alone. */
-function widget(store) {
+function widget(store, props = { showDrawingTools: true }) {
   const ui = (tickers) => (
     <>{tickers.map((t, i) => {
       if (!t) return null
       const [sym, tf = 'D'] = t
-      const chart = <div data-testid={`chart${i}`}><StockChart sym={sym} tf={tf} barsOverride={ROWS[sym]} settingsOverride={CS} showDrawingTools onDateNavApi={setApi[i]} /></div>
+      const chart = <div data-testid={`chart${i}`}><StockChart sym={sym} tf={tf} barsOverride={ROWS[sym]} settingsOverride={CS} {...props} onDateNavApi={setApi[i]} /></div>
       if (!store) return <div key={i}>{chart}</div>
       store.layers[i].id = i
       return <LayerChoicesContext.Provider key={i} value={store.layers[i]}>{chart}</LayerChoicesContext.Provider>
@@ -99,6 +102,12 @@ const boxes = (i) => [...calculator(i).querySelectorAll('input')].slice(0, 3)
 const numbers = (i) => boxes(i).map((x) => x.value)
 const arm = async (sym) => { act(() => { got.bar[sym].setActiveTool('position') }); await rest() }
 const type = async (i, values) => { values.forEach((v, n) => fireEvent.change(boxes(i)[n], { target: { value: v } })); await rest() }
+// what each screen hands its chart that decides whether a pattern or the calculator can be opened on it
+const SCREENS = [
+  ['the Terminal', { showDrawingTools: false, hideReplay: true }],
+  ['Research', OVERVIEW_CHART],
+  ['Review charts', { showDrawingTools: false, showSavedDrawings: true, hideReplay: true, hidePatterns: true, hideCompare: true, hideCountdown: true, disablePatterns: true, volumeSeparatePane: true }],
+]
 const at = (layer, a, b) => { const out = []; out[layer] = a; out[1 - layer] = b; return out }
 
 for (const [name, first] of [['the first ticker on the first layer', 0], ['the first ticker on the second layer', 1]]) {
@@ -177,6 +186,28 @@ for (const [name, first] of [['the first ticker on the first layer', 0], ['the f
       await show(at(first, ['CCC'], ['BBB']))
       act(() => { store.shown(first) })
       expect(read(first), 'the third ticker').toEqual([false, '', '', ''])
+    }, 60000)
+
+    it.each(SCREENS)('T5 %s: neither is on the second or the third ticker', async (_screen, props) => {
+      const store = createWidgetChoices()
+      const show = widget(store, props)
+      await show(at(first, ['AAA'], ['BBB']))
+      store.shown(first)
+      const patterns = !!got.overlay[first]
+      expect(patterns, 'can a pattern be opened here').toBe(!props.disablePatterns)
+      act(() => { got.overlay[first]?.onDetectionClick(DETECTION); api[first].positionCalc({ open: true, entry: '100', stop: '95', target: '120' }) })
+      await rest(1300)
+      expect([linesOn(first, TEAM), patternPanels()]).toEqual(patterns ? [['Trigger 111.25', 'Stop 95.5'], 1] : [[], 0])
+      expect(linesOn(other, /Trigger|Stop|Entry|Target/), 'the second ticker, before the press').toEqual([])
+      expect(store.behind(other), 'the press is not refused').toBe(null)
+      act(() => { store.shown(other) })
+      await rest()
+      await show(at(first, ['CCC'], ['BBB']))
+      for (const i of [0, 1]) {
+        const p = api[i].getDateMeta().positionCalc
+        expect([linesOn(i, /Trigger|Stop|Entry|Target/), calculator(i), p.can, p.open, p.entry, p.stop, p.target], `layer ${i}`).toEqual([[], null, false, false, '', '', ''])
+      }
+      expect(patternPanels(), 'the panel').toBe(0)
     }, 60000)
   })
 }
