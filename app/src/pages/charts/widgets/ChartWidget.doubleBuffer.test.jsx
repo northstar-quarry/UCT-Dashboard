@@ -1563,7 +1563,7 @@ for (const [state, want] of Object.entries({
       await make()
       await settle(200)
       const s = dbm.doubleBufferStats()
-      expect([s.flips, s.why], 'the press took the slow path').toEqual([1, {}])
+      expect([s.flips, s.why], 'the press took the slow path').toEqual([1, { flip: 1 }])
       expect(layer('front')).toBe(next)
       expect(iqIn(layer('front')), 'as the member left it').toEqual(want)
       window.localStorage.removeItem('uct.chartIq.planCardOpen')

@@ -75,6 +75,7 @@ const { ChartIqPlanCard } = await import('./chart/chartIq/ChartIqPlanCard')
 const { default: RealToolbar } = await vi.importActual('./chart/ChartToolbar')
 const { mergeChartSettings } = await import('./chart/chartDefaults')
 const { LayerChoicesContext, createWidgetChoices } = await import('./chart/widgetChoices')
+const { BoardVisibilityContext, createBoardVisibility } = await import('./chart/boardVisibility')
 const { default: READ } = await import('./chart/chartIq/__fixtures__/syntheticV6.json')
 
 // what the plan card draws of a plan (chartIq/chartIqV6.test.jsx has its full rails)
@@ -162,11 +163,11 @@ it('C4 the tool in hand stays on its layer; the layer a swap hides puts it down,
   expect([bar['AAA@D'].activeTool || null, bar['BBB@D'].activeTool]).toEqual([null, 'rect'])
 }, 60000)
 
-it('C5 CONTROL two widgets share none of it, but for the two that are saved in the chart settings, as before', async () => {
+it('C5 CONTROL two widgets share none of it, but for Chart IQ, which is saved in the chart settings, as before', async () => {
   const other = createWidgetChoices()
   const h = render(<>{onLayer(createWidgetChoices(), 0, <Chart key="a" i={0} sym="AAA" />)}<div>{onLayer(other, 0, <Chart key="b" i={1} sym="BBB" />)}</div></>)
   await rest(1200)
-  const saved = ['Chart IQ', 'the patterns']
+  const saved = ['Chart IQ']   // (the patterns are saved too, but these charts are handed settings of their own that name them)
   const want = SWITCHES.map(([what, read, , values]) => [what, saved.includes(what) ? values[0] : read('BBB@D', 1)])
   for (const [, , set, values] of SWITCHES) act(() => { set('AAA@D', values[0], 0) })
   await rest(500)
@@ -243,7 +244,12 @@ it('C8 toolbar shown, Chart IQ on, its card folded, open, its switches open: the
   const store = createWidgetChoices()
   const seen = {}
   iqRead.of = (sym) => (seen[sym] = seen[sym] || { ...READ, ticker: sym, plan: PLAN })
-  const { getByTestId } = render(<>{['AAA', 'BBB'].map((sym, i) => onLayer(store, i, <div data-testid={`chart${i}`}><Chart i={i} sym={sym} bars={READ.bars} /></div>))}</>)
+  // one layer shown, one hidden, as the widget has them (Escape is the shown one's)
+  const vis = [0, 1].map(() => createBoardVisibility({ layer: true, current: true }))
+  vis[1].set('hidden')
+  const { getByTestId } = render(<>{['AAA', 'BBB'].map((sym, i) => onLayer(store, i, (
+    <BoardVisibilityContext.Provider value={vis[i]}><div data-testid={`chart${i}`}><Chart i={i} sym={sym} bars={READ.bars} /></div></BoardVisibilityContext.Provider>
+  )))}</>)
   await rest(1200)
   act(() => { bar['AAA@D'].onToggleChartIq(true) })
   await rest(800)
