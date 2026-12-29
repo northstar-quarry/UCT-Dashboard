@@ -151,7 +151,7 @@ test('a distance from a line and the weekly rules read as a trader says them, an
     ['group_chg_1d', { op: 'lte', max: -1 }, 'Its group is down 1%+ today'],
     ['vs_group_1d', { op: 'gte', min: 4 }, '4%+ ahead of its group today'], ['vs_group_1d', { op: 'lte', max: -2 }, '2%+ behind its group today'],
     ['group_up_pct', { op: 'gte', min: 75 }, '75%+ of its group is up today'], ['group_up_pct', { op: 'lte', max: 25 }, '25% or less of its group is up today'],
-    ['market_cap', { op: 'gt', min: 250000000 }, 'Market cap over $250M'],
+    ['market_cap', { op: 'gt', min: 250000000 }, 'Market cap over $250M'], ['pct_vs_ema21', { op: 'gt', min: 0 }, 'Above the 21-day exp. avg'],
     ['market_cap', { op: 'gte', min: 1e10 }, 'Market cap $10B+'],
     ['min_volume_3d_prior', { op: 'gt', min: 600000 }, 'Over 600K shares on each of the 3 days before'],
     ['close_cv_pct', { op: 'lte', max: 1.5 }, 'Closes vary 1.5% or less over 10 days'],
