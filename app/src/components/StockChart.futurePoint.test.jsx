@@ -171,21 +171,21 @@ it('T5 its candle is older than the rows loaded: the line stands where it will w
   expect(before, 'the first picture').toBeCloseTo(lineAt(212), 1)
 }, 60000)
 
-for (const [name, what, tf, all, first, i1, i2, type] of [
+for (const [name, what, tf, all, first, i1, i2, type, end = 110] of [
   ['O1', 'the left end is older than the first rows', '5', FIVES, 76, 20, 270, 'trendline'],
   ['O2', 'CONTROL both ends inside the first rows', '5', FIVES, 76, 90, 270, 'trendline'],
-  ['O3', 'a ray with an old start', '5', FIVES, 76, 20, 200, 'ray'],
+  ['O3', 'a ray with an old start', '5', FIVES, 76, 20, 200, 'ray', 104],
   ['O4', 'daily, the left end is older', 'D', DAILY, 50, 10, 145, 'trendline'],
 ]) {
   it(`${name} ${what}: the line does not move when the older rows join`, async () => {
-    act(() => { drawingsStore.addDrawing('AAA', { type, color: '#ff00ff', lineWidth: 2, lineStyle: 'solid', tb: 'unix', points: [{ time: all[i1].t, price: 100 }, { time: all[i2].t, price: 110 }] }) })
+    act(() => { drawingsStore.addDrawing('AAA', { type, color: '#ff00ff', lineWidth: 2, lineStyle: 'solid', tb: 'unix', points: [{ time: all[i1].t, price: 100 }, { time: all[i2].t, price: end }] }) })
     const h = await open(tf, all.slice(first))
     const seen = all.length - 50   // (a candle on screen in both pictures)
     const before = lineAt(seen - first)
     await grow(h, tf, all)
     const after = lineAt(seen)
     expect(all.length - 1 - S.chart.timeScale().getVisibleLogicalRange().from, 'NON-VACUITY: that candle is on screen').toBeGreaterThan(50)
-    expect(after, 'NON-VACUITY: right in the end').toBeCloseTo(100 + (10 * (seen - i1)) / (i2 - i1), 0)
+    expect(after, 'NON-VACUITY: right in the end').toBeCloseTo(100 + ((end - 100) * (seen - i1)) / (i2 - i1), 0)
     expect(before, 'the first picture').toBeCloseTo(after, 1)
   }, 60000)
 }
