@@ -22,18 +22,20 @@
  * silently and nothing is sent. Only a real MOVE reaches the network.
  *
  * ⛔ A LINE THAT ENDS PAST THE LAST CANDLE IS WRITTEN ONLY WHEN SOMEBODY MOVED IT (2026-12-29). That end is "a candle
- * plus N bars", so its time differs with the chart: N five-minute bars or N days, counted from this chart's newest
- * candle. Every chart of the ticker, a hidden layer too, wrote its own answer, and the read after a write started the
+ * plus N bars", so its time differs with the chart: N five-minute bars or N days.
+ * Every chart of the ticker, a hidden layer too, wrote its own answer, and the read after a write started the
  * others again: 73 writes in 3 seconds, the alert's price jumping between two lines. The server's row stands until the
  * line itself changes. ⛔ And a chart nobody sees (a hidden layer) sends nothing. It does note what it sees: beside a
  * list it holds the NEXT ticker, and nothing makes it look again when it is shown.
+ * ⭐ ONE EXCEPTION, once per alert and page (`futureTimesStand`): a row whose time no chart would give (it was counted from
+ * the newest candle, as the line was drawn until then), or whose candle has come at another time than N bars later.
  */
 import { useEffect, useMemo } from 'react'
 import { mutate as globalMutate } from 'swr'
 // ⭐ `useMobileSWR` (2026-09-25): this poll rides every chart, phones included —
 // halves there, stops while hidden (`hooks/pollingSites.rail.test.js`).
 import useMobileSWR from '../../hooks/useMobileSWR'
-import { anchorsForDrawing, alertKindFor, geometrySignature, parseBoundId } from './drawingAlertAnchors'
+import { anchorsForDrawing, alertKindFor, futureTimesStand, geometrySignature, parseBoundId } from './drawingAlertAnchors'
 import { boardHiddenNow, useLayerBoard } from './boardVisibility'
 
 // ⛔ MODULE-LEVEL ON PURPOSE. N charts on one symbol mount N copies of this hook
@@ -44,13 +46,14 @@ const _lastPushed = new Map()   // drawing_id -> the geometry signature the serv
 const _seen = new Set()         // drawing_ids this session has positively observed
 const _inflight = new Set()     // drawing_ids with a request in the air
 const _line = new Map()         // alert id -> the line (its own points) the server's row was counted for; null: another line
+const _recounted = new Set()    // alert ids whose time was put right on a line nobody moved: once
 
 export function _resetBoundAlertSync() {
-  _lastPushed.clear(); _seen.clear(); _inflight.clear(); _line.clear()
+  _lastPushed.clear(); _seen.clear(); _inflight.clear(); _line.clear(); _recounted.clear()
 }
 
 /** The line's own points, the same on every chart: what changes when somebody moves it. */
-const lineOf = (d) => JSON.stringify((d.points || []).map((p) => [p?.time ?? null, p?.price ?? null, p?.futureBars || 0]))
+const lineOf = (d) => JSON.stringify((d.points || []).map((p) => [p?.time ?? null, p?.price ?? null, p?.futureBars || 0, p?.futureTf || 0]))
 /** The anchor times that depend on the chart: a trend line's ends past the last candle. None: every chart gives one answer. */
 const chartTimes = (d, geom) => (geom.alert_type !== 'trendline' ? []
   : ['anchor_t1', 'anchor_t2'].filter((_, i) => d.points?.[i]?.futureBars > 0))
@@ -136,7 +139,9 @@ export default function useBoundDrawingAlerts({ sym, drawings, getBars, tf, etOf
       if (geometrySignature(a) === sig) { _lastPushed.set(did, sig); _line.set(a.id, line); continue }
       // Counted differently, moved by nobody (see the header); or no candle here yet to count from (the Notebook's panel,
       // the one caller with a `namespace`, never has any).
-      if (times.length && (_line.get(a.id) === line || (!bars.length && !namespace))) continue
+      const still = times.length > 0 && _line.get(a.id) === line
+      if (times.length && !bars.length && !namespace) continue
+      if (still && (_recounted.has(a.id) || futureTimesStand(a, d, { bars, tf, etOffset }))) continue
       if (boardHiddenNow(board)) continue
 
       _inflight.add(did)
@@ -148,7 +153,11 @@ export default function useBoundDrawingAlerts({ sym, drawings, getBars, tf, etOf
         .then((r) => {
           if (!r || !r.ok) return
           _lastPushed.set(did, sig)
-          for (const b of alerts) if (b?.drawing_id === did) _line.set(b.id, line)   // (one write moves every alert on the line)
+          for (const b of alerts) {                                 // (one write moves every alert on the line)
+            if (b?.drawing_id !== did) continue
+            _line.set(b.id, line)
+            if (still) _recounted.add(b.id)
+          }
           revalidateAlerts()
         })
         .catch(() => { /* non-fatal — retried on the next snapshot */ })

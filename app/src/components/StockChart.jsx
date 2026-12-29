@@ -32,6 +32,7 @@ import { createPortal } from 'react-dom'
 import isModalOpen from '../utils/modalOpen'
 import { uid } from '../utils/uid'
 import { anchorsForDrawing, boundIdFor, positionLevelDirection } from './chart/drawingAlertAnchors'
+import { futureFields } from './chart/drawingTimeBase'
 import useBoundDrawingAlerts from './chart/useBoundDrawingAlerts'
 // Marks the frames this chart renders INSTEAD of a chart, so anything that
 // rasterizes it as durable evidence (the journal embed's self-archive) refuses
@@ -19526,7 +19527,7 @@ function StockChartBody({
       const lastIdx = arr.length - 1
       if (rounded > lastIdx) {
         const t = arr[lastIdx]?.t
-        return t == null ? null : { time: t, price, futureBars: Math.min(500, rounded - lastIdx) }
+        return t == null ? null : { time: t, price, ...futureFields(Math.min(500, rounded - lastIdx), resolvedTf) }
       }
       const idx = Math.max(0, rounded)
       const t = arr[idx]?.t
@@ -19613,7 +19614,7 @@ function StockChartBody({
     return () => { el.removeEventListener('pointerdown', onDown); end() }
     // addDrawing is read via addDrawingRef (stable) so a mid-drag re-render can't
     // tear this down; cs.drawingDefaults is memoized so it won't churn on ticks.
-  }, [chartReady, showDrawingTools, activeTool, frozen, canvasTheme, cs.drawingDefaults])
+  }, [chartReady, showDrawingTools, activeTool, frozen, canvasTheme, cs.drawingDefaults, resolvedTf])
 
   // ── Track deliberate user view interaction ────────────────────────────────
   // LWC exposes no "the user panned" event (its range-change subscription fires
@@ -25420,6 +25421,7 @@ function StockChartBody({
       {showSavedDrawings && !showDrawingTools && !cs.hideDrawings && bars?.length > 0 && drawings.length > 0 && (
         <div style={overlayWrapStyle({ zIndex: 4, pointerEvents: 'none' })}>
           <ChartDrawingOverlay
+            tf={resolvedTf}
             chartRef={chartRef}
             seriesRef={candleSeriesRef}
             volumeSeriesRef={volumeSeriesRef}
@@ -25446,6 +25448,7 @@ function StockChartBody({
               fast switch" (an unmount→remount replays the .toolbar opacity fade-in). */}
           {overlayBars?.length > 0 && (
           <ChartDrawingOverlay
+            tf={resolvedTf}
             chartRef={chartRef}
             seriesRef={candleSeriesRef}
             volumeSeriesRef={volumeSeriesRef}
@@ -25645,6 +25648,7 @@ function StockChartBody({
           })}
         >
           <ChartDrawingOverlay
+            tf={resolvedTf}
             readOnly={!annotationsEditable}
             chartRef={chartRef}
             seriesRef={candleSeriesRef}
@@ -25741,6 +25745,7 @@ function StockChartBody({
       {staticAnnotations != null && staticAnnotations.length > 0 && bars?.length > 0 && (!indexPaneSymbol || overlayBounds) && (
         <div style={overlayWrapStyle({ zIndex: 4, pointerEvents: 'none' })}>
           <ChartDrawingOverlay
+            tf={resolvedTf}
             readOnly
             chartRef={chartRef}
             seriesRef={candleSeriesRef}
@@ -25773,6 +25778,7 @@ function StockChartBody({
         && (indexAnnotationsEditable || indexAnnotations.length > 0) && (
         <div style={indexOverlayWrapStyle({ zIndex: 4, pointerEvents: indexAnnotationsEditable ? 'auto' : 'none' })}>
           <ChartDrawingOverlay
+            tf={resolvedTf}
             readOnly={!indexAnnotationsEditable}
             chartRef={chartRef}
             seriesRef={indexPaneSeriesRef}

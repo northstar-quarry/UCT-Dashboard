@@ -55,6 +55,37 @@ export function stampTimeBase(obj) {
   return obj.points.some(p => typeof p?.time === 'number') ? { ...obj, tb: 'unix' } : obj
 }
 
+// ─── A POINT PAST THE LAST CANDLE ───────────────────────────────────────────
+//
+// ⭐ (2026-12-29) It is `time` (the last candle when it was placed) plus `futureBars` bars, and it is counted from THAT
+// candle: `futureSlot`. ⚰️ It was counted from the NEWEST candle, so the end of the line moved right with every new candle
+// and the line turned: at one and the same candle its price went from 106.55 to 104.63 within an hour of five-minute bars.
+// `futureTf` is the timeframe the bars were counted on, so another chart puts the end at the same moment. A point stored
+// before it (no `futureTf`) is counted in the bars of the chart that shows it, as ever.
+
+/** Bars of one kind of chart against each other: minutes, or trading days. */
+const SPAN = { 1: 1, 5: 5, 15: 15, 30: 30, 60: 60, D: 1, W: 5, M: 21 }
+const sameKind = (a, b) => !!SPAN[a] && !!SPAN[b] && /[DWM]/.test(a) === /[DWM]/.test(b)
+
+/** The fields of a point `bars` past the last candle of a `tf` chart; what a point ON a candle must not keep. */
+export const futureFields = (bars, tf) => ({ futureBars: bars, ...(tf ? { futureTf: tf } : {}) })
+export const withoutFuture = (p) => { const next = { ...p }; delete next.futureBars; delete next.futureTf; return next }
+
+/**
+ * The place of a point past the last candle among `rows` (this chart's candles: { t }), counted on beyond the last one.
+ * `indexOf(time)`: the row that contains a time, or null when this chart's times are of another kind.
+ * Older than every row loaded: the first row, where the other end of such a line stands too, never one counted from today.
+ */
+export function futureSlot(p, rows, indexOf, tf = null) {
+  const n = Number.isFinite(p?.futureBars) ? p.futureBars : 0
+  if (!(n > 0) || !rows?.length) return null
+  const at = p.time == null ? null : indexOf(p.time)
+  if (at == null) return rows.length - 1 + n
+  if (at === 0 && p.time < rows[0].t) return 0
+  const from = p.futureTf
+  return at + (from && from !== tf && sameKind(from, tf) ? Math.round((n * SPAN[from]) / SPAN[tf]) : n)
+}
+
 /** A stored (raw unix) point time → the time LWC's series is keyed by (strings pass through). */
 export function pointChartTime(t) {
   return typeof t === 'number' && Number.isFinite(t) ? toChartTime(t) : t
