@@ -53,6 +53,12 @@ export function describedSession(snapshotDate, barsAsof = null) {
 // "Oct 12 close" for the session a stamp describes.
 export const sessionCloseLabel = (snapshotDate, barsAsof = null) => closeLabel(describedSession(snapshotDate, barsAsof))
 
+// "Mon" for the session a stamp describes: never more than a long weekend back, so the weekday names it.
+export function sessionWeekday(snapshotDate) {
+  const day = describedSession(snapshotDate)
+  return day && ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(`${day}T12:00:00Z`).getUTCDay()]
+}
+
 // The nightly build runs at 03:00 ET every day; a session's numbers are due by this ET time on
 // the calendar day after it (three hours of grace for the build itself).
 export const NIGHTLY_DUE_ET = { hour: 6, minute: 0 }
