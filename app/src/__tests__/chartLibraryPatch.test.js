@@ -32,7 +32,7 @@ describe('the edits fit the installed chart library', () => {
   })
 
   it('every edit finds its target exactly once and leaves its replacement exactly once', () => {
-    expect(PATCHES.length).toBe(14)
+    expect(PATCHES.length).toBe(23)
     const out = patchLightweightCharts(SHIPPED)
     for (const p of PATCHES) {
       expect(count(SHIPPED, p.find), p.name).toBe(1)
@@ -52,6 +52,28 @@ describe('the edits fit the installed chart library', () => {
       expect(() => patchLightweightCharts(SHIPPED + p.find), p.name).toThrow(p.name)
     }
     expect(() => patchLightweightCharts(SHIPPED + ';var uctDayMemo')).toThrow('already used')
+  })
+
+  // (2026-12-27, #6581) B2 / C2: the series and its pane view are born with the fields the range preparation writes, so
+  // no object changes hidden class mid-session. Both inits are in the patched output, in the constructors the library's
+  // own fields are set in, and a library without either constructor refuses the build, naming the edit.
+  it('both objects carry the preparation\'s fields from birth (uctF on the series, uctK on the pane view)', () => {
+    const out = patchLightweightCharts(SHIPPED)
+    expect(count(out, 'this.pa=new Ct,this.uctF=void 0,this.va=new Map,this.ma=null,')).toBe(1)
+    expect(count(out, 'this.Sg=null,this.xg=-1,this.uctK=null,this.ae=t,this.le=i,this.Cg=n}')).toBe(1)
+    // the series constructor is the class whose Fa reads uctF; the pane view's is the class whose yg reads uctK
+    const series = out.indexOf('this.uctF=void 0,'), fa = out.indexOf('Fa(){if(void 0!==this.uctF)')
+    const view = out.indexOf('this.uctK=null,this.ae=t'), yg = out.indexOf('yg(){const t=this.le.Et()')
+    expect(series).toBeGreaterThan(-1)
+    expect(fa).toBeGreaterThan(series)
+    expect(out.lastIndexOf('class ', fa)).toBe(out.lastIndexOf('class ', series))
+    expect(yg).toBeGreaterThan(view)
+    expect(out.lastIndexOf('class ', yg)).toBe(out.lastIndexOf('class ', view))
+    for (const find of ['this.pa=new Ct,this.va=new Map,this.ma=null,', 'this.Sg=null,this.xg=-1,this.ae=t,this.le=i,this.Cg=n}']) {
+      const p = PATCHES.find((x) => x.find === find)
+      expect(p, find).toBeTruthy()
+      expect(() => patchLightweightCharts(SHIPPED.replace(find, () => 'this.uctMissing=0,'))).toThrow(p.name)
+    }
   })
 
   it('leaving an edit out leaves exactly that edit out (what the behaviour test relies on)', () => {
