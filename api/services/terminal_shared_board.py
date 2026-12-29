@@ -74,7 +74,7 @@ def _plain(v: Any) -> bool:
 
 def _table(raw: Any) -> dict[str, Any]:
     """A table's setup. A condition that cannot be kept refuses the table: without it, it would show other stocks."""
-    from api.services.screener.filters import FILTERS, is_valid_op
+    from api.services.screener.filters import is_valid_op
     filters, columns, sort = (raw.get("filters"), raw.get("columns"), raw.get("sort")) if isinstance(raw, dict) else (None, None, None)
     if (not isinstance(filters, list) or len(filters) > MAX_TABLE_FILTERS or not isinstance(columns, list)
             or not 1 <= len(columns) <= MAX_TABLE_COLUMNS or not all(_match(_FIELD, c) for c in columns)):
@@ -83,7 +83,7 @@ def _table(raw: Any) -> dict[str, Any]:
     for f in filters:
         key, op = (f.get("key"), f.get("op")) if isinstance(f, dict) else (None, None)
         universe = key == "universe" and op == "eq"
-        if not isinstance(key, str) or not isinstance(op, str) or not (universe or (key in FILTERS and is_valid_op(key, op))):
+        if not isinstance(key, str) or not isinstance(op, str) or not (universe or is_valid_op(key, op)):
             raise TerminalBoardRefused(S_TABLE)
         kept: dict[str, Any] = {"key": key, "op": op}
         for k in ("value", "min", "max"):

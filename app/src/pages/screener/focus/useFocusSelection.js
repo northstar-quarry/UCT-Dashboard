@@ -41,12 +41,16 @@ export default function useFocusSelection({
     resetKey, ticker: rows[0]?.ticker ?? null, lastIndex: 0,
   }))
 
+  // The stock to stand on when the next list comes (`stayOn`), if that one has it: opened from "Also on", the chart does not move.
+  const [stay, stayOn] = useState(null)
   // Reset during render, not in an effect, so there is no one-frame flash of
   // the previous result set's selection.
   let sel = stored
   if (resetKey !== stored.resetKey) {
-    sel = { resetKey, ticker: rows[0]?.ticker ?? null, lastIndex: 0 }
+    const at = Math.max(0, stay == null ? 0 : rows.findIndex(r => r.ticker === stay))
+    sel = { resetKey, ticker: rows[at]?.ticker ?? null, lastIndex: at }
     setStored(sel)
+    if (stay != null) stayOn(null)
   }
 
   const last = Math.max(0, rows.length - 1)
@@ -151,5 +155,5 @@ export default function useFocusSelection({
     }
   }, [commit, hasMore, onLoadMore, onOpen, onFlag, onWatch])
 
-  return { index, selected, select, onKeyDown }
+  return { index, selected, select, stayOn, onKeyDown }
 }

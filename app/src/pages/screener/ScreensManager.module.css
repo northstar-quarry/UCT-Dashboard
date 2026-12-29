@@ -41,3 +41,34 @@
   color: var(--ut-gold, #dcbb5e);
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
+
+/* (2026-12-29) the door on a row: run this indicator over a list with a rule of the member's own */
+.unscannableDoor {
+  align-self: flex-start;
+  margin-top: 4px;
+  min-height: 26px;
+  padding: 3px 10px;
+  font-size: 11px;
+  color: var(--ut-gold, #dcbb5e);
+  background: transparent;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.unscannableDoor:hover,
+.unscannableDoor:focus-visible {
+  border-color: var(--ut-gold, #dcbb5e);
+}
+
+@media (pointer: coarse) {
+  .unscannableDoor { min-height: 44px; padding: 8px 14px; }
+}
+
+/* the same door inside a scannable indicator's detail, in a sentence */
+.detailRule {
+  margin: 4px 0 8px;
+  color: var(--text-muted, #8a857a);
+  font-size: 11px;
+  line-height: 1.9;
+}

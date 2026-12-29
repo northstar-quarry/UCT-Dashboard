@@ -18,6 +18,10 @@ test('a screen is about its buy point first, then earnings, then sales, or about
   expect(factColumns('week')).toEqual(['weekly_vol_ratio'])
   expect(on('pct_vs_ema20', 'rs_rank')).toBe('avg20')
   expect(factColumns('avg20')).toEqual(['pct_vs_ema20'])
+  expect(on('eps_yoy_last', 'on_lists')).toBe('lists')
+  expect(on('on_lists', 'base_pivot_dist_pct')).toBe('buy')
+  expect(factColumns('lists')).toEqual(['on_lists'])
+  expect([factWords('lists', { on_lists: 7 }), factWords('lists', { on_lists: 1 }), factWords('lists', {})]).toEqual(['7 lists', '1 list', null])
   expect(factColumns(null)).toEqual([])
 })
 test('a screen for one pattern leads with the buy point when that pattern has one', () => {

@@ -96,10 +96,59 @@ describe('WS1b the read switch: ON by default since the exceptions packs', () =>
 describe('WS1c packsHere: does this browser hold W / M packs at all', () => {
   it('no only when the client says so; not loaded, not said yet, or ready: yes', () => {
     const at = (client) => createDeviceSource({ load: async () => client, current: () => client }).packsHere('W')
-    for (const ds of ['ready', 'gap', 'starting', undefined]) expect(at({ dsOf: () => ds }), String(ds)).toBe(true)
+    // ('held:expired', 2026-12-29: a HELD pack past the sessions it answers for; it read 'ready' or 'gap' until that word)
+    for (const ds of ['ready', 'gap', 'held:expired', 'starting', undefined]) expect(at({ dsOf: () => ds }), String(ds)).toBe(true)
     expect([at(null), at({})]).toEqual([true, true])
-    for (const ds of ['seeding', 'no-quota', 'no-opfs', 'no-worker', 'off:stored-0']) expect(at({ dsOf: () => ds }), ds).toBe(false)
+    // ('held:no-room': no, as it has answered since it was split from 'ready' / 'gap' on 2026-12-12; pinned, not changed)
+    for (const ds of ['seeding', 'no-quota', 'no-opfs', 'no-worker', 'off:stored-0', 'held:no-room']) expect(at({ dsOf: () => ds }), ds).toBe(false)
   })
+})
+
+// ⛔ (2026-12-29, review of #6721) THE PAINT RULE READS THE CLIENT'S WORD. `packsHere` decides whether an old saved W / M
+// copy is kept off the screen (barStore/persist `_wmHere`). The word 'held:expired' was added for the switch report: a
+// held pack past the sessions it answers for, which read 'ready' or 'gap' before. Left out of `packsHere`, every
+// returning browser would paint its old saved weekly and monthly candles each morning, then change them.
+// Scenarios over the two modules, so a changed copy of either can be put through them.
+const answering = (facts) => {
+  const w = { onmessage: null, onerror: null, posted: [], terminate: vi.fn() }
+  w.postMessage = (m) => { w.posted.push(m); queueMicrotask(() => w.onmessage?.({ data: { id: m.id, ok: true, res: m.op === 'ds' ? facts : null } })) }
+  return w
+}
+const flushed = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)) }
+/** The client's word and the rule's answer for `tf`, the leader having answered `facts`. */
+async function ruleFor(mods, facts, tf) {
+  const c = mods.createDeviceClient({ makeWorker: () => answering(facts), afterPaint: () => {} })
+  c.start()
+  await flushed()
+  const word = c.dsOf(tf)
+  const here = mods.createDeviceSource({ load: async () => c, current: () => c }).packsHere(tf)
+  c.dispose?.()
+  return [word, here]
+}
+export const packsHereScenarios = {
+  'the morning of a returning browser (W and M packs held, expired, tonight not landed yet): the rule still answers yes': async (mods) => {
+    const facts = { supported: true, held: ['D', 'W', 'M'], noRoom: [], gap: false, expired: ['D', 'W', 'M'] }
+    // (NON-VACUITY: the word the rule reads IS the new one)
+    expect(await ruleFor(mods, facts, 'W')).toEqual(['held:expired', true])
+    expect(await ruleFor(mods, facts, 'M')).toEqual(['held:expired', true])
+    expect(await ruleFor(mods, { ...facts, gap: true }, 'W')).toEqual(['held:expired', true])
+  },
+  'every answer the leader can give: the rule says what it said for the same facts before the word existed': async (mods) => {
+    const seen = new Set()
+    for (const tf of ['W', 'M']) for (const held of [true, false]) for (const noRoom of [true, false]) for (const gap of [true, false]) for (const expired of [true, false, 'absent']) {
+      const facts = { supported: true, held: held ? [tf] : [], noRoom: noRoom ? [tf] : [], gap, ...(expired === 'absent' ? {} : { expired: expired && held ? [tf] : [] }) }
+      const [word, here] = await ruleFor(mods, facts, tf)
+      seen.add(word)
+      // the rule of 2026-12-12: not held: no ('seeding', 'no-quota'); held under a "no room": no ('held:no-room'); held: yes
+      // ('ready'; a W / M pack never read 'gap', which is the intraday packs')
+      expect(here, `${tf} ${JSON.stringify(facts)} reads ${word}`).toBe(held && !noRoom)
+    }
+    expect([...seen].sort()).toEqual(['held:expired', 'held:no-room', 'no-quota', 'ready', 'seeding'])
+    expect(await ruleFor(mods, { supported: false }, 'W')).toEqual(['no-opfs', false])
+  },
+}
+describe('WS1d the paint rule and the word held:expired', () => {
+  for (const [name, run] of Object.entries(packsHereScenarios)) it(name, () => run({ createDeviceSource, createDeviceClient }))
 })
 
 describe('WS2 no W / M pack on this browser is a clean no-op', () => {

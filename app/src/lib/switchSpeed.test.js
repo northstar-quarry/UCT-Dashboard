@@ -4,7 +4,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   SWITCH_BUCKET_EDGES_MS, SWITCH_UNDER_MS, SWITCH_TF, SWITCH_TRIGGER, SWITCH_ROUTE, SWITCH_COUNTERS, SWITCH_SPEED_GLOBAL,
-  MAX_SWITCH_CELLS, MAX_SWITCH_MS, MAX_SWITCH_TOTAL, TRIGGER_LIST_KEY, ROUTE_OTHER,
+  SWITCH_SCREEN, MAX_SWITCH_CELLS, MAX_SWITCH_MS, MAX_SWITCH_TOTAL, TRIGGER_LIST_KEY, ROUTE_OTHER,
   switchObserver, chartPainted, noteSwitchRoute, hintSwitchTrigger, setSwitchEnv, takeSwitchCounts, peekSwitchCounts,
   switchBucketOf, switchTfClass, __resetSwitchSpeedForTests, __setSwitchClockForTests,
 } from './switchSpeed'
@@ -90,10 +90,12 @@ describe('one switch, one count', () => {
       //       tf 1m, store off, list-key, route other (nothing said how), outside the session; 21 ms -> bucket 16-25
       cells: [[0, 0, TRIGGER_LIST_KEY, ROUTE_OTHER, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]],
       counters: [0, 0, 0, 0, 0, 0, 0],
+      // (2026-12-29) the same sample by screen: this test's page is no chart screen ('other', the list's last), 16-25
+      scr: [[SWITCH_SCREEN.indexOf('other'), 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]],
     })
-    const leaves = [got.v, ...got.cells.flat(), ...got.counters]
+    const leaves = [got.v, ...got.cells.flat(), ...got.counters, ...got.scr.flat()]
     expect(leaves.every((n) => Number.isInteger(n) && n >= 0)).toBe(true)
-    expect(Object.keys(got).sort()).toEqual(['cells', 'counters', 'v'])
+    expect(Object.keys(got).sort()).toEqual(['cells', 'counters', 'scr', 'v'])
     expect(takeSwitchCounts()).toBeNull()
   })
 

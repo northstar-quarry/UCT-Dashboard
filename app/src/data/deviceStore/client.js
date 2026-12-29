@@ -437,7 +437,8 @@ export function createDeviceClient({
   let absentAsking = false
   /** (2026-12-08) THE SWITCH-SPEED REPORT'S `ds` FACTS, as the leader last answered (workerCore `_dsFacts`): null until
    *  the first answer. Asked at start, after every pack generation, and when a switch reads facts older than DS_TTL_MS;
-   *  one ask in flight. `dsOf` reads it synchronously. Field data only: read by no decision. */
+   *  one ask in flight. `dsOf` reads it synchronously. ⛔ NOT only field data: source.js `packsHere` reads `dsOf`'s word
+   *  for a paint rule (an old saved W / M copy kept off the screen), so a new word needs its answer there. */
   let dsFacts = null
   let dsAsking = false
   let dsAskedAt = -Infinity
@@ -530,7 +531,8 @@ export function createDeviceClient({
     _call({ op: 'ds' }).then((r) => {
       dsAsking = false
       if (r && r.supported === false) dsFacts = { supported: false }
-      else if (r && Array.isArray(r.held)) dsFacts = { supported: true, held: new Set(r.held.map(String)), noRoom: new Set((r.noRoom || []).map(String)), gap: r.gap === true }
+      // (`expired`, 2026-12-29: a leader of an older page sends none, and none is then counted)
+      else if (r && Array.isArray(r.held)) dsFacts = { supported: true, held: new Set(r.held.map(String)), noRoom: new Set((r.noRoom || []).map(String)), gap: r.gap === true, expired: new Set((Array.isArray(r.expired) ? r.expired : []).map(String)) }
     }, () => { dsAsking = false })
   }
   /** navigator.storage persistence: looked at once per page, ASKED at most once per browser (lib/storagePersist). */
@@ -1056,7 +1058,12 @@ export function createDeviceClient({
      *   'ready'         held, no hole
      *   'held:no-room'  held, but a "no room" stands for it (P5, 2026-12-12): its next build cannot land, so what it
      *                   paints may be an older build's (before 'gap': the room is what to count)
-     * Field data only: read by no decision.
+     *   'held:expired'  (2026-12-29) held, but it no longer SERVES: past its as-of session and the next one, every read
+     *                   of it answers null until the night's build lands (the usual morning of a returning browser;
+     *                   after 'held:no-room', which is then why it stays so, and before 'gap')
+     * ⛔ Read by the switch report (source.deviceStoreDs) AND by one decision: source.js `packsHere` (may an old saved
+     * W / M copy be kept off the screen?). A word added here must be given its answer there: 'held:expired' answers
+     * yes, as 'ready' / 'gap' did for the same pack before the word existed (review of #6721).
      */
     dsOf(tf) {
       if (offStopped) return 'off:stored-0'
@@ -1068,6 +1075,7 @@ export function createDeviceClient({
       const T = String(tf)
       if (!f.held.has(T)) return f.noRoom.has(T) ? 'no-quota' : 'seeding'
       if (f.noRoom.has(T)) return 'held:no-room'
+      if (f.expired?.has(T)) return 'held:expired'
       return f.gap && /^\d+$/.test(T) ? 'gap' : 'ready'   // (gapRth refuses the intraday copies only: live.js)
     },
     /** Diagnostics: the leader's minute feed, timed (workerCore liveTiming: when it was asked and started, each catch-up
