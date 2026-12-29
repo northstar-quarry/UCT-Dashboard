@@ -99,8 +99,8 @@ describe('every state under the chart pane is filed', () => {
     expect(code(read('components/chart/pane/ChartPane.jsx'))).toMatch(/useLayerOpen\(studioOpen\)/)
     // ⛔ who may hold a widget on its layer at all: the docked studio, the date box and the help, and a note not yet sent
     const holders = FILES.filter((f) => /\buseLayerOpen\(/.test(code(read(f)))).sort()
-    expect(holders).toEqual(['components/StockChart.jsx', 'components/chart/PatternSidePanel.jsx', 'components/chart/chartIq/ChartIqPanel.jsx', 'components/chart/pane/ChartPane.jsx'])
-    for (const f of ['components/chart/PatternSidePanel.jsx', 'components/chart/chartIq/ChartIqPanel.jsx']) expect(code(read(f)), f).toMatch(/useLayerOpen\([^\n]*note\.trim\(\)/)
+    expect(holders).toEqual(['components/StockChart.jsx', 'components/chart/chartIq/ChartIqPanel.jsx', 'components/chart/pane/ChartPane.jsx'])
+    expect(code(read('components/chart/chartIq/ChartIqPanel.jsx'))).toMatch(/useLayerOpen\([^\n]*note\.trim\(\)/)
   })
 
   it('L6: the kinds are the ones the file explains', () => {

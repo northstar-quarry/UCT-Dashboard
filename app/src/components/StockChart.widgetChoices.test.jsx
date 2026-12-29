@@ -9,7 +9,8 @@
 //   C4 the tool in hand and the selection stay where they are; the layer a swap hides puts them down
 //   C5 CONTROL: two charts of two widgets share none of it
 //   C6 the chart's parts: the risk % and the fold of the plan card, the hidden drawing tools
-//   C7 what the chart hands to its panels: the Chart IQ marks that are on, the position calculator's numbers
+//   C7 what the chart hands to its panel: the Chart IQ marks that are on
+//      (what belongs to ONE ticker and must not cross: StockChart.tickerOnly.test.jsx)
 //   C8 the chart as a member has it all day (toolbar shown, Chart IQ on, the real line and card on it): nothing of it holds the
 //      widget on a layer, card folded or open, switches open or not; the keyboard help does, while it is open
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -30,14 +31,13 @@ vi.mock('./chart/ChartToolbar', async (orig) => {
 })
 
 // (C7) the panels' props, per layer; Chart IQ allowed, with nothing read
-const panels = vi.hoisted(() => ({ iq: new Map(), pos: new Map() }))
+const panels = vi.hoisted(() => ({ iq: new Map() }))
 const spy = vi.hoisted(() => async (kind, Real) => {
   const { createElement, useContext } = await import('react')
   const { LayerChoicesContext: Ctx } = await import('./chart/widgetChoices')
   return function Panel(props) { panels[kind].set(useContext(Ctx), props); return createElement(Real, props) }
 })
 vi.mock('./chart/chartIq/ChartIqPanel', async (orig) => { const m = await orig(); return { ...m, default: await spy('iq', m.default) } })
-vi.mock('./chart/PositionPanel', async (orig) => { const m = await orig(); return { ...m, default: await spy('pos', m.default) } })
 // (C8) the read of each chart's ticker, once a test gives one
 const iqRead = vi.hoisted(() => ({ of: null }))
 vi.mock('../hooks/useChartIq', async (orig) => {
@@ -65,7 +65,7 @@ afterAll(() => { vi.unstubAllGlobals() })
 beforeEach(() => {
   localStorage.clear(); localStorage.setItem('uct.renderwindow.off', '1')
   for (const k of Object.keys(bar)) delete bar[k]
-  panels.iq.clear(); panels.pos.clear(); iqRead.of = null
+  panels.iq.clear(); iqRead.of = null
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) })))
 })
 afterEach(() => { cleanup(); localStorage.clear() })
@@ -215,7 +215,7 @@ describe('C6 the parts of the chart keep theirs the same way', () => {
   }, 30000)
 })
 
-it('C7 the Chart IQ marks that are on and the numbers of the position calculator, both ways round', async () => {
+it('C7 the Chart IQ marks that are on, both ways round', async () => {
   const store = createWidgetChoices()
   const [A, B] = store.layers
   render(pair(store))
@@ -228,16 +228,10 @@ it('C7 the Chart IQ marks that are on and the numbers of the position calculator
   act(() => { panels.iq.get(A).onLayer('sr', 0) })
   await rest(400)
   expect([first > 0, mark(A), mark(B)]).toEqual([true, 0, 0])
-  act(() => { bar['AAA@D'].setActiveTool('position') })
-  act(() => { panels.pos.get(A).onChange({ entry: '100', stop: '95', target: '120' }) })
-  await rest(400)
   store.shown(1)
-  await rest(400)
   act(() => { panels.iq.get(B).onLayer('sr', first) })
-  act(() => { bar['BBB@D'].setActiveTool('position') })
   await rest(400)
   expect([mark(A), mark(B)], 'set back on the second').toEqual([first, first])
-  expect(panels.pos.get(B)).toMatchObject({ entry: '100', stop: '95', target: '120' })
 }, 60000)
 
 it('C8 toolbar shown, Chart IQ on, its card folded, open, its switches open: the next chart may be shown each time', async () => {

@@ -439,6 +439,11 @@ const NO_PANE_KEYS = Object.freeze([])
  *  its own; this renders after its tags, so its layout effect runs after every commit of the island, once the tags'
  *  refs are attached and before the frame paints, in every render mode (a transition or a time-sliced render included:
  *  nothing is recorded or queued by a render that never commits). It hands StockChart the committed tags. */
+/** The position calculator's numbers for `sym`: the ones kept for it, or none (another ticker's say nothing about this one). */
+function positionFor(held, sym) {
+  return held && held.sym === sym ? held : { sym, entry: '', stop: '', target: '', risk: 200, direction: 'long' }
+}
+
 function EndLabelsCommitted({ ends, onCommit }) {
   useLayoutEffect(() => { onCommit(ends) })
   return null
@@ -7741,7 +7746,17 @@ function StockChartBody({
   const [activeTool, setActiveTool] = useState(null)
   const activeToolRef = useRef(activeTool)
   activeToolRef.current = activeTool
-  const [positionTool, setPositionTool] = useWidgetChoice('position', () => ({ entry: '', stop: '', target: '', risk: 200, direction: 'long' }))
+  // ⛔⛔ (2026-12-29) THE CALCULATOR'S NUMBERS ARE ONE TICKER'S. Nothing emptied them when the ticker moved: opened on NVDA after AAPL it
+  // started from AAPL's entry, stop and target, and named a share count worked out from them. They are kept WITH their ticker
+  // (`sym`) and read as empty for any other; a timeframe change keeps them.
+  const [positionHeld, setPositionHeld] = useWidgetChoice('position', () => positionFor(null, sym))
+  const positionTool = useMemo(() => positionFor(positionHeld, sym), [positionHeld, sym])
+  const positionSymRef = useRef(sym)   // the ticker last committed: the Agent's door is published less often than the ticker moves
+  useLayoutEffect(() => { positionSymRef.current = sym }, [sym])
+  const setPositionTool = useCallback((next) => {
+    const of = positionSymRef.current
+    setPositionHeld((held) => ({ ...next(positionFor(held, of)), sym: of }))
+  }, [setPositionHeld])
   // ⭐ UCT Agent (drawing extras): the Position Calculator's read-back (getDateMeta.positionCalc) reads the live values
   const positionToolRef = useRef(positionTool)
   positionToolRef.current = positionTool
@@ -9268,7 +9283,8 @@ function StockChartBody({
     setShowPatterns(next)
     startTransition(() => { handleUpdateChartSettings({ ...cs, showPatterns: next, preset: 'custom' }) })
   }, [cs, handleUpdateChartSettings, setShowPatterns])
-  const [activeDetection, setActiveDetection] = useWidgetChoice('patterns.panel', null)
+  // ⛔ the panel is about ONE ticker's pattern and draws its lines on the chart: put down with the ticker, like a tool in hand
+  const [activeDetection, setActiveDetection] = useState(null)
   // ── Chart IQ (pattern recognition drawn on the chart; api/routers/chart_iq.py) ── the toolbar switch persists in chart_settings
   // like Patterns; it shows only while the server allows this viewer (chart_iq_enabled), and the engine reads DAILY bars, so
   // the fetch and the drawing happen on the 1D timeframe only. `disablePatterns` (grid cells) kills it with the pattern layer.
@@ -21921,15 +21937,16 @@ function StockChartBody({
     return vis.subscribe(follow)
   }, [])   // eslint-disable-line react-hooks/exhaustive-deps -- one board for life; the refs and chartId are read when it fires
 
-  // ── Clear drawing selection on symbol/tf change ──
+  // ── Clear drawing selection on symbol/tf change ── (and the pattern panel: another ticker's trigger, entry and stop)
   useEffect(() => {
     setActiveTool(null)
     setSelectedId(null)
+    setActiveDetection(null)
   }, [sym, resolvedTf])
   // (2026-12-29) ...and when a swap hides this layer: the ticker the member left is still on it until its next row, and a
   // swap back found the tool still in hand. Everything a move of the ticker or the timeframe puts down here, by the same rule.
-  useLayerHand(!!(activeTool || selectedId || rsPick || tourPending || earningsPopup || ipoPopup), () => {
-    setActiveTool(null); setSelectedId(null); cancelRsPick(); setTourPending(null); setEarningsPopup(null); setIpoPopup(null)
+  useLayerHand(!!(activeTool || selectedId || rsPick || tourPending || earningsPopup || ipoPopup || activeDetection), () => {
+    setActiveTool(null); setSelectedId(null); setActiveDetection(null); cancelRsPick(); setTourPending(null); setEarningsPopup(null); setIpoPopup(null)
   })
   // ...and what the member is typing in or reading this moment: the next ticker is drawn here, not on the other layer
   useLayerOpen(!!(helpOpen || dateJumpOpen))

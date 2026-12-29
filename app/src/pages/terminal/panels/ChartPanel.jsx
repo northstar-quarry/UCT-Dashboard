@@ -39,6 +39,7 @@ import { useDoubleBuffer, doubleBufferEligible } from '../../../components/chart
 import { BoardVisibilityContext, boardHiddenNow } from '../../../components/chart/boardVisibility'
 import { boardLayerProps, useLayerFocusFixup, useLayerRest } from '../../../components/chart/boardLayer'
 import { LayerFrontFocusContext, LayerPaintContext } from '../../../components/chart/layerPaint'
+import { LayerChoicesContext, createWidgetChoices } from '../../../components/chart/widgetChoices'
 import dbStyles from '../../../components/chart/doubleBuffer.module.css'
 import usePreferences from '../../../hooks/usePreferences'
 import { usePanelShownSym } from '../../../components/terminal/terminalPanel'
@@ -139,9 +140,11 @@ const ChartBody = memo(function ChartBody({ sym, tf: askedTf, liveUpdates }) {
   // REPORTED timeframe to be the front's (flipDecision 'tf').
   const heldBefore = useRef(0)
   useLayoutEffect(() => { heldBefore.current = shadowsHeld(TERMINAL_SHADOW_SCOPE) }, [])
+  // what the member set on this chart is the panel's, on both layers (components/chart/widgetChoices.js)
+  const [choices] = useState(() => createWidgetChoices(SLOTS.length))
   const db = useDoubleBuffer({
     eligible, sym: shown, tf: null, settings: prefs?.chart_settings ?? null,
-    scope: TERMINAL_SHADOW_SCOPE, member, parentVis: null, panes, layerEls,
+    scope: TERMINAL_SHADOW_SCOPE, member, parentVis: null, panes, layerEls, choices,
   })
   // did this chart get one of the Terminal's hidden layers? The double buffer takes it at mount, in an effect between these two, and does not say.
   const [hasLayer, setHasLayer] = useState(false)
@@ -197,8 +200,10 @@ const ChartBody = memo(function ChartBody({ sym, tf: askedTf, liveUpdates }) {
                     <BoardVisibilityContext.Provider value={db.handles[i]}>
                       <LayerSwr vis={db.handles[i]}>
                         <LayerPaintContext.Provider value={reporters[i]}>
-                          <LayerChart sym={db.syms[i]} tf={tf} liveUpdates={liveUpdates}
-                            nonce={db.renderNonces?.[i] || 0} onDateNavApi={apiSinks[i]} onTimeRangeChange={rangeSinks[i]} />
+                          <LayerChoicesContext.Provider value={choices.layers[i]}>
+                            <LayerChart sym={db.syms[i]} tf={tf} liveUpdates={liveUpdates}
+                              nonce={db.renderNonces?.[i] || 0} onDateNavApi={apiSinks[i]} onTimeRangeChange={rangeSinks[i]} />
+                          </LayerChoicesContext.Provider>
                         </LayerPaintContext.Provider>
                       </LayerSwr>
                     </BoardVisibilityContext.Provider>

@@ -26,7 +26,7 @@ import { useAuth } from '../../context/AuthContext'
 import UIcon from '../ui/UIcon'
 import PatternArchiveStats from './PatternArchiveStats'
 import { patternPrice } from './patternShapes/patternPrice'
-import { useLayerOpen, useWidgetChoice } from './widgetChoices'
+import { useWidgetChoice } from './widgetChoices'
 import styles from './PatternSidePanel.module.css'
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -92,7 +92,6 @@ export default function PatternSidePanel({ detection, onClose, onArchiveLines })
   const [submitting, setSubmitting] = useState(false)
   const [submitStatus, setSubmitStatus] = useState(null) // 'success' | 'error' | null
   const [contextOpen, setContextOpen] = useWidgetChoice('pattern.context', true)
-  useLayerOpen(!!detection && !!note.trim() && submitStatus !== 'success')   // a note typed and not sent
 
   // Reset local state on detection change.
   useEffect(() => {

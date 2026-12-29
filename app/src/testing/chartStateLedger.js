@@ -8,6 +8,8 @@
 //
 // THE QUESTION TO ASK OF A NEW STATE: a chart with ONE pane goes to the next ticker: does this stay as it is?
 //   choice   Yes, the member set it. → `useWidgetChoice(name, init)` (components/chart/widgetChoices.js), both layers have it.
+//            ⛔ NOT a price, or a panel about one ticker, even if one chart kept it until now: it would stand on another stock's
+//            chart. That is `ticker`, or it is kept WITH its ticker (the calculator's numbers, `positionFor`).
 //            ⛔ A PANEL THAT IS OPEN (or folded) IS A CHOICE: members leave the plan card and the Chart IQ switches open all day.
 //   held     Yes, and the member is typing in it or reading it over the chart this moment. → `useLayerOpen(on)`: no swap while
 //            it is open, so every press takes the slow path ('open-panel'). Only for what nobody leaves open while working.
@@ -28,12 +30,13 @@ const file = (byKind) => Object.entries(byKind).flatMap(([kind, names]) => of(ki
 /** `src/`-relative file -> [[state, kind], ...] */
 export const CHART_STATE = {
   'components/StockChart.jsx': file({
-    choice: `toolbarCollapsed chipsExpanded positionTool drawColor drawWidth magnet angleSnap repeatMode pineDeclined showPatterns
+    // positionHeld: with the ticker its numbers belong to, and read as empty for any other
+    choice: `toolbarCollapsed chipsExpanded positionHeld drawColor drawWidth magnet angleSnap repeatMode pineDeclined showPatterns
       showChartIq chartIqLayers showAllDrawings showPatternLevels showLearnedLines openCmpGroups indicatorsHidden
-      wmPending activeDetection screenshotPopoverOpen sharePrompt addListOpen`,
+      wmPending screenshotPopoverOpen sharePrompt addListOpen`,
     held: 'helpOpen dateJumpOpen',
     // pinePick: armed again by itself on the next ticker while the script still waits, and never when it was declined
-    ticker: 'earningsPopup ipoPopup activeTool selectedId rsPick pinePick tourPending',
+    ticker: 'earningsPopup ipoPopup activeTool selectedId rsPick pinePick tourPending activeDetection',
     // scaleOverride: dropped on both layers when the stored scale moves, which on this board it always does with the click
     stored: 'scaleOverride',
     // studioPreview*: the docked Create Indicator's, which is `held`; addLists: the list box's rows, read by each layer
@@ -82,7 +85,7 @@ export const CHART_STATE = {
     choice: 'open key tune', held: 'note', ticker: 'vote state', drawn: 'on room top paneW',
   }),
   'components/chart/chartIq/ChartIqTonight.jsx': file({ choice: 'open mine' }),
-  'components/chart/PatternSidePanel.jsx': file({ choice: 'open contextOpen', held: 'note', panel: 'rating submitting submitStatus' }),
+  'components/chart/PatternSidePanel.jsx': file({ choice: 'open contextOpen', panel: 'rating note submitting submitStatus' }),
   'components/chart/chartIq/ChartIqOverlay.jsx': file({ ticker: 'pin', moment: 'hover', drawn: 'size setTick room', host: 'phoneDockOpen' }),
   'components/chart/UctIntelligencePanel.jsx': file({ choice: 'open' }),
   'components/chart/UnavailableIndicators.jsx': file({ choice: 'dismissed', panel: 'open note' }),
