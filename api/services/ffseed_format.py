@@ -233,7 +233,7 @@ def newest_exact(bars: List[dict], tf: str, floor: int) -> List[dict]:
 #   * and a price the rounding moves by more than the page's own "another basis" step (BASIS_EPS, half a percent: under a
 #     cent, the rows `bars_regrain.SUBPENNY` leaves as stored) is never taken, at any age. ("Within 0.00005 of its value at
 #     4 decimals" would refuse nothing: every number is.)
-# Whole volumes only, as the grain asks. A series that breaks any of it is left out of the pack whole, as before.
+# Prices only: a volume that is not whole is refused as before. A series that breaks any of it is left out of the pack whole.
 DRAWN_KEPT_FROM = 1.0             # reducer.js `_asDrawn`: `a >= 1 && b >= 1`
 GRAIN_MOVE_MAX = 0.005            # reducer.js BASIS_EPS
 
@@ -245,8 +245,6 @@ def at_grain(bars: List[dict], compared_from=None) -> Optional[Tuple[List[dict],
     from api.services.price_grain import px
     out, changed, most = [], 0, 0.0
     for b in bars:
-        if b["v"] != int(b["v"]):
-            return None
         new = {}
         for k in "ohlc":
             x = float(b[k])
@@ -254,7 +252,7 @@ def at_grain(bars: List[dict], compared_from=None) -> Optional[Tuple[List[dict],
             if r == x:
                 continue
             move = abs(r - x)
-            if r <= 0 or move > GRAIN_MOVE_MAX * x:
+            if move > GRAIN_MOVE_MAX * x:                    # (a price that would be 0 too)
                 return None
             if x < DRAWN_KEPT_FROM and (compared_from is None or b["t"] >= compared_from):
                 return None
@@ -473,7 +471,7 @@ class PackBuilder:
             return self.add_ints(symbol, served_to_ints(bars, self.tf))
         except (OffGrainError, InexactError):
             got = at_grain(bars, compared_from) if self.to_grain else None
-            if got is None or not got[1]:
+            if got is None:
                 raise
         rows, changed, most = got
         facts = self.add_ints(symbol, served_to_ints(rows, self.tf))

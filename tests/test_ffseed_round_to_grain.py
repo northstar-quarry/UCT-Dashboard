@@ -243,7 +243,8 @@ def test_G6_this_workers_older_weeks(r2, monkeypatch):  # noqa: F811
     """Older than bars-api's newest rows: no answer compares them, so one under a dollar is taken too."""
     _wm_seed()
     monkeypatch.setattr(ffseed, "WM_TAIL_READ", 8)
-    older = lambda s, tf, first: [{"t": "2011-01-07", "o": 0.050349, "h": 0.0505, "l": 0.0501, "c": 0.050349, "v": 9}]   # noqa: E731
+    back = {"t": "2011-01-07", "o": 0.050349, "h": 0.0505, "l": 0.0501, "c": 0.050349, "v": 9}
+    older = lambda s, tf, first: [back] + [b for b in _resample(tf, _daily()) if fmt._day_seconds(b["t"]) <= first]   # noqa: E731
     data, st = _why(r2, ["AAA"], older=older)["W"]
     assert st["why"] == {"ok": 1} and list(st["grained"]) == ["AAA"]
     assert next(b for b in fmt.read_served(data, "AAA") if b["t"] == "2011-01-07")["c"] == 0.0503
