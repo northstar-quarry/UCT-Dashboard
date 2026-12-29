@@ -66,6 +66,10 @@ journal (`<journal>.t`), so a step that replayed an earlier attempt's outcomes i
 The key carries a digest of the deciding code (`code_key`), so a redeploy that changed it replays nothing. A timeframe that failed (`error-*`) is never
 journaled (it is tried again). A build's journals are removed once the manifest naming its packs is out, and every other build's
 when a step begins. Off: FFSEED_WM_JOURNAL=0.
+
+⭐ (2026-12-30, FFSEED_WM_LEFT_OUT, off until armed) A TICKER bars-api PUBLISHED NO ROWS OF (`not-served`) is tried on the rows its
+export states apart, those /api/bars answers all the same (`ffseed_wm_left_out`): the same proof against the same D pack, and
+more beside it. No journal record is kept of it: it is tried again in every pass.
 """
 from __future__ import annotations
 
@@ -400,7 +404,7 @@ class OverBudget(Exception):
 
 def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: frozenset, *, older=older_rows,
           floor: Optional[str] = None, left: Optional[dict] = None, deadline: Optional[float] = None,
-          journal: Optional[str] = None, replayed: Optional[list] = None) -> dict:
+          journal: Optional[str] = None, replayed: Optional[list] = None, apart=None) -> dict:
     """{tf: (pack bytes, stats)}. `dailies()`: the D packs of build `m`, main then ext, one at a time (each is large).
     `splits`: the vendor's names with a recent split (ffseed.wm_recent_splits). `floor`: the oldest row a pack may hold
     (default the format's; ffseed.V1_FLOOR_ISO for the version 1 copy, from the version 1 D packs).
@@ -410,7 +414,7 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
     published no rows of it}} (`_left_out`), told beside `not-served`. `journal`: the path of this pass's outcomes journal
     (`journal_path`; see the header, A STEP A RESTART CUTS RESUMES): the tickers it holds are replayed, the rest computed
     and appended. `replayed`: a list {"n": tickers replayed, "prior_s": the earlier attempts' time, "spans": theirs}
-    is appended to."""
+    is appended to. `apart`: a `ffseed_wm_left_out.LeftOut`, tried for a ticker bars-api published no rows of, or None."""
     pbs = {tf: fmt.PackBuilder(tf, asof=m["asof"], build=m["build"], depth=ffseed.depth_for(tf),
                                to_grain=ffseed.round_to_grain()) for tf in ffseed.WM_TFS}
     bound = {tf: _label(tf, tails[tf][1]["asof"]) for tf in pbs}
@@ -418,9 +422,12 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
     stats = {tf: {"tickers": 0, "bars": 0, "why": {}, "named": {}, "main": {"of": 0, "have": 0, "without": {}}}
              for tf in pbs}
     shas = _main_shas(m)
+    if apart is not None:
+        apart.reset()
     jr = _Journal(journal) if journal else None
     try:
-        return _build(m, dailies, tails, splits, older, floor, left, deadline, jr, pbs, bound, span_from, stats, shas)
+        return _build(m, dailies, tails, splits, older, floor, left, deadline, jr, pbs, bound, span_from, stats, shas,
+                      apart)
     finally:
         if jr is not None:
             jr.close()                                     # (past the budget, or failing: what was decided is kept)
@@ -428,7 +435,8 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
                 replayed.append({"n": jr.replayed, "prior_s": jr.prior_s(), "spans": jr.spans})
 
 
-def _build(m, dailies, tails, splits, older, floor, left, deadline, jr, pbs, bound, span_from, stats, shas) -> dict:
+def _build(m, dailies, tails, splits, older, floor, left, deadline, jr, pbs, bound, span_from, stats, shas,
+           apart=None) -> dict:
     from api.services.massive import to_polygon_symbol
     for at, data in enumerate(dailies()):
         tr = fmt.read_trailer(data)
@@ -472,6 +480,21 @@ def _build(m, dailies, tails, splits, older, floor, left, deadline, jr, pbs, bou
                             pb.mark_series_from(sym, ttr["series_from"][sym])
                     except Exception as e:  # noqa: BLE001 - one ticker never ends the packs; it is left out
                         why = f"error-{type(e).__name__}"      # (never in `made`: a step begun again tries it again)
+                said = ((left or {}).get(tf) or {}).get(sym) if why == "not-served" else None
+                if why == "not-served" and apart is not None and sym not in apart.held(tf):
+                    apart.note(tf, sym, f"unstated-{said or 'unknown'}", main)
+                elif why == "not-served" and apart is not None:
+                    try:                                   # (FFSEED_WM_LEFT_OUT) what bars-api answers of it all the same
+                        daily = daily or fmt.decode_symbol_fast(data, tr, sym)
+                        got = apart.take(tf, sym, daily, split=to_polygon_symbol(sym).upper() in splits, floor=floor,
+                                         main=main)
+                        if got is not None:
+                            rows, rev, since = got
+                            st["bars"] += pb.add_served(sym, rows, compared_from=since)["bars"]
+                            pb.mark_series_from(sym, rev)
+                            why = "ok"
+                    except Exception as e:  # noqa: BLE001 - `not-served`, as without it
+                        apart.note(tf, sym, f"error-{type(e).__name__}", main)
                 st["why"][why] = st["why"].get(why, 0) + 1
                 if why != "ok" and len(st["named"].setdefault(why, [])) < NAMED:
                     st["named"][why].append(sym)
@@ -479,7 +502,6 @@ def _build(m, dailies, tails, splits, older, floor, left, deadline, jr, pbs, bou
                     st["main"]["of"] += 1
                     st["main"]["have"] += 1
                 elif main:
-                    said = ((left or {}).get(tf) or {}).get(sym) if why == "not-served" else None
                     _without(st, sym, f"{why}:{said}" if said else why)
             if jr is not None and made:
                 jr.put(dsha, sym, made)
@@ -546,14 +568,18 @@ def _packs(m: dict, dailies: Callable[[], List[bytes]], dailies_v2: Optional[Cal
         return None                                        # (it has said why)
     dual = ffseed.dual_v1_enabled()
     left = _left_out(data_sync.get_bytes, m["asof"])
+    from api.services import ffseed_wm_left_out
+    apart = ffseed_wm_left_out.load(m["asof"], data_sync.get_bytes)       # (FFSEED_WM_LEFT_OUT, off: None)
     journals_drop(keep_build=m["build"])                   # (another build's outcomes are never replayed)
     replayed: List[dict] = []
     v1: Dict[str, Tuple[bytes, dict]] = {}
     if dual:
         v1 = build(m, dailies, tails, splits, floor=ffseed.V1_FLOOR_ISO, left=left, deadline=deadline,
-                   journal=journal_path(m, tails, splits, ffseed.V1_FLOOR_ISO), replayed=replayed)
+                   journal=journal_path(m, tails, splits, ffseed.V1_FLOOR_ISO), replayed=replayed, apart=apart)
     v2 = build(m, dailies_v2 or dailies, tails, splits, left=left, deadline=deadline,
-               journal=journal_path(m, tails, splits, None), replayed=replayed)
+               journal=journal_path(m, tails, splits, None), replayed=replayed, apart=apart)
+    if apart is not None:
+        apart.close(m["build"])
     entries, over = {}, {}
     for tf in v2:
         for ver, (data, st) in (("v1", v1[tf]), ("v2", v2[tf])) if dual else (("v2", v2[tf]),):

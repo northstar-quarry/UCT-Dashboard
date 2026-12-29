@@ -4850,6 +4850,22 @@
       "owner_decision": "2026-11-16: built dark as plan item 7. The 2026-11-13 design chose fail-fast; holding a read was put to the owner on 2026-11-15 as a reversal of that call. Arm on web-front only after a measured web restart on production.",
       "note": "Seconds a GET or HEAD with no body may wait for web after its CONNECTION to web failed (nothing was sent), retried every 0.4 to 0.9 s, capped at 90. Never held: any write, /api/stream/*, /api/live-prices, /api/live/*, /api/bars*, /api/health. At most FRONT_HOLD_MAX requests are held at once; the rest fail fast. A held answer carries X-UCT-Front-Held (ms) and is web's fresh answer, late, not a stored copy. Way back: unset it on web-front (a web-front release has no gap). Rails: tests/test_front_app.py (holding section), 7 of 7 mutations caught."
     },
+    "FFSEED_WM_LEFT_OUT": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/ffseed_wm_left_out.py::mode, read at each W / M step of a build (ffseed_wm_exceptions._packs -> load) on the worker",
+      "kind": "mode",
+      "status": "dark",
+      "since": "2026-12-30",
+      "default": "unset = 0 (off: the second pack is not read, the W / M packs are byte for byte what they were)",
+      "values": [
+        "0",
+        "dry",
+        "1"
+      ],
+      "where": [],
+      "owner": "chart speed",
+      "note": "DARK until armed after its independent review and a dry night: THE WEEKS AND MONTHS OF THE NAMES bars-api'S EXPORT LEAVES OUT (api/services/ffseed_wm_left_out.py). In build 20261229T0754Z bars-api had stated nothing of 356 names with a whole daily copy for W and of 728 for M, mostly thin names: a session without a trade in the running week or month is a hole in the daily, so its evening export could not vouch for the period in progress and left the name out whole; each of their weekly and monthly presses waits for the network. The export (api/services/wm_served.py, always, no switch) now writes the rows /api/bars answers of such a name to a second pack, wm-served/<tf>.left-out.ffs: its own store read only, no write, no request to anybody; the seconds it took and the bytes stand under `apart` in its [wm-served] line. dry / 1: the W / M step tries each name bars-api published no rows of on them, with the packs' own proof against the D pack of the build (daily + the shipped bars IS the server's answer for every completed period), and more: the period holding the session is never shipped, and the server's candle of it must be the daily's own through that session, or, while the period runs on after it, through an earlier day of it (counted apart as behind the daily); no completed period the server holds half done; one price scale; no recent split. dry names what would be added and why the rest would not, on [ffseed-wm-left-out] lines. Way back: 0, from the next build on; a device's W / M copy holds only beside the D copy of its own build."
+    },
     "FFSEED_ETH_EXT": {
       "repo": "uct-dashboard",
       "read_at": "api/services/ffseed_eth.py::ext_enabled, read per extended-hours publish (the worker's builder loop)",
