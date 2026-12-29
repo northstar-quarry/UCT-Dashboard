@@ -13,26 +13,34 @@ both kinds of wrong row:
     Members see those wrong rows on the surface that serves that store. THIS JOB rewrites them.
   * a DAILY that is not the vendor's (XLF / IHG / ITUB / SWBI on the worker; POST / SKM / CIG / BEP on both stores
     before a spin-off): the W / M rows there follow it. Not this job's: counted `daily-off`, written NEVER.
-WHAT (2026-12-29: A WEEKLY / MONTHLY CANDLE IS MADE FROM THE TICKER'S OWN DAILY). Every completed W / M period of the
-store's daily (complete: every NYSE session of it stored, `bars_fetch._wm_period_rows_complete`) whose stored row is more
-than VENDOR_TOL off the store's own daily resampled to it, on any of the four prices, is a candidate. It is rewritten to
-THAT RESAMPLE at the store's grain (prices and volume; the daily as members get it, corrections ledger applied), and only
-when the daily is proven, period by period:
+WHAT (2026-12-29: A WEEKLY / MONTHLY CANDLE IS MADE FROM THE TICKER'S OWN DAILY). Every finished W / M period whose stored
+row is more than VENDOR_TOL off the store's own daily resampled to it, on any of the four prices, is a candidate. It is
+rewritten to THAT RESAMPLE at the store's grain (prices and volume; the daily as members get it, corrections ledger
+applied), and only when the daily is proven, period by period:
   * the vendor has a row of the period: it is within VENDOR_TOL of the resample on all four prices (else `daily-off`: the
     DAILY is the doubtful one, and is never spread), and not of the stored row too (`vendor-between`: it cannot tell).
-  * the vendor has none (before 2003-09-10, or before a symbol change): only a row at ONE ratio to the resample (four price
-    ratios within ONE_RATIO of their median: another scale, not a print) of a ticker in api/data/wm_second_source.json,
-    whose daily a second source backs there. Its reviewed closes (one a year) must be this store's daily's, or the
-    ticker's list proof is refused (`list-changed`): the worker's daily is not always bars-api's.
+  * the vendor has none (before 2003-09-10, or before a symbol change; and in the period its series begins in, of which it
+    has a part): only a row at ONE ratio to the resample (four price ratios within ONE_RATIO of their median: another
+    scale, not a print), in the range a second source backs in api/data/wm_second_source.json.
   * an entry with `over` counts against the vendor too, for the same rows: a real split or share exchange the vendor's
     series does not carry (CNI and HTLD's 3-for-2 of 2004, the CANG / LSBK / RBKB exchanges).
-A ticker in the file's `hold` is never made from its daily in a period that starts before its date: its DAILY has a false
-step there (BVFL -43% on 2023-08-01, IEP +72% on 2012-03-13: in both stores, and the vendor may agree with it), so the
-W / M row may be the right one (`held`). It goes off the list when its daily is mended.
-No list is needed to FIND a row, nor to prove it where the vendor has one. 2026-12-29: ~165 tickers carried 3 or more periods at another scale (AA W
-x0.8 to 2016-10, ENVX W x0.8 to 2026-11-06, CNI x3, PENN x4.4): spin-off and split repairs, and old rows joined without
-their scale, wrote the W / M; the daily was repaired since and nothing made the W / M again. So a finished pass starts
-over after RESCAN_DAYS. ⛔ A REUSED SYMBOL (2026-12-20, BBBY: Bed Bath & Beyond's 2003-2023 rows under the ticker Beyond Inc took in
+A row that is NOT at one ratio needs every session of its period in the daily (`incomplete` else); at one ratio the daily
+has the whole candle, whatever the calendar says (it knows no holiday before 2000, nor a day a thin name did not trade).
+ALL OR NOTHING, per ticker and timeframe (review of #6794, 2026-12-29: single weeks left at the old scale inside a mended
+stretch gave AA's weekly 555 false steps where it had one). A period left so far that lies in a stretch of mended ones, at
+its end, or on the junction (some prices on each scale) goes with it (`_with_the_stretch`), if the daily's SCALE is proven
+there (the vendor's close, or the list). Then the series is left WHOLE, exactly as it is, and named with why (`left`):
+  * a period at another scale could not be proven: that period's own reason; `before-daily`: older rows than the daily, on
+    the scale the mended ones would leave;
+  * `would-jump`: the series would have more scale steps (`_steps`) than it has now, whatever the reason;
+  * `held`: the ticker is in the file's `hold`: its DAILY has a false step (BVFL -43% on 2023-08-01, IEP +72% on 2012-03-13:
+    in both stores, and the vendor may agree with it), so the W / M may be the right one. Out until the daily is mended;
+  * `unreviewed` / `list-changed`: it has periods at another scale and is not in the file, or the file's reviewed closes
+    (one a year) are not this store's daily's (the worker's is not always bars-api's). A new one is added by a review.
+A series with a wrong print only, and nothing at another scale, needs no list. 2026-12-29: ~208 tickers carried 3 or more
+periods at another scale (AA W x0.8 to 2016-10, ENVX W x0.8 to 2026-11-06, CNI x3, PENN x4.4): spin-off and split repairs,
+and old rows joined without their scale, wrote the W / M; the daily was repaired since and nothing made the W / M again. So
+a finished pass starts over after RESCAN_DAYS. ⛔ A REUSED SYMBOL (2026-12-20, BBBY: Bed Bath & Beyond's 2003-2023 rows under the ticker Beyond Inc took in
 2025-08, all of its stored W at k = 1/1.1 to that earlier company's daily) is read from its CURRENT listing only
 (`listing_break.start_index` over the stored daily, the chart's own cut): a W / M row of an earlier listing is never
 proved or written (`earlier-listing`), the vendor's rows under that name being another company's. Left as they are, and
@@ -49,7 +57,8 @@ undo). The worker's dry pass found 0 re-grainable rows and 7,155 repair_held one
 row (`bars_regrain.regrained`: the write door's rounding) AND moves the holding repair's post-image to it in the same
 transaction, so that repair's undo still finds what it wrote. The `zero` / `subpenny` rules are regrain's.
 
-THE WRITE (both jobs): compare-and-set per row (only while it is exactly what was read); every holding repair's
+THE WRITE (both jobs): compare-and-set per row (only while it is exactly what was read; `basis`: one row that moved since
+the plan takes the whole series back, `raced`); every holding repair's
 post-image that equals the row read (wm_rewrite_undo, junction_repair_undo, split_repair_undo, split_heal_undo) moves to
 the row written, in the same transaction; each row's pre / post image and the holders it moved in `wm_basis_undo`
 (bars.db), same transaction; history_rev moved once per changed series; served caches dropped. `undo` puts back, once,
@@ -67,6 +76,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import sqlite3
 import time
@@ -109,7 +119,7 @@ _UNDO_DDL = ("CREATE TABLE IF NOT EXISTS wm_basis_undo (ticker TEXT NOT NULL, tf
              "c2 REAL, v2 INTEGER, holders TEXT, reverted INTEGER, PRIMARY KEY (ticker, tf, at_ms, ts)) WITHOUT ROWID")
 _COUNTS = ("tickers", "candidates", "rows", "written", "raced", "held_moved", "daily-off", "no-vendor", "vendor-unread",
            "incomplete", "earlier-listing", "undone", "split_pending", "zero", "subpenny", "vendor_calls", "failed",
-           "vendor-between", "list-changed", "listed", "scale", "held")
+           "vendor-between", "list-changed", "listed", "scale", "held", "stretch", "refused")
 _state: dict = {"basis": {"running": False, "ended": None}, "held": {"running": False, "ended": None}}
 
 
@@ -156,7 +166,7 @@ def _rule(job: str) -> str:
     """The rule a pass was made under: another list or another rule is another pass (the state file is not carried)."""
     if job != "basis":
         return ""
-    return "own-daily-1:%08x" % zlib.crc32(json.dumps(second_source(), sort_keys=True).encode())
+    return "own-daily-2:%08x" % zlib.crc32(json.dumps(second_source(), sort_keys=True).encode())
 
 
 def _path(name: str) -> str:
@@ -252,97 +262,208 @@ def _listed(entry, refs: Dict[int, tuple]) -> Optional[Tuple[int, int]]:
     return int(lo), int(hi)
 
 
-def plan_basis(sym: str, vendor: Callable = vendor_rows, lists: Optional[dict] = None) -> Tuple[
-        Dict[str, List[tuple]], dict]:
-    """({tf: [(key, stored, new)]}, counts) of one ticker (module doc, WHAT). READ ONLY but for the vendor's reads.
-    `lists`: `second_source()`, read here when not given."""
+def _steps(rows: Dict[int, tuple], refs: Dict[int, tuple], line: List[int]) -> int:
+    """How many scale steps a member sees along `line`: from one price to the next (open, close, next open, ...) the
+    row's ratio to the daily's resample changes by more than VENDOR_TOL."""
+    rs = [float(rows[k][i]) / float(refs[k][i]) for k in line for i in (0, 3)]
+    return sum(abs(b / a - 1.0) > VENDOR_TOL for a, b in zip(rs, rs[1:]))
+
+
+def _sides(line: List[int], at: Dict[int, float]) -> Dict[int, tuple]:
+    """{key: (the scale of the nearest period of `at` before it, ...after it)}; `at`: the periods whose scale is known
+    ({key: ratio}, 1.0 = the daily's own). A key of the line's end has None on that side."""
+    out: Dict[int, list] = {k: [None, None] for k in line}
+    for side, keys in ((0, line), (1, line[::-1])):
+        cur = None
+        for k in keys:
+            out[k][side] = cur
+            cur = at.get(k, cur)
+    return {k: tuple(v) for k, v in out.items()}
+
+
+def _same(a, b) -> bool:
+    return bool(a and b) and abs(float(a) / float(b) - 1.0) <= VENDOR_TOL
+
+
+def _with_the_stretch(row, ref, a: Optional[float], b: Optional[float], whole: bool) -> Tuple[Optional[float], Optional[tuple]]:
+    """(the scale of the stretch this left row belongs to, or None: a print on the daily's own scale; the row to write, or
+    None: it cannot be told). `a`, `b`: the scale before and after it (`_sides`); `whole`: the daily has every session.
+    A whole period is the daily's resample. One that misses a session keeps its own shape, divided by the scale, unless
+    that IS the resample (a holiday the calendar does not know, a day without a trade)."""
+    q = [float(x) / float(y) for x, y in zip(row[:4], ref[:4])]
+    off = [x for x in (a, b) if x and not _same(x, 1.0)]
+    if not off:
+        return None, None
+    if a and b and not _same(a, b):                              # between two scales: the junction's own candle?
+        lo, hi = min(a, b) * (1.0 - VENDOR_TOL), max(a, b) * (1.0 + VENDOR_TOL)
+        on = [x for x in off if any(_same(y, x) for y in q)]
+        if on and all(_same(q[i], a) or _same(q[i], b) for i in (0, 3)) and all(lo <= y <= hi for y in q):
+            return on[0], ref                                    # each price is the daily's, on the one scale or the other
+        k = next((x for x in off if _same(q[3], x)), None)
+        if k is None:
+            return (on or off)[0] if on or len(off) == 2 else None, ref if whole else None
+    else:
+        k = off[0]
+    if whole:
+        return k, ref
+    if abs(math.log(q[3])) < abs(math.log(q[3] / k)):
+        return k, None                                           # its close is on the daily's scale already
+    by = q[3] if _same(q[3], k) else k
+    own = tuple(float(x) / by for x in row[:4]) + (ref[4],)
+    return k, ref if near(own, ref) else own
+
+
+def plan_series(S: str, tf: str, stored: Dict[int, tuple], daily: Dict[int, tuple], vendor: Callable, entry: dict,
+                hold: bool = False, cut: bool = False, reverted=frozenset()) -> Tuple[List[tuple], Dict[str, int], Optional[str]]:
+    """([(key, stored, new)], counts, why the series is left whole or None) of one W / M series (module doc, ALL OR
+    NOTHING). `cut`: `daily` is only the current listing's."""
     from api.services import bars_fetch as bf, bars_sqlite as bs
+    counts: Dict[str, int] = {}
+
+    def n(k, by=1):
+        if by:
+            counts[k] = counts.get(k, 0) + by
+    refs, days = resample(daily, tf), sorted(daily)
+    first, last = days[0], days[-1]
+    k0, k1 = bf._wm_key_of(tf, first), bf._wm_key_of(tf, last)
+    older = min(stored) < k0
+    if cut:
+        n("earlier-listing", sum(k < k0 or (k == k0 and older) for k in stored))
+    line = [k for k in sorted(stored) if k in refs and k0 <= k <= k1 and not (k == k0 and older)
+            and all(x is not None and float(x) > 0 for x in stored[k][:4])]
+    ratio = {k: one_ratio(stored[k], refs[k]) for k in line if k < k1 and not near(stored[k], refs[k])}
+    scaled = sum(r is not None for r in ratio.values())
+    if not ratio:
+        return [], counts, None
+    if hold:
+        n("held", len(ratio))
+        return [], counts, "held" if scaled else None
+    span_ok = _listed(entry[tf], refs) if tf in entry else None
+    if scaled and span_ok is None and S not in PROVEN_DAILY:     # which side is right, the row or the daily, needs a review
+        n("list-changed", int(tf in entry))
+        return [], counts, "list-changed" if tf in entry else "unreviewed"
+    whole = {}
+    for key in ratio:
+        start, end = bf._wm_period_start(tf, key), bf._wm_period_end_ymd(tf, key)
+        span = [(d,) for d in days[bisect_left(days, start):bisect_right(days, end)]]
+        whole[key] = bf._wm_period_rows_complete(tf, key, span, last, first if key == k0 else None)
+    why = {k: "undone" for k in ratio if k in reverted}
+    #: four prices at ONE ratio to the resample: the daily has the whole candle, whatever the calendar says of its days
+    why.update({k: "incomplete" for k, r in ratio.items() if r is None and not whole[k] and k not in why})
+    cands = [k for k in line if k in ratio and k not in why]
+    n("candidates", len(cands))
+    V: Optional[Dict[int, tuple]] = {}
+    if cands and S not in PROVEN_DAILY:
+        n("vendor_calls")
+        ask = line[max(0, line.index(min(ratio)) - 1)]           # (one period more: where the vendor's series begins)
+        V = vendor(S, tf, bf._wm_period_start(tf, ask), bf._wm_period_end_ymd(tf, max(ratio)))
+        if V is None:
+            n("vendor-unread", len(cands))
+            return [], counts, "vendor-unread" if scaled else None
+        begins = min(V) if V and min(V) > ask else None          # (its first period may hold a part of the sessions)
+    else:
+        begins = None
+
+    def listed(key):
+        return bool(span_ok and span_ok[0] <= key <= span_ok[1])
+
+    def backed(key, k=None):
+        """The daily's SCALE is proven in this period: the vendor closes it there (or where the row on scale `k` closes:
+        a last session the daily misses), or the list where it has no row."""
+        v = V.get(key)
+        if S in PROVEN_DAILY or (listed(key) and (v is None or entry.get("over"))):
+            return True
+        return v is not None and (_same(v[3], refs[key][3]) or bool(k) and _same(v[3], float(stored[key][3]) / k)) \
+            and (key != begins or listed(key))
+    plan: Dict[int, tuple] = {}
+    for key in cands:
+        row, ref, v = stored[key], refs[key], V.get(key)
+        if ratio[key] and (S in PROVEN_DAILY or (listed(key) and backed(key) and (v is None or key == begins
+                                                                                 or entry.get("over")))):
+            n("listed", int(S not in PROVEN_DAILY))
+        elif v is None:
+            why[key] = "no-vendor"
+            continue
+        elif not near(ref, v):
+            why[key] = "daily-off"
+            continue
+        elif near(row, v):
+            why[key] = "vendor-between"
+            continue
+        plan[key] = ref
+    # THE STRETCH: a period left so far that lies in a stretch of mended ones, or at its end, goes with it
+    at = {k: 1.0 for k in line if k not in ratio}
+    at.update({k: ratio[k] or 1.0 for k in plan})
+    stays = None
+    for key, (a, b) in _sides(line, at).items():
+        if key not in why:
+            continue
+        ref, v = refs[key], V.get(key)
+        k, new = _with_the_stretch(stored[key], ref, a, b, whole[key] or bool(v) and near(ref, v))
+        if k is None and ratio[key] is None:
+            continue                                             # a print on the daily's scale: left as it is
+        if new is None or why[key] == "undone" or not backed(key, k):
+            stays = stays or why[key]
+            continue
+        plan[key] = new
+        n("stretch")
+        del why[key]
+    for x in why.values():
+        n(x)
+    out = []
+    for key in sorted(plan):
+        new = tuple(bs.stored_image(dict(zip("ohlcv", plan[key]))))
+        if not all(x is not None and float(x) > 0 for x in new[:4]):
+            n("zero")
+            stays = stays or "zero"
+            continue
+        out.append((key, stored[key], new))
+    if not out:
+        return [], counts, stays
+    if stays is None:
+        after = {**stored, **{k: new for k, _old, new in out}}
+        if _steps(after, refs, line) > _steps(stored, refs, line):
+            stays = "would-jump"
+        elif not cut and older and not _same(ratio.get(line[0]) or 1.0, 1.0):
+            stays = "before-daily"                               # older rows than the daily, on the scale it leaves
+    if stays:
+        n("refused", len(out))
+        return [], counts, stays
+    n("scale", sum(ratio[k] is not None for k, _o, _n in out))
+    n("rows", len(out))
+    return out, counts, None
+
+
+def plan_basis(sym: str, vendor: Callable = vendor_rows, lists: Optional[dict] = None,
+               left: Optional[dict] = None) -> Tuple[Dict[str, List[tuple]], dict]:
+    """({tf: [(key, stored, new)]}, counts) of one ticker (module doc, WHAT). READ ONLY but for the vendor's reads.
+    `lists`: `second_source()`, read here when not given. `left`: filled with {tf: why} of a series left whole."""
+    from api.services import bars_fetch as bf
     S = sym.upper()
     counts: Dict[str, int] = {}
     out: Dict[str, List[tuple]] = {}
     lists = second_source() if lists is None else lists
     if lists is None:
         return out, {"failed": 1}
-    entry, hold = lists["tickers"].get(S) or {}, int(lists["hold"].get(S) or 0)
-
-    def n(k, by=1):
-        counts[k] = counts.get(k, 0) + by
     daily = _own_daily(S)
     if not daily:
         return out, counts
     days = sorted(daily)
     cut = listing_break.start_index(days, [daily[d][3] for d in days])
     if cut:                                    # a reused symbol: only its CURRENT listing (module doc)
-        days = days[cut:]
-        daily = {d: daily[d] for d in days}
-    first, last = days[0], days[-1]
+        daily = {d: daily[d] for d in days[cut:]}
     for tf in TFS:
         stored = _stored(S, tf)
         if not stored:
             continue
-        refs = resample(daily, tf)
-        k0, k1 = bf._wm_key_of(tf, first), bf._wm_key_of(tf, last)
-        older = min(stored) < k0
-        reverted = bf._wm_reverted_keys(S, tf)
-        cands = []
-        for key, row in sorted(stored.items()):
-            if cut and (key < k0 or (key == k0 and older)):
-                n("earlier-listing")
-                continue
-            if key < k0 or key >= k1 or (key == k0 and older) or key not in refs or near(row, refs[key]):
-                continue
-            if key in reverted:
-                n("undone")
-                continue
-            start, end = bf._wm_period_start(tf, key), bf._wm_period_end_ymd(tf, key)
-            if start < hold:
-                n("held")
-                continue
-            span = [(d,) for d in days[bisect_left(days, start):bisect_right(days, end)]]
-            if not bf._wm_period_rows_complete(tf, key, span, last, first if key == k0 else None):
-                n("incomplete")
-                continue
-            cands.append((key, row, refs[key], one_ratio(row, refs[key]) is not None))
-        if not cands:
-            continue
-        n("candidates", len(cands))
-        V: Optional[Dict[int, tuple]] = {}
-        if S not in PROVEN_DAILY:
-            n("vendor_calls")
-            V = vendor(S, tf, bf._wm_period_start(tf, cands[0][0]), bf._wm_period_end_ymd(tf, cands[-1][0]))
-        if V is None:
-            n("vendor-unread", len(cands))
-            continue
-        span_ok = _listed(entry[tf], refs) if tf in entry else None
-        if tf in entry and span_ok is None:
-            n("list-changed")
-        todo = []
-        for key, row, ref, scale in cands:
-            v = V.get(key)
-            backed = bool(scale and span_ok and span_ok[0] <= key <= span_ok[1])
-            if scale and S in PROVEN_DAILY:
-                pass
-            elif backed and (v is None or entry.get("over")):
-                n("listed")
-            elif v is None:
-                n("no-vendor")
-                continue
-            elif not near(ref, v):
-                n("daily-off")
-                continue
-            elif near(row, v):
-                n("vendor-between")
-                continue
-            new = tuple(bs.stored_image(dict(zip("ohlcv", ref))))
-            if not all(x is not None and float(x) > 0 for x in new[:4]):
-                n("zero")
-                continue
-            if scale:
-                n("scale")
-            todo.append((key, row, new))
-        if todo:
-            out[tf] = todo
-            n("rows", len(todo))
+        rows, got, why = plan_series(S, tf, stored, daily, vendor, lists["tickers"].get(S) or {},
+                                     S in lists["hold"], bool(cut), bf._wm_reverted_keys(S, tf))
+        for k, v in got.items():
+            counts[k] = counts.get(k, 0) + v
+        if rows:
+            out[tf] = rows
+        if why and left is not None:
+            left[tf] = why
     return out, counts
 
 
@@ -419,7 +540,8 @@ def _parts(tf: str, rows: list) -> List[list]:
 
 def apply_series(sym: str, tf: str, rows: List[tuple], kind: str, at_ms: Optional[int] = None) -> Tuple[int, int, int]:
     """Write `rows` ([(ts, old, new)]): compare-and-set, the holders' post-images carried, logged (module doc), in
-    `_parts`, history_rev moved once for the series. (written, raced, holder post-images moved)."""
+    `_parts`, history_rev moved once for the series. `basis`: all of it or nothing. (written, raced, holder post-images
+    moved)."""
     from api.services import bars_sqlite as bs
     sym, tf = sym.upper(), str(tf)
     at_ms = int(at_ms if at_ms is not None else time.time() * 1000)
@@ -440,6 +562,10 @@ def apply_series(sym: str, tf: str, rows: List[tuple], kind: str, at_ms: Optiona
                     if not c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? "
                                      "AND o IS ? AND h IS ? AND l IS ? AND c IS ? AND v IS ?",
                                      (*new, sym, tf, int(t), *old)).rowcount:
+                        if kind == "basis":
+                            c.rollback()                   # (a W / M series is one part: nothing of it is written)
+                            bs._rolled_back(c)
+                            return 0, len(rows), 0
                         continue
                     holders = _carry(c, sym, tf, int(t), old, new)
                     moved_n += len(holders)
@@ -648,12 +774,13 @@ def run(night: int, *, job: str = "basis", clock: Optional[Callable[[], datetime
     st = _load_state(job)
     if st.get("mode") != how or (st.get("rule") or "") != _rule(job) or _stale(job, st, night):
         st = {"mode": how, "rule": _rule(job), "first": 0, "cursor": "", "done": False, "nights": 0, "counts": {},
-              "per_tf": {}, "top": [], "named": {}}
+              "per_tf": {}, "top": [], "named": {}, "left": {}}
     st["nights"] = int(st.get("nights") or 0) + 1
     st["last_night"] = int(night)
     total = {k: int((st.get("counts") or {}).get(k, 0)) for k in _COUNTS}
     per_tf = dict(st.get("per_tf") or {})
     named = dict(st.get("named") or {})
+    left = dict(st.get("left") or {})
     tonight = {k: 0 for k in _COUNTS}
     top = list(st.get("top") or [])
     unread = dict(st.get("unread") or {})
@@ -693,7 +820,11 @@ def run(night: int, *, job: str = "basis", clock: Optional[Callable[[], datetime
                     if split_auto._norm(sym) in pending:
                         got["split_pending"] = 1
                     else:
-                        plan, counts = plan_basis(sym, vendor, lists) if job == "basis" else plan_held(sym)
+                        why: Dict[str, str] = {}
+                        plan, counts = plan_basis(sym, vendor, lists, why) if job == "basis" else plan_held(sym)
+                        for tf in TFS:
+                            left.pop(f"{sym}:{tf}", None)
+                        left.update({f"{sym}:{tf}": x for tf, x in why.items()})
                         got.update({k: got.get(k, 0) + v for k, v in counts.items()})
                         changed = []
                         for tf, rows in plan.items():
@@ -731,7 +862,7 @@ def run(night: int, *, job: str = "basis", clock: Optional[Callable[[], datetime
                     fails = 0 if got.get("vendor_calls") else fails
                 if i < walk:
                     st.update({"first": int(st.get("first") or 0) + 1} if i < len(ahead) else {"cursor": sym})
-                st.update(counts=total, per_tf=per_tf, top=top, named=named, unread=unread)
+                st.update(counts=total, per_tf=per_tf, top=top, named=named, left=left, unread=unread)
                 _save_state(job, st)
                 if fails >= UNREAD_IN_A_ROW:
                     ended = f"{fails} tickers in a row without the vendor's answer"
@@ -739,12 +870,16 @@ def run(night: int, *, job: str = "basis", clock: Optional[Callable[[], datetime
                 time.sleep(vc.REST * (time.thread_time() - busy))
         if ended == "done" and not unread:
             st["done"] = True
-        st.update(counts=total, per_tf=per_tf, top=top, named=named)
+        st.update(counts=total, per_tf=per_tf, top=top, named=named, left=left)
         _save_state(job, st)
     finally:
         _state[job].update(running=False, ended=ended)
+    by_why: Dict[str, list] = {}
+    for k in sorted(left):
+        by_why.setdefault(left[k], []).append(k)
     res = {"mode": how, "job": job, "tier": tier, "night": int(night), "ended": ended, "done": bool(st.get("done")),
            "cursor": st.get("cursor"), "tonight": tonight, "total": total, "per_tf": per_tf, "named": named, "top": top,
+           "left": by_why, "left_series": {k: len(v) for k, v in by_why.items()},
            "unread": sorted(unread), "seconds": round(time.monotonic() - t0, 1)}
     _log.warning("[%s]%s %s", tag, "" if how == "on" else f" ({how})", json.dumps(res, sort_keys=True))
     return res
