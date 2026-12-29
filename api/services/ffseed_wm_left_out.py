@@ -22,8 +22,10 @@ first come from this worker's store, as in the packs: it answers a chart's older
     false then). So that candle must be the daily's own through the session, its volume too; anything else refuses
     (`closing`, `closing-behind`, `closing-absent`).
       Any other candle (`running`), none (`running-absent`) or a later period (`ahead`): refused.
-  * NO COMPLETED PERIOD LEFT HALF DONE (`frozen`): the server's candle of one opens with the daily's own and stays inside it on
-    less volume, or is the daily's own after an earlier day of it. It is stored for good only until somebody asks.
+  * NO COMPLETED PERIOD LEFT HALF DONE (`frozen`): the server's candle of one is the daily's own after an earlier day of it, or
+    opens with the daily's and stays inside it on fewer shares than rounding explains. Asked of the last 8 weeks / 3 months,
+    as far back as the server still corrects a stored candle itself (`_wm_back_start`); an older one is its standing answer,
+    which every reader gets, and ships as such.
   * ONE PRICE SCALE (`scale`): no STEP_ROWS periods in a row close more than STEP_TOL apart from the daily's. The server's
     rows may be on another scale (165 tickers, BARS_WM_BASIS_REPAIR); such a name has no copy until they are mended, and gets
     one the night after.
@@ -139,18 +141,20 @@ def _held_of(held: Optional[tuple], days: List[tuple], ends: bool) -> str:
     return f"{word}-behind" if any(held[:4] == x[:4] for x in days[:-1]) else word
 
 
-def _half_done(held: tuple, own: tuple, daily: dict, tf: str, label: int) -> bool:
-    """Is the server's candle `held` of a completed period only a part of the daily's `own` (a candle nobody finished)?"""
+def _half_done(held: tuple, days: List[tuple]) -> bool:
+    """Is the server's candle `held` of a completed period only a part of it (a candle nobody finished)? `days`: the daily's
+    own after each of its days; the whole one is the last. (A split-adjusted day's volume is rounded: a share a day.)"""
+    own = days[-1]
     if held[0] != own[0] or held[1] > own[1] or held[2] < own[2] or held[4] >= own[4]:
         return False
-    return held[:4] != own[:4] or held in _by_day(daily, tf, label)
+    return held in days or (held[:4] != own[:4] and own[4] - held[4] > len(days))
 
 
 def proven(sym: str, tf: str, daily: dict, tail: dict, asof: str, floor: Optional[str] = None
            ) -> Tuple[Optional[List[dict]], str]:
     """(the bars to ship, "ok" or "ok-behind") or (None, why not): the server's columns `tail` against the D pack's columns
     `daily` (THE PROOF, the module doc)."""
-    from api.services import ffseed_wm_exceptions as wx
+    from api.services import bars_fetch as bf, ffseed_wm_exceptions as wx
     last, day, now_in = int(daily["t"][-1]), fmt._day_seconds(asof), wx._label(tf, asof)
     have, own = wx._rows(tail), wx.derive(daily, tf)
     if last != day:
@@ -162,7 +166,8 @@ def proven(sym: str, tf: str, daily: dict, tail: dict, asof: str, floor: Optiona
         return None, held
     if stepped(have, own, now_in):
         return None, "scale"
-    if any(t < now_in and t in have and have[t] != own[t] and _half_done(have[t], own[t], daily, tf, t) for t in own):
+    back = fmt._day_seconds(wx._iso(bf._wm_back_start(tf, int(asof.replace("-", "")))))
+    if any(back <= t < now_in and t in have and have[t] != own[t] and _half_done(have[t], _by_day(daily, tf, t)) for t in own):
         return None, "frozen"
     rows, why = wx.exceptions(sym, tf, daily, tail, now_in, older=_older, floor=floor)
     return rows, "ok-behind" if rows and held else why

@@ -307,33 +307,43 @@ def test_P5_older_periods_are_the_workers_own(r2):  # noqa: F811
 
 def test_P6_a_completed_period_left_half_done(r2):  # noqa: F811
     daily = _seed("HALF", _daily(200))
+    at = {tf: [ffseed.wm_key_of(tf, int(b["t"].replace("-", ""))) for b in daily] for tf in TFS}
     for tf in TFS:
         rows = _resample(tf, daily)
-        at = [ffseed.wm_key_of(tf, int(b["t"].replace("-", ""))) for b in daily]
-        for i in (3, len(rows) - 2):
-            label = int(rows[i]["t"].replace("-", ""))
-            inside = [b for b, k in zip(daily, at) if k == label]
+        reach = len(rows) - 1 - bf._WM_BACK_PERIODS[tf]       # the oldest period the server still corrects itself
+        assert int(rows[reach]["t"].replace("-", "")) == bf._wm_back_start(tf, 20261118) and reach > 1, "NON-VACUITY"
+
+        def said(i, held, sym="HALF", rows=rows, tf=tf):
+            return _proven(sym, tf, [*rows[:i], held, *rows[i + 1:]])
+        for i in (reach - 1, reach, len(rows) - 2):
+            own, label = rows[i], int(rows[i]["t"].replace("-", ""))
+            inside = [b for b, k in zip(daily, at[tf]) if k == label]
+            frozen = (None, "frozen") if i >= reach else "ok"
             for n in range(1, len(inside)):                   # as an earlier day of it left it
-                assert _proven("HALF", tf, [*rows[:i], _resample(tf, inside[:n])[-1], *rows[i + 1:]]) == (None, "frozen"), (tf, i, n)
-            own = rows[i]
+                got = said(i, _resample(tf, inside[:n])[-1])
+                assert got == frozen or (got[1] == frozen and [b["t"] for b in got[0]] == [own["t"]]), (tf, i, n)
             for name, held, why in (
-                    ("in the middle of a day", {**own, "h": own["h"] - 0.05, "c": own["c"] - 0.05, "v": own["v"] - 3}, "frozen"),
-                    ("a few shares fewer", {**own, "v": own["v"] - 3}, "ok"), ("a few more", {**own, "v": own["v"] + 3}, "ok"),
-                    ("another low", {**own, "l": own["l"] - 0.05, "v": own["v"] - 3}, "ok"),
-                    ("another open", {**own, "o": own["o"] + 0.05, "v": own["v"] - 3}, "ok"),
+                    ("in the middle of a day", {**own, "h": own["h"] - 0.05, "c": own["c"] - 0.05, "v": own["v"] - 40}, "frozen"),
+                    ("a share a day: rounding", {**own, "h": own["h"] - 0.0001, "v": own["v"] - len(inside)}, "ok"),
+                    ("one more", {**own, "h": own["h"] - 0.0001, "v": own["v"] - len(inside) - 1}, "frozen"),
+                    ("fewer shares", {**own, "v": own["v"] - 40}, "ok"), ("more", {**own, "v": own["v"] + 40}, "ok"),
+                    ("another low", {**own, "l": own["l"] - 0.05, "v": own["v"] - 40}, "ok"),
+                    ("another high", {**own, "h": own["h"] + 0.05, "v": own["v"] - 40}, "ok"),
+                    ("another open", {**own, "o": own["o"] + 0.05, "v": own["v"] - 40}, "ok"),
                     ("a lower high, all its shares", {**own, "h": own["h"] - 0.05}, "ok")):
-                got, said = _proven("HALF", tf, [*rows[:i], held, *rows[i + 1:]])
-                assert said == why and (why != "ok" or [b["t"] for b in got] == [own["t"]]), (tf, i, name)
+                got, word = said(i, held)
+                assert word == (why if i >= reach else "ok"), (tf, i, name)
+                assert word == "frozen" or [b["t"] for b in got] == [own["t"]], (tf, i, name)
         # its last day moved no price: only the volume says that it is not the whole one
-        flat, sym = [dict(b) for b in daily], "FLAT" + tf
-        j = max(x for x, k in enumerate(at) if k == int(rows[4]["t"].replace("-", "")))
+        flat, sym, i = [dict(b) for b in daily], "FLAT" + tf, len(rows) - 3
+        j = max(x for x, k in enumerate(at[tf]) if k == int(rows[i]["t"].replace("-", "")))
         flat[j].update(dict.fromkeys("ohlc", flat[j - 1]["c"]))
         _seed(sym, flat)
-        rows, inside = _resample(tf, flat), [b for b, k in zip(flat, at) if k == at[j]]
+        rows, inside = _resample(tf, flat), [b for b, k in zip(flat, at[tf]) if k == at[tf][j]]
         then = _resample(tf, inside[:-1])[-1]
-        assert {x: then[x] for x in "ohlc"} == {x: rows[4][x] for x in "ohlc"} and then["v"] < rows[4]["v"], "NON-VACUITY"
-        assert _proven(sym, tf, [*rows[:4], then, *rows[5:]]) == (None, "frozen"), tf
-        assert _proven(sym, tf, [*rows[:4], {**then, "v": then["v"] + 1}, *rows[5:]])[1] == "ok", "a late correction"
+        assert {x: then[x] for x in "ohlc"} == {x: rows[i][x] for x in "ohlc"} and then["v"] < rows[i]["v"], "NON-VACUITY"
+        assert said(i, then, sym, rows) == (None, "frozen"), tf
+        assert said(i, {**then, "v": then["v"] + 1}, sym, rows)[1] == "ok", "a late correction"
 
 
 # ---- the build
