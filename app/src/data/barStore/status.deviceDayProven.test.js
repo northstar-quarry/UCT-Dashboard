@@ -49,6 +49,9 @@ describe("the reducer's word", () => {
     // the same rows named later: a change of the entry (the word alone)
     const later = device(none)
     expect([later === none, later.deviceDayOk]).toEqual([false, '2026-12-11'])
+    // a word that changes nothing else of the entry, not its status either (another session's), is still its word
+    const other = device(none, DEV, '2026-12-10')
+    expect([other === none, other.deviceDayOk, other.status === none.status]).toEqual([false, '2026-12-10', true])
     // ...and no longer named: gone
     expect(device(later, DEV, null).deviceDayOk).toBe(null)
   })
