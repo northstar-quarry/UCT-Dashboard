@@ -182,6 +182,13 @@ CREATE TABLE IF NOT EXISTS agent_requests (
   created_at      INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_agent_requests_user ON agent_requests(user_id, conversation_id, id);
+CREATE TABLE IF NOT EXISTS agent_naming_claims (
+  conversation_id TEXT PRIMARY KEY,      -- T-002: at most ONE chat-naming call in flight per chat, at most one per request
+  user_id         TEXT NOT NULL,
+  request_id      INTEGER NOT NULL,
+  state           TEXT NOT NULL,         -- inflight | done
+  at              INTEGER NOT NULL
+);
 """
 _READY_FOR: str | None = None
 
@@ -304,6 +311,69 @@ def latest_request(user_id: Any, within_s: int = REROUTE_WINDOW_S) -> int | None
         row = c.execute("SELECT id FROM agent_requests WHERE user_id = ? AND created_at >= ? ORDER BY id DESC LIMIT 1",
                         (str(user_id), int(time.time()) - int(within_s))).fetchone()
     return int(row[0]) if row else None
+
+
+def request_of_conversation(user_id: Any, conversation_id: str, within_s: int = REROUTE_WINDOW_S) -> int | None:
+    """The member's newest request IN THIS CHAT still open for follow-up work (REROUTE_WINDOW_S), or None: the request a
+    settled turn's chat-naming call belongs to (router /api/agent/settle), under that request's call ceiling."""
+    with contextlib.closing(_connect()) as c:
+        row = c.execute("SELECT id FROM agent_requests WHERE user_id = ? AND conversation_id = ? AND created_at >= ?"
+                        " ORDER BY id DESC LIMIT 1",
+                        (str(user_id), str(conversation_id), int(time.time()) - int(within_s))).fetchone()
+    return int(row[0]) if row else None
+
+
+NAMING_CLAIM_LEASE_S = 120
+
+
+def request_quiet_for(request_id: int) -> float | None:
+    """Seconds since this request's last ledger activity (its opening, or its latest call settling), or None while one of
+    its calls is still reserved (in flight). T-002: a request that is still working, or just answered and may be rerouted
+    by the tab that sent it, is never the one a carried naming call takes."""
+    with contextlib.closing(_connect()) as c:
+        if c.execute("SELECT 1 FROM agent_spend WHERE turn_request_id = ? AND status = 'reserved' LIMIT 1",
+                     (int(request_id),)).fetchone():
+            return None
+        row = c.execute("SELECT MAX(COALESCE(settled_at, created_at)) FROM agent_spend WHERE turn_request_id = ?",
+                        (int(request_id),)).fetchone()
+        opened = c.execute("SELECT created_at FROM agent_requests WHERE id = ?", (int(request_id),)).fetchone()
+    last = max(int(row[0] or 0), int(opened[0]) if opened else 0)
+    return time.time() - last
+
+
+def claim_naming(user_id: Any, conversation_id: str, request_id: int) -> bool:
+    """T-002: claim THE naming call of a chat before it is made (claim-then-call). Refused while another naming call of the
+    same chat is in flight (a late settle racing the next message's carried call, two next messages at once), and for a
+    request that already had its naming call. A crashed claim lapses after NAMING_CLAIM_LEASE_S. Atomic: BEGIN IMMEDIATE."""
+    now = int(time.time())
+    with contextlib.closing(_connect()) as c:
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            c.execute("DELETE FROM agent_naming_claims WHERE at < ?", (now - 86400,))
+            row = c.execute("SELECT request_id, state, at FROM agent_naming_claims WHERE conversation_id = ?",
+                            (str(conversation_id),)).fetchone()
+            if row and ((row[1] == "inflight" and row[2] >= now - NAMING_CLAIM_LEASE_S) or int(row[0]) == int(request_id)):
+                c.execute("COMMIT")
+                return False
+            c.execute("INSERT OR REPLACE INTO agent_naming_claims (conversation_id, user_id, request_id, state, at)"
+                      " VALUES (?,?,?,'inflight',?)", (str(conversation_id), str(user_id), int(request_id), now))
+            c.execute("COMMIT")
+            return True
+        except Exception:
+            c.execute("ROLLBACK")
+            raise
+
+
+def finish_naming(conversation_id: str, request_id: int, made: bool = True) -> None:
+    """The claimed naming call ended. Made (named or not): the request has had its naming call, a LATER request may name
+    the chat again. Not made (the budget refused it before any call): the claim is dropped, as if never taken."""
+    with contextlib.closing(_connect()) as c:
+        if made:
+            c.execute("UPDATE agent_naming_claims SET state = 'done' WHERE conversation_id = ? AND request_id = ?",
+                      (str(conversation_id), int(request_id)))
+        else:
+            c.execute("DELETE FROM agent_naming_claims WHERE conversation_id = ? AND request_id = ? AND state = 'inflight'",
+                      (str(conversation_id), int(request_id)))
 
 
 def attach_conversation(request_id: int, conversation_id: str) -> None:
