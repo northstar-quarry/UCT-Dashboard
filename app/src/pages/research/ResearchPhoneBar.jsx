@@ -16,6 +16,7 @@ import useSWR from 'swr'
 import Sparkline from '../../components/Sparkline'
 import UIcon from '../../components/ui/UIcon'
 import TickerActionsMenu, { useTickerActions } from '../../components/TickerActions'
+import { sectionFetcher } from '../../components/research/sections/sectionFetch'
 import { useIsPhone } from '../../hooks/useBreakpoint'
 import { chartsLinkPath } from '../../lib/chartDeepLink'
 import { HUB_PARAM } from '../../lib/hubLink'
@@ -32,11 +33,9 @@ export const SPARK_RANGES = Object.freeze([
 ])
 const DEFAULT_RANGE = '3M'
 
-/** The endpoint the Screener's rows read (pages/screener/focus/useSparks.js), asked for this one name. */
+/** The endpoint the Screener's rows read (pages/screener/focus/useSparks.js), asked for this one name. One symbol's
+ *  closes, not the answer of a screen: components/provenance/panelAdoption.baseline.json says so (not-a-result-set). */
 export const sparksUrl = (sym) => `/api/screener/sparks?tickers=${encodeURIComponent(sym)}`
-// A read that fails answers null like one that is refused: no line this visit, and no retry that would draw the
-// line's empty room again a few seconds later.
-const sparksFetcher = (url) => fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
 
 /** The closes a range draws: the last `n` of the series (all of it when shorter). Pure. */
 export function rangeCloses(closes, n) {
@@ -59,11 +58,13 @@ function PhoneBar({ sym }) {
   const location = useLocation()
   const [range, setRange] = useState(DEFAULT_RANGE)
   const tickerActions = useTickerActions()
-  const { data, isLoading } = useSWR(sparksUrl(sym), sparksFetcher, { revalidateOnFocus: false })
-  // undefined while the answer is on the way; [] when there is no line to draw (the store holds no bars for this
-  // name, the read was refused, or it failed)
+  // The research page's own fetcher: it throws on a failed read (after its one warm retry), so SWR holds the error
+  // and is told not to ask again by itself: the line's empty room is never drawn a second time on this visit.
+  const { data, error } = useSWR(sparksUrl(sym), sectionFetcher, { revalidateOnFocus: false, shouldRetryOnError: false })
+  // undefined while the first answer is on the way; [] when there is no line to draw (the store holds no bars for
+  // this name, the plan does not include the read, or the read failed). No line is drawn then, and nothing is claimed.
   const answered = data?.sparks?.[sym]?.c
-  const closes = isLoading ? undefined : Array.isArray(answered) ? answered : []
+  const closes = data === undefined && !error ? undefined : Array.isArray(answered) ? answered : []
   const picked = SPARK_RANGES.find((r) => r.key === range) || SPARK_RANGES[SPARK_RANGES.length - 1]
   const shown = rangeCloses(closes, picked.closes)
   const pct = rangeChange(shown)
