@@ -307,6 +307,10 @@ def test_m8_what_is_left_alone(value, count, why):
     assert told("X", 20150615, value, 1.0, count, stock(10, 1000)) is None, why
 
 
+def test_m8_the_filing_is_believed_from_a_tenth_of_todays_shares_on():
+    assert told("X", 20150615, 20, 1.0, 100, stock(10, 1100)) is None and told("X", 20150615, 20, 1.0, 120, stock(10, 1100))["market_cap"] == 6.0
+
+
 def test_m8_the_line_is_a_fifth_and_receipts_are_not_judged_by_it():
     assert told("X", 20150615, 839, 1.0, 1000, stock(10, 1000)) is None and told("X", 20150615, 832, 1.0, 1000, stock(10, 1000)) is not None
     assert told("X", 20150615, 200, 1.0, 1000, stock(10, 1000, **{asof_money.RECEIPT: 1})) is None      # a receipt for five shares
@@ -336,6 +340,12 @@ def test_m9_a_split_that_explains_the_count_changes_no_value():
     two = [(20140603, 2.0)]
     assert told("FFIN", 20140616, 1976, 15.43, 256.2, stock(25, 143), two) is None
     assert told("FFIN", 20150716, 1976, 15.43, 256.2, stock(25, 143), two)["market_cap"] == pytest.approx(2.0, abs=0.01)     # a year on it is a wrong value
+    # ... and one that came years later is not looked at for it
+    assert told("FFIN", 20140616, 1976, 15.43, 256.2, stock(25, 429), [*two, (20200601, 3.0)]) is None
+    # a later reverse split that explains most of it, though the company has sold ten times as many shares since
+    assert told("X", 20120615, 1000, 7.5, 1000, stock(100, 1000), [(20120712, 1 / 10)]) is None
+    # the list of splits has spin-offs in it: 0.86 for one is no split, and the value beside it no wrong one
+    assert told("X", 20150615, 860, 1.0, 1000, stock(10, 1000), [(20180601, 0.86)]) is None
     # nobody has asked for its splits: nothing is said
     assert told("DHR", 20220615, 25_900, 241.3, 727.3, stock(230, 707), None) is None
 
@@ -368,6 +378,13 @@ def test_m10_a_day_without_a_market_value():
     assert asof_money.LARGE_CAP == 10e9
 
 
+def test_m10_a_scan_that_reads_no_size_asks_for_none():
+    sess = asof_archive.Session(asof_archive.encode_session(20261020, {"V": {"price": 320.0, "ps": 20.0}}, "backfill"))
+    out = {"V": {"ps": 20.0}}
+    asof_money.settle({"ps"}, 20261020, sess, {"V": stock(351, 2376)}, out, lambda t, s: pytest.fail("asked for a price"))
+    assert out == {"V": {"ps": 20.0}}
+
+
 def test_m10_a_nights_own_row_is_left_as_it_is():
     sess = asof_archive.Session(asof_archive.encode_session(20261207, {"V": {"price": 320.0}}, "nightly"))
     out = {"V": {"market_cap": None}}
@@ -382,6 +399,8 @@ def test_m11_a_receipt_counted_in_part():
     assert got["market_cap"] == pytest.approx(15.5 * 3945 / 30_800) and {c for c, by in got.items() if by is None} == PRICED | {"shares_outstanding"}
     assert told("NWG", 20230615, 60_600, 12.4, 2426, known) is None                         # 1.24 times today's count then: right
     assert told("SE", 20180615, 30_800, 15.5, 1987, known) is None                          # half of today's may be all there were
+    assert told("NWG", 20230615, 200_000, 12.4, 2426, known) is None                        # a value that is not the filing's count
+    assert asof_money.recounted("NWG", 30.8e9, None, known) is None                         # no price to count it at
     part = stock(12.6, 431, **{asof_money.RECEIPT: 1})
     assert told("TEO", 20070615, 2482, 12.6, 197, part) is None and told("TEO", 20240614, 1086, 12.6, 86.2, part) is not None
 
@@ -401,6 +420,20 @@ def test_m11_a_count_filed_in_thousands():
     assert told("X", 20160615, 53.5, 52.39, 1.022, stock(32, 11_470), ps=0.0027) is None
     # and a hundred times too many (Total in June 2019) are no thousand
     assert told("TTE", 20190614, 12_870_000, 52.0, 247_500, stock(80, 2330))["market_cap"] == 1 / 100
+
+
+def test_m11_the_day_finds_each_of_them(monkeypatch):
+    """What a whole day looks at is chosen before the rule is asked: receipts counted in part and counts in thousands are both
+    far under today's, where most companies that grew are."""
+    rows = {"NWG": filed(15.5, 1.987 * B, 1.0, 20 * B), "TEVA": filed(52.39, 1.022e6, 1.7, 19.7 * B), "DHR": filed(241.3, 0.7273 * B, 9.0, 30 * B, value=25.9 * B)}
+    today = {"NWG": stock(15.28, 3945, **{asof_money.RECEIPT: 1}), "TEVA": stock(32, 1147), "DHR": stock(230, 707)}
+    prices = lambda tickers, sessions: {(t, s): rows[t]["price"] for t in tickers for s in sessions}
+    monkeypatch.setattr(asof_money, "_declared", lambda tickers: dict.fromkeys(tickers, []))
+    got = read(rows, with_closes=prices, statics=today)
+    assert got["NWG"]["market_cap"] == pytest.approx(15.5 * 3.945 * B) and got["TEVA"]["market_cap"] == pytest.approx(52.39 * 1.022 * B)
+    assert got["DHR"]["market_cap"] == pytest.approx(241.3 * 0.7273 * B)
+    monkeypatch.setattr(asof_money, "_declared", lambda tickers: {})                         # nobody has asked for its splits yet
+    assert read(rows, with_closes=prices, statics=today)["DHR"]["market_cap"] == 25.9 * B
 
 
 def test_m12_the_declared_splits_are_read_in_one_step(tmp_path, monkeypatch):

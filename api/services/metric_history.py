@@ -352,6 +352,11 @@ def _settle(column: str, days: List[int], lines: Dict[str, np.ndarray], since: i
             value = asof_money.recounted(t, float(sized[t][i]), closes.get((t, days[i])), known[t])
             if value is not None:
                 lines[t][i], recounted = (value, True) if column == "market_cap" else (np.nan, recounted)
+    for t in ours if column == "market_cap" else ():                      # a gap between two values stays one
+        held = np.flatnonzero(rebuilt & np.isfinite(lines[t]))
+        for i in np.flatnonzero(rebuilt)[np.flatnonzero(rebuilt) > (held[-1] if held.size else -1)]:
+            if asof_money.stands_in(days[i], known[t]) and closes.get((t, days[i])):
+                lines[t][i], recounted = closes[t, days[i]] * known[t][asof_money.SHARES], True
     said = [asof_money.COUNT_NOTE] if recounted else []
     named = [t for t in abroad if np.isfinite(lines[t]).any()]
     if named:

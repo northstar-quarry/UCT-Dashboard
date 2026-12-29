@@ -15,7 +15,7 @@ A rebuilt day is corrected here as it is read, by what the Screener knows of the
     (Assured Guaranty). The chart's price tells a later split from a wrong count;
   * a market value well under that day's price times the filing's count: the filing's stands, and the price ratios follow. The
     market-cap dataset carries a spin-off's adjustment back many times over, and some mergers (Danaher at $26 billion in June
-    2022, for $178 billion; Pfizer, Merck & Co., IBM, MetLife, GE). On 27 days since 2007 another vendor's sizes side with the
+    2022, for $175 billion; Pfizer, Merck & Co., IBM, MetLife, GE). On 27 days since 2007 another vendor's sizes side with the
     filing in 412 of 423 cases from 1.2 times up, and in every second one below. ⛔ Never the other way round: a value above
     the filing's is right (Honeywell, eBay; a filing may count one class of two);
   * a split the filing's side does not know, by the declared list: what it states per share goes onto the share of the price
@@ -25,8 +25,8 @@ A rebuilt day is corrected here as it is read, by what the Screener knows of the
   * no market value at all: that day's price times today's count, for a recent day or a company large today. A company with two
     classes files no one count, and the dataset ends on 2026-10-06: 133 of the 1,000 most traded stocks had no size on
     2026-12-02 (Visa, Berkshire, Citigroup), and every scan with a floor for it went without them. Against the sizes known,
-    today's count is within a third for 95 of 100 companies a year back, and within a half to twice for 92 of 100 large ones
-    in 2018. ⛔ Not for a small company years back: a count since grown tenfold makes a giant of it.
+    today's count is within a third for nine in ten companies a year back, and within a half to twice for nine in ten large
+    ones in 2018. ⛔ Not for a small company years back: a count since grown tenfold makes a giant of it.
 A night's own rows (kept since 2026-12-04) had the ratios right and printed home currency per share as dollars. The build
 stores `reporting_currency` since `listed_share` settles that: a session holding the column is right as it is.
 """
@@ -86,6 +86,11 @@ def facts(row: dict) -> dict:
     return out
 
 
+def stands_in(session: int, known: dict) -> bool:
+    """May today's count of shares give a market value to a rebuilt day that holds none?"""
+    return SHARES in known and (session >= RECENT or LARGE in known)
+
+
 def notes(need, sess) -> list:
     """What to say about a day when the scan reads `need`."""
     if SETTLED in sess.columns:
@@ -111,8 +116,7 @@ def settle(need, session: int, sess, statics: dict, rows: dict, closes=None) -> 
         for c in need & times.keys() if row is not None else ():
             row[c] = None if times[c] is None or row.get(c) is None else row[c] * times[c]
     if "market_cap" in need:
-        none = [t for t, row in rows.items() if row.get("market_cap") is None and SHARES in (statics.get(t) or {})
-                and (session >= RECENT or LARGE in statics[t])]
+        none = [t for t, row in rows.items() if row.get("market_cap") is None and stands_in(session, statics.get(t) or {})]
         for (t, _), close in (closes(none, [session]) if none else {}).items():
             rows[t]["market_cap"] = close * statics[t][SHARES]
 
@@ -215,8 +219,6 @@ def recounted(ticker: str, value, close, known: dict, own: bool = True, ps=None)
     x = value / close / known[SHARES] if close else 1.0
     if RECEIPT in known:
         return value / x if own and x > TWO_FOR_ONE or x < PART.get(ticker, 0.0) else None
-    if not own:
-        return None
     if x > MISFILED:
         thousands = 1000.0 ** round(math.log(x, 1000.0))
         return value / (thousands if _near(x, thousands, 3.0) else 10.0 ** round(math.log10(x)))

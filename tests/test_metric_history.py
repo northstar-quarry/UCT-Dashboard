@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import date
 
+import numpy as np
 import pytest
 
 from api.services import metric_history as mh
@@ -267,10 +268,10 @@ def test_the_groups_median_leaves_the_same_ratios_out_and_asks_for_no_price(past
 
 
 #: A company whose rebuilt value stood for a seventh of its shares until a spin-off, and grew onto them within a month
-#: (Danaher); one that bought back a third of its shares; one split 8 for 1 that no filing had counted (SanDisk), on whose
+#: (Danaher; on one autumn day of 2024 fewer again, between two looks that find nothing amiss); one that bought back a third of its shares; one split 8 for 1 that no filing had counted (SanDisk), on whose
 #: value the dataset ended in October; one whose split its filings knew from the summer of 2024.
 YEARS = [20220630, 20220915, 20221230, 20230630, 20230901, 20230915, 20230929, 20231229, 20240315, 20240628, 20241001, 20241231, 20260915, 20261020, 20261203, 20261204]
-STOOD = {"DHR": (100, 100, 101, 103, 140, 260, 520, 727, 728, 730, 728, 726, 724, 724, 724, 724), "BUYS": (300, 290, 280, 260, 250, 245, 242, 235, 230, 225, 215, 210, 200, 200, 200, 200),
+STOOD = {"DHR": (100, 100, 101, 103, 140, 260, 520, 727, 728, 730, 560, 726, 724, 724, 724, 724), "BUYS": (300, 290, 280, 260, 250, 245, 242, 235, 230, 225, 215, 210, 200, 200, 200, 200),
          "SNDK": (1150,) * 13 + (145, 142, 1138), "HALF": (500,) * 16}
 FILES = {"DHR": (720, 722, 724, 728, 729, 729, 729, 727, 728, 730, 728, 726, 724, 724, 724, 724), "BUYS": STOOD["BUYS"], "SNDK": (144,) * 13 + (145, 142, 1138),
          "HALF": (250,) * 9 + (500,) * 7}
@@ -299,7 +300,7 @@ def _drawn(column, symbol):
 
 def test_a_size_far_under_the_filings_count_is_drawn_on_it(sizes):
     got = [v / 200e6 for v in _drawn("market_cap", "DHR")]
-    assert got == pytest.approx([720, 722, 724, 728, 728, 728, 727, 727, 728, 730, 728, 726, 724, 724, 724, 724], rel=0.004)     # no cliff, no ramp
+    assert got == pytest.approx([720, 722, 724, 728, 728, 728, 727, 727, 728, 730, 560, 726, 724, 724, 724, 724], rel=0.004)     # no cliff, no ramp
     assert _drawn("ps", "DHR") == pytest.approx([v / 100 for v in got], rel=1e-4)
     assert _drawn("fcf_yield", "DHR") == pytest.approx([400 / v for v in got], rel=1e-4)
     assert _drawn("pe_ttm", "DHR") == pytest.approx([3.0 * n / 724 for n in FILES["DHR"]], rel=1e-4)                        # filed per share: as it was
@@ -312,9 +313,31 @@ def test_a_company_that_bought_its_shares_back_is_left_as_it_is(sizes):
 
 
 def test_a_split_no_filing_had_counted(sizes):
-    assert [v / 100e6 for v in _drawn("market_cap", "SNDK")] == pytest.approx([1150] * 13 + [1138, 1136, 1138], rel=0.011)
+    got = [v / 100e6 for v in _drawn("market_cap", "SNDK")]
+    assert got[:13] == [1150] * 13 and got[13:] == pytest.approx([1138, 1136, 1138], rel=0.011)      # what the dataset gave stands
     assert _drawn("pe_ttm", "SNDK") == pytest.approx([3.0 * n * 8 / 1138 for n in FILES["SNDK"][:-1]] + [3.0], rel=1e-4)
     assert _drawn("dividend_yield", "SNDK") == pytest.approx([2.0 * 1138 / n / 8 for n in FILES["SNDK"][:-1]] + [2.0], rel=1e-4)
+
+
+def test_a_receipt_is_put_right_day_by_day(store, monkeypatch):
+    """NatWest's was held at half its receipts on some days; on a day at three quarters that may be all there were."""
+    held = {20240628: 0.5, 20240930: 0.75, 20241231: 0.5, 20261204: 1.0}
+    rows = {s: {"NWG": {"price": 15.0, "market_cap": 60e9 * n, "shares_outstanding": 4e9 * n}} for s, n in held.items()}
+    monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: {"NWG": {asof_money.SHARES: 4e9, asof_money.RECEIPT: 1}})
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: {20261204})
+    monkeypatch.setattr(asof_scan, "_closes", lambda ts, ds: {(t, d): 15.0 for t in ts for d in ds})
+    monkeypatch.setattr(ss, "_load_once", lambda s: asof_archive.Session(asof_archive.encode_session(s, rows[s], "backfill")))
+    monkeypatch.setattr(mh, "_weekly", lambda days: list(range(len(days))))
+    _update(list(held), rows, columns=("market_cap",))
+    assert [v / 60e9 for v in _drawn("market_cap", "NWG")] == pytest.approx([1.0, 0.75, 1.0, 1.0])
+
+
+def test_a_look_on_a_day_without_a_size_is_passed_over(monkeypatch):
+    days, rebuilt, one = [20240628, 20240930, 20241231], np.ones(3, dtype=bool), {("DHR", d): 1.0 for d in (20240628, 20240930, 20241231)}
+    monkeypatch.setattr(mh, "_factors", lambda sessions: {20240628: {"DHR": (7.0, 1.0)}, 20241231: {}})
+    line = {"DHR": np.array([100.0, 100.0, np.nan])}
+    assert mh._through("market_cap", days, rebuilt, ["DHR"], line, one)["DHR"] == pytest.approx([7.0, 7.0, 1.0])
+    assert mh._through("market_cap", days, rebuilt, ["DHR"], line, {}) == {}                 # no price of any of them
 
 
 def test_earnings_are_left_out_where_the_filings_learn_of_a_split_between_two_looks(sizes):
@@ -322,6 +345,25 @@ def test_earnings_are_left_out_where_the_filings_learn_of_a_split_between_two_lo
     assert _drawn("pe_ttm", "HALF") == [3.0] * 8 + [None] + [3.0] * 7 and _drawn("market_cap", "HALF") == [1e10] * 16
     looked = mh._factors([20231229, 20240628])
     assert looked[20231229]["HALF"] == (1.0, 2.0) and "HALF" not in looked[20240628]
+
+
+def test_a_market_value_no_filing_gives(store, monkeypatch):
+    """Visa's was held on no day before the first night kept, NextEra's on none after the dataset's last (2026-10-06)."""
+    held = {"VISA": [None] * 5, "NEXT": [None, 80e9, None, None, None], "TINY": [None] * 5, "KEPT": [3e9] * 5}
+    days, price = [20140630, 20191231, 20241202, 20261020, 20261204], {"VISA": 300.0, "NEXT": 70.0, "TINY": 5.0, "KEPT": 3.0}
+    today = {"VISA": {asof_money.SHARES: 2e9, asof_money.LARGE: 1}, "NEXT": {asof_money.SHARES: 2e9, asof_money.LARGE: 1}, "TINY": {asof_money.SHARES: 1e8}, "KEPT": {asof_money.SHARES: 1e9}}
+    rows = {s: {t: {"price": price[t], "market_cap": price[t] * today[t][asof_money.SHARES] if s == 20261204 else held[t][i]} for t in price} for i, s in enumerate(days)}
+    monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: {t: dict(k) for t, k in today.items() if tickers is None or t in tickers})
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: {20261204})
+    monkeypatch.setattr(asof_scan, "_closes", lambda ts, ds: {(t, d): price[t] for t in ts for d in ds if (t, d) != ("VISA", 20191231)})
+    monkeypatch.setattr(ss, "_load_once", lambda s: asof_archive.Session(asof_archive.encode_session(s, rows[s], "backfill")))
+    monkeypatch.setattr(mh, "_weekly", lambda days: list(range(len(days))))
+    _update(days, rows, columns=("market_cap",))
+    assert _drawn("market_cap", "VISA") == [600e9, None, 600e9, 600e9, 600e9]                # no close that day: a gap
+    assert _drawn("market_cap", "NEXT") == [None, 80e9, 140e9, 140e9, 140e9]                 # what was held before stands
+    assert _drawn("market_cap", "TINY") == [None, None, None, 5e8, 5e8]                      # a small company's count years back is anybody's guess
+    said = mh.history("market_cap", ["VISA"], "HISTORY", today=NOW)["notes"]
+    assert said == [asof_money.COUNT_NOTE]
 
 
 def test_a_day_that_cannot_be_read_is_asked_for_again(sizes, monkeypatch):
