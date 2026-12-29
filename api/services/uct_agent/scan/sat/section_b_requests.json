@@ -4169,6 +4169,96 @@
     "shape": null
    },
    {
+    "name": "chartGrid.set",
+    "domain": "chartGrid",
+    "target": "board",
+    "summary": "Show these tickers as that many charts, in equal cells: the charts already on the board are reused (top-left first), any still needed are ADDED, and the charts' area is re-tiled as an even grid. Other widgets stay; nothing is removed unless replace is set. One change, one Undo.",
+    "hints": "Use for \"create/open/show N charts for A, B, C…\", \"put SPY, QQQ, NVDA and TSLA in a 2x2 grid\", \"show NVDA and AMD side by side\" — whenever the member names the tickers for several charts. target = the ref of the board entry. symbols = the tickers in the member's order, uppercase. timeframe = the one timeframe they gave for all of them (1|5|15|30|60 minutes, D, W, M), else null. layout = \"columns\" for side by side, \"rows\" for stacked, \"grid\" for a grid, else null. new_charts = true only when they ask for NEW charts (\"in new charts\", \"add four new charts\") — the charts already there then keep their tickers; else null. watchlist = true when they also ask for a watchlist beside the charts (\"…, and a watchlist\") and the board has none: a Watchlist widget is added in a cleared right column; else null. replace = true only when they chose to replace the board with this workspace, \"charts\" to replace only their charts, else null. Never widget.add + chart.setSymbol for this.",
+    "args": {
+     "type": "object",
+     "properties": {
+      "symbols": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "timeframe": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "enum": [
+        "1",
+        "5",
+        "15",
+        "30",
+        "60",
+        "D",
+        "W",
+        "M",
+        null
+       ]
+      },
+      "layout": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "enum": [
+        "grid",
+        "columns",
+        "rows",
+        null
+       ]
+      },
+      "new_charts": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "watchlist": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "replace": {
+       "type": [
+        "boolean",
+        "string",
+        "null"
+       ],
+       "enum": [
+        true,
+        false,
+        "charts",
+        null
+       ]
+      }
+     },
+     "required": [
+      "symbols",
+      "timeframe",
+      "layout",
+      "new_charts",
+      "watchlist",
+      "replace"
+     ],
+     "additionalProperties": false
+    },
+    "risk": "local",
+    "reversible": true,
+    "undo": "exact",
+    "query": false,
+    "argAliases": null,
+    "coerce": null,
+    "defaults": null,
+    "defaultsWhen": null,
+    "shape": null
+   },
+   {
     "name": "chart.applyThemeAll",
     "domain": "chart",
     "target": "board",
@@ -4952,6 +5042,37 @@
      "required": [
       "feature",
       "detail"
+     ],
+     "additionalProperties": false
+    },
+    "risk": "local",
+    "reversible": true,
+    "undo": "none",
+    "query": true,
+    "argAliases": null,
+    "coerce": null,
+    "defaults": null,
+    "defaultsWhen": null,
+    "shape": null
+   },
+   {
+    "name": "calendar.day",
+    "domain": "calendar",
+    "target": "calendar",
+    "summary": "List the earnings reports on ONE day (tickers by session: before the open / after the close), or the whole week when no day is given — from the week the Calendar page has loaded. Use it for \"what reports on Thursday?\", \"who reports today?\", \"what's on this week?\".",
+    "hints": "target = the ref of the calendar entry; date = YYYY-MM-DD, or null for every day of the week on the page. Tickers only — no estimates.",
+    "args": {
+     "type": "object",
+     "properties": {
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "date"
      ],
      "additionalProperties": false
     },
@@ -12520,6 +12641,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -12685,12 +12811,14 @@
     ],
     "selected": [
      "charts",
+     "chartGrid",
      "indicators",
      "screener",
      "alerts",
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -14037,6 +14165,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -14202,12 +14335,14 @@
     ],
     "selected": [
      "charts",
+     "chartGrid",
      "indicators",
      "screener",
      "alerts",
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -16454,6 +16589,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -16619,12 +16759,14 @@
     ],
     "selected": [
      "charts",
+     "chartGrid",
      "indicators",
      "screener",
      "alerts",
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -18755,6 +18897,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -18920,12 +19067,14 @@
     ],
     "selected": [
      "charts",
+     "chartGrid",
      "indicators",
      "screener",
      "alerts",
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -19778,6 +19927,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -19943,12 +20097,14 @@
     ],
     "selected": [
      "charts",
+     "chartGrid",
      "indicators",
      "screener",
      "alerts",
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -20162,6 +20318,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -20327,12 +20488,14 @@
     ],
     "selected": [
      "charts",
+     "chartGrid",
      "indicators",
      "screener",
      "alerts",
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -20546,6 +20709,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -20711,12 +20879,14 @@
     ],
     "selected": [
      "charts",
+     "chartGrid",
      "indicators",
      "screener",
      "alerts",
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -25374,6 +25544,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -25539,12 +25714,14 @@
     ],
     "selected": [
      "charts",
+     "chartGrid",
      "indicators",
      "screener",
      "alerts",
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]

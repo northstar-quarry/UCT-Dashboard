@@ -31,7 +31,7 @@
     "maxShape": 600,
     "maxChoose": 500
   },
-  "routingThreshold": 55,
+  "routingThreshold": 57,
   "catalog": {
     "maxRegistered": 300,
     "maxGroupSize": 40,

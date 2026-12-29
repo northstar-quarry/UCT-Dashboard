@@ -74,7 +74,7 @@ When one of these domains needs execution, it gets the same treatment: an owner-
 | Hints | 1000 |
 | Context bytes | 24000 |
 | Ops per turn | 12 |
-| Routing threshold | 55 |
+| Routing threshold | 57 |
 
 **`reversible`** is a policy flag. `false` means the plan is always proposed, never auto-applied.
 
@@ -115,7 +115,7 @@ The server's prompt may name only the reviewed capabilities `widget.addCharts` a
 - The browser re-asks ONCE (`reroute: true`) with those groups added; the member message is not stored twice and the plumbing envelope is not stored. A second `need_groups` ends with an honest sentence. Nothing executes between the two calls.
 - Every op is still validated against the FULL registry in the browser; routing changes only what the model sees.
 - Telemetry: `path` = model | routed | reroute; `disposition` = need_groups. Kill switch: localStorage `uct.agent.routing = 0`.
-- Rails: every registered capability belongs to exactly one group; the benchmark messages' routed manifests stay under `routingThreshold` (55).
+- Rails: every registered capability belongs to exactly one group; the benchmark messages' routed manifests stay under `routingThreshold` (57; 55 until 12-07, see the routing-budget PR).
 
 ### 4a. Three limits, not one (Batch 6)
 
@@ -124,7 +124,7 @@ The server's prompt may name only the reviewed capabilities `widget.addCharts` a
 | Registered (catalog) | `catalog.maxRegistered` = 300 (= v2 `turn_v2.MAX_CAPABILITIES_V2`, parity-tested) | `manifest.contract.json`, `agentContracts.test.js` (max-armed catalog) | everything the browser knows how to do |
 | One group | `catalog.maxGroupSize` = 40 | same | so any single group (+ the agent group) always fits one request |
 | Per request (server) | `limits.maxCapabilities` = 60 | `turn.MAX_CAPABILITIES` | what one model call may be shown — a request over it is **refused whole** ("sent too many actions for one request, so nothing was planned"), never trimmed |
-| Routed budget | `routingThreshold` = 55 | `routing.js` `routeManifest(…, {limit, budget})` | what the browser actually sends |
+| Routed budget | `routingThreshold` = 57 | `routing.js` `routeManifest(…, {limit, budget})` | what the browser actually sends |
 
 **Packing** (`routeManifest`): groups go in priority order — always-on, a reroute's requested groups, the groups of a pending proposal and the last change, then the message's own groups (smallest first, so more of a multi-part request fits; when nothing is recognised, catalog order with charts first). A group that would overflow the budget is **not sent and is named** to the model, which can ask for it (`need_groups`). A group is never partially sent. If a reroute's group cannot fit either, the member is told "That touches too many parts of UCT for one request. Try asking for one part at a time." — nothing runs.
 

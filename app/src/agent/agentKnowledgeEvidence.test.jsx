@@ -80,20 +80,50 @@ describe('E-1: the browser half', () => {
     expect(turnBodies[1].message).toBe("UCT's definition of Episodic Pivot")
   })
 
-  it("need_groups ['playbook'] reroutes once with the playbook group, and UCT's card answers", async () => {
+  // #4167 (routed budget 55 -> 57): on a bare "EP??" the unrecognised-message fill now has room for the playbook group on the
+  // FIRST call, so the reroute is pinned where playbook genuinely does NOT fit: right after a widget was added (the workspace
+  // group is pinned as the last change's), the fill reaches its budget before playbook. The CONTROL below proves it is not
+  // on call 1 for that request; the assertion on the reroute is unchanged.
+  it("need_groups ['playbook'] when playbook did not fit call 1: ONE reroute carries it, and UCT's card answers", async () => {
     envelopes.push({ disposition: 'clarify', reply: '', ops: [], unsupported_category: null,
       question: { text: 'Looking at more of UCT…', choices: [] }, need_groups: ['playbook'] })
+    envelopes.push((b) => ({ disposition: 'apply', reply: '', question: null, unsupported_category: null, ops: [
+      { action: 'playbook.setup', target: refOf(b, 'playbook'), args: { setup: 'Episodic Pivot' } }] }))
+    const { board, send } = await open()
+    send('add a chart')                                          // the instant path: a widget is added, no turn is sent
+    await waitFor(() => expect(board.state.widgets.filter(w => w.type === 'chart').length).toBe(2), { timeout: 8000 })
+    await idle()
+    expect(turnBodies.length).toBe(0)
+    send('EP??')
+    await waitFor(() => expect(document.body.textContent).toMatch(/From UCT's playbook/), { timeout: 8000 })
+    await idle()
+    expect(turnBodies.length).toBe(2)
+    // CONTROL: on this request's first call playbook did NOT fit (named among the groups, not selected, its action not sent)
+    expect((turnBodies[0].routing?.groups || []).map(g => g.id)).toContain('playbook')
+    expect(turnBodies[0].routing?.selected || []).not.toContain('playbook')
+    expect(turnBodies[0].capabilities.map(c => c.name)).not.toContain('playbook.setup')
+    // the ONE reroute carries it
+    expect(turnBodies[1].reroute).toBe(true)
+    expect(turnBodies[1].routing?.selected || []).toContain('playbook')
+    expect(turnBodies[1].capabilities.map(c => c.name)).toContain('playbook.setup')
+    expect(dataBodies.map(b => b.kind)).toEqual(['setup.playbook'])
+    expect(document.body.textContent).not.toContain('Looking at more of UCT')
+  })
+
+  // #4167: when the playbook group DOES ship on call 1 (a bare "EP??" at budget 57), the answer is still UCT's playbook card —
+  // read through the same setup.playbook data call — with no reroute and no second turn
+  it("when playbook ships on call 1, the planner's playbook.setup answers with UCT's playbook card (no reroute)", async () => {
     envelopes.push((b) => ({ disposition: 'apply', reply: '', question: null, unsupported_category: null, ops: [
       { action: 'playbook.setup', target: refOf(b, 'playbook'), args: { setup: 'Episodic Pivot' } }] }))
     const { send } = await open()
     send('EP??')
     await waitFor(() => expect(document.body.textContent).toMatch(/From UCT's playbook/), { timeout: 8000 })
     await idle()
-    expect(turnBodies.length).toBe(2)
-    expect(turnBodies[1].reroute).toBe(true)
-    expect(turnBodies[1].routing?.selected || []).toContain('playbook')
-    expect(turnBodies[1].capabilities.map(c => c.name)).toContain('playbook.setup')
+    expect(turnBodies.length).toBe(1)
+    expect(turnBodies[0].capabilities.map(c => c.name)).toContain('playbook.setup')
+    expect(turnBodies[0].routing?.selected || []).toContain('playbook')
+    expect(turnBodies[0].reroute).toBeFalsy()
     expect(dataBodies.map(b => b.kind)).toEqual(['setup.playbook'])
-    expect(document.body.textContent).not.toContain('Looking at more of UCT')
+    expect(document.body.textContent).toContain('Episodic Pivot')
   })
 })
