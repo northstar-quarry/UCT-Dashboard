@@ -63,6 +63,7 @@ def _offline(monkeypatch, tmp_path):
               "ONE_WRITER_PUBLISH"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(sv, "_begun_for", None)
+    monkeypatch.setattr(sv, "_early", None)     # (a test that sets it leaves its own run behind: put back after `confirm_end`)
     monkeypatch.setattr(sv, "_runs", weakref.WeakSet())
     monkeypatch.setenv("FFSEED_ETH_FLOOR", FLOOR.isoformat())
     monkeypatch.setenv("FFSEED_ETH_SYMBOLS", "0")
