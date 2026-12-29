@@ -16,13 +16,15 @@ What is pinned:
   * K4 every extended publish measures its own part and, where it BUILT them, the ext packs' part;
   * K5 the pass's line says what it held and what each publish took, and so does the one that refuses a publish;
   * K6 the ext packs are built again only where there is room for them beside everything else, and never cost the extended
-    packs their own publish; those never cost the main build its W / M.
+    packs their own publish; those never cost the main build its W / M;
+  * K7 the builder loop's own rebuild of the extended packs (`ffseed_eth.run_due`, due after a pass that had no time for
+    them) is begun only with time for it (review of #6784).
 """
 from __future__ import annotations
 
 import json
 import time
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -278,3 +280,31 @@ def test_K6_the_ext_packs_are_built_where_there_is_room_and_never_cost_the_other
     d = date(2027, 1, 4)
     out = _morning(monkeypatch, clock, d, 0.0, begins=intraday.gap_end(d) - 1500.0, changed=("ext",))
     assert names(out) == [] and "clock" not in out
+
+
+def test_K7_the_loops_rebuild_of_the_extended_packs_is_begun_only_with_time_for_it(clock, monkeypatch, caplog):
+    asof, calls = date(2026, 12, 28), []
+    held = {"asof": asof.isoformat(), "build": "E0", "main_build": "M0", "tfs": {"1": {}, "5": {}}, "ext": {"5": {}}}
+    monkeypatch.setattr(ffseed, "_read_published_manifest", lambda: {"asof": asof.isoformat(), "build": "M1"})
+    monkeypatch.setattr(ffseed_eth, "_held", lambda: held)
+    monkeypatch.setattr(ffseed_eth, "_rebuilt", set())
+    monkeypatch.setattr(ffseed_eth, "_tries", {})
+    monkeypatch.setattr(ffseed_eth, "publish", lambda a, m, need=(), ext="build": calls.append((list(need), ext)) or {"build": "E1"})
+    pre.note_publish("eth", 688)
+    pre.note_publish("ext", 1054)
+
+    def ask(left):
+        calls.clear()
+        return ffseed_eth.run_due(datetime.fromtimestamp(intraday.gap_end(asof) - left, ffseed.ET))
+    takes = pre.OPEN_MARGIN_S + pre.publish_s("eth")
+    with caplog.at_level("INFO"):
+        assert ask(takes - 1) is None and calls == [], "08:56Z after a pass that came too late for them: they stay the night's"
+    assert "is not built again (main): 790 s left for it before the open, 791 needed (held E0 stays)" in caplog.text
+    assert ask(takes) and calls == [(["1", "5"], "carry")], "it was not counted as built: due again while there is time"
+    assert ask(4 * 3600) is None and calls == [], "once a main build"
+    ffseed_eth._rebuilt.clear()
+    assert ask(takes + pre.publish_s("ext") - 1) and calls == [(["1", "5"], "carry")]
+    ffseed_eth._rebuilt.clear()
+    assert ask(takes + pre.publish_s("ext")) and calls == [(["1", "5"], "build")], "in the night: with the ext packs"
+    held = {"asof": "2026-12-24", "build": "E9", "tfs": {"5": {}}}
+    assert ask(600) and calls == [([], "build")], "a session's first packs: devices have none of it"

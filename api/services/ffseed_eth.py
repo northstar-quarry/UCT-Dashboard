@@ -819,11 +819,24 @@ def run_due(now: Optional[datetime] = None) -> Optional[dict]:
             if due is None:
                 return ext_due(asof, held)
             why, need = due
+            # (2026-12-29, review of #6784) A REBUILD IS BEGUN ONLY WITH TIME FOR IT before the next session's open, by the
+            # last ones' length (ffseed_preopen THE PUBLISHES' CLOCK); without it the packs devices hold stay, as after the
+            # pre-open pass's own "too near the open", which is what leaves one due that late. Nothing asked the time: of
+            # 12-29's length (29 min), begun at 08:56Z, it ends at 09:25Z, over rows the next session is writing. The ext
+            # packs are built with it where there is room for them too, else carried. (A session's FIRST packs are not
+            # held back: devices have none of it.)
+            from api.services import ffseed_preopen
+            left = ffseed_intraday.gap_end(asof) - ts - ffseed_preopen.OPEN_MARGIN_S
+            takes = ffseed_preopen.eth_own_s()
+            if left < takes:
+                log.info("[ffseed-eth] %s is not built again (%s): %.0f s left for it before the open, %d needed (held %s stays)",
+                         asof, why, left, takes, held.get("build"))
+                return None
             _rebuilt.add(f"{asof.isoformat()}/{why}" + (f"/{main.get('build')}" if why == "main" else ""))
             log.info("[ffseed-eth] building %s again (%s): held %s, main %s", asof, why, held.get("build"),
                      main.get("build"))
             try:
-                return publish(asof, main, need=need)
+                return publish(asof, main, need=need, ext="build" if left >= takes + ffseed_preopen.publish_s("ext") else "carry")
             except ffseed.SeedBuildError as e:
                 log.warning("[ffseed-eth] not built again (%s): %s", why, e)
                 return None
