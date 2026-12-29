@@ -2026,8 +2026,17 @@ def _script_read_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
                 _lane.interpret(ssl.read_tree(sym, tf, field), [{"t": 0, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}],
                                 opts={"tf": "1"})
             except _lane.TableRefusal as exc:
-                raise AdmissionRefused("withheld", f"{def_id!r} reads {key} ({exc.guard}): {exc}. An alert on it would "
-                                       "arm and never fire. It still draws on a chart that can supply it.") from exc
+                # (2026-12-29) IN THE MEMBER'S WORDS. The alert form prints this sentence whole, before a level is typed
+                # (`IndicatorAlertPopover`, `alert-ask-refused`); it read "reads |60|open (interpret:timeframe): a
+                # higher-timeframe read names a timeframe this engine cannot serve from the bars it was given ...". It
+                # names the timeframe and the call the member wrote; the engine's guard stays in it, as its code.
+                # The timeframe, not the read's key: a program that reads another symbol at this timeframe is refused
+                # on the same count (its plan carries the chart symbol's own read of it too).
+                raise AdmissionRefused(
+                    "withheld",
+                    f"{def_id!r} reads the {tf}-minute timeframe (`bar.tf('{tf}', ...)`), and an alert cannot build "
+                    f"{tf}-minute bars: the chart draws that read, alerts and scans do not ({exc.guard}). An alert on "
+                    "it would arm and never fire. It still draws on a chart that can supply it.") from exc
         out[key] = _script_read_fn(def_id, key, sym, tf, field)
     return out
 

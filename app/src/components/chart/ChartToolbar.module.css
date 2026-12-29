@@ -80,6 +80,15 @@
    gone. Below these widths the secondary actions step aside (each is still on a wider chart and in the chart's menus),
    so the tools always show. The bar's width is set by its left/right insets, so size containment changes nothing else. */
 .toolbar { container-type: inline-size; }
+
+/* ⭐ (2026-12-29) A BAR WITH A FORM OR A MENU OPEN SITS ABOVE THE CHART'S OWN LABELS.
+   The bar is a stacking level of its own (z 5), so everything that opens from it (the alert form, a menu) is painted
+   at that level however high its own z-index is. The range buttons (3M, 6M ... Origin) and the pane labels sit at 6,
+   and the scroll-to-present button at 7: on a short chart (a board pane) they were painted ON TOP of the open alert
+   form and covered its text. Seen in a real browser: "Origin" sat over the form's refusal sentence.
+   Only while something is open: the resting bar keeps its level, which the table inset and the phone's widget page
+   are measured against (`objectTableDom.test.js`, `MobileCharts.module.css`). */
+.toolbar:has([role='dialog'], [role='menu'], [role='listbox']) { z-index: 8; }
 @container (max-width: 640px) {
   .actions [aria-label^="OHLCV legend"],
   .actions [aria-label^="Repeat drawing"],
