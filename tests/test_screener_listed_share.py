@@ -397,8 +397,7 @@ def test_a_price_seen_during_the_day_is_the_one_the_ratios_move_from():
 
 def test_the_companys_whole_value_is_a_witness_at_todays_price_too():
     """A class FMP leaves out of its ratios, on a listing it stopped following."""
-    dillards = {**GREIF, "per": 1.0, "valued": 0.75, "eps": 4.65}
-    bulk, bars = by_name(dillards, now=59.4 * 0.7)
+    bulk, bars = by_name({**GREIF, "valued": 0.75}, now=59.4 * 0.7)
     row = ls.settle("ET", bulk, 59.4 * 0.7 * 57.6, bars)
     assert row["ps"] == pytest.approx(59.4 * 0.7 * 57.6 / 4_530)
 
@@ -418,6 +417,13 @@ def test_an_old_row_our_price_does_not_vouch_for_says_nothing(why):
     # ... where the same row a day before the limit does
     if why == "too long ago":
         assert "pe_ttm" in ls.settle("ET", *by_name(APPLE, now=275.2, last=20270504)[:1], None, by_name(APPLE, now=275.2, last=20270504)[1])
+
+
+def test_the_build_hands_its_own_bars_over():
+    from api.services.screener import snapshot_builder as b
+    bulk, bars = by_name(APPLE, now=275.2)
+    row = b.build_row("ET", [{**x, "o": x["c"], "h": x["c"], "l": x["c"], "v": 1_000_000} for x in bars], {}, {}, None, bulk)
+    assert row["price"] == 275.2 and row["pe_ttm"] == pytest.approx(275.2 / 8.97)
 
 
 def test_the_build_settles_the_row_with_the_market_value_beside_it():
@@ -547,7 +553,8 @@ def test_only_a_stopped_company_without_a_row_is_asked_for_by_name(monkeypatch):
               "SPAC": (company, False, "true"), "ODD": (company, False, ""), "WHFCL": (company, False, "false")}
     rows, failures, asked, waited = _by_name(monkeypatch, listed, _answers)
     assert asked == [("ratios", "ET"), ("metrics", "ET"), ("quote", "ET")] and failures == {}
-    assert "pe_ttm" not in rows["ET"] and "pe_ttm" not in rows["SPAC"]        # in no column until our price vouches for it
+    # in no column until our price vouches for it
+    assert ls.settle("ET", rows["ET"]) == {"beta": 1.1, "country": "US", "reporting_currency": "USD"} == ls.settle("SPAC", rows["SPAC"])
     bars = by_name(APPLE, now=275.2)[1]
     assert ls.settle("ET", rows["ET"], None, bars) == pytest.approx(settled("ET", **{**APPLE, "price": 275.2, "moved": 0.8}))
     assert ls.settle("AAPL", rows["AAPL"], None, bars) == settled("AAPL", **APPLE)     # a row of tonight's file is as it was
@@ -556,10 +563,10 @@ def test_only_a_stopped_company_without_a_row_is_asked_for_by_name(monkeypatch):
 def test_an_empty_budget_is_waited_for_and_no_other_refusal_is(monkeypatch):
     from api.services import provider_errors as pe
     company, left = vendor(**APPLE), {"budget": 5}
-    listed = {s: (company, False, "false") for s in ("AAA", "ET", "GONE")}
+    listed = {s: (company, False, "false") for s in ("AAA", "ET", "BAD")}
 
     def read(what, symbol):
-        if symbol == "GONE":
+        if symbol == "BAD":
             raise pe.ProviderNotFound("no row", vendor="fmp")
         if symbol == "ET" and what == "metrics" and left["budget"]:
             left["budget"] -= 1
@@ -568,7 +575,7 @@ def test_an_empty_budget_is_waited_for_and_no_other_refusal_is(monkeypatch):
 
     rows, failures, asked, waited = _by_name(monkeypatch, listed, read)
     assert failures == {"fmp_by_name": {"ProviderNotFound": 1}}
-    assert asked.count(("ratios", "GONE")) == 1 and ("quote", "GONE") not in asked and asked.count(("metrics", "ET")) == 6
+    assert asked.count(("ratios", "BAD")) == 1 and ("quote", "BAD") not in asked and asked.count(("metrics", "ET")) == 6
     assert {s for s, r in rows.items() if ls.LATE in r[ls.CARRIER]} == {"AAA", "ET"}
     assert waited.count(fb._GAP_SECONDS) == 3 + 5                       # the pass's own three, and one for each refusal
 
