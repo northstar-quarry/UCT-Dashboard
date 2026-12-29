@@ -193,7 +193,7 @@ def test_a_stock_that_has_not_moved_is_neither_up_nor_down():
 
 def _random_rows(n=240):
     rng = random.Random(7)
-    return [_row(f"R{i:03d}", round(rng.uniform(-9, 9), 2), rng.choice([None, "T1", "T2", "T3", "T4"]), rng.choice([None, "I1", "I2", "I3"]),
+    return [_row(f"R{i:03d}", None if i % 9 == 4 else round(rng.uniform(-9, 9), 2), rng.choice([None, "T1", "T2", "T3", "T4"]), rng.choice([None, "I1", "I2", "I3"]),
                  dollar_vol_30d=rng.choice([1e6, 5e7]), security_type=rng.choice(["CS", "CS", "CS", "ETF"])) for i in range(n)]
 
 
@@ -278,6 +278,19 @@ def test_beside_another_list_it_is_read_without_becoming_a_column():
 
 def test_any_of_and_none_of_hold_it_too():
     assert sorted(_scan([], logic={"any": [{"key": "group_chg_1d", "op": "gte", "min": 5}, {"key": "vs_group_1d", "op": "lte", "max": -7}]})) == ["MA", "MB", "MC", "OA", "OB", "OC"]
+
+
+def test_the_agent_can_scan_by_it_and_say_why_a_stock_is_on_the_list():
+    from api.services.uct_agent.scan import explain, spec as scan_spec
+    best, alone = ({k: v for k, v in s["spec"].items() if k != "view"} for s in saved_screens.group_starters())
+    for spec in (best, alone, {"filters": [], "sort": {"key": "group_name"}, "columns": ["ticker", *its_group.FIELDS]}):
+        got = scan_spec.validate(spec)
+        assert {k: got[k] for k in spec} == spec
+    for sym, verdict in (("HC", "in"), ("MA", "out")):
+        said = explain.explain({"symbol": sym, "spec": alone}, {"user_id": None})
+        said = said.get("data") or said
+        assert said["verdict"] == verdict, (sym, said)
+        assert {c["label"]: c["result"] for c in said["conditions"]}["Group Today"] == {"in": "pass", "out": "fail"}[verdict]
 
 
 def test_a_past_day_says_it_is_known_for_today_only():

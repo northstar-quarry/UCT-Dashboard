@@ -25,7 +25,7 @@ preloadLazyChunks(...SCREENER_BOARD_CHUNKS)
 
 const starter = (id, name, filters, sort, more = {}) => ({ id, name, description: `${name}, in a sentence`, group: 'Momentum leaders', spec: { filters, sort }, ...more })
 const NEAR = starter('starter_near_buy_point', 'Near a buy point', [{ key: 'rs_rank', op: 'gte', min: 90 }], { key: 'rs_rank', dir: 'desc' })
-const BEST = starter('starter_strongest_groups', 'Strongest groups today', [{ key: 'group_place_1d', op: 'lte', max: 5 }], { key: 'group_place_1d', dir: 'asc', then: { key: 'chg_pct_1d', dir: 'desc' } },
+const BEST = starter('starter_strongest_groups', 'Strongest groups today', [{ key: 'group_place_1d', op: 'lte', max: 5 }], { key: 'group_place_1d', dir: 'asc' },
   { empty: { text: 'No group is rising together right now. A group counts when 3 in 4 of its stocks are up.' } })
 const ALONE = starter('starter_on_their_own', 'Moving on their own today', [{ key: 'chg_pct_1d', op: 'gte', min: 4 }, { key: 'group_chg_1d', op: 'lt', max: 1 }], { key: 'vs_group_1d', dir: 'desc' })
 const group = (name, chg, n, up, place = null) => ({ group_name: name, group_chg_1d: chg, group_n: n, group_up: up, group_down: n - up, group_place_1d: place })

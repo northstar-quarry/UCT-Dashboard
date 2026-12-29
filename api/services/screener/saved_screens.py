@@ -534,7 +534,7 @@ def group_starters():
          "description": "Stocks of the 5 groups rising together most today, the strongest group first, price $5+, $10M+ traded",
          "empty": {"text": "No group is rising together right now. A group counts when 3 in 4 of its stocks are up."},
          "spec": {"filters": [{"key": "group_place_1d", "op": "lte", "max": 5}, *floors], "view": "overview",
-                  "sort": {"key": "group_place_1d", "dir": "asc", "then": {"key": "chg_pct_1d", "dir": "desc"}}}},
+                  "sort": {"key": "group_place_1d", "dir": "asc"}}},
         {"id": its_group.ALONE, "name": "Moving on their own today", "group": "Momentum leaders",
          "description": "Stocks up 4%+ today while their group is up less than 1%, price $5+, $10M+ traded",
          "spec": {"filters": [{"key": "chg_pct_1d", "op": "gte", "min": 4}, {"key": "group_chg_1d", "op": "lt", "max": 1}, *[dict(r) for r in floors]],
