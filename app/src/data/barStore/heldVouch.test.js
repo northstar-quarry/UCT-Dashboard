@@ -272,7 +272,7 @@ describe('S the server\'s own proof', () => {
 
 describe('N where nobody may speak', () => {
   const both = { mode: '1' }
-  it('N1 the first candle of the regular session, in either view, and of the extended day', async () => {
+  it('N1 the first candle of the regular session, in either view, of the extended day, and after the close', async () => {
     for (const ext of [false, true]) {
       const trades = ext ? quietSince(8, 21, [4, 0]) : session(THU)
       const run = (at, through) => pressed5({ ...both, ext, trades, read: et(FRI, 9, 30, 40), opts: { proofLag: 0 }, through, at })
@@ -282,6 +282,9 @@ describe('N where nobody may speak', () => {
     const night = (at, through) => pressed5({ ...both, ext: true, trades: session(THU), read: et(FRI, 4, 0, 40), opts: { proofLag: 0 }, through, at })
     expect((await night(et(FRI, 4, 4, 50), et(FRI, 4, 4))).who('QQ', '5'), '04:04').toBe(null)
     expect((await night(et(FRI, 4, 6, 20), et(FRI, 4, 6))).who('QQ', '5'), 'CONTROL 04:06').toBe('device')
+    const bell = (at, through) => pressed5({ ...both, ext: true, trades: quietSince(15, 21, [4, 0]), read: et(FRI, 16, 0, 40), opts: { proofLag: 0 }, through, at })
+    expect(said(await bell(et(FRI, 16, 4, 50), et(FRI, 16, 4))), '16:04').toEqual([false, null])
+    expect(said(await bell(et(FRI, 16, 5, 50), et(FRI, 16, 5))), 'CONTROL 16:05').toEqual([true, 'device'])
   })
   it('N2 a half day: the regular chart until 13:00, the extended one until 17:00', async () => {
     const HALF = '2026-11-27', WED = '2026-11-25'

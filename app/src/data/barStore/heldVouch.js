@@ -14,9 +14,10 @@
 //   'server'  the proof a server answer left on the entry (`verified_through`) reaches the roll, and that answer LANDED
 //             TAIL_LAG_WINDOW_MS or more after it: prefetch `_closedSettled`'s after-close rule, read inside the session.
 // Each must be under DEVICE_FRESH_MS old, the age a device copy of its own is painted at (deviceStore/fresh).
-// ⛔ Never in the first candle of a session (04:00, 09:30), nor of a copy with a repair due or a forming candle (UNSETTLED),
-// nor when another timeframe of the name on this page holds a later trade (the chart on screen, for a timeframe press), nor
-// for a window at a date, the 24-hour view, or a page whose device store is off or was killed. All of it is as before there.
+// ⛔ Never in the first candle of a session (04:00, 09:30, and the close: its auction prints there), nor of a copy with a
+// repair due or a forming candle (UNSETTLED), nor when another timeframe of the name on this page holds a later trade (the
+// chart on screen, for a timeframe press), nor for a window at a date, the 24-hour view, or a page whose device store is off
+// or was killed. All of it is as before there.
 // ⛔ The regular-hours packs know only the regular session: on an extended chart they speak inside it alone, and only when the
 // server's proof covers the pre-market (it reaches 09:30 today). The extended packs speak from 04:00 to the extended close.
 //
@@ -79,7 +80,7 @@ export function createHeldVouch({ mode, peek, keys, answeredAt, wake, now, visib
     const day = sec - (sec % 60) - etMinuteOfDay(sec) * 60   // ET midnight
     const open = day + RTH_OPEN_MIN * 60
     const roll = bucketOf(sec, s)                            // (the entry's own grid: the extended 60m's is the clock's)
-    if (roll <= (sec < open ? day + EXT_OPEN_MIN * 60 : open)) return null
+    if (roll <= (sec < open ? day + EXT_OPEN_MIN * 60 : open) || (inRegularSession(roll * 1000 - 1) && !inRegularSession(ms))) return null
     const last = s.bars[s.bars.length - 1].t
     if (!(last < roll)) return null
     // a later trade in another timeframe of the name: the copy lacks it, whoever vouches
