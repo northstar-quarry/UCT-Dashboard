@@ -28,8 +28,8 @@ const NEAR = starter('starter_near_buy_point', 'Near a buy point', [{ key: 'rs_r
 const BEST = starter('starter_strongest_groups', 'Strongest groups today', [{ key: 'group_place_1d', op: 'lte', max: 5 }], { key: 'group_place_1d', dir: 'asc', then: { key: 'chg_pct_1d', dir: 'desc' } },
   { empty: { text: 'No group is rising together right now. A group counts when 3 in 4 of its stocks are up.' } })
 const ALONE = starter('starter_on_their_own', 'Moving on their own today', [{ key: 'chg_pct_1d', op: 'gte', min: 4 }, { key: 'group_chg_1d', op: 'lt', max: 1 }], { key: 'vs_group_1d', dir: 'desc' })
-const group = (name, chg, n, up, down = n - up) => ({ group_name: name, group_chg_1d: chg, group_n: n, group_up: up, group_down: down })
-const QUANTUM = group('Quantum Computing', -5.1, 5, 0), CHIPS = group('Semiconductor Equipment', 2.03, 20, 19), SHIPS = group('Shipping', 1.46, 22, 20)
+const group = (name, chg, n, up, place = null) => ({ group_name: name, group_chg_1d: chg, group_n: n, group_up: up, group_down: n - up, group_place_1d: place })
+const QUANTUM = group('Quantum Computing', -5.1, 5, 0), CHIPS = group('Semiconductor Equipment', 2.03, 20, 19, 1), SHIPS = group('Shipping', 1.46, 22, 20, 3)
 const row = (ticker, over = {}) => ({ ticker, company: `${ticker} Inc`, price: 50, chg_pct_1d: 1, rs_rank: 90, base_render: 'Flat Base', ...over })
 
 const W = (id, type, x, y, w, h, opts) => ({ id, type, x, y, w, h, color: 'A', ...(opts ? { opts } : {}) })
@@ -120,6 +120,14 @@ describe('the list in the order of the groups', () => {
     expect(listed()).toEqual(HEADED)
     expect(within(screen.getByLabelText('Screen results')).getByText('+2.0%').className).toMatch(/up/)
     expect(scanBodies().at(-1).columns).toEqual(expect.arrayContaining(GROUP_FIELDS))
+  })
+  test('any other list in that order: the stocks of no rising group stand together under one heading', async () => {
+    board({ ...NEAR, spec: { ...NEAR.spec, sort: { key: 'group_place_1d', dir: 'asc' } } })
+    net.scan = () => [row('LRCX', CHIPS), row('FRO', SHIPS), row('AAPL', { group_name: null, group_chg_1d: null, group_n: null, group_place_1d: null }), row('QBTS', QUANTUM), row('SAP', group('Software', 0.4, 9, 5))]
+    open()
+    await screen.findByTestId('focus-row-SAP')
+    expect(listed()).toEqual(['Semiconductor Equipment+2.0%19 of 20 up', 'LRCX', 'Shipping+1.5%20 of 22 up', 'FRO', 'Not in a rising group', 'AAPL', 'QBTS', 'SAP'])
+    expect(scanBodies().at(-1).columns).toEqual(expect.arrayContaining([...GROUP_FIELDS, 'group_place_1d']))
   })
   test('"Group by setup" does not pull a group apart', async () => {
     net.scan = () => [row('LRCX', { ...CHIPS, base_render: 'Flat Base' }), row('AMAT', { ...CHIPS, base_render: 'Cup with Handle' }), row('FRO', { ...SHIPS, base_render: 'Flat Base' })]

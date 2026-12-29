@@ -5,10 +5,11 @@ own. Over the 20 sessions from Nov 27 to Dec 24, 2026, 6,049 stocks moved 4% or 
 their group: its typical stock moved 1% or more the same way.
 
 THE GROUP is the stock's UCT theme, or its industry when it has no theme, one with fewer than `MIN` stocks or one that names no
-business (`NO_BUSINESS`). The theme first because it is the closer word: Quantum Computing, not Computer Hardware. Every stock is in ONE group: one told by its theme is
-not counted in its industry as well, and a theme and an industry of the same name (Semiconductors), or of two names for one
-business (`SAME`), are one group. So the stocks a group's number speaks of are exactly the ones that show it, and exactly the
-ones on the list that opens from it. A fund has no group: its industry is that of the company that runs it.
+business (`NO_BUSINESS`). The theme first because it is the closer word: Quantum Computing, not Computer Hardware. Every stock
+is in ONE group: one told by its theme is not counted in its industry as well, and a theme and an industry of the same name
+(Semiconductors), or of two names for one business (`SAME`), are one group. So the stocks a group's number speaks of are exactly
+the ones that show it, and exactly the ones on the list that opens from it. A fund has no group: its industry is that of the
+company that runs it.
 
 THE NUMBER is the middle one of its stocks' changes today, each the change its row shows (`chg_pct_1d` as served); and how many
 of them are up. It is measured on the stocks of `COUNTS`; one outside them is told how its group moves and does not move it.

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { groupOf, groupSpec, inGroups } from '../itsGroup'
+import { APART, groupOf, groupSpec, headOf, inGroups } from '../itsGroup'
 
 const row = { group_name: 'Shipping', group_chg_1d: 1.46, group_n: 22, group_up: 20, group_down: 1 }
 test('a group says which way it moves, and how many of its stocks go that way', () => {
@@ -15,6 +15,10 @@ test('only the order of the groups puts their stocks together, and a ranked list
   expect(inGroups({ key: 'group_chg_1d', dir: 'desc' }, null)).toBe(false) // two groups can move the same
   expect(inGroups({ key: 'group_place_1d', dir: 'asc' }, { criteria: [{ key: 'rs_rank' }] })).toBe(false)
   expect(inGroups(undefined, undefined)).toBe(false)
+})
+test('in that order a stock stands under its group while that has a place, and under one heading with the others when not', () => {
+  expect(headOf({ ...row, group_place_1d: 3 })).toBe('Shipping')
+  expect([{ ...row, group_place_1d: null }, { ...row, group_name: null, group_place_1d: null }, {}].map(headOf)).toEqual([APART, APART, APART])
 })
 test('two groups opened one after the other are two screens', () => {
   expect(groupSpec('Shipping').filters[0]).toEqual({ key: 'group_name', op: 'in', values: ['Shipping'] })
