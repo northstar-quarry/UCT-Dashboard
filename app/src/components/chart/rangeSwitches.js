@@ -16,9 +16,10 @@ const READ = Object.freeze({
   // Origin keeps waiting while its read runs (ORIGIN_READ_WAIT_MS)
   origin: () => globalThis.localStorage?.getItem('uct.chart.originWait'),
   // '1': Origin moves the render window to the first bar (and the way back moves it back); anything else widens it, as before.
-  // ⛔ (2026-12-29, the slow machine's pair: 4 of 10 Origin presses on 5m, SMH XLK ARKK TSLA) OFF UNTIL THE WINDOW HOLDS STILL: the
-  // chart reads ahead at the first bar, and when 6,000 older rows joined a moved window the whole history was handed to the library
-  // and the view stood on other months for 110 to 240 ms. A widened window shows one view (StockChart.originWindow.test.jsx O8).
+  // ⛔ (2026-12-29, the slow machine's pair: 4 of 10 Origin presses on 5m, SMH XLK ARKK TSLA) OFF UNTIL THE WINDOW KEEPS ITS CUT: the
+  // chart reads ahead at the first bar, and when 6,000 older rows joined a moved window the whole history was handed to the library,
+  // which then reported a view on other months for 110 to 240 ms (reported between two draws; whether one was painted is not
+  // known). A widened window reports one view (StockChart.originWindow.test.jsx O8).
   place: () => globalThis.localStorage?.getItem('uct.chart.originPlace'),
 })
 // On only where the browser asks for it; no storage: off.
