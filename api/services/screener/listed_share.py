@@ -19,11 +19,18 @@ outside owners' part of the equity in (Brookfield 78.66, its shareholders' 21.10
 So nothing here is estimated: a figure is the row's own, times an exchange rate, for the share a member can buy; price /
 P/E is the EPS in every row. Where a row belongs to another security of the company (a preferred share, a note), what is
 said per share is withheld.
+
+A company FMP calls "not actively trading" has no row in the bulk files, and that is also what it calls one whose listing
+moved to another exchange (Energy Transfer, Dillard's, Cullen/Frost since October 2026). Asked for by name it still has
+the row, up to the newest filing, at the price FMP saw last. That price is our close of the day (28 of 34 to the cent, 3
+within 3%, the other 3 split since): `brought_up` moves what rests on it by our price since.
 """
 from __future__ import annotations
 
 import math
+from datetime import date, datetime
 from typing import NamedTuple, Optional
+from zoneinfo import ZoneInfo
 
 #: The key `fundamentals_bulk.fetch_bulk` hands the fields below over under: beside the columns, never one of them.
 CARRIER = "as_filed"
@@ -35,7 +42,12 @@ RATIO_FIELDS = {"pe": "priceToEarningsDilutedRatioTTM", "pb": "priceToBookRatioT
                 "book": "bookValuePerShareTTM", "sales": "revenuePerShareTTM", "earned": "netIncomePerShareTTM",
                 "fcf": "freeCashFlowPerShareTTM", "cash": "cashPerShareTTM"}
 METRIC_FIELDS = {"cap": "marketCap", "ev": "enterpriseValueTTM"}
-PROFILE_FIELDS = {"price": "price", "listed_cap": "marketCap", "country": "country", "receipt": "isAdr"}
+PROFILE_FIELDS = {"price": "price", "listed_cap": "marketCap", "country": "country", "receipt": "isAdr",
+                  "stopped": "isActivelyTrading"}
+#: The same of a quote, for a company FMP stopped following: what it saw last.
+QUOTE_FIELDS = {"price": "price", "listed_cap": "marketCap", "seen": "timestamp"}
+#: The key a row asked for by name waits under until our own price vouches for it, with its columns under `COLUMNS`.
+LATE, COLUMNS = "late", "columns"
 
 #: What one listed share is of the share FMP's row counts, where the row has it wrong: Berkshire's B share carries the A
 #: share's figures, and Sumitomo Mitsui's receipt is three fifths of a share, counted as a half.
@@ -55,7 +67,9 @@ PAPER = "GHILMNOPTWZ"
 EXACT = (1 / 1.02, 1.02)    # two prices that are one: the vendor's ratio stays to the digit
 AGREE = (1 / 1.1, 1.1)      # two counts of one thing: a day's move apart, or a quarter's buybacks
 SAME = (0.6, 1.7)           # a receipt trades away from the home share: SK Hynix 1.40, Grifols' second class 0.64
-CLASSES = (0.5, 2.0)        # another common class at its own price: Heico A 0.74, Liberty Global B 1.41
+CLASSES = HALF_TO_DOUBLE = (0.5, 2.0)       # another common class at its own price: Heico A 0.74, Liberty Global B 1.41
+ONE_DAY = (1 / 1.05, 1.05)  # FMP's last price of a day and our close of it (Origin Bancorp's was the first trade)
+LATE_DAYS = 200             # two reports later a trailing year is another one
 
 PER_SHARE = ("eps_ttm", "book_value_ps", "revenue_ps", "fcf_ps", "cash_ps")
 OF_EARNINGS = ("pe_ttm", "peg")
@@ -141,13 +155,37 @@ def _shares_left_out(raw: dict, price: Optional[float]) -> float:
     return 1.0
 
 
-def settle(sym: str, row: dict, market_cap: Optional[float] = None) -> dict:
+def _day(ymd) -> date:
+    return date(int(ymd) // 10000, int(ymd) // 100 % 100, int(ymd) % 100)
+
+
+def brought_up(late: dict, bars) -> Optional[float]:
+    """Our newest close over the price FMP saw last. None where our close of that day is another one (a reverse
+    split since, another company's symbol), where the day is too long ago, and where the price has halved or doubled since:
+    then something happened to the company that its old row does not know (Rallybio paid out most of what it had)."""
+    if not late.get("seen") or not bars or not bars[-1].get("c"):
+        return None
+    day = datetime.fromtimestamp(late["seen"], ZoneInfo("America/New_York")).date()
+    then = next((b["c"] for b in reversed(bars) if _day(b["t"]) == day), None)
+    if not _within(_over(then, late.get("price")), ONE_DAY) or (_day(bars[-1]["t"]) - day).days > LATE_DAYS:
+        return None
+    since = bars[-1]["c"] / late["price"]
+    return since if _within(since, HALF_TO_DOUBLE) else None
+
+
+def settle(sym: str, row: dict, market_cap: Optional[float] = None, bars=None) -> dict:
     """The bulk columns of one stock in dollars of its listed share. `row`: the columns as FMP's fields say them, with
-    their fields under `CARRIER`; `market_cap`: the company's value the Screener shows beside them."""
+    their fields under `CARRIER`; `market_cap`: the company's value the Screener shows beside them; `bars`: our daily bars,
+    for a row FMP last worked out some time ago."""
     raw = row.get(CARRIER)
     out = {k: v for k, v in row.items() if k != CARRIER}
     if not raw:
         return out
+    since = brought_up(raw[LATE], bars) if raw.get(LATE) else None
+    if since:
+        late = raw[LATE]
+        out.update(late[COLUMNS])
+        raw = {**raw, **late, "listed_cap": late.get("listed_cap") and late["listed_cap"] * since}
     unit = unit_of(sym, raw)
     # FMP's word for the statements (what a filing is in, `asof_money`), or what the row shows when its list was not to be had
     out["reporting_currency"] = raw.get("currency") or ("USD" if unit.rate == 1.0 else HOME.get(raw.get("country")) if unit.rate else None)
@@ -165,7 +203,7 @@ def settle(sym: str, row: dict, market_cap: Optional[float] = None) -> dict:
                 put(column, factor and out[column] * factor)
 
     price = _row_price(raw) or (raw.get("price") if unit.rate == 1.0 else None)
-    at = 1.0 if unit.at is None or _within(unit.at, EXACT) else unit.at
+    at = (1.0 if unit.at is None or _within(unit.at, EXACT) else unit.at) * (since or 1.0)
 
     # Which market value? FMP's, unless the one shown beside it has a second witness in FMP's own files.
     fmp = raw["cap"] * unit.rate * at if raw.get("cap") and unit.rate else None

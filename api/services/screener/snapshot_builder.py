@@ -329,6 +329,40 @@ def _market_cap(ticker, price):
     return one_class * float(price) if one_class else None
 
 
+#: How many nights back a company's last known market value is looked for.
+SIZE_NIGHTS = 20
+
+
+def _last_sizes():
+    """{TICKER: (session, market value)} of the newest night that had one, over the nights kept (`asof_archive`). Never
+    raises: without them a company is as it was, without a size tonight."""
+    out = {}
+    try:
+        from . import asof_archive
+        for session in sorted(asof_archive.kept_sessions(), reverse=True)[:SIZE_NIGHTS]:
+            night = asof_archive.load(session)
+            caps = night.col("market_cap") if night else None
+            for ticker, cap in zip(night.tickers, caps) if caps is not None else ():
+                if cap > 0:
+                    out.setdefault(ticker, (session, float(cap)))
+    except Exception as e:  # noqa: BLE001
+        log.warning("[screener] earlier nights' market values unreadable: %s: %s", type(e).__name__, e)
+    return out
+
+
+def size_since(known, bars):
+    """A company's market value on the last night that had one, moved by its price since; None without that night's close.
+
+    ⛔ The source answers by the listing. While one moves to another exchange it has nothing on some nights (Energy
+    Transfer, Dillard's, Cullen/Frost: 9 of 14 in December 2026), and a stock without a market value is in no ready-made
+    scan that asks for a size. Both closes are of tonight's bars, so a split since changes nothing."""
+    if not known or not bars:
+        return None
+    session, cap = known
+    then = next((b["c"] for b in reversed(bars) if int(b["t"]) == session), None)
+    return cap * bars[-1]["c"] / then if then else None
+
+
 def anchor_asof(bars):
     """The ``bars_asof`` a row built from these RAW bars will carry.
 
@@ -826,7 +860,7 @@ def build_row(ticker, bars, ratings_row, fundamentals, rs_row=None,
     # The bulk columns arrive as FMP's fields say them: a foreign company's money in its own currency, per share as its
     # statements count shares. Settled here, where the company's market value is known; it is their second witness.
     if bulk_row:
-        bulk_row = listed_share.settle(row["ticker"], bulk_row, (fundamentals or {}).get("market_cap"))
+        bulk_row = listed_share.settle(row["ticker"], bulk_row, (fundamentals or {}).get("market_cap"), bars)
     # ⚠️ ORDER IS AUTHORITY. Later sources win, so `rs_fields` is LAST and owns
     # `rs_rank`/`rs_return` outright. `enrich.ratings_fields` no longer emits
     # either (see its docstring) — this ordering is the belt to that braces, so
@@ -2606,6 +2640,7 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
     rc_ctx = _row_columns_context(s_date, spy_bars, through_ymd, sources)
     rc_ctx["reports"] = earn_reports
     from api.services import massive as _massive  # symbol mapping only; no I/O
+    last_sizes = None                              # read at the first stock whose market value the source does not have
     for t in targets:
         try:
             bars = bars_through(_read_daily_bars(t), through_ymd)
@@ -2700,9 +2735,18 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
                           **rs_hist, **fund_map.get(T, {}),
                           **earn_map.get(T, {}), **ins_map.get(T, {}),
                           **fadd_map.get(T, {}), **store_map.get(T, {})}
+            fundamentals = _read_fundamentals(t, mc_price, failures=sources)
+            if mc_price and not fundamentals.get("market_cap") and _security_types().get(T) != "ETF":
+                if last_sizes is None:
+                    last_sizes = _last_sizes()
+                cap = size_since(last_sizes.get(T), bars)
+                if cap:
+                    fundamentals["market_cap"] = cap
+                    told = sources.setdefault("massive_market_cap", {})
+                    told["an_earlier_night"] = told.get("an_earlier_night", 0) + 1
             row = build_row(t, bars,
                             _read_ratings(t, failures=sources),
-                            _read_fundamentals(t, mc_price, failures=sources),
+                            fundamentals,
                             rs_row, bulk_row, spy_closes=spy_closes,
                             context_row=context_row, market_row=market_row,
                             failures=sources, identity_state=identity_state,
