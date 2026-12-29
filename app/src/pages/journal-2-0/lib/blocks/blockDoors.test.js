@@ -141,6 +141,8 @@ export const IMPORT_ALLOW = {
   // The words of a card's date ("as of Oct 24, 2026, 11:30 AM ET"), one way of saying a time for every card in a note.
   'app/src/pages/journal-2-0/components/notebook/captureStamp': 'a stored time in words (Intl over the ISO string); pure, no network, no writes',
   'app/src/components/ui/UIcon': "the app's icon set (inline SVG); no imports beyond React, no network, no writes",
+  // The checklist in Log trade says a failed read as the rest of the Journal does, "Couldn't load … Try again" (2026-12-29).
+  'app/src/pages/journal-2-0/components/LoadFailed': "the Journal's one line for a read that failed; its Try again calls the reader's own re-read. UI only, no network, no writes",
   'app/src/pages/journal-2-0/components/notebook/routines/openRoutineEditor': "the routine editor's door (Task 9.16), a lazy import from the ⋯ menu; the editor writes the routine's own row through lib/toolsCrud, never a note",
   // Task 9.16 fix round 1 (ruling W9-R47): the tracker block's "Edit tracker", the same lazy door for a tracker.
   'app/src/pages/journal-2-0/components/notebook/routines/openTrackerEditor': "the tracker editor's door (Task 9.16), a lazy import from the ⋯ menu, editors only; the editor writes the tracker's own row through lib/toolsCrud, never a note",

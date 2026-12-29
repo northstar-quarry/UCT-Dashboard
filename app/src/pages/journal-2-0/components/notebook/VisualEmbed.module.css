@@ -89,7 +89,7 @@
 .cot { flex: 1; min-height: 0; columns: 230px; column-gap: 24px; overflow: auto; }
 .cotSector { width: 100%; margin: 0 0 12px; border-spacing: 3px 2px; table-layout: fixed; break-inside: avoid; font-size: var(--text-base); }
 .cotSector th { padding: 0; text-align: left; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cotSector thead th { width: 36px; overflow: visible; text-align: center; color: var(--set-faint); }
+.cotSector thead th { width: 42px; overflow: visible; text-align: center; color: var(--set-faint); }
 .cotSector thead th:first-child { width: auto; text-align: left; font-weight: 600; color: var(--set-bright); }
 .cotSector th i { font-style: normal; color: var(--set-faint); }
 .cotSector td { padding: 0; }
