@@ -214,8 +214,9 @@ NO_DS = ("2026-12-10 ds states with switches over 60 ms: NONE RECORDED: 0 of 24 
 TODAY_LINE = ("[field-digest] today so far 2026-12-10 15:00 ET: 80.0% of 120 under 60 ms (24 over);"
               " by store: on 85.5% of 110 (16 over) | off 20.0% of 10 (8 over);"
               " by session: rth 92.0% of 100 (8 over) | extended 20.0% of 20 (16 over);"
-              " by waiting chart: unknown 80.0% of 120 (24 over);"
               " by eth copies: unknown 80.0% of 120 (24 over); by screen: unknown 80.0% of 120 (24 over)")
+# ...and how the charts shown had been waiting, on a line of its own (the first one is cut at MAX_LINE)
+TODAY_REST = "[field-digest] today so far 2026-12-10 15:00 ET by waiting chart: unknown 80.0% of 120 (24 over)"
 
 
 def _said(capsys, holding=""):
@@ -248,9 +249,9 @@ def test_D7_off_prints_nothing_and_a_digested_day_prints_its_share_then_its_brea
     assert [s for s in said if s.startswith("[field-digest] 2026-12-10 ")] == [fd.PREFIX + s for s in DAY_LINES]
     assert [s for s in said if s.startswith("[field-digest] 2026-12-09 ")] == [EMPTY_DAY], "a day with no switch: one line"
     assert not any("said once per deploy" in s for s in said), "the days this beat digested are not said twice"
-    assert said[-1] == ("[field-digest] today so far 2026-12-14 12:00 ET: no switches; by store: none; by session: none;"
-                        " by waiting chart: none; by eth copies: none; by screen: none")
-    assert len(said) == 5 + 4 + 11 + 1 and all(len(s) <= fd.MAX_LINE for s in said)
+    assert said[-2:] == ["[field-digest] today so far 2026-12-14 12:00 ET: no switches; by store: none; by session: none;"
+                         " by eth copies: none; by screen: none", "[field-digest] today so far 2026-12-14 12:00 ET by waiting chart: none"]
+    assert len(said) == 5 + 4 + 11 + 2 and all(len(s) <= fd.MAX_LINE for s in said)
 
 
 def test_D8_stored_days_are_said_once_per_deploy_by_one_process(store, monkeypatch, capsys):
@@ -299,13 +300,13 @@ def test_D10_today_so_far_once_per_clock_hour_while_the_session_is_open(store, m
     _seed()                                                       # Thursday 12-10, 15:00 ET
     monkeypatch.setenv(fd.FLAG, "1")
     fd.step(now=THU)
-    assert _said(capsys, "today so far") == [TODAY_LINE]
+    assert _said(capsys, "today so far") == [TODAY_LINE, TODAY_REST]
     fd.step(now=THU + 600)                                        # the same hour: this process again,
     monkeypatch.setattr(fd, "_claimed", set())
     fd.step(now=THU + 1200)                                       # and another process
     assert _said(capsys, "today so far") == []
     fd.step(now=THU + 3600)                                       # 16:00 ET, the hour after the close: the whole session
-    assert _said(capsys, "today so far") == [TODAY_LINE.replace("15:00 ET", "16:00 ET")]
+    assert _said(capsys, "today so far") == [s.replace("15:00 ET", "16:00 ET") for s in (TODAY_LINE, TODAY_REST)]
     fd.step(now=THU + 2 * 3600)                                   # 17:00 ET
     fd.step(now=SAT)                                              # no session
     assert _said(capsys, "today so far") == []
@@ -354,4 +355,4 @@ def test_D14_todays_line_waits_out_the_beacon_stores_rebuild(store, monkeypatch,
     assert _said(capsys, "today so far") == [] and not list(store[0].glob("*.hour.*")), "not said, and the hour not taken"
     pb._migrating.clear()
     fd.step(now=THU + 600)                               # the next beat, the same hour
-    assert _said(capsys, "today so far") == [TODAY_LINE.replace("15:00 ET", "15:10 ET")]
+    assert _said(capsys, "today so far") == [s.replace("15:00 ET", "15:10 ET") for s in (TODAY_LINE, TODAY_REST)]
