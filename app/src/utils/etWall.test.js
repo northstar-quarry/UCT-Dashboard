@@ -10,7 +10,8 @@
  *      Thanksgiving, the early close after it, year end), and 2,000 seeded random instants, in FIVE process time zones
  *      (UTC, New York, Chicago, London, Sydney: a re-parsed wall time that falls in the LOCAL zone's own DST gap or
  *      overlap is resolved by the local zone, and must stay so); NaN and a Date argument too
- *   W2 the exported helpers return exactly what they returned before (verbatim copies below), on the same instants
+ *   W2 the exported helpers return exactly what they returned before (verbatim copies below, but for the paint frontier on a
+ *      weekday holiday, corrected 2026-12-28), on the same instants
  *   W3 none of them calls toLocaleString any more (red before the change)
  */
 import { describe, it, expect, afterAll, vi } from 'vitest'
@@ -50,9 +51,10 @@ function refExpectedLatestDailySessionET(nowMs = Date.now()) {
 }
 function refExpectedDailyTailForPaintET(nowMs = Date.now()) {
   const nowET = new Date(new Date(nowMs).toLocaleString('en-US', { timeZone: 'America/New_York' }))
-  const dow = nowET.getDay()
   const mins = nowET.getHours() * 60 + nowET.getMinutes()
-  if (dow >= 1 && dow <= 5 && mins >= 570 && mins < _effectiveCloseMinutesET(nowET)) {
+  // (2026-12-28, CHANGED ON PURPOSE, the one difference from 8d50b2813f: a weekday holiday is no session, so its frontier is the
+  // last one; it was the holiday itself. data/barStore/status.dailyHoliday.test.js holds the rule)
+  if (!_isNonTradingDayET(nowET) && mins >= 570 && mins < _effectiveCloseMinutesET(nowET)) {
     const p = (n) => String(n).padStart(2, '0')
     return `${nowET.getFullYear()}-${p(nowET.getMonth() + 1)}-${p(nowET.getDate())}`
   }
