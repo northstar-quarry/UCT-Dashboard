@@ -46537,6 +46537,56 @@
     "PLTR",
     "AVGO"
    ]
+  },
+  {
+   "id": "cloud/52603747018-1/COV-def-dd-arrows",
+   "at": "2026-12-29T20:09:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PHM",
+    "SOBO",
+    "PM",
+    "AKAN",
+    "BTQ",
+    "DRK",
+    "FSS",
+    "EVTC",
+    "ICMB",
+    "OFIX",
+    "RBKB",
+    "WPC",
+    "PBR"
+   ],
+   "reused": [
+    "PHM",
+    "SOBO",
+    "PM",
+    "AKAN",
+    "BTQ",
+    "DRK",
+    "FSS",
+    "EVTC",
+    "ICMB",
+    "OFIX",
+    "RBKB",
+    "WPC",
+    "PBR"
+   ]
+  },
+  {
+   "id": "cloud/52603747018-1/COV-def-tabs",
+   "at": "2026-12-29T20:09:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "QGEN",
+    "IT",
+    "ONCO"
+   ],
+   "reused": [
+    "QGEN",
+    "IT",
+    "ONCO"
+   ]
   }
  ]
 }
