@@ -17,7 +17,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
-import { NOTE_CARD_SELECTOR, noteIdsInDocument } from './notebookSection'
+import { NOTE_CARD_SELECTOR, noteCardNodes, noteIdsInDocument } from './notebookSection'
 
 let notes = []
 // ⭐ SPREAD THE REAL MODULE, REPLACE ONE EXPORT. `useJ2Notes.js` exports eight things and the tab
@@ -97,6 +97,15 @@ describe('Q4 — the note-card selector, against the real NotebookTab', () => {
       .map((el) => el.getAttribute('data-note-card-id'))
     expect(noteIdsInDocument()).toEqual(rendered)
     expect(rendered).toEqual(['z', 'a'])
+  })
+
+  it('leaves out the rows of a closed side panel, which stay in the document', () => {
+    const row = (id) => `<button data-note-card-id="${id}">${id}</button>`
+    document.body.innerHTML = `<div id="notebook-folders-panel" inert>${row('recent')}</div>${row('a')}${row('b')}`
+    expect(noteIdsInDocument()).toEqual(['a', 'b'])
+    expect(noteCardNodes().map((el) => el.textContent), 'the marker is painted by position: both reads must agree').toEqual(['a', 'b'])
+    document.getElementById('notebook-folders-panel').removeAttribute('inert')
+    expect(noteIdsInDocument()).toEqual(['recent', 'a', 'b'])
   })
 
   it('an empty notebook yields zero matches, not an error', () => {

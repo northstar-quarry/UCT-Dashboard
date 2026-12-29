@@ -90,6 +90,10 @@
 }
 .selectWrap > .card,
 .selectWrap > .row { flex: 1; min-width: 0; }
+/* A row's button reaches as far as the row's highlight does (tabs/NotebookTab.module.css, `.rows`), so a focus ring or the
+   joystick's marker stands beside the words, not on them. */
+.selectWrap > .row,
+.shelfRow > .row { margin-inline: -8px; padding-inline: 8px; }
 .selectBox {
   position: absolute;
   right: 4px;
@@ -151,6 +155,7 @@
   .selectingAny > .card,
   .selectingAny > .row,
   .selectingAny > .shelfWrap { padding-left: var(--tap-min); }
+  .selectingAny > .row { margin-left: 0; }
   .restoreBtn,
   .shelfBtn { min-height: var(--tap-min); }
 }

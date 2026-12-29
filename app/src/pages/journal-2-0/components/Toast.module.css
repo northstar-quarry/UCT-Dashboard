@@ -24,6 +24,15 @@
   animation: slideIn 200ms ease-out;
 }
 
+/* While the joystick is out (HubRoot writes `data-hub-engaged` on <html>) it holds the foot of a phone. A message lay on it and on
+   the button of its list: it stands above them, where the joystick's own messages stand, and covers its first-use hint whole. */
+@media (max-width: 640px) {
+  :global(html[data-hub-engaged]) .toast {
+    bottom: calc(var(--m-hub-base, env(safe-area-inset-bottom)) + 68px + 84px + 8px);
+    width: calc(100vw - 24px);
+  }
+}
+
 .tone_success {
   border-left-color: var(--set-good);
 }

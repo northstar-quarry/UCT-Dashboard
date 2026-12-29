@@ -406,7 +406,9 @@
   text-decoration: none;
   transition: color var(--duration-fast) var(--ease-out);
 }
-.noteRow { flex: 1; min-width: 0; color: var(--set-dim); font-weight: 400; }
+/* A note's button is its whole line, the empty start of it included: a press there opens the note, and the joystick's marker
+   goes round the line, not through it. */
+.noteRow { flex: 1; min-width: 0; gap: 0; color: var(--set-dim); font-weight: 400; }
 .row:hover,
 .noteRow:hover,
 .rowActive { color: var(--set-bright); }

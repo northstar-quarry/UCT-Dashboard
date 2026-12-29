@@ -238,7 +238,6 @@ function RecencySection({ label, notes, activeNoteId, onOpenNote, usage }) {
           const active = activeNoteId === note.id
           return (
             <div key={note.id} className={`${styles.rowWrap} ${active ? styles.lineActive : ''}`}>
-              <span className={styles.disclosureSpacer} aria-hidden="true" />
               <button
                 type="button"
                 className={`${styles.noteRow} ${active ? styles.rowActive : ''}`}
@@ -246,6 +245,7 @@ function RecencySection({ label, notes, activeNoteId, onOpenNote, usage }) {
                 title={note.title?.trim() || 'Untitled'}
                 data-note-card-id={note.id}
               >
+                <span className={styles.disclosureSpacer} aria-hidden="true" />
                 <span className={styles.noteTitle}>{note.title?.trim() || 'Untitled'}</span>
               </button>
             </div>
@@ -736,7 +736,6 @@ function FolderNode({
               role="treeitem" aria-level={depth + 2} aria-label={note.title?.trim() || 'Untitled'}
               aria-selected={activeNoteId === note.id ? 'true' : undefined}
             >
-              <span className={styles.disclosureSpacer} aria-hidden="true"><NoteIcon /></span>
               <button
                 type="button"
                 tabIndex={-1}
@@ -746,6 +745,7 @@ function FolderNode({
                 title={note.title?.trim() || 'Untitled'}
                 data-note-card-id={note.id}
               >
+                <span className={styles.disclosureSpacer} aria-hidden="true"><NoteIcon /></span>
                 <span className={styles.noteTitle}>{note.title?.trim() || 'Untitled'}</span>
               </button>
             </div>
