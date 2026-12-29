@@ -132,6 +132,8 @@ export const TAIL_AHEAD_MAX = 4
 export const EARLY_LIVE_MS = 5000
 /** ...and at most this many of its charts are there (a board's linked group is 2-4). */
 export const EARLY_LIVE_MAX_KEYS = 4
+/** ...and a ticker the text is most likely only passing through (AA on the way to AAPL) goes on it once the text held this long. */
+export const EARLY_PASSING_MS = 160
 /** (2026-12-14) The keys one `keepTails` call keeps warm: the shown symbol's other intraday timeframes (1, 5, 15, 30, 60). */
 export const KEEP_TAILS_MAX = 5
 /** (2026-12-14) `keepTails` asks a key's tail this long after its bucket rolled at the earliest (jittered up to
@@ -2401,6 +2403,9 @@ export function createPrefetch(o = {}) {
    * ⛔ BOUNDED: a newer name on a `lane` abandons that lane's older names (`abort`: the request is dropped unless the
    *    prepare already joined it; network fetchOnce ref-counts its waiters), `signal` abandons it too, and at most
    *    TAIL_AHEAD_MAX run at once. Resolves true when it asked and the answer landed, else false. Never rejects.
+   * ⭐ (2026-12-29) THE NAME THE TEXT IS MOST LIKELY ON ITS WAY TO asks on a lane of its own, 'guess' (ChartPane handleTypedLocal):
+   *    a letter or two before the text IS that ticker, so on a 1m chart, whose copy is nearly always a candle behind, the answer
+   *    (~190 ms) is there at Enter. Its tails never take a slot from a ticker the text is.
    * ⛔ (2026-12-14, B3b) `once` (internal, never through the facade): a once-per-row-per-bucket record the ask is CLAIMED
    *    in (`_claimBucket`), shared with the caller's own re-ask. The urgent next-row warm passes `nextReasked`, so this
    *    tail and `_reaskNext` together ask a next row at most once per bucket: a re-ask that FAILED in this bucket (no
@@ -2419,7 +2424,8 @@ export function createPrefetch(o = {}) {
     const p = key ? parseKey(key) : null
     if (!p || p.window || !isIntradayTf(p.tf) || signal?.aborted) return Promise.resolve(false)
     if (!sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) return Promise.resolve(false)
-    if (aheadTails.has(key) || preparing.get(key) || aheadTails.size >= TAIL_AHEAD_MAX) return Promise.resolve(false)
+    const out = lane === 'guess' ? aheadTails.size : [...aheadTails.values()].filter((e) => e.lane !== 'guess').length
+    if (aheadTails.has(key) || preparing.get(key) || out >= TAIL_AHEAD_MAX) return Promise.resolve(false)
     const ctl = new AbortController()
     const mine = { ctl, lane, sym: T }
     aheadTails.set(key, mine)
@@ -2450,19 +2456,44 @@ export function createPrefetch(o = {}) {
   /**
    * ⭐⭐ (2026-12-29, live: a typed ticker's candle was right 67 ms after the press at p50, 308 at p90: its pair left with the hidden
    * layer, ~80 ms before Enter, and a connection and its first price take ~150-200) THE CHART A MEMBER IS ABOUT TO OPEN GOES ON
-   * THE LIVE STREAM NOW, on the key its switch will read (the store's `watchEarly`): the ticker being typed as soon as it is
-   * the likeliest one (ChartPane handleTypedLocal), the list row the pointer rests on or presses (prefetchBarOnIntent), and
-   * whatever a lane asks the tail of (`tailAhead`). The press then finds the current candle there.
+   * THE LIVE STREAM NOW, on the key its switch will read (the store's `watchEarly`): whatever a lane asks the tail of
+   * (`tailAhead`: the ticker being typed as soon as it is the likeliest one, the text once it is a ticker), and the list row the
+   * pointer rests on or presses (prefetchBarOnIntent). The press then finds the current candle there.
    * ⛔ IT PAINTS NOTHING AND ASKS NO BARS. One name a lane: a newer one lets the older go, and a name nobody opened goes
    *    EARLY_LIVE_MS after it was last told. Only while its view's session runs, only an intraday key, never a window at a date.
+   * ⛔ A TICKER THE TEXT IS ONLY PASSING THROUGH TAKES NO CONNECTION (AA and AAP on the way to AAPL, each a ticker; three
+   *    connections in two seconds are all the pool gives, lib/streamRebuildDelay): it goes on the stream once the text held
+   *    EARLY_PASSING_MS, while the 'guess' lane has the likelier name there from the first letter that tells it.
    */
   function liveAhead(sym, tf, { showExtended, lane = 'typed' } = {}) {
     const T = String(sym || '').trim().toUpperCase()
     if (!T || !tf) return
+    if (lane === 'guess') _endPassing()                         // (told with every text: the older one's ticker is passed)
     if (earlyLive.has(lane) && earlyLive.get(lane).sym !== T) _endEarly(lane)
     const key = keyFor(T, tf, { showExtended })
     const p = key ? parseKey(key) : null
     if (!p || p.window || !isIntradayTf(p.tf) || !sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) return
+    if (lane === 'typed' && earlyLive.has('guess') && earlyLive.get('guess').sym !== T) {
+      if (passing?.sym !== T) {
+        _endPassing()
+        passing = { sym: T, asks: new Map(), timer: setTimer(() => {
+          const q = passing
+          passing = null
+          for (const [k, ext] of q.asks) _goEarly(q.sym, k, ext, 'typed')
+        }, EARLY_PASSING_MS) }
+      }
+      passing.asks.set(key, showExtended)
+      return
+    }
+    _goEarly(T, key, showExtended, lane)
+  }
+  /** the ticker the text is passing through, until the text held: { sym, asks: key -> showExtended, timer } (`liveAhead`) */
+  let passing = null
+  function _endPassing() {
+    if (passing) clearTimer(passing.timer)
+    passing = null
+  }
+  function _goEarly(T, key, showExtended, lane) {
     let e = earlyLive.get(lane)
     if (!e) { e = { sym: T, offs: new Map(), timer: null }; earlyLive.set(lane, e) }
     if (!e.offs.has(key) && e.offs.size < EARLY_LIVE_MAX_KEYS) e.offs.set(key, S().watchEarly?.(key, { session: session(showExtended) }))
@@ -4537,8 +4568,6 @@ export function deviceWarm(sym, tf, opts = {}) { return _f().deviceWarm(sym, tf,
 export function deviceAhead(sym, tf, opts = {}) { return _f().deviceAhead(sym, tf, opts) }
 /** (2026-12-14) the switch's `since=` tail of a copy behind the clock, asked ahead of the switch (createPrefetch `tailAhead`) */
 export function tailAhead(sym, tf, opts = {}) { return _f().tailAhead(sym, tf, opts) }
-/** (2026-12-29) the chart a member is about to open on the live stream before the press (createPrefetch `liveAhead`) */
-export function liveAhead(sym, tf, opts = {}) { return _f().liveAhead(sym, tf, opts) }
 /** (2026-12-14) the shown symbol's other intraday timeframes' tails, kept current once per bucket roll (createPrefetch `keepTails`) */
 export function keepTails(sym, tfs, opts = {}) { return _f().keepTails(sym, tfs, opts) }
 /** (2026-12-14) a tail asked ahead proved the copy current in this bucket (createPrefetch `tailWarmed`): the press paints it */

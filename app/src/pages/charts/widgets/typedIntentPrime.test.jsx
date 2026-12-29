@@ -31,7 +31,6 @@ const deviceWarm = vi.fn((sym) => {
 })
 // (2026-12-14) the switch tail asked ahead (prefetch.tailAhead): what each member asks for a typed exact ticker
 const tailAhead = vi.fn(() => Promise.resolve(false))
-const liveAhead = vi.fn()
 /** Every facade call, by name: what the store-off case reads (no read, no entry, no request). */
 const facadeCalls = []
 const rec = (name, fn) => (...a) => { facadeCalls.push(name); return fn(...a) }
@@ -45,7 +44,6 @@ vi.mock('../../../data/barStore/prefetch', () => ({
   deviceVerdict: rec('deviceVerdict', (sym) => ({ paints: of(sym).device, reason: of(sym).device ? 'paints' : 'none', held: 'none' })),
   deviceWarm: rec('deviceWarm', (...a) => deviceWarm(...a)),
   tailAhead: rec('tailAhead', (...a) => tailAhead(...a)),
-  liveAhead: rec('liveAhead', (...a) => liveAhead(...a)),
   deviceHold: rec('deviceHold', () => null),
   watch: rec('watch', () => () => {}),
   prepareForDisplay: rec('prepareForDisplay', () => new Promise(() => {})),
@@ -78,7 +76,6 @@ beforeEach(async () => {
   facadeCalls.length = 0
   deviceWarm.mockClear()
   tailAhead.mockClear()
-  liveAhead.mockClear()
   await load()
 })
 afterEach(() => { vi.useRealTimers() })
@@ -184,11 +181,10 @@ describe('the typed exact ticker asks the switch tails of the linked charts', ()
     expect(deviceWarm, 'no device read of its own (the prime is the other call of the host)').not.toHaveBeenCalled()
   })
 
-  it('(2026-12-29, red first) a guess (the ticker the text is most likely on its way to): the live stream only, no tail', () => {
+  it('(2026-12-29, red first) a guess (the ticker the text is most likely on its way to): on a lane of its own', () => {
     const h = linkedPair()
     tailTypedIntent(scope, 'A', 'BBB', true)
-    expect(liveAhead.mock.calls).toEqual([['BBB', '30', { showExtended: true, lane: 'typed' }]])
-    expect(tailAhead).not.toHaveBeenCalled()
+    expect(tailAhead.mock.calls).toEqual([['BBB', '30', { showExtended: true, lane: 'guess' }]])
     expect(h.result.current).toEqual(['AAA', 'AAA'])
   })
 

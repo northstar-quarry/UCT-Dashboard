@@ -1,9 +1,9 @@
-// (2026-12-29) A single chart's typed name is on the live stream before Enter, as a board's is (prefetch.liveAhead). The hook
-// drops whatever a warm throws, so a name it forgot to import would fail in silence: this mock has only what the hook takes.
+// (2026-12-29) A single chart's typed name asks its newest candles and goes on the live stream before Enter, as a board's does
+// (prefetch.tailAhead, lane 'guess'). The hook drops whatever a warm throws, so a name it forgot to import would fail in silence.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook } from '@testing-library/react'
 
-const bars = vi.hoisted(() => ({ warmTypedSymbol: vi.fn(), prepareTypedDaily: vi.fn(), deviceWarm: vi.fn(() => Promise.resolve(true)), liveAhead: vi.fn() }))
+const bars = vi.hoisted(() => ({ warmTypedSymbol: vi.fn(), prepareTypedDaily: vi.fn(), deviceWarm: vi.fn(() => Promise.resolve(true)), tailAhead: vi.fn(() => Promise.resolve(false)) }))
 const device = vi.hoisted(() => ({ on: true }))
 vi.mock('../../data/barStore/prefetch', () => ({ ...bars, warmTypedCandidates: vi.fn() }))
 vi.mock('../../hooks/useSymbolHandoff', () => ({ default: (s) => s }))
@@ -16,22 +16,22 @@ const typing = (tf = '5', shown = 'NVDA', ext = false) => renderHook(() => useSo
 beforeEach(() => { device.on = true; for (const f of Object.values(bars)) f.mockClear() })
 
 describe('the name being typed on a single chart', () => {
-  it('(red first) is on the live stream on the chart\'s own timeframe and session', () => {
+  it('(red first) asks on the chart\'s own timeframe and session', () => {
     typing('5', 'NVDA', true)(['AMD', 'AMDL'])
-    expect(bars.liveAhead.mock.calls).toEqual([['AMD', '5', { showExtended: true }]])
+    expect(bars.tailAhead.mock.calls).toEqual([['AMD', '5', { showExtended: true, lane: 'guess' }]])
     expect(bars.deviceWarm.mock.calls[0].slice(0, 2)).toEqual(['AMD', '5'])
   })
   it('(red first) the ticker the text is most likely on its way to goes before the one it already spells', () => {
     typing()(['AAP', 'AAPL'], { ahead: 'AAPL' })
-    expect(bars.liveAhead.mock.calls.map((c) => c[0])).toEqual(['AAPL'])
+    expect(bars.tailAhead.mock.calls.map((c) => c[0])).toEqual(['AAPL'])
   })
   it('CONTROL one letter, the chart\'s own ticker, an emptied text and a closed search: nothing', () => {
     const t = typing()
     t(['T']); t(['NVDA']); t([]); t(null)
-    expect(bars.liveAhead).not.toHaveBeenCalled()
+    expect(bars.tailAhead).not.toHaveBeenCalled()
   })
   it('a coin has every hour, whatever the chart shows', () => {
     typing()(['BTCUSD'])
-    expect(bars.liveAhead.mock.calls).toEqual([['BTCUSD', '5', { showExtended: true }]])
+    expect(bars.tailAhead.mock.calls).toEqual([['BTCUSD', '5', { showExtended: true, lane: 'guess' }]])
   })
 })

@@ -553,15 +553,14 @@ function primeDeviceFor(sym, tf, sess) {
 /** ⭐ (2026-12-14) ASK THIS CHART'S SWITCH TAIL for `sym` now, ahead of its switch (handoffGroups tailGroup: a typed text
  *  that IS a ticker), on the intraday key its prepare will read (a custom timeframe's base key; its session; never a
  *  window at a date). prefetch.tailAhead decides: a copy behind the clock, in a running session. Store on only (the
- *  legacy source has no store to ask into); with or without the device store. `guess`: its live stream only
- *  (prefetch.liveAhead). */
+ *  legacy source has no store to ask into); with or without the device store. `guess`: the ticker the text is most likely on
+ *  its way to, on a lane of its own. */
 function tailAheadFor(sym, tf, sess, guess = false) {
   if (parseRatio(sym)) return undefined   // (one name per lane: its legs' tails are asked by their own prepares)
   if (!BARSTORE || !sym || !tf || /^ECON:/i.test(String(sym)) || sess?.viewWindow) return undefined
   const base = String(fetchTf(String(tf)))
   if (!INTRADAY.has(base)) return undefined
-  const o = { showExtended: sess?.showExtended, lane: 'typed' }
-  try { return guess ? storePrefetch.liveAhead(sym, base, o) : storePrefetch.tailAhead(sym, base, o) } catch { return undefined }
+  try { return storePrefetch.tailAhead(sym, base, { showExtended: sess?.showExtended, lane: guess ? 'guess' : 'typed' }) } catch { return undefined }
 }
 
 /** ⭐ (2026-11-21, the cold switch) Wake `cb` on each change of the entry (sym, tf) shows, instead of polling it
