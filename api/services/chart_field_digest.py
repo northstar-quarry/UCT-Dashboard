@@ -49,8 +49,8 @@ also prints, every line prefixed `[field-digest]` and at most MAX_LINE character
     and the line says that held:no-room is then no measurement), and the slowest groups with their sender counts);
   * once per deploy, the same lines for the newest PRINT_DAYS days still stored (a deploy's log starts empty);
   * once per clock hour (ET) while the regular session is open and for the hour after its close, one `today so far`
-    line: the share, the count, and the split by device store, by in-session / extended, by how the chart shown had
-    been waiting, by eth copies and by screen (computed now from perf_beacon's store, read only).
+    line: the share, the count, and the split by device store, by in-session / extended, by eth copies and by
+    screen (computed now from perf_beacon's store, read only), and a second one: by how the chart shown had been waiting.
 ONE WEB PROCESS SAYS EACH: web runs several processes, each with this beat, so "once" is decided by the exclusive
 create of a small mark file beside the store (`_claim`; one file per kind, the older one removed). Built only from what a
 digest holds: names from perf_beacon's fixed lists and whole numbers. No ticker, no id, nothing per member exists there
@@ -428,11 +428,19 @@ def lines(dg: Dict[str, Any]) -> List[str]:
     return [s[:room] for s in out]
 
 
+def _today(dg: Dict[str, Any], now: float) -> str:
+    return f"today so far {dg['day']} {datetime.fromtimestamp(now, pb._ET).strftime('%H:%M')} ET"
+
+
+def today_rest_line(dg: Dict[str, Any], now: float) -> str:
+    """...and by how the chart shown had been waiting, on a line of its own: `today_line` already fills its room."""
+    return f"{_today(dg, now)} by waiting chart: {_dim(dg, 'rest')}"
+
+
 def today_line(dg: Dict[str, Any], now: float) -> str:
     """Today so far as ONE line without the prefix: the share and count, by device store and by session."""
-    at = datetime.fromtimestamp(now, pb._ET).strftime("%H:%M")
-    return (f"today so far {dg['day']} {at} ET: {_whole(dg)}; by store: {_dim(dg, 'store')};"
-            f" by session: {_dim(dg, 'session')}; by waiting chart: {_dim(dg, 'rest')}; by eth copies: {_eth_dim(dg)};"
+    return (f"{_today(dg, now)}: {_whole(dg)}; by store: {_dim(dg, 'store')};"
+            f" by session: {_dim(dg, 'session')}; by eth copies: {_eth_dim(dg)};"
             + (f" by eth copies and session: {_eth_sessions(dg)};" if _eth_sessions(dg) else "") +
             f" by screen: {_dim(dg, 'screen')}")[:MAX_LINE - len(PREFIX)]     # (the long one last: a cut costs its tail)
 
@@ -498,7 +506,8 @@ def _say_more(days: Dict[str, dict], todo: List[str], now: float) -> None:
         # asked for then: the hour is left unclaimed and the next beat says it.
         hour = None if pb._migrating.is_set() else _session_hour(now)
         if hour and _claim("hour", hour):
-            _say([today_line(build_day(hour[:10]), now)])
+            dg = build_day(hour[:10])
+            _say([today_line(dg, now), today_rest_line(dg, now)])
     except Exception as e:  # noqa: BLE001 - a log line never costs the digest
         print(f"[field-digest] breakdown lines failed (non-fatal): {type(e).__name__}")
 
