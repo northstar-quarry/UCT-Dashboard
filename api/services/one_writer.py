@@ -243,7 +243,9 @@ def packed_symbols(m: dict, tf: str, pack_bytes: Callable[[dict, str, str], Opti
                    stood: Optional[set] = None) -> Optional[List[str]]:
     """The symbols the build's main and ext packs of `tf` hold (each pack's trailer), sorted; None when the manifest
     names no pack of `tf` or a named pack cannot be read whole (sha256). `stood` (a set, when given): the symbols of a
-    pack that stands down (`stood_down`) are added to it and LEFT OUT of the answer."""
+    pack that stands down (`stood_down`) are added to it and LEFT OUT of the answer.
+    ⛔ (2026-12-29) Never one the entry lists under `left_out` (`ffseed_left_out`): the build refused this worker's rows of
+    it and the pack holds the rows bars-api serves, so bars-api must not be given the refused ones. Added to `stood` too."""
     from api.services import ffseed_format as fmt
     entries = [(e, where) for where in ("tfs", "ext") for e in ((m.get(where) or {}).get(tf),) if isinstance(e, dict)]
     if not entries:
@@ -255,6 +257,7 @@ def packed_symbols(m: dict, tf: str, pack_bytes: Callable[[dict, str, str], Opti
         if data is None:
             return None
         names = {str(s).upper() for s in fmt.iter_symbols(fmt.read_trailer(data))}
+        out |= names & {str(s).upper() for s in (entry.get("left_out") or {}).get("names") or ()}
         if stood is not None and stood_down(entry):
             out |= names
         else:

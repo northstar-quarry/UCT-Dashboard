@@ -1772,6 +1772,11 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
         # that differed from the worker's (`replaced`), of how many (`of`). Set by `ffseed_served.Run.apply` alone; the
         # one writer reads it (`one_writer.stood_down`): none of the worker's rows is published for such a pack
         entry["served"] = dict(stats["served"])
+    if stats.get("left_out"):
+        # (2026-12-29, FFSEED_LEFT_OUT=1) the names this build left out whose records are the server's answers: `taken`,
+        # `whole` of them (nothing older exists), and `names`. Set by `ffseed_left_out.Run.fill` alone; the one writer
+        # reads the names (`one_writer.packed_symbols`): this worker's own rows of them are the ones the build refused
+        entry["left_out"] = dict(stats["left_out"])
     if "partial" in stats:
         # the full-depth daily pack: every symbol's whole series but `partial` of them (devices read the trailer)
         entry["whole"] = {"partial": stats["partial"]}
@@ -1989,7 +1994,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
           reference: Optional[Callable[[], Optional[dict]]] = None,
           workers: Optional[int] = None,
           no_rows: Optional[Callable[[date, Optional[dict], set], Optional[List[str]]]] = None,
-          served: Optional[Callable[[date, str, Dict[str, List[str]]], Optional[object]]] = None) -> dict:
+          served: Optional[Callable[[date, str, Dict[str, List[str]]], Optional[object]]] = None,
+          left_out: Optional[Callable[[date, str, Dict[str, List[str]], Iterable[str]], Optional[object]]] = None) -> dict:
     """Build every timeframe. Returns {"manifest": {...}, "packs": {tf: bytes}} (or, with
     `on_pack`, hands each pack over as it is finished and keeps no bytes).
 
@@ -1997,6 +2003,11 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     {pack key: its symbols})` (a main pack's key is its timeframe, an ext pack's `ext/<tf>`) -> None (FFSEED_SERVED
     off: the default, nothing changes) or the run whose `apply` gives each fit pack it was asked for the rows the
     server serves, where every check holds (see `_build_loop`). Which packs: FFSEED_SERVED_PACKS (default `main`).
+
+    `left_out` (2026-12-29, `ffseed_left_out.begin`, passed by the nightly path alone): `left_out(asof, build, {pack key:
+    the names it is built for}, the names only this store knows)` -> None (FFSEED_LEFT_OUT off: the default, nothing
+    changes) or the run whose `fill` adds to each fit pack the names it lacks that the server answers whole or deep enough
+    to paint (see `_build_loop`).
 
     A pack that is `unfit` (under its symbol floor; a gated timeframe also under its completeness
     floor) is never published. For D and 1m that raises SeedBuildError, so a broken store never
@@ -2099,13 +2110,22 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         except Exception:  # noqa: BLE001 - never a reason for a build not to run: every pack is the worker's own
             log.exception("[ffseed] the served rows could not begin (the packs are built as before)")
             run = None
+    rest = None
+    if left_out is not None:
+        try:
+            rest = left_out(asof, bid, {key: list(spec[0][1]) for key, spec in specs.items()}, stored_only or ())
+        except Exception:  # noqa: BLE001 - never a reason for a build not to run: the names stay out, as before
+            log.exception("[ffseed] the left-out names could not be asked for (the packs are built as before)")
+            rest = None
     try:
         _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, bid, min_symbols, on_pack,
-                    on_ext, refuse_wm, basis, run)
+                    on_ext, refuse_wm, basis, run, rest)
     finally:
         pool.finish()
         if run is not None:
             run.close()
+        if rest is not None:
+            rest.close()
     _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, delisted, no_provider_data, reference,
                 dead, no_rows)
     # `basis`: never in the manifest (devices need no names); the worker's re-read takes it (`build_and_publish`)
@@ -2121,12 +2141,14 @@ def _note_basis(basis: Optional[Dict[str, set]], tf: str, stats: Optional[dict])
 
 
 def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, bid, min_symbols, on_pack, on_ext,
-                refuse_wm, basis: Optional[Dict[str, set]] = None, served=None) -> None:
+                refuse_wm, basis: Optional[Dict[str, set]] = None, served=None, left_out=None) -> None:
     """`build`'s pack loop, in the serial build's order (see `build`). `basis` (when given) collects the symbols each
     intraday pack left out as `basis` (`_note_basis`), main and ext, whether or not the pack was fit to publish.
     `served` (an `ffseed_served.Run`, or None): each main pack that is fit to publish, and each ext pack beside it,
     passes its `apply` before it is named, uploaded or diffed (the run takes only the packs FFSEED_SERVED_PACKS names:
-    every other comes back as it went in); the W / M packs never do."""
+    every other comes back as it went in); the W / M packs never do. `left_out` (an `ffseed_left_out.Run`, or None): after
+    that, the listed names the pack lacks are added from the server's own answers (`fill`); at a timeframe of the
+    `absent` claim they count as packed, so the claim never names one."""
     for tf in tfs:
         t0 = time.time()
         if tf in WM_TFS:
@@ -2190,6 +2212,10 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
             # (2026-12-28, FFSEED_SERVED) the same pack with each symbol's record as the server serves it, where every
             # check of ffseed_served holds; else, and in dry, these very objects. Never raises.
             data, stats = served.apply(tf, data, stats)
+        if left_out is not None:
+            data, stats, more = left_out.fill(tf, data, stats, served)       # (FFSEED_LEFT_OUT) never raises
+            if tf in absent_tfs():
+                packed |= more
         entry = manifest_entry(tf, bid, data, stats)
         v2e, data, entry = _dual(pool, tf, data, stats, entry, bid, served=served)
         manifest["tfs"][tf] = entry
@@ -2220,6 +2246,10 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
                 if served is not None:
                     # (slice A) the ext pack through the same step, when FFSEED_SERVED_PACKS names it. Never raises.
                     xdata, xstats = served.apply(f"{EXT_DIR}/{tf}", xdata, xstats)
+                if left_out is not None:
+                    xdata, xstats, more = left_out.fill(f"{EXT_DIR}/{tf}", xdata, xstats, served)
+                    if tf in absent_tfs():
+                        packed |= more
                 xe = ext_entry(tf, bid, xdata, xstats)
                 xv2, xdata, xe = _dual(pool, f"{EXT_DIR}/{tf}", xdata, xstats, xe, bid, ext=True, served=served)
                 manifest.setdefault("ext", {})[tf] = xe
@@ -2737,6 +2767,8 @@ def build_and_publish(**kw) -> dict:
         if tf == "D" and wm_exceptions_enabled():               # for the W / M exceptions below
             _cache_pack(entry["key"].split("/")[1], f"{V2_DIR}-ext-D" if is_v2_entry(entry) else "ext-D", data)
 
+    from api.services import ffseed_left_out
+    kw.setdefault("left_out", ffseed_left_out.begin)   # (FFSEED_LEFT_OUT, off by default: `begin` then answers None)
     wm_first = kw.pop("wm_first", None)
     wm_reserve_s = float(kw.pop("wm_reserve_s", 0.0) or 0.0)
     built = build(on_pack=on_pack, on_ext=on_ext, asof=asof, splits=splits, absent=absent, **kw)
