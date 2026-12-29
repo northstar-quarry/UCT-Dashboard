@@ -37,6 +37,10 @@ that pack alone (`Run.apply`, called by `ffseed._build_loop` on the nightly path
                     the packs' own corrections, and the vendor's 22 bad prints by minute): a listed bar never reaches
                     a device from the server's store either (review H3)
        stale        every answer was marked stale (below): bars-api was still refreshing the series behind it
+       not_final    (daily, review M3) bars-api has not said its daily of the session is the vendor's final bar (the
+                    mark the evening D waits for: `daily_final`), or this answer was read before it said so. On a
+                    trading night the server's daily still holds the 20:00 volume until its final pass has run; taken
+                    then, the newest daily candle would repaint the next morning
        no_rows / warming / refused / not_public / http / edge / unread / market_hours / door_failing / error: no
                     usable answer
      A pack never loses a symbol, and never a bar, because of this module.
@@ -52,7 +56,7 @@ that pack alone (`Run.apply`, called by `ffseed._build_loop` on the nightly path
           more than half the sample moved, or more than a quarter unreadable, refuses too. Cost: 299 reads a pack, 60 s
           at 5 a second (100 s at 3), about 6 minutes for the six packs; they go ahead of the queued reads
           (`Reader.front`).
-  5. Nothing is written to either bar store, and nothing to disk.
+  5. Nothing is written to either bar store. On disk: one small sidecar a published pack (THE KEEP, below).
   6. THE ONE WRITER STANDS DOWN FOR A PACK PUBLISHED HERE (review H1). The manifest entry of a pack with replaced
      records carries `served: {records, replaced, of}`; `one_writer` then publishes none of the worker's rows for that
      pack's symbols and carries no changed day from a difference with it (the build before, or the undo build after):
@@ -67,6 +71,41 @@ that pack alone (`Run.apply`, called by `ffseed._build_loop` on the nightly path
      (`differs_from_worker`: `asof_session`, `older`): the bars that went to arbitration before. A night where `older`
      does not fall while BARS_VENDOR_CHECK is dry says nothing is correcting them. Kept records, the ext packs and
      the extended-hours packs are compared and arbitrated as before.
+
+THE KEEP (review H2): A REBUILD OF A PUBLISHED SESSION KEEPS THE RECORDS IT CAN PROVE UNCHANGED.
+Every rebuild (the pre-open pass at 01:30 ET, a gated retry, a forced rebuild) started its reads from zero, with less
+time than they need: the records taken at night went back to the worker's rows before the open. So:
+  * THE SIDECAR. A pack published here (`1`) leaves `<DATA_DIR>/ffseed_cache/<build>/<tf>.served.json` beside the
+    worker's own copy of that pack (`ffseed._cache_pack`): for each intraday record that is the server's rows, the
+    `history_rev` and `history_epoch` its answer stated; and what the step cost (`step_s`). It lives and dies with that
+    build's cache folder (`ffseed._prune_cache`), survives a restart, and is never read for another build than the one
+    the PUBLISHED manifest names, whose pack must match that manifest's sha256. Missing, unreadable, another build's:
+    no keep, every record is read in full as before, and the line says so.
+  * THE CONFIRMATION. In a rebuild of that session, a record the sidecar lists is not read in full: ONE short read
+    (`?tf=..&bars=<CONFIRM_BARS>`: the newest rows, with the answer's `history_rev`) confirms it. It is UNCHANGED when
+    the revision and the epoch are the sidecar's AND every row of the answer after `newest bar - 8 h` equals the kept
+    record's (`unchanged`). That is the store's own rule for a client (docs/architecture/bar-contract.md, held by a
+    property test): `history_rev` covers every row at or below `stored tail - 8 h`, and the rows above it are read
+    again. A confirmed record is the kept pack's record, row for row, and still passes every judge against the NEW
+    worker record. A record that MOVED (another revision, a row of the tail, an answer that does not reach back) is
+    read in full at once, as any record; one not confirmed by its pack's turn keeps the worker's.
+    THE DAILY is never kept: no revision covers the served daily rows, so it is read in full in every build.
+  * BEGUN AT 01:30 ET. The pre-open pass begins the confirmations when IT begins (`confirm_begin`, from
+    `ffseed_preopen.run`), beside its own vendor reads, and the build it makes afterwards takes them over (`begin`).
+    At 3 a second (the 06:30-08:30Z pace) 84 minutes hold about 15,000 reads: the 60m pack whole, the daily, part of
+    30m, the most traded first; the rest is the worker's, and each pack's `keep` says which.
+  * A DEADLINE PASSED IN (`room_s`). The pre-open pass hands the build the seconds this step may ADD to it: what is
+    left before the extended-hours packs must begin their own publish, beyond the main publish's reserve. Every second
+    the step spends on the build's thread counts against it (the wait, the check, its own work); a pack whose step
+    would not fit is left the worker's whole, and said. No pack waits into what the packs after it still need: each
+    one's own work AND its check before publish (`Run._cost`: the daily, last and never kept, reads a full sample
+    again; review K1 of #6716). `ffseed_preopen.reserve_s` holds FFSEED_SERVED_PREOPEN_S
+    (default 600) for it while the switch is not off, so the extended-hours packs never lose their publish to this
+    step, in any mode.
+  * THE CHECK of a kept record is its confirmation (every one of them, not a sample); the sample before publish is
+    drawn from the records read in full in this build. When that sample cannot be read in time, those records go back
+    to the worker's and the kept ones stay.
+Each pack's line: `keep: {from, listed, carried, moved, reread, unconfirmed}`.
 
 CONTAINMENT (the design's table "What can go wrong with (b1)", each a rule here and a test in tests/test_ffseed_served.py):
   * retry with back-off: a 429, a 5xx, a network error, or a 401 / 403 (the edge asked WEB, which refuses a read with no
@@ -83,9 +122,10 @@ CONTAINMENT (the design's table "What can go wrong with (b1)", each a rule here 
     them that may rewrite the newest bars) is NEVER taken (review M1). It is read again after 2 s, and once more 30 s
     after that; the first answer that is not marked stale is the one used, and a record whose third answer is still
     marked keeps the worker's (`stale`).
-  * the read budget (FFSEED_SERVED_BUDGET_S, default 1200): the build waits for reads at most this long in all, and
-    for one pack only when its reads can land inside what is left; a record not read by its pack's turn keeps the
-    worker's.
+  * the budget (FFSEED_SERVED_BUDGET_S, default 1200): the longest this step may ADD to a build in all. Every second
+    it spends on the build's thread counts against it (review M7): the wait for a pack's reads, the check before
+    publish (60 to 100 s a pack), its own work. The build waits for one pack only when its reads can land inside what
+    is left; a record not read by its pack's turn keeps the worker's.
 
 COST. One pack's reads are its symbols / the pace (3,620 / 5 a second: 12 min; the daily twice that while every daily
 answer is marked stale), and the six packs' reads end about 72 to 84 min after the build begins. The build's own packs
@@ -100,9 +140,10 @@ go through the same `build_tf`, so the same step takes the server's rows for the
 before publish. FFSEED_SERVED_PACKS says which packs a build takes: `main` (the default: stage 1 alone), `ext` (all six
 ext packs), `ext/<tf>` (one of them); FFSEED_SERVED_TFS still narrows the timeframes of both. A pack is keyed `<tf>`
 (main) or `ext/<tf>`. The main packs are read first, then the ext packs, each family where the most bars differ first.
-  * NOTHING IS CARRIED BETWEEN BUILDS. Every record a pack takes was read during THAT build and checked before the pack
-    is uploaded; this module keeps no record on disk or in memory after a build. An ext pack the list does not name, or
-    whose reads did not land, is the worker's own rows, and its line says so (`not read in this build`, `unread`).
+  * NOTHING OF AN EXT PACK IS CARRIED BETWEEN BUILDS. Every record an ext pack takes was read during THAT build and
+    checked before the pack is uploaded (THE KEEP, above, is the main packs' alone: the worker keeps no copy of an ext
+    pack to keep from). An ext pack the list does not name, or whose reads did not land, is the worker's own rows,
+    and its line says so (`not read in this build`, `unread`).
   * THE FULL PASS. All of main + ext is about 79,000 reads (87,000 while every daily answer is read twice): 4.4 to 5
     hours at 5 a second. That is a forced rebuild on a closed night with FFSEED_SERVED_BUDGET_S above it.
   * THE DRY PASS THAT PUBLISHES NOTHING (`pass_due`, `run_pass`; FFSEED_SERVED_PASS=<session>[#token] on the worker).
@@ -127,6 +168,60 @@ ext packs), `ext/<tf>` (one of them); FFSEED_SERVED_TFS still narrows the timefr
     Measured 2026-12-28 on 40 ext symbols x 6 timeframes: 23 of 278 answers were such fetches (8%), 68 were the
     stored rows with a background vendor delta behind them (`stale-swr`, 24%), 187 plain store reads; in the main
     packs' sample 0 and 3 of 542.
+
+THE EXTENDED-HOURS PACKS OF THE MAIN SYMBOLS (the `e` packs: `ffseed_eth`, `ffseed/eth/<build>/<tf>.ffs`; 2026-12-29).
+Extended hours is the account default, so an intraday chart paints from the `e` copy first, not from the main pack:
+with the main packs alone, the charts most members look at still drew the worker's rows. FFSEED_SERVED_PACKS names them
+`eth` (all five) or `eth/<tf>`; a pack is keyed `eth/<tf>`. The `y` packs (the ext list's extended copies) are not
+taken: they stay the worker's rows.
+  * A TAKEN RECORD IS THE CHART'S OWN FIRST PAGE: the very answer of the request an extended-hours chart makes first,
+    `/api/bars/<sym>?tf=<tf>&bars=960&session=eth` at 1 / 5 / 15 / 30 and `bars=600&session=eth` at 60 (ETH_PAGE:
+    app/src/utils/barsBackfill.js `EXT_FIRST_PAGE`, `firstPaintBarsFor`; data/barStore/barsUrl.js). At 60 that answer
+    is the server's OWN extended hours (clock hours it resamples from its 15m rows on read:
+    `routers/bars._serve_eth_hourly`), so no hour here is this module's computation. One GET a record: five packs of
+    the 3,620 main symbols are about 17,900 reads, 60 minutes at 5 a second.
+  * NOT CUT AT THE JUNK FLOOR. bars-api cuts nothing when it serves extended-hours rows, so that page is what a member
+    sees from the server today, rows of sessions before FFSEED_ETH_FLOOR included; a taken record changes no bar a
+    member sees. It is cut only after the as-of session (`ffseed_eth._last_rows`) and holds no row beyond the page:
+    below it a chart draws the lake, as today. A record that stays the worker's keeps the worker's floor, and the
+    pack's line says so (`kept_from_worker`). A pack whose depth is under the page takes nothing.
+  * THE RULES (`judge_eth`): the worker's record is the reference for the newest bar, a bar the page lacks, a
+    whole-series claim, the basis, an unapplied split. The worker's record is floored and the page is not, so the page
+    may begin before or after it: only a page that is NOT full and still begins after the worker's record is `short`.
+    Then, as for every pack: the known-wrong list, the decode of every replaced record, the second read of a sample
+    (the same request; every bar of that answer up to the record's newest must be in the record), the budget, the
+    market-hours stop, the stale rule.
+  * WHEN THEY ARE READ. The extended packs are built after the main publish, by the same loop. Their reads are queued
+    with the main build's own when it begins (`_begin`: `ffseed_eth.universe`); the main build's `close` does not end
+    them (PARKED, at most `PARK_S`), and the extended publish takes them over (`eth_step`, called by
+    `ffseed_eth.publish` before its uploads: the delta clock does not count the step). A publish no main build
+    precedes (a 1m rebuild) begins its own. The step has a budget of its own, of the same size
+    (FFSEED_SERVED_BUDGET_S), and the room its caller passes: what is left of the session's quiet gap beyond the
+    uploads. While it waits, the builder loop's thread does nothing else (its next turn, the pre-open pass, the one
+    writer's extended publish, the share steps): at most the smaller of that budget and that room.
+  * THE ORDER (`order`; decided 2026-12-28, the trading nights' default 12-29, review E2 of #6732): the main DAILY
+    first (every member's D chart paints from it); then, on a CLOSED night (a weekend or a holiday ahead: everything
+    fits), the `e` packs 60 / 30 / 15 / 5 / 1 and then the main intraday packs; on any other night or morning the
+    main intraday packs first and the `e` packs after them, because the extended copies are off for every member
+    until their share is switched on. FFSEED_SERVED_ORDER, when set, is the order of every night: set it to
+    `D,eth,main,ext` when the copies are on for most devices. It is the order of the full reads and of the keep's
+    confirmations alike: under a budget, and before an open, what is read first carries the server's rows and the
+    rest falls back to the worker's rows; each build's last line says so per pack: `got: {server, confirmed,
+    back_to_worker}`, with `all_read` for the build.
+  * THE KEEP holds here too: a pack published with the server's rows leaves the worker a copy and a sidecar
+    (`<DATA_DIR>/ffseed_eth_cache/<build>/`); a rebuild of that session (the pre-open republish, a rebuild after the
+    main packs') confirms each kept record and keeps the ones that have not moved. The confirmation of a 60m record
+    compares the hours of the last NINE hours: an hour is made of quarters, and the newest of them that no revision
+    covers may lie in the hour before the eight-hour mark.
+  * THE PAIRING (`unpaired`, 2026-12-29): an `e` pack is taken only beside a main pack of its series (5, 15, 30; the
+    60m's is the 15m) that carries the server's rows in the main build it follows. Named without it inside the budget,
+    the `e` pack stays the worker's, says why, and its reads are not begun: otherwise the one writer would align
+    bars-api to the worker's rows of that series UNDER a pack made of bars-api's own, or (with the main object standing
+    down for it) nothing would align that series at all.
+  * THE ONE WRITER STANDS DOWN for them (`one_writer.publish_eth`): the worker's rows of a symbol whose `e` pack carries
+    the server's rows are in no extended object, so bars-api never installs them over the rows the pack was made of.
+  * DRY (FFSEED_SERVED=dry) runs every step and line of the above at each extended publish and publishes the worker's
+    packs. The dry pass that publishes nothing (`run_pass`) does not build these packs.
 """
 from __future__ import annotations
 
@@ -146,6 +241,7 @@ from collections import deque
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 from api.services import ffseed_format as fmt
 
 log = logging.getLogger(__name__)
@@ -196,6 +292,21 @@ STALE_REREAD_S = 2.0                # a stale-marked answer is read again this m
 STALE_LATER_S = 30.0                # ...and once more this much after that (then the record keeps the worker's)
 STALE_REREADS_S = (STALE_REREAD_S, STALE_LATER_S)
 FRONT_POLL_S = 0.05                 # how often a queued read looks again while a caller's reads go ahead of it
+#: THE KEEP (the module doc). A job is a full read, or the short read that confirms a kept record.
+FULL, CONFIRM = "full", "confirm"
+#: the store's mutable window: a row within this of the series' tail may change with no move of `history_rev`
+#: (`bars_sqlite.CLIENT_MUTABLE_WINDOW_S`: the client's contract value; the server's own is never wider)
+KEEP_WINDOW_S = 8 * 3600
+#: rows a confirmation asks for: the 8 hours before a record's newest bar, the 4 hours of post-market after it and the
+#: 5.5 hours of the next pre-market, with room; an answer that does not reach back that far confirms nothing
+CONFIRM_BARS = {"1": 1150, "5": 256, "15": 96, "30": 56, "60": 32}
+#: what one pack's step costs the build's thread when nothing has measured it (seconds): the night's own `step_s`,
+#: from the sidecar, replaces it
+STEP_S = {"D": 180.0}
+STEP_S_OTHER = 45.0
+STEP_MARGIN = 1.5                   # the measured cost is trusted this far
+PREOPEN_S = 600                     # seconds the pre-open pass holds for this step (FFSEED_SERVED_PREOPEN_S)
+_SIDE_V = 1
 BUDGET_S = 1200                     # the longest a build waits for reads, in all (FFSEED_SERVED_BUDGET_S)
 CLOSE_TOL = 0.005                   # the two newest closes: further apart is another basis
 #: replaced records read again per pack before it is published (every one when there are fewer): the smallest sample
@@ -208,6 +319,33 @@ EXAMPLES = 5                        # symbols named per reason in a pack's line
 
 #: (slice A) the ext packs' family name in a pack key (`ext/<tf>`: ffseed.EXT_DIR) and in FFSEED_SERVED_PACKS
 EXT = "ext"
+#: (the `e` packs) the extended-hours packs' family name in a pack key (`eth/<tf>`) and in FFSEED_SERVED_PACKS; the
+#: order they are read in (`ffseed_eth.ETH_TFS`: the most opened first); how long their reads outlive the main build
+#: that queued them when no extended publish takes them over; the worker's own copies of the packs it may keep from
+ETH = "eth"
+ETH_READ_ORDER = ("60", "30", "15", "5", "1")
+#: THE ORDER THE FAMILIES ARE READ IN (`order`, read when a run begins and when a build takes reads over; a comma list
+#: of pack keys and of the families `main`, `eth`, `ext`). A family token stands for its packs that no earlier token
+#: named, in the family's own order (READ_ORDER; ETH_READ_ORDER); a pack no token names is read last, in the night's
+#: default order. Under a budget or before an open, what is read first is what members get from the server.
+#:   * FFSEED_SERVED_ORDER set: that order, every night.
+#:   * unset, a CLOSED night (`closed_night`: the next session's extended open is CLOSED_NIGHT_S or more away, a
+#:     weekend or a holiday): ORDER, the main daily, the `e` packs, the main intraday packs, the ext packs. Everything
+#:     fits such a night; the `e` packs first is the order for the day the extended copies are on for most devices.
+#:   * unset, any other night or morning: ORDER_TRADING, the main packs before the `e` packs (review E2 of #6732,
+#:     decided 12-29): the extended copies are off for every member until their share is switched on, so a trading
+#:     night's budget goes to the packs devices read. When the share is on for most devices, set
+#:     FFSEED_SERVED_ORDER=D,eth,main,ext.
+ORDER = ("D", ETH, "main", EXT)
+ORDER_TRADING = ("D", "main", ETH, EXT)
+CLOSED_NIGHT_S = 12 * 3600
+#: THE CHART'S OWN FIRST PAGE: the rows an extended-hours chart asks the server for first (app/src/utils/barsBackfill.js:
+#: `EXT_FIRST_PAGE` 960 at 1 / 5 / 15 / 30; at 60 `FIRST_PAINT_BARS` 600, clock hours the server builds from its 15m)
+ETH_PAGE = {"1": 960, "5": 960, "15": 960, "30": 960, "60": 600}
+PARK_S = 3 * 3600
+_ETH_CACHE_DIR = "ffseed_eth_cache"
+#: an extended 60m bar is made of the quarters of its hour: the confirmation of a kept one looks an hour further back
+ETH_HOUR_S = 3600
 #: serve layers that say bars-api ASKED THE VENDOR to answer (a synchronous or a full fetch). `stale-swr` is not one:
 #: the stored rows, with one bounded background delta behind them.
 FETCH_LAYERS = frozenset({"fetch", "miss", "cold-wait", "cold-bg", "sd-partial", "sd-deadline", "deep-filling",
@@ -249,17 +387,23 @@ def is_ext(key: str) -> bool:
     return str(key).startswith(EXT + "/")
 
 
+def is_eth(key: str) -> bool:
+    return str(key).startswith(ETH + "/")
+
+
 def packs() -> Tuple[str, ...]:
-    """FFSEED_SERVED_PACKS, read per build: `main` (the default), `ext`, `ext/<tf>`. A token it does not know is
-    ignored."""
+    """FFSEED_SERVED_PACKS, read per build: `main` (the default), `ext`, `ext/<tf>`, `eth`, `eth/<tf>` (the `e`
+    packs: an extended pack has no daily). A token it does not know is ignored."""
     raw = os.environ.get("FFSEED_SERVED_PACKS", "").strip() or "main"
     out = []
     for tok in (x.strip() for x in raw.split(",")):
         low = tok.lower()
-        if low in ("main", EXT):
+        if low in ("main", EXT, ETH):
             out.append(low)
         elif low.startswith(EXT + "/") and tok.split("/", 1)[1].upper() in SUPPORTED_TFS:
             out.append(EXT + "/" + tok.split("/", 1)[1].upper())
+        elif low.startswith(ETH + "/") and tok.split("/", 1)[1] in ETH_READ_ORDER:
+            out.append(low)
     return tuple(dict.fromkeys(out))
 
 
@@ -268,11 +412,91 @@ def wanted(key: str) -> bool:
     if tf_of(key) not in tfs():
         return False
     named = packs()
+    if is_eth(key):
+        return tf_of(key) in ETH_READ_ORDER and (ETH in named or key in named)
     return (EXT in named or key in named) if is_ext(key) else ("/" not in str(key) and "main" in named)
 
 
 def ext_named() -> bool:
     return any(t == EXT or t.startswith(EXT + "/") for t in packs())
+
+
+def closed_night(asof: date) -> bool:
+    """Is the session after `asof` CLOSED_NIGHT_S or more away (its extended open: `ffseed_intraday.gap_end`)? A weekend
+    or a holiday lies between: the night has the time for every read. Unknown is not closed."""
+    try:
+        from api.services import ffseed_intraday
+        return ffseed_intraday.gap_end(asof) - _wall() >= CLOSED_NIGHT_S
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def order(asof: Optional[date] = None) -> Tuple[str, ...]:
+    """The order of this night's reads (the note at ORDER): FFSEED_SERVED_ORDER's tokens, then the night's default
+    (ORDER on a closed night of `asof`, else ORDER_TRADING), so every pack has a place. A token that is no family and
+    no pack key is ignored."""
+    default = ORDER if asof is not None and closed_night(asof) else ORDER_TRADING
+    out = []
+    for tok in (x.strip() for x in os.environ.get("FFSEED_SERVED_ORDER", "").split(",")):
+        low, tf = tok.lower(), tok.rsplit("/", 1)[-1].upper()
+        if low in ("main", ETH, EXT):
+            out.append(low)
+        elif "/" not in tok and tf in SUPPORTED_TFS:
+            out.append(tf)
+        elif low.startswith((ETH + "/", EXT + "/")) and tf in SUPPORTED_TFS:
+            out.append(low.split("/", 1)[0] + "/" + tf)
+    return tuple(dict.fromkeys((*out, *default)))
+
+
+def read_order(by_tf, asof: Optional[date] = None) -> Tuple[str, ...]:
+    """The packs of `by_tf` in the order they are read on the night of `asof` (`order`); inside a family, its own
+    order."""
+    family = {"main": [tf for tf in READ_ORDER if tf in by_tf],
+              ETH: [f"{ETH}/{tf}" for tf in ETH_READ_ORDER if f"{ETH}/{tf}" in by_tf],
+              EXT: [f"{EXT}/{tf}" for tf in READ_ORDER if f"{EXT}/{tf}" in by_tf]}
+    out: List[str] = []
+    for tok in order(asof):
+        for key in family.get(tok, [tok] if tok in by_tf else []):
+            if key not in out:
+                out.append(key)
+    return tuple(out + [k for k in by_tf if k not in out])
+
+
+#: THE PAIRING (N1 of the review of #6744): the stored series whose MAIN pack must carry the server's rows before an
+#: `e` pack may. It is the series the `e` pack's regular-session rows are, and the one bars-api is aligned to the
+#: worker's rows of by the one writer whenever that main pack is the worker's (the extended 60m is the 15m's). The 1m
+#: has none: the one writer never writes 1m rows (`one_writer.WRITE_TFS`).
+ETH_PAIR = {"5": "5", "15": "15", "30": "30", "60": "15"}
+
+
+def unpaired(key: str, main: Optional[dict], asof: date, would: Optional[frozenset] = None) -> Optional[str]:
+    """THE PAIRING. Why the `e` pack `key` may NOT carry the server's rows beside the main build `main` (the published
+    manifest the extended build follows), or None: it may. An `e` pack holds the regular session too. When the main
+    pack of its series carries the worker's rows, the one writer publishes those rows and bars-api installs them: an
+    `e` pack of the server's rows read before that install would not match what the server answers after it. So the
+    `e` pack is taken only when that main pack stands down (`one_writer.stood_down`: the one writer's own test, on the
+    entry's `served` mark), in a build of this session. `would` (dry, where no mark is written): the main packs the
+    main build of this run would have published with the server's rows."""
+    src = ETH_PAIR.get(tf_of(key))
+    if src is None or main is None:
+        return None
+    if would is not None:
+        ok = src in would
+    else:
+        from api.services import one_writer
+        ok = (str(main.get("asof") or "") == asof.isoformat()
+              and one_writer.stood_down((main.get("tfs") or {}).get(src)))
+    if ok:
+        return None
+    return (f"the main {src}m pack of build {main.get('build')} {'would not carry' if would is not None else 'does not carry'} "
+            f"the server's rows (`{key}` is named without it inside the budget): bars-api is aligned to the worker's "
+            f"rows of that series, and an `e` pack of the server's rows would not match them")
+
+
+def eth_keys() -> Tuple[str, ...]:
+    """The `e` packs this build takes the server's rows for, in the order they are read; none unless
+    FFSEED_SERVED_PACKS names them."""
+    return tuple(k for k in (f"{ETH}/{tf}" for tf in ETH_READ_ORDER) if wanted(k))
 
 
 def door() -> Tuple[str, bool]:
@@ -307,6 +531,18 @@ def base() -> str:
     return (os.environ.get("FFSEED_SERVED_BASE", "") or BASE).rstrip("/")
 
 
+def preopen_reserve_s(eth: bool = False) -> int:
+    """Seconds the pre-open pass holds for this step before its main publish (`ffseed_preopen.reserve_s`): 0 with the
+    switch off, else FFSEED_SERVED_PREOPEN_S (default PREOPEN_S). `eth`: the same again before its extended publish,
+    0 unless FFSEED_SERVED_PACKS names an `e` pack."""
+    if mode() == "off" or (eth and not eth_keys()):
+        return 0
+    try:
+        return max(0, int(float(os.environ.get("FFSEED_SERVED_PREOPEN_S", "") or PREOPEN_S)))
+    except (TypeError, ValueError):
+        return PREOPEN_S
+
+
 def in_market_hours(now: datetime) -> bool:
     """14:30 to 21:00Z on a weekday (the programme's rule), or the regular session of a trading day (the NYSE calendar,
     half days included: in summer that session begins at 13:30Z)."""
@@ -322,9 +558,16 @@ def in_market_hours(now: datetime) -> bool:
     return cal.is_trading_day(et.date()) and cal.RTH_OPEN_MIN <= em < cal.rth_close_min(int(et.strftime("%Y%m%d")))
 
 
-def url_for(sym: str, tf: str) -> str:
-    """The path and query of the read whose rows a chart draws first for (sym, tf), regular session."""
+def url_for(sym: str, tf: str, bars: Optional[int] = None, eth: bool = False) -> str:
+    """The path and query of the read whose rows a chart draws first for (sym, tf), regular session. `bars`: the short
+    read that confirms a kept record (the newest `bars` rows, as stored). `eth` (an `e` pack): the request an
+    extended-hours chart makes first (ETH_PAGE rows, `session=eth`: the stored rows of both sessions; at 60 the
+    server's extended hours)."""
     s = urllib.parse.quote(str(sym), safe="")
+    if eth:
+        return f"/api/bars/{s}?tf={tf}&bars={int(bars or ETH_PAGE[tf])}&session=eth"
+    if bars:
+        return f"/api/bars/{s}?tf={tf}&bars={int(bars)}"
     if tf == "D":
         return f"/api/bars/{s}?tf=D&bars={DAILY_BARS}"
     return f"/api/bars/{s}?tf={tf}&bars={INTRADAY_BARS}&rth_rows={RTH_ROWS}"
@@ -353,14 +596,18 @@ def _unpack_rows(blob: bytes, facts: dict, tf: str) -> List[dict]:
 class Answer:
     """One read's outcome: the selected rows (`rows()`, exactly the doubles the door sent) and the `history_rev` the
     answer stated, or why there are none (`why`)."""
-    __slots__ = ("ok", "why", "rev", "tf", "blob", "facts", "at", "stale", "raw")
+    __slots__ = ("ok", "why", "rev", "tf", "blob", "facts", "at", "stale", "raw", "epoch", "kept")
 
     def __init__(self, ok: bool, why: str = "", *, rev=None, tf: str = "", blob: bytes = b"", facts: Optional[dict] = None,
-                 at: float = 0.0, stale: bool = False, raw: Optional[list] = None):
+                 at: float = 0.0, stale: bool = False, raw: Optional[list] = None, epoch=None, kept: bool = False):
         self.ok, self.why, self.rev, self.tf = ok, why, rev, tf
         self.blob, self.facts, self.at, self.stale = blob, facts, at, stale
         #: (a check read, `Reader.read_now`) the answer's `bars` exactly as the door sent them: no cut, no encoding
         self.raw = raw
+        #: the answer's `history_epoch` (THE KEEP: kept with `rev` in the sidecar)
+        self.epoch = epoch
+        #: (THE KEEP) a confirmation that held: the record is the kept pack's, unchanged; this answer carries no rows
+        self.kept = kept
 
     @classmethod
     def no(cls, why: str) -> "Answer":
@@ -428,23 +675,29 @@ class Reader:
     `threads` 0 (tests): nothing runs in the background, `wait` makes the reads itself, with `sleep` as the only clock
     mover. `select(rows, tf)` cuts an answer's rows to the pack's window."""
 
-    def __init__(self, jobs: Iterable[Tuple[str, str]], select: Callable[[list, str], List[dict]], *,
+    def __init__(self, jobs: Iterable[tuple], select: Callable[[list, str], List[dict]], *,
                  fetch: Optional[Callable[[str], Tuple[int, Dict[str, str], bytes]]] = None,
                  now: Callable[[], float] = time.time, mono: Callable[[], float] = time.monotonic,
-                 sleep: Callable[[float], None] = time.sleep, threads: int = THREADS, direct: bool = False,
+                 sleep: Callable[[float], None] = time.sleep, threads: int = THREADS,
+                 confirm: Optional[Callable[[str, str, "Answer"], Optional[str]]] = None, direct: bool = False,
                  deadline: Optional[float] = None):
         self._direct = bool(direct)                   # the door is bars-api itself: no edge stamps its answers
         self._deadline = deadline                     # no read is made at or after this (unix s)
         self._recent: List[bool] = []                 # the last answers: was each a vendor fetch (FETCH_LAYERS)?
-        self._jobs = deque((tf, sym, 0) for tf, sym in jobs)             # (pack key, symbol, re-reads made so far)
-        self._later: List[Tuple[float, Tuple[str, str, int]]] = []       # a stale answer's next read: (not before, job)
+        #: (pack key, symbol, re-reads made so far, FULL or CONFIRM)
+        self._jobs: deque = deque()
+        self._later: List[Tuple[float, tuple]] = []                      # a stale answer's next read: (not before, job)
         self._left: Dict[str, int] = {}
-        for tf, _sym, _again in self._jobs:
-            self._left[tf] = self._left.get(tf, 0) + 1
-        self.total = len(self._jobs)
+        self._known: set = set()
+        self.total = 0
+        #: (THE KEEP) `confirm(tf, sym, answer)`: why a confirmation's answer does NOT prove the kept record unchanged,
+        #: or None; and what the confirmations said, per timeframe
+        self._confirm = confirm
+        self.moved: Dict[str, Dict[str, int]] = {}
         self._select, self._fetch = select, fetch or _http_get
         self._now, self._mono, self._sleep, self._threads = now, mono, sleep, max(0, int(threads))
         self._cv = threading.Condition()
+        self._started = False
         self._ans: Dict[Tuple[str, str], Answer] = {}
         self.stopped: Optional[str] = None            # why the reads ended early (a reason of a kept record)
         self._free_at = 0.0                           # the next read may begin at (monotonic)
@@ -462,6 +715,35 @@ class Reader:
         #: is asking, the vendor (the side effect a member's first visit has too). Counted, never a reason.
         self.layers: Dict[str, Dict[str, int]] = {}
         self.began = mono()
+        self.add(jobs)
+
+    def add(self, jobs: Iterable[tuple]) -> int:
+        """Queue the reads `jobs` ((timeframe, symbol) or (timeframe, symbol, FULL | CONFIRM)) behind the ones queued;
+        one already known is not queued again. Returns how many were new."""
+        n = 0
+        with self._cv:
+            for job in jobs:
+                tf, sym = job[0], job[1]
+                if (tf, sym) in self._known:
+                    continue
+                self._known.add((tf, sym))
+                self._jobs.append((tf, sym, 0, job[2] if len(job) > 2 else FULL))
+                self._left[tf] = self._left.get(tf, 0) + 1
+                n += 1
+            self.total += n
+            self._cv.notify_all()
+        if n and self._started:
+            self.start()                              # (reader threads that ran out of reads have ended)
+        return n
+
+    def moved_n(self, tf: str) -> int:
+        """Confirmations of `tf` that found their record moved so far (each is read in full, and may be sampled)."""
+        with self._cv:
+            return sum((self.moved.get(tf) or {}).values())
+
+    def knows(self, tf: str, sym: str) -> bool:
+        with self._cv:
+            return (tf, sym) in self._known
 
     # ---- the pace, the pauses
     def _utc(self) -> datetime:
@@ -548,10 +830,11 @@ class Reader:
             self._stop_locked(why)
 
     # ---- one read
-    def _read(self, tf: str, sym: str, *, raw: bool = False, front: bool = False) -> Answer:
+    def _read(self, tf: str, sym: str, *, raw: bool = False, front: bool = False, bars: Optional[int] = None) -> Answer:
         """One read, tried up to ATTEMPTS times. `raw`: the answer keeps the door's rows as they came (`Answer.raw`)
-        instead of the pack's cut of them; `front`: the caller's own read (`front()`)."""
-        path = url_for(sym, tf_of(tf))                    # (`tf` is the pack's key here: `5`, `ext/5`)
+        instead of the pack's cut of them; `front`: the caller's own read (`front()`); `bars`: the short read of a
+        confirmation (`url_for`)."""
+        path = url_for(sym, tf_of(tf), bars, is_eth(tf))  # (`tf` is the pack's key here: `5`, `ext/5`, `eth/5`)
         bare, why = 0, "http"
         for attempt in range(ATTEMPTS):
             if self.stopped:
@@ -622,10 +905,12 @@ class Reader:
         if j.get("no_data") or j.get("error") or j.get("warming") or not isinstance(rows, list) or not rows:
             return Answer.no("no_rows")
         frame = tf_of(tf)
+        epoch = j.get("history_epoch")
+        epoch = epoch if isinstance(epoch, (int, float)) and not isinstance(epoch, bool) else None
         if raw:
             rev = j.get("history_rev")
             rev = rev if isinstance(rev, (int, float)) and not isinstance(rev, bool) else None
-            return Answer(True, rev=rev, tf=frame, at=self._now(), stale=_served_stale(headers), raw=rows)
+            return Answer(True, rev=rev, tf=frame, at=self._now(), stale=_served_stale(headers), raw=rows, epoch=epoch)
         try:
             sel = self._select(_clean(rows, frame), tf)
             if not sel:
@@ -650,10 +935,11 @@ class Reader:
                     self.n["fetch_slowed"] += 1
                     log.warning("[ffseed-served] %.0f%% of the last %d answers were vendor fetches on bars-api: the "
                                 "pace is halved (now %.1f a second)", 100 * share, FETCH_WINDOW, self.pace())
-        return Answer(True, rev=rev, tf=frame, blob=blob, facts=facts, at=self._now(), stale=_served_stale(headers))
+        return Answer(True, rev=rev, tf=frame, blob=blob, facts=facts, at=self._now(), stale=_served_stale(headers),
+                      epoch=epoch)
 
     # ---- the queue
-    def _take(self) -> Optional[Tuple[str, str, int]]:
+    def _take(self) -> Optional[tuple]:
         """The next read: a re-read that is due, else the next first read; None when none is left (or stopped)."""
         while True:
             with self._cv:
@@ -670,18 +956,45 @@ class Reader:
                 wait = min(at for at, _job in self._later) - now
             self._sleep(max(0.01, wait))
 
-    def _finish(self, job: Tuple[str, str, int], a: Answer) -> None:
-        tf, sym, again = job
+    def _do(self, job: tuple) -> Answer:
+        """The read of one job: a full read, or a confirmation's short one (its rows kept as they came)."""
+        tf, sym, _again, kind = job
+        if kind == CONFIRM:
+            return self._read(tf, sym, raw=True, bars=CONFIRM_BARS.get(tf_of(tf)))
+        return self._read(tf, sym)
+
+    def _finish(self, job: tuple, a: Answer) -> None:
+        tf, sym, again, kind = job
         with self._cv:
             if a.ok and a.stale:
                 # the stored rows, a refresh running behind them that may rewrite the newest bars: NEVER the answer
                 # used. Read again (STALE_REREADS_S); still marked after the last one, the record keeps the worker's.
                 if again < len(STALE_REREADS_S) and not self.stopped:
                     self.n["reread"] += 1
-                    self._later.append((self._mono() + STALE_REREADS_S[again], (tf, sym, again + 1)))
+                    self._later.append((self._mono() + STALE_REREADS_S[again], (tf, sym, again + 1, kind)))
                     return
                 self.n["stale"] += 1
                 a = Answer.no("stale")
+        if a.ok and kind == CONFIRM:
+            # (THE KEEP) does this answer prove the kept record unchanged? Judged here, outside the lock (it decodes
+            # the kept record), and the answer's rows are dropped: only the verdict is kept.
+            try:
+                why = self._confirm(tf, sym, a) if self._confirm is not None else "no_keep"
+            except Exception:  # noqa: BLE001 - a confirmation that cannot be judged proves nothing
+                log.exception("[ffseed-served] the confirmation of %s tf=%s could not be judged", sym, tf)
+                why = "error"
+            if why is None:
+                a = Answer(True, rev=a.rev, epoch=a.epoch, tf=a.tf, at=a.at, kept=True)
+            else:
+                with self._cv:
+                    box = self.moved.setdefault(tf, {})
+                    box[why] = box.get(why, 0) + 1
+                    if not self.stopped:
+                        self._jobs.appendleft((tf, sym, 0, FULL))        # moved: read in full, next
+                        self._cv.notify_all()
+                        return
+                a = Answer.no("moved")
+        with self._cv:
             if a.ok:
                 self.n["ok"] += 1
             self._ans[(tf, sym)] = a
@@ -694,14 +1007,19 @@ class Reader:
             if job is None:
                 return
             try:
-                a = self._read(job[0], job[1])
+                a = self._do(job)
             except Exception:  # noqa: BLE001 - one read never ends the reads
                 log.exception("[ffseed-served] the read of %s tf=%s failed", job[1], job[0])
                 a = Answer.no("error")
             self._finish(job, a)
 
     def start(self) -> None:
-        for i in range(self._threads):
+        """Start the reader threads (again: the ones that ran out of reads have ended)."""
+        with self._cv:
+            self._started = True
+            self._workers = [t for t in self._workers if t.is_alive()]
+            missing = self._threads - len(self._workers)
+        for i in range(max(0, missing)):
             t = threading.Thread(target=self._work, name=f"ffseed-served-{i}", daemon=True)
             t.start()
             self._workers.append(t)
@@ -723,7 +1041,7 @@ class Reader:
             job = self._take()
             if job is None:
                 break
-            self._finish(job, self._read(job[0], job[1]))
+            self._finish(job, self._do(job))
         return self._mono() - t0
 
     def eta(self, tf: str) -> float:
@@ -746,6 +1064,14 @@ class Reader:
     def left(self, tf: str) -> int:
         with self._cv:
             return max(0, self._left.get(tf, 0))
+
+    def forget(self, keep: Callable[[str], bool]) -> int:
+        """Drop the answers of every pack `keep(key)` does not name (their build is over); how many were dropped."""
+        with self._cv:
+            gone = [k for k in self._ans if not keep(k[0])]
+            for k in gone:
+                del self._ans[k]
+        return len(gone)
 
     def read_now(self, tf: str, sym: str, after: float = 0.0) -> Answer:
         """One read made now (or `after` seconds from now), by the caller, through the same pace and pauses, ahead of
@@ -787,6 +1113,30 @@ def judge_intraday(sym: str, tf: str, n: int, worker: List[dict], served: List[d
     if served[-1]["t"] != worker[-1]["t"]:
         return "newest"
     if served[0]["t"] > worker[0]["t"] and not (len(served) >= n and len(worker) >= n):
+        return "short"
+    if _lacks(worker, served):
+        return "lacks_bar"
+    if claimed and served[0]["t"] != worker[0]["t"]:
+        return "whole_claim"
+    if _close_apart(served[-1]["c"], worker[-1]["c"]):
+        return "basis"
+    if splits is not None and splits(sym, served):
+        return "split"
+    return None
+
+
+def judge_eth(sym: str, tf: str, page: int, worker: List[dict], served: List[dict], claimed: bool,
+              splits: Optional[Callable[[str, List[dict]], list]] = None) -> Optional[str]:
+    """Why the server's rows `served` (the first page of an extended-hours chart of `page` rows, cut only after the
+    as-of session) are NOT taken for the worker's record `worker` of an `e` pack, or None: they are. The worker's
+    record is cut at the junk floor and the page is not, so the page may begin before the record or after it; it is
+    `short` only when it is NOT full and still begins after the worker's record (the server holds less of the series
+    than the worker). `claimed`, `splits`: as `judge_intraday`."""
+    if not served:
+        return "no_rows"
+    if served[-1]["t"] != worker[-1]["t"]:
+        return "newest"
+    if len(served) < page and served[0]["t"] > worker[0]["t"]:
         return "short"
     if _lacks(worker, served):
         return "lacks_bar"
@@ -847,6 +1197,35 @@ def _bad_prints_in(data: bytes, tr: dict) -> List[str]:
     return out
 
 
+def daily_final(asof: date) -> Tuple[Optional[str], float]:
+    """(review M3) (why bars-api's daily of `asof` is NOT known to be final, or None: it is; the instant its final pass
+    ran). The mark bars-api writes once its served daily rows of the session are the vendor's grouped daily
+    (`bars_live_store.FINAL_MARK_KEY`), judged as the evening D judges it (`ffseed_dfirst.final_mark_refusal`).
+    A mark that cannot be read is no mark. Never raises."""
+    try:
+        from api.services import bars_live_store, data_sync, ffseed_dfirst
+        raw = data_sync.get_bytes(bars_live_store.FINAL_MARK_KEY)
+        why = ffseed_dfirst.final_mark_refusal(asof, raw)
+        if why is not None:
+            return why, 0.0
+        return None, float(json.loads(raw)["at"])
+    except Exception as e:  # noqa: BLE001
+        return f"bars-api's final mark could not be read ({type(e).__name__})", 0.0
+
+
+def _below(rows: List[dict], tf: str, floor_ymd: int) -> int:
+    """How many of `rows` (oldest first) are of a session older than `floor_ymd`."""
+    from api.services import ffseed
+    lo, hi = 0, len(rows)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if ffseed.session_ymd_of(rows[mid], tf) < floor_ymd:
+            lo = mid + 1
+        else:
+            hi = mid
+    return lo
+
+
 def _record_rows(data: bytes, tr: dict, sym: str) -> List[dict]:
     """A pack record's rows, decoded from the pack's bytes."""
     return fmt.ints_to_served(fmt.decode_symbol_fast(data, tr, sym), tr["tf"])
@@ -889,14 +1268,15 @@ def _regular(ts: int) -> bool:
     return cal.is_trading_day(et.date()) and cal.RTH_OPEN_MIN <= m < cal.rth_close_min(int(et.strftime("%Y%m%d")))
 
 
-def raw_fault(tf: str, final: List[dict], raw: list) -> Optional[str]:
+def raw_fault(tf: str, final: List[dict], raw: list, eth: bool = False) -> Optional[str]:
     """THE CHECK, part b: why the record `final` (decoded from the pack's final bytes) is NOT what the answer's rows
     `raw` say, or None. `raw` is the door's `bars` as they came: nothing of this module's cut (`_clean`,
     `ffseed.select_window`) or encoding (`_pack_rows`) lies between, so a fault there is seen.
       * every bar of the record is in the answer, on its `t`, with the same five values (the daily: the bars from the
         answer's first day on; the older ones are the worker's);
       * no bar of the answer inside the record's span is missing from the record (intraday: no regular-session bar,
-        by the calendar)."""
+        by the calendar). `eth` (an `e` pack's record, the chart's own first page): no bar of the answer at or before
+        the record's newest is missing from it, of either session, so the record begins where the answer begins."""
     daily = tf in fmt.DATE_TFS
     by_t: dict = {}
     for b in raw:
@@ -923,7 +1303,7 @@ def raw_fault(tf: str, final: List[dict], raw: list) -> Optional[str]:
         have.add(t)
     lo, hi = min(have), max(have)
     for t in by_t:
-        if lo <= t <= hi and t not in have and (daily or _regular(t)):
+        if (t <= hi if eth else lo <= t <= hi) and t not in have and (daily or eth or _regular(t)):
             return f"the answer's bar {t} is not in the record"
     return None
 
@@ -957,6 +1337,159 @@ def shape_fault(old: bytes, new: bytes, taken: Iterable[str]) -> Optional[str]:
 
 
 # --------------------------------------------------------------------------------------------
+# the keep: a rebuild of a published session keeps the records it can prove unchanged
+# --------------------------------------------------------------------------------------------
+
+def keep_window_s(key: str) -> int:
+    """The seconds before a kept record's newest bar that its confirmation compares row by row: the store's mutable
+    window, and for an `e` pack's 60m an hour more (the hour before the mark may hold a quarter no revision covers)."""
+    return KEEP_WINDOW_S + (ETH_HOUR_S if is_eth(key) and tf_of(key) == "60" else 0)
+
+
+def unchanged(tf: str, kept: List[dict], a: Answer, want, eth: bool = False, window: int = KEEP_WINDOW_S) -> Optional[str]:
+    """THE KEEP: why the confirmation's answer `a` (its rows as they came, `a.raw`) does NOT prove the kept record
+    `kept` unchanged since its sidecar wrote `want` = [history_rev, history_epoch], or None: it does.
+      rev    another revision or epoch (or none stated): the server rewrote held history, or its serve code changed
+      reach  the answer does not reach back to `newest bar - KEEP_WINDOW_S`: the rows no revision covers are not all
+             in it
+      tail   a row after that differs, a kept bar is gone, or the answer holds a regular-session bar the record lacks
+    The store's rule (docs/architecture/bar-contract.md): `history_rev` moves with every write to a row at or below
+    `stored tail - 8 h`; the rows above it are read again here. The stored tail is never older than the record's
+    newest bar, so `newest bar - 8 h` is at or below that floor. `eth` (an `e` pack's record: every stored row of its
+    span): ANY bar of the answer inside the window that the record lacks is `tail`; `window`: `keep_window_s`."""
+    if a.rev is None or [a.rev, a.epoch] != list(want):
+        return "rev"
+    if not kept:
+        return "tail"
+    last = int(kept[-1]["t"])
+    lo = last - int(window)
+    have = {int(b["t"]): b for b in kept if int(b["t"]) > lo}
+    reach, seen = None, 0
+    for b in a.raw or ():
+        t = b.get("t") if isinstance(b, dict) else None
+        if isinstance(t, bool) or not isinstance(t, (int, float)) or t != int(t):
+            continue
+        t = int(t)
+        reach = t if reach is None or t < reach else reach
+        if t <= lo or t > last:
+            continue
+        mine = have.get(t)
+        if mine is None:
+            if eth or _regular(t):
+                return "tail"
+            continue
+        if any(b.get(k) != mine[k] for k in "ohlcv"):
+            return "tail"
+        seen += 1
+    if reach is None or reach > lo:
+        return "reach"
+    return None if seen == len(have) else "tail"
+
+
+class Kept:
+    """A pack of the build devices hold whose records are the server's rows: its bytes (the worker's own copy, equal
+    to the published manifest's sha256), its trailer, and each such record's [history_rev, history_epoch]."""
+    __slots__ = ("build", "data", "tr", "records")
+
+    def __init__(self, build: str, data: bytes, tr: dict, records: Dict[str, list]):
+        self.build, self.data, self.tr, self.records = build, data, tr, records
+
+
+def pack_path(build: str, key: str) -> str:
+    """The worker's own copy of the pack `key` of `build`: a main pack's is the build's (`ffseed._cache_path`), an `e`
+    pack's is this module's (`<DATA_DIR>/ffseed_eth_cache/<extended build>/<tf>.ffs`, written by `eth_step`)."""
+    from api.services import ffseed
+    if is_eth(key):
+        return os.path.join(os.environ.get("DATA_DIR", "/data"), _ETH_CACHE_DIR, build, f"{tf_of(key)}.ffs")
+    return ffseed._cache_path(build, key)
+
+
+def side_path(build: str, tf: str) -> str:
+    """The sidecar of the pack `tf` of `build`: beside the worker's own copy of that pack."""
+    return os.path.join(os.path.dirname(pack_path(build, tf)), f"{tf_of(tf)}.served.json")
+
+
+def write_side(build: str, asof_iso: str, tf: str, records: Dict[str, list], step_s: float, check_s: float) -> bool:
+    """THE SIDECAR of a pack published with the server's rows (see THE KEEP). Never raises: with none, a rebuild reads
+    every record in full, as before."""
+    try:
+        path = side_path(build, tf)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="ascii") as f:
+            json.dump({"v": _SIDE_V, "build": build, "asof": asof_iso, "tf": tf, "at": round(time.time(), 1),
+                       "step_s": round(float(step_s), 1), "check_s": round(float(check_s), 1), "records": records},
+                      f, sort_keys=True, separators=(",", ":"))
+        os.replace(tmp, path)
+        return True
+    except Exception as e:  # noqa: BLE001
+        log.warning("[ffseed-served] the sidecar of %s/%s could not be written (%s): a rebuild of this session reads "
+                    "every record of it in full", build, tf, type(e).__name__)
+        return False
+
+
+def load_keep(asof: date, keys: Iterable[str]) -> Tuple[Dict[str, Kept], Dict[str, float]]:
+    """THE KEEP of a build of `asof`: ({timeframe: the kept pack}, {timeframe: what its step cost the build that made
+    it, seconds}). Empty unless the PUBLISHED manifest is this session's (a rebuild), names the pack as served, and
+    the worker holds that very pack (sha256) with its sidecar. Main packs and `e` packs (`eth/<tf>`: the EXTENDED
+    manifest devices hold, `ffseed_eth._held`); an ext pack has no local copy; never the daily. Never raises."""
+    from api.services import ffseed
+    out: Dict[str, Kept] = {}
+    cost: Dict[str, float] = {}
+    held: Dict[bool, Optional[dict]] = {}
+
+    def manifest(eth: bool) -> Optional[dict]:
+        if eth not in held:
+            try:
+                if eth:
+                    from api.services import ffseed_eth
+                    m = ffseed_eth._held()
+                else:
+                    m = ffseed._read_published_manifest()
+            except Exception:  # noqa: BLE001
+                m = None
+            held[eth] = m if m and str(m.get("asof") or "") == asof.isoformat() else None
+        return held[eth]
+
+    for tf in keys:
+        eth = is_eth(tf)
+        m = manifest(eth)
+        if m is None:
+            continue
+        entry = (m.get("tfs") or {}).get(tf_of(tf)) if eth or "/" not in str(tf) else None
+        if not isinstance(entry, dict) or not isinstance(entry.get("served"), dict):
+            continue
+        build = str(m.get("build") or "") if eth else ffseed.entry_build(m, tf)
+        try:
+            with open(side_path(build, tf), encoding="ascii") as f:
+                side = json.load(f)
+            if (side.get("v"), side.get("build"), side.get("tf"), side.get("asof")) != (_SIDE_V, build, tf, asof.isoformat()):
+                raise ValueError("not this pack's sidecar")
+            if isinstance(side.get("step_s"), (int, float)):
+                cost[tf] = float(side["step_s"])
+            if tf in fmt.DATE_TFS:
+                continue
+            with open(pack_path(build, tf), "rb") as f:
+                data = f.read()
+            if hashlib.sha256(data).hexdigest() != entry.get("sha256"):
+                raise ValueError("the worker's copy is not the published pack")
+            tr = fmt.read_trailer(data)
+            recs = {str(sym): list(v) for sym, v in (side.get("records") or {}).items()
+                    if sym in tr["symbols"] and isinstance(v, list) and len(v) == 2}
+        except Exception as e:  # noqa: BLE001 - no keep for this pack: its records are read in full
+            log.warning("[ffseed-served] no keep for tf=%s of build %s (%s: %s): its records are read in full, as "
+                        "before", tf, build, type(e).__name__, e)
+            continue
+        if recs:
+            out[tf] = Kept(build, data, tr, recs)
+    return out, cost
+
+
+class _OutOfRoom(Exception):
+    """A pack's step ran past the room its caller gave the build: the pack stays the worker's."""
+
+
+# --------------------------------------------------------------------------------------------
 # one build
 # --------------------------------------------------------------------------------------------
 
@@ -975,8 +1508,13 @@ class Run:
     def __init__(self, asof: date, build: str, by_tf: Dict[str, List[str]], *, how: str,
                  order: Optional[Callable[[date, List[str]], List[str]]] = None,
                  splits: Optional[Callable[[str, List[dict]], list]] = None,
-                 budget: Optional[float] = None, skipped: Iterable[str] = (), **reader_kw):
+                 budget: Optional[float] = None, keep: Optional[Dict[str, Kept]] = None,
+                 cost: Optional[Dict[str, float]] = None, room: Optional[float] = None, skipped: Iterable[str] = (),
+                 later: Optional[Dict[str, List[str]]] = None, **reader_kw):
         from api.services import ffseed
+        #: (the `e` packs) `later`: packs whose reads are queued behind this build's own for the publish AFTER it (the
+        #: extended one): read by this run, applied by the owner that takes it over (`eth_step`)
+        later = dict(later or {})
         #: (slice A) ext packs of this build that the list does not name: the worker's own rows, said in a line each
         self.skipped = frozenset(skipped)
         self.asof, self.build, self.how = asof, build, how
@@ -985,18 +1523,108 @@ class Run:
         self._splits = splits if splits is not None else ffseed.unapplied_splits
         self._budget_left = budget_s() if budget is None else float(budget)
         self.budget = self._budget_left
-        self.tfs = tuple(by_tf)
-        self._depth = {key: ffseed.depth_for(tf_of(key)) for key in self.tfs}       # (`tfs`: the pack KEYS taken)
-        order = order or _popular
-        # the main packs first, then the ext packs, each family where the most bars differ first
-        mine = [tf for tf in READ_ORDER if tf in by_tf] + [f"{EXT}/{tf}" for tf in READ_ORDER if f"{EXT}/{tf}" in by_tf]
-        self.read_tfs = tuple(mine + [k for k in by_tf if k not in mine])
-        jobs = [(tf, s) for tf in self.read_tfs for s in order(asof, [str(x) for x in by_tf[tf]])]
-        self.reader = Reader(jobs, self._select, **reader_kw)
+        self._waited = 0.0                                 # seconds waited for reads, in all (the budget counts more)
+        self.tfs = tuple(by_tf)                            # (`tfs`: the pack KEYS this build takes)
+        self._depth = {key: self._depth_of(key) for key in (*by_tf, *later)}
+        #: (the `e` packs) reads of theirs are queued that no extended publish has taken over yet: `close` parks them
+        self._eth_owed = any(is_eth(key) for key in (*by_tf, *later))
+        self._park_timer: Optional[threading.Timer] = None
+        #: (THE PAIRING, dry) the main packs the main build of this run published, or would have, with the server's
+        #: rows: set when that build closes and its `e` reads are parked (`_park`)
+        self.main_would: Optional[frozenset] = None
+        self._order = order or _popular
+        #: THE KEEP: the packs of the build devices hold whose records a confirmation may keep, and what each pack's
+        #: step cost the build that made it
+        self.keep: Dict[str, Kept] = dict(keep or {})
+        self._cost_s: Dict[str, float] = dict(cost or {})
+        self._asked: Dict[str, int] = {key: len(syms) for key, syms in by_tf.items()}   # symbols asked, a pack
+        #: A DEADLINE PASSED IN: the seconds this step may add to the build (None: the budget alone), and what it has
+        #: spent of them on the build's thread
+        self._room = None if room is None else max(0.0, float(room))
+        self._spent = 0.0
+        self._todo: List[str] = list(self.tfs)             # the packs of this build not handed to `apply` yet
+        self.read_tfs = self._read_order({**by_tf, **later})
+        self.reader = Reader(self._jobs({**by_tf, **later}), self._select, confirm=self._confirmed, **reader_kw)
         self.report: Dict[str, dict] = {}
         self._moved: Dict[str, Dict[str, dict]] = {}       # tf -> {symbol: what taking it changed in the pack's stats}
 
+    @staticmethod
+    def _depth_of(key: str) -> int:
+        """The rows the reads of the pack `key` are cut to: the pack's depth, or an `e` pack's first page."""
+        if is_eth(key):
+            return ETH_PAGE[tf_of(key)]
+        from api.services import ffseed
+        return ffseed.depth_for(tf_of(key))
+
+    def _read_order(self, by_tf) -> Tuple[str, ...]:
+        return read_order(by_tf, self.asof)
+
+    def _jobs(self, by_tf: Dict[str, List[str]]) -> List[tuple]:
+        """The reads of `by_tf`, in order: a record the keep lists is CONFIRMED, any other is read in full."""
+        out = []
+        for tf in self._read_order(by_tf):
+            listed = self.keep[tf].records if tf in self.keep else ()
+            out += [(tf, s, CONFIRM if s in listed else FULL) for s in self._order(self.asof, [str(x) for x in by_tf[tf]])]
+        return out
+
+    def _confirmed(self, tf: str, sym: str, a: Answer) -> Optional[str]:
+        """(the reader's `confirm`) Why `a` does not prove the kept record of (tf, sym) unchanged, or None."""
+        k = self.keep.get(tf)
+        if k is None or sym not in k.records:
+            return "no_keep"
+        return unchanged(tf, _record_rows(k.data, k.tr, sym), a, k.records[sym], is_eth(tf), keep_window_s(tf))
+
+    def adopt(self, build: str, by_tf: Dict[str, List[str]], room: Optional[float], skipped: Iterable[str] = (),
+              budget: Optional[float] = None) -> "Run":
+        """THE BUILD TAKES OVER reads begun before it (`confirm_begin`: the pre-open pass's start; a main build's
+        `later` reads, for the extended publish): its id, its packs and their symbols (a read not asked yet is queued
+        behind the others), and the room its caller gives it. `budget` (the extended publish): a budget of its own."""
+        self.build = build
+        self.tfs = tuple(by_tf)
+        self.skipped = frozenset(skipped)
+        for tf in self.tfs:
+            self._depth.setdefault(tf, self._depth_of(tf))
+        self._asked.update({key: len(syms) for key, syms in by_tf.items()})
+        if budget is not None:
+            self._budget_left = self.budget = float(budget)
+            self._waited = 0.0
+            self.report = {}                               # (the build before logged its own lines: `close`)
+        self._todo = list(self.tfs)
+        self._room = None if room is None else max(0.0, float(room))
+        self._spent = 0.0
+        self.read_tfs = self._read_order({**dict.fromkeys(self.read_tfs), **by_tf})
+        added = self.reader.add(self._jobs(by_tf))
+        log.warning("[ffseed-served] %s build=%s as-of %s takes over the reads begun %.0f s ago: %d asked, %d more "
+                    "queued (room %s)", self.how, build, self.asof, self.reader._mono() - self.reader.began,
+                    self.reader.total - added, added, "none passed" if self._room is None else f"{self._room:.0f} s")
+        return self
+
+    def _cost(self, tf: str) -> float:
+        """What this pack's own step costs the build's thread, seconds: the night's measure with a margin, else a
+        default; AND ITS CHECK BEFORE PUBLISH (`_check_s`; review K1 of #6716). The room held back for a later pack was
+        its step alone: an earlier pack could wait until only that was left, and the daily (last, never kept, a full
+        sample to read again) was then REFUSED for a check it had no time for, with every one of its reads landed."""
+        c = self._cost_s.get(tf)
+        return (c * STEP_MARGIN + 5.0 if c is not None else STEP_S.get(tf, STEP_S_OTHER)) + self._check_s(tf)
+
+    def _check_s(self, tf: str) -> float:
+        """What the check before publish of the pack `tf` may take, seconds: the second read of its sample, at the pace
+        of this moment, with the step's margin. The sample is drawn from the records read in full in THIS build: every
+        record of a pack with no keep (the daily, always), else the ones the keep does not list and the ones whose
+        confirmation has found them moved so far; never more than CHECK_SAMPLE."""
+        n = self._asked.get(tf, 0)
+        k = self.keep.get(tf)
+        if k is not None:
+            n = max(0, n - len(k.records)) + self.reader.moved_n(tf)
+        return min(CHECK_SAMPLE, n) / self.reader.pace() * STEP_MARGIN
+
     def _select(self, rows: list, tf: str) -> List[dict]:
+        if is_eth(tf):
+            # AN `e` PACK'S RECORD IS THE CHART'S OWN FIRST PAGE: the answer's rows of both sessions, cut only after
+            # the as-of session, by the pack's own function (whether they reach the worker's newest bar is the judge's
+            # question: `newest`). No junk floor: the server cuts none (the module doc).
+            from api.services import ffseed_eth
+            return ffseed_eth._last_rows(rows, self._depth[tf], self._asof_ymd, tf_of(tf), lambda _last: True)
         from api.services import ffseed
         return ffseed.select_window(rows, tf_of(tf), self._depth[tf], self._asof_ymd)
 
@@ -1004,25 +1632,69 @@ class Run:
         log.warning("[ffseed-served] %s build=%s as-of %s: %d reads begin, in the order %s (pace %.1f a second, budget "
                     "%.0f s)", self.how, self.build, self.asof, self.reader.total, ",".join(self.read_tfs),
                     self.reader.pace(), self.budget)
+        if self.keep:
+            log.warning("[ffseed-served] %s build=%s: THE KEEP of build %s: %s records are confirmed, not read in "
+                        "full", self.how, self.build, next(iter(self.keep.values())).build,
+                        json.dumps({tf: len(k.records) for tf, k in self.keep.items()}, sort_keys=True))
         self.reader.start()
 
     def close(self) -> None:
-        """The build is over: no read is made after this. Never raises."""
+        """The build is over. Reads of `e` packs that no extended publish has taken over yet go on, PARKED for it
+        (`_park`; at most PARK_S); otherwise no read is made after this (`end`). Never raises."""
         try:
+            if self._eth_owed and not self.reader.stopped and _park(self):
+                return
+        except Exception:  # noqa: BLE001 - reads that cannot be parked end here
+            log.exception("[ffseed-served] the extended packs' reads could not be parked (their publish begins its own)")
+        self.end()
+
+    def end(self) -> None:
+        """No read is made after this, and the run's last line is written. Never raises."""
+        try:
+            if self._park_timer is not None:
+                self._park_timer.cancel()
+            self._eth_owed = False
             self.reader.stop("closed")
+        except Exception:  # noqa: BLE001
+            log.exception("[ffseed-served] the reads could not be stopped")
+        self._last_line()
+
+    def _last_line(self, parked: Optional[int] = None) -> None:
+        try:
             secs = self.reader._mono() - self.reader.began
             log.warning("[ffseed-served] %s build=%s done: %s", self.how, self.build, json.dumps({
+                **({} if parked is None else {"parked_reads_left": parked}),
                 "reads": dict(self.reader.n), "asked": self.reader.total, "secs": round(secs, 1),
-                "budget_s": round(self.budget, 1), "waited_s": round(self.budget - self._budget_left, 1),
+                "budget_s": round(self.budget, 1), "waited_s": round(self._waited, 1),
+                "spent_s": round(self.budget - self._budget_left, 1),
                 "stopped": None if self.reader.stopped == "closed" else self.reader.stopped,
+                # EVERY RECORD WAS READ INSIDE THE BUDGET: each pack this build handed over was judged, and none of its
+                # records stayed the worker's for want of its read (a pack not named for this build is not counted;
+                # reads that were stopped are `stopped`, beside it)
+                "all_read": bool(self.report) and all(
+                    "kept" in r and not r["kept"].get("unread") for tf, r in self.report.items()
+                    if tf not in self.skipped and r.get("paired") is not False),
                 # (review M5) the replaced bars that differ from the worker's row and are older than the as-of session:
                 # the pack reconcile no longer sees them; only bars-api's own vendor check still can
                 "differs_from_worker_older": sum((r.get("differs_from_worker") or {}).get("older", 0)
                                                  for r in self.report.values()),
-                "packs": {tf: {k: r.get(k) for k in ("symbols", "served", "kept", "result")}
+                "packs": {tf: {**{k: r.get(k) for k in ("symbols", "served", "kept", "result")}, "got": self._got(tf, r)}
                           for tf, r in self.report.items()}}, sort_keys=True))
         except Exception:  # noqa: BLE001
             log.exception("[ffseed-served] the build's last line failed")
+
+    def _got(self, tf: str, r: dict) -> dict:
+        """WHAT MEMBERS GOT of the pack `tf` (each build's last line, so each morning's): the records that carry the
+        server's rows (`server`), the ones of them the keep confirmed unchanged (`confirmed`), and the ones that
+        carried the server's rows in the build devices held and are the worker's rows in this one
+        (`back_to_worker`). A pack that was not published with them (no room, a refusal, a failure) carries none:
+        every kept record of it went back."""
+        keep = r.get("keep") or {}
+        if str(r.get("result") or "").startswith(("published", "dry: would publish")):
+            return {"server": r.get("served") or 0, "confirmed": keep.get("carried", 0),
+                    "back_to_worker": keep.get("back_to_worker", 0)}
+        held = self.keep.get(tf)
+        return {"server": 0, "confirmed": 0, "back_to_worker": keep.get("listed", len(held.records) if held is not None else 0)}
 
     # ---- one pack
     def apply(self, tf: str, data: bytes, stats: dict) -> Tuple[bytes, dict]:
@@ -1037,13 +1709,36 @@ class Run:
             return data, stats
         if tf not in self.tfs:
             return data, stats
+        t0, budget = self.reader._mono(), self._budget_left
+        if tf in self._todo:
+            self._todo.remove(tf)
         try:
+            if self._room is not None:
+                # A DEADLINE PASSED IN: a pack whose own step does not fit what is left stays the worker's, whole
+                left, need = self._room - self._spent, self._cost(tf)
+                if need > left:
+                    self.report[tf] = {"result": f"not taken: {max(0.0, left):.0f} s of the caller's room are left and "
+                                                 f"this pack's step needs about {need:.0f} s"}
+                    log.warning("[ffseed-served] %s tf=%s build=%s: %s", self.how, tf, self.build,
+                                self.report[tf]["result"])
+                    return data, stats
             return self._apply(tf, data, stats)
+        except _OutOfRoom as e:
+            self.report[tf] = {"result": f"not taken: {e}"}
+            self._moved.pop(tf, None)
+            log.warning("[ffseed-served] %s tf=%s build=%s: %s", self.how, tf, self.build, self.report[tf]["result"])
+            return data, stats
         except Exception as e:  # noqa: BLE001 - this step never costs a build its pack
             log.exception("[ffseed-served] tf=%s: the step FAILED: the worker's own pack is published, as before", tf)
             self.report[tf] = {"result": f"error: {type(e).__name__}"}
             self._moved.pop(tf, None)
             return data, stats
+        finally:
+            # (review M7) every second of this pack's step counts against the budget (and the caller's room): its
+            # wait, its check, its own work
+            spent = self.reader._mono() - t0
+            self._spent += spent
+            self._budget_left = max(0.0, budget - spent)
 
     def _apply(self, tf: str, data: bytes, stats: dict) -> Tuple[bytes, dict]:
         from api.services import ffseed
@@ -1054,11 +1749,14 @@ class Run:
         rep: dict = {"symbols": len(tr["symbols"])}
         self.report[tf] = rep
         frame = tr["tf"]                                   # the pack's timeframe (`tf` is its KEY: `5`, `ext/5`)
+        eth = is_eth(tf)                                   # an `e` pack: a taken record is the chart's own first page
         if frame != tf_of(tf):
             rep["result"] = f"not taken: a pack of timeframe {frame} under the key {tf}"
         elif frame == "D" and not whole_pack:
             rep["result"] = "not taken: a shallow daily pack (FFSEED_DEPTH_D)"
-        elif n != self._depth[tf]:
+        elif eth and n < self._depth[tf]:
+            rep["result"] = f"not taken: the pack's depth {n} is under the chart's first page ({self._depth[tf]} rows)"
+        elif not eth and n != self._depth[tf]:
             rep["result"] = f"not taken: the pack's depth {n} is not the depth the reads were cut to ({self._depth[tf]})"
         if "result" in rep:
             log.warning("[ffseed-served] %s tf=%s build=%s: %s", self.how, tf, self.build, rep["result"])
@@ -1066,9 +1764,15 @@ class Run:
         # THE BUDGET: the build waits for this pack's reads only when they can land inside what is left of it; reads that
         # cannot are not waited for at all (the budget is kept for a pack it can still serve), and what is not read
         # keeps the worker's record (`unread`)
+        t_in = self.reader._mono()
         need, had = self.reader.eta(tf), self._budget_left
+        limit = None                                       # (A DEADLINE PASSED IN) the seconds this pack's step may take
+        if self._room is not None:
+            limit = max(0.0, self._room - self._spent)
+            # ...and it never waits into what the step itself still needs, for this pack and the ones after it
+            had = min(had, max(0.0, limit - self._cost(tf) - sum(self._cost(k) for k in self._todo)))
         waited = self.reader.wait(tf, had) if need <= had else 0.0
-        self._budget_left = max(0.0, had - waited)
+        self._waited += waited
         if need > had:
             rep["not_waited"] = f"its reads need about {need:.0f} s more, the budget has {had:.0f} s left"
         partial = frozenset(tr.get("partial") or ())
@@ -1080,31 +1784,58 @@ class Run:
         equal: List[str] = []
         taken: List[str] = []
         revs: Dict[str, object] = {}
+        epochs: Dict[str, object] = {}
         judged: Dict[str, bytes] = {}                      # each replaced record's rows as judged (`_digest`)
         moved: Dict[str, dict] = {}
+        per: Dict[str, Tuple[int, int, int, int]] = {}     # symbol -> bars (changed, added; of the changed: as-of, older)
         ages: List[float] = []
-        bars = {"changed": 0, "added": 0}
-        differs = {"asof_session": 0, "older": 0}          # (review M5) replaced bars that are not the worker's row
         now = self.reader._now()
+        # (review M3) the daily is taken only from an answer read AFTER bars-api made its daily of the session final
+        not_final, final_at = daily_final(self.asof) if frame == "D" else (None, 0.0)
+        if not_final is not None:
+            rep["not_final"] = not_final
+        k = self.keep.get(tf)                              # THE KEEP of this pack, when there is one
+        listed = k.records if k is not None else {}
+        carried: set = set()                               # records that are the kept pack's, confirmed unchanged
+        reread = unconfirmed = 0
+        # (an `e` pack) THE JUNK FLOOR its build cut the worker's records at (the manifest's `junk_floor`), and what
+        # the replaced records hold below it: the server's own rows of older sessions, which the first page shows
+        floor_iso = str(stats.get("junk_floor") or "") if eth else ""
+        floor_ymd = int(floor_iso.replace("-", "")) if len(floor_iso) == 10 else None
+        under: Dict[str, int] = {}                         # symbol -> rows of its replaced record below that floor
 
         def keep(sym: str, why: str) -> None:
             kept[why] = kept.get(why, 0) + 1
             if len(names.setdefault(why, [])) < EXAMPLES:
                 names[why].append(sym)
 
-        for sym in tr["symbols"]:
+        for i, sym in enumerate(tr["symbols"]):
+            if limit is not None and not i % 128 and self.reader._mono() - t_in > limit:
+                raise _OutOfRoom(f"its step ran past the {limit:.0f} s of the caller's room that were left")
             a = self.reader.answer(tf, sym)
+            if sym in listed:
+                if a is None or not a.ok:
+                    unconfirmed += 1
+                elif not a.kept:
+                    reread += 1
             if a is None:
                 keep(sym, self.reader.stopped if self.reader.stopped not in (None, "closed") else "unread")
                 continue
             if not a.ok:
                 keep(sym, a.why)
                 continue
+            if frame == "D" and (not_final is not None or a.at < final_at):
+                keep(sym, "not_final")
+                continue
             try:
                 worker = _record_rows(data, tr, sym)
-                served = a.rows()
+                # a kept record: the rows of the pack devices hold, proven unchanged by this build's confirmation
+                served = _record_rows(k.data, k.tr, sym) if a.kept else a.rows()
                 if frame == "D":
                     why, rows = judge_daily(worker, sym not in partial, served)
+                elif eth:
+                    why = judge_eth(sym, frame, self._depth[tf], worker, served, sym in series_from, self._splits)
+                    rows = served
                 else:
                     why = judge_intraday(sym, frame, n, worker, served, sym in rth_whole or sym in series_from,
                                          self._splits)
@@ -1112,14 +1843,18 @@ class Run:
                 if why is not None:
                     keep(sym, why)
                     continue
-                if len(rows) < len(worker):                # (the judges allow none: no record ever gets shorter here)
+                # (the judges allow none: no record ever gets shorter here; an `e` record is the first page, which
+                # may be shorter than the worker's deeper cut: `judge_eth`)
+                if not eth and len(rows) < len(worker):
                     keep(sym, "fewer_bars")
                     continue
                 if known_wrong(sym, frame, rows):          # (review H3) a listed bar is never taken from the server
                     keep(sym, "known_wrong")
                     continue
                 ages.append(now - a.at)
-                revs[sym] = a.rev
+                revs[sym], epochs[sym] = a.rev, a.epoch
+                if a.kept:
+                    carried.add(sym)
                 if rows == worker:
                     equal.append(sym)
                     continue
@@ -1129,11 +1864,13 @@ class Run:
             except fmt.SeedError:
                 keep(sym, "unencodable")
                 revs.pop(sym, None)
+                carried.discard(sym)
                 continue
             except Exception:  # noqa: BLE001 - one symbol never costs the pack: its own record stays
                 log.exception("[ffseed-served] %s tf=%s could not be judged", sym, tf)
                 keep(sym, "error")
                 revs.pop(sym, None)
+                carried.discard(sym)
                 continue
             # the marks stay the worker's: a taken record starts and ends where the claim was proven (`whole_claim`)
             if sym in partial:
@@ -1143,28 +1880,70 @@ class Run:
             if sym in series_from:
                 donor.mark_series_from(sym, int(series_from[sym]))
             taken.append(sym)
+            if floor_ymd is not None:
+                under[sym] = _below(rows, frame, floor_ymd)
             was = {b["t"]: b for b in worker}
+            changed = added = at_asof = 0
             for b in rows:
                 if b["t"] not in was:
-                    bars["added"] += 1
+                    added += 1
                 elif was[b["t"]] != b:
-                    bars["changed"] += 1
-                    differs["asof_session" if ffseed.session_ymd_of(b, tr["tf"]) == self._asof_ymd else "older"] += 1
+                    changed += 1
+                    at_asof += ffseed.session_ymd_of(b, tr["tf"]) == self._asof_ymd
+            per[sym] = (changed, added, at_asof, changed - at_asof)
             d = {("bars", None): facts["bars"] - len(worker)}
             if not whole_pack:
                 d[("short", None)] = int(facts["bars"] < n) - int(len(worker) < n)
-            moved[sym] = {k: v for k, v in d.items() if v}
+            moved[sym] = {k2: v for k2, v in d.items() if v}
 
+        donor_pack = donor.finish() if taken else None
+        new = fmt.splice(data, donor_pack, taken) if taken else data
+        fault = (shape_fault(data, new, taken) or _decode_fault(new, frame, judged)) if taken else None
+        done_at = time.perf_counter()
+        # THE CHECK, part b: the records read in full in THIS build (a kept record's check is its own confirmation)
+        fresh = sorted(sym for sym in taken if sym not in carried)
+        cap = None if limit is None else max(0.0, limit - (self.reader._mono() - t_in))
+        check = self._check(tf, new, fresh, revs, cap) if fault is None else {}
+        dropped = 0
+        if fault is None and check.get("why") and not check.get("differ") and carried and fresh:
+            # the sample could not be read (no time left, the door) or the reads went stale: the records read in full
+            # go back to the worker's; the kept ones, each confirmed by its own second read, stay
+            for sym in fresh:
+                keep(sym, "unchecked")
+            dropped, taken = len(fresh), [sym for sym in taken if sym in carried]
+            judged = {sym: judged[sym] for sym in taken}
+            new = fmt.splice(data, donor_pack, taken) if taken else data
+            fault = (shape_fault(data, new, taken) or _decode_fault(new, frame, judged)) if taken else None
+            check = dict(check, dropped=dropped)
+            check.pop("why")
         served_n = len(equal) + len(taken)
+        bars = {"changed": sum(per[sym][0] for sym in taken), "added": sum(per[sym][1] for sym in taken)}
+        # (review M5) the replaced bars that are not the worker's row: the pack reconcile no longer sees them
+        differs = {"asof_session": sum(per[sym][2] for sym in taken), "older": sum(per[sym][3] for sym in taken)}
         rep.update({"served": served_n, "equal": len(equal), "replaced": len(taken), "kept": dict(sorted(kept.items())),
                     "share": round(served_n / max(1, len(tr["symbols"])), 4), "bars": bars, "names": names,
                     "differs_from_worker": differs,
                     "waited_s": round(waited, 1), "unread": self.reader.left(tf),
                     "layers": dict(sorted((self.reader.layers.get(tf) or {}).items())),
                     "age_s": round(max(ages), 1) if ages else None,
-                    "t_base_replaced": sum(1 for s in taken if s in (tr.get("t_base") or {}))})
-        new = fmt.splice(data, donor.finish(), taken) if taken else data
-        fault = (shape_fault(data, new, taken) or _decode_fault(new, frame, judged)) if taken else None
+                    "t_base_replaced": sum(1 for sym in taken if sym in (tr.get("t_base") or {}))})
+        if eth:
+            rep["page"] = self._depth[tf]
+            rep["bytes"] = {"worker": len(data), "after": len(new)}
+            # the records that stay the worker's keep the worker's cut: no row of a session older than the junk floor
+            # (they wait for the server and the lake below it, as today); a replaced record is not cut there
+            rep["kept_from_worker"] = {"records": sum(kept.values()), "no_row_older_than": floor_iso or None}
+            rep["below_floor"] = None if floor_ymd is None else {
+                "records": sum(1 for sym in taken if under.get(sym)), "bars": sum(under.get(sym, 0) for sym in taken)}
+        if k is not None:
+            why_moved = dict(sorted((self.reader.moved.get(tf) or {}).items()))
+            now_served = set(equal) | set(taken)
+            rep["keep"] = {"from": k.build, "listed": sum(1 for sym in tr["symbols"] if sym in listed),
+                           "carried": len(carried), "moved": sum(why_moved.values()), "moved_why": why_moved,
+                           "reread": reread, "unconfirmed": unconfirmed,
+                           # the records that carried the server's rows in the build devices hold and are the
+                           # worker's rows in this one
+                           "back_to_worker": sum(1 for sym in tr["symbols"] if sym in listed and sym not in now_served)}
         rep["decoded"] = len(judged) if taken and fault is None else 0
         # THE NIGHTLY PROBE (review H3): the symbols whose record holds a listed bad print in the worker's own pack
         # (`worker`) and in the pack with this step's records (`after`: never one more than `worker`). `kept.known_wrong`
@@ -1174,17 +1953,22 @@ class Run:
             rep["bad_prints"] = {"worker": mine, "after": _bad_prints_in(new, fmt.read_trailer(new)) if taken else mine}
         except Exception:  # noqa: BLE001 - a count only
             log.exception("[ffseed-served] tf=%s: the bad-print probe of the pack failed", tf)
-        judged = time.perf_counter()
-        check = self._check(tf, new, sorted(taken), revs) if fault is None else {}
-        rep["check"] = {k: v for k, v in check.items() if k != "why"}
+        rep["check"] = {key: v for key, v in check.items() if key != "why"}
         # what the step itself cost the build, beside the wait for its reads (`waited_s`) and the check's reads
-        rep["step_s"] = round(max(0.0, judged - began - waited), 1)
+        rep["step_s"] = round(max(0.0, done_at - began - waited), 1)
         refusal = fault or check.get("why")
         if refusal:
             rep["result"] = f"REFUSED: {refusal}"
             log.error("[ffseed-served] %s tf=%s build=%s REFUSED (%s): the worker's own records are published, as "
                       "before. %s", self.how, tf, self.build, refusal, json.dumps(rep, sort_keys=True))
             return data, stats
+        if not self.dry and not is_ext(tf):
+            # THE SIDECAR (THE KEEP): what a rebuild of this session needs to keep these records. Never the daily's
+            # records: no revision covers the served daily rows.
+            write_side(self.build, self.asof.isoformat(), tf,
+                       {} if frame in fmt.DATE_TFS else {sym: [revs[sym], epochs.get(sym)] for sym in equal + taken
+                                                      if revs.get(sym) is not None},
+                       rep["step_s"], check.get("secs") or 0.0)
         if self.dry or not taken:
             rep["result"] = ("dry: would publish" if self.dry else "published") + (" (no record differs)" if not taken else "")
             log.warning("[ffseed-served] %s tf=%s build=%s: %s", self.how, tf, self.build, json.dumps(rep, sort_keys=True))
@@ -1196,12 +1980,12 @@ class Run:
         # (`one_writer.stood_down`): it publishes none of the worker's rows for this pack's symbols and carries no day
         # because this pack differs from the build before or after it (bars-api would install them over its own)
         st["served"] = {"records": served_n, "replaced": len(taken), "of": len(tr["symbols"])}
-        self._moved[tf] = moved
+        self._moved[tf] = {sym: moved[sym] for sym in taken}
         rep["result"] = "published"
         log.warning("[ffseed-served] %s tf=%s build=%s: %s", self.how, tf, self.build, json.dumps(rep, sort_keys=True))
         return new, st
 
-    def _check(self, tf: str, new: bytes, taken: List[str], revs: Dict[str, object]) -> dict:
+    def _check(self, tf: str, new: bytes, taken: List[str], revs: Dict[str, object], max_s: Optional[float] = None) -> dict:
         """THE CHECK BEFORE PUBLISH, part b: a seeded sample of the replaced records `taken` read again, each compared
         with its record decoded from `new` (the bytes that would be published) by `raw_fault`: against the answer's
         rows as they came. `why`: the refusal, when there is one. A stale-marked answer that differs is read once
@@ -1214,17 +1998,19 @@ class Run:
         tr = fmt.read_trailer(new)
         t0 = self.reader._mono()
         first_why = None
+        # (`max_s`: A DEADLINE PASSED IN leaves the check no more than this)
+        max_s = CHECK_MAX_S if max_s is None else min(CHECK_MAX_S, max_s)
         with self.reader.front():
             for sym in sample:
-                if self.reader._mono() - t0 > CHECK_MAX_S:
+                if self.reader._mono() - t0 > max_s:
                     out["unread"] += 1
                     continue
                 a = self.reader.read_now(tf, sym)
-                why = raw_fault(tr["tf"], _record_rows(new, tr, sym), a.raw) if a.ok else None
+                why = raw_fault(tr["tf"], _record_rows(new, tr, sym), a.raw, is_eth(tf)) if a.ok else None
                 if a.ok and why is not None and a.stale:
                     out["stale"] = out.get("stale", 0) + 1
                     a = self.reader.read_now(tf, sym, after=STALE_REREAD_S)
-                    why = raw_fault(tr["tf"], _record_rows(new, tr, sym), a.raw) if a.ok else None
+                    why = raw_fault(tr["tf"], _record_rows(new, tr, sym), a.raw, is_eth(tf)) if a.ok else None
                 if not a.ok:
                     out["unread"] += 1
                 elif why is None:
@@ -1265,25 +2051,248 @@ class Run:
             return stats
 
 
-def begin(asof: date, build: str, by_tf: Dict[str, List[str]]) -> Optional[Run]:
+#: the reads no build owns at this moment, until one takes them over: the ones `confirm_begin` began, and the `e`
+#: packs' reads a main build left running for the extended publish after it (PARKED: `_park`)
+_early: Optional[Run] = None
+_early_lock = threading.Lock()
+_wall = time.time
+
+
+def _park(run: Run) -> bool:
+    """PARKED (`Run.close` of a build that queued `e` reads for the publish after it): the reads go on, owned by no
+    build, until `eth_step` takes them over or PARK_S passes (`_unpark`). The build's own answers and kept packs are
+    dropped here: only the `e` packs' are still needed."""
+    global _early
+    left = sum(run.reader.left(key) for key in run.read_tfs if is_eth(key))
+    run.main_would = frozenset(tf for tf, r in run.report.items() if "/" not in tf and r.get("replaced")
+                               and str(r.get("result") or "").startswith(("published", "dry: would publish")))
+    run._last_line(parked=left)                            # (the build's own last line, before its packs are dropped)
+    dropped = run.reader.forget(is_eth)
+    run.keep = {key: k for key, k in run.keep.items() if is_eth(key)}
+    with _early_lock:
+        old, _early = _early, run
+    if old is not None and old is not run:
+        old.end()
+    t = run._park_timer = threading.Timer(PARK_S, _cpu_pin.bg(_unpark), args=(run,))
+    t.daemon = True
+    t.start()
+    log.warning("[ffseed-served] %s build=%s: the extended packs' reads go on for their publish: %d left, parked at "
+                "most %d s (%d answers of this build's own packs dropped)", run.how, run.build, left, PARK_S, dropped)
+    return True
+
+
+def _unpark(run: Run) -> None:
+    """(the park's timer) No extended publish took the parked reads over: they end here. Never raises."""
+    global _early
+    try:
+        with _early_lock:
+            mine = _early is run
+            if mine:
+                _early = None
+        if mine:
+            log.warning("[ffseed-served] the extended packs' reads were parked %d s and no extended publish took them "
+                        "over: they end", PARK_S)
+            run.end()
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed-served] the parked reads could not be ended")
+
+
+def _eth_later(asof: date) -> Dict[str, List[str]]:
+    """(a main build's `_begin`) {`eth/<tf>`: the symbols the extended packs of `asof` are built from
+    (`ffseed_eth.universe`)} for the `e` packs FFSEED_SERVED_PACKS names, when an extended publish of `asof` can still
+    follow this build (the packs are on, the session's quiet gap is not over); else {}. Never raises."""
+    try:
+        keys = eth_keys()
+        if not keys:
+            return {}
+        from api.services import ffseed_eth, ffseed_intraday
+        if not ffseed_eth.enabled() or _wall() >= ffseed_intraday.gap_end(asof):
+            return {}
+        syms = [str(s).upper() for s in ffseed_eth.universe(asof) if s]
+        return {key: list(syms) for key in keys} if syms else {}
+    except Exception:  # noqa: BLE001 - the extended publish begins its own reads
+        log.exception("[ffseed-served] the extended packs' reads could not be queued with the build (their publish "
+                      "begins its own)")
+        return {}
+
+
+def begin(asof: date, build: str, by_tf: Dict[str, List[str]], room_s: Optional[float] = None) -> Optional[Run]:
     """The served rows of one build (`ffseed.build`'s `served`): None when FFSEED_SERVED is off or names no pack of
     this build, else its reads, begun. `by_tf`: {pack key: its symbols} (a main pack's key is its timeframe, an ext
     pack's `ext/<tf>`), in the order the packs are built; the packs taken are the ones FFSEED_SERVED_PACKS and
-    FFSEED_SERVED_TFS name (`wanted`)."""
-    how = mode()
+    FFSEED_SERVED_TFS name (`wanted`). `room_s` (A DEADLINE PASSED IN): the seconds this step may add to the build. A
+    rebuild of the published session keeps what it can (THE KEEP), and takes over the reads `confirm_begin` began."""
+    return _begin(asof, build, by_tf, mode(), room_s=room_s)
+
+
+def _begin(asof: date, build: str, by_pack: Dict[str, List[str]], how: str, room_s: Optional[float] = None,
+           **kw) -> Optional[Run]:
+    """`begin` for the mode `how` (`run_pass`: "dry", with its own budget and deadline in `kw`)."""
+    global _early
+    with _early_lock:
+        early, _early = _early, None
+    mine = {key: list(syms) for key, syms in by_pack.items() if wanted(key) and not is_eth(key)}
     if how == "off":
+        if early is not None:
+            early.end()
         return None
-    return _begin(asof, build, by_tf, how)
-
-
-def _begin(asof: date, build: str, by_pack: Dict[str, List[str]], how: str, **kw) -> Optional[Run]:
-    mine = {key: list(syms) for key, syms in by_pack.items() if wanted(key)}
-    if not mine:
-        return None
+    if early is not None and (early.asof != asof or early.how != how or early.reader.stopped or kw):
+        early.end()                                        # (a pass, with a budget and deadline of its own, begins its own reads)
+        early = None
     skipped = [key for key in by_pack if is_ext(key) and key not in mine] if ext_named() else []
-    run = Run(asof, build, mine, how=how, skipped=skipped, direct=door()[1], **kw)
+    if early is not None and not mine and not early._eth_owed:
+        early.end()                                        # (this build takes no pack, and no extended publish waits)
+        early = None
+    if early is not None:
+        # (reads of `e` packs it holds stay queued and owed: this build's `close` parks them for the extended publish)
+        return early.adopt(build, mine, room_s, skipped)
+    # (the `e` packs) their reads are queued behind this build's own and outlive it: `Run.close`, `eth_step`. Never
+    # by a pass that publishes nothing.
+    later = {} if kw else _eth_later(asof)
+    if not mine and not later:
+        return None
+    keep, cost = load_keep(asof, [*mine, *later])
+    run = Run(asof, build, mine, how=how, keep=keep, cost=cost, room=room_s, skipped=skipped, direct=door()[1],
+              later=later, **kw)
     run.start()
     return run
+
+
+def confirm_begin(asof: date) -> Optional[Run]:
+    """THE KEEP, BEGUN EARLY (the pre-open pass, when it begins: `ffseed_preopen.run`): the confirmations of the
+    records the published build of `asof` keeps, the full reads of its other records and of the daily, started now
+    and read beside the pass's own work; the build the pass makes afterwards takes them over (`begin`). None with the
+    switch off or nothing to keep (the build then begins its reads itself, as before). Never raises."""
+    global _early
+    try:
+        how = mode()
+        if how == "off":
+            return None
+        want = [tf for tf in tfs() if wanted(tf)]             # (the main packs FFSEED_SERVED_PACKS and _TFS name)
+        want += list(eth_keys())                              # ...and the `e` packs: the pass may publish them again
+        keep, cost = load_keep(asof, want)
+        if not keep:
+            return None
+        by_tf: Dict[str, List[str]] = {tf: list(k.tr["symbols"]) for tf, k in keep.items()}
+        main_syms = sorted({sym for key, syms in by_tf.items() if "/" not in key for sym in syms})
+        if "D" in want and main_syms:
+            # the daily is read in full: the symbols the kept main packs name (one the daily pack alone holds is
+            # queued when the build takes over)
+            by_tf["D"] = main_syms
+        run = Run(asof, "(before its build)", by_tf, how=how, keep=keep, cost=cost, direct=door()[1])
+        with _early_lock:
+            old, _early = _early, run
+        if old is not None:
+            old.end()
+        run.start()
+        return run
+    except Exception:  # noqa: BLE001 - the build begins its own reads, as before
+        log.exception("[ffseed-served] the confirmations could not begin before the build")
+        return None
+
+
+def confirm_end() -> None:
+    """The pass that began the early reads is over: any that no build took over stop here. Never raises."""
+    global _early
+    try:
+        with _early_lock:
+            early, _early = _early, None
+        if early is not None:
+            early.end()
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed-served] the early reads could not be stopped")
+
+
+# --------------------------------------------------------------------------------------------
+# the extended-hours packs of the main symbols (the `e` packs)
+# --------------------------------------------------------------------------------------------
+
+def _keep_copy(build: str, key: str, data: bytes) -> None:
+    """The worker's own copy of an `e` pack published with the server's rows (`pack_path`: what a rebuild of the
+    session keeps from, beside its sidecar), and the copies of every build before the last one dropped. Never raises:
+    with no copy, a rebuild reads every record in full."""
+    import shutil
+    try:
+        path = pack_path(build, key)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+        root = os.path.dirname(os.path.dirname(path))
+        for name in sorted(n for n in os.listdir(root) if n != build)[:-1]:   # (the build before this one stays)
+            shutil.rmtree(os.path.join(root, name), ignore_errors=True)
+    except Exception as e:  # noqa: BLE001
+        log.warning("[ffseed-served] no local copy of %s of extended build %s could be kept (%s): a rebuild of this "
+                    "session reads every record of it in full", key, build, type(e).__name__)
+
+
+def eth_step(asof: date, m: dict, packs: Dict[str, bytes], room_s: Optional[float] = None,
+             main: Optional[dict] = None) -> Optional[dict]:
+    """THE EXTENDED-HOURS PACKS (`ffseed_eth.publish`, after its build and before its uploads): each `e` pack of the
+    extended build `m` that FFSEED_SERVED_PACKS names, with every taken record replaced by the server's rows (the
+    module doc). `packs` {timeframe: bytes} and that pack's entry in `m["tfs"]` (bytes, sha256, bars, short, and the
+    `served` mark `one_writer.publish_eth` stands down on) are changed IN PLACE, together, for a pack published with
+    them; in dry, on a refusal or on a failure a pack and its entry stay as they are. The reads are the ones a main
+    build queued (parked), the pre-open pass began (`confirm_begin`), or begun here. `room_s`: the seconds this step
+    may add to the publish. `main`: the published main manifest this extended build follows (THE PAIRING, `unpaired`:
+    an `e` pack is taken only beside a main pack of its series that carries the server's rows; one that is not says
+    why, is the worker's pack, and none of its reads is begun here). Returns each pack's report; None with the switch
+    off or no `e` pack named. Never raises."""
+    global _early
+    try:
+        how = mode()
+        with _early_lock:
+            early, _early = _early, None
+        keys = [key for key in read_order({f"{ETH}/{tf}": () for tf in packs}, asof) if wanted(key)]
+        if how == "off" or not keys:
+            if early is not None:
+                early.end()
+            return None
+        if early is not None and (early.asof != asof or early.how != how or early.reader.stopped):
+            early.end()
+            early = None
+        build = str(m["build"])
+        # THE PAIRING: in dry no mark is written, so the main build of this very run says what it would have published
+        # (a dry step with no such build behind it refuses nothing: its lines are the rehearsal)
+        would = early.main_would if how == "dry" and early is not None else None
+        refused: Dict[str, dict] = {}
+        if main is not None and not (how == "dry" and would is None):
+            for key in keys:
+                why = unpaired(key, main, asof, would)
+                if why is not None:
+                    refused[key] = {"symbols": m["tfs"][tf_of(key)].get("symbols"), "served": 0, "paired": False,
+                                    "result": f"not taken: {why}"}
+                    log.warning("[ffseed-served] %s tf=%s build=%s: %s", how, key, build, refused[key]["result"])
+        keys = [key for key in keys if key not in refused]
+        if not keys and early is None:
+            return refused
+        by_key = {key: [str(sym) for sym in fmt.read_trailer(packs[tf_of(key)])["symbols"]] for key in keys}
+        if early is not None:
+            run = early.adopt(build, by_key, room_s, budget=budget_s())
+        else:
+            keep, cost = load_keep(asof, by_key)
+            run = Run(asof, build, by_key, how=how, keep=keep, cost=cost, room=room_s, direct=door()[1])
+            run.start()
+        run.report.update(refused)                         # (its last line names them too: `got` server 0)
+        try:
+            for key in keys:
+                tf = tf_of(key)
+                entry, data = m["tfs"][tf], packs[tf]
+                new, st = run.apply(key, data, {"symbols": entry.get("symbols"), "bars": entry.get("bars"),
+                                                "short": entry.get("short"), "junk_floor": m.get("junk_floor")})
+                if new is not data:
+                    fields = {"bytes": len(new), "sha256": hashlib.sha256(new).hexdigest(), "bars": st["bars"],
+                              "short": st["short"], "served": st["served"]}
+                    packs[tf] = new
+                    entry.update(fields)
+                    _keep_copy(build, key, new)
+        finally:
+            run.end()
+        return dict(run.report)
+    except Exception:  # noqa: BLE001 - this step never costs the extended publish a pack
+        log.exception("[ffseed-served] the extended packs' step FAILED: the worker's own packs are published, as before")
+        return None
 
 
 # --------------------------------------------------------------------------------------------
@@ -1351,7 +2360,8 @@ def pass_due(now: Optional[datetime] = None) -> Optional[date]:
 
 
 def pass_room(asof: date, now: Optional[datetime] = None) -> Tuple[float, str]:
-    """(seconds a pass of `asof` begun now may hold the builder loop's turn, what bounds it): 0.0 while another step of
+    """(seconds a pass of `asof` begun now may hold the builder loop's turn, what bounds it: a name with no number in
+    it, so `pass_due` says "no pass now" ONCE a reason, not every turn): 0.0 while another step of
     the loop is due or waiting (a held rebuild, the extended-hours packs of the published session, the pre-open pass),
     else the time to the nearest one that WILL be due: the pre-open pass's start, the next session's 04:00 ET (after it
     this session can no longer be built), the next market hours. A step this cannot ask about counts as waiting.
@@ -1388,7 +2398,7 @@ def pass_room(asof: date, now: Optional[datetime] = None) -> Tuple[float, str]:
                 bounds.append(((t - now).total_seconds(), "the next market hours"))
                 break
         room, what = min(bounds)
-        return max(0.0, room), f"{what} in {max(0.0, room):.0f} s"
+        return max(0.0, room), what
     except Exception:  # noqa: BLE001 - what cannot be asked counts as waiting: no pass
         log.exception("[ffseed-served] the room for a pass could not be read (no pass now)")
         return 0.0, "the builder loop's next step could not be read"
@@ -1414,7 +2424,8 @@ def run_pass(asof: date) -> Optional[dict]:
         return None
     if room - PASS_MARGIN_S < longest:
         longest = room - PASS_MARGIN_S
-        log.warning("[ffseed-served] the pass of %s reads for at most %.0f s: %s", asof, longest, what)
+        log.warning("[ffseed-served] the pass of %s reads for at most %.0f s: %s is %.0f s away", asof, longest, what,
+                    room)
     if not _spend_pass(raw):
         log.warning("[ffseed-served] the pass of %s could not be recorded in %s: not run (it would run every turn)",
                     asof, _pass_path())

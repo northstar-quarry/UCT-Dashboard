@@ -205,6 +205,7 @@ DAY_LINES = [
     "2026-12-10 slowest: 6x 500+ ms desktop daily-plus typed route=daily-hold store=off rth senders=1"
     " ds=held:no-room,ready hold=deep-device; 14x 100-150 ms browser intraday-other click route=deferred store=on"
     " extended senders=1",
+    "2026-12-10 by waiting chart: unknown 80.0% of 120 (24 over)",   # ...and before the pages said how it had waited
 ]
 EMPTY_DAY = ("[field-digest] 2026-12-09 total: no switches; target 100%: insufficient; reports 0; senders at most 0;"
              " held:no-room 0 switches (0 over); no sample: none")
@@ -214,6 +215,8 @@ TODAY_LINE = ("[field-digest] today so far 2026-12-10 15:00 ET: 80.0% of 120 und
               " by store: on 85.5% of 110 (16 over) | off 20.0% of 10 (8 over);"
               " by session: rth 92.0% of 100 (8 over) | extended 20.0% of 20 (16 over);"
               " by eth copies: unknown 80.0% of 120 (24 over); by screen: unknown 80.0% of 120 (24 over)")
+# ...and how the charts shown had been waiting, on a line of its own (the first one is cut at MAX_LINE)
+TODAY_REST = "[field-digest] today so far 2026-12-10 15:00 ET by waiting chart: unknown 80.0% of 120 (24 over)"
 
 
 def _said(capsys, holding=""):
@@ -246,9 +249,9 @@ def test_D7_off_prints_nothing_and_a_digested_day_prints_its_share_then_its_brea
     assert [s for s in said if s.startswith("[field-digest] 2026-12-10 ")] == [fd.PREFIX + s for s in DAY_LINES]
     assert [s for s in said if s.startswith("[field-digest] 2026-12-09 ")] == [EMPTY_DAY], "a day with no switch: one line"
     assert not any("said once per deploy" in s for s in said), "the days this beat digested are not said twice"
-    assert said[-1] == ("[field-digest] today so far 2026-12-14 12:00 ET: no switches; by store: none; by session: none;"
-                        " by eth copies: none; by screen: none")
-    assert len(said) == 5 + 4 + 10 + 1 and all(len(s) <= fd.MAX_LINE for s in said)
+    assert said[-2:] == ["[field-digest] today so far 2026-12-14 12:00 ET: no switches; by store: none; by session: none;"
+                         " by eth copies: none; by screen: none", "[field-digest] today so far 2026-12-14 12:00 ET by waiting chart: none"]
+    assert len(said) == 5 + 4 + 11 + 2 and all(len(s) <= fd.MAX_LINE for s in said)
 
 
 def test_D8_stored_days_are_said_once_per_deploy_by_one_process(store, monkeypatch, capsys):
@@ -265,7 +268,7 @@ def test_D8_stored_days_are_said_once_per_deploy_by_one_process(store, monkeypat
     said = _said(capsys)
     assert said[0] == "[field-digest] stored days, said once per deploy: 2026-12-07 to 2026-12-11 (5 of 5 stored)"
     assert [s for s in said if s.startswith("[field-digest] 2026-12-10 ")] == [fd.PREFIX + s for s in DAY_LINES]
-    assert len(said) == 1 + 4 + 10, "nothing else: the hour's line was said by the deploy before"
+    assert len(said) == 1 + 4 + 11, "nothing else: the hour's line was said by the deploy before"
     # a later beat of that process, then another process of the same deploy (its own memory, the same DATA_DIR): silent
     fd.step(now=MON_NOON + 1200)
     monkeypatch.setattr(fd, "_claimed", set())
@@ -286,7 +289,7 @@ def test_D9_only_the_newest_stored_days_are_said_and_no_line_is_over_the_cap(sto
     fd._say_more(days, [], SAT)
     said = _said(capsys)
     assert said[0] == "[field-digest] stored days, said once per deploy: 2026-11-04 to 2026-11-10 (7 of 9 stored)"
-    assert len(said) == 1 + fd.PRINT_DAYS * 10 and not any(" 2026-11-03 " in s for s in said)
+    assert len(said) == 1 + fd.PRINT_DAYS * 11 and not any(" 2026-11-03 " in s for s in said)
     slow = [s for s in said if " slowest: " in s]
     assert len(slow) == 7 and all(fd.MAX_LINE - 150 < len(s) <= fd.MAX_LINE for s in slow)
     assert all(s.endswith(" more groups)") and " 1x 440+ ms " in s for s in slow), "whole groups, slowest first, and how many are left"
@@ -297,13 +300,13 @@ def test_D10_today_so_far_once_per_clock_hour_while_the_session_is_open(store, m
     _seed()                                                       # Thursday 12-10, 15:00 ET
     monkeypatch.setenv(fd.FLAG, "1")
     fd.step(now=THU)
-    assert _said(capsys, "today so far") == [TODAY_LINE]
+    assert _said(capsys, "today so far") == [TODAY_LINE, TODAY_REST]
     fd.step(now=THU + 600)                                        # the same hour: this process again,
     monkeypatch.setattr(fd, "_claimed", set())
     fd.step(now=THU + 1200)                                       # and another process
     assert _said(capsys, "today so far") == []
     fd.step(now=THU + 3600)                                       # 16:00 ET, the hour after the close: the whole session
-    assert _said(capsys, "today so far") == [TODAY_LINE.replace("15:00 ET", "16:00 ET")]
+    assert _said(capsys, "today so far") == [s.replace("15:00 ET", "16:00 ET") for s in (TODAY_LINE, TODAY_REST)]
     fd.step(now=THU + 2 * 3600)                                   # 17:00 ET
     fd.step(now=SAT)                                              # no session
     assert _said(capsys, "today so far") == []
@@ -331,9 +334,10 @@ def test_D13_the_lines_hold_only_fixed_names_and_numbers(store):
     import re
     _seed()
     names = {*pb.CLIENTS, *pb.SWITCH_TF, *pb.SWITCH_TRIGGER, *pb.SWITCH_ROUTE, *pb.SWITCH_DS, *pb.SWITCH_COUNTERS,
-             *pb.SWITCH_HOLD_WHY, *pb.SWITCH_SCREEN, *pb.SWITCH_ETH, "on", "off", "rth", "extended"}
+             *pb.SWITCH_HOLD_WHY, *pb.SWITCH_SCREEN, *pb.SWITCH_REST, *pb.SWITCH_ETH, "on", "off", "rth", "extended"}
     words = set("total of under over ms target UNDER met insufficient reports senders at most switches no sample none by"
-                " client trigger tf route screen eth copies room store session ds states with slowest hold more groups today so"
+                " client trigger tf route screen waiting chart eth copies room store session ds states with slowest hold more"
+                " groups today so"
                 " far ET x"
                 " carry a NONE RECORDED above is not measurement".split())
     text = fd.lines(fd.build_day("2026-12-10")) + [fd.today_line(fd.build_day("2026-12-10"), THU), NO_DS]
@@ -351,4 +355,4 @@ def test_D14_todays_line_waits_out_the_beacon_stores_rebuild(store, monkeypatch,
     assert _said(capsys, "today so far") == [] and not list(store[0].glob("*.hour.*")), "not said, and the hour not taken"
     pb._migrating.clear()
     fd.step(now=THU + 600)                               # the next beat, the same hour
-    assert _said(capsys, "today so far") == [TODAY_LINE.replace("15:00 ET", "15:10 ET")]
+    assert _said(capsys, "today so far") == [s.replace("15:00 ET", "15:10 ET") for s in (TODAY_LINE, TODAY_REST)]
