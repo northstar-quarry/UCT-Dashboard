@@ -2,8 +2,8 @@
 .host {
   position: absolute;
   inset: 0;
-  z-index: 46;          /* over a touch chart's ⋯ button (StockChart .chartMoreDoor, 45): its 44px box is solid, and its
-                           dots sit below this line. Taps go through to it. */
+  z-index: 46;          /* over a touch chart's ⋯ button (StockChart .chartMoreDoor, 45), whose 44px box reaches under this
+                           line. Taps go through to it. */
   container-type: inline-size;
   pointer-events: none;
 }
@@ -33,4 +33,14 @@
   .note { top: 36px; display: block; max-width: calc(100% - 78px); }
   .name { display: block; }
   .said { white-space: normal; }
+}
+/* A touch chart has the ⋯ button's dots in the same strip, beside the price axis: the line ends before them, and a cell with no
+   room for that wraps it under them. */
+@media (pointer: coarse), (hover: none) {
+  .note { max-width: calc(100% - 124px); }
+  @container (max-width: 440px) {
+    .note { top: 36px; display: block; max-width: calc(100% - 78px); }
+    .name { display: block; }
+    .said { white-space: normal; }
+  }
 }

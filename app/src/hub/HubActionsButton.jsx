@@ -69,7 +69,8 @@ function idsHas(ids, id) {
  * the very actions whose reason we want announced.
  *
  * @param {object} props
- * @param {string} props.mode Current mode label, e.g. "Scan" — the button's own name is "{mode} actions".
+ * @param {string} [props.mode] Current mode label, e.g. "Scan" — the button's own name is "{mode} actions". A page without a mode
+ *   (the Journal's Insights opened directly, Settings) has none: there the button and its sheet are named "Joystick".
  * @param {import('./registry').HubAction[]} [props.actions] The current mode's full fan (both rings).
  * @param {boolean} [props.mirrored] Left-handed mode — positions on the inner (right) side of the knob instead.
  * @param {Set<string>|string[]} [props.disabledIds] Action ids whose `requires` is currently unmet.
@@ -129,7 +130,7 @@ export default function HubActionsButton({
   // exists — which reads as precedent to whoever finds it next. The button owns its own state
   // again, which is what it did before §C1 and what every test already assumed.
   const [open, setOpen] = useState(false)
-  const label = `${mode} actions`
+  const label = mode ? `${mode} actions` : 'Joystick'
 
   // "On the inner side of the knob (left of it when right-handed, right of
   // it when mirrored)" (spec §2c/§5) — fixed off the same anchor every other
