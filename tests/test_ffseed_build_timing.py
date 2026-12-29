@@ -45,10 +45,10 @@ def test_build_tf_reports_read_encode_and_finish_seconds(monkeypatch):
     real_add = fmt.PackBuilder.add_served
     adds = []
 
-    def add_served(self, sym, bars):
+    def add_served(self, sym, bars, compared_from=None):
         adds.append(sym)
         clock["t"] += 0.5                               # every symbol encoded: 0.5 s
-        return real_add(self, sym, bars)
+        return real_add(self, sym, bars, compared_from)
 
     real_finish = fmt.PackBuilder.finish
 

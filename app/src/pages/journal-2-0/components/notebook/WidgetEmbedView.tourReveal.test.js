@@ -32,7 +32,8 @@ describe('a walkthrough step on the chart embed can see its toolbar', () => {
   })
 
   it('the toolbar shows while the frame is the target, or holds the target', () => {
-    const reveal = rulesFor(`[${attr}]`).filter((r) => /display:\s*inline-flex/.test(r.body))
+    // It is always laid out (toolbarTabReach.test.js); shown and clickable is what the reveal adds.
+    const reveal = rulesFor(`[${attr}]`).filter((r) => /opacity:\s*1/.test(r.body) && /pointer-events:\s*auto/.test(r.body))
     const selectors = reveal.flatMap((r) => r.selectors)
     expect(selectors).toContain(`.frame[${attr}] .toolbar`)
     expect(selectors).toContain(`.frame:has([${attr}]) .toolbar`)

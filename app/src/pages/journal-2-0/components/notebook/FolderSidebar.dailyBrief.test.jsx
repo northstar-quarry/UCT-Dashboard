@@ -45,16 +45,31 @@ describe('All notes when the count was not read', () => {
   })
 })
 
-const treeRows = () => Array.from(screen.getByRole('tree', { name: 'Folders' }).querySelectorAll('[role="treeitem"]'))
+// The pages stand in a tree of their own, above the folders.
+const treeRows = () => Array.from(screen.getByRole('tree', { name: 'Pages' }).querySelectorAll('[role="treeitem"]'))
   .map((el) => el.getAttribute('aria-label'))
 
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('the Daily brief row', () => {
-  it('is labelled "Daily brief", directly under All notes and before the folders', () => {
+  it('is labelled "Daily brief", among the pages at the top and before the folders', () => {
     renderSidebar({ onSelectToday: vi.fn() })
-    expect(treeRows().slice(0, 3)).toEqual(['All notes, 4', 'Daily brief', expect.stringMatching(/^Theses/)])
+    expect(treeRows().slice(0, 2)).toEqual(['All notes, 4', 'Daily brief'])
+    const folders = screen.getByRole('tree', { name: 'Folders' })
+    expect(screen.getByRole('tree', { name: 'Pages' }).compareDocumentPosition(folders) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByRole('button', { name: /^Today\b/ })).toBeNull()
+  })
+
+  // Two different things with two names: the dated note, and the page of cards.
+  it('Today’s note is a row of its own, above it: pressing one never opens the other', () => {
+    const onSelectToday = vi.fn(), onOpenTodaysNote = vi.fn()
+    renderSidebar({ onSelectToday, onOpenTodaysNote })
+    expect(treeRows().slice(0, 3)).toEqual(['All notes, 4', 'Today’s note', 'Daily brief'])
+    const row = screen.getByRole('button', { name: 'Today’s note' })
+    expect(row).toHaveAttribute('aria-keyshortcuts', 'Control+Alt+D Meta+Alt+D')
+    fireEvent.click(row)
+    expect(onOpenTodaysNote).toHaveBeenCalledTimes(1)
+    expect(onSelectToday).not.toHaveBeenCalled()
   })
 
   it('opens the Daily brief (the door the Notebook hands in) and shows no weekday counter', () => {

@@ -46,7 +46,7 @@ export default function DeletionBanner() {
       <button
         type="button" onClick={cancel} disabled={busy}
         style={{ minHeight: 'var(--tap-min, 44px)', padding: '0 14px', borderRadius: 8, cursor: 'pointer',
-          background: 'none', border: '1px solid var(--ut-gold, #c9a84c)', color: 'var(--ut-gold, #c9a84c)' }}
+          background: 'none', border: '1px solid #dcbb5e', color: '#dcbb5e' }}
       >
         {busy ? 'Cancelling…' : 'Cancel deletion'}
       </button>

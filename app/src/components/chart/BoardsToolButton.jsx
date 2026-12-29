@@ -7,6 +7,7 @@
 import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
 import TracingsPanel from './TracingsPanel'
+import { menusOfPage } from './menusOf'
 
 // Stacked sheets glyph, drawn in the exact style of the toolbar's other tool icons
 // (16 viewBox, 14px, currentColor stroke, 1.3 weight) so it sits flush with them.
@@ -64,7 +65,7 @@ export default function BoardsToolButton({ btnClassName = '', activeClassName = 
       </button>
 
       {open && createPortal(
-        <div ref={panelRef} style={{ position: 'fixed', zIndex: 4000, left: pos.left, top: pos.top }}>
+        <div ref={panelRef} data-menus={menusOfPage()} style={{ position: 'fixed', zIndex: 4000, left: pos.left, top: pos.top }}>
           <TracingsPanel currentSym={currentSym} onClose={() => setOpen(false)} />
         </div>,
         document.body,

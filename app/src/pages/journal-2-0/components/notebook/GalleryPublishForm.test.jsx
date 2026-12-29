@@ -5,12 +5,13 @@
 // ⛔ Feedback is asserted by RENDERED TEXT (the sentence in the alert, the sentence handed up
 // for the status line), never by a state setter having been called.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SWRConfig } from 'swr'
 import GalleryPublishForm from './GalleryPublishForm'
 import { GALLERY_CATEGORIES, GALLERY_KEY, REPORT_REASONS } from '../../lib/templateGallery'
 import { contract, contractBody, contractResponse, nonJsonResponse } from '../../__fixtures__/contract'
+import { choicesOf, choose, chosen } from '../../tabs/__tests__/menuDoors'
 
 const TEMPLATE = { id: 'tg-template', name: 'My checklist' }
 const SENT = contract('template-gallery.publish')._contract.requestBody
@@ -18,11 +19,9 @@ const SENT = contract('template-gallery.publish')._contract.requestBody
 let calls
 let server
 let onDone
-let onCancel
 beforeEach(() => {
   calls = []
   onDone = vi.fn()
-  onCancel = vi.fn()
   server = () => contractResponse('template-gallery.publish')
   global.fetch = vi.fn(async (url, init = {}) => {
     const call = { url: String(url), method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null, init }
@@ -34,20 +33,23 @@ afterEach(() => vi.restoreAllMocks())
 
 const renderForm = (template = TEMPLATE) => render(
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-    <GalleryPublishForm template={template} onDone={onDone} onCancel={onCancel} />
+    <GalleryPublishForm template={template} onDone={onDone} />
   </SWRConfig>,
 )
-const title = () => screen.getByLabelText('Title in the gallery')
+const title = () => screen.getByLabelText('Title in the library')
 const description = () => screen.getByLabelText("What it's for (optional)")
-const category = () => screen.getByLabelText('Category')
-const submit = () => screen.getByRole('button', { name: 'Submit for review' })
+const NO_CATEGORY = 'Choose a category'
+const categoryWords = (key) => GALLERY_CATEGORIES.find((c) => c.key === key).label
+const chooseCategory = (key) => choose('Category', key ? categoryWords(key) : NO_CATEGORY)
+/** The one button; it says so while the request is out. */
+const submit = () => screen.getByRole('button', { name: /^(Submit for review|Sending…)$/ })
 const posts = () => calls.filter((c) => c.method === 'POST')
 
 async function fill(user, { titleText = SENT.title, descriptionText = SENT.description, categoryKey = SENT.category } = {}) {
   await user.clear(title())
   if (titleText) await user.type(title(), titleText)
   if (descriptionText) await user.type(description(), descriptionText)
-  if (categoryKey) await user.selectOptions(category(), categoryKey)
+  if (categoryKey) chooseCategory(categoryKey)
 }
 
 describe('what the member sees before submitting', () => {
@@ -56,7 +58,9 @@ describe('what the member sees before submitting', () => {
     expect(screen.getByRole('form', { name: 'Share My checklist to the Template library' })).toBeInTheDocument()
     expect(title()).toHaveValue('My checklist')
     expect(description()).toHaveValue('')
-    expect(category()).toHaveValue('')
+    expect(chosen('Category')).toBe(NO_CATEGORY)
+    // A plain template carries no trading style, so there is nothing to ask about one.
+    expect(screen.queryByRole('button', { name: /^Trading style/ })).toBeNull()
   })
 
   it('says what is shared, what is left out, and that a reviewer approves it first', () => {
@@ -66,22 +70,19 @@ describe('what the member sees before submitting', () => {
     expect(note).toHaveTextContent(
       'Left out: links to your other notes, images and attachments, Ask answers, email addresses and every property value.')
     expect(note).toHaveTextContent(
-      'A UCT reviewer approves it before other members can see it, and you can unpublish it at any time.')
+      'UCT reviews it before other members can see it, and you can unpublish it at any time.')
     expect(submit()).toHaveAccessibleDescription(/Left out: links to your other notes/)
   })
 
   it('offers exactly the categories the server accepts, in the server\'s order', () => {
     renderForm()
     const { categories, reportReasons } = contractBody('constants.template-gallery')
-    const offered = within(category()).getAllByRole('option').map((o) => o.value)
-    expect(offered).toEqual(['', ...categories])
-    expect(within(category()).getAllByRole('option')[0]).toHaveTextContent('Choose a category')
+    expect(choicesOf('Category')).toEqual([NO_CATEGORY, ...categories.map(categoryWords)])
     expect(GALLERY_CATEGORIES.map((c) => c.key)).toEqual(categories)
     expect(REPORT_REASONS.map((r) => r.key)).toEqual(reportReasons)
-    for (const c of GALLERY_CATEGORIES) expect(within(category()).getByRole('option', { name: c.label })).toBeInTheDocument()
   })
 
-  it('caps the title and the description at the lengths it shows room for', () => {
+  it('caps the title and the description at the lengths the server keeps', () => {
     renderForm()
     expect(title()).toHaveAttribute('maxLength', '80')
     expect(description()).toHaveAttribute('maxLength', '280')
@@ -101,16 +102,16 @@ describe('when Submit is allowed', () => {
     expect(submit()).toBeDisabled()
     await user.type(title(), '{Enter}')
     expect(posts()).toHaveLength(0)
-    await user.selectOptions(category(), 'journal')
+    chooseCategory('journal')
     expect(submit()).toBeEnabled()
-    await user.selectOptions(category(), '')
+    chooseCategory('')
     expect(submit()).toBeDisabled()
   })
 
   it('is disabled for a title that is only spaces', async () => {
     const user = userEvent.setup()
     renderForm()
-    await user.selectOptions(category(), 'journal')
+    chooseCategory('journal')
     await user.clear(title())
     expect(submit()).toBeDisabled()
     await user.type(title(), '   ')
@@ -145,7 +146,7 @@ describe('submitting', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
     const stored = contractBody('template-gallery.publish').template.title
     expect(onDone).toHaveBeenCalledWith(
-      `Submitted “${stored}” for review. You'll see it under Your submissions in the Template library.`)
+      `Submitted “${stored}” for review. You'll see it under Shared by you, in the Template library's filter.`)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
@@ -180,6 +181,7 @@ describe('submitting', () => {
     await user.click(submit())
     await waitFor(() => expect(posts()).toHaveLength(1))
     expect(submit()).toBeDisabled()
+    expect(submit()).toHaveTextContent('Sending…')
     await user.click(submit())
     await user.type(title(), '{Enter}')
     // The disabled button is one guard; the handler's own check is the other. A submit that
@@ -191,12 +193,12 @@ describe('submitting', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
   })
 
-  it('Cancel closes without sending anything', async () => {
+  it('has one button: it is a window of its own, whose × closes it without sending anything', async () => {
     const user = userEvent.setup()
-    renderForm()
+    const { unmount } = renderForm()
     await fill(user)
-    await user.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
+    unmount()
     expect(calls).toHaveLength(0)
     expect(onDone).not.toHaveBeenCalled()
   })
@@ -228,7 +230,7 @@ describe('when the server refuses', () => {
     await refusedWith('template-gallery.publish.bad-category', user)
     expect(title()).toHaveValue(SENT.title)
     expect(description()).toHaveValue(SENT.description)
-    expect(category()).toHaveValue(SENT.category)
+    expect(chosen('Category')).toBe(categoryWords(SENT.category))
     expect(submit()).toBeEnabled()
     server = () => contractResponse('template-gallery.publish')
     await user.click(submit())

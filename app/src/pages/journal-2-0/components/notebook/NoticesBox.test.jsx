@@ -12,6 +12,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import NoticesBox from './NoticesBox'
 import { AuthContext } from '../../../../context/AuthContext'
+import { BoardPartContext } from '../../lib/tabHotkey'
 import fx from '../../lib/__fixtures__/notices.json'
 // The follow-up row (P2 Tier 2 part B) is CAPTURED too, in its own fixture so the counts above stand.
 import fu from '../../lib/__fixtures__/notices.followup.json'
@@ -72,8 +73,13 @@ function renderBox({ user = { id: 'u1' } } = {}) {
     </SWRConfig>,
   )
 }
+/** The box's one line, "Notices 3": the word, then how many there are. */
+const findLine = async (count, root = document) => {
+  await waitFor(() => expect(root.querySelector('summary')).toHaveTextContent(new RegExp(`^Notices ${count}$`)))
+  return root.querySelector('summary')
+}
 const openBox = async (count) => {
-  const summary = await screen.findByText(new RegExp(`Notices · ${count}`))
+  const summary = await findLine(count)
   fireEvent.click(summary)
   return summary
 }
@@ -104,19 +110,33 @@ describe('NoticesBox', () => {
 
   it('one failing source leaves the other one\'s notices on screen', async () => {
     stubFetch({ failInsights: 403 })
-    renderBox()
-    expect(await screen.findByText(/Notices · 2/)).toBeTruthy()
+    const first = renderBox()
+    expect(await findLine(2, first.container)).toBeTruthy()
     stubFetch({ failAlerts: 500 })
-    renderBox()
-    expect(await screen.findByText(/Notices · 1/)).toBeTruthy()
+    const second = renderBox()
+    expect(await findLine(1, second.container)).toBeTruthy()
   })
 
   it('starts folded, with the count on the summary', async () => {
     stubFetch()
     const { container } = renderBox()
-    const summary = await screen.findByText(/Notices · 3/)
+    const summary = await findLine(3, container)
     expect(summary.tagName).toBe('SUMMARY')
     expect(container.querySelector('details').hasAttribute('open')).toBe(false)
+  })
+
+  it('on a board the card has the title, so the notices stand open without a line of their own', async () => {
+    stubFetch()
+    const { container } = render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <AuthContext.Provider value={{ user: { id: 'u1' } }}>
+          <MemoryRouter><BoardPartContext.Provider value><NoticesBox /></BoardPartContext.Provider></MemoryRouter>
+        </AuthContext.Provider>
+      </SWRConfig>,
+    )
+    expect(await screen.findAllByRole('listitem')).toHaveLength(3)
+    expect(container.querySelector('details')).toBeNull()
+    expect(screen.queryByText(/^Notices/)).toBeNull()
   })
 
   it('reads nothing while nobody is signed in', async () => {
@@ -130,7 +150,7 @@ describe('NoticesBox', () => {
   it('lists the three notices with their titles and lines, and the links go where the rows say', async () => {
     stubFetch()
     const { container } = renderBox()
-    await screen.findByText(/Notices · 3/)
+    await findLine(3, container)
     container.querySelector('details').open = true
     const rows = within(container.querySelector('ul')).getAllByRole('listitem')
     expect(rows).toHaveLength(3)
@@ -148,7 +168,7 @@ describe('NoticesBox', () => {
     await openBox(3)
     fireEvent.click(screen.getByRole('link', { name: /Tasks due today/ }))
     await waitFor(() => expect(postUrls()).toContain(`/api/alerts/${reminder.id}/read`))
-    await screen.findByText(/Notices · 2/)
+    await findLine(2)
     expect(screen.getByTestId('where').textContent).toBe('/journal/notebook?view=tasks')
   })
 
@@ -158,7 +178,7 @@ describe('NoticesBox', () => {
     await openBox(3)
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss New fill captured' }))
     await waitFor(() => expect(postUrls()).toContain(`/api/alerts/${fill.id}/read`))
-    await screen.findByText(/Notices · 2/)
+    await findLine(2)
     expect(screen.queryByRole('link', { name: 'New fill captured' })).toBeNull()
     expect(screen.getByTestId('where').textContent).toBe('/journal/notebook')
   })
@@ -169,7 +189,7 @@ describe('NoticesBox', () => {
     await openBox(3)
     fireEvent.click(screen.getByRole('button', { name: `Dismiss ${insight.headline}` }))
     await waitFor(() => expect(postUrls()).toEqual([`/api/voice/insights/${insight.id}/dismiss`]))
-    await screen.findByText(/Notices · 2/)
+    await findLine(2)
   })
 
   it('a dismiss that did not reach the server leaves the notice where it was', async () => {
@@ -179,7 +199,7 @@ describe('NoticesBox', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss Tasks due today' }))
     await waitFor(() => expect(postUrls()).toHaveLength(1))
     await new Promise((r) => setTimeout(r, 30))
-    expect(screen.getByText(/Notices · 3/)).toBeTruthy()
+    expect(await findLine(3)).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Tasks due today' })).toBeTruthy()
   })
 
@@ -203,7 +223,7 @@ describe('NoticesBox', () => {
     await openBox(3)
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss ORCL reported: write your follow-up' }))
     await waitFor(() => expect(postUrls()).toEqual([`/api/alerts/${followup.id}/read`]))
-    await screen.findByText(/Notices · 2/)
+    await findLine(2)
     expect(screen.queryByRole('link', { name: /ORCL reported/ })).toBeNull()
     expect(screen.getByTestId('where').textContent).toBe('/journal/notebook')
   })

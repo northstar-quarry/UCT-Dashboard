@@ -27,6 +27,7 @@ import VoiceInputButton from './VoiceInputButton'
 import { notebookFlag } from '../lib/offline/notebookFlags'
 import { putWhy, WHY_CHANGED } from '../hooks/useEntryContext'
 import { usableBaseline } from '../lib/offline/baseline'
+import p from './pageParts.module.css'
 import styles from './WhyPrompt.module.css'
 
 export const VOICE_NOTES_FLAG = 'notebook_voice_notes_enabled'
@@ -158,7 +159,7 @@ export default function WhyPrompt({ symbol, entryDay, why, whyMaxChars, onSaved 
       <div className={styles.wrap} data-testid="why-prompt-saved">
         <div className={styles.label}>Why did you take it?</div>
         <p className={styles.savedText}>{shown}</p>
-        <button type="button" ref={editRef} className={styles.linkBtn} onClick={startEditing}>
+        <button type="button" ref={editRef} className={p.btn} onClick={startEditing}>
           Edit
         </button>
         {status}
@@ -169,34 +170,32 @@ export default function WhyPrompt({ symbol, entryDay, why, whyMaxChars, onSaved 
   return (
     <div className={styles.wrap} data-testid="why-prompt-editing" data-tour="entry-context-why">
       <label className={styles.label} htmlFor={fieldId}>Why did you take it?</label>
-      <div className={styles.row}>
-        <textarea
-          ref={fieldRef}
-          id={fieldId}
-          className={styles.textarea}
-          rows={3}
-          maxLength={maxChars}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Optional — what you saw, why you entered"
-        />
+      <textarea
+        ref={fieldRef}
+        id={fieldId}
+        className={`${p.area} ${styles.area}`}
+        rows={2}
+        maxLength={maxChars}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="What you saw and why you entered"
+      />
+      <div className={styles.actions} data-tour="entry-context-why-save">
+        <button type="button" className={p.btn} onClick={save} disabled={busy}>
+          {busy ? 'Saving…' : 'Save'}
+        </button>
+        {theirs !== undefined || known?.text ? (
+          <button type="button" className={p.btn} onClick={cancel} disabled={busy}>
+            {theirs !== undefined ? 'Keep the other version' : 'Cancel'}
+          </button>
+        ) : null}
         {voiceOn && (
-          <span className={styles.voiceWrap} data-testid="why-prompt-voice">
+          <span className={styles.voice} data-testid="why-prompt-voice">
             <VoiceInputButton onTranscript={(t) => setText((cur) => (cur ? `${cur} ${t}` : t))} />
           </span>
         )}
       </div>
-      <div className={styles.actions} data-tour="entry-context-why-save">
-        <button type="button" className={styles.saveBtn} onClick={save} disabled={busy}>
-          {busy ? 'Saving…' : 'Save'}
-        </button>
-        {theirs !== undefined || known?.text ? (
-          <button type="button" className={styles.cancelBtn} onClick={cancel} disabled={busy}>
-            {theirs !== undefined ? 'Keep the other version' : 'Cancel'}
-          </button>
-        ) : null}
-      </div>
-      {error && <p className={styles.error} role="alert">{error}</p>}
+      {error && <p className={`${p.wrong} ${styles.error}`} role="alert">{error}</p>}
       {theirs !== undefined && (
         <p className={styles.savedText} data-testid="why-prompt-theirs">
           {theirs?.text

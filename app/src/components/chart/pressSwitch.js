@@ -9,22 +9,31 @@
 //   FRESHEN, THEN SWAP   localStorage 'uct.press.freshen'   build VITE_PRESS_FRESHEN
 //     A press to a row whose hidden layer DREW the row and is only behind the store (refused 'stale', its re-render
 //     waiting) runs that re-render in the press and swaps (hooks/handoffGroups decideGroupShow, chart/useDoubleBuffer).
-//   THE SWAP'S CATCH-UP AFTER THE PAINT   localStorage 'uct.press.lateCatchUp'   build VITE_PRESS_LATE_CATCHUP
-//     A swap whose shown layer drew the store's bars, and whose snapshot moved since only in the stamps a server answer
-//     leaves on a key (data/barStore/useBarSnapshot ANSWER_STAMP_FIELDS), catches that layer up after the paint.
 //   THE HEADER'S FIT WHEN THE HIDDEN LAYER DRAWS   localStorage 'uct.press.earlyFit'   build VITE_PRESS_EARLY_FIT
 //     A hidden pane on a layer a list row aimed reads its header's fit in the task its chart drew the row in, so the
 //     click that shows it reads no layout (chart/pane/earlyFit, chart/pane/useRowLadder `earlyNow`).
+//     ⭐ ON FOR EVERYONE since 2026-12-29 (`resolvePressSwitchOn`, below). The referee's runs on #6671: at 3x CPU clicks
+//     within 16 ms 67% and 73% with it against 16% and 12% without; at normal speed no difference in input wait.
+//     '0' in the browser's key turns it off there; VITE_PRESS_EARLY_FIT=0 turns it off for every browser that has not
+//     set the key; and THE SERVER'S KILL turns it off everywhere, over a member's own '1': CHART_SPEED_ENABLED=0
+//     (lib/chartSpeed.js, the cookie `uct_chart_speed=0`), from the next page load, with no deploy.
 //   THE DEVICE'S WHOLE COPY ENDS THE DAILY HOLD   localStorage 'uct.press.wholeCopy'   build VITE_PRESS_WHOLE_COPY
 //     (the dates lane) A D / W / M switch held for its bars is shown when a device copy lands that says it is the ticker's
 //     WHOLE series, however short of the view, instead of at the hold's 400 ms timer (hooks/useSymbolHandoff `ready`; the
 //     mark is readable in the landing's own wake: data/barStore/persist `_deviceHit`).
+//   THE SAME PICTURE FROM OTHER ROWS   localStorage 'uct.press.samePicture'   build VITE_PRESS_SAME_PICTURE
+//     A hidden layer whose rows differ from the store's only in rows its regular-hours view never draws swaps
+//     (chart/samePicture, asked by doubleBuffer flipDecision). Under the server's chart-speed kill (lib/chartSpeed).
+//   (The swap's catch-up after the paint, `uct.press.lateCatchUp`, was deleted on 2026-12-29: it moved 5 swaps of 783.)
 //
-// ⛔ OFF UNLESS ASKED FOR: no member gets a change here until its count test and the scoreboard say so. Per browser:
-// localStorage '<key>' = '1' turns it on, '0' turns it off, and either wins over the build. Build time: VITE_... = '1'
-// turns it on for every browser that has not set the key. Anything else: off. Read once a page.
+// ⛔ OFF UNLESS ASKED FOR, every switch here but the one marked ON: no member gets a change until its count test and the
+// scoreboard say so. Per browser: localStorage '<key>' = '1' turns it on, '0' turns it off, and either wins over the
+// build. Build time: VITE_... = '1' turns it on for every browser that has not set the key. Anything else: off. Read
+// once a page.
 // (Each key is read by NAME, never through a parameter: the settings census resolves a storage key from the call that
 // names it. lib/persistence/persistenceManifest.test.js; the same shape as conflationSwitch.js.)
+
+import { chartSpeedKilled } from '../../lib/chartSpeed'
 
 export const PRESS_FRESHEN_KEY = 'uct.press.freshen'
 
@@ -51,25 +60,6 @@ export function pressFreshenOn() {
 /** Tests: force the switch (null re-reads it). */
 export function __setPressFreshenForTests(v) { _freshen = v === null || v === undefined ? null : !!v }
 
-export const PRESS_LATE_CATCHUP_KEY = 'uct.press.lateCatchUp'
-
-let _buildLateCatchUp
-try { _buildLateCatchUp = import.meta.env.VITE_PRESS_LATE_CATCHUP } catch { _buildLateCatchUp = undefined }
-
-function _storedLateCatchUp() {
-  try { return globalThis.localStorage?.getItem(PRESS_LATE_CATCHUP_KEY) ?? null } catch { return null }
-}
-
-let _lateCatchUp = null
-/** Does a swap whose shown layer is behind the store only in the answer stamps catch it up after the paint (design A,
- *  part 2)? */
-export function pressLateCatchUpOn() {
-  if (_lateCatchUp === null) _lateCatchUp = resolvePressSwitch({ stored: _storedLateCatchUp(), buildConst: _buildLateCatchUp })
-  return _lateCatchUp
-}
-/** Tests: force the switch (null re-reads it). */
-export function __setPressLateCatchUpForTests(v) { _lateCatchUp = v === null || v === undefined ? null : !!v }
-
 export const PRESS_EARLY_FIT_KEY = 'uct.press.earlyFit'
 
 let _buildEarlyFit
@@ -79,10 +69,23 @@ function _storedEarlyFit() {
   try { return globalThis.localStorage?.getItem(PRESS_EARLY_FIT_KEY) ?? null } catch { return null }
 }
 
+/** Pure: a press switch that is ON FOR EVERYONE unless turned off. The browser's stored value wins both ways ('0' off,
+ *  '1' on); with none, the build's constant turns it off for every browser that has not set the key ('0'); anything
+ *  else, unset and empty included: on. */
+export function resolvePressSwitchOn({ stored = null, buildConst } = {}) {
+  if (stored === '0') return false
+  if (stored === '1') return true
+  return !(buildConst === '0' || buildConst === 0 || buildConst === false)
+}
+
 let _earlyFit = null
-/** Does a row-aimed hidden pane fit its header in the task its chart drew the row in (design A, part 3)? */
+/** Does a row-aimed hidden pane fit its header in the task its chart drew the row in (design A, part 3)? On unless the
+ *  browser or the build turned it off.
+ *  ⭐ THE SERVER'S KILL WINS, over a member's own '1' and over the build: CHART_SPEED_ENABLED=0 (lib/chartSpeed.js; read
+ *  once a page there, as this is). The shape of data/barStore/minuteFeedSwitch.js. */
 export function pressEarlyFitOn() {
-  if (_earlyFit === null) _earlyFit = resolvePressSwitch({ stored: _storedEarlyFit(), buildConst: _buildEarlyFit })
+  if (chartSpeedKilled()) return false
+  if (_earlyFit === null) _earlyFit = resolvePressSwitchOn({ stored: _storedEarlyFit(), buildConst: _buildEarlyFit })
   return _earlyFit
 }
 /** Tests: force the switch (null re-reads it). */
@@ -105,3 +108,23 @@ export function pressWholeCopyOn() {
 }
 /** Tests: force the switch (null re-reads it). */
 export function __setPressWholeCopyForTests(v) { _wholeCopy = v === null || v === undefined ? null : !!v }
+
+export const PRESS_SAME_PICTURE_KEY = 'uct.press.samePicture'
+
+let _buildSamePicture
+try { _buildSamePicture = import.meta.env.VITE_PRESS_SAME_PICTURE } catch { _buildSamePicture = undefined }
+
+function _storedSamePicture() {
+  try { return globalThis.localStorage?.getItem(PRESS_SAME_PICTURE_KEY) ?? null } catch { return null }
+}
+
+let _samePicture = null
+/** Is a hidden layer current when every bar its regular-hours view DRAWS is the store's (chart/samePicture)? Never under
+ *  the server's kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1' and the build's. */
+export function pressSamePictureOn() {
+  if (chartSpeedKilled()) return false
+  if (_samePicture === null) _samePicture = resolvePressSwitch({ stored: _storedSamePicture(), buildConst: _buildSamePicture })
+  return _samePicture
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressSamePictureForTests(v) { _samePicture = v === null || v === undefined ? null : !!v }

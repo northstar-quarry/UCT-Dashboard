@@ -18,7 +18,7 @@ import {
 export { editedText, noteHref, notesWord, openNoteInPlace, usedInHeading }
 
 /**
- * A list's heading, for all four tabs ('live' / 'active', 'archived', 'deleted'): "3 widgets", "1 archived",
+ * A list's heading, for every tab and the template manager ('live' / 'active', 'archived', 'deleted'): "3 widgets", "1 archived",
  * "2 recently deleted". ⛔ No zeros (W9-R7, Task 11.19 fix rounds 1-2): an empty list's heading names the list
  * instead ("Your widgets", "Archived", "Recently deleted"); its empty-state sentence says the rest.
  */
@@ -29,11 +29,8 @@ export function listHeadingText(filter, n, one, many) {
   return count ? `${count} ${count === 1 ? one : many}` : `Your ${many}`
 }
 
-/** The four tabs (spec 5.8). Wave 8 builds Widgets, wave 9 Routines and Trackers (Task 9.18); Templates says so and
- *  carries no controls (wave 11). */
-export const TABS = Object.freeze([
-  ['widgets', 'Widgets'], ['routines', 'Routines'], ['trackers', 'Trackers'], ['templates', 'Templates'],
-])
+/** The three tabs (spec 5.8). */
+export const TABS = Object.freeze([['widgets', 'Widgets'], ['routines', 'Routines'], ['trackers', 'Trackers']])
 export const TAB_KEYS = Object.freeze(TABS.map(([k]) => k))
 
 /** The Widgets tab's three lists, keyed by the server's `?view=` (GET /api/j2/widget-definitions). */
@@ -46,10 +43,7 @@ export const RECENTLY_DELETED_DAYS = 30
  *  are not, so they say how many more there are rather than drawing an unbounded list. */
 export const LIST_RENDER_MAX = 100
 
-// ⚰️ COMING_SOON ("Templates are coming soon." while wave 11 was off) went with follow-up C: the Templates tab points at
-// Manage templates, which exists with wave 11 off too.
-
-// ── wave 11 (Task 11.19): the Templates tab, and the library lines every tab shares ───────────────────
+// ── wave 11 (Task 11.19): the template manager's lists, and the library lines every tab shares ─────────
 
 /** How long Recently deleted keeps a template: the server's 30 days (journal_styles.RECENTLY_DELETED_DAYS). */
 export const TEMPLATE_DELETED_DAYS = 30
@@ -144,7 +138,6 @@ export const COPY = Object.freeze({
   revsFailed: "The versions couldn't be loaded just now.",
   revsEmpty: 'No saved versions yet.',
   tooNew: FAILURE_COPY.too_new,
-  setsHint: 'Chart sets and presets have their own place.',
   paid: 'My tools needs a paid plan.',
   gone: "That widget isn't available.",
   revertFailed: "Saved a copy as a new widget. This widget couldn't go back to the version before; it now has the restored version as its newest.",
@@ -156,15 +149,6 @@ const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
 /** How many live notes an item is in (`usedIn`), 0 for anything that is not a positive whole number. */
 export const usedOf = (d) => (Number.isInteger(d?.usedIn) && d.usedIn > 0 ? d.usedIn : 0)
-
-/** Where Manage templates opens (follow-up C, My tools' Templates tab): over the notes page the member is on (its own
- *  query kept, so an open note stays open), or the notes list from anywhere else. */
-export function managerHref(loc = typeof window !== 'undefined' ? window.location : null) {
-  const here = loc && loc.pathname === '/journal/notebook'
-  const params = new URLSearchParams(here ? loc.search : '')
-  params.set('styles', '1')
-  return `/journal/notebook?${params}`
-}
 
 /** "Used in 3 notes" (a link to the notes), or "Not in any note" (nothing to list). */
 export const usedInText = (n) => (n > 0 ? toolUsedInText(n) : TOOL_EDITOR_COPY.notInNote)

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { TF_MENU, tfLabel, makeTfCode, isValidTf } from '../../../components/chart/timeframes'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
+import { menusOfPage } from '../../../components/chart/menusOf'
 import styles from './TimeframeMenu.module.css'
 
 // The full timeframe picker: grouped presets + saved custom intervals + an
@@ -95,9 +96,10 @@ export default function TimeframeMenu({ tf, onSelect, onIntent = null, favorites
   const left = anchor ? Math.max(8, Math.min(anchor.left, window.innerWidth - W - 8)) : 40
   const top = anchor ? anchor.bottom + 4 : 60
   const canAdd = parseInt(count, 10) >= 1
+  const menus = menusOfPage()
 
   return createPortal(
-    <div ref={ref} className={styles.menu} style={{ left, top, ...(themeVars || {}) }} role="dialog" aria-label="Timeframes" data-guide="chart.timeframeMenu">
+    <div ref={ref} className={styles.menu} data-menus={menus} style={{ left, top, ...(menus ? null : themeVars) }} role="dialog" aria-label="Timeframes" data-guide="chart.timeframeMenu">
       <div className={styles.scroll}>
         {TF_MENU.map(g => (
           <div className={styles.group} key={g.group}>

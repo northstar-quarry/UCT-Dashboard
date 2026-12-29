@@ -5,7 +5,10 @@
 //
 // jsdom lays nothing out, so the geometry is GIVEN here (the numbers WebKit measured) and the
 // rail proves the arithmetic and the wire; the WebKit walk proves the pixels.
-import { renderWithProviders, screen, act } from '../test-utils'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import process from 'node:process'
+import { renderWithProviders, screen, act, fireEvent } from '../test-utils'
 import { vi, test, expect, describe, beforeEach, afterEach } from 'vitest'
 import { fitChartHeightPx, chartHeightCss, shouldUpdateFit, CHART_FIT_FLOOR_PX, CHART_FIT_TARGET } from './tickerPopupChartFit'
 
@@ -31,6 +34,31 @@ vi.mock('./chart/pane/ChartPane', () => ({
 }))
 
 import TickerPopup from './TickerPopup'
+
+describe('its tabs', () => {
+  const height = vi.fn(() => 820)
+  beforeEach(() => { vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(height) })
+  afterEach(() => { vi.restoreAllMocks() })
+  // The window stands in the middle of the screen: a shorter tab moved the row of tabs 80px away from under the pointer.
+  test('the window keeps the height the chart gave it, and is the chart\'s own again on the chart', () => {
+    renderWithProviders(<TickerPopup sym="QQQ" open onClose={() => {}} />)
+    const box = screen.getByRole('dialog', { name: 'QQQ chart' })
+    expect(box).not.toHaveAttribute('data-keeps-height')
+    fireEvent.click(screen.getByRole('tab', { name: 'About' }))
+    expect(box).toHaveAttribute('data-keeps-height')
+    expect(box.style.getPropertyValue('--kept-height')).toBe('820px')
+    height.mockReturnValue(400)
+    fireEvent.click(screen.getByRole('tab', { name: 'Fundamentals' }))      // from one short tab to the next: still the chart's
+    expect(box.style.getPropertyValue('--kept-height')).toBe('820px')
+    fireEvent.click(screen.getByRole('tab', { name: 'Chart' }))
+    expect(box).not.toHaveAttribute('data-keeps-height')
+  })
+  test('on a phone the window is the screen: the rule is for wider ones', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/components/TickerPopup.module.css'), 'utf8')
+    expect(css).toMatch(/@media \(min-width: 641px\) \{\s*\.modal\[data-keeps-height\] \{ height: var\(--kept-height\); \}\s*\}/)
+    expect(css.match(/\[data-keeps-height\]/g)).toHaveLength(1)
+  })
+})
 
 describe('fitChartHeightPx', () => {
   // 1194x834 touch, measured: modal max 733.92, 1px borders, scroll 781; the chart area box 640

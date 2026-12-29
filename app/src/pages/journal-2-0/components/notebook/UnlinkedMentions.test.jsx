@@ -5,7 +5,7 @@ import { SWRConfig } from 'swr'
 const navSpy = vi.fn()
 vi.mock('react-router-dom', () => ({ useNavigate: () => navSpy }))
 
-import UnlinkedMentions from './UnlinkedMentions'
+import NoteBacklinksSection from './NoteBacklinksSection'
 import { SplitViewContext, NotePaneContext } from '../../lib/splitView'
 
 const PAYLOAD = {
@@ -20,16 +20,21 @@ const PAYLOAD = {
   ],
 }
 
+// The rows live in the note's "Links" fold, beside the notes that do link here (none in this file).
+vi.mock('../../hooks/useNoteBacklinksList', () => ({ default: () => ({ count: 0, notes: [], isLoading: false, error: null }) }))
+vi.mock('../../hooks/useNoteRelatedFrom', () => ({ default: () => ({ count: 0, notes: [], isLoading: false, error: null }) }))
+
 let fetchSpy
 function respond(body, ok = true) {
   fetchSpy = vi.fn(() => Promise.resolve({ ok, json: () => Promise.resolve(body) }))
   vi.stubGlobal('fetch', fetchSpy)
 }
+const theFold = () => screen.findByRole('button', { name: /^Links.*Unlinked mentions 2$/ })
 
 function renderIt(noteId = 'n1') {
   return render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      <UnlinkedMentions noteId={noteId} />
+      <NoteBacklinksSection noteId={noteId} />
     </SWRConfig>,
   )
 }
@@ -44,7 +49,7 @@ describe('UnlinkedMentions', () => {
   it('asks the server about this note', async () => {
     respond(PAYLOAD)
     renderIt('note 7')
-    await screen.findByText('Unlinked mentions (2)')
+    await theFold()
     expect(fetchSpy.mock.calls[0][0]).toBe('/api/j2/notes/note%207/unlinked-mentions')
   })
 
@@ -70,11 +75,12 @@ describe('UnlinkedMentions', () => {
   it('shows each snippet with the match highlighted, and Open goes to that note', async () => {
     respond(PAYLOAD)
     renderIt()
-    fireEvent.click(await screen.findByText('Unlinked mentions (2)'))
+    fireEvent.click(await theFold())
     const marks = document.querySelectorAll('mark')
     expect([...marks].map((m) => m.textContent)).toEqual(['cup and handle', 'Cup and Handle'])
     expect(marks[0].parentElement.textContent).toBe('NVDA formed a cup and handle on the daily.')
-    expect(screen.getByText('· 3 mentions', { exact: false })).toBeTruthy()
+    expect(screen.getByText('3 mentions')).toBeTruthy()
+    expect(screen.getByText('They name “Cup and handle” without a link. Open one to add it there.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Open Setups' }))
     expect(navSpy).toHaveBeenCalledWith('/journal/notebook?note=b2')
   })
@@ -84,11 +90,11 @@ describe('UnlinkedMentions', () => {
     // into another note, and the offline layer forks that note.
     respond(PAYLOAD)
     renderIt()
-    fireEvent.click(await screen.findByText('Unlinked mentions (2)'))
+    fireEvent.click(await theFold())
     const list = screen.getByRole('list', { name: 'Notes that mention this one' })
     const buttons = within(list).getAllByRole('button')
-    expect(buttons.map((b) => b.textContent.trim())).toEqual(['Open', 'Open'])
-    // (The section header "Unlinked mentions" is not a link control.)
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Open Tuesday', 'Open Setups'])
+    // (The fold "Links" is not a link control: it opens the list.)
     expect(screen.queryByRole('button', { name: /^link\b|link it|add link/i })).toBeNull()
     for (const b of buttons) fireEvent.click(b)
     for (const [, init] of fetchSpy.mock.calls) {
@@ -107,12 +113,12 @@ describe('UnlinkedMentions', () => {
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
         <SplitViewContext.Provider value={{ canSplit: true, openToSide: vi.fn() }}>
           <NotePaneContext.Provider value={{ pane: 'side', open: paneOpen }}>
-            <UnlinkedMentions noteId="n1" />
+            <NoteBacklinksSection noteId="n1" />
           </NotePaneContext.Provider>
         </SplitViewContext.Provider>
       </SWRConfig>,
     )
-    fireEvent.click(await screen.findByText('Unlinked mentions (2)'))
+    fireEvent.click(await theFold())
     fireEvent.click(screen.getByRole('button', { name: 'Open Setups' }))
     expect(paneOpen).toHaveBeenCalledWith('b2')
     expect(navSpy).not.toHaveBeenCalled()
@@ -124,11 +130,11 @@ describe('UnlinkedMentions', () => {
     render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
         <SplitViewContext.Provider value={{ canSplit: true, openToSide }}>
-          <UnlinkedMentions noteId="n1" />
+          <NoteBacklinksSection noteId="n1" />
         </SplitViewContext.Provider>
       </SWRConfig>,
     )
-    fireEvent.click(await screen.findByText('Unlinked mentions (2)'))
+    fireEvent.click(await theFold())
     fireEvent.click(screen.getByRole('button', { name: 'Open Tuesday' }), { ctrlKey: true, button: 0 })
     expect(openToSide).toHaveBeenCalledWith('a1')
     expect(navSpy).not.toHaveBeenCalled()
@@ -140,7 +146,7 @@ describe('UnlinkedMentions', () => {
   it('renders nothing without a note id and never fetches', () => {
     respond(PAYLOAD)
     const { container } = render(
-      <SWRConfig value={{ provider: () => new Map() }}><UnlinkedMentions noteId={null} /></SWRConfig>,
+      <SWRConfig value={{ provider: () => new Map() }}><NoteBacklinksSection noteId={null} /></SWRConfig>,
     )
     expect(container).toBeEmptyDOMElement()
     expect(fetchSpy).not.toHaveBeenCalled()

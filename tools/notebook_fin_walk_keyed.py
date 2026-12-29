@@ -35,6 +35,7 @@ for _p in (REPO / "tools", REPO / "scripts"):
         sys.path.insert(0, str(_p))
 
 import notebook_perf_harness as h  # noqa: E402
+import notebook_walk_doors as doors  # noqa: E402
 
 ORDER = ["ask_note", "ask_notebook", "writing", "docs", "actions", "autofill", "compass", "dictation",
          "voicenote", "meaning", "briefing", "phone"]
@@ -277,7 +278,7 @@ def run(C, browser, admin, base, fs, data_dir, only) -> None:
     def open_ask(p_):
         t = p_.locator("[data-ask-toggle]").filter(visible=True)
         if not t.count():
-            more = p_.get_by_role("button", name="More note actions").filter(visible=True)
+            more = p_.get_by_role("button", name=doors.MORE_NOTE_ACTIONS).filter(visible=True)
             if more.count():
                 more.first.click()
                 p_.wait_for_timeout(400)
@@ -399,10 +400,9 @@ def run(C, browser, admin, base, fs, data_dir, only) -> None:
                 facts["scope_line"] = dlg.locator("p").first.inner_text()[:120]
                 dlg.get_by_role("button", name=label, exact=True).click()
                 if label == "Translate":
-                    sel = dlg.get_by_label("Language to translate into")
-                    opts = sel.locator("option").all_inner_texts()
+                    opts = doors.options(dlg, "Language to translate into")
                     pick = next((o for o in opts if "Spanish" in o), opts[0])
-                    sel.select_option(label=pick)
+                    doors.choose(dlg, "Language to translate into", pick)
                     facts["language"] = pick
                 dlg.get_by_role("button", name="Write it", exact=True).click()
                 acc = dlg.get_by_role("button", name="Accept", exact=True)
@@ -547,20 +547,16 @@ def run(C, browser, admin, base, fs, data_dir, only) -> None:
     def plan_ui(p_, request):
         C.goto(p_, base, "/journal/notebook")
         p_.wait_for_timeout(1500)
-        panel = p_.locator('section[aria-label="Or tell Notebook what to change"]').filter(visible=True).first
-        tog = panel.get_by_role("button", name="Or tell Notebook what to change", exact=True)
-        tog.scroll_into_view_if_needed(timeout=15000)
-        if tog.get_attribute("aria-expanded") != "true":
-            tog.click()
+        panel = doors.change_notes(p_)
         box = panel.get_by_role("textbox", name="What should Notebook do?")
         if not C.vis_loc(box, 5000):       # a finished set is showing: start again
-            again = panel.get_by_role("button").filter(has_text=re.compile("another|new request|again|Discard plan", re.I))
+            again = panel.get_by_role("button").filter(has_text=re.compile("something else|Discard", re.I))
             if again.count():
                 again.first.click()
         box.wait_for(state="visible", timeout=10000)
         box.fill(request)
         panel.get_by_role("button", name="Plan changes").click()
-        head = panel.get_by_role("heading", name=re.compile(r"Review \d+ proposed change"))
+        head = panel.get_by_role("heading", name=re.compile(r"^Review \d+ change"))
         al = panel.locator('[role="alert"]')
         t0 = time.time()
         while time.time() - t0 < 180:
@@ -597,7 +593,7 @@ def run(C, browser, admin, base, fs, data_dir, only) -> None:
         still = tags_now(ids)
         C.step(None, inst, "5 AI actions", "before approval nothing is changed", "PASS" if still == base_state else "FAIL", before=base_state, now=still, shot=False)
         try:
-            panel.get_by_role("button", name="Discard plan").click(timeout=8000)
+            panel.get_by_role("button", name="Discard", exact=True).click(timeout=8000)
             pg.wait_for_timeout(1200)
         except Exception as e:  # noqa: BLE001
             p1["discard_error"] = str(e)[:200]
@@ -619,7 +615,7 @@ def run(C, browser, admin, base, fs, data_dir, only) -> None:
         applied_ok, apply_err = False, None
         try:
             apply_btn.first.click(timeout=8000)
-            panel.get_by_role("heading", name="AI change set applied").wait_for(state="visible", timeout=60000)
+            panel.get_by_role("heading", name=re.compile(r"^Applied \d+ change")).wait_for(state="visible", timeout=60000)
             applied_ok = True
         except Exception as e:  # noqa: BLE001
             apply_err = str(e)[:200]
@@ -637,7 +633,7 @@ def run(C, browser, admin, base, fs, data_dir, only) -> None:
         undo_ok, undo_err = False, None
         try:
             panel.get_by_role("button", name=re.compile(r"^Undo")).first.click(timeout=8000)
-            panel.get_by_role("heading", name="AI change set undone").wait_for(state="visible", timeout=60000)
+            panel.get_by_role("heading", name=re.compile(r"^Undid \d+ change")).wait_for(state="visible", timeout=60000)
             undo_ok = True
         except Exception as e:  # noqa: BLE001
             undo_err = str(e)[:200]
@@ -656,7 +652,7 @@ def run(C, browser, admin, base, fs, data_dir, only) -> None:
         ok3, err3 = False, None
         try:
             apply_btn.first.click(timeout=8000)
-            panel.get_by_role("heading", name="AI change set applied").wait_for(state="visible", timeout=60000)
+            panel.get_by_role("heading", name=re.compile(r"^Applied \d+ change")).wait_for(state="visible", timeout=60000)
             ok3 = True
         except Exception as e:  # noqa: BLE001
             err3 = str(e)[:200]
@@ -667,7 +663,7 @@ def run(C, browser, admin, base, fs, data_dir, only) -> None:
                "PASS" if moved_ok else "FAIL", request=req2, **p3, shown=shown3, folder=folder, folder_create_status=st, after=moved, apply_error=err3)
         try:
             panel.get_by_role("button", name=re.compile(r"^Undo")).first.click(timeout=8000)
-            panel.get_by_role("heading", name="AI change set undone").wait_for(state="visible", timeout=60000)
+            panel.get_by_role("heading", name=re.compile(r"^Undid \d+ change")).wait_for(state="visible", timeout=60000)
         except Exception as e:  # noqa: BLE001
             err3 = str(e)[:200]
         pg.wait_for_timeout(800)
@@ -901,12 +897,7 @@ def run(C, browser, admin, base, fs, data_dir, only) -> None:
         p_.wait_for_timeout(1500)
         facts = {"status_door": {"status": stt.status, "body": (stt.text() or "")[:300]}, "spoken": SPEECH_VOICE_NOTE}
         try:
-            p_.get_by_role("button", name="Templates", exact=True).filter(visible=True).first.click(timeout=15000)
-            sheet = p_.get_by_role("dialog", name="New note")
-            sheet.wait_for(state="visible", timeout=10000)
-            grp = sheet.get_by_role("group", name="Start from audio")
-            facts["audio_doors"] = [b_.strip() for b_ in grp.get_by_role("button").all_inner_texts()]
-            grp.get_by_role("button", name=re.compile("Upload recording")).click()
+            doors.new_note_row(p_, doors.VOICE_ROW).click()       # New note > Voice note: record, or upload a file, in one window
             dlg = p_.get_by_role("dialog", name="Voice note")
             dlg.wait_for(state="visible", timeout=10000)
             dlg.get_by_label("Choose an audio file").set_input_files(str(dest))
@@ -1058,7 +1049,7 @@ def run(C, browser, admin, base, fs, data_dir, only) -> None:
             panel, p = plan_ui(p2, 'Tag my two CRWD notes with "security".')
             boxes = panel.get_by_role("checkbox").count()
             try:
-                panel.get_by_role("button", name="Discard plan").click(timeout=8000)
+                panel.get_by_role("button", name="Discard", exact=True).click(timeout=8000)
             except Exception as e:  # noqa: BLE001
                 p["discard_error"] = str(e)[:200]
             p2.wait_for_timeout(900)

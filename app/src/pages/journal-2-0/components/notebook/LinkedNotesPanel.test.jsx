@@ -29,6 +29,16 @@ describe('LinkedNotesPanel (Wave 3, Thesis-Trade Link reverse lookup)', () => {
     expect(container.textContent).toBe('')
   })
 
+  it('notes that could not be read are not "none": it says so, and asks again', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) }))
+    vi.stubGlobal('fetch', fetchMock)
+    render(<MemoryRouter><LinkedNotesPanel tradeRef="lost1" tradeRefType="equity_trade" /><LinkedNotesPanel tradeRef="lost2" tradeRefType="equity_trade" quiet /></MemoryRouter>)
+    expect(await screen.findAllByText("Couldn't load the notes linked here.")).toHaveLength(1)
+    fetchMock.mockImplementation(async () => ({ ok: true, json: async () => ({ notes: [{ id: 'n1', title: 'Thesis for NVDA' }] }) }))
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Thesis for NVDA')).toBeTruthy()
+  })
+
   it('queries by tradeRef + tradeRefType together (never tradeRef alone)', async () => {
     const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ notes: [] }) }))
     vi.stubGlobal('fetch', fetchMock)
@@ -64,7 +74,7 @@ describe('LinkedNotesPanel (Wave 3, Thesis-Trade Link reverse lookup)', () => {
     render(<MemoryRouter><LinkedNotesPanel tradeRef="t1" tradeRefType="equity_trade" /></MemoryRouter>)
     await screen.findByText('First thesis')
     expect(screen.getByText('Follow-up research')).toBeInTheDocument()
-    expect(screen.getByText(/Linked research \(2\)/)).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Linked notes' }).children).toHaveLength(2)
 
     await user.click(screen.getByText('Follow-up research'))
     expect(navigateMock).toHaveBeenCalledWith('/journal?j2tab=notebook&note=n2')

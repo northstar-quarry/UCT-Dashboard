@@ -214,3 +214,12 @@ export function breadthWidgetStyleVars(s) {
   }
   return vars
 }
+
+/** The tile colours on a Journal card, where the widget wears the card: "better" and "worse" are the member's up and
+ *  down colours, mixed so thinly into the card that the words on them stay readable in every theme
+ *  (styles/signatureSurfaces.test.js). The look a member gave the widget on Charts does not reach there. */
+const wash = (ink, share) => `color-mix(in srgb, var(${ink}) ${share}%, transparent)`
+export const CARD_CELLS = Object.freeze({
+  g3: wash('--gain', 46), g2: wash('--gain', 32), g1: wash('--gain', 18), a: wash('--set-warn', 18),
+  r1: wash('--loss', 18), r2: wash('--loss', 32), r3: wash('--loss', 46), '': 'var(--set-soft)',
+})

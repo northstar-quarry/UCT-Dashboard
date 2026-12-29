@@ -78,8 +78,8 @@
    "id": "BT-9",
    "mutant": "the server lane's run never hands the sandbox its symbol",
    "file": "api/services/script_server_lane.py",
-   "from": "               **({\"ticker\": chart_ticker(ticker)} if chart_ticker(ticker) else {})}\n",
-   "to": "               }\n",
+   "from": "               **({\"ticker\": chart_ticker(ticker)} if chart_ticker(ticker) else {}),\n",
+   "to": "",
    "rail": "python -m pytest tests/test_script_bar_ticker.py -q -p no:cacheprovider -k \"test_the_run_reads_the_symbol_it_is_handed\"",
    "expectRed": "test_the_run_reads_the_symbol_it_is_handed_in_the_charts_spelling"
   },
@@ -105,8 +105,8 @@
    "id": "BT-12",
    "mutant": "a scan row's symbol is not the run's",
    "file": "api/services/alert_user_series.py",
-   "from": "else {**data, **_script_data_supply(_used_only(own), rows, tf, sym)}, ticker=ticker or sym)",
-   "to": "else {**data, **_script_data_supply(_used_only(own), rows, tf, sym)}, ticker=ticker)",
+   "from": "supply, placed, ticker=ticker or sym)\n",
+   "to": "supply, placed, ticker=ticker)\n",
    "rail": "python -m pytest tests/test_script_bar_ticker.py -q -p no:cacheprovider -k \"test_a_scan_row_names_its_symbol\"",
    "expectRed": "test_a_scan_row_names_its_symbol_the_way_the_scan_calls_the_column"
   },

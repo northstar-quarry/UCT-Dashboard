@@ -89,6 +89,17 @@ describe('AskInsertPicker', () => {
     expect(p.onOpenNote).not.toHaveBeenCalled()
   })
 
+  it('on a computer that Escape is its own: the window around it stays open', () => {
+    const around = vi.fn()
+    render(
+      <div onKeyDown={around}><AskInsertPicker node={NODE} defaultTitle="q" onOpenNote={vi.fn()} onCancel={vi.fn()} /></div>,
+    )
+    fireEvent.keyDown(input(), { key: 'ArrowDown' })
+    expect(around).toHaveBeenCalledTimes(1)      // control: another key does pass
+    fireEvent.keyDown(input(), { key: 'Escape' })
+    expect(around).toHaveBeenCalledTimes(1)
+  })
+
   // A live walk found the member had to tap into the search box before
   // typing: the picker opens in place of the Insert button, and nothing moved
   // focus to it.
@@ -124,8 +135,10 @@ describe('AskInsertPicker', () => {
     const css = fs.readFileSync(path.join(HERE, 'AskInsertPicker.module.css'), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '')
     const rule = /\.picker \[role='option'\]\[aria-disabled='true'\]\s*\{([^}]*)\}/.exec(css)?.[1] || ''
-    expect(rule).toMatch(/opacity:\s*0\.6;/)
+    // Its own colour, never a dimmed one: words behind an opacity are measured by nothing.
+    expect(rule).toMatch(/color:\s*var\(--set-faint\);/)
     expect(rule).toMatch(/cursor:\s*default;/)
+    expect(/\.row:disabled\s*\{([^}]*)\}/.exec(css)?.[1].replace(/\s+/g, ' ').trim()).toBe(rule.replace(/\s+/g, ' ').trim())
   })
 
   // Review nit: a disabled row still lit up on hover. Every rule that paints

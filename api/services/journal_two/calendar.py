@@ -26,7 +26,7 @@ except ImportError:  # pragma: no cover — Python 3.8
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import revenge_detect
-from api.services.journal_two.filters import FilterSpec, trades_where
+from api.services.journal_two.filters import FilterSpec, strategies_where, trades_where
 from api.services.journal_two.trade_refs import trade_ref_for_row
 
 
@@ -48,23 +48,6 @@ def _non_date_trade_where(spec: FilterSpec | None) -> tuple[str, list]:
         return "", []
     non_date = spec.model_copy(update={"date_from": None, "date_to": None, "last_n": None})
     return trades_where(non_date)
-
-
-def _strategy_scope_where(
-    spec: FilterSpec | None, *, col: str = "underlying"
-) -> tuple[str, list]:
-    """Symbol-only Scope fragment for option strategies (AND-prefixed), matched
-    against the strategy's ``underlying`` (aliased via ``col`` for joined queries).
-
-    Task A3: the Scope symbol facet filters which strategies union into a day's
-    P&L. Side (Long/Short) has NO option-strategy analog (strategies carry a
-    bullish/bearish/neutral ``direction``, not a trade side) and setups/tags are
-    NOT stored on strategies — so those facets are deliberately not applied to
-    strategy rows. Date facets never apply on the calendar."""
-    if spec is None or not spec.symbol:
-        return "", []
-    op = "= ?" if spec.symbol_exact else "LIKE ? || '%'"
-    return f"AND UPPER({col}) {op}", [spec.symbol.strip().upper()]
 
 
 # ── Date utilities ───────────────────────────────────────────────────────────
@@ -470,8 +453,7 @@ def _fetch_strategies_in_window(
     buffered closed_at range [sql_lo, sql_hi], with ET-bucket filtering
     on the caller side.
 
-    The Scope symbol facet (`spec`) filters by ``underlying`` (setups/tags/side
-    do not apply to strategies — see ``_strategy_scope_where``)."""
+    The filter's symbol, side, setup and tags apply (`strategies_where`)."""
     sql = (
         "SELECT id, closed_at, pnl_dollar, r_multiple, result, status, "
         "       trading_day_et "
@@ -487,7 +469,7 @@ def _fetch_strategies_in_window(
     if account_id:
         sql += " AND account_id = ?"
         params.append(account_id)
-    scope_frag, scope_params = _strategy_scope_where(spec)
+    scope_frag, scope_params = strategies_where(spec)
     if scope_frag:
         sql += " " + scope_frag
         params.extend(scope_params)
@@ -506,9 +488,8 @@ def _fetch_expiring_legs(
     """Open-strategy legs whose expiration falls in the date window.
     Returns one row per leg with its strategy id + expiration.
 
-    The Scope symbol facet (`spec`) filters expiring strategies by ``underlying``
-    so an active symbol scope keeps the expiring-badge set consistent with the
-    filtered day P&L (setups/tags/side do not apply to strategies)."""
+    The filter (`strategies_where`) applies here as it does to the day's P&L, so the
+    mark for expiring options agrees with the figures beside it."""
     params: list[Any] = [user_id, start_iso, end_iso]
     sql = (
         "SELECT s.id AS strategy_id, l.expiration "
@@ -520,7 +501,7 @@ def _fetch_expiring_legs(
     if account_id:
         sql += " AND s.account_id = ?"
         params.append(account_id)
-    scope_frag, scope_params = _strategy_scope_where(spec, col="s.underlying")
+    scope_frag, scope_params = strategies_where(spec, alias="s")
     if scope_frag:
         sql += " " + scope_frag
         params.extend(scope_params)
@@ -569,20 +550,25 @@ def _expiring_counts(
     return {d: len(ids) for d, ids in by_date.items()}
 
 
-def _has_notes_set(
+def noted_days(
     user_id: str,
-    date_keys: list[str],
+    lo: str,
+    hi: str,
     conn: sqlite3.Connection,
 ) -> set[str]:
-    """Return the set of dates where the user has saved a j2_day_notes row.
-    Used to badge cells with a notes indicator."""
-    if not date_keys:
-        return set()
-    placeholders = ",".join("?" for _ in date_keys)
+    """The days from `lo` to `hi` that have a note with something in it: words, a picture or a
+    checklist. A row whose last word was taken out again is no note. The one definition: the
+    calendar's mark, and the board figures that split days by whether they were written about."""
+    blank = "' ' || char(9, 10, 13)"
+    written = " OR ".join(
+        f"TRIM(COALESCE({c}, ''), {blank}) != ''"
+        for c in ("notes", "prep_notes", "mid_day_notes", "recap_notes")
+    )
+    kept = " OR ".join(f"COALESCE({c}, '') NOT IN ('', '[]')" for c in ("attachments", "rules"))
     rows = conn.execute(
-        f"SELECT date FROM j2_day_notes WHERE user_id = ? "
-        f"AND date IN ({placeholders})",
-        (user_id, *date_keys),
+        "SELECT date FROM j2_day_notes WHERE user_id = ? AND date BETWEEN ? AND ? "
+        f"AND ({written} OR {kept})",
+        (user_id, lo, hi),
     ).fetchall()
     return {r["date"] for r in rows}
 
@@ -608,8 +594,8 @@ def get_calendar(
     FilterSpec's NON-date facets only (symbol/sides/setups/tags via
     ``_non_date_trade_where``); the calendar's own date window is UNCHANGED (the
     Scope date facet does NOT apply — the calendar sets its own dates). Option
-    strategies unioned into day P&L honor only the symbol facet
-    (``_strategy_scope_where``)."""
+    strategies unioned into day P&L follow the same facets
+    (``strategies_where``)."""
     if view == "year":
         start, end = _year_bounds(year)
     elif view == "month":
@@ -699,7 +685,7 @@ def get_calendar(
         )
 
         # Mark days that have user-saved notes + expiring strategies.
-        notes_set = _has_notes_set(user_id, [d["date"] for d in days], conn)
+        notes_set = noted_days(user_id, start_iso, end_iso, conn)
         for d in days:
             d["hasNotes"] = d["date"] in notes_set
             d["expiringCount"] = expiring_by_date.get(d["date"], 0)
@@ -727,6 +713,7 @@ def get_calendar(
         ):
             series = _load_equity_series(user_id, account_id, conn)
             if series:
+                closed_days = days
                 days, totals = _account_equity_days(
                     series, start.isoformat(), end.isoformat(), days,
                 )
@@ -745,9 +732,18 @@ def get_calendar(
             "basis": effective_basis,
             "days": days,
             "totals": totals,
+            # Every day of the period with a note, also one without a trade (which has no entry in `days`).
+            "notedDays": sorted(notes_set),
             # pnlPercent rests on the default size when the member set none (accounts.py).
             "accountSizeIsDefault": size_is_default,
         }
+        if effective_basis == "account":
+            # `days` holds the days the account has a balance for. A trade closed on another day counts in the totals, so a
+            # reader who adds up some of the days (a week that lies in two months) needs those days too.
+            payload["closedDays"] = [
+                {k: d.get(k, 0) for k in ("date", "tradeCount", "winners", "losers", "rSum")}
+                for d in closed_days if d.get("tradeCount")
+            ]
         if view == "month":
             payload["month"] = month
         elif view == "week":
@@ -771,8 +767,7 @@ def get_day_detail(
 
     `spec` (Task A3): the trade-side query splices the FilterSpec's NON-date
     facets only (symbol/sides/setups/tags); the day is fixed by ``date`` (the
-    Scope date facet does not apply). Option strategies honor only the symbol
-    facet."""
+    Scope date facet does not apply). Option strategies follow the same facets."""
     owned = conn is None
     conn = conn or get_connection()
     try:
@@ -880,6 +875,9 @@ def get_day_detail(
                     "setup": r["setup"],
                     "notes": r["notes"],
                     "pnlDollar": float(r["pnl_dollar"]),
+                    # after fees, what the day's own total above is made of
+                    "fees": float(r["fees"] or 0),
+                    "pnlDollarNet": float(r["pnl_dollar"]) - float(r["fees"] or 0),
                     "pnlPercent": float(r["pnl_percent"]),
                     "rMultiple": (
                         None if r["r_multiple"] is None

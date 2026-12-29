@@ -33,6 +33,7 @@ import { dbNameFor } from './notebookDb'
 import { drainOutbox } from './outboxDrain'
 import { NOTEBOOK_SCHEMA_HEADER } from '../notebookSchema'
 import { preloadLazyChunks, NOTE_EDITOR_CHUNKS } from '../../../../testing/lazyChunks'
+import { noteOption } from '../testing/note.testkit'
 
 // ⛔ The lazily loaded code these tests wait on is loaded first, with its own allowance (src/testing/lazyChunks.js):
 // a first wait that raced a cold module load went red on saturated CI runners, for no fault of the feature.
@@ -212,12 +213,11 @@ describe.each([
 
 // Tier 2 fix round 1 (review (e)): Tier 1a made version history load on its FIRST OPEN (NoteEditorPage mounts the
 // panel only once `historyEverOpen`), so the rail's stand-in button exists only after History is opened -- through
-// the real door, More note actions > Version history, as a member does. Opened OUTSIDE act (state set inside an
+// the real door, Options for this note > History, as a member does. Opened OUTSIDE act (state set inside an
 // async act is not rendered until it ends), then the restore is pressed inside it, as before.
 async function openHistoryRail() {
   if (!screen.queryByRole('button', { name: 'rail: restore a version' })) {
-    fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Version history' }))
+    fireEvent.click(noteOption('Version history'))
   }
   return screen.findByRole('button', { name: 'rail: restore a version' })
 }

@@ -30,7 +30,7 @@ const MEMBER = { ...AUTH, user: { ...AUTH.user, id: 'member-42' } }
 async function show() {
   render(<Providers route="/journal/notebook?view=all" auth={MEMBER}><NotebookTab /><Where /></Providers>)
   await settle()
-  expect(toolbarOffers('Import')).toBe(true)   // control: the header rendered
+  expect(toolbarOffers('Export')).toBe(true)   // control: the header rendered
 }
 
 describe('the My tools door on the Notebook tab', () => {

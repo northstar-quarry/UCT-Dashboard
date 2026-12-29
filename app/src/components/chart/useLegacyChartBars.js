@@ -16,6 +16,7 @@ import { useEffect, useRef, useCallback, useState, useMemo } from 'react'
 import useSWR, { useSWRConfig, unstable_serialize } from 'swr'
 import { fromChartTime, seriesCacheTf, barsSessionQuery, sixtyMinGridFor, isRthBar } from './barTime'
 import { composeDevelopingTail } from './developingTail'
+import { todayOpenOf } from './liveBarClassify'
 import { isNativeTf, fetchTf, resampleSpec, customBaseBarsOf } from './timeframes'
 import { getTodayBar, todayPackUsable } from '../../lib/todayPackClient'
 import { getExtSessionCached } from '../../utils/extSession'
@@ -172,7 +173,7 @@ export function resolveDailyTodaySeed({ sym, resolvedTf, _developingBarISO, _eff
     const _snap = (typeof getLivePriceStoreSnapshot === 'function') ? getLivePriceStoreSnapshot()[sym] : null
     const _px = _snap ? _effLivePrice(_snap) : null
     if (_px && !_snap.ext_session && _liveSane(sym, _px)
-        && _snap.day_open > 0 && _snap.day_high > 0 && _snap.day_low > 0) {
+        && todayOpenOf(_snap) && _snap.day_high > 0 && _snap.day_low > 0) {
       const _obs = Number(_snap.observed_at)
       return {
         t: _dev,

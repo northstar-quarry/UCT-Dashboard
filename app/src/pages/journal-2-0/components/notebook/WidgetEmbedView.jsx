@@ -1,10 +1,10 @@
-import { Component, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Component, Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { NodeViewWrapper } from '@tiptap/react'
-import { useInRouterContext, useNavigate } from 'react-router-dom'
+import { UNSAFE_NavigationContext, useInRouterContext, useNavigate } from 'react-router-dom'
 import {
   resolveEmbedRender, embedAutoCaption, countLiveEmbeds, LIVE_EMBEDS_PER_ENTRY,
   retimeChartParams, resymbolChartParams, embedRenderHeight, makeCrosshairBus, chartPlanEnabled,
-  EMBED_MAX_H,
+  EMBED_MAX_H, EMBED_LEGACY_DEFAULT_HEIGHT,
 } from '../../lib/widgetEmbedCore'
 import { widgetMeta, isTraderBlock, paramsPlainText } from '../../../../widgets/registry'
 import { chartsLinkPath } from '../../../../lib/chartDeepLink'
@@ -12,17 +12,21 @@ import { peekDrawings } from '../../../../components/chart/drawingsPeek' // not 
 import { useCoarsePointer } from '../../../../components/chart/coarsePointer'
 import { captureElementPng, storeFallbackImage, kickSnapshotWarm } from '../../lib/embedArchive'
 import { RENDER_UNAVAILABLE, showsUnavailableFrame } from '../../../../lib/captureSafety'
-import UIcon from '../../../../components/ui/UIcon'
-import { TOOLBAR_ICON } from '../../lib/notebookIcons'
-import ContextPopover from '../../../../components/mobile/ContextPopover'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
+import { DRAW_CARDS } from '../../lib/drawCards'
 import { useIsTouch } from '../../../../hooks/useBreakpoint'
 import { BP } from '../../../../styles/breakpoints'
 import styles from './WidgetEmbedView.module.css'
 import { lazyLeaf } from '../../lib/lazyChunk'
 import useToolbarRoving from '../../lib/useToolbarRoving'
+import { CardMenuContext } from '../../lib/cardMenu'
+import { etDayOf } from '../../lib/calendar'
+import CardMenu from './CardMenu'
+import { isoDayText } from './captureStamp'
 import { notebookFlag } from '../../lib/offline/notebookFlags'
 import { useBlockParams } from './blocks/useBlockParams'
 import { isSnapshotKind, isDedicatedKind, widgetKind, WIDGET_KINDS } from '../../lib/notebookWidgets'
+import { watchSight, watchSize } from '../../lib/watchers'
 import { CHART_EMBED_TYPE_EVENT } from '../../lib/widgetEmbedNode'
 
 // S3: the Charts page's own ticker search, as the chart embed's ticker button. Loaded on use: only
@@ -36,6 +40,14 @@ const EMBED_MIN_W = 260
 const EMBED_MAX_W = 3200
 const EMBED_MIN_H = 160
 // EMBED_MAX_H lives in widgetEmbedCore.js (shared with the resize handles).
+
+// A plot has no height of its own, so it gets one. Every other card is as high as what it says, up to this (or the height
+// it was dragged to), and scrolls past it.
+const PLOT_KINDS = new Set(['chart', 'nhnlPulse', 'scatter'])
+const CARD_MAX_H = 640
+const CARD_MIN_H = 80
+// A chart on touch narrower than this has no room for Draw, Plan and Replay beside its name: they are rows of its menu.
+const TOOLS_MIN_W = 340
 
 // How long a live embed gets to settle (bars fetched, chart painted) before
 // the self-archive rasterizes it. A late capture is fine — a blank one isn't.
@@ -101,9 +113,6 @@ const FingerprintPanel = lazyLeaf(() => import('./FingerprintPanel'))
 // while 13H-1's gate (`notebook_chart_plan_enabled`) is on -- so the Notebook's first-open
 // bytes do not move and a gate-off tab never loads it.
 const ChartPlanPanel = lazyLeaf(() => import('./ChartPlanPanel'))
-// The touch tier's "Block actions" button (finish program, lane FE). Loaded only at 1024 px and
-// below, where it is shown, so it adds nothing to the Notebook's first-open bytes.
-const EmbedBlockActions = lazyLeaf(() => import('./EmbedBlockActions'))
 
 // The never-a-broken-embed rule, enforced at the React layer too: any render
 // error inside a live embed drops the block to its archived image (or the
@@ -145,7 +154,14 @@ class EmbedErrorBoundary extends Component {
 // fallback from out here. Same question — "are these pixels the artifact?" —
 // so the same attribute and one selector, never a second string to keep in sync.
 
+/** A card's caption with every date in words, in its two parts: its name, and the day it was kept. */
+function cardWords(attrs) {
+  const [name, day] = embedAutoCaption(attrs).split(' · captured ')
+  return { name: name.replace(' — ', ': ').replace(/\b\d{4}-\d{2}-\d{2}\b/g, isoDayText) || 'A card', day: day ? `as of ${day}` : null }
+}
+
 function ArchivedImage({ attrs }) {
+  const card = cardWords(attrs)
   return (
     <figure className={styles.archived} {...RENDER_UNAVAILABLE}>
       <img
@@ -157,7 +173,7 @@ function ArchivedImage({ attrs }) {
         loading="lazy"
       />
       <figcaption className={styles.archivedLabel}>
-        archived snapshot · {embedAutoCaption(attrs)}
+        {['Saved picture', card.name, card.day].filter(Boolean).join(' · ')}
       </figcaption>
     </figure>
   )
@@ -170,25 +186,26 @@ export const UNKNOWN_BLOCK_SENTENCE = 'This block needs a newer version of the a
 function PlaceholderChip({ attrs, reason, shareView = false }) {
   // ⛔ Wave 8 final review, M-10: on a PUBLIC page (a share link or a published page) a widget
   // with no archived image is described by its own caption -- the words its image would carry
-  // (`embedAutoCaption`). "snapshot image not captured yet" is a note to the author about a
-  // capture that has not happened; a stranger can do nothing with it, and the share reducer has
-  // already removed the author's `searchText` the line above it would have shown.
+  // (`embedAutoCaption`). That no picture was saved is a note to the author; a stranger can do nothing with it.
+  const card = cardWords(attrs)
   if (shareView) {
     return (
       <div className={styles.placeholder} {...RENDER_UNAVAILABLE}>
-        <span className={styles.placeholderLine}>{embedAutoCaption(attrs)}</span>
+        <span className={styles.placeholderLine}>{card.name}</span>
+        {card.day && <span className={styles.placeholderWhy}>{card.day}</span>}
       </div>
     )
   }
   if (reason === 'unknown-widget') {
+    const line = String(attrs.searchText || '').replace(/^\[|\]$/g, '')
     return (
       <div className={`${styles.placeholder} ${styles.placeholderUnknown}`} {...RENDER_UNAVAILABLE}>
-        <span className={styles.placeholderLine}>{attrs.searchText || 'A block from a newer version of the app'}</span>
+        <span className={styles.placeholderLine}>{line || 'A block from a newer version of the app'}</span>
         <span className={styles.placeholderWhy}>{UNKNOWN_BLOCK_SENTENCE}</span>
         {/* Several unknown blocks on one page would give several identical "Reload" buttons;
             the name says which block it is for and still STARTS with the visible word. */}
-        <button type="button" className={`btn btn-ghost ${styles.placeholderReload}`}
-          aria-label={attrs.searchText ? `Reload to see ${attrs.searchText}` : undefined}
+        <button type="button" className={styles.placeholderReload}
+          aria-label={line ? `Reload to see ${line}` : undefined}
           onClick={() => window.location.reload()}>
           Reload
         </button>
@@ -197,16 +214,15 @@ function PlaceholderChip({ attrs, reason, shareView = false }) {
   }
   return (
     <div className={styles.placeholder} {...RENDER_UNAVAILABLE}>
-      <span className={styles.placeholderLine}>{attrs.searchText || '[widget]'}</span>
-      <span className={styles.placeholderWhy}>snapshot image not captured yet</span>
+      <span className={styles.placeholderLine}>{card.name}</span>
+      <span className={styles.placeholderWhy}>{card.day && `${card.day}. `}No picture was saved with this card.</span>
     </div>
   )
 }
 
 // The node view TipTap mounts for every widgetEmbed node: a trader block goes to BlockNodeView, every
 // other widget to EmbedNodeView. Two component TYPES (not a branch inside one) keep every hook of
-// EmbedNodeView in a stable order. Both receive TipTap's props untouched (EmbedBlockActions.test.jsx
-// pins `getPos` on EmbedNodeView's own signature, the view that mounts EmbedBlockActions).
+// EmbedNodeView in a stable order. Both receive TipTap's props untouched.
 // S12 remainder (audit M9, point 2): phone chart mode. The width is READ from `window.innerWidth`, at mount
 // and on every resize, never from a media hook: the media hooks are stale at first paint (CLAUDE.md) and the
 // test environment's matchMedia always answers false. Tier 1b reads the same number the same way.
@@ -225,6 +241,16 @@ function usePhoneWidth(active) {
 /** The timeframe as the compact header says it ("NVDA · 1D"). */
 const TF_WORDS = { 1: '1m', 5: '5m', 15: '15m', 30: '30m', 60: '1h', D: '1D', W: '1W', M: '1M' }
 export const chartTfWord = (tf) => TF_WORDS[String(tf ?? 'D')] || String(tf)
+const TF_CHOICES = ['1', '5', '15', '30', '60', 'D', 'W', 'M'].map((value) => ({ value, label: TF_WORDS[value] }))
+
+/** What a card in a note shows until it is near the screen, and while its code loads: what it is. */
+function CardWaiting({ attrs, height }) {
+  return (
+    <div className={styles.loading} style={height ? { height } : undefined} data-card-waiting="" {...RENDER_UNAVAILABLE}>
+      {cardWords(attrs).name.split(': ')[0]}
+    </div>
+  )
+}
 
 // S12 fix round 1 (review 4): the full-screen door. A real link (middle-click, long-press semantics) that the
 // editor never sees (`widgetEmbedStopEvent` returns true inside `[data-phone-chart-open]`), and, inside the app's
@@ -235,6 +261,7 @@ function PhoneOpenLink({ href, label, navigate }) {
   return (
     <a
       className={styles.phoneOpen}
+      title={label}
       href={href}
       contentEditable={false}
       data-phone-chart-open=""
@@ -248,8 +275,6 @@ function PhoneOpenLink({ href, label, navigate }) {
         }
       }}
     >
-      {/* Final polish (WebKit at 390 px): the visible words moved UNDER the plot (`.phoneOpenCaption`); a pill here
-          covered the volume pane. The link still covers the chart, transparent, so a tap anywhere opens it. */}
     </a>
   )
 }
@@ -279,8 +304,7 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
   const attrs = node.attrs || {}
   const decision = resolveEmbedRender(attrs)
   const half = attrs.layout?.width === 'half'
-  // Frozen-to-image: render the captured PNG at the embed's own size instead of
-  // the live chart (no toolbar, still resizable).
+  // Frozen: the real widget, held still (no pointer reaches it). Still resizable, and its menu thaws it.
   const frozen = !!attrs.frozen
   // An explicit pixel width (from the corner handle) wins over the full/half
   // breakout system; number = free-sized, string ('full'|'half') = preset.
@@ -294,8 +318,8 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
   const [toolbarMsg, setToolbarMsg] = useState(null)
   // The stop starts on Plan when the plan door is there: the plan is the row's main door.
   const toolbarRoving = useToolbarRoving({ prefer: '[data-tour="chart-plan-open"]' })
-  // Toolbar collapse toggle (per the charts "Hide toolbar" affordance).
-  const [toolbarOpen, setToolbarOpen] = useState(true)
+  const [toolsShown, setToolsShown] = useState(true)       // Draw, Plan and Replay on a chart
+  const [bodyRows, setBodyRows] = useState(null)           // menu rows of the piece this card holds (lib/cardMenu.js)
   const [resizing, setResizing] = useState(false)
   // 13H-2: the plan panel and the replay modal (view state; their writes are explicit actions).
   const [planOpen, setPlanOpen] = useState(false)
@@ -378,36 +402,38 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
   const handleBarsReady = useCallback(() => { barsReadyRef.current = true }, [])
   useEffect(() => {
     const el = wrapRef.current
-    if (!el || typeof ResizeObserver === 'undefined') return undefined
-    const ro = new ResizeObserver((entries) => {
+    if (!el) return undefined
+    return watchSize(el, (entries) => {
       const w = entries[0]?.contentRect?.width
       if (Number.isFinite(w) && w > 0) setWrapWidth(w)
     })
-    ro.observe(el)
-    return () => ro.disconnect()
   }, [])
   const height = embedRenderHeight(attrs.layout?.height, wrapWidth)
+  const plot = PLOT_KINDS.has(attrs.widgetId)
+  const setByHand = Number.isFinite(attrs.layout?.height) && attrs.layout.height > 0
+    && attrs.layout.height !== EMBED_LEGACY_DEFAULT_HEIGHT ? Math.round(attrs.layout.height) : null
 
   // ── Below-the-fold laziness (Phase 6 #10, ~20-embeds/entry target) ────────
   // A live component only mounts once the block nears the viewport; until
   // then the archived image (or skeleton) holds its exact box. Once revealed
   // it STAYS mounted — no unmount thrash while scrolling. Environments
-  // without IntersectionObserver (jsdom) render eagerly.
+  // without IntersectionObserver (jsdom) render eagerly. A picture or a print of the
+  // whole note asks for every card at once (lib/drawCards.js).
   const [inView, setInView] = useState(() => typeof IntersectionObserver === 'undefined')
   useEffect(() => {
     if (inView || typeof IntersectionObserver === 'undefined') return undefined
     const el = wrapRef.current
     if (!el) { setInView(true); return undefined }
-    const io = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) { setInView(true); io.disconnect() }
-    }, { rootMargin: '400px 0px' })
-    io.observe(el)
-    return () => io.disconnect()
+    let stop = null
+    const now = () => { setInView(true); stop?.() }
+    stop = watchSight(el, (entries) => { if (entries.some((e) => e.isIntersecting)) now() }, { rootMargin: '400px 0px' })
+    window.addEventListener(DRAW_CARDS, now)
+    return () => { stop?.(); window.removeEventListener(DRAW_CARDS, now) }
   }, [inView])
 
   useEffect(() => {
     if (!toolbarMsg) return undefined
-    const t = setTimeout(() => setToolbarMsg(null), 1800)
+    const t = setTimeout(() => setToolbarMsg(null), 4000)
     return () => clearTimeout(t)
   }, [toolbarMsg])
 
@@ -445,13 +471,17 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
       liveCount = countLiveEmbeds(editor?.getJSON?.() || {})
     }
     if (liveCount >= LIVE_EMBEDS_PER_ENTRY) {
-      setToolbarMsg(`Live limit: ${LIVE_EMBEDS_PER_ENTRY} per note`)
+      setToolbarMsg(`A note can hold ${LIVE_EMBEDS_PER_ENTRY} charts with live prices.`)
       return
     }
     updateAttributes?.({ mode: 'live' })
   }
   const toggleWidth = () => {
     updateAttributes?.({ layout: { ...(attrs.layout || {}), width: half ? 'full' : 'half' } })
+  }
+  /** Back from a size dragged by hand to the note's own width, and the height that goes with it. */
+  const fullWidth = () => {
+    updateAttributes?.({ layout: { ...(attrs.layout || {}), width: 'full', height: null } })
   }
   // "What happened next" (spec Phase 6 #2): VIEW-ONLY peek that extends an
   // anchored snapshot's window through today — anchorDate framing instead of
@@ -478,7 +508,7 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
     setPeek(false) // never archive the peeked (through-now) view
     archivedOnceRef.current = false
     updateAttributes?.({ fallback: null })
-    setToolbarMsg('re-capturing…')
+    setToolbarMsg('Taking the picture again…')
   }
   // Timeframe switch (chart embeds; spec Phase 4): re-anchor around the SAME
   // CENTER at the new tf — never jump to now. Explicit toolbar action = the
@@ -524,7 +554,6 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
         setToolbarMsg('This chart is fixed. Insert a new chart for another ticker.')
         return
       }
-      setToolbarOpen(true)
       setPendingSearch(e.detail?.text || '')
     }
     el.addEventListener(CHART_EMBED_TYPE_EVENT, onType)
@@ -549,7 +578,7 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
     // Refuse a switch the render chain can't serve live (e.g. 1m beyond its
     // 60-day wall): the archive shows the OLD tf, so relabeling it would lie.
     if (resolveEmbedRender({ ...attrs, params: next.params }).kind !== 'live') {
-      setToolbarMsg('no data that far back at that timeframe')
+      setToolbarMsg('There is no data that far back at that timeframe.')
       return
     }
     // The old archive PNG shows the old tf — clear it so self-archive
@@ -571,7 +600,7 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
     // empty store destroyed them and the archive together (review finding).
     // A same-id /charts drawing wins (fresher); embed-only marks are kept.
     const fromStore = peekDrawings(attrsRef.current.params?.symbol)
-    if (!fromStore.length) { setToolbarMsg('no drawings on this ticker on your Charts page'); return }
+    if (!fromStore.length) { setToolbarMsg('You have no drawings on this ticker in Charts.'); return }
     const storeIds = new Set(fromStore.map((d) => d?.id))
     const existing = Array.isArray(attrsRef.current.annotations) ? attrsRef.current.annotations : []
     archivedOnceRef.current = false
@@ -579,7 +608,7 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
       annotations: [...fromStore, ...existing.filter((d) => !storeIds.has(d?.id))],
       fallback: null,
     })
-    setToolbarMsg('drawings copied from your chart')
+    setToolbarMsg('Copied your drawings from Charts.')
   }
 
   // A settings edit made on this chart went to the main chart; only this note's archived image is now stale. Clear it
@@ -594,55 +623,20 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
   }, [updateAttributes])
 
   const openEmbedSettings = () => chartRef.current?.openSettings?.()
+  const openChartMenu = () => bodyRef.current?.querySelector('[data-more-door]')?.click()
 
   // Freeze: keep the chart as a REAL chart (never rasterize — a PNG loses
-  // quality), just make it static — toolbar hidden, pointer-events off so there's
+  // quality), just make it static — pointer-events off so there's
   // no crosshair and no scroll/zoom. It stays crystal clear because it's still
   // the live canvas. Resizable via the corner handle like any chart.
-  const freezeChart = () => updateAttributes?.({ frozen: true })
+  const toggleFrozen = () => updateAttributes?.({ frozen: !frozen })
 
-  // ── The More menu (P0.2) ────────────────────────────────────────────────────────────
-  // ContextPopover is the shared action menu: an anchored menu on a computer, a bottom sheet
-  // with 44 px rows on touch -- the same one the touch tier's Block actions button opens.
-  const [moreOpen, setMoreOpen] = useState(false)
-  const [moreAnchor, setMoreAnchor] = useState(null)
-  const moreRef = useRef(null)
-  // The popover closes itself on a mouse press outside it, which includes the press on this
-  // very button; the click that follows would then toggle it straight back open. The press
-  // records whether the menu WAS open, and the click honours that.
-  //
-  // ⛔ A press that is never followed by its click leaves that record behind: press on the
-  // open button, drag off, release elsewhere. The next Enter or Space arrives as a click with
-  // no press before it and was swallowed. So the record is dropped on a release outside the
-  // button, on a cancelled pointer, and when the button loses focus.
-  const moreWasOpenRef = useRef(false)
-  const moreReleaseOffRef = useRef(null)
-  const dropMorePress = () => {
-    moreWasOpenRef.current = false
-    moreReleaseOffRef.current?.()
-  }
-  const onMoreMouseDown = () => {
-    moreReleaseOffRef.current?.()
-    moreWasOpenRef.current = moreOpen
-    if (!moreOpen) return
-    const onRelease = (e) => {
-      // A release ON the button is followed by its click, which reads and clears the record.
-      if (moreRef.current?.contains(e.target)) { off(); return }
-      dropMorePress()
-    }
-    const off = () => {
-      for (const t of ['pointerup', 'mouseup', 'pointercancel']) document.removeEventListener(t, onRelease, true)
-      moreReleaseOffRef.current = null
-    }
-    for (const t of ['pointerup', 'mouseup', 'pointercancel']) document.addEventListener(t, onRelease, true)
-    moreReleaseOffRef.current = off
-  }
-  useEffect(() => () => moreReleaseOffRef.current?.(), [])
-  const toggleMore = () => {
-    if (moreWasOpenRef.current) { moreWasOpenRef.current = false; return }
-    const r = moreRef.current?.getBoundingClientRect?.()
-    setMoreAnchor(r ? { x: r.left, y: r.bottom + 4 } : { x: 8, y: 8 })
-    setMoreOpen((o) => !o)
+  // The app router's history, when the note is drawn inside it (null in a render outside any router).
+  const routerHistory = useContext(UNSAFE_NavigationContext)?.navigator
+  const openInCharts = () => {
+    const path = chartsLinkPath({ symbol: attrs.params.symbol, tf: attrs.params.tf })
+    if (routerHistory) routerHistory.push(path)
+    else window.location.assign(path)
   }
 
   // Corner resize (all four corners). Live width/height are written straight to
@@ -660,24 +654,27 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
     const signX = (corner === 'ne' || corner === 'se') ? 1 : -1
     const signY = (corner === 'sw' || corner === 'se') ? 1 : -1
     let liveW = startW, liveH = startH
+    const minH = plot ? EMBED_MIN_H : CARD_MIN_H
+    const prevMax = body?.style.maxHeight || ''
     const prevCursor = document.body.style.cursor
     document.body.style.cursor = (corner === 'ne' || corner === 'sw') ? 'nesw-resize' : 'nwse-resize'
     setResizing(true)
     const onMove = (ev) => {
       liveW = Math.max(EMBED_MIN_W, Math.min(EMBED_MAX_W, startW + signX * (ev.clientX - startX)))
-      liveH = Math.max(EMBED_MIN_H, Math.min(EMBED_MAX_H, startH + signY * (ev.clientY - startY)))
+      liveH = Math.max(minH, Math.min(EMBED_MAX_H, startH + signY * (ev.clientY - startY)))
       frame.style.width = `${liveW}px`
-      if (body) body.style.height = `${liveH}px`
+      if (body) body.style[plot ? 'height' : 'maxHeight'] = `${liveH}px`
     }
     const onUp = () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       document.body.style.cursor = prevCursor
       setResizing(false)
-      if (body && attrsRef.current.widgetId === 'visual') body.style.height = ''   // a picture card sets its own height (VisualEmbed.module.css)
-      updateAttributes?.({
-        layout: { ...(attrsRef.current.layout || {}), width: Math.round(liveW), height: Math.round(liveH) },
-      })
+      if (body && !plot) body.style.maxHeight = prevMax
+      const layout = { ...(attrsRef.current.layout || {}), width: Math.round(liveW) }
+      // A card that is as high as its words keeps that, unless its lower edge was dragged.
+      if (plot || Math.abs(liveH - startH) > 4) layout.height = Math.round(liveH)
+      updateAttributes?.({ layout })
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
@@ -847,9 +844,8 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
   const isCoarsePointer = useCoarsePointer()
   const touchTier = useIsTouch()      // 1024 px and below
   // S12 (M9 point 2): at phone width a chart embed is a compact header over a readable chart: the ticker and
-  // timeframe, Insights (Chart IQ and the auto-labels, OFF until asked; view-only, nothing is saved) and More.
-  // Draw, Plan and Replay move into More. A tap on the chart opens it full screen in the phone /charts app.
-  // Desktop and tablet are unchanged: `phoneChart` is false there.
+  // timeframe, and the menu, which holds Draw, Plan, Replay and Insights (Chart IQ and the auto-labels, OFF until
+  // asked; view-only, nothing is saved). A tap on the chart opens it full screen in the phone /charts app.
   const phoneChart = usePhoneWidth(attrs.widgetId === 'chart' && !shareView)
   const phoneMode = phoneChart && !annotate
   const [insightsOn, setInsightsOn] = useState(false)
@@ -859,84 +855,104 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
   // applies once the image is stored. The tap layer is also excluded from the raster itself (data-archive-exclude).
   const archivePending = needsArchive && editor?.isEditable !== false
   const phoneRender = phoneChart && !archivePending
-  // Fix round 1 (review 5): a read-only or frozen chart has no toolbar, so its Insights toggle (view-only) is its own.
-  const phoneBarOnly = phoneRender && decision.kind === 'live' && (editor?.isEditable === false || frozen)
-
   // 13H-2: the chart-plan doors, gate-checked at render (the latch never moves mid-tab).
   const planDoors = attrs.widgetId === 'chart' && decision.kind === 'live' && !shareView
     && editor?.isEditable !== false && !frozen && chartPlanEnabled()
 
-  // Every item keeps the guard its button had; picking one closes the menu (ContextPopover).
-  //  - Live/Snapshot: only widget types that can mount live.
-  //  - Open in Charts: the REVERSE of the capture flow (captures always went charts -> journal and
-  //    nothing came back). A real link, so middle-click and cmd-click open a tab.
-  //  - Aftermath: the VIEW-ONLY "what happened next" peek on an anchored chart snapshot -- nothing
-  //    is written, a reload reopens anchored. While it is on, the More button lights (toolBtnActive).
-  //  - Re-capture: only where a NEW capture can happen -- for image-only widget types the archive IS
-  //    the capture, and clearing it would destroy the only image with nothing to re-arm the pipeline.
-  //  - Chart settings: the standard modal, on the member's ONE chart. Sync drawings: copy the ticker's CURRENT
-  //    Charts-page drawings (the settings are always the main chart's, nothing to pull). Freeze: keep the real canvas but make it static.
-  const isLiveChart = attrs.widgetId === 'chart' && decision.kind === 'live'
-  const moreItems = [
-    // S12: on a phone the compact header drops Draw, Plan and Replay; they are here, same guards, same setters.
-    phoneMode && attrs.widgetId === 'chart' && decision.kind === 'live' && { label: 'Draw', hint: 'Draw on this snapshot', onClick: toggleAnnotate },
-    phoneMode && planDoors && { label: 'Plan', hint: 'Mark entry, stop and target; size it; arm alerts', onClick: () => setPlanOpen((o) => !o) },
-    phoneMode && planDoors && { label: 'Replay', hint: 'What happened next, bar by bar', onClick: () => setReplayOpen(true) },
-    // (S3: a chart also carries Live / Snapshot in its header; the menu row stays, same setter.)
-    widgetMeta(attrs.widgetId)?.liveCapable === true
-      && {
-        label: attrs.mode === 'live' ? 'Snapshot' : 'Live',
-        hint: attrs.mode === 'live' ? 'Freeze to snapshot' : `Go live (max ${LIVE_EMBEDS_PER_ENTRY} per note)`,
-        onClick: toggleLive,
-      },
-    { label: half ? 'Full width' : 'Half width', hint: half ? undefined : 'Pair two side by side', onClick: toggleWidth },
-    attrs.widgetId === 'chart' && attrs.params?.symbol
-      && { label: 'Open in Charts', href: chartsLinkPath({ symbol: attrs.params.symbol, tf: attrs.params.tf }) },
-    canPeek && {
-      label: 'Aftermath',
-      hint: peek
-        ? 'Back to the frozen window'
-        : 'What happened next: show this window through today (view-only, nothing saved)',
-      onClick: togglePeek,
-    },
-    decision.kind === 'live' && { label: 'Re-capture', hint: 'Re-capture the archive image', onClick: recapture },
-    isLiveChart && { label: 'Chart settings', hint: 'Your chart settings, the same on every chart', onClick: openEmbedSettings },
-    isLiveChart && {
-      label: 'Sync drawings',
-      hint: 'Copy your drawings on this ticker from the Charts page into this note',
-      onClick: syncFromMyChart,
-    },
-    decision.kind === 'live' && {
-      label: 'Freeze',
-      hint: 'Make the chart static (no crosshair, not interactive); it stays crystal clear',
-      onClick: freezeChart,
-    },
-    // The one destructive row is set apart from the safe ones.
-    { separator: true },
-    { label: 'Remove embed', danger: true, onClick: () => deleteNode?.() },
+  // ── The card's rows, in its one "…" ─────────────────────────────────────────────────
+  // First what the piece inside brings (`bodyRows`), then what the card itself can do, each under its own guard:
+  //  - Live prices: only a widget that can follow the market.
+  //  - Show up to today: the VIEW-ONLY "what happened next" peek on an anchored chart snapshot. Nothing is written, a
+  //    reload reopens anchored.
+  //  - Open in Charts: the REVERSE of the capture flow, inside the app's router, so a pending autosave is never raced
+  //    by a document unload.
+  //  - Refresh the saved picture: only where a NEW picture can be taken. For image-only widget types the picture IS the
+  //    capture, and clearing it would destroy the only one with nothing to take it again.
+  //  - Chart settings: the member's ONE chart. On a computer the chart's own header has them.
+  //  - Indicators, scale, alert: the plot's own menu, which a computer opens with a right-click. On a phone it is in the
+  //    chart at full screen.
+  const isChart = attrs.widgetId === 'chart'
+  const isLiveChart = isChart && decision.kind === 'live' && !shareView
+  const snapshotEmbed = isSnapshotKind(attrs.widgetId)
+  const tools = isLiveChart && embedEditable && !frozen           // Draw, Plan and Replay
+  // On touch the tools stand in a row above the plot, which is the chart's header there: always for a chart that can be
+  // changed, and on a phone for every chart (the plot has none of its own).
+  const headRow = touchTier && isLiveChart && (tools || phoneRender)
+  const ownHead = headRow && tools && !phoneChart && !archivePending
+  const folded = phoneMode || (headRow && wrapWidth > 0 && wrapWidth < TOOLS_MIN_W)
+  const cardRows = !embedEditable ? [] : [
+    folded && tools && { label: 'Draw', icon: 'edit', run: toggleAnnotate },
+    folded && planDoors && { label: 'Plan', icon: 'ruler', run: () => setPlanOpen((o) => !o) },
+    folded && planDoors && { label: 'Replay', icon: 'play', run: () => setReplayOpen(true) },
+    phoneMode && phoneRender && isLiveChart && { label: 'Insights on the chart', tick: insightsOn, run: () => setInsightsOn((o) => !o) },
+    !frozen && widgetMeta(attrs.widgetId)?.liveCapable === true && { label: 'Live prices', tick: attrs.mode === 'live', run: toggleLive },
+    !frozen && canPeek && { label: 'Show up to today', tick: peek, run: togglePeek },
+    isChart && attrs.params?.symbol && { label: 'Open in Charts', icon: 'chart', run: openInCharts },
+    tools && touchTier && { label: 'Chart settings', icon: 'sliders', run: openEmbedSettings },
+    tools && touchTier && !phoneMode && { label: 'Indicators, scale, alert', icon: 'more', run: openChartMenu },
+    tools && { label: 'Copy my drawings from Charts', icon: 'copy', run: syncFromMyChart },
+    !phoneChart && { label: 'Half width', tick: half, line: true, run: toggleWidth },
+    !phoneChart && sizedWidth != null && { label: 'Full width', icon: 'columns', run: fullWidth },
+    tools && !folded && { label: 'Show Draw, Plan and Replay', tick: toolsShown, run: () => setToolsShown((o) => !o) },
+    decision.kind === 'live' && (frozen || !snapshotEmbed) && { label: 'Freeze', tick: frozen, run: toggleFrozen },
+    !frozen && decision.kind === 'live' && archiveAllowed(attrs) && { label: 'Refresh the saved picture', icon: 'camera', run: recapture },
   ].filter(Boolean)
+  const rows = !bodyRows?.length ? cardRows
+    : [...bodyRows, ...cardRows.map((row, i) => (i === 0 ? { ...row, line: true } : row))]
+  const menu = !annotate && (
+    <CardMenu rows={rows} editor={editor} getPos={getPos} move={embedEditable && touchTier}
+      onRemove={embedEditable ? () => deleteNode?.() : null}
+      buttonProps={{ 'data-tour': 'chart-embed-more' }} />
+  )
+  // A chart's one small date: the day it stops at, or that it follows the market. Every other card says its own in its head.
+  const chartDay = isLiveChart ? isoDayText(etDayOf(attrs.params?.to)) : null
+  const stamp = isLiveChart && (attrs.mode === 'live' ? 'Live' : peek ? 'Up to today' : chartDay ? `as of ${chartDay}` : null)
+  const stampLine = stamp && !annotate && <span className={styles.stamp} data-card-stamp="">{stamp}</span>
+  const drawTools = tools && !folded && (annotate || toolsShown)
+  const toolButtons = tools && (<>
+    {/* Draw mode: Done exits; the marks are already saved with every stroke. It is the only control there: the chart's
+        own drawing toolbar owns the top of the plot, and a Remove next to a drawing gesture is a misclick. */}
+    {(drawTools || annotate) && (
+      <button type="button" className={`${styles.toolBtn} ${annotate ? styles.toolBtnActive : ''}`} onClick={toggleAnnotate} data-export-exclude=""
+        data-tour="chart-plan-draw" title={annotate ? 'Stop drawing' : 'Draw on this chart. The marks are saved in this note.'}>
+        {annotate ? 'Done' : 'Draw'}
+      </button>
+    )}
+    {/* 13H-2: the drawn plan (roles, R:R + size, alerts) and "what happened next". */}
+    {drawTools && !annotate && planDoors && (
+      <button type="button" className={`${styles.toolBtn} ${planOpen ? styles.toolBtnActive : ''}`} onClick={() => setPlanOpen((o) => !o)} data-export-exclude=""
+        data-tour="chart-plan-open" aria-expanded={planOpen} title="Mark your lines as entry, stop and target, and size the trade">
+        Plan
+      </button>
+    )}
+    {drawTools && !annotate && planDoors && (
+      <button type="button" className={styles.toolBtn} onClick={() => setReplayOpen(true)} data-export-exclude=""
+        data-tour="chart-plan-replay" title="Replay what came after this note, bar by bar">
+        Replay
+      </button>
+    )}
+  </>)
 
   let body = archived
   if (builtPublic) {
     const Built = EMBED_COMPONENTS.builtWidget
     body = (
       <EmbedErrorBoundary fallback={archived}>
-        <Suspense fallback={<div className={styles.loading} style={{ height }} {...RENDER_UNAVAILABLE} />}>
-          <Built attrs={attrs} height={height} editable={false} shareView />
+        <Suspense fallback={<CardWaiting attrs={attrs} />}>
+          <Built attrs={attrs} height="auto" editable={false} shareView />
         </Suspense>
       </EmbedErrorBoundary>
     )
   } else if (decision.kind === 'live' && !shareView) {
     const Live = EMBED_COMPONENTS[attrs.widgetId]
-    body = !Live ? archived : !inView ? (
-      <div className={styles.loading} style={{ height }} {...RENDER_UNAVAILABLE} />
-    ) : (
+    const waiting = <CardWaiting attrs={attrs} height={plot ? height : null} />
+    body = !Live ? archived : !inView ? waiting : (
       <EmbedErrorBoundary fallback={archived}>
-        <Suspense fallback={<div className={styles.loading} style={{ height }} {...RENDER_UNAVAILABLE} />}>
+        <Suspense fallback={waiting}>
           <Live
             ref={attrs.widgetId === 'chart' ? setChartApi : undefined}
             attrs={attrs}
-            height={height}
+            height={plot ? height : (attrs.widgetId === 'visual' && setByHand) || 'auto'}
             annotate={annotate}
             onAnnotationsChange={annotate ? handleAnnotationsChange : null}
             onBarsReady={handleBarsReady}
@@ -946,6 +962,7 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
               onLookEdited,
               onSymbolChange: canRetarget && !annotate ? switchSymbol : null,
               onTfChange: canRetarget && !annotate ? switchTf : null,
+              ownHead,
             } : null)}
             // 13H-4: the complete fix for the touch Draw-mode bug 13H-3 worked
             // around by growing the embed — give StockChart's annotationsEditable
@@ -964,9 +981,10 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
     )
   }
 
-  // Fix F4 (D1): a snapshot kind's frame header (title, Only you, as-of) owns its top-left corner, so the
-  // stylesheet lays this frame's toolbar out as its OWN row above the body instead of over it.
-  const snapshotEmbed = isSnapshotKind(attrs.widgetId)
+  const drawn = decision.kind === 'live' && !shareView
+  const bodyStyle = attrs.widgetId === 'visual' || !(drawn || builtPublic) ? undefined
+    : plot ? { height } : { maxHeight: setByHand || CARD_MAX_H, overflow: 'auto' }
+  const phoneTitle = attrs.params?.symbol ? `${attrs.params.symbol} · ${chartTfWord(attrs.params.tf)}` : null
   return (
     <NodeViewWrapper
       ref={wrapRef}
@@ -978,55 +996,16 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
       // Final polish: in phone chart mode the compact header is a row ABOVE the plot, never laid over it.
       data-phone-chart={phoneMode && phoneRender ? 'true' : undefined}
     >
-      {editor?.isEditable !== false && !frozen && (
+      {isLiveChart ? ((tools || headRow || embedEditable) && (
         // ONE Tab stop for the whole row (the toolbar pattern): Left and Right move inside
         // it, Home and End jump to its ends. Tabindex only; hover and touch are untouched.
-        <div className={styles.toolbar} contentEditable={false}
+        <div className={`${styles.toolbar} ${headRow ? styles.headRow : styles.onPlot}`} contentEditable={false}
           role="toolbar" aria-label="Chart tools"
           ref={toolbarRoving.ref} onKeyDown={toolbarRoving.onKeyDown} onFocus={toolbarRoving.onFocus}>
-          {toolbarMsg && <span className={styles.toolbarMsg}>{toolbarMsg}</span>}
-          {/* Collapse toggle — hide/show the rest of the toolbar (the charts
-              "Hide toolbar" affordance). Absent in draw mode (Done is the only
-              control there). */}
-          {!annotate && !phoneMode && (
-            <button
-              type="button"
-              className={styles.toolBtn}
-              onClick={() => setToolbarOpen((o) => !o)}
-              title={toolbarOpen ? 'Hide toolbar' : 'Show toolbar'}
-              aria-label={toolbarOpen ? 'Hide toolbar' : 'Show toolbar'}
-            >
-              {toolbarOpen ? '‹' : '›'}
-            </button>
-          )}
-          {/* Touch tier only (the stylesheet hides it above 1024 px): move or remove this block
-              without selecting it first. A live chart cannot be selected by touch at all. */}
-          {!annotate && touchTier && (
-            <EmbedErrorBoundary fallback={null}>
-              <Suspense fallback={null}>
-                <EmbedBlockActions editor={editor} getPos={getPos} deleteNode={deleteNode} className={styles.blockActions} />
-              </Suspense>
-            </EmbedErrorBoundary>
-          )}
-          {(annotate || toolbarOpen || phoneMode) && (<>
-          {/* S12: the compact header's title -- the ticker and the timeframe, and a live dot. */}
-          {phoneMode && attrs.params?.symbol && (
-            <span className={styles.phoneTitle} data-phone-chart-title="">
-              {attrs.params.symbol} · {chartTfWord(attrs.params.tf)}
-              {attrs.mode === 'live' ? <span className={styles.phoneLive}> · Live</span> : null}
-            </span>
-          )}
-          {/* TF switch — chart embeds, live render path only (the archive of
-              an out-of-ceiling snapshot shows the OLD tf; switchTf refuses).
-              Native tfs only — custom multipliers skip both durability rails.
-              Draw mode collapses the toolbar to the lone Done button: the
-              chart's own drawing toolbar owns the top strip (z 5–20, and it
-              WIDENS once a mark exists), so everything else is unreachable
-              anyway — and ✕ next to a drawing gesture is a destructive
-              misclick (the 8/10 builder-sweep defect class). */}
+          {headRow && phoneRender && phoneTitle && <span className={styles.phoneTitle} data-phone-chart-title="">{phoneTitle}</span>}
           {/* S3: the ticker button -- the Charts page's SymbolSearch. A key typed over the
               selected chart opens it with that key. */}
-          {touchTier && !annotate && !phoneMode && canRetarget && attrs.params?.symbol && (
+          {ownHead && !annotate && canRetarget && attrs.params?.symbol && (
             <span className={styles.tickerBtn} data-tour="chart-embed-ticker">
               <EmbedErrorBoundary fallback={null}>
                 <Suspense fallback={<span className={styles.toolBtn} aria-hidden="true">{attrs.params.symbol}</span>}>
@@ -1035,126 +1014,37 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
                     sym={attrs.params.symbol}
                     onSymbolChange={switchSymbol}
                     hideIcon
+                    labelColor="var(--set-bright)"
                     ariaLabel={`Chart ticker, ${attrs.params.symbol}. Change it`}
                   />
                 </Suspense>
               </EmbedErrorBoundary>
             </span>
           )}
-          {/* S3: Live / Snapshot in the header (it was buried in More). The same setter. */}
-          {!annotate && !phoneMode && attrs.widgetId === 'chart' && widgetMeta('chart')?.liveCapable === true && (
-            <span className={styles.segment} role="group" aria-label="Live or snapshot">
-              <button type="button" className={`${styles.toolBtn} ${attrs.mode === 'live' ? styles.toolBtnActive : ''}`}
-                aria-pressed={attrs.mode === 'live'} onClick={() => { if (attrs.mode !== 'live') toggleLive() }}
-                title={`Go live (max ${LIVE_EMBEDS_PER_ENTRY} per note)`}>
-                Live
-              </button>
-              <button type="button" className={`${styles.toolBtn} ${attrs.mode !== 'live' ? styles.toolBtnActive : ''}`}
-                aria-pressed={attrs.mode !== 'live'} onClick={() => { if (attrs.mode === 'live') toggleLive() }}
-                title="Freeze to snapshot">
-                Snapshot
-              </button>
+          {/* The timeframe: native ones only (a custom one skips both durability rails). A switch re-anchors around the
+              same moment. */}
+          {ownHead && !annotate && canRetarget && (
+            <span className={styles.tfBtn} data-tour="chart-embed-timeframe">
+              <ChoiceMenu ariaLabel="Timeframe" value={String(attrs.params?.tf ?? 'D')} options={TF_CHOICES} onChange={switchTf}
+                btnClassName={styles.tfPick} />
             </span>
           )}
-          {touchTier && !annotate && !phoneMode && attrs.widgetId === 'chart' && decision.kind === 'live' && (
-            <select
-              className={styles.toolSelect}
-              value={String(attrs.params?.tf ?? 'D')}
-              onChange={(e) => switchTf(e.target.value)}
-              title="Switch timeframe (re-anchors around the same moment)"
-              aria-label="Embed timeframe"
-              data-tour="chart-embed-timeframe"
-            >
-              {[['1', '1m'], ['5', '5m'], ['15', '15m'], ['30', '30m'], ['60', '1h'],
-                ['D', 'D'], ['W', 'W'], ['M', 'M']].map(([code, label]) => (
-                  <option key={code} value={code}>{label}</option>
-              ))}
-            </select>
-          )}
-          {/* Draw mode — chart embeds on the live render path. Done exits;
-              the marks are already persisted per-edit. */}
-          {attrs.widgetId === 'chart' && decision.kind === 'live' && !phoneMode && (
-            <button
-              type="button"
-              className={`${styles.toolBtn} ${annotate ? styles.toolBtnActive : ''}`}
-              onClick={toggleAnnotate}
-              data-tour="chart-plan-draw"
-              title={annotate ? 'Exit drawing mode' : 'Draw on this snapshot (lines, text — saved with the embed)'}
-            >
-              {annotate ? 'Done' : 'Draw'}
-            </button>
-          )}
-          {/* 13H-2: the drawn plan (roles, R:R + size, alerts) and "what happened next". */}
-          {!annotate && !phoneMode && planDoors && (
-            <button
-              type="button"
-              className={`${styles.toolBtn} ${planOpen ? styles.toolBtnActive : ''}`}
-              onClick={() => setPlanOpen((o) => !o)}
-              data-tour="chart-plan-open"
-              aria-expanded={planOpen}
-              title="Trade plan — mark drawn lines as entry, stop or target; size it; arm alerts"
-            >
-              Plan
-            </button>
-          )}
-          {!annotate && !phoneMode && planDoors && (
-            <button
-              type="button"
-              className={styles.toolBtn}
-              onClick={() => setReplayOpen(true)}
-              data-tour="chart-plan-replay"
-              title="What happened next — replay bar by bar from this note's date"
-            >
-              Replay
-            </button>
-          )}
-          {/* More -- every action that is not the row's main job. P0.2: the row used to carry
-              fourteen controls and the flagship Plan door was lost among them. The row keeps
-              the timeframe, Draw/Done, Plan and Replay; everything below is one menu away,
-              under the same guard, name and effect it had as a button. Absent while drawing
-              (Done is the only control there, and a destructive Remove next to a drawing
-              gesture is a misclick). */}
-          {phoneMode && phoneRender && decision.kind === 'live' && (
-            <button
-              type="button"
-              className={`${styles.toolBtn} ${insightsOn ? styles.toolBtnActive : ''}`}
-              aria-pressed={insightsOn}
-              onClick={() => setInsightsOn((o) => !o)}
-              title="Chart IQ and the pattern labels, on this screen only"
-            >
+          {headRow && stampLine}
+          {headRow && <span className={styles.gap} />}
+          {toolButtons}
+          {/* A reader's chart on a phone has no menu, so Insights (view-only) is its own button. */}
+          {headRow && phoneRender && !embedEditable && (
+            <button type="button" className={`${styles.toolBtn} ${insightsOn ? styles.toolBtnActive : ''}`} aria-pressed={insightsOn} data-export-exclude=""
+              onClick={() => setInsightsOn((o) => !o)} title="Chart IQ and the pattern labels, on this screen only">
               Insights
             </button>
           )}
-          {!annotate && (
-            <button
-              ref={moreRef}
-              type="button"
-              className={`${styles.toolBtn} ${styles.moreBtn} ${peek ? styles.toolBtnActive : ''}`}
-              aria-haspopup="menu"
-              aria-expanded={moreOpen}
-              aria-label="More chart actions"
-              data-tour="chart-embed-more"
-              title="More chart actions"
-              onMouseDown={onMoreMouseDown}
-              onPointerCancel={dropMorePress}
-              onBlur={dropMorePress}
-              onClick={toggleMore}
-            >
-              <UIcon name="more" {...TOOLBAR_ICON} /> More
-            </button>
-          )}
-          {!annotate && (
-            <ContextPopover
-              open={moreOpen}
-              onClose={() => setMoreOpen(false)}
-              anchor={moreAnchor}
-              title="Chart actions"
-              items={moreItems}
-            />
-          )}
-          </>)}
+          {menu}
         </div>
+      )) : (
+        <div className={`${styles.toolbar} ${styles.corner}`} contentEditable={false}>{menu}</div>
       )}
+      {!headRow && stampLine}
       {/* Explicit pixel height + inline-size containment: every workspace
           widget root is height:100% and several use @container queries — a
           content-sized notebook parent collapses them to zero without this. */}
@@ -1166,26 +1056,8 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
           selects the block. Keep this attribute on whatever element wraps the live
           chart/drawing surface; moving the ref without moving the marker
           reopens the bug silently. */}
-      {phoneBarOnly && (
-        <div className={styles.phoneBar} contentEditable={false} data-phone-chart-bar="">
-          {attrs.params?.symbol && (
-            <span className={styles.phoneTitle} data-phone-chart-title="">
-              {attrs.params.symbol} · {chartTfWord(attrs.params.tf)}
-            </span>
-          )}
-          <button
-            type="button"
-            className={`${styles.toolBtn} ${insightsOn ? styles.toolBtnActive : ''}`}
-            aria-pressed={insightsOn}
-            onClick={() => setInsightsOn((o) => !o)}
-            title="Chart IQ and the pattern labels, on this screen only"
-          >
-            Insights
-          </button>
-        </div>
-      )}
-      <div ref={bodyRef} data-widget-embed-body={annotate ? 'draw' : ''} className={styles.body} style={decision.kind === 'live' && !shareView && attrs.widgetId !== 'visual' ? { height } : undefined}>
-        {body}
+      <div ref={bodyRef} data-widget-embed-body={annotate ? 'draw' : ''} className={styles.body} style={bodyStyle}>
+        <CardMenuContext.Provider value={setBodyRows}>{body}</CardMenuContext.Provider>
         {/* S12: tap the chart to open it full screen in the phone /charts app, on this ticker and timeframe
             (lib/chartDeepLink.js, the same link as More > Open in Charts). The width is read again at the tap. */}
         {phoneMode && phoneRender && attrs.params?.symbol && (
@@ -1195,10 +1067,6 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
           />
         )}
       </div>
-      {/* Final polish: the hint is a caption under the plot, covering no data (the whole plot is the tap target). */}
-      {phoneMode && phoneRender && attrs.params?.symbol && (
-        <p className={styles.phoneOpenCaption} aria-hidden="true" data-phone-chart-caption="">Tap the chart to open it full screen</p>
-      )}
       {planDoors && inView && (
         <EmbedErrorBoundary fallback={null}>
           <Suspense fallback={null}>
@@ -1213,23 +1081,17 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
           </Suspense>
         </EmbedErrorBoundary>
       )}
-      {/* Fix round 1 (review finding 4): the spec's hint line while the chart is selected -- the
-          keys a selected chart answers. Polite, so it is said once when the chart is selected. */}
-      {/* Fix round 1 (review minor 12): a frozen chart has no toolbar, so its message is said here. */}
-      {frozen && toolbarMsg && (
-        <p className={styles.selectedHint} role="status">{toolbarMsg}</p>
-      )}
-      {/* Fix round 2 (re-review N6): the region is MOUNTED EMPTY on every editable chart and filled
-          when the chart is selected -- a live region inserted with its words is generally not read. */}
-      {/* Final polish: not on a phone chart -- its keys are a keyboard's, and the line pushed the note down. */}
-      {attrs.widgetId === 'chart' && editor?.isEditable !== false && !shareView && !(phoneMode && phoneRender) && (
-        <p className={selected ? styles.selectedHint : styles.hintIdle} aria-live="polite" data-chart-hint>
+      {/* What the card has to say for a moment (a limit, a refusal, a copy that landed). Mounted empty and filled: a live
+          region that comes in with its words is generally not read. */}
+      {embedEditable && <p className={toolbarMsg ? styles.said : styles.unseen} role="status">{toolbarMsg}</p>}
+      {/* The keys a selected chart answers, for a screen reader: said once, when it is selected. */}
+      {isChart && embedEditable && !(phoneMode && phoneRender) && (
+        <p className={styles.unseen} aria-live="polite" data-chart-hint>
           {!selected ? '' : canRetarget
             ? 'Selected · type a ticker to switch it (for example A, M, D) · Del removes the chart · Esc back to writing'
             : 'Selected · Del removes the chart · Esc back to writing'}
         </p>
       )}
-      {(attrs.mode === 'live') && !frozen && <span className={styles.liveBadge} title="Updates in real time — Snapshot freezes it">LIVE</span>}
       {attrs.caption ? <div className={styles.caption}>{attrs.caption}</div> : null}
       {attrs.widgetId === 'chart' && !shareView && notebookFlag('notebook_ta_fingerprint_enabled') === true && (
         <EmbedErrorBoundary fallback={null}>

@@ -88,11 +88,14 @@ describe('a step with `noBack`', () => {
     expect(screen.getByTestId('second-view')).toBeInTheDocument()
   })
 
-  it('the Reviews walkthrough sets it on its first review only, the step every tier reaches inside the second view', () => {
+  // The three reviews open UNDER "Draft a review", which stays on screen: Back from the first review names a row that
+  // is there, so this walkthrough needs no `noBack`.
+  it('the Reviews walkthrough sets it nowhere: the row its first review is under stays on screen, on every tier', () => {
     const daily = REVIEW_STEPS.find((s) => s.id === 'daily')
-    expect(REVIEW_STEPS.filter((s) => s.noBack).map((s) => s.id)).toEqual(['daily'])
-    expect(REVIEW_STEPS.filter((s) => s.waitFor === daily.anchor).map((s) => `${s.id}:${s.tier}`))
-      .toEqual(['open-reviews:wide', 'phone-open-reviews:phone'])
-    expect(daily.tier).toBeUndefined()                                           // on both tiers
+    expect(REVIEW_STEPS.filter((s) => s.noBack)).toEqual([])
+    const before = REVIEW_STEPS.filter((s) => s.waitFor === daily.anchor)
+    expect(before.map((s) => s.id)).toEqual(['open-reviews'])
+    expect(before[0].file).toBe(daily.file)                                      // one window holds both
+    expect([before[0].tier, daily.tier]).toEqual([undefined, undefined])         // on every tier
   })
 })

@@ -37,7 +37,17 @@ describe('a11y: My tools, the Widgets tab (wave 8 surfaces, registered in wave 9
     render(<MyToolsSheet onClose={() => {}} uid="u1" />)
     expect(await screen.findByRole('heading', { name: '2 widgets' })).toBeTruthy()
     expect(screen.getByRole('tablist', { name: 'My tools' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /^Used in 3 notes/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Open Net P&L by setup' })).toHaveAccessibleDescription(/Used in 3 notes/)
+    await settle()
+  })
+
+  axeSurface('my-tools-widgets-menu', async () => {
+    installFetch()
+    render(<MyToolsSheet onClose={() => {}} uid="u1" />)
+    await screen.findByRole('heading', { name: '2 widgets' })
+    fireEvent.click(screen.getByRole('button', { name: 'Options for Net P&L by setup' }))
+    const menu = await screen.findByRole('menu', { name: 'Net P&L by setup' })
+    expect(within(menu).getByRole('menuitem', { name: 'Used in 3 notes' })).toBeTruthy()
     await settle()
   })
 
@@ -63,7 +73,7 @@ describe('a11y: My tools, the Widgets tab (wave 8 surfaces, registered in wave 9
     installFetch()
     render(<DeleteConfirm d={ARCHIVED[0]} onBack={() => {}} onDeleted={() => {}} />)
     expect(await screen.findByRole('textbox', { name: /Type Old edge to confirm/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Delete permanently' }).getAttribute('aria-disabled')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Delete' }).getAttribute('aria-disabled')).toBe('true')
     await settle()
   })
 })

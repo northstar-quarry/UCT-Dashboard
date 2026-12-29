@@ -1,402 +1,165 @@
 /**
- * PsychologySection — the Insights → Psychology section (P5 Task A9).
+ * Insights, Psychology: what the member's own words about a trade say about the result (`psychology` of GET
+ * /api/j2/analytics): how it felt, what went wrong and what that cost, and the same symbol bought back right after a loss.
+ * Under them the member's rules and what each changed, and the days' check-ins.
  *
- * "How your head shows up in your P&L." Reads the `analytics.psychology` slice
- * (built backend-side in Task A8) and renders three honest panels:
- *
- *   1. Emotion × Outcome — one diverging bar per emotion tag (from
- *      `emotionOutcomes`, sorted by avgPnl desc): green when the emotion's mean
- *      NET P&L is ≥ 0, red when < 0, with a `<ConfidenceStat>`-gated win rate
- *      (n<10 grayed) and the trade count. Emotions with fewer than 3 trades are
- *      dimmed + annotated "thin sample" (the FE display gate — the backend
- *      returns every emotion, even sparse ones).
- *   2. Cost of Mistakes — the NET $ bled on mistake-tagged trades (headline) plus
- *      a per-mistake breakdown (mistake · total · count).
- *   3. Revenge / Tilt — the `revenge.flags` (symbol · "re-entered N min after a
- *      loss"), each dismissible with "Not revenge". HONESTY GATE: on a date-only
- *      account (no execution times → the detector can't run), we say so instead
- *      of falsely reporting a clean "no revenge" list.
- *
- * Empty state (the feature): when NOTHING is tagged (`taggedTradeCount === 0`),
- * the panels are replaced by a designed pitch card that invites rapid tagging.
- * Its button calls the optional `onStartRapidTag` prop (wired by a later task,
- * A11); absent → a harmless no-op.
- *
- * Revenge dismissal persistence (v1 choice): dismissed `pairKey`s live in
- * localStorage under `uct.j2.revengeDismissed` (a JSON array). We filter the
- * flags against it before rendering; "Not revenge" appends the pairKey and
- * re-renders. Frontend-only — a future task could thread these to the backend
- * `_psychology_section(suppressed_pairs=…)` param (already present, defaults
- * empty) for cross-device suppression.
- *
- * Presentational — reads its slice off `analytics.psychology`, no fetching. NO
- * emoji: every glyph is a <UIcon>.
+ *   - Feelings and mistakes need tags. Without any, one line says so, with the button that starts tagging.
+ *   - A quick re-entry needs the time of the trades. Where most carry only a date, it says that and never "none".
+ *   - A re-entry marked as not revenge is remembered on this computer (`uct.j2.revengeDismissed`) and can be brought back.
  */
-
-import { Component, Suspense, useCallback, useState } from 'react'
+import { Component, Suspense, useState } from 'react'
 import { useSWRConfig } from 'swr'
-import UIcon from '../../../../components/ui/UIcon'
+import { fmtSignedDollar } from '../../lib/calendar'
 import { journalStylesEnabled } from '../../lib/journalStylesFlag'
 import { lazyLeaf } from '../../lib/lazyChunk'
+import tagWords from '../../lib/tagWords'
 import { tier3Enabled } from '../../lib/tier3Flag'
-import ConfidenceStat from '../analytics/ConfidenceStat'
+import { plural, rateText } from '../analytics/partWords'
+import { Figure, Figures, Nothing, Part, StatTable } from '../analytics/parts'
+import p from '../analytics/parts.module.css'
 import RapidTagFlow from '../psychology/RapidTagFlow'
 import MakeRuleButton from './MakeRuleButton'
 import MyRulesList from './MyRulesList'
-import styles from './PsychologySection.module.css'
-import { fmtSignedDollar } from '../../lib/calendar'
 
-// Notebook P2b Task 9: "Before / after this rule", its own chunk, only while Journal styles is on.
-// ⛔ `lazyLeaf` behind a boundary that renders nothing (pre-flight I9), never `lazyChunk`: a second
-// chunk failure under lazyChunk reloads the page, or lands on the route's error screen, for one
-// optional card. A card that cannot load is simply absent; the rest of Insights stands.
+// Each is its own chunk behind a boundary that draws nothing: a part that cannot load is left out, the rest stands.
+// ⛔ Never `lazyChunk` here: its second failure reloads the page.
 const RuleBeforeAfterCard = lazyLeaf(() => import('./RuleBeforeAfterCard'))
-// P2 Tier 3 Task 5: the "By check-in" view, its own chunk, only while the Tier 3 switch is on.
-// The same lazyLeaf + quiet boundary as above. It reads the check-ins, not the tags, so it sits
-// OUTSIDE the tagged / pitch-card branch: an untagged book can still have check-ins.
 const CheckInOutcomes = lazyLeaf(() => import('./CheckInOutcomes'))
-
 class QuietBoundary extends Component {
   constructor(props) { super(props); this.state = { failed: false } }
   static getDerivedStateFromError() { return { failed: true } }
   render() { return this.state.failed ? null : this.props.children }
 }
 
-const CONF_MIN = 10 // canonical confidence threshold — win rate grayed below it
-const THIN_SAMPLE = 3 // emotions with fewer than this are dimmed + annotated
 const DISMISS_KEY = 'uct.j2.revengeDismissed'
-// Below this share of trades carrying a real execution time, treat the book as
-// date-only for revenge purposes (the honesty gate — don't imply "no revenge").
-const TIMED_COVERAGE_MIN = 0.2
+// Below this share of trades with a real time, a fast re-entry cannot be told from one a day later.
+const TIMED_ENOUGH = 0.2
 
-// ── formatters (match RegimeSection/PlaybookSection so units read the same) ──
-const fmtPct = (v) => `${(v * 100).toFixed(0)}%`
-const fmtDollar = (v) => fmtSignedDollar(v || 0)
-
-// ── localStorage helpers for the dismissed-revenge pairKeys ──────────────────
-function loadDismissed() {
+function remembered() {
   try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(DISMISS_KEY) : null
-    const arr = raw ? JSON.parse(raw) : []
-    return Array.isArray(arr) ? arr : []
-  } catch {
-    return []
-  }
+    const list = JSON.parse(window.localStorage.getItem(DISMISS_KEY) || '[]')
+    return Array.isArray(list) ? list : []
+  } catch { return [] }
+}
+function remember(list) {
+  try { window.localStorage.setItem(DISMISS_KEY, JSON.stringify(list)) } catch { /* it holds until the page is left */ }
 }
 
-function saveDismissed(arr) {
-  try {
-    localStorage.setItem(DISMISS_KEY, JSON.stringify(arr))
-  } catch {
-    /* storage unavailable — the in-memory state still hides the flag this session */
-  }
-}
-
-export default function PsychologySection({ analytics, accountId, onStartRapidTag }) {
-  const [dismissed, setDismissed] = useState(loadDismissed)
-  const [rapidTagOpen, setRapidTagOpen] = useState(false)
+export default function PsychologySection({ analytics, accountId }) {
+  const [tagging, setTagging] = useState(false)
   const { mutate } = useSWRConfig()
-
-  // Open the rapid-tag flow from the pitch card. The optional `onStartRapidTag`
-  // prop is kept as an additional hook for a parent that wants to know (called
-  // too when present) — but the section owns the flow's open state itself.
-  const startRapidTag = useCallback(() => {
-    setRapidTagOpen(true)
-    onStartRapidTag?.()
-  }, [onStartRapidTag])
-
-  // Tagging trades feeds every psychology panel — revalidate the analytics key
-  // so the section comes alive, then close.
-  const completeRapidTag = useCallback(() => {
-    mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/analytics'))
-    setRapidTagOpen(false)
-  }, [mutate])
-
-  const dismiss = useCallback((pairKey) => {
-    if (!pairKey) return
-    setDismissed((prev) => {
-      if (prev.includes(pairKey)) return prev
-      const next = [...prev, pairKey]
-      saveDismissed(next)
-      return next
-    })
-  }, [])
-
   const psy = analytics?.psychology || {}
-  const taggedTradeCount = psy.taggedTradeCount || 0
-
-  const emotionOutcomes = Array.isArray(psy.emotionOutcomes) ? psy.emotionOutcomes : []
-  const cost = psy.costOfMistakes || { total: 0, byMistake: [] }
-  const revenge = psy.revenge || { flags: [], timeComponentCoverage: { timed: 0, total: 0 } }
-
+  const tagged = (psy.taggedTradeCount || 0) > 0
+  const mistakes = psy.costOfMistakes?.byMistake || []
+  const tagButton = <button type="button" className={p.btn} data-main={!tagged || undefined} onClick={() => setTagging(true)}>{tagged ? 'Tag trades' : 'Tag my last 20 trades'}</button>
+  const done = () => {
+    mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/analytics'))
+    setTagging(false)
+  }
   return (
-    <div className={styles.wrap}>
-      <div className={styles.head}>
-        <h4 className={styles.title}>Trading psychology</h4>
-        <p className={styles.sub}>
-          How your tagged emotions and mistakes show up in your P&amp;L. The emotion
-          and mistake panels need tags — the more of your trades you tag, the sharper
-          they get.
-        </p>
-      </div>
+    <>
+      {tagged
+        ? (
+          <>
+            <Feelings rows={psy.emotionOutcomes || []} right={tagButton} />
+            <Mistakes total={psy.costOfMistakes?.total ?? 0} rows={mistakes} accountId={accountId} />
+          </>
+        )
+        : (
+          <Part title="Feelings and mistakes">
+            <Nothing action={tagButton}>Say how a trade felt and what went wrong with it, and this shows what each of them costs you. It takes about two minutes.</Nothing>
+          </Part>
+        )}
+      <Reentries revenge={psy.revenge} />
+      <MyRulesList accountId={accountId} fromMistakes={mistakes.length > 0} />
+      {journalStylesEnabled() && accountId && <QuietBoundary><Suspense fallback={null}><RuleBeforeAfterCard accountId={accountId} /></Suspense></QuietBoundary>}
+      {tier3Enabled() && <QuietBoundary><Suspense fallback={null}><CheckInOutcomes checkIns={psy.checkIns} /></Suspense></QuietBoundary>}
+      {tagging && <RapidTagFlow open onClose={() => setTagging(false)} onComplete={done} />}
+    </>
+  )
+}
 
-      {taggedTradeCount === 0 ? (
-        <PitchCard onStart={startRapidTag} />
-      ) : (
-        <>
-          <div className={styles.panels}>
-            <EmotionPanel emotions={emotionOutcomes} />
-            <CostPanel cost={cost} accountId={accountId} />
-            <RevengePanel revenge={revenge} dismissed={dismissed} onDismiss={dismiss} />
-          </div>
-          <MyRulesList accountId={accountId} />
-          {journalStylesEnabled() && accountId && (
-            <QuietBoundary>
-              <Suspense fallback={null}><RuleBeforeAfterCard accountId={accountId} /></Suspense>
-            </QuietBoundary>
-          )}
-        </>
-      )}
+const byResult = (a, b) => (b.avgPnl ?? -Infinity) - (a.avgPnl ?? -Infinity)
 
-      {tier3Enabled() && (
-        <QuietBoundary>
-          <Suspense fallback={null}><CheckInOutcomes checkIns={psy.checkIns} /></Suspense>
-        </QuietBoundary>
-      )}
+function Feelings({ rows, right }) {
+  return (
+    <Part title="How trades felt" help="Your average result, after fees, for each feeling you tagged. A trade with two feelings counts for both." right={right}>
+      {rows.length
+        ? (
+          <StatTable
+            label="Results by feeling" rows={[...rows].sort(byResult)} keyOf={(r) => r.emotion} countOf={(r) => r.tradeCount || 0}
+            columns={[
+              { key: 'name', label: 'Feeling', cell: (r) => tagWords(r.emotion) },
+              { key: 'avg', label: 'Average result', main: true, money: true, bar: (r) => r.avgPnl, sign: (r) => r.avgPnl, cell: (r) => (r.avgPnl == null ? '—' : fmtSignedDollar(r.avgPnl)) }, // privacy: a money column (StatTable)
+              { key: 'n', label: 'Trades', cell: (r) => r.tradeCount || 0 },
+              { key: 'rate', label: 'Win rate', cell: (r) => rateText(r.winRate, r.tradeCount) },
+            ]}
+          />
+        )
+        : <Nothing>No feelings tagged yet. Tag how a trade felt, and this shows which feelings pay you and which cost you.</Nothing>}
+    </Part>
+  )
+}
 
-      {rapidTagOpen && (
-        <RapidTagFlow
-          open
-          onClose={() => setRapidTagOpen(false)}
-          onComplete={completeRapidTag}
+function Mistakes({ total, rows, accountId }) {
+  return (
+    <Part title="What mistakes cost" help="The result, after fees, of every trade with a mistake on it. A trade with two mistakes counts for both, and once in the sum.">
+      {rows.length
+        ? (
+          <>
+            <Figures><Figure label="All trades with a mistake" value={fmtSignedDollar(total)} sign={total} money lead /></Figures>
+            <div className={p.under}>
+              <StatTable
+                label="Results by mistake" rows={rows} keyOf={(r) => r.mistake}
+                columns={[
+                  { key: 'name', label: 'Mistake', cell: (r) => tagWords(r.mistake) },
+                  { key: 'sum', label: 'Result', main: true, money: true, bar: (r) => r.total, sign: (r) => r.total, cell: (r) => fmtSignedDollar(r.total || 0) }, // privacy: a money column (StatTable)
+                  { key: 'n', label: 'Trades', cell: (r) => r.count },
+                  { key: 'rule', label: 'Rule', blank: true, cell: (r) => <MakeRuleButton mistake={r.mistake} count={r.count} total={r.total || 0} accountId={accountId} /> },
+                ]}
+              />
+            </div>
+          </>
+        )
+        : <Nothing>No mistakes tagged yet. Tag what went wrong with a trade, and this adds up what each mistake costs you.</Nothing>}
+    </Part>
+  )
+}
+
+function Reentries({ revenge }) {
+  const [dismissed, setDismissed] = useState(remembered)
+  const keep = (list) => { setDismissed(list); remember(list) }
+  const flags = Array.isArray(revenge?.flags) ? revenge.flags : []
+  const open = flags.filter((f) => !dismissed.includes(f.pairKey))
+  const away = flags.filter((f) => dismissed.includes(f.pairKey))
+  const { timed = 0, total = 0 } = revenge?.timeComponentCoverage || {}
+  if (!total && !flags.length) return null
+  const onlyDates = timed === 0 || timed / total < TIMED_ENOUGH
+  return (
+    <Part title="Back in right after a loss" help="The same symbol again within an hour of a loss on it: often a trade out of anger. Not every one is. Mark the ones that were not.">
+      {open.length > 0 && (
+        <StatTable
+          label="Quick re-entries after a loss" rows={open} keyOf={(f) => f.pairKey}
+          columns={[
+            { key: 'symbol', label: 'Symbol', cell: (f) => f.symbol },
+            { key: 'gap', label: 'Time since the loss', main: true, cell: (f) => `${Math.round(f.minutesApart)} min` },
+            { key: 'mark', label: 'Mark', blank: true, cell: (f) => <button type="button" className={p.quiet} aria-label={`Not revenge: ${f.symbol}, ${Math.round(f.minutesApart)} minutes after a loss`} onClick={() => keep([...dismissed, f.pairKey])}>Not revenge</button> },
+          ]}
         />
       )}
-    </div>
-  )
-}
-
-// ── Panel 1: Emotion × Outcome ───────────────────────────────────────────────
-
-function EmotionPanel({ emotions }) {
-  // Sort by avgPnl desc (best-feeling → worst); nulls sink last.
-  const rows = [...emotions].sort((a, b) => {
-    const av = typeof a.avgPnl === 'number' ? a.avgPnl : -Infinity
-    const bv = typeof b.avgPnl === 'number' ? b.avgPnl : -Infinity
-    return bv - av
-  })
-  const maxAbs = Math.max(1, ...rows.map((e) => Math.abs(e.avgPnl || 0)))
-
-  return (
-    <section className={styles.panel}>
-      <h5 className={styles.panelTitle}>Emotion &times; outcome</h5>
-      <p className={styles.panelSub}>
-        Mean net P&amp;L per emotion you tagged. Win rate is grayed on fewer than{' '}
-        {CONF_MIN} trades; emotions on fewer than {THIN_SAMPLE} are a thin sample.
-      </p>
-      {rows.length === 0 ? (
-        <p className={styles.panelEmpty}>
-          No emotion-tagged trades yet. Tag how a trade felt — calm, greedy,
-          anxious — to see which states pay you and which cost you.
+      {!open.length && (
+        <Nothing>
+          {flags.length ? 'None left.' : onlyDates
+            ? 'This needs the time of your entries and exits, and most of your trades have only a date.'
+            : 'None found.'}
+        </Nothing>
+      )}
+      {away.length > 0 && (
+        <p className={p.foot}>
+          {plural(away.length, 're-entry', 're-entries')} marked as not revenge.{' '}
+          <button type="button" className={p.inline} onClick={() => keep(dismissed.filter((k) => !away.some((f) => f.pairKey === k)))}>Show {away.length === 1 ? 'it' : 'them'} again</button>
         </p>
-      ) : (
-        <div className={styles.emoRows}>
-          {rows.map((e) => (
-            <EmotionRow key={e.emotion} e={e} maxAbs={maxAbs} />
-          ))}
-        </div>
       )}
-    </section>
-  )
-}
-
-function EmotionRow({ e, maxAbs }) {
-  const n = e.tradeCount || 0
-  const thin = n < THIN_SAMPLE
-  const avg = typeof e.avgPnl === 'number' ? e.avgPnl : null
-  const winRate = typeof e.winRate === 'number' ? e.winRate : null
-  const pos = avg !== null && avg >= 0
-  // Diverging bar: magnitude relative to the biggest |avgPnl|, growing out from
-  // the center — right (green) when net-positive, left (red) when net-negative.
-  const pct = avg === null ? 0 : Math.max(0, Math.min(1, Math.abs(avg) / maxAbs))
-
-  return (
-    <div className={styles.emoRow}>
-      <div className={styles.emoTop}>
-        <div className={styles.emoLabel}>
-          <span className={styles.emoName}>{e.emotion}</span>
-        </div>
-
-        <div className={styles.emoBarTrack}>
-          <div className={styles.emoBarNegHalf}>
-            {avg !== null && !pos && (
-              <div
-                className={`${styles.emoBarFill} ${styles.emoBarNeg} ${thin ? styles.emoBarDim : ''}`}
-                style={{ width: `${pct * 100}%` }}
-              />
-            )}
-          </div>
-          <div className={styles.emoBarPosHalf}>
-            {avg !== null && pos && (
-              <div
-                className={`${styles.emoBarFill} ${styles.emoBarPos} ${thin ? styles.emoBarDim : ''}`}
-                style={{ width: `${pct * 100}%` }}
-              />
-            )}
-          </div>
-        </div>
-
-        <div className={styles.emoStat}>
-          <ConfidenceStat value={winRate} n={n} min={CONF_MIN} format={fmtPct} label="Win rate" />
-        </div>
-      </div>
-
-      <div className={styles.emoSecondary}>
-        <span
-          className={`${styles.emoAvg} ${avg === null ? '' : pos ? styles.emoAvgPos : styles.emoAvgNeg}`}
-        >
-          Avg P&amp;L <span data-private>{avg !== null ? fmtDollar(avg) : '—'}</span>
-        </span>
-        <span>
-          {n} trade{n === 1 ? '' : 's'}
-        </span>
-        {thin && <span className={styles.thinTag}>thin sample</span>}
-      </div>
-    </div>
-  )
-}
-
-// ── Panel 2: Cost of Mistakes ────────────────────────────────────────────────
-
-function CostPanel({ cost, accountId }) {
-  const total = typeof cost.total === 'number' ? cost.total : 0
-  const byMistake = Array.isArray(cost.byMistake) ? cost.byMistake : []
-  const bled = total < 0
-
-  return (
-    <section className={styles.panel}>
-      <h5 className={styles.panelTitle}>Cost of mistakes</h5>
-      {byMistake.length === 0 ? (
-        <p className={styles.panelEmpty}>
-          No mistakes tagged yet. Tag a mistake on a losing trade — FOMO, chasing,
-          no stop — and this adds up what each one is costing you.
-        </p>
-      ) : (
-        <>
-          <div className={styles.costHead}>
-            <span data-private className={`${styles.costBig} ${bled ? styles.costBigNeg : styles.costBigPos}`}>
-              {fmtDollar(total)}
-            </span>
-            <span className={styles.costCaption}>
-              {bled ? 'bled on mistake-tagged trades' : 'on mistake-tagged trades'}
-            </span>
-          </div>
-          <div className={styles.mistakeRows}>
-            {byMistake.map((m) => (
-              <div key={m.mistake} className={styles.mistakeRow}>
-                <span className={styles.mistakeName}>{m.mistake}</span>
-                <span data-private
-                  className={`${styles.mistakeTotal} ${
-                    (m.total || 0) >= 0 ? styles.mistakeTotalPos : ''
-                  }`}
-                >
-                  {fmtDollar(m.total || 0)}
-                </span>
-                <span className={styles.mistakeCount}>
-                  {m.count} trade{m.count === 1 ? '' : 's'}
-                </span>
-                <MakeRuleButton
-                  mistake={m.mistake}
-                  count={m.count}
-                  total={m.total || 0}
-                  accountId={accountId}
-                />
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-    </section>
-  )
-}
-
-// ── Panel 3: Revenge / Tilt ──────────────────────────────────────────────────
-
-function RevengePanel({ revenge, dismissed, onDismiss }) {
-  const cov = revenge.timeComponentCoverage || { timed: 0, total: 0 }
-  const timed = cov.timed || 0
-  const total = cov.total || 0
-  const flags = Array.isArray(revenge.flags) ? revenge.flags : []
-  const visible = flags.filter((f) => !dismissed.includes(f.pairKey))
-
-  // Honesty gate: a book that's (nearly) all date-only can't be scanned for
-  // revenge — say so instead of implying a clean "no revenge" all-clear. Real
-  // flags (which require timed rows) always take priority when present.
-  const dateOnly = timed === 0 || (total > 0 && timed / total < TIMED_COVERAGE_MIN)
-
-  return (
-    <section className={styles.panel}>
-      <h5 className={styles.panelTitle}>Revenge &amp; tilt</h5>
-      <p className={styles.panelSub}>
-        Re-entering the same symbol within an hour of a loss on it — the classic
-        tilt tell. Not every re-entry is revenge; dismiss any that wasn't.
-      </p>
-
-      {visible.length > 0 ? (
-        <div className={styles.revList}>
-          {visible.map((f) => (
-            <div key={f.pairKey} className={styles.revRow}>
-              <div className={styles.revMain}>
-                <span className={styles.revSym}>{f.symbol}</span>
-                <span className={styles.revDesc}>
-                  re-entered {Math.round(f.minutesApart)} min after a loss
-                </span>
-              </div>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => onDismiss(f.pairKey)}
-                aria-label={`Dismiss the revenge flag on ${f.symbol} — not revenge`}
-              >
-                Not revenge
-              </button>
-            </div>
-          ))}
-        </div>
-      ) : dateOnly ? (
-        <div className={styles.revNote} role="note">
-          <UIcon name="warning" size={16} className={styles.revNoteGlyph} />
-          <span>
-            Revenge detection needs execution times — your trades are date-only, so
-            there&apos;s no way to tell a fast re-entry from a next-day one. Add
-            entry/exit times (or connect a broker) and this lights up.
-          </span>
-        </div>
-      ) : (
-        <p className={styles.revClean}>No revenge patterns detected.</p>
-      )}
-    </section>
-  )
-}
-
-// ── Empty state: the rapid-tag pitch card (taggedTradeCount === 0) ───────────
-
-function PitchCard({ onStart }) {
-  return (
-    <div className={styles.pitch}>
-      <UIcon name="tag" size={26} className={styles.pitchGlyph} />
-      <h5 className={styles.pitchTitle}>Tag your last 20 trades — about 2 minutes</h5>
-      <p className={styles.pitchText}>
-        Add the emotion you felt and any mistake to each trade, and this section
-        comes alive: which states pay you, what your mistakes cost, and when you
-        tilt.
-      </p>
-      <button
-        type="button"
-        className={styles.pitchBtn}
-        onClick={() => onStart && onStart()}
-      >
-        Tag my trades
-      </button>
-    </div>
+    </Part>
   )
 }

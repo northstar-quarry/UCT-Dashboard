@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import ContextPopover from '../../../../../components/mobile/ContextPopover'
-import UIcon from '../../../../../components/ui/UIcon'
 import { useIsTouch } from '../../../../../hooks/useBreakpoint'
 import { BUILTIN_NOTE_KINDS } from '../../../lib/noteKinds'
 import { deleteTemplate, listTemplates, restoreTemplate, unarchiveTemplate } from '../../../lib/templateLibrary'
 import UsedInList from './UsedInList'
 import DeleteConfirm from './DeleteConfirm'
 import PanelHead from './PanelHead'
+import OptionsButton from './OptionsButton'
+import ItemRow from '../library/ItemRow'
+import { inOpenList } from '../library/openList'
 import {
   LIST_RENDER_MAX, TEMPLATE_COPY, TEMPLATE_DELETED_DAYS, creditText, dayText, editedText, keptUntilText,
   listHeadingText, notesWord, templateArchiveSentence, usedInText, usedOf,
 } from './myToolsLib'
 import { holdSheetKeys } from '../sheetKeys'
+import p from '../library/parts.module.css'
 import styles from './myTools.module.css'
 
 /**
@@ -25,14 +28,14 @@ import styles from './myTools.module.css'
  * From the tab's own description (spec 5.8, wave 11 Task 11.19, ruling W11-R10): the member's OWN templates (their
  * journal styles; the built-in starter templates are not the member's and are not listed), the Widgets tab's pattern.
  *
- *  * Each row: the name, the kind of note it makes, "Used in N notes" (which lists those notes; "Not in any note" with
- *    none), when it was last edited, and for a copy from the library the server's credit line ("Based on Sam's
+ *  * Each row: the name, the kind of note it makes, "Used in N notes" (its menu lists those notes; "Not in any note"
+ *    with none), when it was last edited, and for a copy from the library the server's credit line ("Based on Sam's
  *    Pre-market prep", or "Based on a former member's …").
- *  * Archived: Restore, Delete permanently (the name typed, DeleteConfirm). Recently deleted: Restore, "Kept until
+ *  * Archived: Restore, Delete (the name typed, DeleteConfirm). Recently deleted: Restore, "Kept until
  *    <Mon D>" (TEMPLATE_DELETED_DAYS).
- *  * Every action is a ContextPopover on the row (a bottom sheet on touch); on desktop the row's main action is also a
- *    button of its own. A panel pushes in place of the list; the list stays mounted, hidden, so Back (or Escape)
- *    returns focus to the row it came from. Rows are My tools' own `.row` (56 px on phone).
+ *  * Restore is a button of its own; every other action is in the row's "…", a ContextPopover (a bottom sheet on touch).
+ *    A panel pushes in place of the list; the list stays mounted, hidden, so Back (or Escape)
+ *    returns focus to the row it came from.
  *  * Every read and write is lib/templateLibrary's; the server's sentences ("Archive this template before deleting
  *    it.", the 30-day restore limit) are shown as they came.
  *  * ONE live region for the list's whole life (`data-testid="my-tools-message"`), its child keyed per message.
@@ -49,53 +52,23 @@ const BUILTIN_KIND_NAME = new Map(BUILTIN_NOTE_KINDS.map((k) => [k.id, k.name]))
 /** The kind of note a template makes, by name: the list's own kinds (the member's too), else the built-in names. */
 const kindName = (kinds, id) => kinds.get(id) || BUILTIN_KIND_NAME.get(id) || ''
 
-function Row({ d, kinds, filter, phone, touch, busy, menuOpen, onMenu, onPrimary, onUsedIn, refused = '' }) {
-  const used = usedOf(d)
-  const credit = creditText(d)
-  const kind = kindName(kinds, d.kindId)
-  const primary = 'Restore'
+function Row({ d, kinds, filter, touch, busy, menuOpen, onMenu, onPrimary, refused = '' }) {
+  const deleted = filter === 'deleted'
+  const day = dayText(d.deletedAt)
+  const facts = deleted ? [day && `Deleted ${day}`, day && keptUntilText(d.deletedAt, new Date(), TEMPLATE_DELETED_DAYS), creditText(d)]
+    : [kindName(kinds, d.kindId), usedInText(usedOf(d)), editedText(d.updatedAt), creditText(d)]
   return (
-    <li className={`${styles.row}`} data-style-id={d.id} data-testid="my-tools-template-row">
-      <span className={styles.thumb} aria-hidden="true">
-        <UIcon name="document" size={20} gold={false} />
-      </span>
-      <div className={styles.rowMain}>
-        <span className={styles.rowName} title={d.name}><span data-template-name="">{d.name}</span></span>
-        <span className={styles.rowMeta}>
-          {filter === 'deleted' ? (
-            <>
-              {dayText(d.deletedAt) && (
-                <>
-                  <span>{`Deleted ${dayText(d.deletedAt)}`}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{keptUntilText(d.deletedAt, new Date(), TEMPLATE_DELETED_DAYS)}</span>
-                </>
-              )}
-            </>
-          ) : (
-            <>
-              {kind && <><span>{kind}</span><span aria-hidden="true">·</span></>}
-              {!phone && used > 0 ? (
-                <button type="button" className={styles.linkBtn} onClick={() => onUsedIn(d)}
-                  aria-label={`${usedInText(used)}: list the notes made with ${d.name}`}>{usedInText(used)}</button>
-              ) : <span>{usedInText(used)}</span>}
-              {editedText(d.updatedAt) && <><span aria-hidden="true">·</span><span>{editedText(d.updatedAt)}</span></>}
-            </>
-          )}
-          {credit && <><span aria-hidden="true">·</span><span data-credit="">{credit}</span></>}
-        </span>
-        {refused && <span className={styles.inlineError} data-restore-refused="">{refused}</span>}
-      </div>
-      {!phone && (
-        <button type="button" className={styles.btn} aria-disabled={busy || undefined} aria-busy={busy || undefined}
-          onClick={(e) => { if (!busy) onPrimary(d, e.currentTarget) }} aria-label={`${primary} ${d.name}`}>{primary}</button>
-      )}
-      <button type="button" className={styles.moreBtn} aria-label={`Actions for ${d.name}`}
-        aria-haspopup={touch ? 'dialog' : 'menu'} aria-expanded={menuOpen} aria-busy={busy || undefined}
-        data-actions-for={d.id} onClick={(e) => onMenu(d, e.currentTarget)}>
-        <UIcon name="more" size={20} gold={false} />
-      </button>
-    </li>
+    <ItemRow name={d.name} nameProps={{ 'data-template-name': '' }} icon="document" facts={facts} data-style-id={d.id}
+      data-testid="my-tools-template-row"
+      side={(
+        <>
+          <button type="button" className={p.btn} aria-disabled={busy || undefined} aria-busy={busy || undefined}
+            onClick={(e) => { if (!busy) onPrimary(d, e.currentTarget) }} aria-label={`Restore ${d.name}`}>Restore</button>
+          {!deleted && <OptionsButton d={d} touch={touch} open={menuOpen} busy={busy} onMenu={onMenu} />}
+        </>
+      )}>
+      {refused && <p className={`${p.error} ${p.inset}`} data-restore-refused="">{refused}</p>}
+    </ItemRow>
   )
 }
 
@@ -107,21 +80,21 @@ export function ArchivePanel({ d, onBack, onArchive, busy, error, backLabel = BA
   return (
     <div className={styles.pushPanel} data-testid="my-tools-archive">
       <PanelHead title={`Archive “${d.name}”?`} onBack={onBack} backLabel={backLabel} />
-      <p className={styles.sentence} data-testid="archive-sentence" aria-live="polite">
+      <p className={p.factsLead} data-testid="archive-sentence" aria-live="polite">
         {checking ? 'Checking which notes use it…' : sentence || templateArchiveSentence(usedOf(d))}
       </p>
-      <p className={styles.hint}>It leaves your template list; you can restore it from Archived.</p>
-      {error && <p className={styles.inlineError}>{error}</p>}
-      <div className={styles.actions}>
-        <button type="button" className={styles.btn} onClick={onBack}>Cancel</button>
-        <button type="button" className={styles.btnPrimary} aria-disabled={off || undefined} aria-busy={off || undefined}
+      <p className={p.note}>It leaves your template list; you can restore it from Archived.</p>
+      {error && <p className={p.error}>{error}</p>}
+      <div className={p.foot}>
+        <button type="button" className={p.btn} onClick={onBack}>Cancel</button>
+        <button type="button" className={`${p.btn} ${p.main}`} aria-disabled={off || undefined} aria-busy={off || undefined}
           onClick={() => { if (!off) onArchive(d) }}>{busy ? 'Archiving…' : 'Archive'}</button>
       </div>
     </div>
   )
 }
 
-export default function TemplateList({ filter = 'archived', phone, onCloseAll, onChanged }) {
+export default function TemplateList({ filter = 'archived', onCloseAll, onChanged }) {
   const touch = useIsTouch()
   const [lists, setLists] = useState({})            // filter -> {status, items?, kinds?, code?, message?, stale?}
   const [view, setView] = useState({ kind: 'list' })
@@ -148,7 +121,10 @@ export default function TemplateList({ filter = 'archived', phone, onCloseAll, o
   changedRef.current = onChanged
   const changed = () => { changedRef.current?.() }
 
-  useEffect(() => () => { mounted.current = false }, [])
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const say = useCallback((text, tone = 'ok') => setMessage((m) => (text ? { text, tone, n: (m?.n || 0) + 1 } : (m ? { ...m, text: '' } : null))), [])
 
   const load = useCallback(async (key) => {
@@ -235,7 +211,7 @@ export default function TemplateList({ filter = 'archived', phone, onCloseAll, o
       return !!panel && panels[panels.length - 1] === panel
     }
     const onKey = (e) => {
-      if (e.key !== 'Escape' || !isTop()) return
+      if (e.key !== 'Escape' || !isTop() || inOpenList(e.target)) return
       const k = keys.current
       if (k.menu) { e.preventDefault(); e.stopPropagation(); setMenu(null); return }
       if (k.view.kind === 'list') return
@@ -270,7 +246,7 @@ export default function TemplateList({ filter = 'archived', phone, onCloseAll, o
     setBusyId(null)
     if (got.ok) { done(got.data); return }
     if (got.code === 'unavailable') { gone(); return }
-    say(got.message, 'error')
+    say(got.message, got.onRow ? 'quiet' : 'error')   // a refusal the row itself shows is on screen once
   }
   const unarchive = (d) => act(d, () => unarchiveTemplate(d.id), () => {
     focusPast('archived', d.id)
@@ -283,7 +259,10 @@ export default function TemplateList({ filter = 'archived', phone, onCloseAll, o
   // be sent or read (offline, network) is only said.
   const undelete = (d) => act(d, async () => {
     const got = await restoreTemplate(d.id)
-    if (!got.ok && got.code === 'invalid' && mounted.current) setRefused((r) => ({ ...r, [d.id]: got.message }))
+    if (!got.ok && got.code === 'invalid' && mounted.current) {
+      setRefused((r) => ({ ...r, [d.id]: got.message }))
+      return { ...got, onRow: true }
+    }
     return got
   }, (data) => {
     // m-6: an answer that does not say (no `archivedAt` key: restore_style's early return when another tab restored it
@@ -304,12 +283,9 @@ export default function TemplateList({ filter = 'archived', phone, onCloseAll, o
   const menuItems = (d) => {
     const used = usedOf(d)
     const usedIn = used > 0 ? [{ key: 'used', label: usedInText(used), onClick: () => push('usedIn', d) }] : []
-    if (filter === 'deleted') return [{ key: 'restore', label: 'Restore', onClick: () => undelete(d) }]
     return [
-      { key: 'restore', label: 'Restore', onClick: () => unarchive(d) },
       ...usedIn,
-      { separator: true },
-      { key: 'delete', label: 'Delete permanently', danger: true, onClick: () => push('delete', d),
+      { key: 'delete', label: <span className={p.bad}>Delete</span>, danger: true, onClick: () => push('delete', d),
         hint: `Needs the name typed. Kept in Recently deleted for ${TEMPLATE_DELETED_DAYS} days.` },
     ]
   }
@@ -351,48 +327,45 @@ export default function TemplateList({ filter = 'archived', phone, onCloseAll, o
   const tone = message?.tone
   return (
     <div ref={rootRef} className={styles.widgets} data-testid="template-list">
-      <p className={!message?.text ? styles.liveIdle : tone === 'error' ? styles.error : tone === 'quiet' ? styles.srOnly : styles.status}
+      <p className={!message?.text ? styles.liveIdle : tone === 'error' ? `${p.band} ${p.error} ${styles.said}` : tone === 'quiet' ? 'sr-only' : `${p.band} ${styles.said}`}
         role="status" aria-live="polite" aria-atomic="true" data-tone={tone || undefined}
         data-testid="my-tools-message">{message?.text ? <span key={message.n}>{message.text}</span> : null}</p>
       {panel}
       <div hidden={view.kind !== 'list'} className={styles.listWrap}>
 
-        {(!state || state.status === 'loading') && <p className={styles.hint}>{TEMPLATE_COPY.loading}</p>}
+        {(!state || state.status === 'loading') && <p className={p.note}>{TEMPLATE_COPY.loading}</p>}
         {state?.status === 'error' && (
-          <div className={styles.stateBox} data-load-failed-box="">
-            <p className={styles.sentence} tabIndex={-1} data-testid="my-tools-load-failed">{readText(state)}</p>
+          <div className={p.band} data-load-failed-box="">
+            <p className={p.factsLead} tabIndex={-1} data-testid="my-tools-load-failed">{readText(state)}</p>
             {state.code !== 'unavailable' && state.code !== 'paid' && (
-              <button type="button" className={styles.btn} onClick={() => { say(null); refresh(filter) }}>Try again</button>
+              <button type="button" className={p.btn} onClick={() => { say(null); refresh(filter) }}>Try again</button>
             )}
           </div>
         )}
         {state?.status === 'ok' && (
           <>
-            <h3 className={styles.listHeading} tabIndex={-1} data-list-heading="">{heading}</h3>
+            <h3 className={p.label} tabIndex={-1} data-list-heading="">{heading}</h3>
             {items.length === 0 ? (
-              <div className={styles.stateBox}>
-                <p className={styles.sentence} data-testid="my-tools-empty">{empty}</p>
-              </div>
+              <p className={p.note} data-testid="my-tools-empty">{empty}</p>
             ) : (
-              <ul className={styles.list}>
+              <ul className={p.list}>
                 {shown.map((d) => (
-                  <Row key={d.id} d={d} kinds={kinds} filter={filter} phone={phone} touch={touch}
-                    busy={busyId === d.id} menuOpen={menu?.d.id === d.id}
-                    onMenu={openMenu} onPrimary={primary} onUsedIn={(x) => push('usedIn', x)}
+                  <Row key={d.id} d={d} kinds={kinds} filter={filter} touch={touch}
+                    busy={busyId === d.id} menuOpen={menu?.d.id === d.id} onMenu={openMenu} onPrimary={primary}
                     refused={filter === 'deleted' ? refused[d.id] || '' : ''} />
                 ))}
               </ul>
             )}
             {items.length > shown.length && (
-              <p className={styles.hint}>{`Showing the ${shown.length} most recently changed. ${items.length - shown.length} more are not shown.`}</p>
+              <p className={p.note}>{`Showing the ${shown.length} most recently changed. ${items.length - shown.length} more are not shown.`}</p>
             )}
           </>
         )}
       </div>
 
       {menu && (
-        <ContextPopover open onClose={() => setMenu(null)} anchor={menu.anchor} title={menu.d.name}
-          items={menuItems(menu.d)} width={240} />
+        <ContextPopover open onClose={() => setMenu(null)} anchor={menu.anchor} title={menu.d.name} titleClassName="sr-only"
+          items={menuItems(menu.d)} width={240} signature themed />
       )}
     </div>
   )

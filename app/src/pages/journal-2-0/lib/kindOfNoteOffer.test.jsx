@@ -5,7 +5,7 @@
  * switch off and switch on.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, within } from '@testing-library/react'
+import { render, screen, cleanup } from '@testing-library/react'
 import { latchNotebookFlags, __resetNotebookFlags } from './offline/notebookFlags'
 import { JOURNAL_STYLES_FLAG } from './journalStylesFlag'
 import { isOfferable } from './kindOfNoteOffer'
@@ -16,6 +16,7 @@ vi.mock('./offline/settleNoteWrite', () => ({ settleNoteWrite: vi.fn() }))
 
 import NoteBoardView, { groupableDefs } from '../components/notebook/NoteBoardView'
 import RollupEditor from '../components/notebook/RollupEditor'
+import { choices, chosen } from './testing/card.testkit'
 
 const KIND = {
   id: 'builtin:note_kind', name: 'Kind of note', type: 'select', source: 'user_set',
@@ -62,21 +63,22 @@ describe('board group-by', () => {
 
   it('the rendered Group by picker omits it while dark (and the default grouping is not it)', () => {
     board()
-    const picker = screen.getByLabelText('Group by')
-    expect(within(picker).queryByText('Kind of note')).toBeNull()
-    expect(within(picker).getByText('Thesis status')).toBeTruthy()   // CONTROL: the picker is populated
+    const offered = choices('Group by')
+    expect(offered).not.toContain('Kind of note')
+    expect(offered).toContain('Thesis status')   // CONTROL: the picker is populated
   })
 
   it('a saved view that names it still opens grouped by it, while dark', () => {
     board({ initialGroupById: 'builtin:note_kind' })
-    expect(within(screen.getByLabelText('Group by')).getByText('Kind of note')).toBeTruthy()
+    expect(chosen('Group by')).toBe('Kind of note')
+    expect(choices('Group by')).toContain('Kind of note')
     expect(screen.getByRole('region', { name: 'Trade plan' })).toBeTruthy()
   })
 
   it('offers it when the switch is on', () => {
     switchOn()
     board()
-    expect(within(screen.getByLabelText('Group by')).getByText('Kind of note')).toBeTruthy()
+    expect(choices('Group by')).toContain('Kind of note')
   })
 })
 
@@ -98,24 +100,24 @@ describe('rollup editor ("Of the property")', () => {
     <RollupEditor value={{ source: 'links_from_this', aggregate: 'win_rate', ...cfg }} onChange={vi.fn()}
       defs={[KIND, STATUS, NUM]} />,
   )
-  const choices = () => [...screen.getByLabelText('Of the property').querySelectorAll('option')].map((o) => o.textContent)
+  const properties = () => choices('Of the property')
 
   it('does not list Kind of note while dark; the other selects and numbers are still listed', () => {
     rollup()
-    expect(choices()).toContain('Thesis status')          // CONTROL: win rate lists selects
-    expect(choices()).toContain('Size')
-    expect(choices()).not.toContain('Kind of note')
+    expect(properties()).toContain('Thesis status')          // CONTROL: win rate lists selects
+    expect(properties()).toContain('Size')
+    expect(properties()).not.toContain('Kind of note')
   })
 
   it('lists it when the switch is on', () => {
     switchOn()
     rollup()
-    expect(choices()).toContain('Kind of note')
+    expect(properties()).toContain('Kind of note')
   })
 
   it('keeps it when the rollup already names it (rendering, not offering), with its win options', () => {
     rollup({ propertyId: 'builtin:note_kind' })
-    expect(choices()).toContain('Kind of note')
-    expect(within(screen.getByLabelText('Counts as a win')).getByText('Trade plan')).toBeTruthy()
+    expect(properties()).toContain('Kind of note')
+    expect(choices('Counts as a win')).toContain('Trade plan')
   })
 })

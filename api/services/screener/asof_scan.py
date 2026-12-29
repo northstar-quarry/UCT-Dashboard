@@ -429,17 +429,19 @@ def _rows_for(spec: dict, session: int, sess, statics: dict, avail, calendar_upt
     (another session, today's classification)."""
     from . import asof_archive, asof_columns, asof_money
     need = set(spec_columns(spec))
+    money = asof_money.of(sess) if need & asof_money.MONEY else sess
+    held = {c: money if c in asof_money.MONEY & money.columns else sess for c in need & sess.columns}
     rows = {}
     for t in sess.tickers:
         r = {}
         st = statics.get(t) or {}
         for c in need:
-            if c in sess.columns:
-                r[c] = sess.value(c, t)          # NaN → None
+            if c in held:
+                r[c] = held[c].value(c, t)       # NaN → None
             elif c in st:
                 r[c] = st[c]
         rows[t] = r
-    asof_money.settle(need, session, sess, statics, rows, closes)
+    asof_money.settle(need, money.session, money, statics, rows, closes)
     derived = need & set(asof_columns.QUERY_DERIVED)
     if derived:
         avail_set = set(avail)
@@ -521,6 +523,9 @@ def run(spec: dict, requested) -> dict:
             "Only stocks still listed today are included.",
         ],
     }
+    if sess.source == "backfill":
+        receipt["covers"] = COVERS_NOTE + (f" {COVERS_NEW}" if session >= NEW_SINCE else "")
+        receipt["notes"].append(receipt["covers"])
     if refused:
         return {"refused": refused, **receipt, "rows": [], "total": 0}
     if sess.source == "backfill":
@@ -529,7 +534,7 @@ def run(spec: dict, requested) -> dict:
     need = set(spec_columns(spec))
     if need & {"optionable", "shortable"}:
         receipt["notes"].append(OPTIONS_NOTE)
-    receipt["notes"].extend(asof_money.notes(need, sess))
+    receipt["notes"].extend(asof_money.notes(need, asof_money.of(sess) if need & asof_money.MONEY else sess))
     rows = _rows_for(spec, session, sess, statics, avail, _calendar_upto, _closes)
     tickers = evaluate(spec, rows)
     shown = tickers[:MAX_RESULT_ROWS]
@@ -577,6 +582,14 @@ def run(spec: dict, requested) -> dict:
 #: ⛔ the disclosure of `STATIC_COLUMNS`: on a past day they are TODAY's values (the archive holds no history of them).
 #: The widget shows this sentence as the server words it (HistoryScanResults' banner), so it cannot drift from the list.
 STATICS_NOTE = "Sector, industry, theme, type, exchange, country, IPO date and company name are today's classification, not that day's."
+
+
+#: Which stocks a rebuilt day holds. ⛔ The worker that rebuilds history has no copy of the Screener's own names, so
+#: `screener_universe.symbols` answers it with its last resort, the app-wide $300 million list of spring 2026: about 3,600 of
+#: 10,900 on 2026-12-29. Of today's companies above $300 million nine in ten are there, of the smaller ones one in ten, 220 of
+#: 5,350 funds, and of the 108 that listed since April four (not SpaceX). Goes with a rebuild from the full list.
+COVERS_NOTE = "This day was rebuilt later. It holds most of today's companies above $300 million, few smaller ones and few funds."
+COVERS_NEW, NEW_SINCE = "Companies listed since April 2026 are missing.", 20260401
 
 
 #: criteria whose past value is rebuilt by a rule worth saying (asof_columns' docstring), and what to say

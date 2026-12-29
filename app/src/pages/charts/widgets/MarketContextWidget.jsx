@@ -41,6 +41,7 @@ import { useWidgetDoor } from '../widgetDoors'
 import { useJournalToast, JournalToast } from '../../journal-2-0/lib/useJournalToast'
 import CaptureMenu from '../../journal-2-0/components/CaptureMenu'
 import UIcon from '../../../components/ui/UIcon'
+import { dateWord } from '../../../lib/journal-2-0/format'
 import {
   CONTEXT_ROWS, readingsFrom, finite, SOURCED_ROWS, sourcedText, presetFor, uncapturedSentence,
 } from './marketContextModel'
@@ -75,6 +76,7 @@ export default function MarketContextWidget({
   // note host's own "Capture now" (MarketContextEmbed), shown under that sentence. The widget never
   // reads or writes for it: the board passes none, and the host decides when to offer one.
   frozen = null, readOnly = false, journalDoor = true, captureDoor = null,
+  card = false,   // on a Journal board (board/PartWidget.jsx): the card's look, and no bar of its own
 }) {
   const { data } = useMobileSWR(frozen ? null : BREADTH_URL, fetcher, {
     refreshInterval: 300_000, dedupingInterval: 60_000, revalidateOnFocus: false,
@@ -111,9 +113,9 @@ export default function MarketContextWidget({
   useWidgetDoor(() => ({ capture: () => (journalDoor && !readOnly && readings ? { kind: 'marketcontext', capture: buildCapture(), label: 'Market context' } : null) }))
 
   return (
-    <div className={styles.root} style={basicLookStyle(opts?.settings) || undefined}>
-      {!frozen && <BasicLookSettings widgetType="marketcontext" title="Market context settings" opts={opts} onOptsChange={onOptsChange} />}
-      <div className={styles.bar} data-chrome="subrow">
+    <div className={`${styles.root}${card ? ' ' + styles.onCard : ''}`} style={card ? undefined : basicLookStyle(opts?.settings) || undefined}>
+      {!frozen && !card && <BasicLookSettings widgetType="marketcontext" title="Market context settings" opts={opts} onOptsChange={onOptsChange} />}
+      {!card && <div className={styles.bar} data-chrome="subrow">
         <span className={styles.title}>Market Context</span>
         <span className={styles.spacer} />
         {journalDoor && !readOnly && readings && (
@@ -149,7 +151,7 @@ export default function MarketContextWidget({
             onSent={setJournalMsg}
           />
         )}
-      </div>
+      </div>}
 
       {uncaptured && (
         // IR-S11: never today's market in an older note, and never a capture date for one.
@@ -165,7 +167,8 @@ export default function MarketContextWidget({
 
       {readings && (
         // 11.20 walk D5 (axe scrollable-region-focusable): the list scrolls, so a keyboard member must be able to reach it.
-        <div className={styles.list} role="region" aria-label="Market context readings" tabIndex={0}>
+        // (On a Journal card the card is what scrolls, and names itself.)
+        <div className={styles.list} {...(card ? null : { role: 'region', 'aria-label': 'Market context readings', tabIndex: 0 })}>
           {CONTEXT_ROWS.filter((r) => preset.context.includes(r.key)).map((r) => {
             const v = readings[r.key]
             // `== null` on purpose (the TradesTable idiom): an absent reading
@@ -208,7 +211,7 @@ export default function MarketContextWidget({
       {!uncaptured && (
         <div className={styles.footer} data-chrome="footer">
           <span className={styles.footerUpdated}>
-            {wireDate ? `Wire ${wireDate}` : 'Wire —'}{updated ? ` · updated ${updated}` : ''}
+            {wireDate ? `Wire of ${dateWord(wireDate)}` : 'No wire yet'}{updated ? ` · updated ${updated}` : ''}
           </span>
         </div>
       )}

@@ -6,6 +6,10 @@
 @import './styles/nativeFeel.css';
 @import './styles/viewTransitions.css';
 
+/* The hint in an empty field is the field's own ink, quieter: readable on whatever surface the field sits, in every theme.
+   (Left to the browser it is one fixed grey, too faint on a light page and on a tinted one.) A field's own rule wins. */
+::placeholder { color: color-mix(in srgb, currentColor 66%, transparent); opacity: 1; }
+
 /* Community $TICKER chips (global — TipTap renders outside CSS modules).
    Clickable: a delegated handler opens the live chart (TickerPopup). */
 .community-ticker-chip {

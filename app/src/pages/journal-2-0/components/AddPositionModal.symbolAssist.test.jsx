@@ -61,7 +61,7 @@ describe('AddPositionModal + SecuritySymbolInput -- symbol assist integration', 
     await user.click(row)
 
     await fillRequiredNumbers(user)
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onSave.mock.calls[0][0].symbol).toBe('NVDA')
   })
@@ -74,10 +74,10 @@ describe('AddPositionModal + SecuritySymbolInput -- symbol assist integration', 
 
     await user.type(screen.getByPlaceholderText('e.g. NVDA'), 'oldco')
     await waitDebounce()
-    await screen.findByText(/not found in current search/i)
+    await screen.findByText(/you can still use this symbol/i)
 
     await fillRequiredNumbers(user)
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onSave.mock.calls[0][0].symbol).toBe('OLDCO')
   })
@@ -93,7 +93,7 @@ describe('AddPositionModal + SecuritySymbolInput -- symbol assist integration', 
     await waitFor(() => expect(global.fetch).toHaveBeenCalled())
 
     await fillRequiredNumbers(user)
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onSave.mock.calls[0][0].symbol).toBe('NVDA')
   })

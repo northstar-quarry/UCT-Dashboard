@@ -5,13 +5,14 @@
 // one" resolution from captureTargets.js rather than the full destination
 // picker CaptureMenu offers widgets — there is no comment/target choice to
 // make here, just "where does this go."
-import { freshLastNote } from './captureTargets'
+import { forgetLastNote, freshLastNote } from './captureTargets'
 import { settleNoteWrite } from './offline/settleNoteWrite'
 
 const LAST_NOTE_KEY = 'uct.jw.lastNote'
 
-async function resolveDestinationNoteId(label) {
-  const last = freshLastNote()
+async function resolveDestinationNoteId(label, gone = null) {
+  if (gone) forgetLastNote(gone)
+  const last = gone ? null : freshLastNote()
   if (last) return last.id
   const res = await fetch('/api/j2/notes', {
     method: 'POST', credentials: 'include',
@@ -41,10 +42,11 @@ async function resolveDestinationNoteId(label) {
 // line added beside them.
 
 /** Captures the current price for `ticker` into the member's last-active
- * note (or a fresh one), returning a toast line — never throws. */
-export async function capturePriceToNotebook(ticker) {
+ * note (or a fresh one), returning a toast line — never throws. `gone`: that
+ * note turned out to be deleted (404), so this goes into a fresh one. */
+export async function capturePriceToNotebook(ticker, gone = null) {
   try {
-    const noteId = await resolveDestinationNoteId(ticker)
+    const noteId = await resolveDestinationNoteId(ticker, gone)
     if (!noteId) return 'Capture failed — try again'
     const factRes = await fetch(`/api/j2/notes/${noteId}/facts`, {
       method: 'POST', credentials: 'include',
@@ -59,6 +61,7 @@ export async function capturePriceToNotebook(ticker) {
     if (insertRes.status === 423) {
       return `${ticker} price not saved — that note is locked. Unlock it in the Notebook first.`
     }
+    if (insertRes.status === 404 && !gone) return await capturePriceToNotebook(ticker, noteId)
     if (!insertRes.ok) return 'Capture failed — try again'
     // ⛔⛔ `append_financial_fact` advanced this note's revision. Unlanded, it
     // reads to the offline queue as a stranger's write and forks the member's
@@ -75,9 +78,9 @@ export async function capturePriceToNotebook(ticker) {
  * frozen-at-insert settle, same honest failure text): TickerPopup's second
  * "Save … to Notebook" door, beside the price one. The only differences are
  * `factType` and the success line. Never throws. */
-export async function captureConsensusToNotebook(ticker) {
+export async function captureConsensusToNotebook(ticker, gone = null) {
   try {
-    const noteId = await resolveDestinationNoteId(ticker)
+    const noteId = await resolveDestinationNoteId(ticker, gone)
     if (!noteId) return 'Capture failed — try again'
     const factRes = await fetch(`/api/j2/notes/${noteId}/facts`, {
       method: 'POST', credentials: 'include',
@@ -96,6 +99,7 @@ export async function captureConsensusToNotebook(ticker) {
     if (insertRes.status === 423) {
       return `${ticker} analyst consensus not saved — that note is locked. Unlock it in the Notebook first.`
     }
+    if (insertRes.status === 404 && !gone) return await captureConsensusToNotebook(ticker, noteId)
     if (!insertRes.ok) return 'Capture failed — try again'
     await settleNoteWrite(noteId, insertRes)
     return `${ticker} analyst consensus captured to Notebook`

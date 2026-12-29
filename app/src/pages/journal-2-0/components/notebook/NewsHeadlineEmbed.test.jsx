@@ -2,8 +2,11 @@
 // rendered from its params alone. Synthetic only.
 import { render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { standAt } from '../../../../testing/clock'
 import NewsHeadlineEmbed from './NewsHeadlineEmbed'
 import { normalizeParams, paramsPlainText, isReconstructable } from '../../../../widgets/registry'
+
+standAt('2026-12-28T15:00:00Z')
 
 const PARAMS = {
   eventId: '01JSYNTHETIC0000000000000A', content: 'SYNTHETIC: ALFA Corp raises full-year guidance <b>x</b>',
@@ -14,15 +17,16 @@ const attrs = (params = PARAMS) => ({ widgetId: 'tradeExchangeHeadline', params,
 afterEach(() => vi.unstubAllGlobals())
 
 describe('NewsHeadlineEmbed', () => {
-  it('shows the headline verbatim (as text), the receipt time, the source, the tickers and the archive ref', () => {
+  it('shows the headline verbatim (as text), the receipt time, the source and the tickers; the zone and the archive ref are tooltips', () => {
     render(<NewsHeadlineEmbed attrs={attrs()} />)
     const text = screen.getByTestId('news-headline-embed-text')
     expect(text.textContent).toBe(PARAMS.content)
     expect(text.querySelector('b')).toBeNull()                            // never parsed as markup
-    expect(screen.getByTestId('news-headline-embed-received').textContent).toMatch(/^Received by UCT .*ET/)
+    expect(screen.getByTestId('news-headline-embed-received').textContent).toBe('received Oct 30, 9:31 AM')
+    expect(screen.getByTestId('news-headline-embed-received').title).toBe('Received by UCT Oct 30, 2026, 9:31 AM ET, saved Oct 30, 2026, 10:00 AM ET')
     expect(screen.getByText('Trade Exchange')).toBeTruthy()
     expect(screen.getByRole('list', { name: 'Tickers' }).textContent).toBe('ALFABRVO')
-    expect(screen.getByTestId('news-headline-embed-ref').textContent).toContain(PARAMS.eventId)
+    expect(screen.getByText('Trade Exchange').title).toContain(PARAMS.eventId)
   })
 
   it('asks nothing: the card is its params', () => {

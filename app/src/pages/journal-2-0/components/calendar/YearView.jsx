@@ -1,158 +1,145 @@
 /**
- * Year heatmap — GitHub-contributions-style: 7 rows (Sun–Sat) × ~53 columns.
- * Click a cell → /journal-2-0/calendar/{date}.
+ * The year as twelve small months: every day a square, tinted like the days of the month view. A square opens its day and
+ * a month's name opens that month. On a phone a square is too small to press, so the whole month opens.
  */
 
-import { useLayoutEffect, useMemo, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { cellBackground, fmtSignedDollar, fmtSignedPct, fmtSignedR, todayET } from '../../lib/calendar'
+import { useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { buildMonthGrid, cellBackground, dayInWords, fmtSignedDollar, fmtSignedPct, fmtSignedR, monthLabel, todayET } from '../../lib/calendar'
+import { useIsPhone } from '../../../../hooks/useBreakpoint'
 import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
 import styles from './YearView.module.css'
 
-const MONTH_NAMES = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-]
+const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1)
+const STEP = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }
+const shift = (date, n) => { const [y, m, d] = date.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10) }
+const ALL_ROWS = 42   // six weeks to every month, so the months of a row end on one line
+const tint = (bg) => (bg === 'transparent' ? undefined : { background: bg })
 
-function buildYearGrid(year) {
-  // Build column-major (each column = a week starting on Sunday).
-  const start = new Date(Date.UTC(year, 0, 1))
-  const startDow = start.getUTCDay()  // 0 = Sun
-  // Pad leading days with null so the first column starts on Sunday.
-  const cells = []
-  for (let i = 0; i < startDow; i++) cells.push(null)
-
-  let cursor = new Date(start)
-  while (cursor.getUTCFullYear() === year) {
-    const y = cursor.getUTCFullYear()
-    const m = cursor.getUTCMonth() + 1
-    const d = cursor.getUTCDate()
-    cells.push({
-      date: `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`,
-      day: d,
-      month: m,
-    })
-    cursor.setUTCDate(cursor.getUTCDate() + 1)
-  }
-
-  // Pad trailing to whole weeks.
-  while (cells.length % 7 !== 0) cells.push(null)
-
-  // Reshape into columns of 7. Each row of the rendered grid is a DOW.
-  const cols = []
-  for (let i = 0; i < cells.length; i += 7) {
-    cols.push(cells.slice(i, i + 7))
-  }
-  return cols
-}
-
-export default function YearView({ year, days = [], mode = 'pct' }) {
+/**
+ * @param {boolean} [props.known]  - the days are read: until then a square without a tint is not "no trades"
+ * @param {(month: number) => void} [props.onMonth]  - open one month
+ * @param {Set<string>} [props.noted]  - the days with a note
+ */
+export default function YearView({ year, days = [], mode = 'pct', known = true, noted = null, onMonth }) {
   const navigate = useNavigate()
-  const privacy = usePrivacyOn()   // privacy mode: the tooltip leaves the dollars out
-  const cols = useMemo(() => buildYearGrid(year), [year])
-  const summaryByDate = useMemo(() => {
+  const here = useLocation()
+  const phone = useIsPhone()
+  const privacy = usePrivacyOn()   // privacy mode: what a day and a month say leaves the dollars out
+  const today = todayET()
+  const byDate = useMemo(() => {
     const m = {}
     for (const d of days) m[d.date] = d
     return m
   }, [days])
-  const today = todayET()
-  // In a card too narrow for twelve months it opens on today's month, not on January.
-  const wrapRef = useRef(null)
-  useLayoutEffect(() => {
-    const el = wrapRef.current
-    const at = el?.querySelector('[data-today]')
-    if (!at || el.scrollWidth <= el.clientWidth) return
-    el.scrollLeft += at.getBoundingClientRect().right + 40 - el.getBoundingClientRect().right
-  }, [year])
+  const sums = useMemo(() => {
+    const m = {}
+    for (const d of days) {
+      const at = (m[Number(d.date.slice(5, 7))] ||= { dollar: 0, r: 0, trades: 0 })
+      at.dollar += d.pnlDollar || 0; at.r += d.rSum || 0; at.trades += d.tradeCount || 0
+    }
+    return m
+  }, [days])
+  // One stop for the Tab key: the arrow keys walk the days from there.
+  const [stop, setStop] = useState(null)
+  const at = stop?.startsWith(String(year)) ? stop : today.startsWith(String(year)) ? today : `${year}-01-01`
+  const gridRef = useRef(null)
+  const [tip, setTip] = useState(null)   // { date, x, y, below, body }
 
-  // Compute month label positions (column index where each month starts).
-  const monthLabels = useMemo(() => {
-    const seen = new Set()
-    const labels = []
-    cols.forEach((col, ci) => {
-      for (const cell of col) {
-        if (!cell) continue
-        if (!seen.has(cell.month)) {
-          seen.add(cell.month)
-          labels.push({ name: MONTH_NAMES[cell.month - 1], col: ci })
-          break
-        }
-      }
-    })
-    return labels
-  }, [cols])
+  const said = (date) => {
+    const d = byDate[date]
+    const money = d && (privacy ? 'P&L hidden' : /* privacy: label switched by usePrivacyOn */ fmtSignedDollar(d.pnlDollar))
+    return [
+      dayInWords(date),
+      money,
+      d && (mode === 'r' ? fmtSignedR(d.rSum) : fmtSignedPct(d.pnlPercent)),
+      d?.tradeCount > 0 && `${d.tradeCount} trade${d.tradeCount === 1 ? '' : 's'}`,
+      !d && known && date <= today && 'no trades',
+      (noted?.has(date) || d?.hasNotes) && 'has a note',
+    ].filter(Boolean)
+  }
+  const show = (e) => {
+    const el = e.target.closest?.('[data-date]')
+    if (!el || e.pointerType === 'touch') { setTip(null); return }
+    const r = el.getBoundingClientRect()
+    const win = el.ownerDocument.defaultView || window
+    setTip({ date: el.dataset.date, x: Math.min(Math.max(r.left + r.width / 2, 130), win.innerWidth - 130), y: r.top > 60 ? r.top - 6 : r.bottom + 6, below: r.top <= 60, body: el.ownerDocument.body })
+  }
+  const hide = () => setTip(null)
+  const open = (date) => navigate(`/journal-2-0/calendar/${date}`, { state: { from: here.pathname + here.search } })
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') { hide(); return }
+    if (!STEP[e.key] || !e.target.dataset?.date) return
+    e.preventDefault()
+    const to = shift(e.target.dataset.date, STEP[e.key])
+    if (!to.startsWith(String(year))) return
+    setStop(to)
+    gridRef.current?.querySelector(`[data-date="${to}"]`)?.focus()
+  }
 
   return (
-    <div className={styles.wrap} ref={wrapRef}>
-      <div className={styles.monthRow} style={{ gridTemplateColumns: `repeat(${cols.length}, 1fr)` }}>
-        {Array.from({ length: cols.length }).map((_, ci) => {
-          const label = monthLabels.find((l) => l.col === ci)
-          return <div key={ci} className={styles.monthLabel}>{label?.name || ''}</div>
+    <div className={styles.wrap}>
+      <div className={styles.months} ref={gridRef} onPointerOver={phone ? undefined : show} onPointerLeave={hide} onFocus={phone ? undefined : show} onBlur={hide} onKeyDown={onKeyDown}>
+        {MONTHS.map((m) => {
+          const sum = sums[m]
+          const name = monthLabel(year, m)
+          const dir = !sum ? 0 : mode === 'r' ? sum.r : sum.dollar
+          const cells = buildMonthGrid(year, m).flat()
+          const squares = Array.from({ length: ALL_ROWS }, (_, i) => cells[i] || null).map((cell, i) => {
+            if (!cell) return <span key={`b-${i}`} />
+            const d = byDate[cell.date]
+            const tile = tint(cellBackground(mode === 'dollar' ? d?.pnlDollar : mode === 'r' ? d?.rSum : d?.pnlPercent, mode))
+            const Square = phone ? 'span' : 'button'
+            const door = phone ? null : { type: 'button', tabIndex: cell.date === at ? 0 : -1, 'aria-label': said(cell.date).join(', '), onClick: () => open(cell.date) }
+            return (
+              <Square key={cell.date} className={styles.square} style={tile} data-private-tone={tile ? '' : undefined} data-date={cell.date}
+                data-today={cell.date === today ? '' : undefined} data-note={noted?.has(cell.date) || d?.hasNotes ? '' : undefined} {...door}>
+                {cell.date === today && <span className={styles.num}>{cell.day}</span>}
+              </Square>
+            )
+          })
+          const head = (
+            <>
+              <span className={styles.monthName}>{name.split(' ')[0]}</span>
+              {sum && <span className={styles.monthSum} data-dir={dir > 0 ? 'up' : dir < 0 ? 'down' : undefined} data-private={mode === 'r' ? undefined : true}>{mode === 'r' ? fmtSignedR(sum.r) : fmtSignedDollar(sum.dollar, 0)}</span>}
+            </>
+          )
+          const label = ['Open', name].join(' ')
+          return phone ? (
+            <button key={m} type="button" className={styles.month} aria-label={label} onClick={() => onMonth?.(m)}>
+              <span className={styles.monthHead}>{head}</span>
+              <span className={styles.days} aria-hidden="true">{squares}</span>
+            </button>
+          ) : (
+            <div key={m} className={styles.month}>
+              <button type="button" className={styles.monthHead} aria-label={label} title={label} onClick={() => onMonth?.(m)}>{head}</button>
+              <div className={styles.days}>{squares}</div>
+            </div>
+          )
         })}
       </div>
-      <div className={styles.gridWrap}>
-        <div className={styles.dowCol}>
-          {['', 'Mon', '', 'Wed', '', 'Fri', ''].map((d, i) => (
-            <div key={i} className={styles.dowLabel}>{d}</div>
-          ))}
-        </div>
-        <div className={styles.grid} style={{ gridTemplateColumns: `repeat(${cols.length}, 1fr)` }}>
-          {cols.flat().map((cell, i) => {
-            if (!cell) return <div key={`b-${i}`} className={styles.blank} />
-            const summary = summaryByDate[cell.date]
-            const value =
-              mode === 'dollar' ? summary?.pnlDollar :
-              mode === 'r'      ? summary?.rSum :
-                                  summary?.pnlPercent
-            const bg = cellBackground(value, mode)
-            const isToday = cell.date === today
-            const tooltip = summary
-              ? `${cell.date}${privacy ? '' : ` · ${/* privacy: label switched by usePrivacyOn */ fmtSignedDollar(summary.pnlDollar)}`} · ${fmtSignedPct(summary.pnlPercent)} · ${fmtSignedR(summary.rSum)}`
-              : `${cell.date} · no trades`
-            return (
-              <button
-                key={cell.date}
-                type="button"
-                data-today={isToday ? '' : undefined}
-                className={`${styles.cell} ${isToday ? styles.today : ''} ${summary?.hasNotes ? styles.hasNotes : ''}`}
-                style={{ background: bg !== 'transparent' ? bg : undefined }} data-private-tone
-                onClick={() => navigate(`/journal-2-0/calendar/${cell.date}`)}
-                title={tooltip}
-                aria-label={tooltip}
-              />
-            )
-          })}
-        </div>
-      </div>
       <Legend mode={mode} />
+      {tip && createPortal(
+        <span role="tooltip" className={styles.tip} data-below={tip.below ? '' : undefined} style={{ left: tip.x, top: tip.y }}>
+          {said(tip.date).map((part, i) => <span key={i}>{part}</span>)}
+        </span>, tip.body)}
     </div>
   )
 }
 
 function Legend({ mode }) {
   const labels =
-    mode === 'pct' ? ['< -1%', '-0.5%', '-0.1%', '0', '+0.1%', '+0.5%', '> +1%']
-    : mode === 'r' ? ['< -2R', '-1R', '-0.5R', '0', '+0.5R', '+1R', '> +2R']
-    : ['< -$1K', '-$250', '-$50', '0', '+$50', '+$250', '> +$1K']
-  const samples = [-1, -0.4, -0.05, 0, 0.05, 0.4, 1]
+    mode === 'pct' ? ['Over 1% down', '0.5 to 1% down', '0.1 to 0.5% down', 'About even', '0.1 to 0.5% up', '0.5 to 1% up', 'Over 1% up']
+    : mode === 'r' ? ['Over 2R down', '1R to 2R down', '0.5R to 1R down', 'About even', '0.5R to 1R up', '1R to 2R up', 'Over 2R up']
+    : ['Over $1,000 down', '$250 to $1,000 down', '$50 to $250 down', 'About even', '$50 to $250 up', '$250 to $1,000 up', 'Over $1,000 up']
+  const steps = mode === 'pct' ? [0.02, 0.007, 0.002] : mode === 'r' ? [3, 1.5, 0.7] : [1500, 500, 100]
+  const samples = [-steps[0], -steps[1], -steps[2], 0, steps[2], steps[1], steps[0]]
   return (
-    <div className={styles.legend}>
-      <span className={styles.legendLabel}>Loss</span>
-      {samples.map((s, i) => {
-        const bg = cellBackground(
-          mode === 'pct' ? s * 0.02 : mode === 'r' ? s * 2 : s * 1500,
-          mode,
-        )
-        return (
-          <span
-            key={i}
-            className={styles.legendCell}
-            style={{ background: bg !== 'transparent' ? bg : 'var(--bg-surface)' }} data-private-tone
-            title={labels[i]}
-          />
-        )
-      })}
-      <span className={styles.legendLabel}>Gain</span>
+    <div className={styles.key} data-testid="year-key">
+      <span>Loss</span>
+      {samples.map((v, i) => <span key={labels[i]} className={styles.keyStep} style={tint(cellBackground(v, mode))} data-private-tone title={labels[i]} />)}
+      <span>Gain</span>
     </div>
   )
 }

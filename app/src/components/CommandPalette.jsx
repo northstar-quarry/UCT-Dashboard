@@ -32,6 +32,7 @@ import { useCreateIndicatorAccess } from './chart/builder/studio/createIndicator
 import { listRecents, pushRecent, clearRecents } from '../pages/charts/mobile/mobileRecents'
 import { quoteNumber, quotePercent, quotePrice, quoteTone } from '../lib/presentation/quoteFormat'
 import { useFlagged } from '../hooks/useFlagged'
+import { menusOfPage } from './chart/menusOf'
 import styles from './CommandPalette.module.css'
 
 // Lane SR (2026-12-23): the search extras (local matches, Popular, "Go to" pages, the empty state, the row actions)
@@ -845,7 +846,7 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
   const activeRowId = displayRows[activeIdx] ? `uct-cmdk-row-${activeIdx}` : undefined
 
   return createPortal(
-    <div className={styles.backdrop} onClick={close}>
+    <div className={styles.backdrop} data-menus={menusOfPage()} onClick={close}>
       {kit && <kit.PaletteSearchData open={open} tickers={quoteTickers} onHeld={setHeld} onQuoteOf={setQuoteOf} recents={recents} onRecents={setRecents} />}
       <div
         className={styles.dialog}

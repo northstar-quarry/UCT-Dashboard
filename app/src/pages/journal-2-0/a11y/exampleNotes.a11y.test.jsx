@@ -8,12 +8,12 @@
 //   * example-note-picker          -- "Add an example note" opened: the picker of the author's notes of the style's
 //                                     kind, with its search box and one note row;
 //   * example-preview-sheet        -- "Preview your example": the counts sentence, the reduced body with its replaced
-//                                     spans marked in place, and the image row with its OCR line and switch (off);
+//                                     spans marked in place, and the image row with its OCR line and tick box (off);
 //   * example-preview-confirm      -- the same sheet with an UNREAD image's second confirm open (R-P3b-5);
 //   * example-in-use               -- a library style's Preview with its "In use" section: one approved example, its
 //                                     title, its stored reduced body, its image on the gallery route, and its own
 //                                     Report control (P3b-F-R8);
-//   * example-in-use-report        -- the same, with that card's Report form OPEN (the gallery's ReportForm).
+//   * example-in-use-report        -- the same, with that card's report OPEN in its own small window (ReportSheet).
 // P3b-F-R5: example-preview-sheet also proves the line under the title field -- the server's title for what is typed.
 // The fake server answers with the recorded contract fixtures (`__fixtures__/contract`). Two answers are DERIVED from a
 // recorded one, never retyped: the preview while every image is off is the recorded preview without its image node
@@ -36,6 +36,7 @@ import { styleExamples } from '../lib/styleLibrary'
 import { NOTE_KIND_PROPERTY } from '../lib/noteKinds'
 import { latchNotebookFlags, __resetNotebookFlags } from '../lib/offline/notebookFlags'
 import { contract, contractBody } from '../__fixtures__/contract'
+import { choiceBtn } from '../tabs/__tests__/menuDoors'
 
 const settle = (ms = 30) => act(async () => { await new Promise((r) => setTimeout(r, ms)) })
 const json = (body, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) })
@@ -78,7 +79,7 @@ function openSheet() {
 }
 
 /** The sheet once its preview answer is ON SCREEN: the counts sentence, every replaced span marked (the marking is a
- *  layout effect after the answer lands, so it is waited for), and the image row with its switch off. */
+ *  layout effect after the answer lands, so it is waited for), and the image row with its box not ticked. */
 async function sheetPainted() {
   const dialog = await screen.findByRole('dialog', { name: PREVIEW_TITLE })
   await within(dialog).findByText(countsSentence(PREVIEW.counts))
@@ -91,8 +92,8 @@ async function sheetPainted() {
   const row = dialog.querySelector(`[data-example-image="${IMAGE.src}"]`)
   if (!row) throw new Error('no image row for the recorded image')
   within(row).getByText(OCR_UNREAD_SENTENCE)
-  const sw = within(row).getByRole('switch', { name: new RegExp(SHARE_IMAGE_LABEL) })
-  if (sw.getAttribute('aria-checked') !== 'false') throw new Error('the image switch starts on')
+  const sw = within(row).getByRole('checkbox', { name: new RegExp(SHARE_IMAGE_LABEL) })
+  if (sw.checked) throw new Error('the image starts shared')
   return { dialog, row, sw }
 }
 
@@ -143,7 +144,7 @@ describe('P3b surfaces (example notes)', () => {
     const ask = await within(row).findByRole('group', { name: CONFIRM_SENTENCE })
     within(ask).getByRole('button', { name: 'Cancel' })
     within(ask).getByRole('button', { name: 'Share it' })
-    if (sw.getAttribute('aria-checked') !== 'false') throw new Error('the switch turned on before the second confirm')
+    if (sw.checked) throw new Error('the box was ticked before the second confirm')
     await settle()
   })
 
@@ -155,7 +156,7 @@ describe('P3b surfaces (example notes)', () => {
     if (!image) throw new Error('the recorded example carries no image')
     render(
       <Providers>
-        <StyleItemPreview open onClose={() => {}} title={STYLE_ITEM.title} subtitle="Style"
+        <StyleItemPreview open onClose={() => {}} item={STYLE_ITEM}
           body={STYLE_ITEM.payload.outlineBodyJson} examples={examples} examplesReportable />
       </Providers>,
     )
@@ -178,7 +179,7 @@ describe('P3b surfaces (example notes)', () => {
     const user = userEvent.setup()
     render(
       <Providers>
-        <StyleItemPreview open onClose={() => {}} title={STYLE_ITEM.title} subtitle="Style"
+        <StyleItemPreview open onClose={() => {}} item={STYLE_ITEM}
           body={STYLE_ITEM.payload.outlineBodyJson} examples={[example]} examplesReportable />
       </Providers>,
     )
@@ -186,12 +187,10 @@ describe('P3b surfaces (example notes)', () => {
     const section = await within(dialog).findByRole('region', { name: IN_USE_HEADING })
     const button = within(section).getByRole('button', { name: `Report ${example.title}` })
     await user.click(button)
-    const form = await within(section).findByRole('form', { name: `Report ${example.title}` })
-    within(form).getByRole('combobox', { name: 'Why are you reporting it?' })
+    const sheet = await screen.findByRole('dialog', { name: `Report “${example.title}”` })
+    const form = within(sheet).getByRole('form', { name: `Report ${example.title}` })
+    choiceBtn('Why are you reporting it?', within(form))
     within(form).getByRole('button', { name: 'Send report' })
-    await waitFor(() => {
-      if (button.getAttribute('aria-expanded') !== 'true') throw new Error('the Report button does not say it is open')
-    })
     await settle()
   })
 })

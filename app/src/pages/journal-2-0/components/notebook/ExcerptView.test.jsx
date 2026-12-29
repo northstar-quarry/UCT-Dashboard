@@ -18,6 +18,7 @@ vi.mock('./TweetCard', () => ({
 }))
 
 import ExcerptView from './ExcerptView'
+import { pressRow } from '../../lib/testing/card.testkit'
 
 function nodeFor(excerptId) {
   return { attrs: { excerptId } }
@@ -44,6 +45,22 @@ describe('ExcerptView — loading state (G-106)', () => {
     render(<ExcerptView node={nodeFor('gone')} editor={editorWith('n1')} deleteNode={vi.fn()} />)
     expect(screen.getByText(/no longer available/)).toBeTruthy()
     expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('a passage that only failed to load is not called gone, and can still be removed from the note', () => {
+    hookResult = { excerpts: [], isLoading: false, error: new Error('500') }
+    const deleteNode = vi.fn()
+    render(<ExcerptView node={nodeFor('e1')} editor={editorWith('n1')} deleteNode={deleteNode} />)
+    expect(screen.getByText("This passage didn't load.")).toBeTruthy()
+    expect(screen.queryByText(/no longer available/)).toBeNull()
+    pressRow('Remove')
+    expect(deleteNode).toHaveBeenCalledTimes(1)
+  })
+
+  it('a locked note offers no options on a passage', () => {
+    hookResult = { excerpts: [{ id: 'e1', documentId: 'd1', documentName: 'q3-deck.pdf', pageNumber: 2, capturedText: 'gross margin expanded' }], isLoading: false }
+    render(<ExcerptView node={nodeFor('e1')} editor={{ ...editorWith('n1'), isEditable: false }} deleteNode={vi.fn()} />)
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['q3-deck.pdf, page 2'])
   })
 
   it('the loading skeleton disappears once the excerpt resolves', () => {

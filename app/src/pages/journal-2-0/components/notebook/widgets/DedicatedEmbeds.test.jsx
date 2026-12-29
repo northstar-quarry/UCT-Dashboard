@@ -2,7 +2,7 @@
 // (shelf_discipline.py, shelf_compose.py, run against a seeded scratch sqlite: __fixtures__/dedicatedPayloads.json).
 // Every assertion reads RENDERED TEXT or the drawn SVG, never component state.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import FIX from './__fixtures__/dedicatedPayloads.json'
@@ -13,11 +13,13 @@ import RiskLeftTodayEmbed from './RiskLeftTodayEmbed'
 import PropFirmEmbed from './PropFirmEmbed'
 import GamePlanEmbed from './GamePlanEmbed'
 import AlertsFiredEmbed from './AlertsFiredEmbed'
+import { CARD_MENU } from '../CardMenu'
 import { DAY_LABELS } from './RevengeCleanEmbed'
 import { NOT_SET } from './PlanVsActualEmbed'
 import { normalizeParams } from '../../../../../widgets/registry'
 import { fmtDay } from './SnapshotFrame'
 import * as SNAPSHOT_EMBEDS from './snapshotEmbeds'
+import { menuRow, pressRow, queryRow } from '../../../lib/testing/card.testkit'
 
 const EMBEDS = {
   myTiltCheck: TiltCheckEmbed,
@@ -86,7 +88,11 @@ describe.each(Object.keys(EMBEDS))('%s', (kind) => {
       const { container, unmount } = draw(name)
       const said = sentencesOf(f.payload)
       expect(said.length, name).toBeGreaterThan(0)
-      const texts = [...container.querySelectorAll('li, p, td')].map((n) => n.textContent)
+      // A row of a table carries its name once: "Stop" heads the row, and the sentence beside it goes on from there.
+      const texts = [...container.querySelectorAll('li, p, td')].map((n) => {
+        const name = n.tagName === 'TD' && n === n.parentElement.lastElementChild && n.parentElement.querySelector('th')
+        return name ? `${name.textContent}: ${n.textContent}` : n.textContent
+      })
       for (const line of said) expect(texts, `${name}: ${line}`).toContain(line)
       expect(fetchSpy, 'a snapshot never fetches on mount').not.toHaveBeenCalled()
       unmount()
@@ -101,9 +107,8 @@ describe.each(Object.keys(EMBEDS))('%s', (kind) => {
     for (const bad of FORBIDDEN) expect(text, `${name} shows ${bad}`).not.toContain(bad)
     expect(bareZeros(container).map((n) => n.outerHTML), name).toEqual([])
     // ...and in table form too, where a chart offers one.
-    const toggle = screen.queryByRole('button', { name: 'Show as table' })
-    if (toggle) {
-      fireEvent.click(toggle)
+    if (screen.queryByRole('button', { name: CARD_MENU }) && queryRow('Show as table')) {
+      pressRow('Show as table')
       for (const bad of FORBIDDEN) expect(bodyText(container), `${name} table shows ${bad}`).not.toContain(bad)
       expect(bareZeros(container).map((n) => n.outerHTML), `${name} table`).toEqual([])
     }
@@ -145,7 +150,7 @@ describe('bars', () => {
         const stroke = pattern.querySelector('line[data-hatch-line], path[data-hatch-line]')
         expect(stroke, name).not.toBeNull()
         expect(stroke.getAttribute('class')).toMatch(/hatchLine/)
-        expect(/\.hatchLine\s*\{[^}]*stroke:\s*var\(--ind-warn\)[^}]*stroke-width:\s*[1-9]/.test(CSS_TEXT), name).toBe(true)
+        expect(/\.hatchLine\s*\{[^}]*stroke:\s*var\(--set-orange\)[^}]*stroke-width:\s*[1-9]/.test(CSS_TEXT), name).toBe(true)
         // ...and the limit is marked.
         expect(row.querySelector('[data-limit-mark]'), name).not.toBeNull()
         // LABELLED: the legend says it in words.
@@ -160,17 +165,18 @@ describe('bars', () => {
     expect(bar.hasAttribute('data-past')).toBe(false)
     expect(bar.querySelector('[data-bar-past]')).toBeNull()
     expect(within(bar).queryByText('Past the limit')).toBeNull()
-    expect(within(bar).getByText('Left')).toBeInTheDocument()
+    expect(bar.querySelector('[data-bar-left]')).not.toBeNull()
   })
 
-  it('every bar is 44 px tall, inline SVG', () => {
+  it('every bar is one slim line, inline SVG, drawn at the height its box has', () => {
+    const boxed = /\.bar\s*\{[^}]*\bheight:\s*(\d+)px/.exec(CSS_TEXT)[1]
     for (const name of ['risk_normal', 'risk_past', 'prop_normal', 'prop_past', 'tilt_normal', 'tilt_big']) {
       const { container, unmount } = draw(name)
       const bars = [...container.querySelectorAll('svg[data-bar]')]
       expect(bars.length, name).toBeGreaterThan(0)
       for (const svg of bars) {
-        expect(svg.getAttribute('height'), name).toBe('44')
-        expect(svg.getAttribute('viewBox').split(' ')[3], name).toBe('44')
+        expect(svg.getAttribute('height'), name).toBe(boxed)
+        expect(svg.getAttribute('viewBox').split(' ')[3], name).toBe(boxed)
       }
       unmount()
     }
@@ -182,12 +188,13 @@ describe('bars', () => {
     expect(Number(used.getAttribute('width'))).toBeCloseTo((200 / 500) * 300, 5)
   })
 
-  it('Tilt check draws two bars with the server summary as each value label, and the small-sample badge', () => {
+  it('Tilt check draws two bars, each with its own win rate beside its name, and says a small sample in words', () => {
     const { container } = draw('tilt_normal')
     const p = FIX.tilt_normal.payload
     expect(container.querySelectorAll('[data-bar-rate]')).toHaveLength(2)
-    expect(screen.getByTestId('tilt-bar-After a loss').textContent).toContain(p.after.text)
-    expect(screen.getByTestId('tilt-bar-Other trades').textContent).toContain(p.other.text)
+    const rate = (g) => `${Math.round(g.winRate * 100)}% win rate`
+    expect(screen.getByTestId('tilt-bar-After a loss').textContent).toContain(rate(p.after))
+    expect(screen.getByTestId('tilt-bar-Other trades').textContent).toContain(rate(p.other))
     expect(screen.getAllByText('small sample')).toHaveLength(2)
     expect(Number(container.querySelectorAll('[data-bar-rate]')[0].getAttribute('width'))).toBeCloseTo(p.after.winRate * 300, 5)
   })
@@ -195,7 +202,7 @@ describe('bars', () => {
   it('a group too small for a win rate draws no bar and no number', () => {
     const { container } = draw('tilt_capped')        // "Not enough trades yet (2)" / (1)
     expect(container.querySelector('svg[data-bar]')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Show as table' })).toBeNull()
+    expect(screen.queryByRole('button', { name: CARD_MENU })).toBeNull()   // "Show as table" would be its only row
   })
 })
 
@@ -225,7 +232,7 @@ describe('revenge cells (W10-R54: a dated strip from `days` only)', () => {
     expect(cells).toHaveLength(30)
     for (const c of cells) expect(c.textContent).toMatch(/: No trades$/)
     expect(container.textContent).not.toMatch(/Clean/)
-    fireEvent.click(screen.getByRole('button', { name: 'Show as table' }))
+    pressRow('Show as table')
     expect(container.textContent).not.toMatch(/Clean/)
     expect(within(screen.getByRole('table', { name: 'Revenge trades by day, as a table' })).getAllByText('No trades'))
       .toHaveLength(30)
@@ -263,20 +270,24 @@ describe('revenge cells (W10-R54: a dated strip from `days` only)', () => {
     for (const params of bad) {
       const { container, unmount } = render(<RevengeCleanEmbed attrs={{ widgetId: 'myRevengeClean', params }} />)
       expect(container.querySelector('[data-testid="revenge-cells"]')).toBeNull()
-      expect(screen.queryByRole('button', { name: 'Show as table' })).toBeNull()
+      expect(screen.queryByRole('button', { name: CARD_MENU })).toBeNull()
       expect(screen.getByText(p.lines[0])).toBeInTheDocument()
       unmount()
     }
   })
 
-  it('each state is told apart without colour: hatch, dotted, dashed, a mark', () => {
-    expect(/\.cellFlagged\s*\{[^}]*repeating-linear-gradient/.test(CSS_TEXT)).toBe(true)
-    expect(/\.cellNotChecked\s*\{[^}]*dashed/.test(CSS_TEXT)).toBe(true)
-    expect(/\.cellNoTrades\s*\{[^}]*dotted[^}]*background:\s*transparent/.test(CSS_TEXT)).toBe(true)
-    expect(/\.cellNoTrades::after/.test(CSS_TEXT)).toBe(false)
-    expect(/\.cellClean::after\s*\{[^}]*content:\s*''[^}]*background:\s*var\(--text-bright\)/.test(CSS_TEXT)).toBe(true)
-    // ...and the legend's clean swatch carries the same mark (review N-4)
-    expect(/\.swClean::after\s*\{[^}]*content:\s*''[^}]*background:\s*var\(--text-bright\)/.test(CSS_TEXT)).toBe(true)
+  it('each state is told apart without colour: hatch, a bare outline, dashed, a mark', () => {
+    // every rule that names the class, so a cell and its swatch in the legend can share one (review N-4)
+    const rules = (sel) => [...CSS_TEXT.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)]
+      .filter((m) => m[1].split(',').map((x) => x.trim()).includes(sel)).map((m) => m[2]).join(' ')
+    for (const at of ['cell', 'sw']) {
+      expect(rules(`.${at}Flagged`), at).toMatch(/repeating-linear-gradient/)
+      expect(rules(`.${at}NotChecked`), at).toMatch(/1px dashed/)
+      expect(rules(`.${at}NoTrades`), at).toMatch(/box-shadow:\s*inset 0 0 0 1px/)
+      expect(rules(`.${at}NoTrades`), at).not.toMatch(/background|dashed/)
+      expect(rules(`.${at}NoTrades::after`), at).toBe('')
+      expect(rules(`.${at}Clean::after`), at).toMatch(/content:\s*''[^]*background:\s*var\(--set-text\)/)
+    }
     const { container } = draw('revenge_mixed')
     expect(container.querySelector('[data-cell="no_trades"]').className).toMatch(/cellNoTrades/)
     expect(container.querySelector('[data-cell="flagged"]').className).toMatch(/cellFlagged/)
@@ -293,14 +304,14 @@ describe('Show as table', () => {
   it('show_as_table_toggle_per_chart', () => {
     for (const [name, tableName] of CHARTS) {
       const { container, unmount } = draw(name)
-      const toggle = screen.getByRole('button', { name: 'Show as table' })
-      expect(toggle.getAttribute('aria-pressed'), name).toBe('false')
+      const ticked = () => menuRow('Show as table').getAttribute('aria-checked')
+      expect(ticked(), name).toBe('false')
       expect(screen.queryByRole('table', { name: tableName }), name).toBeNull()
-      fireEvent.click(toggle)
-      expect(toggle.getAttribute('aria-pressed'), name).toBe('true')
+      pressRow('Show as table')
+      expect(ticked(), name).toBe('true')
       expect(screen.getByRole('table', { name: tableName }), name).toBeInTheDocument()
       expect(container.querySelector('[data-bar-used], [data-bar-rate], [data-testid="revenge-cells"]'), name).toBeNull()
-      fireEvent.click(toggle)
+      pressRow('Show as table')
       expect(screen.queryByRole('table', { name: tableName }), name).toBeNull()
       unmount()
     }
@@ -308,7 +319,7 @@ describe('Show as table', () => {
 
   it('the tables carry the payload figures through the phase 1 formatters', () => {
     draw('risk_past')
-    fireEvent.click(screen.getByRole('button', { name: 'Show as table' }))
+    pressRow('Show as table')
     const row = screen.getByRole('row', { name: /Main/ })
     expect(row.textContent).toContain('$500.00')
     expect(row.textContent).toContain('$600.00')
@@ -319,7 +330,7 @@ describe('Show as table', () => {
 
   it('a carried zero reads "none" in a table, never $0.00', () => {
     draw('risk_none_used')
-    fireEvent.click(screen.getByRole('button', { name: 'Show as table' }))
+    pressRow('Show as table')
     const row = screen.getByRole('row', { name: /Main/ })
     expect(row.textContent).not.toContain('$0')
     expect(within(row).getAllByText('none').length).toBeGreaterThan(0)
@@ -328,7 +339,7 @@ describe('Show as table', () => {
   it('the revenge table is one row per day, then each flagged day with its symbol', () => {
     const p = FIX.revenge_normal.payload
     draw('revenge_normal')
-    fireEvent.click(screen.getByRole('button', { name: 'Show as table' }))
+    pressRow('Show as table')
     const byDay = screen.getByRole('table', { name: 'Revenge trades by day, as a table' })
     const rows = within(byDay).getAllByRole('row').slice(1)
     expect(rows).toHaveLength(30)
@@ -345,7 +356,7 @@ describe('Show as table', () => {
     expect(line).toMatch(/not shown\.$/)
     draw('revenge_capped')
     expect(screen.getByText(line)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Show as table' }))
+    pressRow('Show as table')
     expect(within(screen.getByRole('table', { name: 'Revenge re-entries' })).getAllByRole('row'))
       .toHaveLength(1 + p.flagged.length)
     expect(screen.getByText(line)).toBeInTheDocument()
@@ -354,7 +365,7 @@ describe('Show as table', () => {
   it('a same-minute re-entry never reads 0 min', () => {
     const p = { ...FIX.revenge_normal.payload, flagged: [{ day: '2026-10-07', symbol: 'NVDA', minutesApart: 0 }] }
     const { container } = render(<RevengeCleanEmbed attrs={{ widgetId: 'myRevengeClean', params: p }} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Show as table' }))
+    pressRow('Show as table')
     const table = screen.getByRole('table', { name: 'Revenge re-entries' })
     expect(table.textContent).toContain('<1m')
     expect(container.textContent).not.toMatch(/\b0 ?min|\b0m\b/)
@@ -362,7 +373,7 @@ describe('Show as table', () => {
 
   it('the risk table keeps each account heading over its own sentences', () => {
     draw('risk_capped')
-    fireEvent.click(screen.getByRole('button', { name: 'Show as table' }))
+    pressRow('Show as table')
     for (const b of FIX.risk_capped.payload.accounts) {
       const head = screen.getAllByRole('heading', { name: b.name }).find((h) => h.closest('[data-testid="risk-block"]'))
       const block = head.closest('[data-testid="risk-block"]')
@@ -374,7 +385,7 @@ describe('Show as table', () => {
     const p = { ...FIX.tilt_normal.payload, other: { n: 3, winRate: null, avg: null, net: -70, sample: 'hide',
       text: 'Not enough trades yet (3)' } }
     const { unmount } = render(<TiltCheckEmbed attrs={{ widgetId: 'myTiltCheck', params: p }} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Show as table' }))
+    pressRow('Show as table')
     const row = screen.getByRole('row', { name: /Other trades/ })
     expect(row.textContent).toBe('Other tradesNot enough trades yet (3)')
     expect(row.textContent).not.toContain('70')
@@ -382,10 +393,10 @@ describe('Show as table', () => {
     const { container } = draw('tilt_zero')
     expect(container.textContent).not.toMatch(/(^|[^\d.])0%/)
     const after = screen.getByTestId('tilt-bar-After a loss')
-    expect(after.textContent).toContain(FIX.tilt_zero.payload.after.text)
+    expect(after.textContent).toContain('no wins')
     expect(after.querySelector('svg[data-bar]')).not.toBeNull()
     expect(after.querySelector('[data-bar-rate]')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Show as table' }))
+    pressRow('Show as table')
     expect(screen.getByRole('row', { name: /After a loss/ }).textContent).toContain('no wins')
     expect(container.textContent).not.toMatch(/(^|[^\d.])0%/)
   })
@@ -393,7 +404,7 @@ describe('Show as table', () => {
   it('"about even" is decided in whole dollars, as the server decides it', () => {
     const p = { ...FIX.tilt_normal.payload, other: { ...FIX.tilt_normal.payload.other, avg: 0.3 } }
     render(<TiltCheckEmbed attrs={{ widgetId: 'myTiltCheck', params: p }} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Show as table' }))
+    pressRow('Show as table')
     const row = screen.getByRole('row', { name: /Other trades/ })
     expect(row.textContent).toContain('about even')
     expect(row.textContent).not.toContain('$0.30')
@@ -486,8 +497,9 @@ describe('R-31: nothing overflows a 390 px phone', () => {
   const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/widgets/DedicatedEmbeds.module.css'), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
   it('no rule forbids wrapping or sets a width wider than a phone column', () => {
-    // The visually-hidden label (one pixel, read only by a screen reader) is the one rule allowed not to wrap.
-    expect(css.replace(/\.srOnly\s*\{[^}]*\}/, '')).not.toMatch(/white-space:\s*nowrap/)
+    // Two may not wrap: the visually-hidden label (one pixel, read only by a screen reader), and an amount with its
+    // minus sign ("−$1,240.50" is one word, and shorter than any column).
+    expect(css.replace(/\.(srOnly|whole)\s*\{[^}]*\}/g, '')).not.toMatch(/white-space:\s*nowrap/)
     for (const m of css.matchAll(/(?:^|[;{\s])(?:min-)?width:\s*(\d+)px/g)) expect(Number(m[1])).toBeLessThan(100)
   })
   it('every block of text wraps anywhere, and the revenge grid shares its width', () => {
@@ -499,18 +511,18 @@ describe('R-31: nothing overflows a 390 px phone', () => {
 })
 
 describe('the paths round 1 added fixtures for', () => {
-  it('Risk left today with no own size: the sentence, no bar, no toggle', () => {
+  it('Risk left today with no own size: the sentence, no bar, no table to ask for', () => {
     const { container } = draw('risk_no_size')
     expect(screen.getAllByText('Set your account size to turn your daily loss limit into dollars.').length).toBeGreaterThan(0)
     expect(container.querySelector('svg[data-bar]')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Show as table' })).toBeNull()
+    expect(screen.queryByRole('button', { name: CARD_MENU })).toBeNull()
     for (const bad of FORBIDDEN) expect(container.textContent).not.toContain(bad)
   })
 
-  it('a sized and an unsized account: one bar, a toggle, and "no data" for the unsized limit', () => {
+  it('a sized and an unsized account: one bar, its table, and "no data" for the unsized limit', () => {
     const { container } = draw('risk_mixed')
     expect(container.querySelectorAll('svg[data-bar]')).toHaveLength(1)
-    fireEvent.click(screen.getByRole('button', { name: 'Show as table' }))
+    pressRow('Show as table')
     const row = screen.getByRole('row', { name: /^Unsized/ })
     expect(within(row).getAllByText('no data').length).toBeGreaterThanOrEqual(3)
   })

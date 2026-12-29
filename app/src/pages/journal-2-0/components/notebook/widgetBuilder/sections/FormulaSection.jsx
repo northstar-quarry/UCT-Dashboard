@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import UIcon from '../../../../../../components/ui/UIcon'
-import Section from './Section'
+import ChoiceMenu from '../../../../../../components/chart/ChoiceMenu'
+import Section, { AddBtn } from './Section'
 import { reasonOf } from '../builderCatalog'
 import { FUNCTION_DOCS, suggest } from '../../../../lib/widgetFormula/widgetFormula'
 import {
@@ -8,15 +9,15 @@ import {
   measureId, boxPosOf, probeLine, pyStrip,
 } from '../formulaFields'
 import { bandOf, placeList, revealDelta, scrollParentOf, LIST_MAX } from '../formulaListPlace'
+import p from '../../library/parts.module.css'
 import b from '../WidgetBuilderSheet.module.css'
 import styles from './FormulaSection.module.css'
 
 const USAGE = new Map(FUNCTION_DOCS.map((d) => [d.name, d.usage]))
 
 /**
- * "Your own fields" (wave 10, Task 10.16; spec 5.5): at most five named formulas, under "What to measure". Collapsed
- * to "Add your own field" until the widget has one. Each field: its Name, its Formula box (label syntax shown, the
- * canonical form saved, ruling W10-R2), its Format, and Remove.
+ * "Your own fields" (wave 10, Task 10.16; spec 5.5): at most five named formulas, under "What to measure". Each
+ * field: its Name, its Format, its cross, and its Formula box (label syntax shown, the canonical form saved, ruling W10-R2).
  *
  * The box answers at once, with no request: the dialect's own sentence (the formula twin, which the shared vector file
  * binds to the server) and the name's (the server's screen, mirrored in formulaFields). The server's `formula` error,
@@ -243,7 +244,17 @@ export default function FormulaSection({
   const formats = cat.formats || []
 
   return (
-    <Section id="formulas" title="Your own fields">
+    <Section id="formulas" title="Your own fields"
+      hint={formulas.length ? null : 'Your own calculation, for example profit divided by shares.'} end={(
+        <AddBtn aria-disabled={full || undefined} aria-describedby={full ? capId : undefined}
+          onClick={() => {
+            if (full) return
+            focusNew.current = true
+            onAdd(formats[0]?.key || 'number')
+          }}>
+          Add a field
+        </AddBtn>
+      )}>
       <p className={b.srOnly} role="status">{announce}</p>
       {formulas.map((f, index) => {
         const d = draftOf(f)
@@ -273,21 +284,35 @@ export default function FormulaSection({
         const errPos = !r.ok ? boxPosOf(d.box, r.pos, d.box, fields)
           : serverShown ? boxPosOf(serverShown.sent, serverShown.pos, d.box, fields) : null
         const fmtList = formats.some((x) => x.key === f.format) ? formats : [...formats, { key: f.format, label: f.format }]
+        const offers = options.map((o) => (
+          <OfferButton key={measureId(o)} label={o.offer} on={measured.has(measureId(o))} full={measuresFull}
+            only={plan.measures.length <= 1} cat={cat} onClick={() => onMeasure(o)} />
+        ))
         return (
           <div key={f.id} className={styles.field} role="group" aria-label={shownName || `Field ${index + 1}`}
             data-testid="formula-field"
             onBlur={(e) => { if (!e.relatedTarget || !e.currentTarget.contains(e.relatedTarget)) touch(f.id) }}>
-            <label className={b.field}>
-              <span className={b.fieldLabel}>Name</span>
-              <input className={styles.input} value={d.name} ref={(el) => { if (el) names.current.set(f.id, el); else names.current.delete(f.id) }}
-                aria-invalid={nameErr ? 'true' : undefined} aria-describedby={nameErr ? nameErrId : undefined}
-                autoComplete="off" onChange={(e) => { touch(f.id); change(f, 'name', e.target.value) }} />
-            </label>
-            {nameErr && <p className={styles.error} id={nameErrId}>{nameErr}</p>}
-            <div className={b.field}>
-              <label className={b.fieldLabel} htmlFor={`${id}-box`}>Formula</label>
+            <div className={styles.head}>
+              <label className={p.field}>
+                Name
+                <input className={p.input} value={d.name} ref={(el) => { if (el) names.current.set(f.id, el); else names.current.delete(f.id) }}
+                  aria-invalid={nameErr ? 'true' : undefined} aria-describedby={nameErr ? nameErrId : undefined}
+                  autoComplete="off" onChange={(e) => { touch(f.id); change(f, 'name', e.target.value) }} />
+              </label>
+              <ChoiceMenu ariaLabel="Format" title="How it is written" value={f.format} btnClassName={styles.format}
+                onChange={(v) => onEdit(f.id, { format: v })}
+                options={fmtList.map((x) => ({ value: x.key, label: x.label }))} />
+              <button type="button" className={`${p.btn} ${p.icon} ${styles.remove}`}
+                aria-label={shownName ? `Remove field: ${shownName}` : 'Remove field'}
+                onClick={(e) => onRemove(f.id, e.currentTarget)}>
+                <UIcon name="x" size={16} gold={false} aria-hidden="true" />
+              </button>
+            </div>
+            {nameErr && <p className={p.error} id={nameErrId}>{nameErr}</p>}
+            <div className={p.field}>
+              <label htmlFor={`${id}-box`}>Formula</label>
               <div className={styles.boxWrap}>
-                <textarea id={`${id}-box`} className={styles.box} rows={2} value={d.box} spellCheck={false}
+                <textarea id={`${id}-box`} className={`${p.input} ${styles.box}`} rows={2} value={d.box} spellCheck={false}
                   autoComplete="off" autoCapitalize="off" autoCorrect="off"
                   ref={(el) => { if (el) boxes.current.set(f.id, el); else boxes.current.delete(f.id) }}
                   aria-describedby={resultId} aria-invalid={!r.ok || serverShown ? 'true' : undefined}
@@ -317,68 +342,45 @@ export default function FormulaSection({
                   </ul>
                 )}
               </div>
-              <div id={resultId} className={styles.result}>
-                {!r.ok && <p className={styles.error} data-pos={errPos ?? undefined}>{r.sentence}</p>}
+              <div id={resultId}>
+                {/* An empty box says what to do in the quiet ink: nothing is wrong yet. */}
+                {!r.ok && <p className={d.box.trim() || showErrors ? p.error : p.note} data-pos={errPos ?? undefined}>{r.sentence}</p>}
                 {r.ok && serverShown && (
-                  <p className={styles.error} data-pos={errPos ?? undefined}>{serverShown.sentence}</p>
+                  <p className={p.error} data-pos={errPos ?? undefined}>{serverShown.sentence}</p>
                 )}
-                {firstLine && <p className={styles.first}>{firstLine}</p>}
-                {probeShown && probeShown.notice && <p className={b.coverage}>{probeShown.notice}</p>}
+                {firstLine && <p className={p.factsLead}>{firstLine}</p>}
+                {probeShown && probeShown.notice && <p className={p.note}>{probeShown.notice}</p>}
               </div>
             </div>
-            <label className={b.field}>
-              <span className={b.fieldLabel}>Format</span>
-              <select className={styles.input} value={f.format} onChange={(e) => onEdit(f.id, { format: e.target.value })}>
-                {fmtList.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
-              </select>
-            </label>
             {c && (
-              <div className={styles.offers}>
-                {c.kind === 'aggregate' && options.map((o) => (
-                  <OfferButton key={measureId(o)} label={o.offer} on={measured.has(measureId(o))} full={measuresFull}
-                    only={plan.measures.length <= 1} cat={cat} onClick={() => onMeasure(o)} />
-                ))}
-                {c.kind === 'row' && options.length > 0 && (
-                  <div className={styles.offerGroup} role="group" aria-label="Add as a measure">
-                    <span className={b.fieldLabel} aria-hidden="true">Add as a measure</span>
-                    {options.map((o) => (
-                      <OfferButton key={measureId(o)} label={o.offer} on={measured.has(measureId(o))} full={measuresFull}
-                        only={plan.measures.length <= 1} cat={cat} onClick={() => onMeasure(o)} />
-                    ))}
+              <div className={p.actions}>
+                {c.kind === 'aggregate' ? offers : options.length > 0 && (
+                  <div className={p.actions} role="group" aria-label="Add as a measure">
+                    <span className={p.note} aria-hidden="true">Add as a measure</span>
+                    {offers}
                   </div>
                 )}
-                {canSplit && (
-                  <button type="button" className={styles.offer} aria-pressed={splitOn}
-                    onClick={(e) => onSplit(key, e.currentTarget)}>
-                    Split by this
-                  </button>
-                )}
+                {canSplit && <Offer on={splitOn} onClick={(e) => onSplit(key, e.currentTarget)}>Split by this</Offer>}
                 {c.kind === 'row' && (
                   <FilterButton cat={cat} full={filtersFull} onClick={(el) => onFilter(key, el)} />
                 )}
               </div>
             )}
-            <button type="button" className={styles.remove}
-              aria-label={shownName ? `Remove field: ${shownName}` : 'Remove field'}
-              onClick={(e) => onRemove(f.id, e.currentTarget)}>
-              <UIcon name="x" size={14} gold={false} aria-hidden="true" />
-              <span>Remove</span>
-            </button>
           </div>
         )
       })}
-      <button type="button" className={`${b.addBtn} ${full ? styles.held : ''}`} aria-disabled={full || undefined}
-        aria-describedby={full ? capId : undefined}
-        onClick={() => {
-          if (full) return
-          focusNew.current = true
-          onAdd(formats[0]?.key || 'number')
-        }}>
-        <UIcon name="plus" size={14} gold={false} aria-hidden="true" />
-        <span>Add your own field</span>
-      </button>
-      {full && <p className={b.reason} id={capId}>{S_FIELD_CAP}</p>}
+      {full && <p className={p.note} id={capId}>{S_FIELD_CAP}</p>}
     </Section>
+  )
+}
+
+/** One thing to do with a field; a tick when it is done already (`on`, pressing again takes it back). */
+function Offer({ on, off, children, ...rest }) {
+  return (
+    <button type="button" className={p.btn} aria-pressed={on} aria-disabled={off || undefined} {...rest}>
+      {on && <UIcon name="check" size={16} gold={false} className={b.optionTick} aria-hidden="true" />}
+      {children}
+    </button>
   )
 }
 
@@ -389,10 +391,9 @@ function OfferButton({ label, on, full, only, cat, onClick }) {
   const reason = on ? (only ? reasonOf(cat, 'no_measure') : null) : (full ? reasonOf(cat, 'too_many_measures') : null)
   return (
     <>
-      <button type="button" className={styles.offer} aria-pressed={on} aria-disabled={reason ? true : undefined}
-        aria-describedby={reason ? why : undefined} onClick={() => { if (!reason) onClick() }}>
+      <Offer on={on} off={!!reason} aria-describedby={reason ? why : undefined} onClick={() => { if (!reason) onClick() }}>
         {label}
-      </button>
+      </Offer>
       {reason && <span className={b.srOnly} id={why}>{reason}</span>}
     </>
   )
@@ -403,10 +404,9 @@ function FilterButton({ cat, full, onClick }) {
   const why = useId()
   return (
     <>
-      <button type="button" className={styles.offer} aria-disabled={full || undefined}
-        aria-describedby={full ? why : undefined} onClick={(e) => { if (!full) onClick(e.currentTarget) }}>
+      <Offer off={full} aria-describedby={full ? why : undefined} onClick={(e) => { if (!full) onClick(e.currentTarget) }}>
         Filter by this
-      </button>
+      </Offer>
       {full && <span className={b.srOnly} id={why}>{reasonOf(cat, 'too_many_filters')}</span>}
     </>
   )

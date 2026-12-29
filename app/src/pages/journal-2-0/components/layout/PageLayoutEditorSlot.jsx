@@ -6,6 +6,7 @@
 //    load is a message in a sheet the member can close, not a blank click.
 import { Component, Suspense } from 'react'
 import Sheet from '../../../../components/mobile/Sheet'
+import { SaveFailed } from '../LoadFailed'
 import { lazyLeaf } from '../../lib/lazyChunk'
 
 const PageLayoutEditor = lazyLeaf(() => import('./PageLayoutEditor'))
@@ -19,7 +20,7 @@ class LoadBoundary extends Component {
     if (!this.state.failed) return this.props.children
     return (
       <Sheet open onClose={this.props.onClose} title="Customize" maxWidth={420} labelledByTitle>
-        <p role="alert">{LOAD_FAILED}</p>
+        <SaveFailed message={LOAD_FAILED} />
       </Sheet>
     )
   }

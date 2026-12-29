@@ -1,52 +1,42 @@
-// Wave 10 lane FX -- proof walk wk-7bd834b9f clause 6c ("app chrome covers Notebook
-// controls at rest"). At 390px, this card (the last one in Settings -> Connections) had
-// its own "Connect" button land directly under the app-wide voice widget
-// (GlobalVoiceLayer's `.wrap`, fixed bottom-right: bottom:16px + 64px tall = an 80px
-// zone). Confirmed live with `document.elementFromPoint` at the reported centre: it
-// returned the widget's own svg, never this card's layout.
+// Wave 10 lane FX -- proof walk wk-7bd834b9f clause 6c ("app chrome covers Notebook controls at rest"). At 390px this card was
+// the last one in Settings -> Connections, and its "Connect" button landed directly under the app-wide voice widget
+// (GlobalVoiceLayer's `.wrap`, fixed bottom-right: bottom:16px + 64px tall = an 80px zone).
 //
-// This rail reads the stylesheet (jsdom lays nothing out): the touch-tier `.section`
-// rule must reserve enough bottom padding to give the page room to scroll the card's
-// last row clear of the widget's zone.
+// The card then kept 100px of empty room at its end. Other cards follow it now, so its last row always scrolls clear of the
+// widget and that room was an empty band in the middle of the page. This rail holds the reason: a card that always draws, and
+// is taller than the widget's zone, stands behind it.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { parseRules, declarations } from '../../a11y/cssAudit'
 
-const FILE = join(process.cwd(), 'src', 'pages', 'journal-2-0', 'components', 'connectors',
-  'ConnectedAppsCard.module.css')
+const SRC = join(process.cwd(), 'src', 'pages')
+const read = (...p) => readFileSync(join(SRC, ...p), 'utf8')
 
-// The voice widget's own reserved zone (FloatingOrb.module.css `.orbCluster`):
-// bottom:16px + 64px tall.
-const WIDGET_ZONE_PX = 16 + 64
-
-function px(value) {
-  const m = /^(-?\d+(?:\.\d+)?)px$/.exec((value || '').trim())
-  return m ? Number(m[1]) : null
+/** The cards of Settings, Connections, in their order: [[id, component], ...]. */
+function order(settings) {
+  const [, list] = /\n {4}connections: \[([\s\S]*?)\n {4}\],/.exec(settings)
+  return [...list.replace(/\/\/.*$/gm, '').matchAll(/card\('(\w+)', <(\w+) \/>\)/g)].map((m) => [m[1], m[2]])
 }
+const alwaysDraws = (src) => !/return null/.test(src.slice(src.indexOf('export default function')))
 
-function sectionRules(css) {
-  return parseRules(css)
-    .filter((r) => r.selector === '.section')
-    .map((r) => Object.fromEntries(declarations(r).map((d) => [d.prop, d.value])))
-}
-
-describe('.section reserves room below the voice widget at the touch tier (ConnectedAppsCard.module.css)', () => {
-  it('non-vacuity: more than one `.section` rule exists (a base rule and a touch-tier override)', () => {
-    expect(sectionRules(readFileSync(FILE, 'utf8')).length).toBeGreaterThan(1)
+describe('the last row of Connected apps scrolls clear of the voice widget', () => {
+  it('a card that always draws comes after it', () => {
+    const cards = order(read('Settings.jsx'))
+    const at = cards.findIndex(([, name]) => name === 'ConnectedAppsCard')
+    expect(at).toBeGreaterThanOrEqual(0)
+    const after = cards.slice(at + 1).map(([, name]) => name)
+    expect(after).toContain('BrowserCaptureCard')
+    expect(alwaysDraws(read('journal-2-0', 'components', 'BrowserCaptureCard.jsx'))).toBe(true)
   })
 
-  it('the LAST `.section` rule (the phone-tier override) reserves at least the widget\'s own zone', () => {
-    const rules = sectionRules(readFileSync(FILE, 'utf8'))
-    const phoneRule = rules[rules.length - 1]
-    const bottom = px(phoneRule['padding-bottom'])
-    expect(bottom, `padding-bottom: ${phoneRule['padding-bottom']}`).not.toBeNull()
-    expect(bottom).toBeGreaterThanOrEqual(WIDGET_ZONE_PX)
+  it('and the card keeps no empty band of its own', () => {
+    const css = read('journal-2-0', 'components', 'connectors', 'ConnectedAppsCard.module.css')
+    expect(css).toMatch(/\.section \{/)
+    expect(css).not.toMatch(/padding-bottom/)
   })
 
-  it('control: the base rule alone declares no bottom padding', () => {
-    const rules = sectionRules(readFileSync(FILE, 'utf8'))
-    const base = rules[0]
-    expect(px(base['padding-bottom'])).toBeNull()
+  it('control: the scan reads the order, and sees a card that may draw nothing', () => {
+    expect(order("\n    connections: [\n      card('a', <A />),\n      // card('b', <B />),\n      card('c', <C />),\n    ],")).toEqual([['a', 'A'], ['c', 'C']])
+    expect(alwaysDraws(read('journal-2-0', 'components', 'SharingCard.jsx'))).toBe(false)
   })
 })

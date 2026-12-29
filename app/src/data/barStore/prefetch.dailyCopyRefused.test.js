@@ -3,6 +3,7 @@
 // clock and seed. Read by the switch (useSymbolHandoff.refusedCopy.test.jsx).
 //   P1 Wednesday 22:00 ET, a copy ending Tuesday: refused; one ending Wednesday: painted
 //   P2 the chart could state today itself (its seed): not refused, as the chart paints it
+//   P4 the app's own seed test (`_dailySeedable`) says what the chart's seed says (`resolveDailyTodaySeed`), row by row
 //   P3 an answered key, nothing held, W / M, a breadth series: never
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
@@ -12,14 +13,18 @@ import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { installFakeBarsServer } from './testing/fakeBarsServer'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { memClear } from '../../utils/barsMemCache'
+import { resolveDailyTodaySeed } from '../../components/chart/useLegacyChartBars'
 import { setDeviceWmNamed } from '../deviceStore/tfs'
 // W / M reads OFF at load, whatever the app's default (deviceStore/tfs reads the key once): this file states the off half too.
 vi.hoisted(() => { vi.stubGlobal('localStorage', { getItem: (k) => (k === 'uct.deviceWM' ? '0' : null), setItem() {}, removeItem() {} }) })
 vi.unstubAllGlobals()
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
+const page = vi.hoisted(() => ({ row: null }))
+vi.mock('../../hooks/livePriceStore', async (orig) => ({ ...(await orig()), getSnapshot: () => (page.row ? { EFSC: page.row } : {}) }))
 
 const day = (d) => Date.UTC(2026, 11, d) / 1000
+const NOON_10 = Date.UTC(2026, 11, 10, 17, 0)                     // Thu 2026-12-10, 12:00 ET, the session running
 const NOW = Date.UTC(2026, 11, 10, 3, 0)                          // Wed 2026-12-09, 22:00 ET
 /** Daily rows, weekdays only, ending on December `d`. */
 const rows = (d, n = 900) => {
@@ -33,11 +38,11 @@ beforeEach(() => { fakeDb._clear(); memClear(); vi.useFakeTimers(); vi.setSystem
 afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version') })
 
 const seedable = { on: false }
-function boot(device = null) {
+function boot(device = null, own = false) {
   seedable.on = false
   installFakeBarsServer()
   const store = createBarStore({ stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(), isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), history: null, device })
-  const pf = createPrefetch({ store, tickerMeta: () => {}, now: () => Date.now(), seedable: () => seedable.on })
+  const pf = createPrefetch({ store, tickerMeta: () => {}, now: () => Date.now(), ...(own ? {} : { seedable: () => seedable.on }) })
   /** The copy this browser saved, as the hydrate leaves it: local rows, no server answer. */
   const saved = (sym, list, savedAt) => {
     const key = keyOf({ sym, tf: 'D' })
@@ -70,6 +75,22 @@ describe('dailyCopyRefused', () => {
     v.saved('EFSC', rows(4), Date.UTC(2026, 11, 5, 2))
     seedable.on = true
     expect(v.pf.dailyCopyRefused('EFSC', 'D')).toBe(true)
+  })
+
+  it.each([
+    ['a day of its own', { fetched_at_ms: NOON_10 }, true],
+    ["the last session's row", { market_closed: true, session_close_at: Date.UTC(2026, 11, 9, 21) / 1000 }, false],
+    ['a row kept from yesterday', { fetched_at_ms: Date.UTC(2026, 11, 9, 20) }, false],
+    ['no row', null, false],
+  ])('P4 %s: the switch and the chart answer alike', (_name, over, seeds) => {
+    vi.setSystemTime(NOON_10)
+    page.row = over && { price: 50.2, day_open: 50.1, day_high: 50.4, day_low: 50, prev_close: 50.5, ext_session: null, ...over }
+    const w = boot(null, true)
+    w.saved('EFSC', rows(9), NOON_10 - 60_000)
+    const seed = resolveDailyTodaySeed({ sym: 'EFSC', resolvedTf: 'D', _developingBarISO: () => '2026-12-10', _effLivePrice: (r) => r.price, _liveSane: () => true })
+    expect(!!seed).toBe(seeds)
+    expect(w.pf.dailyCopyRefused('EFSC', 'D')).toBe(!seeds)
+    page.row = null
   })
 
   it('P3 W / M, a key nothing holds, an answered one and a breadth series are never refused', () => {

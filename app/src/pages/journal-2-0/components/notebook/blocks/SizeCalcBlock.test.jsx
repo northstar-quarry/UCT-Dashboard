@@ -260,9 +260,10 @@ describe('SizeCalcBlock', () => {
     }
     expect(new Set(fields.map((el) => el.id)).size).toBe(fields.length)
     // every control reaches the 44px floor on touch (phone AND tablet: max-width 1024px)
-    const css = readFileSync(join(__dirname, 'SizeCalcBlock.module.css'), 'utf8')
-    const touch = /@media\s*\(max-width:\s*1024px\)\s*\{([^}]*)\}/.exec(css)
+    for (const el of fields) expect(el.className).toMatch(/input/)
+    const css = readFileSync(join(__dirname, 'Blocks.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const touch = /@media\s*\(max-width:\s*1024px\)\s*\{([\s\S]*?\})\s*\}/.exec(css)
     expect(touch, 'a max-width 1024px block').toBeTruthy()
-    expect(touch[1]).toMatch(/\.input[^{]*\{?[^}]*min-height:\s*var\(--tap-min\)/)
+    expect(touch[1]).toMatch(/\.input,[^{}]*\{\s*min-height:\s*var\(--tap-min\)/)
   })
 })

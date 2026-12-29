@@ -103,13 +103,13 @@ afterEach(() => {
 })
 
 const renderTab = () => render(<MemoryRouter initialEntries={['/journal?view=all']}><NotebookTab /></MemoryRouter>)
-// S11: Save view lives inside the View menu.
-const opener = () => viewOption('List') && screen.getByRole('menuitem', { name: 'Save view' })
+// S11: saving the view is the last row of the View menu's "Saved views" group.
+const opener = () => viewOption('List') && screen.findByRole('menuitem', { name: 'Save this view' })
 
 describe('NotebookTab: the Save view prompt loads on its first open (Task 7.6)', () => {
   it('saved_view_editor_module_not_loaded_on_mount', async () => {
     renderTab()
-    expect(opener()).toBeInTheDocument()   // non-vacuity: the toolbar that opens it rendered
+    expect(await opener()).toBeInTheDocument()   // non-vacuity: the menu row that opens it rendered
     await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
     expect(screen.queryByRole('dialog', { name: 'Save view' })).toBeNull()
     expect(editorLoads.factoryRuns).toBe(0)
@@ -117,7 +117,7 @@ describe('NotebookTab: the Save view prompt loads on its first open (Task 7.6)',
 
   it('saved_view_editor_appears_after_first_open', async () => {
     renderTab()
-    fireEvent.click(opener())
+    fireEvent.click(await opener())
     expect(await screen.findByRole('dialog', { name: 'Save view' })).toBeInTheDocument()
     expect(editorLoads.factoryRuns).toBe(1)
     expect(screen.getByRole('textbox', { name: 'Name' })).toBeInTheDocument()

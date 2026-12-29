@@ -1,25 +1,23 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { SWRConfig } from 'swr'
 
-// PsychologySection is presentational — it reads `analytics.psychology` and
-// persists revenge dismissals to localStorage. No router, no hooks to mock.
+// The section draws `analytics.psychology`. What it asks the server for (the rules of the account, the trades to tag) goes
+// through fetch, which answers with nothing here.
 import PsychologySection from './PsychologySection'
 
 const DISMISS_KEY = 'uct.j2.revengeDismissed'
 
 const psychology = {
   emotionOutcomes: [
-    // confident (n >= 10): win rate renders un-dimmed; net-positive → green bar
-    { emotion: 'calm', tradeCount: 12, avgPnl: 85.5, winRate: 0.66 },
-    // thin sample (n < 10 AND n < 3): win rate grayed AND "thin sample" annotated
     { emotion: 'anxious', tradeCount: 2, avgPnl: -12.0, winRate: 0.0 },
-    // thin-ish (n < 10, n >= 3): win rate grayed, but not a "thin sample"
+    { emotion: 'calm', tradeCount: 12, avgPnl: 85.5, winRate: 0.66 },
     { emotion: 'greedy', tradeCount: 8, avgPnl: -40.0, winRate: 0.25 },
   ],
   costOfMistakes: {
     total: -145.0,
     byMistake: [
-      { mistake: 'fomo', total: -145.0, count: 2 },
+      { mistake: 'early_exit', total: -145.0, count: 2 },
       { mistake: 'chasing', total: -40.0, count: 1 },
     ],
   },
@@ -34,157 +32,155 @@ const psychology = {
   taggedTradeCount: 20,
 }
 
-function renderSection(overrides = {}, props = {}) {
-  const analytics = { psychology: { ...psychology, ...overrides } }
-  return render(<PsychologySection analytics={analytics} {...props} />)
+function open(overrides = {}, props = {}) {
+  return render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <PsychologySection analytics={{ psychology: { ...psychology, ...overrides } }} {...props} />
+    </SWRConfig>,
+  )
 }
+const headings = () => screen.getAllByRole('heading').map((h) => h.textContent)
+const table = (name) => screen.getByRole('table', { name })
+const rowOf = (name) => screen.getByRole('rowheader', { name: new RegExp(`^${name}`) }).closest('tr')
+const cell = (row, label) => [...row.querySelectorAll('td')].find((td) => td.dataset.label === label).textContent
+const reentry = (symbol, minutes) => screen.queryByRole('button', { name: `Not revenge: ${symbol}, ${minutes} minutes after a loss` })
 
 beforeEach(() => {
   localStorage.clear()
-  // The pitch card now mounts RapidTagFlow, which fetches recent trades + reads
-  // settings via SWR. Stub fetch so opening the flow is deterministic (empty
-  // trades → the flow's friendly empty state; no real network).
-  global.fetch = vi.fn(() =>
-    Promise.resolve({ ok: true, json: () => Promise.resolve({ trades: [] }) }),
-  )
+  globalThis.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/rules') ? [] : { trades: [] }) }))
 })
 
 describe('PsychologySection', () => {
-  it('renders all three panels from analytics.psychology', () => {
-    renderSection()
-    // Panel 1 — emotion×outcome
-    expect(screen.getByText(/emotion .* outcome/i)).toBeInTheDocument()
-    expect(screen.getByText('calm')).toBeInTheDocument()
-    expect(screen.getByText('greedy')).toBeInTheDocument()
-    // Panel 2 — cost of mistakes
-    expect(screen.getByText(/cost of mistakes/i)).toBeInTheDocument()
-    // Panel 3 — revenge / tilt
-    expect(screen.getByText(/revenge .* tilt/i)).toBeInTheDocument()
+  it('has the feelings, the mistakes and the quick re-entries, each with its table', () => {
+    open()
+    expect(headings()).toEqual(['How trades felt', 'What mistakes cost', 'Back in right after a loss'])
+    expect(within(table('Results by feeling')).getAllByRole('rowheader').map((h) => h.firstChild.textContent)).toEqual(['Calm', 'Anxious', 'Greedy'])
+    expect(within(table('Results by mistake')).getAllByRole('rowheader')).toHaveLength(2)
+    expect(within(table('Quick re-entries after a loss')).getAllByRole('rowheader')).toHaveLength(2)
   })
 
-  it('grays a thin-sample emotion (tradeCount < 3) and annotates it', () => {
-    renderSection()
-    // anxious has 2 trades → the "thin sample" annotation chip surfaces (exact
-    // match so it doesn't also catch the panel subtitle that mentions the phrase).
-    expect(screen.getByText('thin sample')).toBeInTheDocument()
-    // calm (n=12) win rate is confident → NOT dimmed; greedy (n=8) is dimmed.
-    expect(screen.getByText('66%').className).not.toMatch(/dim/)
-    expect(screen.getByText('25%').className).toMatch(/dim/)
+  it('a feeling has its average result, masked in privacy mode, its trades and its win rate', () => {
+    open()
+    const calm = rowOf('Calm')
+    expect(cell(calm, 'Average result')).toBe('+$85.50')
+    expect(within(calm).getByText('+$85.50').closest('[data-private]')).not.toBeNull()
+    expect(cell(calm, 'Trades')).toBe('12')
+    expect(cell(calm, 'Win rate')).toBe('66%')
   })
 
-  it('shows the cost-of-mistakes headline + per-mistake breakdown', () => {
-    renderSection()
-    expect(screen.getByText(/bled on mistake-tagged trades/i)).toBeInTheDocument()
-    // -$145.00 appears twice: the headline net total AND the fomo row (fomo is
-    // tagged on both losing trades — mirrors the backend's per-tag accumulation).
-    expect(screen.getAllByText('-$145.00').length).toBeGreaterThanOrEqual(2)
-    // breakdown rows
-    expect(screen.getByText('fomo')).toBeInTheDocument()
-    expect(screen.getByText('chasing')).toBeInTheDocument()
-    // the figure is its own privacy-masked span now (privacy mode), so the avg line and the row can both read it
-    expect(screen.getAllByText('-$40.00').length).toBeGreaterThanOrEqual(1)
+  it('says it where a feeling has too few trades to judge, and only there', () => {
+    open()
+    expect(within(rowOf('Anxious')).getByText('Too few to judge')).toBeInTheDocument()
+    expect(within(rowOf('Greedy')).getByText('Too few to judge')).toBeInTheDocument()
+    expect(within(rowOf('Calm')).queryByText('Too few to judge')).toBeNull()
   })
 
-  it('lists revenge flags and "Not revenge" dismisses one + persists it', () => {
-    renderSection()
-    expect(screen.getByText('NVDA')).toBeInTheDocument()
-    expect(screen.getByText('TSLA')).toBeInTheDocument()
-
-    // Dismiss the NVDA flag (first dismiss button, flags render in array order).
-    const dismissButtons = screen.getAllByRole('button', { name: /not revenge/i })
-    fireEvent.click(dismissButtons[0])
-
-    // NVDA gone from the DOM, TSLA remains.
-    expect(screen.queryByText('NVDA')).not.toBeInTheDocument()
-    expect(screen.getByText('TSLA')).toBeInTheDocument()
-
-    // Persisted to localStorage under the documented key.
-    const stored = JSON.parse(localStorage.getItem(DISMISS_KEY))
-    expect(stored).toContain('a->b')
+  it('leads the mistakes with what they cost in all, and names them in words, never as codes', () => {
+    const { container } = open()
+    const all = [...document.querySelectorAll('dl > div')].find((d) => d.textContent.startsWith('All trades with a mistake'))
+    expect(all.querySelector('dd').textContent).toBe('-$145.00')
+    expect(all.querySelector('[data-private]')).not.toBeNull()
+    expect(cell(rowOf('Early exit'), 'Result')).toBe('-$145.00')
+    expect(cell(rowOf('Early exit'), 'Trades')).toBe('2')
+    expect(container.textContent).not.toContain('early_exit')
   })
 
-  it('hides a pre-dismissed flag on initial render (reads localStorage)', () => {
-    localStorage.setItem(DISMISS_KEY, JSON.stringify(['a->b']))
-    renderSection()
-    expect(screen.queryByText('NVDA')).not.toBeInTheDocument()
-    expect(screen.getByText('TSLA')).toBeInTheDocument()
+  it('a re-entry marked as not revenge leaves the list, stays away the next time, and can be brought back', () => {
+    const { unmount } = open()
+    fireEvent.click(reentry('NVDA', 13))
+    expect(reentry('NVDA', 13)).toBeNull()
+    expect(reentry('TSLA', 30)).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem(DISMISS_KEY))).toEqual(['a->b'])
+
+    unmount()
+    open()
+    expect(reentry('NVDA', 13)).toBeNull()
+    expect(screen.getByText(/1 re-entry marked as not revenge\./)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show it again' }))
+    expect(reentry('NVDA', 13)).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem(DISMISS_KEY))).toEqual([])
+    expect(screen.queryByText(/marked as not revenge/)).toBeNull()
   })
 
-  it('date-only book (timed === 0) → "needs execution times", not a clean list', () => {
-    renderSection({
-      revenge: { flags: [], timeComponentCoverage: { timed: 0, total: 14 } },
+  it('all of them marked: says that none is left, and "again" brings all of them', () => {
+    localStorage.setItem(DISMISS_KEY, JSON.stringify(['a->b', 'c->d', 'of-another-account']))
+    open()
+    expect(screen.getByText('None left.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show them again' }))
+    expect(reentry('NVDA', 13)).toBeInTheDocument()
+    expect(reentry('TSLA', 30)).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem(DISMISS_KEY))).toEqual(['of-another-account'])
+  })
+
+  it('a list of marks this computer cannot read is no list, not a broken page', () => {
+    localStorage.setItem(DISMISS_KEY, '{"not":"a list"')
+    open()
+    expect(reentry('NVDA', 13)).toBeInTheDocument()
+  })
+
+  it('trades that carry only a date: says that the time is missing, never that there are none', () => {
+    for (const timed of [0, 2]) {     // 2 of 14 is under a fifth
+      const { unmount } = open({ revenge: { flags: [], timeComponentCoverage: { timed, total: 14 } } })
+      expect(screen.getByText('This needs the time of your entries and exits, and most of your trades have only a date.')).toBeInTheDocument()
+      expect(screen.queryByText('None found.')).toBeNull()
+      unmount()
+    }
+  })
+
+  it('trades with their times and no quick re-entry: says so', () => {
+    open({ revenge: { flags: [], timeComponentCoverage: { timed: 20, total: 20 } } })
+    expect(screen.getByText('None found.')).toBeInTheDocument()
+    expect(screen.queryByText(/only a date/)).toBeNull()
+  })
+
+  it('nothing tagged yet: what tagging is for and the button that starts it; the re-entries need no tag and stay', async () => {
+    open({ taggedTradeCount: 0 })
+    expect(headings()).toEqual(['Feelings and mistakes', 'Back in right after a loss'])
+    expect(screen.queryByRole('table', { name: 'Results by feeling' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Tag my last 20 trades' }))
+    expect(screen.getByRole('dialog', { name: 'Tag recent trades' })).toBeInTheDocument()
+    expect(await screen.findByText('No closed trades to tag yet.')).toBeInTheDocument()
+  })
+
+  it('with tags there is still a way to tag more, and the numbers are read again after it', async () => {
+    let analyticsReads = 0
+    globalThis.fetch = vi.fn(async (url) => {
+      if (String(url).startsWith('/api/j2/analytics')) analyticsReads += 1
+      if (String(url).includes('/api/j2/trades')) return { ok: true, json: async () => ({ trades: [{ id: 't1', symbol: 'AMD', side: 'Long', pnlDollar: 5, exitDate: '2026-07-01', mistakeTags: [], emotionTags: [] }] }) }
+      return { ok: true, json: async () => (String(url).includes('/rules') ? [] : {}) }
     })
-    expect(screen.getByText(/needs execution times/i)).toBeInTheDocument()
-    expect(screen.queryByText(/no revenge patterns detected/i)).not.toBeInTheDocument()
-  })
-
-  it('timed coverage but no flags → an honest "no revenge" message', () => {
-    renderSection({
-      revenge: { flags: [], timeComponentCoverage: { timed: 20, total: 20 } },
-    })
-    expect(screen.getByText(/no revenge patterns detected/i)).toBeInTheDocument()
-    expect(screen.queryByText(/needs execution times/i)).not.toBeInTheDocument()
-  })
-
-  it('taggedTradeCount === 0 → the pitch card; its button calls onStartRapidTag', async () => {
-    const onStartRapidTag = vi.fn()
-    renderSection({ taggedTradeCount: 0 }, { onStartRapidTag })
-    // The three data panels are replaced by the pitch card.
-    expect(screen.queryByText(/emotion .* outcome/i)).not.toBeInTheDocument()
-    expect(screen.getByText(/tag your last 20 trades/i)).toBeInTheDocument()
-
-    const btn = screen.getByRole('button', { name: /tag my trades/i })
-    fireEvent.click(btn)
-    expect(onStartRapidTag).toHaveBeenCalledTimes(1)
-    // The click also opens the flow — settle its async load (stubbed empty).
-    await screen.findByText(/no closed trades to tag yet/i)
-  })
-
-  it('pitch-card button is a harmless no-op when onStartRapidTag is absent', async () => {
-    renderSection({ taggedTradeCount: 0 })
-    const btn = screen.getByRole('button', { name: /tag my trades/i })
-    expect(() => fireEvent.click(btn)).not.toThrow()
-    // Let the mounted flow settle (fetch → empty state) so no act() leaks.
-    await screen.findByText(/no closed trades to tag yet/i)
-  })
-
-  it('clicking the pitch-card button opens the RapidTagFlow', async () => {
-    renderSection({ taggedTradeCount: 0 })
-    // Flow not mounted until the pitch button is pressed.
-    expect(screen.queryByText(/tag recent trades/i)).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /tag my trades/i }))
-    // The flow's Sheet (portaled to document.body) mounts with its own title.
-    expect(screen.getByText(/tag recent trades/i)).toBeInTheDocument()
-    // Settle the async load (stubbed empty) to avoid an act() warning.
-    await screen.findByText(/no closed trades to tag yet/i)
-  })
-
-  it('is resilient to a missing psychology slice (no crash, no data panels)', () => {
-    render(<PsychologySection analytics={{}} />)
-    // Empty book → taggedTradeCount defaults to 0 → the pitch card.
-    expect(screen.getByText(/tag your last 20 trades/i)).toBeInTheDocument()
-  })
-
-  it('shows a "Make this a rule" action on each mistake row when an account is set (P6-6)', async () => {
-    // With an accountId + the makeRule flag on (default), each cost-of-mistakes
-    // row carries the affordance; the "My rules" area appears below the panels.
-    renderSection({}, { accountId: 'acc1' })
-    const actions = screen.getAllByText(/make this a rule/i)
-    expect(actions.length).toBe(2) // one per mistake row (fomo, chasing)
-    // The co-located rules list (empty → its muted invitation) renders below.
-    expect(screen.getByText(/turn a recurring mistake into a rule above/i)).toBeInTheDocument()
-    // Flush the co-located rules GETs so their state updates settle in act.
+    const { default: useSWR } = await import('swr')
+    const Page = () => { useSWR('/api/j2/analytics?accountId=a', (u) => fetch(u).then((r) => r.json())); return <PsychologySection analytics={{ psychology }} /> }
+    render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><Page /></SWRConfig>)
+    await waitFor(() => expect(analyticsReads).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Tag trades' }))
+    await screen.findByText('AMD')
     await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(analyticsReads).toBe(2))
   })
 
-  it('omits the Make-rule affordance when no account is selected', () => {
-    renderSection() // no accountId
-    expect(screen.queryByText(/make this a rule/i)).not.toBeInTheDocument()
-    expect(screen.queryByText(/turn a recurring mistake into a rule above/i)).not.toBeInTheDocument()
+  it('is resilient to a missing psychology part', () => {
+    render(<PsychologySection analytics={{}} />)
+    expect(headings()).toEqual(['Feelings and mistakes'])
+  })
+
+  it('each mistake can be made a rule where one account is chosen, and the rules stand under them', async () => {
+    open({}, { accountId: 'acc1' })
+    expect(await screen.findByText('None yet. “Make it a rule”, beside a mistake, turns it into one.')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /^Make a rule from / }).map((b) => b.getAttribute('aria-label'))).toEqual(['Make a rule from Early exit', 'Make a rule from Chasing'])
+  })
+
+  it('over all accounts there is no rule to make and none to show', () => {
+    open()
+    expect(screen.queryByRole('button', { name: /^Make a rule from / })).toBeNull()
+    expect(screen.queryByText('My rules')).toBeNull()
+    expect(globalThis.fetch).not.toHaveBeenCalled()
   })
 
   it('renders no emoji (all iconography via UIcon)', () => {
-    const { container } = renderSection()
+    const { container } = open()
     expect(container.textContent).not.toMatch(/\p{Extended_Pictographic}/u)
   })
 })

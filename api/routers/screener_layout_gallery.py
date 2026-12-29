@@ -26,6 +26,10 @@ Invariants:
     (`screener-layout-use`). The in-process ones double under a second web process (the
     CLAUDE.md single-process roster).
   * A request body is capped at 16 KB while it is read.
+  * THE COMMUNITY'S SAFETY RULES REACH SHARED BOARDS (App Store Guideline 1.2; 2026-12-29). The name a member
+    types goes through the community's content filter under its own switches (`_screen_name`), and a
+    member who blocked another member is not shown what that member shared (`_blocked_by`). Both are the
+    community's own functions and switches, never a second copy.
 """
 from __future__ import annotations
 
@@ -41,8 +45,11 @@ from api.routers import auth
 from api.services import daily_counters
 from api.services import request_body_cap as body_cap
 from api.services import screener_layout_gallery as gallery
+from api.services import ugc_filter
 
 FLAG_KEY = "screener_layout_gallery_enabled"
+#: What the content filter's hit log calls a shared board's name.
+FILTER_SURFACE = "shared_board"
 
 PUBLISH_RATE = "10/hour"
 REPORT_RATE = "30/hour"
@@ -144,6 +151,25 @@ def _give_back(day: str | None, user: dict) -> None:
     daily_counters.give_back(day, [daily_counters.Charge(DAILY_PUBLISH_SCOPE, str(user["id"]), 1)])
 
 
+def _screen_name(user: dict, name: str) -> None:
+    """The community's content filter (`ugc_filter.screen`) on the one thing a member types here: the name. Its own
+    switches decide, as they do for a community post: `UGC_FILTER_ENABLED` off, nothing runs; mode `log`, a hit is
+    recorded and the board is stored; mode `enforce`, a block-list hit is refused with one sentence. A review-list
+    hit needs no report of its own: every shared board already waits for an admin before anyone else sees it.
+    An admin is never filtered (the community's rule for a mentor)."""
+    hit = ugc_filter.screen(user, FILTER_SURFACE, title=name, is_mentor=_is_admin(user))
+    if hit and hit["action"] == "refuse":
+        raise gallery.LayoutError(gallery.S_NAME_STANDARDS)
+
+
+def _blocked_by(user: dict) -> set:
+    """The members this caller has blocked: the community's own lookup behind its own switch (`UGC_BLOCK_ENABLED`;
+    off, or on any error, an empty set and the list is what it was). Imported at call time: a dark route loads
+    none of the community."""
+    from api.routers import community
+    return community._hidden_for(user)
+
+
 def _refusal(e: gallery.LayoutError) -> HTTPException:
     return HTTPException(status_code=409 if isinstance(e, gallery.LayoutConflict) else 400, detail=str(e),
                          headers=dict(NO_STORE))
@@ -153,7 +179,8 @@ def _refusal(e: gallery.LayoutError) -> HTTPException:
 
 @router.get("/api/screener/layout-gallery", dependencies=GATE)
 def list_endpoint(boards: bool = False, kind: Optional[str] = None, user: dict = Depends(require_paid)) -> dict[str, Any]:
-    return gallery.list_for(user["id"], is_admin=_is_admin(user), boards=boards, kind=kind)
+    return gallery.list_for(user["id"], is_admin=_is_admin(user), boards=boards, kind=kind,
+                            hidden_authors=_blocked_by(user))
 
 
 @router.post("/api/screener/layout-gallery", dependencies=GATE)
@@ -163,7 +190,9 @@ def publish_endpoint(body: dict[str, Any] = Depends(paid_body),
     _hit(PUBLISH_RATE, SCOPE_PUBLISH, user, PUBLISH_RATE_SENTENCE)
     day = _daily_take(user)
     try:
-        item = gallery.publish(user["id"], body.get("name"), body.get("layout"))
+        name = gallery.validate_name(body.get("name"))
+        _screen_name(user, name)
+        item = gallery.publish(user["id"], name, body.get("layout"))
     except gallery.LayoutError as e:
         _give_back(day, user)
         raise _refusal(e)

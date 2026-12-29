@@ -34,7 +34,7 @@ afterEach(() => { cleanup(); delete navigator.connection; delete window.requestI
 const TRADES = [{ id: 1, symbol: 'AMD' }, { id: 2, symbol: 'ARM' }, { id: 'o3', symbol: 'NVDA', isOption: true }]
   .map(t => ({ side: 'Long', shares: 10, entryDate: '2026-11-02', exitDate: '2026-11-05', entryPrice: 10, exitPrice: 11, pnlDollar: 10, pnlDollarNet: 10, result: 'win', ...t }))
 const LISTS = {
-  trades: async () => { const { default: Table, buildTradesColumns } = await import('../../pages/journal-2-0/components/TradesTable'); return <Table trades={TRADES} visibleColumns={buildTradesColumns().slice(0, 3)} onRowAction={() => {}} /> },
+  trades: async () => { const { default: Table } = await import('../../pages/journal-2-0/components/TradesTable'); const { TRADE_COLUMNS } = await import('../../pages/journal-2-0/lib/tradeLog'); return <Table trades={TRADES} columns={TRADE_COLUMNS.slice(0, 3)} hrefOf={(t) => `/journal-2-0/trade/${t.id}`} onOption={() => {}} /> },
   holdings: async () => { const { default: List } = await import('../../pages/journal-2-0/components/HoldingsList'); return <List positions={['AMD', 'ARM'].map((symbol, i) => ({ id: i + 1, symbol, side: 'Long', shares: 10, entryPrice: 10, avgCost: 10, entryDate: '2026-11-02' }))} prices={{}} /> },
 }
 const open = async (list = 'trades') => {

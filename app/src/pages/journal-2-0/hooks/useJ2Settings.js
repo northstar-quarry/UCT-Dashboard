@@ -9,7 +9,7 @@
  * apply to a single account.
  */
 
-import useSWR from 'swr'
+import useSWR, { useSWRConfig } from 'swr'
 import { useCallback } from 'react'
 import useJ2SelectedAccount from './useJ2SelectedAccount'
 
@@ -55,6 +55,7 @@ export default function useJ2Settings(enabled = true) {
     shouldRetryOnError: false,
   })
 
+  const { mutate: write } = useSWRConfig()
   const save = useCallback(
     async (payload) => {
       if (!accountId) {
@@ -62,7 +63,8 @@ export default function useJ2Settings(enabled = true) {
           'Select a single account to save settings (currently in All accounts mode).',
         )
       }
-      const res = await fetch(`/api/j2/accounts/${accountId}/settings`, {
+      const own = `/api/j2/accounts/${accountId}/settings`
+      const res = await fetch(own, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -85,10 +87,10 @@ export default function useJ2Settings(enabled = true) {
         throw new Error(msg || `save failed (${res.status})`)
       }
       const saved = await res.json()
-      await mutate(saved, { revalidate: false })
+      await write(own, saved, { revalidate: false })      // to the account they are for, whichever is chosen by now
       return saved
     },
-    [mutate, accountId],
+    [write, accountId],
   )
 
   return {

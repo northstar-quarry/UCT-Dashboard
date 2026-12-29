@@ -13,73 +13,13 @@ import useSupportUnread from '../../hooks/useSupportUnread'
 import { openFeedback, openReport, feedbackMenuMounted } from '../feedbackDoor'
 import { NEW_TICKET_HREF } from '../helpAnchors'
 import { PurchaseSurface, useBillingMode } from '../../lib/billingMode'
+import { NAV_SECTIONS } from './moreNav'
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
 
-// The single comprehensive mobile directory. Opened by the tab bar's "More" tab (2026-12-19; the
-// top-bar menu button is gone) — one menu, branded icons (never emoji).
-export const NAV_SECTIONS = [
-  {
-    label: 'Core',
-    items: [
-      // ⚰️ Dashboard hidden (owner 2026-11-11) — /dashboard redirects to /charts.
-      // ⭐ Today (2026-12-19): the member's own dashboard, the phone and tablet home (pages/today/Today.jsx).
-      { to: '/today', label: 'Today', icon: 'dashboard' },
-      // Lane AL (top-tier audit round 3, #3): the alert center, one tap from the menu (the bell was its only door).
-      { to: '/alerts', label: 'My alerts', icon: 'bell' },
-      { to: '/morning-wire', label: 'Morning Wire', icon: 'wire' },
-      { to: '/uct-20', label: 'UCT 20', icon: 'star' },
-    ],
-  },
-  {
-    label: 'Markets',
-    items: [
-      { to: '/breadth', label: 'Breadth', icon: 'breadth' },
-      { to: '/options-flow', label: 'Options Flow', icon: 'flow' },
-      { to: '/flow-scoreboard', label: 'Flow Record', icon: 'star' },
-      { to: '/live-massive', label: 'Live Flow', icon: 'bolt' },
-      // QA pass 1 (2026-12-20): every desktop rail entry has a door here too (NavBar.jsx NAV_ITEMS); these two were
-      // reachable on the desktop only. MoreSheet.test.jsx holds the two lists equal.
-      { to: '/catalysts/history', label: 'Catalysts History', icon: 'clock' },
-    ],
-  },
-  {
-    label: 'Research',
-    items: [
-      { to: '/charts', label: 'Charts', icon: 'chart' },
-      { to: '/ai-search', label: 'AI Search', icon: 'search' },
-      { to: '/screener', label: 'Screener', icon: 'screener' },
-      { to: '/terminal', label: 'UCT Terminal', icon: 'calendar' },
-    ],
-  },
-  {
-    label: 'Trading',
-    items: [
-      { to: '/model-book', label: 'Model Book', icon: 'book' },
-      { to: '/desk', label: 'The Desk', icon: 'desk' },
-      { to: '/journal', label: 'Journal', icon: 'journal' },
-      { to: '/portfolio-heat', label: 'Portfolio Risk', icon: 'shield' },
-      { to: '/community', label: 'Community', icon: 'community' },
-    ],
-  },
-  {
-    label: 'Help',
-    items: [
-      // ⭐ THE VOCABULARY A MEMBER BUILDS INDICATORS WITH. Reachable ONLY by
-      // typing the URL until this entry existed — and a page a member has to
-      // already know about is not a reference. `/formulas/reference` is derived
-      // wholly from the engine's manifest, so it can never be out of date.
-      { to: '/formulas/reference', label: 'Formula reference', icon: 'library' },
-      // ⭐⭐ AND WHAT OTHER MEMBERS PUBLISHED. A library nobody can find is
-      // the same defect as a reference nobody can find, one shelf over — and
-      // worse, because an empty-looking library reads as "nobody uses this"
-      // rather than "you have not found the door".
-      { to: '/formulas/library', label: 'Formula library', icon: 'book' },
-      // Support has no row here (Release 2, 2026-12-23): the sheet's two footer buttons are its doors.
-    ],
-  },
-]
+// The menu's rows live in the shell (moreNav.js), so the instant menu (MoreSheetHost.jsx) draws the same list.
+export { NAV_SECTIONS }
 
 const WEBSITE_URL = 'https://whop.com/uncharted/uncharted'
 

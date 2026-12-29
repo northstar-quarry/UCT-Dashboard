@@ -8,21 +8,21 @@
 // ⛔ P3a-T4-m6: a style whose outline points at a template the member deleted is shared WITHOUT an outline.
 //    The server does that silently, so this form says it first (OUTLINE_GONE_SENTENCE).
 // P3b Task 5: for a style already in the library, the form also carries "Add an example note" (AddExampleNoteDoor,
-//    loaded on demand), read from the author's own Your submissions list and its `capabilities.exampleNotes`.
+//    loaded on demand), read from the author's own "Shared by you" list and its `capabilities.exampleNotes`.
 // Notebook widgets wave 11 (Task 11.15): a style holding a widget, routine or tracker slot is a TEMPLATE, and while
 //    wave 11 is on it opens the share preview (library/SharePreviewSheet, loaded on demand) instead of this form, so
 //    the author sees exactly what of each held widget, routine and tracker travels. Wave 11 off, it is this form.
-import { Suspense, useEffect, useId, useState } from 'react'
-import Sheet from '../../../../../components/mobile/Sheet'
-import { GALLERY_CATEGORIES } from '../../../lib/templateGallery'
-import { TRADING_STYLES, linkedStyleItem, shareStyle, useLibraryList } from '../../../lib/styleLibrary'
+import { Suspense, useEffect, useState } from 'react'
+import { linkedStyleItem, shareStyle, useLibraryList } from '../../../lib/styleLibrary'
 import { getJournalStyle } from '../../../lib/journalStyles'
 import { useMemberTemplates } from '../../../lib/memberTemplates'
 import { libraryError } from './styleErrors'
 import lazyChunk from '../../../lib/lazyChunk'
 import { widgetsWaveOn } from '../../../lib/notebookWidgetsFlags'
 import { slotFamily } from '../../../lib/templateSlots'
-import styles from './StylesManager.module.css'
+import ShareForm from '../library/ShareForm'
+import Window from '../library/Window'
+import p from '../library/parts.module.css'
 
 export const SHARE_NOTE = 'An admin reviews it before it is listed. Your own property defaults are not shared.'
 export const SENT_SENTENCE = 'Sent for review. It is listed once an admin approves it.'
@@ -34,8 +34,6 @@ export const EXAMPLE_DOOR_HINT = 'Show other members this template in use with o
 // P3b: loaded on demand, so the door's chunk is named only inside this lazy chunk (AddExampleNoteDoor.jsx says why).
 const AddExampleNoteDoor = lazyChunk(() => import('./AddExampleNoteDoor'))
 const SharePreviewSheet = lazyChunk(() => import('../library/SharePreviewSheet'))
-const MAX_TITLE = 80          // template_gallery.MAX_TITLE_CHARS
-const MAX_DESCRIPTION = 280   // template_gallery.MAX_DESCRIPTION_CHARS
 
 /** The words after a share: the sent sentence (a first listing, or an update to a listed style), and how many
  *  of the member's own defaults stayed home. */
@@ -76,13 +74,6 @@ export default function ShareStyleForm({ style, onShared, onClose }) {
 }
 
 function PlainShareStyleForm({ style, onShared, onClose }) {
-  const uid = useId()
-  const [title, setTitle] = useState(style?.name || '')
-  const [description, setDescription] = useState('')
-  const [category, setCategory] = useState('')
-  const [tradingStyle, setTradingStyle] = useState('')
-  const [working, setWorking] = useState(false)
-  const [error, setError] = useState(null)
   const [full, setFull] = useState(null)               // the style with its outline, for the deleted-template check
   const { templates, isLoading: templatesLoading, error: templatesError } = useMemberTemplates({ enabled: Boolean(style?.outlineTemplateId) })
 
@@ -103,63 +94,24 @@ function PlainShareStyleForm({ style, onShared, onClose }) {
   const mine = useLibraryList({ section: 'mine' })
   const linked = mine.exampleNotes ? linkedStyleItem(mine.templates, style?.id) : null
 
-  const submit = async (e) => {
-    e.preventDefault()
-    if (working || !title.trim() || !category) return
-    setWorking(true)
-    setError(null)
-    try {
-      const out = await shareStyle({ styleId: style.id, title, description, category, tradingStyle })
-      onShared?.(sharedSentence(out?.droppedProperties, { revision: out?.template?.hasRevision === true }))
-    } catch (err) {
-      setError(libraryError(err, FAILED_SENTENCE))
-      setWorking(false)
-    }
+  const send = async (values) => {
+    const out = await shareStyle({ styleId: style.id, ...values })
+    onShared?.(sharedSentence(out?.droppedProperties, { revision: out?.template?.hasRevision === true }))
   }
 
+  const name = style?.name || ''
   return (
-    <Sheet open onClose={onClose} title={`Share ${style?.name || 'this template'} to the Template library`} labelledByTitle variant="auto" maxWidth={560}>
-      <form className={styles.editor} onSubmit={submit} aria-label={`Share ${style?.name || 'this template'} to the Template library`}>
-        <div className={styles.field}>
-          <label htmlFor={`${uid}-title`}>Title in the library</label>
-          <input id={`${uid}-title`} type="text" value={title} maxLength={MAX_TITLE} required onChange={(e) => setTitle(e.target.value)} />
-        </div>
-        <div className={styles.field}>
-          <label htmlFor={`${uid}-desc`}>What it's for (optional)</label>
-          <textarea id={`${uid}-desc`} rows={3} maxLength={MAX_DESCRIPTION} value={description}
-            onChange={(e) => setDescription(e.target.value)} />
-        </div>
-        <div className={styles.field}>
-          <label htmlFor={`${uid}-cat`}>Category</label>
-          <select id={`${uid}-cat`} value={category} required onChange={(e) => setCategory(e.target.value)}>
-            <option value="">Choose a category</option>
-            {GALLERY_CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-          </select>
-        </div>
-        <div className={styles.field}>
-          <label htmlFor={`${uid}-ts`}>Trading style (optional)</label>
-          <select id={`${uid}-ts`} value={tradingStyle} onChange={(e) => setTradingStyle(e.target.value)}>
-            <option value="">No trading style</option>
-            {TRADING_STYLES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-          </select>
-        </div>
-        <p className={styles.hint} id={`${uid}-what`}>{SHARE_NOTE}</p>
-        {gone && <p className={styles.notice}>{OUTLINE_GONE_SENTENCE}</p>}
-        {error && <p className={styles.error} role="alert">{error}</p>}
-        <div className={styles.actions}>
-          <button type="button" className={styles.btn} onClick={onClose}>Cancel</button>
-          <button type="submit" className={styles.btn} aria-describedby={`${uid}-what`}
-            disabled={working || !title.trim() || !category}>
-            {working ? 'Sending…' : 'Submit'}
-          </button>
-        </div>
-      </form>
-      {linked && (
-        <section className={styles.fieldset} aria-labelledby={`${uid}-example`} data-example-door="">
-          <p className={styles.hint} id={`${uid}-example`}>{EXAMPLE_DOOR_HINT}</p>
-          <Suspense fallback={null}><AddExampleNoteDoor styleItemId={linked.id} /></Suspense>
-        </section>
-      )}
-    </Sheet>
+    <Window open onClose={onClose} title={name ? `Share “${name}”` : 'Share this template'} maxWidth={480}>
+      <div className={p.stack}>
+        <ShareForm label={`Share ${name || 'this template'} to the Template library`} name={name} note={SHARE_NOTE} warning={gone ? OUTLINE_GONE_SENTENCE : null}
+          send={send} explain={(err) => libraryError(err, FAILED_SENTENCE)} />
+        {linked && (
+          <section className={p.stack} data-example-door="">
+            <p className={p.note}>{EXAMPLE_DOOR_HINT}</p>
+            <Suspense fallback={null}><AddExampleNoteDoor styleItemId={linked.id} /></Suspense>
+          </section>
+        )}
+      </div>
+    </Window>
   )
 }

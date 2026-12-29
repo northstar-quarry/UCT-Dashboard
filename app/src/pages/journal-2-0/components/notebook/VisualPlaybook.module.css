@@ -1,106 +1,181 @@
-/* Wave 13 lane 13I-2 — the visual playbook (a sheet over the note; a page body later). */
+/* The visual playbook (Wave 13 lane 13I-2): the member's tagged charts as cards. The window, its bar and its settings
+   are library/parts.module.css's. */
 .body {
-  font-family: var(--font-sans, 'Instrument Sans', sans-serif);
-  font-size: 13px;
-  color: var(--text);
-  display: grid;
-  gap: 12px;
-}
-
-.filters {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 10px;
-  align-items: end;
-}
-.field { display: grid; gap: 4px; }
-.field > span:first-child { color: var(--text-muted); font-size: 12px; font-weight: 600; }
-.field select,
-.field input {
-  border: 1px solid var(--field-edge, var(--border));
-  border-radius: var(--radius-sm, 4px);
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-  padding: 5px 8px;
-  min-width: 0;
-}
-.field select:disabled { opacity: 0.6; }
-.hint { color: var(--text-muted); font-size: 11px; }
-
-.stats {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 8px);
-  background: var(--bg-surface);
-  padding: 10px 12px;
-}
-.statHead { margin: 0 0 6px; }
-.band { color: var(--warn); font-weight: 600; }
-.statNumbers { display: flex; flex-wrap: wrap; gap: 16px; margin: 6px 0 0; font-variant-numeric: tabular-nums; }
-.statNumbers div { display: grid; gap: 2px; }
-.statNumbers dt { color: var(--text-muted); font-size: 11px; }
-.statNumbers dd { margin: 0; }
-
-.grid {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 12px;
-}
-.card {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 8px);
-  background: var(--bg-surface);
-  overflow: hidden;
   display: flex;
   flex-direction: column;
+  gap: var(--space-md);
 }
-.cardImg { display: block; width: 100%; height: auto; aspect-ratio: 2 / 1; object-fit: cover; background: var(--bg); }
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 0 var(--space-xl);
+  margin-top: var(--space-sm);
+  border-top: 1px solid var(--set-line);
+}
+.filters[hidden] {
+  display: none;
+}
+.filters > * {
+  border-top: 0;
+}
+.number {
+  width: 72px;
+  text-align: right;
+}
+
+.statHead {
+  margin: 0;
+  line-height: 1.5;
+  color: var(--set-dim);
+}
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-2xl);
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.figures dt {
+  font-size: var(--text-sm);
+  color: var(--set-faint);
+}
+.figures dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--set-bright);
+}
+.figures .range {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--set-faint);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: var(--space-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--set-edge);
+  border-radius: var(--radius-lg);
+  background: var(--set-card);
+}
+.cardImg,
 .cardImgEmpty {
+  display: block;
+  width: 100%;
+  height: auto;
   aspect-ratio: 2 / 1;
+  background: var(--set-soft);
+}
+.cardImg {
+  object-fit: cover;
+}
+.cardImgEmpty {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-muted);
-  background: var(--bg);
-  font-size: 12px;
+  font-size: var(--text-base);
+  color: var(--set-faint);
 }
-.cardBody { padding: 8px 10px 10px; display: grid; gap: 4px; }
-.cardTitle { margin: 0; }
-.sym { font-weight: 700; color: var(--text); }
-.tag { color: var(--text-bright); }
-.cardMeta { margin: 0; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.cardFields { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--text-muted); }
-.outcome { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-muted); }
-.o_win { color: var(--gain); }
-.o_loss { color: var(--danger-ink); }
-.o_breakeven { color: var(--text); }
-
-.muted { margin: 0; color: var(--text-muted); }
-.error { margin: 0; color: var(--error-ink); }
-.linkBtn {
-  background: none;
-  border: 0;
+.cardBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  padding: var(--space-md);
+}
+.cardTitle {
+  display: flex;
+  align-items: baseline;
+  align-self: stretch;
+  gap: var(--space-sm);
+  margin: 0;
+}
+.sym {
+  font-weight: 600;
+  color: var(--set-bright);
+}
+.tag {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--set-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.when {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--text-base);
+  color: var(--set-faint);
+}
+.outcome {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--set-dim);
+}
+.o_win {
+  color: var(--set-up);
+}
+.o_loss {
+  color: var(--set-down);
+}
+.o_none {
+  font-weight: 400;
+}
+.cardFields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-md);
+  margin: 0;
   padding: 0;
-  font: inherit;
-  color: var(--ut-gold);
+  font-size: var(--text-base);
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  color: var(--set-faint);
+  list-style: none;
+}
+.cardFields b {
+  font-weight: 500;
+  color: var(--set-text);
+}
+/* Underlined in its own colour, like the setups board's. It stands at the foot of every card. */
+.noteLink {
+  max-width: 100%;
+  margin-top: auto;
+  overflow: hidden;
+  font-size: var(--text-base);
+  color: var(--set-dim);
   text-decoration: underline;
-  cursor: pointer;
-  justify-self: start;
+  text-decoration-color: var(--set-faint);
+  text-overflow: ellipsis;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.noteLink:hover {
+  color: var(--set-bright);
+  text-decoration-color: currentColor;
+}
+.noteLink:focus-visible {
+  outline: 2px solid var(--set-ring);
+  outline-offset: 1px;
+  border-radius: var(--radius-sm);
 }
 
 /* Touch tier (phone AND tablet): every control a finger can hit is at least --tap-min. */
 @media (max-width: 1024px) {
-  .field select,
-  .field input,
-  .linkBtn {
-    min-height: var(--tap-min, 44px);
+  .noteLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-min);
   }
-  .linkBtn { display: inline-flex; align-items: center; }
-}
-@media (max-width: 640px) {
-  .filters { grid-template-columns: 1fr 1fr; }
-  .grid { grid-template-columns: 1fr; }
 }

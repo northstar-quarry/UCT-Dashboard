@@ -7,8 +7,7 @@
 // positioning + open/close, so this stays a plain, testable component.
 //
 // Styled to MATCH the toolbar's "customize drawing tools" menu (FavoriteDrawingsMenu):
-// same --menu-* chrome, 7/8px rows, a gold checkmark on the active row, gold-tint
-// hover. Boards have NO color and NO default name; tracingLabel() supplies the
+// the same panel, rows and gold ✓ on the active row. Boards have NO color and NO default name; tracingLabel() supplies the
 // "Board N" fallback. (Board colors were removed per owner decision 2026-08-28.)
 import { useState, useCallback } from 'react'
 import useTracings from './useTracings'
@@ -161,7 +160,7 @@ export default function TracingsPanel({ currentSym = null, onClose = null }) {
   return (
     <div className={styles.panel} role="dialog" aria-label="Drawing Boards">
       <div className={styles.header}>
-        <span className={styles.title}>Drawing Boards</span>
+        <span className={styles.title}>Drawing boards</span>
         {onClose ? (
           <button type="button" className={styles.close} onClick={onClose} aria-label="Close">✕</button>
         ) : null}

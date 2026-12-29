@@ -22,7 +22,7 @@ function List({ list, chosen, onToggle }) {
       <p className={s.group}>{list.label}</p>
       {isLoading && <p className={s.wNote} role="status">Loading</p>}
       {!isLoading && !values.length && <p className={s.wNote}>{`You have not used a ${list.label.toLowerCase()} on a trade yet.`}</p>}
-      {values.length > 0 && <div className={s.card} role="group" aria-label={list.label}>{values.map(v => <Tick key={v} name={v} checked={chosen.includes(v)} onChange={() => onToggle(v)} />)}</div>}
+      {values.length > 0 && <div className={s.card} role="group" aria-label={list.label}>{values.map(v => <Tick key={v} name={list.words(v)} checked={chosen.includes(v)} onChange={() => onToggle(v)} />)}</div>}
     </>
   )
 }

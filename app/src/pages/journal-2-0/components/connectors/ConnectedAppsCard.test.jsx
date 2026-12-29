@@ -122,43 +122,72 @@ describe('ConnectedAppsCard — provider matrix', () => {
   })
 
   // QA pass 1 (2026-12-20): in the phone apps a provider that cannot connect yet has no tile (App Store 2.1).
-  it('inside the phone app an unconfigured provider has no "Coming soon" tile; the live ones stay', async () => {
+  it('inside the phone app an unconfigured provider has no tile; the live ones stay', async () => {
     window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [], billingMode: 'none' }
     try {
       mockFetch([['/api/j2/notes/connectors/status', { body: STATUS_MIXED }]])
       render(<ConnectedAppsCard />)
-      expect(await screen.findByText(/Connected · 1 source/)).toBeInTheDocument()
-      expect(screen.getByTestId('connector-tile-craft')).toHaveTextContent('Connect')
+      expect(await screen.findByText('My Trading Graph')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Connect Craft' })).toBeInTheDocument()
       expect(screen.queryByTestId('connector-tile-notion')).toBeNull()
-      expect(screen.queryByText('Coming soon')).toBeNull()
+      expect(screen.queryByText(/soon/i)).toBeNull()
     } finally { delete window.uctNative }
   })
 
-  it('renders the provider matrix from mocked status: connected / connect / coming soon', async () => {
+  it('renders the provider matrix from mocked status: connected / connect / not there', async () => {
     mockFetch([['/api/j2/notes/connectors/status', { body: STATUS_MIXED }]])
     render(<ConnectedAppsCard />)
 
     // roam: configured + 1 connected source
-    expect(await screen.findByText(/Connected · 1 source/)).toBeInTheDocument()
-    expect(screen.getByText('My Trading Graph')).toBeInTheDocument()
+    const roamTile = await screen.findByTestId('connector-tile-roam')
+    expect(within(roamTile).getByText('My Trading Graph')).toBeInTheDocument()
+    expect(within(roamTile).getByText('Synced 5 minutes ago')).toBeInTheDocument()
+    expect(within(roamTile).getByText('12 new, 3 updated')).toBeInTheDocument()
+    expect(within(roamTile).getByRole('button', { name: 'Disconnect Roam Research' })).toBeInTheDocument()
+    expect(within(roamTile).queryByRole('button', { name: /^connect/i })).toBeNull()
 
-    // craft: configured, no sources -> Connect button
+    // craft: configured, no sources -> Connect button, and nothing to disconnect
     const craftTile = screen.getByTestId('connector-tile-craft')
-    expect(craftTile).toHaveTextContent('Connect')
+    expect(within(craftTile).getByRole('button', { name: 'Connect Craft' })).toBeInTheDocument()
+    expect(within(craftTile).queryByRole('button', { name: /disconnect/i })).toBeNull()
 
-    // notion: not configured -> Coming soon
-    expect(screen.getByTestId('connector-tile-notion')).toHaveTextContent('Coming soon')
+    // notion: not configured -> no row, and no promise of one
+    expect(screen.queryByTestId('connector-tile-notion')).toBeNull()
+    expect(screen.queryByText(/soon/i)).toBeNull()
+    expect(screen.getAllByTestId(/^connector-tile-/)).toHaveLength(2)
     // Dropbox, OneNote and OneDrive were archived on 2026-11-04: no tile at all
     for (const gone of ['dropbox', 'onenote', 'onedrive']) {
       expect(screen.queryByTestId(`connector-tile-${gone}`)).toBeNull()
     }
   })
 
-  it('renders the conflict count on a source with conflicts', async () => {
+  it('with no app set up at all it says so, and offers nothing to press', async () => {
+    const none = { configured: false, connected: false, sources: [] }
+    mockFetch([['/api/j2/notes/connectors/status', { body: { providers: { roam: none, craft: none, notion: none, obsidian: none, evernote: none } } }]])
+    render(<ConnectedAppsCard />)
+    expect(await screen.findByText(/No note app can be connected right now/)).toBeInTheDocument()
+    expect(screen.queryAllByTestId(/^connector-tile-/)).toEqual([])
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  // A failed read knows of no app: it must never pass for "none can be connected", also for a member whose app was connected.
+  it('a state that did not load says so, never that there is no app', async () => {
+    mockFetch([['/api/j2/notes/connectors/status', { ok: false, status: 500 }]])
+    render(<ConnectedAppsCard />)
+    expect(await screen.findByText("Couldn't load the state of your connected apps.")).toBeInTheDocument()
+    expect(screen.queryByText(/can be connected right now/)).toBeNull()
+    expect(screen.queryByTestId('connector-tile-roam')).toBeNull()
+    mockFetch([['/api/j2/notes/connectors/status', { body: STATUS_MIXED }]])
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByTestId('connector-tile-roam')).toBeInTheDocument()
+  })
+
+  it('says how many notes have two versions, and where to find them', async () => {
     mockFetch([['/api/j2/notes/connectors/status', { body: STATUS_MIXED }]])
     render(<ConnectedAppsCard />)
-    expect(await screen.findByText('2')).toBeInTheDocument()
-    expect(screen.getByText('Conflicts')).toBeInTheDocument()
+    const line = await screen.findByText(/^2 notes have two versions, both tagged/)
+    expect(line).toHaveTextContent('sync-conflict')
+    expect(line).toHaveTextContent('Open the Tags panel in your Notebook')
   })
 
   it('names the source-deleted tag when a sync severed notes', async () => {
@@ -172,10 +201,9 @@ describe('ConnectedAppsCard — provider matrix', () => {
     }
     mockFetch([['/api/j2/notes/connectors/status', { body: withRemoved }]])
     render(<ConnectedAppsCard />)
-    expect(await screen.findByText('Removed')).toBeInTheDocument()
-    expect(screen.getByText('3')).toBeInTheDocument()
-    expect(screen.getByText(/source-deleted/)).toBeInTheDocument()
-    expect(screen.getByText(/Nothing was erased/i)).toBeInTheDocument()
+    const line = await screen.findByText(/^3 notes were removed in Roam Research and are still here, tagged/)
+    expect(line).toHaveTextContent('source-deleted')
+    expect(line).toHaveTextContent('Open the Tags panel in your Notebook to keep or delete them.')
   })
 
   it('shows no removal count or hint when nothing was severed', async () => {
@@ -183,8 +211,8 @@ describe('ConnectedAppsCard — provider matrix', () => {
     // hint unconditionally would still pass the test above.
     mockFetch([['/api/j2/notes/connectors/status', { body: STATUS_MIXED }]])
     render(<ConnectedAppsCard />)
-    await screen.findByText('Conflicts')
-    expect(screen.queryByText('Removed')).not.toBeInTheDocument()
+    await screen.findByText(/sync-conflict/)
+    expect(screen.queryByText(/removed in/)).not.toBeInTheDocument()
     expect(screen.queryByText(/source-deleted/)).not.toBeInTheDocument()
   })
 
@@ -193,7 +221,7 @@ describe('ConnectedAppsCard — provider matrix', () => {
     pending.providers.roam.sources[0].pendingRemoval = 2
     mockFetch([['/api/j2/notes/connectors/status', { body: pending }]])
     render(<ConnectedAppsCard />)
-    expect(await screen.findByText('2 notes look removed in Roam Research; confirming on the next check.')).toBeInTheDocument()
+    expect(await screen.findByText('2 notes look removed in Roam Research. The next check makes sure.')).toBeInTheDocument()
   })
 
   it('Sync now fires POST /sources/{id}/sync', async () => {
@@ -211,24 +239,43 @@ describe('ConnectedAppsCard — provider matrix', () => {
     })
   })
 
-  it('disconnect requires a second click (2-step confirm) before DELETE fires', async () => {
+  it('Disconnect asks before DELETE fires; Cancel sends nothing', async () => {
     mockFetch([
       ['/api/j2/notes/connectors/status', { body: STATUS_MIXED }],
       ['/api/j2/notes/connectors/roam', { body: {} }],
     ])
     render(<ConnectedAppsCard />)
-    const btn = await screen.findByRole('button', { name: /^disconnect$/i })
-    fireEvent.click(btn)
-    expect(await screen.findByRole('button', { name: /click again to disconnect/i })).toBeInTheDocument()
-    // no DELETE yet on the first click
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect Roam Research' }))
+    let dialog = await screen.findByRole('dialog', { name: 'Disconnect Roam Research?' })
+    expect(within(dialog).getByText('New notes stop coming in. The notes that came in stay in your Notebook.')).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(global.fetch.mock.calls.some((c) => c[1]?.method === 'DELETE')).toBe(false)
 
-    fireEvent.click(screen.getByRole('button', { name: /click again to disconnect/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect Roam Research' }))
+    dialog = await screen.findByRole('dialog', { name: 'Disconnect Roam Research?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }))
     await waitFor(() => {
       const call = global.fetch.mock.calls.find((c) => c[1]?.method === 'DELETE')
       expect(call).toBeTruthy()
       expect(String(call[0])).toContain('/api/j2/notes/connectors/roam')
     })
+  })
+
+  it('one Disconnect takes every source of the app with it, and says so; one that fails is said', async () => {
+    const two = JSON.parse(JSON.stringify(STATUS_MIXED))
+    two.providers.roam.sources.push({ ...two.providers.roam.sources[0], id: 'src-roam-2', displayName: 'Private', counts: {} })
+    mockFetch([
+      ['/api/j2/notes/connectors/status', { body: two }],
+      ['/api/j2/notes/connectors/roam', { ok: false, status: 500, body: { detail: 'sqlite3.OperationalError' } }],
+    ])
+    render(<ConnectedAppsCard />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect Roam Research' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Disconnect Roam Research?' })
+    expect(within(dialog).getByText(/^New notes stop coming in from all 2 sources\./)).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn’t disconnect Roam Research. It is still connected. Try again.")
+    expect(screen.queryByText(/sqlite3/)).toBeNull()
   })
 
   it('pause toggle fires PUT /sources/{id} with syncEnabled flipped', async () => {
@@ -308,18 +355,18 @@ describe('ConnectedAppsCard — token modal (roam)', () => {
     expect(global.fetch.mock.calls.some((c) => String(c[0]).includes('/roam/connect'))).toBe(false)
   })
 
-  it('shows the exact Roam helper text pointing at Settings → Graph → API tokens', async () => {
+  it('says where Roam keeps its token: Settings, Graph, API tokens', async () => {
     mockFetch([['/api/j2/notes/connectors/status', { body: EMPTY_STATUS }]])
     render(<ConnectedAppsCard />)
     const roamTile = await screen.findByTestId('connector-tile-roam')
     fireEvent.click(within(roamTile).getByRole('button', { name: /connect/i }))
-    expect(await screen.findByText(/Settings → Graph → API tokens/)).toBeInTheDocument()
+    expect(await screen.findByText(/In Roam under Settings, Graph, API tokens\./)).toBeInTheDocument()
   })
 
-  it('renders a 400 detail inline instead of failing silently', async () => {
+  it('a refused token is said in the window, in words, and the window stays', async () => {
     mockFetch([
       ['/api/j2/notes/connectors/status', { body: EMPTY_STATUS }],
-      ['/api/j2/notes/connectors/roam/connect', { ok: false, status: 400, body: { detail: 'That graph token looks invalid.' } }],
+      ['/api/j2/notes/connectors/roam/connect', { ok: false, status: 400, body: { detail: 'Roam rejected the graph token (401)' } }],
     ])
     render(<ConnectedAppsCard />)
     const roamTile = await screen.findByTestId('connector-tile-roam')
@@ -329,7 +376,24 @@ describe('ConnectedAppsCard — token modal (roam)', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox'))
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^connect$/i }))
 
-    expect(await screen.findByText('That graph token looks invalid.')).toBeInTheDocument()
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('Roam Research did not accept these. Check both and try again.')
+    expect(screen.queryByText(/\(401\)/)).toBeNull()
+    expect(screen.getByLabelText(/graph name/i)).toHaveValue('my-graph')
+  })
+
+  it('a graph that cannot be read at all says why, in the server\'s own sentence (422)', async () => {
+    const why = 'This Roam graph is encrypted and cannot be read with a graph token.'
+    mockFetch([
+      ['/api/j2/notes/connectors/status', { body: EMPTY_STATUS }],
+      ['/api/j2/notes/connectors/roam/connect', { ok: false, status: 422, body: { detail: why } }],
+    ])
+    render(<ConnectedAppsCard />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect Roam Research' }))
+    fireEvent.change(await screen.findByLabelText(/graph name/i), { target: { value: 'my-graph' } })
+    fireEvent.change(screen.getByLabelText(/api token/i), { target: { value: 'token' } })
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox'))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^connect$/i }))
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent(why)
   })
 })
 
@@ -398,7 +462,7 @@ describe('ConnectedAppsCard — OAuth (notion) consent gate', () => {
     },
   }
 
-  it('first Connect click reveals a consent panel — no connect POST fires yet', async () => {
+  it('first Connect click asks for consent — no connect POST fires yet', async () => {
     mockFetch([['/api/j2/notes/connectors/status', { body: OAUTH_STATUS }]])
     render(<ConnectedAppsCard />)
     const notionTile = await screen.findByTestId('connector-tile-notion')
@@ -429,7 +493,7 @@ describe('ConnectedAppsCard — OAuth (notion) consent gate', () => {
     })
   })
 
-  it('Cancel on the consent panel drops back to the Connect button with no POST', async () => {
+  it('Cancel on the consent window drops back to the Connect button with no POST', async () => {
     mockFetch([['/api/j2/notes/connectors/status', { body: OAUTH_STATUS }]])
     render(<ConnectedAppsCard />)
     const notionTile = await screen.findByTestId('connector-tile-notion')
@@ -437,9 +501,24 @@ describe('ConnectedAppsCard — OAuth (notion) consent gate', () => {
     fireEvent.click(await screen.findByRole('checkbox'))
     fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }))
 
-    expect(screen.queryByRole('button', { name: /^continue$/i })).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^continue$/i })).not.toBeInTheDocument())
     expect(within(notionTile).getByRole('button', { name: /connect/i })).toBeInTheDocument()
     expect(global.fetch.mock.calls.some((c) => String(c[0]).includes('/notion/connect'))).toBe(false)
+  })
+
+  it('a sign-in that could not be opened is said in the window, never as the server put it', async () => {
+    mockFetch([
+      ['/api/j2/notes/connectors/status', { body: OAUTH_STATUS }],
+      ['/api/j2/notes/connectors/notion/connect', { ok: false, status: 503, body: { detail: 'NOTION_CLIENT_ID is not set' } }],
+    ])
+    render(<ConnectedAppsCard />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect Notion' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Connect Notion' })
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'I authorize UCT Intelligence to access my Notion account to import my notes.' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Notion cannot be reached right now. Try again in a few minutes.')
+    expect(screen.queryByText(/NOTION_CLIENT_ID/)).toBeNull()
+    expect(within(dialog).getByRole('button', { name: 'Continue' })).toBeEnabled()
   })
 })
 
@@ -469,7 +548,7 @@ describe('ConnectedAppsCard — OAuth return self-heal', () => {
   const failedReturn = async (query) => {
     window.history.replaceState({}, '', `/settings?section=connections&${query}`)
     mockFetch([['/api/j2/notes/connectors/status', { body: { providers: {} } }]])
-    render(<ConnectedAppsCard />)
+    return render(<ConnectedAppsCard />)
   }
 
   it('an OAuth return that failed in this browser says how to finish, then strips the params', async () => {
@@ -479,15 +558,20 @@ describe('ConnectedAppsCard — OAuth return self-heal', () => {
     expect(window.location.search).toBe('?section=connections')
   })
 
-  it('names any other reason the provider gave', async () => {
+  it('says that access was not allowed there, and never the reason as it was sent', async () => {
     await failedReturn('connector=craft&connected=0&reason=access_denied')
-    expect(await screen.findByText("Couldn't connect Craft: access_denied")).toBeTruthy()
+    expect(await screen.findByText('Craft is not connected, because access was not allowed there. Press Connect to try again.')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('access_denied')
     expect(window.location.search).toBe('?section=connections')
   })
 
-  it('says to try again when there is no reason', async () => {
-    await failedReturn('connector=notion&connected=0')
-    expect(await screen.findByText("Couldn't connect Notion. Try again.")).toBeTruthy()
+  it('says to try again when there is no reason, or one that only a developer reads', async () => {
+    for (const query of ['connector=notion&connected=0', 'connector=notion&connected=0&reason=notion%20token%20request%20failed%3A%20500']) {
+      const { unmount } = await failedReturn(query)
+      expect(await screen.findByText('Notion could not be connected. Try again in a few minutes.')).toBeTruthy()
+      expect(document.body.textContent).not.toContain('token request')
+      unmount()
+    }
   })
 })
 
@@ -497,11 +581,10 @@ describe('ConnectedAppsCard — background sync paused notice (final-review Item
     vi.restoreAllMocks()
   })
 
-  it('renders a dim, honest notice above the tiles when the server reports enabled:false', async () => {
+  it('renders a quiet, honest line above the apps when the server reports enabled:false', async () => {
     mockFetch([['/api/j2/notes/connectors/status', { body: { enabled: false, ...EMPTY_STATUS } }]])
     render(<ConnectedAppsCard />)
-    expect(await screen.findByTestId('sync-paused-notice')).toBeInTheDocument()
-    expect(screen.getByText(/background sync is paused on this server/i)).toBeInTheDocument()
+    expect(await screen.findByTestId('sync-paused-notice')).toHaveTextContent('Syncing in the background is paused right now: new notes come in when you press Sync now.')
   })
 
   it('does not render the notice when the server sends enabled:true', async () => {
@@ -549,8 +632,8 @@ describe('ConnectedAppsCard — normalization contract (fix-round 1, finding #2)
         ],
       },
       craft: { is_configured: false, connected: false, sources: [] },
-      // notion intentionally OMITTED — normalizeStatus must still
-      // produce a "not configured" tile for it rather than crashing.
+      // notion intentionally OMITTED — normalizeStatus must take it
+      // for "not configured" rather than crashing.
     },
   }
 
@@ -558,16 +641,14 @@ describe('ConnectedAppsCard — normalization contract (fix-round 1, finding #2)
     mockFetch([['/api/j2/notes/connectors/status', { body: SNAKE_CASE_STATUS }]])
     render(<ConnectedAppsCard />)
 
-    expect(await screen.findByText(/Connected · 1 source/)).toBeInTheDocument()
-    expect(screen.getByText('Snake Case Graph')).toBeInTheDocument()
-    expect(screen.getByText(/synced 10m ago/)).toBeInTheDocument()
+    expect(await screen.findByText('Snake Case Graph')).toBeInTheDocument()
+    expect(screen.getByText('Synced 10 minutes ago')).toBeInTheDocument()
+    expect(screen.getByText('7 new, 1 updated')).toBeInTheDocument()
     // counts.conflicts normalized from snake_case
-    expect(screen.getByText('3')).toBeInTheDocument()
-    expect(screen.getByText('Conflicts')).toBeInTheDocument()
-    // craft: is_configured:false -> Coming soon
-    expect(screen.getByTestId('connector-tile-craft')).toHaveTextContent('Coming soon')
-    // notion missing from the raw payload entirely -> still renders as not-configured
-    expect(screen.getByTestId('connector-tile-notion')).toHaveTextContent('Coming soon')
+    expect(screen.getByText(/^3 notes have two versions/)).toBeInTheDocument()
+    // craft: is_configured:false, and notion missing from the raw payload entirely -> neither has a row
+    expect(screen.queryByTestId('connector-tile-craft')).toBeNull()
+    expect(screen.queryByTestId('connector-tile-notion')).toBeNull()
   })
 })
 
@@ -636,7 +717,7 @@ describe('ConnectedAppsCard — device modal (obsidian, Task 5)', () => {
 
     // Phase 2: the code is shown, once, with a copy control.
     expect(await screen.findByTestId('obsidian-connect-code')).toHaveTextContent('OBS-CODE-123')
-    expect(within(dialog).getByRole('button', { name: /copy/i })).toBeInTheDocument()
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: /copy/i })).toBeInTheDocument()
   })
 
   it('the minted code is not re-fetched on a re-render', async () => {
@@ -668,10 +749,12 @@ describe('ConnectedAppsCard — device modal (obsidian, Task 5)', () => {
     expect(mintCallsAfterRerender).toBe(1)
   })
 
-  it('a dark (unconfigured) Obsidian tile shows Coming soon, never a Connect button', async () => {
+  it('a dark (unconfigured) Obsidian has no row, so never a Connect button', async () => {
     mockFetch([['/api/j2/notes/connectors/status', { body: EMPTY_STATUS }]])
     render(<ConnectedAppsCard />)
-    expect(await screen.findByTestId('connector-tile-obsidian')).toHaveTextContent('Coming soon')
+    expect(await screen.findByRole('button', { name: 'Connect Craft' })).toBeInTheDocument()   // control: the rows are there
+    expect(screen.queryByTestId('connector-tile-obsidian')).toBeNull()
+    expect(screen.queryByText(/Obsidian/)).toBeNull()
   })
 })
 
@@ -706,25 +789,23 @@ describe('ConnectedAppsCard — reconnecting a broken source (member-reachabilit
     },
   }
 
-  // ⛔ Before this fix, `freshnessLabel` promised "reconnect needed" with no
-  // button anywhere in the tile that could act on it — Sync now just
-  // re-submits the same broken credentials, and the top-level CTA stays the
-  // green "Connected" badge forever once `connected: true`. This test would
-  // fail on the pre-fix component (no "Reconnect" role in the DOM at all).
-  it('a broken source shows a Reconnect control, not just an inert red dot', async () => {
+  // ⛔ The words must come with the button that acts on them: Sync now only re-submits the same broken credentials.
+  it('a broken source says to connect it again and has the button that does, in place of Sync now', async () => {
     mockFetch([['/api/j2/notes/connectors/status', { body: STATUS_BROKEN_ROAM }]])
     render(<ConnectedAppsCard />)
 
     const roamTile = await screen.findByTestId('connector-tile-roam')
-    expect(within(roamTile).getByText(/reconnect needed/i)).toBeInTheDocument()
-    expect(within(roamTile).getByRole('button', { name: /^reconnect$/i })).toBeInTheDocument()
+    expect(within(roamTile).getByText('Connect it again: new notes are not coming in')).toHaveAttribute('data-level', '3')
+    expect(within(roamTile).getByRole('button', { name: 'Connect again' })).toBeInTheDocument()
+    expect(within(roamTile).queryByRole('button', { name: /sync now/i })).toBeNull()
+    expect(within(roamTile).queryByText('token expired')).toBeNull()
   })
 
   // The button must actually reach the real recovery path: the SAME
   // token-modal + `/roam/connect` POST the initial "Connect" button uses,
   // which the backend upserts over the broken credentials (no Disconnect
   // required first) — see connections.py's own 'broken' -> 'active' note.
-  it('clicking Reconnect opens the real connect flow and can heal the connector', async () => {
+  it('Connect again opens the real connect flow and can heal the connector', async () => {
     mockFetch([
       ['/api/j2/notes/connectors/status', { body: STATUS_BROKEN_ROAM }],
       ['/api/j2/notes/connectors/roam/connect', { body: {} }],
@@ -732,7 +813,7 @@ describe('ConnectedAppsCard — reconnecting a broken source (member-reachabilit
     render(<ConnectedAppsCard />)
 
     const roamTile = await screen.findByTestId('connector-tile-roam')
-    fireEvent.click(within(roamTile).getByRole('button', { name: /^reconnect$/i }))
+    fireEvent.click(within(roamTile).getByRole('button', { name: 'Connect again' }))
 
     fireEvent.change(await screen.findByLabelText(/graph name/i), { target: { value: 'my-trading-graph' } })
     fireEvent.change(screen.getByLabelText(/api token/i), { target: { value: 'fresh-token' } })
@@ -746,12 +827,12 @@ describe('ConnectedAppsCard — reconnecting a broken source (member-reachabilit
     })
   })
 
-  it('a healthy source never shows a Reconnect control', async () => {
+  it('a healthy source never offers to connect it again', async () => {
     mockFetch([['/api/j2/notes/connectors/status', { body: STATUS_MIXED }]])
     render(<ConnectedAppsCard />)
     const roamTile = await screen.findByTestId('connector-tile-roam')
-    await screen.findByText(/Connected · 1 source/)
-    expect(within(roamTile).queryByRole('button', { name: /^reconnect$/i })).not.toBeInTheDocument()
+    await screen.findByText('My Trading Graph')
+    expect(within(roamTile).queryByRole('button', { name: 'Connect again' })).not.toBeInTheDocument()
   })
 })
 
@@ -805,34 +886,33 @@ describe('ConnectedAppsCard — Evernote (Plan E Task 10)', () => {
     expect(screen.queryByTestId('connector-tile-evernote')).toBeNull()
   })
 
-  it('evernote consent panel lists the paid-plan, beta and adoption notes', async () => {
+  it('evernote consent window lists the paid-plan, beta and adoption notes', async () => {
     mockFetch([['/api/j2/notes/connectors/status', { body: statusWith({ configured: true, connected: false, sources: [] }) }]])
     renderCard()
     const tile = await screen.findByTestId('connector-tile-evernote')
     expect(within(tile).queryByText(EVERNOTE_ENEX_OFFER)).toBeNull()   // not before Connect
     fireEvent.click(within(tile).getByRole('button', { name: /connect/i }))
 
-    const panel = await within(tile).findByRole('group', { name: 'Consent to connect Evernote' })
+    const panel = await screen.findByRole('dialog', { name: 'Connect Evernote' })
     const items = within(within(panel).getByRole('list')).getAllByRole('listitem').map((li) => li.textContent)
     expect(items).toEqual(EVERNOTE_CONNECT_NOTES)
-    // The list sits above the checkbox.
+    // The list, and the `.enex` offer under it that links to the import, are read before the checkbox.
     const list = within(panel).getByRole('list')
+    const offer = within(panel).getByRole('link', { name: EVERNOTE_ENEX_OFFER })
     const box = within(panel).getByRole('checkbox')
-    expect(list.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // The `.enex` offer sits under the panel, and links to the import.
-    const offer = within(tile).getByRole('link', { name: EVERNOTE_ENEX_OFFER })
     expect(offer.getAttribute('href')).toBe(ENEX_IMPORT_HREF)
-    expect(panel.compareDocumentPosition(offer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(list.compareDocumentPosition(offer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(offer.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('another provider\'s consent panel carries no notes list', async () => {
+  it('another provider\'s consent window carries no notes list', async () => {
     mockFetch([['/api/j2/notes/connectors/status', { body: statusWith({ configured: true, connected: false, sources: [] }) }]])
     renderCard()
     const tile = await screen.findByTestId('connector-tile-notion')
     fireEvent.click(within(tile).getByRole('button', { name: /connect/i }))
-    const panel = await within(tile).findByRole('group', { name: 'Consent to connect Notion' })
+    const panel = await screen.findByRole('dialog', { name: 'Connect Notion' })
     expect(within(panel).queryByRole('list')).toBeNull()
-    expect(within(tile).queryByText(EVERNOTE_ENEX_OFFER)).toBeNull()
+    expect(within(panel).queryByText(EVERNOTE_ENEX_OFFER)).toBeNull()
   })
 
   it('evernote_plan return reason shows the plan sentence and the .enex link', async () => {
@@ -854,7 +934,7 @@ describe('ConnectedAppsCard — Evernote (Plan E Task 10)', () => {
     mockFetch([['/api/j2/notes/connectors/status', { body: statusWith({ configured: true, connected: false, sources: [] }) }]])
     renderCard()
     const note = await screen.findByTestId('oauth-return-notice')
-    expect(note.textContent).toBe("Couldn't connect Notion: evernote_plan")   // the generic line, as any other reason
+    expect(note.textContent).toBe('Notion could not be connected. Try again in a few minutes.')   // the generic line, as any other reason
     expect(screen.queryByText(EVERNOTE_PLAN_RETURN, { exact: false })).toBeNull()
     expect(within(note).queryByRole('link')).toBeNull()
   })
@@ -889,14 +969,15 @@ describe('ConnectedAppsCard — Evernote (Plan E Task 10)', () => {
     ])
     renderCard()
     const tile = await screen.findByTestId('connector-tile-evernote')
-    expect(within(tile).getByText('Evernote sync is off for this account. Your imported notes stay here, and you can disconnect.')).toBeInTheDocument()
+    expect(within(tile).getByTestId('sync-off-evernote')).toHaveTextContent('Sync off')
+    expect(within(tile).getByTestId('sync-off-evernote')).toHaveTextContent('Your imported notes stay here, and you can disconnect.')
     expect(within(tile).queryByText('Coming soon')).toBeNull()
     expect(within(tile).queryByRole('button', { name: /^connect$/i })).toBeNull()
     expect(within(tile).queryByRole('button', { name: /sync now/i })).toBeNull()
-    expect(within(tile).queryByRole('button', { name: /reconnect/i })).toBeNull()
+    expect(within(tile).queryByRole('button', { name: /connect again/i })).toBeNull()
     expect(within(tile).queryByRole('checkbox')).toBeNull()
-    fireEvent.click(within(tile).getByRole('button', { name: /disconnect/i }))
-    fireEvent.click(within(tile).getByRole('button', { name: /click again to disconnect/i }))
+    fireEvent.click(within(tile).getByRole('button', { name: 'Disconnect Evernote' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Disconnect Evernote?' })).getByRole('button', { name: 'Disconnect' }))
     await waitFor(() => {
       const call = global.fetch.mock.calls.find((c) => String(c[0]).endsWith('/connectors/evernote') && c[1]?.method === 'DELETE')
       expect(call).toBeTruthy()
@@ -910,15 +991,15 @@ describe('ConnectConsentPanel — notes', () => {
 
   it('renders a repeated note twice, with no duplicate-key warning', () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
-    render(<ConnectConsentPanel providerLabel="X" checked={false} onCheck={() => {}} onConfirm={() => {}} onCancel={() => {}} notes={['Same.', 'Same.']} />)
+    render(<ConnectConsentPanel providerLabel="X" onConfirm={() => {}} onClose={() => {}} notes={['Same.', 'Same.']} />)
     expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Same.', 'Same.'])
     expect(err.mock.calls.some((c) => /same key/i.test(String(c[0])) || c.some((a) => /same key/i.test(String(a))))).toBe(false)
   })
 
   it('renders no list when notes is empty or absent', () => {
-    const { rerender } = render(<ConnectConsentPanel providerLabel="X" checked={false} onCheck={() => {}} onConfirm={() => {}} onCancel={() => {}} notes={[]} />)
+    const { rerender } = render(<ConnectConsentPanel providerLabel="X" onConfirm={() => {}} onClose={() => {}} notes={[]} />)
     expect(screen.queryByRole('list')).toBeNull()
-    rerender(<ConnectConsentPanel providerLabel="X" checked={false} onCheck={() => {}} onConfirm={() => {}} onCancel={() => {}} />)
+    rerender(<ConnectConsentPanel providerLabel="X" onConfirm={() => {}} onClose={() => {}} />)
     expect(screen.queryByRole('list')).toBeNull()
   })
 })

@@ -26,6 +26,8 @@ import styles from './ColorPicker.module.css'
 import { safeCssColour } from './engine/objectColour'
 import { withAlphaByte, opaqueOf } from './designTokens'
 import { CHART_SWATCHES } from './chartSwatches'
+import { menusOf } from './menusOf'
+import useFollowButton from '../../hooks/useFollowButton'
 
 /** ⭐⭐ The OPACITY (0-1) a colour carries — `#RRGGBBAA`'s last byte, `rgba()`'s
  *  fourth number — or 1 when it carries none. */
@@ -84,22 +86,18 @@ export default function ColorPicker({ value, onChange, label, disabled = false, 
   useEffect(() => { setHex(value || '#c9a84c') }, [value])
 
   // Position the portaled popup from the swatch, flipping to stay on-screen.
-  useLayoutEffect(() => {
-    if (!open || !swatchRef.current) return
-    const place = () => {
-      const r = swatchRef.current.getBoundingClientRect()
-      let left = r.left
-      if (left + POPUP_W > window.innerWidth - 8) left = r.right - POPUP_W  // right-align near right edge
-      left = Math.max(8, left)
-      let top = r.bottom + 6
-      if (top + POPUP_H > window.innerHeight - 8) top = r.top - POPUP_H - 6   // flip up near bottom
-      top = Math.max(8, top)
-      setPos({ left: Math.round(left), top: Math.round(top) })
-    }
-    place()
-    window.addEventListener('resize', place)
-    return () => window.removeEventListener('resize', place)
-  }, [open])
+  const place = () => {
+    const r = swatchRef.current.getBoundingClientRect()
+    let left = r.left
+    if (left + POPUP_W > window.innerWidth - 8) left = r.right - POPUP_W  // right-align near right edge
+    left = Math.max(8, left)
+    let top = r.bottom + 6
+    if (top + POPUP_H > window.innerHeight - 8) top = r.top - POPUP_H - 6   // flip up near bottom
+    top = Math.max(8, top)
+    setPos({ left: Math.round(left), top: Math.round(top), menus: menusOf(swatchRef.current) })
+  }
+  useLayoutEffect(() => { if (open && swatchRef.current) place() }, [open])
+  useFollowButton(open, swatchRef, place, () => setOpen(false))
 
   useEffect(() => {
     if (!open) return
@@ -154,6 +152,7 @@ export default function ColorPicker({ value, onChange, label, disabled = false, 
           ref={popupRef}
           className={styles.popup}
           {...{ [PORTAL_POPUP_ATTR]: 'colorpicker' }}
+          data-menus={pos?.menus}
           style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }}
           onClick={e => e.stopPropagation()}
         >

@@ -239,7 +239,7 @@ def _stat_strip_html(stats: dict[str, Any]) -> str:
     cells = [
         _stat_cell("Trades", str(stats.get("trade_count") or 0), "#e8e0d0"),
         _stat_cell("Win Rate", win_str, win_color),
-        _stat_cell("Avg R", avg_r_str, avg_r_color),
+        _stat_cell("Average R", avg_r_str, avg_r_color),
         _stat_cell("Post-Mortems", str(stats.get("post_mortems") or 0), "#c9a84c"),
         _stat_cell("Interventions", str(stats.get("interventions") or 0), "#c9a84c"),
     ]
@@ -296,7 +296,7 @@ def compose_digest_html(
         f"{_focus_pullout_html(this_weeks_focus)}"
         '<div style="border-top:1px solid #2a2b28;margin:20px 0 12px;"></div>'
         f"{_md_to_html(review_body)}"
-        f"{_button_html(base_url + COMPASS_PATH, 'Open Compass')}"
+        f"{_button_html(base_url + COMPASS_PATH + '?part=week', 'Open Compass')}"
         '<p style="font-size:11px;color:#6b6a60;text-align:center;margin:20px 0 0 0;">'
         "Navigate the market, effectively."
         '</p>'

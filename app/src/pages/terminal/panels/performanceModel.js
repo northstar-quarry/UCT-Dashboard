@@ -69,7 +69,7 @@ export const ANALYTICS_URL = '/api/j2/analytics'
 export const JOURNAL_ACCOUNT_KEY = 'uct.j2.selectedAccountId'
 export const ALL_ACCOUNTS = '_all_'
 
-/** The Journal's confidence line: a stat behind fewer trades is a small sample (ConfidenceStat,
+/** The Journal's confidence line: a stat behind fewer trades is a small sample (lib/sampleSize.js,
  *  analytics.py `_ATTRIBUTION_MIN_SAMPLE` and `_RISK_MIN_DECISIVE`, the edge score's own floor). */
 export const CONFIDENCE_MIN = 10
 

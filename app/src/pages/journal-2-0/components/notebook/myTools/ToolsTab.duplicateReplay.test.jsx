@@ -32,7 +32,7 @@ async function openTab() {
   await screen.findByRole('heading', { name: /routines?$/ })
 }
 async function duplicateRow(name) {
-  fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }))
+  fireEvent.click(screen.getByRole('button', { name: `Options for ${name}` }))
   await screen.findByRole('menu', { name })
   fireEvent.click(menuItem('Duplicate'))
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { hiddenBook, narrowBook } from './openBook'
 
 const P = [{ symbol: 'NVDA', side: 'Long', setup: 'VCP' }, { symbol: 'NVD', side: 'Short', setup: null }, { symbol: 'PLTR', side: 'Long', setup: 'Flag' }]
-const S = [{ underlying: 'NVDA' }, { underlying: 'TEM' }]
+const S = [{ underlying: 'NVDA', strategyType: 'long_put', setup: 'VCP' }, { underlying: 'TEM', strategyType: 'vertical_credit_put', netEntry: -120 }]
 const syms = r => r.positions.map(p => p.symbol)
 
 describe('the board\'s filter bar on what is open', () => {
@@ -18,19 +18,20 @@ describe('the board\'s filter bar on what is open', () => {
     expect(syms(narrowBook(P, S, { setups: ['VCP', 'Flag'], sides: ['Long'] }))).toEqual(['NVDA', 'PLTR'])
     expect(syms(narrowBook(P, S, { symbol: 'NVD' }))).toEqual(['NVD'])
   })
-  it('narrows an option strategy by its symbol only', () => {
-    expect(narrowBook(P, S, { sides: ['Short'] }).strategies).toBe(S)
-    expect(narrowBook(P, S, { symbol: 'TEM' }).strategies).toEqual([{ underlying: 'TEM' }])
+  it('narrows the options by the same three: a put that was bought is long, a spread that brought money in is short', () => {
+    const left = (scope) => narrowBook(P, S, scope).strategies.map((o) => o.underlying)
+    expect([left({ sides: ['Short'] }), left({ sides: ['Long'] }), left({ setups: ['VCP'] }), left({ symbol: 'TEM' }), left({ symbol: 'TE' })])
+      .toEqual([['TEM'], ['NVDA'], ['NVDA'], ['TEM'], []])
   })
 })
 
 describe('what an empty open book says', () => {
-  const book = (held, positions) => ({ held, heldOptions: [], positions, optionStrategies: [] })
+  const book = (held, positions) => ({ inBook: held.length, positions, optionStrategies: [] })
   it('names the filters when they are what emptied it, and stays quiet otherwise', () => {
     expect(hiddenBook(book(P, []))).toBe('None of your 3 open positions match this board’s filters.')
     expect(hiddenBook(book(P.slice(1, 2), []))).toBe('Your open position does not match this board’s filters.')
     expect(hiddenBook(book([], []))).toBeNull()
     expect(hiddenBook(book(P, P.slice(0, 1)))).toBeNull()
-    expect(hiddenBook({ ...book([], []), heldOptions: S, optionStrategies: [] })).toMatch('None of your 2')
+    expect(hiddenBook({ inBook: 2, positions: [], optionStrategies: S })).toBeNull()
   })
 })

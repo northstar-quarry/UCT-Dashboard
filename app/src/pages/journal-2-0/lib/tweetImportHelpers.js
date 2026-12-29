@@ -37,7 +37,7 @@ export function postHref(url) {
   return /^https?:\/\//i.test(link) ? link : `https://${link}`
 }
 
-const AVATAR_TINTS = ['#7a4cc2', '#2f7f6f', '#b5683a', '#3468a8', '#a13f62']
+const AVATAR_TINTS = ['#7a4cc2', '#2f7f6f', '#a45c31', '#3468a8', '#a13f62']
 
 export const authorInitials = (name) =>
   String(name || '').split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase()

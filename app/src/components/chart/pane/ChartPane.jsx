@@ -40,7 +40,7 @@ import { trimTimeframes } from './headerFit'
 import useChartSurfaceSettings from './useChartSurfaceSettings'
 import { paneLookProps } from './paneLook'
 import { headerColors } from './headerDefaultColors'
-import { chartTypeCanvasEntry, chartHeaderStyleVars } from './headerChrome'
+import { chartTypeCanvasEntry, chartHeaderStyleVars, isDarkCanvas } from './headerChrome'
 import ChartSettingsModal from '../ChartSettingsModal'
 import AttachedPineDisclosures from './AttachedPineDisclosures'
 // W9-T13b: the strategy report panel, DARK behind VITE_PINE_STRATEGY_BROKER_ENABLED (read inside)
@@ -285,8 +285,9 @@ export const SHOWN_FALLBACK_MS = 1500
 // ⭐⭐ (owner 2026-12-19) A chart pane off /charts draws its header in the board chart's own header scope: the
 // `.widgetIntegrated` rules (ChartsWorkspace.module.css) for the inks, sizes and zoom, without the board widget's frame
 // (`.paneHeadScope`). On the board the widget's frame is that scope already, so no wrapper.
-function OwnHeadScope({ on, className, style, children }) {
-  return on ? <div className={className} style={style} data-chart-head-scope="">{children}</div> : children
+// `onLight`: the canvas it is painted with is a light one (the inks of that row on a dark page: `[data-light-canvas]` there).
+function OwnHeadScope({ on, onLight, className, style, children }) {
+  return on ? <div className={className} style={style} data-chart-head-scope="" data-light-canvas={onLight ? '' : undefined}>{children}</div> : children
 }
 
 function ChartPane({
@@ -775,11 +776,10 @@ function ChartPane({
     : oneRowMode ? Math.round(paneWidth / uctHeaderZoom(headScale)) : paneWidth
   // The header scope's paint off /charts: the chart canvas's chrome (WidgetHost sets these on a board widget's frame) and
   // the header scale, so the row is drawn exactly as the board's chart header is.
-  const ownHeadStyle = useMemo(() => (ownHeadScope ? {
-    // (the canvas the chart DRAWS: canvasCs, the blob over the seed)
-    ...(chartHeaderStyleVars(chartTypeCanvasEntry(canvasCs, resolvedTheme)) || {}),
-    '--uhd-s': String(headScale),
-  } : null), [ownHeadScope, canvasCs, resolvedTheme, headScale])
+  // (the canvas the chart DRAWS: canvasCs, the blob over the seed)
+  const ownHeadCanvas = useMemo(() => (ownHeadScope ? chartTypeCanvasEntry(canvasCs, resolvedTheme) : null), [ownHeadScope, canvasCs, resolvedTheme])
+  const ownHeadStyle = useMemo(() => (ownHeadScope ? { ...(chartHeaderStyleVars(ownHeadCanvas) || {}), '--uhd-s': String(headScale) } : null),
+    [ownHeadScope, ownHeadCanvas, headScale])
   const visibleTfs = (() => {
     if (Array.isArray(effTfCodes)) return effTfCodes.map(c => [c, tfLabel(c)])
     const fav = Array.isArray(hdr.timeframes) ? hdr.timeframes : []
@@ -980,6 +980,11 @@ function ChartPane({
       const last = ladderFitRef.current
       return (!!last && last.sig === sig) || ladderClipAt(chartId, sig) !== undefined
     },
+    // ⛔ (2026-12-29) ...and whether the row is still the row the last read was taken on. The row holds leaves that render
+    // by themselves and never commit this pane (ChartDayGain and its extended-hours box, ChartMarketClock): a quote
+    // landing after a hidden pane's EARLY fit changed the row and owed no fit. The signature is the row's markup, no
+    // layout; asked at the show of a pane fitted early (useRowLadder `rowMoved`), which then fits it again.
+    rowMoved: () => { const last = ladderFitRef.current; return !!last && last.sig !== ladderSigNow() },
     isClipped: () => {
       // ⭐ (2026-11-21, the switch-task trace) the layout read only when the row's text, the timeframe strip's,
       // the width or the level moved since the last read; otherwise the last answer stands (it was taken on this
@@ -1955,7 +1960,7 @@ function ChartPane({
           toggle + clock onto a second line. mini omits it entirely — there is
           no room for it in a ~320px-tall pane. */}
       {!mini && (
-        <OwnHeadScope on={ownHeadScope} className={`${styles.widgetIntegrated} ${styles.paneHeadScope}`} style={ownHeadStyle}>
+        <OwnHeadScope on={ownHeadScope} onLight={!isDarkCanvas(ownHeadCanvas?.canvas)} className={`${styles.widgetIntegrated} ${styles.paneHeadScope}`} style={ownHeadStyle}>
         <ChartIdentityRow
           rootRef={identityRef}
           searchRef={searchRef}

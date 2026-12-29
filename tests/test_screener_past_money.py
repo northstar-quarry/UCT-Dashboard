@@ -14,6 +14,7 @@
   M10 a day without a market value: the price times today's count, on a recent day or for a company large today
   M11 receipts counted in part, SanDisk's split, a count filed in thousands
   M12 the declared splits come from the ratings job's table in one step
+  M13 a night that was lost and rebuilt goes by the money of the night after it
 """
 import json
 import sqlite3
@@ -265,6 +266,34 @@ def test_m7_a_day_that_reads_no_money_says_nothing_of_it(past):
     assert r["total"] == len(REBUILT) and not {asof_money.CURRENCY_NOTE, asof_money.COUNT_NOTE} & set(r["notes"])
 
 
+def test_m13_a_lost_night_goes_by_the_money_of_the_night_after_it(past, monkeypatch):
+    """TSM in Taiwan dollars, DEO on its home shares and AAPL's size are the rebuild's; the night after has them right, but
+    for the home currency per share it printed as dollars."""
+    night = {t: {**r, "gross_margin": 44.0} for t, r in REBUILT.items()}
+    night["TSM"].update(market_cap=0.95e12, pe_ttm=26.0, eps_ttm=230.0, ps=11.0)
+    night["DEO"].update(market_cap=6.7e10)
+    night["AAPL"].update(market_cap=3.6e12)
+    del night["NEW"]                                                                      # listed no more the day after
+    past[20241129] = asof_archive.Session(asof_archive.encode_session(20241129, night, "nightly"))
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: {20241126, 20241129})
+    sized = asof_scan.run({"filters": [{"key": "market_cap", "op": "gte", "min": 3e10}], "sort": BIG["sort"]}, "2024-11-27")
+    assert [(r["ticker"], r["market_cap"]) for r in sized["rows"]][:3] == [("GRMN", 210.0 * 192 * B), ("AAPL", 3.6e12), ("TM", 171.0 * 13 * B)]
+    assert {r["ticker"]: r["market_cap"] for r in sized["rows"]}["DEO"] == 6.7e10 and asof_money.COUNT_NOTE not in sized["notes"]
+    cheap = {"filters": [{"key": "pe_ttm", "op": "between", "min": 25, "max": 27}, {"key": "gross_margin", "op": "lte", "max": 41}]}
+    for found in ({r["ticker"] for r in asof_scan.run(cheap, "2024-11-27")["rows"]}, set(match_days._found(match_days.asked(cheap), DAY, [DAY])[0]),
+                  set(asof_scan.passing_on(cheap, DAY, asof_scan.statics_for(cheap), [DAY]))):
+        assert found == {"TSM"}                                                           # its margin is the day's own, 40
+    earned = asof_scan.run({"filters": [{"key": "eps_ttm", "op": "gte", "min": 100}]}, "2024-11-27")
+    assert earned["rows"] == [] and asof_money.CURRENCY_NOTE in earned["notes"]
+    monkeypatch.setattr(asof_archive, "load", {DAY: past[DAY]}.get)                       # that night cannot be read: the day's own rows
+    assert [r["ticker"] for r in asof_scan.run(BIG, "2024-11-27")["rows"]] == ["AAPL"]
+
+
+def test_m13_a_scan_without_money_asks_for_no_other_night(past, monkeypatch):
+    monkeypatch.setattr(asof_archive, "night_for", lambda s: pytest.fail("asked for another night"))
+    assert asof_scan.run({"filters": [{"key": "gross_margin", "op": "gte", "min": 1}]}, "2024-11-27")["total"] == len(REBUILT)
+
+
 def test_m7_the_page_says_it_too():
     page = open("app/src/pages/charts/widgets/HistoryScanResults.jsx", encoding="utf-8").read()
     assert "no price ratios or per-share figures for companies that report in another currency" in page
@@ -464,5 +493,5 @@ def test_m8_the_scan_and_the_count_go_by_the_right_size(past, monkeypatch):
     assert got["DHR"]["market_cap"] == pytest.approx(241.3 * 0.727 * B) and got["DHR"]["ps"] == pytest.approx(241.3 * 0.727 / 30)
     found, _, _ = match_days._found(match_days.asked(big), DAY, [DAY])
     assert sorted(found) == sorted(got) and "FIVE" not in got
-    assert match_days.VERSION == 3                                                          # days counted before go by the old sizes
+    assert match_days.VERSION == 5                                                          # days counted before go by the old sizes
 

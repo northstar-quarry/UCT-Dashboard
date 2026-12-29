@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import BuiltWidgetEmbed from '../BuiltWidgetEmbed'
 import { wholeDollars } from './builtModel'
-import { clipName, nameW } from './svg'
+import { clipName, nameLines, nameW } from './svg'
 import BarView, { VALUE_MAX, VALUE_SLACK, valueLines, lineWidth } from './BarView'
 import HeatView, { TEXT_MIN_CELL, MAX_CELL, SNAP_SLOP, cellLines } from './HeatView'
 import LineView, { nearestIndex, readoutPlace } from './LineView'
@@ -22,6 +22,7 @@ import TableAlt from './TableAlt'
 import W10 from './__fixtures__/w10Payloads.json'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import DrillPanel, { optionHref, drillNoteHref } from './DrillPanel'
+import { pressRow } from '../../../../lib/testing/card.testkit'
 
 const ASOF = '2026-10-24T14:00:00Z'
 const M = (label, fmt, unit = 'trades', kind = 'sum') => ({ label, unit, kind, fmt })
@@ -86,7 +87,7 @@ const asTouch = () => vi.stubGlobal('matchMedia', (q) => ({
 
 let fetchSpy
 beforeEach(() => { fetchSpy = vi.fn(); vi.stubGlobal('fetch', fetchSpy) })
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers() })
 
 describe('built widget views', () => {
   it('renders_from_params_without_fetch (each of the seven new views)', () => {
@@ -105,9 +106,9 @@ describe('built widget views', () => {
     const one = (view) => render(<BuiltWidgetEmbed attrs={attrsOf(SEVEN[view])} />)
     let r = one('compare')
     expect(screen.getByText('+$1,300.00')).toBeInTheDocument()
-    expect(screen.getByText('vs Aug 26 to Sep 24, 2026')).toBeInTheDocument()
-    expect(screen.getByText('+$800.00')).toBeInTheDocument()
-    expect(screen.getByText('Change +$500.00')).toBeInTheDocument()
+    expect(screen.getByText('+$500.00')).toBeInTheDocument()                 // how far it moved, from what, against when
+    expect(screen.getByText('from +$800.00')).toBeInTheDocument()
+    expect(screen.getByText('Against Aug 26 to Sep 24, 2026')).toBeInTheDocument()
     r.unmount()
     r = one('bar')
     const bar = screen.getByTestId('built-bar-view')
@@ -117,8 +118,8 @@ describe('built widget views', () => {
     r.unmount()
     r = one('line')
     const line = screen.getByTestId('built-line-view')
-    expect(line.querySelectorAll('polyline').length).toBe(2)                 // the unknown month BREAKS the line
-    expect(screen.getByText('No data for 2026-09.')).toBeInTheDocument()
+    expect(line.querySelectorAll('polyline[data-measure]').length).toBe(2)   // the unknown month BREAKS the line
+    expect(screen.getByTestId('built-line-gone').textContent).toBe('Sep 2026: no data.')
     r.unmount()
     r = one('scatter')
     expect(screen.getByTestId('built-scatter-view').querySelectorAll('[data-result]').length).toBe(3)
@@ -346,6 +347,18 @@ describe('built widget views', () => {
     expect(svg.querySelector('[data-heat-value="pos"] text').textContent).toBe('+25')
   })
 
+  // The member picks the pair (green and red, blue and orange, red and green), so the caption may not name one of them.
+  it('heat: the legend draws the two fills of the cells and names no colour', () => {
+    render(<HeatView params={P(SEVEN.heat)} width={600} />)
+    const legend = screen.getByTestId('built-heat-legend')
+    expect([...legend.querySelectorAll('li')].map((li) => li.textContent.trim())).toEqual(['A gain', 'A loss', 'Deeper is larger'])
+    const fill = (value) => screen.getByTestId('built-heat-view').querySelector(`[data-heat-value="${value}"] rect`).getAttribute('class')
+    const [gain, loss] = [...legend.querySelectorAll('svg rect:first-child')].map((r) => r.getAttribute('class'))
+    expect(fill('pos')).toBe(gain)
+    expect(fill('neg')).toBe(loss)
+    expect(document.body.textContent).not.toMatch(/\b(green|red|blue|orange)\b/i)
+  })
+
   it('heat: a year scrolls at the 14 px floor rather than shrinking text below 10 px', () => {
     render(<HeatView params={P({ view: 'heat', measures: MONEY, value: { v1: 1, n1: 1, n: 1 }, cells: yearCells() })} width={340} />)
     const svg = screen.getByTestId('built-heat-view')
@@ -401,10 +414,10 @@ describe('built widget views', () => {
     const cells = [{ label: '2026-10-20', v1: 400, n1: 2, s1: '', v2: 0.5, n2: 2, s2: '' }]
     render(<BuiltWidgetEmbed attrs={attrsOf({ view: 'heat', measures: [MONEY[0], RATE], value: { v1: 1, n1: 1, n: 1 }, cells })} />)
     expect(screen.getByTestId('built-heat-showing').textContent).toBe('Showing Net P&L. Show as table for the rest.')
-    fireEvent.click(screen.getByRole('button', { name: 'Show as table' }))
+    pressRow('Show as table')
     const alt = screen.getByTestId('built-table-alt')
-    expect([...alt.querySelectorAll('thead th')].map((t) => t.textContent)).toEqual(['Period', 'Net P&L', 'Win rate', 'Win rate (n)'])
-    expect([...alt.querySelectorAll('tbody td')].map((t) => t.textContent)).toEqual(['2026-10-20', '+$400.00', '50.0%', '2 decisive trades'])
+    expect([...alt.querySelectorAll('thead th')].map((t) => t.textContent)).toEqual(['Period', 'Trades', 'Net P&L', 'Win rate'])
+    expect([...alt.querySelectorAll('tbody td')].map((t) => t.textContent.replace(/\u00a0/g, ' '))).toEqual(['Oct 20', '2', '+$400.00', '50.0%'])
   })
 
   // ── scatter, line, small samples, counts, extra measures ────────────────────────────────────────────────
@@ -443,10 +456,16 @@ describe('built widget views', () => {
   it('small_badge_under_20, visible in Line and Heat too (not only in aria)', () => {
     const rows = [{ label: 'Flag', v1: 0.6, n1: 12, s1: 'small', n: 12 }]
     const r = render(<BuiltWidgetEmbed attrs={attrsOf({ view: 'bar', measures: [RATE], value: { v1: 0.6, n1: 12, s1: 'small', n: 12 }, rows })} />)
-    const bar = screen.getByTestId('built-bar-view')
-    expect(within(bar).getByText('60.0%')).toBeInTheDocument()
-    expect(within(bar).getByText('small sample')).toBeInTheDocument()
+    // In a card the figure is faded, and what that means is said once under the bars; a table says it by its count.
+    expect(within(screen.getByTestId('built-bar-view')).getByText('60.0%')).toHaveAttribute('data-small')
+    expect(screen.getByTestId('small-key').textContent).toBe('Faded: small sample')
+    pressRow('Show as table')
+    expect(screen.queryByTestId('small-key')).toBeNull()
+    expect(within(screen.getByTestId('built-table-alt')).getByText('12')).toBeInTheDocument()
     r.unmount()
+    const enough = render(<BuiltWidgetEmbed attrs={attrsOf({ view: 'bar', measures: [RATE], value: { v1: 0.6, n1: 30, s1: '', n: 30 }, rows: [{ ...rows[0], n1: 30, s1: '', n: 30 }] })} />)
+    expect(screen.queryByTestId('small-key')).toBeNull()                      // control: enough trades, nothing to explain
+    enough.unmount()
     const l = render(<LineView params={P({ view: 'line', measures: [RATE], value: {}, series: [
       { label: '2026-09', v1: 0.6, n1: 12, s1: 'small' }, { label: '2026-10', v1: 0.5, n1: 30, s1: '' }] })} />)
     const smallLine = l.getByTestId('built-line-small')
@@ -462,8 +481,7 @@ describe('built widget views', () => {
     expect(h.getByTestId('built-heat-view').querySelectorAll('[data-small]').length).toBe(1)
     h.unmount()
     render(<BuiltWidgetEmbed attrs={attrsOf({ view: 'compare', measures: [RATE], value: { v1: 0.6, n1: 12, s1: 'small', n: 12 }, compare: null })} />)
-    expect(screen.getByText('small sample')).toBeInTheDocument()
-    expect(screen.getByText('from 12 decisive trades')).toBeInTheDocument()
+    expect(screen.getByText('12 trades, small sample')).toBeInTheDocument()
   })
 
   it('per-row counts for an average or rate: in the bar tooltip and name, the table N column, line and heat names', () => {
@@ -473,10 +491,10 @@ describe('built widget views', () => {
     const flag = r.getByTestId('built-bar-view').querySelector('g[aria-label^="Flag"]')
     expect(flag.getAttribute('aria-label')).toBe('Flag: Win rate 60.0%, small sample, from 12 decisive trades; Net P&L +$10.00')
     expect(flag.querySelector('title').textContent).toBe(flag.getAttribute('aria-label'))
-    fireEvent.click(r.getByRole('button', { name: 'Show as table' }))
+    pressRow('Show as table')
     const alt = r.getByTestId('built-table-alt')
-    expect([...alt.querySelectorAll('thead th')].map((t) => t.textContent)).toEqual(['Group', 'Win rate', 'Win rate (n)', 'Net P&L'])
-    expect([...alt.querySelectorAll('tbody tr')][1].textContent).toContain('25 decisive trades')
+    expect([...alt.querySelectorAll('thead th')].map((t) => t.textContent)).toEqual(['Group', 'Trades', 'Win rate', 'Net P&L'])
+    expect([...alt.querySelectorAll('tbody tr')][1].textContent).toContain('25')
     r.unmount()
     // a day unit counts days
     const d = render(<LineView params={P({ view: 'line', measures: [M('Average day', 'money', 'days', 'average')], value: {},
@@ -571,25 +589,26 @@ describe('built widget views', () => {
   it('hide_cell_shows_not_enough_with_count (trades, and days for a day unit)', () => {
     const rows = [{ label: 'Flag', v1: null, n1: 3, s1: 'hide', n: 3 }, { label: 'VCP', v1: 5, n1: 30, s1: '', n: 30 }]
     const r = render(<BuiltWidgetEmbed attrs={attrsOf({ view: 'bar', measures: [RATE], value: { v1: 0.5, n1: 33, n: 33 }, rows })} />)
-    expect(screen.getByText('Not enough trades yet (3)')).toBeInTheDocument()
+    expect(within(screen.getByTestId('built-bar-view')).getByText('Too few (3)')).toBeInTheDocument()
     expect(screen.getByTestId('built-bar-view').querySelectorAll('rect[class*="bar"]').length).toBe(1)  // no bar for it
     r.unmount()
     render(<BuiltWidgetEmbed attrs={attrsOf({ sourceKey: 'trading_days', view: 'number',
       measures: [M('Average day', 'money', 'days', 'average')], value: { v1: null, n1: 2, s1: 'hide', n: 2 } })} />)
-    expect(screen.getByText('Not enough days yet (2)')).toBeInTheDocument()
+    expect(screen.getByText('Too few')).toBeInTheDocument()
+    expect(screen.getByText('2 days')).toBeInTheDocument()
   })
 
   it('coverage_sentence_and_add_stops_link', () => {
     const coverage = [{ have: 9, total: 47, hint: 'Add stops to see R for more trades' }]
     const r = render(<BuiltWidgetEmbed attrs={attrsOf({ view: 'number', measures: [M('Expectancy (R)', 'r', 'trades', 'average')],
       value: { v1: 0.4, n1: 9, s1: 'small', n: 47 }, coverage })} />)
-    expect(screen.getByText(/from 9 of 47 trades \(38 have no stop\)/)).toBeInTheDocument()
+    expect(screen.getByText('9 of 47 trades, 38 have no stop, small sample')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Add stops to see R for more trades' })).toHaveAttribute('href', '/journal/trades?seg=closed')
     r.unmount()
     render(<BuiltWidgetEmbed attrs={attrsOf({ view: 'bar', measures: [M('Expectancy (R)', 'r', 'trades', 'average')],
       value: { v1: 0.4, n1: 9, n: 47 }, coverage, rows: [{ label: 'Flag', v1: 0.4, n1: 9, s1: '', n: 20 }] })} />)
     const note = screen.getByTestId('built-coverage')
-    expect(note.textContent).toContain('Expectancy (R): from 9 of 47 trades (38 have no stop)')
+    expect(note.textContent).toContain('9 of 47 trades, 38 have no stop')
     expect(within(note).getByRole('link', { name: 'Add stops to see R for more trades' })).toBeInTheDocument()
     expect(countText({ n1: 47 }, 1, M('Net P&L', 'money'), [{ have: 47, total: 47, hint: null }]))
       .toEqual({ text: 'from 47 trades', hint: null })
@@ -625,9 +644,10 @@ describe('built widget views', () => {
     r.unmount()
     const r2 = render(<BuiltWidgetEmbed attrs={attrsOf({ view: 'compare', measures: MONEY,
       value: { v1: NaN, n1: 0, n: 0 }, compare: { v1: Infinity, n1: 0, n: 0 } })} />)
-    expect(screen.getAllByText('no data').length).toBe(2)
+    expect(screen.getByText('no data')).toBeInTheDocument()
+    expect(screen.getByText('was no data')).toBeInTheDocument()
     expect(r2.container.textContent).not.toContain('$0.00')
-    expect(screen.queryByText(/Change/)).toBeNull()
+    expect(r2.container.textContent).not.toMatch(/[+-]\$/)                    // no change is worked out from nothing
     r2.unmount()
     render(<BuiltWidgetEmbed attrs={attrsOf(SEVEN.heat)} />)
     const unknown = screen.getByTestId('built-heat-view').querySelector('[data-heat-value="none"]')
@@ -1226,7 +1246,7 @@ describe('wave 10 keys in the built views (Task 10.18)', () => {
     expect(screen.getAllByText(miss.notice).length).toBe(1)
     expect(screen.getByTestId('built-progress-notice')).toBeInTheDocument()
     // Show as table: the notice goes back under the table, still once
-    fireEvent.click(screen.getByRole('button', { name: /show as table/i }))
+    pressRow('Show as table')
     expect(screen.queryByTestId('built-progress-notice')).toBeNull()
     expect(screen.getAllByText(miss.notice).length).toBe(1)
     r.unmount()
@@ -1251,6 +1271,22 @@ describe('wave 10 keys in the built views (Task 10.18)', () => {
     expect(W10.stop_empty.stop).toBeNull()
     const r = render(<NumberView params={W10.stop_empty} />)
     expect(r.container.querySelector('[data-testid="built-number-stop"]')).toBeNull()
+  })
+
+  it('no trade stands under a quadrant\'s caption: the words take a free corner', () => {
+    const at = (list) => ({ ...W10.scatter_excursion, rows: list.map(([x, y], i) => ({ ...W10.scatter_excursion.rows[0], key: `t${i}`, label: `Trade ${i}`, point: { x, y, r: 'win' }, quadrant: quadrantOf(x, y) })) })
+    const marks = () => [...screen.getByTestId('built-scatter-view').querySelectorAll('[data-hit]')].map((c) => [Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))])
+    const caption = (id) => screen.getByTestId('built-scatter-view').querySelector(`[data-quadrant="${id}"]`)
+    // the first corner is taken by the trade that ran furthest for the member: the words move aside
+    render(<ScatterView params={at([[0, 3], [2, 0]])} />)
+    for (const id of ['gave', 'tight']) {
+      const c = caption(id)
+      const wide = textW(c.textContent, 11)
+      const left = Number(c.getAttribute('x')) - (c.getAttribute('text-anchor') === 'end' ? wide : 0)
+      const foot = Number(c.getAttribute('y'))
+      expect(marks().some(([x, y]) => x > left && x < left + wide && y > foot - 11 && y < foot), id).toBe(false)
+    }
+    expect(screen.getByTestId('built-scatter-quadrants').textContent).not.toMatch(/Top left/)
   })
 
   it('scatter_quadrant_captions_and_guides', () => {
@@ -1420,7 +1456,7 @@ describe('wave 10 keys in the built views (Task 10.18)', () => {
     expect(screen.getByTestId('built-stop-note').textContent).toBe('2 of your 3 losses in a row')
     expect(toneOfNote(screen.getByTestId('built-stop-note'))).toBe(false)    // 2 of 3: under the rule
     // Show as table: a bar's table has no stop column, so the line stays under it, once
-    fireEvent.click(screen.getByRole('button', { name: /show as table/i }))
+    pressRow('Show as table')
     expect(screen.getAllByText(bar.stop.line).length).toBe(1)
     r.unmount()
     // a compare view draws it itself, so the placed widget does not repeat it; its table carries it as a column
@@ -1428,7 +1464,7 @@ describe('wave 10 keys in the built views (Task 10.18)', () => {
     r = render(<BuiltWidgetEmbed attrs={{ ...widgetEmbedNode('builtWidget', cmp).attrs, params: cmp }} editable onUpdateParams={() => true} />)
     expect(screen.getAllByText(cmp.stop.line).length).toBe(1)
     expect(screen.queryByTestId('built-stop-note')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /show as table/i }))
+    pressRow('Show as table')
     expect(screen.getAllByText(cmp.stop.line).length).toBe(1)
     expect(screen.queryByTestId('built-stop-note')).toBeNull()
     r.unmount()
@@ -1449,6 +1485,7 @@ describe('wave 10 keys in the built views (Task 10.18)', () => {
   })
 
   it('public_payload_without_keys_unchanged', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-25T12:00:00Z') })   // a date of this year leaves its year out
     // The wave 8 rendering of every fixture with the new keys removed (snapshot taken before any 10.18 code) is
     // what a public page draws, WITH the keys present too: a shared body never reads them (W10-R7).
     for (const [name, full] of Object.entries(W10)) {
@@ -1515,6 +1552,14 @@ describe('drilled options strategies and notes (Task 10.17)', () => {
     drillAnswer(OPTION_ROWS.map(r => ({ ...r, symbol: 'SPY' })))
     await openDrill('options_strategies', inRouter)
     expect(within(screen.getByTestId('built-drill-rows')).queryAllByRole('link', { name: /on Charts$/ })).toHaveLength(0)
+  })
+
+  it('a trade opens inside the app, as an option trade and a note do: it loaded the whole app again', async () => {
+    drillAnswer([{ id: 't-1', symbol: 'NVDA', day: '2026-10-20', net: 5 }, { id: 't-2', symbol: 'AMD', day: '2026-10-22', net: -3 }])
+    const { onClose } = await openDrill('closed_trades', inRouter)
+    fireEvent.click(within(screen.getByTestId('built-drill-rows')).getByRole('link', { name: 'NVDA' }))
+    expect(screen.getByTestId('where').textContent).toBe('/journal-2-0/trade/t-1')
+    expect(onClose).toHaveBeenCalledWith(false)
   })
 
   it('a drill whose rows are all one symbol (a row of a table split by symbol) leads with one link to Charts', async () => {
@@ -1611,6 +1656,12 @@ describe('a row name on a board: whole when it fits', () => {
     expect(names(show({ board: true, width }).container)).toEqual(['Held loser too long', 'Chased the entry', 'FOMO entry'])
   })
   it('one that cannot fit is cut to its room, at a word\'s end when it falls there', () => {
+    // a row with room for two lines splits a long name at the word that leaves them most even, and cuts it only when a line alone is too wide
+    expect(nameLines('Opening range break', 115, 2)).toEqual(['Opening', 'range break'])
+    expect(nameLines('Pullback to 21 EMA', 115, 2)).toEqual(['Pullback', 'to 21 EMA'])
+    expect(nameLines('Opening range break', 115, 1)).toEqual([clipName('Opening range break', 115)])
+    expect(nameLines('VCP', 115, 2)).toEqual(['VCP'])
+    expect(nameLines('Consolidation breakout', 60, 2)).toEqual([expect.stringMatching(/^Con.*…$/), 'breakout'])
     expect(clipName('Held loser too long', 60)).toBe('Held lo…')
     expect(clipName('Held loser too long', 44)).toBe('Held…')
     for (const w of [40, 45, 60, 90]) expect(nameW(clipName('MMMM WWWW illicit', w).replace('…', 'm'))).toBeLessThanOrEqual(w)

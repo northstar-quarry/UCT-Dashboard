@@ -1,9 +1,8 @@
 /**
- * Global Account selector — sits in the J2.0 header.
- * Replaces the legacy "Settings $X" pill.
+ * Whose trades the Journal shows: one account, or all of them. On the Journal's bar.
  *
- * Click → dropdown of accounts (with color dots + balances) +
- * "All accounts" + "+ New account" link.
+ * Its list is the one every other choice opens (components/chart/ChoiceMenu.jsx: a gold ✓ on the chosen one, arrow keys),
+ * with each account's colour and balance; "New account" stands under it.
  *
  * Delete an account: long-press a row on touch, or right-click on desktop.
  * Both open a ContextPopover (bottom-sheet on touch / anchored menu on
@@ -32,6 +31,9 @@ import { money } from '../../../../lib/journal-2-0'
 import DeleteAccountModal from './DeleteAccountModalDoor'
 import styles from './AccountSelector.module.css'
 
+/* The chosen one's mark. Every row keeps its place, so the balances stand in one column. */
+const Tick = ({ on }) => <span className={styles.tick} aria-hidden="true">{on && '✓'}</span>
+
 /* One account row in the dropdown. Long-press (touch) / right-click (desktop)
  * both open the row's menu (onRequestDelete), whose "Delete account…" asks first;
  * the title says "for options" because the press opens that menu, never a delete. */
@@ -41,8 +43,9 @@ function AccountRow({ acc, active, onSelect, onRequestDelete }) {
     <button
       type="button"
       role="option"
+      data-row=""
       aria-selected={active}
-      className={`${styles.item} ${active ? styles.itemActive : ''}`}
+      className={styles.item}
       onClick={() => onSelect(acc.id)}
       title="Long-press or right-click for options"
       {...lp}
@@ -54,6 +57,7 @@ function AccountRow({ acc, active, onSelect, onRequestDelete }) {
       />
       <span className={styles.itemName}>{acc.name}</span>
       <span data-private className={styles.itemBalance}>{money(acc.balance)}</span>
+      <Tick on={active} />
     </button>
   )
 }
@@ -84,6 +88,23 @@ export default function AccountSelector({ onNewAccount }) {
   const [contextMenu, setContextMenu] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const wrapRef = useRef(null)
+  const buttonRef = useRef(null)
+  const listRef = useRef(null)
+  const shut = () => { setOpen(false); buttonRef.current?.focus() }
+
+  // The keyboard goes into the list as it opens, to the chosen one.
+  useEffect(() => {
+    if (open) listRef.current?.querySelector('[aria-selected="true"], [role="option"]')?.focus({ preventScroll: true })
+  }, [open])
+  // Escape is used up here: the page around the list has a use of its own for it.
+  const move = (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); shut(); return }
+    const step = { ArrowDown: 1, ArrowUp: -1, Home: -Infinity, End: Infinity }[e.key]
+    if (!step) return
+    e.preventDefault()
+    const rows = [...listRef.current.querySelectorAll('[data-row]')]
+    rows[Math.max(0, Math.min(rows.length - 1, rows.indexOf(document.activeElement) + step))]?.focus()
+  }
 
   useEffect(() => {
     if (!open) return
@@ -95,18 +116,8 @@ export default function AccountSelector({ onNewAccount }) {
         setOpen(false)
       }
     }
-    const onKey = (e) => {
-      if (e.key === 'Escape') {
-        if (contextMenu) setContextMenu(null)
-        else setOpen(false)
-      }
-    }
     document.addEventListener('mousedown', onDoc)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onDoc)
-      document.removeEventListener('keydown', onKey)
-    }
+    return () => document.removeEventListener('mousedown', onDoc)
   }, [open, contextMenu])
 
   const handleContextMenu = (e, acc) => {
@@ -126,11 +137,14 @@ export default function AccountSelector({ onNewAccount }) {
   return (
     <div className={styles.wrap} ref={wrapRef}>
       <button
+        ref={buttonRef}
         type="button"
         className={styles.pill}
         onClick={() => setOpen((x) => !x)}
+        onKeyDown={(e) => { if (open) { if (e.key === 'Escape') move(e) } else if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true) } }}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-label={accountsFailed ? undefined : `Account: ${isAll ? 'All accounts' : account?.name || 'none'}`}
       >
         {accountsFailed ? (
           <span className={styles.name}>Accounts didn't load</span>
@@ -154,38 +168,42 @@ export default function AccountSelector({ onNewAccount }) {
             )}
           </>
         )}
-        <span className={styles.chev} aria-hidden="true">▾</span>
+        <UIcon name="chevronDown" size={12} gold={false} className={styles.chev} />
       </button>
 
       {open && (
-        <div className={styles.menu} role="listbox">
+        <div ref={listRef} className={styles.menu} onKeyDown={move}>
           <LoadFailed compact failures={[
             { what: 'your accounts', error: accountsError, retry: refreshAccounts },
             { what: 'your current balances', error: comparisonError, retry: refreshComparison },
           ]} />
-          {accounts.map((a) => (
-            <AccountRow
-              key={a.id}
-              acc={{ ...a, balance: balanceFor(a) }}
-              active={a.id === accountId}
-              onSelect={(id) => { setAccount(id); setOpen(false) }}
-              onRequestDelete={handleContextMenu}
-            />
-          ))}
+          <div role="listbox" aria-label="Account">
+            {accounts.map((a) => (
+              <AccountRow
+                key={a.id}
+                acc={{ ...a, balance: balanceFor(a) }}
+                active={a.id === accountId}
+                onSelect={(id) => { setAccount(id); shut() }}
+                onRequestDelete={handleContextMenu}
+              />
+            ))}
+            <button
+              type="button"
+              role="option"
+              data-row=""
+              aria-selected={isAll}
+              className={styles.item}
+              onClick={() => { setAccount(null); shut() }}
+            >
+              <span className={styles.allDot}><UIcon name="globe" size={14} gold={false} /></span>
+              <span className={styles.itemName}>All accounts</span>
+              <Tick on={isAll} />
+            </button>
+          </div>
           <div className={styles.sep} />
           <button
             type="button"
-            role="option"
-            aria-selected={isAll}
-            className={`${styles.item} ${isAll ? styles.itemActive : ''}`}
-            onClick={() => { setAccount(null); setOpen(false) }}
-          >
-            <span className={styles.allDot}><UIcon name="globe" size={14} gold={false} /></span>
-            <span className={styles.itemName}>All accounts</span>
-          </button>
-          <div className={styles.sep} />
-          <button
-            type="button"
+            data-row=""
             className={styles.item}
             onClick={() => { setOpen(false); onNewAccount?.() }}
           >

@@ -252,7 +252,9 @@ import { __setDoubleBufferBarsSourceForTests, __setDoubleBufferStoreForTests, __
 import { __setPressFreshenForTests } from '../../../components/chart/pressSwitch'
 import { chartKeyFor } from '../../../components/chart/useBarSnapshotBars'
 import { BoardVisibilityContext, createBoardVisibility, __resetKeptCatchUpForTests, noteBoardInput, HIDDEN_QUIET_MS } from '../../../components/chart/boardVisibility'
-import { HIDDEN_LAYER_SELECTOR, LAYER_REST_ATTR, LAYER_REST_MS, layerRestStats, __resetLayerRestForTests } from '../../../components/chart/boardLayer'
+import { HIDDEN_LAYER_SELECTOR, LAYER_REST_ATTR } from '../../../components/chart/boardLayer'
+import { onChartPaint } from '../../../components/chart/paintLog'
+import { chartPainted } from '../../../lib/switchSpeed'
 
 const NOW = new Date('2026-09-16T15:55:00-04:00').getTime()
 
@@ -472,22 +474,42 @@ test('W1 the slot: a front layer and, after idle time, a shadow on the row ahead
 // the layout tree of both panes.
 // (review of #3671, F3) THE REAL WIDGET RESTS ITS HIDDEN LAYER. boardLayer.flipOnly.test.jsx proves the hook on a test
 // slot; this proves ChartWidget calls it (its one call site): without it a hidden chart's text stays in find-in-page
-// and its controls stay focusable for good.
-test('W1a the real widget puts its hidden layer to rest once the member has stopped, never the front; a flip un-rests the layer it shows', async () => {
-  __resetLayerRestForTests()
+// and its controls in the Tab order. (2026-12-29) Only for those keys, until the member is back on the page.
+const findKey = () => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true })) })
+const backOnPage = () => act(() => { window.dispatchEvent(new Event('focus')) })
+test('W1a the real widget puts its hidden layer to rest for the find key alone, never the front; the member back, it wakes', async () => {
   render(<Wrap />)
   await settle()
-  await settle(LAYER_REST_MS + 400)
   const sh = layer('shadow'), fr = layer('front')
-  expect(symIn(sh)).toBe('BBB')
-  expect(sh.hasAttribute(LAYER_REST_ATTR)).toBe(true)
-  expect(fr.hasAttribute(LAYER_REST_ATTR)).toBe(false)
-  expect(layerRestStats().rested).toBeGreaterThan(0)
-  await act(async () => { setGroup('BBB') })
-  if (layer('front') === sh) expect(sh.hasAttribute(LAYER_REST_ATTR)).toBe(false)
-  await settle(LAYER_REST_MS + 2600)
-  expect(layer('front').hasAttribute(LAYER_REST_ATTR)).toBe(false)
-  for (const el of document.querySelectorAll('[data-db-layer="shadow"]')) expect(el.hasAttribute(LAYER_REST_ATTR)).toBe(true)
+  act(() => { window.dispatchEvent(new Event('blur')) })
+  await settle(400)
+  expect([symIn(sh), sh.hasAttribute(LAYER_REST_ATTR)], 'at rest with no key').toEqual(['BBB', false])
+  findKey()
+  expect([sh, fr].map((el) => el.hasAttribute(LAYER_REST_ATTR))).toEqual([true, false])
+  backOnPage()
+  await settle(400)
+  expect([sh, fr].map((el) => el.hasAttribute(LAYER_REST_ATTR))).toEqual([false, false])
+})
+
+// (2026-12-29) the members' speed line counts presses that showed a chart at rest (lib/switchSpeed SWITCH_REST): both flips,
+// the imperative swap (W23) and the React one, say it, and say it before the commit takes the mark off
+test.each([[true, true], [true, false], [false, true], [false, false]])('W25 a flip says whether the layer it showed was at rest (the board swap %s, at rest %s)', async (swap, rested) => {
+  render(<Wrap />)
+  await settle()
+  if (rested) findKey()
+  const sh = layer('shadow')
+  expect([symIn(sh), sh.hasAttribute(LAYER_REST_ATTR)], 'NON-VACUITY').toEqual(['BBB', rested])
+  if (swap) holdFrames()
+  const heard = []
+  onChartPaint((member, sym, bars, mode, tf, r) => { if (mode === 'flip') heard.push([sym, r]) })
+  try {
+    if (swap) act(() => { expect(pressBoard('BBB')).toBe('applied') })
+    else await act(async () => { setGroup('BBB') })
+  } finally { onChartPaint(chartPainted) }
+  expect(layer('front'), 'NON-VACUITY: flipped').toBe(sh)
+  expect(heard).toEqual([['BBB', rested]])
+  expect(sh.hasAttribute(LAYER_REST_ATTR)).toBe(false)
+  backOnPage()
 })
 
 const classesOf = (el) => new Set(String(el.className).split(/\s+/).filter(Boolean))

@@ -123,6 +123,11 @@ def track_record(token: str, conn: sqlite3.Connection | None = None) -> dict[str
             " LIMIT ?",
             (uid, _RECENT_TRADES),
         ).fetchall()
+        # How many of them a broker reported: the page says that, and claims nothing for trades typed in or imported.
+        from_broker = conn.execute(
+            f"SELECT COUNT(*) FROM j2_trades WHERE user_id = ? AND source = 'broker' {ANALYTICS_INCLUDED_SQL}",
+            (uid,),
+        ).fetchone()[0]
         recent = [{
             "symbol": t["symbol"], "side": t["side"], "date": t["day"],
             "netPnl": round(float(t["pnl_dollar"] or 0) - float(t["fees"]), 2),
@@ -143,6 +148,7 @@ def track_record(token: str, conn: sqlite3.Connection | None = None) -> dict[str
             "generatedAt": datetime.now(timezone.utc).isoformat(),
             "stats": {
                 "tradeCount": a.get("tradeCount", 0),
+                "brokerTradeCount": from_broker,
                 "totalPnl": total_pnl,
                 "winRate": pk.get("winRate"),
                 "payoff": pk.get("payoff"),

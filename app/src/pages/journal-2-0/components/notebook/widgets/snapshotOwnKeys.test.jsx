@@ -35,15 +35,15 @@ describe('the embeds render a prototype-shaped stored value as unknown, never cr
     it(`options flow with direction and side "${k}"`, () => {
       render(<TickerFlowEmbed attrs={attrs('tickerFlow', { source: 'market', symbol: 'NVDA', window: 'Today',
         topPrints: [{ cp: k, strike: 180, exp: '2026-11-21', premium: 1e6, volume: 900, direction: k }] })} />)
-      const tr = screen.getByText(/180 Option, 2026-11-21/).closest('tr')
-      expect(within(tr).getByRole('button', { name: 'n/a: No direction on record for this contract' })).toBeInTheDocument()
+      const tr = screen.getByText(/180 Option, Nov 21, 2026/).closest('tr')
+      expect(within(tr).getByRole('button', { name: 'Not known: No direction on record for this contract' })).toBeInTheDocument()
     })
   }
 
   it('mistakes with trend "__proto__" say the trend is not available', () => {
     render(<MyMistakesEmbed attrs={attrs('myMistakes', { source: 'manual', rows: [
       { mistake: 'fomo', cost30d: -120, countNow: 3, countPrior: 1, trend: '__proto__' }] })} />)
-    expect(screen.getByRole('button', { name: 'n/a: Trend not available' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Not known: Trend not available' })).toBeInTheDocument()
   })
 
   it('names reporting with timing and source "constructor" reads as not announced, with no stray text', () => {

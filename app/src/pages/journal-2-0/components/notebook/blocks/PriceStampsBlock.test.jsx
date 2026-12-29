@@ -10,22 +10,20 @@ import { PRICE_STAMPS_KEY } from '../../../lib/blocks/priceStamps'
 afterEach(() => { STYLES_ON = true })
 
 describe('PriceStampsBlock', () => {
-  it('a named switch; turning it on is one setParams', () => {
+  it('a named tick; turning it on is one setParams', () => {
     const setParams = vi.fn(() => true)
     render(<PriceStampsBlock params={{ on: 'no' }} setParams={setParams} editable />)
-    const sw = screen.getByRole('switch', { name: 'Stamp prices as I write' })
+    const sw = screen.getByRole('checkbox', { name: 'Stamp prices as I write' })
     expect(sw.getAttribute('aria-checked')).toBe('false')
-    expect(screen.getByText('Price stamps: off')).toBeTruthy()
     fireEvent.click(sw)
     expect(setParams).toHaveBeenCalledTimes(1)
     expect(setParams).toHaveBeenCalledWith({ on: 'yes' })
   })
-  it('on: the switch says so, and turning it off is one setParams', () => {
+  it('on: the tick says so, and turning it off is one setParams', () => {
     const setParams = vi.fn(() => true)
     render(<PriceStampsBlock params={{ on: 'yes' }} setParams={setParams} editable />)
-    const sw = screen.getByRole('switch', { name: 'Stamp prices as I write' })
+    const sw = screen.getByRole('checkbox', { name: 'Stamp prices as I write' })
     expect(sw.getAttribute('aria-checked')).toBe('true')
-    expect(screen.getByText('Price stamps: on')).toBeTruthy()
     fireEvent.click(sw)
     expect(setParams).toHaveBeenCalledWith({ on: 'no' })
   })
@@ -33,10 +31,10 @@ describe('PriceStampsBlock', () => {
     render(<PriceStampsBlock params={{ on: 'yes' }} setParams={vi.fn()} editable />)
     expect(screen.getByText(/Write \$NVDA and press Enter/)).toBeTruthy()
   })
-  it('a read-only note: the switch shows its state and cannot be changed', () => {
+  it('a read-only note: the tick shows its state and cannot be changed', () => {
     const setParams = vi.fn()
     render(<PriceStampsBlock params={{ on: 'yes' }} setParams={setParams} editable={false} />)
-    const sw = screen.getByRole('switch', { name: 'Stamp prices as I write' })
+    const sw = screen.getByRole('checkbox', { name: 'Stamp prices as I write' })
     expect(sw.disabled).toBe(true)
     fireEvent.click(sw)
     expect(setParams).not.toHaveBeenCalled()
@@ -45,7 +43,7 @@ describe('PriceStampsBlock', () => {
     STYLES_ON = false
     render(<PriceStampsBlock params={{ on: 'yes' }} setParams={vi.fn()} editable />)
     expect(screen.getByText('This block needs Templates, which is not on for you.')).toBeTruthy()   // S7 fix round 1: the switch is named Templates for members
-    expect(screen.getByRole('switch', { name: 'Stamp prices as I write' }).disabled).toBe(true)
+    expect(screen.getByRole('checkbox', { name: 'Stamp prices as I write' }).disabled).toBe(true)
     expect(screen.queryByText(/Write \$NVDA and press Enter/)).toBeNull()
   })
 })

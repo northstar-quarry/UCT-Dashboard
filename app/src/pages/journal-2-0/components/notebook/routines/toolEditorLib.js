@@ -107,6 +107,8 @@ export const notesWord = (n) => `${n} note${n === 1 ? '' : 's'}`
 export const usedCount = (tool) => (Number.isInteger(tool?.usedIn) ? tool.usedIn : 0)
 export const usedInText = (n) => `Used in ${notesWord(n)}`
 export const usedInHeading = (name, n) => `“${name}” is in ${notesWord(n)}`
+/** Ties a field to its error line (./fields.jsx). */
+export const errProps = (e) => (e ? { 'aria-invalid': true, 'aria-describedby': e.id } : {})
 /** What archiving does (Task 9.18's sentence, shared). */
 export const archiveSentence = (n) => (n > 0 ? `It stays in your ${notesWord(n)}. Its history is kept.` : 'Its history is kept.')
 /** The one restore sentence (the editor's Restore and My tools' Restore from Archived say the same words). */
@@ -168,6 +170,13 @@ export const REMINDER_TIMES = Object.freeze(Array.from({ length: 288 }, (_, i) =
   const m = (i % 12) * 5
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }))
+/** The nearest 5-minute step: a time field lets a member type any minute. */
+export function fiveMinutes(t) {
+  const [h, m] = String(t).split(':').map(Number)
+  if (!Number.isInteger(h) || !Number.isInteger(m)) return DEFAULT_REMINDER_TIME
+  const at = (Math.round((h * 60 + m) / 5) * 5) % 1440
+  return `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`
+}
 /** "09:05" reads "9:05" (the clock the reminder line uses). */
 export const timeLabel = (t) => String(t).replace(/^0(\d):/, '$1:')
 
@@ -241,7 +250,7 @@ export function routineBody(d) {
       done_share: d.doneShare,
       strict: d.strict === true,
       // Off by default and sent as none; a routine that had a reminder keeps its time, switched off.
-      reminder: d.reminderOn || d.hadReminder ? { on: d.reminderOn === true, time_et: d.reminderTime } : null,
+      reminder: d.reminderOn || d.hadReminder ? { on: d.reminderOn === true, time_et: fiveMinutes(d.reminderTime) } : null,
     },
   }
 }

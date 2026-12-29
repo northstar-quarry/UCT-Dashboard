@@ -1,3 +1,7 @@
+import { GOLD_FALLBACK, onChart } from './tradeInk'
+
+export { DARK_PAIR, MUTED_FALLBACK, onChart } from './tradeInk'
+
 /**
  * VIS-5 (audit 2026-11-05, visual issue 20): ONE COLOUR LANGUAGE FOR A PLAN. Entry is gold, the stop is
  * `--loss`, the target is `--gain` -- everywhere a plan is drawn or listed: the note's chart embed (its
@@ -15,7 +19,7 @@
 export const PLAN_ROLE_TOKEN = Object.freeze({ entry: '--ut-gold', stop: '--loss', target: '--gain' })
 
 /** The default (:root) value of each token -- the fallback when no document can be read. */
-export const PLAN_ROLE_FALLBACK = Object.freeze({ entry: '#dcbb5e', stop: '#df4646', target: '#2faf68' })
+export const PLAN_ROLE_FALLBACK = Object.freeze({ entry: GOLD_FALLBACK, stop: '#df4646', target: '#2faf68' })
 
 /** For CSS: `var(--ut-gold)` and friends. */
 export const PLAN_ROLE_VAR = Object.freeze(Object.fromEntries(
@@ -23,36 +27,18 @@ export const PLAN_ROLE_VAR = Object.freeze(Object.fromEntries(
 ))
 
 /** The colour a plan line of `role` is drawn in, or null for a line with no plan role. */
-export function planRoleColor(role) {
+export function planRoleColor(role, canvas = null) {
   const token = PLAN_ROLE_TOKEN[role]
-  if (!token) return null
-  try {
-    if (typeof document !== 'undefined' && typeof getComputedStyle === 'function') {
-      const live = getComputedStyle(document.documentElement).getPropertyValue(token).trim()
-      if (live) return live
-    }
-  } catch { /* no document to read: the default theme's value */ }
-  return PLAN_ROLE_FALLBACK[role]
+  return token ? onChart(token, canvas) : null
 }
 
-/** For a CHART (a canvas, which cannot paint `var()`): a plan role's colour, or the muted ink for a line with no plan
- *  role (the canvas's plain "Level"). Always a real colour value -- review Critical 1, rail planColors.canvas.test.js. */
-export const MUTED_FALLBACK = '#cfcac0' // tokens.css :root --text-muted (pinned by planColors.canvas.test.js)
-export function planLineColor(role) {
-  const plan = planRoleColor(role)
-  if (plan) return plan
-  try {
-    if (typeof document !== 'undefined' && typeof getComputedStyle === 'function') {
-      const live = getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim()
-      if (live) return live
-    }
-  } catch { /* no document to read */ }
-  return MUTED_FALLBACK
-}
+/** A plan role's colour, or the muted ink for a line with no plan role. Always a real colour value -- review Critical 1,
+ *  rail planColors.canvas.test.js. */
+export const planLineColor = (role, canvas = null) => planRoleColor(role, canvas) || onChart('--text-muted', canvas)
 
 /** A chart embed's annotations with every plan-role line in its role's colour. Unchanged (the same array)
  *  when none carries a role, so a chart without a plan re-renders nothing. */
-export function colorPlanAnnotations(annotations) {
+export function colorPlanAnnotations(annotations, canvas = null) {
   if (!Array.isArray(annotations) || !annotations.some((a) => PLAN_ROLE_TOKEN[a?.role])) return annotations
-  return annotations.map((a) => (PLAN_ROLE_TOKEN[a?.role] ? { ...a, color: planRoleColor(a.role) } : a))
+  return annotations.map((a) => (PLAN_ROLE_TOKEN[a?.role] ? { ...a, color: planRoleColor(a.role, canvas) } : a))
 }

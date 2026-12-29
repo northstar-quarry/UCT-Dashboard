@@ -44,15 +44,15 @@ describe('MyPositionsRiskEmbed', () => {
     render(<MyPositionsRiskEmbed attrs={attrsOf()} />)
     const avgo = screen.getByText('AVGO').closest('tr')
     expect(within(avgo).getByText('No stop set')).toBeInTheDocument()
-    const link = within(avgo).getByRole('link', { name: 'Set it in Journal' })
+    const link = within(avgo).getByRole('link', { name: 'Set it in the open book' })
     expect(link).toHaveAttribute('href', '/journal?j2tab=positions')
     expect(avgo.textContent).not.toMatch(/(^|[^\d.])0(\.0+)?%/)
   })
 
-  it('a null cell is n/a with a reason in its title', () => {
+  it('a null cell is a dash with a reason in its title', () => {
     render(<MyPositionsRiskEmbed attrs={attrsOf()} />)
     const celh = screen.getByText('CELH').closest('tr')
-    const nas = within(celh).getAllByText('n/a')
+    const nas = within(celh).getAllByText('—')
     expect(nas.length).toBeGreaterThanOrEqual(3)
     for (const na of nas) expect(na.getAttribute('title')).toBeTruthy()
     expect(celh).not.toHaveTextContent('$0.00')
@@ -67,7 +67,7 @@ describe('MyPositionsRiskEmbed', () => {
 describe('MyPositionsRiskEmbed default account size', () => {
   it('says the size percent uses the default account size, with the size as a money cell', () => {
     render(<MyPositionsRiskEmbed attrs={attrsOf({ ...PAYLOAD, accountSizeSource: 'default' })} />)
-    expect(screen.getByText('Size % uses the default $100,000.00 account size. Set yours in Journal settings.')).toBeInTheDocument()
+    expect(screen.getByText('Size % uses the default $100,000.00 account size. Set yours in Account settings.')).toBeInTheDocument()
   })
 
   it('shows no default note for a member-set size', () => {

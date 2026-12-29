@@ -1,3 +1,4 @@
+import { describe, expect, test, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { SWRConfig } from 'swr'
@@ -102,6 +103,22 @@ describe('AppTabBar — the two reasons the old bar was removed stay answered (C
 
   test('Layout reserves the bottom inset only where the bar does not cover it', () => {
     expect(layout).toMatch(/padding-bottom:\s*max\(0px,\s*calc\(env\(safe-area-inset-bottom, 0px\) - var\(--m-tabbar-h, 0px\)\)\)/)
+  })
+
+  // A graphite plate with fixed inks stood under every tinted theme, and in a light one the open tab was dark gold on
+  // near-black (2.9:1); the top bar was olive over every tinted dark theme (2026-12-28).
+  test('both bars stand on the theme\'s own surface with the theme\'s own inks', () => {
+    const plain = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '')
+    const bar = plain(barCss).slice(plain(barCss).indexOf('@media (max-width: 1024px)'))
+    const body = bar.slice(bar.indexOf('.bar {'), bar.indexOf('}', bar.indexOf('.bar {')))
+    expect(body).toMatch(/background: var\(--bg-surface\);/)
+    expect(body).toMatch(/--m-ink: var\(--text-bright\);/)
+    expect(body).toMatch(/--m-ink-2: var\(--text-muted\);/)
+    const top = [...plain(read('../MobileNav.module.css')).matchAll(/\.topBar \{([^}]*)\}/g)].map((m) => m[1])
+    expect(top.length).toBeGreaterThanOrEqual(2)                      // the plain one, and the one with the blur
+    const grounds = top.flatMap((r) => [...r.matchAll(/background: ([^;]+);/g)].map((m) => m[1]))
+    expect(grounds).toEqual(['var(--bg-surface)', 'color-mix(in srgb, var(--bg-surface) 96%, transparent)'])
+    for (const rule of [body, ...top]) expect(rule).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i)
   })
 
   test('no duplicate door: the top bar has no menu button', () => {

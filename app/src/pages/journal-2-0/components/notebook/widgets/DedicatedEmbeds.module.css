@@ -1,12 +1,11 @@
-/* Wave 10 (Task 10.15): the seven ready-made ("dedicated") widget embeds. Real tokens only. Every chart says what
-   it shows in TEXT as well as in colour: a bar past its limit is HATCHED and its legend says "Past the limit"; a
-   revenge cell carries its day and its label ("Clean", "Revenge re-entry", "No trades", "Not checked") as text a
-   screen reader reads; a flagged cell is hatched, a clean cell carries a centred mark, a no-trades cell is dotted
-   and a not-checked cell dashed. Text colour for a sign is the D-A4 ink (--success-ink / --danger-ink), never the fill. */
+/* Wave 10 (Task 10.15): the seven ready-made ("dedicated") widget embeds. Every chart says what it shows in TEXT as
+   well as in colour: a bar past its limit is HATCHED and says "Past the limit"; a revenge cell carries its day and its
+   label ("Clean", "Revenge re-entry", "No trades", "Not checked") as text a screen reader reads; a flagged cell is
+   hatched, a clean cell carries a centred mark, a no-trades cell is a bare outline and a not-checked cell dashed. */
 .wrap {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
 }
 .lines {
@@ -16,66 +15,77 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
 .line {
   margin: 0;
 }
-.quiet {
-  color: var(--text-dim);
+.whole {
+  white-space: nowrap;
 }
 .section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.heading {
+  margin: 0;
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--set-bright);
+  overflow-wrap: anywhere;
+}
+/* One bar: its name (and its figure), then the bar. */
+.barRow {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
 }
-.heading {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-bright);
-  overflow-wrap: anywhere;
-}
-/* One bar: its label, the 44 px SVG, its legend. */
-.barRow {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
 .barLabel {
-  font-size: 12px;
-  color: var(--text-dim);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  font-size: var(--text-base);
+  color: var(--set-dim);
   overflow-wrap: anywhere;
+}
+.barValue {
+  color: var(--set-text);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 .bar {
   display: block;
+  overflow: hidden;
   width: 100%;
-  height: 44px;
+  height: 10px;
+  border-radius: var(--radius-sm);
 }
 .track {
-  fill: var(--bg-hover);
+  fill: var(--set-soft-hi);
 }
 .used {
-  fill: var(--ind-warn);
+  fill: var(--set-orange);
 }
 .rate {
-  fill: var(--info);
+  fill: var(--set-blue);
 }
-/* The limit mark is TWO strokes, each at least 3:1 against the side it borders (review M-11): the page surface beside
-   the solid used fill (--ind-warn; dark ~7:1, light ~3.7:1) and the bright ink beside the track and hatch. */
+/* The limit mark is TWO strokes, each at least 3:1 against the side it borders (review M-11): the card's ground beside
+   the solid used fill and the bright ink beside the track and hatch. */
 .limitMarkUsed {
-  stroke: var(--bg-surface);
+  stroke: var(--set-card);
   stroke-width: 2;
 }
 .limitMark {
-  stroke: var(--text-bright);
+  stroke: var(--set-bright);
   stroke-width: 2;
 }
 .hatchLine {
-  stroke: var(--ind-warn);
+  stroke: var(--set-orange);
   stroke-width: 2;
 }
 .legend {
@@ -85,8 +95,8 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 11px;
-  color: var(--text-dim);
+  font-size: var(--text-base);
+  color: var(--set-dim);
 }
 .legendItem {
   display: inline-flex;
@@ -96,111 +106,86 @@
 .swatch {
   display: inline-block;
   flex: 0 0 auto;
-  width: 12px;
-  height: 12px;
-  border: 1px solid var(--text-dim);
-}
-.swUsed {
-  background: var(--ind-warn);
-}
-.swLeft {
-  background: var(--bg-hover);
+  width: 11px;
+  height: 11px;
+  box-sizing: border-box;
+  border-radius: var(--radius-sm);
 }
 .swPast {
-  background: repeating-linear-gradient(45deg, var(--ind-warn) 0 2px, transparent 2px 5px);
+  background: repeating-linear-gradient(45deg, var(--set-orange) 0 2px, transparent 2px 4px);
 }
 .pastText {
-  color: var(--danger-ink);
+  color: var(--set-bad);
   font-weight: 600;
 }
 .badge {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 0 5px;
-  border: 1px solid var(--text-dim);
-  border-radius: var(--radius-sm);
-  color: var(--text-dim);
-  font-size: 11px;
-  font-weight: 500;
-  vertical-align: middle;
+  color: var(--set-faint);
+  font-size: var(--text-base);
 }
-/* Revenge trades: one cell per session, ten to a row (a 390 px phone fits ten at about 30 px). */
+/* Revenge trades: one cell per session, ten to a row. */
 .cells {
   display: grid;
   grid-template-columns: repeat(10, minmax(0, 1fr));
-  gap: 3px;
+  gap: 4px;
+  max-width: 420px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .cell {
   position: relative;
-  height: 22px;
-  border: 1px solid var(--text-dim);
+  height: 20px;
+  box-sizing: border-box;
   border-radius: var(--radius-sm);
 }
-/* Clean: a solid border, a fill and a centred mark. The mark, not the fill, is what tells it from "No trades". */
-.cellClean {
-  background: var(--bg-hover);
+/* Clean: a fill and a centred mark. The mark, not the fill, is what tells it from "No trades". */
+.cellClean,
+.swClean {
+  background: var(--set-soft-hi);
 }
-.cellClean::after {
+.cellClean::after,
+.swClean::after {
   content: '';
   position: absolute;
   top: 50%;
   left: 50%;
   width: 6px;
   height: 6px;
-  margin: -3px 0 0 -3px;
+  transform: translate(-50%, -50%);
   border-radius: 50%;
-  background: var(--text-bright);
+  background: var(--set-text);
 }
-.cellFlagged {
-  background: repeating-linear-gradient(45deg, var(--ind-warn) 0 3px, transparent 3px 6px);
-}
-.cellNotChecked {
-  border-style: dashed;
-  background: transparent;
-}
-/* No trades (W10-R54): a dotted outline, no fill and no mark: not clean, not checked. */
-.cellNoTrades {
-  border-style: dotted;
-  background: transparent;
-}
-/* The legend's clean swatch carries the same centred mark as a clean cell (review N-4). */
 .swClean {
   position: relative;
-  background: var(--bg-hover);
 }
 .swClean::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
   width: 4px;
   height: 4px;
-  margin: -2px 0 0 -2px;
-  border-radius: 50%;
-  background: var(--text-bright);
+}
+.cellFlagged {
+  background: repeating-linear-gradient(45deg, var(--set-orange) 0 3px, transparent 3px 6px);
 }
 .swFlagged {
-  background: repeating-linear-gradient(45deg, var(--ind-warn) 0 2px, transparent 2px 5px);
+  background: repeating-linear-gradient(45deg, var(--set-orange) 0 2px, transparent 2px 4px);
 }
+.cellNotChecked,
 .swNotChecked {
-  border-style: dashed;
-  background: transparent;
+  border: 1px dashed var(--set-dim);
 }
+/* No trades (W10-R54): an outline, no fill and no mark: not clean, not checked. */
+.cellNoTrades,
 .swNoTrades {
-  border-style: dotted;
-  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--set-outline);
 }
 /* The strip's first and last days, at its two ends. */
 .stripEnds {
   display: flex;
   justify-content: space-between;
   gap: 8px;
+  max-width: 420px;
   margin: 0;
-  font-size: 11px;
-  color: var(--text-dim);
+  font-size: var(--text-base);
+  color: var(--set-faint);
 }
 .srOnly {
   position: absolute;
@@ -210,15 +195,11 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-.tools {
-  display: flex;
-  justify-content: flex-end;
-}
-/* "Show as table": a frame button, floored at the 44 px target at every width (styles/tapFloor.test.js). */
-.tableToggle {
-  cursor: pointer;
-  min-height: var(--tap-min);
-  min-width: var(--tap-min);
+/* The words at the end of a row of figures: they start on one line and may wrap. */
+.what.what.what {
+  padding-left: 24px;
+  text-align: left;
+  white-space: normal;
 }
 .alerts {
   display: flex;
@@ -227,7 +208,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+  font-size: var(--text-md);
 }
 .alert {
   display: flex;
@@ -237,9 +218,19 @@
   overflow-wrap: anywhere;
 }
 .alertAt {
-  color: var(--text-dim);
-  font-variant-numeric: tabular-nums;
+  color: var(--set-dim);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 .alertSym {
   font-weight: 600;
+}
+@media (max-width: 640px) {
+  .what.what.what { padding-left: 8px; }
+}
+/* On a phone the plan's sentence stands alone: it holds both figures. */
+@media (max-width: 640px) {
+  .figure,
+  .figures {
+    display: none;
+  }
 }

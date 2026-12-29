@@ -635,3 +635,61 @@ def test_close_position_with_tags_survives_round_trip(db_conn):
     assert len(trades) == 1
     assert trades[0]["mistakeTags"] == ["fomo"]
     assert trades[0]["emotionTags"] == ["euphoric"]
+
+
+# ── A trade without a stop has no R (placeholder_stop.py) ────────────────────
+
+
+def _close(db_conn, *, side="Long", stop=27.9, exit_price=34.5, **payload):
+    from api.services.journal_two import trades as svc
+    pid = _seed_yss(db_conn, "u1")
+    db_conn.execute("UPDATE j2_positions SET side = ?, stop_price = ? WHERE id = ?", (side, stop, pid))
+    db_conn.commit()
+    return svc.close_position("u1", pid, {"shares": 100, "exitPrice": exit_price, "exitDate": "2026-04-10T00:00:00Z", **payload},
+                              SETTINGS_BE_20, conn=db_conn)["trade"]
+
+
+@pytest.mark.parametrize("side, stop, exit_price", [("Long", 0.0, 34.5), ("Short", 0.0, 25.0), ("Long", 29.57, 34.5)])
+def test_a_position_closed_without_a_stop_has_no_r(db_conn, side, stop, exit_price):
+    """It was worked out against a stop of $0: a winning short came out at -0.1R, and every average counted it."""
+    from api.services.journal_two import trades as svc
+    assert _close(db_conn, side=side, stop=stop, exit_price=exit_price)["rMultiple"] is None
+    [stored] = svc.list_trades_for_user("u1", conn=db_conn)
+    assert stored["rMultiple"] is None and stored["pnlDollar"] > 0
+
+
+def test_a_trade_logged_or_changed_to_a_stop_of_zero_has_no_r_either(db_conn):
+    from api.services.journal_two import trades as svc
+    assert svc.create_trade_manual("u1", _valid_manual_payload(originalStop=0), SETTINGS_STD, conn=db_conn)["rMultiple"] is None
+    t = svc.create_trade_manual("u1", _valid_manual_payload(), SETTINGS_STD, conn=db_conn)
+    assert t["rMultiple"] == pytest.approx(2.9521, abs=1e-3)
+    assert svc.update_trade("u1", t["id"], {"originalStop": 0}, SETTINGS_STD, conn=db_conn)["rMultiple"] is None
+
+
+def test_closing_answers_what_it_made_after_fees_too(db_conn):
+    trade = _close(db_conn, fees=3.5)
+    assert (trade["pnlDollar"], trade["fees"], trade["pnlDollarNet"]) == (pytest.approx(493.0), 3.5, pytest.approx(489.5))
+
+
+def test_the_r_that_was_made_up_for_older_trades_is_taken_back_once(db_conn):
+    from api.services.journal_two import db, excursions_store
+    from api.services.journal_two import trades as svc
+    ids = {}
+    for name, stop, source in (("no stop", 0.0, None), ("drifted", 29.5701, "broker"), ("real", 27.9, None), ("a cent", 0.0112, None)):
+        t = _close(db_conn)
+        ids[name] = t["id"]
+        if name == "a cent":      # less than a tenth of a cent under an entry of 1.2 cents: 7% away, a stop like any other
+            db_conn.execute("UPDATE j2_trades SET entry_price = 0.012 WHERE id = ?", (t["id"],))
+        db_conn.execute("UPDATE j2_trades SET original_stop = ?, r_multiple = 0.17, source = ?, external_id = ? WHERE id = ?",
+                        (stop, source, f"bk:{name}" if source else None, t["id"]))
+    db_conn.commit()
+    ref = {"no stop": f"id:{ids['no stop']}", "drifted": "ext:bk:drifted", "real": f"id:{ids['real']}", "a cent": f"id:{ids['a cent']}"}
+    for r in ref.values():
+        excursions_store.upsert_excursion("u1", r, {"mfe_r": 0.2, "mae_r": -0.1, "missed_r": 0.05, "mfe_price": 35.0}, conn=db_conn)
+    db.ensure_schema(db_conn)      # what every start does
+    r_of = {t["id"]: t["rMultiple"] for t in svc.list_trades_for_user("u1", conn=db_conn)}
+    assert {name: r_of[i] for name, i in ids.items()} == {"no stop": None, "drifted": None, "real": 0.17, "a cent": 0.17}
+    seen = {name: excursions_store.get_excursion("u1", r, conn=db_conn) for name, r in ref.items()}
+    assert {name: (e["mfeR"], e["maeR"], e["missedR"], e["mfePrice"]) for name, e in seen.items()} == {
+        "no stop": (None, None, None, 35.0), "drifted": (None, None, None, 35.0), "real": (0.2, -0.1, 0.05, 35.0), "a cent": (0.2, -0.1, 0.05, 35.0)}
+    assert db._clear_r_without_a_stop(db_conn) == 0

@@ -5,6 +5,7 @@ its whole history; a night adds one session and keeps the rest; an unreadable se
 written from a record or a panel that could not be read; and a rebuilt day's money is settled as a past-day scan settles it."""
 from __future__ import annotations
 
+import json
 from datetime import date
 
 import numpy as np
@@ -366,6 +367,69 @@ def test_a_market_value_no_filing_gives(store, monkeypatch):
     assert said == [asof_money.COUNT_NOTE]
 
 
+#: Two rebuilt days, two nights kept with one that was lost between them, and a last one lost.
+NIGHTS = [20261020, 20261203, 20261204, 20261207, 20261208, 20261209]
+
+
+@pytest.fixture
+def nights(store, monkeypatch):
+    """KMB took over a company the filings do not count yet. SNDK split 8 for 1 on November 20. Visa has a size on no rebuilt day,
+    but on the lost ones. A rebuild knows no short interest, and rates from other sources."""
+    count = {"KMB": (0.33, 0.33, 0.61, 0.33, 0.62, 0.33), "SNDK": (0.145, 0.142, 1.13, 0.142, 1.14, 1.14), "V": (None, None, 1.8, 1.8, 1.81, 1.8)}
+    price = {"KMB": 110.0, "SNDK": 100.0, "V": 440.0}
+    own = {20261204, 20261208}
+    rows = {s: {t: {"price": price[t], "market_cap": count[t][i] and count[t][i] * 1e9 * price[t], "shares_outstanding": count[t][i] and count[t][i] * 1e9,
+                    "pe_ttm": (20.0 if s in own else 12.0) + i, "roe": 92.0 if s in own else 24.0, "rating_eps": 92.0 if s in own else 24.0, "rs_rank": 80.0 if s in own else 95.0,
+                    "p_fcf": 9.0 + i if t == "V" or s not in own else None, "rsi14": 50.0 + i, "accdis": "B" if s in own else "C", "short_float_pct": 3.0 + i if s in own else None}
+                for t in price} for i, s in enumerate(NIGHTS)}
+    today = {"KMB": 0.62, "SNDK": 1.14, "V": 1.81}
+    monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: {t: {asof_money.SHARES: n * 1e9, asof_money.LARGE: 1} for t, n in today.items() if tickers is None or t in tickers})
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: own)
+    monkeypatch.setattr(asof_scan, "_closes", lambda ts, ds: {(t, d): price[t] for t in ts for d in ds})
+    monkeypatch.setattr(asof_money, "_declared", lambda ts: {t: [] for t in ts})
+    read = []
+    monkeypatch.setattr(ss, "_load_once", lambda s: read.append(s) or asof_archive.Session(asof_archive.encode_session(s, rows[s], "backfill")))
+    monkeypatch.setattr(mh, "_weekly", lambda days: list(range(len(days))))
+    _update(NIGHTS, rows, columns=("market_cap", "pe_ttm", "roe", "rs_rank", "rsi14", "short_float_pct", "p_fcf"))
+    monkeypatch.setattr(ss, "READS", {c: ss.READS[c] for c in ("accdis", "rating_eps")})         # what a formula reads, that job indexes
+    ss.update_index(lambda s: asof_archive.Session(asof_archive.encode_session(s, rows[s], "backfill")), NIGHTS, {}, upload=False)
+    return read
+
+
+def test_a_lost_night_takes_the_size_of_the_night_after_it(nights):
+    size = lambda t, by: [round(v / 1e9 / by, 3) for v in _drawn("market_cap", t)]
+    assert size("KMB", 110) == [0.33, 0.33, 0.61, 0.62, 0.62, 0.62]                       # the last night there is answers for the last day
+    assert size("SNDK", 100) == [pytest.approx(1.14, abs=0.03)] * 2 + [1.13, 1.14, 1.14, 1.14]
+    # Visa's gap ends where the nights begin: that a lost night held a size does not make a gap between two values of it
+    assert size("V", 440) == [1.81, 1.81, 1.8, 1.81, 1.81, 1.81]
+    assert nights == [20261203]                                                           # and none of them is looked at closely
+
+
+def test_a_lost_night_takes_what_no_price_gives_and_keeps_what_one_does(nights):
+    assert _drawn("pe_ttm", "KMB") == [12, 13, 22, 24, 24, 24]
+    assert _drawn("roe", "KMB") == _drawn("rating_eps", "KMB") == [24, 24, 92, 92, 92, 92]
+    assert _drawn("rs_rank", "V") == [95, 95, 80, 80, 80, 80] and _drawn("short_float_pct", "V") == [None, None, 5, 7, 7, 7]
+    assert _drawn("p_fcf", "V") == [9, 10, 11, 13, 13, 13] and _drawn("p_fcf", "KMB") == [9, 10, None, 12, None, 14]     # no night has one: the day's own
+    assert _drawn("rsi14", "KMB") == [50, 51, 52, 53, 54, 55] and _drawn("accdis", "KMB") == [3, 3, 4, 3, 4, 3]
+
+
+def test_the_groups_median_knows_a_lost_night_too(nights, monkeypatch):
+    monkeypatch.setattr(mh, "GROUP_MIN", 3)
+    monkeypatch.setattr(mh, "_group_members", lambda s, k: ("All", ["KMB", "SNDK", "V"]))
+    assert mh.history("roe", ["V"], "HISTORY", "industry", today=NOW)["group"]["values"] == [24, 24, 92, 92, 92, 92]
+
+
+def test_a_figure_worked_out_from_prices_is_taken_from_the_night_only_where_the_day_has_none(nights, monkeypatch):
+    monkeypatch.setattr(mh, "BY_PRICE", (*mh.BY_PRICE, "short_float_pct"))
+    assert _drawn("short_float_pct", "V") == [None, None, 5, 7, 7, 7]
+
+
+def test_which_night_answers_for_a_lost_one(monkeypatch):
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: {20261204, 20261208, 20261210})
+    assert [asof_archive.night_for(s) for s in (20261203, 20261204, 20261207, 20261208, 20261209, 20261211)] == [None, None, 20261208, None, 20261210, 20261210]
+    assert asof_archive.night_for(20261207, set()) is None and asof_archive.night_for(20261207, {20261201}) == 20261201
+
+
 def test_a_day_that_cannot_be_read_is_asked_for_again(sizes, monkeypatch):
     real = ss._load_once
     monkeypatch.setattr(ss, "_load_once", lambda s: None if s == 20230630 else real(s))
@@ -376,10 +440,15 @@ def test_a_day_that_cannot_be_read_is_asked_for_again(sizes, monkeypatch):
 
 
 def test_the_archive_knows_which_days_a_night_kept(tmp_path, monkeypatch):
-    index = {"nightly": {"20261204": {"at": 5.0}, "20261207": {"at": 5.0}, "20261208": {"at": 9.0}},
-             "backfill": {"20261203": {"at": 7.0}, "20261207": {"at": 8.0}, "20261208": {"at": 8.0}}}
+    # the first night is in the rebuild's index alone, as a file it left as it was: without it the lost 7th came before them all
+    index = {"nightly": {"20261207": {"at": 5.0}, "20261208": {"at": 9.0}},
+             "backfill": {"20261203": {"at": 7.0}, "20261204": {"at": 8.0, "src": "nightly"}, "20261207": {"at": 8.0}, "20261208": {"at": 8.0}}}
     monkeypatch.setattr(asof_archive, "read_index", lambda source, **kw: index[source])
     monkeypatch.setattr(asof_archive, "cache_dir", lambda: str(tmp_path))
     monkeypatch.setattr(asof_archive, "_AVAIL", {"at": 0.0, "sessions": []})
     assert asof_archive.kept_sessions() == {20261204, 20261208}      # the 7th was rebuilt after its night
     assert asof_archive.published_at(20261207) == 8.0 and asof_archive.available_sessions() == [20261203, 20261204, 20261207, 20261208]
+    seen = json.loads(json.dumps(asof_archive.view()))               # the process that counts a scan by day goes by the same nights
+    monkeypatch.setattr(asof_archive, "_AVAIL", {"at": 0.0, "sessions": []})
+    asof_archive.follow(seen)
+    assert asof_archive.kept_sessions() == {20261204, 20261208} and asof_archive.night_for(20261207) == 20261208

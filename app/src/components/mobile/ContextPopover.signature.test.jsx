@@ -102,9 +102,9 @@ test('the control: without `signature`, `checked` is ignored, so a plain caller 
   expect(a.children.length).toBe(1)
 })
 
-test('CSS: gold is flat var(--ut-gold), hover-only on the desktop menu, never on Delete; labels are not uppercased', () => {
+test('CSS: gold is flat (the menus\' own gold: the page\'s is dark in light themes, this panel is not), hover-only on the desktop menu, never on Delete; labels are not uppercased', () => {
   expect(CSS).toMatch(/\.menu\.signature \.item:not\(\.danger\):hover:not\(:disabled\) \.icon/)
-  expect(CSS).toMatch(/:focus-visible \.icon \{ color: var\(--ut-gold\); \}/)   // hover/focus only; the ✦ is the caller's own gold node
+  expect(CSS).toMatch(/:focus-visible \.icon \{ color: var\(--menu-accent\); \}/)   // hover/focus only; the ✦ is the caller's own gold node
   // owner 11-16: a checked row's ✓ is WHITE with a bold label (spec "Floating menu" — a ticked toggle, not gold)
   // the white ✓ is StockChart's `.sigCheck` now (the caller draws it; Notebook first-open bytes)
   expect(CSS).toMatch(/\.signature \.item\[aria-checked="true"\] \.label[^{]*\{ font-weight: 600; \}/)

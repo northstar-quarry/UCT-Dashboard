@@ -148,7 +148,7 @@ const renderTab = (entry = '/journal/notebook') => render(
 async function askAndTap() {
   const bar = await screen.findByRole('toolbar', { name: 'Notes list tools' })
   fireEvent.click(within(bar).getByRole('button', { name: 'AI' }))
-  const ask = await screen.findByRole('dialog', { name: /Ask/ })
+  const ask = await screen.findByRole('dialog', { name: 'AI' })
   fireEvent.change(within(ask).getByRole('textbox'), { target: { value: 'what was the entry?' } })
   fireEvent.click(within(ask).getByRole('button', { name: 'Ask' }))
   fireEvent.click(await within(ask).findByRole('button', { name: 'Source 1: CRWD plan' }))
