@@ -11,11 +11,13 @@
 //   L8  the name let go after its chart opened: the chart's stream lives on
 //   L9  a copy that left the store meanwhile: a candle alone never becomes a chart; the chart that opens starts like any other
 //   L10 the push feed off, or its switch (liveSoonSwitch): nothing; L11 the store's end takes its subscriptions along
+//   L16 a copy the store holds stays held while its name is on the stream ahead, and no longer
 // ...and a ticker typed through others (AA and AAP on the way to AAPL; the text's likeliest name has the lane 'guess'):
 //   L12 (red first) the likeliest name stays on the stream from the letter that told it; the ones passed through never go on it
 //   L13 the text rests on one of them: it goes on the stream too, EARLY_PASSING_MS after it was typed
 //   L14 (red first) the likeliest name's tails are asked, and leave the ticker the text IS its slots
 //   L15 a newer likeliest name lets the older one's request and stream go, and the text's own ticker stays
+//   L17 a text that goes on to no ticker (MS, MSF): the one it passed through never goes on the stream
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -203,6 +205,17 @@ describe('the chart opens', () => {
     expect(b.on()).toEqual([])
   })
 
+  it('L16 a copy the store holds stays held while its name is on the stream ahead, and no longer', async () => {
+    const w = boot(), [A, B] = [w.nm(), w.nm()], key = w.pf.keyFor(A, '5', typed)
+    const before = w.store.subscribe(key, () => {}, { session: 'rth' }); await w.run(50); await w.server.drain(); await w.run(50); before(); await w.run(50)
+    const held = () => w.store.registry.stats().held
+    const free = held()
+    w.pf.liveAhead(A, '5', typed)
+    expect(held() - free, 'its rows are not the next to go').toBe(w.store.peek(key).depth)
+    w.pf.liveAhead(B, '5', typed)
+    expect(held()).toBe(free)
+  })
+
   it('L11 the store\'s end takes its subscriptions along', () => {
     const w = boot(), A = w.nm()
     w.pf.liveAhead(A, '5', typed)
@@ -243,6 +256,16 @@ describe('a ticker typed through others', () => {
     expect(w.on()).toEqual([`${MS}:5`, `${MS}:60`, `${MSFT}:5`, `${MSFT}:60`].sort())
     w.pf.tailAhead(NV, '5', guess); w.pf.tailAhead(NV, '5', typed)
     expect(w.on(), 'a new name typed').toEqual([`${NV}:5`])
+  })
+
+  it('L17 a text that goes on to no ticker: the one it passed through never goes on the stream', async () => {
+    const w = boot(), [MS, MSFT] = [w.nm(), w.nm()]
+    w.pf.tailAhead(MSFT, '5', guess); w.pf.tailAhead(MS, '5', typed)
+    await w.run(EARLY_PASSING_MS - 60)
+    w.pf.tailAhead(MSFT, '5', guess)                           // "MSF": no ticker, so only its likeliest name is told
+    const ever = new Set()
+    for (let i = 0; i < 40; i++) { await w.run(10); w.on().forEach((k) => ever.add(k)) }
+    expect([...ever]).toEqual([`${MSFT}:5`])
   })
 
   it('L14 (red first) the likeliest name\'s tails are asked, and leave the ticker the text is its slots', async () => {
