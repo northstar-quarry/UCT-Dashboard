@@ -1886,6 +1886,50 @@ def test_H11_the_pre_open_pass_begins_the_confirmations_and_its_build_takes_them
     assert sv.confirm_begin(ASOF) is None
 
 
+def test_H11b_a_symbol_the_nights_pack_did_not_hold_is_read_with_its_own_pack_not_behind_every_other(cache, monkeypatch, caplog):
+    """The build that takes the pass's reads over names the UNIVERSE's symbols, and a few of them are in no record of the
+    night's pack (23 of the 5m's 3,639 in the build of 2026-12-25). Queued behind every other read, they held the 5m's
+    hand-over for all the room the build was given: `eta` counted them first (8 seconds) and 28,000 reads were ahead of
+    them. The queue stays in the order the packs were first asked in; a pack not asked before goes behind them all."""
+    table, rows, first = _night(monkeypatch)
+    names = ["AAA", "BBB", "CCC"]
+    door = _door(rows)
+    for s in names:
+        door.rows[(s, "D")] = _daily(vol=2222)[-600:]
+    real_run = sv.Run
+    monkeypatch.setattr(sv, "Run", lambda *a, **k: real_run(*a, **{
+        **k, "order": lambda _a, syms: list(syms), "splits": lambda s, r: [], "fetch": door.fetch, "now": door.now,
+        "mono": door.mono, "sleep": door.sleep, "threads": 0}))
+    monkeypatch.setenv("FFSEED_SERVED", "1")
+    monkeypatch.setenv("FFSEED_SERVED_TFS", "5,15,D")
+    early = sv.confirm_begin(ASOF)
+    assert early.reader.keys() == ["5", "D"]                     # (the 15m of the night was not served: nothing to confirm)
+    early.reader.wait("5", 1e9)                                  # the 5m's confirmations are in, the daily's reads are not made
+    run = sv.begin(ASOF, "B2", {"5": [*names, "NEW"], "15": list(names), "D": ["NEW", *names]}, room_s=600.0)
+    assert run is early
+    assert [job[:2] for job in run.reader._jobs] == [("5", "NEW"), ("D", "AAA"), ("D", "BBB"), ("D", "CCC"), ("D", "NEW"),
+                                                     ("15", "AAA"), ("15", "BBB"), ("15", "CCC")]
+    assert run.reader.keys() == ["5", "D", "15"] and run.reader.eta("5") == 1 / run.reader.pace()
+    table[("NEW", "5")] = _five()
+    pack, made = _rebuild(table)["packs"]["5"], len(door.calls)
+    run.apply("5", pack, {"bars": 0, "short": 0, "symbols": 4})
+    rep = run.report["5"]
+    assert [c[1:3] for c in door.calls[made:]] == [("NEW", "5")], "the 5m's hand-over waits for its own read alone"
+    assert rep["keep"]["carried"] == 3 and rep["kept"] == {"no_rows": 1} and rep["result"] == "published" and rep["waited_s"] < 0.5
+    assert (run.reader.left("5"), run.reader.left("D"), run.reader.left("15")) == (0, 4, 3)
+    caplog.clear()                                               # (the night's build wrote such a line too)
+    with caplog.at_level(logging.WARNING):
+        run.end()
+    line = next(r.getMessage() for r in caplog.records if " reads: " in r.getMessage())
+    assert json.loads(line.split(" reads: ", 1)[1])["order"] == ["5", "D", "15"], "the order the queue was read in"
+    # the packs of ONE list of reads stay as listed, whatever order names them in, and a dropped pack asked again has its place back
+    r = sv.Reader([("5", "AAA"), ("D", "AAA"), ("eth/5", "AAA")], lambda rows, tf: rows, fetch=door.fetch, now=door.now,
+                  mono=door.mono, sleep=door.sleep, threads=0)
+    r.drop(["D"])
+    assert r.add([("D", "AAA"), ("30", "AAA"), ("5", "BBB")]) == 3
+    assert [job[:2] for job in r._jobs] == [("5", "AAA"), ("5", "BBB"), ("D", "AAA"), ("eth/5", "AAA"), ("30", "AAA")]
+
+
 def test_H12_the_pre_open_pass_holds_time_for_the_step_and_hands_it_a_deadline(cache, monkeypatch):
     from api.services import ffseed_eth, ffseed_intraday, ffseed_preopen as pre
     monkeypatch.setattr(ffseed_eth, "enabled", lambda: True)
