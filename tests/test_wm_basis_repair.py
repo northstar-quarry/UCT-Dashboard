@@ -5,7 +5,9 @@ the daily does not carry), POST / XLF dailies that are not the vendor's (never w
 wm_rewrite (its undo must still find what it wrote)."""
 import inspect
 import json
+import time
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -89,6 +91,8 @@ def wbs(store, monkeypatch):
     monkeypatch.setattr(vc, "_must_stop", lambda now: False)
     monkeypatch.setattr(rg, "_split_pending", lambda: set())
     monkeypatch.setattr(wb, "second_source", reviewed)
+    monkeypatch.setenv("BARS_CORRECTIONS_SERVE", "1")            # (as in production; the root conftest.py turns both off)
+    monkeypatch.setenv("BARS_REBUILD_SERVE", "1")
     monkeypatch.setitem(bc._state, "loaded", True)               # (the ledger and the rebuilt history: read, nothing in them)
     monkeypatch.setitem(rb._state, "loaded", True)
     return store
@@ -464,7 +468,41 @@ def test_a_week_whose_last_session_the_daily_misses_goes_by_the_vendors_close(wb
     theirs = {**{k: r[:4] for k, r in rs.items()}, WK2: late(rs)}
     plan, _counts, why = plan_of("LAST", lists, vendor_of(theirs))
     assert why is None and plan[WK] == rs[WK] and plan[WK2][:4] == pytest.approx(late(rs), abs=1e-4)
-    assert plan_of("LAST", lists, vendor_of({k: r[:4] for k, r in rs.items() if k != WK2}))[::2] == ({}, "incomplete")
+    # the vendor has no row of that week: the list backs the daily's scale there, or, where it ends before it, nobody does
+    without = vendor_of({k: r[:4] for k, r in rs.items() if k != WK2})
+    assert plan_of("LAST", lists, without)[0] == plan
+    ends = lists["tickers"]["LAST"]["W"]
+    ends[1:] = [WK, [m for m in ends[2] if m[0] <= WK]]
+    assert plan_of("LAST", lists, without)[::2] == ({}, "incomplete")
+
+
+def test_a_week_the_daily_has_no_day_of_keeps_the_series(wbs):
+    """Nobody can say which scale it is on: left alone in a mended stretch it is two false steps, and `_steps` cannot see it."""
+    rs, lists = old_weeks("GONE", days=[d for d in OLD if not date(1995, 2, 20) <= d <= date(1995, 2, 24)])
+    assert PRES not in rs and set(plan_of("GONE", lists)[0]) == {k for k in rs if k <= END}             # (control: no such week)
+    keys = sorted(rs)
+    here = [k for k in keys if k < PRES][-1]
+    put("GONE", "W", [(PRES, tuple(x * .8 for x in rs[here][:4]) + (500,))])
+    assert plan_of("GONE", lists)[::2] == ({}, "no-days")
+    c = bs._conn()
+    c.execute("DELETE FROM ohlcv WHERE ticker='GONE' AND tf='W' AND ts=?", (PRES,))
+    c.commit()
+    far = [k for k in keys if k > END][3]                        # among weeks nobody mends it holds nothing back
+    c.execute("DELETE FROM ohlcv WHERE ticker='GONE' AND tf='D' AND ts>? AND ts<=?", ([k for k in keys if k < far][-1], far))
+    c.commit()
+    plan, _counts, why = plan_of("GONE", lists)
+    assert far in held("GONE", "W") and why is None and set(plan) == {k for k in rs if k <= END}
+    line, moved = [10, 20, 30, 40, 50, 60], {30, 40}
+    assert [k for k in (15, 25, 35, 45, 55) if wb._beside(line, moved, [k])] == [25, 35, 45]
+    assert wb._beside(line, moved, [15, 45]) and not wb._beside(line, moved, [])
+
+
+def test_a_print_beside_a_week_without_a_day_is_mended(wbs):
+    """Its scale does not move, so the week beside it is no worse than before."""
+    seed("PRNG", k=1.0, days=[d for d in DAYS if not date(2025, 5, 12) <= d <= date(2025, 5, 16)])
+    put("PRNG", "W", [(WK, (10.0, 14.0, 9.0, 10.5, 500)), (WK2, (8.0, 8.8, 7.2, 8.4, 500))])
+    left = {}
+    assert [k for k, _o, _n in wb.plan_basis("PRNG", vendor_of(), left=left)[0]["W"]] == [WK] and left == {}
 
 
 def test_a_week_that_cannot_be_told_leaves_the_whole_series(wbs):
@@ -558,6 +596,13 @@ def test_the_line_names_what_was_left_and_why(wbs, monkeypatch):
     assert out["named"] == {"FINE:W": out["tonight"]["written"]} and out["tonight"]["refused"] == len(rs) - 1
 
 
+def test_a_scale_of_a_few_percent_is_a_scale(wbs):
+    """A 5% stock dividend, a small spin-off: at one ratio, so the list may speak where the vendor has no row."""
+    rs, lists = old_weeks("SMAL", k=.97)
+    plan, _counts, why = plan_of("SMAL", lists)
+    assert why is None and set(plan) == {k for k in rs if k <= END}
+
+
 def test_a_ratio_inside_the_basis_band_is_left(wbs):
     seed("NEAR", k=1.008)
     assert wb.plan_basis("NEAR", vendor_of())[0] == {}
@@ -622,6 +667,43 @@ def test_the_known_tickers_are_read_first_and_once_and_the_pass_goes_on_from_the
     assert run()["ended"] == "tonight's rows are spent" and seen == ["CCC"]
     monkeypatch.setattr(wb, "cap", lambda: 50)
     assert run()["ended"] == "done" and seen == ["CCC", "NONE", "AAA", "BBB"]
+
+
+def test_a_night_ends_at_its_vendor_reads_its_seconds_or_the_quiet_hours(wbs, monkeypatch):
+    """`dry` reads the vendor as well: each limit stops it, and the next night goes on from there."""
+    for sym in ("AAA", "BBB", "CCC", "DDD"):
+        seed(sym)
+    seen, real = [], wb.plan_basis
+    monkeypatch.setattr(wb, "plan_basis", lambda s, *a: seen.append(s) or real(s, *a))
+    with monkeypatch.context() as mp:
+        mp.setenv("BARS_WM_BASIS_VENDOR_CAP", "1")
+        out = run()
+        assert out["ended"] == "tonight's vendor reads are spent" and seen == ["AAA"] and not out["done"]
+    with monkeypatch.context() as mp:
+        ticks = iter([0.0, 0.0, 601.0] + [601.0] * 50)           # the night's start, before BBB, before CCC
+        mp.setattr(wb, "time", SimpleNamespace(monotonic=lambda: next(ticks), thread_time=time.thread_time, sleep=time.sleep))
+        out = run()
+        assert out["ended"] == "tonight's seconds are spent" and seen == ["AAA", "BBB"] and not out["done"]
+    with monkeypatch.context() as mp:
+        mp.setattr(vc, "_must_stop", lambda now: len(seen) >= 3)
+        out = run()
+        assert out["ended"] == "out of time" and seen == ["AAA", "BBB", "CCC"] and not out["done"]
+    assert run()["done"] and seen == ["AAA", "BBB", "CCC", "DDD"]
+
+
+def test_a_write_and_its_undo_drop_the_served_copies(wbs, monkeypatch):
+    """Members get an answer from memory or disk: it holds the candles from before the write."""
+    from api.services import intraday_split_heal as ish
+    drops = []
+    monkeypatch.setattr(ish, "_invalidate_served_caches", lambda sym, tfs: drops.append((sym, list(tfs))))
+    seed("COPY")
+    seed("SAME", k=1.0)
+    run()
+    assert drops == []                                           # (dry)
+    monkeypatch.setenv("BARS_WM_BASIS_REPAIR", "1")
+    run()
+    assert drops == [("COPY", ["W"])]
+    assert wb.undo("basis") == 2 and drops == [("COPY", ["W"])] * 2
 
 
 def _down(names, calls):

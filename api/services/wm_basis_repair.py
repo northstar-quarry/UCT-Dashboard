@@ -32,6 +32,7 @@ its end, or on the junction (some prices on each scale) goes with it (`_with_the
 there (the vendor's close, or the list). Then the series is left WHOLE, exactly as it is, and named with why (`left`):
   * a period at another scale could not be proven: that period's own reason; `before-daily`: older rows than the daily, on
     the scale the mended ones would leave;
+  * `no-days`: a stored period the daily has no session of stands next to a mended one: its scale cannot be told;
   * `would-jump`: the series would have more scale steps (`_steps`) than it has now, whatever the reason;
   * `held`: the ticker is in the file's `hold`: its DAILY has a false step (BVFL -43% on 2023-08-01, IEP +72% on 2012-03-13:
     in both stores, and the vendor may agree with it), so the W / M may be the right one. Out until the daily is mended;
@@ -304,6 +305,12 @@ def _sides(line: List[int], at: Dict[int, float]) -> Dict[int, tuple]:
     return {k: tuple(v) for k, v in out.items()}
 
 
+def _beside(line: List[int], moved, loose: List[int]) -> bool:
+    """Does a period of `loose` stand next to one of `moved`? (`loose`: the daily has no session of it, so nobody can say
+    which scale it is on, and `_steps` does not see it.)"""
+    return any(line[max(0, i - 1)] in moved or line[min(i, len(line) - 1)] in moved for i in (bisect_left(line, k) for k in loose))
+
+
 def _same(a, b) -> bool:
     return bool(a and b) and abs(float(a) / float(b) - 1.0) <= VENDOR_TOL
 
@@ -463,6 +470,8 @@ def plan_series(S: str, tf: str, stored: Dict[int, tuple], daily: Dict[int, tupl
             stays = "would-jump"
         elif not cut and older and not _same(ratio.get(line[0]) or 1.0, 1.0):
             stays = "before-daily"                               # older rows than the daily, on the scale it leaves
+        elif _beside(line, {k for k, old, new in out if not _same(old[3], new[3])}, [k for k in stored if k0 < k < k1 and k not in refs]):
+            stays = "no-days"
     if stays:
         n("refused", len(out))
         return [], counts, stays
