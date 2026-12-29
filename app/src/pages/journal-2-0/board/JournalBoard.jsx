@@ -30,6 +30,7 @@ import { watchSize } from '../lib/watchers'
 import PopoutWindow from '../../charts/popout/PopoutWindow'
 import { CardMenuContext } from '../lib/cardMenu'
 import { CardColours } from '../lib/chartInk'
+import { useThemeVersion } from '../../../lib/theme'
 import s from './Board.module.css'
 
 const KEY_DIRS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
@@ -80,6 +81,9 @@ function TabStrip({ tabs, open, api, edit, hostId }) {
   )
 }
 
+/** The app is in one of its light themes (styles/appThemes.js writes it on the page). */
+const appIsLight = () => document.documentElement.getAttribute('data-theme') === 'light'
+
 // `slot`: { host, tabs } when this frame shows a grid slot; `floating`: the floating box's drag and close.
 function WidgetFrame({ w, card, failure = null, hush = false, view, edit, movable = false, api, onSettings, onSaid, phone, drill = true, slot = null, slim = false, onPop, popped = false, onUnpop, floating = null, focused = false, named = null, pageLook = null }) {
   const def = widgetDef(w.type)
@@ -109,6 +113,11 @@ function WidgetFrame({ w, card, failure = null, hush = false, view, edit, movabl
   const byFinger = useIsTouch() || phone
   const holds = isChart && !tabbed && !floating && !byFinger && !popped
   const inChart = holds && chartUp
+  // A chart's title row and its company panel are drawn by Charts' rules for a light page (`[data-theme='light']`), which read
+  // the page's colours. On a card with colours of its own the page is that card, so the card says it is one: the row's ground
+  // was the card's and its words the app's, dark on dark wherever the two are opposites. By finger the chart is all the card's.
+  useThemeVersion()
+  const lightPage = isChart && !byFinger && Boolean(ownLook.style) && (ownLook.style.colorScheme === 'light' || appIsLight())
   const onBarKey = (e) => {
     const dir = KEY_DIRS[e.key]
     if (!dir || e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return
@@ -141,7 +150,7 @@ function WidgetFrame({ w, card, failure = null, hush = false, view, edit, movabl
       data-head={bare ? 'off' : undefined} data-card={frame.card !== 'board' ? frame.card : undefined} data-focused={focused ? '' : undefined}
       data-slim={slim ? '' : undefined} data-chart={isChart ? '' : undefined} data-in-chart={inChart ? '' : undefined} data-holds={holds && !chartUp ? '' : undefined}
       data-floating={floating ? '' : undefined} data-tabbed={tabbed ? '' : undefined}
-      style={ownLook.style} data-own-colours={ownLook.style ? '' : undefined} {...ownLook.attrs}>
+      style={ownLook.style} data-own-colours={ownLook.style ? '' : undefined} data-theme={lightPage ? 'light' : undefined} {...ownLook.attrs}>
       {!inChart && <header className={`${s.wHead} ${grip ? s.wBar : ''} ${floating ? s.wFloatBar : ''}`} data-uct-header=""
         {...mover}
         {...(floating ? { onPointerDown: floating.onGrab } : {})}>

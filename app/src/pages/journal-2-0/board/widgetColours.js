@@ -99,7 +99,7 @@ export function colourVars({ bg = null, bg2 = null, ink = null, up = null, down 
   const onFill = c => (contrastRatio(c, '#000000') >= contrastRatio(c, '#ffffff') ? '#000000' : '#ffffff')
   const dim = tone(0.3)
   return {
-    '--jb-card': bg2 ? `linear-gradient(180deg, ${top}, ${foot})` : card, '--jb-ground': card,
+    '--jb-card': bg2 ? `linear-gradient(180deg, ${top}, ${foot})` : card, '--jb-ground': card, '--jb-top': top,
     colorScheme: light ? 'light' : 'dark',
     // surfaces
     '--bg-surface': card, '--set-card': card, '--widget-canvas': card,

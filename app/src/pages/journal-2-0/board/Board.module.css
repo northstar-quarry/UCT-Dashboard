@@ -436,7 +436,9 @@
    data-chrome hooks. ⚰️ data-spacing and data-style (the Journal's own two settings) were retired 2026-12-19. */
 /* A UCT theme, or a colour of its own (widgetColours.js): the card carries every colour drawn on it. --jb-card is only its
    fill, which may run from one colour to another. A widget given a card colour of its own wears it even when outlined or
-   without a card: its words are measured against that colour, and on the page's they could be dark on dark. */
+   without a card: its words are measured against that colour, and on the page's they could be dark on dark. A word that is
+   given no colour takes the card's too: the page's was dark on a dark card in a light theme (the symbols of a list). */
+.w[data-own-colours] { color: var(--text); }
 .w[data-own-colours]:is([data-card='outlined'], [data-card='bare'], [data-card='bare']:hover) { background: var(--jb-card, transparent); }
 
 /* ── One widget's own frame (widgetLook.js: "Show the title", "Card") ── */
@@ -683,7 +685,8 @@
 /* The chart is a card like the others: their line round it (its own is black glass, a black box on a light page), and its
    quiet controls, the ranges and the A and L, can be read without the pointer on them. */
 :global([data-theme='light']) .chartHost > :global(.uct-chart-frame):not(:global([data-dn-borders='none']) *) { border-color: var(--set-line) !important; background-clip: padding-box; box-shadow: none; }
-:global([data-theme='light']) .chartHost[data-charts-theme='default'] { --pg-bg-elevated: var(--set-card); }
+/* Its title row is the card's own colour: of a card that runs from one colour to another, the one at its top. */
+:global([data-theme='light']) .chartHost[data-charts-theme='default'] { --pg-bg-elevated: var(--jb-top, var(--set-card)); }
 .chartHost [data-guide='chart.scale'] { --widget-text: var(--chart-panel-ink-low, var(--chart-quiet, var(--set-dim))); --widget-text-muted: var(--widget-text); }
 /* The built-in reds of the day's change, over the chart and in its title row, are a candle's: 3:1 and 4.3:1 as words on the
    dark canvas. A red the member chose is theirs. (--chart-down and --chart-quiet: JournalChart.jsx, read on the chart's
