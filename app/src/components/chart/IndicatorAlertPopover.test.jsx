@@ -50,6 +50,7 @@ vi.mock('../../hooks/useIndicatorAlerts', () => ({
 
 import IndicatorAlertPopover from './IndicatorAlertPopover'
 import { NATIVE_TFS, tfLabel } from './timeframes'
+import { settingName } from './alertFormWords'
 
 const RSI_ONLY = [{
   indicator: 'rsi',
@@ -397,6 +398,55 @@ const VWAP_NO_DEFAULT = [{
     default_threshold: null,
   }],
 }]
+
+// (2026-12-29) a member's own indicator: the catalog serves what its settings panel calls each setting
+const OWN_WITH_NAMED_SETTING = [{
+  indicator: 'u_a1b2c3d4e5f6',
+  label: 'Slow average',
+  source: 'user',
+  conditions: [{ value: 'above', label: 'Above threshold', needs_threshold: true }],
+  default_threshold: null,
+  plots: [{
+    value: 'u_a1b2c3d4e5f6.average',
+    label: 'Slow average',
+    instance_label: 'Slow average(20)',
+    inputs: { length: 20, bare: 2 },
+    input_labels: { length: 'Length' },
+    conditions: [{ value: 'above', label: 'Above threshold', needs_threshold: true }],
+    default_threshold: null,
+  }],
+}]
+
+describe('a setting is named as the settings panel names it', () => {
+  it('says the served name beside the box, and still sends the setting by its key', async () => {
+    H.catalog = { catalog: OWN_WITH_NAMED_SETTING, isLoading: false, error: null }
+    render(<IndicatorAlertPopover sym="AAPL" onClose={() => {}} />)
+
+    const length = await screen.findByLabelText('Length input')
+    expect(length.value).toBe('20')
+    expect(screen.getByText('Length')).toBeTruthy()
+    expect(screen.queryByText('length')).toBeNull()
+    expect(screen.queryByLabelText('length input')).toBeNull()
+    // a setting the catalog serves no name for says its key, as before
+    expect(screen.getByLabelText('bare input').value).toBe('2')
+    expect(screen.getByText('bare')).toBeTruthy()
+
+    fireEvent.change(length, { target: { value: '50' } })
+    fireEvent.change(screen.getByLabelText('Threshold'), { target: { value: '100' } })
+    fireEvent.click(screen.getByText('Add Alert'))
+    await waitFor(() => expect(H.created).toHaveLength(1))
+    expect(H.created[0].params).toEqual({ length: 50, bare: 2 })
+  })
+
+  it('settingName: the served name, trimmed; the key when none, blank, or not text', () => {
+    expect(settingName({ input_labels: { a: '  Fast length ' } }, 'a')).toBe('Fast length')
+    expect(settingName({ input_labels: { a: '   ' } }, 'a')).toBe('a')
+    expect(settingName({ input_labels: { a: 7 } }, 'a')).toBe('a')
+    expect(settingName({ input_labels: { b: 'Other' } }, 'a')).toBe('a')
+    expect(settingName({}, 'period')).toBe('period')
+    expect(settingName(null, 'period')).toBe('period')
+  })
+})
 
 describe('spec §8 — an alert names its INSTANCE', () => {
   it('⭐ submits the instance, so RSI(7) and RSI(14) are two different alerts', async () => {
