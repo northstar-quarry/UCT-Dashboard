@@ -26,11 +26,12 @@ Two parts:
   a freeze past the 1,000 ms that pages Discord, for a heap that had grown from 1.20 to 1.34 million objects, on a
   server using 6 of its 32 GB.
 
-  stream-ingest and stream-edge (2026-12-29) carry prices from 04:00 to 20:00 ET, so their deep pass waits for the night
-  (``start(deep_ok=session_over)``): at 16:05 ET, where web's may run, it would stop every live price of the hour in
-  which companies report. By day theirs runs for one reason only: ``GC_DEEP_RSS_MB`` more memory in use than at the last
-  look. That bounds what dead cycles can pile up in 16 hours (a normal day adds 1.1 GB of live rows to the ingest, and
-  nothing to the edge; each has 32 GB).
+  stream-ingest and stream-edge (2026-12-29) carry prices whenever a session trades, the overnight one included, so
+  their deep pass waits for an hour without one (``start(deep_ok=session_over)``: 20:00 to 21:00 ET, a weekend, a
+  holiday): at 16:05 ET, where web's may run, it would stop every live price of the hour in which companies report.
+  While prices move theirs runs for one reason only: ``GC_DEEP_RSS_MB`` more memory in use than at the last look. That
+  bounds what dead cycles can pile up in 23 hours (a normal day adds 1.1 GB of live rows to the ingest, and nothing to
+  the edge; each has 32 GB).
 
   ⛔ Setting aside alone made it worse (live 2026-12-23, 17:43-17:57Z). Python starts a full collection when the objects
   that joined since the last one pass a QUARTER of those it walked then, and what is set aside no longer counts: 19 full
@@ -101,10 +102,12 @@ def _market_hours(et: datetime | None = None) -> bool:
     return et.weekday() < 5 and (9, 25) <= (et.hour, et.minute) < (16, 5)
 
 
-def session_over(et: datetime | None = None) -> bool:
-    """No US session of any kind trades: a weekend, or before 04:00 / from 20:00 ET. A holiday counts as a day."""
-    et = et or datetime.now(_ET)
-    return et.weekday() >= 5 or not (4 <= et.hour < 20)
+def session_over(ts: float | None = None) -> bool:
+    """No US session trades at `ts` (unix seconds, default now): neither the extended one (04:00 to 20:00 ET, 17:00 on a
+    half day) nor the overnight one on the tape (21:00 to 04:00 ET, the nights before a trading day)."""
+    from api.services import extended_session, overnight_session
+    ts = time.time() if ts is None else ts
+    return not (extended_session.inside(ts) or overnight_session.on_tape(ts))
 
 
 #: is this an hour for a deep pass (`start`)? None: outside market hours, as on web
@@ -134,7 +137,11 @@ def _may_look() -> bool:
     them on a server that carries prices (`_deep_ok`) only when memory itself grew, on web never."""
     if _deep_ok is None:
         return not _market_hours() and _worth_a_look()
-    return _worth_a_look() if _deep_ok() else _memory_grew()
+    try:
+        free = _deep_ok()
+    except Exception:                          # noqa: BLE001 - an hour nobody can tell belongs to prices; the short passes go on
+        free = False
+    return _worth_a_look() if free else _memory_grew()
 
 
 def _full(now: float) -> list:

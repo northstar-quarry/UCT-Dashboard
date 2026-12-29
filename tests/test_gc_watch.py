@@ -152,20 +152,60 @@ def test_the_website_does_not_look_during_the_market_however_much_memory(clean, 
     assert looks(clean, 200, 60_000) == 0
 
 
-def test_the_night_is_new_yorks_and_begins_when_the_last_session_ends():
-    at = lambda d, h, mi: w.session_over(datetime(2026, 12, d, h, mi))      # noqa: E731
-    assert [at(23, 3, 59), at(23, 4, 0), at(23, 9, 0), at(23, 16, 5), at(23, 19, 59), at(23, 20, 0), at(26, 12, 0)] == [
-        True, False, False, False, False, True, True]
+def test_a_deep_pass_waits_for_an_hour_in_which_no_session_trades():
+    """The overnight session is live from 21:00 ET on the night before a trading day: its charts are read like any other."""
+    from zoneinfo import ZoneInfo
+    et = ZoneInfo("America/New_York")
+    at = lambda d, h, mi: w.session_over(datetime(2026, 12, d, h, mi, tzinfo=et).timestamp())      # noqa: E731
+    wednesday = [at(23, 3, 59), at(23, 4, 0), at(23, 9, 0), at(23, 16, 5), at(23, 19, 59), at(23, 20, 0), at(23, 20, 59), at(23, 21, 0)]
+    assert wednesday == [False, False, False, False, False, True, True, False]
+    # a half day (its late session ends at 17:00) before a holiday; the holiday; a Saturday; the Sunday night before a Monday
+    assert [at(24, 16, 59), at(24, 17, 0), at(24, 23, 0), at(25, 12, 0), at(26, 12, 0), at(27, 20, 59), at(27, 21, 0)] == [
+        False, True, True, True, True, True, False]
+
+
+def test_an_hour_nobody_can_tell_belongs_to_prices_and_the_short_passes_go_on(clean, heap, monkeypatch):
+    def broken():
+        raise ValueError("no calendar")
+    monkeypatch.setattr(w, "_deep_ok", broken)
+    looks(clean, 0, 200)
+    heap.update(n=9_000_000)
+    n = clean.count("collect")
+    assert looks(clean, 200, 10_000) == 0 and clean.count("collect") - n > 50
+    heap.update(mb=9000.0)
+    assert looks(clean, 10_000, 20_000) == 1
+
+
+def _start(monkeypatch, **k):
+    """`start` in a process where nothing runs yet: (its word, the limits it gave Python, its callbacks, its threads)."""
+    limits, callbacks, threads = [], [], []
+
+    class Thread:
+        def __init__(self, target, daemon, **_):
+            self.what = (target, daemon)
+
+        def start(self):
+            threads.append(self.what)
+    monkeypatch.setattr(w, "_started", False)
+    monkeypatch.setattr(w, "_deep_ok", None)
+    monkeypatch.setattr(w.gc, "callbacks", callbacks)
+    monkeypatch.setattr(w.gc, "set_threshold", lambda *a: limits.append(a))
+    monkeypatch.setattr(w.threading, "Thread", Thread)
+    return w.start(**k), limits, callbacks, threads
 
 
 def test_start_hands_over_when_a_deep_pass_may_run(monkeypatch):
-    monkeypatch.setattr(w, "_started", False)
-    monkeypatch.setattr(w, "_deep_ok", None)
-    monkeypatch.setattr(w.gc, "callbacks", [])
-    monkeypatch.setattr(w.gc, "set_threshold", lambda *a: None)
-    monkeypatch.setattr(w.threading, "Thread", lambda **k: type("T", (), {"start": lambda self: None})())
-    assert w.start(deep_ok=w.session_over) is True and w._deep_ok is w.session_over
+    assert _start(monkeypatch, deep_ok=w.session_over)[0] is True and w._deep_ok is w.session_over
     assert w.start() is False and w._deep_ok is w.session_over             # once per process
+
+
+@pytest.mark.parametrize("relief, limits", [(None, [w.THRESHOLDS]), ("0", [])])
+def test_start_takes_the_full_passes_over_from_python(monkeypatch, relief, limits):
+    """Without the limits Python goes on starting its own; with them and no thread nobody runs any. Switched off, all is Python's."""
+    monkeypatch.delenv("GC_RELIEF", raising=False)
+    if relief is not None:
+        monkeypatch.setenv("GC_RELIEF", relief)
+    assert _start(monkeypatch) == (True, limits, [w._note], [(w._loop, True)])
 
 
 def test_the_switch_keeps_the_timing_and_drops_the_relief(clean, monkeypatch):
