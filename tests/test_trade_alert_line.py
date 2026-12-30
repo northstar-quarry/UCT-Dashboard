@@ -86,6 +86,9 @@ def latest(uid="1"):
     ("nvda 145c half size for next week", {"ticker": "NVDA", "contract": "145c next week", "size": "Half"}),
     ("nvda 145 calls expiring today", {"ticker": "NVDA", "contract": "145 calls today"}),
     ("next week nvda 145c", {"ticker": "NVDA", "contract": "145c next week"}),       # not this week's
+    ("march nvda 145c", {"ticker": "NVDA", "contract": "145c march"}),
+    ("jan 15 nvda 145c", {"ticker": "NVDA", "contract": "145c jan 15"}),
+    ("mar 240c 1/15 strong", {"ticker": "MAR", "contract": "240c 1/15", "note": "strong"}),
     ("nvda 145c may", {"ticker": "NVDA", "contract": "145c may"}),
     ("nvda april opex 160c", {"ticker": "NVDA", "contract": "160c april"}),
     ("1/15 $145 nvda calls", {"ticker": "NVDA", "contract": "145c 1/15"}),

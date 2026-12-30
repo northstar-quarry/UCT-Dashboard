@@ -171,6 +171,12 @@ def _window(m: re.Match, today: dt.date, first: dt.date) -> tuple:
     return on, on
 
 
+def date_words(text: str) -> list[tuple[int, int]]:
+    """Where a line says a date: its full date when it has one, else every loose one."""
+    full = next((m for p in _DATES if (m := p.search(text))), None)
+    return [full.span()] if full else [m.span() for p in _LOOSE for m in p.finditer(text)]
+
+
 def _beside(text: str, strike: tuple[int, int], m: re.Match) -> bool:
     """Nothing but the contract's own words between the two."""
     gap = text[strike[1]:m.start()] if m.start() >= strike[1] else text[m.end():strike[0]]

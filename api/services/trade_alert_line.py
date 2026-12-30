@@ -176,6 +176,9 @@ def _ticker(r: _Reader) -> str:
             seen.append((m.start() + m[0].index(word), word))
     marked = [s for s in seen if s[1].startswith("$")]
     plain = [s for s in seen if _lower(s[1]) not in _LEAD]
+    if opt.STRIKE.search(_lower(r.free)) or _CP_WORD.search(r.free):    # "next week nvda 145c", "march nvda 145c"
+        dates = opt.date_words(_lower(r.free))
+        plain = [s for s in plain if not any(a <= s[0] < b for a, b in dates)] or plain
     found = marked or plain or [s for s in seen if len(r.words()) == 1 or _lower(s[1]) in _ALSO_STOCKS]
     if not found:
         return ""
