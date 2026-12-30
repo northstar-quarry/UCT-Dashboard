@@ -15,6 +15,8 @@
   M11 receipts counted in part, SanDisk's split, a count filed in thousands
   M12 the declared splits come from the ratings job's table in one step
   M13 a night that was lost and rebuilt goes by the money of the night after it
+  M14 a company that has since made one share of many was not worth what nobody traded
+  M15 in its first months on the exchange a company's size is that day's price times today's count
 """
 import json
 import sqlite3
@@ -405,6 +407,55 @@ def test_m10_a_day_without_a_market_value():
     assert day(20140616) == {**recent, "SMALL": None} and day(20241202)["SMALL"] is None and day(20241203)["SMALL"] == pytest.approx(4e8)
     assert day(20261020, None)["V"] is None                                                 # the runner holds no prices
     assert asof_money.LARGE_CAP == 10e9
+
+
+@pytest.mark.parametrize("who,size,traded,price,close,known,stands", [
+    ("FuelCell Energy, June 2012", 193.36e9, 2.1e6, 31.2, 4493.0, {}, False),
+    ("Kustom Entertainment, June 2008", 16379.5e9, 0.0, 8.93, 428_640_000.0, {}, False),
+    ("nothing is known of its trading", 5e9, None, 1.0, 10.0, {}, False),
+    ("Lucid, June 2025", 6.56e9, 302e6, 2.15, 21.5, {}, True),
+    ("agilon, June 2021", 16.19e9, 27.4e6, 41.42, 1035.5, {}, True),
+    ("no reverse split since", 4.48e9, 0.6e6, 13.22, 13.22, {}, True),
+    ("a spin-off since", 4.48e9, 0.6e6, 13.22, 13.22 * 1.4, {}, True),
+    ("a size nobody sorts by", 2.9e8, 0.0, 1.0, 100.0, {}, True),
+    ("Citigroup, June 2008: large today", 105.9e9, 1e6, 20.0, 200.0, {asof_money.LARGE: 1}, True),
+    ("no price of that day", 5e9, 0.0, None, 10.0, {}, True)])
+def test_m14_a_size_nobody_traded_is_not_believed(who, size, traded, price, close, known, stands):
+    assert asof_money.believable(size, traded, price, close, known) is stands
+
+
+def test_m15_a_company_in_its_first_months_counts_as_it_stands_today():
+    row = filed(147.79, 5.864 * B, 0.5, 20 * B, gross_margin=40.0)                   # SpaceX on 2026-10-20: the quarter's average
+    was = dict(row)
+    asof_money.just_listed(row, 147.79, 13.5811 * B)
+    x = 13.5811 / 5.864
+    assert row["market_cap"] == pytest.approx(147.79 * 13.5811 * B) and row["shares_outstanding"] == pytest.approx(13.5811 * B)
+    assert row["ps"] == pytest.approx(was["ps"] * x) and row["fcf_yield"] == pytest.approx(was["fcf_yield"] / x)
+    assert row["revenue_ps"] == pytest.approx(was["revenue_ps"] / x)
+    assert {c: row[c] for c in ("eps_ttm", "pe_ttm", "earnings_yield", "dividend_yield", "gross_margin", "price")} == \
+        {c: was[c] for c in ("eps_ttm", "pe_ttm", "earnings_yield", "dividend_yield", "gross_margin", "price")}
+    ten = {"market_cap": 28.45 * 363.5e6}                                            # Lincoln International after its third quarter
+    asof_money.just_listed(ten, 28.45, 36.4e6)
+    assert ten == {"market_cap": pytest.approx(28.45 * 36.4e6)}
+    near = {"market_cap": 116.77 * 238.9e6}                                          # Cerebras: a quarter's worth of new shares
+    asof_money.just_listed(near, 116.77, 243.0e6)
+    assert near == {"market_cap": 116.77 * 238.9e6}
+    none = {"price": 5.0}
+    asof_money.just_listed(none, 5.0, 1e8)
+    assert none == {"price": 5.0}                                                    # no size stays none: the reader has its own rule
+
+
+def test_m14_todays_count_does_not_stand_in_for_a_company_that_has_made_one_share_of_many():
+    rows = {"GIBO": {"price": 1.53, "dollar_vol_30d": 530_655.0}, "TRADES": {"price": 1.5, "dollar_vol_30d": 4e7}, "LARGE": {"price": 3.0, "dollar_vol_30d": 1e6},
+            "TINY": {"price": 1.0, "dollar_vol_30d": 1e4}, "SAME": {"price": 15.0, "dollar_vol_30d": 1e4}}
+    now = {"GIBO": (1.615e8, 62.0), "TRADES": (4e8, 4.0), "LARGE": (3e10, 30.0), "TINY": (2e7, 2.0), "SAME": (4e8, 4.0)}
+    chart = {"GIBO": 7650.0, "TRADES": 15.0, "LARGE": 30.0, "TINY": 10.0, "SAME": 15.0}
+    known = {t: asof_money.facts({"market_cap": c, "price": p, "security_type": "Stock"}) for t, (c, p) in now.items()}
+    sess = asof_archive.Session(asof_archive.encode_session(20250616, rows, "backfill"))
+    out = {t: {"market_cap": None} for t in rows}
+    asof_money.settle({"market_cap"}, 20250616, sess, known, out, lambda t, s: {(x, s[0]): chart[x] for x in t})
+    assert {t: r["market_cap"] for t, r in out.items()} == {"GIBO": None, "TRADES": pytest.approx(1.5e9), "LARGE": pytest.approx(3e10), "TINY": pytest.approx(1e8),
+                                                            "SAME": pytest.approx(1.5e9)}
 
 
 def test_m10_a_scan_that_reads_no_size_asks_for_none():

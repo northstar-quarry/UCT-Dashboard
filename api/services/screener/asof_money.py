@@ -58,6 +58,14 @@ IN_THOUSANDS = 0.02     # a value under this part of a year's sales: Teva in Jun
 TOO_SMALL = 1.2         # from here on the filing's count is the right one of the two
 ONE_SPLIT = 1.06        # two counts a split apart agree within this
 
+#: A size over the first needs a witness where the company has since made one share of several (by the last at least): a day's
+#: trading of this part of it.
+WITNESSED, CHANGED_HANDS, MADE_ONE = 300e6, 0.001, 1.5
+
+#: So many days after its listing two reports have counted a company's shares as they stand; and two counts this near are one.
+#: Only a company listed in the year before the first night kept: one of early 2025 has often issued ten times its shares since.
+FIRST_DAYS, ONE_COUNT, LISTED = 200, 1.25, 20251204
+
 LARGE_CAP = 10e9        # of today: its count of today stands in on any rebuilt day that holds no market value ...
 RECENT = 20241203       # ... and any company's from here on, two years before the last rebuilt day
 
@@ -99,6 +107,20 @@ def stands_in(session: int, known: dict) -> bool:
     return SHARES in known and (session >= RECENT or LARGE in known)
 
 
+def believable(size: float, traded, price, close, known: dict) -> bool:
+    """May the company have been worth `size` on a day its share cost `price` and `traded` dollars of it a day, on average?
+    `close`: that price on today's shares. `known`: `facts`.
+
+    ⚰️ A count goes onto today's shares through every split since, and for a small company with many of them each source has
+    lost some (those under a former ticker) or was filed in thousands: Kustom Entertainment at $16 trillion in 2008, FuelCell
+    Energy at $193 billion in 2012, NewGenIvf at $195 billion in 2025. What was traded is right in any case. On eight days
+    since 2008 that takes up to 22 sizes away and leaves Lucid, Beyond Meat, AMC, agilon and Lufax, which traded more. The few
+    true ones among them hardly trade here (Danaos in 2012, Sprott in 2015): a blank, where the others were on top of a list."""
+    if size <= WITNESSED or LARGE in known or not (price and close and close >= MADE_ONE * price):
+        return True
+    return (traded or 0.0) >= CHANGED_HANDS * size
+
+
 def own_security(row: dict, count) -> None:
     """A rebuilt row of a company's note or preferred share, in place. The filings count and pay the company's common share, so
     nothing that rests on one is this security's; its value is that day's price times its own `count`, where one is known."""
@@ -106,6 +128,21 @@ def own_security(row: dict, count) -> None:
         row.pop(c, None)
     if count and row.get("price"):
         row["market_cap"] = row["price"] * count
+
+
+def just_listed(row: dict, close, count) -> None:
+    """A rebuilt row of a company's first months on the exchange, in place: its size is that day's `close` (on today's shares)
+    times today's `count`. Its first reports count the shares of before the listing, or a quarter's average: SpaceX stood at
+    $867 billion in October 2026 for $2 trillion, Lincoln International at ten times its size after its third quarter."""
+    size = row.get("market_cap")
+    if not (size and close and count):
+        return
+    x = close * count / size
+    if 1 / ONE_COUNT < x < ONE_COUNT:
+        return
+    for c, by in _by(size=x, shares=x).items():
+        if c not in ("eps_ttm", "pe_ttm", "earnings_yield", "dividend_yield") and row.get(c) is not None:
+            row[c] *= by
 
 
 def notes(need, sess) -> list:
@@ -135,7 +172,9 @@ def settle(need, session: int, sess, statics: dict, rows: dict, closes=None) -> 
     if "market_cap" in need:
         none = [t for t, row in rows.items() if row.get("market_cap") is None and stands_in(session, statics.get(t) or {})]
         for (t, _), close in (closes(none, [session]) if none else {}).items():
-            rows[t]["market_cap"] = close * statics[t][SHARES]
+            size = close * statics[t][SHARES]
+            if believable(size, sess.value("dollar_vol_30d", t), sess.value("price", t), close, statics[t]):
+                rows[t]["market_cap"] = size
 
 
 def corrections(session: int, sess, statics: dict, closes) -> dict:

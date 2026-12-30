@@ -367,6 +367,23 @@ def test_a_market_value_no_filing_gives(store, monkeypatch):
     assert said == [asof_money.COUNT_NOTE]
 
 
+def test_a_line_gives_no_size_to_what_nobody_traded(store, monkeypatch):
+    """Today's count on a past day of three small companies; two have made one share of a hundred since, and one of those traded."""
+    days = [20250616, 20261020, 20261204]
+    traded = {"WENT": 5e5, "TRADES": 4e7, "SAME": 5e5}
+    today = {t: {asof_money.SHARES: 1e8} for t in traded}
+    rows = {s: {"KEPT": {"market_cap": 3e9}, **{t: {"market_cap": 5e8 if s == 20261204 else None, "dollar_vol_30d": v} for t, v in traded.items()}} for s in days}
+    monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: {t: dict(k) for t, k in today.items() if tickers is None or t in tickers})
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: {20261204})
+    monkeypatch.setattr(asof_scan, "_closes", lambda ts, ds: {(t, d): 50.0 if d == 20250616 else 5.0 for t in ts for d in ds})
+    monkeypatch.setattr(asof_money, "_declared", lambda ts: {t: [(20260302, 0.01)] for t in ts if t != "SAME"})
+    monkeypatch.setattr(ss, "_load_once", lambda s: asof_archive.Session(asof_archive.encode_session(s, rows[s], "backfill")))
+    monkeypatch.setattr(mh, "_weekly", lambda days: list(range(len(days))))
+    _update(days, rows, columns=("market_cap", "dollar_vol_30d"))
+    assert _drawn("market_cap", "WENT") == [None, 5e8, 5e8]                                   # $5 billion on half a million a day
+    assert _drawn("market_cap", "TRADES") == _drawn("market_cap", "SAME") == [5e9, 5e8, 5e8]
+
+
 #: Two rebuilt days, two nights kept with one that was lost between them, and a last one lost.
 NIGHTS = [20261020, 20261203, 20261204, 20261207, 20261208, 20261209]
 
