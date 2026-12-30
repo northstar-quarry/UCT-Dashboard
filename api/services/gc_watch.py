@@ -31,7 +31,8 @@ Two parts:
   holiday): at 16:05 ET, where web's may run, it would stop every live price of the hour in which companies report.
   While prices move theirs runs for one reason only: ``GC_DEEP_RSS_MB`` more memory in use than at the last look. That
   bounds what dead cycles can pile up in 23 hours (a normal day adds 1.1 GB of live rows to the ingest, and nothing to
-  the edge; each has 32 GB).
+  the edge; each has 32 GB). bars-api (2026-12-30) the same way in each of its processes, which share one 32 GB
+  container: its followers look through everything after 1 GB more, not 3 (``let_grow``).
 
   ⛔ Setting aside alone made it worse (live 2026-12-23, 17:43-17:57Z). Python starts a full collection when the objects
   that joined since the last one pass a QUARTER of those it walked then, and what is set aside no longer counts: 19 full
@@ -43,6 +44,7 @@ The callback itself only notes numbers: it runs inside the collection, on whatev
 any lock (stdout's too). The daemon thread does the logging and the freezing.
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import collections
 import gc
@@ -112,6 +114,14 @@ def session_over(ts: float | None = None) -> bool:
 
 #: is this an hour for a deep pass (`start`)? None: outside market hours, as on web
 _deep_ok = None
+#: MB more in use than at the last look, after which everything is looked through again (GC_DEEP_RSS_MB, when set, is it)
+_grow_mb = 3000.0
+
+
+def let_grow(mb: float) -> None:
+    """How much more memory this process may take before everything is looked through: one of several in a container, less."""
+    global _grow_mb
+    _grow_mb = float(mb)
 
 
 def _rss_mb() -> float:
@@ -124,7 +134,7 @@ def _rss_mb() -> float:
 
 
 def _memory_grew() -> bool:
-    return _rss_mb() >= _looked[1] + _num("GC_DEEP_RSS_MB", 3000)
+    return _rss_mb() >= _looked[1] + _num("GC_DEEP_RSS_MB", _grow_mb)
 
 
 def _worth_a_look() -> bool:
@@ -207,5 +217,5 @@ def start(deep_ok=None) -> bool:
     gc.callbacks.append(_note)
     if relief_on():
         gc.set_threshold(*THRESHOLDS)
-    threading.Thread(target=_loop, name="gc-watch", daemon=True).start()
+    threading.Thread(target=_cpu_pin.bg(_loop), name="gc-watch", daemon=True).start()
     return True

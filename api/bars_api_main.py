@@ -265,6 +265,23 @@ def _tune_interpreter() -> None:
         _log.warning("[bars-api] thread switch interval tuning failed (non-fatal): %s", e)
 
 
+def _watch_collections(role: str) -> None:
+    """⛔ (2026-12-30) PYTHON'S OWN FULL COLLECTIONS STOPPED THE LEADER FOR MORE THAN A SECOND AT A TIME (gc_watch; the website
+    had the same until 12-23, the live-price servers until 12-29). It holds 2.5 GB of live rows and coverage, and nobody is
+    served while they are walked: not the web pod's pushes (the newest candles of every chart), not a request a follower hands
+    over, not a member whose connection landed here. From outside, 08:49-08:53Z that day, before the pre-market: 2 of the
+    leader's 26 answers on the health page took 1,170 and 1,510 ms, none of the followers' 2,074 more than 240. Now a pass runs
+    every two minutes over what is new, and all of it is looked through only while no US session trades, or after 3 GB more
+    in use (a follower: 1 GB; they hold 0.2 to 0.7 GB each and share the container's 32). Every process has it. The numbers
+    are on the health page (`gc`). Off: GC_RELIEF=0."""
+    try:
+        from api.services import gc_watch
+        gc_watch.let_grow(1000 if role == "follower" else 3000)
+        gc_watch.start(deep_ok=gc_watch.session_over)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-api] the collections are Python's own (non-fatal): %s", e)
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     _tune_interpreter()          # first: before any of the threads below exists
@@ -286,6 +303,7 @@ async def _lifespan(app: FastAPI):
     bars_cpu_pin.settle_role(role)          # a follower: process-level (every thread on its CPU); leader/solo: thread-level
     if role == "follower":
         with bars_cpu_pin.background_spawning():
+            _watch_collections(role)
             bars_api_roles.start_follower_services(_promoted_background_work)
             from api.services import bars_boot_warm
             # Step 1 only (its own memory cache): the page-cache pre-read is the leader's, and the page cache is shared.
@@ -294,6 +312,7 @@ async def _lifespan(app: FastAPI):
         yield
         return
     with bars_cpu_pin.background_spawning():
+        _watch_collections(role)
         _start_background_work()
     bars_api_roles.start_leader_services()      # a no-op in the single process; its hand-off port SERVES (this CPU)
     yield
@@ -305,6 +324,7 @@ def _promoted_background_work() -> None:
     from api.services import bars_cpu_pin
     bars_cpu_pin.settle_role("leader")
     bars_cpu_pin.to_background()             # this (the promote-watch) thread starts them: they inherit its set
+    _watch_collections("leader")             # (already running: only what it may hold is the leader's now)
     _start_background_work()
 
 
@@ -555,7 +575,12 @@ def _build_app() -> FastAPI:
                 "role": bars_api_roles.role(), "pid": os.getpid(), "workers": bars_api_roles.workers(),
                 "swap_refused": bars_api_roles.SWAP_REFUSALS[0], "cpu": _cpu_pin(),
                 "reloads": dict(bars_api_roles.RELOADS), "trade_rules": _trade_rules_source(),
-                "push_yield": _push_yield(), "series_start": _series_start_status()}
+                "push_yield": _push_yield(), "series_start": _series_start_status(), "gc": _collections()}
+
+    def _collections():
+        # (2026-12-30) this process's own garbage collections: how many, how long (`_watch_collections`)
+        from api.services import gc_watch
+        return gc_watch.stats()
 
     def _series_start_status():
         # (review of #5949 r2, F3) the series-start rule's mode / term / high-water: compared across services
