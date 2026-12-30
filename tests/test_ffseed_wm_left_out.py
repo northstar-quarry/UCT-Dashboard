@@ -18,10 +18,13 @@
   B3 without a second pack of the session everything is as it was
   B4 a name the export states rows of is never taken from here   B5 a recent split, a row without its history
   B6 both versions of the packs, and a step begun again          B7 an error costs nothing else
+  B8 dry refuses what "1" could not pack; the version 1 copy keeps its floor
 All data synthetic.
 """
 import json
+import time
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -236,6 +239,16 @@ def test_X7_it_ends_when_its_time_is_spent(r2, monkeypatch):  # noqa: F811
     assert st["apart"]["why"] == {"late": {"n": 3, "names": ["HOLE M", "NEXT W", "NEXT M"]}}
     assert [set(_second(r2, tf)[1]["symbols"]) for tf in TFS] == [{"HOLE"}, set()]
     assert {k: v for k, v in r2.items() if ".left-out.ffs" not in k} == want and st["failed"] == 0
+    now = [0.0]                                              # (the turns add up: two of 200 seconds, and no third)
+
+    def slow(*a):
+        now[0] += 200.0
+        return real(*a)
+    monkeypatch.setattr(wm_served, "answered", slow)
+    monkeypatch.setattr(wm_served, "APART_SECS", 300.0)
+    monkeypatch.setattr(wm_served, "time", SimpleNamespace(**{**vars(time), "monotonic": lambda: now[0]}))
+    st = _export(["AAA", "HOLE", "NEXT"])
+    assert st["apart"]["secs"] == 400.0 and st["apart"]["why"] == {"late": {"n": 2, "names": ["NEXT W", "NEXT M"]}}
 
 
 # ---- the proof
@@ -572,3 +585,21 @@ def test_B7_an_error_costs_nothing_else(r2, monkeypatch, caplog):  # noqa: F811
     left = _rest(r2)
     left.said = None
     left.close(BUILD)                                         # (the lines alone cannot be written: nothing is raised)
+
+
+def test_B8_dry_refuses_what_1_could_not_pack_and_the_version_1_copy_keeps_its_floor(r2, monkeypatch):  # noqa: F811
+    _thin("HOLE")
+    _export(["HOLE"])
+    d = _pack(["HOLE"])
+    daily, back = fmt.decode_symbol_fast(d, fmt.read_trailer(d), "HOLE"), []
+    monkeypatch.setattr(lw, "_older", lambda *a: [dict(b) for b in back])
+    left = lw.LeftOut(WED.isoformat(), "dry", {tf: _second(r2, tf) for tf in TFS})
+    back.append({"t": "1969-12-26", "o": 5.0, "h": 5.0, "l": 5.0, "c": 5.0, "v": 7})
+    for floor in (None, ffseed.V1_FLOOR_ISO):
+        assert left.take("W", "HOLE", daily, floor=floor) is None
+    assert left.said["W"] == {"ok": ["HOLE"], "before-floor": ["HOLE"]}
+    back[0].update(h=9e15)                                    # (NUWE: a price of before its reverse splits)
+    left.reset()
+    with pytest.raises(fmt.InexactError):
+        left.take("W", "HOLE", daily)
+    assert left.said["W"] == {}

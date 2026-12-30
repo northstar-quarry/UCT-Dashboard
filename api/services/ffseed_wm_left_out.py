@@ -16,7 +16,9 @@ first come from this worker's store, as in the packs: it answers a chart's older
       It runs on after the session: the daily's own through an EARLIER day of it will do too (`ok-behind`, counted apart).
     Nobody has asked bars-api for the name since. The page's first answer then waits for the provider (bars_fetch
     `_wm_cold_behind`; where the close is the same all the same it is asked behind the answer), whose rows replace the stored
-    ones from that period on only (`_delta_rows`): every completed period stays as stated here.
+    ones from the newest stored period on (`_delta_rows`). That is this one; where the stored tail is a period behind, and
+    the server adds this one from its daily, it is the last COMPLETED one too: the page then draws the provider's candle of
+    it instead of the copy's (a wick the provider has since taken back; its volume).
       It ENDS with the session (a Friday's week; 2026-12-31: the week, the month): it is a completed period when a device
     reads the copy, and the server may answer its stored candle of it as it is (2026-12-30: a month's, from the next
     session's first row on; a week's first answer waits for the provider). So that candle must be the daily's own through
