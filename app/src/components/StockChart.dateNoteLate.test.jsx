@@ -3,7 +3,8 @@
 // ⭐ (2026-12-30, the goal scorecard GOAL1229N) HFA DAILY AT 12/20/2007 AND CNS WEEKLY AT 6/22/2004 SAID "LOADING" FOR GOOD. Both dates are
 // before the first bar. The chart's own re-check was on its way when the date was drawn; its answer changed no bar, so nothing rendered again
 // and the note was never judged again. The REAL StockChart on the REAL bar store, its next read held back by the test.
-//   L1 the re-check ends with the bars already held: the note comes, with no render asked for      L2 while it is out: the loading line
+//   L1 the series is proved whole: the note at once, the re-check still out
+//   L2 it is not: the loading line while the read is out; it ends with the bars already held, and the note comes with no render asked for
 //   L3 CONTROL no re-check on its way: the note at once
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
@@ -22,6 +23,10 @@ vi.mock('../context/AuthContext', () => ({
   useAuth: () => ({ user: null, plan: 'free', isPaid: false, loading: false }), useIsPaid: () => false,
   AuthContext: { Provider: ({ children }) => children },
 }))
+
+// the store's word that the series is whole (a sealed deep join, a device copy): said by the test, the rest of the page is real
+const W = vi.hoisted(() => ({ whole: null }))
+vi.mock('./chart/rangeNav', async (orig) => { const m = await orig(); return { ...m, wholeProof: (o) => W.whole ?? m.wholeProof(o) } })
 
 const clock = pinWallClock('2026-12-22T22:00:00Z')
 afterAll(() => clock.restore())
@@ -63,13 +68,27 @@ async function chart() {
   return (date) => act(() => { view.rerender(at(date)) })
 }
 const holdNext = () => { let go; const p = new Promise((r) => { go = r }); held = { p, go: () => { held = null; go() } }; return held }
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { W.whole = null; cleanup(); vi.unstubAllGlobals() })
 
 describe('a date before the first bar, drawn while the chart re-reads its bars', () => {
-  it('L1, L2 the loading line while the read is out; it brings nothing new, and the note comes all the same', async () => {
+  it('L1 its series is proved whole: the note at once, the read still out', async () => {
+    W.whole = true
+    const go = await chart()
+    const gate = holdNext()
+    act(() => { M.store.network.kick(`${SYM}_D`) })
+    expect(await until(() => M.store.network.inflight(`${SYM}_D`) > 0, 5000), 'NON-VACUITY: a read is on its way').toBe(true)
+    await go(DATE)
+    expect(await until(() => note() != null, 1000), `${loading()}`).toBe(true)
+    expect(M.store.network.inflight(`${SYM}_D`), 'NON-VACUITY: a read is on its way').toBeGreaterThan(0)
+    expect(note()).toBe('No 1D bars at 12/20/2007: showing the earliest, 12/1/2026')
+    gate.go()
+  }, 60_000)
+  it('L2 its series is not proved whole: the loading line while the read is out; it brings nothing new, and the note comes all the same', async () => {
+    W.whole = false
     const go = await chart()
     const gate = holdNext(), n = asked
     act(() => { M.store.network.kick(`${SYM}_D`) })
+    expect(await until(() => M.store.network.inflight(`${SYM}_D`) > 0, 5000), 'NON-VACUITY: a read is on its way').toBe(true)
     await go(DATE)
     expect(M.store.network.inflight(`${SYM}_D`), 'NON-VACUITY: a read is on its way').toBeGreaterThan(0)
     expect(asked, 'NON-VACUITY: and it was asked').toBeGreaterThan(n)
