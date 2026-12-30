@@ -1625,7 +1625,8 @@ export function createPrefetch(o = {}) {
     // nothing to wait for: it covers whatever was asked (`upTo`). Measured 2026-12-07 on production: every typed
     // ticker that painted late was such a series (4 to 225 rows at 5m), each waiting 100-700 ms on the network.
     // (the 1h regular-session key too: desktop run 2026-12-07, thin typed tickers the pack names whole waited at 1h)
-    if (n > 0 && n < upTo) { try { if (S().persist?.deviceRthWhole?.(key) === true) return upTo } catch { /* the count stands */ } }
+    // (2026-12-30) ...and any other copy, the server's answer first of all, that reaches back to the symbol's listing (persist.heldFromListing)
+    if (n > 0 && n < upTo) { try { if (S().persist?.deviceRthWhole?.(key) === true || S().persist?.heldFromListing?.(key) === true) return upTo } catch { /* the count stands */ } }
     return n
   }
   /**

@@ -21,6 +21,10 @@
 //     (the dates lane) A D / W / M switch held for its bars is shown when a device copy lands that says it is the ticker's
 //     WHOLE series, however short of the view, instead of at the hold's 400 ms timer (hooks/useSymbolHandoff `ready`; the
 //     mark is readable in the landing's own wake: data/barStore/persist `_deviceHit`).
+//   A COPY THAT REACHES BACK TO THE LISTING IS WHOLE   localStorage 'uct.press.wholeName'   build VITE_PRESS_WHOLE_NAME
+//     A 5m to 1h copy whose first regular-session bar is the one the device's pack names, of a symbol listed that day, paints
+//     at once however few rows it holds, also when its rows are the server's (data/barStore/persist heldFromListing).
+//     ⭐ ON FOR EVERYONE since 2026-12-30, under the server's kill, as the early fit.
 //   THE SAME PICTURE FROM OTHER ROWS   localStorage 'uct.press.samePicture'   build VITE_PRESS_SAME_PICTURE
 //     A hidden layer whose rows differ from the store's only in rows its regular-hours view never draws swaps
 //     (chart/samePicture, asked by doubleBuffer flipDecision). Under the server's chart-speed kill (lib/chartSpeed).
@@ -121,6 +125,26 @@ export function pressWholeCopyOn() {
 }
 /** Tests: force the switch (null re-reads it). */
 export function __setPressWholeCopyForTests(v) { _wholeCopy = v === null || v === undefined ? null : !!v }
+
+export const PRESS_WHOLE_NAME_KEY = 'uct.press.wholeName'
+
+let _buildWholeName
+try { _buildWholeName = import.meta.env.VITE_PRESS_WHOLE_NAME } catch { _buildWholeName = undefined }
+
+function _storedWholeName() {
+  try { return globalThis.localStorage?.getItem(PRESS_WHOLE_NAME_KEY) ?? null } catch { return null }
+}
+
+let _wholeName = null
+/** Is a held copy that reaches back to the symbol's listing whole, whoever's rows it holds (data/barStore/persist
+ *  heldFromListing)? On unless the browser or the build turned it off; never under the server's kill (chartSpeedKilled). */
+export function pressWholeNameOn() {
+  if (chartSpeedKilled()) return false
+  if (_wholeName === null) _wholeName = resolvePressSwitchOn({ stored: _storedWholeName(), buildConst: _buildWholeName })
+  return _wholeName
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressWholeNameForTests(v) { _wholeName = v === null || v === undefined ? null : !!v }
 
 export const PRESS_SAME_PICTURE_KEY = 'uct.press.samePicture'
 
