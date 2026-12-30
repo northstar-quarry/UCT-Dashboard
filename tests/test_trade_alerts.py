@@ -106,6 +106,8 @@ def desk(tmp_path, monkeypatch):
     d.fetch_bars = fetch_bars
     monkeypatch.setattr(router, "fetch_bars", lambda *a: d.fetch_bars(*a))
     monkeypatch.setattr(ta, "fetch_price", lambda s: fetch_price(s))
+    d.days = {}                         # symbol -> (low, high) of today's session
+    monkeypatch.setattr(ta, "fetch_day", lambda s: d.days.get(s))
     d.faces = []
     monkeypatch.setattr(ta, "fetch_face", lambda url: d.faces.append(url) or face_png())
     yield d
@@ -132,7 +134,7 @@ def command(name, uid="1", roles=(CONTRIBUTOR,), guild=UT_GUILD, channel="555", 
 
 
 def buttons(message):
-    return {b["label"]: b for b in message["components"][0]["components"]}
+    return {b["label"]: b for row in message["components"] for b in row["components"] if b["type"] == 2}
 
 
 def undo_button(desk):
@@ -545,7 +547,7 @@ def test_the_commands_are_registered_for_our_servers_only():
         required = [o["required"] for o in options]
         assert required == sorted(required, reverse=True), "Discord refuses a required option after an optional one"
         assert all(len(o["description"]) <= 100 for o in options)
-    assert [o["name"] for o in cmds["entry"]["options"] if o["required"]] == ["ticker"]
+    assert [o["name"] for o in cmds["entry"]["options"] if o["required"]] == ["trade"]
     assert [o["name"] for o in cmds["exit"]["options"] if o["required"]] == ["trade"]
 
 

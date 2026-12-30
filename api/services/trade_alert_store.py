@@ -380,22 +380,36 @@ def move_stop(trade_id: str, user_id: str, stop: float | None, at: float | None 
         return _one(c, trade_id)
 
 
-def edit_entry(trade_id: str, user_id: str, *, setup: str, size: str, stop: float | None, note: str,
-               at: float | None = None) -> Trade:
-    """Change what a trader says ABOUT a trade. Its prices are not here on purpose: an alert people
-    acted on is taken down with Undo, never quietly rewritten."""
+def edit_entry(trade_id: str, user_id: str, at: float | None = None, **changes) -> Trade:
+    """Change what a trader says ABOUT a trade: any of setup, size, stop and note. Only what is given is
+    written, so two quick picks cannot undo each other. Its prices are not here on purpose: an alert
+    people acted on is taken down with Undo, never quietly rewritten."""
+    if extra := set(changes) - {"setup", "size", "stop", "note"}:
+        raise TypeError(f"an alert's {', '.join(sorted(extra))} cannot be edited")
     with _tx() as c:
-        _put_stop(c, _open_and_mine(c, trade_id, user_id), stop, time.time() if at is None else at)
-        c.execute("UPDATE trade_alerts SET setup = ?, size = ?, note = ? WHERE id = ?", (setup, size, note, trade_id))
+        trade = _open_and_mine(c, trade_id, user_id)
+        if "stop" in changes:
+            _put_stop(c, trade, changes.pop("stop"), time.time() if at is None else at)
+        for column, value in changes.items():
+            c.execute(f"UPDATE trade_alerts SET {column} = ? WHERE id = ?", (value, trade_id))
         return _one(c, trade_id)
+
+
+def _used(column: str, user_id: str, most: int) -> list[str]:
+    with _lock:
+        rows = _connect().execute(f"SELECT {column} FROM trade_alerts WHERE user_id = ? AND {column} != '' "
+                                  f"GROUP BY {column} ORDER BY MAX(opened_at) DESC LIMIT ?", (user_id, most)).fetchall()
+    return [r[0] for r in rows]
+
+
+def sizes_used(user_id: str) -> list[str]:
+    """The sizes one trader has posted, the latest first."""
+    return _used("size", user_id, 10)
 
 
 def setups_used(user_id: str) -> list[str]:
     """The setups one trader has labelled trades with, the latest first."""
-    with _lock:
-        rows = _connect().execute("SELECT setup FROM trade_alerts WHERE user_id = ? AND setup != '' "
-                                  "GROUP BY setup ORDER BY MAX(opened_at) DESC LIMIT 25", (user_id,)).fetchall()
-    return [r["setup"] for r in rows]
+    return _used("setup", user_id, 25)
 
 
 def undo_entry(trade_id: str, user_id: str) -> Trade:

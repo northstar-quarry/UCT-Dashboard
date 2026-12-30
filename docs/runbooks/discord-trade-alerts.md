@@ -1,6 +1,7 @@
 # Discord trade alerts: /entry, /exit, /trades
 
-Code: `api/services/trade_alerts.py` (commands), `trade_alert_options.py` (option contracts),
+Code: `api/services/trade_alerts.py` (commands), `trade_alert_line.py` (a trade typed on one line),
+`trade_alert_options.py` (option contracts),
 `trade_alert_store.py` (the log), `trade_alert_chart.py` (the picture), `trade_alert_watch.py` (stops and the
 after-the-close note). Tests: `tests/test_trade_alert*.py`. The commands run on `web`; the watch runs in web's jobs
 process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
@@ -11,6 +12,19 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
 
 ## What a trader can say
 
+- **One line.** `/entry` has one box to fill, `trade`: the ticker alone, or all of it in any order, the way it is said in
+  chat: `nvda 145c 1/15 stop 138 5% launchpad`, `bought 10% smh 245.30 with lod stop`. The picker reads it back with the
+  live price, and its choice posts exactly what it shows. Without a date it lists the real contracts: a full date
+  counts anywhere in the line, a loose one (`weekly`, `today`, `march`) only beside the strike. Words nothing else
+  took become the note; `note` puts the rest of the line there. The other boxes still work, and a filled box wins.
+- A number that belongs to nothing is refused, with the words it was in, and nothing is posted (`nvda stpo 138`). So are
+  two stops, two contracts, a sold option, and a stop given as a place the bot cannot price (`stop 200 sma`).
+- `/exit` takes a line too: `nvda half 3.10`, `nvda 145c 1/3 into strength`.
+- **A stop** is a price, `LOD` or `HOD` (the regular session's low or high at that moment, on an option its stock's), or on
+  shares a distance (`3%`). That holds wherever a stop is typed. Before the open there is no low of the day, and it says so.
+- **Post first, finish after.** The private receipt of an entry offers what the alert does not say yet: a setup and a size
+  to pick, the trader's own first, and Set a stop. Each pick redraws the alert. Redraws of one alert run one at a time from
+  the log, so two quick picks end with both on the picture.
 - `contract` on `/entry` makes it an option: `145c 1/15`, `Jan 15 145 calls`, `435p weekly`, `80c next week`, `500p Mar`,
   or one picked from the list, which shows live prices. The entry, the exit and the result are the option's; the picture
   is the stock's chart, and `stop` is a price of the stock. Bought options only: a call is a bet up, a put a bet down.
@@ -48,7 +62,8 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
   presser's own trade.
 - A stock split is not adjusted for: the trader has to move the stop, or it will look reached.
 
-After changing a command's options, register that command again in each server that has it.
+After changing a command's options, register that command again in each server that has it. `/entry`'s first box was called
+`ticker` until 2026-12-29; a server still registered with that name keeps working.
 
 ## Settings (Railway variables on `web`; all optional)
 

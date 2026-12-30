@@ -33,15 +33,19 @@ _MONTH = (r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|au
           r"|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
 _DAY = r"(0?[1-9]|[12]\d|3[01])"
 _ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+_MONTH_YEAR = re.compile(r"\b(0?[1-9]|1[0-2])/(20\d\d)\b")
 _SLASH = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?\b")
-_MONTH_DAY = re.compile(rf"\b{_MONTH}\.?\s+{_DAY}(?:st|nd|rd|th)?\b(?:,?\s*(20\d\d)\b)?")
+_MONTH_DAY = re.compile(rf"\b{_MONTH}\.?\s*{_DAY}(?:st|nd|rd|th)?\b(?:,?\s*(20\d\d)\b)?")
 _DAY_MONTH = re.compile(rf"\b{_DAY}(?:st|nd|rd|th)?\s+{_MONTH}\b(?:,?\s*(20\d\d)\b)?")
-_MONTH_ONLY = re.compile(rf"\b{_MONTH}\b\.?(?:\s*(20\d\d)\b)?")
-_TODAY, _TOMORROW = re.compile(r"\b(?:0\s*dte|today)\b"), re.compile(r"\b(?:1\s*dte|tomorrow)\b")
+#: "may add" is not the month.
+_MONTH_ONLY = re.compile(r"(?!may\s+(?:not|be|have|need|want|add|buy|sell|trim|take|hold|cut|roll|look|try|get|go|size|scale"
+                         rf"|move|exit|still|also|even|just)\b)\b{_MONTH}\b\.?(?:\s*(20\d\d)\b)?")
+_TODAY, _TOMORROW = re.compile(r"\b(?:[0o]\s*dte|today)\b"), re.compile(r"\b(?:1\s*dte|tomorrow)\b")
 _NEXT_WEEK = re.compile(r"\bnext\s+(?:week(?:ly|lies|s)?|friday|fri)\b")
 _WEEK = re.compile(r"\b(?:(?:this\s+)?week(?:ly|lies|s)?|(?:this\s+)?(?:friday|fri))\b")
+_MONTH_END = re.compile(rf"\b(?:eom|end\s+of\s+(?:the\s+|this\s+)?(?:month|{_MONTH}))\b")
 _MONTHLY = re.compile(r"\bmonthl(?:y|ies)\b")
-_STRIKE = re.compile(r"\$?(?<![\d.])(\d{1,6}(?:\.\d+)?|\.\d+)\s*(calls?|puts?|c|p)\b"
+STRIKE = re.compile(r"\$?(?<![\d.])(\d{1,6}(?:\.\d+)?|\.\d+)\s*(calls?|puts?|c|p)\b"
                      r"|\b(calls?|puts?|c|p)\s*\$?(\d{1,6}(?:\.\d+)?)\b")
 _NUMBER = re.compile(r"\$?(?<![\d.])(\d{1,6}(?:\.\d+)?)(?![\d.])")
 _PREMIUM = re.compile(r"(?:@\s*\$?|\$)\s*(\d*\.?\d+)|(?<![\d.])(\d*\.\d+)")
@@ -97,6 +101,11 @@ def _third_friday(year: int, month: int) -> dt.date:
     return _friday(dt.date(year, month, 1)) + dt.timedelta(days=14)
 
 
+def _last_weekday(year: int, month: int) -> dt.date:
+    last = dt.date(year + month // 12, month % 12 + 1, 1) - dt.timedelta(days=1)
+    return last - dt.timedelta(days=max(0, last.weekday() - 4))
+
+
 def near_windows(now: float) -> list[tuple]:
     """Where the picker looks before anything is typed: this week, next week, the next monthly."""
     first, day = first_day(now), dt.timedelta(days=1)
@@ -123,40 +132,64 @@ def _month_no(word: str) -> int:
     return _MONTHS.index(word[:3]) + 1
 
 
-def _expiry(text: str, today: dt.date, first: dt.date) -> tuple[tuple | None, str]:
-    """((start, target) or None, the text without the words that said so)."""
-    def rest(m: re.Match) -> str:
-        return text[:m.start()] + " " + text[m.end():]
+#: Ways to say an expiration. A full date always wins; the rest go in this order. In a longer line a loose
+#: one counts only beside the strike: "160c, strong all day today" has no date yet.
+_DATES = (_ISO, _MONTH_YEAR, _SLASH, _MONTH_DAY, _DAY_MONTH)
+_LOOSE = (_TODAY, _TOMORROW, _NEXT_WEEK, _WEEK, _MONTH_END, _MONTH_ONLY, _MONTHLY)
+_BETWEEN = re.compile(r"(?:[^a-z]|\b(?:c|p|s|calls?|puts?|exp|expir\w+|for|the|a|an|at|in|on|of|my|some|bought|long|day|size"
+                      r"|half|full|quarter|third|small|tiny|starter|lottos?|contracts?|cons?|strikes?|position|opex)\b)*")
 
-    if m := _ISO.search(text):
-        day = _dated(int(m[2]), int(m[3]), int(m[1]), today)
-    elif m := _SLASH.search(text):
-        day = _dated(int(m[1]), int(m[2]), int(m[3]) if m[3] else None, today)
-    elif m := _MONTH_DAY.search(text):
-        day = _dated(_month_no(m[1]), int(m[2]), int(m[3]) if m[3] else None, today)
-    elif m := _DAY_MONTH.search(text):
-        day = _dated(_month_no(m[2]), int(m[1]), int(m[3]) if m[3] else None, today)
-    elif m := _TODAY.search(text):
-        day = today
-    elif m := _TOMORROW.search(text):
-        day = today + dt.timedelta(days=1)
-    elif m := _NEXT_WEEK.search(text):
-        friday = _friday(first)
-        return (friday + dt.timedelta(days=1), friday + dt.timedelta(days=7)), rest(m)
-    elif m := _WEEK.search(text):
-        return (first, _friday(first)), rest(m)
-    elif m := (_MONTH_ONLY.search(text) or _MONTHLY.search(text)):
-        month, year = (_month_no(m[1]), int(m[2]) if m[2] else None) if m.re is _MONTH_ONLY else (first.month, None)
+
+def _window(m: re.Match, today: dt.date, first: dt.date) -> tuple:
+    """(start, target) for one way of saying it."""
+    kind, day = m.re, dt.timedelta(days=1)
+    if kind is _NEXT_WEEK:
+        return _friday(first) + day, _friday(first) + 7 * day
+    if kind is _WEEK:
+        return first, _friday(first)
+    if kind is _MONTH_END:                              # the last one listed in that month
+        month = _month_no(m[1]) if m[1] else first.month
+        last = _last_weekday(first.year, month)
+        return (first, last) if last >= first else (first, _last_weekday(first.year + 1, month))
+    if kind in (_MONTH_YEAR, _MONTH_ONLY, _MONTHLY):    # that month's regular expiration
+        month, year = {_MONTH_YEAR: lambda: (int(m[1]), int(m[2])), _MONTHLY: lambda: (first.month, None),
+                       _MONTH_ONLY: lambda: (_month_no(m[1]), int(m[2]) if m[2] else None)}[kind]()
         third = _third_friday(year or first.year, month)
         if year is None and third < first:
-            third = (_third_friday(first.year + 1, month) if m.re is _MONTH_ONLY
+            third = (_third_friday(first.year + 1, month) if kind is _MONTH_ONLY
                      else _third_friday(first.year + first.month // 12, first.month % 12 + 1))
-        return (third - dt.timedelta(days=1), third), rest(m)
+        return third - day, third
+    if kind in (_TODAY, _TOMORROW):
+        on = today if kind is _TODAY else today + day
+    elif kind is _ISO:
+        on = _dated(int(m[2]), int(m[3]), int(m[1]), today)
+    elif kind is _SLASH:
+        on = _dated(int(m[1]), int(m[2]), int(m[3]) if m[3] else None, today)
     else:
-        return None, text
-    if day < today:
-        raise TradeError(f"{say_day(day, today)} has already expired.")
-    return (day, day), rest(m)
+        month, number = (m[1], m[2]) if kind is _MONTH_DAY else (m[2], m[1])
+        on = _dated(_month_no(month), int(number), int(m[3]) if m[3] else None, today)
+    return on, on
+
+
+def _beside(text: str, strike: tuple[int, int], m: re.Match) -> bool:
+    """Nothing but the contract's own words between the two."""
+    gap = text[strike[1]:m.start()] if m.start() >= strike[1] else text[m.end():strike[0]]
+    return bool(_BETWEEN.fullmatch(gap))
+
+
+def find_expiry(text: str, now: float, strike: tuple[int, int] | None = None) -> tuple[tuple | None, tuple[int, int] | None]:
+    """((start, target), where in the text it was said), or (None, None). `text` is lower case; `strike`
+    is where the strike was said, when there is more in the text than the contract."""
+    today, first = dt.datetime.fromtimestamp(now, ET).date(), first_day(now)
+    m = next((m for p in _DATES if (m := p.search(text))), None)
+    if m is None:
+        m = next((m for p in _LOOSE for m in p.finditer(text) if not strike or _beside(text, strike, m)), None)
+    if m is None:
+        return None, None
+    start, target = _window(m, today, first)
+    if target < today:
+        raise TradeError(f"{say_day(target, today)} has already expired.")
+    return (start, target), m.span()
 
 
 def read(raw, ticker: str, now: float, *, strict: bool = True) -> Ask:
@@ -172,15 +205,15 @@ def read(raw, ticker: str, now: float, *, strict: bool = True) -> Ask:
     text = re.sub(r"\s*·\s*\$[\d,.]+$", "", text).lower()
     text = re.sub(r"\b(\d{1,3}),(\d{3})(?!\d)", r"\1\2", text)
     text = re.sub(rf"(?<!\w)\$?{re.escape(ticker.lower())}(?!\w)", " ", text, count=1)
-    today = dt.datetime.fromtimestamp(now, ET).date()
     try:
-        window, text = _expiry(text, today, first_day(now))
+        window, at = find_expiry(text, now)
+        text = text[:at[0]] + " " + text[at[1]:] if at else text
     except TradeError:
         if strict:
             raise
         window = None
     strike = cp = premium = None
-    if m := _STRIKE.search(text):
+    if m := STRIKE.search(text):
         strike, cp = float(m[1] or m[4]), (m[2] or m[3])[0].upper()
         text = text[:m.start()] + " " + text[m.end():]
     if not strict:
