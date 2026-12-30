@@ -375,7 +375,7 @@ def test_edit_adds_what_was_left_out_and_draws_the_alert_again(desk, vendor, mon
     form = edit_form(desk, entry)
     assert form["type"] == 9 and form["data"]["title"] == "Edit Long $NVDA"
     boxes = {r["components"][0]["custom_id"]: r["components"][0] for r in form["data"]["components"]}
-    assert set(boxes) == {"setup", "size", "stop", "note"} and boxes["size"]["value"] == "5%"
+    assert set(boxes) == {"setup", "size", "stop", "chart", "note"} and boxes["size"]["value"] == "5%"
     assert all(len(b["label"]) <= 45 for b in boxes.values())
     desk.discord.calls.clear()
     assert submit(desk, form["data"]["custom_id"], setup="kicker", size="5%", stop="133", note="") == {"type": 6}

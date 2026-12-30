@@ -205,15 +205,16 @@ def test_the_old_name_of_the_box_still_works(nvda):
 # ── the read-back ────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("text,name", [
-    ("nvda 145c 1/15 stop 138 5% launchpad", "NVDA $145 call Jan 15 @ 2.35 now · stop 138.00 · size 5% · Launchpad"),
-    ("nvda 145c weekly 1.05", "NVDA $145 call Dec 31 @ 1.05"),
-    ("nvda stop lod half", "NVDA @ 140.00 now · stop 137.42 · size Half"),
-    ("nvda 3% stop", "NVDA @ 140.00 now · stop 135.80"),
-    ("short nvda stop hod", "Short NVDA @ 140.00 now · stop 141.90"),
-    ("nvda @139.5 bull flag", "NVDA @ 139.50 · Bull Flag"),
-    ("on stop 70 bull flag", "$ON @ 72.50 now · stop 70.00 · Bull Flag"),
-    ("short ant via antd half", "Short ANT via ANTD @ 3.74 now · size Half"),
-    ("nvda 145p 1/15 stop 150 target 130, 120", "NVDA $145 put Jan 15 @ 6.10 now · stop 150.00 · note target 130, 120")])
+    ("nvda 145c 1/15 stop 138 5% launchpad", "NVDA $145 call Jan 15 @ 2.35 now · stop 138.00 · size 5% · Launchpad · Daily chart"),
+    ("nvda 145c weekly 1.05", "NVDA $145 call Dec 31 @ 1.05 · Daily chart"),
+    ("nvda stop lod half", "NVDA @ 140.00 now · stop 137.42 · size Half · Daily chart"),
+    ("nvda 3% stop", "NVDA @ 140.00 now · stop 135.80 · Daily chart"),
+    ("short nvda stop hod", "Short NVDA @ 140.00 now · stop 141.90 · Daily chart"),
+    ("nvda @139.5 bull flag", "NVDA @ 139.50 · Bull Flag · Daily chart"),
+    ("on stop 70 bull flag", "$ON @ 72.50 now · stop 70.00 · Bull Flag · Daily chart"),
+    ("short ant via antd half", "Short ANT via ANTD @ 3.74 now · size Half · Daily chart"),
+    ("nvda 145p 1/15 stop 150 target 130, 120", "NVDA $145 put Jan 15 @ 6.10 now · stop 150.00 · Daily chart · "
+                                               "note target 130, 120")])
 def test_the_picker_reads_the_line_back_and_posts_exactly_that(nvda, text, name):
     choice, = picks(nvda, text)
     assert choice["name"] == name
@@ -223,7 +224,7 @@ def test_the_picker_reads_the_line_back_and_posts_exactly_that(nvda, text, name)
     store.undo_entry(first.id, "1")
     nvda.entry(choice["name"])          # clicking back into the field sends the words, not the value
     again = latest()
-    keep = ("ticker", "contract", "side", "sign", "entry", "stop", "size", "setup", "note")
+    keep = ("ticker", "contract", "side", "sign", "entry", "stop", "size", "setup", "note", "chart")
     assert [getattr(first, k) for k in keep] == [getattr(again, k) for k in keep]
     said = name.split(" @ ")[1].split(" ")[0]
     assert first.entry == float(said) and (first.stop is None or f"stop {first.stop:.2f}" in name)
@@ -239,8 +240,8 @@ def test_now_in_the_words_is_the_price_when_it_posts(nvda):
 
 def test_a_line_without_a_date_offers_the_real_contracts(nvda):
     got = picks(nvda, "nvda 145c stop 138 5%")
-    assert [c["name"] for c in got] == ["NVDA $145 call Dec 31 @ 0.95 now · stop 138.00 · size 5%",
-                                        "NVDA $145 call Jan 15 @ 2.35 now · stop 138.00 · size 5%"]
+    assert [c["name"] for c in got] == ["NVDA $145 call Dec 31 @ 0.95 now · stop 138.00 · size 5% · Daily chart",
+                                        "NVDA $145 call Jan 15 @ 2.35 now · stop 138.00 · size 5% · Daily chart"]
     nvda.entry(got[1]["value"])
     assert (latest().contract, latest().stop, latest().size) == (CALL, 138.0, "5%")
 
@@ -340,15 +341,18 @@ def pick(d, message, menu, value):
                                                                     "component_type": 3, "values": [value]}})
 
 
+CHARTS = ["Daily", "1 hour", "30 min", "5 min"]
+
+
 def test_a_quick_entry_offers_only_what_is_missing(nvda):
     nvda.entry("nvda")
-    assert list(menus(receipt(nvda))) == ["tagsetup", "tagsize"] and list(buttons(receipt(nvda))) == ["Set a stop", "Undo"]
+    assert list(menus(receipt(nvda))) == ["tagsetup", "tagsize"] and list(buttons(receipt(nvda))) == [*CHARTS, "Set a stop", "Undo"]
     store.undo_entry(latest().id, "1")
     nvda.entry("nvda 5% launchpad")
-    assert not menus(receipt(nvda)) and list(buttons(receipt(nvda))) == ["Set a stop", "Undo"]
+    assert not menus(receipt(nvda)) and list(buttons(receipt(nvda))) == [*CHARTS, "Set a stop", "Undo"]
     store.undo_entry(latest().id, "1")
     nvda.entry("nvda 5% launchpad stop 138")
-    assert not menus(receipt(nvda)) and list(buttons(receipt(nvda))) == ["Undo"]
+    assert not menus(receipt(nvda)) and list(buttons(receipt(nvda))) == [*CHARTS, "Undo"]
 
 
 def test_picking_a_setup_and_a_size_puts_both_on_the_alert(nvda):
@@ -399,7 +403,7 @@ def test_typing_another_setup_and_setting_a_stop(nvda):
     form = nvda.press(buttons(note)["Set a stop"])
     assert form["type"] == 9 and form["data"]["components"][0]["components"][0]["custom_id"] == "stop"
     done = submit("stop", "lod")
-    assert latest().stop == 137.42 and list(buttons(done["data"]))[0] == "Move the stop"
+    assert latest().stop == 137.42 and "Move the stop" in buttons(done["data"])
     refused = submit("stop", "150")
     assert is_private(refused) and latest().stop == 137.42
 
