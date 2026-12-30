@@ -19,8 +19,9 @@ vi.mock('../utils/barsIDB', async (orig) => ({ ...(await orig()), idbGet: async 
 vi.mock('../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {}, status: 'idle' }) }))
 vi.mock('../hooks/useRealtimeBars', () => ({ default: () => ({}) }))
 vi.mock('../hooks/useRealtimeBarPrices', () => ({ default: () => ({}), pickFreshPrice: () => null }))
+const R = vi.hoisted(() => ({ n: 0 }))   // the chart's renders: StockChart asks useIsPaid once in each
 vi.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ user: null, plan: 'free', isPaid: false, loading: false }), useIsPaid: () => false,
+  useAuth: () => ({ user: null, plan: 'free', isPaid: false, loading: false }), useIsPaid: () => { R.n++; return false },
   AuthContext: { Provider: ({ children }) => children },
 }))
 
@@ -93,8 +94,11 @@ describe('a date before the first bar, drawn while the chart re-reads its bars',
     expect(M.store.network.inflight(`${SYM}_D`), 'NON-VACUITY: a read is on its way').toBeGreaterThan(0)
     expect(asked, 'NON-VACUITY: and it was asked').toBeGreaterThan(n)
     expect([note(), loading()]).toEqual([null, 'Loading 1D history to 12/20/2007…'])
+    const renders = R.n
+    expect(renders, 'NON-VACUITY: the renders are counted').toBeGreaterThan(0)
     await wait(300)
     expect(note(), 'not before the read has ended').toBeNull()
+    expect(R.n, 'the looks rendered the chart').toBe(renders)
     const rows = M.store.peek(`${SYM}_D`).bars
     gate.go()
     expect(await until(() => note() != null, 3000), `the note never came: ${loading()}`).toBe(true)
