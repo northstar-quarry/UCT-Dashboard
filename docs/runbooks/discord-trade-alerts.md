@@ -48,12 +48,17 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
   joins that trade. The card shows the new average. 2% added to 5% is 2/5 of the money, so the shares depend on the
   price; when a size is missing or in words, each buy counts as the same number of shares and the card says "if equal
   shares". An exit already posted keeps its result. R stays measured in the first stop, not a raised one.
-- The card, top to bottom: brand and trader (with their Discord picture, or their initial when it cannot be loaded);
-  stock, side and one big number (the price paid, or the result on an exit); the chart with volume and price tags; then
-  six labels as a list. An entry lists entry, size, stop, risk, setup and time; an exit lists entry, exit, held, size,
-  setup and time, with the R multiple beside the number when there was a stop. On an option's chart the price tags carry
-  the ticker, because the prices on it are the stock's. The list is shaded green for a long or a gain and red for a short or a loss. On an exit, a faint box
-  marks the trade from entry to exit.
+- The card is the UCT Signature Style on white (owner's pick, 2026-12-30). Top to bottom: brand and trader (with their
+  Discord picture, or their initial when it cannot be loaded); the company's logo, the ticker, the side as a small green
+  or red tag (an option is named in plain black) and one big number (the price paid, or the result on an exit, with the R
+  multiple beside it when there was a stop); the chart with volume and price tags; then one row of grey boxes. An entry
+  has stop, size, risk and setup; an add has average, size, stop and setup; an exit has entry, exit, held, size and setup.
+  The price paid is the big number, so an entry has no box for it. On an option's chart the price tags carry the ticker,
+  because the prices on it are the stock's. A gold dot marks the entry. On an exit, a faint green or red box marks the trade
+  from entry to exit.
+- The logo is the site's own (`ticker_logos`). One the site does not have yet is looked up for the next card; a card never
+  waits more than 0.2 s for it (`LOGO_WAIT_S`) and goes out without it. An index, and a fund used to short a stock, have
+  none: what the logo source returns for those is often another company's mark.
 - **`/trades`** groups the open trades by who posted them (by Discord account, never by name): yours first, then whoever
   traded last. It is a message for the whole channel where alerts are posted (`TRADE_ALERT_CHANNEL_IDS`,
   `TRADE_ALERT_MEMBER_CHANNEL_IDS`, the dev server), when who asks may write there; anywhere else only they see it, because

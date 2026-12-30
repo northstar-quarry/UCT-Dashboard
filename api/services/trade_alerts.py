@@ -76,6 +76,7 @@ STOCK_WAIT_S = 0.4                  # an option alert waits this long for its st
 CHECK_WAIT_S = 0.8                  # and, when the trader typed the price, this long to check the contract
 DISCORD_CDN = "https://cdn.discordapp.com"
 FACE_TTL_S, FACE_WAIT_S = 60, 0.5   # a trader's picture: shared this long; a card with its candles waits this long more
+LOGO_WAIT_S = 0.2                   # and this long for the company's logo, which is only a file to read
 FACE_MAX_BYTES = 512 * 1024
 NOTE_MAX, SIZE_MAX, SETUP_MAX = 300, 16, 40
 BOARD_MAX = 40              # trades given a live price at once
@@ -418,6 +419,23 @@ def face(url: str) -> Future:
     return _shared(("face", url), FACE_TTL_S, lambda: fetch_face(url), _FACES)
 
 
+def fetch_logo(symbol: str) -> bytes | None:
+    """The company's logo as the site keeps it. One it does not have yet is found for the next card, not this one."""
+    from api.services import ticker_logos
+    kind, data = ticker_logos.lookup(symbol)
+    if kind == "miss":
+        ticker_logos.schedule_resolve(symbol)
+    return data
+
+
+def logo(trade: Trade) -> Future | None:
+    """None for an index, and for a fund used to short a stock: what comes back for those is often another company's."""
+    from api import index_bars
+    if trade.instrument != trade.ticker or index_bars.is_index(trade.ticker):
+        return None
+    return _shared(("logo", trade.ticker), FACE_TTL_S, lambda: fetch_logo(trade.ticker), _FACES)
+
+
 def quote(symbol: str) -> Future:
     return _shared(("quote", symbol), QUOTE_TTL_S, lambda: fetch_price(symbol))
 
@@ -596,29 +614,34 @@ def _fine_pct(v: float) -> str:
 
 def _stop_fact(trade: Trade, base: float) -> chart.Fact:
     if not trade.stop:
-        return chart.Fact("Stop", "")
+        return chart.Fact("Stop", "", wide=1.1)
     hint = "stock price"
     if not trade.contract:
         v = _stop_pct(trade, base)
         hint = f"{-v:.1f}% away" if v <= -0.05 else "break even" if v < 0.05 else f"locks in {v:.1f}%"
-    return chart.Fact("Stop", f"${chart.fmt_price(trade.stop)}", hint, chart.DOWN)
+    return chart.Fact("Stop", f"${chart.fmt_price(trade.stop)}", hint, chart.DOWN, wide=1.1)
+
+
+def _risk(trade: Trade) -> tuple[str, str]:
+    """The house rule, position size x stop distance, as a share of the account. A bought option can lose
+    what was paid and no more, so its risk is its size."""
+    size = _size_pct(trade.size)
+    if trade.contract:
+        return (trade.size, "at most") if size else ("", "")
+    if not trade.stop:
+        return "", ""
+    away = max(0.0, -_stop_pct(trade, trade.entry))
+    if not size or away < 0.05:
+        return f"{away:.1f}%" if away >= 0.05 else "0%", "to the stop"
+    share = _fine_pct(size * away / 100)
+    return share if share[0] == "<" or trade.size[0] not in "<>~" else trade.size[0] + share, ""
 
 
 def entry_facts(trade: Trade) -> tuple:
-    """The list under an entry's chart. Risk is the house rule, position size x stop distance, as a share of
-    the account; a bought option can lose what was paid and no more, so its risk is its size."""
-    size, risk = _size_pct(trade.size), chart.Fact("Risk", "")
-    if trade.stop and not trade.contract:
-        away = max(0.0, -_stop_pct(trade, trade.entry))
-        risk = chart.Fact("Risk", f"{away:.1f}%" if away >= 0.05 else "0%", "to the stop")
-        if size and away >= 0.05:
-            sign = trade.size[0] if trade.size[0] in "<>~" else ""
-            share = _fine_pct(size * away / 100)
-            risk = chart.Fact("Risk", share if share[0] == "<" else sign + share, "of account")
-    if trade.contract and size:
-        risk = chart.Fact("Risk", trade.size, "at most")
-    return (chart.Fact("Entry", money(trade, trade.entry)), _size_fact(trade.size), _stop_fact(trade, trade.entry), risk,
-            _setup_fact(trade), _time_fact(trade.opened_at))
+    """The boxes under an entry's chart. What was paid is the card's big number, so it is not one of them."""
+    value, hint = _risk(trade)
+    return (_stop_fact(trade, trade.entry), _size_fact(trade.size), chart.Fact("Risk", value, hint, wide=0.9),
+            _setup_fact(trade))
 
 
 def _picture_words(trade: Trade) -> str:
@@ -629,15 +652,11 @@ def _picture_words(trade: Trade) -> str:
 
 
 def _setup_fact(trade: Trade) -> chart.Fact:
-    return chart.Fact("Setup", trade.setup.split(" (")[0])      # "U&R (Undercut & Rally)" is "U&R" in a small space
-
-
-def _time_fact(at: float) -> chart.Fact:
-    return chart.Fact("Time", dt.datetime.fromtimestamp(at, chart.ET).strftime("%I:%M %p").lstrip("0"), "ET")
+    return chart.Fact("Setup", trade.setup.split(" (")[0], wide=1.4)    # "U&R (Undercut & Rally)" is "U&R" in a small space
 
 
 def _size_fact(size: str) -> chart.Fact:
-    return chart.Fact("Size", size, "of account" if _size_pct(size) else "")
+    return chart.Fact("Size", size, wide=0.75)
 
 
 def _tag(trade: Trade, word: str) -> str:
@@ -646,35 +665,34 @@ def _tag(trade: Trade, word: str) -> str:
     return trade.instrument if trade.contract else word
 
 
-def entry_chart(trade: Trade, tf: str = "", at: float | None = None) -> chart.Spec:
-    """`at` marks when the entry was, for a card drawn again later."""
-    marks = [chart.Mark(_tag(trade, "Entry"), trade.under_entry if trade.contract else trade.entry, at)]
+def _side_color(trade: Trade) -> tuple:
+    """The tag beside the ticker: green for long, red for short. A contract is named in plain black."""
+    return chart.INK if trade.contract else chart.DOWN if trade.side == "short" else chart.UP
+
+
+def entry_chart(trade: Trade, tf: str = "") -> chart.Spec:
+    marks = [chart.Mark(_tag(trade, "Entry"), trade.under_entry if trade.contract else trade.entry, trade.opened_at)]
     if trade.stop:
         marks.append(chart.Mark("Stop", trade.stop, color=chart.DOWN))
-    mood = chart.DOWN if trade.side == "short" else chart.UP
     return chart.Spec(
         symbol=trade.instrument, headline=_picture_words(trade), signature=trade.user_name,
-        member=bool(trade.member), facts=entry_facts(trade),
-        tone=chart.INK if trade.contract else mood, mood=mood, number=money(trade, trade.entry),
+        member=bool(trade.member), facts=entry_facts(trade), tone=_side_color(trade), number=money(trade, trade.entry),
         tf=tf or trade.chart or usual_chart(trade.user_id), marks=tuple(m for m in marks if m.price))
 
 
 def add_chart(trade: Trade, more: Add, tf: str) -> chart.Spec:
     sized = all(store.plain_size(x.size) for x in (trade, *trade.adds))
-    marks = [chart.Mark(_tag(trade, "Added"), (more.under if trade.contract else more.price) or 0)]
+    marks = [chart.Mark(_tag(trade, "Added"), (more.under if trade.contract else more.price) or 0, more.at)]
     if not trade.contract:              # an option's average is not a price on its stock's chart
         marks.append(chart.Mark("Average", trade.average, color=chart.MUTED))
     if trade.stop:
         marks.append(chart.Mark("Stop", trade.stop, color=chart.DOWN))
-    mood = chart.DOWN if trade.side == "short" else chart.UP
     word = _picture_words(trade)
     return chart.Spec(
         symbol=trade.instrument, headline=f"Add {word.lower() if word in ('Long', 'Short') else word}",
-        signature=trade.user_name, member=bool(trade.member),
-        tone=chart.INK if trade.contract else mood, mood=mood, number=money(trade, more.price), tf=tf,
-        facts=(chart.Fact("Added", money(trade, more.price)), _size_fact(size_now(trade)),
-               chart.Fact("Average", cost(trade), "" if sized else "if equal shares"), _stop_fact(trade, trade.average),
-               _setup_fact(trade), _time_fact(more.at)),
+        signature=trade.user_name, member=bool(trade.member), tone=_side_color(trade), number=money(trade, more.price), tf=tf,
+        facts=(chart.Fact("Average", cost(trade), "" if sized else "if equal shares", wide=1.2),
+               _size_fact(size_now(trade)), _stop_fact(trade, trade.average), _setup_fact(trade)),
         marks=tuple(m for m in marks if m.price))
 
 
@@ -692,8 +710,7 @@ def exit_chart(trade: Trade, fill: Fill, tf: str) -> chart.Spec:
         symbol=trade.instrument, headline=f"{verb} {word}", signature=trade.user_name, member=bool(trade.member), tf=tf,
         number=fmt_pct(pct), number_tone=mood or chart.INK, beside=f"{r:+.1f}R" if r is not None else "", mood=mood, boxed=True,
         facts=(chart.Fact(_cost_word(trade), cost(trade)), chart.Fact(verb.split()[0], money(trade, fill.price)),
-               chart.Fact("Held", fmt_held(fill.at - trade.opened_at)), _size_fact(full_size(trade)),
-               _setup_fact(trade), _time_fact(fill.at)),
+               chart.Fact("Held", fmt_held(fill.at - trade.opened_at)), _size_fact(full_size(trade)), _setup_fact(trade)),
         marks=tuple(m for m in marks if m.price))
 
 
@@ -924,13 +941,13 @@ def _with_today(bars: list, symbol: str, now: float) -> list:
     return [*bars, {"t": today.isoformat(), "o": price, "h": price, "l": price, "c": price, "v": 0}] if price else bars
 
 
-def _picture(spec: chart.Spec, bars_fn: Callable, avatar_url: str) -> bytes | None:
-    who = face(avatar_url)              # loads while the candles do
+def _picture(spec: chart.Spec, bars_fn: Callable, trade: Trade, avatar_url: str = "") -> bytes | None:
+    who, company = face(avatar_url or trade.avatar_url), logo(trade)        # both load while the candles do
     try:
         bars = candles(spec.symbol, spec.tf, bars_fn).result(timeout=BARS_WAIT_S)
         if spec.tf == "D":
             bars = _with_today(bars, spec.symbol, time.time())
-        return chart.render(replace(spec, face=_soon(who, FACE_WAIT_S) or b""), bars)
+        return chart.render(replace(spec, face=_soon(who, FACE_WAIT_S) or b"", logo=company and _soon(company, LOGO_WAIT_S) or b""), bars)
     except Exception as e:  # noqa: BLE001 — the words are already out; an alert without a picture still stands
         log.warning("[trade-alert] no chart for %s %s: %s", spec.symbol, spec.tf, e or type(e).__name__)
         return None
@@ -948,7 +965,7 @@ def _finish(kind: str, row: Trade | Fill | Add, trade: Trade, data: dict, late: 
         mid, token = _send_as_bot(trade.channel_id, data), ""
     store.set_message(kind, row.id, message_id=mid, app_id=app_id, reply_token=token)
     embed, spec = late()
-    png = _picture(spec, bars_fn, trade.avatar_url)
+    png = _picture(spec, bars_fn, trade)
     if not private_reply:
         mid = _attach_chart(app_id, token, data={**data, "embeds": [embed]}, png=png, filename=name)
         store.set_message(kind, row.id, message_id=mid, app_id=app_id, reply_token=token)
@@ -1211,7 +1228,7 @@ def _redraw(trade_id: str, bars_fn: Callable, send: Callable | None = None, tf: 
         trade = store.get(trade_id)
         if not trade or tf and trade.chart != tf:       # undone, or another one tapped, in the meantime
             return
-        png = _picture(entry_chart(trade, tf or trade_tf(trade, time.time()), trade.opened_at), bars_fn, trade.avatar_url)
+        png = _picture(entry_chart(trade, tf or trade_tf(trade, time.time())), bars_fn, trade)
         card, name = {"embeds": [entry_embed(trade)]}, f"{trade.instrument}_entry.png"
         if send:
             send(trade, card, png, name)
@@ -1242,7 +1259,7 @@ def make_chart(interaction: dict, kind: str, tf: str, row_id: str, uid: str, bar
                 return                          # another one tapped, or it was undone, in the meantime
             card = (exit_embed if kind == "exit" else add_embed)(trade, row)
             spec = (exit_chart if kind == "exit" else add_chart)(trade, row, tf)
-            if png := _picture(spec, bars_fn, trader(interaction)[2] or trade.avatar_url):
+            if png := _picture(spec, bars_fn, trade, trader(interaction)[2]):
                 picture = _with_picture({"embeds": [card]}, png, f"{trade.instrument}_{kind}.png")
                 _on_message("PATCH", trade, row, row.at, **picture)
     return Answer({"content": message.get("content") or "", "components": rows, "allowed_mentions": di.NO_MENTIONS}, after,
