@@ -338,11 +338,20 @@ def _split_near(splits, first: str, last: str) -> bool:
     return any(a - BESIDE <= datetime.date.fromisoformat(iso).toordinal() <= b + BESIDE for iso, _r in splits)
 
 
-def cleaned(metrics, *lists, fund: bool = False):
-    """`metrics` with the numbers of shares a company can have had, or the very same where all can be. `lists`: its splits, the
-    declared ones and the filings'. Before a split only what came down is a slip (one counted twice, or a reverse one never): a small
+def _lacking(declared, filings) -> list:
+    """The declared splits the filings' list lacks, [(day, ratio)]: a number filed before one stands there on the shares of then."""
+    from api.services.bars_sanitize import price_split
+    of = lambda iso: datetime.date.fromisoformat(iso).toordinal()
+    return [(iso, r) for iso, r in declared or () if price_split(r) and not _near(r, 1.0, SPUN)
+            and not any(_near(q, r, BEGINS) and abs(of(d) - of(iso)) <= BESIDE for d, q in filings or ())]
+
+
+def cleaned(metrics, declared=None, filings=None, fund: bool = False):
+    """`metrics` with the numbers of shares a company can have had, or the very same where all can be. Before a split, of the
+    `declared` ones or the `filings`', only what came down is a slip (one counted twice, or a reverse one never): a small
     company that makes one share of twenty has often sold twenty times as many by the next quarter (Central Pacific in 2011).
-    A `fund`'s that stood at twice for years are halved."""
+    A `fund`'s that stood at twice for years are halved. A number of the company's own that stands alone just after a split the
+    filings' list lacks is none: Maase's 15.9 million, one of sixty of 373 and what it sold since, before it sold 426 more."""
     from api.services.bars_sanitize import price_split
 
     from . import fmp_history
@@ -352,16 +361,17 @@ def cleaned(metrics, *lists, fund: bool = False):
     same = next((k for k, i in enumerate(at) if i not in others or not _near(n[i], n[at[0]], 1.0005)), len(at))
     if FILLED_IN <= same < len(at) and n[at[0]] > LEAVES * n[at[same]]:
         at = at[same:]
-    k = 1
+    k, lacking = 1, _lacking(declared, filings)
     while k < len(at) - 1:
         before, this, after = (n[i] for i in at[k - 1:k + 2])
         off = max(min(this / before, this / after), min(before / this, after / this))
         if any(_near(before, after, apart) and off >= far for apart, far in ALONE) \
-                and not _again(this, before, [n[i] for i in (*at[max(0, k - ROUND):k - 1], *at[k + 2:k + ROUND + 1])]):
+                and not _again(this, before, [n[i] for i in (*at[max(0, k - ROUND):k - 1], *at[k + 2:k + ROUND + 1])]) \
+                and (at[k] in others or not any(held[at[k - 1]][2] < iso <= held[at[k]][2] for iso, _r in lacking)):
             del at[k]
         else:
             k += 1
-    splits = sorted({(iso, r) for one in lists for iso, r in one or () if r > 0 and price_split(r) and not _near(r, 1.0, SPUN)})
+    splits = sorted({(iso, r) for one in (declared, filings) for iso, r in one or () if r > 0 and price_split(r) and not _near(r, 1.0, SPUN)})
     for iso, r in splits:
         day, times = datetime.date.fromisoformat(iso), max(r, 1.0 / r)
         level = min(LEVEL, times ** 0.5)                                              # 4 for 3 is less than two levels apart
@@ -408,15 +418,12 @@ def told_of(metrics, declared, filings, now=None) -> tuple:
     counted since says whether there was one, `now`, today's, where none was: it is nearer to what the split made of the last one
     of before, or well under that (a small company often sells as many shares again in that quarter). What is earned on a share and paid
     on it was filed for the old ones too. ⛔ Not of a receipt: its filings count the shares at home."""
-    from api.services.bars_sanitize import price_split
     from api.services.fundamentals_pit import asof
 
     from . import fmp_history
     lists, own = list(filings or ()), lambda p: p[1] and p[3] != fmp_history.METHOD
     of = lambda iso: datetime.date.fromisoformat(iso).toordinal()
-    for iso, r in sorted(declared or ()):
-        if not price_split(r) or _near(r, 1.0, SPUN) or any(_near(q, r, BEGINS) and abs(of(d) - of(iso)) <= BESIDE for d, q in lists):
-            continue
+    for iso, r in sorted(_lacking(declared, filings)):
         counted = [p for p in (metrics or {}).get(SERIES[COUNT]) or () if own(p)]
         known = asof.close_utc(datetime.date.fromisoformat(iso)).timestamp()
         since = next((p[1] for p in counted if p[2] >= iso), now)

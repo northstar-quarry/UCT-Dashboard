@@ -717,6 +717,28 @@ def test_p14_two_splits_and_what_a_day_is_put_back_by():
     for day, n in ((20220301, 100e6), (20220401, 10e6), (20230301, 11e6), (20230502, 2.2e6), (20230901, 2.4e6)):
         assert T.filed(got, day, lists)["shares_outstanding"] == pytest.approx(n), day
     assert _numbers(T.told_of(held, since[:1], [since[1]])[0]) == [20.0, 2.2, 2.4]                # the other is in them
+    # twice the same within half a year: two all the same
+    twice = {"shares_outstanding": _said((100.0, "2021-12-31", "2022-02-01"), (1.1, "2022-12-31", "2023-02-01"))}
+    assert _numbers(T.told_of(twice, [("2022-03-14", 0.1), ("2022-09-12", 0.1)], None)[0]) == [1.0, 1.1]
+    # between two numbers that tell of one alone: the earlier one, in whatever order they are listed
+    once = {"shares_outstanding": _said((100.0, "2021-12-31", "2022-02-01"), (10.4, "2022-12-31", "2023-02-01"))}
+    for listed in ([("2022-09-12", 0.05), ("2022-03-14", 0.1)], [("2022-03-14", 0.1), ("2022-09-12", 0.05)]):
+        got, lists = T.told_of(once, listed, None)
+        assert _numbers(got) == [10.0, 10.4] and lists == [("2022-03-14", 0.1)]
+
+
+def test_p11_a_companys_own_number_just_after_a_split_the_filings_list_lacks():
+    """Maase's of August 2025: one share of sixty of 373 million and what it had sold since, before it sold 426 million more. The numbers
+    around it are of one size only as they stand, the one before it on the old shares."""
+    held = {"shares_outstanding": _held(370, (373, "instant"), (15.9, "instant"), (442, "instant"))}
+    split, slip = [("2005-08-15", 1 / 60)], [370.0, 373.0, 442.0]
+    assert T.cleaned(held, split, []) is held is T.cleaned(held, split) and T.cleaned(held, split, [("2005-08-15", 0.2)]) is held
+    assert T.cleaned(held, [("2005-09-30", 1 / 60)], []) is held is T.cleaned(held, [("2005-07-01", 1 / 60)], [])       # that very day; the day after the one before
+    # the list has it, so the store put them on the new shares; or it was before both, or after it
+    for declared, filings in ((split, split), ([], split), (None, None), ([("2005-06-30", 1 / 60)], []), ([("2005-10-01", 1 / 60)], []), ([("2005-08-15", 1.1)], [])):
+        assert _numbers(T.cleaned(held, declared, filings)) == slip, (declared, filings)
+    theirs = {"shares_outstanding": _held(370, (373, "instant"), 15.9, (442, "instant"))}          # another vendor's
+    assert _numbers(T.cleaned(theirs, split, [])) == slip
 
 
 def test_p12_a_spin_off_of_the_quarter():

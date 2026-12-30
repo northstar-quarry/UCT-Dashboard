@@ -131,7 +131,7 @@ PART = {**dict.fromkeys(("ASX", "BCH", "CHT", "CIG", "EH", "FMS", "GGB", "GMAB",
 REPORTED = {
     **{ticker: [(day, shares)] for ticker, day, shares in (
         ("ALIT", 20210701, 129.38e6), ("AUR", 20211102, 122.19e6), ("BZFD", 20211202, 36.72e6), ("CLBT", 20210830, 75e6), ("DCGO", 20211104, 14.38e6),
-        ("DNA", 20210915, 215.63e6), ("EVLV", 20210715, 21.56e6), ("HLMN", 20210713, 62.5e6), ("LUCK", 20211214, 31.85e6), ("LVWR", 20220923, 50e6),
+        ("DNA", 20210915, 215.63e6), ("EVLV", 20210715, 21.56e6), ("HLMN", 20210713, 62.5e6), ("IMSR", 20251027, 28.75e6), ("LUCK", 20211214, 31.85e6), ("LVWR", 20220923, 50e6),
         ("NRGV", 20220210, 35.94e6), ("NUVB", 20210209, 18.46e6), ("OABI", 20221031, 28.75e6), ("PGY", 20220621, 35.94e6), ("PSNY", 20220622, 100e6),
         ("QBTS", 20220804, 37.5e6), ("ROIV", 20210929, 51.34e6), ("SWVL", 20220329, 43.13e6), ("THCH", 20220927, 43.13e6), ("VFS", 20230811, 21.13e6),
         ("WBX", 20210930, 28.75e6))},
@@ -176,6 +176,7 @@ REPORTED = {
         (20120513, 853.02e6 / 1.25), (20120514, 853.02e6), (20130513, 853.02e6), (20130514, 962.67e6), (20131226, 962.67e6), (20131227, 1258.84e6),
         (20180422, 1258.84e6), (20180423, 1458.75e6), (20200730, 1458.75e6), (20200731, 1518.75e6), (20210430, 1518.75e6), (20210503, 1693.36e6),
         (20220518, 1693.36e6), (20220519, 2201.37e6), (20240523, 2201.37e6), (20240524, 2861.78e6), (20261231, 2861.78e6)]),
+    "CNF": [(20250904, 1371.64e6 / 20), (20250905, 1371.64e6 / 200), (20251231, 1371.64e6 / 200)],
     "CPOP": [(20230630, 24.05e6)],
     "CRCL": [(20250813, 229.4e6)],
     "CRON": [(20171231, 149.36e6), (20190307, 178.72e6), (20190308, 328.55e6), (20200227, 348.82e6)],      # then with Altria's
@@ -209,9 +210,13 @@ REPORTED = {
     "JBS": [(20251231, 1109.06e6)],
     "IQ": [(20181231, 724.2e6), (20230228, 6088.67e6 / 7), (20241231, 962.7e6)],
     "KALU": [(20060731, 20.52e6), (20070330, 20.53e6)],                                     # out of bankruptcy, as LEA, VATE and VC
+    "KUST": [(20120801, 16.28e6), (20121029, 2.1e6), (20140324, 2.28e6), (20150320, 3.77e6), (20150806, 5.06e6), (20170808, 5.68e6), (20180812, 7.7e6),
+             (20181112, 10.43e6), (20191113, 12.08e6), (20200331, 16.03e6), (20200812, 26.58e6), (20201111, 26.77e6), (20210331, 51.52e6), (20211119, 52.7e6),
+             (20220815, 47.83e6), (20221114, 53.9e6), (20230331, 2.76e6), (20240517, 2.88e6), (20240815, 3.86e6), (20241227, 5.53e6), (20250502, 115.6e6),
+             (20250520, 166.85e6), (20250818, 1.73e6), (20251112, 1.9e6)],
     "LCID": [(20210722, 258.75e6), (20210723, 1618.62e6), (20210813, 1618.62e6)],           # until it merged, the shell's shares
     "LDOS": [(20070131, 404e6), (20080430, 402e6), (20090131, 392e6), (20100827, 371.69e6), (20110325, 357.67e6), (20110812, 341e6),
-             (20130927, 342.73e6)],                                                         # SAIC, before its 1 for 4
+             (20130927, 342.73e6), (20130930, 85.68e6), (20131231, 85.63e6)],               # SAIC, and its 1 for 4, which no list has
     "LEA": [(20100510, 42.76e6)],
     "LIN": [(20090331, 307.5e6), (20140131, 294.0e6), (20181030, 287.9e6)],                 # Praxair, whose chart is Linde's now
     "LU": [(20211231, 1203.51e6 * 2), (20220408, 1144.23e6 * 2), (20231214, 1146.1e6 * 2), (20231215, 1146.1e6 / 2), (20240729, 1146.1e6 / 2),
@@ -223,7 +228,9 @@ REPORTED = {
              (20261231, 850.17e6)],
     "MOB": [(20231231, 1326.68e6 / 275), (20241231, 2059.3e6 / 275), (20251205, 3289.47e6 / 275), (20261231, 12.87e6)],
     "NEUP": [(20220630, 1353.35e6 / 180), (20230630, 1486.74e6 / 180), (20240917, 3117.66e6 / 180), (20241223, 3514.92e6 / 180)],      # Bionomics' receipts
-    "NEXN": [(20210622, 74.86e6), (20211231, 77.25e6), (20230228, 71.76e6), (20231231, 73.1e6), (20241231, 65.6e6), (20250217, 65.6e6)],
+    "NEXN": [(20210622, 74.86e6), (20211231, 77.25e6), (20230228, 71.76e6), (20231231, 73.1e6), (20241231, 65.6e6), (20250217, 65.6e6),
+             (20250218, 65.6e6), (20251231, 56.28e6)],
+    "NIPG": [(20241231, 113.4e6 / 2), (20251231, 280.8e6 / 2)],
     "NNDM": [(20171231, 62.51e6 / 5), (20181231, 97.1e6 / 5), (20191231, 209.45e6 / 50), (20201231, 172.06e6)],
     "NVA": [(20241029, 271.94e6 / 60), (20250919, 401.5e6 / 60), (20251029, 401.5e6 / 12), (20260930, 38.19e6), (20261231, 38.19e6)],
     "NXTC": [(20190607, 22.71e6), (20191108, 22.75e6), (20200311, 27.51e6), (20250428, 28.05e6), (20250804, 2.68e6), (20251031, 2.68e6),
@@ -253,7 +260,7 @@ REPORTED = {
     "SKYD": [(20070702, 713.8e6), (20080701, 669.8e6), (20110210, 672.4e6), (20120210, 649.08e6), (20130211, 629.16e6), (20150210, 497.27e6),
              (20160210, 459.54e6), (20170210, 409.54e6), (20191203, 375e6), (20191204, 615e6), (20201231, 617e6), (20210701, 641e6),
              (20250806, 675e6), (20250807, 1103.17e6), (20261005, 1119.17e6)],              # CBS, then with Viacom, then Paramount
-    "SKM": [(20201231, 71.33e6 * 9), (20211126, 71.16e6 * 9)],                              # until its spin-off
+    "SKM": [(20201231, 71.33e6 * 9), (20211126, 71.16e6 * 9), (20211129, 217.58e6 * 1.8), (20221231, 218.03e6 * 1.8), (20231231, 212.7e6 * 1.8)],      # its spin-off
     "SMA": [(20250813, 55.44e6)],
     "SMFG": [(20060331, 7.41787e6 * 1000), (20090331, 789.08e6 * 10), (20100331, 1414.06e6 * 10), (20110331, 1414.06e6 * 5), (20180331, 1414.44e6 * 5),
              (20240331, 1337.53e6 * 5), (20250331, 3884.45e6 / 0.6), (20260331, 3827.5e6 / 0.6)],
@@ -275,6 +282,8 @@ REPORTED = {
              (20240805, 25.21e6), (20241108, 43.64e6), (20250321, 45.48e6), (20250804, 4.44e6), (20251030, 4.44e6)],
     "TTE": [(20121231, 2365.93e6), (20171231, 2528.99e6), (20180630, 2665.88e6), (20181231, 2640.6e6), (20191231, 2601.88e6)],
     "TU": [(20121231, 325.97e6), (20130417, 653.7e6), (20171231, 594.57e6)],
+    "UXIN": [(20191231, 887.58e6 / 3), (20210331, 1112.43e6 / 3), (20220331, 1186.85e6 / 3), (20230331, 1410.83e6 / 30), (20240326, 1431e6 / 300),
+             (20240327, 56392e6 / 300), (20241231, 56745e6 / 300), (20250630, 60736e6 / 300), (20251231, 62756e6 / 300)],
     "VALE": [(20081231, 5213.51e6), (20101231, 5218.28e6), (20111231, 5097.29e6), (20161231, 5153.37e6), (20171231, 5197.43e6), (20201231, 5129.91e6)],      # common and preferred
     "VATE": [(20101231, 9.8e6)],
     "VC": [(20101231, 51e6), (20110505, 51e6)],
@@ -282,6 +291,7 @@ REPORTED = {
     "VIV": [(20110427, 505.84e6), (20110428, 1123.88e6), (20120430, 1123.88e6)],            # Telesp, then with Vivo
     "WDS": [(20061231, 666.67e6), (20071231, 688.33e6), (20140617, 824e6), (20220531, 984e6), (20220601, 1898.75e6), (20251231, 1901.1e6)],
     "XXI": [(20251208, 12.8e6), (20251209, 346.66e6), (20261231, 346.66e6)],                # until it merged, the shell's
+    "ZKH": [(20231231, 5621.5e6 / 35), (20241231, 5601.9e6 / 35), (20251231, 5563.5e6 / 35)],
     "ZLAB": [(20180430, 50.56e6)],
 }
 #: A size within this of what the reports make of it stands: a company buys back and issues between two of them.
@@ -455,6 +465,32 @@ def share_counts(ticker: str, bars: list, caps, filed, known: dict, night: int, 
     if said:
         out = {**{d: n for d, n in out.items() if d > _ordinal(said[-1][0])}, **{_ordinal(s): n for s, n in said}}
     return sorted({**out, **({_ordinal(night): now} if now else {})}.items())
+
+
+def counts_for(ticker: str, points: list, session: int) -> list:
+    """Those of a company's `share_counts` that tell of a `session`. After the last number it is on record for (REPORTED, `held`)
+    that one does only where the next is as large: else a shell became a business the day after, or the shares were split or part of
+    it left (Webull at $360 million in April 2025 for 10 billion, SK Telecom at 9.9 for 8.1)."""
+    said = REPORTED.get(ticker) or held().get(ticker)
+    if not said or session <= said[-1][0]:
+        return points
+    last = _ordinal(said[-1][0])
+    i = bisect.bisect_right([d for d, _n in points], last)
+    return points if 0 < i < len(points) and _near(points[i - 1][1], points[i][1], ONE_COUNT) else points[i:]
+
+
+def by_those_at_home(session: int, theirs, home: list, now, night):
+    """Another vendor's number of a company's receipts on a `session`, `theirs`, where it goes with its shares at `home`, [(day,
+    number)] as filed; else what those make of `now`, the number of the newest `night`. ZKH's receipts it counted in units of 1,200
+    shares: 4.7 million for 157. ⛔ Only by a number of about that day and one of about today (STANDS) which are of one size
+    (AGREE): a split at home changes how many shares a receipt stands for."""
+    if not (theirs and home and now and night):
+        return theirs
+    day, (last, held_now) = _ordinal(session), home[-1]
+    d, n = min(home, key=lambda p: abs(p[0] - day))
+    ours = now * n / held_now
+    fits = max(abs(d - day), _ordinal(night) - last) <= STANDS and _near(n, held_now, AGREE)
+    return ours if fits and not _near(theirs, ours, ONE_NUMBER) else theirs
 
 
 def count_between(points: list, session: int, known: dict):
@@ -855,12 +891,14 @@ def correction(ticker: str, session: int, value, price, count, ps, close, known:
     if own and SHELL in known and FOUNDERS[0] < known.get(SHARES, 0.0) * close / value < FOUNDERS[1]:
         said = said or known[SHARES]
     if said:
-        times = said * closes[-1] / value                                   # at the price paid, where that is known
-        if _near(times, 1.0, within(ticker, session)):
+        times, many = said * closes[-1] / value, said * closes[-1] / filed  # at the price paid, where that is known
+        right, counted = (_near(x, 1.0, within(ticker, session)) for x in (times, many))
+        if right and (counted or RECEIPT in known):
             return None
         if RECEIPT in known:
             return {**dict.fromkeys(OF_THE_COUNT | FILED), "market_cap": times}
-        return {**_by(size=times), **(dict.fromkeys(PER_SHARE - {"eps_ttm"}, 1.0 / times) if own else {}), **({"shares_outstanding": times} if own else {})}
+        # the size and the number of shares each by itself: of Altisource the one was right beside four tenths of its shares
+        return {**_by(size=1.0 if right else times), **({} if counted else {**dict.fromkeys(PER_SHARE - {"eps_ttm"}, 1.0 / many), "shares_outstanding": many})}
     if just_merged(ticker, session):                                        # its ratios stand: sales and shares are the old company's
         size = recorded(ticker, session, splits) * closes[-1]
         by = {"market_cap": size / value, "shares_outstanding": size / filed}

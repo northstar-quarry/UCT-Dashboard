@@ -445,7 +445,8 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
                 if off or stray or late or t in told or abs(lists[0] - 1.0) > asof_traded.SAME else {}
             slip, its = (None, None) if fund.get(t) is as_read.get(t) else (_in_force(m, s) for m in (as_read[t], fund[t]))
             if slip and its and slip != its:                                         # a stored row goes by the one that was a slip,
-                ours = {asof_traded.COUNT: its / f, **ours}
+                k = got[s] / (by_day[s] * f) if off else 1.0                         # where the price paid knows no such split, put on by the filings'
+                ours = {asof_traded.COUNT: its / f / (lists[0] if lists[1] and asof_traded._near(lists[0], k, 1.015) else 1.0), **ours}
                 late = late or slip / its                                            # and so may its size
             if off or stray or late or ours:
                 near = _nearest(fund.get(t), s, splits.get(t), filings.get(t)) if off or stray else None
@@ -584,18 +585,18 @@ def _others(t: str, sessions: list, by_day: dict, read, caps, metrics, facts: di
     filed = [(int(p[2].replace("-", "")), p[1]) for p in (metrics or {}).get("shares_outstanding") or ()]
     points, days = asof_money.share_counts(t, bars, caps, filed, known, facts.get("counted"), splits), [b["t"] for b in bars]
     then, numbers = lambda day: bars[max(bisect.bisect_right(days, day), 1) - 1]["c"], []
-    theirs = _beside(metrics, known, splits, filings)
+    theirs = _beside(metrics, known, splits, filings, facts.get("counted"))
     for s in todo:
         i = bisect.bisect_right(days, s)
         traded = sum((b["c"] or 0.0) * (b["v"] or 0.0) for b in bars[max(0, i - MONTH):i]) / MONTH
         merged = (split_factor(splits, s) or 1.0) * asof_money.MADE_ONE <= 1.0
-        in_force = _in_force(metrics, s)
-        told = asof_money.told(points, s, known, in_force, by_day[s], traded, merged)
+        in_force, at = _in_force(metrics, s), asof_money.counts_for(t, points, s)
+        told = asof_money.told(at, s, known, in_force, by_day[s], traded, merged)
         n = None if asof_money.reported(t, s, splits) else theirs(s)
         # ... by what was paid over the chart's close, which carries the spin-offs since (Simon Property in 2013); one far under it was
         # put on fewer shares, as theirs are (SK Telecom)
         k = max((paid or {}).get(s, 0.0) / (by_day[s] * (split_factor(splits, s) or 1.0)), 1.0)
-        if n and not in_force and not asof_money.count_between(points, s, {}):                                # nothing nearer
+        if n and not in_force and not asof_money.count_between(at, s, {}):                                    # nothing nearer
             told = (n * k, math.inf)
         elif n and in_force and asof_money.one_class(in_force, n, asof_money.by_profit(*(_in_force(metrics, s, c) for c in SAID[:2])), known):
             told = (n * k, asof_money.ONE_COUNT)
@@ -609,9 +610,9 @@ def _others(t: str, sessions: list, by_day: dict, read, caps, metrics, facts: di
     return out
 
 
-def _beside(metrics, known: dict, splits, filings):
+def _beside(metrics, known: dict, splits, filings, night=None):
     """What another vendor says of a company's number of shares: a function of the session, as `_in_force`, None where it may not
-    stand for the company's own (`asof_money.vouched`)."""
+    stand for the company's own (`asof_money.vouched`). A receipt's has to go with its shares at home (`by_those_at_home`)."""
     from . import fmp_history
     theirs = (metrics or {}).get(fmp_history.BESIDE)
     if not theirs:
@@ -625,7 +626,14 @@ def _beside(metrics, known: dict, splits, filings):
             both.append((day, min((p[1], p[1] / asof_traded.between(splits, filings, day)[0]), key=lambda ours: abs(math.log(ours / n))), n))
     last = next((p[1] for p in reversed(theirs["shares_outstanding"]) if p[1]), None)
     split = asof_traded.last_split(splits, filings)
-    return lambda session: _in_force(theirs, session) if last and asof_money.vouched(session, both, last, known, split) else None
+
+    def says(session: int):
+        return _in_force(theirs, session) if last and asof_money.vouched(session, both, last, known, split) else None
+    if asof_money.RECEIPT not in known:
+        return says
+    home = [(asof_money._ordinal(int(p[2].replace("-", ""))), p[1]) for p in metrics.get("shares_outstanding") or ()
+            if p[1] and p[3] != fmp_history.METHOD]
+    return lambda session: asof_money.by_those_at_home(session, says(session), home, known.get(asof_money.SHARES), night)
 
 
 def _uncounted(session: int, close: float, metrics, facts: dict, other, slipped: bool) -> dict:
