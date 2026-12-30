@@ -19023,7 +19023,7 @@ function StockChartBody({
     applyW(axisShare.get())
     const off = axisShare.subscribe(applyW)
     watch()
-    axisTickerRef.current = axisShare.changed ? () => { axisShare.changed(id); watch() } : null
+    axisTickerRef.current = axisShare.changed ? () => axisShare.changed(id) : null
     const ts = chart.timeScale()
     try { ts.subscribeVisibleLogicalRangeChange(soon) } catch { /* older LWC */ }
     return () => {

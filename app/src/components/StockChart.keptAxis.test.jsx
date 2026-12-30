@@ -172,8 +172,12 @@ describe('three charts with one price-axis width', () => {
 
   it('K6 a chart that was about to say its width when the column is set anew says the new one', async () => {
     const want = await widthOf(['LOWC', 'LOWA', 'MIDA'])
-    const b = await open(['WIDEA', 'LOWA', 'MIDA'], { rest: LONG })
-    await b.to(['LOWC', 'LOWA', 'MIDA'], () => { for (const c of charts()) c.timeScale().scrollToPosition(-4, false) })
+    const ticks = [], real = globalThis.setInterval   // (each chart's own: it asks for a frame, and measures there)
+    const spy = vi.spyOn(globalThis, 'setInterval').mockImplementation((fn, ms, ...a) => { if (ms === 750) ticks.push(fn); return real(fn, ms, ...a) })
+    const b = await open(['WIDEA', 'LOWA', 'MIDA'])
+    expect(ticks.length, 'NON-VACUITY').toBeGreaterThanOrEqual(3)
+    await b.to(['LOWC', 'LOWA', 'MIDA'], () => { for (const tick of [...ticks]) tick() })
+    spy.mockRestore()
     expect(widths()).toEqual([want, want, want])
   }, 120_000)
 
