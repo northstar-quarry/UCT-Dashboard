@@ -39,8 +39,10 @@ outside the device packs' main list (BARS_GAP_SWEEP_SCOPE=ext; `all` sweeps the 
     sweep that queued 1,500 jobs and moved its mark past them would lose them at every restart. Run here, a series is
     behind the mark only once its job has ended, and the counts are the jobs' own.
   * ITS OWN SHARE: BARS_GAP_SWEEP_MAX_CALLS vendor reads (6000) and BARS_GAP_SWEEP_MAX_ROWS rows added (300000) an ET
-    day; spent, the pass stops and goes on the next day. It rests REST times the processor time each batch of series
-    took (this process serves members), and the hole fill's writes give way to a live push.
+    day; spent, the pass stops and goes on the next day. It rests REST times the processor time ITS OWN THREAD spent on
+    each batch of series (this process serves members), and the hole fill's writes give way to a live push. (Not the
+    whole process's time: that counted the pack comparison's and the vendor check's work as the sweep's, and the sample of
+    2026-12-30 beside them rested 88% of its time: 7 vendor reads a minute, where the budget allows 20.)
   * STAGES (BARS_GAP_SWEEP_TFS, 2026-12-29): the timeframes a pass takes, in the order written, and the vendor reads
     mode 1 may make in each: `1:100,15:50,60:50` (no number: no limit; unset: all of TFS, no limit). A timeframe at its
     limit is left and the next begins, so a first run of a few hundred reads shows EVERY timeframe, not only the first;
@@ -369,7 +371,7 @@ def _totals(st: dict) -> dict:
 
 
 def sweep(m: str, *, now: Callable[[], datetime], conn=None, sleep: Callable[[float], None] = time.sleep,
-          cpu: Callable[[], float] = time.process_time, job: Optional[Callable] = None,
+          cpu: Callable[[], float] = time.thread_time, job: Optional[Callable] = None,
           floor_of: Optional[Callable[[str], Optional[int]]] = None, main: Optional[frozenset] = None) -> dict:
     """One turn of the pass in mode `m` ("dry" / "on"): from where the record says it stopped, until the pass is done,
     the quiet hours end, or (on) the day's share is spent or the hole fill is off. Returns the record (untouched when the

@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as _dt
 import json
 import threading
+import time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -724,6 +725,32 @@ def test_it_rests_in_proportion_to_the_processor_time_a_batch_took(armed, monkey
         return t[0]
     _sweep("dry", sleep=slept.append, cpu=cpu)
     assert slept == [gs.REST * 0.5, gs.REST * 0.5], "after each batch, REST times what it took"
+
+
+def test_the_work_of_the_processes_other_threads_is_not_its_own(armed, monkeypatch):
+    """Beside the pack comparison and the vendor check (threads of the same process) it rested 88% of its time on
+    2026-12-30. Here another thread is busy all the while and the sweep only waits for three vendor answers."""
+    monkeypatch.setattr(gs, "BATCH", 1)
+    for t in ("AA", "BB", "CC"):
+        _held(t)
+    slept, stop = [], threading.Event()
+
+    def busy():
+        while not stop.is_set():
+            sum(range(2000))
+
+    def job(sym, tf, older, newer, n, run):
+        time.sleep(0.4)
+        return {"rounds": 1, "new_rows": 0, "proved": 0, "why": "unanchored"}
+    other = threading.Thread(target=busy, daemon=True)
+    other.start()
+    try:
+        st = _sweep(job=job, sleep=slept.append)
+    finally:
+        stop.set()
+        other.join()
+    assert _c60(st)["reads"] == 3 and len(slept) == 3
+    assert sum(slept) < gs.REST * 0.4, "its own work here is a few hundredths of a second, the other thread's over one"
 
 
 # ---- stages: the timeframes a pass takes and the vendor reads of each (BARS_GAP_SWEEP_TFS) ---------------------------------
