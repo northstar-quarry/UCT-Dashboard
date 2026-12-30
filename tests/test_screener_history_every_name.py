@@ -152,10 +152,10 @@ def market(tmp_path, monkeypatch):
             return json.loads(r2.objs[h.INDEX_KEYS[src]].decode())["sessions"]
 
         @staticmethod
-        def set_index(src, s, **kw):
-            entries = M.index(src)
+        def set_index(which, s, **kw):
+            entries = M.index(which)
             entries[str(s)] = {**entries.get(str(s), {}), **kw}
-            r2.objs[h.INDEX_KEYS[src]] = json.dumps({"sessions": entries}).encode()
+            r2.objs[h.INDEX_KEYS[which]] = json.dumps({"sessions": entries}).encode()
             import os
             for name in os.listdir(h.cache_dir()):
                 if name.endswith(".json"):
@@ -209,6 +209,67 @@ def test_a_kept_day_says_what_a_day_built_from_nothing_says(market, monkeypatch)
         for t in new:
             assert kept[s][t] == new[t], (s, t, {c for c in {**kept[s][t], **new[t]} if kept[s][t].get(c) != new[t].get(c)})
     assert {"rs_rating_ibd", "rs_rank", "price", "pct_vs_40wk", "rs_rating_chg_20"} <= set(kept[S3]["OLDA"])
+
+
+def _some_names(market, monkeypatch):
+    """The days as rebuilt, then: a mark on every row; sizes that a run over all names would change (OLDA by both numbers of shares, LATE as a
+    note of OLDA's company, NEWC as too large for what is traded); and OLDB's and OLDA's charts at twice the price."""
+    night = {"OLDA": {"price": 10.0, "market_cap": 1e10}, "OLDB": {"price": 10.0, "market_cap": 1e10}, "NEWC": {"price": 10.0}, "LATE": {"price": 25.0}}
+    h.publish(NIGHT, {**{t: {"security_type": "Stock", **r} for t, r in night.items()}, "FUND": {"price": 1.0, "security_type": "ETF"}}, "nightly")
+
+    def filed(tickers, filed_by=None):
+        if filed_by is not None:
+            filed_by.update({t: 7 for t in tickers if t in ("OLDA", "LATE")})
+        return {}
+    monkeypatch.setattr(B, "_w_fund_metrics", filed)
+    market.run()
+    marks = {"OLDA": {"market_cap": 1e9, "shares_outstanding": 1e9}, "LATE": {"market_cap": 7e9}, "NEWC": {"market_cap": 6e10, "dollar_vol_30d": 1e5}}
+    for s in (S1, S2, S3):
+        market.change(s, lambda rows: [rows[t].update(rsi14=12.5, **marks.get(t, {})) for t in ALL], version=AC.ROW_VERSION)
+    for t in OLD:
+        for b in market.series[t]:
+            b.update({c: b[c] * 2 for c in "ohlc"})
+    return {s: B.rows_of(market.day(s)) for s in (S1, S2, S3)}
+
+
+def _own(row):
+    """A row without what is worked out across the whole day: that moves for everyone when one of them does."""
+    row = dict(row)
+    AC.unrank(row)
+    return row
+
+
+def test_some_names_are_built_anew_and_the_others_rows_stay(market, monkeypatch):
+    before = _some_names(market, monkeypatch)
+    at = {s: market.index()[str(s)]["at"] for s in before}
+    assert market.run(only={"OLDB"})["written"] == 3
+    for s, was in before.items():
+        day = market.day(s)
+        rows = B.rows_of(day)
+        assert set(rows) == ALL and day.version == AC.ROW_VERSION and market.index()[str(s)]["at"] > at[s]
+        assert rows["OLDB"]["price"] == pytest.approx(2 * was["OLDB"]["price"], rel=1e-5) and rows["OLDB"]["rsi14"] != 12.5
+        assert {t: _own(rows[t]) for t in ALL - {"OLDB"}} == {t: _own(was[t]) for t in ALL - {"OLDB"}}, s
+        assert rows["OLDA"]["rs_rating_ibd"] > 0 and rows["OLDB"]["rs_rating_ibd"] > 0
+
+
+def test_some_names_only_on_the_days_that_are_rebuilt(market, monkeypatch):
+    """The full run builds the others with every name; a night is nobody's to change; and an index entry alone is no day."""
+    _some_names(market, monkeypatch)
+    market.set_index("backfill", S1, v=AC.ROW_VERSION - 1)
+    market.set_index("backfill", S2, src="nightly")
+    files = {s: market.store.objs[h.session_key(s)] for s in (S1, S2, NIGHT)}
+    assert market.run(only={"OLDB"})["written"] == 1
+    assert {s: market.store.objs[h.session_key(s)] for s in files} == files
+    del market.store.objs[h.session_key(S3)]
+    assert market.run(only={"OLDB"})["todo"] == 0
+
+
+def test_the_names_of_the_command_line(monkeypatch):
+    asked = []
+    monkeypatch.setattr(B, "run", lambda *a, **k: asked.append(k["only"]) or {})
+    B.main(["--since", "2006-01-03", "--names", "ul, bhp,"])
+    B.main(["--since", "2006-01-03"])
+    assert asked == [{"UL", "BHP"}, set()]
 
 
 def test_a_row_whose_price_is_no_longer_the_charts_is_built_anew(market, monkeypatch):

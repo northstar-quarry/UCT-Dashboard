@@ -502,13 +502,15 @@ def _w_day(session: int, folder: str, held: bool, upload: bool, keep_local: bool
         for c in left_out:
             r.pop(c, None)
     rows.update(new)
-    chart = {t: rows[t]["price"] / (split_factor(splits, session) or 1.0) for t, splits in _FACTS["today"].items() if (rows.get(t) or {}).get("price")}
+    only = _FACTS["only"]                                  # a run for some names: of the others' rows only the ranks move
+    asked = {t for t in rows if only is None or t in only}
+    chart = {t: rows[t]["price"] / (split_factor(splits, session) or 1.0) for t, splits in _FACTS["today"].items() if t in asked and rows[t].get("price")}
     as_held = {t: rows[t]["price"] * n for t, (_close, lists, *_) in paid.items()
                if t in chart and asof_traded.differs(lists[0], 1.0) and (n := rows[t].get(asof_traded.COUNT))}
     for t, (close, lists, ours, stray) in paid.items():
         asof_traded.put_right(rows[t], close, lists, ours, stray and (*stray, *_by_todays_count(session, _FACTS["sizes"].get(t) or {}, chart.get(t))))
     for t, own in _FACTS["beside"].items():
-        if t in rows:
+        if t in asked:
             asof_money.own_security(rows[t], own)
     for t, close in chart.items():
         asof_money.as_both_say(rows[t], close, as_held.get(t), _FACTS["sizes"].get(t) or {})
@@ -516,7 +518,7 @@ def _w_day(session: int, folder: str, held: bool, upload: bool, keep_local: bool
         if t in chart and first <= session <= last:
             asof_money.just_listed(rows[t], chart[t], count)
     for t in _FACTS["doubted"]:
-        if (rows.get(t) or {}).get("market_cap") and not _believable(rows[t], _FACTS["sizes"].get(t) or {}, chart.get(t)):
+        if t in asked and rows[t].get("market_cap") and not _believable(rows[t], _FACTS["sizes"].get(t) or {}, chart.get(t)):
             asof_money.own_security(rows[t], None)
     i = calendar.index(session)
     ratings = {s: _load(os.path.join(folder, f"rs-{s}"))
@@ -780,7 +782,9 @@ class _Paced:
 
 def run(since: int, until: int | None, *, workers: int, block: int, max_sessions: int | None,
         force: bool, dry_run: bool, upload: bool, rank_from_ibd: bool, lag_sessions: int = 0,
-        keep_local: bool = True) -> dict:
+        keep_local: bool = True, only=None) -> dict:
+    """`only`: the names to build anew on every day that is rebuilt already, whatever their rows hold (their prices or their
+    numbers have been put right since). The other names' rows stay as they are, but for their ranks."""
     from api.services import bars_sqlite
     from . import rs_history
     t_start = time.time()
@@ -812,6 +816,11 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
         if upload:
             # an index entry counts only when R2 holds its file (an entry left by a failed upload is built again)
             done &= asof_archive.stored_sessions()
+    if only:
+        rebuilt = asof_archive.read_index("backfill", strict=upload)
+        have = asof_archive.stored_sessions() if upload else set(wanted)
+        wanted = [s for s in wanted if s in have and current_entry(rebuilt.get(str(s)) or {}) and rebuilt[str(s)].get("src") != "nightly"]
+        done = set()
     todo = [s for s in reversed(wanted) if s not in done]          # newest first
     if max_sessions:
         todo = todo[:max_sessions]
@@ -840,7 +849,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
         if sess is None or sess.source != "backfill":
             return None
         price = sess.col("price")
-        return {t: None if price is None or price[i] != price[i] else float(price[i]) for i, t in enumerate(sess.tickers)}
+        return {t: None if price is None or price[i] != price[i] else float(price[i]) for i, t in enumerate(sess.tickers) if not only or t not in only}
 
     def build(blk: list) -> dict:
         t0, sessions = time.time(), sorted(blk)
@@ -857,9 +866,10 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
         if found < 0.9 * len(around):
             raise asof_archive.StoreUnavailable(f"the traded closes of {sessions[0]} to {sessions[-1]}: only {found} days of {len(around)}")
         reads = [pool.submit(_w_rs_series, ch, sessions[-1], depth) for ch in _chunks(rs_targets, 400)]
+        asked = [(n, [t for t in ch if not only or t in only]) for n, ch in enumerate(parts)]
         rows = [pool.submit(_w_chunk, ch, sessions, {t: statics[t] for t in ch}, {t: split_lists.get(t) for t in ch}, mcap_path,
                             {s: {t: h[t] for t in ch if t in h} for s, h in held.items()}, folder, n, traded,
-                            {t: filings[t] for t in ch if t in filings}) for n, ch in enumerate(parts)]
+                            {t: filings[t] for t in ch if t in filings}) for n, ch in asked if ch]
         series = {}
         for f in reads:
             series.update(f.result())
@@ -906,7 +916,8 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
             "curated": set(cap_universe.symbols()), "beside": beside, "rank_from_ibd": rank_from_ibd, "dry_run": dry_run,
             "listed": listed, "today": {t: split_lists.get(t) for t, f in statics.items() if not f.get("is_etf")},
             "doubted": turned | {t for t, f in statics.items() if not f.get("count") and not f.get("is_etf")},
-            "sizes": {t: {c: f.get(c) for c in ("size", "count", "security_type")} for t, f in statics.items() if f.get("size")}})
+            "sizes": {t: {c: f.get(c) for c in ("size", "count", "security_type")} for t, f in statics.items() if f.get("size")},
+            "only": set(only) if only else None})
         # two blocks at a time: the one behind fills the processes while the one ahead is put together
         with ThreadPoolExecutor(max_workers=2) as ahead:
             for out in ahead.map(build, _blocks(todo, block)):
@@ -951,6 +962,7 @@ def main(argv=None) -> int:
     ap.add_argument("--lag-sessions", type=int, default=0,
                     help="leave the newest N sessions to the nightly archive (the supervisor's gap fill uses 2)")
     ap.add_argument("--no-keep-local", action="store_true", help="drop each local copy once R2 holds it")
+    ap.add_argument("--names", default="", help="A,B,C: build these names anew on every day that is rebuilt already, and leave the others' rows")
     ap.add_argument("--rs-rank-from-ibd", default=os.environ.get("RS_RANK_IBD_ENABLED", "0"),
                     help="1: rs_rank = the IBD-style rating (as the site does with RS_RANK_IBD_ENABLED=1)")
     a = ap.parse_args(argv)
@@ -960,7 +972,7 @@ def main(argv=None) -> int:
     rec = run(asof_scan.ymd_int(a.since), asof_scan.ymd_int(a.until) if a.until else None,
               workers=a.workers, block=a.block, max_sessions=a.max_sessions, force=a.force,
               dry_run=a.dry_run, upload=not a.no_upload, rank_from_ibd=str(a.rs_rank_from_ibd) == "1",
-              lag_sessions=a.lag_sessions, keep_local=not a.no_keep_local)
+              lag_sessions=a.lag_sessions, keep_local=not a.no_keep_local, only={t.strip().upper() for t in a.names.split(",") if t.strip()})
     print(json.dumps(rec))
     return 0
 
