@@ -217,7 +217,7 @@ indicator({
   name: 'Anchored VWAP',
   pane: 'price',
   inputs: {
-    // once this is saved to the chart, its menu there has "Set Start on chart" and "Set Target on chart"
+    // once this is saved to the chart, its menu there has "Set Start on chart" and "Set Target on chart"; drag the target after
     start: { type: 'date', default: '2000-01-01', label: 'Start' },
     target: { type: 'price', label: 'Target' },         // no value (null) until it is placed
     width: { type: 'float', default: 1, min: 0, max: 5, label: 'Band width' },
@@ -250,6 +250,56 @@ indicator({
     }
     return { vwap, upper: vwap + band, lower: vwap - band, target, reached,
       left: target === null ? null : (target / bar.close - 1) * 100 }
+  },
+})`,
+  },
+  {
+    id: 'trade-plan', name: 'Trade planner', shows: 'Entry, stop and target you place and drag on the chart: the shares, the risk and the reward follow.',
+    source: `indicator({
+  name: 'Trade plan',
+  pane: 'price',
+  inputs: {
+    // set each from this indicator's menu on the chart, then drag its handle at the right edge
+    entry: { type: 'price', label: 'Entry' },
+    stop: { type: 'price', label: 'Stop' },
+    target: { type: 'price', label: 'Target' },
+    account: { type: 'int', default: 100000, min: 1, max: 1000000000, label: 'Account' },
+    risk: { type: 'float', default: 1, min: 0.01, max: 100, label: 'Risk, % of account' },
+    most: { type: 'float', default: 25, min: 1, max: 100, label: 'Largest position, % of account' },
+  },
+  data: [], symbols: [], timeframes: [],
+  outputs: {
+    entry: { type: 'line', label: 'Entry', color: '#e5e9f0' },
+    stop: { type: 'line', label: 'Stop', color: '#ef5350' },
+    target: { type: 'line', label: 'Target', color: '#26a69a' },
+    shares: { type: 'value', legend: true, label: 'Shares', decimals: 0 },
+  },
+  compute(bar) {
+    const { entry, stop, target, account, risk, most } = bar.input
+    const before = bar.past('close')
+    for (const [name, price] of [['entry', entry], ['stop', stop], ['target', target]]) {
+      // said on the bar whose close moves to the other side of the price
+      if (price !== null && before !== null && (before < price) !== (bar.close < price)) {
+        bar.alert(bar.ticker + ' crossed the ' + name + ' at ' + price.toFixed(2))
+      }
+    }
+
+    const per = entry === null || stop === null ? 0 : Math.abs(entry - stop)
+    const shares = per ? Math.floor(Math.min(account * risk / 100 / per, account * most / 100 / entry)) : null
+    if (bar.isLast) {
+      const money = (v) => '$' + Math.round(v).toLocaleString()
+      const rows = shares === null ? [['Set Entry and Stop on the chart']] : [
+        ['Shares', String(shares)],
+        ['Cost', money(shares * entry)],
+        ['Risk', money(shares * per) + ' (' + (per / entry * 100).toFixed(1) + '%)'],
+      ]
+      if (shares !== null && target !== null) {
+        const gain = (target - entry) * Math.sign(entry - stop)     // a stop above the entry is a short
+        rows.push(['Reward', { text: (gain / per).toFixed(1) + ' R', color: gain > 0 ? '#26a69a' : '#ef5350' }])
+      }
+      bar.table('plan', 'top_right', rows)
+    }
+    return { entry, stop, target, shares }
   },
 })`,
   },

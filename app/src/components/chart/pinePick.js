@@ -91,6 +91,24 @@ export function firstAwaitingPick(instances, defOf, liveOf, declined) {
   return null
 }
 
+/** Every price already set on the chart, in list order: `[{id, instanceId, key, label, name, value}]`, for the grips that move
+ *  them (`PlacedPriceHandles.jsx`). An indicator that is hidden, removed or not shown on this timeframe has none; a price not
+ *  set yet has none. `shownOf(instance)` is the caller's timeframe rule. */
+export function placedPricesOf(instances, defOf, liveOf, shownOf = () => true) {
+  const out = []
+  for (const i of Array.isArray(instances) ? instances : []) {
+    const live = i && typeof i.instanceId === 'string' ? liveOf(i.instanceId) : null
+    if (!live || live.hidden === true || !shownOf(live)) continue
+    const def = defOf(live.defId)
+    for (const p of pickInputsOf(def)) {
+      const value = p.kind === 'price' ? live.inputs?.[p.key] : null
+      if (typeof value !== 'number' || !Number.isFinite(value)) continue
+      out.push({ id: `${live.instanceId}|${p.key}`, instanceId: live.instanceId, key: p.key, label: p.label, name: def.meta?.name || '', value })
+    }
+  }
+  return out
+}
+
 /** What a pick row says on an indicator still being built: its preview is a read view (`builder/studio/chartPreview.js`), so
  *  there is no indicator on the chart yet to hold the value. */
 export const PICK_AFTER_SAVE = 'Save it to the chart first, then set this here.'
