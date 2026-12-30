@@ -6,7 +6,7 @@
 //
 // Drag it, or focus it and press the arrow keys (one step of the price scale; ten with Shift). ONE write, when it is let go,
 // through the caller's checked door (`setInstanceInput`), so a drag is one run of the program and one Undo step. Escape while
-// it is held puts it back; Ctrl+Z on it takes back the chart's last indicator change (`onUndo`), not its last drawing. While it moves, a guide line and the tag follow it; the program's own drawing follows on release.
+// it is held puts it back; Delete takes a program's price off this ticker (`onSet(…, null)`); Ctrl+Z on it takes back the chart's last indicator change (`onUndo`), not its last drawing. While it moves, a guide line and the tag follow it; the program's own drawing follows on release.
 //
 // ⛔ No React state: the position and the drag live in refs and are written to the elements, so following a pan re-renders
 // nothing. The view is followed by `watchChartView` (parked on a hidden board, idle on a still chart).
@@ -157,6 +157,12 @@ export default function PlacedPriceHandles({ chartRef, seriesRef, items, onSet, 
     if (onUndo && (letter === 'z' || letter === 'y')) {
       e.preventDefault(); e.stopPropagation()
       if (!liveRef.current) onUndo(letter === 'y' || e.shiftKey)
+      return
+    }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && it.clears) {
+      e.preventDefault(); e.stopPropagation()
+      liveRef.current = null
+      onSetRef.current(it.instanceId, it.key, null)
       return
     }
     const dir = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0

@@ -517,6 +517,7 @@ function ChartPane({
     stored,
     onStore,
     chartsTheme,
+    sym,
   })
   // the canvas's own rule on the canvas's own settings (useChartSurfaceSettings `canvasCs`)
   const extHoursOn = resolveShowExtended(canvasCs)
@@ -1099,11 +1100,11 @@ function ChartPane({
   const updateFromSettingsModal = useCallback((next) => {
     if (indicatorHistoryKey) {
       try {
-        recordIndicatorChange(indicatorHistoryKey, chartCs, next, { userId: historyUserId, labelOf: indicatorLabelFor, origin: chartId })
+        recordIndicatorChange(indicatorHistoryKey, chartCs, next, { userId: historyUserId, sym, labelOf: indicatorLabelFor, origin: chartId })
       } catch { /* recording never blocks a write */ }
     }
     updateChartSettingsRef.current?.(next)
-  }, [indicatorHistoryKey, chartCs, historyUserId, chartId])
+  }, [indicatorHistoryKey, chartCs, historyUserId, chartId, sym])
   const updateChartSettings = useCallback((next) => {
     // Settings → Type on a breadth chart sets the BREADTH type (see persistActiveSettings).
     if (isBreadthLike && next && next.chartType) {
