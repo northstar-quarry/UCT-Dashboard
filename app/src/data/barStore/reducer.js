@@ -443,6 +443,9 @@ function _wins(inc, held, state) {
     const through = state.answerThrough ?? state.verifiedThrough
     if (through != null && _sureTo(state, through) < bucketEnd(held.t, state)) return inc.v > held.v
   }
+  // ⛔ (2026-12-30) ...AND THE CLOSED CANDLE A NEW CONNECTION STARTS WITH CARRIES NO `rev` (remote_broadcaster `subscribe`). Over the
+  // stream's own half-formed one, closed as it stood by an answer or a later candle, it is the newer word unless it counts less.
+  if (inc.src === 'final' && inc.rev == null && held.src === 'push' && inc.v >= held.v) return true
   const ri = revOf(inc.rev), rh = Math.max(revOf(held.rev), revOf(_restatedRev.get(held)))
   if (ri !== rh) return ri > rh
   return RANK[inc.src] >= RANK[held.src]

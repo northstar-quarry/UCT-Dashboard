@@ -11,6 +11,7 @@
 //       answers: `rev` decides, as before
 //   AB4 (red first) the candle that just closed: an answer read before its last minute was stored never replaces the stream's, in
 //       either order, sent live or again to a new connection (no `rev`); proven past its end, `rev` decides as before
+//   AB4e (red first) that one, sent again, over the stream's own half-formed candle of an earlier look
 //   AB6 (red first) an answer's proof reaches one minute further than the answer does: above 1m it is the newest minute written for the
 //       whole market, and this name's own may still be missing. The forming candle, and the one that just closed; a 1m row proves itself
 //   AB5 (red first) every order of a day's frames and answers, at production's times: no candle ever counts less than it did, and the
@@ -154,6 +155,23 @@ describe('the candle that just closed', () => {
       expect(s.developing).toMatchObject({ t: T(610), c: 100.95, v: 5 })
     }
     expect(row(run(before, sent, running, asked({ c: 100.85, v: 498 }, T(611), { rev: 62_000, at: 62_100 }))), 'an answer proven past its end').toMatchObject({ c: 100.85, v: 498, src: 'rest' })
+  })
+
+  it('AB4e (red first) the same candle over the stream\'s own half-formed one, from before the name was left: it takes its place, unless it counts less', () => {
+    const half = { type: 'push-bar', event: { t: T(605), o: 100, h: 101, l: 99, c: 100.8, v: 490, rev: roll - 200, trade_ts: roll - 300 }, ctx: at(-150) }
+    const next = { type: 'push-bar', event: { t: T(610), o: 100.8, h: 101, l: 100, c: 100.95, v: 5, trade_ts: roll + 350 }, ctx: at(450) }
+    const sent = (o) => ({ ...final, event: { ...final.event, rev: undefined, trade_ts: roll - 40, ...o } })
+    // closed as it stood by an answer that lacks its last minute, by the next candle
+    for (const [says, by] of [['answer', asked(short, T(609), { dev: { ...bar(T(610)), v: 3, rev: roll + 600 } })], ['candle', next]]) {
+      const closed = run(before, half, by)
+      expect(row(closed), `NON-VACUITY: ${says}`).toMatchObject({ c: 100.8, v: 490, src: 'push' })
+      expect(row(reduce(closed, sent({}), at(800))), says).toMatchObject({ c: 100.9, v: 500, src: 'final' })
+      expect(row(reduce(closed, sent({ v: 490 }), at(800))), `${says}, the same trades`).toMatchObject({ c: 100.9, v: 490 })
+      expect(row(reduce(closed, sent({ v: 480 }), at(800))), `CONTROL: ${says}, it counts less`).toMatchObject({ c: 100.8, v: 490 })
+      expect(row(reduce(closed, sent({ rev: roll - 900 }), at(800))), `CONTROL: ${says}, an older rev`).toMatchObject({ c: 100.8, v: 490 })
+    }
+    const proven = run(before, asked({ c: 100.85, v: 498 }, T(611), { rev: 62_000, at: 62_100 }))
+    expect(row(reduce(proven, sent({}), at(62_200))), 'CONTROL: over an answer proven past its end').toMatchObject({ c: 100.85, v: 498, src: 'rest' })
   })
 
   it('AB6b (red first) proven to its very end without its last minute: the stream\'s stands, sent live or again, in either order', () => {
