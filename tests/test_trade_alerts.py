@@ -467,6 +467,31 @@ def test_alerts_can_be_kept_to_one_channel(desk, monkeypatch):
     assert not is_private(desk.send(command("entry", channel="888", ticker="NVDA")))
 
 
+def test_a_traders_own_channel_is_theirs_alone(desk, monkeypatch):
+    monkeypatch.setenv("TRADE_ALERT_CHANNEL_IDS", "999:1, 888:2, 777")
+    said = lambda uid, channel: desk.send(command("entry", uid=uid, channel=channel, trade="NVDA"))   # noqa: E731
+    for uid, channel in (("1", "888"), ("2", "999"), ("3", "999"), ("3", "888"), ("1", "555")):
+        assert is_private(said(uid, channel)), (uid, channel)
+    assert not store.open_trades(UT_GUILD)
+    assert "<#999> or <#777>." in said("1", "888")["data"]["content"], "their own first, and never another trader's"
+    assert said("3", "999")["data"]["content"].endswith("go in <#777>.")
+    for uid, channel in (("1", "999"), ("2", "888"), ("3", "777"), ("1", "777")):
+        assert not is_private(said(uid, channel)), (uid, channel)
+    monkeypatch.setenv("TRADE_ALERT_CHANNEL_IDS", "999:1")
+    assert "no channel set up for your" in said("3", "999")["data"]["content"]
+
+
+def test_the_tag_follows_the_person_not_the_channel(desk, monkeypatch):
+    monkeypatch.setenv("TRADE_ALERT_CHANNEL_IDS", "999:1,777")
+    monkeypatch.setenv("TRADE_ALERT_PINGS", "*:5555,1:4321")
+    def pinged(name, uid, channel):
+        data = desk.send(command(name, uid=uid, channel=channel, trade="NVDA"))["data"]
+        assert data["content"].startswith(f"<@&{data['allowed_mentions']['roles'][0]}> ")
+        return data["allowed_mentions"]
+    assert pinged("entry", "1", "999") == pinged("exit", "1", "777") == {"parse": [], "roles": ["4321"]}
+    assert pinged("entry", "3", "777") == pinged("exit", "3", "777") == {"parse": [], "roles": ["5555"]}
+
+
 def test_nothing_a_trader_types_can_ping(desk):
     reply = desk.entry(note="@everyone <@&1216780250286002297> look", size="@here")
     assert reply["data"]["allowed_mentions"] == {"parse": []} and not reply["data"]["content"]
