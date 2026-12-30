@@ -4084,6 +4084,32 @@
       "last_changed": "never set",
       "note": "Unset; DiscordActivity.jsx falls back to a hard-coded app id. Set it only to point the activity at a different app."
     },
+    "VITE_GRID_AXIS_KEEP": {
+      "status": "armed",
+      "where": [
+        "web",
+        "web-front"
+      ],
+      "owner": "owner",
+      "railway_value": "UNSET on every service (recorded, not read live). Unset is ON: the code's default since 2026-12-31. Only '0' turns it off.",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web); the code reads empty as ON",
+      "baked_measured_on": "not measured (declared 2026-12-31 with the read, the chart-speed sprint's press lane)",
+      "last_changed": "never set",
+      "note": "ON BY DEFAULT IN CODE since 2026-12-31: unset or empty means ON; '0' turns it off for every browser that has not set localStorage `uct.grid.axisKeep`, which wins ('1' on, '0' off). THE SERVER'S KILL WINS OVER ALL OF THEM: CHART_SPEED_ENABLED=0 on web (the cookie `uct_chart_speed=0`) turns it off in every browser from the next page load, with no deploy. Read once a page in app/src/components/chart/pressSwitch.js::gridAxisKeepOn. ON: the charts of a Multi Chart grid share one price-axis width that lasts as long as the grid's size (app/src/components/chart/axisFitContext.js createKeptAxisShare), so a ticker changed in one cell renders one chart. Off: the share is made again for every ticker, and all the grid's charts render, measure and draw again; the grid's typed layer (VITE_GRID_TYPED_LAYER), which needs it, is off with it. Undo: set the variable to 0 on web and web-front (a build constant), or CHART_SPEED_ENABLED=0 on web."
+    },
+    "VITE_GRID_TYPED_LAYER": {
+      "status": "armed",
+      "where": [
+        "web",
+        "web-front"
+      ],
+      "owner": "owner",
+      "railway_value": "UNSET on every service (recorded, not read live). Unset is ON: the code's default since 2026-12-31. Only '0' turns it off.",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web); the code reads empty as ON",
+      "baked_measured_on": "not measured (declared 2026-12-31 with the read, the chart-speed sprint's press lane)",
+      "last_changed": "never set",
+      "note": "ON BY DEFAULT IN CODE since 2026-12-31: unset or empty means ON; '0' turns it off for every browser that has not set localStorage `uct.grid.typedLayer`, which wins ('1' on, '0' off). THE SERVER'S KILL WINS OVER ALL OF THEM: CHART_SPEED_ENABLED=0 on web (the cookie `uct_chart_speed=0`) turns it off in every browser from the next page load, with no deploy. Read once a page in app/src/components/chart/pressSwitch.js::gridTypedLayerOn. ON: the Multi Chart cell with the keyboard holds one hidden chart (one for the whole grid, app/src/pages/charts/grid/gridTypedLayer.js); the ticker being typed into it is drawn there, and Enter shows it if the double buffer's proofs allow. Never on touch, with little device memory, with the double buffer off, or with the grid's lasting axis share off (VITE_GRID_AXIS_KEEP). Off: a cell draws its ticker after Enter. Undo: set the variable to 0 on web and web-front (a build constant), or CHART_SPEED_ENABLED=0 on web."
+    },
     "VITE_GRID_WARM_ENABLED": {
       "status": "dark",
       "where": [],

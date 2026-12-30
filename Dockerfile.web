@@ -111,6 +111,12 @@ ARG VITE_FLOW_DEFER_TAPE
 ARG VITE_FLOW_PARTS
 ARG VITE_FLOW_SERVER_SEARCH
 ARG VITE_FLOW_SERVER_TOPPICKS
+# (2026-12-31) ON IN CODE, so unset = ON; "0" = off for every browser that has not set its own key: one ticker changed in a Multi
+# Chart grid renders one chart (app/src/components/chart/axisFitContext.js createKeptAxisShare; docs/feature_flags.json)
+ARG VITE_GRID_AXIS_KEEP
+# (2026-12-31) ON IN CODE, so unset = ON; "0" = off for every browser that has not set its own key: the ticker being typed into a
+# Multi Chart cell is drawn in a hidden chart before Enter (app/src/pages/charts/grid/gridTypedLayer.js; docs/feature_flags.json)
+ARG VITE_GRID_TYPED_LAYER
 ARG VITE_GRID_WARM_ENABLED
 ARG VITE_INDICATOR_TEMPLATES_ENABLED
 ARG VITE_JS_CODE_TAB
@@ -191,6 +197,8 @@ ENV VITE_BARSTORE=$VITE_BARSTORE \
     VITE_FLOW_PARTS=$VITE_FLOW_PARTS \
     VITE_FLOW_SERVER_SEARCH=$VITE_FLOW_SERVER_SEARCH \
     VITE_FLOW_SERVER_TOPPICKS=$VITE_FLOW_SERVER_TOPPICKS \
+    VITE_GRID_AXIS_KEEP=$VITE_GRID_AXIS_KEEP \
+    VITE_GRID_TYPED_LAYER=$VITE_GRID_TYPED_LAYER \
     VITE_GRID_WARM_ENABLED=$VITE_GRID_WARM_ENABLED \
     VITE_INDICATOR_TEMPLATES_ENABLED=$VITE_INDICATOR_TEMPLATES_ENABLED \
     VITE_JS_CODE_TAB=$VITE_JS_CODE_TAB \
