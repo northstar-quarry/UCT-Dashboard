@@ -33,7 +33,8 @@ const LANDED_MAX = 1000
  * stood in the line, or stood still while it ran, lands AFTER the answer changed again: the newer save would take it for that
  * other writer, and lose its last candle to it. So `run(floor)` is told when the last OLDER save of its series ended here (0: none,
  * or a newer one has ended): its `startedAt` is that moment at the earliest. One that was running when an older one ended
- * runs once more, unless a newer one has landed by then.
+ * runs once more, unless a newer one has ended or runs by then (that one does: two old ones that repeated themselves behind the
+ * newest would lift their rows over it).
  * OLDER is the rule's own word: an earlier `since` (the write's `startedAt`), at the same moment the one asked for first. Never the
  * order they come in: a warm answer's save waits out its debounce, an older one's encode can take longer.
  *
@@ -60,6 +61,7 @@ export function createSaveLine({ hold = () => null, shown = () => false, spare =
   const _covers = (e, w) => w.key === e.key && _older(w, e) && !(w.first < e.first)
   const _floor = (e) => { const l = landed.get(e.key); return l && _older(l, e) ? l.end : 0 }
   const _beaten = (e) => { const l = landed.get(e.key); return !!l && _older(e, l) }
+  const _passed = (e) => { for (const r of running) if (r.key === e.key && _older(e, r)) return true; return _beaten(e) }
 
   /** Run `e`, its first step in this very task; the promise of its end (never rejects: a save is best-effort). */
   async function _run(e) {
@@ -68,15 +70,15 @@ export function createSaveLine({ hold = () => null, shown = () => false, spare =
     do {
       e.again = false
       try { await e.run(floor) } catch { /* derived data */ }
+      for (const r of running) if (r.key === e.key && r !== e) r.again = true
       floor = now()                           // (once more: later than whatever the first run left there)
-    } while (e.again && !_beaten(e))
+    } while (e.again && !_passed(e))
     stats.saved += 1
     running.delete(e)
     const { since, order } = _beaten(e) ? landed.get(e.key) : e
     landed.delete(e.key)
     landed.set(e.key, { since, order, end: now() })
     if (landed.size > LANDED_MAX) landed.delete(landed.keys().next().value)
-    for (const r of running) if (r.key === e.key && _older(e, r)) r.again = true
     _next()
   }
   /** A save has ended: fill the free places. (A place stays free only while everything that waits is of a series now running.) */

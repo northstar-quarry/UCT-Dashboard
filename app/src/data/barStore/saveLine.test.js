@@ -14,7 +14,7 @@
 //   S12 (red first) older is what the answers' times say, not the arrival: an older one that arrives late is told nothing, never takes a
 //       newer one's place, and goes before it where it reaches further back
 //   S13 (red first) at once (the page goes): beside whatever runs, in the place of what it covers; and once more when an older one of its
-//       series ended meanwhile, told the time of now; never over a newer one that has landed by then
+//       series ended meanwhile, told the time of now; never when a newer one has ended or runs by then
 import { describe, it, expect } from 'vitest'
 import { createSaveLine, SAVE_RUN_MAX, SAVE_WAIT_MAX_ROWS } from './saveLine'
 
@@ -191,6 +191,20 @@ describe('the line of saves', () => {
     r.clock.t = 1800
     r.put('A', 10, { name: 'A4' })
     expect(r.floors[3][0]).toBe('A4')
+  })
+  it('S13c three of a series at the page\'s going: only the newest repeats itself, after every older one\'s end', async () => {
+    const r = rig()
+    r.put('A', 10, { name: 'A1' })
+    r.put('A', 10, { name: 'A2', atOnce: true })
+    r.put('A', 10, { name: 'A3', atOnce: true })
+    r.clock.t = 2000; await r.end('A1')
+    r.clock.t = 2100; await r.end('A2')
+    expect(r.started, 'A2 wrote its rows again behind the newest').toEqual(['A1', 'A2', 'A3'])
+    r.clock.t = 2200; await r.end('A3')
+    expect(r.floors.slice(3), 'the newest did not repeat itself').toEqual([['A3', 2200]])
+    await r.end('A3')
+    expect(r.started).toHaveLength(4)
+    expect(r.line.stats()).toMatchObject({ running: 0, waiting: 0, saved: 3 })
   })
   it('S12 the order of the asking, whatever arrives first', async () => {
     const r = rig({ runMax: 1 })

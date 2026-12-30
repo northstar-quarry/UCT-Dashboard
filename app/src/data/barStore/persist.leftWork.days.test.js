@@ -1,8 +1,9 @@
 // (2026-12-30, review of #6923; the days and the slow database are the reviewer's) RANDOM DAYS ON A BOARD, THE LINE OF SAVES AGAINST NO LINE.
 // Tickers changed, answers, rows warmed, presses, the page hidden and shown, a database that takes up to 2.7 s a write.
-//   D1 (red first) the page goes away: every series ON A CHART is stored with the newest candle the page had, where it is without the line (22 of the reviewer's 90 days
-//      had an older one: a newer save had lost to this page's own older one, landed late), and no copy is older or shorter than without
-//      the line unless saves were let go; at most two saves run while the page is shown; nothing waits for ever.
+//   D1 (red first) the page goes away: every series ON A CHART is stored with the newest candle the page had, wherever it is without
+//      the line (22 of the reviewer's 90 days had an older one: a newer save had lost to this page's own older one, landed late), and no
+//      copy is older or shorter than without the line unless saves were let go; at most two saves run while the page is shown;
+//      nothing waits for ever.
 //      (Not "the same as without the line": there two saves of a series can run at once, and the newer one loses now and then.)
 //   D2 (red first) a chart that rests: the same without the page ever going away
 //   D3 NON-VACUITY: in these days saves waited, took places and were let go
