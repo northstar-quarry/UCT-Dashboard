@@ -240,7 +240,7 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     const newestP = newest
       ? newestSession(ls, index, through, signal, use).then((rows) => (rows && rows.length ? rows : UNKNOWN), () => (signal?.aborted ? null : UNKNOWN))
       : null
-    const bars = await windowRows(ls, index, want, signal, yieldTask, use)
+    const { rows: bars, all, gapless } = await windowRows(ls, index, want, signal, yieldTask, use)
     if (!bars.length) return null
     const asOf = typeof index.splits_as_of === 'string' ? Date.parse(`${index.splits_as_of}T00:00:00Z`) / 1000 : NaN
     // (review of #2986, F-C) measured against the wall clock too: a lake whose publishing stopped stalls its newest bar
@@ -253,7 +253,15 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     // a window only where that comparison was actually made (network `_windowSeamOk`: shared bars, a server answer).
     const lag = (x) => Number.isFinite(asOf) && x - asOf > LAKE_SPLITS_STALE_DAYS * 86400
     const splitsStale = lag(through)
-    const out = { bars, through, splitsStale, ...(!splitsStale && lag(now() / 1000) ? { publishStopped: true } : {}) }
+    // `complete` (2026-12-26, the date sweeps' "rows-back-short"): the read took EVERY piece the index names at or before
+    // the cutoff and none came back empty, so a window short of `want` is all the LAKE holds before the date. Not by itself
+    // a proof that nothing older exists anywhere (a lake that starts later than the origin): network `_listingWhole` adds it
+    // `contiguous` (review of #6552, item 4): ...and the pieces read name every calendar period from the oldest to the
+    // cutoff's (no month / quarter / year skipped: `periodsContiguous`). `complete` alone says every piece the index
+    // NAMES was read, not that the index names every period: a young name's skipped quarter would be a hole in a window
+    // landed as whole. A piece is written for every period with at least one bar, so a period with no piece is either no
+    // trade at all or a hole the index cannot tell apart: either way not proven, and the caller asks the origin.
+    const out = { bars, through, splitsStale, ...(all && bars.length < want ? { complete: true, ...(gapless ? { contiguous: true } : {}) } : {}), ...(!splitsStale && lag(now() / 1000) ? { publishStopped: true } : {}) }
     // (F-A) the newest-session read is bounded like the window's wait: no answer in time, no check (the other checks stand)
     if (newestP) {
       let t = null
@@ -282,12 +290,14 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
 
   /** ⛔ EXACTLY the newest `want` bars at or before `ls.to` (the origin's count, not scroll-back's "about that many"). The
    *  piece the cutoff falls in holds only part of its bars before it: estimated by its share of the piece's span, and when
-   *  the read comes up short with older pieces left, the deficit is read from them (oldest pieces first, prepended). */
+   *  the read comes up short with older pieces left, the deficit is read from them (oldest pieces first, prepended).
+   *  `{ rows, all }`: `all` when every piece at or before the cutoff was read (none came back empty, the passes' cap unspent). */
   async function windowRows(ls, index, want, signal, yieldTask, use) {
     const periods = periodsFor(index, ls.series, { to: ls.to })
     const ok = (b) => b.o > 0 && b.h > 0 && b.l > 0 && b.c > 0   // the origin's serve drops a non-positive price
     let rows = []
     let i = periods.length - 1
+    let broke = false
     for (let pass = 0; pass < 8 && i >= 0 && rows.length < want; pass++) {
       const pick = []
       let have = rows.length
@@ -295,7 +305,7 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
       const to = rows.length ? rows[0].t - 1 : ls.to
       const got = await source.loadBars(ls.sym, ls.tf, { from: pick[0].first, to, extended: ls.extended, signal, ...(yieldTask !== undefined ? { yieldTask } : {}), ...use })
       if (signal?.aborted) throw signal.reason ?? new DOMException('The load was aborted', 'AbortError')
-      if (!got || !got.t.length) break
+      if (!got || !got.t.length) { broke = true; break }
       const { t } = got
       const more = []
       for (let k = 0; k < t.length; k++) {
@@ -305,7 +315,7 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
       }
       rows = more.concat(rows)
     }
-    return rows.length > want ? rows.slice(rows.length - want) : rows
+    return { rows: rows.length > want ? rows.slice(rows.length - want) : rows, all: !broke && i < 0, gapless: periodsContiguous(periods) }
   }
   /** Does the lake hold `sym` at all (its index exists)? A 404 is "no such ticker": the typed warm's
    *  second authority when the daily pack does not know a real ticker. Never rejects. */
@@ -401,6 +411,32 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     })
   }
   return { olderBars, windowBars, prime, hasSymbol, edgeWarm, edgeWarmWindows, identityOf, raise: () => source.raise?.() }
+}
+
+/** A lake period's place on its calendar (FORMAT.md: `YYYY-MM` a month, `YYYYQn` a quarter, `YYYY` a year), or null.
+ *  (The three calendars' numbers never meet: a year is ~2,000, a quarter ~8,000, a month ~24,000, so a mixed list is never
+ *  one step apart and no unit needs comparing.) */
+export function periodOrdinal(period) {
+  const s = typeof period === 'string' ? period : ''
+  let m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(s)
+  if (m) return Number(m[1]) * 12 + Number(m[2]) - 1
+  m = /^(\d{4})Q([1-4])$/.exec(s)
+  if (m) return Number(m[1]) * 4 + Number(m[2]) - 1
+  m = /^(\d{4})$/.exec(s)
+  return m ? Number(m[1]) : null
+}
+/** (review of #6552, item 4) Do `periods` (oldest first, periodsFor) follow one another on ONE calendar with none
+ *  skipped and none twice (a stitched predecessor's piece of the same period: not proven either)? False for none, or any
+ *  period name it cannot read. */
+export function periodsContiguous(periods) {
+  if (!Array.isArray(periods) || !periods.length) return false
+  let prev = null
+  for (const e of periods) {
+    const o = periodOrdinal(e?.period)
+    if (o == null || (prev != null && o !== prev + 1)) return false
+    prev = o
+  }
+  return true
 }
 
 /** The newest bar time the lake holds for `series` (null: none). */

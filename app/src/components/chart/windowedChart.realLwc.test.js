@@ -211,6 +211,8 @@ describe('every way the app adds a series takes the window', () => {
 
 describe('a press that brings the first bar in keeps the view it set', () => {
   // (2026-12-10, a popular-names sweep: 3M on a 5m chart ended 1,250 - 1,750 blank bars past the newest bar, and stayed)
+  // (2026-12-28: a range set with no ask extends. Origin now asks first and moves the window, jump.test J7; this is its path with
+  // `uct.chart.originPlace` = '0')
   const setAll = (b, rows) => { b.candles.setData(rows); b.vol.setData(rows.map((x) => ({ time: x.time, value: 5 }))); b.ma.setData(rows.map((x) => ({ time: x.time, value: 101 }))) }
   const view = (b) => { const r = b.ts.getVisibleLogicalRange(); return [Math.round(r.from), Math.round(r.to)] }
   for (const [name, from, to] of [['a range near the start', 100, 1500], ['a range from the first bar', 0, 1600], ['Origin: the first bar in the middle', -205, 204]]) {

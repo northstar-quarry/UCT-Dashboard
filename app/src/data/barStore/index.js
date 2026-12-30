@@ -31,6 +31,7 @@ import { STATUS } from './types'
 import { onDeskHiddenChange } from '../../lib/deskVisibility'
 import { serverNow, serverStampNow, steadyNow } from '../../lib/serverClock'
 import { barBudget, registerBarHolder } from '../../lib/barBudget'
+import { keptTickerIpo } from '../../hooks/tickerIpoKept'
 
 export { keyOf, parseKey } from './types'
 
@@ -91,6 +92,8 @@ export function createBarStore(o = {}) {
     },
     // a device copy that is the symbol's WHOLE series needs no deep history join (zero-network PR 3.2)
     wholeHistory: (key) => persist?.deviceWhole?.(key) === true,
+    // (2026-12-26) a date window that starts on the symbol's first trade day is whole however short (network `_listingWhole`)
+    listingOf: o.listingOf !== undefined ? o.listingOf : keptTickerIpo,
     history,
     registry, request: o.request, setTimer, clearTimer, now, steady,
     ...(o.isHidden ? { isHidden: o.isHidden } : {}), ...(o.onVisible ? { onVisible: o.onVisible } : {}),
@@ -351,6 +354,8 @@ export function createBarStore(o = {}) {
       return n
     },
     scrollBack: (key, opts) => network.scrollBack(key, opts),
+    /** A member waits on `key`'s older window already on its way (network.raiseOlder). Returns the release. */
+    raiseOlder: (key) => network.raiseOlder?.(key) ?? (() => {}),
     /** Prime the history lake for `key` ahead of its open (network.primeLake). */
     primeLake: (key, opts) => (opts ? network.primeLake?.(key, opts) : network.primeLake?.(key)),
     /** Warm the edge's copy of `key`'s whole lake depth, no download (network.lakeEdgeWarm). */

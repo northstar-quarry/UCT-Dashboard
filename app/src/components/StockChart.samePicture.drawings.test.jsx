@@ -6,7 +6,8 @@
 //   K1 CONTROL a line whose older end is inside the drawn rows: swapped, and it stays
 //   K2 a trend line whose older end is before them: refused ('drawing'); shown all the same, that end moves
 //   K3 an anchored VWAP from before them: refused; shown all the same, it is missing in the first frame
-//   K4 a horizontal line, and a line at daily dates (which no 5-minute bar matches): swapped, and nothing moves
+//   K4 a horizontal line (also one placed by hand on a bar before them), and a line at daily dates (which no 5-minute bar
+//      matches): swapped, and nothing moves
 //   K5 asked at the press: a line made after the report is refused, a hidden one is not, nor any with drawings turned off
 // All prices are synthetic.
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
@@ -138,17 +139,23 @@ async function hiddenLayer(M, { settings = {}, props = {}, rows = DEVICE } = {})
   vi.spyOn(M.store.persist, 'deviceThroughOf').mockReturnValue(rows.at(-1).t + 300)
   M.store.registry.acquire(M.key)
   M.land(M.ACTION.DEVICE_HIT, { sym: 'SYN', bars: rows, saved_at: Date.now() - 3_600_000, through: rows.at(-1).t + 300 })
+  const old = M.chartKeyFor({ sym: 'OLD', resolvedTf: '5', showExtended: false, replayCutoff: null, hasOverride: false })
+  M.store.registry.acquire(old)
+  M.store.registry.dispatch(old, { type: M.ACTION.REST_FULL, key: old, gen: M.store.registry.getSnapshot(old).gen, payload: { ...answer(rows), ticker: 'OLD', sym: 'OLD' } })
   const reports = []
   const vis = M.vis.createBoardVisibility({ layer: true, current: true })
   vis.state = 'hidden'
-  const view = render(
+  const board = (sym) => (
     <M.LayerPaintContext.Provider value={(r) => reports.push(r)}>
       <M.vis.BoardVisibilityContext.Provider value={vis}>
-        <M.StockChart sym="SYN" tf="5" backgroundWarm={false} forceExtendedHours={false} settingsOverride={settings} onSettingsPersist={noop} showSavedDrawings {...props} />
+        <M.StockChart sym={sym} tf="5" backgroundWarm={false} forceExtendedHours={false} settingsOverride={settings} onSettingsPersist={noop} showSavedDrawings {...props} />
       </M.vis.BoardVisibilityContext.Provider>
-    </M.LayerPaintContext.Provider>,
+    </M.LayerPaintContext.Provider>
   )
-  await settle(() => reports.length > 0 && candles().length > 0, 'the hidden layer drew the device copy and reported')
+  const view = render(board('OLD'))
+  await settle(() => reports.at(-1)?.sym === 'OLD' && candles().length > 0, 'the hidden layer drew another symbol')
+  view.rerender(board('SYN'))
+  await settle(() => reports.at(-1)?.sym === 'SYN' && candles().length > 0, 'the hidden layer drew the device copy and reported')
   return { vis, reports, view }
 }
 const WANT = { sym: 'SYN', tf: '5', ext: false, settings: 1, need: 600 }
@@ -217,14 +224,16 @@ describe('a saved drawing at the swap and after its catch-up', () => {
   }, 120_000)
 
   it('K4 a horizontal line and a line at daily dates: swapped, and nothing moves', async () => {
-    const h = await press([line(0, 0, { type: 'horizontal', points: [{ price: 42 }] })])
-    expect(h.decision).toMatchObject(SAME)
-    expect(h.atSwap.length, 'NON-VACUITY: the level is drawn').toBe(2)
-    expect(h.after).toEqual(h.atSwap)
+    for (const at of [{ price: 42 }, { time: older, price: 42 }]) {
+      const h = await press([line(0, 0, { type: 'horizontal', points: [at] })])
+      expect(h.decision, JSON.stringify(at)).toMatchObject(SAME)
+      expect(h.atSwap.length, 'NON-VACUITY: the level is drawn').toBe(2)
+      expect(h.after).toEqual(h.atSwap)
+    }
     const d = await press([line('2026-06-01', '2026-12-01')])
     expect(d.decision).toMatchObject(SAME)
     expect(d.after).toEqual(d.atSwap)
-  }, 120_000)
+  }, 150_000)
 
   it('K5 asked at the press: what is saved and shown then', async () => {
     const M = await load([])

@@ -1699,5 +1699,7 @@ export function useLegacyChartBars({
     // (the BarStore source's study hold: a dated window landed short of a new study's reach, review R2 of #6571; the
     // legacy source never trims, so never holds)
     _studyHold: false,
+    // (the BarStore source's next older window for a range press, StockChart holdRangeForWindow: the legacy source holds no press)
+    _olderNow: null,
   }
 }
