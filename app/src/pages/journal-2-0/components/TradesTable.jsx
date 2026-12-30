@@ -13,6 +13,7 @@ import { useIsPhone } from '../../../hooks/useBreakpoint'
 import { dateWord, money, moneySigned, percent, rMultiple, shares as fmtShares } from '../../../lib/journal-2-0'
 import { usePlanStatuses } from '../hooks/usePlanGrade'
 import { pickOfTrade, rowsAhead, useBoardPick, useBoardPickedId } from '../lib/boardChart'
+import { dayInOnePiece } from '../lib/optionCalcs'
 import { isFractional } from '../lib/positionColumns'
 import { NO_OPTION_R, PRIVATE_TRADE_COLUMNS, TRADES_SORT, tradeDays, tradeFigures } from '../lib/tradeLog'
 import useBookRows from '../lib/useBookRows'
@@ -95,9 +96,9 @@ export default function TradesTable({ trades, accountNames = null, columns, revi
   const walk = useMemo(() => ({ walk: list.sorted.filter((r) => !r.of.isOption).map((r) => String(r.of.id)) }), [list.sorted])
   const open = (x) => (x.isOption ? onOption(x) : navigate(hrefOf(x), { state: walk }))
   const press = (x) => { if (!toChart?.(pickOfTrade(x))) open(x) }
-  const name = (x, className) => (x.isOption
-    ? <button type="button" className={className} title="Open the trade" aria-haspopup="dialog" data-row-key={String(x.id)} onClick={() => onOption(x)}>{x.symbol}</button>
-    : <Link className={className} to={hrefOf(x)} state={walk} title="Open the trade" data-row-key={String(x.id)}>{x.symbol}</Link>)
+  const name = (x, className, said = x.symbol) => (x.isOption
+    ? <button type="button" className={className} title="Open the trade" aria-haspopup="dialog" data-row-key={String(x.id)} onClick={() => onOption(x)}>{said}</button>
+    : <Link className={className} to={hrefOf(x)} state={walk} title="Open the trade" data-row-key={String(x.id)}>{said}</Link>)
 
   if (isPhone) {
     return (
@@ -111,7 +112,7 @@ export default function TradesTable({ trades, accountNames = null, columns, revi
                 : x.isOption
                   ? <button type="button" className={l.cover} aria-label={`Open ${x.symbol}`} aria-haspopup="dialog" data-row-key={String(x.id)} onClick={() => onOption(x)} />
                   : <Link className={l.cover} to={hrefOf(x)} state={walk} aria-label={`Open ${x.symbol}`} data-row-key={String(x.id)} />}
-              name={<>{toChart ? name(x, l.open) : x.symbol}{marks(x)}</>}
+              name={<>{toChart ? name(x, l.open, dayInOnePiece(x.symbol)) : dayInOnePiece(x.symbol)}{marks(x)}</>}
               under={<span className={t.one}>{!x.isOption && `${x.side} `}<span data-private>{figure('shares', is.shares, x)}</span>{x.isOption && (is.shares === 1 ? ' contract' : ' contracts')} · {tradeDays(x)}{is.account && ` · ${is.account}`}{x.setup && ` · ${x.setup}`}</span>}
               made={is.pnlDollarNet} pct={is.pnlPercent} dp={x.isOption ? 1 : 2} why="The result is not known."
               beneath={is.rMultiple == null ? null : rMultiple(is.rMultiple)}

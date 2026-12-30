@@ -14,7 +14,7 @@ import { formatETFull } from '../../../utils/timeAgo'
 import Waiting from '../board/Waiting'
 import useJ2Accounts from '../hooks/useJ2Accounts'
 import { fmtSignedDollar, fmtSignedPct, tradeDay } from '../lib/calendar'
-import { optionClosedToRow } from '../lib/optionCalcs'
+import { dayInOnePiece, optionClosedToRow } from '../lib/optionCalcs'
 import { REPORT_PARTS, REPORT_PERIODS } from '../lib/reportParts'
 import { WORDING } from '../lib/sampleSize'
 import { closedLast, netOf, RESULTS } from '../lib/tradeLog'
@@ -63,7 +63,8 @@ export default function ReportPage() {
     )
   }
   const account = accountId ? accounts.find((a) => a.id === accountId)?.name : 'All accounts'
-  const period = REPORT_PERIODS.find(([key]) => key === (search.get('period') || 'month'))?.[1]
+  // An address without a period holds every trade. (Until 2026-12-30 it said "This month" above them.)
+  const period = REPORT_PERIODS.find(([key]) => key === (search.get('period') || (from || to ? null : 'all')))?.[1]
   return (
     <Paper accountId={accountId} about={[account, period, from && to && `${long(from)} to ${long(to)}`].filter(Boolean)}>
       {results.data.tradeCount === 0
@@ -240,7 +241,7 @@ function Parts({ a, parts, trades, log }) {
           {log.waiting && !log.error && <Waiting kind="table" n={6} />}
           {trades.length > 0 && (
             <Table rows={trades} keyOf={(t) => (t.isOption ? `option ${t.id}` : t.id)} columns={[
-              ['Closed', (t) => whole(long(t.day)), { text: true }], ['Symbol', (t) => t.symbol, { text: true, top: true }], ['Side', (t) => whole(t.side || '—'), { text: true, top: true }],
+              ['Closed', (t) => whole(long(t.day)), { text: true }], ['Symbol', (t) => dayInOnePiece(t.symbol), { text: true, top: true }], ['Side', (t) => whole(t.side || '—'), { text: true, top: true }],
               [quantity, (t) => t.shares?.toLocaleString('en-US') ?? '—'],
               ['Entry', (t) => money(t.entryPrice)],   // privacy: a price, not an amount of the member's
               ['Exit', (t) => money(t.exitPrice)],     // privacy: a price, not an amount of the member's

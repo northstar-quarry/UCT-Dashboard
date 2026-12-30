@@ -177,6 +177,10 @@ function formatExpShort(exp) {
   })
 }
 
+/** An option's name with its day in one piece, for a row or a column where it may need a second line: "Feb" stood at the end of one, and
+ *  "26" alone on the next (2026-12-30). To be drawn, not to be compared or searched. */
+export const dayInOnePiece = (name) => name?.replace(/ (?=\d{1,2}($| \$))/, '\u00a0')
+
 /**
  * Pretty strategy-type name for display: "vertical_credit_call" →
  * "Call credit spread"; "iron_condor" → "Iron condor"; etc.

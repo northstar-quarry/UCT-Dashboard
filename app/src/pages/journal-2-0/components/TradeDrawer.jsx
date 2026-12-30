@@ -17,6 +17,7 @@ import useMobileSWR from '../../../hooks/useMobileSWR'
 import { money, moneySigned, percent, rMultiple as fmtR, dateWord } from '../../../lib/journal-2-0'
 import useCanDelete from '../hooks/useCanDelete'
 import useJ2Settings from '../hooks/useJ2Settings'
+import { dayInOnePiece } from '../lib/optionCalcs'
 import { NO_OPTION_R } from '../lib/tradeLog'
 import { saveSetup } from '../lib/tradeSetup'
 import { useJournalToast, JournalToast } from '../lib/useJournalToast'
@@ -101,7 +102,7 @@ function OptionTrade({ trade, accountId, onClose }) {
     <>
       <Sheet
         open onClose={onClose} maxWidth={560} labelledByTitle
-        title={<div className={f.head}><h2>{trade.symbol}</h2><span className={f.headNote}>{[trade.side, trade.result].filter(Boolean).join(' · ')}</span></div>}
+        title={<div className={f.head}><h2>{dayInOnePiece(trade.symbol)}</h2><span className={f.headNote}>{[trade.side, trade.result].filter(Boolean).join(' · ')}</span></div>}
         footer={(
           <div className={s.acts} data-more={canDelete ? '' : undefined}>
             <ResearchMenu symbol={stock} from="option" fromId={trade.id} className={p.act}>Research</ResearchMenu>

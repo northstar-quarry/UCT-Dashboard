@@ -18,7 +18,7 @@ import useThesisChips from '../hooks/useThesisChips'
 import { pickOfPosition, rowsAhead, useBoardPick, useBoardPickedId } from '../lib/boardChart'
 import { SORT_OPTIONS, buildEquityRows, sortRows } from '../lib/holdingsRows'
 import { optionToRow } from '../lib/openBook'
-import { computeDaysToExpiration } from '../lib/optionCalcs'
+import { computeDaysToExpiration, dayInOnePiece } from '../lib/optionCalcs'
 import { isFractional } from '../lib/positionColumns'
 import { positionPage } from '../lib/positionChoices'
 import { thesisChipsEnabled } from '../lib/thesisChips'
@@ -144,7 +144,7 @@ function Row({ of: p, rowKey, chip = null, held, spark = null, made, madePct, dp
       cover={here ? null : toChart
         ? <button type="button" className={l.cover} aria-label={`Show ${p.symbol} on the chart`} title="Show on the chart" data-hub-pos={rowKey ?? undefined} onClick={() => toChart(pickOfPosition(p))} />
         : <Link className={l.cover} to={to} aria-label={`${p.symbol} position detail`} data-hub-pos={rowKey ?? undefined} data-row-key={String(p.id)} />}
-      name={toChart && !here ? <Link className={l.open} to={to} title="Open the position" data-row-key={String(p.id)}>{p.symbol}</Link> : p.symbol}
+      name={toChart && !here ? <Link className={l.open} to={to} title="Open the position" data-row-key={String(p.id)}>{dayInOnePiece(p.symbol)}</Link> : dayInOnePiece(p.symbol)}
       middle={<Sparkline values={spark} width={96} height={28} />}
       made={made} pct={madePct} dp={dp} why={p.isOption ? 'Its price comes with your broker’s next sync.' : 'There is no price for it right now.'}
       beneath={<>{price == null ? 'No price' : /* privacy: price */ money(price)}{today != null && <> · {percent(today, { dp: 2, signed: true, isRatio: false })} today</>}</>}

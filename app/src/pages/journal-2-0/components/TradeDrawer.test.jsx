@@ -38,7 +38,7 @@ beforeEach(() => {
 describe('a closed option trade in its window', () => {
   it('says what it made, what happened and at what prices, in words', () => {
     open()
-    expect(win()).toHaveAccessibleName(/^NVDA Jun 18 \$550C/)
+    expect(win()).toHaveAccessibleName(/^NVDA Jun\s18 \$550C/)
     expect(win()).toHaveTextContent('Long call · Win')
     expect(screen.getByText('+$597.00')).toHaveAttribute('data-private')
     expect(screen.getByText('+59.70%')).toBeInTheDocument()

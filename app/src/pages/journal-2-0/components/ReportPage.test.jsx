@@ -216,6 +216,11 @@ describe('ReportPage: the paper', () => {
     expect(screen.getByRole('banner').textContent).toBe('Trading reportAll accountsAll time')
   })
 
+  it('says what time it is about, also when its address does not', async () => {
+    await read('sections=summary')
+    expect(screen.getByRole('banner').textContent).toBe('Trading reportAll accountsAll time')
+  })
+
   it('on a phone a row of a wide table is its name and its result, with the rest named under them', async () => {
     list = { trades: [trade('t1'), trade('t2', { setup: null, rMultiple: null })] }
     await read()
