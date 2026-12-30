@@ -1,8 +1,7 @@
-// ⭐⭐ (2026-12-30, 94 typed presses on live production, a 5m and a 60m chart) THE FIRST ROWS OF A NAME THIS BROWSER HAS NEVER OPENED
-// LEAVE WITH THE LETTER THAT TELLS IT. The picture was late exactly when the 60m chart's first read landed after Enter (62-460 ms,
-// 0 of 31 within 60 ms; landed before it: 2-26 ms): the typed warm asks once the text has HELD, while the name the text is most
-// likely on its way to is known one to three letters earlier (prefetch.tailAhead, lane 'guess'). Real store and facade, a held
-// fake server:
+// ⭐⭐ (2026-12-30, 141 typed presses, a 5m and a 60m chart) THE FIRST ROWS OF A NAME THIS BROWSER HAS NEVER OPENED LEAVE WITH THE
+// LETTER THAT TELLS IT. The picture was late when a chart's first read landed after Enter: 1 of 36 within 60 ms (p50 190), 97 of
+// 105 when it had landed before. The typed warm asks once the text has HELD, while the name the text is most likely on its way to
+// is known one to three letters earlier (prefetch.tailAhead, lane 'guess'). Real store and facade, a held fake server:
 //   G1 (red first) asked with the letter, one read a chart; the text's own lanes ask nothing more; at the press rows and candle are there
 //   G2 (red first) still on its way when the text is the name, or at Enter: both join it, and no newer guess takes it away
 //   G3 (red first) a newer likeliest name: the older one's reads are dropped, nothing of them lands, and its own turn starts afresh
@@ -12,7 +11,8 @@
 //   G7 (red first) its frame's older history is read along with it and joins right behind it; not for a name left meanwhile
 //   G8 (red first) a failed read is asked again with the next letter; a name the server has nothing of is not
 //   G9 (red first) TAIL_AHEAD_MAX charts at most, and none of them takes a slot from the ticker the text is
-//   G10 (red first) refused for asking too fast (429): silent for a minute, no mark on the name, and the member's own read goes at once
+//   G10 (red first) refused for asking too fast (429): silent for a minute; G10b the member's own read goes at once and has its
+//       every round; G10c a refused tail is asked again for the typed ticker; G10d Enter waits on the refused read
 //   G11 (red first) GUESS_READS_MAX reads a minute at most, tails and first rows together; the member's own go on
 //   G12 (red first) a copy being read here already: asked the moment that read ends without rows, never 120 ms later
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
@@ -144,6 +144,7 @@ describe('the first rows of a typed name this browser has never opened', () => {
     vi.setSystemTime(NIGHT)
     const w = boot(), [A, LONG, SHORT] = [nm(), nm(), nm()], days = 14 * 86400
     const off = w.store.subscribe(w.key(A, '5'), () => {}, { session: 'rth' }); await w.serve(); off()
+    await w.run(6000)                                          // (answered a while ago)
     await idbPutMonotonic(LONG, '5', intradayRows(5, NIGHT / 1000, { from: OPEN - days }))
     await idbPutMonotonic(SHORT, '5', intradayRows(5, NIGHT / 1000))
     const before = w.asked().length
@@ -187,13 +188,13 @@ describe('the first rows of a typed name this browser has never opened', () => {
     const modes = {}
     const w = boot({ modeFor: (q) => modes[q.sym] ?? 'ok' }), [A, NONE] = [nm(), nm()]
     modes[A] = 'fail'; modes[NONE] = 'nodata'
-    const letter = async (s) => { w.pf.tailAhead(s, '5', guess); await w.serve(400) }
-    await letter(A)
+    const letter = async (s) => { const p = w.pf.tailAhead(s, '5', guess); await w.serve(400); return p }
+    expect(await letter(A)).toBe(false)
     const failed = w.asked().length
     expect(failed, 'NON-VACUITY').toBeGreaterThan(0)
     expect(w.store.peek(w.key(A, '5'))?.restSeen ?? false).toBe(false)
     modes[A] = 'ok'
-    await letter(A)
+    expect(await letter(A)).toBe(true)
     expect([w.asked().length > failed, w.store.peek(w.key(A, '5')).restSeen]).toEqual([true, true])
     const n = w.asked().length
     await letter(NONE); await letter(NONE); await letter(NONE)
@@ -219,21 +220,58 @@ describe('the first rows of a typed name this browser has never opened', () => {
     w.pf.tailAhead(A, '5', guess); await w.serve(10)
     expect(w.asked(), 'NON-VACUITY: refused').toEqual([`${A}:5`])
     for (const s of [A, B]) w.pf.tailAhead(s, '5', guess)
-    await w.serve(5000)                                        // (its stream still holds the name: no repeat of its own either)
+    await w.serve(GUESS_QUIET_MS - 5000)                       // (its stream still holds the name: no repeat of its own either)
+    w.pf.tailAhead(B, '5', guess); await w.run(20)
     expect(w.asked().length).toBe(1)
     expect(w.store.peek(w.key(A, '5'))?.error ?? null).toBe(null)
-    // the text is the name now, the server is still busy: this read has its every round, and is asked at once
-    w.pf.warmTypedSymbol(A, '5'); await w.run(20)
-    expect(w.asked().length).toBe(2)
     refuse = false
-    const enter = w.pf.prepareForDisplay(A, '5'); await w.serve(20)
-    if (!w.store.peek(w.key(A, '5'))?.restSeen) await w.serve(3500)
-    await enter
-    expect(w.store.peek(w.key(A, '5'))).toMatchObject({ restSeen: true, error: null })
-    await w.run(GUESS_QUIET_MS)
-    const n = w.asked().length
+    await w.run(5000)
     w.pf.tailAhead(B, '5', guess); await w.run(20)
-    expect(w.asked().slice(n)).toEqual([`${B}:5`])
+    expect(w.asked().slice(1)).toEqual([`${B}:5`])
+  })
+
+  it('G10b (red first) ...and the member\'s own read goes at once and has its every round', async () => {
+    const w = boot({ modeFor: () => 'limited' }), [A, B] = [nm(), nm()], err = (s) => w.store.peek(w.key(s, '5'))?.error ?? null
+    for (const s of [A, B]) w.pf.tailAhead(s, '5', lane(s === A ? 'guess' : 'typed'))   // (CONTROL: B has no guess of its own)
+    await w.serve(10)
+    expect(w.asked(), 'NON-VACUITY: refused').toEqual([`${A}:5`])
+    const off = [A, B].map((s) => w.store.subscribe(w.key(s, '5'), () => {}, { session: 'rth' }))   // their charts, the server refuses on
+    await w.run(20)
+    expect(w.asked().slice(1).sort()).toEqual([`${A}:5`, `${B}:5`])
+    const refused = { [A]: [], [B]: [] }
+    for (let i = 0; i < 400 && !(err(A) && err(B)); i++) {
+      await w.run(20); await w.srv.drain(); await w.run(80)
+      for (const s of [A, B]) { const n = w.reads().filter((c) => c.q.sym === s).length - (s === A ? 1 : 0); if (!err(s)) refused[s].push(n) }
+    }
+    expect([!!err(A), !!err(B)], 'NON-VACUITY: past its rounds a refusal is an error').toEqual([true, true])
+    expect(Math.max(...refused[A]), 'as many rounds as one never guessed').toBe(Math.max(...refused[B]))
+    off.forEach((f) => f())
+  })
+
+  it('G10c (red first) a refused tail: the ticker the text is asks its own at once', async () => {
+    const w = boot({ modeFor: () => 'limited' }), A = nm()
+    await idbPutMonotonic(A, '5', intradayRows(5, OPEN + 600))
+    w.pf.tailAhead(A, '5', guess); await w.serve(10)
+    expect([w.asked(), w.store.peek(w.key(A, '5')).bars.length > 0], 'NON-VACUITY: its copy, and its tail refused').toEqual([[`${A}:5`], true])
+    w.pf.tailAhead(A, '5', typed); await w.run(20)
+    expect(w.asked().length).toBe(2)
+  })
+
+  it('G10d Enter while the read is on its way, and it is refused: the chart that opens repeats it, no error, and it lands', async () => {
+    let refuse = true
+    const w = boot({ modeFor: () => (refuse ? 'limited' : 'ok') }), A = nm(), key = w.key(A, '5'), errors = new Set()
+    w.pf.tailAhead(A, '5', guess); await w.run(20)
+    let off = null
+    const enter = w.pf.prepareForDisplay(A, '5').then(() => { off = w.store.subscribe(key, (s) => errors.add(s.error), { session: 'rth' }) })
+    await w.run(20)
+    expect(w.asked().length, 'NON-VACUITY: Enter rides it').toBe(1)
+    await w.srv.drain(); await w.run(20)
+    refuse = false
+    for (let i = 0; i < 40 && !w.store.peek(key).restSeen; i++) await w.serve(100)
+    await enter
+    expect(w.store.peek(key)).toMatchObject({ restSeen: true, error: null })
+    expect([...errors].filter(Boolean)).toEqual([])
+    off()
   })
 
   it('G11 (red first) GUESS_READS_MAX reads a minute at most, tails and first rows together; the member\'s own go on', async () => {

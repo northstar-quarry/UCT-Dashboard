@@ -2444,14 +2444,14 @@ export function createPrefetch(o = {}) {
    *    a letter or two before the text IS that ticker, so on a 1m chart, whose copy is nearly always a candle behind, the answer
    *    (~190 ms) is there at Enter. Its tails never take a slot from a ticker the text is.
    *    (2026-12-30) ...and its header's quote with it, at every timeframe and hour (hooks/livePriceStore `quoteAhead`).
-   * ⭐⭐ (2026-12-30, 94 typed presses on live production, a 5m and a 60m chart) ...AND ITS FIRST ROWS WHEN NOTHING HERE WOULD PAINT.
-   *    The picture was late exactly when the 60m chart's first read landed after Enter (62-460 ms, 0 of 31 within 60 ms; before
-   *    it: 2-26 ms): the typed warm asks a name this browser never opened once the text has HELD, one to three letters later.
-   *    Here the same read, by the typed warm's own two rules (`_warmTypedIntraday`: an answer that paints, or a local copy that
-   *    covers the view, asks nothing), at any hour, its frame's lake pieces with it. The typed warm and Enter join it or find it
-   *    held: a right guess adds no request. ⛔ It paints nothing and names nothing. Only a ticker of the symbol list, at most
-   *    GUESS_READS_MAX reads in GUESS_QUIET_MS (the tails above included), none that long after a 429; one refused itself leaves
-   *    no mark on its name (network `forgetLimit`).
+   * ⭐⭐ (2026-12-30, 141 typed presses, a 5m and a 60m chart) ...AND ITS FIRST ROWS WHEN NOTHING HERE WOULD PAINT. The picture was
+   *    late when a chart's first read landed after Enter: 1 of 36 within 60 ms (p50 190), 97 of 105 when it had landed before.
+   *    The typed warm asks a name this browser never opened once the text has HELD, one to three letters later. Here the same
+   *    read, by its own two rules (`_warmTypedIntraday`: an answer that paints, or a local copy that covers the view, asks
+   *    nothing), its frame's lake pieces with it, at any hour (so does the tail of a copy that is behind). The typed warm and
+   *    Enter join it or find it held: a right guess adds no request. ⛔ It paints nothing and names nothing. Only a ticker of the
+   *    symbol list, at most GUESS_READS_MAX reads in GUESS_QUIET_MS (the tails included), none that long after a 429; one refused
+   *    itself leaves no mark on its name (network `forgetRound`).
    * ⛔ (2026-12-14, B3b) `once` (internal, never through the facade): a once-per-row-per-bucket record the ask is CLAIMED
    *    in (`_claimBucket`), shared with the caller's own re-ask. The urgent next-row warm passes `nextReasked`, so this
    *    tail and `_reaskNext` together ask a next row at most once per bucket: a re-ask that FAILED in this bucket (no
@@ -2492,7 +2492,7 @@ export function createPrefetch(o = {}) {
     return read.then((h) => {
       const s = S().peek(key) || h
       if (!live()) return false
-      if (guess && !(runs && s?.bars?.length && _behindClock(key, s, showExtended))) return _firstRows(T, tf, key, s, { showExtended, priority, signal: ctl.signal })
+      if (guess && !(s?.bars?.length && _behindClock(key, s, showExtended))) return _firstRows(T, tf, key, s, { showExtended, priority, signal: ctl.signal })
       if (!s?.bars?.length || _answeredThisBucket(key, p.tf)) return false
       if (!_behindClock(key, s, showExtended) && !(press && _pressHolds(key, s, showExtended))) return false
       if (once && !_claimBucket(once, key, p.tf)) return false
@@ -2509,22 +2509,22 @@ export function createPrefetch(o = {}) {
     guessReads.push(t)
     return true
   }
-  /** (`tailAhead`, lane 'guess') The read the typed warm makes of `key` once the text has held, made now. True once its rows are in. */
+  /** (`tailAhead`, lane 'guess') The read the typed warm makes once the text has held, made now, for `key` with no copy or one that
+   *  is not behind. True once its rows are in. */
   function _firstRows(T, tf, key, s, { showExtended, priority, signal }) {
-    const behind = !!s?.bars?.length && _behindClock(key, s, showExtended)
-    const paints = !behind && !!s && ((s.restSeen && HANDOFF_PAINTS.includes(s.status))
+    const paints = !!s && ((s.restSeen && HANDOFF_PAINTS.includes(s.status))
       || (_localPaints(s, fetchTf(String(tf)), showExtended) && _viewRows(s, key, extOf(showExtended)) >= COVER_ROWS))
     if (paints || isKnownTicker(T) !== true || _justAnswered(key) || !_guessMay()) return false
     const frame = _linkedFrame(T, key, [tf], showExtended)
     _primeFrame(key, frame, signal)
-    return _guessAsk(key, { until: behind ? ASK_AGAIN : DISPLAYABLE, priority, local: false, signal, _s0: s || {}, session: session(showExtended) }).then((s1) => {
-      if (signal.aborted || !s1?.restSeen || s1.error) return false
+    return _guessAsk(key, { until: DISPLAYABLE, priority, local: false, signal, _s0: s || {}, session: session(showExtended) }).then((s1) => {
+      if (!s1?.restSeen || s1.error) return false
       if (S().lakePending?.(key)) _joinLake(key, signal, frame)
       return true
     })
   }
-  /** A guess's read of `key`. Refused for asking too fast (a 429), it leaves no mark on the name: the read a member waits for is
-   *  neither held back by it (`asked`) nor one round short (network `forgetLimit`). */
+  /** A guess's read of `key`. Refused for asking too fast (a 429), it leaves no mark on the name: the typed ticker's own tail is
+   *  asked all the same (`_answeredThisBucket`), and its read has every round (network `forgetRound`). */
   function _guessAsk(key, opts) {
     const before = asked.get(key)
     const answer = ensure(key, opts)
@@ -2532,7 +2532,7 @@ export function createPrefetch(o = {}) {
     return answer.then((s) => {
       if (S().network?.tailEnd?.(key) === 'limited') {
         if (mine && asked.get(key) === mine) { if (before) asked.set(key, before); else asked.delete(key) }
-        S().network.forgetLimit?.(key)
+        S().network.forgetRound?.(key)
       }
       return s
     })
