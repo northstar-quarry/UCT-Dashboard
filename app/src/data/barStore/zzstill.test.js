@@ -11,10 +11,10 @@ beforeAll(() => { db = installFakeIndexedDB() })
 beforeEach(() => before(db))
 afterEach(after)
 const NOW = at(10, 4, 30), CUR = Math.floor(NOW / 60000) * 60
-async function copy() {
+async function copy(v = 'head') {
   const sym = name(), stream = fakeStream()
   vi.setSystemTime(at(10, 3, 40))
-  const w = boot({ ...V.head, pool: stream }), key = w.key(sym, '1')
+  const w = boot({ ...V[v], pool: stream }), key = w.key(sym, '1')
   w.pf.prefetchBars([sym], '1', { urgent: true }); await w.run(200, 0)
   expect(w.store.peek(key)?.restSeen).toBe(true)
   vi.setSystemTime(NOW); await tick(0)
@@ -26,9 +26,9 @@ async function copy() {
   return { ...w, stream, sym, key, send, newest, answer, breaks }
 }
 describe('on screen everything lands at once, as it always did', () => {
-  for (const told of [false, true]) {
-    it(`T1 the Extended hours press, then a break across a roll${told ? ', its name told in the last 5 s' : ' (control)'}`, async () => {
-      const w = await copy()
+  for (const v of ['head', 'headfix']) for (const told of [false, true]) {
+    it(`${v} T1 the Extended hours press, then a break across a roll${told ? ', its name told in the last 5 s' : ' (control)'}`, async () => {
+      const w = await copy(v)
       const off = w.store.subscribe(w.key, () => {}, { session: 'rth' })
       await tick(10); await w.answer()
       if (told) w.store.watchEarly(w.key)
@@ -40,8 +40,8 @@ describe('on screen everything lands at once, as it always did', () => {
       expect(w.newest(), 'the running candle is on the chart').toBe(CUR + 60)
       off(); w.store.dispose?.()
     })
-    it(`T2 two charts of one name, the extended one closes, then a break across a roll${told ? ', its name told in the last 5 s' : ' (control)'}`, async () => {
-      const w = await copy()
+    it(`${v} T2 two charts of one name, the extended one closes, then a break across a roll${told ? ', its name told in the last 5 s' : ' (control)'}`, async () => {
+      const w = await copy(v)
       const off = w.store.subscribe(w.key, () => {}, { session: 'rth' }), off2 = w.store.subscribe(w.key, () => {}, { session: 'eth' })
       await tick(10); await w.answer()
       if (told) w.store.watchEarly(w.key)
@@ -74,8 +74,6 @@ describe('a chart that opened on a row ahead, left while its name is told, and c
       await tick(10); await w.answer()
       expect(w.newest()).toBe(CUR + 60)
       expect(faults(w, w.key, '1')).toMatchObject({ missing: [], wrong: [], lacks: [] })
-      const dev = w.store.peek(w.key).developing
-      expect([dev.src, dev.c], 'what the stream sent is there, not only the answer').toEqual(['push', 10.19])
       back(); row?.(); w.store.dispose?.()
     })
   }

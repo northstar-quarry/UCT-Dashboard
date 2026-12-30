@@ -554,7 +554,8 @@ export function createLiveFeed({
       if (!a) { a = _attach(key, session, answerDue, early); attached.set(key, a) } else if (!early && !a.charts) {
         // (an early ask alone held it. The chart's own answer is on its way now; and if its copy has left the store meanwhile
         // it starts as any other chart)
-        if (answerDue && !a.free) { a.due = true; a.strict = !registry.peek(key)?.bars?.length }
+        if (!answerDue) a.free = true                          // (a chart that goes on in another session: on screen it was, on screen it is)
+        else if (!a.free) { a.due = true; a.strict = !registry.peek(key)?.bars?.length }
         a.opened?.()
         // (every other chart asks again when its stream opens: the closed candle may lack its last minute for seconds after a roll)
         try { onReconnect?.(key, null) } catch { /* ignore */ }
