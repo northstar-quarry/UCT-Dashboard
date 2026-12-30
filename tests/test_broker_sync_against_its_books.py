@@ -177,11 +177,13 @@ class Books:
     def by_hand(self, ago):
         """Nobody saw the end of a contract, a sale or its last day: the member closes it in the Journal, before the broker has said so. When
         more is held than was sold, they take the lot they bought last for the one that was sold, if it is of that size; and what they end is a
-        guess, too, when another order of the contract is still unknown."""
+        guess, too, when another order of the contract is still unknown. What the broker's list has taken off already, they leave as it is."""
         for what, strike in enumerate(STRIKES):
             last = next((o for o in reversed(self.orders) if o.what == what), None) if strike else None
             rows = [r for r in self.rows() if r.what == what and r.sold is None]
             if not last or last.buys or last.n not in self.missed - self.told - self.guessed or not rows or self.dice.random() > 0.7:
+                continue
+            if sum(r.units for r in rows) <= sum(o.units if o.buys else -o.units for o in self.orders if o.what == what):
                 continue
             if sum(r.units for r in rows) == last.units:
                 if any(self.orders[n].what == what for n in self.missed - self.told - {last.n}):
@@ -311,8 +313,9 @@ class Books:
 
 MISSES = {(0.0, 0.0): "every fill seen", (0.3, 0.0): "some sales missed", (0.3, 0.7): "some purchases missed too"}
 #: of the hundreds that were run, the ones that had found the most
-SEEDS = {"every fill seen": (3, 6, 19, 57), "some sales missed": (3, 6, 19, 57),
-         "some purchases missed too": (0, 3, 6, 9, 18, 19, 38, 43, 44, 57, 116, 128, 142, 155, 180, 206, 210, 211, 264, 286, 298, 301, 342, 349, 355)}
+SEEDS = {"every fill seen": (3, 6, 19, 57), "some sales missed": (3, 6, 19, 57, 224),
+         "some purchases missed too": (0, 3, 6, 9, 18, 19, 38, 43, 44, 57, 116, 128, 142, 155, 180, 206, 210, 211, 234, 264, 286, 298, 301, 342, 349, 355,
+                                       418)}
 #: and some of them for a member who writes options
 WRITTEN = {"every fill seen": (3, 57), "some sales missed": (6, 19), "some purchases missed too": (0, 57, 142, 211, 286)}
 

@@ -146,6 +146,8 @@ def reconstruct_options(
 
     built: list[dict] = []  # strategy dicts ready to insert
     orphan_closes = 0
+    from_lists = {_contract(r): r for r in _from_lists(user_id, j2_account_id, conn)}
+    ends: list[tuple] = []      # what the records ended, and no opening record is known of: (contract, how, when, how many)
 
     for ev in events:
         key = _contract_key(ev)
@@ -180,9 +182,15 @@ def reconstruct_options(
                     q.popleft()
             if not q:
                 side_of[key] = None
+            if remaining > 0 and key in from_lists:
+                ends.append((from_lists[key], status, date, remaining))
             continue
 
-        side, oc = _resolve_side_openclose(ev, cur)
+        # A broker that writes a plain SELL: beside a row from its list that is the end of some of those, not a short of its own. (Until
+        # 2026-12-30 five that only the list knew, two of them sold, stood here as five held and two written.)
+        row, plain = from_lists.get(key), cur is None and ev.get("openClose") not in ("open", "close")
+        listed = plain and row is not None and hand_over.moment(date)[1] >= hand_over.first_seen(row)
+        side, oc = _resolve_side_openclose(ev, ("long" if row["leg_side"] == "buy" else "short") if listed else cur)
         if qty <= 0 or price is None:
             continue
 
@@ -233,13 +241,53 @@ def reconstruct_options(
     # open lots stay suppressed. Any ledger movement (the sale delivering, a
     # genuine re-buy via activities or the fills rail) invalidates the pin
     # instantly — real trades still apply in minutes.
-    stale_pins = _hold_back_broker_closed(user_id, broker_account_id, open_built, conn)
+    stale_pins = _hold_back_broker_closed(user_id, broker_account_id, open_built, from_lists, conn)
 
     res = _persist(user_id, broker_account_id, j2_account_id, built + open_built, conn, since)
     res["orphanCloses"] = orphan_closes
+    if ends:
+        _end_rows(user_id, j2_account_id, ends, conn)
     if stale_pins:
         _drop_holdings_memos(user_id, broker_account_id, stale_pins, conn)
     return res
+
+
+def _from_lists(user_id: str, j2_account_id: str, conn: sqlite3.Connection | None) -> list:
+    """The account's open option trades that only the broker's list of holdings knows."""
+    owned = conn is None
+    conn = conn or get_connection()
+    try:
+        return [r for r in conn.execute(_OPEN_BROKER_OPT_SQL, (user_id, j2_account_id)) if _is_carried(r)]
+    finally:
+        if owned:
+            conn.close()
+
+
+def _end_rows(user_id: str, j2_account_id: str, ends: list[tuple], conn: sqlite3.Connection | None) -> None:
+    """The record of the end has come for options that only the list knew: they ran out, were assigned or exercised, as those the records
+    know of would. Until 2026-12-30 nothing was made of it, and the trade was gone, or stood open for good until the member ended it.
+
+    Not while the row may stand for trades that have ended here themselves, told of since or sold just before the list named it: they would
+    be counted twice. The next list says so (`reconcile_option_holdings`)."""
+    owned = conn is None
+    conn = conn or get_connection()
+    try:
+        with activities_store.writing(conn):
+            still = conn.execute(_OPEN_BROKER_OPT_SQL, (user_id, j2_account_id)).fetchall()
+            for row, status, when, many in ends:
+                now = conn.execute("SELECT * FROM j2_option_strategies WHERE id = ? AND status = 'open'", (row["id"],)).fetchone()
+                legs = conn.execute("SELECT * FROM j2_option_legs WHERE strategy_id = ?", (row["id"],)).fetchall()
+                if now is None or sum(abs(leg["qty"]) for leg in legs) > many + 1e-9:      # of an assignment of fewer the list says what is left
+                    continue
+                of = _told(conn, row, [r for r in still if _contract(r) == _contract(row)])
+                lately = hand_over.first_seen(row) - hand_over.LIST_LAGS_DAYS * 86400
+                if of["told"] or of["named"] or any(hand_over.moment(t["closed_at"])[1] >= lately for t in of["before"]):
+                    continue
+                opt.write_end(conn, now, legs, [0.0] * len(legs), status=status, closed_at=when, exit_fees=0.0)
+                conn.execute("UPDATE j2_option_strategies SET ended_by_member = NULL WHERE id = ?", (row["id"],))
+    finally:
+        if owned:
+            conn.close()
 
 
 def _memo_key(key: tuple) -> str:
@@ -256,14 +304,21 @@ def _memo_key(key: tuple) -> str:
 
 def _hold_back_broker_closed(
     user_id: str, broker_account_id: str, open_built: list[dict],
-    conn: sqlite3.Connection | None,
+    from_lists: dict[tuple, sqlite3.Row], conn: sqlite3.Connection | None,
 ) -> list[str]:
     """Mark the open strategies of contracts pinned broker-closed (min_held 0
     at an unchanged ledger total) as `held_back`: not stored again, and their
     names still count as desired, so that one the member has ended (it is
     named as an open one is) stays. Returns stale_memo_keys: pins whose ledger
     total moved (or whose contract has no open lots left), to be deleted AFTER
-    the persist transaction."""
+    the persist transaction.
+
+    The total is that of the lots bought before the pin. What was bought since
+    says nothing about them, and stands beside it. When the broker's list names
+    the contract again (`from_lists`: the rows it made), they may be the ones it
+    had left out once, unless its price says that they are others. (Until
+    2026-12-30 the pin went with either: in again on the day after it was sold,
+    and what had been sold stood there as open once more.)"""
     owned = conn is None
     conn = conn or get_connection()
     try:
@@ -279,35 +334,32 @@ def _hold_back_broker_closed(
     if not memos:
         return []
 
-    totals: dict[str, float] = {}
-    bought: dict[str, float] = {}      # when the last of them was: the day alone, from its beginning
+    lots: dict[str, list[dict]] = {}
     for s in open_built:
-        ck = _memo_key((s["underlying"], s["strike"], s["expiration"], s["contractType"]))
-        signed = s["qty"] if s["side"] == "buy" else -s["qty"]
-        totals[ck] = totals.get(ck, 0.0) + signed
-        day_alone = timeutil.compute_hour_et(s["entry_date"]) is None
-        bought[ck] = max(bought.get(ck, -math.inf), timeutil.day_span(s["entry_date"])[0] if day_alone else timeutil.instant(s["entry_date"]))
+        s["held_back"] = False
+        lots.setdefault(_memo_key((s["underlying"], s["strike"], s["expiration"], s["contractType"])), []).append(s)
+    rows = {_memo_key(key): r for key, r in from_lists.items()}
 
-    suppressed: set[str] = set()
+    def bought(s) -> float:      # the day alone, from its beginning
+        day_alone = timeutil.compute_hour_et(s["entry_date"]) is None
+        return timeutil.day_span(s["entry_date"])[0] if day_alone else timeutil.instant(s["entry_date"])
+
     stale: list[str] = []
     for m in memos:
-        ck = m["contract_key"]
-        total = totals.get(ck)
-        if total is None:
-            # No open lots for this contract any more — the closing activity
-            # delivered; the pin is obsolete.
-            stale.append(ck)
-        elif abs(total - float(m["ledger_total"])) <= 1e-9 and bought[ck] <= timeutil.instant(m["updated_at"]):
-            suppressed.add(ck)
+        ck, pinned = m["contract_key"], timeutil.instant(m["updated_at"])
+        old, row = [s for s in lots.get(ck, ()) if bought(s) <= pinned], rows.get(ck)
+        total = sum(s["qty"] if s["side"] == "buy" else -s["qty"] for s in old)
+        again = row is not None and (not row["leg_entry"] or _cost_so(row["leg_entry"], [{"leg_entry": s["entry_price"]} for s in old], _ABOUT))
+        if old and abs(total - float(m["ledger_total"])) <= 1e-9 and not again:
+            for s in old:
+                s["held_back"] = True
         else:
-            # Ledger moved since the pin (new fill / delivered sale) → the pin
-            # no longer describes reality; emit and drop it. The sale and a new
-            # purchase of as many leave the total as it was (until 2026-12-30
-            # the purchase was held back in place of what had been sold).
+            # No open lots for this contract any more (the closing activity
+            # delivered), or the ledger moved since the pin: it no longer
+            # describes reality; emit and drop it. The sale and a new purchase
+            # of as many leave the total as it was (until 2026-12-30 the
+            # purchase was held back in place of what had been sold).
             stale.append(ck)
-
-    for s in open_built:
-        s["held_back"] = _memo_key((s["underlying"], s["strike"], s["expiration"], s["contractType"])) in suppressed
     return stale
 
 
@@ -562,21 +614,39 @@ def _holding_contract(h: dict) -> dict | None:
     # option's entry price read 10× low and its current value 10× high on the
     # same screen where `balances.option_market_value` had it right.
     multiplier = _balances._opt_contract_multiplier(h)
+    paid = _f(h.get("average_purchase_price"))
     return {
         "underlying": under, "strike": strike, "expiration": expiration,
         "contractType": contract_type, "units": units,
         "multiplier": multiplier,
-        "entry_price": _f(h.get("average_purchase_price")) / float(multiplier),
+        # of a written one some write what was received, a negative number
+        "entry_price": max(0.0, -paid if units < 0 and paid < 0 else paid) / float(multiplier),
         "mark": _f(h.get("price")),
     }
+
+
+def held_by_contract(raw_option_holdings: list[dict] | None) -> dict[tuple, dict]:
+    """The broker's list, by contract. What stands in two lines of it is one holding, at the average price of both, as in the account's value.
+    (Until 2026-12-30 only the last line counted.)"""
+    held: dict[tuple, dict] = {}
+    for c in filter(None, map(_holding_contract, raw_option_holdings or [])):
+        key = c["underlying"], c["strike"], c["expiration"], c["contractType"]
+        was = held.get(key)
+        if was and was["units"] * c["units"] > 0:
+            units, paid = was["units"] + c["units"], [one["units"] * one["entry_price"] for one in (was, c)]
+            c = {**c, "units": units, "entry_price": sum(paid) / units if all(paid) else 0.0}
+        elif was:
+            c = {**max(was, c, key=lambda one: abs(one["units"])), "units": was["units"] + c["units"]}
+        held[key] = c
+    return {key: c for key, c in held.items() if abs(c["units"]) > 1e-9}
 
 
 #: `leg_qty`: how many the trade shows; `leg_record_qty`: how many the broker's records say, while it is cut to what the list still names;
 #: `row_no`: a higher one was stored later
 _OPEN_BROKER_OPT_SQL = """
-    SELECT s.rowid AS row_no, s.id, s.user_id, s.account_id, s.external_id, s.underlying, s.net_entry,
-           s.entry_date AS s_entry, s.created_at AS s_created,
-           s.broker_current_value, s.broker_mark_synced_at,
+    SELECT s.rowid AS row_no, s.id, s.user_id, s.account_id, s.external_id, s.status, s.underlying, s.net_entry,
+           s.entry_date, s.entry_date AS s_entry, s.created_at, s.created_at AS s_created,
+           s.broker_current_value, s.broker_mark_synced_at, s.listed_more_at,
            l.id AS leg_id, l.strike, l.expiration, l.contract_type,
            l.qty AS leg_qty, l.record_qty AS leg_record_qty,
            l.entry_price AS leg_entry, l.side AS leg_side
@@ -608,20 +678,42 @@ def _bought(entry, named) -> tuple[float, float]:
 
 
 def _list_knows(conn, broker_account_id: str) -> Callable:
-    """(when bought, when a list last named it) -> must the broker's list of holdings know this purchase? One from before the list was made;
-    when it does not say when that was, one that a list has named before, or that is older than these last days."""
+    """(when bought, when a list last named it) -> must the broker's list of holdings know this purchase (True), can it not (False), or does
+    nothing say so (None)? One from before the list was made, and one made since; when it does not say when that was, one that a list has
+    named before, or that is older than these last days."""
     r = conn.execute("SELECT holdings_synced_at FROM j2_broker_accounts WHERE id = ?", (broker_account_id,)).fetchone()
     made, lately = timeutil.instant(r["holdings_synced_at"] if r else None), timeutil.instant(_now_iso()) - hand_over.LIST_LAGS_DAYS * 86400
 
-    def knows(entry, named) -> bool:
-        latest = _bought(entry, named)[1]
-        return latest <= made if math.isfinite(made) else bool(named) or latest <= lately
+    def knows(entry, named) -> bool | None:
+        earliest, latest = _bought(entry, named)
+        if not math.isfinite(made):
+            return True if named or latest <= lately else None
+        return True if latest <= made else False if earliest > made else None
 
     return knows
 
 
 #: so near is an average price that the broker has rounded: it gives what a whole contract cost, to the cent
 _ROUNDED = 0.0006
+#: and so near one that has the fees in it, or that is rounded to the cent of a share
+_ABOUT = 0.015
+
+
+def _give(units: float, many: float) -> float:
+    """So far off may the price be that was worked out for `many` of the `units` contracts of a list, from its average: what is wrong with
+    the average is wrong with all of them."""
+    return _ABOUT * max(1.0, abs(units) / many)
+
+
+def _order(t) -> tuple:
+    """First bought, first sold. Two of one order (booked in pieces) in the order they were stored."""
+    return t["entry_date"] or "", t["status"] == "open", t["created_at"] or "", t["row_no"]
+
+
+def _cost_so(price: float, ts: list, give: float) -> bool:
+    """Is that a price at which these trades were bought, or one between them?"""
+    paid = [t["leg_entry"] or 0.0 for t in ts]
+    return bool(paid) and min(paid) - give <= price <= max(paid) + give
 
 
 def _is_all_it_names(held: dict, ts: list) -> bool:
@@ -636,8 +728,8 @@ def _ended(conn, row, when: str) -> list[dict]:
     replaced since is the same trade: it keeps the time it was first there."""
     return [dict(r) for r in conn.execute(
         hand_over.OPTIONS + f"WHERE s.user_id = ? AND s.account_id = ? AND s.source = 'broker' AND s.status != 'open' AND (s.created_at, s.rowid) {when} (?, ?) "
-        "AND s.external_id NOT LIKE 'bkoptpos:%' AND s.underlying = ? AND l.strike = ? AND l.expiration = ? AND l.contract_type = ? "
-        "ORDER BY s.rowid", (row["user_id"], row["account_id"], row["s_created"], row["row_no"], *_contract(row)))]
+        "AND s.external_id NOT LIKE 'bkoptpos:%' AND s.underlying = ? AND l.strike = ? AND l.expiration = ? AND l.contract_type = ? AND l.side = ? "
+        "ORDER BY s.rowid", (row["user_id"], row["account_id"], row["s_created"], row["row_no"], *_contract(row), row["leg_side"]))]
 
 
 def _told(conn, row, group: list) -> dict[str, list]:
@@ -645,20 +737,25 @@ def _told(conn, row, group: list) -> dict[str, list]:
     trades of its contract). What it stood for is one of them, or, when a later list named more of it, one that has been `named` beside
     it since. `before`: those that were there before it, and have ended."""
     at = timeutil.instant(row["broker_mark_synced_at"] or row["s_created"])
-    later = [r for r in group if not _is_carried(r) and (r["s_created"], r["row_no"]) > (row["s_created"], row["row_no"])]
+    later = [r for r in group if not _is_carried(r) and r["leg_side"] == row["leg_side"]
+             and (r["s_created"], r["row_no"]) > (row["s_created"], row["row_no"])]
     named = [r for r in later if timeutil.instant(r["broker_mark_synced_at"]) >= at]
     return {"told": [r for r in later if r not in named] + _ended(conn, row, ">"), "named": named, "before": _ended(conn, row, "<=")}
 
 
-def _stood_in_for(conn, row, group: list) -> dict[str, list[str]]:
-    return {how: [t["id"] for t in ts] for how, ts in _told(conn, row, group).items()}
+def _stood_in_for(conn, row, group: list, held: dict | None = None) -> dict[str, Any]:
+    """The same by their ids, and how far off the row's price may be (`_give`) with what the list has of the contract now."""
+    many = abs(float(row["leg_qty"] or 0.0)) or 1.0
+    return {**{how: [t["id"] for t in ts] for how, ts in _told(conn, row, group).items()}, "give": _give(held["units"] if held else many, many)}
 
 
-def _told_in_full(conn, row, group: list) -> bool:
-    """Do those make up what the row stands for? If not, the list has a purchase that nobody has told of, and what we know of cannot
-    explain it, whatever its number and price."""
-    of = _told(conn, row, group)
-    return sum(abs(_signed_qty(t)) for t in of["told"] + of["before"]) > abs(float(row["leg_qty"] or 0.0)) - 1e-9
+def _told_of(conn, row, group: list) -> float:
+    """How many of what the row stands for have been told of since: bought before a list named it for the last time. While that is a part
+    of them, the list has a purchase that nobody has told of, and what we know of cannot explain it, whatever its number and price.
+
+    (Until 2026-12-30 one bought after that list counted too. It was as many at the same price: the row went, with its words.)"""
+    of, by = _told(conn, row, group), timeutil.instant(row["broker_mark_synced_at"] or row["s_created"])
+    return sum(abs(_signed_qty(t)) for t in of["told"] + of["before"] if hand_over.moment(t["entry_date"])[0] <= by)
 
 
 def not_listed_yet(conn, broker_account_id: str, rows: list, held: dict[tuple, dict]) -> set[str]:
@@ -679,9 +776,9 @@ def not_listed_yet(conn, broker_account_id: str, rows: list, held: dict[tuple, d
 
     def another(row: dict, r: dict) -> bool:
         """Is this purchase, made about when the row was first seen, not the one it stands for?"""
-        stands_for = _stood_in_for(conn, row, of[_contract(row)])
-        its_own = hand_over.stood_for(conn, row["id"], stands_for["told"], stands_for["before"])
-        return hand_over.another_purchase(row, r) or bool(its_own) and r["id"] not in {t["id"] for t in its_own[1]}
+        stands_for = _stood_in_for(conn, row, of[_contract(row)], held.get(_contract(row)))
+        its_own = hand_over.stood_for(conn, row["id"], stands_for["told"], stands_for["before"], give=stands_for["give"])
+        return hand_over.another_purchase({**row, "give": stands_for["give"]}, r) or bool(its_own) and r["id"] not in {t["id"] for t in its_own[1]}
 
     def unknown(r: dict) -> bool:
         (earliest, latest), key = _bought(r["s_entry"], r["broker_mark_synced_at"]), _contract(r)
@@ -697,39 +794,40 @@ def not_listed_yet(conn, broker_account_id: str, rows: list, held: dict[tuple, d
 def _as_listed(held: dict, ours: list, ended: list[dict], knows: Callable) -> tuple[float, set[str]] | None:
     """Which contracts the broker's list means, by its own number and average price. It has everything bought up to some hour, less what was
     sold first: in the order they were bought a run of `held["units"]` contracts, which ends with a whole purchase, and not before the last
-    one it must know (`knows`). The average price says which run. -> (how many of `ours`, the open trades, are held; which of them were
-    bought since the list was made). `ended`: what has ended here and may still be on it. None: it does not say, because it has a purchase
-    nobody has told us of, more than one run would do, or the broker reckons its average otherwise.
+    one it must know, nor after the first one it cannot (`knows`). The average price says which run. -> (how many of `ours`, the open
+    trades, are held; which of them were bought since the list was made). `ended`: what has ended here and may still be on it. None: it
+    does not say, because it has a purchase nobody has told us of, more than one run would do, or the broker reckons its average otherwise.
 
     Until 2026-12-30 the newest were taken for the ones it means, and what it had more stood beside them as a trade of its own. While the
     list went on naming what had been sold, that was one that never was, and what the member wrote on it was lost."""
-    units, price = abs(held["units"]), held["entry_price"]
-    lots = sorted([(t["entry_date"] or "", False, t["created_at"] or "", t) for t in ended]
-                  + [(r["s_entry"] or "", True, r["s_created"] or "", r) for r in ours], key=lambda lot: lot[:3])
+    units, price, lots = abs(held["units"]), held["entry_price"], sorted([*ended, *ours], key=_order)
     if not lots or price <= 0:
         return None
-    ends, paid, last = [0.0], [0.0], 1
-    for i, (bought, _open, _since, t) in enumerate(lots, 1):
+    ends, paid, first, last = [0.0], [0.0], 1, len(lots)
+    for i, t in enumerate(lots, 1):
         ends.append(ends[-1] + abs(_signed_qty(t)))
         paid.append(paid[-1] + abs(_signed_qty(t)) * (t["leg_entry"] or 0.0))
-        if knows(bought, t["broker_mark_synced_at"]):
-            last = i
+        known = knows(t["entry_date"], t["broker_mark_synced_at"])
+        if known:
+            first = i
+        elif known is False:
+            last = min(last, i - 1)
 
     def paid_for(first: float) -> float:
         i = max(0, min(bisect.bisect_right(ends, first), len(lots)) - 1)
-        return paid[i] + (first - ends[i]) * (lots[i][3]["leg_entry"] or 0.0)
+        return paid[i] + (first - ends[i]) * (lots[i]["leg_entry"] or 0.0)
 
     def one_purchase(i: int) -> bool:
-        return i < len(lots) and (lots[i][0], lots[i][3]["leg_entry"]) == (lots[i - 1][0], lots[i - 1][3]["leg_entry"])
+        return i < len(lots) and (lots[i]["entry_date"], lots[i]["leg_entry"]) == (lots[i - 1]["entry_date"], lots[i - 1]["leg_entry"])
 
     runs = [(abs((paid[i] - paid_for(ends[i] - units)) / units - price), ends[i])
-            for i in range(last, len(ends)) if ends[i] > units - 1e-9 and not one_purchase(i)]
+            for i in range(first, last + 1) if ends[i] > units - 1e-9 and not one_purchase(i)]
     found = [end for gap, end in runs if gap <= _ROUNDED]
     if len(found) != 1:
         return None
-    end, start = found[0], found[0] - units
-    kept = round(sum(max(0.0, ends[i + 1] - max(ends[i], start)) for i, lot in enumerate(lots) if lot[1]), 10)
-    return (kept, {lot[3]["id"] for i, lot in enumerate(lots) if lot[1] and ends[i] > end - 1e-9}) if kept or not ours else None
+    end, start, held_here = found[0], found[0] - units, [(i, t) for i, t in enumerate(lots) if t["status"] == "open"]
+    kept = round(sum(max(0.0, ends[i + 1] - max(ends[i], start)) for i, t in held_here), 10)
+    return (kept, {t["id"] for i, t in held_here if ends[i] > end - 1e-9}) if kept or not ours else None
 
 
 def _may_be_listed(conn, user_id: str, j2_account_id: str, held: dict) -> list[dict]:
@@ -754,6 +852,39 @@ def still_listed(conn, user_id: str, j2_account_id: str, held: dict) -> float:
     Until 2026-12-30 they were added again as held. The member ended them a second time, and their result counted twice for good."""
     ended = _may_be_listed(conn, user_id, j2_account_id, held)
     return math.inf if ended and timeutil.is_over(held["expiration"]) else sum(abs(_signed_qty(t)) for t in ended)
+
+
+def _new_on_it(held: dict, many: float, known: list[float], ended: list[dict], knows: Callable) -> tuple[float, list[float]]:
+    """`many` contracts of a list are more than the open trades here (`known`: how many of those it has, and what they cost). How many of them
+    does nobody know yet, and what is known by then? None of them when they may be some that `ended` here these last days. What was sold
+    since the list was made is on it for certain. The others may be, as long as nothing says otherwise: neither their number, nor what they
+    had cost. First bought, first sold: a list that is behind names the last of them. (Until 2026-12-30 the number alone decided. In again on
+    the day after it was sold, the option was missing for a day.)"""
+    if ended and timeutil.is_over(held["expiration"]):
+        return 0.0, known
+    surely = [t for t in ended if knows(t["entry_date"], t["broker_mark_synced_at"]) and knows(t["closed_at"], None) is False]
+    for t in surely:
+        many, known = many - abs(_signed_qty(t)), [known[0] + abs(_signed_qty(t)), known[1] + abs(_signed_qty(t)) * (t["leg_entry"] or 0.0)]
+    if many <= 1e-9:
+        return 0.0, known
+    left, paid, each = many, 0.0, _own_price(held, many, known)
+    for t in sorted((t for t in ended if t not in surely), key=_order, reverse=True):
+        take = min(left, abs(_signed_qty(t)))
+        left, paid = left - take, paid + take * (t["leg_entry"] or 0.0)
+    if left <= 1e-9 and (each is None or abs(paid / many - each) <= _give(held["units"], many)):
+        return 0.0, known
+    return round(many, 10), known
+
+
+def _own_price(held: dict, many: float, known: list[float]) -> float | None:
+    """What was paid for each of `many` contracts that only the list knows: with the `known` ones (how many, and what they cost) it makes the
+    list's average. None when it does not fit, neither with that nor with what one is worth now: a broker may reckon that otherwise. (Until
+    2026-12-30 they had the average of all: of two at 1.00 and three more at 2.00 the three stood here at 1.60.)"""
+    units, price = abs(held["units"]), held["entry_price"]
+    if not price or abs(units - known[0] - many) > 1e-9:
+        return None
+    own = (units * price - known[1]) / many
+    return round(own, 6) if any(p and 0.1 <= own / p <= 10 for p in (price, held["mark"])) else None
 
 
 def _roll_option_marks(conn, j2_account_id: str, session: str) -> None:
@@ -843,12 +974,7 @@ def reconcile_option_holdings(
         conn.execute("BEGIN IMMEDIATE")      # it reads first: see activities_store.store_activities
         _roll_option_marks(conn, j2_account_id, timeutil.session_day_et(_now_iso()))
         # Current held contracts → {key: contract w/ signed units}.
-        held: dict[tuple, dict] = {}
-        for h in (raw_option_holdings or []):
-            c = _holding_contract(h)
-            if c is None:
-                continue
-            held[(c["underlying"], c["strike"], c["expiration"], c["contractType"])] = c
+        held = held_by_contract(raw_option_holdings)
 
         # Group open broker strategies by contract key. Reconciliation is
         # PER-CONTRACT-AGGREGATE, never per-row: the broker reports one held
@@ -900,6 +1026,23 @@ def reconcile_option_holdings(
                  round(sign * qty * mark * mult, 2), now, now, row["id"]),
             )
 
+        def _unpin(key) -> None:
+            """The list names it, and nothing stands for it here: when one before it had left it out, its lots come back with the next rebuild."""
+            conn.execute("DELETE FROM j2_broker_opt_holdings_memo WHERE user_id = ? AND broker_account_id = ? AND contract_key = ?",
+                         (user_id, broker_account_id, _memo_key(key)))
+
+        def _pin_gone(key, group) -> None:
+            """None of the open lots that the records tell of are held any more."""
+            ledger_total = sum(_signed_qty(r) for r in group if not _is_carried(r))
+            if abs(ledger_total) > 1e-9:
+                conn.execute(
+                    "INSERT OR REPLACE INTO j2_broker_opt_holdings_memo "
+                    "(user_id, broker_account_id, contract_key, min_held, "
+                    " ledger_total, updated_at) VALUES (?, ?, ?, 0, ?, ?)",
+                    (user_id, broker_account_id, _memo_key(key),
+                     ledger_total + _ended_by_hand(key), now),
+                )
+
         def _settlement_pinned_units(key, units, group) -> float:
             """Effective held units for allocation, with SETTLEMENT PINNING.
 
@@ -913,17 +1056,22 @@ def reconcile_option_holdings(
             held seen for the contract — and the pin resets the moment the
             LEDGER total changes (the sale finally delivered, or a genuine
             new fill arrived via activities / the Recent Orders rail), so
-            real trades still apply instantly."""
+            real trades still apply instantly. More than that, at an average
+            price that none of the ledger's lots had, is no flapping: one was
+            bought since, and nobody has told us of it yet."""
             ledger_total = sum(_signed_qty(r) for r in group if not _is_carried(r))
             ckey = _memo_key(key)
             same_sign = (units > 0) == (ledger_total > 0)
             pending_sale = (same_sign and abs(units) < abs(ledger_total) - 1e-9
                             and abs(units) > 1e-9)
             if not pending_sale:
+                # The pin at nothing stays while the broker holds the contract the other way round, and while none of the ledger's lots is
+                # here: what the list names again may be another purchase (`_hold_back_broker_closed` says which).
                 conn.execute(
                     "DELETE FROM j2_broker_opt_holdings_memo WHERE user_id = ? "
-                    "AND broker_account_id = ? AND contract_key = ?",
-                    (user_id, broker_account_id, ckey),
+                    "AND broker_account_id = ? AND contract_key = ? "
+                    "AND NOT (min_held = 0 AND (ledger_total * ? < 0 OR ?))",
+                    (user_id, broker_account_id, ckey, units, all(map(_is_carried, group))),
                 )
                 return units
             row = conn.execute(
@@ -931,7 +1079,8 @@ def reconcile_option_holdings(
                 "WHERE user_id = ? AND broker_account_id = ? AND contract_key = ?",
                 (user_id, broker_account_id, ckey),
             ).fetchone()
-            if row is not None and abs(float(row["ledger_total"]) - ledger_total) <= 1e-9:
+            price, lots = held[key]["entry_price"], [r for r in group if not _is_carried(r)]
+            if row is not None and abs(float(row["ledger_total"]) - ledger_total) <= 1e-9 and (not price or _cost_so(price, lots, _ABOUT)):
                 pinned = min(abs(units), abs(float(row["min_held"])))
             else:
                 pinned = abs(units)     # ledger changed (or first sighting) → reset
@@ -974,15 +1123,8 @@ def reconcile_option_holdings(
                 # member has ended by hand.
                 # One bought since the list was made stays, and there is no pin.
                 gone = [r for r in group if r["id"] not in unknown]
-                ledger_total = sum(_signed_qty(r) for r in group if not _is_carried(r))
-                if gone == group and abs(ledger_total) > 1e-9:
-                    conn.execute(
-                        "INSERT OR REPLACE INTO j2_broker_opt_holdings_memo "
-                        "(user_id, broker_account_id, contract_key, min_held, "
-                        " ledger_total, updated_at) VALUES (?, ?, ?, 0, ?, ?)",
-                        (user_id, broker_account_id, _memo_key(key),
-                         ledger_total + _ended_by_hand(key), now),
-                    )
+                if gone == group:
+                    _pin_gone(key, group)
                 for r in sorted(gone, key=_is_carried, reverse=True):      # what the member wrote on a row of the list goes to its trade first
                     if _is_carried(r):
                         hand_over.from_holdings(conn, user_id, r["id"], **_stood_in_for(conn, r, group))
@@ -996,82 +1138,75 @@ def reconcile_option_holdings(
             held_side = "buy" if sign > 0 else "sell"
             mark = c["mark"]
             mult = c["multiplier"]
-            total_signed, ours = sum(_signed_qty(r) for r in group), [r for r in group if r["leg_side"] == held_side]
-            from_lists, means = [r for r in ours if _is_carried(r)], None
+            ours = [r for r in group if r["leg_side"] == held_side]
+            from_lists, all_of_them, means, lots = [r for r in ours if _is_carried(r)], sum(abs(_signed_qty(r)) for r in ours), None, set()
             # As many as the list has may be chance: a row from the list, told of since, beside some that were sold and are still on it. The
             # average price tells. (Until 2026-12-30 the row stood on beside its own purchase.)
-            if (abs(total_signed - units) > 1e-9 or (from_lists and not _is_all_it_names(c, ours))) and all(_told_in_full(conn, r, group) for r in from_lists):
-                means = _as_listed(c, [r for r in ours if not _is_carried(r)], _may_be_listed(conn, user_id, j2_account_id, c), knows)
+            if abs(all_of_them - abs(units)) > 1e-9 or (from_lists and not _is_all_it_names(c, ours)):
+                told = {r["id"]: _told_of(conn, r, group) for r in from_lists}
+                # Of a row told of in full nothing is left. One that nobody has told of is a purchase like the others; when it was made it does
+                # not say, but the ones that were here before it came first. (Until 2026-12-30 it was always the first that was sold: of three
+                # at 5.00, and three more at 3.00 that only the list knew, those at 5.00 were sold, and the others went.)
+                if all(not many or many > abs(float(r["leg_qty"] or 0.0)) - 1e-9 for r, many in zip(from_lists, told.values())):
+                    lots = {r["id"] for r in from_lists if not told[r["id"]]}
+                    maybe = _may_be_listed(conn, user_id, j2_account_id, c)
+                    means = _as_listed(c, [r for r in ours if not _is_carried(r) or r["id"] in lots], maybe, knows)
             if means:      # no row from the list is needed beside what we know
                 held_units, beyond = sign * means[0], means[1]
             else:
                 # Fewer than there are here, and some of these were bought since the list was made: they stand beside what it names.
-                late, all_of_them = (sum(abs(_signed_qty(r)) for r in part) for part in ([r for r in ours if r["id"] in unknown], ours))
+                late = sum(abs(_signed_qty(r)) for r in ours if r["id"] in unknown)
                 behind = late > 0 and abs(units) < all_of_them - 1e-9
                 held_units, beyond = sign * min(abs(units) + late, all_of_them) if behind else units, unknown if behind else set()
             held_units = _settlement_pinned_units(key, held_units, group)
             held_qty = abs(held_units)
             on_it = [0.0, 0.0]      # how many of the trades we know the list names, and what was paid for them
 
-            def _own_price(qty) -> float | None:
-                """What was paid for each of `qty` contracts that only the list knows: with the others it makes the list's average. None when it
-                does not fit: a broker may reckon that otherwise. (Until 2026-12-30 they had the average of all: of two at 1.00 and three
-                more at 2.00 the three stood here at 1.60.)"""
-                if not c["entry_price"] or abs(abs(units) - on_it[0] - qty) > 1e-9:
-                    return None
-                own = (abs(units) * c["entry_price"] - on_it[1]) / qty
-                return round(own, 6) if 0.1 <= own / c["entry_price"] <= 10 else None
-
-            def _worth(r, qty) -> None:
-                """The trade shows `qty` contracts, at the broker's mark."""
-                if abs(qty - abs(float(r["leg_qty"] or 0.0))) > 1e-9:
-                    from_the_list = _is_carried(r)
-                    _reseed(r, r["leg_side"], qty, (_own_price(qty) if from_the_list else None) or r["leg_entry"] or c["entry_price"] or 0.0,
+            def _worth(r, qty, named=True) -> None:
+                """The trade shows `qty` contracts, at the broker's mark. A row from the list has its price as soon as a list has one."""
+                from_the_list = _is_carried(r)
+                if abs(qty - abs(float(r["leg_qty"] or 0.0))) > 1e-9 or (from_the_list and not r["leg_entry"] and c["entry_price"]):
+                    _reseed(r, r["leg_side"], qty, (_own_price(c, qty, on_it) if from_the_list else None) or r["leg_entry"] or c["entry_price"] or 0.0,
                             mult, mark, 1 if r["leg_side"] == "buy" else -1, None if from_the_list else abs(_signed_qty(r)))
                 else:
-                    _stamp(r, (1 if r["leg_side"] == "buy" else -1) * qty * mark * mult, named=r["id"] not in beyond)
+                    _stamp(r, (1 if r["leg_side"] == "buy" else -1) * qty * mark * mult, named=named and r["id"] not in beyond)
 
-            if abs(total_signed - held_units) <= 1e-9:
+            # Held and written in one contract: what is not on the list's side has ended, and what it names is another trade. Except what was
+            # bought (or written) since it was made. (Until 2026-12-30 the trade itself was turned round: bought back and bought today, with
+            # this morning's list, the new one was the old one again, and stayed so.)
+            for r in group:
+                if r["leg_side"] == held_side:
+                    continue
+                if r["id"] in unknown:
+                    _worth(r, abs(_signed_qty(r)), named=False)
+                    valued += 1
+                    continue
+                if _is_carried(r):
+                    hand_over.from_holdings(conn, user_id, r["id"], **_stood_in_for(conn, r, group))
+                else:
+                    _delete(r)
+                removed += 1
+            if all(r["leg_side"] != held_side and r["id"] not in unknown for r in group if not _is_carried(r)):
+                _pin_gone(key, group)
+
+            if abs(all_of_them - held_qty) <= 1e-9:
                 # Aggregate agrees with the broker → refresh each lot's mark,
                 # valued at the LOT's OWN quantity (never the held total).
-                for r in group:
+                if not group:
+                    _unpin(key)
+                for r in sorted(ours, key=_is_carried):
                     _worth(r, abs(_signed_qty(r)))
                     valued += 1
-                continue
-
-            matching = [r for r in group if r["leg_side"] == held_side]
-            excess = [r for r in group if r["leg_side"] != held_side]
-
-            if held_qty > 1e-9 and not matching and group:
-                # Sign flip (e.g. assignment): `held` is keyed without side, so
-                # a long → short flip matches the existing row. Reseed the
-                # newest row to the broker's side/qty/entry; remove the rest.
-                ordered = sorted(
-                    group,
-                    key=lambda r: (0 if _is_carried(r) else 1,
-                                   r["s_entry"] or "", r["s_created"] or ""),
-                    reverse=True,
-                )
-                keep = ordered[0]
-                entry = c["entry_price"] or keep["leg_entry"] or 0.0
-                _reseed(keep, held_side, held_qty, entry, mult, mark, sign)
-                valued += 1
-                for r in ordered[1:]:
-                    _delete(r)
-                    removed += 1
+                    on_it = [on_it[0] + abs(_signed_qty(r)), on_it[1] + abs(_signed_qty(r)) * (r["leg_entry"] or 0.0)]
                 continue
 
             # Allocate the held quantity across matching lots NEWEST-first
             # (brokers close FIFO — oldest lots consumed first — so the newest
             # lots are the ones still open). Carried-in rows represent
             # pre-history lots, i.e. the OLDEST, regardless of their stamped
-            # entry_date placeholder.
-            ordered = sorted(
-                matching,
-                key=lambda r: (0 if _is_carried(r) else 1,
-                               r["s_entry"] or "", r["s_created"] or ""),
-                reverse=True,
-            )
+            # entry_date placeholder, unless the list's average says otherwise
+            # (`lots`).
+            ordered = sorted(ours, key=lambda r: (not _is_carried(r) or (means is not None and r["id"] in lots), *_order(r)), reverse=True)
             remaining = held_qty
             kept_carried, goes_on = None, False
             for r in ordered:
@@ -1079,14 +1214,14 @@ def reconcile_option_holdings(
                 remaining = round(remaining - take, 10)
                 if take <= 1e-9:
                     if _is_carried(r):      # its own records are here now
-                        hand_over.from_holdings(conn, user_id, r["id"], **_stood_in_for(conn, r, group), explained=bool(means))
+                        hand_over.from_holdings(conn, user_id, r["id"], **_stood_in_for(conn, r, group, c), explained=bool(means))
                     else:
                         _delete(r)
                     removed += 1
                     continue
                 fewer = abs(_signed_qty(r)) - take
                 if _is_carried(r) and fewer > 1e-9 and hand_over.told_in_part(
-                        conn, user_id, r["id"], _stood_in_for(conn, r, group)["told"], fewer, _own_price(take)):
+                        conn, user_id, r["id"], _stood_in_for(conn, r, group)["told"], fewer, _own_price(c, take, on_it), _give(units, take)):
                     removed, remaining, goes_on = removed + 1, round(remaining + take, 10), True
                     continue
                 _worth(r, take)
@@ -1095,17 +1230,19 @@ def reconcile_option_holdings(
                     kept_carried = (r, take)
                 elif r["id"] not in beyond:
                     on_it = [on_it[0] + take, on_it[1] + take * (r["leg_entry"] or 0.0)]
-            for r in excess:
-                _delete(r)
-                removed += 1
-            # As many as have ended here and may still be on its list: nothing is added. More than those, and the list knows of a purchase,
-            # as it did when a row of it was there and goes on with fewer (`told_in_part`).
-            if remaining > 1e-9 and (goes_on or remaining - still_listed(conn, user_id, j2_account_id, c) > 1e-9):
+            if kept_carried is not None:
+                r, kept_qty = kept_carried
+                was = [kept_qty, kept_qty * (r["leg_entry"] or 0.0)]
+                on_it = [on_it[0] + was[0], on_it[1] + was[1]]
+            if remaining > 1e-9 and not goes_on:      # when a row goes on with fewer (`told_in_part`) the list knows of a purchase
+                remaining, on_it = _new_on_it(c, remaining, on_it, _may_be_listed(conn, user_id, j2_account_id, c), knows)
+                if remaining <= 1e-9 and not group:
+                    _unpin(key)
+            if remaining > 1e-9:
                 # Broker holds MORE than the ledger explains. Top up with a
                 # carried-in lot for the remainder only.
                 if kept_carried is not None:
-                    r, kept_qty = kept_carried
-                    entry = _own_price(kept_qty + remaining) or r["leg_entry"] or c["entry_price"] or 0.0
+                    entry = _own_price(c, kept_qty + remaining, [on_it[0] - was[0], on_it[1] - was[1]]) or r["leg_entry"] or c["entry_price"] or 0.0
                     _reseed(r, held_side, kept_qty + remaining, entry, mult, mark, sign)
                     conn.execute("UPDATE j2_option_strategies SET listed_more_at = ? WHERE id = ?", (now, r["id"]))
                 else:
@@ -1115,7 +1252,7 @@ def reconcile_option_holdings(
                         "expiration": c["expiration"], "contractType": c["contractType"],
                         "side": held_side, "strategy_type": stype,
                         "direction": _direction(stype),
-                        "qty": remaining, "entry_price": _own_price(remaining) or c["entry_price"],
+                        "qty": remaining, "entry_price": _own_price(c, remaining, on_it) or c["entry_price"],
                         "entry_date": _now_iso(),  # true open date unknown (no activity)
                         "entry_fee": 0.0, "exit_price": None, "closed_at": None,
                         "status": "open",
@@ -1134,6 +1271,7 @@ def reconcile_option_holdings(
                         "WHERE user_id = ? AND external_id = ?",
                         (round(sign * remaining * mark * mult, 2), now, user_id, ext),
                     )
+                    hand_over.named_again(conn, user_id, ext)
                     created += 1
                     valued += 1
         conn.commit()

@@ -264,8 +264,12 @@ def moment(stamp) -> tuple[float, float]:
 
 
 def another_purchase(o: dict, n: dict) -> bool:
-    """As many as the row from the list has, and at another price: standing for this one alone, the row would have its price."""
-    return abs(_size(o) - _size(n)) < 1e-9 and not _same_prices(o, n, "leg_entry")
+    """As many as the row from the list has, and at another price: standing for this one alone, the row would have its price. A broker that
+    gives no average says nothing of the price. `give`: so far off may it be, at one that has the fees in it, or rounds it."""
+    price = o["leg_entry"] or 0.0
+    if not price or abs(_size(o) - _size(n)) > 1e-9 or _same_prices(o, n, "leg_entry"):
+        return False
+    return abs(price - (n["leg_entry"] or 0.0)) > o.get("give", 0.0)
 
 
 def _stood_for(o: dict, n: dict, seen: float | None = None) -> tuple | None:
@@ -281,7 +285,7 @@ def _stood_for(o: dict, n: dict, seen: float | None = None) -> tuple | None:
         return None
     (bought, by_then), first = moment(n["entry_date"]), seen is None
     if first:
-        seen = _first_seen(o)
+        seen = first_seen(o)
     if bought > seen or not math.isfinite(by_then):
         return None
     certain = by_then <= seen
@@ -292,10 +296,12 @@ def _stood_for(o: dict, n: dict, seen: float | None = None) -> tuple | None:
         certain = certain and ended >= seen
     if first and not certain and not o.get("explained") and another_purchase(o, n):
         return None
-    return (0 if certain else 1) + (0 if _same_prices(o, n, "leg_entry") else 2), 0, *_options_near(o, n)
+    # of two at one price the one that is still held: a list went on naming the row
+    price, seconds = _options_near(o, n)
+    return (0 if certain else 1) + (0 if _same_prices(o, n, "leg_entry") else 2), 0, price, n["status"] != "open", seconds
 
 
-def _first_seen(row: dict) -> float:
+def first_seen(row) -> float:
     """When a list named it for the first time, at the latest."""
     return _instant(row["entry_date"]) if timeutil.compute_hour_et(row["entry_date"]) is not None else timeutil.day_span(row["entry_date"])[1]
 
@@ -310,7 +316,8 @@ def _stood_for_until_ended(o: dict, n: dict) -> tuple | None:
 
 def _at_its_average(_step, rows: list[dict], ts: list[dict]) -> bool:
     """All of them together cost on average what the row did."""
-    return fill_match.same_price(_average(ts), rows[0]["leg_entry"] or 0)
+    row = rows[0]
+    return fill_match.same_price(_average(ts), row["leg_entry"] or 0) or abs(_average(ts) - (row["leg_entry"] or 0)) <= row.get("give", 0.0)
 
 
 def _surely_stood_for(o: dict, n: dict) -> tuple | None:
@@ -518,7 +525,7 @@ def _options_take(conn, user_id: str, olds: list[dict], news: list[dict], linked
     # the part that is still open stays the trade it was; otherwise the largest. Of what a row from the broker's list stood for, a purchase made
     # before it was first seen: with a later list the row had more of them
     def rank(n):
-        return all(moment(n["entry_date"])[1] <= _first_seen(o) for o in olds if _from_the_list(o)), n["status"] == "open", _size(n)
+        return all(moment(n["entry_date"])[1] <= first_seen(o) for o in olds if _from_the_list(o)), n["status"] == "open", _size(n)
     given, heir = _heir(conn, user_id, olds, news, rank)
     for n in news:
         has = given if n is heir or n["made"] else _given([n, given], first=n)
@@ -820,10 +827,11 @@ def _among(conn, o: dict, ids, size: Callable, apart: Callable, fits: Callable =
                                         fits=fits)), None)
 
 
-def stood_for(conn, carried_id: str, told: list[str], before: list[str], explained: bool = False):
+def stood_for(conn, carried_id: str, told: list[str], before: list[str], explained: bool = False, give: float = 0.0):
     """What a row from the broker's list stood for, as far as number and price leave no doubt: one of the trades `told` of since, or several
-    that are as many together at its average price. A list that was behind named with them some that had ended `before` the row was there."""
-    o = {**_option_rows(conn, [carried_id])[0], "explained": explained}
+    that are as many together at its average price. A list that was behind named with them some that had ended `before` the row was there.
+    `give`: see `another_purchase`."""
+    o = {**_option_rows(conn, [carried_id])[0], "explained": explained, "give": give}
     found = _among(conn, o, told, _size, _surely_stood_for)
     if not found:
         found = _among(conn, o, [*told, *before], _size, _stood_for, _at_its_average)
@@ -848,18 +856,24 @@ def _makes_room(conn, user_id: str, o: dict, found) -> None:
         _options_take(conn, user_id, *found, "")
 
 
-def told_in_part(conn, user_id: str, carried_id: str, told: list[str], fewer: float, left_at: float | None) -> bool:
+def told_in_part(conn, user_id: str, carried_id: str, told: list[str], fewer: float, left_at: float | None, give: float = 0.0) -> bool:
     """A list names so many `fewer` of a row first seen in one before it, and the records have `told` of as many since, surely bought by
     then: those were part of it. The rest cost `left_at` each. At what the row's price leaves for them, or when the part has ended, the row
     is what it was, only smaller, and the part has its setup like every part of a trade. Otherwise what is left is another row: some that were
-    sold and are still on the list, or were bought since. Then the part takes its place, with all that was written on it. Did it go?"""
+    sold and are still on the list, or were bought since. Then the part takes its place, with all that was written on it. So it does when
+    they have told of more than went, or when a later list had named more of the row than the first: what is left was bought since. (Until
+    2026-12-30 the words went to one more that was bought the next day.) Did it go?"""
     o = _option_rows(conn, [carried_id])[0]
     found = _among(conn, {**o, "leg_qty": fewer}, told, _size, _certain_in_time)
-    if not found:
+    part = found[1] if found else [{**n, "made": False} for n in _option_rows(conn, told) if _contract(n) == _contract(o) and _certain_in_time(o, n)]
+    rest = _size(o) - sum(map(_size, part))
+    if not found and not (rest > -1e-9 and _size(o) - rest > fewer):
         return False
-    part = found[1]
-    rest = (_size(o) * float(o["leg_entry"] or 0) - _average(part) * fewer) / (_size(o) - fewer)
-    if all(n["status"] != "open" for n in part) or (left_at is not None and fill_match.same_price(rest, left_at)):
+    fits = all(n["status"] != "open" for n in part)
+    if found and left_at is not None and not fits:
+        each = (_size(o) * float(o["leg_entry"] or 0) - _average(part) * fewer) / rest
+        fits = fill_match.same_price(each, left_at) or abs(each - left_at) <= give
+    if fits and rest > 1e-9 and not o.get("listed_more_at"):
         conn.executemany("UPDATE j2_option_strategies SET setup = COALESCE(NULLIF(setup, ''), ?), linked_playbook_id = COALESCE(linked_playbook_id, ?) "
                          "WHERE id = ?", [(o["setup"], o["linked_playbook_id"], n["id"]) for n in part])
         return False
@@ -867,24 +881,38 @@ def told_in_part(conn, user_id: str, carried_id: str, told: list[str], fewer: fl
     return True
 
 
+def named_again(conn, user_id: str, external_id: str) -> None:
+    """The broker's list names an option that only it knows, and that one before it had left out: the row is the one it was, since when it
+    was, with what the member wrote on it. (Until its record came, or for good, those words were nowhere.)"""
+    n = dict(conn.execute(OPTIONS + "WHERE s.user_id = ? AND s.external_id = ?", (user_id, external_id)).fetchone())
+    o = next((t for t in reversed(_waiting(conn, user_id, n["account_id"], options=True))
+              if _listed(t) and _contract(t) == _contract(n) and _at_its_very_price(t, n)), None)
+    if o:
+        conn.execute("PRAGMA defer_foreign_keys = ON")
+        _options_take(conn, user_id, [o], [{**n, "made": True, "entry_date": o["entry_date"]}], "")
+        conn.execute("UPDATE j2_option_strategies SET created_at = ?, entry_date = ?, listed_more_at = ? WHERE id = ?",
+                     (o["created_at"], o["entry_date"], o.get("listed_more_at"), o["id"]))
+        conn.execute("DELETE FROM j2_broker_trades_aside WHERE id = ?", (o["id"],))
+
+
 def from_holdings(conn, user_id: str, carried_id: str, told: list[str], *, named: tuple | list = (), stays: bool = False,
-                  before: tuple | list = (), explained: bool = False) -> bool:
+                  before: tuple | list = (), explained: bool = False, give: float = 0.0) -> bool:
     """The broker's list says that a row first seen in it stands for nothing any more: the trade it stood for takes its place, with what the
     member wrote on either. `told`: the trades of the contract that the records have told of since; the others were there while the row
     was, and are other purchases. (Until 2026-12-30 all of them got its setup, and the largest its id.) Except when a list had named more
     of it later (`listed_more_at`): then the first purchase may be `named` beside the row, which went on standing for the second.
 
-    `before`: see `stood_for`. `explained`: the list has nothing that we do not know. Then no other record will come for the row, and a
+    `before`, `give`: see `stood_for`. `explained`: the list has nothing that we do not know. Then no other record will come for the row, and a
     purchase surely made by the day it was first seen comes before the rest, also one `named` beside it since: the row had stood for that
     one, and went on for some that were sold or newly bought. `stays`: the list says nothing of the kind, the option has run out: only a
     trade of so many takes the row's place, or as many at its price. Did it go?"""
-    o = {**_option_rows(conn, [carried_id])[0], "explained": explained}
+    o = {**_option_rows(conn, [carried_id])[0], "explained": explained, "give": give}
 
     def of(ids, size, apart):
         return _among(conn, o, ids, size, apart)
 
     more = _instant(o["listed_more_at"]) if o.get("listed_more_at") else None
-    found = stood_for(conn, carried_id, told, [*before], explained)
+    found = stood_for(conn, carried_id, told, [*before], explained, give)
     if explained and not found:
         found = of(told, _any_size, _certain_in_time) or of(named, _any_size, _certain_in_time)
     found = found or of(told, _size, _stood_for) or of(told, _any_size, _stood_for_fewer) or (None if stays else of(told, _any_size, _stood_for))

@@ -150,14 +150,7 @@ def _run(user_id, broker_account, raw_positions, raw_option_holdings,
                 w[0] += abs(units) * avg
                 w[1] += abs(units)
 
-        held: dict[tuple, dict] = {}
-        if raw_option_holdings is not None:
-            for h in raw_option_holdings:
-                c = _optr._holding_contract(h)
-                if c is None:
-                    continue
-                key = (c["underlying"], c["strike"], c["expiration"], c["contractType"])
-                held[key] = c
+        held = _optr.held_by_contract(raw_option_holdings)
 
         # ── journal state ────────────────────────────────────────────────
         # bkprov: rows are LEDGER-attested intraday fills the broker's
@@ -214,6 +207,10 @@ def _run(user_id, broker_account, raw_positions, raw_option_holdings,
             for r in j2_opts:
                 key = _optr._contract(r)
                 signed = float(r["leg_qty"] or 0.0) * (1.0 if r["leg_side"] == "buy" else -1.0)
+                if r["id"] in unknown and key in held and signed * float(held[key]["units"]) < 0:
+                    # Bought back and bought since the list was made: what it names is the other side, and that has ended here.
+                    _excuse(float(r["net_entry"] if r["broker_current_value"] is None else r["broker_current_value"]))
+                    continue
                 qty_by_key[key] = qty_by_key.get(key, 0.0) + signed
                 if r["broker_current_value"] is not None:
                     bcv_by_key[key] = bcv_by_key.get(key, 0.0) + float(r["broker_current_value"])

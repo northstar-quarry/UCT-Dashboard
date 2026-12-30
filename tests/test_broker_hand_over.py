@@ -1980,17 +1980,20 @@ def test_what_is_left_of_a_row_is_the_old_one_when_its_price_says_so(broker, ave
     assert stays["id"] == row["id"] and reviews() == {(row["id"], "held too long")}
 
 
-def test_the_row_was_for_a_purchase_named_beside_it_since(broker):
-    """It went on for one that was sold and one that was bought later. When the records have told of everything the list names, the words are
-    not those of the later one."""
+@pytest.mark.parametrize("later", (1, 2), ids=("the list took one off", "it names as many as before"))
+def test_the_row_was_for_a_purchase_named_beside_it_since(broker, later):
+    """It went on for one that was sold and those that were bought later. The words are not those of the later ones: not when the list names
+    fewer than the records have told of, and at the latest when they have told of everything it names."""
     broker.syncs(record("a", "OPEN", 1, 3.0, at(6)), record("a1", "CLOSE", 1, 3.2, at(2, "12:00")))
     _row(broker, units=3, average=(3.0 + 2 * 3.16) / 3, seen=at(2, "20:00"), notes="the plan")
     broker.syncs(record("m", "OPEN", 2, 3.16, at(3)))
-    _lists(broker, _holding(CALL, 4, (3.0 + 2 * 3.16 + 3.3) / 4))
-    assert sorted(_open(broker)) == [("bkopt", 2, 3.16, None, None), ("bkoptpos", 2, 3.15, None, "the plan")]
-    broker.syncs(record("n", "OPEN", 1, 3.3, at(1)))
-    _lists(broker, _holding(CALL, 3, (2 * 3.16 + 3.3) / 3))
-    assert sorted(_open(broker)) == [("bkopt", 1, 3.3, None, None), ("bkopt", 2, 3.16, None, "the plan")]
+    _lists(broker, _holding(CALL, 3 + later, (3.0 + 2 * 3.16 + later * 3.3) / (3 + later)))
+    known, row = sorted(_open(broker))
+    assert (known[:3], row[:2]) == (("bkopt", 2, 3.16), ("bkoptpos", 1 + later))
+    assert (known[4], row[4]) == (("the plan", None) if later == 1 else (None, "the plan"))
+    broker.syncs(record("n", "OPEN", later, 3.3, at(1)))
+    _lists(broker, _holding(CALL, 2 + later, (2 * 3.16 + later * 3.3) / (2 + later)))
+    assert sorted(_open(broker)) == sorted([("bkopt", later, 3.3, None, None), ("bkopt", 2, 3.16, None, "the plan")])
 
 
 def test_a_purchase_of_the_next_day_is_not_the_rows_when_others_are_all_it_had(broker):
