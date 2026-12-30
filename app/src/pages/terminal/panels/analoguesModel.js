@@ -1,7 +1,7 @@
 // ANLG's pure half: the breadth analogues answer -> what the panel draws. No React.
 //
 // The route (GET /api/breadth-monitor/analogues?top_n=N, paid) compares the newest stored session's
-// breadth with the last 500 trading days of our own breadth history and returns the N closest past
+// breadth with every session of our own breadth history (since 2008) and returns the N closest past
 // sessions, each with what the S&P 500 close did 5, 10, 20 and 60 trading days later. It is the same
 // answer the Analogue Deck on Breadth -> Views draws for paying members.
 //
@@ -14,7 +14,7 @@ import { dayWords } from './tideHistoryModel'
 export const ANLG_CODE = 'ANLG'
 /** The thing read, as a failed read names it ("Days like today could not be read just now."). */
 export const ANLG_WHAT = 'Days like today'
-export const ANLG_SOURCE = 'UCT breadth history (16 weighted breadth measures)'
+export const ANLG_SOURCE = 'UCT breadth history'
 /** The route's own bounds and default (`top_n: ge=3, le=10, default 5`). */
 export const ANLG_COUNT_MIN = 3
 export const ANLG_COUNT_MAX = 10
@@ -148,6 +148,40 @@ export function windowSummary(rows, win) {
   const left = `${notYet ? `; ${notYet} not yet` : ''}${noFigure ? `; ${noFigure} with no figure` : ''}`
   return { ...base, higher, lower, flat: vals.length - higher - lower, median: med,
     text: `${higher} of ${vals.length} higher, ${lower} lower, median ${returnText(med)} (${sessions(vals.length)}${left})` }
+}
+
+const share = (v) => { const n = finite(v); return n == null ? null : `${Math.round(n * 100)}%` }
+const count = (v) => (Number.isInteger(v) && v > 0 ? v : null)
+
+/**
+ * The closest matches the server kept (20) beside every session it holds, window by window: how often the S&P 500 was
+ * higher, and the median. A match set says something only against what the market does anyway, so a window without
+ * BOTH is left out. `[]` when the answer carries neither (an older answer).
+ */
+export function againstNormal(body) {
+  const horizons = isObj(body?.summary) && isObj(body.summary.horizons) ? body.summary.horizons : {}
+  return ANLG_WINDOWS.map((w) => {
+    const h = isObj(horizons[w.key]) ? horizons[w.key] : {}
+    const b = isObj(h.base) ? h.base : {}
+    const n = count(h.n)
+    const all = count(b.n)
+    if (!n || !all || share(h.share_higher) == null || share(b.share_higher) == null) return null
+    return { key: w.key, days: w.days, n, all, similar: share(h.share_higher), normal: share(b.share_higher),
+      similarMedian: returnText(h.median), normalMedian: returnText(b.median) }
+  }).filter(Boolean)
+}
+
+/** How the server says it searched: `{ measures, sessions, since, basis, recent, gap }`, null for what it does not say. */
+export function anlgMethod(body) {
+  const m = isObj(body?.method) ? body.method : {}
+  return {
+    measures: Array.isArray(body?.features_used) ? count(body.features_used.length) : null,
+    sessions: count(body?.history_sessions),
+    since: ISO_DAY.test(String(body?.history_start ?? '')) ? body.history_start.slice(0, 4) : null,
+    basis: typeof body?.forward_basis === 'string' && body.forward_basis.trim() ? body.forward_basis.trim() : null,
+    recent: count(m.exclude_recent),
+    gap: count(m.min_gap),
+  }
 }
 
 export const summaryFor = (rows) => ANLG_WINDOWS.map((w) => windowSummary(rows, w))

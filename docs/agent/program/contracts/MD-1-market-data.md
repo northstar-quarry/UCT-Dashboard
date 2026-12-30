@@ -2980,7 +2980,7 @@ in the same state (the clusters route reads only what is held itself, so it has 
 
 `market.analogs`:
 - `NOTE_RECORD`: `A record of what followed similar days, not a forecast.`
-- `NOTE_WHAT`: `the past sessions whose breadth looked most like {day} in UCT's breadth history (16 weighted breadth measures over the last 500 sessions), as UCT holds them for the ANLG panel, each with what the S&P 500 did 5, 10, 20 and 60 trading days later. Not advice`
+- `NOTE_WHAT`: `the past sessions whose breadth looked most like {day} in UCT's breadth history (weighted breadth measures, every session since 2008), as UCT holds them for the ANLG panel, each with what the S&P 500 did 5, 10, 20 and 60 trading days later. Not advice`
 - `NOTE_AS_OF`: ``as_of` is the close of the reference session ({day}); it is never the time of the read, and this read never searches. UCT worked it out at {at} (UCT's own time)`
 - `NOTE_NOT_YET`: `{n} of the returned forward returns are not yet: fewer trading days have passed since that session (never 0)`
 - `NOTE_SAMPLE`: `{n} sessions is a small sample; every count here is counted from this list`
