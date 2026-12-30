@@ -372,7 +372,7 @@ export const EXAMPLE_SCRIPTS_BY_STYLE = Object.freeze([
   },
   data: [], symbols: [], timeframes: [],
   outputs: {
-    momentum: { type: 'histogram', label: 'Momentum', color: '#22d3ee', barColor: true },
+    push: { type: 'histogram', label: 'Momentum', color: '#22d3ee', barColor: true },
     squeeze: { type: 'line', label: 'Squeeze', style: 'circles', color: '#787b86', barColor: true, width: 3 },
     release: { type: 'marker', label: 'Released', position: 'bottom', shape: 'triangleUp', color: '#a78bfa' },
   },
@@ -384,14 +384,14 @@ export const EXAMPLE_SCRIPTS_BY_STYLE = Object.freeze([
     const on = bb.upper < kc.upper && bb.lower > kc.lower          // the bands are inside the channel
     // how far price is from the middle of its range and average, smoothed by a straight-line fit
     bar.set('away', bar.close - ((high + low) / 2 + bb.basis) / 2)
-    const momentum = bar.ta.linreg('away', n), before = bar.state.momentum ?? null
+    const push = bar.ta.linreg('away', n), before = bar.state.push ?? null
     const release = bar.state.on === true && !on
     bar.state.on = on
-    bar.state.momentum = momentum
-    if (momentum === null) return { squeeze: { value: 0, color: on ? '#f59e0b' : '#787b86' } }
-    const building = before !== null && Math.abs(momentum) > Math.abs(before)
+    bar.state.push = push
+    if (push === null) return { squeeze: { value: 0, color: on ? '#f59e0b' : '#787b86' } }
+    const building = before !== null && Math.abs(push) > Math.abs(before)
     return {
-      momentum: { value: momentum, color: (momentum >= 0 ? '#22d3ee' : '#ef5350') + (building ? 'ff' : '80') },
+      push: { value: push, color: (push >= 0 ? '#22d3ee' : '#ef5350') + (building ? 'ff' : '80') },
       squeeze: { value: 0, color: on ? '#f59e0b' : '#787b86' },
       release,
     }
@@ -443,19 +443,19 @@ export const EXAMPLE_SCRIPTS_BY_STYLE = Object.freeze([
   },
   data: [], symbols: [], timeframes: [],
   outputs: {
-    rsi: { type: 'line', label: 'RSI', color: '#a78bfa' },
+    strength: { type: 'line', label: 'RSI', color: '#a78bfa' },
     middle: { type: 'hline', price: 50, color: '#787b86' },
     bull: { type: 'marker', label: 'Bullish divergence', pane: 'price', position: 'below', shape: 'triangleUp', color: '#26a69a' },
     bear: { type: 'marker', label: 'Bearish divergence', pane: 'price', position: 'above', shape: 'triangleDown', color: '#ef5350' },
   },
   compute(bar) {
-    const rsi = bar.ta.rsi('close', bar.input.length)
-    bar.set('rsi', rsi)
-    const d = bar.ta.divergence('rsi', { left: bar.input.side, right: bar.input.side })
+    const strength = bar.ta.rsi('close', bar.input.length)
+    bar.set('strength', strength)
+    const d = bar.ta.divergence('strength', { left: bar.input.side, right: bar.input.side })
     // known only once the newer swing is confirmed, so the mark stands on that later bar
     if (d.bull) bar.line('bull ' + bar.index, d.low.from.index, d.low.from.price, d.low.to.index, d.low.to.price, { color: '#26a69a', width: 2, pane: 'price' })
     if (d.bear) bar.line('bear ' + bar.index, d.high.from.index, d.high.from.price, d.high.to.index, d.high.to.price, { color: '#ef5350', width: 2, pane: 'price' })
-    return { rsi, bull: d.bull, bear: d.bear }
+    return { strength, bull: d.bull, bear: d.bear }
   },
 })`,
   },
