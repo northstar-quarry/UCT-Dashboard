@@ -604,16 +604,15 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
         with activities_store.while_linked(user_id, broker_account_id) as linked:      # the look for new fills rebuilds the same trades
             if not linked:
                 raise BrokerAccountNotFound(broker_account_id)
-            stored = activities_store.store_activities(user_id, broker_account_id, raw)
-
             # Corrections heal (ledger side): drop any ledger rows the broker no
             # longer returns within the re-fetched window (voided/amended). Bounded
             # to the window via `since` so we never delete un-refetched history.
+            # Before the answer is stored: it is held against what was here (2026-12-30).
             present_ids = {str(a["id"]) for a in raw if isinstance(a, dict) and a.get("id")}
             since = start_date.isoformat() if start_date is not None else None
-            healed = activities_store.heal_window(
-                user_id, broker_account_id, present_ids, since=since
-            )
+            again = activities_store.come_again(user_id, broker_account_id, raw, since=since)
+            activities_store.heal_window(user_id, broker_account_id, present_ids, since=since, again=again)
+            stored = activities_store.store_activities(user_id, broker_account_id, raw, again=again)
 
             # Provisional intraday fills (Recent Orders poll) whose real
             # transaction just landed — or that aged out — are replaced here so

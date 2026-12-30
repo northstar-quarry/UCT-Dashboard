@@ -20,7 +20,8 @@ from api.services.journal_two import adherence_store, plan_grading, trade_attach
 from api.services.journal_two.broker import (activities_store, balances, connections, hand_over, option_reconstruct, recent_orders, reconstruct,
                                              sync)
 from api.services.journal_two.broker import snaptrade_client as snap
-from tests.test_broker_hand_over import CALL, _held, _holding, _trip, at, broker, day, empty_file, order, record, run  # noqa: F401
+from tests.test_broker_hand_over import (CALL, _held, _holding, _trip, at, broker, day, empty_file, order, record, review, reviews, run,  # noqa: F401
+                                         write_on)
 
 
 # ── one sync of an account at a time, from whichever loop ─────────────────────
@@ -343,3 +344,153 @@ def test_a_name_that_a_trade_has_is_not_taken_for_the_former_one_of_another(brok
     run(f"INSERT INTO j2_trades ({', '.join(was)}) VALUES ({', '.join('?' * len(was))})", *{**was, "id": "another"}.values())
     _ticks_a_rule(was)
     assert {t["id"]: _has(t)[0] for t in broker.shares()} == {was["id"]: None, "another": ["r1"]}
+
+
+# ── a history that comes again under other ids ────────────────────────────────
+
+def _again(records, **changed):
+    """SnapTrade has read the account's history anew: the same records, every one under another id."""
+    return [{**r, "id": f"again-{r['id']}", **changed} for r in records]
+
+
+def _answers(broker, *records, full=False):  # noqa: F811
+    """A sync, and from now on the broker's answers hold these records only."""
+    broker.history = []
+    broker.syncs(*records, full=full)
+
+
+def _told(trades):
+    return [(t["id"], t["entry_price"], t["exit_price"], t["notes"]) for t in trades]
+
+
+@pytest.mark.parametrize("option", (True, False), ids=("options", "shares"))
+@pytest.mark.parametrize("when", (at, day), ids=("with the time", "with the day alone"))
+@pytest.mark.parametrize("lost", (1, 4, 9))
+def test_a_history_that_comes_again_under_other_ids_is_there_once(broker, option, when, lost):  # noqa: F811
+    """The broker does not go back to its first days any more. Nearly every trade stood there twice, for good. Each is there once with what the
+    member wrote on it, those of the first days as well."""
+    history = [r for i in range(6) for r in _trip(f"r{i}", 40 - i * 7, option=option, what=record, sold=5.0 + i, when=when)]
+    rows = broker.options if option else broker.shares
+    broker.syncs(*history, full=True)
+    for i, t in enumerate(rows()):
+        write_on(t, notes=f"note {i}")
+        review(t, f"review {i}")
+    was, said = _told(rows()), reviews()
+    assert [t[2] for t in was] == [5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+    _answers(broker, *_again(history[lost:]))
+    assert (_told(rows()), reviews()) == (was, said)
+    for _night in range(2):
+        broker.syncs(full=True)
+        assert (_told(rows()), reviews()) == (was, said)
+
+
+def test_read_anew_with_the_day_alone_and_its_fees_it_is_the_same_history(broker):  # noqa: F811
+    """The records had the time when they came first. A trade is known by its day, its price and how much it was."""
+    history = [_trip(f"r{i}", 40 - i * 7, option=False, what=record, sold=5.0 + i) for i in range(6)]
+    broker.syncs(*sum(history, []), full=True)
+    was = _told(broker.shares())
+    _answers(broker, *sum((_again(trip, trade_date=day(40 - i * 7), fee=1.0) for i, trip in enumerate(history)), [])[1:], full=True)
+    assert _told(broker.shares()) == was
+
+
+@pytest.mark.parametrize("prices", ((5.0, 5.0), (5.0, 5.0, 5.0), (5.0, 5.1, 5.5)), ids=("two", "three", "at three prices"))
+def test_an_order_booked_in_pieces_and_then_as_one_counts_once(broker, prices):  # noqa: F811
+    """Nothing else was traded in these days. The next night the broker puts the pieces together, under another id and at their average."""
+    broker.syncs(record("b", "BUY", 6, 3.0, at(2)), *[record(f"s{i}", "SELL", 6 / len(prices), p, at(2, f"15:0{i}")) for i, p in enumerate(prices)])
+    assert sum(t["shares"] for t in broker.shares()) == 6
+    _answers(broker, record("b2", "BUY", 6, 3.0, at(2)), record("s", "SELL", 6, sum(prices) / len(prices), at(2, "15:00")))
+    now, = broker.shares()
+    assert (now["shares"], round(now["exit_price"], 4)) == (6, round(sum(prices) / len(prices), 4))
+    assert activities_store.count("u1", broker.ba["id"]) == 2      # and no sale is left over to open a short
+
+
+def test_the_price_of_a_sale_set_right_under_another_id_is_no_second_sale(broker):  # noqa: F811
+    """It is the only record of these days: nothing else in the answer says that it can be trusted."""
+    broker.syncs(record("b", "BUY", 2, 3.0, at(20)), record("s", "SELL", 2, 5.0, at(1)))
+    _answers(broker, record("b", "BUY", 2, 3.0, at(20)), record("s2", "SELL", 2, 5.1, at(1)))
+    assert [(t["side"], t["shares"], t["exit_price"]) for t in broker.shares()] == [("Long", 2, 5.1)]
+
+
+@pytest.mark.parametrize("units, price", ((1, 5.0), (3, 5.0), (1, 5.1), (3, 4.9)))
+def test_the_number_of_a_sale_set_right_under_another_id_is_no_second_sale(broker, units, price):  # noqa: F811
+    broker.syncs(record("b", "BUY", 3, 3.0, at(20)), record("s", "SELL", 2, 5.0, at(1)))
+    _answers(broker, record("b", "BUY", 3, 3.0, at(20)), record("s2", "SELL", units, price, at(1)))
+    assert [(t["side"], t["shares"], t["exit_price"]) for t in broker.shares()] == [("Long", units, price)]
+
+
+def test_a_thin_answer_takes_away_only_what_it_brings_again(broker):  # noqa: F811
+    """SnapTrade has begun to read the history anew, and has its last trade only. The others are not void. The next night it has them all."""
+    history = [r for i in range(5) for r in _trip(f"r{i}", 40 - i * 7, option=False, what=record, sold=5.0 + i)]
+    broker.syncs(*history, full=True)
+    was = _told(broker.shares())
+    _answers(broker, *_again(history[-2:]), full=True)
+    assert _told(broker.shares()) == was
+    _answers(broker, *_again(history), full=True)
+    assert _told(broker.shares()) == was
+
+
+def test_a_record_that_came_again_stands_for_one(broker):  # noqa: F811
+    """Three trades alike on one day, and the answer has one of them, under other ids. Three they are, and three they stay."""
+    broker.syncs(*[r for i in range(3) for r in _trip(f"r{i}", 9, option=False, what=record)], full=True)
+    for _night in range(2):
+        _answers(broker, *_again(_trip("r1", 9, option=False, what=record)), full=True)
+        assert [(t["shares"], t["pnl_dollar"]) for t in broker.shares()] == [(2, 4.0)] * 3
+
+
+def test_deposits_and_dividends_that_come_again_count_once(broker):  # noqa: F811
+    """They have no number of shares. Two of a kind on one day are told apart by their amount."""
+    def flows():
+        return [(f["flow_type"], f["amount"]) for f in run("SELECT * FROM j2_broker_cash_flows ORDER BY flow_date, amount")]
+    money = [{"id": f"m{i}", "type": how, "amount": amount, "currency": "USD", "trade_date": day(ago)} for i, (how, amount, ago) in enumerate(
+        (("CONTRIBUTION", 1000.0, 40), ("DIVIDEND", 7.0, 30), ("DIVIDEND", 12.5, 30), ("CONTRIBUTION", 500.0, 20), ("DIVIDEND", 7.0, 9)))]
+    broker.syncs(*money, full=True)
+    was = flows()
+    assert len(was) == 5
+    _answers(broker, *_again([money[2]]), full=True)
+    assert flows() == was
+    _answers(broker, *_again(money[1:]), full=True)
+    assert flows() == was
+
+
+def test_a_history_that_is_stored_by_half_has_each_trade_once(broker, monkeypatch):  # noqa: F811
+    """The first five of the new records were in, then the database was busy and the sync gave up for that day. A look for new fills builds the
+    trades from what is there: none of them twice, and none is missing. The next night brings the rest."""
+    history = [r for i in range(6) for r in _trip(f"r{i}", 40 - i * 7, option=False, what=record, sold=5.0 + i)]
+    broker.syncs(*history, full=True)
+    was = _told(broker.shares())
+    store, writing, asked = activities_store.store_activities, activities_store.writing, []
+
+    def refused(conn):
+        asked.append(conn)
+        if len(asked) > 1:
+            raise sqlite3.OperationalError("database is locked")
+        return writing(conn)
+
+    def stores(*args, **kw):
+        with monkeypatch.context() as busy:
+            busy.setattr(activities_store, "writing", refused)
+            return store(*args, **kw)
+    with monkeypatch.context() as night:
+        night.setattr(activities_store, "PORTION", 1)      # five records at a time
+        night.setattr(activities_store, "store_activities", stores)
+        night.setattr(sync, "_LOCKED_RETRY_DELAYS", ())
+        with pytest.raises(sqlite3.OperationalError):
+            _answers(broker, *_again(history[1:]), full=True)
+    assert len(run("SELECT 1 FROM j2_broker_activities WHERE external_id LIKE 'again-%'")) == 5
+    broker.looks(*_trip("today", 1, option=False, stock="AMD"))
+    another, = [t for t in _told(broker.shares()) if t not in was]
+    assert _told(broker.shares()) == [*was, another]
+    broker.syncs(full=True)
+    assert _told(broker.shares()) == [*was, another]
+
+
+@pytest.mark.parametrize("ago, now", (((6, 3), []), ((40, 20), [record("b", "BUY", 1, 3.0, at(40)), record("s", "SELL", 1, 5.0, at(40, "15:00"))])),
+                         ids=("void", "of another number"))
+def test_the_first_trade_of_an_account_can_be_void_too(broker, ago, now):  # noqa: F811
+    """Nothing was read anew here, only what followed came later: it is not older than the broker's history. It goes."""
+    first, then = (_trip(f"r{i}", days_ago, option=False, what=record, sold=5.0 + i) for i, days_ago in enumerate(ago))
+    broker.syncs(*first)
+    broker.syncs(*then)
+    _answers(broker, *now, *then, full=True)
+    broker.syncs(full=True)
+    assert [(t["shares"], t["exit_price"]) for t in broker.shares()] == [(1, 5.0)] * bool(now) + [(2, 6.0)]

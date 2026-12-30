@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import sqlite3
 import threading
 import time
@@ -21,6 +22,7 @@ from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime, timedelta, timezone
 
 from api.services.auth_db import get_connection
+from api.services.journal_two import timeutil
 from api.services.journal_two.broker import connections, fill_match
 from api.services.journal_two.broker import snaptrade_adapter as adapter
 
@@ -69,17 +71,23 @@ def store_activities(
     broker_account_id: str,
     raw_activities: list[dict],
     conn: sqlite3.Connection | None = None,
+    *,
+    again: dict[str, str] | None = None,
 ) -> dict[str, int]:
     """Insert new activities, skipping any whose external id we've already
     stored. Returns {"new": n, "dup": m, "invalid": k}. Read first, then locked to write (`writing`).
 
     A record that came over a link that is gone is new to this one, and goes over to it. An account was deleted, and the ledger
     stays for the trades that were moved away before (accounts._drop_broker_mapping): when the broker was linked again, none of
-    its earlier trades ever came, because every record of them counted as seen (until 2026-12-30)."""
+    its earlier trades ever came, because every record of them counted as seen (until 2026-12-30).
+
+    A record that has come `again` (`come_again`) takes the place of the one it was before in the same transaction: nobody
+    sees both."""
     owned = conn is None
     conn = conn or get_connection()
     rows: dict[str, tuple] = {}
     new = dup = invalid = 0
+    now = _now_iso()      # one for all that came together (`_out_of_reach`)
     try:
         links = [broker_account_id, *(r[0] for r in conn.execute("SELECT id FROM j2_broker_accounts WHERE user_id = ?", (user_id,)))]
         seen = f"SELECT 1 FROM j2_broker_activities WHERE user_id = ? AND external_id = ? AND broker_account_id IN ({', '.join('?' * len(links))})"
@@ -103,7 +111,7 @@ def store_activities(
                 adapter.extract_symbol(act),
                 adapter.normalize_date(act),
                 json.dumps(act),
-                _now_iso(),
+                now,
             )
         for part in in_portions(rows.values(), most=5 * PORTION):      # a record is one row
             with writing(conn):
@@ -122,6 +130,9 @@ def store_activities(
                         """,
                         row,
                     ).rowcount
+                stored = {row[3] for row in part}
+                conn.executemany("DELETE FROM j2_broker_activities WHERE user_id = ? AND external_id = ?",
+                                 [(user_id, old) for old, ext in (again or {}).items() if ext in stored])
         dup += len(rows) - new
     finally:
         if owned:
@@ -178,6 +189,102 @@ def latest_occurred_at(
             conn.close()
 
 
+def come_again(
+    user_id: str,
+    broker_account_id: str,
+    raw_activities: list[dict],
+    *,
+    since: str | None = None,
+    conn: sqlite3.Connection | None = None,
+) -> dict[str, str]:
+    """{the id of a stored record: the id under which the broker's answer has it now}. When SnapTrade reads an account's history anew, every
+    record comes under another id. Until 2026-12-30 the new ones were stored beside the old, and with one old record out of the broker's
+    reach `heal_window` found just under half of the ledger in the answer: nearly every trade stood there twice, for good.
+
+    Asked before the answer is stored: only what is new in it stands for a record of its window (`since`) that it lacks."""
+    owned = conn is None
+    conn = conn or get_connection()
+    try:
+        acts = {str(act["id"]): act for act in raw_activities if isinstance(act, dict) and act.get("id")}
+        lacks = [r["external_id"] for r in conn.execute(
+            "SELECT external_id FROM j2_broker_activities WHERE user_id = ? AND broker_account_id = ? "
+            "AND external_id NOT LIKE 'intraday:%' AND (? IS NULL OR occurred_at >= ?)", (user_id, broker_account_id, since, since))
+            if r["external_id"] not in acts]
+        if not lacks:
+            return {}
+        here = {r["external_id"] for r in conn.execute("SELECT external_id FROM j2_broker_activities WHERE user_id = ?", (user_id,))}
+        new = [fill_match.Fill(ext, act) for ext, act in acts.items() if ext not in here]
+        missing = []
+        for ext in lacks if new else ():
+            row = conn.execute("SELECT raw_json FROM j2_broker_activities WHERE user_id = ? AND external_id = ?", (user_id, ext)).fetchone()
+            with contextlib.suppress(TypeError, json.JSONDecodeError):
+                missing.append(fill_match.Fill(ext, json.loads(row["raw_json"])))
+        return _the_same(missing, new)
+    finally:
+        if owned:
+            conn.close()
+
+
+def _the_same(missing: list[fill_match.Fill], new: list[fill_match.Fill]) -> dict[str, str]:
+    """Which of the `new` records stands for which of the `missing`: the same thing on the same day at the same price, and together no more of
+    it than has come. So the pieces of an order may be one record now, and what came stands for as much, never for more. The rest of a thing
+    and day has come at another price if it is exactly as much: pieces put together at their average, or a price set right. One left on
+    either side: its number was set right. Fees are not compared, they are added later at times."""
+    def thing_and_day(f: fill_match.Fill) -> tuple:
+        return f.same, *f.days[:1]
+
+    def much_at(f: fill_match.Fill) -> tuple[float, float]:
+        if f.size:
+            return f.size, round(f.price, 4)
+        return 1.0, round(adapter._num(f.act.get("amount")) or 0.0, 4)      # a dividend or a deposit: one, and its amount is its price
+
+    came: dict[tuple, dict[float, list[list]]] = {}      # of a thing and day, at each price: [how much stands for nothing yet, id]
+    for f in new:
+        much, price = much_at(f)
+        came.setdefault(thing_and_day(f), {}).setdefault(price, []).append([much, f.key])
+    same: dict[str, str] = {}
+
+    def stands_for(f: fill_match.Fill, news: list[list]) -> None:
+        largest = max(news)
+        largest[0] -= much_at(f)[0]
+        same[f.key] = largest[1]
+
+    rest: dict[tuple, list[fill_match.Fill]] = {}
+    for f in sorted(missing, key=much_at, reverse=True):
+        much, price = much_at(f)
+        news = came.get(thing_and_day(f), {}).get(price, [])
+        if much <= sum(n[0] for n in news) * 1.000001:
+            stands_for(f, news)
+        else:
+            rest.setdefault(thing_and_day(f), []).append(f)
+    for what, fs in rest.items():
+        news = [n for at_price in came.get(what, {}).values() for n in at_price if n[0] > 0.000001]
+        if len(fs) == len(news) == 1 or math.isclose(sum(much_at(f)[0] for f in fs), sum(n[0] for n in news), rel_tol=0.000001):
+            for f in fs:
+                stands_for(f, news)
+    return same
+
+
+def _out_of_reach(missing: list[sqlite3.Row], theirs: list[sqlite3.Row], again: dict[str, str]) -> set[str]:
+    """Which of the `missing` records are older than all that the broker still gives (`theirs`). A history that SnapTrade reads anew may begin
+    later than the one before: the trades of the first years are not void, they stay.
+
+    It was read anew if all of it came here after these records, and its first more than a week late. Of the day of its first record that
+    stays as well of which it has nothing: where a record has the day alone, nobody knows which came before."""
+    came = min((r["created_at"] for r in theirs if r["external_id"] not in again), default=_now_iso())
+    older = [r for r in missing if r["created_at"] < came and r["occurred_at"]]
+    first = min((timeutil.instant(r["occurred_at"]) for r in theirs if r["occurred_at"]), default=math.inf)
+    if not older or first > timeutil.instant(came) - 7 * 86400:
+        return set()
+
+    def day_and_thing(r: sqlite3.Row) -> tuple:
+        return timeutil.compute_trading_day_et(r["occurred_at"]) or "", r["activity_type"], r["symbol"]
+    has = {day_and_thing(r) for r in theirs if r["occurred_at"]}
+    first_day = min(day for day, *_thing in has)
+    return {r["id"] for r in older if timeutil.instant(r["occurred_at"]) < first
+            or (day_and_thing(r)[0] <= first_day and day_and_thing(r) not in has)}
+
+
 def heal_window(
     user_id: str,
     broker_account_id: str,
@@ -185,6 +292,7 @@ def heal_window(
     *,
     since: str | None = None,
     min_keep_ratio: float = 0.5,
+    again: dict[str, str] | None = None,
     conn: sqlite3.Connection | None = None,
 ) -> int:
     """Remove ledger rows the broker no longer returns within the re-fetched
@@ -201,6 +309,11 @@ def heal_window(
     Real corrections void a few activities, not most of the window, so this
     errs toward keeping possibly-stale data over deleting good data.
 
+    Asked before the answer is stored: what is new in it says nothing about the
+    rows we hold. One that has come `again` under another id (`come_again`) is
+    covered, and goes when that one is stored. What is older than a history
+    read anew stays (`_out_of_reach`).
+
     Activities with a NULL occurred_at are only healed during a full backfill
     (since IS NULL) — we can't place them in an incremental window."""
     if not present_external_ids:
@@ -215,14 +328,14 @@ def heal_window(
         # (prune_provisional handles that replacement).
         if since is None:
             rows = conn.execute(
-                "SELECT id, external_id FROM j2_broker_activities "
+                "SELECT id, external_id, activity_type, symbol, occurred_at, created_at FROM j2_broker_activities "
                 "WHERE user_id = ? AND broker_account_id = ? "
                 "AND external_id NOT LIKE 'intraday:%'",
                 (user_id, broker_account_id),
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT id, external_id FROM j2_broker_activities "
+                "SELECT id, external_id, activity_type, symbol, occurred_at, created_at FROM j2_broker_activities "
                 "WHERE user_id = ? AND broker_account_id = ? "
                 "AND external_id NOT LIKE 'intraday:%' "
                 "AND occurred_at IS NOT NULL AND occurred_at >= ?",
@@ -230,12 +343,16 @@ def heal_window(
             ).fetchall()
         if not rows:
             return 0
-        present_in_window = sum(1 for r in rows if r["external_id"] in present_external_ids)
-        if present_in_window < len(rows) * min_keep_ratio:
+        again = again or {}
+        covered = present_external_ids | again.keys()
+        theirs = [r for r in rows if r["external_id"] in covered]
+        if len(theirs) < len(rows) * min_keep_ratio:
             # Fetch covers too little of the window — treat as untrustworthy,
             # skip the destructive heal this cycle.
             return 0
-        to_delete = [r["id"] for r in rows if r["external_id"] not in present_external_ids]
+        missing = [r for r in rows if r["external_id"] not in covered]
+        stays = _out_of_reach(missing, theirs, again) if since is None else set()
+        to_delete = [r["id"] for r in missing if r["id"] not in stays]
         if to_delete:
             conn.execute("BEGIN")
             try:
