@@ -17,13 +17,14 @@ Connection lifecycle:
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services import crypto_box
-from api.services.journal_two.broker import connections, snaptrade_client as snap
+from api.services.journal_two.broker import activities_store, connections, snaptrade_client as snap
 
 
 class NoBrokerConnection(Exception):
@@ -141,7 +142,17 @@ async def disconnect(user_id: str, *, purge_trades: bool = False) -> dict[str, A
             await snap.delete_user(snap_uid)
         except snap.SnapError:
             pass  # best-effort; we still purge locally
+    return await asyncio.to_thread(_forget, user_id, purge_trades)      # it waits, never on the loop that answers every member
 
+
+def _forget(user_id: str, purge_trades: bool) -> dict[str, Any]:
+    """Our half of a disconnect. A sync or a look for new fills that is writing ends first; one that still waits for the broker's answer finds no
+    link afterwards and leaves the trades alone (activities_store.while_linked)."""
+    with activities_store.at_rest(ba["id"] for ba in connections.list_broker_accounts(user_id)):
+        return _forget_at_rest(user_id, purge_trades)
+
+
+def _forget_at_rest(user_id: str, purge_trades: bool) -> dict[str, Any]:
     # Drop per-account sync locks (bound _locks growth). Capture the mapped
     # j2_account ids in the same pass — j2_broker_accounts (which holds the
     # mapping) is about to be deleted, so this is the last chance to read it.

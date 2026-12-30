@@ -728,7 +728,7 @@ def write_end(conn: sqlite3.Connection, strategy_row, legs: list, exits: list[fl
     conn.executemany("UPDATE j2_option_legs SET exit_price = ? WHERE id = ?", [(price, l["id"]) for l, price in zip(legs, exits)])
     conn.execute(
         "UPDATE j2_option_strategies SET status = ?, closed_at = ?, net_exit = ?, exit_fees = ?, pnl_dollar = ?, pnl_percent = ?, r_multiple = ?, "
-        "result = ?, updated_at = ?, trading_day_et = ? WHERE id = ?",
+        "result = ?, updated_at = ?, trading_day_et = ?, ended_by_member = 1 WHERE id = ?",
         (status, closed_at, net_exit, exit_fees, pnl, pnl_pct, r_multiple, result, _now_iso(), compute_trading_day_et(closed_at), strategy_row["id"]))
 
 
@@ -737,7 +737,7 @@ def write_open(conn: sqlite3.Connection, strategy_id: str) -> None:
     conn.execute("UPDATE j2_option_legs SET exit_price = NULL WHERE strategy_id = ?", (strategy_id,))
     conn.execute(
         "UPDATE j2_option_strategies SET status = 'open', closed_at = NULL, net_exit = NULL, exit_fees = 0, pnl_dollar = NULL, pnl_percent = NULL, "
-        "r_multiple = NULL, result = NULL, trading_day_et = NULL, updated_at = ? WHERE id = ?", (_now_iso(), strategy_id))
+        "r_multiple = NULL, result = NULL, trading_day_et = NULL, ended_by_member = NULL, updated_at = ? WHERE id = ?", (_now_iso(), strategy_id))
 
 
 def close_strategy(

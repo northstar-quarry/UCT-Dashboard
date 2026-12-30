@@ -11,14 +11,16 @@ corporate-action handling improves, without re-fetching from the broker.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
 import threading
 import uuid
+from collections.abc import Iterable, Iterator
 from datetime import datetime, timedelta, timezone
 
 from api.services.auth_db import get_connection
-from api.services.journal_two.broker import fill_match
+from api.services.journal_two.broker import connections, fill_match
 from api.services.journal_two.broker import snaptrade_adapter as adapter
 
 
@@ -310,6 +312,25 @@ def rebuild_lock(broker_account_id: str) -> threading.RLock:
     both at once; side by side, one deleted by an old list what the other had just made. ⛔ Never on the request loop: it waits."""
     with _rebuild_guard:
         return _rebuild_locks.setdefault(broker_account_id, threading.RLock())
+
+
+@contextlib.contextmanager
+def while_linked(user_id: str, broker_account_id: str) -> Iterator[bool]:
+    """`rebuild_lock`, and the question that comes before every write: is the account still linked? The member may have disconnected while
+    the broker was answering, and the ledger goes with the link. Rebuilt from what came just now, the trades of years were trades the broker
+    no longer had: they were deleted, although the member had chosen to keep them (until 2026-12-30)."""
+    with rebuild_lock(broker_account_id):
+        yield connections.get_broker_account(user_id, broker_account_id) is not None
+
+
+@contextlib.contextmanager
+def at_rest(broker_account_ids: Iterable[str]) -> Iterator[None]:
+    """No rebuild of these accounts is under way, and none begins: for whoever takes a link away (`while_linked` asks for it). Taken in one
+    order, so that two who do so never wait for each other. ⛔ Never on the request loop: it waits."""
+    with contextlib.ExitStack() as held:
+        for ident in sorted(set(broker_account_ids)):
+            held.enter_context(rebuild_lock(ident))
+        yield
 
 
 def recent_records(user_id: str, broker_account_id: str, days: int = 9, conn: sqlite3.Connection | None = None) -> list[dict]:
