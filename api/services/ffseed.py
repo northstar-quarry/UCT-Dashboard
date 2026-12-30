@@ -2852,7 +2852,11 @@ def build_and_publish(**kw) -> dict:
             _cache_pack(entry["key"].split("/")[1], f"{V2_DIR}-ext-D" if is_v2_entry(entry) else "ext-D", data)
 
     from api.services import ffseed_left_out
-    kw.setdefault("left_out", ffseed_left_out.begin)   # (FFSEED_LEFT_OUT, off by default: `begin` then answers None)
+    # (FFSEED_LEFT_OUT, off by default: `begin` then answers None) `left_out_room_s` (the pre-open pass): the most seconds
+    # the night leaves that step's reads
+    names_room = kw.pop("left_out_room_s", None)
+    kw.setdefault("left_out", ffseed_left_out.begin if names_room is None else
+                  lambda *a: ffseed_left_out.begin(*a, room_s=float(names_room)))
     wm_first = kw.pop("wm_first", None)
     wm_reserve_s = float(kw.pop("wm_reserve_s", 0.0) or 0.0)
     built = build(on_pack=on_pack, on_ext=on_ext, asof=asof, splits=splits, absent=absent, **kw)

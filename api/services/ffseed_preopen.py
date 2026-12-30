@@ -660,16 +660,20 @@ def _publish_main(asof: date, wm_reserve_s: float = 0.0) -> dict:
     this turn still has to publish after it (the extended packs). The build names its W / M exceptions in its first
     manifest only where the night has the room for them beside that (`ffseed.wm_first_budget`, from the LAST MEASURED
     W / M step: not part of this pass's reserve); otherwise as before, W / M after both publishes (`wm_now`)."""
-    from api.services import ffseed_parallel, ffseed_served
+    from api.services import ffseed_left_out, ffseed_parallel, ffseed_served
     # (ONE SOURCE, review H2 of #6670) THE SERVED ROWS' STEP GETS A DEADLINE. The seconds it may ADD to this build: what
     # is left before the next session's open beyond the margin, what this turn still owes (`wm_reserve_s`: the
     # extended packs) and this publish's own reserve. `reserve_s` held `served_s()` of it; a pass that read quickly, a
     # weekend, a holiday leave more. The step counts every second it spends on the build's thread against it and
     # leaves a pack the worker's rather than pass it, so the extended packs never lose their publish to it.
     more = {}
+    room = max(0.0, intraday.gap_end(asof) - time.time() - OPEN_MARGIN_S - float(wm_reserve_s or 0) - MAIN_PUBLISH_S)
+    if ffseed_left_out.mode() != "off":
+        # (2026-12-30, review R1 of #6858) THE LEFT-OUT NAMES' READS: at most what is left beside what `reserve_s` held for
+        # the served rows' step, and that step gets the rest. A name they do not reach keeps the night's record.
+        more["left_out_room_s"] = min(ffseed_left_out.budget_s(), max(0.0, room - served_s()))
     if ffseed_served.mode() != "off":
-        more["served_room_s"] = max(0.0, intraday.gap_end(asof) - time.time() - OPEN_MARGIN_S - float(wm_reserve_s or 0)
-                                    - MAIN_PUBLISH_S)
+        more["served_room_s"] = room - more.get("left_out_room_s", 0.0)
     ffseed._building.set()             # (the history pre-warm waits for a build: ffseed.building)
     try:
         with ffseed_parallel.nightly_packs():

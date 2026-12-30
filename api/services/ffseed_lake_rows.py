@@ -133,6 +133,11 @@ class LakeIndex:
                 self._seen.pop(next(iter(self._seen)))
         return got
 
+    def answered(self, sym: str) -> bool:
+        """Did the lake answer for `sym` (its index, or that it has none)? False: never asked, or it could not be read."""
+        with self._lock:
+            return lake_symbol(sym) in self._seen
+
     def pieces(self, sym: str, series: str, entries: Sequence[Entry], index: dict) -> List[dict]:
         """The pieces of `entries`, in their order, as raw float columns {t, o, h, l, c, v} (`t` int64), each cut to its
         entry's window (source.js `loadPiece`, `clip`). Raises LakeFault: a read failed, a piece is gone or another's."""

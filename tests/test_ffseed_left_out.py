@@ -177,6 +177,54 @@ def test_S3_only_the_nightly_path_passes_it(monkeypatch):
     assert seen == [(ASOF, m["build"], {"5": ["AAA", "BBB", "THIN"]}, ())]
 
 
+def test_S3b_the_pre_open_rebuild_hands_its_reads_a_room_of_their_own(monkeypatch):
+    """(review R1 of #6858) What the night has left beside every publish the turn still owes and what is held for the
+    served rows' step; that step gets the rest."""
+    import types
+    from api.services import ffseed_intraday, ffseed_preopen as pre
+    seen, end = [], 1_000_000.0
+    monkeypatch.setattr(ffseed, "build_and_publish", lambda **kw: seen.append(kw) or {"build": "B", "tfs": {}})
+    monkeypatch.setattr(ffseed, "note_refused", lambda *a, **k: None)
+    monkeypatch.setattr(ffseed_intraday, "gap_end", lambda asof: end)
+
+    def room(left, **switches):
+        for k in ("FFSEED_LEFT_OUT", "FFSEED_SERVED"):
+            monkeypatch.setenv(k, switches.get(k, "0"))
+        monkeypatch.setattr(pre, "time", types.SimpleNamespace(
+            time=lambda: end - pre.OPEN_MARGIN_S - pre.MAIN_PUBLISH_S - 480 - left))
+        pre._publish_main(ASOF, 480)
+        assert (seen[-1].pop("asof"), seen[-1].pop("wm_reserve_s")) == (ASOF, 480)
+        return seen[-1]
+    both = dict(FFSEED_LEFT_OUT="dry", FFSEED_SERVED="1")
+    assert room(700) == {} and room(700, FFSEED_SERVED="1") == {"served_room_s": 700.0}, "off: what every pass did"
+    assert room(700, FFSEED_LEFT_OUT="lake") == {"left_out_room_s": 700.0}
+    assert room(5000, FFSEED_LEFT_OUT="1") == {"left_out_room_s": 1500}, "never more than its own budget"
+    assert pre.served_s() == 0
+    assert room(700, **both) == {"left_out_room_s": 100.0, "served_room_s": 600.0}
+    assert room(5000, **both) == {"left_out_room_s": 1500, "served_room_s": 3500.0}
+    assert room(500, **both) == {"left_out_room_s": 0.0, "served_room_s": 500.0}
+    assert room(-60, **both) == {"left_out_room_s": 0.0, "served_room_s": 0.0}
+
+
+def test_S3c_that_room_is_the_budget_where_it_is_the_smaller(monkeypatch):
+    from api.services import data_sync
+    monkeypatch.setenv("FFSEED_LEFT_OUT", "lake")
+    monkeypatch.setenv("FFSEED_LEFT_OUT_BUDGET_S", "900")
+    got = [lo.begin(ASOF, "B", {}, (), **kw) for kw in ({}, {"room_s": 240}, {"room_s": 5000}, {"room_s": -3})]
+    assert [(r.budget, r._secs) for r in got] == [(900.0, 900.0), (240.0, 240.0), (900.0, 900.0), (0.0, 0.0)]
+    seen = []
+    monkeypatch.setattr(lo, "begin", lambda *a, **kw: seen.append(kw))
+    monkeypatch.setattr(data_sync, "credentials_ok", lambda: True)
+    monkeypatch.setattr(data_sync, "put_bytes", lambda k, b, ct: True)
+    monkeypatch.setattr(ffseed, "prune", lambda *a: [])
+    table, _door, _lake = _world()
+    kw = dict(tfs=["5"], symbols=["AAA", "BBB", "THIN"], asof=ASOF, read=_fake_read(table), min_symbols=1,
+              complete=lambda s, tf: s not in OUT, now=NIGHT, wm_first=False)
+    ffseed.build_and_publish(left_out_room_s=240, **kw)
+    ffseed.build_and_publish(**kw)
+    assert seen == [{"room_s": 240.0}, {}]
+
+
 def test_S4_dry_changes_no_published_byte_and_says_what_lake_would_add(caplog):
     table, door, lake = _world()
     plain, dry = _build(table), _factory(door, lake, "dry")
@@ -596,6 +644,74 @@ def test_K4_a_split_or_a_known_wrong_bar_since_then_is_asked_about_again(tmp_pat
     _data, rep, asked = _rebuild(door, lake, tmp_path / "s", later=3600)
     assert asked == ["OLDQ", "QUIET", "THIN", "UNSET"] and rep["kept"] == 1
     assert rep["refused"] == {"basis": 1, "known_wrong": 1, "no_rows": 1, "unverified": 1}
+
+
+def test_K6_a_rebuild_that_gets_no_answer_for_a_name_keeps_the_nights_record(tmp_path, monkeypatch):
+    """THIN traded in the session, so it is read again. No room to read, a failing door, an answer that is not settled:
+    the pack holds the night's record of it still, and the line says why it was not read."""
+    for spoil, why in ((lambda door: monkeypatch.setenv("FFSEED_LEFT_OUT_BUDGET_S", "0"), "not_reached"),
+                       (lambda door: door.script.update({("THIN", "5"): [(404, {}, b"{}")] * 9}), "http"),
+                       (lambda door: door.say.update({("THIN", "5"): {"tail_status": "unverified"}}), "unverified"),
+                       (lambda door: door.say.update({("THIN", "5"): {"filling": True}}), "filling")):
+        side = tmp_path / why
+        door, lake = _night()
+        first, _rep, _asked = _rebuild(door, lake, side)
+        spoil(door)
+        again, rep, _asked = _rebuild(door, lake, side, later=5 * 3600)
+        assert rep["carried"] == {why: 1} and (rep["kept"], rep["taken"], rep["whole"]) == (3, 3, 3), why
+        assert _same_record(again, first, "THIN") and "THIN" in fmt.read_trailer(again)["rth_whole"], why
+        assert "THIN" not in sum(rep["examples"].values(), []), why
+        monkeypatch.delenv("FFSEED_LEFT_OUT_BUDGET_S", raising=False)
+
+
+def test_K7_never_against_an_answer_and_never_a_record_that_would_not_be_taken_now(tmp_path, monkeypatch):
+    def second(spoil, later=3600.0):
+        door, lake = _night()
+        side = tmp_path / f"s{next(_n)}"
+        _rebuild(door, lake, side)
+        spoil(door, lake)
+        _data, rep, _asked = _rebuild(door, lake, side, later=later)
+        return rep.get("carried"), rep["refused"]
+    no_room = lambda door, lake: monkeypatch.setenv("FFSEED_LEFT_OUT_BUDGET_S", "0")
+    # the answer refuses the name: the server holds older rows than it answered; it has none at all
+    assert second(lambda door, lake: door.say.update({("THIN", "5"): {"held_from": 5}})) == (
+        None, {"cut": 1, "no_rows": 1, "unverified": 1})
+    assert second(lambda door, lake: door.rows.pop(("THIN", "5"))) == (None, {"no_rows": 2, "unverified": 1})
+    # no room, and the record is a night old, or shows a split or a listed bar since
+    monkeypatch.setenv("FFSEED_LEFT_OUT_BUDGET_S", "600")
+    assert second(no_room, later=lo.KEEP_S + 1)[0] is None
+    def since(what, now):                                       # (known only once the first build is over)
+        monkeypatch.delenv("FFSEED_LEFT_OUT_BUDGET_S")
+        return second(lambda door, lake: (no_room(door, lake), monkeypatch.setattr(*what, now)))[0]
+    monkeypatch.delenv("FFSEED_LEFT_OUT_BUDGET_S")
+    assert second(no_room)[0] == {"not_reached": 1}
+    assert since((ffseed, "unapplied_splits"), lambda sym, bars: [1] if sym == "THIN" else []) is None
+    monkeypatch.setattr(ffseed, "unapplied_splits", lambda sym, bars: [])
+    assert since((sv, "known_wrong"), lambda sym, tf, bars: sym == "THIN") is None
+
+
+def test_K8_carrying_a_record_does_not_make_it_younger(tmp_path, monkeypatch):
+    door, lake = _night()
+    door.rows = {("THIN", "5"): door.rows[("THIN", "5")]}
+    side = tmp_path / "s"
+    _rebuild(door, lake, side)
+    monkeypatch.setitem(door.say, ("THIN", "5"), {"tail_status": "unverified"})
+    at = json.loads((side / "5.json").read_text())["at"]
+    assert _rebuild(door, lake, side, later=5 * 3600)[1]["carried"] == {"unverified": 1}
+    assert json.loads((side / "5.json").read_text())["at"] == at
+    data, rep, _asked = _rebuild(door, lake, side, later=5 * 3600)              # ten hours after it was read
+    assert "carried" not in rep and sorted(fmt.read_trailer(data)["symbols"]) == ["AAA"]
+
+
+def test_K9_a_lake_that_could_not_be_read_is_asked_again_by_the_rebuild(tmp_path):
+    door, lake = _night()
+    good = lake.indexes["QUIET"]
+    lake.indexes["QUIET"] = OSError("an outage")
+    _data, rep, _asked = _rebuild(door, lake, tmp_path / "s")
+    assert rep["examples"]["lake_unread"] == ["QUIET"]
+    lake.indexes["QUIET"] = good
+    data, rep, asked = _rebuild(door, lake, tmp_path / "s", later=3600)
+    assert "QUIET" in asked and "QUIET" in fmt.read_trailer(data)["symbols"]
 
 
 def test_K5_dry_leaves_it_too_and_a_folder_that_cannot_be_written_costs_nothing(tmp_path, caplog):

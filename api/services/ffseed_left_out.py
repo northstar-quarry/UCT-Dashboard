@@ -33,7 +33,10 @@ queue waits for each of these reads (`Reader.front`) and goes on between two of 
 
 A REBUILD OF THE SAME SESSION (the pre-open pass) takes over what the build before it settled, up to KEEP_S old: the
 records of the names that did not trade in the session, and the reasons no second read would change (`_kept`, from the
-side files each build leaves on the worker's own disk, dry ones too). It reads the others again.
+side files each build leaves on the worker's own disk, dry ones too). It reads the others again. Where that gives no
+answer (not reached, the door failing, not settled), the record the build before took stays (`carried`, counted by the
+reason): devices hold it, and a rebuild that is short of time must not take a name away. An answer that refuses the name
+does. The night has little time left then, so the pass hands this step its own room (`begin`, `room_s`).
 
 A RECORD THE PACK HOLDS MAY BE MADE AGAIN (`Rule.renew`, the daily pack's alone: `ffseed_left_out_daily`): a name whose copy
 is not what the server answers any more is asked like a left-out one. A record that passes replaces the pack's; any refusal
@@ -53,7 +56,7 @@ import logging
 import os
 import threading
 import time
-from collections import deque
+from collections import Counter, deque
 from datetime import date
 from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
@@ -194,6 +197,8 @@ def intraday(ctx: Ctx, sym: str, payloads: List[dict]):
     older = "deep" if len(rows) >= ctx.depth else older_exists(j, ctx.lake_index(sym), tf)
     if older is None or len(rows) >= COVER_ROWS:
         return Take(rows, {"rth_whole": older is None})
+    if older == "not_in_lake" and not ctx.lake.answered(sym):
+        return "lake_unread"                           # (an outage is not the lake's word on the name)
     return _below(ctx, sym, j, rows, older) if ctx.lake_rows and older != "not_in_lake" else older
 
 
@@ -525,11 +530,15 @@ class Run:
         names = [s for s in out + sorted(behind) if s.upper() not in self._store_only and s not in self._gone]
         rep: dict = {"left_out": len(out), "store_only": sum(1 for s in out if s.upper() in self._store_only)}
         self.report[key] = rep
-        kept, since = self._kept(key, tf, depth, names, renew and (lambda *side: renew(ctx, *side)))
+        now = self._reads.now()
+        kept, spare, at = self._kept(key, tf, depth, names, renew and (lambda *side: renew(ctx, *side)))
         ask = [s for s in names if s not in kept]
         ask = self._order(self.asof, ask) if ask else []
         got = read_judge(key, ask, ctx, rule, budget_s=self._secs, cap=self._names, reads=self._reads,
                          front=getattr(getattr(one_source, "reader", None), "front", None) or contextlib.nullcontext)
+        # (a rebuild) no answer this time, or none that is settled: the record the build before took stays, as devices hold it
+        carried = {s: str(g) for s, g in got.items() if s in spare and not isinstance(g, Take) and g not in _SETTLED}
+        got.update({s: spare[s] for s in carried})
         got.update(kept)
         names = ask + list(kept)
         self._secs = max(0.0, self._secs - got.n["secs"])
@@ -548,11 +557,13 @@ class Run:
             else:
                 why.setdefault(no, []).append(sym)
         made = donor.finish() if takes else None
-        self._keep(key, depth, made, takes, why, since)
+        self._keep(key, depth, made, takes, why, at if kept or carried else now)
         whole = {s for s, t in takes.items() if (t.marks.get("partial") is False if tf == "D" else t.marks.get("rth_whole"))}
         lake = [t.lake for t in takes.values() if t.lake is not None]        # (the names `1` would leave out)
         silent = sum(1 for t in takes.values() if _day_of(t.rows[-1], tf) < int(self.asof.strftime("%Y%m%d")))
         again = sorted(behind & set(takes))                                  # (records in the place of the pack's own)
+        if carried:
+            rep["carried"] = dict(sorted(Counter(carried.values()).items()))
         if behind:
             rep["renewed"] = {"behind": sorted(behind)[:4 * EXAMPLES], "of": len(behind), "taken": len(again)}
         rep.update(asked=int(got.n["asked"]), kept=len(kept), taken=len(takes) - len(again), whole=len(whole),
@@ -595,22 +606,25 @@ class Run:
         return os.path.join(self._side, key.replace("/", "-"))
 
     def _kept(self, key: str, tf: str, depth: int, names: List[str],
-              behind: Optional[Callable[[bytes, dict], Set[str]]] = None) -> Tuple[Dict[str, object], float]:
-        """({name: its `Take`, or the reason it has none}, when that was read): what an earlier build of THIS session has
-        settled of `names` (KEEP_S). A record only of a name that did not trade in the session, so nothing can have come
-        to it since; what needs no read (a split, the known-wrong list, `behind`: the server has moved on from it) is
-        asked again. Nothing on any doubt."""
+              behind: Optional[Callable[[bytes, dict], Set[str]]] = None) -> Tuple[Dict[str, object], Dict[str, Take], float]:
+        """({name: its `Take`, or the reason it has none}, {name: its `Take`}, when they were read): what an earlier build
+        of THIS session has settled of `names` (KEEP_S), and the records it took of names that traded in the session.
+        The first need no read: nothing can have come to them since. The others are read again; where that gives no
+        answer, such a record stands (`carried`): a rebuild never drops a name the build before had for want of time.
+        What needs no read (a split, the known-wrong list, `behind`: the server has moved on from it) is asked again of
+        both. Nothing on any doubt."""
         now = self._reads.now()
         try:
             with open(self._side_path(key) + ".json", encoding="ascii") as f:
                 side = json.load(f)
             if [side.get(k) for k in ("v", "asof", "key", "depth", "lake")] != [_SIDE_V, self.asof.isoformat(), key, depth,
                                                                                self.lake_rows]:
-                return {}, now
+                return {}, {}, now
             at = float(side["at"])
             if not 0 <= now - at <= KEEP_S:
-                return {}, now
+                return {}, {}, now
             old: Dict[str, object] = dict(side["refused"])
+            spare: Dict[str, Take] = {}
             if side.get("sha256"):
                 with open(self._side_path(key) + ".ffs", "rb") as f:
                     data = f.read()
@@ -620,17 +634,15 @@ class Run:
                 today = int(self.asof.strftime("%Y%m%d"))
                 want: Set[str] = set(names) - (behind(data, fmt.read_trailer(data)) if behind else set())
                 for s, t in _takes_in(data, side["below"]).items():
-                    if (s in want and _day_of(t.rows[-1], tf) < today and not ffseed.unapplied_splits(s, t.rows)
-                            and not served.known_wrong(s, tf, t.rows)):
-                        old[s] = t
+                    if (s in want and not ffseed.unapplied_splits(s, t.rows) and not served.known_wrong(s, tf, t.rows)):
+                        (old if _day_of(t.rows[-1], tf) < today else spare)[s] = t
         except FileNotFoundError:
-            return {}, now
+            return {}, {}, now
         except Exception as e:  # noqa: BLE001 - every name is read, as in the night
             log.warning("[ffseed-left-out] pack=%s: what the build before settled cannot be read (%s): all are asked", key,
                         type(e).__name__)
-            return {}, now
-        got = {s: old[s] for s in names if s in old}
-        return got, at if got else now
+            return {}, {}, now
+        return {s: old[s] for s in names if s in old}, spare, at
 
     def _keep(self, key: str, depth: int, data: Optional[bytes], takes: Dict[str, Take], why: Dict[str, List[str]],
               since: float) -> None:
@@ -659,8 +671,8 @@ class Run:
                 "reads": self._reads.counts(), "stopped": self._reads.stopped,
                 "budget_s": self.budget, "left_s": round(self._secs, 1), "names_left": self._names,
                 "lake": {"reads": self._lake.reads, "failed": self._lake.failed},
-                "packs": {k: {x: r.get(x) for x in ("left_out", "asked", "taken", "covers", "whole", "lake", "result")}
-                          for k, r in self.report.items()}}, sort_keys=True))
+                "packs": {k: {x: r.get(x) for x in ("left_out", "asked", "carried", "taken", "covers", "whole", "lake",
+                                                    "result")} for k, r in self.report.items()}}, sort_keys=True))
         except Exception:  # noqa: BLE001
             log.exception("[ffseed-left-out] the last line could not be written")
 
@@ -692,13 +704,17 @@ def _put(donor: fmt.PackBuilder, sym: str, t: Take) -> Optional[str]:
     return None
 
 
-def begin(asof: date, build: str, by_key: Dict[str, List[str]], store_only: Iterable[str] = ()) -> Optional[Run]:
+def begin(asof: date, build: str, by_key: Dict[str, List[str]], store_only: Iterable[str] = (),
+          room_s: Optional[float] = None) -> Optional[Run]:
     """The left-out names of one build (`ffseed.build`'s `left_out`): None when FFSEED_LEFT_OUT is off. `by_key`: {pack
-    key: the names it was built for}; `store_only`: names no listing has, never asked."""
+    key: the names it was built for}; `store_only`: names no listing has, never asked. `room_s` (the pre-open rebuild:
+    `ffseed_preopen._publish_main`): the seconds the night leaves these reads, where that is less than their budget."""
     how = mode()
     if how == "off":
         return None
     run = Run(asof, build, by_key, store_only, how=how)
+    if room_s is not None:
+        run._secs = run.budget = min(run.budget, max(0.0, float(room_s)))
     log.warning("[ffseed-left-out] %s build=%s as-of %s: at most %d names and %.0f s, packs %s", how, build, asof,
                 run._names, run.budget, ",".join(k for k in by_key if run.rule(k) is not None) or "none")
     return run
