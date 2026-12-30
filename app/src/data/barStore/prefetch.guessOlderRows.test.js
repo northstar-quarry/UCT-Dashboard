@@ -107,8 +107,13 @@ function boot({ lake = lakeOf(), server = {}, extended = false } = {}) {
   /** The rows its view draws (a regular-hours one: the regular session's). */
   const drawn = (sym, tf) => pf.heldRows(sym, tf, { showExtended: extended, upTo: 100000 })
   const held = (sym, tf) => store.peek(pf.keyFor(sym, tf, { showExtended: extended }))
-  /** The pack's copy: the newest `n` rows of last night, every timeframe of `tfs`. */
-  const copy = async (sym, n = 300, tfs = ['5', '15']) => { for (const tf of tfs) await idbPutMonotonic(sym, tf, rowsBefore(Number(tf), 8).slice(-n)) }
+  /** The pack's copy: the newest `n` rows of last night, every timeframe of `tfs`. (Its write takes turns, on the fake clock.) */
+  const copy = async (sym, n = 300, tfs = ['5', '15']) => {
+    let left = tfs.length
+    for (const tf of tfs) idbPutMonotonic(sym, tf, rowsBefore(Number(tf), 8).slice(-n)).then(() => { left-- })
+    for (let i = 0; i < 500 && left; i++) await vi.advanceTimersByTimeAsync(1)
+    expect(left, 'NON-VACUITY: written').toBe(0)
+  }
   /** Enter: is the chart ready in the key's own turn, with no time gone by? */
   const enter = async (sym, tf) => { let got = 'waits'; pf.prepareForDisplay(sym, tf, { need: COVER_ROWS, showExtended: extended }).then((x) => { got = x }); await vi.advanceTimersByTimeAsync(0); return got }
   return { srv, store, pf, run, until, bars, lane, drawn, held, copy, enter, lake }
