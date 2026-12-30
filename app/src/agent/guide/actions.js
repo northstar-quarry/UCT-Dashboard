@@ -73,7 +73,7 @@ export const LEGEND_MENU = [
   { id: 'about', label: 'What an indicator does', re: /\babout\b.*\b(text|indicator)\b|\bread\b.*\babout\b|\bdescription of\b/, steps: chip('about', 'About', 'Click About to read what this indicator does.') },
   { id: 'displayIn', label: 'Moving an indicator to another pane', re: /\b(move|display|put|show)\b.*\b(in|into|to) (another|a different|a new|the price|its own|a separate)\b.*\b(pane|panel|chart)?\b|\bdisplay in\b/, steps: chip('move', 'Display in', 'Click Display in, then choose the pane: the price chart, a new pane, or another indicator’s pane.') },
   { id: 'edit', label: 'Editing an indicator from the legend', re: /\b(legend|chip)\b.*\b(edit|settings?)\b|\b(edit|settings?)\b.*\b(legend|chip)\b/, steps: chip('settings', 'Edit in Indicators', 'Click Edit in Indicators to open this indicator’s settings.') },
-  { id: 'remove', label: 'Removing an indicator', re: /\b(remove|delete|get rid of|take off|take away)\b/, steps: chip('remove', 'Delete', 'Click Delete to take this indicator off the chart. Undo brings it back.') },
+  { id: 'remove', label: 'Removing an indicator', re: /\b(remove|delete|get rid of|take off|take away)\b/, steps: chip('remove', 'Remove from chart', 'Click Remove from chart to take this indicator off the chart. Undo brings it back.') },
   { id: 'hide', label: 'Hiding or showing an indicator', re: /\b(hide|show|unhide|turn off)\b/, steps: chip('hidden', 'Hide or Show', 'Click this to hide the indicator or show it again. Nothing about it is lost.') },
 ]
 

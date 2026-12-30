@@ -14,7 +14,7 @@ import {
   volumeMenuItems, volumeMenuCaps, volumeChipOf, volumePaneSizeStored,
   withVolumeDisplay, withVolumePaneHeightReset, VOLUME_NOT_YET, VOLUME_ABOUT, VOLUME_SOURCE_NOTE,
 } from './volumeChip'
-import { CHIP_MENU_GROUPS } from './chipMenu'
+import { CHIP_MENU_GROUPS, REMOVE_FROM_CHART_LABEL } from './chipMenu'
 import { mergeChartSettings } from '../chartDefaults'
 import { setPaneSize, storedPaneSizes } from '../engine/paneSizes'
 import { toggledRow } from '../IndicatorLibraryDialog'
@@ -38,11 +38,19 @@ describe('the Volume menu is chipMenuItems’ own rows', () => {
       .toEqual([CHIP_MENU_GROUPS.line, CHIP_MENU_GROUPS.settings, CHIP_MENU_GROUPS.more])
     expect(byKey(rows, 'about').label).toBe('About Volume')
     expect(byKey(rows, 'settings').label).toBe('Edit in Indicators…')
-    expect(byKey(rows, 'remove').label).toBe('Delete')
+    expect(byKey(rows, 'remove').label).toBe('Remove from chart')
     expect(byKey(rows, 'remove').danger).toBe(true)
     // ⛔ no Duplicate, no custom copy, no Preset — and so no "Copies" group label
     for (const k of ['duplicate', 'custom-copy', 'preset']) expect(keys(rows)).not.toContain(k)
     expect(rows.some((r) => r.groupLabel === CHIP_MENU_GROUPS.copies)).toBe(false)
+  })
+
+  it('the legend row menu in the chart reads the same Remove from chart label, never its own', () => {
+    expect(REMOVE_FROM_CHART_LABEL).toBe('Remove from chart')
+    const src = fs.readFileSync(path.join(HERE, '..', '..', 'StockChart.jsx'), 'utf-8')
+    const removeRows = src.split('\n').filter((l) => /\{ key: 'remove', label: /.test(l))
+    expect(removeRows.length, 'the legend row menu has no remove row to read').toBeGreaterThan(0)
+    for (const l of removeRows) expect(l, 'a remove row that does not say Remove from chart').toContain("label: REMOVE_FROM_CHART_LABEL,")
   })
 
   it('⛔ Value in header and Add alert… are shown DISABLED with "Not available for Volume yet"', () => {
