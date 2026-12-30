@@ -123,13 +123,15 @@ def live_passes() -> list[dict]:
     (rig.mjs --stream-log, read by live_after_switch.mjs): typed Enters, the same with the charts in extended hours (a member's
     default; the boards' own charts are regular) and on a computer three times slower, arrow walks
     at a row a second, two a second and five a second (a scan: what the stream pool's bound allows), and a four-chart board left
-    alone for a minute. Each pass twice: as members have it, and `-off` with the change's own switch off, so one sweep holds
-    both sides. In market hours only; liquid names through the workflow's `tickers`. OPT-IN: only when the select names "LIVE"."""
+    alone for a minute. Each pass three times: as members have it, `-off` with the change's own switch off, so one sweep holds
+    both sides, and (2026-12-30) `-drawn` with a regular-hours chart's first read asked in the rows it draws (the page's
+    data/barStore/drawnRows.js; a build without it ignores the key). In market hours only; liquid names through the workflow's
+    `tickers`. OPT-IN: only when the select names "LIVE"."""
     files = {**dict(BOARDS), "four": "mem4-board"}
     out = []
 
     def add(name, board, args, lst, typed, kind):
-        for sfx, ls in (("", []), ("-off", ["uct.liveSoon=0"])):
+        for sfx, ls in (("", []), ("-off", ["uct.liveSoon=0"]), ("-drawn", ["uct.drawnRows=1"])):
             out.append({"name": f"LIVE-{board}-{name}{sfx}", "args": [f"--board={BOARDS_DIR}/{files[board]}.json", *args, "--stream-log=1", *J],
                         "list": lst, "typed": typed, "kind": kind, "board": board, "zoom": "live", "ls": ls})
     typed = ["--pattern=typed", "--dwell=2500", *FC]
