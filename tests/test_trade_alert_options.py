@@ -175,7 +175,8 @@ def test_spx_uses_the_contract_that_trades_to_the_close(desk, vendor):          
         ta._warm.clear()
         desk.entry("SPXW", contract="7,400c 1/15")
         assert vendor.calls[-1][0] == "SPX"
-    assert [t.contract for t in store.open_trades(UT_GUILD)] == ["O:SPXW270115C07400000"] * 2
+    held, = store.open_trades(UT_GUILD)
+    assert held.contract == "O:SPXW270115C07400000" and len(held.adds) == 1, "the same contract both times"
 
 
 @pytest.mark.parametrize("bid,ask,last,traded,price", [(0, 0, 13.4, NOW - 60, 13.4), (0, 0, 13.4, NOW - 86400, None),

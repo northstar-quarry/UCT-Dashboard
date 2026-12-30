@@ -151,7 +151,7 @@ def test_an_entry_answers_with_the_alert_itself_then_adds_the_chart(desk):
     card = reply["data"]["embeds"][0]
     assert card["title"] == "Long $NVDA" and card["description"] == "Entry @ $100.00"
     assert card["author"]["name"] == "TSDR TRADING", "the alert must say who posted it"
-    assert set(buttons(reply["data"])) == {"Trim", "Exit", "Edit"}
+    assert set(buttons(reply["data"])) == {"Trim", "Exit", "Add", "Edit"}
     edit, = desk.discord.of("PATCH")
     assert edit["image"] and edit["path"].endswith("/webhooks/123/tok/messages/@original")
     assert edit["json"]["embeds"][0] == {**card, "image": {"url": "attachment://NVDA_entry.png"}}
@@ -332,7 +332,7 @@ def test_two_exits_at_once_close_a_trade_once(desk):
 
 def test_two_open_trades_in_one_ticker_must_be_picked_from_the_list(desk):
     desk.entry()
-    desk.entry(price="90")
+    desk.entry(price="90", side="short")
     assert "2 open $NVDA trades" in desk.exit()["data"]["content"]
     older = store.open_trades(UT_GUILD)[-1]
     assert not is_private(desk.exit(older.id))
@@ -407,7 +407,7 @@ def test_undo_puts_an_exit_back_on(desk):
     assert "All of your $NVDA position is on again" in reply["data"]["content"]
     trade, = store.open_trades(UT_GUILD)
     assert trade.remaining == 1 and trade.closed_at is None
-    assert set(buttons(desk.discord.of("PATCH", image=False)[-1]["json"])) == {"Trim", "Exit", "Edit"}
+    assert set(buttons(desk.discord.of("PATCH", image=False)[-1]["json"])) == {"Trim", "Exit", "Add", "Edit"}
 
 
 def test_an_old_alert_is_taken_down_as_the_bot(desk, monkeypatch):
@@ -528,7 +528,7 @@ def test_custom_ids_fit_and_are_unique():
     trade = store.Trade(store.new_id(), "1", "2", "9" * 20, "n", "", "NVDA", "NVDA", "long", 1, 1.0, None, "", "", 0.0)
     ids = [b["custom_id"] for b in ta.entry_buttons(trade)[0]["components"]]
     ids += [ta.modal(a, trade.id, trade.user_id, "x" * 200)["data"]["custom_id"] for a in ("undoentry",)]
-    assert len(set(ids)) == 4 and max(map(len, ids)) <= 100
+    assert len(set(ids)) == 5 and max(map(len, ids)) <= 100
     form = ta.modal("trim", trade.id, trade.user_id, "x" * 200)["data"]
     assert len(form["title"]) <= 45
     for row in form["components"]:
@@ -763,11 +763,13 @@ def test_an_exit_uses_the_picture_the_trader_has_now(desk):
 
 
 def test_a_picture_that_is_slow_or_fails_never_costs_the_chart(desk, monkeypatch):
+    here = threading.Event()
     monkeypatch.setattr(ta, "FACE_WAIT_S", 0.05)
-    monkeypatch.setattr(ta, "fetch_face", lambda url: time.sleep(1))
-    t0 = time.monotonic()
+    monkeypatch.setattr(ta, "fetch_face", lambda url: here.wait(20) or None)
     desk.entry()
-    assert time.monotonic() - t0 < 0.9 and desk.discord.of("PATCH", image=True)
+    drawn = desk.discord.of("PATCH", image=True)
+    assert drawn and not here.is_set(), "the card went out while the picture was still on its way"
+    here.set()
     ta._warm.clear()
     monkeypatch.setattr(ta, "fetch_face", lambda url: 1 / 0)
     desk.exit()

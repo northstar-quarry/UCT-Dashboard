@@ -12111,6 +12111,17 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[startup] support digest start failed (non-fatal): {e}")
 
+        # Discord trade alerts: the stops and the after-the-close note (api/services/trade_alert_watch.py). On its own
+        # clock in web's jobs process like the support digest above; this leader runs it only when no jobs process has it.
+        _boot_mark("trade-alert-watch")
+        try:
+            from api.services import jobs_split as _js_ta, trade_alert_watch as _trade_alert_watch
+            if not _light_skip("trade-alert-watch"):     # a developer PC messages no trader
+                if _js_ta.leader_runs(_trade_alert_watch.JOB_NAME):
+                    _trade_alert_watch.start_loop()
+        except Exception as e:
+            print(f"[startup] trade alert watch start failed (non-fatal): {e}")
+
         # Chart-data monitor dead-man (P0a): the worker-side synthetic monitor POSTs a heartbeat
         # here after every cycle; this job pages ops once when the beats stop (chart_monitor/deadman.py).
         _boot_mark("S10259")
@@ -12155,6 +12166,8 @@ async def lifespan(app: FastAPI):
             _js.on_handback(_js_ti.JOB_NAME, _js_ti.start_after_handback)
             from api.services import support_digest as _js_sdg
             _js.on_handback(_js_sdg.JOB_NAME, _js_sdg.start_loop)
+            from api.services import trade_alert_watch as _js_taw
+            _js.on_handback(_js_taw.JOB_NAME, _js_taw.start_loop)
             if _js.start_handback_watch():
                 print(f"[startup] jobs process tasks {_js.moved()}: the leader watches for a hand-back")
         except Exception as e:  # noqa: BLE001
