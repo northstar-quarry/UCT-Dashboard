@@ -9,6 +9,12 @@
 //   S8 flush starts everything and resolves when it has ended
 //   S9 the numbers add up
 //   S10 (red first) a series the device has no copy of goes first
+//   (review of #6923: a newer save took this page's own older one, landed late, for another writer's newer record, and lost to it)
+//   S11 (red first) a save is told when the last older one of its series ended here; the first, and another series', are told 0
+//   S12 (red first) the order is the one of the asking, not of the arrival: an older one that arrives late is told nothing, never takes a
+//       newer one's place, and goes before it where it reaches further back
+//   S13 (red first) at once (the page goes): beside whatever runs, in the place of what it covers; and once more when an older one of its
+//       series ended meanwhile, told the time of now
 import { describe, it, expect } from 'vitest'
 import { createSaveLine, SAVE_RUN_MAX, SAVE_WAIT_MAX_ROWS } from './saveLine'
 
@@ -17,14 +23,17 @@ const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(
 
 function rig(o = {}) {
   const started = []
+  const floors = []
   const ends = new Map()
-  const line = createSaveLine(o)
-  const put = (key, n = 10, { from = 0, name = key } = {}) => line.put(key, rows(n, from), () => {
+  const clock = { t: 1000 }
+  const line = createSaveLine({ now: () => clock.t, ...o })
+  const put = (key, n = 10, { from = 0, name = key, ...how } = {}) => line.put(key, rows(n, from), (floor) => {
     started.push(name)
+    floors.push([name, floor])
     return new Promise((resolve, reject) => ends.set(name, { resolve, reject }))
-  })
+  }, how)
   const end = async (name, how = 'resolve') => { ends.get(name)[how](new Error('x')); await settle() }
-  return { line, put, end, started }
+  return { line, put, end, started, floors, clock }
 }
 
 describe('the line of saves', () => {
@@ -144,6 +153,58 @@ describe('the line of saves', () => {
     for (const k of ['X', 'D1', 'A', 'D2', 'B']) r.put(k)
     for (const k of ['X', 'A', 'B', 'D1', 'D2']) await r.end(k)
     expect(r.started).toEqual(['X', 'A', 'B', 'D1', 'D2'])
+  })
+  it('S11 the floor: when the last older save of the series ended', async () => {
+    const r = rig()
+    r.put('A', 10, { name: 'A1' }); r.put('A', 10, { name: 'A2' }); r.put('B')
+    r.clock.t = 1500
+    await r.end('A1')
+    expect(r.floors).toEqual([['A1', 0], ['B', 0], ['A2', 1500]])
+    r.clock.t = 1700
+    await r.end('A2')
+    r.clock.t = 1900
+    r.put('A', 10, { name: 'A3' })
+    r.put('C')
+    await r.end('B')
+    expect(r.floors.slice(3), 'asked after the older one had ended').toEqual([['A3', 1700]].concat([['C', 0]]))
+  })
+  it('S12 the order of the asking, whatever arrives first', async () => {
+    const r = rig({ runMax: 1 })
+    const [o1, o2, o3, o4] = [r.line.order(), r.line.order(), r.line.order(), r.line.order()]
+    r.put('A', 10, { name: 'A2', order: o2 })
+    r.put('A', 10, { name: 'A1', order: o1 })
+    r.clock.t = 1500
+    await r.end('A2')
+    expect(r.floors, 'an older save was told that it is the newer one').toEqual([['A2', 0], ['A1', 0]])
+    r.put('A', 10, { from: 100, name: 'A4', order: o4 })
+    r.put('A', 5, { from: 105, name: 'late', order: o3 })
+    expect(r.line.stats(), 'an older save took a newer one\'s place').toMatchObject({ waiting: 1, rows: 10, replaced: 1 })
+    r.put('A', 90, { from: 20, name: 'deep', order: o3 })
+    expect(r.line.stats()).toMatchObject({ waiting: 2, rows: 100 })
+    await r.end('A1'); await r.end('deep')
+    expect(r.started, 'the older, deeper one must be written first').toEqual(['A2', 'A1', 'deep', 'A4'])
+  })
+  it('S13 at once: beside what runs, and once more when an older one ended meanwhile', async () => {
+    const r = rig()
+    r.put('A', 10, { name: 'A1' }); r.put('B')
+    r.put('A', 10, { name: 'A2' }); r.put('C')
+    r.clock.t = 2000
+    let over = false
+    r.put('A', 10, { name: 'A3', atOnce: true }).then(() => { over = true })
+    expect(r.started, 'the page is going and its newest save waits').toEqual(['A1', 'B', 'A3'])
+    expect(r.line.stats(), 'A2 is in A3').toMatchObject({ waiting: 1, replaced: 1 })
+    r.clock.t = 2100
+    await r.end('A1')
+    r.clock.t = 2200
+    await r.end('A3')
+    expect(over, 'over although the older one may have won').toBe(false)
+    expect(r.floors.filter(([n]) => n === 'A3')).toEqual([['A3', 0], ['A3', 2200]])
+    await r.end('A3')
+    expect(over).toBe(true)
+    // the other way round: the newer one ended first, the older one is no reason to write again
+    r.put('D', 10, { name: 'D1', atOnce: true }); r.put('D', 10, { name: 'D2', atOnce: true })
+    await r.end('D2'); await r.end('D1')
+    expect(r.started.filter((n) => n[0] === 'D')).toEqual(['D1', 'D2'])
   })
   it('S9 the bound is one of rows, about 20 whole histories', () => {
     expect(SAVE_WAIT_MAX_ROWS).toBe(200_000)

@@ -1092,7 +1092,7 @@ export function createPersist({
   const watched = new Map()
   // ⚡ (2026-12-30, saveLine.js; pressSwitch `leftWork`) the IndexedDB halves of the saves: two at a time, the others in a bounded line.
   // Last, and let go first: a series the device's own copy was read for on this page. Never let go: one a chart is on.
-  const line = createSaveLine({ hold: (key) => gate.hold(`w:${key}`), shown: (key) => watched.has(key), spare: (key) => devThrough.has(key) })
+  const line = createSaveLine({ now: stamp, hold: (key) => gate.hold(`w:${key}`), shown: (key) => watched.has(key), spare: (key) => devThrough.has(key) })
   registerBarHolder('saveLine', () => { const l = line.stats(); return { bars: l.rows, entries: l.waiting, budget: SAVE_WAIT_MAX_ROWS, ...l } })
   /** key → { s (the frozen snapshot, by reference), startedAt, timer }: a warm answer's write waiting (writeSoon) */
   const soon = new Map()
@@ -1135,6 +1135,7 @@ export function createPersist({
     // ⭐ (2026-12-17, the slow-PC typed sweeps: the main thread busy 425-550 ms of the 700 before a typed Enter, the store's
     // encode among it, between the keys) ...AND SO DOES ITS ENCODE, and with it the mem half: the hold now starts before
     // `encodeForPersist`, so a member typing (or pressing) pays none of it until the page is quiet (the bound unchanged).
+    const order = line.order()
     const held = (sync || _pageHidden()) ? null : gate.hold(`w:${key}`)
     const ticket = held ? await held : null
     try {
@@ -1147,12 +1148,14 @@ export function createPersist({
       const opts = { startedAt, meta: meta && _skewKnown() ? { ...meta, serverStamped: true } : meta }
       IO.memPutMonotonic(p.sym, p.cacheTf, rows, opts)
       const stamp = _deepStampOf(s, p, rows)
-      if (sync || _pageHidden() || !pressLeftWorkOn()) await _putDevice(key, stamp, p, rows, opts)
-      else await line.put(key, rows, _deviceSave(key, stamp, p, rows, opts))   // (null: it waits its turn, and this save is over)
+      if (!pressLeftWorkOn()) await _putDevice(key, stamp, p, rows, opts)
+      else await line.put(key, rows, _deviceSave(key, stamp, p, rows, opts), { order, atOnce: sync || _pageHidden() })   // (null: it waits its turn, and this save is over)
     } finally { ticket?.done() }
   }
-  /** (its own function: what the line keeps must never hold the store's snapshot, only the written rows) */
-  const _deviceSave = (key, stamp, p, rows, opts) => () => _putDevice(key, stamp, p, rows, opts)
+  /** (its own function: what the line keeps must never hold the store's snapshot, only the written rows.) `floor`: when the last
+   *  older save of the series ended here: this one's `startedAt` is no earlier, or it would lose to it (saveLine.js) */
+  const _deviceSave = (key, stamp, p, rows, opts) => (floor) =>
+    _putDevice(key, stamp, p, rows, floor > opts.startedAt ? { ...opts, startedAt: floor } : opts)
   /** The deep segment's stamp, for a series that has one: longer than the tail record. */
   const _deepStampOf = (s, p, rows) => (isIntradayTf(p.tf) && rows.length > TAIL_ENTRY_MAX_BARS ? histStamp(s) : null)
   /** The IndexedDB half of `_put`: the tail record, then the deep-history segment when it is due (`stamp`: `_deepStampOf`). */
@@ -1732,7 +1735,8 @@ export function createPersist({
       try { gate.wakeAll() } catch { /* nothing held */ }   // a save held for input quiet goes now: the page may not come back
       const keys = [...watched.keys()]
       for (const k of keys) { const w = watched.get(k); if (w?.timer != null) { clearTimer(w.timer); w.timer = null } }
-      await Promise.all([line.flush(), ...keys.map((k) => _write(k, null, null, { sync: true })), ...[...soon.keys()].map((k) => _writeSoonNow(k, { sync: true }))])
+      // (the line last: a write made here takes the place of the older one of its series waiting there)
+      await Promise.all([...keys.map((k) => _write(k, null, null, { sync: true })), ...[...soon.keys()].map((k) => _writeSoonNow(k, { sync: true })), line.flush()])
     },
     /**
      * Hydrate `key` from the caches: the mem record first (same frame), then IDB. Each hit is
