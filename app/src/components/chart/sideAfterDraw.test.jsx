@@ -8,6 +8,7 @@
 //   SD7 a second ticker inside the wait: the first one's answer is kept as its own and never shown for the second
 //   SD8 the switch: on with no key; '0' off; the server's kill off over a member's own '1'
 //   SD9 the leveraged family read OUTSIDE its layer (ChartWidget's menu rows) waits with the layer it is read for
+//   SD11 TYPED TICKERS ONLY: a hidden layer on a list row, or on a row the list named, asks in that task
 //   SD10 the same `use` for the same layer, and never undefined (the middleware of the config around it survives)
 import { render, act, renderHook } from '@testing-library/react'
 import { useMemo } from 'react'
@@ -21,6 +22,7 @@ import { delistedKey } from '../../hooks/delistedKey'
 import { singleStockEtfsKey } from '../../hooks/singleStockEtfsKey'
 import { snapshotKey } from '../../hooks/fundamentalSnapshotKey'
 import { __resetRestGate } from '../../lib/symbolPace'
+import { publishTypedNext, __setNeighborFramesForTests } from './neighborFrames'
 import { sideAfterDraw, sideAfterDrawOn, isSideRead, PRESS_SIDE_AFTER_DRAW_KEY, __setSideAfterDrawForTests } from './sideAfterDraw'
 
 const KEYS = [tickerMetaKey, tickerIpoKey, delistedKey, singleStockEtfsKey, snapshotKey]
@@ -34,9 +36,12 @@ beforeEach(() => {
   vi.useFakeTimers()
   sent = []; answer = {}
   vi.stubGlobal('fetch', vi.fn((url) => { sent.push(String(url)); return new Promise((ok, no) => { answer[String(url)] = { ok: (j) => ok({ ok: true, status: 200, json: async () => j }), no } }) }))
-  localStorage.clear(); __resetRestGate(); __setSideAfterDrawForTests(null)
+  localStorage.clear(); __resetRestGate(); __setSideAfterDrawForTests(null); __setNeighborFramesForTests(true)
 })
-afterEach(() => { cookie(null); __resetChartSpeedForTests(); __setSideAfterDrawForTests(null); localStorage.clear(); vi.unstubAllGlobals(); vi.useRealTimers() })
+afterEach(() => { publishTypedNext('FRONT', null); __setNeighborFramesForTests(null); cookie(null); __resetChartSpeedForTests(); __setSideAfterDrawForTests(null); localStorage.clear(); vi.unstubAllGlobals(); vi.useRealTimers() })
+
+/** the search names `sym` as the ticker the next Enter shows, for the charts on FRONT */
+const typed = (sym) => publishTypedNext('FRONT', sym, { decided: true })
 
 const seen = {}
 function Five({ sym }) {
@@ -57,6 +62,7 @@ const wait = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 describe('a hidden chart\'s side reads leave after its drawing', () => {
   it('SD1 hidden: none in the drawing\'s own task, each of the five once a frame later', async () => {
     const ui = page(), vis = handle('hidden')
+    typed('NVDA')
     render(ui(vis, <Five sym="NVDA" />))
     expect(sent, 'a side read was sent while the hidden chart was being drawn').toEqual([])
     await wait(FRAME)
@@ -67,14 +73,17 @@ describe('a hidden chart\'s side reads leave after its drawing', () => {
 
   it('SD2 shown, or no layers at all: in the same task', () => {
     const ui = page()
+    typed('AMD')
     const a = render(ui(handle('visible'), <Five sym="AMD" />))
     expect(sentFor('AMD'), 'the shown chart\'s reads waited').toHaveLength(5)
     a.unmount()
+    typed('AVGO')
     render(page()(null, <Five sym="AVGO" />))
     expect(sentFor('AVGO'), 'the reads of a chart with no layers waited').toHaveLength(5)
   })
 
   it('SD3 the bars, the prices and every other read of a hidden chart leave as they did', () => {
+    typed('TSLA')
     render(page()(handle('hidden'), <Other sym="TSLA" />))
     expect(sentFor('TSLA')).toEqual(['/api/bars/TSLA?tf=D', '/api/live-prices?tickers=TSLA'])
     for (const k of KEYS) expect(isSideRead(k('TSLA')), String(k('TSLA'))).toBe(true)
@@ -82,6 +91,7 @@ describe('a hidden chart\'s side reads leave after its drawing', () => {
   })
 
   it('SD4 while it waits a read is loading, exactly as one already sent', async () => {
+    typed('CRWV')
     render(page()(handle('hidden'), <Five sym="CRWV" />))
     expect(sent).toEqual([])
     expect(seen.ipo.pending, 'the chart was told there is no listing date').toBe(true)
@@ -94,7 +104,9 @@ describe('a hidden chart\'s side reads leave after its drawing', () => {
 
   it('SD5 shown before they left: they leave all the same, once; a read already held shows at once', async () => {
     const ui = page(), vis = handle('hidden')
+    typed('COIN')
     const r = render(ui(vis, <Five sym="COIN" />))
+    expect(sentFor('COIN')).toEqual([])
     vis.state = 'visible'
     r.rerender(ui(vis, <Five sym="COIN" />))
     await wait(FRAME)
@@ -109,15 +121,19 @@ describe('a hidden chart\'s side reads leave after its drawing', () => {
   it('SD6 a read that fails is an error, as before', async () => {
     const got = {}
     const Fails = () => { const r = useSWR('/api/delisted/FAIL', () => { throw new Error('no') }, { shouldRetryOnError: false }); got.error = r.error; return null }
+    typed('FAIL')
     render(page()(handle('hidden'), <Fails />))
+    expect(got.error).toBeUndefined()
     await wait(FRAME)
     expect(got.error?.message).toBe('no')
   })
 
   it('SD7 a second ticker inside the wait: the first one\'s answers are never shown for the second', async () => {
     const ui = page(), vis = handle('hidden')
+    typed('SMCI')
     const r = render(ui(vis, <Five sym="SMCI" />))
     expect(sent).toEqual([])
+    typed('MSTR')
     r.rerender(ui(vis, <Five sym="MSTR" />))
     expect(seen.delisted).toBeNull()
     await wait(FRAME)
@@ -138,6 +154,7 @@ describe('a hidden chart\'s side reads leave after its drawing', () => {
     expect(sideAfterDrawOn(), 'read twice in one page').toBe(true)
     __setSideAfterDrawForTests(null)
     expect(sideAfterDrawOn()).toBe(false)
+    typed('PLTR')
     render(page()(handle('hidden'), <Five sym="PLTR" />))
     expect(sentFor('PLTR'), 'off, and the reads waited').toHaveLength(5)
     localStorage.setItem(PRESS_SIDE_AFTER_DRAW_KEY, '1')
@@ -145,6 +162,7 @@ describe('a hidden chart\'s side reads leave after its drawing', () => {
     expect(sideAfterDrawOn()).toBe(true)
     cookie('0'); __resetChartSpeedForTests()
     expect(sideAfterDrawOn(), 'the kill did not win over a member\'s own 1').toBe(false)
+    typed('SHOP')
     render(page()(handle('hidden'), <Five sym="SHOP" />))
     expect(sentFor('SHOP'), 'killed, and the reads waited').toHaveLength(5)
   })
@@ -152,14 +170,28 @@ describe('a hidden chart\'s side reads leave after its drawing', () => {
   it('SD9 the leveraged family read outside its layer waits with the layer it is read for', async () => {
     const cache = new Map(), cfg = { provider: () => cache }
     const wrapper = ({ children }) => <SWRConfig value={cfg}>{children}</SWRConfig>
+    typed('NFLX')
     renderHook(() => useChartSingleStockEtfs('NFLX', handle('hidden')), { wrapper })
     expect(sentFor('NFLX')).toEqual([])
     await wait(FRAME)
     expect(sentFor('NFLX')).toHaveLength(1)
+    typed('META')
     renderHook(() => useChartSingleStockEtfs('META', handle('visible')), { wrapper })
     expect(sentFor('META')).toHaveLength(1)
+    typed('AAPL')
     renderHook(() => useChartSingleStockEtfs('AAPL'), { wrapper })
     expect(sentFor('AAPL')).toHaveLength(1)
+  })
+
+  it('SD11 typed tickers only: a list row on a hidden layer, and one the list itself named, are asked for in that task', () => {
+    render(page()(handle('hidden'), <Five sym="UBER" />))
+    expect(sentFor('UBER'), 'a list row\'s reads waited').toHaveLength(5)
+    publishTypedNext('FRONT', 'LYFT', { row: true })
+    render(page()(handle('hidden'), <Five sym="LYFT" />))
+    expect(sentFor('LYFT'), 'the reads of a row the mouse rests on waited').toHaveLength(5)
+    typed('DASH')
+    render(page()(handle('hidden'), <Five sym="ABNB" />))
+    expect(sentFor('ABNB'), 'another ticker was typed, and this one\'s reads waited').toHaveLength(5)
   })
 
   it('SD10 one `use` per layer; the middleware of the config around it still runs', () => {

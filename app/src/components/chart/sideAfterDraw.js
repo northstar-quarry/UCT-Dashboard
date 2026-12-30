@@ -8,7 +8,7 @@
 // CPU, 11 to 12 ms of a 143 ms task (37 typed presses, CPU profiles). None of them draws a bar, and none can answer
 // inside the task.
 //
-// So in a HIDDEN layer those five reads leave after the next paint (utils/afterPaint: one frame later as a rule, never
+// So in a HIDDEN layer those five reads of a TYPED ticker leave after the next paint (utils/afterPaint: one frame later as a rule, never
 // more than its 250 ms backstop, at once where no frame is coming).
 //
 // ⭐ ONLY THE SENDING WAITS. SWR has the read, reports it as loading, and shares it with every other reader of the key, all
@@ -18,6 +18,8 @@
 //
 // ⛔ NEVER THE BARS AND NEVER THE PRICES: the list below is by address, and what is not on it leaves as it did.
 // ⛔ NEVER ON THE CHART A MEMBER SEES: a shown layer, and a chart with no layers, ask at once.
+// ⛔ TYPED TICKERS ONLY (chart/neighborFrames publishTypedNext). A click does not have this cost: its hidden charts were drawn
+// before it, and its row's facts asked for ahead (0.1 ms of a click's own work was starting requests, 19 clicks at 3x).
 // ⛔ What the browser already holds, and a read a list row pre-loaded, never comes here: SWR and its `preload` answer first.
 //
 // ON FOR EVERYONE. '0' in localStorage 'uct.press.sideAfterDraw' turns it off in that browser (from the next page load), and
@@ -25,6 +27,7 @@
 import { afterPaint } from '../../utils/afterPaint'
 import { chartSpeedKilled } from '../../lib/chartSpeed'
 import { boardHiddenNow } from './boardVisibility'
+import { isTypedNext } from './neighborFrames'
 import { resolvePressSwitchOn } from './pressSwitch'
 
 export const PRESS_SIDE_AFTER_DRAW_KEY = 'uct.press.sideAfterDraw'
@@ -50,6 +53,8 @@ const SIDE_READ = /^\/api\/(?:ticker-meta|ticker-ipo|delisted|single-stock-etfs|
 /** Is this SWR key one of a chart's five side reads? */
 export const isSideRead = (key) => typeof key === 'string' && SIDE_READ.test(key)
 
+const tickerOf = (key) => { const s = key.slice(key.lastIndexOf('/') + 1); try { return decodeURIComponent(s) } catch { return s } }
+
 const _uses = new WeakMap()
 const NONE = Object.freeze([])
 
@@ -63,13 +68,13 @@ export function sideAfterDraw(vis) {
   if (!vis) return NONE
   let use = _uses.get(vis)
   if (!use) {
-    const wait = (fetcher) => (...args) => {
-      if (!boardHiddenNow(vis) || !sideAfterDrawOn()) return fetcher(...args)
+    const wait = (key, fetcher) => (...args) => {
+      if (!boardHiddenNow(vis) || !isTypedNext(tickerOf(key)) || !sideAfterDrawOn()) return fetcher(...args)
       return new Promise((resolve, reject) => {
         afterPaint(() => { try { resolve(fetcher(...args)) } catch (e) { reject(e) } })
       })
     }
-    use = Object.freeze([(useSWRNext) => (key, fetcher, config) => useSWRNext(key, fetcher && isSideRead(key) ? wait(fetcher) : fetcher, config)])
+    use = Object.freeze([(useSWRNext) => (key, fetcher, config) => useSWRNext(key, fetcher && isSideRead(key) ? wait(key, fetcher) : fetcher, config)])
     _uses.set(vis, use)
   }
   return use
