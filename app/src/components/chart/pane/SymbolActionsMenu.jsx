@@ -8,8 +8,8 @@ import { BoardVisibilityContext } from '../boardVisibility'
 //
 // The dropdown is portaled to the button's own document (works in popped-out windows) and
 // positioned `fixed`, because the header is overflow-hidden. Its CONTENT stays mounted while
-// closed (just hidden): the View Holdings control owns the holdings panel it opens (and the
-// UCT Agent's holdings door), so unmounting it on close would close that panel too.
+// closed (just hidden), so an open leveraged-ETF list is not lost with it. A row marked
+// `data-close-menu` closes the menu when pressed.
 //
 // ⭐ (2026-11-30, zero shifts: the cold tfBar +26 px) THE SLOT IS ALWAYS THERE. The caret used to mount only once the
 // symbol was known to have actions (its leveraged family and the ETF list are fetched), 1.3-2.6 s after the first paint
@@ -120,6 +120,7 @@ export default function SymbolActionsMenu({ children, styles, themeVars = null, 
           aria-label={label}
           hidden={!open || !pos}
           style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, ...(themeVars || {}) }}
+          onClick={(e) => { if (e.target.closest?.('[data-close-menu]')) setOpen(false) }}
         >
           <Fragment key={rowsGen}>{children}</Fragment>
         </div>,

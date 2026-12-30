@@ -343,14 +343,6 @@
       "count": 3,
       "why": "UCT Signature restyle (2026-11-15 on) under AA in some of the 21 themes: Signature palette inks (uct:sand, uct:paper, uct:nord ...) on Signature surfaces, reached from the Terminal via surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets and Screener. Token-level debt until Signature has per-theme ink tokens; shrink-only (2026-12-05)"
     },
-    "pages/charts/PeriodSortPanel.module.css": {
-      "count": 2,
-      "inks": [
-        "--text-muted",
-        "--ut-red-bright"
-      ],
-      "why": "base-theme inks (--text-muted, --text-bright, --bg, --ut-red, --score-*, ...) under AA on a catalog surface, often dimmed by opacity or on a tinted chip - token-level debt outside this lane"
-    },
     "pages/charts/WorkspaceShotButton.module.css": {
       "count": 6,
       "why": "UCT Signature restyle (2026-11-15 on) under AA in some of the 21 themes: Signature palette inks (uct:sand, uct:paper, uct:nord ...) on Signature surfaces, reached from the Terminal via surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets and Screener. Token-level debt until Signature has per-theme ink tokens; shrink-only (2026-12-05)"

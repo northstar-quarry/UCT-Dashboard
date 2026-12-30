@@ -61,6 +61,103 @@ def _snapshot() -> dict:
         if snap:
             _snap_held.update(client=client, at=_time.monotonic(), snap=snap)
         return snap
+
+
+# ── A build never waits for what is already in hand (owner 2026-12-29: "needs to load faster") ──
+# Measured parts of a cold build: the live snapshot, the paged common-stock list, ~4,000 small sector files and two
+# bar-store scans, mostly one after another. The snapshot only fills the price and volume columns, which the table then
+# streams live, so a build takes one up to PERIOD_SNAPSHOT_STALE_S old at once and has it read again behind it; `as_of`
+# says when it was read.
+_SNAP_STALE_ENV = "PERIOD_SNAPSHOT_STALE_S"
+_SNAP_STALE_DEFAULT_S = 600.0
+_snap_refreshing = threading.Event()
+
+
+def _snap_stale_s() -> float:
+    try:
+        return max(0.0, float(os.environ.get(_SNAP_STALE_ENV, "") or _SNAP_STALE_DEFAULT_S))
+    except ValueError:
+        return _SNAP_STALE_DEFAULT_S
+
+
+def _refresh_snapshot_behind() -> None:
+    if _snap_refreshing.is_set():
+        return
+    _snap_refreshing.set()
+
+    def _run():
+        try:
+            _snapshot()
+        except Exception as exc:  # noqa: BLE001 -- the held one keeps serving until it is too old
+            _reuse_log().warning("[scan_period] snapshot refresh failed: %s", type(exc).__name__)
+        finally:
+            _snap_refreshing.clear()
+    try:
+        threading.Thread(target=_run, daemon=True, name="period-snapshot").start()
+    except Exception:  # noqa: BLE001
+        _snap_refreshing.clear()
+
+
+def _snapshot_now() -> tuple:
+    """(snapshot, its age in seconds): the held one at once while it is recent enough, else a read."""
+    held = dict(_snap_held)
+    age = _time.monotonic() - held["at"]
+    keep = _snap_reuse_s()
+    if keep > 0 and held["snap"] and held["client"] is massive._get_client() and age < max(keep, _snap_stale_s()):
+        if age >= keep:
+            _refresh_snapshot_behind()
+        return held["snap"], age
+    return _snapshot(), 0.0
+
+
+# The common-stock list and the sector map change by the day, but both sat only in the shared 1,000-entry LRU, which bar
+# reads empty within the hour (as they did the reuse map below), so a member's build paid for them again. Held here, an
+# aged one is served while it is read again behind. An empty read is never kept. The reader itself is part of the key.
+_STATIC_TTL_S = 3600.0
+_static_held: dict = {}              # name -> {"fn", "at", "val"}
+_static_locks: dict = {}
+_static_refreshing: set = set()
+
+
+def _static_read(name: str, fn):
+    val = fn()
+    if val:
+        _static_held[name] = {"fn": fn, "at": _time.monotonic(), "val": val}
+    return val
+
+
+def _static(name: str, fn):
+    def _hit():
+        h = _static_held.get(name)
+        return h if h is not None and h["fn"] is fn else None
+    h = _hit()
+    if h is None:
+        with _static_locks.setdefault(name, threading.Lock()):   # single flight
+            h = _hit()
+            if h is None:
+                return _static_read(name, fn)
+    if _time.monotonic() - h["at"] >= _STATIC_TTL_S and name not in _static_refreshing:
+        _static_refreshing.add(name)
+
+        def _run():
+            try:
+                _static_read(name, fn)
+            except Exception as exc:  # noqa: BLE001 -- the held one keeps serving
+                _reuse_log().warning("[scan_period] %s refresh failed: %s", name, type(exc).__name__)
+            finally:
+                _static_refreshing.discard(name)
+        threading.Thread(target=_run, daemon=True, name=f"period-{name}").start()
+    return h["val"]
+
+
+def _common_stocks() -> set:
+    return _static("common-stocks", _common_stock_symbols)
+
+
+def _sector_map() -> dict:
+    return _static("sectors", _sector_industry_map)
+
+
 _GROUP_STEPS = 9     # snap a target date back over a holiday/weekend up to this many days (covers year-end gaps)
 
 # Ticker-reuse map (recycled-symbol detection) shared across ALL period ranges. Computed
@@ -224,6 +321,9 @@ def _grouped_near(target: date):
     date the provider doesn't cover — the caller then falls back to bars.db (off-thread)."""
     dt = target
     for _ in range(_GROUP_STEPS):
+        if dt.weekday() >= 5:                # no session on a weekend: do not ask
+            dt = dt - timedelta(days=1)
+            continue
         try:
             m = massive.get_grouped_daily_closes(dt.isoformat(), adjusted=True)
         except Exception:
@@ -247,28 +347,67 @@ def _bars_near(target: date, indexed: bool):
         if indexed:
             m = bars_sqlite.closes_near_date(to_i, from_i)
         else:
-            m = bars_sqlite.closes_asof(list(_common_stock_symbols()), to_i, from_i)
+            m = bars_sqlite.closes_asof(list(_common_stocks()), to_i, from_i)
     except Exception:
         m = {}
     return m, target
 
 
-def _assemble(start_closes: dict, end_closes: dict, sd: date, ed: date, partial: bool, start_ymd: int) -> dict:
+_STORE_KEEP_S = 600.0
+_STORE_KEEP = 8                      # dates held; ~5,000 closes each
+_store_held: dict = {}               # YYYYMMDD -> (read at, reader, closes)
+
+
+def _store_closes(d: date) -> dict:
+    """The bar store's own closes at `d` (the last one in the 15 days up to it), for the cross-check in `_assemble`.
+    {} when the by-date index is not built, or on an error."""
+    try:
+        from api.services import bars_sqlite
+        if not bars_sqlite.daily_bydate_index_ready():
+            return {}
+        fn = bars_sqlite.closes_near_date
+        hi = int(d.strftime("%Y%m%d"))
+        held = _store_held.get(hi)
+        if held is not None and held[1] is fn and _time.monotonic() - held[0] < _STORE_KEEP_S:
+            return held[2]
+        out = fn(hi, int((d - timedelta(days=15)).strftime("%Y%m%d")))
+        if out:
+            _store_held[hi] = (_time.monotonic(), fn, out)
+            while len(_store_held) > _STORE_KEEP:
+                _store_held.pop(next(iter(_store_held)), None)
+        return out
+    except Exception:
+        return {}
+
+
+def _side(target: date) -> tuple:
+    """One end of the range: (whole-market closes, the session they are from, the bar store's closes there)."""
+    closes, d = _grouped_near(target)
+    return closes, d, (_store_closes(d) if closes else {})
+
+
+def _assemble(start_closes: dict, end_closes: dict, sd: date, ed: date, partial: bool, start_ymd: int,
+              store: tuple = None, snap_read: tuple = None) -> dict:
     """Turn two {ticker: close} maps into the ranked result set: normalize keys, filter to
     currently-trading common stock, (on the partial/bars.db path) drop recycled tickers, and
-    compute % change per name."""
+    compute % change per name. `store` (the bar store's closes at the two dates) and `snap_read` (`_snapshot_now`) are
+    what the build already read alongside the closes; without them they are read here."""
     # Normalize both sides to app/hyphen form so grouped (BRK.B) and bars.db (BRK-B) keys join.
     start_closes = {k.replace(".", "-"): v for k, v in start_closes.items()}
     end_closes = {k.replace(".", "-"): v for k, v in end_closes.items()}
 
-    cs = _common_stock_symbols()
+    cs = _common_stocks()
     if not cs:
         return {"status": "computing", "results": [], "count": 0, "as_of": None}
     etfs = _etf_symbols()
-    try:
-        snap = _snapshot()
-    except Exception:
-        snap = {}
+    snap_age = 0.0
+    if snap_read is not None:
+        snap, snap_age = snap_read
+    else:
+        try:
+            snap = _snapshot()
+        except Exception:
+            snap = {}
     # Partial (bars.db) path: drop RECYCLED tickers whose CURRENT listing began after the
     # start date — their start close belongs to a different, prior company (SQ, WTW, RMIX…).
     # The reuse boundaries are STATIC historical data, so use the shared, cached, fixed-floor
@@ -298,21 +437,13 @@ def _assemble(start_closes: dict, end_closes: dict, sd: date, ed: date, partial:
     # two windowed range scans via the by-date index — skipped (not blocking) if it isn't built.
     bdb_start, bdb_end = {}, {}
     if not partial:
-        try:
-            from api.services import bars_sqlite
-            if bars_sqlite.daily_bydate_index_ready():
-                s_hi = int(sd.strftime("%Y%m%d")); s_lo = int((sd - timedelta(days=15)).strftime("%Y%m%d"))
-                e_hi = int(ed.strftime("%Y%m%d")); e_lo = int((ed - timedelta(days=15)).strftime("%Y%m%d"))
-                bdb_start = bars_sqlite.closes_near_date(s_hi, s_lo)
-                bdb_end = bars_sqlite.closes_near_date(e_hi, e_lo)
-        except Exception:
-            bdb_start, bdb_end = {}, {}
+        bdb_start, bdb_end = store if store is not None else (_store_closes(sd), _store_closes(ed))
     _xcheck = bool(bdb_start and bdb_end)   # only filter when both bars.db sides are present
 
     # Attach each name's industry/sector from the in-memory map so the frontend's Industry
     # column is PRE-LOADED for every row (no per-scroll meta fetch, no "—" flash). 6h-cached.
     try:
-        smap = _sector_industry_map()
+        smap = _sector_map()
     except Exception:
         smap = {}
 
@@ -379,7 +510,7 @@ def _assemble(start_closes: dict, end_closes: dict, sd: date, ed: date, partial:
         "count": len(results),
         "start": int(sd.strftime("%Y%m%d")),
         "end": int(ed.strftime("%Y%m%d")),
-        "as_of": _now_et().isoformat(),
+        "as_of": (_now_et() - timedelta(seconds=snap_age)).isoformat(),
         "partial": partial,
         # TERM-047: always computed; the route publishes it only when armed.
         "coverage": tally.receipt(),
@@ -629,18 +760,23 @@ def _build_period_change(ck: str, start_ymd: int, end_ymd: int) -> None:
     """The build behind get_period_change, run on its background thread. Caches the answer
     under `ck`; when the provider holds neither date it starts the bars.db fallback (its own
     background thread) and caches nothing, so the caller keeps reading "computing"."""
-    # Fetch BOTH whole-market dates AND the full-market snapshot CONCURRENTLY — these three
-    # ~8,000-ticker calls were sequential (the 30-40s wait). The snapshot is held by `_snapshot`
-    # (PERIOD_SNAPSHOT_REUSE_S), so _assemble reads the same one; grouped-daily is cached per date.
+    # Everything a build reads, read at the same time: each date's whole-market closes and then the bar store's at that
+    # session, the live snapshot, the common-stock list and the sector map. What is held already costs nothing.
     from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="period-fetch") as _ex:
-        _fs = _ex.submit(_grouped_near, _to_date(start_ymd))
-        _fe = _ex.submit(_grouped_near, _to_date(end_ymd))
-        _ex.submit(_snapshot)  # read alongside the two dates; _assemble then reuses it (_snapshot)
-        start_closes, sd = _fs.result()
-        end_closes, ed = _fe.result()
+    with ThreadPoolExecutor(max_workers=5, thread_name_prefix="period-fetch") as _ex:
+        _fs = _ex.submit(_side, _to_date(start_ymd))
+        _fe = _ex.submit(_side, _to_date(end_ymd))
+        _snap = _ex.submit(_snapshot_now)
+        _ex.submit(_common_stocks)
+        _ex.submit(_sector_map)
+        start_closes, sd, store_s = _fs.result()
+        end_closes, ed, store_e = _fe.result()
+        try:
+            snap_read = _snap.result() if _snap_reuse_s() > 0 else None
+        except Exception:
+            snap_read = ({}, 0.0)
     if start_closes and end_closes:
-        out = _assemble(start_closes, end_closes, sd, ed, False, start_ymd)
+        out = _assemble(start_closes, end_closes, sd, ed, False, start_ymd, (store_s, store_e), snap_read)
         _period_remember(ck, out, _TTL if out.get("results") else 15)
         return
 
@@ -1150,7 +1286,7 @@ def period_groups_of(base: dict, group: str) -> dict:
             if vals:
                 buckets[name] = {"vals": vals, "members": members}
     else:
-        smap = _sector_industry_map()
+        smap = _sector_map()
         field = group  # 'sector' | 'industry'
         for sym, c in chg.items():
             g = (smap.get(sym) or {}).get(field)
