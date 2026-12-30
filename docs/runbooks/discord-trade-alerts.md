@@ -29,6 +29,7 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
   no new ping, and that choice is remembered too. Edit has it as a box. An exit or a redraw nobody chose a timeframe for goes one or
   more sizes up when the trade is too old to fit (`pick_tf`). Before the open the daily chart gets a flat candle for
   today at the price now. "held the daily 20ema" stays a note; `weekly chart` on its own is refused.
+  Next to a comment it is still the chart ("half 30m into strength", "into strength 30m"); "held 30m" is not.
 - **Post first, finish after.** The private receipt of an entry offers what the alert does not say yet: a setup and a size
   to pick, the trader's own first, and Set a stop. Each pick redraws the alert. Redraws of one alert run one at a time from
   the log, so two quick picks end with both on the picture.

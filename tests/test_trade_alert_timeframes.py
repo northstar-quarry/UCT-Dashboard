@@ -47,6 +47,23 @@ def test_a_sentence_about_a_timeframe_stays_a_note(text, note):
     assert not said.problem and said.fields["note"] == note and "chart" not in said.fields
 
 
+@pytest.mark.parametrize("text,tf,note", [
+    ("30m into strength", "30", "into strength"), ("daily into strength", "D", "into strength"),
+    ("30m, into strength", "30", "into strength"), ("into strength 30m", "30", "into strength"),
+    ("into strength, daily", "D", "into strength"), ("reclaim of the 9ema 5m", "5", "reclaim of the 9ema")])
+def test_a_timeframe_next_to_a_comment_is_the_charts(text, tf, note):
+    assert read(f"nvda stop 138 {text}").fields == {"ticker": "NVDA", "stop": "138", "chart": tf, "note": note}
+    assert not read(f"nvda stop 138 {text}").problem
+    assert ln.read_exit(f"half {text}").fields == {"amount": "half", "chart": tf, "note": note}
+    assert not ln.read_exit(f"half {text}").problem
+
+
+@pytest.mark.parametrize("text", [
+    "held it 30m into the close", "sold it all after 30m", "nice reclaim on the 5m", "looks strong daily", "clean 30m range break"])
+def test_a_length_of_time_or_a_sentence_is_not_the_chart(text):
+    assert "chart" not in ln.read_exit(text).fields and "chart" not in read(f"nvda {text}").fields
+
+
 def test_a_setup_that_names_a_timeframe_is_the_setup():
     assert read("nvda 30 minute pivot").fields == {"ticker": "NVDA", "setup": "30-Minute Pivot"}
 
