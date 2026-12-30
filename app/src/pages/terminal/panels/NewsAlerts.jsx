@@ -6,6 +6,7 @@
 // ⛔ A FAILED LIST READ IS NOT "NO ALERTS": it says so, offers a retry and saves nothing.
 // A server with the alerts switched off (404) and a signed-out member (401) draw nothing.
 import { useId, useRef, useState } from 'react'
+import Checkbox from '../../../components/ui/Checkbox'
 import Input from '../../../components/ui/Input'
 import jsonFetcher from '../../../utils/jsonFetcher'
 import { failureText, useMarketRead } from './marketRead'
@@ -113,11 +114,11 @@ export default function NewsAlerts({ sym = null, query = '' }) {
             <Input id={`${ids}-w`} className={`${form.input} ${form.grow}`} value={draft.words} placeholder="guidance, price target" autoComplete="off"
               onChange={(e) => set({ words: e.target.value })} data-testid="terminal-news-alert-words" />
             <label className={form.field}>
-              <input type="checkbox" checked={draft.watchlists} onChange={(e) => set({ watchlists: e.target.checked })}
+              <Checkbox checked={draft.watchlists} onChange={(e) => set({ watchlists: e.target.checked })}
                 data-testid="terminal-news-alert-lists" /> Any stock on my watchlists
             </label>
             <label className={form.field}>
-              <input type="checkbox" checked={draft.both} onChange={(e) => set({ both: e.target.checked })}
+              <Checkbox checked={draft.both} onChange={(e) => set({ both: e.target.checked })}
                 data-testid="terminal-news-alert-both" /> Only when it has a stock and a word
             </label>
             <button type="submit" className={market.chip} aria-disabled={busy ? 'true' : undefined} data-testid="terminal-news-alert-add">
