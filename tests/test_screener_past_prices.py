@@ -416,6 +416,7 @@ def test_p9_a_companys_own_number_is_right():
     # Spectrum Brands in June 2018: the number of the company it merged into, before the merging of its shares
     spb = dict(close=78.5, lists=(0.16125, False), ours={"shares_outstanding": 203.1e6})
     assert _off(77.6543, 15.94, 32.75, 486.82, sure=True, worth=1.79, **spb) == pytest.approx(77.6543 * 0.03275)
+    assert _off(77.6543, 9.0, 32.75, 486.82, sure=True, worth=5.5, **spb) == pytest.approx(78.5 * 0.2031, rel=1e-3)      # under three times it
     assert _off(77.6543, 15.94, 32.75, 486.82, sure=True, worth=8.0, **spb) == pytest.approx(78.5 * 0.2031, rel=1e-3)
 
 
@@ -423,6 +424,7 @@ def test_p9_another_vendors_number_is_the_measure():
     assert _off(20.25, 58.7, 838.6, 1.66, worth=12.0) == pytest.approx(20.25 * 0.8386)                  # Gen Digital in 2008
     assert _off(60.03, 17.72, 330.7, 53.08) == pytest.approx(17.72 * 60.03 / 53.08)                    # Chubb: worked out with the store's close
     assert _off(60.03, 19.0, 330.7, 53.08) == 19.0                                                     # nearer as it is
+    assert _off(10.0, 9.0, 1000.0, 80.0, close=20.0) == pytest.approx(18.0)                            # ... or with the price, twice the chart's
     assert _off(60.03, 20.0 / 1.4, 330.7, 60.03 * 0.7, worth=20.0) == pytest.approx(20.0 / 1.4 / 0.7)
     # ArcelorMittal in 2008: a split of 14 for 1 that never was, in the declared list; the chart's price with the number as held is today's
     mt = dict(paid=976.0, size=8.6, count=122.8, store=853.0, close=96.6)
@@ -455,9 +457,10 @@ def test_p9_a_company_without_a_filed_number():
 
 
 def test_p9_a_size_that_is_that_numbers_moves_only_with_the_price():
-    row = {**SIZES, "price": 20.0, "market_cap": 2e10, "shares_outstanding": 1e9}
-    T.put_right(row, None, (1.0, True), {}, (90.0, True, 5e10, True, False))
-    assert row == {**SIZES, "price": 20.0, "market_cap": 2e10, "shares_outstanding": 1e9}
+    for receipt in (False, True):
+        row = {**SIZES, "price": 20.0, "market_cap": 2e10, "shares_outstanding": 1e9}
+        T.put_right(row, None, (1.0, True), {}, (90.0, True, 9e10, True, receipt))
+        assert row == {**SIZES, "price": 20.0, "market_cap": 2e10, "shares_outstanding": 1e9}
     none = {"price": 20.0, "shares_outstanding": 1e9}
     T.put_right(none, None, (1.0, True), {}, (90.0, True, 5e10, True, False))
     assert none == {"price": 20.0, "shares_outstanding": 1e9}
