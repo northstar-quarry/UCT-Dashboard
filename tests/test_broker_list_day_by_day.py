@@ -366,6 +366,19 @@ def test_the_words_are_those_of_the_first_of_three(desk, dated):
     assert trades(desk, "setup", "notes") == [(2.0, 4, "open", "Flag", "the plan"), (2.1, 1, "open", None, None), (2.3, 2, "open", None, None)]
 
 
+@BOTH_WAYS
+def test_the_list_does_not_say_when_it_was_made_nor_which_it_means(desk, way, sign):
+    """Two, and three more the next day, both before their records come. The broker's average has the fees in it, and one night it does not say of
+    what hour its list is. The five are all that it had named: the three were counted once more beside them."""
+    night(desk, 5, holds=[_holding(CALL, 2 * sign, 3.5065)])
+    night(desk, 4, holds=[_holding(CALL, 5 * sign, 4.4065)])
+    now(3, "20:30")
+    desk.syncs(way(record("a", "OPEN", 2, 3.5, at(5, "11:17"))), way(record("b", "OPEN", 3, 5.0, at(4, "11:24"))))
+    run("UPDATE j2_broker_accounts SET holdings_synced_at = NULL")
+    _lists(desk, _holding(CALL, 5 * sign, 4.4065))
+    assert trades(desk) == [(3.5, 2, "open"), (5.0, 3, "open")]
+
+
 def test_the_lowest_number_seen_counts_no_more_once_others_were_bought(desk):
     """Four, and two are sold. The next day two more are bought and one is sold, which nobody has told of yet: three are left, and not two."""
     night(desk, 6, record("a", "OPEN", 4, 3.0, at(6)), holds=[_holding(CALL, 4, 3.0)])

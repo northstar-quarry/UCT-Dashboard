@@ -777,8 +777,9 @@ def _told_of(conn, row, group: list) -> float:
 def not_listed_yet(conn, broker_account_id: str, rows: list, held: dict[tuple, dict]) -> set[str]:
     """Which of the account's open option trades (`rows`: all of them, `_OPEN_BROKER_OPT_SQL`) the broker's list of holdings (`held`, by
     contract) cannot know: bought after the list was made (`_list_knows`). Not one that explains a row from the list: the list had named the
-    contract, and its own record came later. Where the day alone leaves that open, other trades may be all that the row stood for, or the
-    list itself may say it: with the number and the average price of what the last ones had named, it knows of nothing else.
+    contract, and its own record came later. When a later list had named more of it, and just as many have been told of, bought by then, it
+    is these. Where the day alone leaves that open, other trades may be all that the row stood for, or the list itself may say it: with the
+    number and the average price of what the last ones had named, it knows of nothing else.
 
     Until 2026-12-30 an option bought since the list was made was taken for one that had ended. It was gone at the next sync, and stayed
     away until a list named it."""
@@ -801,6 +802,8 @@ def not_listed_yet(conn, broker_account_id: str, rows: list, held: dict[tuple, d
         for row in from_the_list[key]:
             seen = timeutil.instant(row["s_entry"])
             if latest <= seen or (earliest <= seen and key not in as_before and not another(row, r)):
+                return False
+            if latest <= timeutil.instant(row["listed_more_at"]) and abs(_told_of(conn, row, of[key]) - abs(float(row["leg_qty"] or 0.0))) <= 1e-9:
                 return False
         return not knows(r["s_entry"], r["broker_mark_synced_at"])
 
