@@ -71,6 +71,7 @@ import { useDoubleBuffer, doubleBufferEligible } from '../../../components/chart
 import dbStyles from '../../../components/chart/doubleBuffer.module.css'
 import { boardLayerProps, useLayerFocusFixup, useLayerRest } from '../../../components/chart/boardLayer'
 import { LayerFrontFocusContext, LayerPaintContext } from '../../../components/chart/layerPaint'
+import { LayerChoicesContext, createWidgetChoices } from '../../../components/chart/widgetChoices'
 import { SWRConfig } from 'swr'
 import { primeTypedIntent, tailTypedIntent } from './typedIntentPrime'
 import { memHas } from '../../../utils/barsMemCache'
@@ -871,7 +872,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const handleTypedIntent = useCallback((s) => primeTypedIntent(groupScope, activeColor, s), [groupScope, activeColor])
   // ⭐ (2026-12-14) ...and a typed text that IS a ticker asks the linked group's switch tails now (typedIntentPrime.js
   // tailTypedIntent: a copy behind the clock only, in a running session), so Enter does not race them
-  const handleTypedTail = useCallback((s) => { tailTypedIntent(groupScope, activeColor, s) }, [groupScope, activeColor])
+  const handleTypedTail = useCallback((s, guess) => { tailTypedIntent(groupScope, activeColor, s, guess) }, [groupScope, activeColor])
 
   // ── Detail Dock (Profile / News / Fundamentals as inline chart panels) ──────
   // The three stock-specific widgets, docked into THIS chart instead of floating
@@ -1232,12 +1233,15 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // widget is never swapped (its group takes the React flip).
   const swapOkRef = useRef(null)
   swapOkRef.current = () => !replayCutoff && !dock.company && !dock.strip && !ctxMenu
+  // what the member set on this chart is the widget's: both layers read it here (components/chart/widgetChoices.js)
+  const [choices] = useState(() => createWidgetChoices(DB_SLOTS.length))
   const db = useDoubleBuffer({
     eligible: dbEligible, sym, tf, tfBar: tfBarCodes, settings: activeStoredSettings, cutoff: replayLoad || null, anchor: anchorKey,
     scope: groupScope, member: switchMember, parentVis: layerBoard,
     boardCharts,
     panes: () => layerInstRef.current, layerEls: () => layerElRef.current,
     swapOk: () => swapOkRef.current(),
+    choices,
   })
   // each layer's pane instance; `paneRef` (the agent's, the symbol menu's door) is the FRONT one, and each layer's own
   // Time Navigator is bound to ITS pane (review of #2922, F7b)
@@ -1587,7 +1591,9 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
               <BoardVisibilityContext.Provider value={db.handles[i]}>
                 <LayerSwrConfig vis={db.handles[i]}>
                   <LayerPaintContext.Provider value={db.reporters[i]}>
-                    {renderPane(db.syms[i], layerRefFns[i], layerSubscribeCrosshair[i], i)}
+                    <LayerChoicesContext.Provider value={choices.layers[i]}>
+                      {renderPane(db.syms[i], layerRefFns[i], layerSubscribeCrosshair[i], i)}
+                    </LayerChoicesContext.Provider>
                   </LayerPaintContext.Provider>
                 </LayerSwrConfig>
               </BoardVisibilityContext.Provider>
