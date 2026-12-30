@@ -9,7 +9,8 @@ import pytest
 from api.services.journal_two import options as options_service
 from api.services.journal_two import timeutil
 from api.services.journal_two import trades as trades_service
-from api.services.journal_two.broker import activities_store, balances, connections, dedup, hand_over, option_reconstruct, recent_orders, sync
+from api.services.journal_two.broker import (activities_store, balances, connections, dedup, hand_over, open_positions, option_reconstruct,
+                                             recent_orders, sync, untold)
 from tests.test_broker_hand_over import (CALL, LAST_DAY, _by_hand, _holding, _lists, _written, at, broker, day, empty_file, on, order,  # noqa: F401
                                          record, review, reviews, run, write_on)
 from tests.test_broker_sync_against_its_books import Clock, _moment
@@ -21,8 +22,8 @@ PLAN = {"setup": "Flag", "notes": "the plan"}
 
 @pytest.fixture
 def desk(broker, monkeypatch):  # noqa: F811
-    for module in (activities_store, balances, connections, dedup, hand_over, option_reconstruct, options_service, recent_orders, sync, timeutil,
-                   trades_service):
+    for module in (activities_store, balances, connections, dedup, hand_over, open_positions, option_reconstruct, options_service, recent_orders, sync,
+                   timeutil, trades_service, untold):
         monkeypatch.setattr(module, "datetime", Clock)
     monkeypatch.setattr(activities_store, "_LETS_OTHERS_IN", 0)
     run("UPDATE j2_broker_accounts SET created_at = ?", at(60))

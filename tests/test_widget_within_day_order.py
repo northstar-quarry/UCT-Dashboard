@@ -77,7 +77,7 @@ def _compiled(source, raw):
 
 
 #: What decides between trades of one moment, before the id (tests/test_one_order_of_closed_trades.py).
-TIES = "julianday(t.entry_date) DESC, CASE WHEN t.source = 'broker' THEN t.external_id END DESC"
+TIES = "julianday(t.entry_date) DESC, CASE WHEN t.source IN ('broker', 'moved') THEN t.external_id END DESC"
 
 
 def _labels(payload):
