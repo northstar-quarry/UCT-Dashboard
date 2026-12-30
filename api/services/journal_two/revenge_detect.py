@@ -12,6 +12,7 @@ Pure + deterministic + side-effect-free: no DB, no clock, no mutation of inputs.
 """
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from typing import Any
 
@@ -100,28 +101,36 @@ def detect(
     # Deterministic scan order: by entry instant, tie-break on ref.
     timed_rows.sort(key=lambda t: (t["entry_dt"], t["ref"]))
 
+    # Each symbol's LOSING trades in the order they closed (of two closed at one moment, the one entered
+    # first stays first), so the nearest one before an entry is looked up. Until 2026-12-30 every trade was
+    # compared with every other: 10,000 trades took nine seconds.
+    losses: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+    for t in timed_rows:
+        if is_loss(t["net"], t["result"]):
+            losses[t["symbol"]].append(t)
+    closes: dict[Any, list] = {}
+    for symbol, lost in losses.items():
+        lost.sort(key=lambda t: t["exit_dt"])
+        closes[symbol] = [t["exit_dt"] for t in lost]
+
     window = float(window_minutes)
     flags: list[dict[str, Any]] = []
     for cur in timed_rows:
         # Nearest prior same-symbol LOSING trade that closed at/before this entry
         # and within the window (smallest gap = largest prior exit_dt).
+        lost, ends = losses.get(cur["symbol"], []), closes.get(cur["symbol"], [])
         best_prev = None
         best_gap = None
-        for prev in timed_rows:
-            if prev is cur or prev["ref"] == cur["ref"]:
-                continue
-            if prev["symbol"] != cur["symbol"]:
-                continue
-            if not is_loss(prev["net"], prev["result"]):   # the prior trade must be a LOSS
-                continue
-            if prev["exit_dt"] > cur["entry_dt"]:  # must have closed first
-                continue
-            gap_min = (cur["entry_dt"] - prev["exit_dt"]).total_seconds() / 60.0
-            if gap_min > window:
-                continue
-            if best_gap is None or gap_min < best_gap:
-                best_gap = gap_min
-                best_prev = prev
+        i = bisect_right(ends, cur["entry_dt"])
+        while i and best_prev is None:
+            gap = (cur["entry_dt"] - ends[i - 1]).total_seconds() / 60.0
+            if gap > window:
+                break
+            first = bisect_left(ends, ends[i - 1], 0, i)
+            # a trade is never its own "trade before"
+            best_prev = next((t for t in lost[first:i] if t["ref"] != cur["ref"]), None)
+            best_gap = gap
+            i = first
         if best_prev is None:
             continue
         pair_key = f"{best_prev['ref']}->{cur['ref']}"

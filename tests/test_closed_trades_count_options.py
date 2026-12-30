@@ -295,8 +295,9 @@ def test_a_finished_option_trade_moves_the_stamp_and_an_open_ones_mark_does_not(
     assert stamp() == seen[0]
     sid = add_opt(conn, UID, pnl=10.0)
     seen.append(stamp())
-    for change in ("pnl_dollar = 11", "fees = 2", "exit_fees = 1", "setup = 'Flag'", "r_multiple = 1.5", "trading_day_et = '2026-10-19'",
-                   "closed_at = '2026-10-19T18:00:00Z'", "entry_date = '2026-10-01T14:00:00Z'", "underlying = 'GOOGL'", "result = 'BE'",
+    for change in ("pnl_dollar = 11", "fees = 2", "exit_fees = 1", "setup = 'Flag'", "setup = 'Base'", "r_multiple = 1.5",
+                   "trading_day_et = '2026-10-19'", "closed_at = '2026-10-19T18:00:00Z'", "entry_date = '2026-10-01T14:00:00Z'",
+                   "underlying = 'GOOGL'", "underlying = 'BRK.B'", "result = 'BE'",
                    "net_entry = -100", "status = 'expired'", "strategy_type = 'short_put_x'", "pnl_percent = 0.2", "account_id = 'a'"):
         conn.execute(f"UPDATE j2_option_strategies SET {change} WHERE id = ?", (sid,))
         conn.commit()

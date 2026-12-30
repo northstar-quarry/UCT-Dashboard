@@ -321,12 +321,22 @@ _STRATEGIES_STAMP = "SELECT MAX(updated_at), COUNT(*) FROM j2_option_strategies 
 _CLOSED_OPTIONS_STAMP = (
     "SELECT COUNT(*), MAX(rowid), TOTAL(pnl_dollar), TOTAL(COALESCE(fees, 0) + COALESCE(exit_fees, 0)), "
     "TOTAL(COALESCE(r_multiple, 0)), TOTAL(COALESCE(pnl_percent, 0)), "
-    "TOTAL(LENGTH(COALESCE(setup, '')) + LENGTH(COALESCE(underlying, '')) + LENGTH(COALESCE(result, ''))), "
-    "TOTAL(LENGTH(COALESCE(account_id, '')) + LENGTH(strategy_type)), "
     "TOTAL(COALESCE(julianday(closed_at), 0)), TOTAL(COALESCE(julianday(entry_date), 0)), "
     "TOTAL(COALESCE(julianday(trading_day_et), 0)), "
     "SUM(CASE WHEN net_entry < 0 THEN 1 ELSE 0 END), SUM(CASE WHEN status = 'expired' THEN 1 ELSE 0 END)"
     " FROM j2_option_strategies WHERE user_id = ? AND status != 'open'")
+
+
+def _words_stamp(table: str, columns: str, more: str = "") -> str:
+    words = " || '\x1f' || ".join(f"COALESCE({c}, '\x1e')" for c in columns.split())
+    return f"SELECT group_concat({words}, '\x1d') FROM {table} WHERE user_id = ?{more}"
+
+
+# 2026-12-30: the words on each trade beside its row, read as a digest. The sums above know only how LONG the words are: a setup changed
+# from "VCP" to "HTF", or a trade moved to another account, stood on the cards the old way for up to five minutes.
+_TRADE_WORDS_STAMP = _words_stamp("j2_trades", "rowid account_id symbol side setup result regime mistake_tags emotion_tags")
+_OPTION_WORDS_STAMP = _words_stamp("j2_option_strategies", "rowid account_id underlying strategy_type setup result",
+                                   " AND status != 'open'")
 _CHECKINS_STAMP = "SELECT COUNT(*), MAX(created_at) FROM j2_note_checkins WHERE user_id = ?"
 # the newest edit too: a note emptied again is no note any more, and its row stays
 _DAY_NOTES_STAMP = "SELECT COUNT(*), MAX(updated_at) FROM j2_day_notes WHERE user_id = ?"
@@ -347,7 +357,7 @@ _NOTE_KINDS_STAMP = "SELECT id, name FROM j2_note_kinds WHERE user_id = ? ORDER 
 _NOTE_PROPERTIES_STAMP = ("SELECT COUNT(*), MAX(updated_at), COUNT(deleted_at), MAX(deleted_at)"
                           " FROM j2_note_properties WHERE user_id = ?")
 #: The stamps read as a digest of their rows (the others read one row of aggregates).
-_DIGEST_STAMPS = frozenset({_NOTE_FOLDERS_STAMP, _NOTE_KINDS_STAMP})
+_DIGEST_STAMPS = frozenset({_NOTE_FOLDERS_STAMP, _NOTE_KINDS_STAMP, _TRADE_WORDS_STAMP, _OPTION_WORDS_STAMP})
 _NOTE_STAMPS = (_NOTES_STAMP, _NOTE_FOLDERS_STAMP, _NOTE_KINDS_STAMP, _NOTE_PROPERTIES_STAMP)
 
 
@@ -389,17 +399,17 @@ def data_stamp(conn: sqlite3.Connection, user_id: str, source_key: str,
     `j2_trades` has no `updated_at`, so the closed-trades stamp is a fingerprint of the member's rows:
     the count, the newest rowid, the P&L, fee and flagged totals, the summed lengths of setup /
     mistake / emotion tags, and (beyond the brief) the stop, R and symbol / result / account totals,
-    the summed entry and exit julian days and the count of long trades;
+    the summed entry and exit julian days and the count of long trades; and every trade's words
+    (setup, tags, symbol, account) as a digest, so that a setup changed for one of the same length moves it;
     plus the newest excursion `computed_at`, the newest adherence `updated_at`, the member's
-    accounts (count, newest `updated_at`), and the same kind of fingerprint of their finished option trades. Open positions use the positions' count and newest
+    accounts (count, newest `updated_at`), and the same kind of fingerprint of their finished option trades.
+    Open positions use the positions' count and newest
     `updated_at` (and their closes, marks, stops and setups). Trading days use the trades stamp plus
     option strategies, check-ins and day notes.
 
-    Known blind spot: the stamp is a set of sums, so any edit that leaves every summed quantity
-    unchanged does not move it: a same-length relabel (setup "Flag" -> "Base", a tag swapped for one
-    of equal length), two edits that cancel (one trade's P&L up by what another's goes down, or two
-    trades' dates swapped), and any column the stamp does not read at all (shares, prices, notes,
-    hour). Such an edit shows after the 300 s TTL at worst.
+    Known blind spot: the numbers are sums, so two edits that cancel do not move them (one trade's P&L
+    up by what another's goes down, or two trades' dates swapped), nor does any column the stamp does
+    not read at all (shares, prices, notes, hour). Such an edit shows after the 300 s TTL at worst.
 
     Wave 9: routine history reads the routines, their schedules, ticks and skipped days (and the
     trades, positions and option strategies a "days you traded" schedule follows); tracker history
@@ -425,7 +435,8 @@ def data_stamp(conn: sqlite3.Connection, user_id: str, source_key: str,
         return "o|" + many((_STRATEGIES_STAMP, _ACCOUNTS_STAMP))
     if source_key == "notes":
         return "n|" + many(_NOTE_STAMPS)
-    trades = many((_TRADES_STAMP, _EXCURSIONS_STAMP, _ADHERENCE_STAMP, _ACCOUNTS_STAMP, _CLOSED_OPTIONS_STAMP))
+    trades = many((_TRADES_STAMP, _TRADE_WORDS_STAMP, _EXCURSIONS_STAMP, _ADHERENCE_STAMP, _ACCOUNTS_STAMP,
+                   _CLOSED_OPTIONS_STAMP, _OPTION_WORDS_STAMP))
     if source_key == "open_positions":
         return "p|" + _one(conn, _POSITIONS_STAMP, user_id) + "|" + _one(conn, _ACCOUNTS_STAMP, user_id)
     if source_key == "trading_days":
@@ -1453,8 +1464,15 @@ def run_plans_batch(user_id: str, cards: list[tuple[str, dict]], *,
                     failed[key] = {"key": key, "code": BATCH_CARD_CODE, "message": e.sentence}
                     continue
                 items.append((key, merged, acc, notices, own))
-            stamps = [None if sample and not own else data_stamp(conn, user_id, m["source"], m)
-                      for _k, m, _a, _n, own in items]
+            read: dict[tuple[str, bool], str] = {}
+
+            def _stamp(m: dict) -> str:                   # all that `data_stamp` reads of a plan: a board of closed trades asks once
+                k = (m["source"], wplan.uses_tools(m))
+                if k not in read:
+                    read[k] = data_stamp(conn, user_id, m["source"], m)
+                return read[k]
+
+            stamps = [None if sample and not own else _stamp(m) for _k, m, _a, _n, own in items]
             names = wsources._account_names(conn, user_id) if any(a for _k, _m, a, _n, _o in items) else {}
         today = sample_today() if sample else real_today
         def _echo(k: str) -> dict:

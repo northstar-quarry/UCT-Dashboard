@@ -180,7 +180,8 @@ def _fetch_week_stats(conn, *, user_id: str, account_id: str, week_start: str) -
             user_id=user_id, account_id=account_id,
             week_start=week_start, conn=conn,
         )
-        agg = data.get("aggregates") or {}
+        # the week's figures stand under "week"; read beside it, every e-mail said "0 trades" (until 2026-12-30)
+        agg = (data.get("week") or {}).get("aggregates") or {}
         out["trade_count"] = int(agg.get("trade_count") or 0)
         wr = agg.get("win_rate")
         out["win_rate"] = round(wr * 100, 1) if wr is not None else None

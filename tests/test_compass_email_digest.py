@@ -113,6 +113,21 @@ def test_md_to_html_escapes_html_and_renders_bullets():
 
 # ── send_digest_for_account ──────────────────────────────────────────────────
 
+def test_the_strip_counts_the_trades_of_the_week(db_conn):
+    """The figures stand one level down in what the assembler returns; the e-mail said "0 trades" and a dash every week (2026-12-30)."""
+    from api.services.journal_two import coach_email_digest as ed
+    acct = _seed_user_and_account(db_conn)
+    for i, (day, result, r) in enumerate((("2026-05-04", "Win", 2.0), ("2026-05-08", "Loss", -1.0), ("2026-05-11", "Win", 3.0))):
+        db_conn.execute(
+            """INSERT INTO j2_trades (id, user_id, account_id, position_id, symbol, side, shares, entry_price, entry_date, exit_price, exit_date,
+                   original_stop, pnl_dollar, pnl_percent, r_multiple, hold_days, result, context_at_entry, created_at, trading_day_et)
+               VALUES (?, 'u_dig', ?, ?, 'NVDA', 'Long', 10, 100, ?, 110, ?, 95, ?, 0.1, ?, 0, ?, '{}', 'x', ?)""",
+            (f"t{i}", acct["id"], f"p{i}", f"{day}T14:00:00Z", f"{day}T18:00:00Z", 100 * r, r, result, day))
+    db_conn.commit()
+    stats = ed._fetch_week_stats(db_conn, user_id="u_dig", account_id=acct["id"], week_start="2026-05-04")
+    assert (stats["trade_count"], stats["win_rate"], stats["avg_r"]) == (2, 50.0, 0.5)
+
+
 def test_send_digest_skips_when_no_user_email(db_conn):
     from api.services.journal_two import coach_email_digest as ed
     # Account exists but user_id points to nobody

@@ -122,7 +122,7 @@ def resolve_trade_ref(
         if not _exists(conn, "j2_positions", user_id, trade_ref):
             return {"kind": "unresolved"}
         graduated = conn.execute(
-            "SELECT id FROM j2_trades WHERE position_id = ? AND user_id = ?",
+            "SELECT id FROM j2_trades WHERE position_id = ? AND +user_id = ?",      # by the position's index, as below
             (trade_ref, user_id),
         ).fetchall()
         if len(graduated) == 1:
@@ -167,6 +167,21 @@ def resolve_trade_ref(
             "symbol": _symbol_for(conn, "option_strategy", user_id, trade_ref),
         }
     return {"kind": "unresolved"}
+
+
+def trades_named_in_notes(conn: sqlite3.Connection, user_id: str, trade_ref_type: str) -> set[str]:
+    """The ids of the member's trades that a note names in any way: by the id, by the other system's form (`_row_id`), by the position
+    the trade came from. The quick question before `notes_linked_to_trade`, which decides whether the note is linked: a trade that is
+    not in here has no note, and a page that goes through every trade asks about these alone (that one is several reads a trade; My
+    Playbook made them for each of a member's 10,000 trades, and took 37 seconds)."""
+    named = {r["trade_ref"] for r in conn.execute(
+        "SELECT DISTINCT trade_ref FROM j2_note_embeds WHERE user_id = ? AND trade_ref IS NOT NULL", (user_id,)).fetchall()}
+    if not named:
+        return set()
+    position = ", position_id" if trade_ref_type == "equity_trade" else ", NULL AS position_id"
+    rows = conn.execute(f"SELECT id, external_id, source{position} FROM {_TABLE_BY_TYPE[trade_ref_type]} WHERE user_id = ?",
+                        (user_id,)).fetchall()
+    return {r["id"] for r in rows if r["id"] in named or trade_refs.trade_ref_for_row(r) in named or r["position_id"] in named}
 
 
 def notes_linked_to_trade(
@@ -219,8 +234,9 @@ def notes_linked_to_trade(
         if position_id:
             # Only when this position graduated UNIQUELY to this trade --
             # never guess across multiple partial closes.
+            # The `+` makes SQLite look the position up by its own index: by the member's it reads all their trades.
             siblings = conn.execute(
-                "SELECT id FROM j2_trades WHERE position_id = ? AND user_id = ?",
+                "SELECT id FROM j2_trades WHERE position_id = ? AND +user_id = ?",
                 (position_id, user_id),
             ).fetchall()
             if len(siblings) == 1:
