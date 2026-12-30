@@ -893,7 +893,10 @@ export function createNetwork({
         lastDelta.set(r.key, false)   // (what answers its caller is the full read: prefetch._reaskWhole reads it so)
         return { notAnswer: true }
       }
-      if (cut && !delta && answerReplacesHistory(registry.getSnapshot(r.key), json, { gen })) {
+      // (2026-12-30) ...and so is one asked while the entry held the rest, when that went meanwhile (two copies that disagreed on the
+      // prices: reducer `_disputed`): landed alone, the 30 rows would be all there is
+      const left = cut && !delta ? registry.getSnapshot(r.key) : null
+      if (left && ((left.priceDispute && !left.restSeen && !s.priceDispute) || answerReplacesHistory(left, json, { gen }))) {
         const page = Math.min(wanted, Math.max(dateCoverFor(p.tf, r.cover), r.cover || 0, dateCoverMaxFor(p.tf)))
         const full = await _wholePage(r, barsUrl(r.key, { bars: page, since: null, session }))
         if (!registry.has(r.key)) return { aborted: true, evicted: true }

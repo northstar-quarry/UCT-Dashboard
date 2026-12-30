@@ -53,7 +53,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   localStorage.setItem('barspack.version', 'test')
 })
-afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version') })
+afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version'); localStorage.removeItem('uct.press.turn') })
 
 async function boot(modeFor, { maxKeys = null } = {}) {
   vi.resetModules()
@@ -92,6 +92,8 @@ const holds = (w, sym, t) => !!w.store.peek(w.k(sym))?.bars?.some((b) => b.t ===
 
 describe('B: a copy read before a minute roll is not the frontier', () => {
   it('B1 the next row answered 5 s before the roll is not shown in the key task; the press asks and paints the closed minute', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     vi.setSystemTime(at(10, 0, 55))
     const w = await boot('ok')
     await warmNext(w, ['AAA'])
@@ -214,6 +216,8 @@ describe("C: the switch's own answer still behind", () => {
   // ⛔ CHANGED (#2721 review, 2026-11-25): the hold is at most ROLL_HOLD_MAX_MS (400 ms) for the own ask or a push frame;
   // then the server's answer paints under its HONEST status: UPDATING while it lacks the closed bar (never 'current').
   it('C1 one bucket behind inside TAIL_LAG_WINDOW_MS of the roll is the server lagging: no grace; painted UPDATING', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     vi.setSystemTime(at(10, 0, 55))
     const w = await boot('lag:5')                                     // every bucket stored 5 s after it ends
     await warmNext(w, ['AAA'])
@@ -258,6 +262,8 @@ describe("C: the switch's own answer still behind", () => {
   })
 
   it('C3 the own since= answer still behind: one more ask WITHOUT since= inside the hold, and the first frame is whole', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     vi.setSystemTime(at(10, 0, 55))
     const w = await boot((q) => (q.since != null ? 'lag:5' : 'ok'))  // the delta path lags; a full read has the minute
     await warmNext(w, ['AAA'])
@@ -327,6 +333,8 @@ describe("C: the switch's own answer still behind", () => {
   // ⛔ CHANGED (review of #2708, round 2): inside the lag window a proof lends no grace (it may be stamped before the
   // provider published the bucket that just closed)
   it('C6b ...one bucket behind INSIDE the lag window, even with a proof: no grace', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     vi.setSystemTime(at(10, 0, 55))
     const w = await boot('thin:1')
     await warmNext(w, ['THN'])
@@ -339,6 +347,8 @@ describe("C: the switch's own answer still behind", () => {
   })
 
   it('C6d a thin name 5 buckets behind with a proof: no grace in the first 8 s after the roll, the grace from roll+8 s on', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     vi.setSystemTime(at(10, 5, 1))
     const w = await boot('thin:5')
     await warmNext(w, ['THN'])
@@ -381,6 +391,8 @@ describe("C: the switch's own answer still behind", () => {
   })
 
   it('G60a 60m, 15:30:03: the 15:30 bar just opened (the session grid\'s last, to 16:00): inside the window, no grace', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     vi.setSystemTime(at(15, 29, 50))
     const w = await boot('proof:1:3')                                 // the 14:30 bar absent, verified 3 s after its roll
     w.pf.prefetchBars(['HHH'], '60', { urgent: true })
@@ -420,6 +432,8 @@ describe("C: the switch's own answer still behind", () => {
   })
 
   it('C7 path 1: a provider heal stamped its proof at roll+1 s, the closed bucket not stored: no grace inside the window', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     vi.setSystemTime(at(10, 0, 55))
     const w = await boot('proof:1:1')                                 // 10:00 absent, verified through 10:01:01
     await warmNext(w, ['AAA'])
@@ -433,6 +447,8 @@ describe("C: the switch's own answer still behind", () => {
   })
 
   it('C7b path 2: the live stream proves through the roll (its market-wide watermark), the minute not written: no grace', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     vi.setSystemTime(at(10, 0, 55))
     const w = await boot('proof:1:0')                                 // 10:00 absent, verified through 10:01:00
     await warmNext(w, ['AAA'])

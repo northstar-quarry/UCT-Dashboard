@@ -425,7 +425,10 @@ describe('F a roll between the answer and the first frame of the stream', () => 
   const newest = (w, key) => hhmm(w.store.peek(key).developing?.t ?? w.store.peek(key).bars.at(-1).t)
   const asks = (w, sym) => w.server.calls.filter((c) => c.q.sym === sym).length
 
-  it('F1 (red first) the closed candle is never shown half-formed: the copy is behind, the press asks, and both are whole', async () => {
+  it('F1 (red first) the closed candle is never shown half-formed: the copy is behind, the press asks, and both are whole', async ({ onTestFinished }) => {
+    // (once the bar has had its time, and with `uct.press.turn` off; in its first seconds: prefetch.turn.test.js T4b)
+    const { __setPressTurnForTests } = await import('../../components/chart/pressSwitch')
+    __setPressTurnForTests(false); onTestFinished(() => __setPressTurnForTests(null))
     const bad = []
     let press = null
     const g = await roll({ ahead: 750, tail: 60, look: (w, key, sym, ms) => {

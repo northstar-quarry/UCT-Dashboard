@@ -47,7 +47,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   localStorage.setItem('barspack.version', 'test')
 })
-afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version') })
+afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version'); localStorage.removeItem('uct.press.turn') })
 
 async function boot(modeFor) {
   vi.resetModules()
@@ -123,6 +123,8 @@ describe('L: a next row the push stream has kept current through the roll is sho
   })
 
   it('L1b (control) a stream delivering only since AFTER the roll: not shown in the key task (the switch asks)', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     vi.setSystemTime(at(10, 0, 50))
     const w = await boot('ok')
     const hold = await liveRow(w, at(10, 1, 0) + 200)
@@ -133,6 +135,8 @@ describe('L: a next row the push stream has kept current through the roll is sho
   })
 
   it('L1d (control) no push stream for the row: the #2708 rule, unchanged', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     vi.setSystemTime(at(10, 0, 50))
     const w = await boot('ok')
     const hold = await liveRow(w, null)
@@ -361,6 +365,8 @@ describe('H: the roll hold is at most ROLL_HOLD_MAX_MS, then the server\'s answe
   }
 
   it('H1 the own ask held: nothing at 300 ms; the copy as it is at 400 ms, UPDATING; the answer then replaces it', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     const w = await behind('ok')
     expect(w.P.ROLL_HOLD_MAX_MS).toBe(400)
     let out = 'pending'
@@ -378,6 +384,8 @@ describe('H: the roll hold is at most ROLL_HOLD_MAX_MS, then the server\'s answe
   })
 
   it('H2 an answer holding the closed bar inside the bound: current at once', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     const w = await behind('ok')
     let out = 'pending'
     w.pf.prepareForDisplay('AAA', '1').then((o) => { out = o })
@@ -388,6 +396,8 @@ describe('H: the roll hold is at most ROLL_HOLD_MAX_MS, then the server\'s answe
   })
 
   it('H3 the server\'s answer still lacks the closed bar: painted at once, UPDATING, and no third ask', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     const lagFrom = at(10, 0, 58)
     const w = await behind((q) => (Date.now() >= lagFrom ? 'lag:3' : 'ok'))
     const n0 = w.server.calls.length
@@ -403,6 +413,8 @@ describe('H: the roll hold is at most ROLL_HOLD_MAX_MS, then the server\'s answe
   })
 
   it('H4 a push frame bringing the closed bar inside the bound ends the hold at once', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     vi.setSystemTime(at(10, 0, 55))
     const w = await boot('ok')
     await warmNext(w, ['AAA'])
@@ -424,6 +436,8 @@ describe('H: the roll hold is at most ROLL_HOLD_MAX_MS, then the server\'s answe
   })
 
   it('H5 the next press (abort) ends the hold at once, and nothing more is asked', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     const w = await behind('ok')
     const ctl = new AbortController()
     let settled = false
