@@ -169,7 +169,27 @@ def _cache_flags_in_worker(snapshot_builder) -> None:
         if callable(fn):
             val = fn()
             setattr(snapshot_builder, name, (lambda v=val: v))
+    _remember_dates()
     snapshot_builder._asof_flags_cached = True
+
+
+#: What the builder asks of a bar's date, for every bar of every row: pure functions of the date alone, by module.
+DATE_HELPERS = {"api.services.bars_fetch": ("_iso_day_dt",), "api.services.screener.candles": ("_iso_date",),
+                "api.services.screener.rs_columns": ("_ymd", "_iso"), "api.services.screener.volume_volatility": ("_ymd", "_iso"),
+                "api.services.screener.base_catalog": ("_iso_week_key",)}
+
+
+def _remember_dates() -> None:
+    """The same functions, each answer kept: 1,300 bars a row are the same few thousand dates, millions of times over (an
+    eighth of a row's time, 12-30). For a process that builds past days alone."""
+    import functools
+    import importlib
+    for path, names in DATE_HELPERS.items():
+        mod = importlib.import_module(path)
+        for name in names:
+            fn = getattr(mod, name)
+            if not hasattr(fn, "cache_info"):
+                setattr(mod, name, functools.lru_cache(maxsize=1 << 16, typed=True)(fn))
 
 
 def _build_chunk(session: int, tickers: list, statics: dict) -> dict:
@@ -717,10 +737,11 @@ def _cut(bars: list, session: int) -> list:
 SAME_PRICE = 0.005
 
 
-def _w_ticker_block(tickers: list, sessions: list, statics: dict, held: dict = None, more: dict = None) -> dict:
+def _w_ticker_block(tickers: list, sessions: list, statics: dict, held: dict = None, more: dict = None, read=None) -> dict:
     """{session: {TICKER: row}} for a block of sessions: each ticker's history is read ONCE (to the last
     session of the block) and cut at each session in turn — the same row `_build_chunk` makes for one
-    session, without re-reading the bars per session. Runs in a worker process.
+    session, without re-reading the bars per session. Runs in a worker process. `read(ticker)`: `served_daily`, or a copy
+    of its answer (`asof_backfill._charts`).
 
     `held`: {session: {TICKER: price}} of the rows stored already, the price on today's split basis (None: not known). Such a
     row stays while the chart has that price on that day, and only what it lacks is worked out, into `more` ({session: {TICKER:
@@ -743,7 +764,7 @@ def _w_ticker_block(tickers: list, sessions: list, statics: dict, held: dict = N
     for t in tickers:
         try:
             # the chart's own daily series (served_daily), not the raw store: same listing, same lineage
-            allbars = [b for b in served_daily(t) if b["t"] <= last][-(DEEP_BARS + len(sessions) + 10):]
+            allbars = [b for b in (read or served_daily)(t) if b["t"] <= last][-(DEEP_BARS + len(sessions) + 10):]
         except Exception:                                              # noqa: BLE001
             continue
         st = statics.get(t) or {}
@@ -775,7 +796,7 @@ def _w_ticker_block(tickers: list, sessions: list, statics: dict, held: dict = N
                 except Exception:                                      # noqa: BLE001
                     log.debug("[asof] second-layer columns failed for %s @ %s", t, s, exc_info=True)
                 try:
-                    row.update(technicals.ath_fields(technicals.usable_bars(bars), ipo_date=st.get("ipo_date")) or {})
+                    row.update(technicals.ath_fields(bars, ipo_date=st.get("ipo_date")) or {})
                 except Exception:                                      # noqa: BLE001
                     row["dist_ath_pct"] = row["new_ath"] = None
                 clean = {k: v for k, v in row.items() if v is not None and k not in TODAY_ONLY}

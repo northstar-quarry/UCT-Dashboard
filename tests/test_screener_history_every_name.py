@@ -11,7 +11,7 @@ import os
 import sqlite3
 import threading
 import time
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 
 import pytest
 
@@ -550,6 +550,60 @@ def test_a_rebuilt_day_has_the_report_still_to_come(market):
     market.run()
     rows = B.rows_of(market.day(S3))
     assert rows["OLDA"]["next_earnings_date"] == "2025-06-02" and "next_earnings_date" not in rows["NEWC"]
+
+
+def test_a_run_reads_each_chart_from_the_store_once(market, monkeypatch):
+    asked, real = [], asof_scan.served_daily
+    monkeypatch.setattr(asof_scan, "served_daily", lambda t: asked.append(t) or real(t))
+    monkeypatch.setattr(B, "ThreadPoolExecutor", lambda max_workers: ThreadPoolExecutor(1))      # Windows replaces no open file
+    assert market.run(block=1)["written"] == 3                              # three blocks
+    assert {t: asked.count(t) for t in (*OLD, NEW, FUND, LATE)} == dict.fromkeys((*OLD, NEW, FUND, LATE), 1)
+
+
+def test_the_runs_own_copy_is_what_the_chart_serves(market, tmp_path):
+    read = B._charts(["OLDA", "LATE", "NONE"], str(tmp_path), 0)
+    for t in ("OLDA", "LATE"):
+        assert read(t) == asof_scan.served_daily(t) and type(read(t)[0]["t"]) is int
+    assert read("NONE") == []
+
+
+def test_a_chart_that_could_not_be_read_is_asked_for_again(market, monkeypatch, tmp_path):
+    real, fails = asof_scan.served_daily, ["OLDA"]
+
+    def served(t):
+        if t in fails:
+            fails.remove(t)
+            raise OSError("the store is busy")
+        return real(t)
+    monkeypatch.setattr(asof_scan, "served_daily", served)
+    read = B._charts(["OLDA", "OLDB"], str(tmp_path), 0)
+    assert read("OLDA") == real("OLDA") and read("OLDB") == real("OLDB")
+    market.series["LATE"][:] = []                                           # empty now, and there for the next block
+    read = B._charts(["LATE"], str(tmp_path), 1)
+    market.series["LATE"][:] = [dict(b) for b in BARS["LATE"]]
+    assert read("LATE") == real("LATE") != []
+
+
+def test_dates_remembered_change_no_value(market, monkeypatch):
+    import importlib
+    before = asof_scan._w_ticker_block([*OLD, NEW, "LATE"], [S1, S2, S3], {})
+    asked = {}
+    for path, names in asof_scan.DATE_HELPERS.items():
+        mod = importlib.import_module(path)
+        for name in names:
+            fn = getattr(mod, name)
+            assert not hasattr(fn, "cache_info")
+            monkeypatch.setattr(mod, name, fn)                               # put back when the test ends
+            asked[path, name] = [(x, fn(x)) for x in ((20240229, 20241231, "2024-02-29") if name != "_iso_day_dt" else ("2024-02-29", "2024-12-31"))
+                                 if name != "_iso_week_key" or type(x) is int]
+    asof_scan._remember_dates()
+    asof_scan._remember_dates()                                              # once is enough, twice is no harm
+    asof_scan._BLOCK.clear()
+    after = asof_scan._w_ticker_block([*OLD, NEW, "LATE"], [S1, S2, S3], {})
+    assert after == before and set(before[S3]) == {*OLD, NEW, "LATE"}
+    for (path, name), pairs in asked.items():
+        fn = getattr(importlib.import_module(path), name)
+        assert fn.cache_info().currsize and [fn(x) for x, _ in pairs] == [y for _, y in pairs]
 
 
 # ── slower, or paused, without a deploy ──────────────────────────

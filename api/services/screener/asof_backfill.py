@@ -287,6 +287,26 @@ def _w_statements(tickers: list, folder: str, part: int) -> int:
     return len(got)
 
 
+def _charts(tickers: list, folder: str, part: int):
+    """`asof_scan.served_daily` for every block of this run: read from the store once, then from the run's own folder.
+
+    ⚰️ Each block needs every name's whole history, and the store's disk took 215 ms a name against 3 ms here: 200 of a
+    block's 265 seconds (12-30), 147 blocks. A chart that could not be read, or is empty, is asked for again."""
+    path = os.path.join(folder, f"charts-{part}")
+    if not os.path.exists(path):
+        kept = {}
+        for t in tickers:
+            try:
+                bars = asof_scan.served_daily(t)
+            except Exception:                                          # noqa: BLE001 - this name alone is read again
+                continue
+            if bars:
+                kept[t] = pickle.dumps([tuple(b[c] for c in "tohlcv") for b in bars], protocol=pickle.HIGHEST_PROTOCOL)
+        _save(path, kept)
+    kept = _load(path)
+    return lambda t: [dict(zip("tohlcv", b)) for b in pickle.loads(kept[t])] if t in kept else asof_scan.served_daily(t)
+
+
 def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_path, held: dict, folder: str, part: int) -> int:
     """These names' rows on each session, left in the run's folder: the bar-derived rows plus the point-in-time fundamentals,
     then the levels converted to as-traded. `held`: {session: {TICKER: the price its stored row has}}; such a row stays, and
@@ -299,7 +319,7 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
         for t, price in by_t.items():
             f = split_factor(splits.get(t), s)
             now[s][t] = price / f if price and f else None
-    rows = asof_scan._w_ticker_block(tickers, sessions, statics, now, more)
+    rows = asof_scan._w_ticker_block(tickers, sessions, statics, now, more, read=_charts(tickers, folder, part))
     mcaps, fund = asof_mcap.read(mcap_path, tickers), _load(os.path.join(folder, f"statements-{part}"))
     for s, by_t in rows.items():
         for t, r in by_t.items():
