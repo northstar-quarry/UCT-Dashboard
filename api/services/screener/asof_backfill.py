@@ -31,6 +31,7 @@ import multiprocessing
 import os
 import pickle
 import queue
+import re
 import shutil
 import tempfile
 import threading
@@ -40,7 +41,7 @@ from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 
 import numpy as np
 
-from . import asof_archive, asof_columns, asof_mcap, asof_scan
+from . import asof_archive, asof_columns, asof_mcap, asof_money, asof_scan
 
 log = logging.getLogger(__name__)
 
@@ -121,9 +122,10 @@ def as_traded(row: dict, factor) -> None:
 
 # ── worker-side steps ────────────────────────────────────────────────────────
 
-def _w_fund_metrics(tickers: list) -> dict:
+def _w_fund_metrics(tickers: list, filed_by: dict | None = None) -> dict:
     """{TICKER: {series: points}} for the series the passes read, from the SEC store (one artifact read each),
-    with FMP's statements spliced in BEFORE each series' first SEC point (fmp_history; SEC stays authoritative)."""
+    with FMP's statements spliced in BEFORE each series' first SEC point (fmp_history; SEC stays authoritative).
+    `filed_by` is given {TICKER: cik}, the company whose statements they are."""
     from . import fmp_history, fund_trends
     want = set(FUND_SERIES) | set(fund_trends.SERIES_NEEDED)
     out = {}
@@ -143,6 +145,8 @@ def _w_fund_metrics(tickers: list) -> dict:
             except Exception:                                          # noqa: BLE001
                 continue
             m = (art or {}).get("metrics") or {}
+            if filed_by is not None and (art or {}).get("cik"):
+                filed_by[t] = int(art["cik"])
             keep = {k: v for k, v in m.items() if k in want and v}
             if fmp_base:
                 try:
@@ -281,10 +285,41 @@ def _load(path: str):
         return pickle.load(f)
 
 
-def _w_statements(tickers: list, folder: str, part: int) -> int:
-    got = _w_fund_metrics(tickers)
+def _w_statements(tickers: list, folder: str, part: int) -> tuple:
+    """These names' statements, left in the run's folder: (how many have any, {TICKER: the cik of the company they are of})."""
+    filed_by: dict = {}
+    got = _w_fund_metrics(tickers, filed_by)
     _save(os.path.join(folder, f"statements-{part}"), got)
-    return len(got)
+    return len(got), filed_by
+
+
+#: Two counts of a company's shares further apart than this are not of the same share.
+SAME_SHARE = 1.5
+
+
+def beside_the_share(names: dict, filed_by: dict) -> dict:
+    """{TICKER: its own count, None where no night has one} of what companies have listed beside their common share: notes,
+    preferred shares, a bank's notes that trade as a fund. `names`: `todays_names`. `filed_by`: {TICKER: cik}.
+
+    ⚰️ The filings are the company's and count its common shares. Times the price of its preferred share that made Alphabet's
+    $525 billion and STRC $37 billion on every past day (12-30), first in any list by size and rated among the companies.
+    A second class of the common share has the company's count in the nights' table (GOOG and GOOGL, FOX and FOXA), and so
+    has every symbol written with its class (BRK-B, BH.A); the largest of the others is the company's share. Where no night
+    has a size of any, a fifth letter tells (Nasdaq's, for what is no common share)."""
+    families: dict = {}
+    for t, cik in filed_by.items():
+        if t in names and not re.search(r"[-.]", t):
+            families.setdefault(cik, []).append(t)
+    out = {}
+    for family in families.values():
+        if len(family) < 2:
+            continue
+        its = names[max(sorted(family), key=lambda t: names[t].get("size") or 0.0)].get("count")
+        for t in family:
+            own = names[t].get("count")
+            if not 1 / SAME_SHARE < own / its < SAME_SHARE if own and its else its or len(t) == 5:
+                out[t] = None if names[t].get("is_etf") else own         # a fund's count is of today only
+    return out
 
 
 def _charts(tickers: list, folder: str, part: int):
@@ -401,6 +436,9 @@ def _w_day(session: int, folder: str, held: bool, upload: bool, keep_local: bool
         for c in left_out:
             r.pop(c, None)
     rows.update(new)
+    for t, own in _FACTS["beside"].items():
+        if t in rows:
+            asof_money.own_security(rows[t], own)
     i = calendar.index(session)
     ratings = {s: _load(os.path.join(folder, f"rs-{s}"))
                for s in (session, *(calendar[i - back] for _c, back in RS_CHG if i >= back))}
@@ -528,9 +566,9 @@ BLOCKS = ((20210101, 20), (20130101, 40), (0, 80))
 
 
 def todays_names(strict: bool) -> dict:
-    """{TICKER: {security_type, is_etf, ipo_date, coming}}: whom a past day is rebuilt for, every name the Screener lists. The
-    nights kept say who that is, the newest last word on what each is. `coming`: the next report as each night had it
-    (`earnings_history._expected`).
+    """{TICKER: {security_type, is_etf, ipo_date, size, count, coming}}: whom a past day is rebuilt for, every name the Screener
+    lists. The nights kept say who that is, the newest last word on what each is, on its market value and how many shares
+    that is. `coming`: the next report as each night had it (`earnings_history._expected`).
 
     ⚰️ Until 12-29 this was `screener_universe.symbols()` alone. The worker has no copy of the Screener's list, so that
     answered the 3,639 names of `cap_universe.json`, and every past day lacked two names in three.
@@ -546,11 +584,14 @@ def todays_names(strict: bool) -> dict:
                 raise asof_archive.StoreUnavailable(f"the night of {s} could not be read: whom to rebuild a day for is not known")
             continue
         kind, listed, report, when = (sess.col(c) for c in ("security_type", "ipo_date", "next_earnings_date", "earnings_session"))
+        size, price = (sess.col(c) for c in ("market_cap", "price"))
         for i, t in enumerate(sess.tickers):
             facts = out.setdefault(t, {})
             for c, vals in (("security_type", kind), ("ipo_date", listed)):
                 if isinstance(vals, list) and vals[i]:
                     facts[c] = vals[i]
+            if size is not None and price is not None and size[i] > 0 and price[i] > 0:
+                facts["size"], facts["count"] = float(size[i]), float(size[i] / price[i])
             if isinstance(report, list) and report[i]:
                 facts.setdefault("coming", []).append((s, report[i], when[i] if isinstance(when, list) else None))
     if strict and not nights:
@@ -765,14 +806,16 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
 
     try:
         _fmp_prefetch([t for t in universe if not statics[t]["is_etf"]])      # a fund files no statements
-        got = sum(f.result() for f in [pool.submit(_w_statements, ch, folder, n) for n, ch in enumerate(parts)])
-        log.info("[asof-backfill] fundamentals read for %d of %d tickers", got, len(universe))
+        read = [f.result() for f in [pool.submit(_w_statements, ch, folder, n) for n, ch in enumerate(parts)]]
+        beside = beside_the_share(statics, {t: cik for _n, by in read for t, cik in by.items()})
+        log.info("[asof-backfill] fundamentals read for %d of %d tickers; %d are no company's common share: %s",
+                 sum(n for n, _by in read), len(universe), len(beside), " ".join(sorted(beside)))
         # company market cap history (MCAP_V1, owner 12-03); off with SCREENER_HISTORY_MCAP_V1=0
         mcap_path = asof_mcap.snapshot(universe) if os.environ.get("SCREENER_HISTORY_MCAP_V1", "1") == "1" else None
         from api.services import cap_universe
         _save(os.path.join(folder, "facts"), {
             "statics": {t: {c: f.get(c) for c in ("security_type", "is_etf")} for t, f in statics.items()}, "calendar": calendar,
-            "curated": set(cap_universe.symbols()), "rank_from_ibd": rank_from_ibd, "dry_run": dry_run})
+            "curated": set(cap_universe.symbols()), "beside": beside, "rank_from_ibd": rank_from_ibd, "dry_run": dry_run})
         # two blocks at a time: the one behind fills the processes while the one ahead is put together
         with ThreadPoolExecutor(max_workers=2) as ahead:
             for out in ahead.map(build, _blocks(todo, block)):

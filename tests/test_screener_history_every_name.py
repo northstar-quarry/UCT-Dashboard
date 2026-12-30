@@ -105,7 +105,7 @@ def market(tmp_path, monkeypatch):
     monkeypatch.setattr(asof_mcap, "snapshot", lambda names: None)
     monkeypatch.setattr(B, "ProcessPoolExecutor", _Here)
     monkeypatch.setattr(B, "_split_lists", lambda names: {t: [] for t in names})
-    monkeypatch.setattr(B, "_w_fund_metrics", lambda names: {})
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda names, filed_by=None: {})
     monkeypatch.setattr(B, "_FACTS", {})
     asked = []
     monkeypatch.setattr(B, "_fmp_prefetch", asked.append)
@@ -344,6 +344,100 @@ def test_names_come_from_the_nights_the_newest_last(market):
     assert set(names) == ALL | {"GONE"}
     assert names["NEWC"] == {"security_type": "Stock", "ipo_date": "2001-01-02", "is_etf": False, "coming": [(S3, "2025-05-01", "bmo")]}
     assert names["FUND"]["is_etf"] is True and names["GONE"]["is_etf"] is False
+
+
+def test_a_nights_size_and_its_shares_are_the_newest_known(market):
+    h.publish(S3, {"OLDA": {"price": 10.0, "market_cap": 5e9, "security_type": "Stock"}, "OLDB": {"price": 5.0, "market_cap": 1e9},
+                   "FUND": {"price": 7.0}}, "nightly")
+    h.publish(NIGHT, {"OLDA": {"price": 20.0, "market_cap": 8e9, "security_type": "Stock"}, "OLDB": {"price": 5.0},
+                      "FUND": {"price": 7.0, "security_type": "ETF"}}, "nightly")
+    h.write_index("nightly", {str(S3): {"n": 3, "at": 1.0}, str(NIGHT): {"n": 3, "at": 2.0}})
+    h._LOADED.clear()
+    names = B.todays_names(strict=True)
+    assert (names["OLDA"]["size"], names["OLDA"]["count"]) == (pytest.approx(8e9), pytest.approx(4e8))
+    assert names["OLDB"]["count"] == pytest.approx(2e8) and "count" not in names["FUND"]
+
+
+# ── what a company has listed beside its share ─────────────────
+
+def _night(**names):
+    """{ticker: (market value in billions or None, price)} as `todays_names` has it; a name in lower case is a fund."""
+    return {t.upper().replace("_", "-").replace("0", "."): {"is_etf": t.islower(), **({} if cap is None else {"size": cap * 1e9, "count": cap * 1e9 / px})}
+            for t, (cap, px) in names.items()}
+
+
+def _of(*families):
+    return {t: n for n, family in enumerate(families) for t in family.split()}
+
+
+def test_a_note_or_a_preferred_share_is_told_from_a_second_class():
+    """Measured on the nights' table of 2026-12-24: 77 names of 57 companies, and no class of a common share."""
+    names = _night(GOOG=(3555.42, 289.2), GOOGL=(3601.04, 292.91), GOOGM=(None, 43.74), ACGL=(33.63, 103.32), ACGLN=(0.29, 14.36),
+                   MSTR=(28.04, 65.9), STRC=(None, 98.76), OCCI=(0.04, 1.36), OCCIN=(0.035, 24.99), METC=(0.44, 6.88), METCB=(0.23, 3.66),
+                   RDI=(0.04, 1.89), RDIB=(0.33, 14.3))
+    out = B.beside_the_share(names, _of("GOOG GOOGL GOOGM", "ACGL ACGLN", "MSTR STRC", "OCCI OCCIN", "METC METCB"))
+    assert out == {"GOOGM": None, "ACGLN": pytest.approx(0.29e9 / 14.36), "STRC": None, "OCCIN": pytest.approx(0.035e9 / 24.99)}
+
+
+def test_a_symbol_written_with_its_class_is_the_companys_share():
+    names = _night(BRK_A=(1249.22, 882000.0), BRK_B=(1248.88, 587.84), BH=(1.1, 330.0), BH0A=(3.2, 1650.0), GEF=(3.4, 70.0), GEF0B=(2.8, 75.6))
+    assert B.beside_the_share(names, _of("BRK-A BRK-B", "BH BH.A", "GEF GEF.B")) == {}
+
+
+def test_a_banks_note_among_the_funds_is_not_the_bank():
+    names = _night(JPM=(900.0, 330.0), amjb=(None, 31.0), vyld=(0.2, 27.0), GLD=(121.0, 400.0))
+    assert B.beside_the_share(names, _of("JPM AMJB VYLD", "GLD")) == {"AMJB": None, "VYLD": None}
+
+
+def test_no_company_is_taken_for_a_note():
+    names = _night(ONE=(None, 10.0), TWO=(5.0, 10.0), DHCNI=(None, 25.0), DHCNL=(None, 25.0), CO=(None, 9.0), COABZ=(None, 25.0))
+    assert B.beside_the_share(names, {"ONE": 1, "TWO": 2, "GONE": 2}) == {}                     # alone in its company, whatever it lacks
+    assert B.beside_the_share(names, _of("DHCNI DHCNL")) == {"DHCNI": None, "DHCNL": None}      # the share itself is not listed any more
+    assert B.beside_the_share(names, _of("CO COABZ")) == {"COABZ": None}                        # no night has a size of either
+
+
+COMPANY = {"market_cap": 9e11, "shares_outstanding": 4e10, "ps": 9.0, "pb": 8.0, "p_fcf": 30.0, "p_ocf": 20.0, "fcf_yield": 3.0,
+           "pe_ttm": 15.0, "eps_ttm": 3.0, "earnings_yield": 6.0, "dividend_yield": 1.0, "book_value_ps": 4.0, "cash_ps": 1.0,
+           "revenue_ps": 9.0, "fcf_ps": 2.0, "gross_margin": 44.0, "rev_growth_yoy": 12.0}
+RESTS_ON_A_SHARE = set(COMPANY) - {"gross_margin", "rev_growth_yoy"}
+
+
+def test_a_preferred_share_has_its_own_size_and_no_ratio_to_the_companys_shares(market, monkeypatch):
+    """NEWC and LATE are a note and a preferred share of OLDA's company; OLDB's stored rows came from a build that did not know."""
+    names = {"OLDA": {"price": 10.0, "market_cap": 4e11}, "NEWC": {"price": 25.0}, "LATE": {"price": 25.0, "market_cap": 5e8},
+             "OLDB": {"price": 20.0, "market_cap": 2e8}, "FUND": {"price": 1.0, "security_type": "ETF"}}
+    h.publish(NIGHT, {t: {"security_type": "Stock", **r} for t, r in names.items()}, "nightly")
+
+    def filed(tickers, filed_by=None):
+        if filed_by is not None:
+            filed_by.update({t: 7 for t in tickers if t != "FUND"})
+        return {t: {"revenue_ttm": []} for t in tickers if t != "FUND"}
+    monkeypatch.setattr(B, "_w_fund_metrics", filed)
+    monkeypatch.setattr(B, "fund_columns", lambda metrics, price, s, mcap=None: dict(COMPANY) if metrics else {})
+    market.as_it_was(monkeypatch)
+    for s in (S1, S2, S3):
+        market.change(s, lambda rows: [rows[t].update(COMPANY) for t in OLD])
+    market.run()
+    for s in (S1, S2, S3):
+        rows = B.rows_of(market.day(s))
+        assert rows["OLDA"]["market_cap"] == pytest.approx(9e11) and RESTS_ON_A_SHARE <= rows["OLDA"].keys()
+        assert not RESTS_ON_A_SHARE & rows["NEWC"].keys()
+        for t, count in (("LATE", 2e7), ("OLDB", 1e7)):
+            assert RESTS_ON_A_SHARE & rows[t].keys() == {"market_cap"}
+            assert rows[t]["market_cap"] == pytest.approx(rows[t]["price"] * count, rel=1e-5)
+        assert all(rows[t]["gross_margin"] == 44.0 for t in ("NEWC", "LATE", "OLDB"))               # the company's own stay
+
+
+def test_a_preferred_share_is_not_rated_for_its_companys_size(market, monkeypatch):
+    names = {"OLDA": {"price": 10.0, "market_cap": 4e11}, "NEWC": {"price": 25.0}}
+    h.publish(NIGHT, {t: {"security_type": "Stock", **r} for t, r in names.items()}, "nightly")
+    seen = []
+    real = AC.rated
+    monkeypatch.setattr(AC, "rated", lambda rows, curated: seen.append(real(rows, curated)) or seen[-1])
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda t, by=None: (by if by is not None else {}).update(dict.fromkeys(t, 7)) or {x: {"x": []} for x in t})
+    monkeypatch.setattr(B, "fund_columns", lambda metrics, price, s, mcap=None: dict(COMPANY))
+    market.run()
+    assert seen and all("OLDA" in day and "NEWC" not in day for day in seen)
 
 
 def test_a_day_is_not_stored_with_a_short_list(market):

@@ -99,6 +99,15 @@ def stands_in(session: int, known: dict) -> bool:
     return SHARES in known and (session >= RECENT or LARGE in known)
 
 
+def own_security(row: dict, count) -> None:
+    """A rebuilt row of a company's note or preferred share, in place. The filings count and pay the company's common share, so
+    nothing that rests on one is this security's; its value is that day's price times its own `count`, where one is known."""
+    for c in OF_THE_COUNT | FILED | {"market_cap"}:
+        row.pop(c, None)
+    if count and row.get("price"):
+        row["market_cap"] = row["price"] * count
+
+
 def notes(need, sess) -> list:
     """What to say about a day when the scan reads `need`."""
     if SETTLED in sess.columns:
