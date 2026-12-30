@@ -29,7 +29,7 @@
 
 import { registerRecoveryStream } from './recoveryRegistry'
 import { serverNow } from './serverClock'
-import { rebuildLeft, quickLeft, REBUILD_GATHER_MS, QUICK_MAX, QUICK_MAX_SHOWN, QUICK_WINDOW_MS } from './streamRebuildDelay'
+import { rebuildLeft, quickLeft, REBUILD_GATHER_MS, QUICK_MAX, QUICK_MAX_EARLY, QUICK_MAX_SHOWN, QUICK_WINDOW_MS } from './streamRebuildDelay'
 import { STREAM_RECONNECT_CAP_MS, LIVE_CANDLE_CADENCE_MS, liveCandleCadenceMs } from '../utils/streamStatus'
 import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
 import { holdEdgeFresh } from './edgeEntitlement'
@@ -331,9 +331,12 @@ export function subscribe(sym, tf, { onBar, onReconnect, onStatus, session, ahea
     // delivering on stale state, and _keyState can't grow unbounded (review #3).
     if (last) _keyState.delete(sub.key)
     if (sub.early) {
-      if (last) { _closeIdle(); _keepWatch() }
-      // (its pair still rides a connection others need, or its own while a row ahead holds the pair too: regrouped)
-      if (last ? !_buckets.some(b => b.pairs.has(sub.key)) : !_ownBucket(sub.key)) return
+      if (last) { if (_closeIdle()) _askLeftOut(); _leave(sub.key); _keepWatch() }
+      // (its pair still rides a connection a chart needs, or its own while a row ahead holds the pair too: regrouped)
+      // ⛔ (2026-12-30) NOT WHEN ONLY OTHER EARLY ASKS NEED THAT ONE (the 5m and the 60m of one name, let go one after the other): the
+      // regroup came 30 ms later, held the next name's ask back meanwhile and opened the page's own connection again with it on
+      // board, at every letter typed on a regular-hours board. The pair leaves with its connection.
+      if (last ? !_buckets.some(b => b.pairs.has(sub.key) && (!b.extra || _charted(b))) : !_ownBucket(sub.key)) return
     }
     _scheduleRebuild()
   }
@@ -481,6 +484,13 @@ const _carried = (key) => _buckets.some(b => _carries(b, key))
 const _open = (key) => _buckets.some(b => b.connected && _carries(b, key))
 /** The connection of its own that carries `key`, if any (`_quick`). */
 const _ownBucket = (key) => _buckets.find(b => b.extra && !b.reconnectTimer && b.pairs.has(key))
+/** Does an open chart (no early ask, no row ahead) hold a pair of it? */
+const _charted = (b) => [..._subscribers.values()].some(s => !s.early && !s.ahead && b.pairs.has(s.key))
+/** (2026-12-30) An early ask let go whose quick connection others still need: until somebody holds `key` again its frames there are
+ *  nobody's. No state is kept of them, or a chart that came back to it would read the stream as unbroken over frames nobody took. */
+function _leave(key) { for (const b of _buckets) if (b.extra && b.pairs.has(key)) (b.left ??= new Set()).add(key) }
+/** (2026-12-30) A connection closed: the early asks that had found no room for theirs (`_quick`) ask again. */
+function _askLeftOut() { for (const s of _subscribers.values()) if (s.early) _askSoon(s.key, false, true) }
 
 /** Is a connection failing: waiting out its backoff, or not open QUICK_OPEN_MS after it was asked? */
 const _failing = (b) => !!b.reconnectTimer || (!b.connected && Date.now() - b.lastMsg > QUICK_OPEN_MS)
@@ -488,7 +498,7 @@ const _failing = (b) => !!b.reconnectTimer || (!b.connected && Date.now() - b.la
  *  connection failing (its backoff decides, and a change waits for the quiet as ever: an outage never meets a page that asks
  *  faster). */
 const _quickIn = () => (_missAt == null || _frame || _gathering || _buckets.some(_failing) ? Infinity
-  : quickLeft(_missAt, _quickAt, _missShown ? QUICK_MAX_SHOWN : QUICK_MAX))
+  : quickLeft(_missAt, _quickAt, _missShown ? QUICK_MAX_SHOWN : _missEarly ? QUICK_MAX_EARLY : QUICK_MAX))
 
 function _askSoon(key, shown, early = false) {
   if (_carried(key)) return
@@ -634,15 +644,16 @@ function _carrierOf(key) {
   return (!own?.connected && _retiring.find(b => b.connected && b.pairs.has(key))) || own
 }
 
-/** The connections nobody holds a pair of any more close: the quick ones, or `every` one. */
+/** The connections nobody holds a pair of any more close: the quick ones, or `every` one. Did one? */
 function _closeIdle(every = false) {
-  const held = _held()
+  const held = _held(), n = _buckets.length
   _buckets = _buckets.filter(b => {
     if ((!every && !b.extra) || [...b.pairs].some(k => held.has(k))) return true
     _breakLive(b.pairs)
     _teardownBucket(b)
     return false
   })
+  return _buckets.length < n
 }
 
 /** The connections a set of pairs takes: per session (the server takes it per connection), 50 pairs each. */
@@ -758,6 +769,7 @@ function _connectBucket(bucket) {
       if (bucket.frameT && !(bucket.frameT.get(key) >= _ft)) bucket.frameT.set(key, _ft)
       // (`_retire`) an older connection: a pair nobody holds is nobody's, and one the new connection delivers counts closed candles only
       if (bucket.taken && (!_held().has(key) || (bucket.taken.has(key) && data.bar?.final !== true))) return
+      if (bucket.left?.has(key) && !_held().has(key)) return   // (`_leave`)
       // Per-key delivery state (drives `delivering`).
       const wasDelivering = !!_keyState.get(key)?.everDelivered
       const ks = _keyState.get(key) || {}

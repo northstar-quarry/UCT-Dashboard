@@ -40,8 +40,11 @@ export function rebuildLeft(gathering, at, debounceMs) {
 // last ones only for a chart ON SCREEN (a hidden chart, the next one the member may go to, stops at QUICK_MAX). A held arrow
 // key gets 2.5 a second at most, never one per row; each is one connection, or two on a board with a 60m chart in extended
 // hours beside the others (the server takes the session per connection). The switch: data/barStore/liveSoonSwitch.js.
+// (2026-12-30) A name being typed may take one more than a hidden chart, one a letter: typed at 250 ms a letter, 83 of 3,597 tickers
+// (PAYC through P, PAYX and PAY) had their three behind them at their last letter, and their price came 160 ms after Enter.
 export const QUICK_WINDOW_MS = 2000
 export const QUICK_MAX = 3
+export const QUICK_MAX_EARLY = 4
 export const QUICK_MAX_SHOWN = 5
 /** ms until a pair asked at `since` (Date.now ms) may get its own connection; <= 0: now. `opened`: the last times one was
  *  opened, oldest first; `max`: how many of them QUICK_WINDOW_MS may hold. */

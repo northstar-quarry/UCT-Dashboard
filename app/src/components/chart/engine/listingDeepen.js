@@ -25,6 +25,7 @@
 //     board of such panes is 16 queued deepens, 3 at a time, never 16 at once.
 
 import { readsSwitchedState } from './ast/interpret.js'
+import { scriptUsesOf, definitionOfUse } from './jsLane/scriptUses.js'
 
 const PINE_ORIGIN = 'pine'   // `nativeRegistry.PINE_RECURRENCE_ORIGIN`
 
@@ -40,6 +41,16 @@ export const LISTING_DEEPEN_SAFETY_MS = 20000
  *  the first bar". Every tree in the document is asked (`ast` keys, at any depth). */
 export function definitionWithholdsOffListing(def) {
   if (!def || typeof def !== 'object') return false
+  // ⭐⭐ (2026-12-30) a JavaScript indicator needs what the saved indicators it uses need: each copy is asked as the
+  // document it is computed as (`jsLane/scriptUses.js`), the copies inside a program's copy included
+  if (def.compute && def.compute.kind === 'script') {
+    return scriptUsesOf(def).some((use) => copyWithholds(definitionOfUse(def, use)))
+  }
+  return copyWithholds(def)
+}
+
+function copyWithholds(def) {
+  if (def.compute && def.compute.kind === 'script') return definitionWithholdsOffListing(def)
   if (!def.meta || def.meta.recurrenceOrigin !== PINE_ORIGIN) return false
   const stack = [def]
   const seen = new Set()

@@ -36,14 +36,16 @@ import contextlib
 import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
-from api.services import scan_definition
+from api.services import definition_uses, scan_definition
 from api.services.screener import scan_script
+from api.services.screener.backtest import LATER_BARS_DETAIL
 
 GUARD_SCREEN = "script:replay-screen"
 GUARD_READS = "script:replay-reads"
 GUARD_CONDITION = "script:replay-condition"
 GUARD_BUDGET = "script:replay-budget"
 GUARD_BENCHMARK = "script:replay-benchmark"
+GUARD_LATER = "script:replay-later-bars"
 
 #: The bars read before the window so the program's own state (an average, a running count) is warm by its first bar:
 #: a trading year, which a 200-bar average fits inside. A program has no tree to measure a lookback from, so the lead is
@@ -77,6 +79,12 @@ def spec(definition: Any) -> dict:
     except scan_definition.ScanRefused as exc:
         raise ReplayRefused(GUARD_SCREEN, f"a backtest replays a screen, and this is not one: {exc}") from exc
     # (UCT data no scan can read is refused by the screen's own door, above, in its words)
+    # ⭐⭐ (2026-12-30) a program sees no bar after its own, but the column of a formula it USES is computed whole and
+    # handed to it: one that marks a pivot tells the program two bars early
+    ahead = definition_uses.used_ahead(definition_uses.script_uses_of(definition))
+    if ahead:
+        raise ReplayRefused(GUARD_LATER, f"this JavaScript indicator uses {ahead[0]}, and a backtest cannot use it "
+                                         + LATER_BARS_DETAIL.format(reach=ahead[1]))
     return {"handle": screen["def_hash"], "plot": screen["plot"]}
 
 

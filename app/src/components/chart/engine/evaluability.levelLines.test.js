@@ -48,3 +48,26 @@ describe('alert lane: level lines are a guide, not a blocker', () => {
     expect(evaluability(rsiWithLevels(), 'rsi', LANES.CHART, {}).status).toBe(STATUS.SUPPORTED)
   })
 })
+
+describe('a JavaScript indicator can carry an alert and be screened', () => {
+  const program = { id: 'u_0000000000c2', compute: { kind: 'script', source: 'indicator({})' },
+    plots: [{ key: 'gap', style: 'line' }, { key: 'levels', style: 'hlines', levels: [0] }] }
+  it('⭐ its outputs are supported by both, with the server deciding the rest', () => {
+    for (const lane of [LANES.ALERT, LANES.SCAN]) {
+      const a = evaluability(program, 'gap', lane)
+      expect([a.status, a.final, a.authority], lane).toEqual([STATUS.SUPPORTED, false, 'server'])
+      expect(a.note).toMatch(/program/)
+      expect(evaluability(program, 'nope', lane).status, lane).toBe(STATUS.REFUSED)
+      expect(evaluability(program, 'levels', lane).status, lane).toBe(STATUS.REFUSED)
+    }
+  })
+  it('a screen reads one output (`scan_script.script_scan_spec`): with two it says so, and an alert is not affected', () => {
+    const two = { ...program, plots: [...program.plots, { key: 'avg', style: 'line' }] }
+    expect(evaluability(two, 'gap', LANES.SCAN)).toMatchObject({ status: STATUS.REFUSED, reason: expect.stringMatching(/reads one output and this program has 2/) })
+    expect(evaluability(two, 'gap', LANES.ALERT).status).toBe(STATUS.SUPPORTED)
+  })
+  it('CONTROL: a pasted script that runs bar by bar is still refused here', () => {
+    const run = { ...program, compute: { kind: 'runtime', outputs: { gap: 0 } } }
+    expect(evaluability(run, 'gap', LANES.ALERT).guard).toBe('alert:lane')
+  })
+})

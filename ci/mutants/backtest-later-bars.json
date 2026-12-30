@@ -1,0 +1,78 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A backtest never times a signal with a bar that had not happened yet: a screen, or a formula a program uses, whose value is settled by later bars (a pivot on its own bar, a forming week) is refused by name (2026-12-30).",
+  "mutants": [
+    {
+      "id": "BLB-1",
+      "mutant": "a formula that reads later bars is backtested",
+      "file": "api/services/screener/backtest.py",
+      "from": "    if reach:\n        return refuse(\"reads_later_bars\"",
+      "to": "    if False:\n        return refuse(\"reads_later_bars\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_backtest.py",
+      "expectRed": "reads_later_bars_is_refused"
+    },
+    {
+      "id": "BLB-2",
+      "mutant": "a program that uses one is replayed",
+      "file": "api/services/screener/script_replay.py",
+      "from": "    if ahead:\n",
+      "to": "    if False:\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_backtest_script.py",
+      "expectRed": "a_program_that_uses_a_formula_reading_later_bars"
+    },
+    {
+      "id": "BLB-3",
+      "mutant": "only the copies a program holds itself are asked",
+      "file": "api/services/definition_uses.py",
+      "from": "            else used_ahead([u for u in use.get(COPY_USES) or [] if isinstance(u, Mapping)])",
+      "to": "            else None",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_backtest_script.py",
+      "expectRed": "a_program_that_uses_a_formula_reading_later_bars"
+    },
+    {
+      "id": "BLB-4",
+      "mutant": "one bar ahead is let through",
+      "file": "api/services/ast_lint.py",
+      "from": "    if forward == UNKNOWN or not forward > 0:\n        return None",
+      "to": "    if forward == UNKNOWN or not forward > 1:\n        return None",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_lint_later_bars.py",
+      "expectRed": "one_bar"
+    },
+    {
+      "id": "BLB-5",
+      "mutant": "find more grades an output that reads later bars",
+      "file": "api/services/definition_find_more.py",
+      "from": "    if reach:\n        return {\"refused\"",
+      "to": "    if False:\n        return {\"refused\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_definition_find_more_later_bars.py",
+      "expectRed": "not_graded"
+    },
+    {
+      "id": "BLB-6",
+      "mutant": "find more does not ask the formulas a program uses",
+      "file": "api/services/definition_find_more.py",
+      "from": "        return found[1] if found else None",
+      "to": "        return None",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_definition_find_more_later_bars.py",
+      "expectRed": "not_graded"
+    },
+    {
+      "id": "BLB-7",
+      "mutant": "the chart's proof does not ask what a program uses",
+      "file": "app/src/components/chart/engine/proofBadges.js",
+      "from": "  if (ahead) {",
+      "to": "  if (false) {",
+      "rail": "npx vitest run src/components/chart/engine/proofBadges.usedAhead.test.js",
+      "expectRed": "withheld"
+    },
+    {
+      "id": "BLB-8",
+      "mutant": "the chart asks only the copies a program holds itself",
+      "file": "app/src/components/chart/engine/proofBadges.js",
+      "from": "      if (inner) return inner\n",
+      "to": "",
+      "rail": "npx vitest run src/components/chart/engine/proofBadges.usedAhead.test.js",
+      "expectRed": "inside"
+    }
+  ]
+}
