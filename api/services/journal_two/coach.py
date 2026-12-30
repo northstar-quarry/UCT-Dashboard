@@ -24,6 +24,8 @@ from api.services.journal_two import coach_data_assembler
 from api.services.journal_two import coach_prompts
 from api.services.journal_two import coach_validation
 from api.services.journal_two import db as j2_db
+from api.services.journal_two import unified_coach
+from api.services.journal_two.coach_scope import is_unified
 
 
 # ---------------------------------------------------------------------------
@@ -263,13 +265,9 @@ def _generate_weekly_review_inner(
     )
 
     # ------------------------------------------------------------------
-    # 3. Fetch current trader profile to include in prompts
+    # 3. Current trader profile to include in prompts
     # ------------------------------------------------------------------
-    acc_row = conn.execute(
-        "SELECT trader_profile FROM j2_accounts WHERE id = ? LIMIT 1",
-        (account_id,),
-    ).fetchone()
-    current_profile: str = (acc_row["trader_profile"] if acc_row else "") or ""
+    current_profile: str = data.get("trader_profile") or ""
 
     # ------------------------------------------------------------------
     # 4. Build prompts and call LLM for the weekly review
@@ -338,11 +336,15 @@ def _generate_weekly_review_inner(
                 """,
                 (pu_id, user_id, account_id, updated_profile, pu_metadata, now_iso),
             )
-            # Update j2_accounts.trader_profile (scoped by user_id for defense-in-depth)
-            conn.execute(
-                "UPDATE j2_accounts SET trader_profile = ? WHERE id = ? AND user_id = ?",
-                (updated_profile, account_id, user_id),
-            )
+            # The profile of all accounts together is no row of j2_accounts: what the review had learned was thrown away (until 2026-12-30)
+            if is_unified(account_id):
+                unified_coach.update_state(conn, user_id, trader_profile=updated_profile)
+            else:
+                # Update j2_accounts.trader_profile (scoped by user_id for defense-in-depth)
+                conn.execute(
+                    "UPDATE j2_accounts SET trader_profile = ? WHERE id = ? AND user_id = ?",
+                    (updated_profile, account_id, user_id),
+                )
             conn.commit()
     except Exception:
         pass  # Best-effort — review is already committed

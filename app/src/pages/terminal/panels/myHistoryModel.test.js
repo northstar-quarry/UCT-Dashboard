@@ -184,6 +184,18 @@ describe('MYH: the numbers are the Journal\'s own', () => {
     expect(sampleText(big.averageR)).toBe('From 12 trades with a known R.')
   })
 
+  it('an option trade whose opening day nobody knows is not held 0 days', () => {
+    const listed = { ...CLOSED_CALL, entryEstimated: true }
+    const mixed = byKey(historyStats(journalRows({ trades: NVDA_TRADES, closedStrategies: [listed] })).stats)
+    expect(mixed.trades.value).toBe(6)
+    expect(mixed.hold).toMatchObject({ value: 4, n: 5 })
+    expect(sampleText(mixed.hold)).toBe('Small sample: 5 trades with a known opening day, 10 needed.')
+    const alone = byKey(historyStats(journalRows({ closedStrategies: [listed] })).stats)
+    expect(alone.hold).toMatchObject({ state: 'none', value: null, why: 'Nobody knows since when these were held.' })
+    const one = byKey(historyStats(journalRows({ trades: [trade('a')], closedStrategies: [listed] })).stats)
+    expect(sampleText(one.hold)).toBe('Small sample: 1 trade with a known opening day, 10 needed.')
+  })
+
   it('nothing to work a number out from says what is missing, never zero', () => {
     const allBe = byKey(historyStats([trade('a', { result: 'BE', pnlDollar: 0 }), trade('b', { result: 'BE', pnlDollar: 0 })]).stats)
     expect(allBe.winRate).toMatchObject({ state: 'none', value: null, why: 'No winning or losing trades yet.' })

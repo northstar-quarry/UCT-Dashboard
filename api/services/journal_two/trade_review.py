@@ -109,7 +109,9 @@ def _option_trade(conn, strategy_id: str, user_id: str) -> tuple[dict, list[str]
     s = options_service.get_strategy(user_id, strategy_id, conn=conn)
     if s is None or s["status"] == "open":
         return None
-    opened, closed = (s["entryDate"] or "")[:10], (s["closedAt"] or "")[:10]
+    # One that was only ever seen in the broker's list of holdings carries the day it was first seen there. Compass was told that it had
+    # been opened then and held for that long, and quoted it (until 2026-12-30).
+    opened, closed = "" if s["entryEstimated"] else (s["entryDate"] or "")[:10], (s["closedAt"] or "")[:10]
     try:
         held = (datetime.fromisoformat(closed) - datetime.fromisoformat(opened)).days
     except ValueError:
@@ -120,13 +122,13 @@ def _option_trade(conn, strategy_id: str, user_id: str) -> tuple[dict, list[str]
         f"- Option strategy: {s['strategyType'].replace('_', ' ')} ({s['direction']})",
         *(f"- Leg: {'bought' if leg['side'] == 'buy' else 'sold'} {leg['qty']} x {leg['strike']:g} {leg['contractType']} "
           f"expiring {leg['expiration']}, opened at {leg['entryPrice']}, ended at {leg['exitPrice']}" for leg in s["legs"]),
-        f"- Opened: {opened}, {'paid' if debit else 'received'} {_money(s['netEntry'])}",
+        f"- Opened: {opened or 'before the broker was connected, the day is not known'}, {'paid' if debit else 'received'} {_money(s['netEntry'])}",
         f"- Ended: {closed}, {s['status']}",
         f"- Setup: {s['setup'] or '(unspecified)'}",
         f"- Result: {s['result']}",
         f"- R-multiple: {s['rMultiple']}",
         f"- $P&L after fees: {s['pnlDollar']}",
-        f"- Hold days: {held}",
+        f"- Hold days: {'not known' if held is None else held}",
         f"- Trader's notes: {s['notes'] or '(none)'}",
     ]
     return {"setup": s["setup"], "regime": None}, lines

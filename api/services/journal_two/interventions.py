@@ -25,7 +25,7 @@ from api.services.journal_two import coach_words
 from api.services.journal_two.account_results import closed_in_the_last_hour, closed_results, losses_in_a_row, newest_loss_at
 from api.services.journal_two.calendar import et_today
 from api.services.journal_two.coach_scope import is_unified, resolve_account_scope
-from api.services.journal_two.timeutil import ET
+from api.services.journal_two.timeutil import ET, instant
 
 
 COOLDOWNS_MIN = {
@@ -191,8 +191,8 @@ def _check_cooling_off_active(conn, *, user_id, account_id) -> dict | None:
     lost = lost if lost.tzinfo else lost.replace(tzinfo=timezone.utc)
     if lost < datetime.now(timezone.utc) - timedelta(minutes=int(cooling_min)):
         return None
-    # Cooling-off ALWAYS fires while a recent loss is within window (no cooldown).
-    # We deliberately bypass _active_firing for this rule.
+    # True as long as a recent loss is within the window (no cooldown, so not
+    # _active_firing); evaluate_interventions says whether it is shown again.
     return {
         "severity": "warning",
         "message": f"Cooling-off active — you took a loss in the last {cooling_min} minutes. Pause before the next entry.",
@@ -291,8 +291,9 @@ def evaluate_interventions(
     *, user_id: str, account_id: str, conn=None,
 ) -> list[dict]:
     """Run all rule checks. Return active firings (existing within-cooldown
-    or newly fired). Cooling-off bypasses cooldown semantics and fires
-    every time the underlying condition is true."""
+    or newly fired). The pause after a loss has no cooldown: its warning
+    stands as long as the pause does, or until the member dismisses it,
+    and comes back with the next loss."""
     _conn, _close = _get_conn(conn)
     try:
         active: list[dict] = []
@@ -302,34 +303,28 @@ def evaluate_interventions(
             if rule == "cooling_off_active":
                 detected = check_fn(_conn, user_id=user_id, account_id=account_id)
                 if detected:
-                    # Find existing un-dismissed firing or insert new
-                    existing = _conn.execute(
-                        """SELECT id, severity, message, factors, fired_at, cooldown_until
+                    # The newest warning given since the newest loss decides: shown, or silent once it was dismissed. Until 2026-12-30 one that
+                    # nobody had dismissed was shown again at any age, with the time of its own loss, and a dismissed one was back at once.
+                    # (A loss stamped later than now, by a wrong time zone, has nothing after it: one warning a day, not one at every look.)
+                    now = datetime.now(timezone.utc).timestamp()
+                    lost = instant(newest_loss_at(_conn, user_id, account_id))
+                    last = _conn.execute(
+                        """SELECT id, fired_at, cooldown_until, dismissed_at
                            FROM j2_interventions
                            WHERE user_id = ? AND account_id = ? AND rule = ?
-                             AND dismissed_at IS NULL
                            ORDER BY fired_at DESC LIMIT 1""",
                         (user_id, account_id, rule),
                     ).fetchone()
-                    if existing:
-                        try:
-                            factors = json.loads(existing["factors"] or "[]")
-                        except (TypeError, json.JSONDecodeError):
-                            factors = []
-                        active.append({
-                            "id": existing["id"], "rule": rule,
-                            "severity": existing["severity"],
-                            "message": existing["message"],
-                            "factors": factors,
-                            "fired_at": existing["fired_at"],
-                            "cooldown_until": existing["cooldown_until"],
-                        })
-                    else:
-                        rec = _record_firing(
+                    if last is None or instant(last["fired_at"]) < (lost if lost <= now else now - 86400):
+                        active.append(_record_firing(
                             _conn, user_id=user_id, account_id=account_id, rule=rule,
                             **detected,
-                        )
-                        active.append(rec)
+                        ))
+                    elif last["dismissed_at"] is None:
+                        active.append({
+                            "id": last["id"], "rule": rule, **detected,
+                            "fired_at": last["fired_at"], "cooldown_until": last["cooldown_until"],
+                        })
                 continue
 
             # Standard rules — respect cooldown

@@ -335,12 +335,11 @@ def _exec_analyze_hold_duration(*, user_id, account_id, args, conn=None) -> dict
 
     w = _stats(winners)
     l = _stats(losers)
-    hint = "balanced"
-    if w["avg_days"] and l["avg_days"]:
-        if l["avg_days"] < w["avg_days"] * 0.5:
-            hint = "cutting_winners_short"
-        elif l["avg_days"] > w["avg_days"] * 1.5:
-            hint = "holding_losers"
+    # Losers held clearly longer than winners, and by more than a day, is the one habit these averages can show. Until 2026-12-30 winners
+    # held long beside losers cut fast were "cutting winners short", and losers held 8 days beside winners of the same day were "balanced".
+    hint = None
+    if w["avg_days"] is not None and l["avg_days"] is not None:
+        hint = "holding_losers" if l["avg_days"] > max(w["avg_days"] * 1.5, w["avg_days"] + 1) else "balanced"
     n = w["count"] + l["count"]
     return {"winners": w, "losers": l, "hint": hint, "days": days, "confidence": _confidence_for(n)}
 
@@ -351,11 +350,9 @@ def _exec_analyze_sequence(*, user_id, account_id, args, conn=None) -> dict:
     days = int(args.get("days", 180))
     start, end = _trades_range_to_iso(days)
     trades = coach_data_assembler._trades_in_range(conn or get_connection(), user_id, account_id, start, end)      # oldest first
-    captured: list[dict] = []
-    for i, t in enumerate(trades):
-        if t.get("result") == prior_outcome:
-            captured.extend(trades[i + 1:i + 1 + n])
-    agg = coach_data_assembler._aggregate_trades(captured)
+    # each trade once: one that stands behind three wins was counted three times, and its loss with it (until 2026-12-30)
+    places = {j for i, t in enumerate(trades) if t.get("result") == prior_outcome for j in range(i + 1, i + 1 + n)}
+    agg = coach_data_assembler._aggregate_trades([t for j, t in enumerate(trades) if j in places])
     trade_count = agg.get("trade_count", 0)
     return {"prior_outcome": prior_outcome, "n": n, **agg, "confidence": _confidence_for(trade_count)}
 
@@ -1077,7 +1074,7 @@ _TOOLS_UNGATED.update({
     },
     "analyze_hold_duration": {
         "name": "analyze_hold_duration",
-        "description": "Compare winners' vs losers' hold durations — surfaces cutting-winners-short or holding-losers patterns.",
+        "description": "Compare how long winners and losers were held. `hint` is holding_losers when losers were held clearly longer than winners, else balanced.",
         "requires_confirm": False,
         "executor": _exec_analyze_hold_duration,
         "input_schema": {
@@ -1090,7 +1087,7 @@ _TOOLS_UNGATED.update({
     },
     "analyze_sequence": {
         "name": "analyze_sequence",
-        "description": "Aggregate the N trades that follow each Win (or Loss) — reveals revenge-trading or overconfidence patterns.",
+        "description": "Aggregate the trades that came within N trades after a Win (or Loss), each counted once — reveals revenge-trading or overconfidence patterns.",
         "requires_confirm": False,
         "executor": _exec_analyze_sequence,
         "input_schema": {

@@ -121,6 +121,9 @@ describe('a closed option trade in its window', () => {
     rerender(<TradeDrawer trade={optionClosedToRow({ ...CALL, id: 'c' })} accountId="a1" onClose={() => {}} />)
     expect(screen.getByText('50%')).toBeInTheDocument()
     expect(screen.getByText(/never traded below your entry/)).toHaveClass('sr-only')
+    // of the whole time it was held, and nobody knows when that began
+    rerender(<TradeDrawer trade={optionClosedToRow({ ...CALL, id: 'd', entryEstimated: true, source: 'broker' })} accountId="a1" onClose={() => {}} />)
+    expect(screen.queryByText('Exit efficiency')).toBeNull()
   })
 
   it('nothing is drawn when no trade is picked, and Escape closes it', () => {

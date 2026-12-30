@@ -149,8 +149,10 @@ def _format_week_range(monday_iso: str) -> str:
     monday = date.fromisoformat(monday_iso)
     friday = monday + timedelta(days=4)
     if monday.month == friday.month:
-        return f"{monday.strftime('%b')} {monday.day}–{friday.day}, {monday.year}"
-    return f"{monday.strftime('%b %d')} – {friday.strftime('%b %d')}, {monday.year}"
+        return f"{monday:%b} {monday.day}–{friday.day}, {monday.year}"
+    # over New Year both years, as on the calendar page: "Dec 28 – Jan 01, 2026" stood over that week (until 2026-12-30)
+    first = f"{monday:%b} {monday.day}" + (f", {monday.year}" if monday.year != friday.year else "")
+    return f"{first} – {friday:%b} {friday.day}, {friday.year}"
 
 
 # ── Stat strip ───────────────────────────────────────────────────────────────
@@ -191,7 +193,7 @@ def _fetch_week_stats(conn, *, user_id: str, account_id: str, week_start: str) -
     week_end = (date.fromisoformat(week_start) + timedelta(days=6)).isoformat()
     # The e-mail of all accounts together counts what was written and warned in each of them (and the warnings about all of them, which are
     # filed under its own name). It asked for its own name alone, and always said 0.
-    ids = list({*coach_data_assembler.resolve_account_scope(conn, user_id, account_id), account_id})
+    ids = coach_data_assembler.filed_under(conn, user_id, account_id)
     mine, among = [user_id, *ids], f"user_id = ? AND account_id IN ({','.join('?' * len(ids))})"
     try:
         row = conn.execute(

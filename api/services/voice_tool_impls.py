@@ -3511,8 +3511,9 @@ def _register_all() -> None:
     _vt.voice_tool(
         name="analyze_hold_duration",
         description=(
-            "Compare winners' vs losers' average hold times. Surfaces "
-            "cutting-winners-short or holding-losers patterns. Call for 'am I "
+            "Compare winners' vs losers' average hold times. `hint` is "
+            "holding_losers when losers were held clearly longer than winners, "
+            "else balanced. Call for 'am I "
             "cutting winners short', 'am I holding losers too long', 'how long "
             "do I hold trades'."
         ),

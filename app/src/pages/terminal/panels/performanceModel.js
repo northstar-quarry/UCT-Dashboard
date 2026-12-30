@@ -400,6 +400,7 @@ export function headlineStats({ metrics = null, analytics = null } = {}) {
 
 const ONE_OF = Object.freeze({
   'wins and losses': 'win or loss', wins: 'win', losses: 'loss', trades: 'trade', 'trades with a known R': 'trade with a known R',
+  'trades with a known opening day': 'trade with a known opening day',
 })
 
 /** Pure: the line under a stat's value. `count` formats a whole number (the panel passes the

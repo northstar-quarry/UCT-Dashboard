@@ -144,19 +144,22 @@ def day_net(conn: sqlite3.Connection, user_id: str, account_id: str, day: str) -
 def newest_loss_at(conn: sqlite3.Connection, user_id: str, account_id: str) -> str | None:
     """When the account's newest losing trade was closed, shares or options (the stored moment), or None.
 
-    An option trade closed by hand has only its date and is stored at noon: a loss of 9:45 held the pause until after noon, and one
-    of 2 PM started none. It names no moment, so it is passed over, as every rule about times does (`options.exit_is_date_only`).
+    A trade closed by hand has only its date. An option trade is stored at noon: a loss of 9:45 held the pause until after noon, and one of
+    2 PM started none. A share trade is stored at midnight UTC: "last loss at 19:00" was the evening before (2026-12-30). Such a one names
+    no moment, so it is passed over, as every rule about times does (`closed_results`, `timed`).
 
     Legs closed with one order are one trade here too (`closings`): an iron condor closed at a profit has two losing legs, and the member was
-    told "you took a loss" and kept from the next trade (2026-12-30). Looked for on the last five days that lost: no pause is longer."""
+    told "you took a loss" and kept from the next trade (2026-12-30). Looked for on the last five days with an option trade that cost money,
+    whatever its grade: two legs that each lost less than the breakeven range are a loss together. No pause is longer."""
     mine = (user_id, account_id)
     # By the moment, not by the text: a broker's stamp keeps its own offset. Of a loss at 3:30 PM in New York ("...15:30:00-04:00") and one at
     # 2 PM ("...18:00:00Z") the text says the second is newer, and the pause was over 90 minutes early (2026-12-30).
     share = next((r["exit_date"] for r in conn.execute("SELECT exit_date FROM j2_trades WHERE user_id = ? AND account_id = ? AND result = 'Loss' "
-                                                       + MONEY_INCLUDED_SQL + " ORDER BY julianday(exit_date) DESC LIMIT 1", mine)), None)
+                                                       + MONEY_INCLUDED_SQL + " ORDER BY julianday(exit_date) DESC", mine)
+                  if compute_hour_et(r["exit_date"]) is not None), None)
     days: list[str] = []
     for r in conn.execute("SELECT status, closed_at FROM j2_option_strategies"
-                          " WHERE user_id = ? AND account_id = ? AND result = 'Loss' AND status != 'open' ORDER BY julianday(closed_at) DESC", mine):
+                          " WHERE user_id = ? AND account_id = ? AND pnl_dollar < 0 AND status != 'open' ORDER BY julianday(closed_at) DESC", mine):
         if exit_is_date_only(r) or (day := compute_trading_day_et(r["closed_at"])) in days:
             continue
         if (share and instant(r["closed_at"]) < instant(share)) or len(days) == 5:

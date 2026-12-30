@@ -95,7 +95,8 @@ def test_a_loss_limit_counts_a_loss_left_out_of_the_statistics(db_conn, acc):
 def test_the_pause_after_a_loss_passes_over_a_data_error_and_nothing_else(db_conn, acc):
     """A wrong row of the broker's took no money, so it starts no pause; a loss the member left out by hand did."""
     today = _today()
-    real, error = _share(db_conn, acc, today - timedelta(days=2), -10), _share(db_conn, acc, today, -5000, excluded=1)
+    before = today - timedelta(days=2)
+    real, error = _share(db_conn, acc, before, -10, at=f"{before}T15:00:00Z"), _share(db_conn, acc, today, -5000, excluded=1, at=f"{today}T15:00:00Z")
     db_conn.execute("UPDATE j2_trades SET analytics_excluded_reason = 'phantom_short' WHERE id = ?", (error,))
     db_conn.commit()
     when = {r["id"]: r["exit_date"] for r in db_conn.execute("SELECT id, exit_date FROM j2_trades")}
@@ -235,7 +236,7 @@ def test_the_newest_loss_is_the_newest_moment_and_not_the_newest_text(db_conn, a
 
 def test_the_pause_after_a_loss_sees_an_option_trade(db_conn, acc):
     assert newest_loss_at(db_conn, "u_res", acc) is None
-    _share(db_conn, acc, date(2026, 11, 4), -10)
+    _share(db_conn, acc, date(2026, 11, 4), -10, at="2026-11-04T19:00:00Z")
     sid = _option(db_conn, acc, date(2026, 11, 5), 1.0)
     assert newest_loss_at(db_conn, "u_res", acc)[:10] == "2026-11-04", "closed by hand: stored at noon, which is not when it was"
     moment = datetime.now(timezone.utc).isoformat()

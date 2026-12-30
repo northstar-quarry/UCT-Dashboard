@@ -37,9 +37,9 @@ from typing import Any, Callable
 
 from api.services.auth_db import get_connection
 from api.services.placeholder_stop import is_placeholder_stop
-from api.services.journal_two import accounts as accounts_service, coach_words, option_trades
+from api.services.journal_two import accounts as accounts_service, coach_words, option_trades, regime as regime_service
 from api.services.journal_two.account_results import closed_results, closings
-from api.services.journal_two.coach_scope import is_unified, resolve_account_scope
+from api.services.journal_two.coach_scope import filed_under, is_unified, resolve_account_scope
 from api.services.journal_two.filters import OPTION_SIDE_SQL, close_order
 from api.services.journal_two.timeutil import ET, compute_hour_et, compute_trading_day_et, instant
 from api.services.journal_two.trade_refs import trade_ref_for_row
@@ -186,18 +186,16 @@ def counted_shares_only(conn, user_id: str) -> Callable[[Any, dict], bool]:
 
 
 def _recent_coach_memory(conn, user_id: str, account_id: str, limit: int) -> list[dict]:
-    ids = resolve_account_scope(conn, user_id, account_id)
-    if not ids:
-        return []
+    ids = filed_under(conn, user_id, account_id)
     placeholders = ",".join("?" * len(ids))
     rows = conn.execute(
         f"""
         SELECT account_id, summary, metadata FROM j2_coach_outputs
          WHERE user_id = ? AND account_id IN ({placeholders})
            AND output_type = 'weekly_review' AND forgotten = 0
-         ORDER BY created_at DESC LIMIT ?
+         ORDER BY json_extract(metadata, '$.week_start') DESC, account_id = ? DESC, created_at DESC LIMIT ?
         """,
-        [user_id, *ids, limit],
+        [user_id, *ids, account_id, limit],
     ).fetchall()
     shares_only = counted_shares_only(conn, user_id)
     out = []
@@ -453,8 +451,8 @@ def _discipline_events(conn, user_id, account_id, start, end) -> dict:
     - a_plus_taken: trades whose setup is in the user's aPlusSetups list.
     - daily_loss_lockouts: # days where realized P&L within the week
       breached the user's dailyLossLimitPct.
-    - cooling_off_fires: # losing closings in the week (proxy: each loss
-      is a candidate to trigger cooling-off when the setting is enabled).
+    - cooling_off_fires: # losing closings in the week that started a
+      pause, when the setting is enabled.
     - no_trade_window_blocks: not directly observable from trade data;
       reported as 0 until a future polish introduces a discipline-events
       log table.
@@ -492,21 +490,23 @@ def _discipline_events(conn, user_id, account_id, start, end) -> dict:
     daily_loss_pct = settings.get("dailyLossLimitPct")
     cooling_off_min = settings.get("coolingOffMinutesAfterLoss")
 
-    # Shares and options, as the daily loss limit's lock counts them. An option trade has no shares and no stop, so no risk cap.
+    # Shares and options. An option trade has no shares and no stop, so no risk cap.
     rows = closed_in_range(conn, user_id, account_id, start, end)
+
+    # The days at the limit and the pauses, as the account itself was locked (account_results.day_net, newest_loss_at): after fees, and with
+    # the trades the member left out of the statistics by hand, which does not bring the money back. (Until 2026-12-30 the review of a week
+    # with a locked day could say "0 days at the limit".) A trade closed by its date alone names no moment and starts no pause, and legs
+    # closed with one order took one loss together, or none.
+    first, last = (d.astimezone(ET).date().isoformat() for d in (start, end - timedelta(microseconds=1)))
+    closed = [t for t in closed_results(conn, user_id, account_id, since=first, money=True) if t["day"] <= last]
+    cooling_off_fires = 0 if cooling_off_min is None else sum(t["timed"] and t["result"] == "Loss" for t in closings(closed))
+    # Day → cumulative pnl
+    daily_pnl: dict[str, float] = {}
+    for t in closed:
+        daily_pnl[t["day"]] = daily_pnl.get(t["day"], 0.0) + t["net"]
 
     a_plus_taken = 0
     risk_cap_breaches = 0
-    cooling_off_fires = 0
-    if cooling_off_min is not None:
-        # As the pause itself starts (account_results.newest_loss_at): an option trade closed by its date alone names no moment and starts
-        # none, and legs closed with one order took one loss together, or none.
-        first, last = (d.astimezone(ET).date().isoformat() for d in (start, end - timedelta(microseconds=1)))
-        cooling_off_fires = sum(t["result"] == "Loss" and (t["timed"] or not t["option"]) for t in closings(
-            [t for t in closed_results(conn, user_id, account_id, since=first) if t["day"] <= last]))
-    # Day → cumulative pnl
-    daily_pnl: dict[str, float] = {}
-
     for r in rows:
         setup = r["setup"] or ""
         if setup in a_plus_setups:
@@ -525,12 +525,6 @@ def _discipline_events(conn, user_id, account_id, start, end) -> dict:
                     effective_cap = float(cap_pct) * (a_plus_mult if setup in a_plus_setups else 1.0)
                     if risk_pct > effective_cap:
                         risk_cap_breaches += 1
-        # Day P&L bucket
-        # The ET trading day (the stamped day, else the exit date's) and the NET result,
-        # so a day here is the day the calendar shows.
-        d = r["trading_day_et"] or compute_trading_day_et(r["exit_date"])
-        if d:
-            daily_pnl[d] = daily_pnl.get(d, 0.0) + float(r["pnl_dollar"] or 0) - float(r["fees"] or 0)
 
     daily_loss_lockouts = 0
     if daily_loss_pct is not None and account_size > 0:
@@ -566,9 +560,7 @@ def _vs_last_week(curr: dict, prior: dict) -> dict:
 
 
 def _feedback_signals(conn, user_id, account_id) -> list[dict]:
-    ids = resolve_account_scope(conn, user_id, account_id)
-    if not ids:
-        return []
+    ids = filed_under(conn, user_id, account_id)
     placeholders = ",".join("?" * len(ids))
     rows = conn.execute(
         f"""
@@ -594,9 +586,7 @@ def _eod_summaries_in_week(
     week_start: str, week_end: str,
 ) -> list[dict]:
     """Return EOD recap summaries from this week (used by Weekly Review prompt)."""
-    ids = resolve_account_scope(conn, user_id, account_id)
-    if not ids:
-        return []
+    ids = filed_under(conn, user_id, account_id)
     placeholders = ",".join("?" * len(ids))
     rows = conn.execute(
         f"""
@@ -731,10 +721,9 @@ def _recent_eod_summaries(
     limit: int, before_day: str,
 ) -> list[dict]:
     """Return the last N EOD recap summaries for this account, excluding the
-    recap for `before_day` itself."""
-    ids = resolve_account_scope(conn, user_id, account_id)
-    if not ids:
-        return []
+    recap for `before_day` itself: of the newest days, and of one day the
+    coach's own before those of single accounts."""
+    ids = filed_under(conn, user_id, account_id)
     placeholders = ",".join("?" * len(ids))
     rows = conn.execute(
         f"""
@@ -742,9 +731,9 @@ def _recent_eod_summaries(
          WHERE user_id = ? AND account_id IN ({placeholders})
            AND output_type = 'eod_recap' AND forgotten = 0
            AND json_extract(metadata, '$.day') < ?
-         ORDER BY created_at DESC LIMIT ?
+         ORDER BY json_extract(metadata, '$.day') DESC, account_id = ? DESC, created_at DESC LIMIT ?
         """,
-        [user_id, *ids, before_day, limit],
+        [user_id, *ids, before_day, account_id, limit],
     ).fetchall()
     shares_only = counted_shares_only(conn, user_id)
     out: list[dict] = []
@@ -760,29 +749,31 @@ def _recent_eod_summaries(
 def _last_weekly_summary_and_focus(
     conn: sqlite3.Connection, user_id: str, account_id: str,
 ) -> dict:
-    """Return {summary, this_weeks_focus} from the most recent weekly_review."""
-    ids = resolve_account_scope(conn, user_id, account_id)
-    if not ids:
-        return {"summary": "", "this_weeks_focus": None}
+    """Return {summary, this_weeks_focus} from the weekly reviews. The focus is the one of the coach that is asked, as the Compass page shows
+    it: of all accounts together before that of a single one. The summary is that of the newest week, its own review before another."""
+    ids = filed_under(conn, user_id, account_id)
     placeholders = ",".join("?" * len(ids))
-    row = conn.execute(
+    reviews = []
+    for r in conn.execute(
         f"""
         SELECT account_id, summary, metadata FROM j2_coach_outputs
          WHERE user_id = ? AND account_id IN ({placeholders})
            AND output_type = 'weekly_review' AND forgotten = 0
-         ORDER BY created_at DESC LIMIT 1
+         ORDER BY account_id = ? DESC, created_at DESC
         """,
-        [user_id, *ids],
-    ).fetchone()
-    if row is None:
+        [user_id, *ids, account_id],
+    ).fetchall():
+        try:
+            reviews.append((r, json.loads(r["metadata"]) if r["metadata"] else {}))
+        except (TypeError, json.JSONDecodeError):
+            reviews.append((r, {}))
+    if not reviews:
         return {"summary": "", "this_weeks_focus": None}
-    try:
-        meta = json.loads(row["metadata"]) if row["metadata"] else {}
-    except (TypeError, json.JSONDecodeError):
-        meta = {}
+    # a focus can be set without any review: its row has no summary
+    row, meta = max(reviews, key=lambda x: (bool(x[0]["summary"]), str(x[1].get("week_start") or "")))
     return {
         "summary": row["summary"] or "",
-        "this_weeks_focus": meta.get("this_weeks_focus"),
+        "this_weeks_focus": reviews[0][1].get("this_weeks_focus"),
         "shares_only": counted_shares_only(conn, user_id)(row, meta),
     }
 
@@ -879,9 +870,7 @@ def _open_positions(conn: sqlite3.Connection, user_id: str, account_id: str) -> 
 
 def _eod_feedback_signals(conn, user_id, account_id) -> list[dict]:
     """Recent EOD recaps the user marked unhelpful."""
-    ids = resolve_account_scope(conn, user_id, account_id)
-    if not ids:
-        return []
+    ids = filed_under(conn, user_id, account_id)
     placeholders = ",".join("?" * len(ids))
     rows = conn.execute(
         f"""
@@ -954,7 +943,8 @@ def _detect_recent_arcs(rolling_window_trades: list[dict], *, today_date) -> lis
 
     # ── Detector E: regime-mismatch streak ──
     last_10 = rolling_window_trades[-10:]
-    hostile_regimes = [t for t in last_10 if t.get("regime") in ("ORANGE", "RED")]
+    # stored in small letters (regime.classify_regime): asked for in capitals, this run was never found (until 2026-12-30)
+    hostile_regimes = [t for t in last_10 if regime_service.regime_id_for(t.get("regime")) in ("orange", "red")]
     if len(hostile_regimes) >= 3:
         arcs.append((4, f"{len(hostile_regimes)} of the last {len(last_10)} trades were taken while the market regime was orange or red"))
 

@@ -74,6 +74,13 @@ def test_a_week_that_is_still_running_is_never_the_one_that_is_over(monkeypatch,
     assert ed.previous_week_monday_iso() == monday
 
 
+@pytest.mark.parametrize("monday, said", [
+    ("2026-05-04", "May 4–8, 2026"), ("2026-11-30", "Nov 30 – Dec 4, 2026"), ("2026-12-28", "Dec 28, 2026 – Jan 1, 2027")])
+def test_a_week_over_new_year_names_both_years(monday, said):
+    from api.services.journal_two import coach_email_digest as ed
+    assert ed._format_week_range(monday) == said
+
+
 # ── HTML composition ─────────────────────────────────────────────────────────
 
 def test_compose_digest_html_includes_stats_and_focus():
