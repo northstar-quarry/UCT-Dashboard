@@ -6,8 +6,9 @@ import { openExternal } from '../lib/openExternal'
 import './chart/engine/jsLane/install.js'
 import { volumeProfile, profileRange } from './chart/volumeProfileCompute'
 import useDelisted from '../hooks/useDelisted'
-import { anchorHistoryDone, anchorGapProved } from './chart/anchorHistory'
+import { anchorHistoryDone, anchorGapProved, anchorInGap } from './chart/anchorHistory'
 import DateLoadingNote from './chart/DateLoadingNote'
+import DateNote from './chart/DateNote'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { createLegendInk } from './chart/engine/legendInk.js'
@@ -2174,7 +2175,7 @@ import { resampleForSpec } from '../utils/resampleBars'
 import { momentOfBars } from './chart/chartMoment'
 import { VISIBLE_SETTLE_MS } from './chart/engine/visibleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
-import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
+import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, askDays as storeAskDays, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
 import { getBarStore } from '../data/barStore'
 import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, rangeFrame, lockWidthOk, ORIGIN_OLDER_READS, rangeWindowHold, rangeWindowReady, RANGE_WINDOW_HOLD_MS } from './chart/rangeNav'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
@@ -23279,15 +23280,31 @@ function StockChartBody({
   // (2026-12-22) ...and a date before the symbol's CURRENT LISTING (its final first-trade day, `_firstTradeDate`): a reused
   // symbol's intraday rows from before it are the last before the date, and its days start at the listing (anchorGapProved)
   const _listedMs = _firstTradeDate ? _dateToMs(_firstTradeDate) : null
-  const _anchorGap = !!_gapBar && !barsOverridePending && (!!barsOverride || (BARSTORE && !isValidating)) && anchorGapProved({
-    dateMs: _dateToMs(anchorDate), barMs: _dateToMs(_gapBar.t), tf: resolvedTf, toMs: _dateToMs, listedMs: _listedMs,
-    ownRows: barsOverride ? __heavy.filteredBars : null,
+  // (2026-12-30) both proofs are functions, asked again by the note itself until they hold (chart/DateNote): a read on its way is looked up
+  // when asked, because one whose answer changes no bar ends without a render, and a render during it called the history unfinished for good
+  // ⛔ they outlive this render (the note keeps the newest), so they take times and flags from it, never its bars: a closure over the bars
+  // keeps the last ticker's data alive after a switch (StockChart.closureChains)
+  const _hostBarsIn = !!barsOverride
+  const _firstDrawnMs = _dateToMs(filteredBars?.[0]?.t)
+  const _gapMs = _dateToMs(_gapBar?.t)
+  const _reading = () => {
+    if (_hostBarsIn || !BARSTORE) return !!isValidating
+    try { return getBarStore().network.inflight(storeViewKeyFor(sym, resolvedTf, { showExtended, window: _anchorViewWindow })) > 0 } catch { return !!isValidating }
+  }
+  // the series held is proved whole AND its first bar is the one drawn (rows that landed and are not drawn yet: not this first bar)
+  const _wholeShown = () => _storeWholeNow() && _dateToMs(_originRows()[0]?.t) === _firstDrawnMs
+  const _inGap = !!_gapBar && !barsOverridePending && anchorInGap(_dateToMs(anchorDate), _gapMs, resolvedTf)
+  // (a host's own bars are all here: judged now, once)
+  const _hostGap = _inGap && _hostBarsIn && anchorGapProved({
+    dateMs: _dateToMs(anchorDate), barMs: _gapMs, tf: resolvedTf, toMs: _dateToMs, listedMs: _listedMs, ownRows: __heavy.filteredBars })
+  const _anchorGapNow = () => _hostGap || (_inGap && !_hostBarsIn && BARSTORE && !_reading() && anchorGapProved({
+    dateMs: _dateToMs(anchorDate), barMs: _gapMs, tf: resolvedTf, toMs: _dateToMs, listedMs: _listedMs,
     settledRows: (t) => { try { return storeSettledRows(sym, t, t === resolvedTf ? { showExtended, viewWindow: _anchorViewWindow, pastWindow: true } : {}) } catch { return null } },
-  })
-  const _gapBeforeListing = _anchorGap && Number.isFinite(_listedMs) && _listedMs > _dateToMs(anchorDate)
-  const _anchorHistoryDone = anchorHistoryDone({
-    anchorEarliest: !!anchorEarliest, hasOverride: !!barsOverride, overridePending: !!barsOverridePending, intraday: !!isIntraday,
-    validating: !!isValidating, fetchDepth, fullTarget: _fullTarget, store: !!BARSTORE, deepPending: () => storeDeepPending(sym, resolvedTf),
+  }))
+  const _gapBeforeListing = _inGap && Number.isFinite(_listedMs) && _listedMs > _dateToMs(anchorDate)
+  const _anchorHistoryDoneNow = () => anchorHistoryDone({
+    anchorEarliest: !!anchorEarliest, hasOverride: _hostBarsIn, overridePending: !!barsOverridePending, intraday: !!isIntraday,
+    validating: _reading(), fetchDepth, fullTarget: _fullTarget, store: !!BARSTORE, deepPending: () => storeDeepPending(sym, resolvedTf), whole: _wholeShown,
   })
 
   return (
@@ -23296,14 +23313,16 @@ function StockChartBody({
       data-bar-tail={typeof _renderedTailT === 'number' ? _renderedTailT : undefined}
       data-report-amounts={j2.markers.length > 0 || markersCarryAmounts(markers) ? '' : undefined}
       data-live-badge={liveBadge}>
-      {_anchorGap && (
-        <div className={styles.replayBadge} role="status" data-view-date-note="">
+      {_inGap && (
+        // (the symbol's days are the proof on intraday; no daily chart on the page: asked, only for a date that needs them)
+        <DateNote key={`gap|${sym}|${resolvedTf}|${anchorDate}|${_gapBar.t}`} className={styles.replayBadge} proved={_anchorGapNow}
+          ask={isIntraday && BARSTORE && !barsOverride ? () => storeAskDays(sym) : null}>
           {/* (review of #6008, F1) before the current listing: the listing named and what the rows shown are, never an issuer
               (a final `first_trade_date` can be the vendor's list_date: a reused symbol, or the same company listed again) */}
           {_gapBeforeListing
             ? `No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}. ${sym}'s current listing began ${_mdy(_firstTradeDate)}; shown: earlier rows under the symbol, to ${_mdy(_gapBar.t)}`
             : `No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}: showing the last before it, ${_mdy(_gapBar.t)}`}
-        </div>
+        </DateNote>
       )}
       {/* (2026-12-28) a date whose bars are not in hand after 200 ms says so, over the chart it leaves; then the loading cover */}
       {_tfSwitchHold && _anchorBox && !showSkeleton && (
@@ -23311,17 +23330,14 @@ function StockChartBody({
           {`Loading ${tfWatermarkLabel(resolvedTf)} history to ${_mdy(anchorDate)}…`}
         </DateLoadingNote>
       )}
-      {anchorEarliest && filteredBars?.length > 0 && (_anchorHistoryDone ? (
-        // (owner, 2026-11-27) the date box went to a date this symbol has no bar at: say so, and which bars are shown
-        <div className={styles.replayBadge} role="status" data-view-date-note="">
+      {anchorEarliest && filteredBars?.length > 0 && (
+        // (owner, 2026-11-27) the date box went to a date this symbol has no bar at: say so, and which bars are shown.
+        // `loading` (review of #2947, M2): its history is still loading: the earliest bars HELD are not the earliest it has
+        <DateNote key={`first|${sym}|${resolvedTf}|${anchorDate}|${filteredBars[0].t}`} className={styles.replayBadge} proved={_anchorHistoryDoneNow}
+          loading={`Loading ${tfWatermarkLabel(resolvedTf)} history to ${_mdy(anchorDate)}…`}>
           {`No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}: showing the earliest, ${_mdy(filteredBars[0].t)}`}
-        </div>
-      ) : (
-        // (review of #2947, M2) its history is still loading: the earliest bars HELD are not the earliest it has
-        <div className={styles.replayBadge} role="status" data-view-date-loading="">
-          {`Loading ${tfWatermarkLabel(resolvedTf)} history to ${_mdy(anchorDate)}…`}
-        </div>
-      ))}
+        </DateNote>
+      )}
       {/* Owner 2026-11-11: the top-right status pill (● LIVE / UPDATING / DELAYED / NO DATA /
           RECONNECTING / STALE) and the "↻ Bar corrected" flash are intentionally NOT rendered.
           The currentness state stays exposed as data-bar-currentness / data-bar-tail /
