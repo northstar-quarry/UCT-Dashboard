@@ -452,9 +452,10 @@ def test_the_label_of_an_answer_that_waited_for_its_write(live, monkeypatch, wri
     first, own = _own("30", "eth")
     assert own
     monkeypatch.setattr(bars_fetch, "_own_derived_tail", lambda *a: None)
+    stood_at = _rev(live.sq, "30")
     if not writes:
         monkeypatch.setattr(bars_fetch, "_local_tail_repair", lambda *a: None)
-    stood_at = _rev(live.sq, "30")
+        _revs(live, tf5=stood_at + 5000, tf15=stood_at + 5000)
     got, own = _own("30", "eth", role="leader")
     assert not own and _split(got)[1] == _rev(live.sq, "30")
     assert (_split(got)[1] >= _split(first)[1]) if writes else (_split(got)[1] == stood_at)
@@ -477,6 +478,18 @@ def test_the_label_of_a_tail_given_up_goes_with_it(live):
         sq.rows_as_of("SPY", "15")
         assert sq.read_as_of("SPY", "15") == at, "the stored series' own"
     assert sq.read_as_of("SPY", "15") == 0 and sq.newest_rev("NOPE", ("5", "15")) == 0
+
+
+def test_the_contract_takes_the_newer_of_the_two_numbers(live):
+    """The series' own number (a floor of the whole store included) and what this read said of its rows, whichever is newer;
+    of the series the answer is read from."""
+    def label(tf, session, rev):
+        return bar_contract.compute("SPY", tf, session, [], meta={"rev": rev})["series_rev"]
+    with bars_sqlite.own_tails():
+        bars_sqlite.rows_as_of("SPY", "15", 500)
+        assert (label("15", "eth", 400), label("15", "eth", 600)) == (500, 600)
+        assert (label("60", "eth", 400), label("60", "rth", 400), label("30", "eth", 400)) == (500, 400, 400)
+    assert label("15", "eth", 400) == 400
 
 
 def test_a_tail_lives_in_its_block_and_its_thread(live):

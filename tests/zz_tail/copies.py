@@ -4,12 +4,29 @@ R = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")) + "/"; 
 S, F, L, M = 'api/services/bars_sqlite.py', 'api/services/bars_fetch.py', 'api/services/bars_api_roles.py', 'api/bars_api_main.py'
 C = [
 # ── the tail in the store's readers
-('the outer block is not restored', S, "        _laid.tails = before\n", "        _laid.tails = None\n"),
-('a block that raises leaves its tail behind', S, "    try:\n        yield tails\n    finally:\n        _laid.tails = before\n", "    yield tails\n    _laid.tails = before\n"),
+('the outer block is not restored', S, "        _laid.tails, _laid.as_of = before\n", "        _laid.tails = _laid.as_of = None\n"),
+('a block that raises leaves its tail behind', S, "    try:\n        yield tails\n    finally:\n        _laid.tails, _laid.as_of = before\n", "    yield tails\n    _laid.tails, _laid.as_of = before\n"),
 ('every thread sees the tail', S, "_laid = threading.local()\n", "_laid = type('Shared', (), {})()\n"),
 ('the name as written', S, "    return tails.get((ticker.upper(), str(tf))) if tails else None\n", "    return tails.get((ticker, str(tf))) if tails else None\n"),
-('a dropped tail stays in the header', S, "    if _laid.tails:\n        _laid.tails.clear()\n    _laid.tails = None\n", "    _laid.tails = None\n"),
-('dropped, but the block stays open', S, "    if _laid.tails:\n        _laid.tails.clear()\n    _laid.tails = None\n", "    if _laid.tails:\n        _laid.tails.clear()\n"),
+('a dropped tail stays in the header', S, "    if _laid.tails:\n        _laid.tails.clear()\n", ""),
+('dropped, but the block stays open', S, "        _laid.as_of.clear()\n    _laid.tails = None\n", "        _laid.as_of.clear()\n"),
+# ── the label: how new the rows are
+('the label of a tail given up stays', S, "    if getattr(_laid, \"as_of\", None):\n        _laid.as_of.clear()\n", ""),
+('an inner block sees the outer label', S, "    _laid.tails, _laid.as_of = tails, {}\n", "    _laid.tails, _laid.as_of = tails, before[1] or {}\n"),
+('a label outside a block', S, "    if getattr(_laid, \"as_of\", None) is not None:\n        _laid.as_of[", "    if getattr(_laid, \"as_of\", None) is None: _laid.as_of = {}\n    if True:\n        _laid.as_of["),
+('the label under the name as written', S, "        _laid.as_of[(ticker.upper(), str(tf))] =", "        _laid.as_of[(ticker, str(tf))] ="),
+('no number means none', S, "newest_rev(ticker, (tf,)) if rev is None else int(rev)", "0 if rev is None else int(rev)"),
+('the oldest number', S, "    return max(int(r or 0) for r in _series_revs(", "    return min(int(r or 0) for r in _series_revs("),
+('the contract does not ask for the label', 'api/services/bar_contract.py', 'max(int(meta.get("rev") or 0), _bs.read_as_of(tkr, src))', 'int(meta.get("rev") or 0)'),
+('the label of the asked timeframe, not of the series read', 'api/services/bar_contract.py', "_bs.read_as_of(tkr, src))", "_bs.read_as_of(tkr, tf))"),
+('the label replaces a newer one', 'api/services/bar_contract.py', 'max(int(meta.get("rev") or 0), _bs.read_as_of(tkr, src))', '_bs.read_as_of(tkr, src) or int(meta.get("rev") or 0)'),
+('the label without the 5m', F, "newest_rev(ticker_up, (_LIVE_BASE_TF, _DERIVED_BASE_TF, tf))", "newest_rev(ticker_up, (_DERIVED_BASE_TF, tf))"),
+('the label without the 15m', F, "newest_rev(ticker_up, (_LIVE_BASE_TF, _DERIVED_BASE_TF, tf))", "newest_rev(ticker_up, (_LIVE_BASE_TF, tf))"),
+('the label without the asked series', F, "newest_rev(ticker_up, (_LIVE_BASE_TF, _DERIVED_BASE_TF, tf))", "newest_rev(ticker_up, (_LIVE_BASE_TF, _DERIVED_BASE_TF))"),
+('the label read after the rows', F, "        _sqlite.rows_as_of(ticker_up, tf, as_of)\n", "        _sqlite.rows_as_of(ticker_up, tf, _sqlite.newest_rev(ticker_up, (_LIVE_BASE_TF, _DERIVED_BASE_TF, tf)))\n"),
+('no label for a laid tail', F, "    if laid:\n        _sqlite.rows_as_of(ticker_up, tf, as_of)\n", ""),
+('no label after a waited write', F, "    _sqlite.rows_as_of(ticker_up, tf)      # bars-api: labelled as the store is after that write, whatever came of it\n", ""),
+('after a waited write the 5m counts too', F, "    _sqlite.rows_as_of(ticker_up, tf)      # bars-api: labelled as the store is after that write, whatever came of it\n", "    _sqlite.rows_as_of(ticker_up, tf, _sqlite.newest_rev(ticker_up, ('5', '15', tf)))\n"),
 ('the stored row wins', S, "    end = {r[0]: r for r in rows[cut:]}\n    end.update((r[0], r) for r in tail)\n", "    end = {r[0]: r for r in tail}\n    end.update((r[0], r) for r in rows[cut:])\n"),
 ('the oldest instead of the newest', S, "out[max(0, len(out) - newest):]", "out[:newest]"),
 ('one too many', S, "out[max(0, len(out) - newest):]", "out[max(0, len(out) - newest - 1):]"),
@@ -35,10 +52,10 @@ C = [
 # ── the derivation
 ('30m / 60m from the stored 15m', F, "    for step, step_last in {_DERIVED_BASE_TF: int(last15), tf: int(last)}.items():\n", "    for step, step_last in {tf: int(last)}.items():\n"),
 ('what only the write can say is skipped', F, "        if rows is None:\n            return None                   #", "        if rows is None:\n            continue                      #"),
-('nothing stored in the 15m', F, "    if not last15:\n        return None\n    laid = {}\n", "    last15 = last15 or last\n    laid = {}\n"),
+('nothing stored in the 15m', F, "    if not last15:\n        return None\n    as_of =", "    last15 = last15 or last\n    as_of ="),
 ('an older closed candle above a changed 15m', F, "        if _derived_bucket_start(tf, min(laid[_DERIVED_BASE_TF])) < b0:\n            return None\n", ""),
 ('... judged by the newest changed 15m', F, "_derived_bucket_start(tf, min(laid[_DERIVED_BASE_TF])) < b0", "_derived_bucket_start(tf, max(laid[_DERIVED_BASE_TF])) < b0"),
-('a closed tail with more shares is left alone', F, "                return None\n    return bool(laid)\n", "                pass\n    return bool(laid)\n"),
+('a closed tail with more shares is left alone', F, "                return None\n    if laid:\n", "                pass\n    if laid:\n"),
 ('... also while it is forming', F, "        if b0 not in laid.get(tf, ()) and _bucket_end(tf, b0, int(tf) * 60) <= _time.time():\n", "        if b0 not in laid.get(tf, ()):\n"),
 ('... also when it was rebuilt', F, "        if b0 not in laid.get(tf, ()) and _bucket_end(tf, b0, int(tf) * 60) <= _time.time():\n", "        if _bucket_end(tf, b0, int(tf) * 60) <= _time.time():\n"),
 ('laid, but nobody is told', F, "    return bool(laid)\n", "    return False\n"),
@@ -108,7 +125,7 @@ C = [
 ]
 def run(w, W, only=()):
     mine = [(n, *c) for n, c in enumerate(C) if (n in only if only else n % W == w)]; out = []
-    src = {f: open(R + f, encoding='utf-8', newline='').read() for f in (S, F, L, M)}; bad = 0; t0 = time.time()
+    src = {f: open(R + f, encoding='utf-8', newline='').read() for f in (S, F, L, M, 'api/services/bar_contract.py')}; bad = 0; t0 = time.time()
     os.makedirs(R + 'remote-out', exist_ok=True)
     def say(*a):
         out.append(' '.join(str(x) for x in a)); print(out[-1], flush=True)
