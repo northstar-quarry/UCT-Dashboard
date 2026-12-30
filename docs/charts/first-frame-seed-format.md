@@ -731,6 +731,11 @@ window cannot build them). The D pack now holds every symbol's WHOLE served seri
 **Whole.** A symbol whose store read returned fewer than `n` rows holds nothing older: its window starts at the
 series' first served bar. The trailer says `whole: true` and lists any other symbol in `partial` (section 3). A symbol whose
 oldest prices cannot be held exactly beside its newest (huge reverse splits) is packed from where they can, as `partial`.
+(2026-12-30, `FFSEED_DAILY_START` on the worker, off until armed) Fewer rows than asked for says only what THIS store holds:
+368 whole copies of build `20261229T0754Z` started later than the daily `/api/bars` answers. So `ffseed_daily_start.py` holds
+every start against the one bars-api states (`wm-served/daily-ends.json`, written each evening) before the packs are read, and
+adds the missing days where each one is proven to be bars-api's own row. A copy of up to 600 rows whose start nothing else
+proves is whole when it starts where bars-api's answer does; one found to start later is `partial`, however long it is.
 On the device a whole copy carries `whole` (engine.js), the bar store records its first bar (`wholeFrom`,
 source.js / persist.js) and asks no deep history join for an entry that still starts there
 (`network.deepPending`); its tail asks only the newest 30 rows. An entry the server's answer rebuilds onto
@@ -763,6 +768,13 @@ packs: `overlay-daily-hole`, `error-OffGrainError` (since 2026-12-29 only a pric
 grain" above), `ended:ended-unsettled`, `no-completed` ...). From outside:
 `python tools/ffseed_wm_parity.py --packs --symbols KO,XOM` prints the same count and compares the device's answer
 (this build's D pack record with the pack's bars laid over, through the shipped `resample.js`) with what a chart holds.
+
+(2026-12-30, `FFSEED_WM_LEFT_OUT`, off until armed) A name bars-api's export left out for a session without a trade in the
+period in progress may still have a record: the export states the rows `/api/bars` answers of it apart
+(`wm-served/<tf>.left-out.ffs`), and the W / M step proves them like the others (`api/services/ffseed_wm_left_out.py`). Nothing
+in the format changes and a device cannot tell such a record from the others: its `series_from` is the `history_rev` bars-api
+stated with those rows. The period holding the as-of session is never in it, as in every record: the device draws it from its
+daily, also when that session was its last one (`resample.yearend.test.js`: 2026-12-31 read on the days after).
 
 **The daily delta** is one merged row per symbol per night (the new session's bar, plus any bar the serve path
 changed: a corrections-ledger edit, a healed split); a symbol named in the base manifest's `splits` is a whole
