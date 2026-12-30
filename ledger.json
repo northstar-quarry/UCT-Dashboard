@@ -47685,6 +47685,39 @@
     "META",
     "SPY"
    ]
+  },
+  {
+   "id": "cloud/52721164673-1/LIVE-m1-typed",
+   "at": "2026-12-30T09:27:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "PLTR",
+    "AMZN",
+    "MSFT",
+    "AVGO",
+    "IWM",
+    "META",
+    "SPY"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "PLTR",
+    "AMZN",
+    "MSFT",
+    "AVGO",
+    "IWM",
+    "META",
+    "SPY"
+   ]
   }
  ]
 }
