@@ -82,7 +82,7 @@ export function initialState(key, ctx = {}) {
   const s = {
     key, sym: p.sym, tf: p.tf,
     bars: EMPTY_BARS, developing: null,
-    completeThrough: null, verifiedThrough: null, verifiedAt: null, seriesRev: null, historyRev: null, historyEpoch: null, stagedRise: null,
+    completeThrough: null, verifiedThrough: null, verifiedAt: null, refreshedAt: null, seriesRev: null, historyRev: null, historyEpoch: null, stagedRise: null,
     cacheKey: null, adjBasis: null, grid: null, tailStatus: null, restFrom: null, serverFrom: null, sealedSpans: EMPTY_SPANS, deltaFrom: null,
     // ⭐ (2026-12-09) THE OLDEST ROW OF THE NAME'S WHOLE SERIES (unix s), or null: the server's newest full intraday answer
     // STATED it (`series_from`: every row an ask that deep can bring starts there). The series is whole while the
@@ -759,7 +759,7 @@ const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'history
 // ⛔ (2026-12-10) `deviceThrough`: a newer device copy of a QUIET name holds the same rows and says they are complete further
 // on. Left out, that answer was "nothing changed", so persist put the old stamp back (_deviceHit) and the copy stayed
 // 'stale' until the stock traded again: every press of it waited for the server with a fresh copy in the browser.
-const META_FIELDS = ['deviceThrough', 'deviceDayOk', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom', 'seriesStart', 'extAnswered', 'extWhole', 'extCut']
+const META_FIELDS = ['deviceThrough', 'deviceDayOk', 'verifiedAt', 'refreshedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom', 'seriesStart', 'extAnswered', 'extWhole', 'extCut']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -1607,6 +1607,8 @@ function applyRest(state, action, ctx, kind) {
     verifiedAt: numOrNull(p.verified_through) != null
       && (state.verifiedThrough == null || state.verifiedAt == null || numOrNull(p.verified_through) > state.verifiedThrough)
       ? (ctx?.nowMs ?? Date.now()) : state.verifiedAt,
+    // (2026-12-30) when the server read its source for THIS answer, unix s: an index's own word on its tail (indexFeed.js); no other answer has it
+    refreshedAt: isIntradayTf(state.tf) ? numOrNull(p.refreshed_at) : null,
     seriesRev: inSeries != null ? Math.max(inSeries, state.seriesRev ?? -Infinity) : state.seriesRev,
     historyRev: inHist != null ? Math.max(inHist, state.historyRev ?? -Infinity) : state.historyRev,
     // the epoch the copy's history_rev is in (the bar contract's `history_epoch`); an answer naming none: unknown

@@ -156,6 +156,9 @@ ARG VITE_PRESS_WHOLE_COPY
 # (2026-12-30) unset = ON; "0" = a short intraday copy counts as whole only while its rows are the device's own, as before that
 # date (the same file; app/src/data/barStore/persist.js heldFromListing)
 ARG VITE_PRESS_WHOLE_NAME
+# (2026-12-30, the chart-speed sprint) unset = ON; "0" = an index name's held copy is judged as before that date, not by when the
+# server read its source (app/src/components/chart/pressSwitch.js; app/src/data/barStore/indexFeed.js)
+ARG VITE_PRESS_INDEX_CLOCK
 # (2026-12-30) ON IN CODE, so unset = ON; "0" = off for every browser that has not set its own key: a hidden chart whose
 # rows differ from the store's only in rows its regular-hours view never draws swaps (app/src/components/chart/samePicture.js; docs/feature_flags.json)
 ARG VITE_PRESS_SAME_PICTURE
@@ -209,6 +212,7 @@ ENV VITE_BARSTORE=$VITE_BARSTORE \
     VITE_PRESS_EARLY_FIT=$VITE_PRESS_EARLY_FIT \
     VITE_PRESS_FRESHEN=$VITE_PRESS_FRESHEN \
     VITE_PRESS_LEFT_WORK=$VITE_PRESS_LEFT_WORK \
+    VITE_PRESS_INDEX_CLOCK=$VITE_PRESS_INDEX_CLOCK \
     VITE_PRESS_OWN_DRAW=$VITE_PRESS_OWN_DRAW \
     VITE_PRESS_QUIET_DAILY=$VITE_PRESS_QUIET_DAILY \
     VITE_PRESS_SAME_PICTURE=$VITE_PRESS_SAME_PICTURE \

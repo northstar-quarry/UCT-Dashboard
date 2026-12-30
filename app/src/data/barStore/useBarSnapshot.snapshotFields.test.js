@@ -48,6 +48,7 @@ const IGNORED = Object.freeze({
   awaitingClosed: 'the switch hold of the store (its effect is in status)',
   deviceThrough: 'the device copy stamp (deviceRows is compared)',
   verifiedAt: 'when the answer that set verifiedThrough landed: changes only with verifiedThrough or restSeen (compared)',
+  refreshedAt: 'the switch proof of the store for an index name (indexFeed.js): it changes no drawn bar',
   wholeFrom: 'the switch proof of the store (prefetch holdsWholeSeries): it changes no drawn bar',
   seriesStart: 'where a reused ticker\'s series starts (reducer `reduce`): it changes a drawn bar only by changing the bars',
   extAnswered: 'the extended-hours band rule of the store (extBand.js): it changes a drawn bar only by changing the bars',
