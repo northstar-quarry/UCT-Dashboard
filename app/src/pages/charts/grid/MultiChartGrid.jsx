@@ -110,6 +110,8 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   // device). A flip that made a new share would render every chart, so it brings the lasting one with it.
   const [typedLayer] = useState(() => (spikeActive ? null : createGridLayer(layerVis)))
   const [axisKept] = useState(() => gridAxisKeepOn() || typedLayer !== null)
+  // (on the page for a measurement: which of the two this grid opened with)
+  const opened = { 'data-axis-kept': axisKept ? '' : undefined, 'data-typed-layer': typedLayer ? '' : undefined }
   const axisSig = axisKept ? state.layout : `${state.layout}|${cells.map(c => c.sym || '').join(',')}`
   const axisShare = useMemo(() => (axisKept ? createKeptAxisShare() : createAxisShare()), [axisSig])   // eslint-disable-line react-hooks/exhaustive-deps
   const pinSet = useMemo(() => new Set(pagingOn ? pager.pins : []), [pagingOn, pager.pins])
@@ -623,7 +625,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
       )}
       <AxisShareContext.Provider value={axisShare}>
       <div className={styles.gridRow}>
-      <div className={styles.gridBody} style={gridStyle} data-merged={merged ? '' : undefined} data-density={density || undefined}>
+      <div className={styles.gridBody} style={gridStyle} data-merged={merged ? '' : undefined} data-density={density || undefined} {...opened}>
         {cells.map((cell, i) => {
           // The sym to actually LOAD this render: the target once its own
           // composite key clears the throttle, else the last-admitted sym

@@ -183,6 +183,7 @@ describe('a ticker typed into a cell of the grid', () => {
   it('G1 is there before Enter, and no other cell hears of it', async () => {
     await open()
     expect(document.querySelectorAll('[data-db-layer="shadow"]').length, 'nobody is typing').toBe(0)
+    expect(document.querySelectorAll('[data-axis-kept][data-typed-layer]').length, 'the measurement can see both').toBe(1)
     await focus('c0'); await built('c0')
     expect(IDS.filter(id => layer(id, 'shadow')), 'one hidden chart in the grid').toEqual(['c0'])
     const others = () => ['c1', 'c2', 'c3'].map(id => [chartIn(cellEl(id)).sets, chartIn(cellEl(id)).drawn.length])
@@ -403,7 +404,7 @@ describe('a ticker typed into a cell of the grid', () => {
     await open()
     await focus('c0')
     await type('c0', 'TSLA'); await wait(600)
-    expect(document.querySelectorAll('[data-db-layer]').length).toBe(0)
+    expect(document.querySelectorAll('[data-db-layer], [data-axis-kept], [data-typed-layer]').length).toBe(0)
     expect(M.nf.typedNextFor('NVDA')).toBe(null)
     fireEvent.keyDown(input(), { key: 'Enter' })
     await waitFor(() => expect(pricesOf(cellEl('c0'))).toEqual([PRICE.TSLA]), { timeout: 5000 })

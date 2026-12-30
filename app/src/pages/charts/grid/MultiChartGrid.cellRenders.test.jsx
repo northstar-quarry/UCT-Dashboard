@@ -99,6 +99,7 @@ describe('the charts of the grid that a change does not concern are not rendered
 
   it.each([2, 4, 8])('R1 a ticker typed into one cell of %i renders that chart alone', async (n) => {
     await open({ n })
+    expect(document.querySelectorAll('[data-axis-kept]:not([data-typed-layer])').length, 'the measurement can see it').toBe(1)
     for (const i of [n - 1, 0]) {
       H.count = {}
       await setCell(i, { sym: `B${i}` })
@@ -143,6 +144,7 @@ describe('the charts of the grid that a change does not concern are not rendered
   it.each([2, 4, 8])('R5 CONTROL switch off, %i cells: every chart renders for the one ticker', async (n) => {
     __setGridAxisKeepForTests(false)
     await open({ n })
+    expect(document.querySelectorAll('[data-axis-kept]').length).toBe(0)
     await setCell(n - 1, { sym: 'B' })
     expect(Object.keys(H.count).sort()).toEqual(A.slice(0, n).map((_, i) => `c${i}`))
   })
