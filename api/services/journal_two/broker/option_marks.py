@@ -53,7 +53,7 @@ _OPEN_BROKER_OPT_SQL = """
            l.qty AS leg_qty, l.entry_price AS leg_entry, l.side AS leg_side
     FROM j2_option_strategies s
     JOIN j2_option_legs l ON l.strategy_id = s.id
-    WHERE s.user_id = ? AND s.source = 'broker'
+    WHERE s.user_id = ? AND s.source IN ('broker', 'moved')
       AND s.status = 'open' AND s.closed_at IS NULL
 """
 

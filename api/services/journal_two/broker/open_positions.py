@@ -10,6 +10,7 @@ setup, a note and a stop, tick their rules for it, link a thesis to it, and all 
     a stock out once, and the record of the sale may come a night later.
   - One that the member closed by hand stays closed as long as the broker's list may not know it yet, and then stands in nobody's way.
     Until 2026-12-30 its name was taken for good, and that stock never showed as open again.
+  - One that was moved to another account is the member's own there, and does not stand in the broker's account once more (`moved_away`).
 
 All of it within the caller's write transaction.
 """
@@ -73,7 +74,7 @@ def row_of(conn: sqlite3.Connection, user_id: str, broker_account: dict, symbol:
            average: float | None) -> tuple[dict | None, bool]:
     """(the row this holding goes on under, `called` so from now on; or did the member close it by hand, and the broker's list does not know
     yet?). Neither: it is a new holding, and its name is free. `bought`: when the first of them was, as far as the books know, `average`:
-    what they cost, as the broker says."""
+    what they cost, as the broker says. One that was moved away counts as closed by hand."""
     links = {r["id"] for r in conn.execute("SELECT id FROM j2_broker_accounts WHERE user_id = ?", (user_id,))} - {broker_account["id"]}
     rows = [r for r in _rows(conn, user_id, broker_account["j2AccountId"], "symbol = ? AND side = ?", symbol, side)
             if r["external_id"].split(":")[1] not in links]
@@ -83,7 +84,8 @@ def row_of(conn: sqlite3.Connection, user_id: str, broker_account: dict, symbol:
     row, closed = (there or [None])[0], [r for r in reversed(rows) if r["closed_at"] is not None]
     if row is None:
         row = next((r for r in closed if r["external_id"].startswith(_GONE) and _goes_on(r, bought, average)), None)
-    if row is None and any(_not_known_yet(conn, r, bought, average) for r in closed if r["external_id"].startswith(_NAMES)):
+    if row is None and (moved_away(conn, user_id, broker_account["id"], symbol, side, bought) or any(
+            _not_known_yet(conn, r, bought, average) for r in closed if r["external_id"].startswith(_NAMES))):
         return None, True
     free_name(conn, user_id, called, but=row and row["id"])
     if row is not None and (row["external_id"] != called or row["closed_at"] is not None):
@@ -91,10 +93,19 @@ def row_of(conn: sqlite3.Connection, user_id: str, broker_account: dict, symbol:
     return row, False
 
 
+def moved_away(conn: sqlite3.Connection, user_id: str, broker_account_id: str, symbol: str, side: str, bought: str | None) -> bool:
+    """Has the member moved this holding to another account (accounts.move_all_to), where it is still open? Not what was `bought` since then, as
+    the books say: that is another one."""
+    moved = conn.execute(
+        "SELECT MAX(updated_at) FROM j2_positions WHERE user_id = ? AND source = 'moved' AND closed_at IS NULL AND external_id IN (?, ?)",
+        (user_id, *(name(broker_account_id, symbol, side, listed) for listed in (True, False)))).fetchone()[0]
+    return moved is not None and not (bought and before(moved, bought))
+
+
 def free_name(conn: sqlite3.Connection, user_id: str, called: str, but: str | None = None) -> None:
-    """A position closed by hand keeps no other from its name."""
-    conn.execute("UPDATE j2_positions SET external_id = NULL WHERE user_id = ? AND external_id = ? AND closed_at IS NOT NULL AND id IS NOT ?",
-                 (user_id, called, but))
+    """A position that was closed by hand, or moved to another account, keeps no other from its name."""
+    conn.execute("UPDATE j2_positions SET external_id = NULL WHERE user_id = ? AND external_id = ? AND (closed_at IS NOT NULL OR source = 'moved') "
+                 "AND id IS NOT ?", (user_id, called, but))
 
 
 def _goes_on(row: dict, bought: str | None, average: float | None) -> bool:

@@ -621,7 +621,7 @@ def unreviewed_imports(user: dict = Depends(get_current_user)) -> dict[str, Any]
         try:
             trades = conn.execute(
                 "SELECT COUNT(*) AS n FROM j2_trades WHERE user_id = ? "
-                "AND source = 'broker' AND (setup IS NULL OR setup = '') "
+                "AND source IN ('broker', 'moved') AND (setup IS NULL OR setup = '') "
                 "AND exit_date >= date('now', '-14 days')",
                 (user["id"],),
             ).fetchone()["n"]
@@ -629,7 +629,7 @@ def unreviewed_imports(user: dict = Depends(get_current_user)) -> dict[str, Any]
             trades = 0
         positions = conn.execute(
             "SELECT COUNT(*) AS n FROM j2_positions WHERE user_id = ? "
-            "AND source = 'broker' AND closed_at IS NULL AND (setup IS NULL OR setup = '')",
+            "AND source IN ('broker', 'moved') AND closed_at IS NULL AND (setup IS NULL OR setup = '')",
             (user["id"],),
         ).fetchone()["n"]
     finally:

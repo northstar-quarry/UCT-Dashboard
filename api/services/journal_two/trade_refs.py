@@ -15,6 +15,10 @@ import sqlite3
 
 from api.services.auth_db import get_connection
 
+#: `source` of a trade that a broker sent: still that broker's, or moved to another account since (accounts.move_all_to), and then nobody's but
+#: the member's. Either way it has the name that the broker gave it.
+FROM_A_BROKER = ("broker", "moved")
+
 
 def trade_ref_for_row(row) -> str:
     # sqlite3.Row raises IndexError (not KeyError) on a missing key, so guard
@@ -23,7 +27,7 @@ def trade_ref_for_row(row) -> str:
     keys = row.keys()
     ext = row["external_id"] if "external_id" in keys else None
     source = row["source"] if "source" in keys else None
-    if source == "broker" and ext:
+    if source in FROM_A_BROKER and ext:
         return f"ext:{ext}"
     return f"id:{row['id']}"
 

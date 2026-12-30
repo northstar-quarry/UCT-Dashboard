@@ -492,7 +492,7 @@ function ShareTrade() {
 
     executions: () => (
       <Fold title="Executions" testId="trade-executions">
-        {trade.source === 'broker' && brokerActivities.length > 0 ? (
+        {brokerActivities.length > 0 ? (
           <>
             <table className={p.table}>
               <thead>

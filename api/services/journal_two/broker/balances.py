@@ -475,7 +475,7 @@ def reconcile_positions(
             existing, by_hand = open_positions.row_of(
                 conn, user_id, broker_account, symbol, side, called=ext,
                 bought=fifo_match["entryDate"] if fifo_match else None, average=avg_cost)
-            if by_hand:      # the member closed it, and the broker's list does not know the sale yet
+            if by_hand:      # the member closed it, and the broker's list does not know the sale yet; or has it in another account now
                 continue
 
             now = _now_iso()
@@ -728,6 +728,8 @@ def apply_intraday_growth(
                 from datetime import timedelta as _td
                 if origin < fill_ts - _td(minutes=1):
                     continue  # carried history involved — the sync owns it
+                if open_positions.moved_away(conn, user_id, broker_account_id, sym, side, str(p.get("entryDate"))):
+                    continue
                 called = open_positions.name(broker_account_id, sym, side, listed=False)
                 open_positions.free_name(conn, user_id, called)      # it begins now: one that the member closed by hand is another
                 conn.execute(

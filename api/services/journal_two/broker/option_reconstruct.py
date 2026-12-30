@@ -433,9 +433,9 @@ def _persist(user_id, broker_account_id, j2_account_id, strategies, conn, since=
             seen[base] = n + 1
             named[_fingerprint(broker_account_id, s, n)] = s      # desired regardless of insert vs already-present
         there = {r["external_id"]: r for r in conn.execute(
-            "SELECT id, external_id, status, net_entry, net_exit, fees, exit_fees FROM j2_option_strategies "
+            "SELECT id, external_id, status, net_entry, net_exit, fees, exit_fees, source FROM j2_option_strategies "
             "WHERE user_id = ? AND external_id IS NOT NULL", (user_id,))}
-        fees = [(there[ext]["id"], s) for ext, s in named.items() if ext in there and _fees_differ(there[ext], s)]
+        fees = [(there[ext]["id"], s) for ext, s in named.items() if ext in there and there[ext]["source"] == "broker" and _fees_differ(there[ext], s)]
         new = {ext: s for ext, s in named.items() if ext not in there and not s.get("held_back")}
 
         near = opt.breakeven_range(conn, user_id, j2_account_id) if fees or new else {}

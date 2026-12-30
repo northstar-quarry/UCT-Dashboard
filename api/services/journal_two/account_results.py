@@ -18,7 +18,7 @@ from api.services.journal_two.filters import (
 )
 from api.services.journal_two.options import breakeven_range, exit_is_date_only, result_of
 from api.services.journal_two.timeutil import ET, compute_hour_et, compute_trading_day_et, instant
-from api.services.journal_two.trade_refs import trade_ref_for_row
+from api.services.journal_two.trade_refs import FROM_A_BROKER, trade_ref_for_row
 
 _SHARES = ("SELECT id, external_id, source, symbol, pnl_dollar - COALESCE(fees, 0) AS net, result, r_multiple,"
            "       entry_date, exit_date AS closed_at, trading_day_et, NULL AS net_entry"
@@ -88,7 +88,7 @@ def closings(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     which are whole, stay as they are."""
     groups: dict[Any, list[dict[str, Any]]] = {}
     for i, r in enumerate(rows):
-        leg = r["option"] and r["source"] == "broker" and r["timed"]
+        leg = r["option"] and r["source"] in FROM_A_BROKER and r["timed"]
         groups.setdefault((r["account"], r["symbol"], str(r["closed_at"])[:16]) if leg else i, []).append(r)
     out = []
     for legs in groups.values():

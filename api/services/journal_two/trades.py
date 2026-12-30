@@ -39,7 +39,7 @@ from api.services.journal_two.timeutil import (
     compute_trading_day_et,
     compute_hour_et,
 )
-from api.services.journal_two.trade_refs import forget, trade_ref_for_row
+from api.services.journal_two.trade_refs import FROM_A_BROKER, forget, trade_ref_for_row
 from api.services.journal_two import excursions_store
 
 # Strict 24-hour HH:MM (e.g. '09:45', '14:30'). Rejects '9:5', '25:00', '10:60'.
@@ -1169,7 +1169,7 @@ def get_trade_detail(
     provenance. Returns None when the trade doesn't exist or belongs to another
     user (option-strategy ids simply aren't in j2_trades → natural None → 404).
 
-    `brokerActivities` is populated ONLY for broker-source trades: rows from the
+    `brokerActivities` is populated ONLY for trades that a broker sent: rows from the
     raw j2_broker_activities ledger whose symbol matches and whose `occurred_at`
     falls inside the ± 1-day holding window. It is labeled best-effort
     (`matchBasis: "symbol+window"`) — a heuristic association, NOT a claim of
@@ -1190,7 +1190,7 @@ def get_trade_detail(
         activities: list[dict[str, Any]] = []
 
         keys = row.keys()
-        is_broker = "source" in keys and row["source"] == "broker"
+        is_broker = "source" in keys and row["source"] in FROM_A_BROKER
         if is_broker and trade.get("entryDate") and trade.get("exitDate"):
             bounds = _provenance_window(trade["entryDate"], trade["exitDate"])
             if bounds is not None:

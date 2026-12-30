@@ -42,7 +42,7 @@ from api.services.journal_two.account_results import closed_results, closings, s
 from api.services.journal_two.coach_scope import filed_under, is_unified, resolve_account_scope
 from api.services.journal_two.filters import OPTION_SIDE_SQL, close_order
 from api.services.journal_two.timeutil import ET, compute_hour_et, compute_trading_day_et, instant, is_over
-from api.services.journal_two.trade_refs import trade_ref_for_row
+from api.services.journal_two.trade_refs import FROM_A_BROKER, trade_ref_for_row
 
 
 #: What Compass writes into the metadata of a review or a recap since it counts a period as the calendar does: the trades of its New York
@@ -326,7 +326,7 @@ def _trades_in_range(
             # 'broker' = auto-imported (no pre-trade plan was recorded), so the
             # coach should not fault a missing setup/stop on these rows.
             "source": r["source"],
-            "imported": r["source"] == "broker",
+            "imported": r["source"] in FROM_A_BROKER,
         })
     return out
 

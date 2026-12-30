@@ -230,13 +230,13 @@ def get_overview(*, user_id: str, account_id: str, conn=None) -> dict:
         try:
             t_row = _conn.execute(
                 "SELECT COUNT(*) AS n FROM j2_trades WHERE user_id = ? "
-                "AND source = 'broker' AND (setup IS NULL OR setup = '') "
+                "AND source IN ('broker', 'moved') AND (setup IS NULL OR setup = '') "
                 "AND exit_date >= date('now', '-14 days')",
                 (user_id,),
             ).fetchone()
             p_row = _conn.execute(
                 "SELECT COUNT(*) AS n FROM j2_positions WHERE user_id = ? "
-                "AND source = 'broker' AND closed_at IS NULL AND (setup IS NULL OR setup = '')",
+                "AND source IN ('broker', 'moved') AND closed_at IS NULL AND (setup IS NULL OR setup = '')",
                 (user_id,),
             ).fetchone()
             broker_unreviewed_count = (

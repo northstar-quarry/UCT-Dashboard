@@ -32,6 +32,7 @@ from api.services.cache import TTLCache
 # imports the builder modules, which import this module: that one is read on first use (`_builders`).
 from api.services.journal_two import shelf_kind_names as _dedicated
 from api.services.journal_two.option_names import option_face
+from api.services.journal_two.trade_refs import FROM_A_BROKER
 
 _log = logging.getLogger(__name__)
 
@@ -684,13 +685,10 @@ def _my_names_reporting(user_id: str, params: dict, now: datetime) -> dict:
 
 EQUITY_POINTS_MAX = 60
 
-#: The trade `source` value a broker import stamps (`trades.bulk_insert_trades(source="broker")`).
-_BROKER_SOURCE = "broker"
-
 
 def _origin(sources: list) -> str:
     """"broker" when every item is broker-imported, "manual" when none is, else "mixed"."""
-    flags = [s == _BROKER_SOURCE for s in sources]
+    flags = [s in FROM_A_BROKER for s in sources]
     if flags and all(flags):
         return "broker"
     if any(flags):

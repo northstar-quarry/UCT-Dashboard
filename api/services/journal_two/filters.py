@@ -64,7 +64,7 @@ def close_order(t: str = "", *, closed: str = "exit_date", newest_first: bool = 
     way = " DESC" if newest_first else ""
     return ", ".join(by + way for by in (
         f"COALESCE({t}trading_day_et, substr({t}{closed}, 1, 10))", f"julianday({t}{closed})", f"julianday({t}entry_date)",
-        f"CASE WHEN {t}source = 'broker' THEN {t}external_id END", f"{t}id"))
+        f"CASE WHEN {t}source IN ('broker', 'moved') THEN {t}external_id END", f"{t}id"))
 
 
 def _has_any(column: str, n: int) -> str:

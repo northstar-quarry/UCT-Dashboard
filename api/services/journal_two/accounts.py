@@ -25,6 +25,7 @@ from typing import Any
 from api.services.auth_db import get_connection
 from api.services.journal_two.account_results import closed_results
 from api.services.journal_two.filters import FilterSpec
+from api.services.placeholder_stop import is_placeholder_stop
 
 
 # 12-color curated palette — keys map to hex client-side.
@@ -853,14 +854,15 @@ def _links(conn: sqlite3.Connection, user_id: str, account_id: str) -> list[str]
 
 
 def _held(conn: sqlite3.Connection, user_id: str, account_id: str) -> tuple[int, int]:
-    """(open, finished) trades of one account, shares and options alike."""
+    """(open, finished) trades of one account, shares and options alike. A position that was closed is there as its trades. (Until 2026-12-30
+    it was counted as one still open: an account whose trades had all been deleted could not be deleted itself.)"""
     def count(table: str, only: str = "") -> int:
         return conn.execute(
             f"SELECT COUNT(*) FROM {table} WHERE user_id = ? AND account_id = ? {only}",
             (user_id, account_id),
         ).fetchone()[0]
     return (
-        count("j2_positions") + count("j2_option_strategies", "AND status = 'open'"),
+        count("j2_positions", "AND closed_at IS NULL") + count("j2_option_strategies", "AND status = 'open'"),
         count("j2_trades") + count("j2_option_strategies", "AND status != 'open'"),
     )
 
@@ -946,6 +948,28 @@ def delete_account(
             conn.close()
 
 
+def _leave_their_broker(conn: sqlite3.Connection, user_id: str, account_id: str) -> None:
+    """What a broker sent to this account is moved to another: `source` 'moved' (trade_refs.FROM_A_BROKER). It is no broker's any more, so no
+    sync takes it away or changes it, and none brings it back. It keeps the broker's name for it, under which its screenshots are filed.
+
+    Until 2026-12-30 it stayed a broker's: the next sync of the broker behind the other account did not know it, and deleted it. The entry
+    price stands for "no stop" on a broker's row alone, so an open position without one has 0 now, like one typed in. The broker's last
+    price goes, because nobody refreshes it; except an option's that has run out, which is worth nothing until its member ends it. An open
+    position is changed now: what is bought after that is another one (broker/open_positions.moved_away)."""
+    whose = "WHERE user_id = ? AND account_id = ? AND source = 'broker'"
+    for p in conn.execute(f"SELECT id, stop_price, entry_price FROM j2_positions {whose}", (user_id, account_id)).fetchall():
+        if is_placeholder_stop(p["stop_price"], p["entry_price"]):
+            conn.execute("UPDATE j2_positions SET stop_price = 0 WHERE id = ?", (p["id"],))
+    conn.execute(f"UPDATE j2_positions SET updated_at = ? {whose}", (_now_iso(), user_id, account_id))
+    for table, last_price in (
+        ("j2_trades", ""),
+        ("j2_positions", ", broker_price = NULL, broker_price_session = NULL, broker_price_prev = NULL, broker_price_prev_session = NULL"),
+        ("j2_option_strategies", ", broker_current_value = CASE WHEN broker_current_value = 0 THEN 0 END, broker_current_value_prev = NULL, "
+                                 "broker_current_value_prev_session = NULL"),
+    ):
+        conn.execute(f"UPDATE {table} SET source = 'moved'{last_price} {whose}", (user_id, account_id))
+
+
 def move_all_to(
     user_id: str,
     source_id: str,
@@ -954,7 +978,8 @@ def move_all_to(
 ) -> dict[str, int]:
     """Atomically reassign everything traded in `source` to `target`: positions, trades
     and option trades, with the notes and Compass reviews written about them. The counts
-    are what a member calls positions and trades, options included."""
+    are what a member calls positions and trades, options included. What a broker sent is
+    the member's own from now on (`_leave_their_broker`)."""
     if source_id == target_id:
         raise AccountValidationError("source and target must differ")
 
@@ -970,21 +995,24 @@ def move_all_to(
             if row is None:
                 raise AccountValidationError(f"account {acc_id} not found")
 
-        try:
-            conn.execute("BEGIN IMMEDIATE")      # it reads first: see broker/activities_store.store_activities
-            pos, tr = _held(conn, user_id, source_id)
-            for table in ("j2_positions", "j2_trades", "j2_option_strategies",
-                          "j2_trade_reviews", "j2_verdicts", "j2_notes"):
-                conn.execute(
-                    f"UPDATE {table} SET account_id = ? "
-                    "WHERE user_id = ? AND account_id = ?",
-                    (target_id, user_id, source_id),
-                )
-            conn.commit()
-            return {"movedPositions": pos, "movedTrades": tr}
-        except Exception:
-            conn.rollback()
-            raise
+        from api.services.journal_two.broker import activities_store
+        with activities_store.at_rest(_links(conn, user_id, source_id)):      # else a sync goes on writing what is moved already
+            try:
+                conn.execute("BEGIN IMMEDIATE")      # it reads first: see broker/activities_store.store_activities
+                pos, tr = _held(conn, user_id, source_id)
+                _leave_their_broker(conn, user_id, source_id)
+                for table in ("j2_positions", "j2_trades", "j2_option_strategies",
+                              "j2_trade_reviews", "j2_verdicts", "j2_notes"):
+                    conn.execute(
+                        f"UPDATE {table} SET account_id = ? "
+                        "WHERE user_id = ? AND account_id = ?",
+                        (target_id, user_id, source_id),
+                    )
+                conn.commit()
+                return {"movedPositions": pos, "movedTrades": tr}
+            except Exception:
+                conn.rollback()
+                raise
     finally:
         if owned:
             conn.close()

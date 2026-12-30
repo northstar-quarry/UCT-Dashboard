@@ -127,7 +127,7 @@ def track_record(token: str, conn: sqlite3.Connection | None = None) -> dict[str
         ).fetchall()
         # How many of them a broker reported: the page says that, and claims nothing for trades typed in or imported.
         from_broker = conn.execute(
-            f"SELECT COUNT(*) FROM j2_trades WHERE user_id = ? AND source = 'broker' {ANALYTICS_INCLUDED_SQL}",
+            f"SELECT COUNT(*) FROM j2_trades WHERE user_id = ? AND source IN ('broker', 'moved') {ANALYTICS_INCLUDED_SQL}",
             (uid,),
         ).fetchone()[0]
         recent = [{

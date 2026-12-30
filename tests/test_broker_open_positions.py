@@ -7,6 +7,7 @@ from __future__ import annotations
 import pytest
 
 from api.services import auth_db
+from api.services.journal_two import accounts as accounts_service
 from api.services.journal_two import note_trade_links, timeutil, trader_blocks
 from api.services.journal_two import positions as positions_service
 from api.services.journal_two import trades as trades_service
@@ -23,8 +24,8 @@ SETTINGS = {"breakevenRange": {"enabled": False, "unit": "$", "value": 0}, "posi
 
 @pytest.fixture
 def desk(broker, monkeypatch):  # noqa: F811
-    for module in (activities_store, balances, connections, dedup, hand_over, open_positions, option_reconstruct, positions_service, recent_orders, sync,
-                   timeutil, trades_service, untold):
+    for module in (accounts_service, activities_store, balances, connections, dedup, hand_over, open_positions, option_reconstruct, positions_service,
+                   recent_orders, sync, timeutil, trades_service, untold):
         if hasattr(module, "datetime"):
             monkeypatch.setattr(module, "datetime", Clock)
     monkeypatch.setattr(activities_store, "_LETS_OTHERS_IN", 0)
@@ -38,6 +39,7 @@ def desk(broker, monkeypatch):  # noqa: F811
     monkeypatch.setattr(snap, "get_positions", positions)
     monkeypatch.setattr(snap, "list_accounts", accounts)
     run("UPDATE j2_broker_accounts SET created_at = ?", at(60))
+    now(60, "12:00")
     return broker
 
 
@@ -120,6 +122,44 @@ def test_what_the_member_takes_off_the_trade_stays_off(desk):
     looks(desk, 4, "10:35", order("s2", "SELL", 1, 225.0, at(4)))
     night(desk, 3, record("r-s2", "SELL", 1, 225.0, at(4)), holds=[("NVDA", 5, 200.0)])
     assert [s[:4] for s in sold(desk)] == [(4, 220.0, None, "sold too early"), (1, 225.0, *WRITTEN[:2])]
+
+
+def test_what_was_moved_to_another_account_is_not_made_again(desk):
+    """It is the member's own there. The rest of the order was filled within a minute, and the next look for new fills made all of it once more in
+    the broker's account; so did the night's list. Once the member has closed it there, the broker's list says again what stands here."""
+    other = accounts_service.create_account("u1", {"name": "Another", "color": "blue", "startingBalance": 1000})["id"]
+
+    def there():
+        return [(p["id"], p["shares"], p["setup"]) for p in positions_service.list_open_positions("u1", account_id=other)]
+    night(desk, 4)
+    looks(desk, 4, "10:35", order("b", "BUY", 10, 200.0, at(4)))
+    ident = write(desk)
+    accounts_service.move_all_to("u1", desk.account, other)
+    looks(desk, 4, "10:40", order("b", "BUY", 10, 200.0, at(4)), order("b2", "BUY", 5, 203.0, at(4)))
+    assert (held(desk), there()) == ([], [(ident, 10, "Flag")])
+    night(desk, 3, record("r-b", "BUY", 10, 200.0, at(4)), record("r-b2", "BUY", 5, 203.0, at(4)), holds=[("NVDA", 15, 201.0)])
+    assert (held(desk), there()) == ([], [(ident, 10, "Flag")])
+    trades_service.close_position("u1", ident, {"exitPrice": 210.0, "exitDate": at(3, "15:00"), "shares": 10}, SETTINGS)
+    night(desk, 2, holds=[("NVDA", 15, 201.0)])
+    assert (held(desk), there()) == ([("NVDA", 15, 201.0)], [])
+
+
+@pytest.mark.parametrize("seen", (True, False), ids=("seen that day", "at night"))
+def test_what_is_bought_after_the_move_is_another_position(desk, seen):
+    """The first one was sold at the broker, and the member has not closed it where it is now."""
+    other = accounts_service.create_account("u1", {"name": "Another", "color": "blue", "startingBalance": 1000})["id"]
+    night(desk, 8, record("b", "BUY", 10, 200.0, at(9)), holds=[("NVDA", 10, 200.0)])
+    ident = write(desk)
+    now(8, "12:00")
+    accounts_service.move_all_to("u1", desk.account, other)
+    night(desk, 6, record("s", "SELL", 10, 210.0, at(7)))
+    if seen:
+        looks(desk, 5, "10:35", order("n", "BUY", 7, 220.0, at(5)))
+        assert held(desk) == [("NVDA", 7, 220.0)]
+    for back in (4, 3):
+        night(desk, back, *([record("r-n", "BUY", 7, 220.0, at(5))] if back == 4 else []), holds=[("NVDA", 7, 220.0)])
+        assert held(desk) == [("NVDA", 7, 220.0)]
+        assert [(p["id"], p["shares"], p["setup"]) for p in positions_service.list_open_positions("u1", account_id=other)] == [(ident, 10, "Flag")]
 
 
 def test_written_on_the_day_of_the_purchase(desk):

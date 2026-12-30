@@ -172,19 +172,21 @@ def _enrich_precise_times(
 def _fees_follow(user_id: str, j2_account_id: str, trades: list[dict], conn: sqlite3.Connection | None) -> set[str]:
     """The external ids of the account's trades that are there already. Such a row stays as it is (a trade the member counts again, against
     the import, goes on counting); only its fees follow the broker's record. The fills caught on the day name none, and at a broker that
-    sends the day alone the record gives the same trade, which kept "no fees" for good (until 2026-12-30)."""
+    sends the day alone the record gives the same trade, which kept "no fees" for good (until 2026-12-30). One that was moved to another
+    account is there as well, and stays as it is altogether."""
     owned = conn is None
     conn = conn or get_connection()
     try:
         there = {r["external_id"]: round(float(r["fees"] or 0), 2) for r in conn.execute(
             "SELECT external_id, fees FROM j2_trades WHERE user_id = ? AND account_id = ? AND source = 'broker' AND external_id IS NOT NULL",
             (user_id, j2_account_id))}
+        moved = {r["external_id"] for r in conn.execute("SELECT external_id FROM j2_trades WHERE user_id = ? AND source = 'moved'", (user_id,))}
         booked = {t["externalId"]: round(float(t.get("fees") or 0), 2) for t in trades}
         late = [(fees, user_id, ext) for ext, fees in booked.items() if fees and fees != there.get(ext, fees)]
         for part in activities_store.in_portions(late):
             conn.executemany("UPDATE j2_trades SET fees = ? WHERE user_id = ? AND external_id = ?", part)
             conn.commit()
-        return set(there)
+        return set(there) | moved
     finally:
         if owned:
             conn.close()

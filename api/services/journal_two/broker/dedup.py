@@ -25,6 +25,7 @@ from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services.journal_two.broker import hand_over
+from api.services.journal_two.trade_refs import FROM_A_BROKER
 
 THRESHOLD = 0.70
 
@@ -231,7 +232,7 @@ def resolve_flag(user_id: str, flag_id: str, action: str,
             if action == "merge":
                 typed, kept = (conn.execute("SELECT * FROM j2_trades WHERE id = ? AND user_id = ?", (i, user_id)).fetchone()
                                for i in (f["manual_trade_id"], f["broker_trade_id"]))
-                if kept is None or kept["source"] != "broker":
+                if kept is None or kept["source"] not in FROM_A_BROKER:
                     raise DupFlagError("Your broker's trade is no longer there. Nothing was deleted.")
                 if typed is not None:
                     now, files = hand_over.keep_one(conn, user_id, dict(typed), dict(kept))

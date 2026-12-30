@@ -385,8 +385,8 @@ def _yes_no(yes: str, no: str) -> Callable[[Any], str]:
 
 
 _RESULT_LABELS = {"Win": "Win", "Loss": "Loss", "BE": "Breakeven"}
-#: A row's `source` column -> its origin key (anything else was entered by hand).
-_ROW_ORIGIN = {"broker": "broker", "csv": "csv"}
+#: A row's `source` column -> its origin key (anything else was entered by hand). 'moved': trade_refs.FROM_A_BROKER.
+_ROW_ORIGIN = {"broker": "broker", "moved": "broker", "csv": "csv"}
 _ORIGIN_LABELS = {"manual": "Manual", "csv": "CSV import", "broker": "Broker"}
 
 
@@ -407,7 +407,7 @@ def _bounded_range(rng: ResolvedRange, lo: date | None) -> ResolvedRange:
 _T_WEEKDAY = ("CASE strftime('%w', " + _DAY + ") WHEN '1' THEN 'Monday' WHEN '2' THEN 'Tuesday'"
               " WHEN '3' THEN 'Wednesday' WHEN '4' THEN 'Thursday' WHEN '5' THEN 'Friday'"
               " WHEN '6' THEN 'Saturday' WHEN '0' THEN 'Sunday' END")
-_T_ORIGIN = ("CASE WHEN t.source = 'broker' THEN 'broker' WHEN t.source = 'csv' THEN 'csv'"
+_T_ORIGIN = ("CASE WHEN t.source IN ('broker', 'moved') THEN 'broker' WHEN t.source = 'csv' THEN 'csv'"
              " ELSE 'manual' END")
 
 #: What `j2_trades.side` / `j2_positions.side` hold (csv_import refuses anything else).
