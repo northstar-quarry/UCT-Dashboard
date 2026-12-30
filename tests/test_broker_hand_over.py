@@ -1747,7 +1747,8 @@ def test_linked_again_under_another_id_nothing_counts_twice(broker):
 @pytest.mark.parametrize("first", (0, 1))
 @pytest.mark.parametrize("looks", (False, True), ids=("the history alone", "then the look"))
 def test_linked_again_before_the_sales_are_booked_each_part_keeps_its_review(broker, looks, first):
-    """Sold in two parts, a review on each, and linked again that evening: for the new link it is one trade, still held, and that has one review."""
+    """Sold in two parts, a review on each, and linked again that evening: for the new link it is one trade, still held, and that has one review.
+    (When nobody has kept the day's fills: they wait for the new link, tests/test_broker_accounts_and_links.py.)"""
     broker.syncs(record("r-b", "OPEN", 2, 3.0, at(2)))
     sales = [order(f"s{i}", "CLOSE", 1, 5.0 + i, at(1, f"1{i}:00")) for i in range(2)]
     broker.looks(*sales)
@@ -1755,7 +1756,9 @@ def test_linked_again_before_the_sales_are_booked_each_part_keeps_its_review(bro
     for t in broker.options():
         review(t, f"sold at {t['exit_price']}")
     was = sorted((t["id"], t["exit_price"]) for t in broker.options())
-    broker.syncs(*broker.links_again(), full=True)
+    history = broker.links_again()
+    run("DELETE FROM j2_broker_activities")
+    broker.syncs(*history, full=True)
     assert [(o["qty"], o["status"], o["notes"]) for o in broker.options()] == [(2, "open", "the plan")]
     broker.looks(*sales[:2 * looks])
     broker.syncs(*[record(f"r-s{i}", "CLOSE", 1, 5.0 + i, at(1, f"1{i}:00")) for i in range(2)])

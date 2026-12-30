@@ -414,6 +414,21 @@ def test_linked_again_on_the_evening_of_a_sale(broker, option, parts, dated):  #
     assert run("SELECT 1 FROM j2_broker_activities WHERE external_id LIKE 'intraday:%'") == []
 
 
+@pytest.mark.parametrize("option", (True, False), ids=("options", "shares"))
+def test_the_time_of_day_of_earlier_trades_stays_when_the_broker_is_linked_again(broker, option):  # noqa: F811
+    """A broker that sends the day alone: when a trade was made we know from the look for new fills, and nobody else does."""
+    rows, ended = (broker.options, "closed_at") if option else (broker.shares, "exit_date")
+    broker.looks(*_trip("o", 1, option=option))
+    broker.syncs(*_trip("r", 1, option=option, what=record, when=day))
+    was = [(t["entry_date"], t[ended]) for t in rows()]
+    assert len(was) == 1 and not any("T00:00:00" in stamp for stamp in was[0])
+    for _again in range(2):
+        broker.syncs(*broker.links_again(), full=True)
+        assert [(t["entry_date"], t[ended]) for t in rows()] == was
+    broker.disconnects(purge_trades=True)
+    assert rows() == [] and run("SELECT 1 FROM j2_broker_precise_times") == []
+
+
 def test_the_fills_that_wait_are_those_of_a_week_and_go_with_the_imported_trades(broker):  # noqa: F811
     """And another account of the member's does not get them."""
     def waiting():
