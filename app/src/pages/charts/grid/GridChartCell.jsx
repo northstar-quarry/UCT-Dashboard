@@ -77,6 +77,7 @@ function GridChartCell({
   isActive,           // () => boolean — active-cell gate for StockChart hotkeys
   dailyDefaultBars,   // container passes 90 on dense grids (>9 cells), else 126
   canvasTheme,        // 'sunrise' | null — threaded from WorkspaceContext
+  toolbarApiRef = null, // the grid's holder for this chart's toolbar API: its settings window's doors (MultiChartGrid)
   onOpenSettings,     // opens the grid's Chart settings dialog (the main chart's); null = no gear
   onBarsReady,        // (shownSym | null) => void — the symbol this cell shows with its bars in, told when it changes: the grid frees its mount-queue slot
   isMaximized,        // this cell is expanded to fill the whole grid body
@@ -473,6 +474,7 @@ function GridChartCell({
             onSymbolChange={handleSymbolChange}
             onTfChange={handleTfChange}
             onOpenSettings={onOpenSettings}
+            toolbarApiRef={toolbarApiRef}
             onDateNavApi={handleDateNavApi}
             onBarContextMenu={handleBarContextMenu}
             onCrosshairMove={crosshairBus ? reportCrosshair : null}
