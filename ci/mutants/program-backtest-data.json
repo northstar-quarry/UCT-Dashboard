@@ -58,12 +58,12 @@
     },
     {
       "id": "PBD-7",
-      "mutant": "a used program asks for the data itself",
-      "file": "api/services/alert_user_series.py",
-      "from": "                    given = {k: v for k, v in (_PLACED_DATA.get() or {}).items() if k in own}\n",
-      "to": "                    given = {}\n",
+      "mutant": "a saved indicator a program uses gathers its own series in a backtest",
+      "file": "api/services/ast_data_supply.py",
+      "from": "    placed = _PLACED.get() or {}\n",
+      "to": "    placed = {}\n",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_backtest_script.py",
-      "expectRed": "however_deep"
+      "expectRed": "reads_the_series_placed_for_the_backtest"
     },
     {
       "id": "PBD-8",

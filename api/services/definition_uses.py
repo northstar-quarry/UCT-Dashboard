@@ -210,9 +210,9 @@ MAX_SETTING_TEXT = 400
 #: the stored plot styles of a program's output that is a number on each bar (`scriptDrawings.js::plotsFromScriptMeta`:
 #: line and value, histogram, area, step). A dotted line is stored as ``markers`` WITHOUT a ``marker`` glyph.
 _NUMBER_STYLES = ("line", "histogram", "area", "stepline")
-PROGRAM_NEEDS_OWN_BARS = ("a program uses a saved formula that is computed from the chart's own bars and other symbols "
-                          "on the chart's timeframe. Read that in the program itself (its timeframes or data list) and do "
-                          "the rest of the maths there")
+PROGRAM_NEEDS_OWN_BARS = ("a program uses a saved formula that reads the chart's own bars, other symbols, UCT data and "
+                          "the last closed bar of a higher timeframe. Read that in the program itself and do the rest of "
+                          "the maths there")
 
 
 def number_outputs(definition: Mapping[str, Any]) -> List[str]:
@@ -380,11 +380,11 @@ def copy_for_script(row: Mapping[str, Any], output: Optional[str]) -> dict:
     beyond = beyond_bars(tree)
     if beyond:
         raise UseRefused(f"{_name_of(row)} reads {beyond}; {PROGRAM_NEEDS_OWN_BARS}")
-    # ⭐⭐ (2026-12-29) the other symbols it reads are carried with the copy and listed in the program that uses it
-    # (`check_script_uses`), so the chart and the server fetch them as they fetch the program's own
-    symbols = tree_symbols(tree)
+    # ⭐⭐ (2026-12-29) what it reads is carried with the copy and listed in the program that uses it
+    # (`check_script_uses`), so the chart and the server fetch it as they fetch the program's own
+    reads = tree_reads(tree)
     from api.services import ast_interpret
-    return {**pin_of(row, out_key, tree), COPY_TREE: tree, **({COPY_READS: {"symbols": symbols}} if symbols else {}),
+    return {**pin_of(row, out_key, tree), COPY_TREE: tree, **({COPY_READS: reads} if reads else {}),
             COPY_SEMANTICS: ast_interpret.semantics_for(row.get("definition") or {})}
 
 
@@ -415,17 +415,18 @@ def _usable(row: Mapping[str, Any]) -> bool:
 #: the node types of a tree computed from the chart's own bars alone (`closedTable.json::_canonical`: the other types
 #: read another symbol, another timeframe or a symbol's text)
 _OWN_BAR_NODES = ("num", "series", "op", "call", "offset")
-_BEYOND_WORDS = {"sym": "another symbol or a UCT data series", "tf": "a higher timeframe", "tf_live": "a higher timeframe",
-                 "ltf": "a lower timeframe", "tf_merge": "a higher timeframe"}
+_BEYOND_WORDS = {"sym": "another symbol or a UCT data series", "tf": "a higher timeframe",
+                 "tf_live": "the forming bar of a higher timeframe", "ltf": "a lower timeframe",
+                 "tf_merge": "the forming bar of a higher timeframe"}
 
 
 def _symbol_beyond(ticker: str) -> Optional[str]:
     """Why a copy cannot carry a read of ``ticker`` (as a formula's ``sym`` names it), in the member's words, or None
     when it is a symbol the bar store may hold (`data_registry.check_symbol`, the answer a program's own ``symbols``
-    list is given). A UCT data series is said as one: a program reads that itself, with ``bar.data``."""
-    from api.services import data_registry, definition_conversation as dc
-    if data_registry.data_source(ticker) is not None or dc.script_data_read_known(ticker):
-        return f"{ticker}, a UCT data series"
+    list is given). A UCT data series no program may declare (``data``) is said as one."""
+    from api.services import data_registry
+    if data_registry.data_source(ticker) is not None:
+        return f"{ticker}, a UCT data series a program cannot read"
     verdict = data_registry.check_symbol(ticker)
     if verdict.code:
         return f"{ticker}, which cannot be read as another symbol ({str(verdict.sentence).rstrip('. ')})"
@@ -433,14 +434,17 @@ def _symbol_beyond(ticker: str) -> Optional[str]:
 
 
 def _walk_reads(tree: Any) -> tuple:
-    """``(why, symbols)`` of one tree, in ONE walk: what it reads that a copy cannot carry (the first found, in the
-    member's words, else None), and the other symbols it reads on the chart's timeframe (upper-cased, each once,
-    sorted: the formula lane upper-cases a ``sym`` before it looks its bars up). Iterative: a persisted tree is never
-    walked by recursion."""
-    from api.services import ast_lint
+    """``(why, reads)`` of one tree, in ONE walk: what it reads that a copy cannot carry (the first found, in the
+    member's words, else None), and what it reads that one can: ``{symbols, timeframes, data}``, only the kinds it has,
+    each name once, upper-cased (the formula lane upper-cases a ``sym`` before it looks it up) and sorted. Iterative: a
+    persisted tree is never walked by recursion."""
+    from api.services import ast_lint, data_registry, definition_conversation as dc
+    codes = {str(c) for c in data_registry.cross_context()["scriptTimeframes"]}
     own = set(ast_lint.TABLE.get("series") or {}) | set(ast_lint.TABLE.get("clock") or {})
     why: Optional[str] = None
     symbols: set = set()
+    timeframes: set = set()
+    data: set = set()
     stack = [tree]
     while stack:
         node = stack.pop()
@@ -452,10 +456,15 @@ def _walk_reads(tree: Any) -> tuple:
         kind = node.get("type")
         if kind == "sym" and isinstance(node.get("value"), str) and node["value"].strip():
             ticker = node["value"].strip().upper()
-            bad = _symbol_beyond(ticker)
-            if bad is None:
-                symbols.add(ticker)
-            why = why or bad
+            if dc.script_data_read_known(ticker):
+                data.add(ticker)
+            else:
+                bad = _symbol_beyond(ticker)
+                if bad is None:
+                    symbols.add(ticker)
+                why = why or bad
+        elif kind == "tf" and str(node.get("value")) in codes:
+            timeframes.add(str(node["value"]))
         elif kind not in _OWN_BAR_NODES:
             why = why or _BEYOND_WORDS.get(str(kind), "something beyond the chart's own bars")
             continue
@@ -463,11 +472,10 @@ def _walk_reads(tree: Any) -> tuple:
             why = why or f"{node.get('name')}, which is not one of the chart's own bar fields"
         stack.extend(v for v in node.values() if isinstance(v, (list, Mapping)))
     if why is None:
-        from api.services import data_registry
         most = int(data_registry.cross_context()["maxOtherSymbols"])
         if len({data_registry.store_key(t) for t in symbols}) > most:
             why = f"{len(symbols)} other symbols ({', '.join(sorted(symbols))}), and one indicator may read at most {most}"
-    return why, sorted(symbols)
+    return why, {k: sorted(v) for k, v in zip(READ_KINDS, (symbols, timeframes, data)) if v}
 
 
 def beyond_bars(tree: Any) -> Optional[str]:
@@ -477,20 +485,22 @@ def beyond_bars(tree: Any) -> Optional[str]:
     server fetch what the program's OWN document lists (``symbols`` / ``timeframes`` / ``data``, `scriptReads.js`).
 
     ⭐⭐ (2026-12-29) ANOTHER SYMBOL ON THE CHART'S TIMEFRAME IS CARRIED (``sym('QQQ', close)``): the copy lists it
-    (`tree_symbols`, ``reads.symbols``), the program that uses it lists it in its own ``symbols``
+    (`tree_reads`, ``reads.symbols``), the program that uses it lists it in its own ``symbols``
     (`check_script_uses` holds it to that), and the formula lane finds its bars where it finds a program's own.
-    Still refused, by what it reads: a UCT data series (a program reads that itself, with ``bar.data``), another
-    timeframe (``tf`` / ``tf_live`` / ``tf_merge`` / ``ltf``: the copy is computed on the chart's timeframe), a field
+    ⭐⭐ (2026-12-30) SO ARE UCT DATA AND THE LAST CLOSED BAR OF A HIGHER TIMEFRAME (``sym('CBOE:VVIX', close)``,
+    ``tf(close, 'W')``), listed as ``reads.data`` and ``reads.timeframes``: exactly what a program may declare itself
+    (`script_data_read_known`, ``crossContext.scriptTimeframes``), supplied by the lane that supplies the program's own.
+    Still refused, by what it reads: a forming or a lower timeframe (``tf_live`` / ``tf_merge`` / ``ltf``), a field
     that is not one of the chart's own bar fields, a spelling the bar store cannot hold, and more other symbols than
     one indicator may read. Own bars: the price fields and the bar's own calendar (`closedTable.json` ``series`` /
     ``clock``), numbers, operators, functions and offsets."""
     return _walk_reads(tree)[0]
 
 
-def tree_symbols(tree: Any) -> List[str]:
-    """The other symbols a formula's copy reads on the chart's timeframe (``sym`` nodes, upper-cased, each once,
-    sorted): what the copy carries as ``reads.symbols`` and the program that uses it lists in its own ``symbols``."""
-    return [t for t in _walk_reads(tree)[1]]
+def tree_reads(tree: Any) -> Dict[str, List[str]]:
+    """What a formula's copy reads beyond the chart's bars (``{symbols, timeframes, data}``, only the kinds it has):
+    what the copy carries as ``reads`` and the program that uses it lists in its own document."""
+    return _walk_reads(tree)[1]
 
 
 def resolve_for_script(user_id: Any, asked: Any, *, rows: Optional[List[Mapping[str, Any]]] = None) -> dict:
@@ -679,14 +689,14 @@ def _check_copies(uses: Any, holder: Mapping[str, Any], depth: int, inside: str)
         if held != u.get("tree_hash"):
             raise ValueError(f"compute.uses: {alias!r}'s tree is not the one its pin names; check the program again "
                              "so its saved indicators are copied afresh")
-        # ⭐⭐ (2026-12-29) the other symbols its tree reads are the copy's ``reads``, exactly (derived, never trusted),
-        # and they are held by the lists of the document that holds the copy, or nothing fetches them
-        want = tree_symbols(tree)
-        if u.get(COPY_READS) != ({"symbols": want} if want else None):
-            raise ValueError(f"compute.uses: {alias!r} does not list the other symbols its formula reads "
-                             f"({', '.join(want) or 'none'}); check the program again so its saved indicators are "
-                             "copied afresh")
-        unlisted = reads_not_listed(holder, {"symbols": want})
+        # ⭐⭐ (2026-12-29) what its tree reads is the copy's ``reads``, exactly (derived, never trusted), and it is held
+        # by the lists of the document that holds the copy, or nothing fetches it
+        want = tree_reads(tree)
+        if u.get(COPY_READS) != (want or None):
+            raise ValueError(f"compute.uses: {alias!r} does not list what its formula reads "
+                             f"({', '.join(n for names in want.values() for n in names) or 'none'}); check the program "
+                             "again so its saved indicators are copied afresh")
+        unlisted = reads_not_listed(holder, want)
         if unlisted:
             raise ValueError(f"compute.uses: {alias!r} reads {', '.join(unlisted[:5])}, which this program's own "
                              "symbols, timeframes or data lists do not hold; check the program again so what it "

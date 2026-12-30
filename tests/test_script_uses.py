@@ -41,6 +41,8 @@ SMA5 = {"type": "call", "name": "sma", "args": [CLOSE, {"type": "num", "value": 
 TIMES_MULT = {"type": "op", "name": "*", "args": [CLOSE, {"type": "series", "name": "mult"}]}
 VERSUS_SPY = {"type": "op", "name": "/", "args": [CLOSE, {"type": "sym", "value": "SPY", "args": [CLOSE]}]}
 VERSUS_WEEK = {"type": "op", "name": "/", "args": [CLOSE, {"type": "tf", "value": "W", "args": [CLOSE]}]}
+FORMING_WEEK = {"type": "op", "name": "/", "args": [CLOSE, {"type": "tf_live", "value": "W", "args": [CLOSE]}]}
+VERSUS_VVIX = {"type": "op", "name": "/", "args": [CLOSE, {"type": "sym", "value": "CBOE:VVIX", "args": [CLOSE]}]}
 SOURCE = ("indicator({ name: 'Above my average', uses: { avg: 'Slow average' }, outputs: { gap: {}, avg: {} }, "
           "compute(bar) { const a = bar.use('avg'); return { gap: a === null ? null : bar.close - a, avg: a } } })")
 
@@ -187,27 +189,27 @@ def test_a_tree_of_the_charts_own_bars_reads_nothing_beyond_them(tree):
 
 
 @pytest.mark.parametrize("tree,words", [
-    ({"type": "sym", "value": "SCR:RS_RATING_3M", "args": [CLOSE]}, "SCR:RS_RATING_3M, a UCT data series"),
-    ({"type": "sym", "value": "SPY", "args": [{"type": "tf", "value": "W", "args": [CLOSE]}]}, "a higher timeframe"),
+    ({"type": "tf_live", "value": "W", "args": [CLOSE]}, "the forming bar of a higher timeframe"),
+    ({"type": "sym", "value": "SPY", "args": [{"type": "tf_merge", "value": "W", "args": [CLOSE]}]}, "the forming bar of a higher timeframe"),
     ({"type": "sym", "args": [CLOSE]}, "another symbol or a UCT data series"),
-    ({"type": "op", "name": "/", "args": [CLOSE, {"type": "tf", "value": "W", "args": [CLOSE]}]}, "a higher timeframe"),
+    ({"type": "op", "name": "/", "args": [CLOSE, {"type": "tf", "value": "Q", "args": [CLOSE]}]}, "a higher timeframe"),
     ({"type": "ltf", "value": "5", "args": [CLOSE]}, "a lower timeframe"),
     ({"type": "call", "name": "sma", "args": [{"type": "series", "name": "beta"}, {"type": "num", "value": 3}]},
      "beta, which is not one of the chart's own bar fields"),
     ({"type": "symtext", "value": "x"}, "something beyond the chart's own bars"),
-], ids=["data", "tf-inside-sym", "sym-unnamed", "tf", "ltf", "scalar", "other"])
+], ids=["forming", "merge-inside-sym", "sym-unnamed", "tf-undeclarable", "ltf", "scalar", "other"])
 def test_what_a_tree_reads_beyond_the_bars_is_said(tree, words):
     assert du.beyond_bars(tree) == words
 
 
-def test_a_source_that_reads_another_timeframe_is_refused_by_what_it_reads(store):
-    rows = [{"def_id": GAP, "version": 2, "definition": formula(GAP, "Versus the week", VERSUS_WEEK)}]
+def test_a_source_that_reads_a_forming_bar_is_refused_by_what_it_reads(store):
+    rows = [{"def_id": GAP, "version": 2, "definition": formula(GAP, "Versus the week", FORMING_WEEK)}]
     got = du.resolve_for_script(USER, [{"alias": "rel", "name": "Versus the week"}], rows=rows)
     assert got["uses"] == []
     assert got["refused"][0]["sentence"] == (
-        "Versus the week reads a higher timeframe; a program uses a saved formula that is computed from the chart's own "
-        "bars and other symbols on the chart's timeframe. Read that in the program itself (its timeframes or data list) "
-        "and do the rest of the maths there")
+        "Versus the week reads the forming bar of a higher timeframe; a program uses a saved formula that reads the "
+        "chart's own bars, other symbols, UCT data and the last closed bar of a higher timeframe. Read that in the "
+        "program itself and do the rest of the maths there")
 
 
 # ─── S4 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -340,7 +342,7 @@ def test_the_route_answers_the_members_own_copies(store):
 # ─── S8 the list the Code tab shows: every saved indicator, usable or why not, from the check itself ─────────────────
 
 def test_the_list_says_which_saved_indicators_a_program_can_use_and_why_not(store):
-    ud.save(USER, GAP, formula(GAP, "Versus the week", VERSUS_WEEK))
+    ud.save(USER, GAP, formula(GAP, "Versus the week", FORMING_WEEK), repaint_acknowledged=True)
     ud.save(USER, PROG, program(source="indicator({ outputs: { gap: {}, avg: {} }, compute(bar) { return { gap: 1, avg: 1 } } })"))
     got = du.usable_for_script(USER)
     assert [(e["name"], e["usable"]) for e in got] == [("Above my average", True), ("Slow average", True), ("Versus the week", False)]
@@ -350,7 +352,7 @@ def test_the_list_says_which_saved_indicators_a_program_can_use_and_why_not(stor
     assert (by["Above my average"]["output"], by["Above my average"]["outputs"]) == ("gap", ["gap", "avg"])
     assert "output" not in by["Versus the week"] and "outputs" not in by["Versus the week"]
     assert by["Above my average"]["usable"] is True and by["Above my average"]["why"] is None
-    assert by["Versus the week"]["why"].startswith("Versus the week reads a higher timeframe; a program uses a saved formula")
+    assert by["Versus the week"]["why"].startswith("Versus the week reads the forming bar of a higher timeframe; a program uses a saved formula")
     assert all("tree" not in e and "source" not in e for e in got)
 
 
@@ -960,9 +962,9 @@ def test_a_formula_that_reads_another_symbol_is_copied_with_the_symbols_it_reads
     # each symbol once, upper-cased (the formula lane upper-cases a sym before it looks its bars up), sorted
     two = {"type": "op", "name": "-", "args": [{"type": "sym", "value": "qqq", "args": [CLOSE]}, {"type": "op", "name": "+", "args": [
         {"type": "sym", "value": "SPY", "args": [CLOSE]}, {"type": "sym", "value": " QQQ ", "args": [{"type": "series", "name": "high"}]}]}]}
-    assert du.tree_symbols(two) == ["QQQ", "SPY"] and du.beyond_bars(two) is None
+    assert du.tree_reads(two) == {"symbols": ["QQQ", "SPY"]} and du.beyond_bars(two) is None
     # CONTROL: a tree of the chart's own bars lists none, and its copy carries no reads at all
-    assert du.tree_symbols(SMA3) == []
+    assert du.tree_reads(SMA3) == {}
     assert "reads" not in pins([{"alias": "avg", "name": "Slow average"}])["uses"][0]
 
 
@@ -981,7 +983,6 @@ def test_a_symbol_no_lane_can_supply_and_too_many_symbols_are_said_when_the_copy
     for n in names[2:]:
         many = {"type": "op", "name": "+", "args": [many, {"type": "sym", "value": n, "args": [CLOSE]}]}
     assert asked(many).startswith(f"Versus reads {most + 1} other symbols ({', '.join(names)}), and one indicator may read at most {most}")
-    assert asked({"type": "sym", "value": "CBOE:VVIX", "args": [CLOSE]}).startswith("Versus reads CBOE:VVIX, a UCT data series; ")
 
 
 def test_the_store_takes_a_formulas_copy_only_with_the_symbols_its_tree_reads_and_the_program_listing_them():
@@ -991,11 +992,11 @@ def test_the_store_takes_a_formulas_copy_only_with_the_symbols_its_tree_reads_an
     for doc, words in [
         (listing([rel_use()]), "'rel' reads SPY, which this program's own symbols, timeframes or data lists do not hold"),
         (listing([rel_use()], symbols=["QQQ"]), "'rel' reads SPY, which this program's own symbols"),
-        (listing([rel_use(reads=None)], symbols=["SPY"]), "'rel' does not list the other symbols its formula reads (SPY)"),
-        (listing([{k: v for k, v in rel_use().items() if k != "reads"}], symbols=["SPY"]), "does not list the other symbols its formula reads (SPY)"),
-        (listing([rel_use(reads={"symbols": ["SPY", "QQQ"]})], symbols=["SPY", "QQQ"]), "does not list the other symbols its formula reads (SPY)"),
-        (listing([rel_use(reads={"symbols": ["SPY"], "timeframes": ["W"]})], symbols=["SPY"], timeframes=["W"]), "does not list the other symbols"),
-        (listing([good_use(reads={"symbols": ["SPY"]})], symbols=["SPY"]), "'avg' does not list the other symbols its formula reads (none)"),
+        (listing([rel_use(reads=None)], symbols=["SPY"]), "'rel' does not list what its formula reads (SPY)"),
+        (listing([{k: v for k, v in rel_use().items() if k != "reads"}], symbols=["SPY"]), "does not list what its formula reads (SPY)"),
+        (listing([rel_use(reads={"symbols": ["SPY", "QQQ"]})], symbols=["SPY", "QQQ"]), "does not list what its formula reads (SPY)"),
+        (listing([rel_use(reads={"symbols": ["SPY"], "timeframes": ["W"]})], symbols=["SPY"], timeframes=["W"]), "does not list what its formula reads (SPY)"),
+        (listing([good_use(reads={"symbols": ["SPY"]})], symbols=["SPY"]), "'avg' does not list what its formula reads (none)"),
     ]:
         with pytest.raises(ValueError) as exc:
             du.check_script_uses(doc)
@@ -1048,6 +1049,68 @@ def test_a_new_version_that_reads_another_symbol_reaches_the_program_through_its
     assert after["uses"][0]["reads"] == {"symbols": ["SPY"]} and after["uses"][0]["tree"] == VERSUS_SPY
     assert after["symbols"] == ["AAPL", "SPY"]                              # listed, so it is fetched
     sd.validate(ud.get(USER, PROG)["definition"])
+
+
+# ─── S13b (2026-12-30) UCT data and the last closed bar of a higher timeframe are carried the same way ────────────
+
+ALL_THREE = {"type": "op", "name": "+", "args": [VERSUS_SPY, {"type": "op", "name": "+", "args": [
+    {"type": "sym", "value": "cboe:vvix", "args": [CLOSE]},
+    {"type": "sym", "value": "QQQ", "args": [{"type": "tf", "value": "W", "args": [{"type": "tf", "value": "M", "args": [CLOSE]}]}]}]}]}
+
+
+def _wide_use(tree, **reads):
+    return rel_use(tree, name="Wide", reads=reads)
+
+
+def test_a_formula_that_reads_uct_data_and_a_higher_timeframe_is_copied_with_what_it_reads(store):
+    assert du.tree_reads(ALL_THREE) == {"symbols": ["QQQ", "SPY"], "timeframes": ["M", "W"], "data": ["CBOE:VVIX"]}
+    ud.save(USER, REL, formula(REL, "Versus volatility", VERSUS_VVIX))
+    ud.save(USER, GAP, formula(GAP, "Versus the week", VERSUS_WEEK))
+    vol, week = pins([{"alias": "a", "name": "Versus volatility"}, {"alias": "b", "name": "Versus the week"}])["uses"]
+    assert vol["reads"] == {"data": ["CBOE:VVIX"]} and week["reads"] == {"timeframes": ["W"]}
+    assert all(e["usable"] for e in du.usable_for_script(USER) if e["name"].startswith("Versus"))
+    # exactly what a program may declare itself, and nothing a program could not
+    assert du.beyond_bars({"type": "tf", "value": "W", "args": [CLOSE]}) is None
+    assert du.beyond_bars({"type": "tf", "value": "Q", "args": [CLOSE]}) == "a higher timeframe"
+
+
+def test_the_store_holds_the_program_to_listing_the_data_and_timeframes_its_copy_reads():
+    vol, week = _wide_use(VERSUS_VVIX, data=["CBOE:VVIX"]), _wide_use(VERSUS_WEEK, timeframes=["W"])
+    du.check_script_uses(listing([vol], data=["CBOE:VVIX"]))
+    du.check_script_uses(listing([week], timeframes=["W"]))
+    for doc, words in [
+        (listing([vol]), "'rel' reads CBOE:VVIX, which this program's own symbols, timeframes or data lists do not hold"),
+        (listing([week], timeframes=["M"]), "'rel' reads W, which this program's own symbols"),
+        (listing([_wide_use(VERSUS_VVIX, symbols=["CBOE:VVIX"])], symbols=["CBOE:VVIX"]), "does not list what its formula reads (CBOE:VVIX)"),
+        (listing([_wide_use(VERSUS_WEEK, timeframes=["M"])], timeframes=["M"]), "does not list what its formula reads (W)"),
+    ]:
+        with pytest.raises(ValueError) as exc:
+            du.check_script_uses(doc)
+        assert words in str(exc.value), (words, str(exc.value))
+
+
+def _same(a, b):
+    clean = lambda col: [None if v is None or v != v else round(v, 9) for v in col]
+    return clean(a) == clean(b)
+
+
+@pytest.mark.parametrize("name,tree,lists", [("data", VERSUS_VVIX, {"data": ["CBOE:VVIX"]}), ("week", VERSUS_WEEK, {"timeframes": ["W"]})])
+def test_a_server_run_reads_the_saved_formulas_own_numbers_from_a_copy_that_reads_more(monkeypatch, name, tree, lists):
+    pytest.importorskip("quickjs")
+    import datetime
+    from api.services import ast_data_supply as fds
+    days = [d for d in (datetime.date(2026, 3, 2) + datetime.timedelta(days=i) for i in range(60)) if d.weekday() < 5]
+    bars = [{**BARS[i % 30], "t": d.year * 10_000 + d.month * 100 + d.day} for i, d in enumerate(days)]
+    vvix = [{"t": d.isoformat(), "o": 90.0 + i, "h": 90.0 + i, "l": 90.0 + i, "c": 90.0 + i, "v": 0} for i, d in enumerate(days)]
+    monkeypatch.setattr(fds, "bars_payload", lambda t, symbol=None: {"ticker": t, "bars": vvix})
+    doc = listing([_wide_use(tree, **lists)], **lists)
+    doc["compute"]["source"] = OVER_REL
+    got = aus.call_series(aus._make_script_value_fn(PROG, "avg", doc).column, bars, {}, tf="D", sym="AAPL")
+    own = aus.call_series(aus._make_value_fn(REL, "value", formula(REL, "Wide", tree)).column, bars, {}, tf="D", sym="AAPL")
+    assert _same(own, got) and sum(v is not None and v == v for v in got) > 10
+    if name == "data":
+        for i in (0, 9, 40):
+            assert got[i] == pytest.approx(bars[i]["c"] / (90.0 + i))
 
 
 # ─── S14 a formula's copy is computed under the comparison rule its SOURCE is computed under ────────────────────────

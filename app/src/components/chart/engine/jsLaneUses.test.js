@@ -576,14 +576,16 @@ describe('U13 a used FORMULA may read other symbols on the chart\'s timeframe', 
   const ctxWith = (secondary) => ({ ...CTX, historyFromListing: false, exchangeOf: () => null, secondary, hostPane: 'p1' })
   const HAVE = () => new Map([['SPY', { status: 'available', bars: SPY }]])
 
-  it('the copy lists its symbols and nothing else, and the schema holds that shape', () => {
+  it('the copy lists what it reads, and the schema holds that shape', () => {
     expect(readsOfUse(REL)).toEqual({ symbols: ['SPY'], timeframes: [], data: [] })
-    expect(readsOfUse({ ...REL, reads: { symbols: ['SPY'], timeframes: ['W'], data: ['CBOE:VVIX'] } })).toEqual({ symbols: ['SPY'], timeframes: [], data: [] })
+    const all = { symbols: ['SPY'], timeframes: ['W'], data: ['CBOE:VVIX'] }
+    expect(readsOfUse({ ...REL, reads: all })).toEqual(all)
+    expect(usesShapeError([{ ...REL, reads: all }])).toBe(null)
     expect(usesShapeError([REL])).toBe(null)
     expect(usesShapeError([PIN])).toBe(null)                                    // CONTROL: one that reads none carries none
-    for (const bad of [{}, ['SPY'], { symbols: [] }, { symbols: ['SPY'], timeframes: ['W'] }, { data: ['CBOE:VVIX'] }, { symbols: ['SPY', 7] },
+    for (const bad of [{}, ['SPY'], { symbols: [] }, { symbols: ['SPY'], timeframes: [] }, { fields: ['CBOE:VVIX'] }, { symbols: ['SPY', 7] },
       { symbols: [' '] }, { symbols: Array.from({ length: MAX_COPY_READS + 1 }, () => 'S') }]) {
-      expect(usesShapeError([{ ...REL, reads: bad }]), JSON.stringify(bad).slice(0, 40)).toMatch(/rel carries no list of symbols a formula's copy can hold/)
+      expect(usesShapeError([{ ...REL, reads: bad }]), JSON.stringify(bad).slice(0, 40)).toMatch(/rel carries no list of reads a copy can hold/)
     }
     // its document is the formula document it always was: the tree, one plot
     const d = definitionOfUse({ id: 'u_x' }, REL)
@@ -631,6 +633,54 @@ describe('U13 a used FORMULA may read other symbols on the chart\'s timeframe', 
     expect(none.data).toBeUndefined()
     expect(none.refused.message).toMatch(/^This indicator uses Versus SPY: /)
     expect(none.refused.message).toMatch(/SPY/)
+  })
+})
+
+describe('U13b a used FORMULA may read UCT data and the last closed bar of a higher timeframe', () => {
+  const C = { type: 'series', name: 'close' }
+  const over = (other) => ({ type: 'op', name: '/', args: [C, other] })
+  const copy = (tree, reads) => ({ alias: 'rel', def_id: 'u_0123456789d1', version: 1, output: 'value', name: 'Wide', tree_hash: `sha256:${JSON.stringify(reads)}`, tree, reads })
+  const VOL = copy(over({ type: 'sym', value: 'CBOE:VVIX', args: [C] }), { data: ['CBOE:VVIX'] })
+  const WEEK = copy(over({ type: 'tf', value: 'W', args: [C] }), { timeframes: ['W'] })
+  const OVER = `indicator({
+  name: 'Over', pane: 'own', uses: { rel: 'Wide' },
+  outputs: { got: { type: 'line' } },
+  compute(bar) { const r = bar.use('rel'); return { got: r === null ? null : r * 100 } },
+})`
+  const VVIX = BARS.map((b, i) => ({ t: b.t, o: 90 + i, h: 91 + i, l: 89 + i, c: 90.5 + i, v: 0 }))
+  const ctxWith = (rows) => ({ ...CTX, historyFromListing: false, exchangeOf: () => null, hostPane: 'p1',
+    secondary: new Map(rows ? [['CBOE:VVIX', { status: 'available', bars: rows }]] : []) })
+  const own = (use, ctx) => Array.from(shipped.computeFor(definitionOfUse({ id: 'u_x' }, use), BARS, {}, ctx).v, (v) => (Number.isFinite(v) ? v : null))
+
+  it('⭐ the program lists them, so the chart fetches the series and nothing else', () => {
+    const vol = defOf(OVER, [VOL]); const week = defOf(OVER, [WEEK])
+    expect(vol.compute.data).toEqual(['CBOE:VVIX'])
+    expect(week.compute.timeframes).toEqual(['W'])
+    for (const d of [vol, week]) expect(validateDefinition(d).errors || []).toEqual([])
+    expect(symTickersOf(vol)).toEqual(['CBOE:VVIX'])
+    expect(symTickersOf(week)).toEqual([])
+  })
+
+  it('⭐ a copy that reads UCT data hands the program the saved formula\'s own numbers', () => {
+    const got = scriptSupplyFor(defOf(OVER, [VOL]), BARS, {}, ctxWith(VVIX), shipped.computeFor).data['use:rel']
+    for (const i of [0, 11, 39]) expect(got[i]).toBeCloseTo(BARS[i].c / VVIX[i].c, 9)
+    expect(got).toEqual(own(VOL, ctxWith(VVIX)))
+    const cols = shipped.computeFor(defOf(OVER, [VOL]), BARS, {}, ctxWith(VVIX))
+    expect(columnErrors(cols)).toEqual({})
+    expect(cols.got[39]).toBeCloseTo(100 * BARS[39].c / VVIX[39].c, 9)
+  })
+
+  it('⭐ a copy that reads weeks hands it the last CLOSED week, as the saved formula reads it', () => {
+    const got = scriptSupplyFor(defOf(OVER, [WEEK]), BARS, {}, ctxWith(), shipped.computeFor).data['use:rel']
+    expect(got).toEqual(own(WEEK, ctxWith()))
+    const ratio = got.map((v, i) => (v === null ? null : BARS[i].c / v))
+    expect(got.filter((v) => v !== null).length).toBeGreaterThan(20)
+    // every week it was divided by is a close some EARLIER bar had, never this bar's own week still forming
+    ratio.forEach((w, i) => { if (w !== null) expect(BARS.slice(0, i).some((b) => Math.abs(b.c - w) < 1e-6), `bar ${i}`).toBe(true) })
+  })
+
+  it('while the series is still loading the run is held', () => {
+    expect(scriptSupplyFor(defOf(OVER, [VOL]), BARS, {}, ctxWith(), shipped.computeFor)).toEqual({ pending: true })
   })
 })
 

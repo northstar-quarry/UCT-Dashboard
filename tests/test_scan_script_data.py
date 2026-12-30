@@ -96,6 +96,25 @@ def test_a_script_reading_each_stocks_own_figure_hits_what_the_formula_scan_hits
     assert not any("@" not in t for t in world["asked"])       # every read named its stock
 
 
+def test_a_used_formula_reads_the_scans_own_supply(world):
+    """(2026-12-30) A program that reads each stock's figure through a saved FORMULA hits what reading it directly hits,
+    and each stock's figure is asked for once: the copy reads the scan's own series, it never gathers one of its own."""
+    direct = run(script("SCR:IV_RANK"))
+    once = list(world["asked"])
+    world["asked"].clear()
+    fds.clear_cache()
+    tree = {"type": "sym", "value": "SCR:IV_RANK", "args": [CLOSE]}
+    doc = script("SCR:IV_RANK")
+    doc["compute"]["source"] = ("indicator({ uses: ['Rank'], outputs: { hit: {} }, compute(bar) { const v = bar.use('Rank'); "
+                                "return { hit: v !== null && v > 50 } } })")
+    doc["compute"]["uses"] = [{"alias": "Rank", "def_id": "u_00000000f402", "version": 1, "output": "value", "name": "Rank",
+                               "tree": tree, "tree_hash": user_definitions.ast_hash(tree), "semantics": 2,
+                               "reads": {"data": ["SCR:IV_RANK"]}}]
+    got = run(doc)
+    assert (got["hits"], got["answered"], got["not_computable"]) == (direct["hits"], direct["answered"], direct["not_computable"])
+    assert got["hits"] == ["AAA", "CCC"] and world["asked"] == once
+
+
 def test_the_night_files_the_same_hits_and_an_honest_receipt(world):
     out = run(script("SCR:IV_RANK"), mode=ev.NIGHTLY)
     assert out["persisted"] and world["hits"][out["def_hash"]] == ["AAA", "CCC"]
