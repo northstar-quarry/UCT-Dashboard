@@ -40,6 +40,7 @@
 
 import { applyAlertTemplate } from '../engine/alertSets'
 import { addInstanceCopy, setInstanceInput, setInstanceDisplayTarget } from '../engine/instanceControls'
+import { pricesShared } from '../tickerPrices'
 import { sourceInputsOf, sourceDependsOn, parseSource, instanceSource, parsePaneOfTarget, paneOfTarget } from '../engine/sourceRef'
 import { adoptOverlayAverages } from '../maAdoption'
 import { isInstanceTombstone } from '../instanceShape'
@@ -102,7 +103,9 @@ function paneHostOf(inst) {
  *  inputs dropped (they name other instances, so they never compare equal by value),
  *  and a pane-sharing target that names another INSTANCE dropped for the same reason
  *  (the template carries it by key, `paneOf`, and apply re-points it). */
-function configOf(inst, dropInputs = []) {
+function configOf(from, dropInputs = []) {
+  // (2026-12-30) nor a price placed on a ticker: a template is an arrangement, not a trade plan
+  const [inst] = pricesShared([from])
   const out = {}
   for (const [k, v] of Object.entries(inst)) {
     if (IDENTITY_FIELDS.includes(k) || v === undefined) continue

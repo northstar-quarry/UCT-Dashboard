@@ -131,6 +131,24 @@ def get(layout_id: int) -> Optional[dict]:
     return _row_to_dict(r) if r else None
 
 
+def without_placed_prices(doc: Any) -> Any:
+    """``doc`` (a layout, or any part of one) as another member may have it: without the prices its owner placed on a
+    chart. An indicator's copy holds them by ticker (``prices``; ``tickerPrices.js``), and they are the owner's entries,
+    stops and targets on every symbol they looked at. A new document; ``doc`` is not changed."""
+    if isinstance(doc, list):
+        return [without_placed_prices(x) for x in doc]
+    if not isinstance(doc, dict):
+        return doc
+    out = {k: without_placed_prices(v) for k, v in doc.items()}
+    if "instanceId" in doc and "defId" in doc:
+        out.pop("prices", None)
+        read_for = out.pop("pricesFor", None)      # a copy saved as a chart showed it: the same prices, among its inputs
+        if isinstance(read_for, dict) and isinstance(out.get("inputs"), dict):
+            keys = read_for.get("keys") or []
+            out["inputs"] = {k: v for k, v in out["inputs"].items() if k not in keys}
+    return out
+
+
 def upsert(scope: str, user_id, name: str, layout: dict,
            groups: Optional[dict], created_by: Optional[str]) -> dict:
     """Create or replace a layout by (scope, user_id, name). Returns the saved row."""
@@ -139,7 +157,7 @@ def upsert(scope: str, user_id, name: str, layout: dict,
     # users.id is a UUID string — never coerce to int (int() here 500'd every
     # user-scope save; global saves worked only because they use _GLOBAL_UID).
     uid = _GLOBAL_UID if scope == "global" else user_id
-    layout_json = json.dumps(layout)
+    layout_json = json.dumps(without_placed_prices(layout) if scope == "global" else layout)
     groups_json = json.dumps(groups) if groups else None
     now = int(time.time())
     with _WRITE_LOCK, contextlib.closing(_connect()) as c:
@@ -177,6 +195,8 @@ def create(scope: str, user_id, name: str, layout: dict,
     if scope not in ("global", "user"):
         scope = "user"
     uid = _GLOBAL_UID if scope == "global" else user_id
+    if scope == "global":
+        layout = without_placed_prices(layout)
     now = int(time.time())
     with _WRITE_LOCK, contextlib.closing(_connect()) as c:
         if c.execute("SELECT 1 FROM charts_layouts WHERE scope=? AND user_id=? AND name=?",
@@ -429,4 +449,5 @@ def resolve_share(token: str) -> Optional[dict]:
     why = own_data_refusal(out)
     if why:
         raise LayoutShareRefused("own-data", why)
+    out["layout"] = without_placed_prices(out.get("layout"))
     return out

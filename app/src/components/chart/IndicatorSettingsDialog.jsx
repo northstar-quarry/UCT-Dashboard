@@ -723,6 +723,9 @@ export default function IndicatorSettingsDialog({ open, instanceId, settings, on
           {field.pick && (value === undefined || value === null || value === '') && (
             <span className={styles.unit} data-pick-unset="">Not set</span>
           )}
+          {instance?.pricesFor?.sym && instance.pricesFor.keys.includes(field.key) && (
+            <span className={styles.unit} data-pick-ticker="">on {instance.pricesFor.sym}</span>
+          )}
           {(field.pick || picks.has(field.key)) && typeof onPickOnChart === 'function' && (
             <button type="button" className={styles.pickOnChart} data-pick-on-chart={field.key}
               onClick={() => onPickOnChart(instanceId, field.key)}>

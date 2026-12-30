@@ -227,7 +227,7 @@ import {
   // ⭐ Phase 2a (A6) — the chip menu's Preset page reads the dialog's own three helpers.
   presetsOf, detectPreset, applyPresetInputs,
   // ⭐ UCT RS 3-09 — a readout row's pick-a-date / reset writes ONE string input.
-  setInstanceInput,
+  setInstanceInput, clearInstanceInputs,
 } from './chart/engine/instanceControls'
 // ⭐ `legendChips`, NOT `engineChips` (chart-UX-walls Task 3). `engineChips`
 // walks BINDINGS and `planBindings` drops a hidden instance, so a hidden
@@ -262,6 +262,7 @@ import { createRsInstanceTracker, noteRsCard, noteRsLearn } from '../lib/rsTelem
 import { Link, useInRouterContext } from 'react-router-dom'
 import { rendererPaneIndexOf, reservedEmptyPaneIndex, paneGroupOf } from './chart/engine/paneReadoutPlacement'
 import { cotFollowOf, resolveCotFollow } from './chart/cotFollow'
+import { pricesOn, pricesShared, storedPrices } from './chart/tickerPrices'
 // ⭐ P2 Track B — Create Indicator's ephemeral live-chart preview (a READ VIEW).
 import { withPreviewInstance, stripPreview, isPreviewInstanceId } from './chart/builder/studio/chartPreview'
 import * as engineRegistry from './chart/engine/nativeRegistry'
@@ -4753,7 +4754,7 @@ function StockChartBody({
   // ⚠️ THE MEMBER'S STORED TYPE IS NOT REWRITTEN. This is a reading of the setting
   // at a source, exactly like the plot-style clamp — chart a security again and
   // their Candles come straight back.
-  const cs = useMemo(() => {
+  const csRead = useMemo(() => {
     // ⛔⛔ AN ECONOMIC PRIMARY IS A SCALAR, ALWAYS — `canonicalFamily` classifies
     // `ECON:*` as `economic` (never `security`, never `unknown`), so this branch
     // cannot fail open to candles. The series draws through its derived
@@ -4807,6 +4808,8 @@ function StockChartBody({
     // away removes them with no cleanup. Same discipline as the clamp above.
     return withPrimaryProduct(typed, _primaryProduct)
   }, [csMerged, sym, miReady, _econId, econPrimary.symbol, econPrimary.meta])
+  // ⭐ (2026-12-30) …with this ticker's placed prices laid in (`chart/tickerPrices.js`); `handleUpdateChartSettings` files them back
+  const cs = pricesOn(csRead, sym)
   // ⭐⭐ "SCALE PRICE CHART ONLY" (owner, 2026-11-28: Fred RS should scale like his TradingView chart). TradingView's
   // chart-wide setting of that name fits the price axis to the CANDLES only; an overlay (Fred's RS line, an average)
   // runs off the pane instead of squashing the bars. MEASURED on the owner's own chart: scalesProperties.scaleSeriesOnly
@@ -7918,11 +7921,11 @@ function StockChartBody({
     if (!suppressHistoryRef.current && newSettings && (_named || !Object.is(newSettings.indicatorInstances, cs.indicatorInstances))) {
       try {
         recordIndicatorChange(historyKey, cs, newSettings, _named
-          ? { userId: historyUserId, label: _named.historyLabel, kind: _named.historyKind || 'bulk', origin: chartId }
-          : { userId: historyUserId, labelOf: anyLabelFor, origin: chartId })
+          ? { userId: historyUserId, sym, label: _named.historyLabel, kind: _named.historyKind || 'bulk', origin: chartId }
+          : { userId: historyUserId, sym, labelOf: anyLabelFor, origin: chartId })
       } catch { /* recording never blocks a write */ }
     }
-    if (onSettingsPersist) { onSettingsPersist(newSettings); return }
+    if (onSettingsPersist) { onSettingsPersist(storedPrices(newSettings, sym)); return }
     // Every settings write site spreads {...cs}, which carries any per-instance
     // settingsOverride — restore overridden top-level keys from the
     // un-overridden base so an override never leaks into the GLOBAL blob.
@@ -7947,8 +7950,8 @@ function StockChartBody({
         if (k in csBase && Object.is(newSettings[k], cs[k])) persisted[k] = csBase[k]
       }
     }
-    setPref('chart_settings', JSON.stringify(persisted))
-  }, [setPref, settingsOverride, csBase, cs, onSettingsPersist, _econId, csMerged, historyKey, historyUserId, chartId])
+    setPref('chart_settings', JSON.stringify(storedPrices(persisted, sym)))
+  }, [setPref, settingsOverride, csBase, cs, sym, onSettingsPersist, _econId, csMerged, historyKey, historyUserId, chartId])
   updateSettingsRef.current = handleUpdateChartSettings
   // The Undo toast's sink: the chart's own writer, with recording suppressed.
   const writeFromHistory = useCallback((next) => {
@@ -8136,7 +8139,7 @@ function StockChartBody({
   // input's pattern rejects, an instance that has gone) comes back by identity and
   // `writeInstance` persists nothing.
   const handleReadoutInput = useCallback((instanceId, key, value) => {
-    writeInstance(setInstanceInput(cs, instanceId, key, value, engineRegistry))
+    writeInstance(value === null ? clearInstanceInputs(cs, instanceId, [key]) : setInstanceInput(cs, instanceId, key, value, engineRegistry))
   }, [cs, writeInstance])
   const readoutInputRef = useRef(handleReadoutInput)
   readoutInputRef.current = handleReadoutInput
@@ -9603,7 +9606,7 @@ function StockChartBody({
       // migrates and flips together). The key it carried is deleted, so sending it
       // would put an unknown key in the link that `mergeChartSettings` destroys on
       // arrival.
-      indicatorInstances: Array.isArray(cs.indicatorInstances) ? cs.indicatorInstances : [],
+      indicatorInstances: Array.isArray(cs.indicatorInstances) ? pricesShared(cs.indicatorInstances, sym) : [],
       comparisonSymbols: cs.comparisonSymbols || [],
       markers: cs.markers || {},
     }
@@ -23612,7 +23615,8 @@ function StockChartBody({
         {
           // (2026-12-30) the preview of an indicator being built is not in `cs`: its rows are greyed, with the reason
           const onPreview = isPreviewInstanceId(c.instanceId)
-          const rows = inst || onPreview ? pickMenuRows(def, (key) => { close(); armPinePick(c.instanceId, key) }, { preview: onPreview }) : []
+          const rows = inst || onPreview ? pickMenuRows(def, (key) => { close(); armPinePick(c.instanceId, key) }, { preview: onPreview, inst, sym,
+            onClear: (keys) => { close(); writeInstance(clearInstanceInputs(cs, c.instanceId, keys)) } }) : []
           if (rows.length) {
             const at = items.findIndex((i) => i && i.key === 'settings')
             items.splice(at >= 0 ? at + 1 : items.length, 0, ...rows)

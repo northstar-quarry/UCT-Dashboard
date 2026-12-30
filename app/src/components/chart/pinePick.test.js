@@ -49,6 +49,18 @@ describe('the words and the rows', () => {
     rows[1].onClick()
     expect(arm).toHaveBeenCalledWith('p')
   })
+  it('a program\'s placed prices come off the ticker together; with none placed, on a preview or a Pine script there is no such row', () => {
+    const def = { ...DEF, compute: { kind: 'script' }, inputs: [{ key: 'a', type: 'float', label: 'Entry', pick: 'price' }, { key: 'b', type: 'float', label: 'Stop', pick: 'price' }] }
+    const onClear = vi.fn()
+    const last = (d, inputs, more = {}) => pickMenuRows(d, () => {}, { inst: { inputs }, sym: 'SPY', onClear, ...more }).at(-1).label
+    expect(last(def, { a: 1, b: 2 })).toBe('Clear its prices on SPY')
+    expect(last(def, { b: 2 })).toBe('Clear its price on SPY')
+    pickMenuRows(def, () => {}, { inst: { inputs: { b: 2 } }, sym: 'SPY', onClear }).at(-1).onClick()
+    expect(onClear).toHaveBeenCalledWith(['b'])
+    expect(last(def, {})).toBe('Set Stop on chart')
+    expect(last(def, {}, { inst: null, preview: true })).toBe('Set Stop on chart')
+    expect(last(DEF, { p: 2 })).toBe('Set Level on chart')
+  })
 })
 
 describe('firstAwaitingPick', () => {

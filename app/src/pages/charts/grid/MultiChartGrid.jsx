@@ -28,6 +28,7 @@ import { mergeChartSettings } from '../../../components/chart/chartDefaults'
 import ChartSettingsModal from '../../../components/chart/ChartSettingsModal'
 import { makeIndicatorDoors } from '../../../components/chart/pane/indicatorDoors'
 import { recordIndicatorChange } from '../../../components/chart/indicatorHistoryStore'
+import { pricesOn, storedPrices } from '../../../components/chart/tickerPrices'
 import { anyLabelFor } from '../../../components/chart/indicatorCatalog'
 import useHistoryUserId from '../../../components/chart/useHistoryUserId'
 import useSavedColors from '../../../hooks/useSavedColors'
@@ -414,11 +415,12 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   const mainHistoryKey = `chart:${mainChartId || 'grid'}`
   const dialogHistoryKey = settingsCell ? `chart:${settingsCell.id}` : mainHistoryKey
   const pressedCell = cells.find(c => c.id === settingsCellId) || cells.find(c => c.sym) || null
+  const dialogSym = pressedCell?.sym || null
   const dialogRecordAndWrite = (next) => {
     try {
-      recordIndicatorChange(dialogHistoryKey, dialogCs, next, { userId: historyUserId, labelOf: anyLabelFor, origin: pressedCell?.id })
+      recordIndicatorChange(dialogHistoryKey, dialogCs, next, { userId: historyUserId, sym: dialogSym, labelOf: anyLabelFor, origin: pressedCell?.id })
     } catch { /* recording never blocks a write */ }
-    dialogWrite?.(next)
+    dialogWrite?.(storedPrices(next, dialogSym))
   }
   // Turning sync back ON: the chart the member is working on (last pressed, else the active one) becomes the look for all.
   const prevSyncSettingsRef = useRef(state.syncSettings !== false)
@@ -704,7 +706,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
           open={mc.settingsOpen}
           onClose={() => mc.setSettingsOpen(false)}
           title={settingsCell?.sym ? `Chart settings — ${settingsCell.sym}` : 'Chart settings'}
-          settings={dialogCs}
+          settings={pricesOn(dialogCs, dialogSym)}
           onChange={dialogRecordAndWrite}
           chartTf={pressedCell?.tf || 'D'}
           historyKey={dialogHistoryKey}

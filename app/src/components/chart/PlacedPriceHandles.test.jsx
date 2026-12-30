@@ -160,11 +160,20 @@ describe('which prices have a grip', () => {
   const of = (list, shown) => placedPricesOf(list, () => def, (id) => list.find((i) => i.instanceId === id && !i.removed) || null, shown)
 
   it('PH8 the ones that are set, on an indicator that is shown', () => {
-    expect(of([inst()])).toEqual([{ id: 'a|entry', instanceId: 'a', key: 'entry', label: 'Entry', name: 'Plan', value: 10 }])
+    expect(of([inst()])).toEqual([{ id: 'a|entry', instanceId: 'a', key: 'entry', clears: true, label: 'Entry', name: 'Plan', value: 10 }])
     expect(of([inst({ inputs: { entry: 10, stop: 9 } })]).map((p) => p.key)).toEqual(['entry', 'stop'])
     expect(of([inst({ hidden: true })])).toEqual([])
     expect(of([inst({ removed: true })])).toEqual([])
     expect(of([inst()], () => false), 'not on this timeframe').toEqual([])
     expect(placedPricesOf([inst()], () => null, () => inst())).toEqual([])
+  })
+
+  it('PH11 Delete takes a price that can be off away; one a pasted script waits for stays', () => {
+    const t = mount([item({ clears: true })])
+    fireEvent.keyDown(t.grips()[0], { key: 'Delete' })
+    expect(t.onSet.mock.calls).toEqual([['i1', 'level', null]])
+    t.again([item({ clears: false })])
+    fireEvent.keyDown(t.grips()[0], { key: 'Delete' })
+    expect(t.onSet).toHaveBeenCalledTimes(1)
   })
 })
