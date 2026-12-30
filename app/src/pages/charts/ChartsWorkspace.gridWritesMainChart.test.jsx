@@ -91,6 +91,11 @@ describe('the grid writes the main chart', () => {
     expect(typeof grid.props.writeMainChart).toBe('function')
   })
 
+  test('and the id of the chart it writes, whose Undo list the grid shares', () => {
+    openGrid()
+    expect(grid.props.mainChartId).toBe('c1')
+  })
+
   test('a write lands on the main chart widget and is saved with the board; nothing else changes', () => {
     openGrid()
     act(() => grid.props.writeMainChart(NEXT))
