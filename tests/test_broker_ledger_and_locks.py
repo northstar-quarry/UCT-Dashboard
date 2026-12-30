@@ -10,10 +10,15 @@ import contextlib
 import sqlite3
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
-from api.services.journal_two.broker import activities_store, balances, connections, option_reconstruct, recent_orders, reconstruct, sync
+from api.routers import notebook_plan_grades
+from api.services import auth_db
+from api.services.journal_two import adherence_store, plan_grading, trade_attachments, trade_refs
+from api.services.journal_two.broker import (activities_store, balances, connections, hand_over, option_reconstruct, recent_orders, reconstruct,
+                                             sync)
 from api.services.journal_two.broker import snaptrade_client as snap
 from tests.test_broker_hand_over import CALL, _held, _holding, _trip, at, broker, day, empty_file, order, record, run  # noqa: F401
 
@@ -246,3 +251,95 @@ def test_an_account_that_is_refused_again_and_again_is_not_built_at_every_look(b
     assert {t["symbol"] for t in broker.shares()} == {"NVDA", "AMD"} and len(tried) == 4
     broker.looks()
     assert len(tried) == 4
+
+
+# ── filed beside a trade in the second in which its record gives it another name ──────────────
+
+def _asks(question, *args, **kw):
+    conn = auth_db.get_connection()
+    try:
+        return question(conn, *args, **kw)
+    finally:
+        conn.close()
+
+
+def _ticks_a_rule(trade):
+    adherence_store.upsert_adherence("u1", trade_refs.trade_ref_for_row(trade), "Flag", ["r1"], 2)
+
+
+def _adds_a_screenshot(trade):
+    async def read():
+        return b"picture"
+    picture = SimpleNamespace(content_type="image/png", filename="a.png", read=read)
+    return asyncio.run(trade_attachments.save_trade_attachment("u1", trade_refs.trade_ref_for_row(trade), picture))
+
+
+def _says_it_had_no_plan(trade):
+    _asks(plan_grading.relink, "u1", trade, none=True)
+
+
+def _has(trade) -> tuple:
+    """What the trade's page finds: the rules ticked, the screenshots whose file is there, and where its plan comes from."""
+    ref = trade_refs.trade_ref_for_row(trade)
+    pictures = [p["url"].split("/")[-3:] for p in trade_attachments.list_trade_attachments("u1", ref)]
+    return ((adherence_store.get_adherence("u1", ref) or {}).get("checkedRuleIds"),
+            [trade_attachments.serve_trade_attachment_path(*p) is not None for p in pictures],
+            (_asks(plan_grading.get_link, "u1", ref) or {}).get("sourceKind"))
+
+
+@pytest.mark.parametrize("files, there", ((_ticks_a_rule, (["r1"], [], None)), (_adds_a_screenshot, (None, [True], None)),
+                                          (_says_it_had_no_plan, (None, [], "none"))), ids=("a rule ticked", "a screenshot", "the plan it had"))
+def test_filed_while_the_nights_record_is_written_it_is_on_the_trade(broker, monkeypatch, files, there):  # noqa: F811
+    """The booked price is a cent beside the fill's, so the trade gets another name. The page had read the one before, filed it under that when
+    the sync had ended, and it was on no trade any more."""
+    broker.looks(*_trip("one", 1, option=False))
+    was, = broker.shares()
+    writes, go_on, take = threading.Event(), threading.Event(), hand_over._shares_take
+
+    def slowly(*args, **kw):
+        writes.set()
+        go_on.wait(10)
+        return take(*args, **kw)
+    monkeypatch.setattr(hand_over, "_shares_take", slowly)
+    night = threading.Thread(target=broker.syncs, args=_trip("r", 1, option=False, what=record, sold=5.01), daemon=True)
+    page = threading.Thread(target=files, args=(was,), daemon=True)
+    night.start()
+    assert writes.wait(10)
+    page.start()
+    page.join(0.3)
+    go_on.set()
+    night.join(10)
+    page.join(10)
+    now, = broker.shares()
+    assert now["id"] == was["id"] and now["external_id"] != was["external_id"]
+    assert _has(now) == there
+
+
+def test_the_page_is_told_where_its_screenshot_and_its_plan_are_now(broker, monkeypatch):  # noqa: F811
+    """The sync comes between the page's reading of the trade and its saving. What it answers names the place where both are now."""
+    broker.looks(*_trip("one", 1, option=False))
+    was, = broker.shares()
+    read, nights = plan_grading.get_trade, [_trip("r", 1, option=False, what=record, sold=5.01)]
+
+    def reads(*args):
+        trade = read(*args)
+        if nights:
+            broker.syncs(*nights.pop())
+        return trade
+    monkeypatch.setattr(plan_grading, "get_trade", reads)
+    told = notebook_plan_grades.relink_trade(was["id"], {"none": True}, user={"id": "u1"})
+    now, = broker.shares()
+    assert (told["tradeRef"], told["status"]) == (trade_refs.trade_ref_for_row(now), plan_grading.STATUS_MEMBER_NONE)
+    picture = _adds_a_screenshot(was)
+    assert [p["url"] for p in trade_attachments.list_trade_attachments("u1", told["tradeRef"])] == [picture["url"]]
+    assert _has(now) == (None, [True], "none")
+
+
+def test_a_name_that_a_trade_has_is_not_taken_for_the_former_one_of_another(broker):  # noqa: F811
+    """The trade was called so before its record came. Another one has that name now: what is filed under it is that one's."""
+    broker.looks(*_trip("one", 1, option=False))
+    was, = broker.shares()
+    broker.syncs(*_trip("r", 1, option=False, what=record, sold=5.01))
+    run(f"INSERT INTO j2_trades ({', '.join(was)}) VALUES ({', '.join('?' * len(was))})", *{**was, "id": "another"}.values())
+    _ticks_a_rule(was)
+    assert {t["id"]: _has(t)[0] for t in broker.shares()} == {was["id"]: None, "another": ["r1"]}

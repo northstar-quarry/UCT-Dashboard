@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from api.services.auth_db import get_connection
+from api.services.journal_two import trade_refs
 from api.services.journal_two.calendar import _ATTACHMENT_ROOT
 
 
@@ -59,7 +60,8 @@ def _ref_dir(trade_ref: str) -> str:
 
 async def save_trade_attachment(user_id: str, trade_ref: str, upload) -> dict[str, Any]:
     """Validate + persist an uploaded image for a trade. Returns the attachment
-    dict the client renders. `upload` is a FastAPI UploadFile."""
+    dict the client renders. `upload` is a FastAPI UploadFile. Stored under the
+    name the trade has by then (trade_refs.filed_under), its file with it."""
     if upload.content_type not in _ALLOWED_IMAGE_MIMES:
         raise TradeAttachmentError("Only PNG, JPG, GIF, or WebP images allowed")
 
@@ -78,8 +80,7 @@ async def save_trade_attachment(user_id: str, trade_ref: str, upload) -> dict[st
     if not ext:
         ext = _MIME_TO_EXT.get(upload.content_type, ".png")
 
-    ref_dir = _ref_dir(trade_ref)
-    target_dir = _ATTACHMENT_ROOT / user_id / "trades" / ref_dir
+    target_dir = _ATTACHMENT_ROOT / user_id / "trades" / _ref_dir(trade_ref)
     target_dir.mkdir(parents=True, exist_ok=True)
     new_id = uuid.uuid4().hex
     filename = f"{new_id}{ext}"
@@ -89,19 +90,23 @@ async def save_trade_attachment(user_id: str, trade_ref: str, upload) -> dict[st
     created_at = _now_iso()
     conn = get_connection()
     try:
+        conn.execute("BEGIN IMMEDIATE")      # the lock first, then the name
+        now_called = trade_refs.filed_under(user_id, trade_ref, conn)
         conn.execute(
             "INSERT INTO j2_trade_attachments "
             "(id, user_id, trade_ref, filename, label, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?)",
-            (new_id, user_id, trade_ref, filename, label, created_at),
+            (new_id, user_id, now_called, filename, label, created_at),
         )
         conn.commit()
     finally:
         conn.close()
+    if now_called != trade_ref:      # the folder of its file has that name too: the sync moves those that were there before
+        relocate_ref_dir(user_id, trade_ref, now_called)
 
     return {
         "id": new_id,
-        "url": f"/api/j2/trades/attachments/{user_id}/{ref_dir}/{filename}",
+        "url": f"/api/j2/trades/attachments/{user_id}/{_ref_dir(now_called)}/{filename}",
         "label": label,
         "createdAt": created_at,
     }

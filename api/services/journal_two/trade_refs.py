@@ -51,6 +51,14 @@ def resolve_trade_by_ref(user_id: str, ref: str, conn: sqlite3.Connection):
     return _find(user_id, ref, "j2_trades", conn)
 
 
+def filed_under(user_id: str, ref: str, conn: sqlite3.Connection) -> str:
+    """The name to file something under beside a trade that was read as `ref` a moment ago. Ask with the write lock in hand, in the transaction
+    that writes it: the night's record may be giving the trade another name just now. (Until 2026-12-30 a screenshot saved in that second was
+    filed under one that no trade has any more, and never seen again.)"""
+    row = resolve_trade_by_ref(user_id, ref, conn)
+    return trade_ref_for_row(row) if row is not None else called_now(user_id, ref, conn) or ref
+
+
 def ref_is_live(user_id: str, ref: str, conn: sqlite3.Connection) -> bool:
     """True when `ref` still resolves to a live annotated entity.
 
