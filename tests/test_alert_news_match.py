@@ -1,9 +1,10 @@
-"""Trade Exchange News: the `news-match` S7 trigger type (dark).
+"""Trade Exchange News: the `news-match` S7 trigger type.
 
 Synthetic headlines only; the shared delivery function is faked. Proves: rules
 are validated, matching is ticker/keyword/mode exact, one alert per member per
 headline, never twice, no stale alerts, dark does nothing, delivery goes
-through the S7 path, the bell reconstructs it, and the route is admin-only.
+through the S7 path, the bell reconstructs it, every signed-in member manages
+their own rules, and the headline's words never leave UCT.
 """
 from __future__ import annotations
 
@@ -160,28 +161,80 @@ def test_cooldown_is_published():
 
 # ── the route ────────────────────────────────────────────────────────────────
 
-async def test_the_route_is_admin_only_and_dark_aware(monkeypatch):
+async def test_the_route_is_every_members_own_and_dark_aware(monkeypatch):
     from api.routers import alert_taxonomy as r
     app = FastAPI()
     app.include_router(r.router)
 
-    async def call(user, method="post", json=None):
+    async def call(user, method="post", json=None, path=""):
         app.dependency_overrides.clear()
         if user:
             app.dependency_overrides[auth_middleware.get_current_user] = lambda: user
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
-            return await getattr(c, method)("/api/alerts/taxonomy/news-match",
+            return await getattr(c, method)("/api/alerts/taxonomy/news-match" + path,
                                             **({"json": json} if json is not None else {}))
     body = {"keywords": ["halted"]}
     assert (await call(None, json=body)).status_code == 401
-    assert (await call({"id": "m", "role": "user"}, json=body)).status_code == 403
-    ok = await call({"id": "a", "role": "admin"}, json=body)
+    m, other = {"id": "m", "role": "user"}, {"id": "o", "role": "user"}
+    ok = await call(m, json=body)
     assert ok.status_code == 200 and ok.json()["predicate_id"]
-    assert (await call({"id": "a", "role": "admin"}, json={"keywords": ["x"]})).status_code == 400
-    listed = await call({"id": "a", "role": "admin"}, method="get")
-    assert len(listed.json()["predicates"]) == 1
+    assert (await call(m, json={"keywords": ["x"]})).status_code == 400
+    listed = (await call(m, method="get")).json()
+    assert [p["params"]["keywords"] for p in listed["predicates"]] == [["halted"]]
+    assert listed["limits"] == {"rules": nm.MAX_RULES_PER_USER, "tickers": nm.MAX_TICKERS,
+                                "keywords": nm.MAX_KEYWORDS, "per_hour": None}
+    assert listed["cooldown"]["checking"] is True
+    # another member neither sees it nor can remove it
+    pid = "/" + ok.json()["predicate_id"]
+    assert (await call(other, method="get")).json()["predicates"] == []
+    assert (await call(other, method="delete", path=pid)).status_code == 404
+    assert (await call(m, method="delete", path=pid)).json()["suspended"] is True
+    assert (await call(m, method="get")).json()["predicates"] == []
+    monkeypatch.setenv("ALERT_QUEUE_CAPS_ENABLED", "1")
+    assert (await call(m, method="get")).json()["limits"]["per_hour"] == 12
     monkeypatch.setenv(nm.FLAG, "0")
-    assert (await call({"id": "a", "role": "admin"}, json=body)).status_code == 404
+    assert (await call(m, json=body)).status_code == 404
+
+
+# ── what leaves UCT ──────────────────────────────────────────────────────────
+
+WORDS = "SYNTHETIC: Example raises guidance after a strong quarter"
+
+
+def test_the_headlines_words_stay_in_the_bell(store):
+    """The bell quotes the headline; the outside channels get UCT's own sentence."""
+    nm.register_predicate_for_user("u1", tickers=["NVDA"], keywords=["guidance"])
+    nm.evaluate_headline(H(WORDS, ["NVDA"]))
+    (s,) = store["sent"]
+    assert s["message"] == WORDS
+    assert s["outside_message"].startswith('A new headline names NVDA and contains "guidance".')
+    assert "SYNTHETIC" not in s["outside_message"] and "strong quarter" not in s["outside_message"]
+
+
+def test_the_real_email_push_and_webhook_carry_our_words_only(monkeypatch, tmp_path):
+    _feed_fixture(monkeypatch, tmp_path)
+    from api.services.alert_taxonomy import outbound_webhooks as wh
+    mails, pushes, hooks = [], [], []
+    monkeypatch.setattr(_wls_mod, "_get_user_email", lambda uid: "member@example.com")
+    monkeypatch.setattr(_wls_mod, "send_email", lambda to, subject, html, *a, **k: mails.append((subject, html)) or True)
+    monkeypatch.setattr(_wls_mod, "_push_channel", lambda uid, title, message, url, **k: pushes.append((title, message)))
+    monkeypatch.setattr(wh, "enqueue_fire", lambda uid, fire, **k: hooks.append(fire) or [])
+    nm.register_predicate_for_user("u1", tickers=["AMD"])
+    assert nm.evaluate_headline(H(WORDS, ["AMD"]))["fired"] == 1
+    assert len(mails) == len(pushes) == len(hooks) == 1
+    for text in (*mails[0], *pushes[0], hooks[0]["title"], hooks[0]["message"]):
+        assert "strong quarter" not in text
+    assert "A new headline names AMD." in mails[0][1] and "My news alerts" in mails[0][1]
+
+
+def test_every_other_alert_keeps_its_message_everywhere(monkeypatch, tmp_path):
+    _feed_fixture(monkeypatch, tmp_path)
+    mails = []
+    monkeypatch.setattr(_wls_mod, "_get_user_email", lambda uid: "member@example.com")
+    monkeypatch.setattr(_wls_mod, "send_email", lambda to, subject, html, *a, **k: mails.append(html) or True)
+    monkeypatch.setattr(_wls_mod, "_push_channel", lambda *a, **k: None)
+    _wls_mod.deliver_alert_payload(user_id="u1", sym="AMD", title="T", message="the message itself", source="list_alert")
+    assert "the message itself" in mails[0]
 
 
 # ── the member's feed (filing-watch parity steps 2 and 3) ─────────────────────

@@ -300,7 +300,9 @@ describe('SharePanel', () => {
     expect(within(screen.getByTestId('library-block')).getByTestId('library-source-disclosure'))
       .toHaveTextContent(LIBRARY_SOURCE_SENTENCE)
     expect(LIBRARY_SOURCE_SENTENCE).toMatch(/source code to every member/)
-    expect(SHARE_SOURCE_SENTENCE).toMatch(/Pine source code with anyone who has the link/)
+    expect(SHARE_SOURCE_SENTENCE).toMatch(/shares its source code with anyone who has the link/)
+    // a JavaScript indicator is told the same: neither sentence names a language
+    expect(`${SHARE_SOURCE_SENTENCE} ${LIBRARY_SOURCE_SENTENCE}`).not.toMatch(/Pine/)
     // ⛔ shown BEFORE the press: nothing has been minted yet
     expect(calls.some((c) => c.startsWith('POST'))).toBe(false)
     // …and still there once the link is live

@@ -6,6 +6,7 @@ import DeskSectionSkeleton from './DeskSectionSkeleton'
 import useSWR from 'swr'
 import { useAuth } from '../../context/AuthContext'
 import useTweetFeed from '../../hooks/useTweetFeed'
+import { showXPosts } from '../../lib/xPosts'
 import { PostIcon } from '../education/icons'
 import styles from './Desk.module.css'
 
@@ -120,6 +121,10 @@ export default function PostsSection() {
   const avatarFor = (handle) =>
     avatarByHandle.get((handle || '').toLowerCase()) ||
     (handle ? `https://unavatar.io/x/${handle}?fallback=false` : null)
+
+  // The phone apps have no Posts tab (Desk.jsx). Should this ever be mounted there, it draws nothing: no heading,
+  // no "No posts yet" box (lib/xPosts.js).
+  if (!showXPosts()) return null
 
   return (
     <div className={`${styles.section} ${styles.sectionWide}`}>

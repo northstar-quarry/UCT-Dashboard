@@ -5,7 +5,8 @@ import { parseServerTime } from '../../lib/serverTime'
 import { WHATS_NEW_GROUPS, WHATS_NEW_TITLE, longDate, weekHeading } from '../help/whatsNewCopy'
 
 export const TITLE = WHATS_NEW_TITLE
-export const INTRO = 'One plain line per change. Members see a week only after you publish it.'
+/** The last sentence is the phone apps' rule (components/help/whatsNewInApp.js): the writer is told what is left out there. */
+export const INTRO = 'One plain line per change. Members see a week only after you publish it. A line that names another phone platform or a price is not shown inside the phone apps.'
 export const WEEK_LABEL = 'Week'
 export const GROUPS = WHATS_NEW_GROUPS
 export const groupLabel = (key) => GROUPS.find((g) => g.key === key)?.label || ''
