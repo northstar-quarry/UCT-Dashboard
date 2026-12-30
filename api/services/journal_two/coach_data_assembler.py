@@ -32,13 +32,14 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services.placeholder_stop import is_placeholder_stop
-from api.services.journal_two import accounts as accounts_service, coach_words
+from api.services.journal_two import accounts as accounts_service, coach_words, option_trades
 from api.services.journal_two.coach_scope import is_unified, resolve_account_scope
+from api.services.journal_two.timeutil import ET, compute_hour_et, compute_trading_day_et, instant
 from api.services.journal_two.trade_refs import trade_ref_for_row
 
 
@@ -174,18 +175,33 @@ def _recent_coach_memory(conn, user_id: str, account_id: str, limit: int) -> lis
     return out
 
 
-def _trades_in_range(
+def _closed_in(t: Any, start: datetime, end: datetime) -> bool:
+    """Was this trade closed in [start, end)? By its moment, when it has one. One stored with its date alone has none and counts on
+    its New York day, as in the calendar. (It stands at midnight UTC, which is the evening before in New York: until 2026-12-30 the
+    recap of a day held the next day's trades of such an account, and a Monday's trades were in no week at all.)"""
+    if compute_hour_et(t["exit_date"]) is not None and ("timed" not in t.keys() or t["timed"]):
+        return start.timestamp() <= instant(t["exit_date"]) < end.timestamp()
+    day = t["trading_day_et"] or compute_trading_day_et(t["exit_date"])
+    if not day:
+        return False
+    first = date.fromisoformat(str(day)[:10])
+    return datetime.combine(first, time(), ET) < end and datetime.combine(first + timedelta(days=1), time(), ET) > start
+
+
+def closed_in_range(
     conn, user_id: str, account_id: str,
     start: datetime, end: datetime, *, limit: int | None = None,
-) -> list[dict]:
-    """Closed trades in [start, end), oldest first. `limit` keeps only the NEWEST that many (still
-    returned oldest first), so a request-path caller reads a bounded number of rows."""
+) -> list:
+    """The trades Compass counts for [start, end), shares and options (`option_trades`), oldest first, each in the columns of a share
+    trade. A review draft of the same period lists the same ones (`review_drafts._fetch_days_trades`; a test holds the two together).
+    `limit`: the NEWEST that many."""
     ids = resolve_account_scope(conn, user_id, account_id)
     if not ids:
         return []
     placeholders = ",".join("?" * len(ids))
-    start_iso = start.isoformat()
-    end_iso = end.isoformat()
+    # a day more on either side, for the trades that have no moment; `_closed_in` asks exactly
+    start_iso = (start - timedelta(days=1)).isoformat()
+    end_iso = (end + timedelta(days=1)).isoformat()
     rows = conn.execute(
         f"""
         SELECT t.id, t.external_id, t.symbol, t.side, t.shares, t.entry_price, t.exit_price,
@@ -193,9 +209,8 @@ def _trades_in_range(
                t.original_stop, t.setup, t.notes, t.pnl_dollar, t.fees, t.pnl_percent,
                t.r_multiple, t.hold_days, t.result,
                t.mistake_tags, t.emotion_tags, t.regime, t.source,
-               t.account_id, a.name AS account_name
+               t.account_id, t.trading_day_et
           FROM j2_trades t
-          LEFT JOIN j2_accounts a ON a.id = t.account_id
          WHERE t.user_id = ? AND t.account_id IN ({placeholders})
            AND t.exit_date >= ? AND t.exit_date < ?
            -- FIX-C: coaching aggregates must not be fed unvouched trades
@@ -207,24 +222,47 @@ def _trades_in_range(
     ).fetchall()
     if limit:
         rows = list(reversed(rows))
+    options = [o for a in ids for o in option_trades.closed(conn, user_id, account_id=a, since=start_iso[:10])]
+    rows = option_trades.with_options([r for r in rows if _closed_in(r, start, end)], [o for o in options if _closed_in(o, start, end)])
+    return rows[-limit:] if limit else rows
+
+
+def _trades_in_range(
+    conn, user_id: str, account_id: str,
+    start: datetime, end: datetime, *, limit: int | None = None,
+) -> list[dict]:
+    """Closed trades in [start, end), oldest first. `limit` keeps only the NEWEST that many (still
+    returned oldest first), so a request-path caller reads a bounded number of rows.
+
+    An option trade says what it is in `option` ("Call debit spread"; None on a share trade) and has None for what it does not
+    have: shares, prices, a stop, a market regime. No reader may take that for something the member forgot."""
+    rows = closed_in_range(conn, user_id, account_id, start, end, limit=limit)
     # ONE DEFINITION (analytics._effective_r_map, the widgets' R): a trade's R is its stop-based
     # R when it has a real stop, else the stop-free true R. A broker import stores no stop, so
     # without this every R figure the coach reads was starved on a synced book.
-    true_r = _true_r_by_ref(conn, user_id, [trade_ref_for_row(r) for r in rows
-                                            if r["r_multiple"] is None])
+    # An option trade's R is its own, the result against the most it could lose, or none.
+    refs = [None if option_trades.is_option(r) else trade_ref_for_row(r) for r in rows]
+    true_r = _true_r_by_ref(conn, user_id, [ref for r, ref in zip(rows, refs) if ref and r["r_multiple"] is None])
+    accounts = {a["id"]: a["name"] for a in conn.execute("SELECT id, name FROM j2_accounts WHERE user_id = ?", (user_id,))}
+    option_notes = {s["id"]: s["notes"] for s in conn.execute(
+        "SELECT id, notes FROM j2_option_strategies WHERE user_id = ? AND status != 'open' AND notes IS NOT NULL", (user_id,))
+    } if None in refs else {}
     out = []
-    for r in rows:
+    for r, ref in zip(rows, refs):
+        option = ref is None
         out.append({
             "symbol": r["symbol"],
+            "option": option_trades.kind(r) if option else None,
             "side": r["side"],
             "shares": float(r["shares"]) if r["shares"] is not None else None,
             "entry_price": float(r["entry_price"]) if r["entry_price"] is not None else None,
             "exit_price": float(r["exit_price"]) if r["exit_price"] is not None else None,
             "entry_date": r["entry_date"],
-            "exit_date": r["exit_date"],
+            # closed by its date alone: the day, and not the noon it is stored at
+            "exit_date": r["trading_day_et"] if option and not r["timed"] else r["exit_date"],
             "original_stop": float(r["original_stop"]) if r["original_stop"] is not None else None,
             "setup": r["setup"],
-            "notes": r["notes"],
+            "notes": option_notes.get(r["strategy_id"]) if option else r["notes"],
             # One definition (journal_two.measures): a trade's result is NET, what it made after
             # its fees. Every reader of this row (the totals, the arcs, the coach's prompts) calls
             # this figure the trade's P&L, so it is the net one; the gross is kept beside it.
@@ -234,9 +272,9 @@ def _trades_in_range(
             "fees": float(r["fees"] or 0),
             "pnl_percent": float(r["pnl_percent"]) if r["pnl_percent"] is not None else None,
             "r_multiple": (float(r["r_multiple"]) if r["r_multiple"] is not None
-                           else true_r.get(trade_ref_for_row(r))),
-            "r_source": ("stop" if r["r_multiple"] is not None
-                         else "true_r" if trade_ref_for_row(r) in true_r else None),
+                           else true_r.get(ref)),
+            "r_source": (("max_risk" if option else "stop") if r["r_multiple"] is not None
+                         else "true_r" if ref in true_r else None),
             "hold_days": r["hold_days"],
             "result": r["result"],
             "mistake_tags": _parse_json_list(r["mistake_tags"]),
@@ -244,11 +282,11 @@ def _trades_in_range(
             "regime": r["regime"],
             "process_score": None,    # j2 doesn't yet store process_score per trade
             "account_id": r["account_id"],
-            "account_name": r["account_name"],
+            "account_name": accounts.get(r["account_id"]),
             # 'broker' = auto-imported (no pre-trade plan was recorded), so the
             # coach should not fault a missing setup/stop on these rows.
-            "source": r["source"] if "source" in r.keys() else None,
-            "imported": (r["source"] == "broker") if "source" in r.keys() else False,
+            "source": r["source"],
+            "imported": r["source"] == "broker",
         })
     return out
 
@@ -279,7 +317,8 @@ def _aggregate_trades(trades: list[dict]) -> dict:
     avg_r = (sum(rs) / len(rs)) if rs else None
     pnls = [t["pnl_dollar"] for t in trades if t["pnl_dollar"] is not None]
     net_pnl = sum(pnls) if pnls else 0.0
-    pcts = [t["pnl_percent"] for t in trades if t["pnl_percent"] is not None]
+    # A percent of the premium (-100% for one that expired) is no percent of a position's price: it is not in their sum.
+    pcts = [t["pnl_percent"] for t in trades if t["pnl_percent"] is not None and not t.get("option")]
     net_pct = sum(pcts) if pcts else 0.0
     # The one profit factor (measures._profit_factor): a win or a loss is the trade's STORED
     # result (a breakeven is on neither side); capped at 5, and 5 with wins and no losses.
@@ -410,20 +449,8 @@ def _discipline_events(conn, user_id, account_id, start, end) -> dict:
     daily_loss_pct = settings.get("dailyLossLimitPct")
     cooling_off_min = settings.get("coolingOffMinutesAfterLoss")
 
-    start_iso = start.isoformat()
-    end_iso = end.isoformat()
-    rows = conn.execute(
-        """
-        SELECT shares, entry_price, original_stop, side, setup, result,
-               pnl_dollar, fees, exit_date, trading_day_et
-          FROM j2_trades
-         WHERE user_id = ? AND account_id = ?
-           AND exit_date >= ? AND exit_date < ?
-           -- FIX-C: sizing stats exclude unvouched trades.
-           AND (analytics_excluded IS NULL OR analytics_excluded = 0)
-        """,
-        (user_id, account_id, start_iso, end_iso),
-    ).fetchall()
+    # Shares and options, as the daily loss limit's lock counts them. An option trade has no shares and no stop, so no risk cap.
+    rows = closed_in_range(conn, user_id, account_id, start, end)
 
     a_plus_taken = 0
     risk_cap_breaches = 0
@@ -449,16 +476,13 @@ def _discipline_events(conn, user_id, account_id, start, end) -> dict:
                     effective_cap = float(cap_pct) * (a_plus_mult if setup in a_plus_setups else 1.0)
                     if risk_pct > effective_cap:
                         risk_cap_breaches += 1
-        # Cooling-off candidate
-        if cooling_off_min is not None and (r["result"] or "") == "Loss":
+        # Cooling-off candidate. An option trade closed by its date alone names no moment, so it starts no pause (newest_loss_at).
+        if cooling_off_min is not None and (r["result"] or "") == "Loss" and ("timed" not in r.keys() or r["timed"]):
             cooling_off_fires += 1
         # Day P&L bucket
-        # The ET trading day (filters._DAY: the stamped day, else the exit date) and the NET result,
+        # The ET trading day (the stamped day, else the exit date's) and the NET result,
         # so a day here is the day the calendar shows.
-        try:
-            d = r["trading_day_et"] or r["exit_date"][:10]
-        except Exception:
-            d = None
+        d = r["trading_day_et"] or compute_trading_day_et(r["exit_date"])
         if d:
             daily_pnl[d] = daily_pnl.get(d, 0.0) + float(r["pnl_dollar"] or 0) - float(r["fees"] or 0)
 

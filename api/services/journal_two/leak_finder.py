@@ -17,7 +17,7 @@ finding or ``None``. Nothing here recomputes a statistic another module already 
 
 **The contract** — every item of `trades` carries (built once by `review_drafts.py`):
 
-    id, tradeRef, symbol, side, shares, entryPrice, exitPrice, entryDate, exitDate,
+    id, strategyId, tradeRef, symbol, side, shares, entryPrice, exitPrice, entryDate, exitDate,
     originalStop, setup, source, pnlDollarGross, fees, pnlDollarNet, rMultiple, result,
     hourEt, tradingDayEt, contextAtEntry (the raw stored TEXT), status (plan_grading's
     match status), checks (plan_grading.grade_checks' output, or None), entryContext (13E's
@@ -96,7 +96,7 @@ def coverage(trades: list[dict[str, Any]]) -> dict[str, int]:
 
 def _trade_citation(t: dict[str, Any]) -> dict[str, Any]:
     return {
-        "id": t["id"], "tradeRef": t["tradeRef"], "symbol": t["symbol"],
+        "id": t["id"], "strategyId": t.get("strategyId"), "tradeRef": t["tradeRef"], "symbol": t["symbol"],
         "exitDate": t.get("exitDate"), "pnlDollar": t["pnlDollarNet"], "rMultiple": t.get("rMultiple"),
     }
 
@@ -145,11 +145,11 @@ def _detect_revenge(trades: list[dict[str, Any]], baseline: dict[str, Any],
             "entry_date": t["entryDate"], "exit_date": t["exitDate"],
             "pnlDollar": t["pnlDollarGross"], "pnlDollarNet": t["pnlDollarNet"],
         }
-        for t in trades
+        for t in trades if not t.get("strategyId")      # the calendar and Insights look for these among share trades: one rule
     ]
     result = revenge_detect.detect(rows, suppressed_pairs=suppressed_pairs)
     flagged = {f["tradeRef"] for f in result["flags"]}
-    cited = [t for t in trades if t["tradeRef"] in flagged]
+    cited = [t for t in trades if t["tradeRef"] in flagged and not t.get("strategyId")]
     return _finding(
         "revenge_reentry", "Revenge re-entries", cited, baseline=baseline,
         detail={"flags": result["flags"], "timeComponentCoverage": result["timeComponentCoverage"]},

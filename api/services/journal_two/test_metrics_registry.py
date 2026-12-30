@@ -162,7 +162,7 @@ def test_risk_per_trade_stop_and_trueR_sources():
     _trade(conn, "t3", day="2026-03-04", pnl=10, result="Win",
            stop=50.0, entry=50.0, shares=10)
     r = _out(conn, ["risk_per_trade"])["metrics"]["risk_per_trade"]
-    assert r["sources"] == {"stop": 1, "trueR": 1, "unknown": 1}
+    assert r["sources"] == {"stop": 1, "trueR": 1, "maxRisk": 0, "unknown": 1}
     # risks: $50 (stop) and 90/3 = $30 (trueR) → mean 40, max 50
     assert r["mean"] == 40.0
     assert r["max"] == 50.0

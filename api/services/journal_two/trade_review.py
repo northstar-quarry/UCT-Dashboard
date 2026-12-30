@@ -192,7 +192,7 @@ def generate_review(
             "## The trade",
             *about,
             "",
-            f"## Setup performance over last 90 days ({setup_name or 'all'}{', share trades only' if option else ''})",
+            f"## Setup performance over last 90 days ({setup_name or 'all'})",
             f"- Trades: {setup_agg.get('trade_count', 0)}",
             f"- Wins/Losses: {setup_agg.get('wins', 0)}/{setup_agg.get('losses', 0)}",
             f"- Avg R: {setup_agg.get('avg_r')}",

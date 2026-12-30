@@ -147,22 +147,22 @@ def test_live_note_when_count_differs(conn):
     assert _drill(raw_plan())["live"] is False                 # no snapshot count: nothing to compare
 
 
-def test_a_figure_of_closed_trades_says_that_option_trades_are_not_in_it(conn):
+def test_a_figure_of_closed_trades_lists_the_option_trades_it_counts(conn):
+    """(Until 2026-12-30 it counted share trades alone, and said so under the list.)"""
     from tests.test_widget_options_source import add_opt
     add_user(conn, OTHER)
     add_trade(conn, UID, day="2026-10-20")
     add_opt(conn, OTHER, closed_at="2026-10-20T19:00:00Z", pnl=7.0)
     add_opt(conn, UID, status="open", entry="2026-10-21T14:00:00Z")
     in_october = {"range": {"from": "2026-10-01", "to": "2026-10-31"}}
-    assert _drill(raw_plan(**in_october))["note"] is None        # another member's, and one still open: nothing to say
+    assert _drill(raw_plan(**in_october))["count"] == 1          # another member's, and one still open: neither is in it
     add_opt(conn, UID, closed_at="2026-09-02T19:00:00Z", pnl=50.0)
-    assert _drill(raw_plan(**in_october))["note"] is None        # finished on another day
-    add_opt(conn, UID, closed_at="2026-10-20T19:00:00Z", pnl=120.0, stamp=False)
+    assert _drill(raw_plan(**in_october))["count"] == 1          # finished in another month
+    sid = add_opt(conn, UID, closed_at="2026-10-20T19:00:00Z", pnl=120.0, stamp=False)
     got = _drill(raw_plan(**in_october), snapshot_count=9, snapshot_at="2026-10-20")
-    assert got["note"] == "Live data; the snapshot was taken on Oct 20 Option trades are not counted here."
-    assert got["count"] == 1
-    # The other sources count them, or have nothing to do with them.
-    assert _drill(raw_plan(source="trading_days", measures=("avg_day_pnl",), **in_october))["note"] is None
+    assert got["note"] == "Live data; the snapshot was taken on Oct 20" and got["count"] == 2
+    [option] = [r for r in got["rows"] if r.get("strategyId")]
+    assert (option["id"], option["strategyId"], option["net"]) == (None, sid, 120.0)
 
 
 def test_not_cached(conn):

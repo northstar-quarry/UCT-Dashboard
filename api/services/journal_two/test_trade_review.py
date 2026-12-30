@@ -134,7 +134,7 @@ def test_a_closed_option_strategy_is_reviewed_from_its_legs(db_conn):
         "bought 2 x 550 call expiring 2099-01-15, opened at 8.0, ended at 12.0",
         "sold 2 x 560 call expiring 2099-01-15, opened at 3.0, ended at 4.0",
         "Opened: 2026-05-01, paid $1,000.00", "Ended: 2026-05-11, closed", "$P&L after fees: 597.0", "Hold days: 10",
-        "Trader's notes: Sold too early.", "(Bull Flag, share trades only)",
+        "Trader's notes: Sold too early.", "(Bull Flag)",
     ):
         assert words in said, words
     assert "Shares:" not in said and "Stop:" not in said

@@ -32,7 +32,8 @@ def _date_from_for_period(period: str) -> str | None:
     if period in {"all", "year"}:
         return None
     from datetime import date, timedelta
-    today = date.today()
+    from api.services.journal_two.calendar import et_today
+    today = date.fromisoformat(et_today())      # the trading day: the server's own date is tomorrow from 7 PM in New York
     if period == "today":
         return today.isoformat()
     if period == "week":
@@ -60,57 +61,34 @@ def _filter_trades_by_date(trades: list[dict], date_from: str | None) -> list[di
 
 
 def _stats_for_period(user_id: str, period: str) -> dict:
-    """Return aggregate stats for the given period from j2_trades.
+    """The period's closed trades as the calendar counts them (account_results.closed_results): shares and options, after fees.
 
-    Output shape: {trade_count, total_pnl_pct, total_pnl_dollar, win_rate,
-    best_trade, worst_trade}."""
+    Output shape: {trade_count, total_pnl_dollar, win_rate, best_trade, worst_trade}. No percent: the returns of single trades
+    added up are no return of the account, and were spoken as "50 percent net"."""
     try:
-        from api.services.journal_two import trades as j2_trades
-    except ImportError:
-        return {}
-    try:
+        from api.services.auth_db import get_connection
+        from api.services.journal_two.account_results import closed_results
         account_id = _default_account_id(user_id)
+        conn = get_connection()
+        try:
+            rows = closed_results(conn, user_id, account_id, since=_date_from_for_period(period))
+        finally:
+            conn.close()
     except Exception:  # noqa: BLE001
         return {}
-
-    try:
-        rows = j2_trades.list_trades_for_user(user_id, account_id=account_id) or []
-    except Exception:  # noqa: BLE001
-        return {}
-
-    rows = _filter_trades_by_date(rows, _date_from_for_period(period))
 
     if not rows:
         return {"trade_count": 0}
 
-    count = len(rows)
-    wins = sum(1 for r in rows if r.get("result") == "Win")
-    decisive = sum(1 for r in rows if r.get("result") in ("Win", "Loss"))
-    win_rate = (wins / decisive) if decisive > 0 else None
-
-    pnls_dol = [r.get("pnlDollar") for r in rows if r.get("pnlDollar") is not None]
-    pnls_pct = [r.get("pnlPercent") for r in rows if r.get("pnlPercent") is not None]
-    total_pnl_dollar = sum(pnls_dol) if pnls_dol else None
-    # j2_trades stores pnlPercent as a fraction (e.g. 0.052 = 5.2%). Convert
-    # so the narration "5.2 percent" reads naturally.
-    total_pnl_pct = (sum(pnls_pct) * 100) if pnls_pct else None
-
-    # Best/worst by R-multiple (matches the J1 behavior); fall back to pnlDollar
-    # if R is missing.
-    def _r_key(r):
-        rm = r.get("rMultiple")
-        return rm if rm is not None else (r.get("pnlDollar") or 0)
-
-    best = max(rows, key=_r_key) if rows else None
-    worst = min(rows, key=_r_key) if rows else None
-
+    wins = sum(1 for r in rows if r["result"] == "Win")
+    decisive = sum(1 for r in rows if r["result"] in ("Win", "Loss"))
+    best, worst = max(rows, key=lambda r: r["net"]), min(rows, key=lambda r: r["net"])
     return {
-        "trade_count": count,
-        "win_rate": win_rate,
-        "total_pnl_dollar": total_pnl_dollar,
-        "total_pnl_pct": total_pnl_pct,
-        "best_trade": (best or {}).get("symbol"),
-        "worst_trade": (worst or {}).get("symbol"),
+        "trade_count": len(rows),
+        "win_rate": (wins / decisive) if decisive > 0 else None,
+        "total_pnl_dollar": sum(r["net"] for r in rows),
+        "best_trade": best["symbol"],
+        "worst_trade": worst["symbol"],
     }
 
 
@@ -139,15 +117,12 @@ def _setup_breakdown(user_id: str) -> list[dict]:
         # j2 attribution.bySetup carries: setup, totalPnl, winRate, avgR, tradeCount
         trade_count = int(b.get("tradeCount") or 0)
         total_pnl = b.get("totalPnl")
-        # Derive a per-trade avg P&L for narration — J1 used avg_pnl_pct;
-        # we approximate with avg_pnl_dollar in dollars (narration just
-        # reads "<n> average" without unit).
         avg_pnl = (total_pnl / trade_count) if (total_pnl is not None and trade_count) else None
         out.append({
             "setup": b.get("setup") or "unknown",
             "trade_count": trade_count,
             "win_rate": b.get("winRate"),
-            "avg_pnl_pct": avg_pnl,
+            "avg_pnl_dollar": avg_pnl,
             "expectancy": b.get("avgR"),
         })
     return out
@@ -263,9 +238,22 @@ def _psychology_trend(user_id: str, days: int = 90) -> dict:
     }
 
 
+def _option_rows(user_id: str, account_id: str, date_from: str | None) -> list[dict]:
+    """The member's finished option trades in the keys of the trade list, newest first."""
+    from api.services.auth_db import get_connection
+    from api.services.journal_two import option_trades
+    conn = get_connection()
+    try:
+        found = option_trades.closed(conn, user_id, account_id=account_id, since=date_from)
+    finally:
+        conn.close()
+    return [{"symbol": o["symbol"], "option": True, "pnlPercent": o["pnl_percent"], "setup": o["setup"],
+             "entryDate": o["entry_date"], "exitDate": o["exit_date"]} for o in reversed(found)]
+
+
 def _find_trades(user_id: str, *, symbol: str = "", status: str = "",
                  setup: str = "", days: int = 30) -> list[dict]:
-    """Filtered trade search against j2_trades. Returns trade dicts with
+    """Filtered search of the closed trades, shares and options. Returns trade dicts with
     J1-shaped keys (sym, status, pnl_pct) so the consumer's narration
     code keeps working unchanged."""
     try:
@@ -287,10 +275,17 @@ def _find_trades(user_id: str, *, symbol: str = "", status: str = "",
     setup_filter = (setup or "").strip()
     # j2_trades only stores closed trades (one row per close). status="open"
     # isn't representable here; we treat "closed" as "any j2 trade".
+    date_from = None
     if days:
         from datetime import date, timedelta
         date_from = (date.today() - timedelta(days=int(days))).isoformat()
         rows = _filter_trades_by_date(rows, date_from)
+    try:
+        options = _option_rows(user_id, account_id, date_from)
+    except Exception:  # noqa: BLE001
+        options = []
+    if options:
+        rows = sorted([*rows, *options], key=lambda r: r.get("exitDate") or "", reverse=True)
 
     out: list[dict] = []
     for r in rows:
@@ -306,7 +301,7 @@ def _find_trades(user_id: str, *, symbol: str = "", status: str = "",
             "entry_price": r.get("entryPrice"),
             "exit_price": r.get("exitPrice"),
             "pnl_pct": pnl_pct,
-            "status": "closed",
+            "status": "option trade closed" if r.get("option") else "closed",
             "setup": r.get("setup"),
             "entry_date": r.get("entryDate"),
             "exit_date": r.get("exitDate"),
@@ -337,7 +332,7 @@ def get_my_pnl(*, user_id: str, period: str = "week") -> dict:
     if pnl_pct is not None:
         parts.append(f"{round(float(pnl_pct), 1)} percent net")
     if pnl_dol is not None:
-        parts.append(f"that's {round(float(pnl_dol), 0)} dollars")
+        parts.append(f"{round(float(pnl_dol))} dollars after fees")
     if win_rate is not None:
         parts.append(f"{round(float(win_rate) * 100)} percent win rate")
     narration = "; ".join(parts) + "."
@@ -348,6 +343,11 @@ def get_my_pnl(*, user_id: str, period: str = "week") -> dict:
 
     return {"narration": narration, "trade_count": count,
             "pnl_pct": pnl_pct, "pnl_dollar": pnl_dol, "win_rate": win_rate}
+
+
+def _dollars_a_trade(s: dict) -> str:
+    """The mean result of a setup's trades, in words. It is dollars after fees; it was spoken as "percent" until 2026-12-30."""
+    return f"{round(float(s.get('avg_pnl_dollar') or 0))} dollars a trade"
 
 
 def get_my_setup_performance(*, user_id: str, setup: str = "") -> dict:
@@ -362,29 +362,24 @@ def get_my_setup_performance(*, user_id: str, setup: str = "") -> dict:
         if not match:
             return {"narration": f"I don't see any trades on the {setup} setup yet.", "count": 0}
         wr = match.get("win_rate")
-        avg = match.get("avg_pnl_pct")
+        avg = match.get("avg_pnl_dollar")
         cnt = match.get("trade_count")
         parts = [f"{setup}: {cnt} trades"]
         if wr is not None:
             parts.append(f"{round(float(wr) * 100)} percent win rate")
         if avg is not None:
-            parts.append(f"{round(float(avg), 1)} percent average")
+            parts.append(_dollars_a_trade(match))
         return {"narration": "; ".join(parts) + ".", "count": 1, "setup": setup}
 
     # Sorted by expectancy or avg_pnl
-    ranked = sorted(setups, key=lambda s: float(s.get("expectancy") or s.get("avg_pnl_pct") or 0), reverse=True)
+    ranked = sorted(setups, key=lambda s: float(s.get("expectancy") or s.get("avg_pnl_dollar") or 0), reverse=True)
     top3 = ranked[:3]
     bottom1 = ranked[-1] if len(ranked) > 3 else None
 
     parts = ["Your strongest setups: "]
-    parts.append(", ".join(
-        f"{s.get('setup')} at {round(float(s.get('avg_pnl_pct') or 0), 1)} percent average"
-        for s in top3
-    ))
+    parts.append(", ".join(f"{s.get('setup')} at {_dollars_a_trade(s)}" for s in top3))
     if bottom1 and bottom1 not in top3:
-        parts.append(
-            f". Weakest is {bottom1.get('setup')} at {round(float(bottom1.get('avg_pnl_pct') or 0), 1)} percent."
-        )
+        parts.append(f". Weakest is {bottom1.get('setup')} at {_dollars_a_trade(bottom1)}.")
     else:
         parts.append(".")
 

@@ -122,7 +122,7 @@ def trades_where(spec: FilterSpec, *, user_id: str | None = None,
 
 #: An option trade's side, as the trade log names it (app/.../lib/optionCalcs.js strategyFace): a single leg by its
 #: own name, several legs by what they cost, where money received is short.
-_OPTION_SIDE = ("CASE WHEN {t}strategy_type IN ('long_call', 'long_put') THEN 'Long'"
+OPTION_SIDE_SQL = ("CASE WHEN {t}strategy_type IN ('long_call', 'long_put') THEN 'Long'"
                 " WHEN {t}strategy_type IN ('short_call', 'short_put') OR {t}net_entry < 0 THEN 'Short'"
                 " ELSE 'Long' END")
 
@@ -144,7 +144,7 @@ def strategies_where(spec: FilterSpec | None, *, alias: str = "") -> tuple[str, 
                     else f"AND UPPER({t}underlying) LIKE ? || '%'")
         params.append(spec.symbol.strip().upper())
     if spec.sides:
-        frag.append(f"AND {_OPTION_SIDE.format(t=t)} IN ({','.join('?' * len(spec.sides))})")
+        frag.append(f"AND {OPTION_SIDE_SQL.format(t=t)} IN ({','.join('?' * len(spec.sides))})")
         params.extend(spec.sides)
     if spec.setups:
         frag.append(f"AND {t}setup IN ({','.join('?' * len(spec.setups))})")

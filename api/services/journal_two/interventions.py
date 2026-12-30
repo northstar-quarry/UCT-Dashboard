@@ -22,7 +22,7 @@ from typing import Any
 from api.services.auth_db import get_connection
 from api.services.journal_two import accounts as accounts_service
 from api.services.journal_two import coach_words
-from api.services.journal_two.account_results import closed_results, newest_loss_at
+from api.services.journal_two.account_results import closed_in_the_last_hour, closed_results, losses_in_a_row, newest_loss_at
 from api.services.journal_two.calendar import et_today
 from api.services.journal_two.coach_scope import is_unified, resolve_account_scope
 from api.services.journal_two.timeutil import ET
@@ -103,12 +103,7 @@ def _record_firing(
 
 def _check_rapid_fire(conn, *, user_id, account_id) -> dict | None:
     """3+ closed trades in last 60 min."""
-    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=60)).isoformat()
-    n = conn.execute(
-        """SELECT COUNT(*) AS n FROM j2_trades
-           WHERE user_id = ? AND account_id = ? AND exit_date >= ?""",
-        (user_id, account_id, cutoff),
-    ).fetchone()["n"]
+    n = closed_in_the_last_hour(conn, user_id, [account_id])
     if n >= 3:
         return {
             "severity": "warning",
@@ -136,18 +131,6 @@ def _closed_today(conn, user_id: str, account_ids: list[str]) -> list[dict]:
     today = et_today()
     rows = [r for a in account_ids for r in closed_results(conn, user_id, a, since=today, money=True) if r["day"] == today]
     return sorted(rows, key=lambda r: r["closed_at"] or "", reverse=True)
-
-
-def _losses_in_a_row(rows: list[dict]) -> int:
-    """How many of today's newest trades lost. One closed with its date only has no place in the row."""
-    n = 0
-    for r in rows:
-        if not r["timed"]:
-            continue
-        if r["result"] != "Loss":
-            break
-        n += 1
-    return n
 
 
 def _check_daily_loss_approach(conn, *, user_id, account_id) -> dict | None:
@@ -181,7 +164,7 @@ def _default_size_factor(is_default: bool) -> list[str]:
 
 def _check_loss_streak(conn, *, user_id, account_id) -> dict | None:
     """3+ consecutive losses today (no winner since the streak started)."""
-    streak = _losses_in_a_row(_closed_today(conn, user_id, [account_id]))
+    streak = losses_in_a_row(_closed_today(conn, user_id, [account_id]))
     if streak >= 3:
         return {
             "severity": "danger",
@@ -236,13 +219,7 @@ def _check_portfolio_rapid_fire(conn, *, user_id, account_id) -> dict | None:
     ids = resolve_account_scope(conn, user_id, account_id)
     if not ids:
         return None
-    ph = ",".join("?" * len(ids))
-    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=60)).isoformat()
-    n = conn.execute(
-        f"""SELECT COUNT(*) AS n FROM j2_trades
-            WHERE user_id = ? AND account_id IN ({ph}) AND exit_date >= ?""",
-        [user_id, *ids, cutoff],
-    ).fetchone()["n"]
+    n = closed_in_the_last_hour(conn, user_id, ids)
     if n >= 6:
         return {
             "severity": "warning",
@@ -291,7 +268,7 @@ def _check_portfolio_loss_streak(conn, *, user_id, account_id) -> dict | None:
     ids = resolve_account_scope(conn, user_id, account_id)
     if not ids:
         return None
-    streak = _losses_in_a_row(_closed_today(conn, user_id, ids))
+    streak = losses_in_a_row(_closed_today(conn, user_id, ids))
     if streak >= 4:
         return {
             "severity": "danger",

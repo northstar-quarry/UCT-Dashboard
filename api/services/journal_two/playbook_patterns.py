@@ -118,6 +118,14 @@ def mentions(norm_text: str, norm_term: str) -> bool:
 
 # ── the notes behind a trade, as they stood at entry ─────────────────────────────────────────
 
+def _notes_of_option(conn: sqlite3.Connection, user_id: str, strategy_id: str) -> list[str]:
+    from api.services.journal_two.note_trade_links import notes_linked_to_trade
+    try:
+        return sorted(set(notes_linked_to_trade(conn, user_id, strategy_id, "option_strategy")))
+    except Exception:  # noqa: BLE001 -- as below: an unreadable link reads as "no link"
+        return []
+
+
 def _linked_note_ids(conn: sqlite3.Connection, user_id: str, trade: sqlite3.Row) -> list[str]:
     from api.services.journal_two.note_trade_links import notes_linked_to_trade
     ids: set[str] = set()
@@ -253,6 +261,10 @@ def notes_by_setup(conn: sqlite3.Connection, user_id: str, setups: list[dict[str
     for rec in setups:
         counts: dict[str, int] = {}
         for tr in rec.get("trades") or []:
+            if tr.get("strategyId"):
+                for nid in _notes_of_option(conn, user_id, tr["strategyId"]):
+                    counts[nid] = counts.get(nid, 0) + 1
+                continue
             row = conn.execute("SELECT * FROM j2_trades WHERE user_id = ? AND id = ?", (user_id, tr["id"])).fetchone()
             if row is None:
                 continue

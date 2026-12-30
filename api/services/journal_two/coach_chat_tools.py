@@ -171,7 +171,8 @@ def _bucket_key(t: dict, dimension: str) -> str | None:
     if dimension == "symbol":
         return (t.get("symbol") or "").upper() or None
     if dimension == "regime":
-        return t.get("regime") or "(no regime)"
+        # the market's regime is recorded for share trades only: an option trade is in no group, not in "none was recorded"
+        return None if t.get("option") else t.get("regime") or "(no regime)"
     if dimension == "day_of_week":
         return _weekday(t.get("exit_date"))
     if dimension == "hour":

@@ -65,6 +65,13 @@ def compute_hour_et(iso: str | None) -> int | None:
     return dt.astimezone(ET).hour
 
 
+def instant(iso: str | None) -> float:
+    """The moment a stored stamp names, for ordering (seconds since 1970): stamps carry mixed offsets, so their text is not time order.
+    A missing or unreadable one is minus infinity: last under "newest first", as SQL's `julianday` NULL is."""
+    dt = _parse(iso)
+    return dt.timestamp() if dt is not None else float("-inf")
+
+
 # 09:30 ET, in minutes past ET midnight — the regular-session OPEN.
 _OPEN_MINUTES_ET = 9 * 60 + 30
 

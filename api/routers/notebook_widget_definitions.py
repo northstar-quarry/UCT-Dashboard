@@ -747,8 +747,9 @@ def _member_values(user_id: str, field: str) -> list[Any]:
             if field == "symbol":
                 vals = [r[0] for r in conn.execute(
                     "SELECT symbol FROM j2_trades WHERE user_id = ? AND symbol IS NOT NULL"
-                    " UNION SELECT symbol FROM j2_positions WHERE user_id = ? AND symbol IS NOT NULL",
-                    (user_id, user_id)).fetchall()]
+                    " UNION SELECT symbol FROM j2_positions WHERE user_id = ? AND symbol IS NOT NULL"
+                    " UNION SELECT underlying FROM j2_option_strategies WHERE user_id = ? AND underlying IS NOT NULL",
+                    (user_id, user_id, user_id)).fetchall()]
             elif field == "setup":
                 seen: dict[str, None] = {}
                 for (raw,) in conn.execute("SELECT setups FROM j2_accounts WHERE user_id = ?",
@@ -758,8 +759,9 @@ def _member_values(user_id: str, field: str) -> list[Any]:
                             seen.setdefault(s, None)
                 for (s,) in conn.execute(
                         "SELECT setup FROM j2_trades WHERE user_id = ? AND setup IS NOT NULL"
-                        " UNION SELECT setup FROM j2_positions WHERE user_id = ? AND setup IS NOT NULL",
-                        (user_id, user_id)):
+                        " UNION SELECT setup FROM j2_positions WHERE user_id = ? AND setup IS NOT NULL"
+                        " UNION SELECT setup FROM j2_option_strategies WHERE user_id = ? AND setup IS NOT NULL",
+                        (user_id, user_id, user_id)):
                     if isinstance(s, str) and s.strip():
                         seen.setdefault(s, None)
                 vals = list(seen)

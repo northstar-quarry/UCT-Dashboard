@@ -102,10 +102,12 @@ def track_record(token: str, conn: sqlite3.Connection | None = None) -> dict[str
         uid = row["user_id"]
         name = (row["display_name"] or "").strip() or "UCT Trader"
 
-        a = analytics_service.get_analytics(uid, conn=conn)
+        # SHARE TRADES ALONE, on every line of this page (2026-12-30): Insights counts option trades now, but a link was published
+        # by a member who saw their share trades on it, and the page says so. Counting more is the member's own decision, not ours.
+        a = analytics_service.get_analytics(uid, options=False, conn=conn)
         m = compute_metrics(
             uid, ["payoff_kelly", "risk_ratios", "consistency"],
-            spec=FilterSpec(), conn=conn,
+            spec=FilterSpec(), options=False, conn=conn,
         )["metrics"]
 
         curve = [

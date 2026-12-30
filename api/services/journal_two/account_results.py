@@ -9,32 +9,34 @@ said +$1,246, and the loss limit never saw an option's loss, a fee, or a trade l
 from __future__ import annotations
 
 import sqlite3
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from api.services.journal_two.filters import ANALYTICS_INCLUDED_SQL, MONEY_INCLUDED_SQL, FilterSpec, strategies_where, trades_where
 from api.services.journal_two.options import exit_is_date_only
-from api.services.journal_two.timeutil import compute_trading_day_et
+from api.services.journal_two.timeutil import ET, compute_hour_et, compute_trading_day_et, instant
 from api.services.journal_two.trade_refs import trade_ref_for_row
 
-_SHARES = ("SELECT id, external_id, source, pnl_dollar - COALESCE(fees, 0) AS net, result, r_multiple,"
+_SHARES = ("SELECT id, external_id, source, symbol, pnl_dollar - COALESCE(fees, 0) AS net, result, r_multiple,"
            "       exit_date AS closed_at, trading_day_et"
            "  FROM j2_trades WHERE user_id = ? AND account_id = ? ")
 # an option trade's result is stored after its fees
-_OPTIONS = ("SELECT id, external_id, source, pnl_dollar AS net, result, r_multiple, closed_at, trading_day_et, status"
+_OPTIONS = ("SELECT id, external_id, source, underlying AS symbol, pnl_dollar AS net, result, r_multiple, closed_at, trading_day_et, status"
             "  FROM j2_option_strategies WHERE user_id = ? AND account_id = ? AND status != 'open'")
 
 
 def closed_results(conn: sqlite3.Connection, user_id: str, account_id: str, *,
-                   spec: FilterSpec | None = None, since: str | None = None, money: bool = False) -> list[dict[str, Any]]:
-    """One account's finished trades, oldest first: `{day, net, result, r, ref, closed_at, timed, option}`.
-    `r` is the stop's own R; `ref` names the trade where the stop-free R is kept (j2_trade_excursions); `option` tells an
-    option trade from a share trade, and `timed` is False for one that was closed with its date only (stored at noon): it has
-    no place among the others of its day.
+                   spec: FilterSpec | None = None, since: str | None = None, money: bool = False,
+                   newest: int | None = None) -> list[dict[str, Any]]:
+    """One account's finished trades, oldest first: `{day, net, result, r, ref, closed_at, timed, option, symbol}`.
+    `r` is the trade's own R; `ref` names a share trade where its stop-free R is kept (j2_trade_excursions), and is None for an
+    option trade, which has none (option_trades); `option` tells an option trade from a share trade, and `timed` is False for one
+    of which only the closing date is known (stored at midnight UTC, an option trade closed by hand at noon): it has no place among
+    the others of its day.
 
     `spec` is the member's filter, the same one the trade log and the calendar follow. `since` is a New York day:
     nothing closed before it is read. `money` is for a loss limit: a trade the member left out of the statistics counts
-    too (filters.MONEY_INCLUDED_SQL)."""
+    too (filters.MONEY_INCLUDED_SQL). `newest`: that many of the newest, for a reader that needs no whole history."""
     last_n = spec.last_n if spec is not None else None
     if last_n is not None:
         spec = spec.model_copy(update={"last_n": None})     # "the last N" are the newest of both kinds together: below
@@ -49,6 +51,8 @@ def closed_results(conn: sqlite3.Connection, user_id: str, account_id: str, *,
             sql += f" AND COALESCE(trading_day_et, substr({closed}, 1, 10)) >= ?"
             params.append((date.fromisoformat(since) - timedelta(days=1)).isoformat())
         frag, extra = where
+        if newest:
+            frag, extra = f"{frag} ORDER BY COALESCE(trading_day_et, substr({closed}, 1, 10)) DESC, {closed} DESC LIMIT ?", [*extra, int(newest)]
         for r in conn.execute(f"{sql} {frag}", params + extra).fetchall():
             day = r["trading_day_et"] or compute_trading_day_et(r["closed_at"])
             if day is None or (since and day < since):
@@ -56,10 +60,48 @@ def closed_results(conn: sqlite3.Connection, user_id: str, account_id: str, *,
             if spec is not None and ((spec.date_from and day < spec.date_from) or (spec.date_to and day > spec.date_to)):
                 continue
             out.append({"day": day, "net": float(r["net"] or 0), "result": r["result"], "closed_at": r["closed_at"],
-                        "timed": not (option and exit_is_date_only(r)), "option": option,
-                        "r": None if r["r_multiple"] is None else float(r["r_multiple"]), "ref": trade_ref_for_row(r)})
+                        "timed": compute_hour_et(r["closed_at"]) is not None and not (option and exit_is_date_only(r)),
+                        "option": option, "symbol": r["symbol"],
+                        "r": None if r["r_multiple"] is None else float(r["r_multiple"]), "ref": None if option else trade_ref_for_row(r)})
     out.sort(key=lambda r: (r["day"], r["closed_at"] or ""))
-    return out[-last_n:] if last_n is not None else out
+    cut = min((n for n in (last_n, newest) if n is not None), default=None)
+    return out if cut is None else out[-cut:]
+
+
+def losses_in_a_row(rows: list[dict[str, Any]]) -> int:
+    """How many of the newest of one day's trades lost (`rows` newest first). One known by its date only has no place among the
+    others, so it is passed over, unless every trade of the day lost: then all of them stand in one row, whatever their order."""
+    if all(r["result"] == "Loss" for r in rows):
+        return len(rows)
+    n = 0
+    for r in rows:
+        if not r["timed"]:
+            continue
+        if r["result"] != "Loss":
+            break
+        n += 1
+    return n
+
+
+def wins_in_a_row(rows: list[dict[str, Any]]) -> int:
+    """How many of the newest of these trades won (`rows` newest first), on any day. Of a trade closed with its date only nobody knows
+    the place within its day: when such a one did not win, only the wins of later days are sure to stand in one row."""
+    unsure = {r["day"] for r in rows if not r["timed"] and r["result"] != "Win"}
+    n = 0
+    for r in rows:
+        if r["result"] != "Win" or r["day"] in unsure:
+            break
+        n += 1
+    return n
+
+
+def closed_in_the_last_hour(conn: sqlite3.Connection, user_id: str, account_ids: list[str]) -> int:
+    """How many trades were closed in these accounts in the last 60 minutes, shares and options; one closed with its date only names
+    no moment. For the warnings about trading too fast, so a trade left out of the statistics counts too."""
+    since = datetime.now(timezone.utc) - timedelta(minutes=60)
+    day = since.astimezone(ET).date().isoformat()
+    return sum(1 for a in account_ids for r in closed_results(conn, user_id, a, since=day, money=True)
+               if r["timed"] and instant(r["closed_at"]) >= since.timestamp())
 
 
 def day_net(conn: sqlite3.Connection, user_id: str, account_id: str, day: str) -> float:

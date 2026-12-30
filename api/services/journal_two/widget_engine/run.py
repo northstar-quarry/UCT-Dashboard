@@ -316,6 +316,17 @@ _POSITIONS_STAMP = (
     "TOTAL(COALESCE(stop_price, 0)), TOTAL(LENGTH(COALESCE(setup, '')))"
     " FROM j2_positions WHERE user_id = ?")
 _STRATEGIES_STAMP = "SELECT MAX(updated_at), COUNT(*) FROM j2_option_strategies WHERE user_id = ?"
+# 2026-12-30: `closed_trades` counts finished option trades too. A fingerprint of the FINISHED ones, not the stamp above: a broker
+# writes a new mark (and `updated_at`) on an open strategy at every sync, and that changes no closed trade.
+_CLOSED_OPTIONS_STAMP = (
+    "SELECT COUNT(*), MAX(rowid), TOTAL(pnl_dollar), TOTAL(COALESCE(fees, 0) + COALESCE(exit_fees, 0)), "
+    "TOTAL(COALESCE(r_multiple, 0)), TOTAL(COALESCE(pnl_percent, 0)), "
+    "TOTAL(LENGTH(COALESCE(setup, '')) + LENGTH(COALESCE(underlying, '')) + LENGTH(COALESCE(result, ''))), "
+    "TOTAL(LENGTH(COALESCE(account_id, '')) + LENGTH(strategy_type)), "
+    "TOTAL(COALESCE(julianday(closed_at), 0)), TOTAL(COALESCE(julianday(entry_date), 0)), "
+    "TOTAL(COALESCE(julianday(trading_day_et), 0)), "
+    "SUM(CASE WHEN net_entry < 0 THEN 1 ELSE 0 END), SUM(CASE WHEN status = 'expired' THEN 1 ELSE 0 END)"
+    " FROM j2_option_strategies WHERE user_id = ? AND status != 'open'")
 _CHECKINS_STAMP = "SELECT COUNT(*), MAX(created_at) FROM j2_note_checkins WHERE user_id = ?"
 # the newest edit too: a note emptied again is no note any more, and its row stays
 _DAY_NOTES_STAMP = "SELECT COUNT(*), MAX(updated_at) FROM j2_day_notes WHERE user_id = ?"
@@ -379,8 +390,8 @@ def data_stamp(conn: sqlite3.Connection, user_id: str, source_key: str,
     the count, the newest rowid, the P&L, fee and flagged totals, the summed lengths of setup /
     mistake / emotion tags, and (beyond the brief) the stop, R and symbol / result / account totals,
     the summed entry and exit julian days and the count of long trades;
-    plus the newest excursion `computed_at`, the newest adherence `updated_at`, and the member's
-    accounts (count, newest `updated_at`). Open positions use the positions' count and newest
+    plus the newest excursion `computed_at`, the newest adherence `updated_at`, the member's
+    accounts (count, newest `updated_at`), and the same kind of fingerprint of their finished option trades. Open positions use the positions' count and newest
     `updated_at` (and their closes, marks, stops and setups). Trading days use the trades stamp plus
     option strategies, check-ins and day notes.
 
@@ -414,7 +425,7 @@ def data_stamp(conn: sqlite3.Connection, user_id: str, source_key: str,
         return "o|" + many((_STRATEGIES_STAMP, _ACCOUNTS_STAMP))
     if source_key == "notes":
         return "n|" + many(_NOTE_STAMPS)
-    trades = many((_TRADES_STAMP, _EXCURSIONS_STAMP, _ADHERENCE_STAMP, _ACCOUNTS_STAMP))
+    trades = many((_TRADES_STAMP, _EXCURSIONS_STAMP, _ADHERENCE_STAMP, _ACCOUNTS_STAMP, _CLOSED_OPTIONS_STAMP))
     if source_key == "open_positions":
         return "p|" + _one(conn, _POSITIONS_STAMP, user_id) + "|" + _one(conn, _ACCOUNTS_STAMP, user_id)
     if source_key == "trading_days":
@@ -728,6 +739,8 @@ def _sample_closed(book: dict) -> list[dict]:
         shares, entry = nw._num(t["shares"]), nw._num(t["entry_price"])
         row = {
             "_tid": t["id"],
+            "is_option": False,                             # the book holds share trades only
+            "strategy": None,
             "id": wsources._sort_key(t["exit_at"], n - i),
             "day": t["day"],
             "hour_et": nw._num(t["hour_et"]),
@@ -874,8 +887,10 @@ def sample_rows(source_key: str) -> list[dict]:
 
 
 def wants_sample(conn: sqlite3.Connection, user_id: str) -> bool:
-    """True when the member has fewer than `SAMPLE_BELOW` closed trades across all accounts."""
-    n = conn.execute("SELECT COUNT(*) FROM j2_trades WHERE user_id = ?", (user_id,)).fetchone()[0]
+    """True when the member has fewer than `SAMPLE_BELOW` closed trades across all accounts, shares and option trades together. (Until
+    2026-12-30 a member who trades options alone saw example numbers on their own board for ever.)"""
+    n = conn.execute("SELECT (SELECT COUNT(*) FROM j2_trades WHERE user_id = ?)"
+                     " + (SELECT COUNT(*) FROM j2_option_strategies WHERE user_id = ? AND status != 'open')", (user_id, user_id)).fetchone()[0]
     return int(n or 0) < SAMPLE_BELOW
 
 

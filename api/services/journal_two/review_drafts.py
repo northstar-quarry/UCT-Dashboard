@@ -39,6 +39,10 @@ helper below and by `leak_finder.py`):
     originalStop, setup, source, pnlDollarGross, fees, pnlDollarNet, rMultiple, result,
     hourEt, tradingDayEt, contextAtEntry, status, checks, entryContext, plan.
 
+An option trade (2026-12-30: until then a draft listed and counted share trades alone) is in the
+same list with `id` None, its `strategyId` and `strategy` ("Call debit spread"), and None for what
+it does not have: shares, prices, a stop, a plan to be graded against.
+
 **Account scope, two conventions, reconciled once.** `coach_data_assembler` and this module's
 own trade fetch both resolve a Compass-style account id (a real id, or the unified sentinel
 `'_all_'`, via `resolve_account_scope`). `playbook_stats` and `verdict_scorecard` are NOT
@@ -54,7 +58,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from api.services.journal_two import accounts, coach, coach_data_assembler, entry_context, leak_finder, notes
-from api.services.journal_two import playbook_stats, sample_size, verdict_scorecard
+from api.services.journal_two import option_trades, playbook_stats, sample_size, verdict_scorecard
 from api.services.journal_two.coach_scope import resolve_account_scope
 from api.services.journal_two.filters import _DAY, FilterSpec  # noqa: PLC2701 -- the ONE trading-day spine
 from api.services.journal_two.note_levels import note_link
@@ -101,7 +105,12 @@ def _month_days(month_iso: str) -> tuple[str, str]:
     return f"{month_iso[:7]}-01", (nxt - timedelta(days=1)).date().isoformat()
 
 
-# ── the windows COMPASS uses (read, never changed, in this lane) ─────────────────────────────
+#: From this moment on Compass counts a period as a draft does: the trades of its New York days, shares and options
+#: (`coach_data_assembler.closed_in_range`). A review written before counted by the windows below, and share trades alone.
+COMPASS_COUNTS_DAYS_SINCE = "2026-12-31T00:00:00"
+
+
+# ── the windows COMPASS used until then ─────────────────────────────
 #
 # A draft can quote what Compass said about the period. Compass picks its trades differently:
 #   * weekly review -- `coach_data_assembler.assemble_week`: exit_date in
@@ -131,10 +140,10 @@ def _compass_day_window(day_iso: str) -> tuple[datetime, datetime]:
 def _fetch_period_trades(
     conn: sqlite3.Connection, user_id: str, account_id: str, start_utc: datetime, end_utc: datetime,
 ) -> list[sqlite3.Row]:
-    """Every closed equity trade in `[start_utc, end_utc)`, WITH its id. This is COMPASS's
-    predicate (`coach_data_assembler._trades_in_range`: account scope, exit_date window,
-    analytics_excluded), kept byte for byte so it answers one question: which trades did
-    Compass count for a period? No draft selects its own trades with it any more."""
+    """Every closed equity trade in `[start_utc, end_utc)`, WITH its id: which trades did Compass
+    count for a period in a review it wrote before COMPASS_COUNTS_DAYS_SINCE? (Its predicate of
+    then: account scope, exit_date window, analytics_excluded.) No draft selects its own trades
+    with it."""
     ids = resolve_account_scope(conn, user_id, account_id)
     if not ids:
         return []
@@ -154,14 +163,14 @@ def _fetch_period_trades(
     ).fetchall()
 
 
-def _fetch_day_trades(conn: sqlite3.Connection, user_id: str, account_id: str, day_iso: str) -> list[sqlite3.Row]:
-    """Every closed equity trade whose TRADING DAY is `day_iso`."""
+def _fetch_day_trades(conn: sqlite3.Connection, user_id: str, account_id: str, day_iso: str) -> list:
+    """Every closed trade whose TRADING DAY is `day_iso`."""
     return _fetch_days_trades(conn, user_id, account_id, day_iso, day_iso)
 
 
 def _fetch_days_trades(conn: sqlite3.Connection, user_id: str, account_id: str,
-                       first_day: str, last_day: str) -> list[sqlite3.Row]:
-    """Every closed equity trade whose TRADING DAY is in `[first_day, last_day]` -- the ONE
+                       first_day: str, last_day: str) -> list:
+    """Every closed trade, shares and options, whose TRADING DAY is in `[first_day, last_day]` -- the ONE
     selection every draft uses (a day, a week, a month). The same columns, account scope and
     `analytics_excluded` rule as Compass's window above, selected on `filters._DAY` rather
     than an instant: a date-only trade has no instant to window on (its stored UTC midnight
@@ -171,7 +180,7 @@ def _fetch_days_trades(conn: sqlite3.Connection, user_id: str, account_id: str,
     if not ids:
         return []
     marks = ",".join("?" * len(ids))
-    return conn.execute(
+    shares = conn.execute(
         f"""
         SELECT id, symbol, side, shares, entry_price, exit_price, entry_date, exit_date,
                original_stop, setup, pnl_dollar, pnl_percent, r_multiple, result, fees,
@@ -184,21 +193,43 @@ def _fetch_days_trades(conn: sqlite3.Connection, user_id: str, account_id: str,
         """,
         [user_id, *ids, first_day, last_day],
     ).fetchall()
+    spec = FilterSpec(date_from=first_day, date_to=last_day)
+    return option_trades.with_options(
+        shares, [o for a in ids for o in option_trades.closed(conn, user_id, account_id=a, spec=spec)])
 
 
-def _aggregate_rows(rows: list[sqlite3.Row]) -> dict[str, Any]:
+def _aggregate_rows(rows: list) -> dict[str, Any]:
     """The numbers table for exactly `rows`: `coach_data_assembler._aggregate_trades` (the
-    arithmetic every period uses) over the rows the trade list itself was built from."""
+    arithmetic every period uses) over the rows the trade list itself was built from. The result of
+    a trade is what it made after its fees, as Compass counts it: the note calls the sum "Net P&L"
+    (it was the sum before fees until 2026-12-30)."""
     def num(v: Any) -> float | None:
         return float(v) if v is not None else None
     return coach_data_assembler._aggregate_trades([  # noqa: SLF001 -- precedented reuse, see module docstring
         {"result": r["result"], "r_multiple": num(r["r_multiple"]),
-         "pnl_dollar": num(r["pnl_dollar"]), "pnl_percent": num(r["pnl_percent"])}
+         "pnl_dollar": None if r["pnl_dollar"] is None else float(r["pnl_dollar"]) - float(r["fees"] or 0),
+         "pnl_percent": num(r["pnl_percent"]), "option": option_trades.is_option(r)}
         for r in rows
     ])
 
 
-def _enrich_trades(conn: sqlite3.Connection, user_id: str, rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
+def _enriched_option(r: dict[str, Any]) -> dict[str, Any]:
+    """An option trade in the enriched shape. A plan, the market at entry and a stop are read of share trades only, so it is graded
+    against nothing and says so with None; no reader may take that for "unplanned"."""
+    gross, fees = float(r["pnl_dollar"] or 0), float(r["fees"] or 0)
+    return {
+        "id": None, "strategyId": r["strategy_id"], "strategy": option_trades.kind(r),
+        "tradeRef": option_trades.ref(r), "symbol": r["symbol"], "side": r["side"],
+        "shares": None, "entryPrice": None, "exitPrice": None, "entryDate": r["entry_date"], "exitDate": r["exit_date"],
+        "originalStop": None, "setup": r["setup"], "source": r["source"],
+        "pnlDollarGross": gross, "fees": fees, "pnlDollarNet": round(gross - fees, 4),
+        "rMultiple": float(r["r_multiple"]) if r["r_multiple"] is not None else None, "result": r["result"],
+        "hourEt": r["hour_et"], "tradingDayEt": r["trading_day_et"], "contextAtEntry": None,
+        "status": None, "checks": None, "entryContext": None, "plan": None,
+    }
+
+
+def _enrich_trades(conn: sqlite3.Connection, user_id: str, rows: list) -> list[dict[str, Any]]:
     if not rows:
         return []
     defs = _prop_defs(conn, user_id)
@@ -207,12 +238,16 @@ def _enrich_trades(conn: sqlite3.Connection, user_id: str, rows: list[sqlite3.Ro
     # also CAPPED at the newest `MAX_GRADED_TRADES` of the period; an older trade is listed and
     # counted in every dollar figure, but carries no grade -- and the payload says how many.
     scope = MatchScope(conn, user_id, defs=defs)
-    graded_ids = {r["id"] for r in rows[-MAX_GRADED_TRADES:]}
-    scope.preload([r for r in rows if r["id"] in graded_ids])
-    shaped = [{"id": r["id"], "symbol": r["symbol"], "entryDate": r["entry_date"]} for r in rows]
+    shares = [r for r in rows if not option_trades.is_option(r)]
+    graded_ids = {r["id"] for r in shares[-MAX_GRADED_TRADES:]}
+    scope.preload([r for r in shares if r["id"] in graded_ids])
+    shaped = [{"id": r["id"], "symbol": r["symbol"], "entryDate": r["entry_date"]} for r in shares]
     contexts = entry_context.contexts_for_trades(user_id, shaped, conn=conn)
     out = []
     for r in rows:
+        if option_trades.is_option(r):
+            out.append(_enriched_option(r))
+            continue
         gross = float(r["pnl_dollar"])
         fees = float(r["fees"] or 0)
         payload = (grade_payload(conn, user_id, r, defs, with_candidates=False, scope=scope)
@@ -380,7 +415,8 @@ def _best_worst(enriched: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, 
 
     def shape(t: dict[str, Any]) -> dict[str, Any]:
         return {
-            "id": t["id"], "tradeRef": t["tradeRef"], "symbol": t["symbol"], "side": t["side"],
+            "id": t["id"], "strategyId": t.get("strategyId"), "strategy": t.get("strategy"),
+            "tradeRef": t["tradeRef"], "symbol": t["symbol"], "side": t["side"],
             "entryDate": t["entryDate"], "exitDate": t["exitDate"], "entryPrice": t["entryPrice"],
             "exitPrice": t["exitPrice"], "rMultiple": t["rMultiple"], "pnlDollar": t["pnlDollarNet"],
         }
@@ -476,6 +512,8 @@ def _same_period_or_omit(
     each uses. Nothing to quote means nothing to explain: (None, None)."""
     if compass is None:
         return None, None
+    if str(compass.get("createdAt") or "") >= COMPASS_COUNTS_DAYS_SINCE:
+        return compass, None        # both count the trades of the same New York days
     if period == "weekly" and week_start:
         window = _compass_week_window(week_start)
         theirs = "from Monday 00:00 to Saturday 00:00 UTC"
@@ -546,6 +584,7 @@ def _assemble(
         vs_payload = None
     leaks = leak_finder.find_leaks(enriched, baseline=baseline, verdict_scorecard=vs_payload)
     best, worst = _best_worst(enriched)
+    gradable = sum(1 for t in enriched if not t.get("strategyId"))      # share trades: an option trade is graded against no plan
     return {
         "period": period,
         "range": range_,
@@ -565,8 +604,8 @@ def _assemble(
         },
         "leaks": leaks,
         "leakCoverage": leak_finder.coverage(enriched),
-        "gradingCap": {"limit": MAX_GRADED_TRADES, "graded": min(len(enriched), MAX_GRADED_TRADES),
-                       "ungraded": max(0, len(enriched) - MAX_GRADED_TRADES)},
+        "gradingCap": {"limit": MAX_GRADED_TRADES, "graded": min(gradable, MAX_GRADED_TRADES),
+                       "ungraded": max(0, gradable - MAX_GRADED_TRADES)},
         "compassText": compass,
         "compassOmitted": compass_omitted,
         "baseline": baseline,

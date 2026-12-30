@@ -125,7 +125,7 @@ def get_overview(*, user_id: str, account_id: str, conn=None) -> dict:
         week = [r for a in coach_data_assembler.resolve_account_scope(_conn, user_id, account_id)
                 for r in closed_results(_conn, user_id, a, since=monday_iso) if r["day"] <= today_iso]
         # a trade without a stop has its stop-free R, as everywhere Compass reads one
-        true_r = coach_data_assembler._true_r_by_ref(_conn, user_id, [r["ref"] for r in week if r["r"] is None])
+        true_r = coach_data_assembler._true_r_by_ref(_conn, user_id, [r["ref"] for r in week if r["r"] is None and r["ref"]])
         week = [{**r, "r": r["r"] if r["r"] is not None else true_r.get(r["ref"])} for r in week]
         wtd_agg = _totals(week)
         today_agg = _totals([r for r in week if r["day"] == today_iso])

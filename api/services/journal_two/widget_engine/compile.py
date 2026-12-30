@@ -19,6 +19,8 @@ The scan:
   and fractional stamps share one day and text order is not time order. An unreadable stamp is
   NULL and sorts last. `CLOSED_ORDER` / `OPTION_ORDER` are the
   one statement of each order; `sources.scan_options` re-sorts in Python by the same keys.
+* `closed_trades` is two scans since 2026-12-30: the shares above, and the member's finished option
+  trades (`compile_closed_options`), which `sources.scan_closed` puts into one list, newest first.
 * Flagged trades (`analytics_excluded`) are left out by `filters.analytics_included_sql` for every
   view except `list`, which shows them (the spec is "flag, never hide") and marks each one.
 * An account id only NARROWS. One that is not the session member's behaves as absent: the
@@ -39,7 +41,7 @@ from contextlib import contextmanager
 from datetime import date, timedelta
 from typing import Any, Callable, Iterator
 
-from api.services.journal_two import sample_marker
+from api.services.journal_two import option_trades, sample_marker
 from api.services.journal_two.filters import _DAY, analytics_included_sql
 from api.services.journal_two.widget_engine.plan import (
     FORMULA_PREFIX, PlanError, S_UNKNOWN_FIELD, S_UNKNOWN_OP,
@@ -100,6 +102,9 @@ OPTION_COLUMNS = (
     "o.id, o.account_id, o.underlying, o.strategy_type, o.direction, o.entry_date, o.setup, "
     "o.status, o.closed_at, o.pnl_dollar, o.r_multiple, o.result, o.trading_day_et, o.source"
 )
+#: 2026-12-30: a finished option trade as `closed_trades` counts it, beside the share trades: every column
+#: `option_trades.as_trade` reads, and the side by the trade log's rule.
+CLOSED_OPTION_COLUMNS = option_trades.columns("o")
 #: The day a strategy's row is ORDERED and PRE-FILTERED by: the stamped ET close day, else the
 #: UTC date of the close, else of the entry. It is within a day of the ET day either way, so the
 #: pre-filter widens the range by one day each side and Python decides the exact ET day
@@ -275,6 +280,21 @@ def scan_limit(rng: Any, *, after_filters: bool = False) -> int:
     if rng.last_n is not None and not after_filters:
         return max(1, min(int(rng.last_n), LAST_N_MAX))
     return SCAN_LIMIT
+
+
+def compile_closed_options(source: Any, plan: dict, settings: dict | None, rng: Any, user_id: str) -> tuple[str, list]:
+    """The option half of a `closed_trades` scan, as (sql, params): the member's finished option trades, newest first.
+
+    `source.fields` are the closed-trades fields with an option trade's own SQL (`sources.CLOSED_OPTIONS`); a filter on a field that has
+    none there is the caller's to apply. The range is widened by one day each side (`_option_range`); Python cuts it to the ET day. There
+    is no `LIMIT N` for "the last N trades": they are the newest of both halves together, so the caller cuts them."""
+    if not isinstance(user_id, str) or not user_id:
+        raise ValueError("a scan needs the session member's id")
+    a_sql, a_params = _account_fragment("o.account_id", account_param(plan, settings), user_id)
+    f_sql, f_params = _filters(source, plan)
+    r_sql, r_params = _option_range(rng)
+    return (f"SELECT {CLOSED_OPTION_COLUMNS} FROM j2_option_strategies o WHERE o.user_id = ? AND o.status != 'open'"
+            f"{a_sql}{f_sql}{r_sql} ORDER BY {OPTION_ORDER} LIMIT {SCAN_LIMIT}", [user_id, *a_params, *f_params, *r_params])
 
 
 def compile_scan(source: Any, plan: dict, settings: dict | None, rng: Any,

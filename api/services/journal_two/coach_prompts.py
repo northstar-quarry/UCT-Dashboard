@@ -93,6 +93,10 @@ These are not suggestions. Every Compass output MUST obey all five:
   setup/stop/R or treat that as undisciplined — coach them on execution and
   outcome only, and (when useful) invite the trader to add a stop/setup so R
   can be measured going forward.
+- Trades with an `option` (a table shows it after the symbol, as "NVDA (option:
+  Call debit spread)") are option trades. Shares, entry, exit, stop, mistakes,
+  emotions and regime are not recorded for them: never call one of these missing
+  or forgotten. Their R is the result against the most the trade could lose.
 
 ## 3. Domain knowledge (what a senior trading coach knows)
 
@@ -511,7 +515,7 @@ def _format_trades_table(trades: list[dict[str, Any]]) -> str:
     for t in trades:
         lines.append(
             "| {sym} | {setup} | {side} | {entry} | {exit} | {r} | {pnl} | {hold}d | {ps} | {mt} | {et} | {reg} |".format(
-                sym=t.get("symbol", "-"),
+                sym=f"{t.get('symbol', '-')} (option: {t['option']})" if t.get("option") else t.get("symbol", "-"),
                 setup=t.get("setup", "-") or "-",
                 side=t.get("side", "-"),
                 entry=_money(t.get("entry_price")),

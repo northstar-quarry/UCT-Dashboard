@@ -122,15 +122,15 @@ def test_compass_warns_of_the_loss_the_limit_counts(db_conn, acc, scope, rule):
 
 
 def test_compass_counts_losses_in_a_row_among_what_has_a_time(db_conn, acc):
-    """An option closed with its date only is stored at noon: it neither breaks a row of losses nor makes one."""
+    """An option closed with its date only is stored at noon: on a day that saw a win it neither breaks a row of losses nor makes one."""
     from api.services.journal_two import interventions
     noon = datetime.now(ET).replace(hour=12, minute=0, second=0, microsecond=0)
     rules = lambda: {i["rule"] for i in interventions.evaluate_interventions(user_id="u_res", account_id=acc, conn=db_conn)}
     for minutes in (-60, 60):
         _share(db_conn, acc, _today(), -10, at=(noon + timedelta(minutes=minutes)).astimezone(timezone.utc).isoformat())
     _option(db_conn, acc, _today(), 1.0)
-    assert "loss_streak" not in rules(), "two losses with a time, one without"
     _option(db_conn, acc, _today(), 3.0)
+    assert "loss_streak" not in rules(), "two losses with a time, one without, and a win nobody knows the place of"
     _share(db_conn, acc, _today(), -10, at=(noon + timedelta(minutes=90)).astimezone(timezone.utc).isoformat())
     assert "loss_streak" in rules(), "a win without a time does not end it"
 
