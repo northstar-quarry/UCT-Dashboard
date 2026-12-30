@@ -12,7 +12,7 @@
 //   S9 the quiet daily has two rules: '1' (or the build) the word and a witness, 'word' this browser only
 //   S11 a typed text's first completions: on by itself; each of the two kills turns it off over a '1'
 //   S10 the day mark: on by itself; the server's kill turns it off over a '1', at the page's load or when it is seen on the open page
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { __resetChartSpeedForTests, CHART_SPEED_COOKIE, DEVICE_STORE_COOKIE, deviceStoreKilledNow, noteDeviceStoreStopped } from '../../lib/chartSpeed'
 import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN_KEY, __setPressFreshenForTests,
   pressEarlyFitOn, PRESS_EARLY_FIT_KEY, __setPressEarlyFitForTests,
@@ -222,6 +222,18 @@ describe('the press switches', () => {
     expect(pressNameAheadOn(), 'the device store stopped on the open page').toBe(false)
     reload()
     expect(pressNameAheadOn()).toBe(true)
+  })
+
+  it("S12 a typed text's first completions: the build's 0 turns it off for a browser that has stored nothing; a stored 1 wins; the build's empty value is on", async () => {
+    const read = async (build, stored) => {
+      if (stored === null) localStorage.removeItem(PRESS_NAME_AHEAD_KEY); else localStorage.setItem(PRESS_NAME_AHEAD_KEY, stored)
+      vi.stubEnv('VITE_PRESS_NAME_AHEAD', build); vi.resetModules()
+      try { return (await import('./pressSwitch')).pressNameAheadOn() } finally { vi.unstubAllEnvs(); localStorage.removeItem(PRESS_NAME_AHEAD_KEY) }
+    }
+    expect(await read('', null), 'the empty value the Dockerfile bakes').toBe(true)
+    expect(await read('0', null), 'VITE_... = 0').toBe(false)
+    expect(await read('0', '1')).toBe(true)
+    vi.resetModules()
   })
 
   it("S10 the day mark: the server's kill turns it off over a '1', and on the open page once it is seen", () => {
