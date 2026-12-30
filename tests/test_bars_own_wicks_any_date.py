@@ -275,7 +275,8 @@ def test_undo_puts_back_the_bars_and_takes_the_record_back(sq, old, r2, monkeypa
     assert out["sent"] == [20261106], "the lake is told"
     day = spike_share.load_day(20261106, get=r2.get)
     assert set(day["tickers"]) == {"QQQ"} and day["released"]["SPY"]["rows"]["15"] == [[T, *old["bad"]["15"]]]
-    assert ow.undo() == 0, "once"
+    spike_repair.record_keys("SPY", "15", [T], 2.0)                  # (another pass's record, made since)
+    assert ow.undo() == 0 and keys() == {"15": {T}}, "once"
 
 
 def test_undo_leaves_a_record_that_was_there_before(sq, old, monkeypatch):  # noqa: F811
