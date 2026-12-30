@@ -825,8 +825,10 @@ def _drop_broker_mapping(
     The raw activity ledger (`j2_broker_activities`) is deliberately KEPT: a
     user may have moved this account's imported trades elsewhere before
     deleting it, and those trades were reconstructed from that ledger — it is
-    their provenance. Only the balance-display artifacts, which are meaningless
-    once the connection is gone, are dropped alongside the mapping.
+    their provenance. When the broker is linked again, what it sends once more
+    goes over to the new link (activities_store.store_activities). Only the
+    balance-display artifacts, which are meaningless once the connection is
+    gone, are dropped alongside the mapping.
 
     Caller owns the transaction. Tolerates schema drift."""
     for link in _links(conn, user_id, account_id):

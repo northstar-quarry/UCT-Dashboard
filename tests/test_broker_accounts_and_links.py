@@ -92,3 +92,40 @@ def test_two_accounts_with_the_same_last_digits_are_both_found_again(broker):  #
     second.link()
     broker.syncs(full=True), second.syncs(full=True)
     assert everywhere("notes") == [("Schwab ••1", "AMD", "my AMD"), ("Schwab ••1 (2)", "NVDA", "my NVDA")]
+
+
+@pytest.mark.parametrize("option", (True, False), ids=("options", "shares"))
+@pytest.mark.parametrize("moved", (False, True), ids=("deleted with them", "they were moved before"))
+def test_an_account_was_deleted_and_its_trades_come_again_with_its_broker(broker, option, moved):  # noqa: F811
+    """The member deletes the account, to begin anew or because its trades are in another one now, and links the broker again. What the broker
+    sent before was still known, so it counted as seen: the broker was connected, and none of the earlier trades ever came."""
+    main, rows = another("Main"), broker.options if option else broker.shares
+    broker.syncs(*_trip("r", 5, option=option, what=record), full=True)
+    result, = [t["pnl_dollar"] for t in rows()]
+    if moved:
+        accounts.move_all_to("u1", broker.account, main)
+    accounts.delete_account("u1", broker.account, purge=True)
+    broker.link()
+    broker.syncs(full=True)
+    assert [t["pnl_dollar"] for t in rows()] == [result]
+    was = rows()
+    broker.syncs(full=True)
+    assert rows() == was
+
+
+def test_the_fills_of_the_day_come_again_too(broker):  # noqa: F811
+    another()
+    broker.looks(*_trip("o", 1))
+    accounts.delete_account("u1", broker.account, purge=True)
+    broker.link()
+    broker.looks(*_trip("o", 1))
+    assert len(broker.options()) == 1
+
+
+def test_what_came_over_a_link_that_is_still_there_stays_with_it(broker):  # noqa: F811
+    """One account that SnapTrade names under two connections: the second does not take the trades of the first."""
+    trip = _trip("r", 5, option=False, what=record)
+    broker.syncs(*trip, full=True)
+    second = Broker(snap_id="S9")
+    second.syncs(*trip, full=True), broker.syncs(full=True)
+    assert len(broker.shares()) == 1 and second.shares() == []
