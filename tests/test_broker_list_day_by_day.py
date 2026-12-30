@@ -10,8 +10,8 @@ from api.services.journal_two import options as options_service
 from api.services.journal_two import timeutil
 from api.services.journal_two import trades as trades_service
 from api.services.journal_two.broker import activities_store, balances, connections, dedup, hand_over, option_reconstruct, recent_orders, sync
-from tests.test_broker_hand_over import (CALL, LAST_DAY, _by_hand, _holding, _lists, _written, at, broker, day, empty_file, order, record,  # noqa: F401
-                                         review, reviews, run, write_on)
+from tests.test_broker_hand_over import (CALL, LAST_DAY, _by_hand, _holding, _lists, _written, at, broker, day, empty_file, on, order,  # noqa: F401
+                                         record, review, reviews, run, write_on)
 from tests.test_broker_sync_against_its_books import Clock, _moment
 
 BOTH_WAYS = pytest.mark.parametrize("way, sign", ((dict, 1), (_written, -1)), ids=("bought", "written"))
@@ -351,6 +351,22 @@ def test_the_lowest_number_seen_counts_no_more_once_others_were_bought(desk):
     assert trades(desk) == [(3.0, 2, "open")]
     night(desk, 3, record("s", "CLOSE", 2, 6.0, at(4, "11:00")), record("b", "OPEN", 2, 5.0, at(3, "11:00")), holds=[_holding(CALL, 3, 13 / 3)])
     assert trades(desk) == [(3.0, 1, "open"), (3.0, 2, "closed"), (5.0, 2, "open")]
+
+
+@BOTH_WAYS
+@DATED
+@pytest.mark.parametrize("by_hand", (False, True), ids=("they run out", "the member ends them that evening"))
+def test_a_part_is_sold_on_the_last_day_and_the_rest_runs_out(desk, way, sign, dated, by_hand):
+    """Two at 1.00 from last week, and on the last day two more at 2.00 and one is sold. Nobody sees these orders until they are booked; the list
+    of that evening has three. The records tell of all of them: one of the new row went on for good, beside the right trades."""
+    night(desk, 9, way(record("a", "OPEN", 2, 1.0, dated(9, "11:00"), contract=LAST_DAY)), holds=[_holding(LAST_DAY, 2 * sign, 1.0)])
+    night(desk, 5, holds=[_holding(LAST_DAY, 3 * sign, 5 / 3)])
+    for o in desk.options() if by_hand else ():
+        options_service.close_strategy("u1", o["id"], {"exitPrices": {"0": 0.0}, "exitDate": on(5), "status": "expired"})
+    night(desk, 4, way(record("b", "OPEN", 2, 2.0, dated(5, "11:00"), contract=LAST_DAY)),
+          way(record("s", "CLOSE", 1, 1.5, dated(5, "15:00"), contract=LAST_DAY)))
+    night(desk, 3, {**record("e", "CLOSE", 3, 0.0, day(5), contract=LAST_DAY), "type": "OPTIONEXPIRATION", "option_type": None})
+    assert trades(desk) == [(1.0, 1, "closed"), (1.0, 1, "expired"), (2.0, 2, "expired")]
 
 
 # ── how a broker writes its list ──────────────────────────────────────────────

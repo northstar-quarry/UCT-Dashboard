@@ -1787,6 +1787,23 @@ def test_a_new_link_takes_nothing_away_before_it_knows_better(broker):
     assert broker.options() == []
 
 
+@pytest.mark.parametrize("when", (at, day), ids=("with the time", "with the day alone"))
+@pytest.mark.parametrize("last", (2, 1), ids=("both sales on one day", "a day apart"))
+def test_the_older_part_of_the_history_comes_later(broker, when, last):
+    """A first link: the newest trades are there at once, the older ones some minutes later. Of the two sold at 95 one stood for a short until then,
+    and the sale at 110 was one share: its words went to the sale of one at 112."""
+    def said(ident, how, units, price, days_ago, clock="10:00"):
+        return record(ident, how, units, price, when(days_ago, *(clock,) if when is at else ()))
+    broker.syncs(said("a", "SELL", 2, 95.0, 10), said("b", "BUY", 3, 100.0, 3), said("c", "SELL", 2, 110.0, 2), said("d", "SELL", 1, 112.0, last, "14:00"),
+                 full=True)
+    first = next(t for t in broker.shares() if t["exit_price"] == 110.0)
+    write_on(first, setup="Flag", notes="sold into strength"), review(first)
+    broker.syncs(said("o", "BUY", 2, 90.0, 20), full=True)
+    assert [(t["shares"], t["entry_price"], t["exit_price"], t["setup"], t["notes"]) for t in broker.shares()] == [
+        (2, 90.0, 95.0, None, None), (2, 100.0, 110.0, "Flag", "sold into strength"), (1, 100.0, 112.0, None, None)]
+    assert reviews() == {(broker.shares()[1]["id"], "held too long")}
+
+
 # ── two at once ───────────────────────────────────────────────────────────────
 
 def test_the_look_for_fills_waits_for_a_sync_of_the_same_account(broker):
@@ -1907,6 +1924,31 @@ def test_a_look_that_waits_does_not_hold_up_the_site(broker, monkeypatch):
     lock.acquire()
     beats, said = asyncio.run(both())
     assert beats >= 10 and said["new"] == 2
+
+
+def test_a_question_answered_between_two_portions(broker, monkeypatch):
+    """Linked again, every trade comes under another name, in portions. "Is this the same trade?" is answered between two of them: the trade that the
+    next portion replaces has the id of the typed one by then."""
+    broker.syncs(*_trip("a", 9, option=False, what=record, stock="AMD"), *_trip("n", 8, option=False, what=record, stock="NVDA", sold=6.0), full=True)
+    amd, nvda = broker.shares()
+    typed = {**nvda, "id": "typed", "source": None, "external_id": None, "position_id": "pos-typed", "notes": "typed in that evening"}
+    run(f"INSERT INTO j2_trades ({', '.join(typed)}) VALUES ({', '.join('?' * len(typed))})", *typed.values())
+    review(typed)
+    dedup.scan_for_duplicates("u1")
+    flag, = dedup.list_flags("u1")
+    history, was, answers = broker.links_again(), {amd["external_id"], nvda["external_id"]}, []
+
+    def the_member_answers(_seconds):
+        if not answers and {t["symbol"] for t in broker.shares() if t["external_id"] not in was and t["source"] == "broker"} == {"AMD"}:
+            answers.append(dedup.resolve_flag("u1", flag["id"], "merge"))
+    monkeypatch.setattr(activities_store, "PORTION", 1)
+    monkeypatch.setattr(activities_store, "time", SimpleNamespace(sleep=the_member_answers))
+    monkeypatch.setattr(hand_over, "_apart", lambda *a, apart=hand_over._apart: sorted(apart(*a), key=lambda ts: ts[0]["symbol"]))
+    broker.syncs(*history, full=True)
+    assert answers == [{"id": flag["id"], "status": "merged"}]
+    broker.syncs()
+    assert [(t["symbol"], t["notes"]) for t in broker.shares()] == [("AMD", None), ("NVDA", "typed in that evening")]
+    assert reviews() == {(broker.shares()[1]["id"], "held too long")}
 
 
 # ── the member leaves meanwhile ───────────────────────────────────────────────

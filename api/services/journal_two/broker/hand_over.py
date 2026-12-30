@@ -105,6 +105,12 @@ def _shares_apart(o: dict, n: dict) -> tuple | None:
             _seconds(o["exit_date"], n["exit_date"]) + _seconds(o["entry_date"], n["entry_date"]))
 
 
+def _shares_about(o: dict, n: dict) -> tuple | None:
+    """`_shares_apart`, but only of a sale at that moment or at about that price. As many shares sold that day at another price are asked about
+    after the same sale of more or fewer: in the first answer of a new link the older purchases may be missing, and 2 sold are 1."""
+    return _shares_apart(o, n) if _same_moment(o["exit_date"], n["exit_date"]) or _same_prices(o, n, "exit_price") else None
+
+
 def _shares_corrected(o: dict, n: dict) -> tuple | None:
     """The same trade, with another number in the broker's record."""
     return _shares_apart(o, n) if _same_prices(o, n, "entry_price", "exit_price") else None
@@ -733,12 +739,13 @@ def _replaced(user_id: str, j2_account_id: str, desired: set, new: dict[str, dic
         for part in activities_store.in_portions(groups, len):
             ts = [t for g in part for t in g]
             waits, comes = [t for t in ts if "set_aside" in t], [t["external_id"] for t in ts if "id" not in t]
+            stood = [t["external_id"] for t in ts if "id" in t and "set_aside" not in t]
             with activities_store.writing(conn):
                 conn.execute("PRAGMA defer_foreign_keys = ON")      # a leg names its trade: both have the old id again before the commit
                 if comes:
                     store(conn, comes)
-                rows = _in(conn, f"{select} WHERE id IN", [t["id"] for t in ts if "id" in t and "set_aside" not in t])      # as they are by now
-                rows += _in(conn, f"{select} WHERE user_id = ? AND external_id IN", comes, user_id)
+                # as they are by now, and by the broker's name: "Keep one" may have given a trade the id of the typed one since
+                rows = _in(conn, f"{select} WHERE user_id = ? AND external_id IN", stood + comes, user_id)
                 rows = [{**t, "made": t["external_id"] in new} for t in sorted(rows, key=order)]
                 went, files = settle(conn, [t for t in rows if t["external_id"] not in desired], waits, [t for t in rows if t["external_id"] in desired])
             gone += went
@@ -759,8 +766,8 @@ def shares(user_id: str, j2_account_id: str, desired: set, new: dict[str, dict],
     def settle(conn, stale, waiting, news):
         return _settle(
             conn, user_id, stale, waiting, news, since,
-            ((True, _size, _shares_apart), (True, _any_size, _shares_corrected), (True, _size, _shares_apart, turned), (True, _any_size, _shares_corrected, turned),
-             (True, _any_size, _shares_one_sale), (False, _size, _twin), (False, _any_size, _twin)),
+            ((True, _size, _shares_about), (True, _any_size, _shares_corrected), (True, _any_size, _shares_one_sale), (True, _size, _shares_apart),
+             (True, _size, _shares_apart, turned), (True, _any_size, _shares_corrected, turned), (False, _size, _twin), (False, _any_size, _twin)),
             table="j2_trades", same=lambda t: (t["symbol"], t["side"]), take=_shares_take,
             exactly=lambda t: (t["symbol"], t["side"], _size(t), t["entry_price"], t["exit_price"], t["entry_date"], t["exit_date"]),
             at=_ended, around=lambda t: [(_ended(t) or 0) + k for k in range(-reach, reach + 1)])[:2]
@@ -907,7 +914,7 @@ def from_holdings(conn, user_id: str, carried_id: str, told: list[str], *, named
     `before`, `give`: see `stood_for`. `explained`: the list has nothing that we do not know. Then no other record will come for the row, and a
     purchase surely made by the day it was first seen comes before the rest, also one `named` beside it since: the row had stood for that
     one, and went on for some that were sold or newly bought. `stays`: the list says nothing of the kind, the option has run out: only a
-    trade of so many takes the row's place, or as many at its price. Did it go?"""
+    trade of so many takes the row's place, or as many at its price, or any once at least as many have been told of. Did it go?"""
     o = {**_option_rows(conn, [carried_id])[0], "explained": explained, "give": give}
 
     def of(ids, size, apart):
@@ -917,7 +924,8 @@ def from_holdings(conn, user_id: str, carried_id: str, told: list[str], *, named
     found = stood_for(conn, carried_id, told, [*before], explained, give)
     if explained and not found:
         found = of(told, _any_size, _certain_in_time) or of(named, _any_size, _certain_in_time)
-    found = found or of(told, _size, _stood_for) or of(told, _any_size, _stood_for_fewer) or (None if stays else of(told, _any_size, _stood_for))
+    all_told = not stays or sum(_size(t) for t in _option_rows(conn, [*told]) if _stood_for(o, t)) > _size(o) - 1e-9
+    found = found or of(told, _size, _stood_for) or of(told, _any_size, _stood_for_fewer) or (of(told, _any_size, _stood_for) if all_told else None)
     if stays and not found and not (more and of(told, _size, lambda o, n: _stood_for(o, n, more))):
         return False
     if more and not found:
