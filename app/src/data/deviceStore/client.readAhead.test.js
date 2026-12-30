@@ -10,6 +10,7 @@
 //   RA5 what nobody picked is gone: AHEAD_TTL_MS after the last letter, or at once when the search closes with nothing chosen;
 //       (negative) chosen: a copy the switch still asks for is there, the ask that waited is not sent
 //   RA6 a name already held is not read again; at most AHEAD_KEYS_MAX copies a text
+//   RA8 a copy picked seconds after it landed is as old as it is: it leaves the cache with the others of its age
 //   RA7 a new build's files, and a disposed client, leave none of them; an unanswered ask is given up
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createDeviceClient } from './client'
@@ -118,6 +119,17 @@ describe('RA the typed text\'s completions in the page\'s memory', () => {
     const names = Array.from({ length: 20 }, (_, i) => `N${i}`)
     c.readAhead([{ syms: names, tf: '5' }, { syms: names, tf: '60' }, { syms: names, tf: 'D' }])
     expect(many().slice(2).map((m) => [m.tf, m.syms.length])).toEqual([['5', 20], ['60', AHEAD_KEYS_MAX - 20]])
+  })
+
+  it('RA8 a picked copy keeps its age', async () => {
+    const { c, answer } = boot({ cacheTtlMs: 10_000 })
+    c.readAhead([{ syms: ['NVDA'], tf: '5' }]); await answer(0)
+    vi.advanceTimersByTime(4_000)
+    expect(c.peekBars('NVDA', '5')).not.toBe(null)
+    vi.advanceTimersByTime(5_900)
+    expect(c.peekBars('NVDA', '5'), 'CONTROL: 9.9 s old').not.toBe(null)
+    vi.advanceTimersByTime(200)
+    expect(c.peekBars('NVDA', '5'), '10.1 s old').toBe(null)
   })
 
   it('RA7 a new build, a disposed client: none left; an ask without an answer is given up', async () => {
