@@ -84,6 +84,13 @@ FIRST_DAYS, ONE_COUNT, LISTED = 200, 1.25, 20251204
 #: them in 2012, AutoZone 9.5 times as many; what is filed in thousands is a thousandth, and what is misfiled 100 times and more.
 EVERY, AGREE, FAR, NEAR, LEAST, MOST = 63, 2.0, 800, 100, 0.003, 15.0
 
+#: A filed number of shares so many times off what the numbers known before and after it say is a slip, where both are of within
+#: SIDES days and AGREE; by the square of what they differ by, if that is more. Of 43,000 company days since 2006 the dataset has
+#: no size for, 143 had one, and 46 stood over $100 billion by it: CNX at 9.8 trillion in September 2011, its count in thousands.
+#: PTC Therapeutics and NetApp were at a tenth of theirs.
+#: One is outgrown where more than all of it is traded a day, and a tenth (TURNED) of what the other numbers make of it.
+SLIPPED, SIDES, TURNED = 1.8, 450, 0.1
+
 LARGE_CAP = 10e9        # of today: its count of today stands in on any rebuilt day that holds no market value ...
 RECENT = 20241203       # ... and any company's from here on, two years before the last rebuilt day
 #: A fund's from here on, for the year "Matches by day" looks back: 1,700 funds over $300 million came in with the first night kept, and
@@ -205,6 +212,32 @@ def count_between(points: list, session: int, known: dict):
     return m * (n / m) ** ((day - a) / (b - a))
 
 
+def told(points: list, session: int, known: dict, filed, close: float, traded: float, merged: bool):
+    """(how many shares a company had on a `session` by its other numbers (`count_between`), how many times off that a `filed` one
+    may be), or None. By one number alone only a filed one far over it is a slip: Empery Digital truly had 140 times its shares
+    two months later. None is where today's number sides with it (Citizens Financial Services: 33 times the dataset's), unless the
+    company has `merged` shares since, or where more was `traded` a day, at that day's `close`, than the others make of all of it.
+    ⛔ A large company's `points` hold what it filed: that number itself is no witness."""
+    points = [p for p in points if p[1] != filed]
+    n, day, today = count_between(points, session, known), _ordinal(session), known.get(SHARES)
+    if not n or not filed:
+        return n and (n, math.inf)
+    off, i = MISFILED if filed > n else math.inf, bisect.bisect_right([d for d, _n in points], day)
+    if 0 < i < len(points) and max(day - points[i - 1][0], points[i][0] - day) <= SIDES:
+        apart = math.exp(abs(math.log(points[i - 1][1] / points[i][1])))
+        if apart <= AGREE:
+            off = max(SLIPPED, apart * apart)
+    if not merged and today and _near(filed, today, ONE_NUMBER) and not _near(n, today, ANOTHER) or filed > n and traded > close * n:
+        off = math.inf
+    return n, off
+
+
+def outgrown(filed: float, n: float, close: float, traded: float) -> bool:
+    """Is a `filed` number of shares from before the company sold many more, its other numbers saying `n`? By what was `traded` a
+    day at that `close`: BitMine Immersion in September 2025, $3 billion a day at a size of $345 million."""
+    return n > SLIPPED * filed and traded > close * filed and traded > TURNED * close * n
+
+
 def uncounted(row: dict, money: dict) -> None:
     """A rebuilt row of a day no number of the company's shares is known for, in place: `money` (SIZED), by `count_between`. A size
     the row has stays, but one that is its price times a number that is not the company's: that one goes, with all it made."""
@@ -259,18 +292,20 @@ def as_both_say(row: dict, close, held, facts: dict) -> None:
                 row[c] *= by
 
 
-def misfiled(said: dict, price, own, before: tuple) -> set:
+def misfiled(said: dict, price, own, before: tuple, other=None) -> set:
     """The columns of a rebuilt day that rest on a slip in a filing. `said`: the filed figures in force, {series: value}, per share
     and count on today's shares; `price`: on today's shares too; `own`: the market-cap dataset's number of shares, None where it
-    has none. `before`: how many of today's shares one of that day is, one of a year earlier, and by what percent the count grew.
+    has none; `other`: what is `told` of it then. `before`: how many of today's shares one of that day is, one of a year earlier,
+    and by what percent the count grew. ⛔ A filed number the year's profit and earnings per share side with is none (CAE in 2007).
 
     A past day sorted by one of them had these first, the rest of the market below: Fox with $11 billion of sales a share in June
     2019, its count filed as 1; Bath & Body Works with $250,000 of earnings a share in 2014; Matrix Service at 3e17 times earnings."""
     eps, profit, count = said.get("eps_diluted_ttm"), said.get("net_income_ttm"), said.get("shares_outstanding") or 0.0
-    out, (now, then, grown) = set(), before
+    out, (now, then, grown), (known, off) = set(), before, (own, MISFILED) if own else other or (None, MISFILED)
     if count > 0:
         by_profit = profit / eps if profit and eps and abs(eps) >= NO_EARNINGS else 0.0
-        if count / now < FEWEST or own and not _near(count, own, MISFILED) and not _near(by_profit, count, ANOTHER):
+        sides = _near(by_profit, count, ANOTHER) and known and abs(math.log(by_profit / count)) < abs(math.log(by_profit / known))
+        if count / now < FEWEST or known and not _near(count, known, off) and not sides:
             out |= OF_THE_COUNT - set(SIZED) | {"shares_chg_1y"} | (set() if own else set(SIZED))
             count = 0.0
         elif grown is not None and grown > -100.0 and count / (1.0 + grown / 100.0) / then < FEWEST:

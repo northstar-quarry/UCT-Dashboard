@@ -23,6 +23,7 @@
 """
 import datetime
 import json
+import math
 import sqlite3
 
 import pytest
@@ -501,6 +502,63 @@ def test_m18_a_slip_in_a_filing(who, filing, price, own, before, wrong):
 ])
 def test_m18_what_a_company_truly_had_stays(who, filing, price, own, before):
     assert asof_money.misfiled(filing, price, own, before) == set()
+
+
+NO_SIZE = COUNTED | set(asof_money.SIZED)
+
+
+@pytest.mark.parametrize("who, filing, other, wrong", [
+    # `other`: the number of shares by the ones known before and after, and how many times off it a filed one may be
+    ("PTC Therapeutics in July 2026: a digit short", said(-1.02, -8.3e7, 8.295e6), (83.15e6, 1.8), NO_SIZE),
+    ("Nike in March 2013: twice its shares", said(1.34, 2.48e9, 3.583e9), (1.787e9, 1.8), NO_SIZE),
+    ("CNX in September 2011: in thousands", said(1.97, 4.47e8, 2.267e11), (2.268e8, 1.8), NO_SIZE),
+    ("a little under twice", said(None, None, 1.79e8), (1e8, 1.8), set()),
+    ("a little over it", said(None, None, 1.81e8), (1e8, 1.8), NO_SIZE),
+    ("CAE in March 2007: its profit is that of so many", said(0.5, 1.27e8, 2.51e8), (1.21e9, 1.8), set()),
+    ("a profit that is that of the others", said(2.0, 1.8e8, 2.51e8), (0.9e8, 1.8), NO_SIZE),
+    ("a profit that is nobody's", said(2.54, 1.27e8, 2.51e8), (1.21e9, 1.8), NO_SIZE),
+    ("Empery Digital in June 2025: nothing speaks against it", said(None, None, 3.382e5), (4.744e7, math.inf), set()),
+    ("nothing else is known", said(None, None, 3.382e5), None, set()),
+])
+def test_m19_a_number_of_shares_its_neighbours_contradict(who, filing, other, wrong):
+    assert asof_money.misfiled(filing, 40.0, None, AS_NOW, other) == wrong
+    if filing["shares_outstanding"]:                                                 # where the dataset has a size that day, only that counts
+        assert asof_money.misfiled(filing, 40.0, filing["shares_outstanding"], AS_NOW, other) == set()
+
+
+def test_m19_how_far_off_its_neighbours_a_filed_number_may_be():
+    twice = [(day("2023-01-02"), 100.0), (day("2024-01-02"), 100.0)]
+    known = {asof_money.SHARES: 130.0}
+
+    def told(filed, points=twice, session=20230703, known=known, close=1.0, traded=0.0, merged=False):
+        return asof_money.told(points, session, known, filed, close, traded, merged)
+    assert told(1000.0) == told(10.0) == (pytest.approx(100.0), 1.8)
+    # the more the two differ, the less they say: by the square of it, and nothing from twice on
+    apart = [twice[0], (twice[1][0], 160.0)]
+    assert told(10.0, apart)[1] == pytest.approx(2.56) and told(10.0, [twice[0], (twice[1][0], 201.0)], 20230110)[1] == math.inf
+    # one of them is of more than fifteen months away, or there is none on that side: only a number a hundred times over it is a slip
+    wide = lambda last: [(day("2023-01-02"), 100.0), (day(last), 100.0)]
+    assert told(10.0, wide("2024-03-28"), 20230103)[1] == 1.8 and told(10.0, wide("2024-03-29"), 20230103)[1] == math.inf
+    assert told(1e6, wide("2024-03-29"), 20230103)[1] == asof_money.MISFILED == told(1e6, twice[1:], 20231201)[1] and told(1.0, twice[1:], 20231201)[1] == math.inf
+    # today's number sides with the filed one, and not with the others: but FuelCell Energy's is after all it has merged and sold since
+    assert told(1000.0, known={asof_money.SHARES: 900.0}, merged=True)[1] == 1.8
+    assert told(1000.0, known={asof_money.SHARES: 350.0})[1] == 1.8 == told(200.0, known={asof_money.SHARES: 150.0})[1]       # with neither, with both
+    assert told(1000.0, known={asof_money.SHARES: 900.0})[1] == math.inf and told(1000.0, known={asof_money.SHARES: 299.0})[1] == 1.8
+    assert told(1000.0, known={})[1] == 1.8
+    # more of it was traded a day than the others make of all of it
+    assert told(1000.0, close=3.0, traded=301.0)[1] == math.inf and told(1000.0, close=3.0, traded=299.0)[1] == 1.8 == told(10.0, close=3.0, traded=301.0)[1]
+    # nothing known, nothing filed; and what a large company filed is no witness for itself
+    assert told(10.0, []) is None and told(10.0, twice, 20280103) is None and told(None) == (pytest.approx(100.0), math.inf) == told(0.0)
+    large = {asof_money.SHARES: 100.0, asof_money.LARGE: 1}
+    assert told(10.0, [twice[0], (day("2023-06-01"), 10.0), twice[1]], known=large) == (pytest.approx(100.0), 1.8)
+
+
+def test_m19_a_number_from_before_many_more_were_sold():
+    """BitMine Immersion in September 2025; Empery Digital and Patriot National Bancorp in the weeks before they did."""
+    assert asof_money.outgrown(6.163e6, 384.1e6, 55.93, 2.986e9)
+    assert not asof_money.outgrown(3.382e5, 47.44e6, 5.31, 2e5) and not asof_money.outgrown(3.976e6, 76.26e6, 1.05, 4.51e6)
+    grown = lambda n=300.0, traded=301.0: asof_money.outgrown(100.0, n, 3.0, traded)
+    assert grown() and not grown(traded=299.0) and grown(180.1) and not grown(179.9) and grown(1000.0) and not grown(1010.0)
 
 
 def test_m18_what_no_company_can_have_goes_once_price_and_size_are_right():

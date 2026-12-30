@@ -701,12 +701,66 @@ def test_a_slip_in_a_filing_is_on_no_day_built_or_kept(market, monkeypatch):
 
 def test_a_day_whose_size_is_known_goes_by_no_nearest_number():
     """The dataset's value in force that day, or a filing's number of shares; an old value says nothing."""
-    def told(caps=None, metrics=None):
-        return B._uncounted("X", [20240614], {20240614: 10.0}, lambda t: [{"t": d, "c": 10.0} for d in (20230103, 20240603, 20240614)], caps, metrics,
-                            {"size": 3e10, "count": 3e9, "counted": NIGHT, "security_type": "Stock"})
+    facts, day = {"size": 3e10, "count": 3e9, "counted": NIGHT, "security_type": "Stock"}, 20240614
+
+    def told(caps=None, metrics=None, **more):
+        others = B._others("X", [day], {day: 10.0}, lambda t: [{"t": d, "c": 10.0, "v": 1e6} for d in (20230103, 20240603, day)], caps, metrics, {**facts, **more})
+        return B._uncounted(day, 10.0, metrics, {**facts, **more}, others.get(day), False)
     filed = datetime.datetime(2024, 5, 10, tzinfo=datetime.timezone.utc).timestamp()
-    assert told()[20240614]["market_cap"] == pytest.approx(3e10) and told(((20230103,), (9e9,)))[20240614]["market_cap"] > 9e9
-    assert told(((20240612,), (9e9,))) == {} == told(None, {"shares_outstanding": [[filed, 1e9, "2024-03-31", "instant"]]})
+    assert told()["market_cap"] == pytest.approx(3e10) and told(((20230103,), (9e9,)))["market_cap"] > 9e9
+    assert told(((20240612,), (9e9,))) == {} == told(None, {"shares_outstanding": [[filed, 1e9, "2024-03-31", "instant"]]}) == told(is_etf=True)
+
+
+def test_what_the_other_numbers_say_of_a_day():
+    """The dataset's a week before and after are eleven times the filed one, which today's sides with, unless shares were merged since.
+    Traded is a month's average, 30 days: 20 million dollars a day, after ten days of half as much."""
+    day, days = 20240614, [20240501 + i for i in range(10)] + [20240515 + i for i in range(17)] + [20240601 + i for i in range(14)] + [20240621]
+    bars = [{"t": d, "c": 10.0, "v": 1e6 if i < 11 else 2e6} for i, d in enumerate(days)]
+    filed = datetime.datetime(2024, 5, 10, tzinfo=datetime.timezone.utc).timestamp()
+    metrics = {"shares_outstanding": [[filed, 9e6, "2024-03-31", "instant"]]}
+
+    def said(splits=None, facts=None, caps=((20240607, 20240621), (1e9, 1e9))):
+        return B._others("X", [day], {day: 10.0}, lambda t: bars, caps, metrics, facts or {"size": 9.5e7, "count": 9.5e6, "counted": NIGHT}, splits)[day]
+    assert days.index(day) == 40 and said() == (pytest.approx(1e8), math.inf, pytest.approx(2e7))
+    assert said([("2024-08-01", 0.5)])[1] == asof_money.SLIPPED and said([("2024-08-01", 0.75)])[1] == math.inf == said([("2024-06-01", 0.5)])[1]
+    assert said(facts={"size": 1e9, "count": 1e8, "counted": NIGHT})[1] == asof_money.SLIPPED
+
+
+def test_a_large_companys_number_that_is_none_goes_by_the_nearest():
+    """Carnival in March 2021, its number filed as 932 billion and more: no company's, whatever else is known of that day."""
+    facts, metrics = {"size": 3e10, "count": 1e9, "counted": NIGHT, "security_type": "Stock"}, {"shares_outstanding": [[
+        datetime.datetime(2024, 5, 10, tzinfo=datetime.timezone.utc).timestamp(), 2e10, "2024-03-31", "instant"]]}
+    told = lambda facts: B._uncounted(20240614, 10.0, metrics, facts, (1e9, math.inf, 1e8), False)
+    assert told(facts)["market_cap"] == pytest.approx(1e10) and told({**facts, "size": 9e9}) == {}
+
+
+def test_a_number_of_shares_its_neighbours_contradict_is_on_no_day(market, monkeypatch):
+    """The dataset has them all a month before, the newest night has them, and nothing in between. OLDA and NEWC filed a tenth of
+    their shares, and OLDB three in five, as it had. LATE filed 250,000, of which a million a day were traded: it had sold more."""
+    from api.services.screener import asof_mcap
+    before = DAYS[-30]
+    n = {"OLDA": 1e8, "NEWC": 1e8, "OLDB": 1e8, "LATE": 7.5e5}
+    h.publish(NIGHT, {t: {"price": 10.0, "market_cap": 10.0 * x, "security_type": "Stock"} for t, x in n.items()}, "nightly")
+
+    def point(session, value):
+        end = datetime.datetime.strptime(str(session), "%Y%m%d")
+        return [end.replace(tzinfo=datetime.timezone.utc).timestamp(), value, end.date().isoformat(), "instant"]
+    close = {t: {b["t"]: b["c"] for b in market.series[t]} for t in ALL}
+    some = {"OLDA": 1e7, "NEWC": 1e7, "OLDB": 6e7, "LATE": 2.5e5}
+    filed = {t: {"shares_outstanding": [point(DAYS[-40], n)], "revenue_ttm": [point(DAYS[-40], 5e9)]} for t, n in some.items()}
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda names, filed_by=None: {t: filed[t] for t in names if t in filed})
+    monkeypatch.setattr(asof_mcap, "read", lambda path, names: {t: ((before,), (n[t] * close[t].get(before, 1.0),)) for t in names if t in n})
+    market.as_it_was(monkeypatch)
+    for s in (S1, S2, S3):
+        market.change(s, lambda rows: rows["OLDA"].update(shares_outstanding=1e7, revenue_ps=500.0, market_cap=1e7 * rows["OLDA"]["price"], ps=0.1))
+    market.run()
+    for s in (S1, S2, S3):
+        rows = B.rows_of(market.day(s))
+        for t in ("OLDA", "NEWC"):
+            assert not {"shares_outstanding", "revenue_ps"} & rows[t].keys() and rows[t]["market_cap"] == pytest.approx(rows[t]["price"] * 1e8, rel=1e-4)
+            assert rows[t]["ps"] == pytest.approx(rows[t]["market_cap"] / 5e9, rel=1e-3)
+        assert rows["OLDB"]["market_cap"] == pytest.approx(rows["OLDB"]["price"] * 6e7, rel=1e-4) and rows["OLDB"]["shares_outstanding"] == pytest.approx(6e7)
+    assert rows["LATE"]["market_cap"] == pytest.approx(rows["LATE"]["price"] * 7.5e5, rel=1e-4) and "shares_outstanding" not in rows["LATE"]
 
 
 @pytest.mark.parametrize("paid", [2.0, 2.6])
