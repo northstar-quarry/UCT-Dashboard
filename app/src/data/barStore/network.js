@@ -496,6 +496,8 @@ export function createNetwork({
   /** (review of #3038) key -> the depth at which the deep D/W/M history joined from a SEALED, NON-PARTIAL answer */
   const deepComplete = new Map()
   const LAKE_SETTLED_MAX = 2000
+  /** (2026-12-30, review of #6845) key -> the rows its entry held once the lake's had joined it before any answer (lakeSeeded) */
+  const lakeSeededAt = new Map()
   // ⭐ DEEP D/W/M HISTORY, ONE PAINT (2026-11-19, owner: "about 200 bars instantly and then the rest
   // shortly after, definitely in 2 phases"). A daily chart painted the copy it held (the pack's ~300
   // rows, or one 600-bar answer) and its deep history (/api/bars-history, edge-cached) was asked only
@@ -3201,7 +3203,11 @@ export function createNetwork({
           // oldest bar: a hole) proves nothing about the whole history
           if (!after || after.bars.length <= before) return false
           joined = true
-          return after.restSeen ? 'join' : 'seed'
+          if (after.restSeen) return 'join'
+          lakeSeededAt.delete(key)
+          lakeSeededAt.set(key, after.bars.length)
+          if (lakeSeededAt.size > LAKE_SETTLED_MAX) lakeSeededAt.delete(lakeSeededAt.keys().next().value)
+          return 'seed'
         })
         .catch(() => { failed = true; return false })
         .finally(() => {
@@ -3272,6 +3278,13 @@ export function createNetwork({
     },
     /** The lake load of `key` in flight (lakeSeed's shared promise), or null. Starts nothing. */
     lakeLoading(key) { return lakeSeeds.get(key) || null },
+    /** (2026-12-30, review of #6845) Does `key` hold rows the lake's joined before any answer, and no answer since, WHICHEVER load
+     *  joined them? A typed name's first frame joins while it is typed (`lakeSeed`): Enter's own load then adds nothing and
+     *  resolves false, where it used to say 'seed'. An entry rebuilt with fewer rows does not. */
+    lakeSeeded(key) {
+      const s = registry.peek(key)
+      return !!s && !s.restSeen && s.bars.length >= (lakeSeededAt.get(key) ?? Infinity)
+    },
     /** Is the lake's whole depth still DUE for `key`: the lake carries it, it holds less than that
      *  depth, and its lake load has not finished on this page (in flight, or never asked)? The
      *  handoff's fast path then waits for the join instead of painting a shallow copy (prefetch). */

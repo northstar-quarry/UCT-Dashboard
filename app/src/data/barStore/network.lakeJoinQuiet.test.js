@@ -16,6 +16,7 @@
 //   Q6 CONTROL: the rows are dispatched ONCE, all of them
 //   Q8 (red first, 2026-12-30) a first frame's pieces of a name no chart holds wait for no pause in the typing; Q8b CONTROL
 //      one a chart holds does, and so does the whole depth
+//   Q9 (red first, 2026-12-30) the store says that the lake's rows joined before any answer, whichever load asks after it
 // All prices are synthetic.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
@@ -47,7 +48,7 @@ function rows5(days) {
 const LAKE = rows5(20)
 const TAIL = LAKE.slice(-3 * 78)
 
-async function world(lake = LAKE) {
+async function world(lake = LAKE, { answered = true } = {}) {
   const clock = { press: -Infinity, input: -Infinity }
   const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
   const request = vi.fn(async () => ({ ticker: 'SIM', tf: '5', bars: TAIL }))
@@ -55,7 +56,7 @@ async function world(lake = LAKE) {
   const history = { olderBars: vi.fn(() => new Promise((resolve) => { release = () => resolve({ bars: lake }) })), prime: () => {} }
   const net = createNetwork({ registry, request, history, isHidden: () => false, onVisible: () => () => {}, lastPress: () => clock.press, lastInput: () => clock.input })
   const key = keyOf({ sym: 'SIM', tf: '5' })
-  await net.fetchOnce(key)
+  if (answered) await net.fetchOnce(key); else registry.getSnapshot(key)
   await vi.advanceTimersByTimeAsync(0)
   const spy = vi.spyOn(registry, 'dispatch')
   const lakeDispatches = () => spy.mock.calls.filter(([, a]) => a?.type === ACTION.LAKE_HIT && (a.payload?.bars?.length ?? 0) > 0)
@@ -193,6 +194,28 @@ describe('a background lake join is a task of its own, in input-quiet time', () 
       expect(w.rows(), says).toBe(LAKE.length)
       if (start) w.net.stop(w.key)
     }
+  })
+
+  // (review of #6845) Enter's own load of a name whose rows had joined while it was typed adds nothing and resolves false: the switch
+  // on a slow server (prefetch `_lakeAlone`) reads this instead
+  it('Q9 (red first) the lake\'s rows joined before any answer: said until the answer, whichever load asks after them', async () => {
+    const w = await world(LAKE, { answered: false })
+    const said = [['nothing held', w.net.lakeSeeded(w.key)]]
+    const load = async () => { const p = w.net.lakeSeed(w.key, { bars: 600, awaited: true }); await vi.advanceTimersByTimeAsync(0); await w.arrive(); await vi.advanceTimersByTimeAsync(10); return p }
+    expect(await load()).toBe('seed')
+    said.push(['joined, no answer', w.net.lakeSeeded(w.key)])
+    expect(await w.net.lakeSeed(w.key, { bars: 600, awaited: true }), 'NON-VACUITY: a second load adds nothing').toBe(false)
+    said.push(['...asked again', w.net.lakeSeeded(w.key)])
+    w.registry.invalidate(w.key, 'invalidate')
+    w.registry.dispatch(w.key, { type: ACTION.IDB_HIT, key: w.key, payload: { bars: TAIL } })
+    said.push([`rebuilt from a saved copy (${w.rows()} rows)`, w.net.lakeSeeded(w.key)])
+    await load()
+    said.push(['joined again', w.net.lakeSeeded(w.key)])
+    await w.net.fetchOnce(w.key)
+    await vi.advanceTimersByTimeAsync(0)
+    said.push([`answered: ${w.registry.peek(w.key).restSeen}`, w.net.lakeSeeded(w.key)])
+    expect(said).toEqual([['nothing held', false], ['joined, no answer', true], ['...asked again', true],
+      [`rebuilt from a saved copy (${TAIL.length} rows)`, false], ['joined again', true], ['answered: true', false]])
   })
 
   it('Q6 CONTROL: the rows are dispatched once, all of them', async () => {
