@@ -114,6 +114,8 @@ class RemoteBroadcaster:
         self._sent_syms: frozenset = frozenset()
         self._last_emit_wall: Optional[float] = None
         self.on_change: Callable[[], None] = lambda: None   # the feed client's "desired changed"
+        # ... and, before it, "a chart asked for a key ingest does not hold yet" (FeedClient.at_once)
+        self.on_new_key: Callable[[], None] = lambda: None
         # ⭐ Pushed list prices (api/services/quote_hub.py, additive 2026-11-25): called once per batch, on
         # this loop, with the quotes this batch updated ({sym: {price, ts, trade_ts, volume}}), AFTER the
         # lock is released. None = nobody listens (the default; the quote stream is behind a flag).
@@ -148,8 +150,11 @@ class RemoteBroadcaster:
             if snap is not None:
                 # BarBroadcaster.subscribe puts the current bucket WITHOUT a rev: same here.
                 self._put(q, self._msg(sym, k, snap))
+            new_key = (sym, k) not in self._sent_keys
         if not had_any:
             self._call(self._on_first, sym)
+        if new_key:
+            self.on_new_key()
         self.on_change()
         return q
 
