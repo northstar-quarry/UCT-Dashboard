@@ -86,9 +86,10 @@ function OptionTrade({ trade, accountId, onClose }) {
   const [capture, setCapture] = useState(null)
   const [deleting, setDeleting] = useState(false)
   const [said, setSaid] = useJournalToast()
-  // How the option itself moved, when its own daily prices are known; the stock's say nothing about what it could be sold for.
+  // How the option itself moved, when its own daily prices are known; the stock's say nothing about what it could be sold for. Of one that
+  // the broker only listed nobody knows the days before: a figure of the whole holding time would leave them out without a word.
   const { data: moves } = useMobileSWR(trade.id ? `/api/j2/strategies/${trade.id}/excursion` : null, fetcher, { revalidateOnFocus: false, refreshInterval: 0 })
-  const own = moves?.dataQuality === 'option_daily' ? moves : null
+  const own = trade.entryDate && moves?.dataQuality === 'option_daily' ? moves : null
   const { legs = [], notes } = trade.strategy || {}
   const stock = trade.underlying || trade.symbol       // its label ("NVDA Jan 15 $140C") is no ticker
   const out = outcomeModel(trade, own)

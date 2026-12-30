@@ -225,7 +225,7 @@ P&L number. If the week was unremarkable, say so.]
 ## Risk
 - Max daily drawdown: -$X.XX (on YYYY-MM-DD)
 - Max concurrent open positions: N
-- Days at daily-loss limit: N · Days cooling-off triggered: N
+- Days at daily-loss limit: N · Pauses after a loss: N
 - [If anything risk-related is worth flagging, name it. Otherwise skip
   the bullet.]
 
@@ -574,7 +574,7 @@ def _format_discipline(d: dict[str, Any]) -> str:
     return (
         f"- Risk-cap breaches: {d.get('risk_cap_breaches', 0)} (overrides: {d.get('risk_cap_overrides', 0)})\n"
         f"- Daily-loss lockouts hit: {d.get('daily_loss_lockouts', 0)}\n"
-        f"- Cooling-off triggered: {d.get('cooling_off_fires', 0)}\n"
+        f"- Pauses after a loss: {d.get('cooling_off_fires', 0)}\n"
         f"- No-trade-window blocks: {d.get('no_trade_window_blocks', 0)}\n"
         f"- A+ setups taken: {d.get('a_plus_taken', 0)}"
     )

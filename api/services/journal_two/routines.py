@@ -35,7 +35,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 
 from api.services import session_calendar
-from api.services.journal_two import routine_days, sample_marker, trading_days
+from api.services.journal_two import option_trades, routine_days, sample_marker, trading_days
 from api.services.journal_two.filters import ANALYTICS_INCLUDED_SQL, _DAY
 from api.services.journal_two.notebook_widgets import _num
 from api.services.journal_two.timeutil import compute_trading_day_et
@@ -836,7 +836,7 @@ def _shift(day: str, n: int) -> str:
 def traded_days(conn: sqlite3.Connection, user_id: str, lo: str, hi: str) -> frozenset[str]:
     """ET days in `[lo, hi]` with a closed trade (`filters._DAY`, flagged trades excluded), an
     opened trade or open position (entry day; estimated entries excluded), or an options
-    strategy opened or closed."""
+    strategy opened or closed (one only seen in the broker's list of holdings: closed)."""
     if lo > hi:
         return frozenset()
     out: set[str] = set()
@@ -863,14 +863,16 @@ def traded_days(conn: sqlite3.Connection, user_id: str, lo: str, hi: str) -> fro
             " AND COALESCE(entry_estimated, 0) = 0 AND entry_date BETWEEN ? AND ?",
             (user_id, *wide)):
         add(compute_trading_day_et(entry))
-    for tday, closed, entry, created in conn.execute(
-            "SELECT trading_day_et, closed_at, entry_date, created_at FROM j2_option_strategies"
+    for tday, closed, entry, created, ext in conn.execute(
+            "SELECT trading_day_et, closed_at, entry_date, created_at, external_id FROM j2_option_strategies"
             " WHERE user_id = ? AND (trading_day_et BETWEEN ? AND ? OR closed_at BETWEEN ? AND ?"
             " OR entry_date BETWEEN ? AND ? OR created_at BETWEEN ? AND ?)",
             (user_id, lo, hi, *wide, *wide, *wide)):
         if closed or tday:
             add(tday or compute_trading_day_et(closed))
-        add(compute_trading_day_et(entry) or compute_trading_day_et(created))
+        # the day the broker was connected is no day traded: a routine was due on it, and missed (until 2026-12-30)
+        if option_trades.opened({"external_id": ext, "entry_date": entry}):
+            add(compute_trading_day_et(entry) or compute_trading_day_et(created))
     return frozenset(out)
 
 

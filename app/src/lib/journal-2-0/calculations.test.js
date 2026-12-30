@@ -807,6 +807,13 @@ describe('summaryStats', () => {
     expect(s.maxConsecLosses).toBe(3)
   })
 
+  it('averages the days held over the trades whose days are known', () => {
+    const listed = { ...mkT('Win', 100), entryDate: null, holdDays: null }
+    expect(summaryStats([mkT('Win', 100, 0, 4), mkT('Loss', -60, 0, 2), listed])).toMatchObject({ totalTrades: 3, avgHold: 3, holdCount: 2 })
+    expect(summaryStats([listed])).toMatchObject({ avgHold: null, holdCount: 0 })
+    expect(summaryStats([mkT('Win', 100, 0, 0)])).toMatchObject({ avgHold: 0, holdCount: 1 })
+  })
+
   it('largestWin and largestLoss', () => {
     const s = summaryStats([mkT('Win', 100), mkT('Win', 250), mkT('Loss', -80)])
     expect(s.largestWin).toBe(250)

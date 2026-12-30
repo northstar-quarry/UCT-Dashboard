@@ -239,8 +239,8 @@ export function historyStats(rows) {
       ? { value: summary.largestLoss }
       : { state: 'none', why: 'No losing trade yet.' }),
     stat('hold', 'Average hold', 'days', summary.avgHold === null
-      ? { state: 'none', why: 'No closed trades yet.' }
-      : sampled(summary.avgHold, n, 'trades')),
+      ? { state: 'none', why: n ? 'Nobody knows since when these were held.' : 'No closed trades yet.' }
+      : sampled(summary.avgHold, summary.holdCount, summary.holdCount === n ? 'trades' : 'trades with a known opening day')),
   ]
   return { summary, stats, r, options, excluded: list.filter((t) => t.analyticsExcluded === true).length }
 }

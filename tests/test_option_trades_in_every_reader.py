@@ -989,3 +989,260 @@ def test_results_by_size_say_how_many_trades_have_no_share_size(conn, book):  # 
         return metrics_registry.compute_metrics(UID, ["size_buckets"], conn=conn, **kw)["metrics"]["size_buckets"]
     assert (card()["trades"], card()["optionTrades"]) == (3, 5)
     assert card(account_id=book["two"])["optionTrades"] == 2
+
+
+# -- what a second review found in the figures Compass and the rules go by (2026-12-30) -----------------------------------------------------
+
+def _filed(c, account, kind, summary, made, **meta):
+    """A text of Compass's, as it is stored."""
+    c.execute("INSERT INTO j2_coach_outputs (id, user_id, account_id, output_type, body, summary, metadata, forgotten, created_at)"
+              " VALUES (?, ?, ?, ?, 'b', ?, ?, 0, ?)", (f"{kind} {summary}", UID, account, kind, summary, json.dumps(meta), made))
+    c.commit()
+
+
+def _pause(c, account, minutes=60):
+    c.execute("UPDATE j2_accounts SET cooling_off_minutes_after_loss = ? WHERE id = ?", (minutes, account))
+    c.commit()
+
+
+def _warned(c, account):
+    """What the Compass page is told about the pause at this look."""
+    return [w for w in interventions.evaluate_interventions(user_id=UID, account_id=account, conn=c) if w["rule"] == "cooling_off_active"]
+
+
+@pytest.mark.parametrize("won, lost, hint", [(10, 3, "balanced"), (0, 8, "holding_losers"), (2, 4, "holding_losers"), (0, 1, "balanced"), (4, None, None)])
+def test_the_hold_hint_says_what_the_days_say(conn, won, lost, hint):  # noqa: F811
+    """Winners held long beside losers cut fast was "cutting winners short", and losers held 8 days beside winners of one day "balanced"."""
+    aid = add_account(conn, UID)
+    add_trade(conn, UID, day="2026-10-20", pnl=100.0, hold=won, account=aid)
+    if lost is not None:
+        add_trade(conn, UID, day="2026-10-20", pnl=-50.0, hold=lost, account=aid)
+    assert coach_chat_tools._exec_analyze_hold_duration(user_id=UID, account_id=aid, args={"days": 3650}, conn=conn)["hint"] == hint
+
+
+def test_a_trade_after_two_wins_is_counted_once(conn):  # noqa: F811
+    aid = add_account(conn, UID)
+    for day, pnl in (("2026-10-12", 10.0), ("2026-10-13", 10.0), ("2026-10-14", 10.0), ("2026-10-15", -50.0)):
+        add_trade(conn, UID, day=day, pnl=pnl, account=aid)
+    after = coach_chat_tools._exec_analyze_sequence(user_id=UID, account_id=aid, args={"prior_outcome": "Win", "n": 3, "days": 3650}, conn=conn)
+    assert (after["trade_count"], after["losses"], after["net_pnl_dollar"]) == (3, 1, -30.0)
+
+
+def test_the_coach_of_all_accounts_reads_what_it_wrote_itself(conn):  # noqa: F811
+    """What it writes about all accounts together is filed under an id of its own, and it looked under those of the accounts alone: the member's
+    focus was missing from the recap, and every weekly review was "the first"."""
+    aid, second = add_account(conn, UID), add_account(conn, UID, name="Second")
+    _filed(conn, ALL, "weekly_review", "Cut the losers", _now(60), week_start="2026-10-12")
+    coach_chat_tools._set_weekly_focus_execute(user_id=UID, account_id=ALL, args={"text": "Only A+ setups."}, conn=conn)
+
+    def told(account=ALL):
+        memory = cda.assemble_day(user_id=UID, account_id=account, day_iso="2026-10-20", conn=conn)["memory"]
+        return memory["this_weeks_focus"], memory["last_weekly_summary"]
+
+    def weeks(limit):
+        return [m["summary"] for m in cda._recent_coach_memory(conn, UID, ALL, limit=limit)]
+    assert told() == ("Only A+ setups.", "Cut the losers") and weeks(3) == ["Cut the losers"]
+    assert told(aid) == (None, "")
+    # reviews of single accounts, written later: the focus set for all of them stays, and of one week its own review stands first
+    _filed(conn, aid, "weekly_review", "Main alone", _now(9), week_start="2026-10-12", this_weeks_focus="Of Main")
+    _filed(conn, second, "weekly_review", "Second alone", _now(8), week_start="2026-10-12", this_weeks_focus="Of Second")
+    assert told() == ("Only A+ setups.", "Cut the losers") and weeks(1) == ["Cut the losers"]
+    assert told(aid) == ("Of Main", "Main alone")
+    _filed(conn, aid, "weekly_review", "Main, a week later", _now(7), week_start="2026-10-19")
+    assert told() == ("Only A+ setups.", "Main, a week later") and weeks(2) == ["Main, a week later", "Cut the losers"]
+
+
+def test_a_focus_set_before_the_first_review_hides_no_review(conn):  # noqa: F811
+    """It is filed as a review without words."""
+    aid = add_account(conn, UID)
+    _filed(conn, aid, "weekly_review", "Main alone", _now(60), week_start="2026-10-12")
+    coach_chat_tools._set_weekly_focus_execute(user_id=UID, account_id=ALL, args={"text": "Only A+ setups."}, conn=conn)
+    last = cda._last_weekly_summary_and_focus(conn, UID, ALL)
+    assert (last["this_weeks_focus"], last["summary"]) == ("Only A+ setups.", "Main alone")
+
+
+def test_the_coach_of_all_accounts_reads_its_own_recaps_and_what_was_said_of_them(conn):  # noqa: F811
+    aid = add_account(conn, UID)
+    for account, name, made in ((ALL, "all", 60), (aid, "main", 5)):
+        for day in ("2026-10-19", "2026-10-20"):
+            _filed(conn, account, "eod_recap", f"{name} {day}", _now(made), day=day)
+    conn.execute("UPDATE j2_coach_outputs SET feedback = 'unhelpful' WHERE summary = 'all 2026-10-20'")
+    conn.commit()
+    assert [r["summary"] for r in cda._recent_eod_summaries(conn, UID, ALL, before_day="2026-10-21", limit=3)] == [
+        "all 2026-10-20", "main 2026-10-20", "all 2026-10-19"]
+    assert {r["summary"] for r in cda._eod_summaries_in_week(conn, UID, ALL, "2026-10-20", "2026-10-23")} == {"all 2026-10-20", "main 2026-10-20"}
+    assert [r["summary"] for r in cda._eod_feedback_signals(conn, UID, ALL)] == [r["summary"] for r in cda._feedback_signals(conn, UID, ALL)] == ["all 2026-10-20"]
+    assert cda._feedback_signals(conn, UID, aid) == []
+
+
+def test_a_weekly_review_of_all_accounts_teaches_the_profile_of_all_accounts(conn):  # noqa: F811
+    """It was handed an empty profile, and the new one was thrown away."""
+    from api.services.journal_two import coach, unified_coach
+
+    class Writer:
+        def write_review(self, **_more):
+            return {"body": "A good week.", "summary": "A good week."}
+
+        def write_profile_update(self, *, user_message, **_more):
+            self.sent = user_message
+            return {"updated_profile": "Trades breakouts."}
+    add_account(conn, UID)
+    writer = Writer()
+    coach.generate_weekly_review(UID, ALL, "2026-10-12", client=writer, conn=conn)
+    assert unified_coach.get_or_create(conn, UID)["traderProfile"] == "Trades breakouts."
+    coach.generate_weekly_review(UID, ALL, "2026-10-19", client=writer, conn=conn)
+    assert writer.sent.startswith("Current profile:\nTrades breakouts.\n")
+
+
+def test_compass_shows_its_reviews_with_all_accounts_chosen(conn, monkeypatch):  # noqa: F811
+    from api.services.journal_two import overview, regime
+    monkeypatch.setenv("J2_CELEBRATIONS_ENABLED", "0")
+    monkeypatch.setattr(regime, "_read_exposure", lambda: None)
+    aid, second = add_account(conn, UID), add_account(conn, UID, name="Second")
+    for i, account in enumerate((aid, second)):
+        conn.execute("INSERT INTO j2_trade_reviews (id, user_id, account_id, trade_id, body, created_at) VALUES (?, ?, ?, ?, 'held well', ?)",
+                     (f"r{i}", UID, account, add_trade(conn, UID, day="2026-10-20", account=account), _now(9 - i)))
+    conn.commit()
+
+    def shown(account):
+        return [r["id"] for r in overview.get_overview(user_id=UID, account_id=account, conn=conn)["recent_trade_reviews"]]
+    assert (shown(ALL), shown(aid), shown(second)) == (["r1", "r0"], ["r0"], ["r1"])
+
+
+@pytest.mark.parametrize("breach", ("a warning", "a lock"))
+def test_a_day_with_a_breach_in_one_account_is_no_clean_day_of_all(conn, monkeypatch, tmp_path, breach):  # noqa: F811
+    from api.services import calendar_seen
+    from api.services.journal_two import overview, regime
+    monkeypatch.setattr(calendar_seen, "_DB_PATH", str(tmp_path / "seen.db"))
+    monkeypatch.setattr(calendar_seen, "_INIT_DONE", False)
+    monkeypatch.setattr(regime, "_read_exposure", lambda: None)
+    aid, today = add_account(conn, UID), calendar.et_today()
+    add_account(conn, UID, name="Second")
+    add_trade(conn, UID, day=today, exit_iso=_now(), pnl=-50.0, account=aid)
+    _filed(conn, ALL, "eod_recap", "s", _now(), day=today)
+
+    def praised():
+        return [c["kind"] for c in overview.get_overview(user_id=UID, account_id=ALL, conn=conn)["celebrations"]]
+    if breach == "a lock":
+        _pause(conn, aid)
+    else:
+        interventions._record_firing(conn, user_id=UID, account_id=aid, rule="loss_streak", severity="danger", message="m", factors=[])
+    assert praised() == []
+    _pause(conn, aid, None)
+    conn.execute("DELETE FROM j2_interventions")
+    conn.commit()
+    assert praised() == ["discipline"]
+
+
+def test_compass_is_not_told_an_opening_day_that_nobody_knows(conn):  # noqa: F811
+    from api.services.journal_two import trade_review
+    sid = add_opt(conn, UID, entry="2026-10-07T14:00:00Z", closed_at="2026-10-09T18:00:00Z", pnl=70.0, source="broker", legs=("2026-10-25",),
+                  account=add_account(conn, UID))
+
+    def told():
+        return "\n".join(trade_review._option_trade(conn, sid, UID)[1])
+    assert "- Opened: 2026-10-07, paid $100.00\n" in told() and "- Hold days: 2\n" in told()
+    _broker_held(conn, sid)
+    assert "2026-10-07" not in told() and "- Hold days: not known\n" in told()
+    assert "- Opened: before the broker was connected, the day is not known, paid $100.00\n" in told()
+
+
+def test_the_day_a_broker_was_connected_is_no_day_traded(conn):  # noqa: F811
+    """A routine was due on it, and missed. The day such an option was closed is a day traded."""
+    from api.services.journal_two import routines
+    aid = add_account(conn, UID)
+    held = add_opt(conn, UID, status="open", entry="2026-10-07T14:00:00Z", source="broker", legs=("2099-01-16",), account=aid)
+    sold = add_opt(conn, UID, entry="2026-10-06T14:00:00Z", closed_at="2026-10-08T18:00:00Z", source="broker", account=aid)
+
+    def days():
+        return sorted(routines.traded_days(conn, UID, "2026-10-05", "2026-10-09"))
+    assert days() == ["2026-10-06", "2026-10-07", "2026-10-08"]
+    _broker_held(conn, held)
+    _broker_held(conn, sold)
+    assert days() == ["2026-10-08"]
+
+
+def test_legs_inside_the_breakeven_range_that_lost_together_start_the_pause(conn):  # noqa: F811
+    aid, at = add_account(conn, UID), _now(20)
+    _pause(conn, aid)
+    conn.execute("UPDATE j2_accounts SET breakeven_range = ? WHERE id = ?", (json.dumps({"enabled": True, "unit": "$", "value": 50}), aid))
+    add_opt(conn, UID, closed_at=at, pnl=-40.0, result="BE", source="broker", account=aid)
+    assert account_results.newest_loss_at(conn, UID, aid) is None and _warned(conn, aid) == []        # one alone is a breakeven
+    add_opt(conn, UID, closed_at=at, pnl=-40.0, result="BE", source="broker", account=aid)
+    assert account_results.losses_in_a_row(account_results.closed_results(conn, UID, aid, money=True)[::-1]) == 1
+    assert account_results.newest_loss_at(conn, UID, aid) == at and len(_warned(conn, aid)) == 1
+
+
+def test_a_share_loss_known_by_its_day_alone_names_no_moment(conn):  # noqa: F811
+    """Closed by hand it stands at midnight UTC: "last loss at 19:00" was the evening before, and a pause of a day ended at 7 PM."""
+    aid, day = add_account(conn, UID), calendar.et_today()
+    _pause(conn, aid, 1440)
+    earlier = _now(60 * 24 * 2)
+    add_trade(conn, UID, day=earlier[:10], exit_iso=earlier, pnl=-10.0, account=aid)
+    add_trade(conn, UID, day=day, exit_iso=f"{day}T00:00:00+00:00", pnl=-50.0, account=aid)
+    assert account_results.newest_loss_at(conn, UID, aid) == earlier and _warned(conn, aid) == []
+    week = cda._et_bounds((date.fromisoformat(day) - timedelta(days=5)).isoformat(), 6)
+    assert cda._discipline_events(conn, UID, aid, *week)["cooling_off_fires"] == 1
+
+
+def test_a_pause_of_this_week_is_not_the_one_of_october(conn):  # noqa: F811
+    """A warning that nobody had dismissed was shown again at any age, with the time of its own loss, and the week's e-mail counted none."""
+    aid = add_account(conn, UID)
+    _pause(conn, aid)
+    add_opt(conn, UID, closed_at=_now(50), pnl=-10.0, source="broker", account=aid)
+    first, = _warned(conn, aid)
+    assert [w["id"] for w in _warned(conn, aid)] == [first["id"]]                 # asked again: the same one
+    conn.execute("UPDATE j2_interventions SET fired_at = '2026-10-05T15:00:00+00:00', cooldown_until = '2026-10-05T15:00:00+00:00'")
+    lost = _now(5)
+    add_opt(conn, UID, closed_at=lost, pnl=-10.0, underlying="QQQ", source="broker", account=aid)
+    now, = _warned(conn, aid)
+    assert now["id"] != first["id"] and now["factors"] == [f"last loss at {datetime.fromisoformat(lost).astimezone(ZoneInfo('America/New_York')):%H:%M} New York time"]
+    assert conn.execute("SELECT COUNT(*) FROM j2_interventions WHERE rule = 'cooling_off_active' AND fired_at > ?", (_now(60),)).fetchone()[0] == 1
+
+
+def test_a_dismissed_pause_stays_dismissed_until_the_next_loss(conn):  # noqa: F811
+    aid = add_account(conn, UID)
+    _pause(conn, aid)
+    add_opt(conn, UID, closed_at=_now(20), pnl=-10.0, source="broker", account=aid)
+    first, = _warned(conn, aid)
+    interventions.dismiss_intervention(intervention_id=first["id"], user_id=UID, conn=conn)
+    assert _warned(conn, aid) == []                                               # it was back at once, word for word
+    conn.execute("UPDATE j2_interventions SET fired_at = ?", (_now(15),))
+    add_opt(conn, UID, closed_at=_now(10), pnl=-10.0, underlying="QQQ", source="broker", account=aid)
+    assert [w["id"] != first["id"] for w in _warned(conn, aid)] == [True]
+
+
+def test_a_loss_stamped_later_than_now_warns_once(conn):  # noqa: F811
+    """A broker's stamp in the wrong time zone: no warning is newer than that loss, and each look wrote another one."""
+    aid = add_account(conn, UID)
+    _pause(conn, aid)
+    add_opt(conn, UID, closed_at=_now(-180), pnl=-10.0, source="broker", account=aid)
+    assert len({w["id"] for _ in range(3) for w in _warned(conn, aid)}) == 1
+
+
+def test_a_pause_is_not_called_a_day(conn):  # noqa: F811
+    aid = add_account(conn, UID)
+    _pause(conn, aid, 15)
+    for hour in (14, 16, 18):
+        add_trade(conn, UID, day="2026-10-20", pnl=-50.0, exit_iso=f"2026-10-20T{hour}:00:00Z", account=aid)
+    sent = coach_prompts.assemble_user_message(data=cda.assemble_week(user_id=UID, account_id=aid, week_start="2026-10-19", conn=conn))
+    assert "- Pauses after a loss: 3\n" in sent and "Pauses after a loss: N" in coach_prompts.COMPASS_SYSTEM_PROMPT
+    assert "Days cooling-off" not in coach_prompts.COMPASS_SYSTEM_PROMPT
+
+
+def test_a_day_at_the_loss_limit_counts_in_the_review_as_it_locked_the_account(conn):  # noqa: F811
+    """A loss left out of the statistics by hand locks the account all the same."""
+    aid = add_account(conn, UID, size=50_000)
+    conn.execute("UPDATE j2_accounts SET daily_loss_limit_pct = 2 WHERE id = ?", (aid,))
+    add_trade(conn, UID, day="2026-10-20", pnl=-1200.0, excluded=1, account=aid)
+    assert account_results.day_net(conn, UID, aid, "2026-10-20") == -1200.0
+    assert cda._discipline_events(conn, UID, aid, *cda._et_bounds("2026-10-19", 7))["daily_loss_lockouts"] == 1
+
+
+def test_a_run_in_a_bad_market_is_found_as_the_market_is_stored(conn):  # noqa: F811
+    """The market's colour is stored in small letters and was looked for in capitals: this run was never found."""
+    aid = add_account(conn, UID)
+    for n, colour in enumerate(("green", "orange", "green", "red", "orange")):
+        add_trade(conn, UID, day=f"2026-10-{12 + n}", regime=colour, account=aid)
+    arcs = cda.assemble_day(user_id=UID, account_id=aid, day_iso="2026-10-16", conn=conn)["recent_arcs"]
+    assert "3 of the last 5 trades were taken while the market regime was orange or red" in arcs

@@ -365,7 +365,7 @@ def test_arc_days_since_last_winner(db_conn):
 def test_an_arc_counts_the_trades_there_are():
     """"3 of the last 10 trades" was said to a member who has five."""
     from api.services.journal_two import coach_data_assembler as assembler
-    trades = [{"result": "Win", "regime": r} for r in ("GREEN", "ORANGE", "GREEN", "RED", "ORANGE")]
+    trades = [{"result": "Win", "regime": r} for r in ("green", "orange", "green", "red", "orange")]      # as they are stored
     assert assembler._detect_recent_arcs(trades, today_date=None) == [
         "3 of the last 5 trades were taken while the market regime was orange or red"]
 
@@ -382,7 +382,7 @@ def test_arc_cap_at_3(db_conn):
             exit_iso=f"{day}T20:00:00+00:00", setup="Bull Flag",
             mistake_tags=json.dumps(["FOMO"]),
             result="Loss", r_multiple=-1.0, pnl_dollar=-100,
-            regime="ORANGE",
+            regime="orange",
         )
     data = assembler.assemble_day(
         user_id="u_coach", account_id=acc["id"], day_iso="2026-05-11", conn=db_conn,
