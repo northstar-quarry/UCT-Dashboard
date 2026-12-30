@@ -142,6 +142,18 @@ export function typedPredicted(query, list, breadthAll = null) {
 }
 
 /**
+ * ⭐ (2026-12-29) THE TICKER A TOLD TEXT IS MOST LIKELY ON ITS WAY TO, whose live price is asked before Enter (prefetch `tailAhead`, lane
+ * 'guess'): the predicted one (`typedPredicted`), else the text's best completion. Null for one letter, which is no guess (the first key of
+ * nearly every ticker is a ticker itself), and for the chart's own ticker. Pure: it needs no device store.
+ */
+export function typedLikely(list, opts = null, sym = null) {
+  const cur = _up(sym)
+  const top = (Array.isArray(list) ? list : []).map(_up).find((s) => s && s !== cur) || ''
+  const ahead = opts?.decided !== true && typeof opts?.ahead === 'string' ? _up(opts.ahead) : ''
+  return ahead || (top.length > 1 ? top : null)
+}
+
+/**
  * SymbolSearch's half: tell `onTypedLocal(list)` on every change of the typed text, once per distinct list per open
  * search, and `onTypedLocal(null)` ONCE when the search closes or unmounts after it told something (the host then
  * drops what is pending and withdraws its name: a read still in flight must not name a symbol for a closed search).

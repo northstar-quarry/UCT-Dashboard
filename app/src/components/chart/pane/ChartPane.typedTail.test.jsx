@@ -10,10 +10,14 @@
 //   T5 (red first) a decided name, a letter before the text is the ticker: the pane's and the host's, as the guess
 //   T6 (red first) a name not decided: the one the text is most likely on its way to, before the one it already spells
 //   T7 CONTROL one letter, the chart's own ticker, a text with no completions and a closed search: nothing
+//   T8 (red first) a browser without the device store (a touch screen, a narrow window) is told the guess too, and reads and names nothing
+//   T9 CONTROL ...and nothing for what T7 lists
+//   T10 CONTROL a chart at a past date shows no live price: nothing, with the device store and without
 import { cleanup, render } from '@testing-library/react'
 import { vi, test, expect, beforeEach, afterEach } from 'vitest'
 
 const search = { props: [] }
+const device = vi.hoisted(() => ({ on: true, warm: null }))
 vi.mock('../SymbolSearch', async () => {
   const { forwardRef, useImperativeHandle } = await import('react')
   return { default: forwardRef((p, ref) => { search.props.push(p); useImperativeHandle(ref, () => ({ openWith: () => {} })); return <span /> }) }
@@ -26,12 +30,12 @@ vi.mock('../../../data/barStore/prefetch', async (orig) => ({
   tailAhead: (...a) => tailAhead(...a),
   lakeJoined: () => Promise.resolve(false),
   heldRows: () => 0,
-  deviceWarm: () => Promise.resolve(true),
+  deviceWarm: (...a) => { device.warm?.(...a); return Promise.resolve(true) },
   devicePaints: () => true,
   heldPaints: () => false,
 }))
 vi.mock('../../../utils/prefetchBars', async (orig) => ({ ...(await orig()), warmTypedSymbol: () => {} }))
-vi.mock('../../../data/deviceStore/switch', async (orig) => ({ ...(await orig()), deviceStoreEnabled: () => true }))
+vi.mock('../../../data/deviceStore/switch', async (orig) => ({ ...(await orig()), deviceStoreEnabled: () => device.on }))
 vi.mock('../barStoreSwitch', () => ({ BARSTORE: true }))
 vi.mock('../../StockChart', () => ({ default: () => <div data-testid="chart" /> }))
 vi.mock('../ChartSettingsModal', () => ({ default: () => null }))
@@ -49,7 +53,7 @@ vi.mock('../../../utils/extSession', () => ({ getExtSessionCached: () => ({ sess
 import ChartPane from './ChartPane'
 
 const chartSearch = () => [...search.props].reverse().find((p) => typeof p.onTypedIntent === 'function')
-beforeEach(() => { search.props.length = 0; storeWarm.mockReset(); tailAhead.mockClear() })
+beforeEach(() => { search.props.length = 0; storeWarm.mockReset(); tailAhead.mockClear(); device.on = true; device.warm = vi.fn() })
 afterEach(() => { cleanup() })
 const pane = (props = {}) => render(<ChartPane sym="NVDA" tf="5" onTfChange={() => {}} onSymbolChange={vi.fn()} onTypedIntent={vi.fn()} {...props} />)
 
@@ -116,4 +120,44 @@ test('T7 CONTROL one letter, the chart\'s own ticker, an emptied text and a clos
   typing().onTypedLocal([])
   typing().onTypedLocal(null, { selected: true })
   expect([tailAhead, host].map((f) => f.mock.calls)).toEqual([[], []])
+})
+
+test('T8 (red first) without the device store the guess is told all the same, and nothing of the device is read', async () => {
+  device.on = false
+  const host = vi.fn()
+  const prime = vi.fn()
+  pane({ onTypedTail: host, onTypedIntent: prime })
+  typing().onTypedLocal(['AA', 'AAPL', 'AAL'], { ahead: 'AAPL' })
+  typing().onTypedLocal(['AMZN', 'AMZU'], { decided: true })
+  await new Promise((r) => setTimeout(r, 120))
+  expect(tailAhead.mock.calls).toEqual([['AAPL', '5', guess], ['AMZN', '5', guess]])
+  expect(host.mock.calls).toEqual([['AAPL', true], ['AMZN', true]])
+  expect([device.warm, prime].map((f) => f.mock.calls), 'no copy of this browser is read, for this chart or the linked ones').toEqual([[], []])
+})
+
+test('T9 CONTROL without the device store: one letter, the chart\'s own ticker, an emptied text and a closed search: nothing', () => {
+  device.on = false
+  const host = vi.fn()
+  pane({ onTypedTail: host })
+  expect(typeof search.props.at(-1).onTypedLocal, 'NON-VACUITY: the lane is there').toBe('function')
+  typing().onTypedLocal(['T'])
+  typing().onTypedLocal(['NVDA'])
+  typing().onTypedLocal([])
+  typing().onTypedLocal(null, { selected: true })
+  expect([tailAhead, host].map((f) => f.mock.calls)).toEqual([[], []])
+})
+
+test.each([[true], [false]])('T10 CONTROL a chart at a past date: nothing (device store %s)', async (on) => {
+  device.on = on
+  const { PaintMemberContext } = await import('../paintLog')
+  const { noteMemberDate } = await import('../viewDate')
+  const member = {}
+  const host = vi.fn()
+  render(<PaintMemberContext.Provider value={member}><ChartPane sym="NVDA" tf="5" onTfChange={() => {}} onSymbolChange={vi.fn()} onTypedIntent={vi.fn()} onTypedTail={host} /></PaintMemberContext.Provider>)
+  noteMemberDate(member, { rightMs: Date.UTC(2026, 9, 15, 12), width: 120, offset: 0, tf: '5' })
+  typing().onTypedLocal(['AMZN', 'AMAT'])
+  expect([tailAhead, host].map((f) => f.mock.calls)).toEqual([[], []])
+  noteMemberDate(member, null)
+  typing().onTypedLocal(['AMZN', 'AMAT'])
+  expect(tailAhead.mock.calls, 'NON-VACUITY: at the present it is asked').toEqual([['AMZN', '5', guess]])
 })

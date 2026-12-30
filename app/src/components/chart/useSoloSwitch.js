@@ -20,6 +20,7 @@ import useSymbolHandoff from '../../hooks/useSymbolHandoff'
 import { latestOnly } from '../../hooks/handoffGroups'
 import { BARSTORE } from './barStoreSwitch'
 import { viewNeed } from './paintLog'
+import { typedLikely } from './typedLocal'
 import { deviceStoreEnabled } from '../../data/deviceStore/switch'
 import { deviceWarm, tailAhead, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily } from '../../data/barStore/prefetch'
 import { isPairShaped } from '../../lib/cryptoPairs'
@@ -76,14 +77,13 @@ export default function useSoloSwitch(requested, tf, extRef) {
       const id = `${top}|${live.current.tf}`
       if (id !== topRef.current) { topRef.current = id; onTypedIntent(top) }
     }
-    // the keystroke's own lane: the device's copy of the top name (one worker read, no network)
-    const onTypedLocal = !deviceStoreEnabled() ? null : (list, opts) => {
+    // the keystroke's own lane: the device's copy of the top name (one worker read, no network; none without the device store)
+    const onTypedLocal = (list, opts) => {
       const { sym: cur, tf: t } = live.current
       const top = (Array.isArray(list) ? list : []).map(_up).find((s) => s && s !== _up(cur))
-      if (top) _quiet(() => deviceWarm(top, t, { showExtended: _extFor(top, extRef) }))
-      // (2026-12-29) ...and the likeliest name's newest candles and live stream, before Enter (prefetch tailAhead; one letter is no
-      // guess: ChartPane handleTypedLocal)
-      const likely = _up(opts?.ahead) || (top?.length > 1 ? top : '')
+      if (top && deviceStoreEnabled()) _quiet(() => deviceWarm(top, t, { showExtended: _extFor(top, extRef) }))
+      // (2026-12-29) ...and the likeliest name's newest candles and live stream, before Enter (prefetch tailAhead), in every browser
+      const likely = typedLikely(list, opts, cur)
       if (likely) _quiet(() => tailAhead(likely, t, { showExtended: _extFor(likely, extRef), lane: 'guess' }))
     }
     return { onTypedIntent, onTypedCandidates, onTypedLocal }

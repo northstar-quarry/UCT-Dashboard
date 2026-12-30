@@ -30,6 +30,13 @@ describe('the name being typed on a single chart', () => {
     t(['T']); t(['NVDA']); t([]); t(null)
     expect(bars.tailAhead).not.toHaveBeenCalled()
   })
+  it('(red first) a browser without the device store asks them too, and reads no copy of the device', () => {
+    device.on = false
+    const t = typing()
+    t(['AAP', 'AAPL'], { ahead: 'AAPL' }); t(['T']); t(null)
+    expect(bars.tailAhead.mock.calls).toEqual([['AAPL', '5', { showExtended: false, lane: 'guess' }]])
+    expect(bars.deviceWarm).not.toHaveBeenCalled()
+  })
   it('a coin has every hour, whatever the chart shows', () => {
     typing()(['BTCUSD'])
     expect(bars.tailAhead.mock.calls).toEqual([['BTCUSD', '5', { showExtended: true, lane: 'guess' }]])

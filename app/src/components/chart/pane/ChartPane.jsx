@@ -85,7 +85,7 @@ import { viewWindowOfMemberDate } from '../viewWindow'
 import { BARSTORE } from '../barStoreSwitch'
 import { prepareRatioLegs } from '../ratioSource'
 import { publishTypedNext, typedNextFor, typedNextDecided } from '../neighborFrames'
-import { createTypedLocal, publishTypedLocal, typedNameable, TYPED_LOCAL_SETTLE_MS, TYPED_LINKED_WAIT_MS } from '../typedLocal'
+import { createTypedLocal, publishTypedLocal, typedLikely, typedNameable, TYPED_LOCAL_SETTLE_MS, TYPED_LINKED_WAIT_MS } from '../typedLocal'
 import { typedGateMs, typedPaceStretched, msSinceTypedText } from '../typedPace'
 import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints, tailAhead as storeTailAhead, deviceAhead as storeDeviceAhead } from '../../../data/barStore/prefetch'
 import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
@@ -1461,8 +1461,17 @@ function ChartPane({
       standing: typedNextFor,
     })
     // ⭐⭐ (2026-12-29) ...and the name the text is most likely on its way to asks its switch tails and goes on the live stream with
-    // the key, a letter or two before Enter (one letter is no guess: the first key of nearly every ticker is a ticker itself)
-    const likely = ahead || (topU.length > 1 ? topU : null)
+    // the key, a letter or two before Enter (../typedLocal typedLikely)
+    const likely = typedLikely(list, opts, center)
+    if (likely) tailExactRef.current?.(likely, true)
+  }, [effectiveTf])
+  // ⭐ (2026-12-30, live, a browser without the device store: a touch screen, a narrow window) THERE THE GUESS IS ALL THIS LANE CARRIES.
+  // Without it A, AA and AAP each took one of the three connections two seconds give (lib/streamRebuildDelay), and AAPL's own
+  // left 60 ms before Enter. ⛔ No copy of the device is read, no linked read asked, no name given.
+  const handleTypedGuess = useCallback((list, opts) => {
+    let dated = null
+    try { dated = viewWindowOfMemberDate(memberViewDate(paintMemberRef.current), effectiveTf) } catch { dated = null }
+    const likely = dated ? null : typedLikely(list, opts, symRef.current)
     if (likely) tailExactRef.current?.(likely, true)
   }, [effectiveTf])
   useEffect(() => { typedLocalRef.current?.end() }, [chartSym, effectiveTf])
@@ -1984,7 +1993,7 @@ function ChartPane({
           onSymbolChange={onSymbolChange ? handleSearchedSymbol : null}
           onTypedIntent={onSymbolChange ? handleTypedIntent : null}
           onTypedCandidates={onSymbolChange && BARSTORE ? handleTypedCandidates : null}
-          onTypedLocal={onSymbolChange && BARSTORE && deviceStoreEnabled() ? handleTypedLocal : null}
+          onTypedLocal={onSymbolChange && BARSTORE ? (deviceStoreEnabled() ? handleTypedLocal : handleTypedGuess) : null}
           onTypedExact={onSymbolChange && onTypedIntent && BARSTORE && deviceStoreEnabled() ? handleTypedExact : null}
           onTypedLegs={onSymbolChange ? handleTypedLegs : null}
           economic={allowEconomic}
