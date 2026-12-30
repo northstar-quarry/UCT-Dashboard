@@ -40,8 +40,8 @@ export function liveOnCopy(s) {
   const d = s?.developing
   if (!d || d.src !== DEV_SRC.PUSH || d.ticked || d.provisional || isDateTf(s.tf)) return false
   if (s.liveGapFrom != null || s.extGapFrom != null || s.localHoleFrom != null || s.pendingHistoryRev != null) return false
-  const last = s.bars?.length ? s.bars[s.bars.length - 1].c : null
-  return last > 0 && Math.abs(d.c - last) <= last * COPY_SCALE_BAND && liveOnCopyOn()
+  const last = s.bars?.length ? s.bars[s.bars.length - 1].c : NaN   // (no copy: nothing to draw it on)
+  return Math.abs(d.c - last) <= last * COPY_SCALE_BAND && liveOnCopyOn()
 }
 
 /** Tests: a new page load. */
