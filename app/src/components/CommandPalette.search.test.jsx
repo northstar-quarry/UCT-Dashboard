@@ -246,3 +246,37 @@ describe('result actions', () => {
     expect(screen.queryByTestId('search-alert-form-NVDA')).toBeNull()
   })
 })
+
+// (2026-12-30) CoinGecko's plan wants its credit visible beside its price. A result row shows a coin's price, and a
+// finger has no hover: the palette shows the credit under its results while a row on screen is a CoinGecko price.
+describe('the CoinGecko credit under the results', () => {
+  const withQuotes = (rows) => {
+    const base = global.fetch
+    global.fetch = vi.fn((url, opts) => (String(url).startsWith('/api/live-prices')
+      ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(rows) })
+      : base(url, opts)))
+  }
+  const quoteText = (sym) => [...document.querySelectorAll('[role="option"]')]
+    .find((o) => (o.getAttribute('aria-label') || '').startsWith(sym))?.querySelector('[data-row-quote]')?.textContent || ''
+
+  it('a recent coin priced by CoinGecko: the credit is on the page, linked, outside the list of options', async () => {
+    localStorage.setItem('uct.charts.mobileRecents', JSON.stringify(['ZZZUSD', 'TSLA']))
+    withQuotes({ ZZZUSD: { price: 2.5, change_pct: 1, source: 'CoinGecko', asset_class: 'crypto' }, TSLA: { price: 400, change_pct: 2 } })
+    renderPalette()
+    await openPalette()
+    const credit = await screen.findByTestId('coingecko-credit', {}, { timeout: 4000 })
+    expect(credit.textContent).toBe('Data provided by CoinGecko')
+    expect(credit.getAttribute('href')).toBe('https://www.coingecko.com')
+    expect(screen.getByRole('listbox').contains(credit)).toBe(false)
+    expect(quoteText('ZZZUSD')).toMatch(/2\.5/)
+  })
+
+  it('CONTROL: a coin another source prices shows its price and no credit', async () => {
+    localStorage.setItem('uct.charts.mobileRecents', JSON.stringify(['YYYUSD', 'TSLA']))
+    withQuotes({ YYYUSD: { price: 3.5, change_pct: 1, source: 'FMP', asset_class: 'crypto' }, TSLA: { price: 400, change_pct: 2 } })
+    renderPalette()
+    await openPalette()
+    await waitFor(() => expect(quoteText('YYYUSD')).toMatch(/3\.5/), { timeout: 4000 })
+    expect(screen.queryByTestId('coingecko-credit')).toBeNull()
+  })
+})
