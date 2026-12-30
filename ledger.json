@@ -47718,6 +47718,39 @@
     "META",
     "SPY"
    ]
+  },
+  {
+   "id": "cloud/52754049828-1/LIVE-m5h1-share3-ext",
+   "at": "2026-12-30T13:01:14+00:00",
+   "source": "cloud",
+   "tickers": [
+    "META",
+    "GOOG",
+    "MRVL",
+    "LLY",
+    "CSCO",
+    "PANW",
+    "JPM",
+    "MRNA",
+    "COST",
+    "LRCX",
+    "MA",
+    "BA"
+   ],
+   "reused": [
+    "META",
+    "GOOG",
+    "MRVL",
+    "LLY",
+    "CSCO",
+    "PANW",
+    "JPM",
+    "MRNA",
+    "COST",
+    "LRCX",
+    "MA",
+    "BA"
+   ]
   }
  ]
 }
