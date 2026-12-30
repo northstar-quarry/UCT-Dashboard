@@ -19,7 +19,8 @@ WHAT IS TAKEN (`intraday`). Only a copy the page paints at once:
     priced as the page does it (`ffseed_lake_rows`), and the same two lines are drawn on the whole (`_below`). Never
     where the two do not share the answer's first bar, or are not proven on one price scale.
 A copy that would wait is no copy: that name stays out, and the reason is counted. Never taken: an answer marked stale
-or still filling, one whose end nobody verified (`tail_status`), rows that do not show a known split
+(unless the vendor had nothing newer after the session: `heard_out`) or still filling, one whose end nobody verified
+(`tail_status`), rows that do not show a known split
 (`ffseed.unapplied_splits`), rows on the known-wrong list, rows a pack cannot hold exactly.
 
 THE RECORD IS THE ANSWER. Its server rows are compared with the answer's rows as they came by a second cut of its own
@@ -38,9 +39,10 @@ answer (not reached, the door failing, not settled), the record the build before
 reason): devices hold it, and a rebuild that is short of time must not take a name away. An answer that refuses the name
 does. The night has little time left then, so the pass hands this step its own room (`begin`, `room_s`).
 
-A RECORD THE PACK HOLDS MAY BE MADE AGAIN (`Rule.renew`, the daily pack's alone: `ffseed_left_out_daily`): a name whose copy
-is not what the server answers any more is asked like a left-out one. A record that passes replaces the pack's; any refusal
-leaves the pack's as it is.
+A RECORD THE PACK HOLDS MAY BE MADE AGAIN (`Rule.renew`): a name is asked like a left-out one, a record that passes replaces
+the pack's, any refusal leaves the pack's as it is. The daily pack's rule (`ffseed_left_out_daily`) names the copies that
+are not what the server answers any more. The copies of the intraday packs that are short and that nobody calls whole are
+a step of their own, with a switch of its own, behind this one (`ffseed_short_copies`; `begin` makes both).
 
 OTHER CALLERS. `read_judge` is the reading and the judging alone: any names, any `Rule`, nothing written.
 
@@ -57,7 +59,7 @@ import os
 import threading
 import time
 from collections import Counter, deque
-from datetime import date
+from datetime import date, datetime
 from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
 from api.services import ffseed_format as fmt
@@ -108,6 +110,14 @@ def names_max() -> int:
     return int(_number("FFSEED_LEFT_OUT_MAX", NAMES_MAX))
 
 
+def armed_s() -> Optional[float]:
+    """The most seconds the reads of a build's armed steps may take: this one's and `ffseed_short_copies`'; None: both are
+    off."""
+    from api.services import ffseed_short_copies as short
+    on = [f() for how, f in ((mode(), budget_s), (short.mode(), short.budget_s)) if how != "off"]
+    return sum(on) if on else None
+
+
 def packs() -> Tuple[str, ...]:
     """FFSEED_LEFT_OUT_PACKS, read per build: a comma list of pack keys (`1`, `ext/5`) and of the families `main` and
     `ext`; unset: every pack this module has a rule for."""
@@ -139,7 +149,7 @@ class Later(NamedTuple):
 class Rule(NamedTuple):
     """How one timeframe's names are read and judged. `paths(ctx, sym)`: the reads, each a path and query of the public
     door, made in that order. `judge(ctx, sym, payloads)`: their answers -> a `Take`, a `Later`, or the reason (a str).
-    `renew(ctx, pack, its trailer)`: the names of a daily pack whose record is to be made again (None: none)."""
+    `renew(ctx, pack, its trailer)`: the names the pack holds whose record is to be made again (None: none)."""
     paths: Callable[["Ctx", str], List[str]]
     judge: Callable[["Ctx", str, List[dict]], object]
     renew: Optional[Callable[["Ctx", bytes, dict], Set[str]]] = None
@@ -243,6 +253,23 @@ def rules() -> Dict[str, Rule]:
 # the reads
 # --------------------------------------------------------------------------------------------
 
+def session_end(asof: date) -> float:
+    """20:00 ET of the as-of session's day (unix s): the end of its extended hours."""
+    from zoneinfo import ZoneInfo
+    return datetime(asof.year, asof.month, asof.day, 20, tzinfo=ZoneInfo("America/New_York")).timestamp()
+
+
+def heard_out(key: str, j, closed: Optional[float]) -> bool:
+    """IS AN INTRADAY ANSWER MARKED STALE THE WHOLE SESSION ALL THE SAME? The mark says that bars-api asks the vendor once
+    more behind the answer. Of a name that seldom trades it says so at every read, for no read brings a newer bar.
+    `verified_through` is the proof (bars_fetch, TAIL CURRENTNESS: the vendor was asked, answered, and its rows were
+    stored; the bar contract reads it before the rows it stands with). Where it reaches `closed`, the end of the as-of
+    session, no bar of that session is missing. The daily packs have a rule of their own for the mark."""
+    vt = j.get("verified_through") if isinstance(j, dict) else None
+    return (closed is not None and served.tf_of(key) != "D" and is_number(vt) and vt >= closed
+            and j.get("tail_status") in TAIL_PROVEN)
+
+
 class _TooLate(Exception):
     """This read's wait would end after the time its caller has (`Reads.until`)."""
 
@@ -260,6 +287,7 @@ class Reads:
         self._get = fetch or (lambda path: served._http_get(path))
         self.now, self.mono, self.sleep = now, mono, sleep
         self.until: Optional[float] = None
+        self.closed: Optional[float] = None           # (set by `Run`) the end of the as-of session: `heard_out`
         self._gap = 1.0 / max(0.01, float(vendor_pace))
         self._not_before = 0.0                        # (monotonic) the next read begins no earlier, for the vendor's sake
         self._tl, self._lock = threading.local(), threading.Lock()
@@ -295,7 +323,8 @@ class Reads:
 
     def read(self, key: str, sym: str, path: str, front=contextlib.nullcontext) -> Tuple[Optional[dict], str]:
         """(the answer's payload, "") or (None, why there is none: a reason of `ffseed_served.Answer`, `delisted`,
-        `stale` for an answer behind which the server is asking for newer rows, or `not_reached`: `until`). `front()`: held
+        `stale` for an answer behind which the server is asking for newer rows (but `heard_out`), or `not_reached`:
+        `until`). `front()`: held
         while the door is asked, never while this read waits for the vendor's sake."""
         self._tl.path, self._tl.got = path, None
         try:
@@ -323,7 +352,7 @@ class Reads:
         if a.ok:
             if isinstance(j, dict):
                 j["_layer"] = m.group(1) if m else ""     # (how bars-api answered: the daily packs' rule asks it)
-            return (None, "stale") if a.stale else (j, "")
+            return (None, "stale") if a.stale and not heard_out(key, j, self.closed) else (j, "")
         if a.why == "no_rows" and isinstance(j, dict):
             return None, "delisted" if j.get("reason") == "delisted" else "warming" if j.get("warming") else "no_rows"
         return None, a.why
@@ -499,6 +528,11 @@ def _takes_in(data: bytes, below: Dict[str, int]) -> Dict[str, Take]:
 
 class Run:
     """One build's left-out names: each finished pack's step (`fill`), and the last line (`close`)."""
+    TAG = "ffseed-left-out"                           # what its lines begin with
+    THREADS = 1                                       # reads in flight
+    CARRIES = True                                    # may a rebuild of the session take over what a build settled?
+    RENEWS = ("D",)                                   # the timeframes of which a pack's own records may be made again
+    LAST = ("left_out", "asked", "carried", "taken", "covers", "whole", "lake", "result")        # (`close`)
 
     def __init__(self, asof: date, build: str, by_key: Dict[str, List[str]], store_only: Iterable[str] = (), *,
                  how: str, reads: Optional[Reads] = None, lake: Optional[LakeIndex] = None,
@@ -511,6 +545,7 @@ class Run:
         self._rules = rules() if rule_of is None else dict(rule_of)
         self._named = packs()
         self._reads, self._lake = reads or Reads(), lake or LakeIndex()
+        self._reads.closed = session_end(asof)
         self._order = order or served._popular
         self._secs = self.budget = budget_s()
         self.reads_s = 0.0                            # what the reads took of the build's own thread
@@ -529,7 +564,7 @@ class Run:
         try:
             return self._fill(key, data, stats, one_source)
         except Exception as e:  # noqa: BLE001 - this step never costs a build its pack
-            log.exception("[ffseed-left-out] pack=%s: the step FAILED: the worker's own pack is published, as before", key)
+            log.exception("[%s] pack=%s: the step FAILED: the pack it was given is published, as before", self.TAG, key)
             self.report[key] = {"result": f"error: {type(e).__name__}"}
             return data, stats, frozenset()
 
@@ -545,17 +580,18 @@ class Run:
             return same
         ctx = Ctx(self.asof, key, depth, lake=self._lake, lake_rows=self.lake_rows)
         held = {str(s).upper() for s in tr["symbols"]}
-        renew = rule.renew if tf == "D" else None
-        behind = renew(ctx, data, tr) if renew else set()
+        renew = rule.renew if tf in self.RENEWS else None
+        behind = {s for s in renew(ctx, data, tr) if s.upper() not in self._store_only} if renew else set()
         out = [s for s in dict.fromkeys(str(x) for x in self._asked[key]) if s.upper() not in held]
         names = [s for s in out + sorted(behind) if s.upper() not in self._store_only and s not in self._gone]
         rep: dict = {"left_out": len(out), "store_only": sum(1 for s in out if s.upper() in self._store_only)}
         self.report[key] = rep
         now = self._reads.now()
-        kept, spare, at = self._kept(key, tf, depth, names, renew and (lambda *side: renew(ctx, *side)))
+        kept, spare, at = (self._kept(key, tf, depth, names, renew and (lambda *side: renew(ctx, *side)))
+                           if self.CARRIES else ({}, {}, now))
         ask = [s for s in names if s not in kept]
         ask = self._order(self.asof, ask) if ask else []
-        got = read_judge(key, ask, ctx, rule, budget_s=self._secs, cap=self._names, reads=self._reads,
+        got = read_judge(key, ask, ctx, rule, budget_s=self._secs, cap=self._names, reads=self._reads, threads=self.THREADS,
                          front=getattr(getattr(one_source, "reader", None), "front", None) or contextlib.nullcontext)
         # (a rebuild) no answer this time, or none that is settled: the record the build before took stays, as devices hold it
         carried = {s: str(g) for s, g in got.items() if s in spare and not isinstance(g, Take) and g not in _SETTLED}
@@ -579,7 +615,8 @@ class Run:
             else:
                 why.setdefault(no, []).append(sym)
         made = donor.finish() if takes else None
-        self._keep(key, depth, made, takes, why, at if kept or carried else now)
+        if self.CARRIES:
+            self._keep(key, depth, made, takes, why, at if kept or carried else now)
         whole = {s for s, t in takes.items() if (t.marks.get("partial") is False if tf == "D" else t.marks.get("rth_whole"))}
         lake = [t.lake for t in takes.values() if t.lake is not None]        # (the names `1` would leave out)
         silent = sum(1 for t in takes.values() if _day_of(t.rows[-1], tf) < int(self.asof.strftime("%Y%m%d")))
@@ -615,10 +652,19 @@ class Run:
         for s in again:                                                      # (what the record replaced had counted)
             e = dict(zip(fmt.ENTRY_FIELDS, tr["symbols"][s]))
             st["bars"] -= e["bars"]
-            st["quiet"] -= e["last"] + fmt.t_base_of(tr, s) < fmt._day_seconds(tr["asof"])
-            st["partial"] -= s in (tr.get("partial") or ())
-        # (read by ffseed.manifest_entry, and there by the one writer: the module doc)
-        st["left_out"] = {"taken": len(takes), "whole": len(whole), "lake": len(lake), "names": sorted(takes)}
+            last = e["last"] + fmt.t_base_of(tr, s)
+            if tf == "D":
+                st["quiet"] -= last < fmt._day_seconds(tr["asof"])
+                st["partial"] -= s in (tr.get("partial") or ())
+            else:
+                st["quiet"] -= _day_of({"t": last}, tf) < int(self.asof.strftime("%Y%m%d"))
+                st["reach_last"] -= last == stats["last_bucket"]
+                st["short"] -= e["bars"] < depth
+                st["rth_whole"] -= s in (tr.get("rth_whole") or ())
+        # (read by ffseed.manifest_entry, and there by the one writer: the module doc; both steps' names are the server's)
+        was = stats.get("left_out") or {}
+        st["left_out"] = {"taken": was.get("taken", 0) + len(takes), "whole": was.get("whole", 0) + len(whole),
+                          "lake": was.get("lake", 0) + len(lake), "names": sorted(set(was.get("names") or ()) | set(takes))}
         from api.services import ffseed
         ffseed.set_totals(st, len(tr["symbols"]) + len(takes) - len(again))
         self._say(key, "added", same)
@@ -683,20 +729,41 @@ class Run:
     def _say(self, key: str, result: str, back):
         rep = self.report[key]
         rep["result"] = result
-        log.warning("[ffseed-left-out] %s build=%s pack=%s: %s", self.how, self.build, key, json.dumps(rep, sort_keys=True))
+        log.warning("[%s] %s build=%s pack=%s: %s", self.TAG, self.how, self.build, key, json.dumps(rep, sort_keys=True))
         return back
 
     def close(self) -> None:
         """The build is over: the last line. Never raises."""
         try:
-            log.warning("[ffseed-left-out] %s build=%s done: %s", self.how, self.build, json.dumps({
+            log.warning("[%s] %s build=%s done: %s", self.TAG, self.how, self.build, json.dumps({
                 "reads": self._reads.counts(), "stopped": self._reads.stopped,
                 "budget_s": self.budget, "left_s": round(self._secs, 1), "names_left": self._names,
                 "lake": {"reads": self._lake.reads, "failed": self._lake.failed},
-                "packs": {k: {x: r.get(x) for x in ("left_out", "asked", "carried", "taken", "covers", "whole", "lake",
-                                                    "result")} for k, r in self.report.items()}}, sort_keys=True))
+                "packs": {k: {x: r.get(x) for x in self.LAST} for k, r in self.report.items()}}, sort_keys=True))
         except Exception:  # noqa: BLE001
-            log.exception("[ffseed-left-out] the last line could not be written")
+            log.exception("[%s] the last line could not be written", self.TAG)
+
+
+class Steps:
+    """Several steps of one build as one: each gets the pack the one before it made."""
+
+    def __init__(self, runs: List[Run]):
+        self.runs = list(runs)
+
+    @property
+    def reads_s(self) -> float:
+        return sum(run.reads_s for run in self.runs)
+
+    def fill(self, key: str, data: bytes, stats: dict, one_source=None) -> Tuple[bytes, dict, frozenset]:
+        more = frozenset()
+        for run in self.runs:
+            data, stats, names = run.fill(key, data, stats, one_source)
+            more |= names
+        return data, stats, more
+
+    def close(self) -> None:
+        for run in self.runs:
+            run.close()
 
 
 def _day_of(bar: dict, tf: str) -> int:
@@ -728,16 +795,21 @@ def _put(donor: fmt.PackBuilder, sym: str, t: Take) -> Optional[str]:
 
 def begin(asof: date, build: str, by_key: Dict[str, List[str]], store_only: Iterable[str] = (),
           room_s: Optional[float] = None) -> Optional[Run]:
-    """The left-out names of one build (`ffseed.build`'s `left_out`): None when FFSEED_LEFT_OUT is off. `by_key`: {pack
-    key: the names it was built for}; `store_only`: names no listing has, never asked. `room_s` (the pre-open rebuild:
-    `ffseed_preopen._publish_main`): the seconds the night leaves these reads, where that is less than their budget: they
-    are over by then, the last one too (LAST_READ_S)."""
-    how = mode()
-    if how == "off":
-        return None
-    run = Run(asof, build, by_key, store_only, how=how)
-    if room_s is not None:
-        run._secs = run.budget = min(run.budget, max(0.0, float(room_s) - LAST_READ_S))
-    log.warning("[ffseed-left-out] %s build=%s as-of %s: at most %d names and %.0f s, packs %s", how, build, asof,
-                run._names, run.budget, ",".join(k for k in by_key if run.rule(k) is not None) or "none")
-    return run
+    """The left-out names of one build (`ffseed.build`'s `left_out`), and behind them its short copies
+    (`ffseed_short_copies`): None when both switches are off. `by_key`: {pack key: the names it was built for};
+    `store_only`: names no listing has, never asked. `room_s` (the pre-open rebuild: `ffseed_preopen._publish_main`): the
+    seconds the night leaves these reads, where that is less than their budgets: they are over by then, each step's last
+    one too (LAST_READ_S). The left-out names' budget comes first, the short copies have what is left beside it."""
+    from api.services import ffseed_short_copies as short
+    runs = [Run(asof, build, by_key, store_only, how=mode())] if mode() != "off" else []
+    if short.mode() != "off":                         # (one `Reads` for both: the door's pauses hold over the two)
+        runs.append(short.Run(asof, build, by_key, store_only, how=short.mode(),
+                              **({"reads": runs[0]._reads, "lake": runs[0]._lake} if runs else {})))
+    left = None if room_s is None else max(0.0, float(room_s) - LAST_READ_S * len(runs))
+    for run in runs:
+        if left is not None:
+            run._secs = run.budget = min(run.budget, left)
+            left -= run.budget
+        log.warning("[%s] %s build=%s as-of %s: at most %d names and %.0f s, packs %s", run.TAG, run.how, build, asof,
+                    run._names, run.budget, ",".join(k for k in by_key if run.rule(k) is not None) or "none")
+    return Steps(runs) if len(runs) > 1 else runs[0] if runs else None

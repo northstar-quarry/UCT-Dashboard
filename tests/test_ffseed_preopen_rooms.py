@@ -1,6 +1,6 @@
 """WHO GETS THE SECONDS OF THE PRE-OPEN PASS (2026-12-30; api/services/ffseed_preopen.py `_publish_main`, ffseed_left_out
 `begin`), with the publishes' clock (#6796), the server's records confirmed from 00:30 ET on (#6813) and the left-out names
-(#6858) all on.
+(#6858) all on, and behind these the short copies (ffseed_short_copies), whose reads share the names' room.
 
 The seconds before the next open (04:00 ET), and who takes them:
     the margin | the W / M of the new main build | the extended publish and its served rows' step | the main build |
@@ -11,7 +11,7 @@ the served rows' step gets the rest of it beside its own reserve.
 What is pinned:
   * R1 every part takes all it is given and the turn is over before the open, on a weekday and on a weekend, however early
     the re-read ended; the publishes are out before the margin and what the W / M still need;
-  * R2 with FFSEED_LEFT_OUT off the served rows' step has the seconds of #6813 and the build is told nothing else;
+  * R2 with both of these off the served rows' step has the seconds of #6813 and the build is told nothing else;
   * R3 the left-out names' reads end inside their room whatever the door does: slow, refusing, asking for a long pause;
   * R4 what they took is no part of the main build's measured length, so the next pass does not hold it.
 """
@@ -21,7 +21,8 @@ from datetime import date
 
 import pytest
 
-from api.services import ffseed, ffseed_eth, ffseed_left_out as lo, ffseed_preopen as pre, ffseed_served as sv
+from api.services import (ffseed, ffseed_eth, ffseed_left_out as lo, ffseed_preopen as pre, ffseed_served as sv,
+                          ffseed_short_copies as sc)
 from api.services import ffseed_format as fmt, ffseed_intraday as intraday
 from api.services.ffseed_lake_rows import LakeIndex
 from tests.test_ffseed_intraday import FRI, _private_and_offline, store  # noqa: F401 -- fixtures
@@ -30,16 +31,23 @@ from tests.test_ffseed_preopen_clock import MIN, clock  # noqa: F401 -- a fixtur
 
 WED = date(2026, 12, 30)
 LEFT_OUT = ("0", "dry", "lake", "1")
+SHORT = ("0", "lake")
+
+
+def _asks(left_out, short):
+    """The most seconds the two steps ask for."""
+    return (left_out != "0") * lo.BUDGET_S + (short != "0") * sc.BUDGET_S
 
 
 @pytest.fixture
 def all_on(clock, monkeypatch):  # noqa: F811
     """The worker as it will stand: every switch of the three changes on."""
     for name in ("FFSEED_SERVED_PREOPEN_S", "FFSEED_LEFT_OUT_BUDGET_S", "FFSEED_LEFT_OUT_MAX", "FFSEED_LEFT_OUT_PACKS",
-                 "FFSEED_SERVED_ORDER"):
+                 "FFSEED_SERVED_ORDER", "FFSEED_SHORT_COPIES_BUDGET_S", "FFSEED_SHORT_COPIES_MAX"):
         monkeypatch.delenv(name, raising=False)
     for name, value in {"FFSEED_SERVED": "1", "FFSEED_SERVED_PACKS": "main,eth,ext/D", "FFSEED_WM": "1",
-                        "FFSEED_SERVED_TFS": "1,5,15,30,60,D", "FFSEED_LEFT_OUT": "lake", "FFSEED_PREOPEN_CLOCK": "1"}.items():
+                        "FFSEED_SERVED_TFS": "1,5,15,30,60,D", "FFSEED_LEFT_OUT": "lake", "FFSEED_PREOPEN_CLOCK": "1",
+                        "FFSEED_SHORT_COPIES": "lake"}.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(sv, "confirm_begin", lambda asof: None)
     monkeypatch.setattr(sv, "confirm_end", lambda: None)
@@ -91,10 +99,12 @@ def _night(monkeypatch, t, asof, main_s, early_s, *, wm_took=1452.0):
     return out, rooms[0], said
 
 
+@pytest.mark.parametrize("short", SHORT)
 @pytest.mark.parametrize("left_out", LEFT_OUT)
 @pytest.mark.parametrize("early_s", [0.0, 1.0, 90.0, 700.0, 1500.0, 2400.0, 4000.0])
-def test_R1_every_part_takes_all_it_is_given_and_the_turn_is_over_before_the_open(all_on, monkeypatch, early_s, left_out):
+def test_R1_every_part_takes_all_it_is_given_and_the_turn_is_over_before_the_open(all_on, monkeypatch, early_s, left_out, short):
     monkeypatch.setenv("FFSEED_LEFT_OUT", left_out)
+    monkeypatch.setenv("FFSEED_SHORT_COPIES", short)
     for main_min in (24.6, 34.3, 43.9):                                   # (the log's shortest, its last, the growth's)
         out, given, said = _night(monkeypatch, all_on, WED, main_min * MIN, early_s)
         end = intraday.gap_end(WED)
@@ -102,17 +112,19 @@ def test_R1_every_part_takes_all_it_is_given_and_the_turn_is_over_before_the_ope
         assert out["wm"] <= end and said["left_s"] >= 0, said
         assert out["eth"] <= end - pre.OPEN_MARGIN_S - pre.wm_s(), "the packs keep the margin and what the W / M need"
         assert given["served_room_s"] >= pre.served_s(), "the served rows' step never loses its own reserve"
-        want = 0.0 if left_out == "0" else min(lo.BUDGET_S, early_s)
+        want = min(_asks(left_out, short), early_s)
         assert given.get("left_out_room_s", 0.0) == pytest.approx(want), "what the re-read left over, up to their budget"
         assert given["served_room_s"] == pytest.approx(pre.served_s() + early_s - want), "and that step the rest"
 
 
+@pytest.mark.parametrize("short", SHORT)
 @pytest.mark.parametrize("left_out", LEFT_OUT)
-def test_R1b_a_weekend_and_a_pass_that_begins_too_late_for_all_of_it(all_on, monkeypatch, left_out):
+def test_R1b_a_weekend_and_a_pass_that_begins_too_late_for_all_of_it(all_on, monkeypatch, left_out, short):
     monkeypatch.setenv("FFSEED_LEFT_OUT", left_out)
+    monkeypatch.setenv("FFSEED_SHORT_COPIES", short)
     out, given, said = _night(monkeypatch, all_on, FRI, 34.3 * MIN, 40 * 3600.0)
     assert list(out) == ["main", "eth", "wm"] and out["wm"] <= intraday.gap_end(FRI), said
-    assert given.get("left_out_room_s", 0.0) == (0.0 if left_out == "0" else lo.BUDGET_S)
+    assert given.get("left_out_room_s", 0.0) == _asks(left_out, short)
     # the re-read overran by 20 minutes: nobody's reads get a second, and nothing that goes out passes the margin
     out, given, said = _night(monkeypatch, all_on, WED, 34.3 * MIN, -1200.0)
     assert given["served_room_s"] == given.get("left_out_room_s", 0.0) == 0.0
@@ -123,6 +135,7 @@ def test_R1b_a_weekend_and_a_pass_that_begins_too_late_for_all_of_it(all_on, mon
 @pytest.mark.parametrize("early_s", [-1200.0, 0.0, 1.0, 700.0, 90000.0])
 def test_R2_with_the_switch_off_the_served_rows_step_has_the_seconds_of_6813(all_on, monkeypatch, early_s, clock_on):
     monkeypatch.setenv("FFSEED_LEFT_OUT", "0")
+    monkeypatch.setenv("FFSEED_SHORT_COPIES", "0")
     monkeypatch.setenv("FFSEED_PREOPEN_CLOCK", clock_on)
     _out, given, _said = _night(monkeypatch, all_on, WED, 34.3 * MIN, early_s)
     now, owed, held = (given.pop(k) for k in ("now", "owed", "held"))
@@ -202,7 +215,7 @@ def test_R4_what_the_reads_took_is_no_part_of_the_main_builds_length(all_on, mon
     given = []
     monkeypatch.setattr(lo, "begin", lambda *a, **k: given.append(k) or Run())
     pre._publish_main(FRI, 480)
-    assert given == [{"room_s": lo.BUDGET_S}] and pre.load_secs()["main"]["secs"] == 1900.0
+    assert given == [{"room_s": lo.BUDGET_S + sc.BUDGET_S}] and pre.load_secs()["main"]["secs"] == 1900.0
     monkeypatch.setattr(lo, "begin", lambda *a, **k: None)                                        # (the switch off)
     pre._publish_main(FRI, 480)
     assert pre.load_secs()["main"]["secs"] == 1900.0 and seen[-1][1] is None

@@ -26,6 +26,7 @@ import re
 import threading
 from datetime import date, datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -53,6 +54,7 @@ def _offline(monkeypatch, tmp_path):
     monkeypatch.setattr(sv, "_http_get", _no_door)
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     for k in ("FFSEED_LEFT_OUT", "FFSEED_LEFT_OUT_BUDGET_S", "FFSEED_LEFT_OUT_MAX", "FFSEED_LEFT_OUT_PACKS", "FFSEED_SERVED",
+              "FFSEED_SHORT_COPIES",
               "FFSEED_SERVED_PACE", "FFSEED_DEPTH_5", "FFSEED_DEPTH_15", "FFSEED_DEPTH_D"):
         monkeypatch.delenv(k, raising=False)
 
@@ -295,7 +297,7 @@ def test_S7_the_packs_knob_names_packs_and_families(monkeypatch):
         if value is not None:
             monkeypatch.setenv("FFSEED_LEFT_OUT_PACKS", value)
         assert tuple(k for k in keys if lo.wanted(k)) == want, value
-    run = lo.Run(ASOF, "B", {}, how="on", reads=object(), lake=object())        # (`main` still: and W has no rule here)
+    run = lo.Run(ASOF, "B", {}, how="on", reads=SimpleNamespace(), lake=object())        # (`main` still: and W has no rule here)
     assert [k for k in ("1", "ext/1", "W") if run.rule(k) is not None] == ["1"]
 
 
@@ -324,7 +326,7 @@ def test_N1_the_names_a_pack_lacks_and_no_other_in_the_order_given():
     table, door, lake = _world()
     _build(table, _factory(door, lake, order=lambda asof, syms: sorted(syms, reverse=True)))
     assert [c[1] for c in door.calls] == sorted(OUT, reverse=True)              # AAA and BBB are in the pack
-    run = lo.Run(ASOF, "B", {}, how="on", reads=object(), lake=object())
+    run = lo.Run(ASOF, "B", {}, how="on", reads=SimpleNamespace(), lake=object())
     assert run._order is sv._popular                                            # ...by default the most traded first
 
 
@@ -770,6 +772,45 @@ def test_R2_an_unsettled_answer_is_asked_again_twice_and_then_given_up():
     got = lo.read_judge("5", ["NEVER", "COLD", "LATE"], _ctx(), lo.INTRADAY, budget_s=600, reads=_reads(door), again=())
     assert got == {"NEVER": "stale", "COLD": "warming", "LATE": "unverified"} and len(door.calls) == done + 3
     assert got.n["again"] == 0 and door.mono() - began < min(lo.AGAIN_S)
+
+
+def test_R2b_an_answer_marked_stale_is_taken_when_the_vendor_had_nothing_newer_after_the_session():
+    closed = lo.session_end(ASOF)
+    want = _rows(_days(3))
+    stale = _ok(_days(3), stale=True)
+
+    def ask(closed_=closed, **say):
+        door = Server()
+        door.script, door.say = {("THIN", "5"): [stale] * 3}, {("THIN", "5"): say}
+        reads = _reads(door)
+        reads.closed = closed_
+        ctx = _ctx({"THIN": _index(first=want[0]["t"])})
+        return lo.read_judge("5", ["THIN"], ctx, lo.INTRADAY, budget_s=600, reads=reads)["THIN"], len(door.calls)
+    # a name that seldom trades is marked at every read; the vendor's own word after the close ends it, at the first read
+    assert ask(verified_through=closed) == ask(verified_through=closed + 9000.5) == (lo.Take(want, {"rth_whole": True}), 1)
+    assert ask(verified_through=closed, tail_status="current") == (lo.Take(want, {"rth_whole": True}), 1)
+    # asked before the session was over, not said at all, not a number, an end nobody verified, no session known: stale
+    for say in ({"verified_through": closed - 1}, {}, {"verified_through": None}, {"verified_through": "1e12"},
+                {"verified_through": True}, {"verified_through": closed, "tail_status": "unverified"}):
+        assert ask(**say) == ("stale", 3), say
+    assert ask(None, verified_through=closed) == ("stale", 3)
+
+
+def test_R2c_a_build_measures_it_at_the_end_of_its_own_session_and_never_in_a_daily_pack():
+    # 20:00 in New York, in winter and in summer
+    assert lo.session_end(date(2026, 12, 29)) == 1798592400 and lo.session_end(date(2026, 7, 1)) == 1782950400
+    table, door, lake = _world()
+    end = lo.session_end(ASOF)
+    for sym, at in (("THIN", end), ("MANY", end - 1)):
+        door.script[(sym, "5")] = [_ok(door.rows[(sym, "5")], stale=True)] * 3
+        door.say[(sym, "5")] = {"verified_through": at}
+    f = _factory(door, lake)
+    held = fmt.read_trailer(_build(table, f)["packs"]["5"])["symbols"]
+    assert "THIN" in held and "MANY" not in held
+    assert f.runs[0].report["5"]["examples"]["stale"] == ["MANY"]
+    said = {"verified_through": end + 1, "tail_status": "verified"}
+    assert lo.heard_out("ext/5", said, end) and lo.heard_out("1", said, end)
+    assert not lo.heard_out("D", said, end) and not lo.heard_out("ext/D", said, end) and not lo.heard_out("5", None, end)
 
 
 def test_R3_reads_that_made_the_server_ask_the_vendor_are_two_a_second_the_others_go_at_the_doors_pace():
