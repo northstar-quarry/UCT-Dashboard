@@ -50,6 +50,28 @@ describe('open first, then read', () => {
     reads.answers = [env('unavailable', 'nothing is held for it')]
     expect((await ask('uct20.list', {})).status).toBe('unavailable')
   })
+  it('the economy boards: nothing held, a series missing, or a copy over an hour old is filled once and read again', async () => {
+    const board = (read_at, not_held = []) => ({ latest: { series: [{ symbol: 'USCRUDEINV', read_at }], not_held } })
+    const at = (min) => new Date(Date.now() - min * 60000).toISOString()
+    reads.answers = [env('unavailable', "The weekly oil figures is not held in the server's economics cache yet, and this read never loads it."), env('ok', null, board(at(0)))]
+    expect((await ask('market.oil', {})).status).toBe('ok')
+    expect(asked).toHaveLength(1); expect(asked[0]).toMatch(/^\/api\/econ\/latest\?symbols=USCRUDEINV,/)
+    expect(opensFor('market.oil', {}, { status: 'ok', data: board(at(5)) })).toEqual([])
+    expect(opensFor('market.oil', {}, { status: 'ok', data: board(at(90)) })).toHaveLength(1)
+    expect(opensFor('econ.latest', {}, { status: 'partial', data: { series: [], not_held: ['USPCE'] } })).toHaveLength(1)
+    reads.calls = 0; asked = []                       // still stale after the fill: asked once, never in a loop
+    reads.answers = [env('ok', null, board(at(90))), env('ok', null, board(at(90))), env('ok')]
+    await ask('market.oil', {})
+    expect(asked).toHaveLength(1); expect(reads.calls).toBe(2)
+  })
+  it('insider buying with one half held fills the other; the IPO read is filled for the window it names', () => {
+    expect(opensFor('insider.market', {}, { status: 'ok', data: { purchases: { state: 'not_held' }, clusters: { state: 'held' } } })).toHaveLength(2)
+    expect(opensFor('insider.market', {}, { status: 'ok', data: { purchases: { state: 'held' }, clusters: { state: 'held' } } })).toEqual([])
+    expect(opensFor('calendar.ipos', {}, { status: 'unavailable', notes: ['no IPO calendar is held on this server for 2026-12-21 to 2027-01-08 (the window)'] }))
+      .toEqual(['/api/calendar/ipos?from=2026-12-21&to=2027-01-08'])
+    expect(opensFor('calendar.dividends', { symbols: ['KO', '../x', 'PEP'] }, { status: 'unavailable', notes: ['nothing is held on this server for KO'] }))
+      .toEqual(['/api/calendar/dividends?syms=KO', '/api/calendar/dividends?syms=PEP'])
+  })
   it('only a missing answer opens anything: a refusal, a failure or a bad ticker never does', () => {
     const gone = { status: 'unavailable', notes: [NONE] }
     expect(opensFor('short.interest', { symbol: 'GME' }, { status: 'refused', notes: [NONE] })).toEqual([])
