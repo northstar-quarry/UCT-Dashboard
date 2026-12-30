@@ -892,10 +892,11 @@ function closeDeveloping(state, bars) {
 /** ⛔ (2026-12-26) A COIN'S CANDLE THAT CLOSED IS STILL ONLY WHAT THE LAST POLL SAW OF IT. Its answers carry no `series_rev`,
  *  so their rows have no rev, while their forming candle has one (the time of the answer): closed with it, the candle
  *  outranked every later answer's row, and the vendor's finished candle never landed until the page was loaded again. It
- *  closes with no rev, and never over the row the same answer brought for it (`bars` holds none older: S3). */
+ *  closes with no rev, and never over the row the same answer brought for it (`bars` holds none older: S3).
+ *  (2026-12-30) The same for every series answered without a `series_rev`: index names, breadth, indicators and seeds. */
 function _closedInto(state, bars, d) {
   let row = devToRow(d)
-  if (row.src === 'rest' && pairCandidate(state.sym)) {
+  if (row.src === 'rest' && (pairCandidate(state.sym) || state.seriesRev == null)) {
     const k = _idx(bars, d.t)
     if (k < bars.length && bars[k].t === d.t && bars[k].src === 'rest') return bars
     row = freezeBar({ ...row, rev: null })
@@ -1510,7 +1511,8 @@ function applyRest(state, action, ctx, kind) {
   // replaces any unsealed one), then extend the seal and apply this answer's absences.
   let bars = mergeRows(working, rows, null)
   const sealedSpans = finite(sealedIn) ? addSpan(state.sealedSpans, spanFrom, sealedIn) : state.sealedSpans
-  const after = { ...working, bars, completeThrough: C, restFrom, sealedSpans }
+  // (`seriesRev`: this answer's own counts from here on, so a stock's first answer is not taken for one without: `_closedInto`)
+  const after = { ...working, bars, completeThrough: C, restFrom, sealedSpans, seriesRev: inSeries ?? state.seriesRev }
   if (finite(sealedIn)) bars = mergeRows(after, [], [spanFrom, sealedIn])
 
   // Developing.
