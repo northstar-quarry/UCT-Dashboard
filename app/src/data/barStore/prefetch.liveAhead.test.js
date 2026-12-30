@@ -36,7 +36,7 @@ import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { installFakeBarsServer, intradayRows, OPEN } from './testing/fakeBarsServer'
 import { createBarStore } from './index'
-import { createPrefetch, EARLY_LIVE_MS, EARLY_LIVE_MAX_KEYS, EARLY_PASSING_MS, TAIL_AHEAD_MAX, TYPED_BESIDE_MAX } from './prefetch'
+import { createPrefetch, EARLY_LIVE_MS, EARLY_LIVE_MAX_KEYS, EARLY_PASSING_MS, TAIL_AHEAD_MAX, EARLY_BESIDE_MAX } from './prefetch'
 import { idbPutMonotonic } from '../../utils/barsIDB'
 import { LIVE_SOON_KEY, __resetLiveSoonForTests } from './liveSoonSwitch'
 
@@ -330,9 +330,9 @@ describe('the tickers a typed text may be', () => {
   it('L24 (red first) they go on the stream with the likeliest one; the next text rules some out, and the rest stays as it is', async () => {
     const w = boot(), [BAC, BA, BABA, MORE] = [w.nm(), w.nm(), w.nm(), w.nm()]
     const all = told(w)
-    tell(w, BAC, [BA.toLowerCase(), BABA, BA, BAC, MORE])       // (at most TYPED_BESIDE_MAX, each once, never itself)
+    tell(w, BAC, [BA.toLowerCase(), BABA, BA, BAC, MORE])       // (at most EARLY_BESIDE_MAX, each once, never itself)
     expect(w.on(), 'in the very task the likeliest one is told').toEqual(both(BAC, BA, BABA))
-    expect(TYPED_BESIDE_MAX).toBe(2)
+    expect(EARLY_BESIDE_MAX).toBe(2)
     expect(w.server.calls.filter((c) => c.url.startsWith('/api/bars/') && [BA, BABA].includes(c.q.sym)), 'the stream alone').toEqual([])
     await w.run(200)
     tell(w, BABA, [])                                           // the next letter: BABA, and nothing else
@@ -361,13 +361,13 @@ describe('the tickers a typed text may be', () => {
   })
 
   it('L26 told beside a name that is on already, or beside another one: nothing new is asked', async () => {
-    const w = boot(), [META, MET, OTHER] = [w.nm(), w.nm(), w.nm()]
+    const w = boot(), [META, MET, OTHER, LATE] = [w.nm(), w.nm(), w.nm(), w.nm()]
     tell(w, META, [])
     tell(w, META, [MET]); is(w, MET)                            // (its connection is open: MET would take one of its own)
     expect(w.on()).toEqual(both(META))
     await w.run(EARLY_PASSING_MS + 20)
     expect(w.on(), 'the text held: as any ticker typed through').toEqual(both(META, MET))
-    w.pf.typedBeside?.(META, [MET]); for (const tf of ['5', '60']) w.pf.tailAhead(OTHER, tf, guess)
+    w.pf.typedBeside?.(META, [LATE]); for (const tf of ['5', '60']) w.pf.tailAhead(OTHER, tf, guess)
     expect(w.on().filter((k) => !k.startsWith(MET)), 'names told for another one').toEqual(both(OTHER))
     w.pf.typedBeside?.(null)
     expect(() => w.pf.typedBeside?.(OTHER)).not.toThrow()
