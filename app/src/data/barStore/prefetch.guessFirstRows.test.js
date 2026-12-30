@@ -275,8 +275,12 @@ describe('the first rows of a typed name this browser has never opened', () => {
   })
 
   it('G11 (red first) GUESS_READS_MAX reads a minute at most, tails and first rows together; the member\'s own go on', async () => {
-    const w = boot(), OLD = nm(), TEXT = nm()
+    const w = boot(), OLD = nm(), TEXT = nm(), SEEN = nm()
     for (const s of [OLD, TEXT]) await idbPutMonotonic(s, '5', intradayRows(5, OPEN + 600))
+    const off = w.store.subscribe(w.key(SEEN, '60'), () => {}, { session: 'rth' }); await w.serve(6000); off()
+    for (let i = 0; i <= GUESS_READS_MAX; i++) { w.pf.tailAhead(SEEN, '60', guess); await w.run(10) }
+    expect(w.asked(), 'one the server has answered asks nothing').toEqual([`${SEEN}:60`])
+    w.srv.calls.length = 0                                     // ...and takes none of the minute's reads
     w.pf.tailAhead(OLD, '5', guess); await w.run(20)
     expect([w.asked(), w.store.peek(w.key(OLD, '5')).bars.length > 0], 'a tail: its copy is held').toEqual([[`${OLD}:5`], true])
     await w.serve(10)
