@@ -1095,9 +1095,27 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       try { if (!(await pieces.want(req.sym, req.tf, { ext }))) return null } catch { return null }   // a miss: the network answers
       if (!engine) return null
     }
-    const out = req.op === 'read' ? rd(req.sym) : (req.syms || []).map(rd)
+    const out = req.op === 'read' ? rd(req.sym) : req.ahead === true ? await _manyAhead(req.syms || [], rd) : (req.syms || []).map(rd)
     if (tm) tm.e = stamp()   // (diagnostics) the engine's read is done
     return out
+  }
+
+  /**
+   * ⭐ (2026-12-30, ./aheadMemory) A TYPED TEXT'S COMPLETIONS STAND BEHIND EVERY READ SOMEBODY WAITS FOR: one timeframe after the
+   * other in the order asked, and the thread given back before every copy. The letter that picks a name (and any press) so waits for one
+   * copy at most, never for the up to 24 of the letter before it, however fast the member types.
+   * ⛔ The turns are taken here and not by the page (one message, its answer, the next): on a slow PC an answer waits ~75 ms for the page,
+   * so the second chart's copies would come a letter too late.
+   */
+  let aheadTurn = Promise.resolve()
+  function _manyAhead(syms, rd) {
+    const mine = aheadTurn.then(async () => {
+      const out = []
+      for (const s of syms) { await yieldTask(); out.push(engine ? rd(s) : null) }
+      return out
+    })
+    aheadTurn = mine.catch(() => { /* its asker hears of it; the next one goes on */ })
+    return mine
   }
 
   const xt = createCrossTab({

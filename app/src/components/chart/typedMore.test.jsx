@@ -3,7 +3,7 @@
 // ⭐ (2026-12-30) THE NAMES THE NEXT LETTER MAY PICK (typedLocal typedMore), told with the list the text's own reads carry.
 //   TM1 from the second letter on: up to eight completions, without the two the text already reads (its top, its guess)
 //   TM2 (negative) one letter, a text that names one ticker, a decided text: nothing more is told, as before
-//   TM3 (negative) off in this browser, under the server's chart-speed kill, or with the browser's data saver: the list as before
+//   TM3 (negative) not switched on in this browser, under the server's chart-speed kill, or with the browser's data saver: the list as before
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch from './SymbolSearch'
@@ -17,7 +17,7 @@ const SYMS = ['CRM', 'CRWD', 'CRMX', 'CRCL', 'CRS', 'CRH', 'CROX', 'CRBG', 'CRSP
 const POP = { v: 'tm', symbols: SYMS, pop: SYMS.map((_, i) => i + 1) }
 let saver
 beforeEach(() => {
-  __resetTickerUniverseForTests(); __setPressNameAheadForTests(null)
+  __resetTickerUniverseForTests(); localStorage.setItem(PRESS_NAME_AHEAD_KEY, '1'); __setPressNameAheadForTests(null)
   saver = undefined
   Object.defineProperty(navigator, 'connection', { configurable: true, get: () => saver })
   global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe') ? POP : { symbols: [] }) }))
@@ -49,14 +49,17 @@ describe('TM the names the next letter may pick', () => {
     expect([typedMore('c', ['C', 'CRM']), typedMore('crw', ['CRWD'])]).toEqual([null, null])
   })
 
-  it('TM3 (negative) switched off, or the browser saves data: the list alone, as before', async () => {
+  it('TM3 (negative) not switched on, or the browser saves data: the list alone, as before', async () => {
     const s = await open()
     expect((await s.type('cr'))[1]?.more?.length, 'CONTROL: on').toBeGreaterThan(3)
     saver = { saveData: true }
     expect(typedMore('cr', ['CRM', 'CRWD'])).toBe(null)
     saver = { saveData: false }
     expect(typedMore('cr', ['CRM', 'CRWD'])).not.toBe(null)
-    localStorage.setItem(PRESS_NAME_AHEAD_KEY, '0'); __setPressNameAheadForTests(null)
-    expect(typedMore('cr', ['CRM', 'CRWD'])).toBe(null)
+    for (const off of [null, '0']) {
+      if (off) localStorage.setItem(PRESS_NAME_AHEAD_KEY, off); else localStorage.removeItem(PRESS_NAME_AHEAD_KEY)
+      __setPressNameAheadForTests(null)
+      expect(typedMore('cr', ['CRM', 'CRWD']), `stored ${off}`).toBe(null)
+    }
   })
 })
