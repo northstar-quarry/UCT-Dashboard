@@ -1,0 +1,105 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) An edit that drops, renames or narrows a setting keeps the indicator on the chart.",
+  "mutants": [
+    {
+      "id": "ES-1",
+      "mutant": "a save leaves the chart a copy it refuses",
+      "file": "app/src/components/chart/builder/conversationSave.js",
+      "from": "if (!created && settings) {",
+      "to": "if (false) {",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editedSettings.test.js --maxWorkers=2",
+      "expectRed": "ES1"
+    },
+    {
+      "id": "ES-2",
+      "mutant": "a value the new version refuses is said to be gone",
+      "file": "app/src/components/chart/engine/instanceControls.js",
+      "from": "(declared.has(k) ? reset : removed).add(k)",
+      "to": "removed.add(k)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editedSettings.test.js --maxWorkers=2",
+      "expectRed": "ES3"
+    },
+    {
+      "id": "ES-3",
+      "mutant": "only the first copy is fitted",
+      "file": "app/src/components/chart/engine/instanceControls.js",
+      "from": "      for (const k of bad) if (!carried.includes(k)) (declared.has(k) ? reset : removed).add(k)\n",
+      "to": "      for (const k of bad) if (!carried.includes(k)) (declared.has(k) ? reset : removed).add(k)\n      break\n",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editedSettings.test.js --maxWorkers=2",
+      "expectRed": "ES2"
+    },
+    {
+      "id": "ES-4",
+      "mutant": "a renamed setting loses its value",
+      "file": "app/src/components/chart/engine/instanceControls.js",
+      "from": "const renamed = renamedInputs(was, def)",
+      "to": "const renamed = renamedInputs(null, def)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editedSettings.test.js --maxWorkers=2",
+      "expectRed": "ES7"
+    },
+    {
+      "id": "ES-5",
+      "mutant": "a rename is guessed across types",
+      "file": "app/src/components/chart/engine/instanceControls.js",
+      "from": "a.label === b.label && a.type === b.type",
+      "to": "a.label === b.label",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editedSettings.test.js --maxWorkers=2",
+      "expectRed": "ES8"
+    },
+    {
+      "id": "ES-6",
+      "mutant": "a rename is guessed between two of one label",
+      "file": "app/src/components/chart/engine/instanceControls.js",
+      "from": "return to.length === 1 && ",
+      "to": "return to.length >= 1 && ",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editedSettings.test.js --maxWorkers=2",
+      "expectRed": "ES8"
+    },
+    {
+      "id": "ES-7",
+      "mutant": "a carried value the new setting refuses is written",
+      "file": "app/src/components/chart/engine/instanceControls.js",
+      "from": "renamed.has(k) && checkInstanceInput(def, renamed.get(k), values[k]).ok)",
+      "to": "renamed.has(k))",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editedSettings.test.js --maxWorkers=2",
+      "expectRed": "ES8"
+    },
+    {
+      "id": "ES-8",
+      "mutant": "the preview of such an edit is not drawn",
+      "file": "app/src/components/chart/builder/studio/chartPreview.js",
+      "from": "return refitInstances({ indicatorInstances: [inst] }, STUDIO_PREVIEW_DEF_ID, registry, was).settings.indicatorInstances[0]",
+      "to": "return inst",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editedSettings.test.js --maxWorkers=2",
+      "expectRed": "ES6"
+    },
+    {
+      "id": "ES-9",
+      "mutant": "the preview forgets a renamed value",
+      "file": "app/src/components/chart/builder/studio/previewChannel.js",
+      "from": "previewInstanceLike(settings, edit.defId, registry, base)",
+      "to": "previewInstanceLike(settings, edit.defId, registry)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editedSettings.test.js --maxWorkers=2",
+      "expectRed": "ES7"
+    },
+    {
+      "id": "ES-10",
+      "mutant": "the formula builder leaves such a copy",
+      "file": "app/src/components/chart/builder/BuilderSheet.jsx",
+      "from": "        if (fitted !== settings) onChange(fitted)\n      } else {",
+      "to": "      } else {",
+      "rail": "cd app && npx vitest run src/components/chart/builder/BuilderSheet.edit.test.jsx --maxWorkers=2",
+      "expectRed": "never leaves the chart"
+    },
+    {
+      "id": "ES-11",
+      "mutant": "a pasted script leaves such a copy",
+      "file": "app/src/components/chart/builder/BuilderSheet.jsx",
+      "from": "      if (fitted !== settings) onChange(fitted)\n    } else if",
+      "to": "    } else if",
+      "rail": "cd app && npx vitest run src/components/chart/builder/BuilderSheet.runtimeSourceEdit.test.jsx --maxWorkers=2",
+      "expectRed": "never leaves the chart"
+    }
+  ]
+}

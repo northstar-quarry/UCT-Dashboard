@@ -88,6 +88,7 @@ const registry = await import('./chart/engine/nativeRegistry')
 const { findInstance } = await import('./chart/engine/instanceControls')
 const { runtimeInputSpecsOf } = await import('./chart/engine/runtime/runtimeInputs')
 const { barOpenInstant } = await import('./chart/indicators')
+const { DATE_INPUT_PATTERN } = await import('./chart/engine/defSchema')
 
 const DEF_ID = 'u_pine_pick_fixture'
 const INST = 'pp-1'
@@ -204,5 +205,45 @@ describe('pick on the chart', () => {
     const h = hintEl()
     if (h) expect(h.textContent).toContain('set Start')
     expect(persisted.length).toBe(n)
+  })
+})
+
+// (2026-12-30) A JavaScript program's date and price settings, set the same way. Unlike a Pine `confirm = true` input the
+// program runs without them, so nothing arms by itself: the chip's menu does.
+describe('a JavaScript program’s settings, set on the chart', () => {
+  const JS_ID = 'u_0a1b2c3d4e60'
+  const JS_DEF = {
+    schemaVersion: 1, id: JS_ID, version: 1,
+    meta: { name: 'Placed', shortName: 'Placed', category: 'Custom' }, placement: { target: 'price' },
+    inputs: [{ key: 'start', label: 'Start', type: 'string', default: '2026-01-05', pattern: DATE_INPUT_PATTERN, maxLength: 10 },
+      { key: 'level', label: 'Level', type: 'float', step: 0.01, pick: 'price' }],
+    compute: { kind: 'script', rev: 1, fn: `script:${JS_ID}`, source: "indicator({ outputs: { x: {} }, inputs: { start: { type: 'date', default: '2026-01-05' }, level: { type: 'price' } }, compute(bar) { return { x: bar.input.level } } })" },
+    plots: [{ key: 'x', label: 'Placed', style: 'line', color: 'token:info', width: 1 }],
+  }
+  beforeEach(() => { expect(registry.installUserDefinitions([JS_DEF]).errors).toEqual([]) })
+  afterEach(() => { registry.uninstallUserDefinition(JS_ID) })
+  const settings = mergeChartSettings({ indicatorInstances: [{ instanceId: INST, defId: JS_ID, inputs: {}, hidden: false }] })
+  const arm = async (label) => {
+    await vi.waitFor(() => expect(document.querySelector(`[data-instance-id="${INST}"]`)).not.toBeNull(), { timeout: 8000 })
+    await act(async () => { fireEvent.contextMenu(document.querySelector(`[data-instance-id="${INST}"]`)) })
+    await vi.waitFor(() => expect(document.body.textContent).toContain(label))
+    await act(async () => { fireEvent.click([...document.querySelectorAll('button, [role="menuitem"]')].find((b) => b.textContent.trim() === label)) })
+    await vi.waitFor(() => expect(hintEl()).not.toBeNull())
+  }
+
+  it('PC1 the menu arms it; a click on a bar sets its trading day, a click on the chart the price there', async () => {
+    const { last } = await mountWith({}, { extra: { settingsOverride: settings } })
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    expect(hintEl(), 'nothing is armed by itself').toBeNull()
+    await arm('Set Start on chart')
+    expect(hintEl().textContent).toContain('Click the chart to set Start. Esc cancels.')
+    await act(async () => { fireClick({ time: undefined, point: { x: 590, y: 100 } }) })
+    expect(hintEl(), 'a click past the newest bar is not a day').not.toBeNull()
+    await act(async () => { fireClick({ time: bars[10].t, logical: 10, point: { x: 200, y: 100 } }) })
+    expect(last()).toMatchObject({ start: bars[10].t })
+    await vi.waitFor(() => expect(hintEl()).toBeNull())
+    await arm('Set Level on chart')
+    await act(async () => { fireClick({ time: bars[12].t, logical: 12, point: { x: 220, y: 140 } }) })
+    expect(last()).toMatchObject({ level: 123.46 })
   })
 })

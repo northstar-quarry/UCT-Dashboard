@@ -1,0 +1,105 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) A JavaScript program's date and price settings, set by clicking the chart.",
+  "mutants": [
+    {
+      "id": "PC-1",
+      "mutant": "a placed price is stored with an empty default the document check refuses",
+      "file": "app/src/components/chart/builder/authoring/jsScriptAnswer.js",
+      "from": "...(typeof s.default === 'number' ? { default: s.default } : {}), step: 0.01",
+      "to": "default: s.default ?? null, step: 0.01",
+      "rail": "cd app && npx vitest run src/components/chart/programPick.test.jsx --maxWorkers=2",
+      "expectRed": "PP"
+    },
+    {
+      "id": "PC-2",
+      "mutant": "a program document may not hold a placed price",
+      "file": "app/src/components/chart/engine/defSchema.js",
+      "from": "if (!runtimeDoc && !(scriptDoc && input.pick === 'price')) {",
+      "to": "if (!runtimeDoc) {",
+      "rail": "cd app && npx vitest run src/components/chart/programPick.test.jsx --maxWorkers=2",
+      "expectRed": "PP"
+    },
+    {
+      "id": "PC-3",
+      "mutant": "a price not set yet reads 0, not null",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "typeof d[\"default\"] === \"number\" ? d[\"default\"] : null;",
+      "to": "typeof d[\"default\"] === \"number\" ? d[\"default\"] : 0;",
+      "rail": "cd app && npx vitest run src/components/chart/programPick.test.jsx --maxWorkers=2",
+      "expectRed": "PP"
+    },
+    {
+      "id": "PC-4",
+      "mutant": "a program's settings cannot be placed",
+      "file": "app/src/components/chart/pinePick.js",
+      "from": "if (def.compute.kind === 'script') {",
+      "to": "if (false) {",
+      "rail": "cd app && npx vitest run src/components/chart/programPick.test.jsx --maxWorkers=2",
+      "expectRed": "PP"
+    },
+    {
+      "id": "PC-5",
+      "mutant": "the picked day is the opening instant's, not the bar's own",
+      "file": "app/src/components/chart/pinePick.js",
+      "from": "barDateKey(bars[logical].t, tf) || etDateLabel(ms / 1000)",
+      "to": "etDateLabel(ms / 1000)",
+      "rail": "cd app && npx vitest run src/components/chart/programPick.test.jsx --maxWorkers=2",
+      "expectRed": "PP8"
+    },
+    {
+      "id": "PC-6",
+      "mutant": "a preview offers a row that does nothing",
+      "file": "app/src/components/chart/pinePick.js",
+      "from": "...(preview ? { disabled: PICK_AFTER_SAVE } : { onClick: () => onArm(p.key) }),",
+      "to": "onClick: () => onArm(p.key),",
+      "rail": "cd app && npx vitest run src/components/chart/programPick.test.jsx --maxWorkers=2",
+      "expectRed": "PP"
+    },
+    {
+      "id": "PC-7",
+      "mutant": "the settings window has no button for a date",
+      "file": "app/src/components/chart/IndicatorSettingsDialog.jsx",
+      "from": "(field.pick || picks.has(field.key)) &&",
+      "to": "field.pick &&",
+      "rail": "cd app && npx vitest run src/components/chart/programPick.test.jsx --maxWorkers=2",
+      "expectRed": "PP"
+    },
+    {
+      "id": "PC-8",
+      "mutant": "a click writes no day",
+      "file": "app/src/components/StockChart.jsx",
+      "from": "if (pick.kind === 'time' || pick.kind === 'day') {",
+      "to": "if (pick.kind === 'time') {",
+      "rail": "cd app && npx vitest run src/components/StockChart.pinePick.test.jsx --maxWorkers=2",
+      "expectRed": "PC1"
+    },
+    {
+      "id": "PC-9",
+      "mutant": "a click writes a day as a time",
+      "file": "app/src/components/StockChart.jsx",
+      "from": "value = (pick.kind === 'day' ? pickDayOf : pickTimeMsOf)(",
+      "to": "value = pickTimeMsOf(",
+      "rail": "cd app && npx vitest run src/components/StockChart.pinePick.test.jsx --maxWorkers=2",
+      "expectRed": "PC1"
+    },
+    {
+      "id": "PC-10",
+      "mutant": "the example ignores the day that was clicked",
+      "file": "app/src/components/chart/builder/editor/exampleScripts.js",
+      "from": "if (bar.session.day < bar.input.start) return {}",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/exampleScripts.test.js --maxWorkers=2",
+      "expectRed": "EX12"
+    },
+    {
+      "id": "PC-11",
+      "mutant": "the example says the target on every bar that touches it",
+      "file": "app/src/components/chart/builder/editor/exampleScripts.js",
+      "from": "target !== null && !s.done &&",
+      "to": "target !== null &&",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/exampleScripts.test.js --maxWorkers=2",
+      "expectRed": "EX12"
+    }
+  ]
+}

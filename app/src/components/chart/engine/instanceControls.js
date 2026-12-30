@@ -814,6 +814,51 @@ export function repairInstance(cs, instanceId, registry) {
   return withInstances(cs, next, registry)
 }
 
+/** old key → new key, for each setting `def` renamed since `was`: same label, same type, and each side has only one such. */
+function renamedInputs(was, def) {
+  const list = (d) => (Array.isArray(d && d.inputs) ? d.inputs.filter((i) => i && i.key) : [])
+  const only = (from, other) => from.filter((i) => !other.some((o) => o.key === i.key))
+  const gone = only(list(was), list(def)), fresh = only(list(def), list(was))
+  const same = (a, b) => !!a.label && a.label === b.label && a.type === b.type
+  return new Map(gone.flatMap((g) => {
+    const to = fresh.filter((f) => same(g, f))
+    return to.length === 1 && gone.filter((o) => same(o, g)).length === 1 ? [[g.key, to[0].key]] : []
+  }))
+}
+
+/**
+ * ⭐ (2026-12-30) FIT EVERY COPY OF ONE DEFINITION TO THE VERSION INSTALLED NOW — what a save over an indicator already on the
+ * chart runs. ⚰️ An edit that dropped, renamed or narrowed a setting left the chart's copy holding a value the new version
+ * refuses, so the indicator vanished from the chart until the member found Repair. Each copy goes through `repairInstance`;
+ * one that already fits is not touched (`settings` is `cs` BY IDENTITY when none needed it).
+ * ⭐ With `was` (the definition as it was opened), a setting whose KEY alone changed keeps the member's value: one that is
+ * gone and one that is new, with the same label and type, are the same setting renamed.
+ * @returns {{settings: object, removed: string[], reset: string[]}} the keys let go, and the keys back at their default
+ */
+export function refitInstances(cs, defId, registry, was = null) {
+  const def = resolveRegistry(registry)(defId)
+  const renamed = renamedInputs(was, def)
+  const removed = new Set(), reset = new Set()
+  let settings = cs
+  if (def && Array.isArray(cs?.indicatorInstances)) {
+    const declared = declaredInputs(def)
+    for (const inst of cs.indicatorInstances) {
+      if (!isLiveInstance(inst) || inst.defId !== defId) continue
+      const values = inst.inputs || {}
+      const bad = Object.keys(values).filter((k) => !declared.has(k) || !checkInstanceInput(def, k, values[k]).ok)
+      if (!bad.length) continue
+      const carried = bad.filter((k) => renamed.has(k) && checkInstanceInput(def, renamed.get(k), values[k]).ok)
+      const inputs = { ...values, ...Object.fromEntries(carried.map((k) => [renamed.get(k), values[k]])) }
+      const held = { ...settings, indicatorInstances: settings.indicatorInstances.map((i) => (i === inst ? { ...inst, inputs } : i)) }
+      const next = repairInstance(held, inst.instanceId, registry)
+      if (next === held) continue
+      settings = next
+      for (const k of bad) if (!carried.includes(k)) (declared.has(k) ? reset : removed).add(k)
+    }
+  }
+  return { settings, removed: [...removed], reset: [...reset] }
+}
+
 export function removeInstance(cs, instanceId, registry) {
   const inst = findInstance(cs, instanceId)
   if (!inst) return cs

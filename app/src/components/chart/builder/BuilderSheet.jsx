@@ -106,7 +106,7 @@ import { worstRepaint } from '../engine/ast/trees'
 import TABLE from '../engine/ast/closedTable.json'
 import * as engineRegistry from '../engine/nativeRegistry'
 import { validateUserDefinitions, installUserDefinitions } from '../engine/nativeRegistry'
-import { addInstance } from '../engine/instanceControls'
+import { addInstance, refitInstances } from '../engine/instanceControls'
 import { isOnChart, swapInstances } from '../engine/instanceSwap'
 import CopyCode from './CopyCode'
 import { detectDialect } from '../engine/ast/dialect'
@@ -2053,14 +2053,20 @@ export default function BuilderSheet({
       } else {
         onChange(next)
       }
-    } else if (editing && valueKey && settings && onChange) {
-      // An EDIT's instance is already on the chart; the reference names it.
-      const inst = (settings.indicatorInstances || []).find((i) => i && i.defId === installed[0].id)
-      const req = requestInfoValue(settings, infoValueRefFor({ instanceId: inst ? inst.instanceId : null, plotKey: valueKey }))
-      if (req.settings !== settings) onChange(req.settings)
-      setValueNote(req.added
-        ? 'Its latest value is shown in the chart header.'
-        : req.reason)
+    } else if (editing && settings && onChange) {
+      // (2026-12-30) the copies on this chart are fitted to the settings just saved, or the chart would refuse them
+      const fitted = refitInstances(settings, installed[0].id, engineRegistry, editing.prior).settings
+      if (!valueKey) {
+        if (fitted !== settings) onChange(fitted)
+      } else {
+        // An EDIT's instance is already on the chart; the reference names it.
+        const inst = (fitted.indicatorInstances || []).find((i) => i && i.defId === installed[0].id)
+        const req = requestInfoValue(fitted, infoValueRefFor({ instanceId: inst ? inst.instanceId : null, plotKey: valueKey }))
+        if (req.settings !== settings) onChange(req.settings)
+        setValueNote(req.added
+          ? 'Its latest value is shown in the chart header.'
+          : req.reason)
+      }
     }
     onSaved?.(res.row)
   }, [canSave, result, allRows, name, onSaved, settings, onChange, editing,
@@ -2173,6 +2179,8 @@ export default function BuilderSheet({
     if (target) {
       // the revision is now the version an edit is based on
       setEditing({ defId: storedDoc.id, version: Number(row.version) || target.version + 1, prior: storedDoc, runtime: true })
+      const fitted = settings && onChange ? refitInstances(settings, installed[0].id, engineRegistry, target.prior).settings : settings
+      if (fitted !== settings) onChange(fitted)
     } else if (settings && onChange) {
       const swapped = options && options.inPlaceOf ? swapInstances(settings, options.inPlaceOf, installed[0].id, engineRegistry) : settings
       onChange(swapped !== settings ? swapped : addInstance(settings, installed[0].id, engineRegistry))

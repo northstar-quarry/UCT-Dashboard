@@ -217,7 +217,7 @@ import { prepareArrangement, settleArrangement } from './chart/engine/paneRealiz
 // `@<self>`, and never kept the legacy `volumeOverlayIndicators` mirror in step.
 // The canonical writer does all four. See `instanceControls.setInstanceDisplayTarget`.
 // ⭐⭐ PICK ON THE CHART (Pine `confirm = true`) — the chart's pure half
-import { pickTimeMsOf, pickPriceOf, pickBannerText, pickInputsOf, pickMenuRows, firstAwaitingPick } from './chart/pinePick'
+import { pickTimeMsOf, pickDayOf, pickPriceOf, pickBannerText, pickInputsOf, pickMenuRows, firstAwaitingPick } from './chart/pinePick'
 import {
   setIndicatorEnabled, isIndicatorEnabled, findInstance, definitionVisibility,
   setInstanceHidden, setInstancePaneHidden, removeInstance, duplicateInstance,
@@ -261,7 +261,7 @@ import { Link, useInRouterContext } from 'react-router-dom'
 import { rendererPaneIndexOf, reservedEmptyPaneIndex, paneGroupOf } from './chart/engine/paneReadoutPlacement'
 import { cotFollowOf, resolveCotFollow } from './chart/cotFollow'
 // ⭐ P2 Track B — Create Indicator's ephemeral live-chart preview (a READ VIEW).
-import { withPreviewInstance, stripPreview } from './chart/builder/studio/chartPreview'
+import { withPreviewInstance, stripPreview, isPreviewInstanceId } from './chart/builder/studio/chartPreview'
 import * as engineRegistry from './chart/engine/nativeRegistry'
 import { expandPaneParts, parsePartId, hiddenPanesOf } from './chart/engine/paneParts'
 import IndicatorChip from './chart/legend/IndicatorChip'
@@ -21391,13 +21391,13 @@ function StockChartBody({
         if (ipoBadgeRef.current?.hitTest?.(param.point.x, param.point.y) != null) return
       }
       let value = null
-      if (pick.kind === 'time') {
+      if (pick.kind === 'time' || pick.kind === 'day') {
         if (param.time == null) return
         let logical = Number.isInteger(param.logical) ? param.logical : null
         if (logical === null && param.point) {
           try { const l = chart.timeScale().coordinateToLogical(param.point.x); logical = Number.isFinite(l) ? Math.round(l) : null } catch { /* no scale */ }
         }
-        value = pickTimeMsOf(__heavy.committed.filteredBars, logical, resolvedTf)
+        value = (pick.kind === 'day' ? pickDayOf : pickTimeMsOf)(__heavy.committed.filteredBars, logical, resolvedTf)
       } else {
         const series = candleSeriesRef.current
         if (!series || !param.point) return
@@ -23602,7 +23602,9 @@ function StockChartBody({
         })
         // ⭐⭐ PICK ON THE CHART — "Set <title> on chart", one row per `confirm = true` input, after Settings
         {
-          const rows = inst ? pickMenuRows(def, (key) => { close(); armPinePick(c.instanceId, key) }) : []
+          // (2026-12-30) the preview of an indicator being built is not in `cs`: its rows are greyed, with the reason
+          const onPreview = isPreviewInstanceId(c.instanceId)
+          const rows = inst || onPreview ? pickMenuRows(def, (key) => { close(); armPinePick(c.instanceId, key) }, { preview: onPreview }) : []
           if (rows.length) {
             const at = items.findIndex((i) => i && i.key === 'settings')
             items.splice(at >= 0 ? at + 1 : items.length, 0, ...rows)

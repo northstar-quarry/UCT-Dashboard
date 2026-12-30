@@ -24,7 +24,7 @@ import { draftDefId } from './documentParts'
 import { saveUserDefinition } from '../../../hooks/useUserDefinitions'
 import { createIndicatorAlert } from '../../../hooks/useIndicatorAlerts'
 import * as engineRegistry from '../engine/nativeRegistry'
-import { addInstance, setInstanceCalculationTimeframe, setInstanceInput } from '../engine/instanceControls'
+import { addInstance, refitInstances, setInstanceCalculationTimeframe, setInstanceInput } from '../engine/instanceControls'
 import { calcTimeframeLabel } from '../engine/instanceTimeframe'
 import { withStoredSemantics } from '../engine/definitionSemantics'
 import { signalAlertRequest, policyLabel, numericAlertRequest, numericAlertWords } from '../engine/triggerPolicy'
@@ -159,6 +159,14 @@ export function attachConversation({ storedDoc, created, requests, settings, reg
     const inst = (settings.indicatorInstances || []).find((i) => i && i.defId === id)
     instanceId = inst ? inst.instanceId : null
     outcomes.push({ kind: 'chart', ok: true, text: instanceId ? 'The chart redraws it with the new version.' : 'Saved. It is not on this chart.' })
+  }
+  // ⭐ (2026-12-30) the copies already on this chart are fitted to the version just saved, and what that let go is said
+  if (!created && settings) {
+    const fitted = refitInstances(cs, id, registry, base)
+    cs = fitted.settings
+    const labelOf = (key, doc) => ((doc && doc.inputs) || []).find((i) => i && i.key === key)?.label || key
+    for (const key of fitted.removed) outcomes.push({ kind: 'input_value', key, ok: true, text: `${labelOf(key, base)} is no longer a setting, so this chart's value for it was let go.` })
+    for (const key of fitted.reset) outcomes.push({ kind: 'input_value', key, ok: true, text: `${labelOf(key, storedDoc)} is back to its default on this chart: the value it had no longer fits.` })
   }
   // ⭐ A SETTING THE CONVERSATION CHANGED IS THE MEMBER'S OWN VALUE ON THIS CHART.
   // ⚰️ Measured on prod 2026-10-08 (real model): "Change my risk percentage from 1%
