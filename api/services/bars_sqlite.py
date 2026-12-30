@@ -3707,6 +3707,31 @@ def _rows_watched(rows_sql: str, packed_sql: str, params: tuple) -> list[tuple]:
     return _conn().execute(rows_sql, params).fetchall()
 
 
+# ── THE NIGHT STAYS IN THE STORE ─────────────────────────────────────────────
+#
+# ⚰️ (2026-12-30) A name that trades overnight has rows a chart never draws (20:00 to 04:00 ET). `bars_fetch.read_newest`
+# read the newest N rows, dropped those, came up short and read twice as many from the start: three rows read for every row
+# drawn, on every intraday answer of the names members look at most. sqlite can leave the night out itself, for nothing (a
+# comparison a row, in C), and then one read is enough.
+#
+# 01:00 to 08:00 UTC is 20:00 to 03:00 ET in winter and 21:00 to 04:00 ET in summer: outside every extended session
+# ([04:00, 20:00) ET at its longest), whatever the day. Only those rows are left out here; the hour beside them that is
+# night in one season alone, weekends, holidays and half days stay the calendar's to judge (`extended_session.inside`).
+_NOT_NIGHT = "(ts % 86400 < 3600 OR ts % 86400 >= 28800)"
+_DAY_ROWS_SQL = f"""SELECT ts,o,h,l,c,v FROM (
+               SELECT ts,o,h,l,c,v FROM ohlcv
+               WHERE ticker=? AND tf=? AND {_NOT_NIGHT}
+               ORDER BY ts DESC LIMIT ?
+           ) ORDER BY ts ASC"""
+_PACKED_DAY_SQL = _packed_sql(f"WHERE ticker=? AND tf=? AND {_NOT_NIGHT} ORDER BY ts DESC LIMIT ?")
+
+
+def get_bars_without_night(ticker: str, tf: str, max_bars: int) -> list[tuple]:
+    """The newest `max_bars` rows of an INTRADAY series, oldest first, without those keyed 01:00 to 08:00 UTC (above).
+    Only for a name the extended session governs (`extended_session.applies`): crypto trades through the night."""
+    return _door(ticker, tf, _rows_watched(_DAY_ROWS_SQL, _PACKED_DAY_SQL, (ticker.upper(), tf, max_bars)))
+
+
 def get_bars_before(ticker: str, tf: str, max_bars: int, to_key: int) -> list[tuple]:
     """Up to max_bars rows with ts <= to_key, oldest-first — the pre-cutoff window used
     by replay mode. Uses the (ticker, tf, ts DESC) index, so it's a fast index seek even
