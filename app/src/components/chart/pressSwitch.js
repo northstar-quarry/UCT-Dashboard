@@ -309,7 +309,7 @@ let _nameAhead = null
 /** Are the copies of a typed text's first completions read a letter early (data/deviceStore/aheadMemory)? Only in a browser that
  *  says '1' (until it is timed against today's), and never once one of the two kills was seen. */
 export function pressNameAheadOn() {
-  if (_nameAhead === null) _nameAhead = resolvePressSwitch({ stored: _storedNameAhead() })
+  if (_nameAhead === null) _nameAhead = resolvePressSwitch({ stored: _storedNameAhead() ?? '1' })
   return _nameAhead && !chartSpeedKilled() && !deviceStoreKillSeen()
 }
 /** Tests: force the switch (null re-reads it); a kill still wins. */
