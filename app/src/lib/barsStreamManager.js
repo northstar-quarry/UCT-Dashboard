@@ -430,7 +430,7 @@ const _held = () => new Set([..._subscribers.values()].map(s => s.key))
 function _union() {
   if (_killed()) return { pairs: [], ahead: [] }
   const set = new Set()
-  for (const sub of _subscribers.values()) if (!sub.ahead && !(sub.early && _ownBucket(sub.key))) set.add(sub.key)
+  for (const sub of _subscribers.values()) if (!sub.ahead && !_apart(sub)) set.add(sub.key)
   const ahead = []
   for (const sub of _subscribers.values()) {
     if (sub.ahead && !set.has(sub.key) && !ahead.includes(sub.key) && ahead.length < AHEAD_MAX_PAIRS) ahead.push(sub.key)
@@ -486,6 +486,14 @@ const _open = (key) => _buckets.some(b => b.connected && _carries(b, key))
 const _ownBucket = (key) => _buckets.find(b => b.extra && !b.reconnectTimer && b.pairs.has(key))
 /** Does an open chart (no early ask, no row ahead) hold a pair of it? */
 const _charted = (b) => [..._subscribers.values()].some(s => !s.early && !s.ahead && b.pairs.has(s.key))
+/** (2026-12-30) The connection `sub`, an early ask, keeps beside the page's. None once an open chart of ITS TICKER has a pair of that
+ *  one (a timeframe pressed, the others of its row: prefetch `tfsAhead`): the page's next regroup takes them all in, and the presses
+ *  that follow find their candles there, with no further connection. ⛔ Another ticker's (a name still being typed) stays apart: let
+ *  go, it would have the page's connection opened again. */
+const _apart = (sub) => {
+  const b = sub.early ? _ownBucket(sub.key) : null
+  return b && ![..._subscribers.values()].some(s => !s.early && !s.ahead && s.sym === sub.sym && b.pairs.has(s.key)) ? b : null
+}
 /** (2026-12-30) An early ask let go whose quick connection others still need: until somebody holds `key` again its frames there are
  *  nobody's. No state is kept of them, or a chart that came back to it would read the stream as unbroken over frames nobody took. */
 function _leave(key) { for (const b of _buckets) if (b.extra && b.pairs.has(key)) (b.left ??= new Set()).add(key) }
@@ -557,7 +565,7 @@ function _rebuild() {
   _missShown = false
   _missEarly = false
   // the early asks' own connections stay beside the page's until their chart opens, or the ask is let go
-  const own = _killed() ? [] : [..._subscribers.values()].filter(s => s.early).map(s => _ownBucket(s.key))
+  const own = _killed() ? [] : [..._subscribers.values()].map(_apart)
   // (a quick connection whose first try failed is not kept: the regroup opens its own at once, as it always did)
   const next = _chunksOf(_union()).map(chunk => _buckets.find(b => b.key === _chunkKey(chunk) && !(b.extra && b.reconnectTimer)) || _openBucket(chunk))
   for (const b of next) b.extra = false
