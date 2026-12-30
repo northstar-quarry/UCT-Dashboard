@@ -41,15 +41,14 @@ def build(records) -> dict:
 
 
 def renamed(records) -> dict:
-    """{symbol: its company's earlier tickers, oldest first} (identity.plan's rule: a record whose newest event names
-    another ticker is noise)."""
+    """{symbol: its company's other tickers, oldest first}, when the record's newest day names the symbol (identity.plan's
+    rule: a record whose newest event is another ticker is noise)."""
     out = {}
     for r in records:
-        ev, i = _events(r), len(_events(r))
-        while i and ev[i - 1][1] == r["ticker"]:
-            i -= 1
-        if 0 < i < len(ev):
-            out[str(r["ticker"]).upper()] = " ".join(dict.fromkeys(s for _d, s in ev[:i]))
+        ev, t = _events(r), r["ticker"]
+        was = [s for _d, s in ev if s != t]
+        if was and (ev[-1][0], t) in ev:
+            out[str(t).upper()] = " ".join(dict.fromkeys(was))
     return dict(sorted(out.items()))
 
 
