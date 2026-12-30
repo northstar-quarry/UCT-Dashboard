@@ -148,7 +148,7 @@ export const EARLY_LIVE_MAX_KEYS = 4
 /** ...and a ticker the text is most likely only passing through (AA on the way to AAPL) goes on it once the text held this long. */
 export const EARLY_PASSING_MS = 160
 /** (2026-12-30) ...and at most this many other tickers the text may be share the connection of its likeliest one (`typedBeside`). */
-export const TYPED_BESIDE_MAX = 2
+export const EARLY_BESIDE_MAX = 2
 /** (2026-12-14) The keys one `keepTails` call keeps warm: the shown symbol's other intraday timeframes (1, 5, 15, 30, 60). */
 export const KEEP_TAILS_MAX = 5
 /** (2026-12-14) `keepTails` asks a key's tail this long after its bucket rolled at the earliest (jittered up to
@@ -2741,7 +2741,7 @@ export function createPrefetch(o = {}) {
   let beside = null
   function typedBeside(of, names) {
     const up = (s) => String(s || '').trim().toUpperCase()
-    beside = of ? { of: up(of), names: [...new Set((names || []).map(up))].filter((s) => s && s !== up(of)).slice(0, TYPED_BESIDE_MAX) } : null
+    beside = of ? { of: up(of), names: [...new Set((names || []).map(up))].filter((s) => s && s !== up(of)).slice(0, EARLY_BESIDE_MAX) } : null
   }
   /** A PRESS CHOSE `T`, one of the names the text may be: the others leave the live stream, whose room is T's. `waits`: its chart waits for
    *  rows, and T, if it was still waiting for the text to hold, goes on the stream now (a chart that paints at once asks by itself, never

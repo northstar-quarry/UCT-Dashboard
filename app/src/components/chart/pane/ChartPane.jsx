@@ -1468,7 +1468,7 @@ function ChartPane({
     // the key, a letter or two before Enter (../typedLocal typedLikely)
     const likely = typedLikely(list, opts, center)
     // (2026-12-30) the other tickers the text may be share its live connection (../typedLocal typedOthers)
-    if (likely) { storeTypedBeside(likely, typedOthers(list, likely, center)); tailExactRef.current?.(likely, true) }
+    if (likely) tailExactRef.current?.(likely, true, typedOthers(list, likely, center))
   }, [effectiveTf])
   // ⭐ (2026-12-30, live, a browser without the device store: a touch screen, a narrow window) THERE THE GUESS IS ALL THIS LANE CARRIES.
   // Without it A, AA and AAP each took one of the three connections two seconds give (lib/streamRebuildDelay), and AAPL's own
@@ -1477,7 +1477,7 @@ function ChartPane({
     let dated = null
     try { dated = viewWindowOfMemberDate(memberViewDate(paintMemberRef.current), effectiveTf) } catch { dated = null }
     const likely = dated ? null : typedLikely(list, opts, symRef.current)
-    if (likely) { storeTypedBeside(likely, typedOthers(list, likely, symRef.current)); tailExactRef.current?.(likely, true) }
+    if (likely) tailExactRef.current?.(likely, true, typedOthers(list, likely, symRef.current))
   }, [effectiveTf])
   useEffect(() => { typedLocalRef.current?.end() }, [chartSym, effectiveTf])
   useEffect(() => () => { typedLocalRef.current?.end({ withdraw: true, standing: typedNextFor }) }, [])
@@ -1509,10 +1509,12 @@ function ChartPane({
   hostTypedTailRef.current = onTypedTail
   const tailTfRef = useRef(effectiveTf)
   tailTfRef.current = effectiveTf
-  const tailExact = useCallback((s, guess = false) => {
+  // `others`: the names told with the likeliest one, right before its own asks (prefetch typedBeside)
+  const tailExact = useCallback((s, guess = false, others = null) => {
     if (!BARSTORE || !s) return
     const tf = tailTfRef.current
     try {
+      if (others) storeTypedBeside(s, others)
       if (!_typedViewWindow(paintMemberRef.current, tf)) {
         Promise.resolve(storeTailAhead(s, tf, { showExtended: extOnRef.current, lane: guess ? 'guess' : 'typed' })).catch(() => {})
       }
