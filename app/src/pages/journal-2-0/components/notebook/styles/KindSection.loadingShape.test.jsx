@@ -1,7 +1,7 @@
 // Tier 2 fix round 1 (review Important 4): on a phone's empty notebook the kind picker's loading line (21 px) was
 // replaced by its 1,055 px section above the template gallery -- a layout shift of 0.2257 (measured on production,
-// 390 x 844). While loading, the section is drawn at its SETTLED shape: the same heading, the library door's slot, and
-// one card per built-in kind with the same boxes (the same classes, the same elements). jsdom lays nothing out, so
+// 390 x 844). While loading, the section is drawn at its SETTLED shape: the same heading and one row per built-in
+// type with the same boxes (the same classes, the same elements). jsdom lays nothing out, so
 // the rail compares the STRUCTURE the browser sizes: the element tree, tag by tag and class by class, of the loading
 // state against the loaded state for a member with only the built-in kinds.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
@@ -13,7 +13,7 @@ import KindSection from './KindSection'
 
 const listBody = {
   kinds: BUILTIN_NOTE_KINDS.map((k) => ({ ...k, builtin: true })),
-  styles: BUILTIN_NOTE_KINDS.map((k) => ({ id: `builtin:${k.id}`, name: `${k.name} (starter)`, kindId: k.id,
+  styles: BUILTIN_NOTE_KINDS.map((k) => ({ id: `builtin:${k.id}`, name: k.name, kindId: k.id,
     builtin: true, isDefault: true, version: 1, outlineTemplateId: null, hasOutline: true, blocks: [], properties: {} })),
   blockKinds: [],
 }
@@ -30,7 +30,7 @@ beforeEach(() => latchNotebookFlags({ notebook_journal_styles_enabled: true, not
 afterEach(() => { vi.restoreAllMocks(); __resetNotebookFlags() })
 
 describe('KindSection loads at its settled shape (CLS)', () => {
-  it('loading and loaded have the same boxes: heading, library door, one card per built-in kind', async () => {
+  it('loading and loaded have the same boxes: the heading, one row per built-in type', async () => {
     const gate = new Promise((r) => { release = r })
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => { await gate; return { ok: true, status: 200, json: async () => listBody } })
     const { container } = render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
@@ -42,9 +42,10 @@ describe('KindSection loads at its settled shape (CLS)', () => {
     expect(loading.querySelectorAll('[data-kind-placeholder]').length).toBe(BUILTIN_NOTE_KINDS.length)
     const before = shape(loading)
     release()
-    await screen.findByRole('group', { name: 'Start from a template' })
-    const loaded = container.querySelector('section')
-    expect(loaded.hasAttribute('data-kind-section-loading')).toBe(false)
+    await screen.findByRole('group', { name: 'Note types' })
+    const loaded = container.querySelector('[data-starter-offer]')
+    expect(container.querySelector('[data-kind-section-loading]')).toBeNull()
+    expect(before.length).toBeGreaterThan(BUILTIN_NOTE_KINDS.length * 3)                 // non-vacuity: rows, not a line
     expect(shape(loaded)).toEqual(before)
   })
 

@@ -3,7 +3,7 @@
 // Notebook P2a: the trader block platform through 8A's axe harness. One recipe renders BlockNodeView
 // with each of the three block ids (their REAL bodies since M2; each body's own states have a recipe in
 // this file's siblings); a second renders the REAL BlockNodeView with one body that throws,
-// so the whole composition (the named group, its Remove button, then the error state with "Try again")
+// so the whole composition (the named group, its one "…", then the error state with "Try again")
 // is audited -- not a hand-built frame. An empty screen cannot pass as a clean one in either.
 import { render, screen, within } from '@testing-library/react'
 import { vi, expect, afterEach } from 'vitest'
@@ -22,6 +22,7 @@ import userEvent from '@testing-library/user-event'
 import BlockNodeView, { BLOCK_COMPONENTS } from '../components/notebook/blocks/BlockNodeView'
 import { BLOCK_ERROR_SENTENCE } from '../components/notebook/blocks/blockStates'
 import { contractBody } from '../__fixtures__/contract'
+import { closeMenu, rowNames } from '../lib/testing/card.testkit'
 
 // A failed assertion in the recipe must not leave the stubbed fetch behind for the next recipe.
 afterEach(() => vi.unstubAllGlobals())
@@ -44,8 +45,9 @@ axeSurface('trader-block-platform', async () => {
     ))}
   </div>)
   for (const name of ['Pre-entry checklist', 'Price stamps', 'Position sizing', ...PART_B, 'Mood and focus check-in']) {
-    expect(await screen.findByRole('group', { name })).toBeTruthy()
-    expect(screen.getByRole('button', { name: `Remove ${name}` })).toBeTruthy()
+    const block = within(await screen.findByRole('group', { name }))
+    expect(rowNames({ scope: block }).at(-1), name).toBe('Remove')
+    closeMenu({ scope: block })
   }
   // Every body painted (an unloaded chunk would read as a clean, empty block), each inside its OWN
   // named group. Each body is its own lazy chunk behind its own Suspense, so they commit at different
@@ -54,7 +56,7 @@ axeSurface('trader-block-platform', async () => {
   // M2: Tasks 7, 10 and 11 replaced every stub, so no body may still say the stub sentence.
   const group = (name) => within(screen.getByRole('group', { name }))
   expect(await group('Pre-entry checklist').findByText(/You have no setups yet/)).toBeTruthy()
-  expect(await group('Price stamps').findByRole('switch', { name: 'Stamp prices as I write' })).toBeTruthy()
+  expect(await group('Price stamps').findByRole('checkbox', { name: 'Stamp prices as I write' })).toBeTruthy()
   expect(await group('Position sizing').findByRole('spinbutton', { name: 'Entry' })).toBeTruthy()
   for (const name of ['Pre-entry checklist', 'Price stamps', 'Position sizing']) {
     expect(group(name).queryByText('This block is being built.')).toBeNull()
@@ -67,7 +69,7 @@ axeSurface('trader-block-platform', async () => {
     expect(await group(name).findByRole('button', { name: 'Capture now' })).toBeTruthy()
   }
   // P2b Task 11: the review block, with no trade picked, lists the closed trades to pick from.
-  expect(await group('Post-trade review').findByRole('combobox', { name: 'Trade to review' })).toBeTruthy()
+  expect(await group('Post-trade review').findByRole('button', { name: 'Trade to review: Pick a trade' })).toBeTruthy()
   // M2: no part b body still says the stub sentence.
   for (const name of PART_B) expect(group(name).queryByText('This block is being built.')).toBeNull()
   // P2 Tier 3 Task 3: the check-in, unpicked, offers its levels and the prompt (its own states are
@@ -92,7 +94,8 @@ axeSurface('trader-block-platform:error', async () => {
     const group = await screen.findByRole('group', { name: 'Price stamps' })
     expect(await screen.findByText(BLOCK_ERROR_SENTENCE)).toBeTruthy()
     expect(group.contains(screen.getByText(BLOCK_ERROR_SENTENCE))).toBe(true)     // inside the block's own frame
-    expect(screen.getByRole('button', { name: 'Remove Price stamps' })).toBeTruthy()
+    expect(rowNames()).toEqual(['Remove'])
+    closeMenu()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
   } finally {
     vi.doUnmock('../components/notebook/blocks/PriceStampsBlock')

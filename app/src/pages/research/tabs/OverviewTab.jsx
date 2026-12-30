@@ -1,10 +1,12 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import FundamentalSnapshot from '../../../components/FundamentalSnapshot'
 import DeskCoverage from '../DeskCoverage'
 import TeamCoverage from '../TeamCoverage'
 import LeadershipBadge from '../LeadershipBadge'
 import ConfidenceBadge from '../ConfidenceBadge'
 import { ABSENT, formatCurrency, formatNumber, formatPercent } from '../../../lib/presentation/presentationPrimitives'
+import { OVERVIEW_CHART } from '../overviewChart'
+import { researchAhead } from '../researchAhead'
 import styles from '../ResearchPage.module.css'
 import PanelState from '../../../components/terminal/PanelState'
 
@@ -12,6 +14,8 @@ import PanelState from '../../../components/terminal/PanelState'
 // market clock, settings gear and drawing tools. Lazy, so none of it lands in
 // the eager entry chunk.
 const ChartPane = lazy(() => import('../../../components/chart/pane/ChartPane'))
+// ...and the same chart with the ticker being typed drawn ahead of it (uct.listPress.research): for a page that hands its picks to it.
+const ResearchChart = lazy(() => import('../ResearchChart'))
 // "Your context" (the phone stock page's own section, components/mobile/StockContext.jsx): the member's alerts, lists,
 // position and last trades in this symbol and UCT's layer on it. The LAST card, so its arrival moves nothing above it;
 // nothing to show = no card.
@@ -125,7 +129,8 @@ function KeyStats({ sym, stats, statsState, retryStats, fund = false }) {
     .map(([label, v]) => <div key={label} className={styles.kv}><span>{label}</span><b>{v}</b></div>)
 }
 
-export default function OverviewTab({ sym, stats, analyst, ai, row, reportState, reportReason, retryReport, analystMissing, error, mutate, statsState, retryStats, loading, aiLoading }) {
+export default function OverviewTab({ sym, stats, analyst, ai, row, reportState, reportReason, retryReport, analystMissing, error, mutate, statsState, retryStats, loading, aiLoading, pick = null }) {
+  const [ahead] = useState(() => !!pick && researchAhead())
   const ct = analyst?.consensus || {}
   const pt = analyst?.price_target || {}
   const mid = targetMid(pt)
@@ -172,22 +177,9 @@ export default function OverviewTab({ sym, stats, analyst, ai, row, reportState,
               settings, everywhere. */}
           {sym && (
             <Suspense fallback={<div className={styles.chartLoading}>Loading chart…</div>}>
-              <ChartPane
-                sym={sym}
-                tf="D"
-                stored={null}
-                showTfBar={false}
-                stockChartProps={{
-                  height: '100%',
-                  showDrawingTools: false,
-                  hideReplay: true,
-                  hidePatterns: true,
-                  hideCompare: true,
-                  hideCountdown: true,
-                  showVolume: true,
-                  volumeSeparatePane: true,
-                }}
-              />
+              {ahead
+                ? <ResearchChart sym={sym} pick={pick} />
+                : <ChartPane sym={sym} tf="D" stored={null} showTfBar={false} stockChartProps={OVERVIEW_CHART} />}
             </Suspense>
           )}
         </div>

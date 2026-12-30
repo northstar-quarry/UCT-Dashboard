@@ -1,4 +1,4 @@
-import { render, screen, waitFor, act, fireEvent, within } from '@testing-library/react'
+import { render, screen, waitFor, act, fireEvent, within, cleanup } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
@@ -37,7 +37,7 @@ vi.mock('../../hooks/useJ2NoteFolders', () => ({ default: () => ({ folders: [] }
 const STARTS = []
 vi.mock('../VoiceInputButton', async () => {
   const React = await import('react')
-  const Stub = React.forwardRef(function StubMic({ onTranscript, disabled, holdOnFailure }, ref) {
+  const Stub = React.forwardRef(function StubMic({ onTranscript, disabled }, ref) {
     const btn = React.useRef(null)
     React.useImperativeHandle(ref, () => ({
       available: true,
@@ -48,7 +48,6 @@ vi.mock('../VoiceInputButton', async () => {
     }))
     return (
       <button ref={btn} type="button" aria-label="Start voice input" data-disabled={String(Boolean(disabled))}
-              data-hold-on-failure={String(Boolean(holdOnFailure))}
               onClick={() => onTranscript('spoken words')} />
     )
   })
@@ -62,7 +61,8 @@ beforeEach(() => {
   fetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) }))
   global.fetch = fetchMock
 })
-afterEach(() => { vi.clearAllMocks(); document.body.innerHTML = '' })
+// Taken down by React first: a message (Toast) sits on <body>, and emptying the page under it broke the take-down.
+afterEach(() => { cleanup(); vi.clearAllMocks(); document.body.innerHTML = '' })
 
 async function mountEditorInPane(pane, noteId) {
   const NoteEditorPage = (await import('./NoteEditorPage')).default
@@ -88,15 +88,6 @@ describe('NoteEditorPage — dictation (wave 7 H1)', () => {
     const { root } = await mountEditorInPane('main', 'n1')
     const mic = await micIn(root)
     expect(mic.closest('[role="toolbar"]')).toBeTruthy()
-  })
-
-  // Fix round 1, review I-4: the editor's mic opts into keeping a recording
-  // the server failed to transcribe (VoiceInputButton.holdOnFailure.test.jsx
-  // rails the behaviour; this rails that THIS surface asked for it).
-  it("the editor's mic keeps a failed recording and says why (holdOnFailure)", async () => {
-    await mountEditorInPane('main', 'n1')
-    const mic = await screen.findByRole('button', { name: 'Start voice input' })
-    expect(mic.getAttribute('data-hold-on-failure')).toBe('true')
   })
 
   it('an UNPAID member gets no mic and no "Dictate" slash item — nothing dead', async () => {
@@ -176,7 +167,9 @@ describe('NoteEditorPage — the camera "Scan" door (wave 7 G5)', () => {
   it('is a toolbar button that opens a rear-camera image picker', async () => {
     const { root } = await mountEditorInPane('main', 'n1')
     const scan = within(root).getByRole('button', { name: 'Scan a document with the camera' })
-    expect(scan.textContent).toContain('Scan')
+    // A picture of a camera, like its neighbours: the name says what it does, and so does the tooltip.
+    expect(scan.querySelector('svg')).not.toBeNull()
+    expect(scan.title).toBe('Scan a document with the camera')
     const input = within(root).getByLabelText('Scan a document with the camera — photo')
     expect(input.getAttribute('type')).toBe('file')
     expect(input.getAttribute('accept')).toBe('image/*')

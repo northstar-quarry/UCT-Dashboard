@@ -1,15 +1,8 @@
-// Notebook simplify, Task 4 ("a calmer editor"): the DESKTOP formatting row's "Aa" menu.
+// The format bar's "Aa" menu: what is reached for less often than the bar's own buttons -- Font, Size, Text color and
+// highlight, Quote, Code, Attach a file and Divider -- the same at every width. Each item runs the editor command itself.
 //
-// The owner found the Notebook "noisy". At 1025 px and up the formatting row keeps the controls a
-// trader reaches for while writing (B, I, H1, H2, the two lists, link, image, the mic, Insert) and
-// the rest wait behind this ONE door: Font, Size, Text color and highlight, Quote, Code, Attach a
-// file and Divider. Each item runs exactly what its row control runs (the same editor command, the
-// same file input, the same colour picker); the row controls themselves still exist and still
-// serve the touch tier, where nothing changed (NoteEditorPage.module.css, `.foldDesktop`).
-//
-// ⛔ NOT THE PHONE'S "Aa". The touch tier has its own "Aa" glyph on the Format DISCLOSURE (accessible
-// name "Format", `data-format-toggle`), which opens the row's runs in place. This is a separate,
-// desktop-only MENU BUTTON named "More formatting"; the two never render at the same width.
+// The menu is placed against the window (`position: fixed`, under its button), because the bar slides sideways on a
+// phone and would cut off a menu laid out inside it.
 //
 // ONE menu engine: `useMenuButton` (NewNoteMenu.jsx), the one the notes list's View, New and More
 // menus run, so Escape, an outside press, Tab out and focus going back to "Aa" behave the same.
@@ -19,14 +12,16 @@
 // ⛔ It reads NO editor state itself. `format` is the toolbar's own signature object
 // (`readToolbarFormatState`, held by NoteEditorPage's reducer), so this door can never go stale
 // behind the reducer's bailout (NoteEditorPage.toolbarSignatureAudit.test.js).
+import { useLayoutEffect, useState } from 'react'
 import { FONT_OPTIONS } from '../../../../utils/fontFamilies'
 import { MenuRows, useMenuButton } from './NewNoteMenu'
 import menuStyles from './NewNoteMenu.module.css'
 import { TEXT_COLOR_MENU_LABEL } from './TextColorMenu'
+import underButton from '../../lib/underButton'
 import styles from './NoteFormatMenu.module.css'
 
 export const MORE_FORMATTING = 'More formatting'
-const QUOTE_IN_LIST = "Quote isn't available inside a list -- exit the list first"
+const QUOTE_IN_LIST = 'A quote cannot stand inside a list. Leave the list first.'
 
 /**
  * @param editor       the TipTap editor the commands run on
@@ -82,6 +77,12 @@ export default function NoteFormatMenu({
   ]
 
   const { ref: menuTriggerRef, ...trigger } = menu.triggerProps
+  const { ref: boxRef } = menu.menuProps
+  const [at, setAt] = useState(null)
+  useLayoutEffect(() => {
+    // `translate`: the engine moves a menu that runs under the folders panel, and it measured this one before it stood here.
+    setAt(menu.open ? { ...underButton(menuTriggerRef.current, boxRef.current), translate: 'none' } : null)
+  }, [menu.open, menu.sub, menuTriggerRef, boxRef])
   return (
     <span className={styles.anchor}>
       <button
@@ -98,7 +99,7 @@ export default function NoteFormatMenu({
       </button>
       {menu.open && (
         <div {...menu.menuProps} aria-label={MORE_FORMATTING}
-          className={`${menu.menuProps.className} ${styles.menuStart} ${menu.sub ? styles.list : ''}`}>
+          className={`${menu.menuProps.className} ${styles.placed}`} style={at || undefined}>
           <MenuRows menu={menu} items={items} label={MORE_FORMATTING} />
         </div>
       )}

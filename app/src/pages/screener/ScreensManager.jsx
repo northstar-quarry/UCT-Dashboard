@@ -6,7 +6,7 @@ import useScreenAlerts from './hooks/useScreenAlerts'
 import { sharedScreenUrl } from './screenShareLink'
 import { useUserDefinitions, deleteUserDefinition } from '../../hooks/useUserDefinitions'
 import { barsFetcher } from './barsFetcher'
-import { scannableScreens, SCAN_TF, defaultSession } from '../../components/screener/scanSession'
+import { scannableScreens, scanKeyOf, SCAN_TF, defaultSession } from '../../components/screener/scanSession'
 import ScanResults from '../../components/screener/ScanResults'
 import RunNowButton from '../../components/screener/RunNowButton'
 import { LOOKBACK_CAP } from '../../components/chart/engine/ast/budget'
@@ -807,7 +807,7 @@ export default function ScreensManager({ currentSpec, onApply, onUseScan, onScan
                     </button>
                     <span className={styles.saveMenuAct}>
                       <button type="button" aria-label={`Use ${name} as filter`}
-                        onClick={() => onUseScan(row.ast_hash, name)}>
+                        onClick={() => onUseScan(scanKeyOf(row), name)}>
                         Use as filter
                       </button>
                       {/* ⭐⭐ BE TOLD WHEN A NAME ENTERS OR LEAVES THIS SCREEN.
@@ -819,19 +819,19 @@ export default function ScreensManager({ currentSpec, onApply, onUseScan, onScan
                           KEYS ON. A screen's hash does not move while its tree
                           does not, so renaming or re-saving keeps the alert. */}
                       <button type="button"
-                        aria-pressed={alerts.subscribedHashes.has(String(row.ast_hash))}
-                        aria-label={alerts.subscribedHashes.has(String(row.ast_hash))
+                        aria-pressed={alerts.subscribedHashes.has(String(scanKeyOf(row)))}
+                        aria-label={alerts.subscribedHashes.has(String(scanKeyOf(row)))
                           ? `Stop overnight alerts for ${name}`
                           : `Alert me overnight when ${name} changes`}
                         data-testid={`screen-alert-${row.def_id}`}
                         disabled={alertBusy === row.def_id}
                         onClick={async () => {
-                          const on = alerts.subscribedHashes.has(String(row.ast_hash))
+                          const on = alerts.subscribedHashes.has(String(scanKeyOf(row)))
                           setAlertBusy(row.def_id)
                           setAlertError(null)
                           const res = on
-                            ? await alerts.unsubscribe(row.ast_hash)
-                            : await alerts.subscribe(row.ast_hash, row.def_id, name)
+                            ? await alerts.unsubscribe(scanKeyOf(row))
+                            : await alerts.subscribe(scanKeyOf(row), row.def_id, name)
                           setAlertBusy(null)
                           // ⛔ THE STORE'S SENTENCE, NOT ONE INVENTED HERE.
                           if (!res.ok) setAlertError(res.error)
@@ -930,7 +930,9 @@ export default function ScreensManager({ currentSpec, onApply, onUseScan, onScan
                            sentence it makes false. */
                         onClear={() => setRun(null)}
                       />
+                      {/* (2026-12-29) a program's row says where its results are filed (`scan_handle`); a formula's says none */}
                       <ScanResults
+                        {...(row.scan_handle ? { handle: row.scan_handle } : null)}
                         definition={row.definition}
                         asOf={session}
                         tf={SCAN_TF}

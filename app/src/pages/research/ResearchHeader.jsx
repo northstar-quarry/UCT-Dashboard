@@ -10,6 +10,7 @@ import SendToPhone from '../../components/SendToPhone'
 import useFilingWatch from '../../hooks/useFilingWatch'
 import { formatCurrency, formatPercent } from '../../lib/presentation/presentationPrimitives'
 import styles from './ResearchPage.module.css'
+import ResearchPhoneBar from './ResearchPhoneBar'
 
 // S7 filing watch — "Notify me about new SEC filings for {sym}". Placed in
 // the header (not inside the Filings tab) so the action is visible
@@ -63,7 +64,7 @@ function pctClass(v) {
   return v >= 0 ? styles.up : styles.down
 }
 
-export default function ResearchHeader({ sym, meta, live, ratings, onSymbolChange }) {
+export default function ResearchHeader({ sym, meta, live, ratings, onSymbolChange, typedDoors = null }) {
   const navigate = useNavigate()
   // Entry point for Cross-Security Comparison V1 (owner authorization). Reuses
   // the same canonical security search this header already uses for its own
@@ -111,8 +112,11 @@ export default function ResearchHeader({ sym, meta, live, ratings, onSymbolChang
             )}
           </div>
         )}
+        {/* A phone only (it renders nothing above 640 px): the price line, its range chips and Chart · Alert · Watchlist,
+            right under the price (UX audit 2026-12-27, finding 5). */}
+        <ResearchPhoneBar sym={sym} />
         <div className={styles.hdrSearch}>
-          <SymbolSearch sym={sym} onSymbolChange={onSymbolChange} />
+          <SymbolSearch sym={sym} onSymbolChange={onSymbolChange} {...typedDoors} />
         </div>
       </div>
       <div className={styles.hdrCompare} data-testid="research-compare-entry">

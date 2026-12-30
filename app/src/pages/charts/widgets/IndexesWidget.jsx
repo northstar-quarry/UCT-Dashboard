@@ -18,10 +18,11 @@
  */
 import BasicLookSettings from '../density/BasicLookSettings'
 import { basicLookStyle } from '../density/basicLookStyle'
-import { useCallback, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import { fetchSnapshot } from './widgetSnapshotFetcher'
 import { sendCaptureToJournal } from '../../journal-2-0/lib/sendToJournal'
+import useCardMenu from '../../journal-2-0/lib/cardMenu'
 import { useWidgetDoor } from '../widgetDoors'
 import { useJournalToast, JournalToast } from '../../journal-2-0/lib/useJournalToast'
 import CaptureMenu from '../../journal-2-0/components/CaptureMenu'
@@ -29,7 +30,11 @@ import UIcon from '../../../components/ui/UIcon'
 import { INDEX_SYMBOLS, INDEX_LABELS, chgDirection, rowsFromSnapshot } from './indexesModel'
 import CoinGeckoCredit, { COINGECKO_SOURCE, chgTitle, chgWithSpan } from '../../../components/attribution/CoinGeckoCredit'
 import { INDEXES_URL, indexesUpdated, buildIndexesCapture } from './captures/indexesCapture'
+import lazy from '../../../utils/lazyWithRetry'
 import styles from './IndexesWidget.module.css'
+
+const TickListMenu = lazy(() => import('./TickListMenu'))   // in no page's first load; fetched ahead of the press that opens it
+const fetchList = () => { TickListMenu.load().catch(() => {}) }
 
 // ⭐ The fetcher stamps the moment the payload LANDED. `/api/snapshot` carries
 // no timestamp of its own and the footer must always show a time, so the stamp
@@ -40,6 +45,7 @@ import styles from './IndexesWidget.module.css'
 const fetcher = (url) => fetchSnapshot(url)
 
 const SNAPSHOT_URL = INDEXES_URL
+const CHOICES = [{ name: '', items: INDEX_SYMBOLS.map(e => ({ key: e.sym, label: e.label })) }]
 
 export default function IndexesWidget({
   opts, onOptsChange,
@@ -47,6 +53,8 @@ export default function IndexesWidget({
   // captured readings verbatim. readOnly strips the per-tile hide and its
   // restore control (both write workspace opts, which a note must never do).
   frozen = null, readOnly = false, journalDoor = true,
+  // On a Journal board (board/PartWidget.jsx): the card's look, and what it shows is chosen in the card's one menu.
+  card = false,
 }) {
   const { data } = useMobileSWR(frozen ? null : SNAPSHOT_URL, fetcher, {
     refreshInterval: 10_000, dedupingInterval: 5_000, revalidateOnFocus: false,
@@ -66,6 +74,18 @@ export default function IndexesWidget({
   const showAll = useCallback(() => {
     onOptsChange?.({ ...(opts || {}), hiddenSymbols: [] })
   }, [opts, onOptsChange])
+
+  const [root, setRoot] = useState(null)
+  const [choosing, setChoosing] = useState(null)   // the button that opened the list
+  const closeChoosing = useCallback(() => setChoosing(null), [])
+  const toggleSym = useCallback((sym) => {
+    const next = new Set(hidden)
+    if (next.has(sym)) next.delete(sym); else next.add(sym)
+    onOptsChange?.({ ...(opts || {}), hiddenSymbols: [...next] })
+  }, [opts, onOptsChange, hidden])
+  const cardItems = useMemo(() => (card ? [{ label: 'Choose indexes', icon: 'columns', run: el => setChoosing(el) }] : null), [card])
+  useCardMenu(cardItems)
+  useEffect(() => { if (card) fetchList() }, [card])
 
   // The rows on screen. Frozen mode renders the captured array verbatim; live
   // mode derives them from the snapshot. ONE array feeds the render AND the
@@ -96,9 +116,9 @@ export default function IndexesWidget({
   }))
 
   return (
-    <div className={styles.root} style={basicLookStyle(opts?.settings) || undefined}>
-      {!frozen && !readOnly && <BasicLookSettings widgetType="indexes" title="Indexes settings" opts={opts} onOptsChange={onOptsChange} />}
-      <div className={styles.bar} data-chrome="subrow">
+    <div ref={setRoot} className={`${styles.root}${card ? ' ' + styles.onCard : ''}`} style={card ? undefined : basicLookStyle(opts?.settings) || undefined}>
+      {!frozen && !readOnly && !card && <BasicLookSettings widgetType="indexes" title="Indexes settings" opts={opts} onOptsChange={onOptsChange} />}
+      {!card && <div className={styles.bar} data-chrome="subrow">
         <span className={styles.title}>Indexes</span>
         <span className={styles.spacer} />
         {!readOnly && hidden.size > 0 && (
@@ -139,25 +159,26 @@ export default function IndexesWidget({
             onSent={setJournalMsg}
           />
         )}
-      </div>
+      </div>}
+      {choosing && <Suspense fallback={null}><TickListMenu title="Indexes" groups={CHOICES} hidden={hidden} onToggle={toggleSym} onClose={closeChoosing} opener={choosing} hostEl={root} /></Suspense>}
 
       {rows.length === 0 && (
         <div className={styles.hint}>
           {frozen
             ? 'No index readings were captured.'
             : (hidden.size === INDEX_SYMBOLS.length
-                ? 'All indexes hidden — use Show all to bring them back.'
+                ? (card ? 'No index is chosen. Pick some under “Choose indexes” in this card\'s menu.' : 'All indexes hidden — use Show all to bring them back.')
                 : (data ? 'No index readings yet.' : 'Loading indexes…'))}
         </div>
       )}
 
       {rows.length > 0 && (
-        <div className={styles.grid} data-tiles="">
+        <div className={styles.grid}>
           {rows.map((r) => {
             const dir = chgDirection(r.chg)
             return (
               <div key={r.sym} className={styles.tile}>
-                {!readOnly && (
+                {!readOnly && !card && (
                   <button
                     type="button"
                     className={styles.tileX}
@@ -178,10 +199,11 @@ export default function IndexesWidget({
         </div>
       )}
 
-      <div className={styles.footer} data-chrome="footer">
+      {/* A Journal card with nothing on it has no foot: "Live" stood alone under "No index readings yet." */}
+      {(!card || rows.length > 0) && <div className={styles.footer} data-chrome="footer">
         <span className={styles.footerUpdated}>{updated ? `Updated ${updated}` : 'Live'}</span>
         <CoinGeckoCredit source={rows.some((r) => r.source === COINGECKO_SOURCE) ? COINGECKO_SOURCE : null} className={styles.footerCredit} />
-      </div>
+      </div>}
     </div>
   )
 }

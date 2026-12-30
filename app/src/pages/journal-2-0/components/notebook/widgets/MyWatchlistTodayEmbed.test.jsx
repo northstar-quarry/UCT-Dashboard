@@ -36,10 +36,10 @@ describe('MyWatchlistTodayEmbed', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(0)
   })
 
-  it('a null cell is n/a with a reason in its title', () => {
+  it('a null cell is a dash with a reason in its title', () => {
     render(<MyWatchlistTodayEmbed attrs={widgetEmbedNode('myWatchlistToday', PAYLOAD).attrs} />)
     const anet = screen.getByText('ANET').closest('tr')
-    const nas = within(anet).getAllByText('n/a')
+    const nas = within(anet).getAllByText('—')
     expect(nas.length).toBe(3)
     expect(nas[0].getAttribute('title')).toBe('No price available right now')
     for (const na of nas) expect(na.getAttribute('title')).toBeTruthy()

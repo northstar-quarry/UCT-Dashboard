@@ -33,7 +33,7 @@ function Avatar({ tweet }) {
   )
 }
 
-/** The post is third-party text: React text nodes only, with its cashtags in gold. */
+/** The post is third-party text: React text nodes only, with its cashtags a little stronger. */
 function PostText({ text }) {
   return splitCashtags(text).map((part, i) => (
     i % 2 ? <span key={i} className={styles.cash} data-cashtag="">{part}</span> : part
@@ -167,9 +167,9 @@ function MyTake({ excerpt, noteId }) {
 
 /**
  * The card a saved post shows as inside a note. `excerpt.tweet` is `useNoteExcerpts`' row; the
- * words are `excerpt.capturedText`, empty once the post has left X.
+ * words are `excerpt.capturedText`, empty once the post has left X. `menu(className)` draws the card's "…".
  */
-export default function TweetCard({ excerpt, deleteNode, noteId }) {
+export default function TweetCard({ excerpt, menu = null, noteId }) {
   const tweet = excerpt.tweet
   const removed = !!tweet.removed
   const when = formatWeekdayDateTimeEt(tweet.postedAt)
@@ -186,10 +186,8 @@ export default function TweetCard({ excerpt, deleteNode, noteId }) {
             <div className={styles.handle}>@{tweet.handle}</div>
           </div>
           <div className={styles.xmark}>
+            {menu?.(styles.menu)}
             <UIcon name="xLogo" size={16} gold={false} />
-            <button type="button" className={styles.rm} title="Remove from note" aria-label="Remove from note" onClick={() => deleteNode()}>
-              <UIcon name="x" size={16} gold={false} />
-            </button>
           </div>
         </div>
         {removed

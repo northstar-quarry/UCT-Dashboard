@@ -99,11 +99,12 @@ def extract_suggestions_from_transcript(transcripts: list[dict]) -> list[str]:
         return []
 
 
-def auto_populate_after_session(session_id: int, user_id: str) -> dict[str, Any]:
+def auto_populate_after_session(session_id: int, user_id: str, account_id: str | None = None) -> dict[str, Any]:
     """Entry point — called as a background task after /session/end.
 
     Reads transcript, extracts suggestions, persists them to
-    j2_profile_suggestions for user review. Returns summary dict.
+    j2_profile_suggestions for user review, beside the chat of `account_id`
+    (else the default account's). Returns summary dict.
     """
     try:
         from api.routers.voice import _get_session_transcripts
@@ -121,7 +122,7 @@ def auto_populate_after_session(session_id: int, user_id: str) -> dict[str, Any]
     if not suggestions:
         return {"created": 0, "reason": "no concrete signals extracted"}
 
-    account_id = _voice_account_id(user_id)
+    account_id = account_id or _voice_account_id(user_id)
     if not account_id or account_id == "default":
         return {"created": 0, "reason": "no journal account for suggestions"}
 
@@ -131,7 +132,8 @@ def auto_populate_after_session(session_id: int, user_id: str) -> dict[str, Any]
             create_suggestion(
                 user_id=user_id,
                 account_id=account_id,
-                source_type="voice_session",
+                # One of the sources the table knows. "voice_session" is none of them: every suggestion was refused (2026-12-29).
+                source_type="chat",
                 source_id=str(session_id),
                 suggestion=text,
             )

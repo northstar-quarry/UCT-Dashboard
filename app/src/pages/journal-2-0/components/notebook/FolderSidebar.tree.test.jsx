@@ -11,6 +11,7 @@ import { render, screen, fireEvent, within, waitFor } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { installFetch, latchWave8Flags, Providers, NOTES } from '../../a11y/fixtures'
 import { expectNoAxeViolations } from '../../a11y/axeHarness'
+import { optionsOf, pressOption } from '../../tabs/__tests__/menuDoors'
 import FolderSidebar from './FolderSidebar'
 
 vi.mock('../../../../hooks/useBreakpoint', async (orig) => ({ ...(await orig()), useIsTouch: () => false }))
@@ -26,31 +27,42 @@ function renderSidebar(props = {}) {
   return { onSelectFolder }
 }
 const tree = () => screen.findByRole('tree', { name: 'Folders' })
+const pages = () => screen.findByRole('tree', { name: 'Pages' })
 const row = (name) => screen.getByRole('treeitem', { name })
 const key = (k, opts = {}) => fireEvent.keyDown(document.activeElement, { key: k, ...opts })
 
 beforeEach(() => { installFetch(); latchWave8Flags(true) })
 
 describe('the folder panel is a tree', () => {
-  // Notebook simplify, Task 2: Unfiled, Archived and Trash moved out of this tree into the "More" fold, which is
-  // its own one-stop tree (below). All notes stays the first row here, the folders follow it.
-  it('the standing row and every folder are rows of ONE tree, with their level', async () => {
-    renderSidebar()
+  // The pages (All notes, Today's note ...) and the shelves (Unfiled, Archived, Trash) are one-stop trees of their own.
+  it('every folder is a row of ONE tree, with its level; the pages and the shelves are not in it', async () => {
+    renderSidebar({ onOpenTodaysNote: vi.fn(), onSelectToday: vi.fn() })
     const t = await tree()
     await waitFor(() => expect(within(t).getByRole('treeitem', { name: 'Theses' })).toBeTruthy())
     const names = within(t).getAllByRole('treeitem').map((el) => el.getAttribute('aria-label'))
-    expect(names[0].split(',')[0]).toBe('All notes')
-    expect(names).toContain('Theses')
+    expect(names[0]).toBe('Theses')
     expect(names).toContain('Plans')
-    expect(names.some((n) => /^(Unfiled|Archived|Trash)\b/.test(n))).toBe(false)
+    expect(names.some((n) => /^(All notes|Today’s note|Daily brief|Unfiled|Archived|Trash)\b/.test(n))).toBe(false)
     expect(row('Theses').getAttribute('aria-level')).toBe('1')
   })
 
-  it('Task 2: the "More" fold, open, is its own tree of the three shelves with ONE Tab stop', async () => {
+  it('the pages are their own tree with ONE Tab stop, and the arrows walk them', async () => {
+    renderSidebar({ onOpenTodaysNote: vi.fn(), onSelectToday: vi.fn() })
+    const p = await pages()
+    const names = within(p).getAllByRole('treeitem').map((el) => el.getAttribute('aria-label').split(',')[0])
+    expect(names.slice(0, 3)).toEqual(['All notes', 'Today’s note', 'Daily brief'])
+    expect(within(p).getAllByRole('treeitem').filter((el) => el.getAttribute('tabindex') === '0')).toHaveLength(1)
+    expect([...p.querySelectorAll('button, a[href]')].filter((el) => el.tabIndex >= 0)).toEqual([])
+    within(p).getAllByRole('treeitem')[0].focus()
+    key('ArrowDown')
+    expect(document.activeElement).toBe(row('Today’s note'))
+  })
+
+  it('Task 2: the "Other notes" fold, open, is its own tree of the three shelves with ONE Tab stop', async () => {
     window.localStorage.setItem('uct.notebook.sidebar.moreOpen', '1')
     try {
       renderSidebar()
-      const more = await screen.findByRole('tree', { name: 'More' })
+      const more = await screen.findByRole('tree', { name: 'Other notes' })
       const names = within(more).getAllByRole('treeitem').map((el) => el.getAttribute('aria-label').split(',')[0])
       expect(names).toEqual(['Unfiled', 'Archived', 'Trash'])
       expect(within(more).getAllByRole('treeitem').filter((el) => el.getAttribute('tabindex') === '0')).toHaveLength(1)
@@ -67,7 +79,7 @@ describe('the folder panel is a tree', () => {
     const rows = within(t).getAllByRole('treeitem')
     expect(rows.filter((el) => el.getAttribute('tabindex') === '0')).toHaveLength(1)
     const inner = [...t.querySelectorAll('button, a[href], input, select')]
-    expect(inner.length).toBeGreaterThan(8)                 // NON-VACUITY: there are controls to check
+    expect(inner.length).toBeGreaterThan(4)                 // NON-VACUITY: a row and its "…" per folder, and an arrow
     expect(inner.filter((el) => el.tabIndex >= 0)).toEqual([])
   })
 
@@ -96,6 +108,17 @@ describe('the folder panel is a tree', () => {
     row('Theses').focus()
     key('Enter')
     expect(onSelectFolder).toHaveBeenCalledWith('f1')
+  })
+
+  it('a folder opened from elsewhere is in view: the folders around it open once, and can be closed again', async () => {
+    renderSidebar({ activeFolderId: 'f3' })                    // Archive 2025, inside Plans
+    await tree()
+    await waitFor(() => expect(row('Archive 2025').getAttribute('aria-selected')).toBe('true'))
+    expect(row('Plans').getAttribute('aria-expanded')).toBe('true')
+    expect(row('Theses').getAttribute('aria-expanded')).not.toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Plans' }))
+    await waitFor(() => expect(row('Plans').getAttribute('aria-expanded')).toBe('false'))
+    expect(screen.queryByRole('treeitem', { name: 'Archive 2025' })).toBeNull()
   })
 
   it('the selected folder is the row marked selected', async () => {
@@ -169,13 +192,16 @@ describe('the folder panel is a tree', () => {
 
   it('a standing row (All notes) has no actions, so the key opens nothing', async () => {
     renderSidebar()
-    const t = await tree()
-    within(t).getAllByRole('treeitem')[0].focus()
+    const p = await pages()
+    const allNotes = within(p).getAllByRole('treeitem')[0]
+    expect(allNotes.getAttribute('aria-label')).toMatch(/^All notes/)
+    allNotes.focus()
     key('F10', { shiftKey: true })
     expect(screen.queryByRole('menu')).toBeNull()
+    expect(p.querySelector('[data-row-options]')).toBeNull()
   })
 
-  it('the pointer is unchanged: the same buttons, still clickable, still named', async () => {
+  it('the pointer: the arrow, the row and its "…" are real, named buttons', async () => {
     const { onSelectFolder } = renderSidebar()
     await tree()
     await waitFor(() => row('Theses'))
@@ -183,8 +209,8 @@ describe('the folder panel is a tree', () => {
     await waitFor(() => row('Archive 2025'))
     fireEvent.click(screen.getAllByText('Theses')[0].closest('button'))
     expect(onSelectFolder).toHaveBeenCalledWith('f1')
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Plans' }))
-    expect(screen.getByText('Delete folder "Plans"?')).toBeInTheDocument()
+    pressOption('Plans', 'Delete')
+    expect(screen.getByText('Delete folder “Plans”?')).toBeInTheDocument()
   })
 
   // The fixture holds one recent note, so this pins the wiring (a named group, one stop). Down
@@ -199,10 +225,10 @@ describe('the folder panel is a tree', () => {
     expect(rows[0].hasAttribute('data-roving-item')).toBe(true)
   })
 
-  it('"+ New folder" is outside the tree and is its own Tab stop', async () => {
+  it('"New folder" is outside the tree and is its own Tab stop', async () => {
     renderSidebar()
     const t = await tree()
-    const add = screen.getByRole('button', { name: '+ New folder' })
+    const add = screen.getByRole('button', { name: 'New folder' })
     expect(t.contains(add)).toBe(false)
     expect(add.tabIndex).toBe(0)
   })
@@ -213,15 +239,15 @@ describe('the folder panel is a tree', () => {
   // BUTTON inside the treeitem, so the arrows went to NVDA's review cursor. The contract pinned
   // here: whatever puts focus inside the tree, the focused element is the treeitem.
   describe('F3: the focused element is the treeitem', () => {
-    it('Tab into the tree lands on a treeitem (Shift+Tab from the control right after it)', async () => {
+    it('Tab into the tree lands on a treeitem (Tab from the control right before it)', async () => {
       const user = userEvent.setup()
       renderSidebar()
       const t = await tree()
       await waitFor(() => row('Theses'))
       const stop = within(t).getAllByRole('treeitem').find((el) => el.getAttribute('tabindex') === '0')
       expect(stop.getAttribute('role')).toBe('treeitem')      // the ONE stop is a row, not a control
-      screen.getByRole('button', { name: '+ New folder' }).focus()
-      await user.tab({ shift: true })
+      screen.getByRole('button', { name: 'New folder' }).focus()
+      await user.tab()
       expect(t.contains(document.activeElement)).toBe(true)
       expect(document.activeElement.getAttribute('role')).toBe('treeitem')
       expect(document.activeElement).toBe(stop)
@@ -229,13 +255,13 @@ describe('the folder panel is a tree', () => {
 
     it('focus given to a control inside a row (a pointer press, an AT\'s setFocus) lands on the row', async () => {
       renderSidebar()
-      const t = await tree()
+      await tree()
       await waitFor(() => row('Plans'))
-      screen.getByRole('button', { name: 'Delete Plans' }).focus()
+      optionsOf('Plans').focus()
       expect(document.activeElement).toBe(row('Plans'))
       screen.getByRole('button', { name: 'Expand Plans' }).focus()
       expect(document.activeElement).toBe(row('Plans'))
-      const allNotes = within(t).getAllByRole('button').find((b) => /^All notes/.test(b.textContent || ''))
+      const allNotes = within(await pages()).getAllByRole('button').find((b) => /^All notes/.test(b.textContent || ''))
       allNotes.focus()
       expect(document.activeElement).toBe(allNotes.closest('[role="treeitem"]'))
       expect(document.activeElement.getAttribute('role')).toBe('treeitem')
@@ -256,12 +282,11 @@ describe('the folder panel is a tree', () => {
 
     it('the keys, from the treeitem: Down moves, Right expands in place, Enter selects, Shift+F10 opens the menu', async () => {
       const { onSelectFolder } = renderSidebar()
-      const t = await tree()
+      await tree()
       await waitFor(() => row('Plans'))
-      within(t).getAllByRole('treeitem')[0].focus()           // All notes
+      row('Theses').focus()
       key('ArrowDown')
-      expect(document.activeElement).toBe(row('Theses'))      // Task 2: the shelves are in the "More" fold now
-      row('Plans').focus()
+      expect(document.activeElement).toBe(row('Plans'))
       key('ArrowRight')
       await waitFor(() => expect(row('Plans').getAttribute('aria-expanded')).toBe('true'))
       expect(document.activeElement).toBe(row('Plans'))        // focus STAYS on the treeitem
@@ -276,7 +301,7 @@ describe('the folder panel is a tree', () => {
       const t = await tree()
       await waitFor(() => row('Plans'))
       const inner = () => [...t.querySelectorAll('button, a[href], input, select')]
-      expect(inner().length).toBeGreaterThan(8)                // NON-VACUITY
+      expect(inner().length).toBeGreaterThan(4)                // NON-VACUITY
       expect(inner().filter((el) => el.tabIndex >= 0)).toEqual([])
       row('Plans').focus(); key('ArrowRight')
       await waitFor(() => row('Archive 2025'))

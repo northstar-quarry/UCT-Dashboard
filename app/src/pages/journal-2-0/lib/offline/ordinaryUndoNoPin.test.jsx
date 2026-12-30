@@ -47,6 +47,7 @@ import { drainOutbox, FORKED } from './outboxDrain'
 import { __resetNotebookConnections } from './useDurableNote'
 import { serverCopyIsOursDefault } from './useOutboxDrain'
 import { OFFLINE_FLAG_KEY } from './offlineFlag'
+import { noteOption } from '../testing/note.testkit'
 
 // The real editor and several durable windows per rail: past the default budget.
 vi.setConfig({ testTimeout: 60_000 })
@@ -203,12 +204,11 @@ function expectNoFork({ fork, results }) {
 
 // Tier 2 fix round 1 (review (e)): Tier 1a made version history load on its FIRST OPEN (NoteEditorPage mounts the
 // panel only once `historyEverOpen`), so the rail's stand-in button exists only after History is opened -- through
-// the real door, More note actions > Version history, as a member does. Opened OUTSIDE act (state set inside an
+// the real door, Options for this note > History, as a member does. Opened OUTSIDE act (state set inside an
 // async act is not rendered until it ends), then the restore is pressed inside it, as before.
 async function openHistoryRail() {
   if (!screen.queryByRole('button', { name: 'rail: restore a version' })) {
-    fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Version history' }))
+    fireEvent.click(noteOption('Version history'))
   }
   return screen.findByRole('button', { name: 'rail: restore a version' })
 }

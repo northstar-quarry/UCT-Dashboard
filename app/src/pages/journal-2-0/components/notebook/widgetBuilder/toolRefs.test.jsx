@@ -13,6 +13,8 @@ import { installFetch, answer, callsTo, bodyOf } from './__fixtures__/builderFix
 import {
   TOOL_CATALOG, ROUTINES, TRACKERS, R1, R2, T1, S_ONE_REF, S_UNKNOWN_RANGE,
 } from './__fixtures__/toolCatalog'
+import { openFields, openRanges, openSplit, pickRange, pickSource, splitBy, startFilter } from './__tests__/builderDoors'
+import { choicesOf, choose, chosen } from '../../../tabs/__tests__/menuDoors'
 
 const flush = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
 
@@ -45,14 +47,13 @@ async function openBuilder() {
 
 async function onTradingDays() {
   await openBuilder()
-  fireEvent.click(screen.getByRole('radio', { name: 'Trading days' }))
+  pickSource('Trading days')
   await flush(PREVIEW_DEBOUNCE_MS)
 }
 
-/** + Filter -> Routine done -> Which routine -> Morning prep -> Done -> Add filter. */
+/** Add a filter -> Routine done -> Which routine -> Morning prep -> Done -> Add filter. */
 async function addRoutineDoneFilter() {
-  fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Routine done' }))
+  startFilter('Routine done')
   await flush()
   fireEvent.click(screen.getByRole('button', { name: 'Morning prep' }))
   fireEvent.click(screen.getByRole('button', { name: 'Done' }))
@@ -63,9 +64,8 @@ async function addRoutineDoneFilter() {
 describe('routine and tracker choices (Task 9.17)', () => {
   it('ref_field_asks_which_routine_then_values', async () => {
     await onTradingDays()
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
     // The field picker lists only fields a filter may use (be `filter: false` on routine history's Item).
-    fireEvent.click(screen.getByRole('button', { name: 'Routine done' }))
+    startFilter('Routine done')
     await flush()
     // First: which routine, from the member's own list.
     expect(screen.getByRole('heading', { name: 'Which routine' })).toBeInTheDocument()
@@ -93,8 +93,7 @@ describe('routine and tracker choices (Task 9.17)', () => {
     expect(screen.getByRole('button', { name: 'Remove filter: Morning prep is Done' })).toBeInTheDocument()
     expect(screen.queryByText(/Routine done is/)).toBeNull()
     // A split on a tracker field asks which tracker, and its chip names it.
-    fireEvent.click(screen.getByRole('button', { name: 'No split. Pick one' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Tracker value range' }))
+    splitBy('Tracker value range')
     await flush()
     expect(screen.getByRole('heading', { name: 'Which tracker' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Check-in mood' })).toBeInTheDocument()
@@ -111,8 +110,7 @@ describe('routine and tracker choices (Task 9.17)', () => {
   it('second_routine_disabled_with_reason', async () => {
     await onTradingDays()
     await addRoutineDoneFilter()
-    fireEvent.click(screen.getByRole('button', { name: 'No split. Pick one' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Routine done' }))
+    splitBy('Routine done')
     await flush()
     const other = screen.getByRole('button', { name: 'Post-market review' })
     // aria-disabled, never `disabled`: it keeps focus, so the reason is readable from the keyboard.
@@ -144,17 +142,19 @@ describe('routine and tracker choices (Task 9.17)', () => {
   it('tool_source_hides_accounts_and_disables_last_n_trades', async () => {
     await openBuilder()
     // One account and a number of trades, both fine for closed trades...
-    fireEvent.change(screen.getByLabelText('Accounts'), { target: { value: 'a1' } })
-    fireEvent.click(screen.getByRole('button', { name: /Date range/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Last 20 trades' }))
+    expect(chosen('Accounts')).toBe('All my accounts')
+    const account = choicesOf('Accounts')[1]
+    choose('Accounts', account)
+    expect(chosen('Accounts')).toBe(account)
+    pickRange('Last 20 trades')
     await flush(PREVIEW_DEBOUNCE_MS)
     expect(lastPlan()).toMatchObject({ accounts: { id: 'a1' }, range: { token: 'last_20_trades' } })
     // ...and neither carries into routine history, in the same undo step as the source.
-    fireEvent.click(screen.getByRole('radio', { name: 'Routine history' }))
+    pickSource('Routine history')
     await flush(PREVIEW_DEBOUNCE_MS)
-    expect(screen.queryByLabelText('Accounts')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Accounts/ })).toBeNull()
     expect(lastPlan()).toMatchObject({ source: 'routine_history', accounts: 'all', range: { token: 'last_90d' } })
-    fireEvent.click(screen.getByRole('button', { name: /Date range/ }))
+    openRanges()
     for (const name of ['Last 20 trades', 'Last 50 trades', 'Last 100 trades']) {
       const opt = screen.getByRole('button', { name })
       expect(opt).toHaveAttribute('aria-disabled', 'true')
@@ -171,29 +171,27 @@ describe('routine and tracker choices (Task 9.17)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await flush(PREVIEW_DEBOUNCE_MS)
     expect(lastPlan()).toMatchObject({ source: 'closed_trades', accounts: { id: 'a1' }, range: { token: 'last_20_trades' } })
-    expect(screen.getByLabelText('Accounts')).toBeInTheDocument()
+    expect(chosen('Accounts')).toBe(account)
   })
 })
 
 describe('split-only fields (Task 9.17)', () => {
   it('routine history Item can split but is never offered as a filter (be filter: false)', async () => {
     await openBuilder()
-    fireEvent.click(screen.getByRole('radio', { name: 'Routine history' }))
+    pickSource('Routine history')
     await flush(PREVIEW_DEBOUNCE_MS)
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    expect(screen.getByRole('button', { name: 'State' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Item' })).toBeNull()
+    const fields = openFields()
+    expect(fields.getByRole('button', { name: 'State' })).toBeInTheDocument()
+    expect(fields.queryByRole('button', { name: 'Item' })).toBeNull()
     fireEvent.keyDown(document.body, { key: 'Escape' })
-    fireEvent.click(screen.getByRole('button', { name: 'No split. Pick one' }))
-    expect(screen.getByRole('button', { name: 'Item' })).toBeInTheDocument()
+    expect(openSplit().getByRole('button', { name: 'Item' })).toBeInTheDocument()
   })
 
   it('a Routine filter on routine history lists the member routines and its chip names them', async () => {
     await openBuilder()
-    fireEvent.click(screen.getByRole('radio', { name: 'Routine history' }))
+    pickSource('Routine history')
     await flush(PREVIEW_DEBOUNCE_MS)
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Routine' }))
+    startFilter('Routine')
     await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Post-market review' }))
     // Fix 1, I-2: the live line under the editor names the routine, never its id.
@@ -209,8 +207,7 @@ describe('split-only fields (Task 9.17)', () => {
 describe('fix round 1 (Task 9.17)', () => {
   it('then_by_ref2_is_set_kept_and_cleared (I-1)', async () => {
     await onTradingDays()
-    fireEvent.click(screen.getByRole('button', { name: 'No split. Pick one' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Routine done' }))
+    splitBy('Routine done')
     await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Morning prep' }))
     await flush(PREVIEW_DEBOUNCE_MS)
@@ -261,10 +258,9 @@ describe('fix round 1 (Task 9.17)', () => {
   it('a typed routine value never shows its id, even when the list could not load (M-3)', async () => {
     routes.unshift(['GET', (u) => u.includes('/vocabulary?field=routine'), () => answer({ detail: { code: 'failed' } }, 500)])
     await openBuilder()
-    fireEvent.click(screen.getByRole('radio', { name: 'Routine history' }))
+    pickSource('Routine history')
     await flush(PREVIEW_DEBOUNCE_MS)
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Routine' }))
+    startFilter('Routine')
     await flush()
     fireEvent.change(screen.getByLabelText('Type a routine'), { target: { value: R2 } })
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
@@ -299,17 +295,15 @@ describe('fix round 1 (Task 9.17)', () => {
 
   it('a later failed read never forgets names already read (W9-R51)', async () => {
     await openBuilder()
-    fireEvent.click(screen.getByRole('radio', { name: 'Routine history' }))
+    pickSource('Routine history')
     await flush(PREVIEW_DEBOUNCE_MS)
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Routine' }))
+    startFilter('Routine')
     await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Morning prep' }))
     fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
     await flush(PREVIEW_DEBOUNCE_MS)
     routes.unshift(['GET', (u) => u.includes('/vocabulary?field=routine'), () => answer({ detail: { code: 'failed' } }, 500)])
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Routine' }))
+    startFilter('Routine')
     await flush()
     fireEvent.keyDown(document.body, { key: 'Escape' })
     expect(screen.getByRole('button', { name: 'Routine is Morning prep' })).toBeInTheDocument()
@@ -331,29 +325,26 @@ describe('fix round 1 (Task 9.17)', () => {
 
   it('Which routine reads the list again on each open (M-2)', async () => {
     await onTradingDays()
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Routine done' }))
+    startFilter('Routine done')
     await flush()
     fireEvent.keyDown(document.body, { key: 'Escape' })
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Routine done' }))
+    startFilter('Routine done')
     await flush()
     expect(vocabCalls('routine')).toHaveLength(2)
   })
 
   it('Change routine on a new filter keeps the op and the values picked (M-5)', async () => {
     await onTradingDays()
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Routine done' }))
+    startFilter('Routine done')
     await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Morning prep' }))
-    fireEvent.change(screen.getByLabelText('Comparison'), { target: { value: 'not_in' } })
+    choose('Comparison', 'Morning prep is not')
     fireEvent.click(screen.getByRole('button', { name: 'Skipped' }))
     fireEvent.click(screen.getByRole('button', { name: 'Change routine' }))
     await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Post-market review' }))
     expect(screen.getByRole('button', { name: 'Skipped' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByLabelText('Comparison')).toHaveValue('not_in')
+    expect(chosen('Comparison')).toBe('Post-market review is not')
     fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
     await flush(PREVIEW_DEBOUNCE_MS)
     expect(lastPlan().filters).toEqual([

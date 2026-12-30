@@ -51,9 +51,9 @@ describe('the day views, drawn', () => {
     const marks = screen.getAllByRole('button')
     expect(marks).toHaveLength(4)
     expect(marks.map(b => b.querySelector('[data-dir]').dataset.dir)).toEqual(['up', 'down', 'down', 'up'])
-    expect(marks[1].getAttribute('aria-label')).toMatch(/^2026-11-04: /)
+    expect(marks[1].getAttribute('aria-label')).toMatch(/^Nov 4: /)
     fireEvent.click(marks[1])
-    expect(onDrill.mock.calls[0][1]).toBe('2026-11-04')
+    expect(onDrill.mock.calls[0].slice(0, 2)).toEqual([{ label: '2026-11-04' }, 'Nov 4'])      // the day asked for, and its name in words
   })
   it('the heat map has one door per traded day, hatches a loss by direction, and Enter opens it', () => {
     const onDrill = vi.fn()
@@ -61,8 +61,9 @@ describe('the day views, drawn', () => {
     render(<MonthHeatView params={payload(rows)} onDrill={onDrill} />)
     const marks = screen.getAllByRole('button')
     expect(marks.map(b => [b.dataset.dir, b.dataset.step])).toEqual([['up', '2'], ['down', '1'], ['down', '3'], ['up', '4']])   // down the weekday rows: Mon, Tue, Wed, Fri
+    expect(marks[3].getAttribute('aria-label')).toMatch(/^Fri, Nov 13: /)
     fireEvent.keyDown(marks[3], { key: 'Enter' })
-    expect(onDrill.mock.calls[0][1]).toBe('2026-11-13')
+    expect(onDrill.mock.calls[0].slice(0, 2)).toEqual([{ label: '2026-11-13' }, 'Fri, Nov 13'])
     expect(screen.getByTestId('month-heat-view').textContent).toContain('Nov')
   })
   it('the heat map shows the key to its shades at rest, and writes out the day under the pointer or the keyboard', () => {

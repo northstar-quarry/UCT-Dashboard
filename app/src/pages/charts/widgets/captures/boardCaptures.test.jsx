@@ -100,7 +100,7 @@ const CASES = [
   ['scatter', ScatterWidget, {}, ['S&P 500', 'Relative volume', 'Change today', '2 stocks', 'Dec 23, 1:26 PM ET']],
   ['profile', ProfileWidget, { symbol: 'NVDA' }, ['Makes fixture chips.', '$4.1T', 'Q3 2026', 'AMD', '2026 Gain', 'Dec 23, 1:26 PM ET']],
   ['optionsflow', OptionsFlowWidget, {}, ['TSLA', '$1.3M', 'SWEEP', 'Market · Tape · Dec 23, 1:26 PM ET']],
-  ['periodsort', PeriodSortWidget, { opts: { start: 20261201, end: 20261223 } }, ['FAST', 'Semiconductors', '+88.5%', 'Custom-Period Sort 12/1/2026 – 12/23/2026', 'Dec 23, 1:25 PM ET']],
+  ['periodsort', PeriodSortWidget, { opts: { start: 20261201, end: 20261223 } }, ['FAST', 'Semiconductors', '+88.5%', 'Custom-Period Sort, Dec 1, 2026 to Dec 23, 2026', 'as of Dec 23, 1:25 PM']],
 ]
 describe.each(CASES)('%s', (id, Widget, given, words) => {
   const kind = CAPTURE_KINDS.find((k) => k.id === id)

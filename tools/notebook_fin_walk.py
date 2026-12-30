@@ -55,6 +55,7 @@ for _p in (REPO / "tools", REPO / "scripts"):
         sys.path.insert(0, str(_p))
 
 import notebook_perf_harness as h  # noqa: E402
+import notebook_walk_doors as doors  # noqa: E402
 import notebook_w14_onboarding_walk as w  # noqa: E402  -- probes, member factory
 import notebook_w13x_walk as x13  # noqa: E402  -- PRE_CHILD (bars / transcript / intel seed), series
 
@@ -510,8 +511,6 @@ SURFACES = {
     "thesis_chip": ("css", "[data-thesis-chip]"),
     "discipline_record": ("css", '[data-testid="discipline-record"]'),
     "discipline_tab": ("button", "Discipline"),
-    "reviews_tab": ("button", "Reviews"),
-    "review_drafts_section": ("css", '[data-testid="review-drafts-section"]'),
     "my_playbook_door": ("css", '[data-testid="open-my-playbook"]'),
     "my_playbook": ("css", '[data-testid="my-playbook"]'),
     "setups_board_card": ("css", "[data-board-card]"),
@@ -848,7 +847,7 @@ def c1_viewport(browser, admin, base: str, vp: str, fs: dict) -> None:
     def first_run():
         # Go-live wave 2: Research home's "Welcome to your Notebook" screen is gone; a new member lands on the empty notes list.
         goto(pg, base, "/journal/notebook")
-        ok = vis_loc(pg.get_by_text("Your notebook is empty.", exact=True), 30000)
+        ok = vis_loc(pg.get_by_text(doors.EMPTY_LIST, exact=True), 30000)
         seen = settle_first_run(pg)
         pg.wait_for_timeout(2500)
         shape = {"buttons": [t.strip() for t in pg.locator("[data-empty], [class*='_empty_']").first.get_by_role("button").all_inner_texts()]
@@ -922,7 +921,7 @@ def c1_viewport(browser, admin, base: str, vp: str, fs: dict) -> None:
         deleted, how = False, None
         menu_items = None
         if how is None:
-            more = pg.get_by_role("button", name="More note actions")
+            more = pg.get_by_role("button", name=doors.MORE_NOTE_ACTIONS)
             if more.count():
                 more.first.click()
                 pg.wait_for_timeout(700)
@@ -931,7 +930,7 @@ def c1_viewport(browser, admin, base: str, vp: str, fs: dict) -> None:
                 menu_items = [t for t in pg.evaluate("() => [...document.querySelectorAll('button')].filter(b => b.getBoundingClientRect().width > 0).map(b => (b.innerText || '').trim()).filter(Boolean)")
                               if t in ("Version history", "Duplicate note", "Lock", "Archive", "Save as template", "Export", "Delete")]
                 if cand.count():
-                    how = "More note actions > Delete"
+                    how = f"{doors.MORE_NOTE_ACTIONS} > Delete"
                     cand.last.click()
         if how:
             pg.wait_for_timeout(600)
@@ -975,12 +974,11 @@ def c1_viewport(browser, admin, base: str, vp: str, fs: dict) -> None:
             add = pg.get_by_role("button", name="Add property")
             if add.count():
                 add.first.click()
-                newp = pg.get_by_role("button", name="+ New property…")
+                newp = pg.get_by_role("button", name=doors.NEW_PROPERTY, exact=True)
                 if vis_loc(newp, 5000):
                     newp.first.click()
-                sel = pg.get_by_role("combobox", name="Property type")
-                sel.first.wait_for(state="visible", timeout=8000)
-                types = [t.strip() for t in sel.first.locator("option").all_inner_texts()]
+                doors.choice(pg, "Property type").first.wait_for(state="visible", timeout=8000)
+                types = doors.options(pg, "Property type")
                 pg.keyboard.press("Escape")
         except Exception as e:  # noqa: BLE001
             prop_err = str(e)[:200]
@@ -990,15 +988,7 @@ def c1_viewport(browser, admin, base: str, vp: str, fs: dict) -> None:
         goto(pg, base, "/journal/notebook?view=all")
         tp_err, door = None, None
         try:
-            # the template sheet: the "+ New" arrow, From a template (the toolbar's Templates button folded into that
-            # menu, simplify Task 3; on a phone the More menu's New from a template)
-            caret = pg.get_by_role("button", name="More ways to start a note", exact=True).filter(visible=True)
-            if caret.count():
-                caret.first.click(timeout=15000)
-                pg.get_by_role("menuitem", name="From a template", exact=True).first.click(timeout=10000)
-            else:
-                pg.get_by_role("button", name="More notebook actions", exact=True).first.click(timeout=15000)
-                pg.get_by_role("menuitem", name="New from a template", exact=True).first.click(timeout=10000)
+            doors.new_note_window(pg)       # every way to start a note, the templates first
             pg.wait_for_timeout(1200)
             door = pg.get_by_role("button", name="Browse the Template library").count()
         except Exception as e:  # noqa: BLE001
@@ -1184,12 +1174,11 @@ def run_c3(browser, admin, base: str, fs: dict, data_dir: Path, only) -> None:
             # Research home's review box is gone (go-live wave 1); simplify pass 2 (C2): the door is the list's "+ New"
             # arrow > "Draft a review" > Today's recap (the second view of that one row).
             goto(pg, base, "/journal/notebook")
-            box = pg.get_by_role("button", name="More ways to start a note", exact=True)
+            box = pg.get_by_role("button", name=doors.NEW_WAYS, exact=True)
             present = vis_loc(box, 20000)
             created, body_text, err = None, None, None
             if present:
-                box.first.click()
-                pg.get_by_role("menuitem", name="Draft a review", exact=True).first.click(timeout=10000)
+                doors.new_note_row(pg, doors.DRAFT_REVIEW_ROW).click(timeout=10000)
                 pg.locator('[data-tour="review-drafts-daily"]').first.click(timeout=10000)
                 try:
                     pg.wait_for_url(lambda u: "note=" in u, timeout=45000)
@@ -1201,11 +1190,10 @@ def run_c3(browser, admin, base: str, fs: dict, data_dir: Path, only) -> None:
             step(pg, inst, "review drafts without plan grading", "Draft a review > Today's recap from the list: a note, with the discipline part honest", "INFO",
                  review_box=present, note=created, note_text=body_text, wait_error=err,
                  alerts=[a[:200] for a in pg.get_by_role("alert").all_inner_texts()])
-            goto(pg, base, "/journal/insights?ins=reviews")
+            goto(pg, base, "/journal/compass")      # the drafts of reviews are in Compass; Insights has no section for them
             pg.wait_for_timeout(4000)
-            sec = pg.locator('[data-testid="review-drafts-section"]')
-            step(pg, inst, "review drafts without plan grading", "Insights > Reviews section", "INFO",
-                 section=sec.count(), section_text=(sec.first.inner_text()[:500] if sec.count() else None),
+            step(pg, inst, "review drafts without plan grading", "Compass offers the drafts", "INFO",
+                 page_text=pg.locator("main").first.inner_text()[:500] if pg.locator("main").count() else None,
                  discipline_tab=pg.get_by_role("button", name="Discipline", exact=True).count())
         except Exception as e:  # noqa: BLE001
             step(pg, inst, "review drafts without plan grading", "driver exception", "FAIL", error=str(e)[:400])

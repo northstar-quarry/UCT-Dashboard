@@ -27,6 +27,9 @@ What this file makes impossible:
      `KEPT` with its reason, or on a member column that is neither the delete key nor cleared.
   3. A purge that CREATES a store file a pod never had.
   4. One broken store aborting the others.
+  5. (2026-12-29) A deleted member's own alert sounds (the audio they recorded or uploaded) staying in
+     alert_sounds.db, or the OTHER member's sounds going with them; and a deleted member's id staying in
+     table_tests.db (`asked_by`), or the shared test rows and their answers going with it.
 """
 from __future__ import annotations
 
@@ -484,22 +487,29 @@ def test_a_store_that_does_not_exist_is_reported_absent_and_is_never_created(tmp
     monkeypatch.setattr(study_store, "_DB_PATH", str(nope / "study.db"))
     monkeypatch.setenv("MEMBER_SERIES_DB_PATH", str(nope / "member_series.db"))
     monkeypatch.setenv("AI_SEARCH_MEMBER_DB_PATH", str(nope / "ai_search_member.db"))
+    # alert_sounds.db lives beside auth.db; table_tests.db in DATA_DIR (an existing folder, or it falls back to ".").
+    from api.services import auth_db
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.setenv("AUTH_DB_PATH", str(nope / "auth.db"))
+    monkeypatch.setattr(auth_db, "_DB_PATH", str(nope / "auth.db"))
+    monkeypatch.setenv("DATA_DIR", str(empty))
     rep = mse.purge_user(GONE)
     assert rep["errors"] == [] and rep["ok"] is True, rep
     absent = {db: r.get("absent") for db, r in rep["stores"].items()}
     assert {db: absent[db] for db in ("chart_iq_feedback.db", "uct_agent.db", "study.db", "member_series.db",
-                                      "ai_search_member.db")} == {
+                                      "ai_search_member.db", "alert_sounds.db", "table_tests.db")} == {
         "chart_iq_feedback.db": True, "uct_agent.db": True, "study.db": True, "member_series.db": True,
-        "ai_search_member.db": True}
+        "ai_search_member.db": True, "alert_sounds.db": True, "table_tests.db": True}
     assert set(absent) == {s.db for s in mse.STORES}                       # every store is reported
     assert set(rep["rows_deleted"]) == {t for s in mse.STORES for t in mse._covered(s)}
     assert {"agent_turns", "study_profile", "chart_iq_feedback", "charts_layouts", "wire_feedback",
-            "demand_rows", "ai_search_log", "metric"} <= set(rep["rows_deleted"])
+            "demand_rows", "ai_search_log", "metric", "alert_sounds"} <= set(rep["rows_deleted"])
     assert set(rep["rows_anonymised"]) == {"agent_spend", "agent_rate_events", "agent_inflight",
                                            "study_items", "study_corrections", "study_feedback",
                                            "pattern_exemplars", "gold_review_corrections",
-                                           "rare_preview_verdicts"}
-    assert not nope.exists()
+                                           "rare_preview_verdicts", "table_tests"}
+    assert not nope.exists() and not (empty / "table_tests.db").exists()
 
 
 # ── 3. one broken store never aborts the others ─────────────────────────────────────────────
@@ -515,3 +525,83 @@ def test_a_broken_store_is_reported_and_the_others_are_still_purged(member_store
     assert _count(member_stores["uct_agent"], "agent_turns", GONE) == 0
     assert _count(member_stores["study"], "study_game_runs", GONE) == 0
     assert _count(member_stores["study"], "study_game_runs", STAYS) == 1
+
+
+# ── 4. a member's own alert sounds, and who asked for a table test (2026-12-29) ─────────────
+
+@pytest.fixture
+def sound_and_test_stores(tmp_path, monkeypatch):
+    """alert_sounds.db and table_tests.db at tmp paths, through each module's OWN path authority: the first
+    lives beside auth.db, the second in DATA_DIR."""
+    from api.services import auth_db
+    from api.services import member_store_erasure as mse
+    from api.services import table_test as tt
+    from api.services.screener import asof_archive, asof_scan
+
+    class Archive:                                   # the past days a table test is checked against
+        tickers, columns = ["ZZA"], {"price", "dollar_vol_30d", "rs_rank"}
+
+    monkeypatch.setenv("AUTH_DB_PATH", str(tmp_path / "auth.db"))
+    monkeypatch.setattr(auth_db, "_DB_PATH", str(tmp_path / "auth.db"))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(asof_archive, "available_sessions", lambda force=False: [20060106])
+    monkeypatch.setattr(asof_archive, "load", lambda s: Archive())
+    monkeypatch.setattr(asof_scan, "statics_for", lambda spec: {})
+    monkeypatch.setattr(tt, "_phases", lambda: None)
+    paths = {"alert_sounds": tmp_path / "alert_sounds.db", "table_tests": tmp_path / "table_tests.db"}
+    assert {n: Path(mse.BY_NAME[n].path()) for n in paths} == paths
+    return paths
+
+
+def test_deleting_an_account_erases_the_members_own_alert_sounds_and_only_theirs(sound_and_test_stores):
+    from api.services import alert_sound_store as sounds
+    from api.services import member_store_erasure as mse
+    path = sound_and_test_stores["alert_sounds"]
+    recorded = sounds.add_sound(GONE, name="Gone bell", kind="recorded", mime="audio/webm", audio=b"gone-audio-1")
+    sounds.add_sound(GONE, name="Gone upload", kind="uploaded", mime="audio/mpeg", audio=b"gone-audio-2")
+    kept = sounds.add_sound(STAYS, name="Stays bell", kind="recorded", mime="audio/webm", audio=b"stays-audio")
+    assert (_count(path, "alert_sounds", GONE), _count(path, "alert_sounds", STAYS)) == (2, 1)
+    assert _cells_naming(path, ("gone-audio",)) == {"alert_sounds": 2}             # the search reads the audio too
+
+    rep = mse.purge_user(GONE)
+    assert rep["errors"] == [], rep["errors"]
+    assert rep["stores"]["alert_sounds.db"]["rows_deleted"] == {"alert_sounds": 2}, rep["stores"]["alert_sounds.db"]
+
+    # The deleted member: no row, no name they gave a sound, no byte of their audio, through the store's own
+    # reads and in every cell of the file.
+    assert sounds.list_sounds(GONE) == [] and sounds.get_audio(GONE, recorded["id"]) is None
+    assert not _cells_naming(path, (GONE, "Gone bell", "Gone upload", "gone-audio"))
+    # The other member: the same one sound, by the same id, with the same audio.
+    assert _count(path, "alert_sounds", STAYS) == 1
+    assert [s["id"] for s in sounds.list_sounds(STAYS)] == [kept["id"]]
+    assert sounds.get_audio(STAYS, kept["id"]) == ("audio/webm", b"stays-audio")
+    # A second run finds nothing left to delete and takes nothing of the other member's.
+    again = mse.purge_user(GONE)
+    assert again["stores"]["alert_sounds.db"]["rows_deleted"] == {"alert_sounds": 0}
+    assert sounds.get_audio(STAYS, kept["id"]) == ("audio/webm", b"stays-audio")
+
+
+def test_deleting_an_account_clears_who_asked_for_a_table_test_and_keeps_the_shared_answers(sound_and_test_stores):
+    from api.services import member_store_erasure as mse
+    from api.services import table_test as tt
+    path = sound_and_test_stores["table_tests"]
+    rules = lambda n: {"filters": [{"key": "rs_rank", "op": "gte", "min": n}]}     # noqa: E731
+    answered = tt.ask(GONE, rules(80), now=1000.0)["key"]
+    assert tt.take(now=1001.0)["key"] == answered and tt.note(answered, answer={"signals": 3}, now=1002.0)
+    waiting = tt.ask(GONE, rules(81), now=1003.0)["key"]                           # still queued when they leave
+    theirs = tt.ask(STAYS, rules(90), now=1004.0)["key"]
+    before = {k: tt.get(k) for k in (answered, waiting, theirs)}
+    assert (_count(path, "table_tests", GONE, "asked_by"), _count(path, "table_tests", STAYS, "asked_by")) == (2, 1)
+
+    rep = mse.purge_user(GONE)
+    assert rep["errors"] == [], rep["errors"]
+    assert rep["stores"]["table_tests.db"]["rows_anonymised"] == {"table_tests": 2}, rep["stores"]["table_tests.db"]
+
+    # The deleted member's id is in no cell of the file; the other member's row still says who asked.
+    assert not _cells_naming(path, (GONE,))
+    assert (_count(path, "table_tests", STAYS, "asked_by"), _count(path, "table_tests", "", "asked_by")) == (1, 2)
+    # The rows are shared by everyone who asks the same rules, so they stay as they were: the answer still
+    # reads, and the test that was waiting is still handed to the worker.
+    assert {k: tt.get(k) for k in before} == before
+    assert tt.ask(STAYS, rules(80), now=1005.0)["answer"] == {"signals": 3}
+    assert tt.take(now=1006.0)["key"] == waiting

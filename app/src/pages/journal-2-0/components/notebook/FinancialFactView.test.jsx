@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 
 let hookResult
 const useNoteFactsSpy = vi.fn((noteId) => hookResult)
 vi.mock('../../hooks/useNoteFacts', () => ({ default: (noteId) => useNoteFactsSpy(noteId) }))
 
 import FinancialFactView from './FinancialFactView'
+import { pressRow } from '../../lib/testing/card.testkit'
 
 function nodeFor(factId) {
   return { attrs: { factId } }
@@ -123,7 +124,7 @@ describe('FinancialFactView', () => {
     }
     render(<FinancialFactView node={nodeFor('f1')} editor={editorWith('n1')} deleteNode={vi.fn()} />)
     expect(screen.getByText('$142.83')).toBeTruthy()  // original still fully visible
-    expect(screen.getByText(/Couldn.t refresh/)).toBeTruthy()
+    expect(screen.getByText("Couldn't read it just now")).toBeTruthy()
   })
 
   it('a snapshot-only fact (e.g. user_note) never renders a Current row', () => {
@@ -193,39 +194,45 @@ describe('FinancialFactView', () => {
       render(<FinancialFactView node={nodeFor('f1')} editor={editorWith('n1')} deleteNode={vi.fn()} />)
     }
 
-    it("the server's words ride the Captured line: when it was captured, then what the price IS and when", () => {
+    it("the server's words stand at the foot: when it was captured, then what the price IS and when, in one zone", () => {
       show(stamp({ sourceRef: 'last close', sourceAsOf: '2026-10-09T20:00:00Z',
         asOfLabel: 'Last close, Oct 9, 2026, 4:00 PM ET' }))
-      expect(screen.getByText(/^Captured .+ · Last close, Oct 9, 2026, 4:00 PM ET$/)).toBeTruthy()
+      expect(screen.getByText('Oct 13, 2026, 7:05 PM ET · Last close, Oct 9, 2026, 4:00 PM ET')).toBeTruthy()
       expect(screen.queryByText('As of')).toBeNull()                    // no row of its own (review G)
     })
 
     it('a live price, worded the same way', () => {
       show(stamp({ asOfLabel: 'Live price, Oct 13, 2026, 1:26 PM ET' }))
-      expect(screen.getByText(/^Captured .+ · Live price, Oct 13, 2026, 1:26 PM ET$/)).toBeTruthy()
+      expect(screen.getByText('Oct 13, 2026, 7:05 PM ET · Live price, Oct 13, 2026, 1:26 PM ET')).toBeTruthy()
     })
 
-    it('a /price capture with no label (every fact before P2a): the Captured line alone', () => {
+    it('a /price capture with no label (every fact before P2a): its own time alone', () => {
       show(stamp({ sourceRef: null, sourceAsOf: null, asOfLabel: null }))
-      expect(screen.getByText(/^Captured [^·]+$/)).toBeTruthy()
+      expect(screen.getByText('Oct 13, 2026, 7:05 PM ET')).toBeTruthy()
     })
 
-    it('a price whose change cannot be read says so in the Current line, never 0.00% (review H)', () => {
+    it('a price that cannot be read now says so in the Current line and has no change, never 0.00% (review H)', () => {
       show(stamp({ current: null }))
-      expect(screen.getByText("Couldn't refresh · change unavailable")).toBeTruthy()
+      expect(screen.getByText('Current').parentElement).toHaveTextContent("Couldn't read it just now")
       expect(screen.queryByText('Change')).toBeNull()
       expect(screen.queryByText(/0\.00%/)).toBeNull()
     })
 
-    it('CONTROL: a change that can be read is a Change row, and no unavailable sentence', () => {
+    it('CONTROL: a change that can be read is a Change row, and no such sentence', () => {
       show(stamp({ current: 602.25 }))
       expect(screen.getByText('Change')).toBeTruthy()
       expect(screen.getByText(/\+\$1\.00/)).toBeTruthy()
-      expect(screen.queryByText(/change unavailable/)).toBeNull()
+      expect(screen.queryByText(/just now/)).toBeNull()
+    })
+
+    it('a price that fell reads as signed money, and thousands have their comma', () => {
+      show(stamp({ value: 1601.25, current: 1599.0 }))
+      expect(screen.getByText('$1,601.25')).toBeTruthy()
+      expect(screen.getByText('-$2.25 (-0.14%)')).toBeTruthy()
     })
   })
 
-  it('the remove button calls deleteNode', () => {
+  it('"Remove" in the card\'s options calls deleteNode; a locked note has no options', () => {
     const deleteNode = vi.fn()
     hookResult = {
       facts: [{
@@ -235,8 +242,11 @@ describe('FinancialFactView', () => {
       }],
       isLoading: false, refresh: vi.fn(),
     }
-    render(<FinancialFactView node={nodeFor('f1')} editor={editorWith('n1')} deleteNode={deleteNode} />)
-    fireEvent.click(screen.getByLabelText('Remove captured fact from note'))
-    expect(deleteNode).toHaveBeenCalled()
+    const { unmount } = render(<FinancialFactView node={nodeFor('f1')} editor={editorWith('n1')} deleteNode={deleteNode} />)
+    pressRow('Remove')
+    expect(deleteNode).toHaveBeenCalledTimes(1)
+    unmount()
+    render(<FinancialFactView node={nodeFor('f1')} editor={{ ...editorWith('n1'), isEditable: false }} deleteNode={deleteNode} />)
+    expect(screen.queryByRole('button')).toBeNull()
   })
 })

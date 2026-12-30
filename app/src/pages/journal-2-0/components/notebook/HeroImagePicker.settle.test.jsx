@@ -8,7 +8,7 @@
  * hero upload, so every rail stayed green while the door stayed silent.
  *
  * ⭐ These drive the REAL `HeroImagePicker` through the REAL file input and the
- * REAL remove button, with `fetch` stubbed at the network edge only.
+ * REAL "Remove the cover" row and its question, with `fetch` stubbed at the network edge only.
  *
  * ⚰️ AND THEY USED TO ASSERT THE WRONG THING. The first version spied on
  * `settleNoteWrite` and asserted the ARGUMENT it was handed — so the rail was
@@ -23,10 +23,11 @@
  * whether the door hands over a Response, a `{note}` envelope, or a note.
  */
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
-import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react'
 import HeroImagePicker from './HeroImagePicker'
 import { setCurrentAccountId } from '../../lib/offline/currentAccount'
 import { recordLandedRevision } from '../../lib/offline/useDurableNote'
+import { pressRow } from '../../lib/testing/card.testkit'
 
 vi.mock('../../lib/offline/useDurableNote', () => ({
   recordLandedRevision: vi.fn(async ({ updatedAt }) => updatedAt),
@@ -68,10 +69,25 @@ describe('⛔⛔ HeroImagePicker LANDS ITS REVISION — both doors, real compone
     })))
     const onChange = vi.fn()
     render(<HeroImagePicker noteId="n1" value="/i/1.png" onChange={onChange} />)
-    fireEvent.click(screen.getByTitle('Remove'))
+    pressRow('Remove the cover', { name: 'Options for the cover image' })
+    // It asks first: nothing has left the browser yet.
+    const ask = await screen.findByRole('dialog', { name: 'Remove the cover?' })
+    expect(fetch).not.toHaveBeenCalled()
+    fireEvent.click(within(ask).getByRole('button', { name: 'Remove' }))
 
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(null))
     await waitFor(() => expect(landed(), '⛔ the REMOVE door did not land its revision').toEqual([T1]))
+  })
+
+  it('"Keep it" removes nothing and sends nothing', async () => {
+    vi.stubGlobal('fetch', vi.fn())
+    const onChange = vi.fn()
+    render(<HeroImagePicker noteId="n1" value="/i/1.png" onChange={onChange} />)
+    pressRow('Remove the cover', { name: 'Options for the cover image' })
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Keep it' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(fetch).not.toHaveBeenCalled()
+    expect(onChange).not.toHaveBeenCalled()
   })
 
   it('⭐ CONTROL — a FAILED upload lands nothing: there is no revision to land', async () => {
@@ -92,7 +108,7 @@ describe('⛔⛔ HeroImagePicker LANDS ITS REVISION — both doors, real compone
     const tooBig = new File([new Uint8Array(6 * 1024 * 1024)], 'big.png', { type: 'image/png' })
     fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [tooBig] } })
 
-    await waitFor(() => expect(screen.getByText(/< 5 MB/i)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('The picture must be smaller than 5 MB.')).toBeInTheDocument())
     expect(fetchSpy).not.toHaveBeenCalled()
     expect(landed()).toEqual([])
   })

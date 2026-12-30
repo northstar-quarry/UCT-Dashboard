@@ -348,3 +348,26 @@ def test_the_CONTROL_a_REAL_stop_on_the_same_shape_IS_still_counted():
 
     assert out["sources"]["stop"] == 1, "a genuine stop stopped being counted"
     assert out["max"] == pytest.approx(44.0 * 100.0), out["max"]
+
+
+# ═════════════════════════════════════════════════════════════════════════
+# THE R OF A FINISHED TRADE: the same rule, never wider than a share of the price
+# ═════════════════════════════════════════════════════════════════════════
+
+@pytest.mark.parametrize("entry,stop", [(0.012, 0.0112), (0.08, 0.0792), (1.085, 1.0841)])
+def test_a_stop_that_is_close_only_because_the_price_is_small_keeps_its_R(entry, stop):
+    """Less than a tenth of a cent is 7% of a share at 1.2 cents. The repair of stored trades (db._clear_r_without_a_stop) took R off these."""
+    assert is_placeholder_stop(stop, entry), "not a case the wider question would have caught"
+    assert not ps.had_no_stop(stop, entry)
+
+
+@pytest.mark.parametrize("entry,stop", [
+    (ORCL_ENTRY, ORCL_STOP), (126.0, 126.0), (0.012, 0.012), (5.0, 5.0005), (50.0, 0.0), (50.0, -1), (50.0, None),
+    (50.0, float("nan")), (50.0, float("inf")), (0.0, 1.0), ("x", 1.0),
+])
+def test_what_is_no_stop_gives_no_R(entry, stop):
+    assert ps.had_no_stop(stop, entry)
+
+
+def test_an_ordinary_stop_gives_one():
+    assert not ps.had_no_stop(49.99, 50.0) and not ps.had_no_stop(52.5, 50.0)

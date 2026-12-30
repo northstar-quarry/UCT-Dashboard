@@ -89,7 +89,7 @@ describe('MoodCheckInBlock', () => {
     const { rerender } = render(<MoodCheckInBlock params={EMPTY} setParams={vi.fn()} editable />)
     expect(screen.getByText('Pick how you feel and how focused you are.')).toBeTruthy()
     rerender(<MoodCheckInBlock params={{ mood: '5', focus: '', day: '2026-10-17' }} setParams={vi.fn()} editable />)
-    expect(screen.getByText('Checked in for Oct 17')).toBeTruthy()
+    expect(screen.getByText('For Oct 17')).toBeTruthy()
     expect(screen.queryByText('Pick how you feel and how focused you are.')).toBeNull()
   })
 

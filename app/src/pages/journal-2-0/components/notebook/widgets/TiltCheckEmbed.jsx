@@ -1,6 +1,6 @@
 // Wave 10 (Task 10.15): Tilt check -- trades entered soon after a losing exit against every other trade
-// (shelf_discipline.my_tilt_check). Two 44 px bars, one per group, each the group's win rate with the server's own
-// summary ("5 trades, 40% win rate, −$20 average") as its value label, and "Show as table".
+// (shelf_discipline.my_tilt_check): the server's sentences, then two bars, one per group, each the group's win rate, and
+// "Show as table".
 import { fmtRatioPct, snapshotStyles as s } from './SnapshotFrame'
 import {
   BAR_W, BAR_H, DedicatedShell, Lines, NoData, SmallBadge, isNum, moneyCell, useTableToggle, dedicatedStyles as d,
@@ -18,7 +18,8 @@ function RateBar({ label, group }) {
   return (
     <div className={d.barRow} data-testid={`tilt-bar-${label}`}>
       <span className={d.barLabel}>
-        {label}: {group?.text}
+        <span>{label}</span>
+        <span className={d.barValue}>{rate === null ? group?.text : rate === 0 ? 'no wins' : <>{rateCell(rate)} win rate</>}</span>
         {group?.sample === 'small' && <SmallBadge />}
       </span>
       {rate !== null && (

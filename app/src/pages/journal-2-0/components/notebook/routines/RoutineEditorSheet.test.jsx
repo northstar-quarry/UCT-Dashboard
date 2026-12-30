@@ -5,6 +5,7 @@ import { render, screen, fireEvent, waitFor, within, act, cleanup } from '@testi
 import RoutineEditorSheet from './RoutineEditorSheet'
 import { openRoutineEditor } from './openRoutineEditor'
 import { installServer, routine, STARTERS } from './__fixtures__/toolsServer'
+import { choiceBtn, choicesOf, choose, chosen, openOptions, pressOption } from '../../../tabs/__tests__/menuDoors'
 
 const bp = vi.hoisted(() => ({ touch: false }))
 vi.mock('../../../../../hooks/useBreakpoint', () => ({
@@ -37,14 +38,30 @@ const itemValues = () => itemInputs().map((i) => i.value)
 const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 const lastBody = (method, path) => { const c = net.sent(method, path); return c[c.length - 1]?.body }
 const live = () => screen.getByTestId('tool-editor-live')
+/** The ready-made routines have arrived: "Start from" is on the form. */
+const startersIn = () => screen.findByRole('button', { name: 'Start from: A blank routine' })
+const tick = (name) => screen.getByRole('checkbox', { name })
+const NOT_DONE = "Counts when it didn't happen"
+/** One item's suggestion, from its "…": the second view of the menu, then a row. */
+function suggestFor(n, option) {
+  pressOption(`item ${n}`, 'Suggest from my trades')
+  fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: option }))
+}
+/** Whether an item counts when it did not happen, as its "…" shows it. The menu is closed again. */
+function countsWhenNot(n) {
+  const on = within(openOptions(`item ${n}`)).getByRole('menuitemcheckbox', { name: NOT_DONE }).getAttribute('aria-checked')
+  fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+  return on === 'true'
+}
 
 describe('a new routine', () => {
   it('create_from_starter_premarket_items_exact', async () => {
     const { onSaved, onClose } = mount()
     expect(await screen.findByRole('heading', { name: 'New routine' })).toBeTruthy()
-    const chips = await screen.findByRole('group', { name: 'Start from' })
-    expect(within(chips).getAllByRole('button').map((b) => b.textContent)).toEqual(STARTERS.map((s) => s.name))
-    fireEvent.click(within(chips).getByRole('button', { name: 'Pre-market routine' }))
+    await startersIn()
+    expect(choicesOf('Start from')).toEqual(['A blank routine', ...STARTERS.map((s) => s.name)])
+    choose('Start from', 'Pre-market routine')
+    expect(chosen('Start from')).toBe('Pre-market routine')
     expect(screen.getByRole('textbox', { name: 'Name' }).value).toBe('Pre-market routine')
     expect(itemValues()).toEqual(STARTERS[0].items.map((i) => i.text))
     save()
@@ -61,10 +78,23 @@ describe('a new routine', () => {
 
   it('a starter with negatives and suggestions keeps them exactly', async () => {
     mount()
-    fireEvent.click(within(await screen.findByRole('group', { name: 'Start from' })).getByRole('button', { name: 'Rules I keep' }))
+    await startersIn()
+    choose('Start from', 'Rules I keep')
     save()
     await waitFor(() => expect(net.sent('POST', '/api/j2/routines')).toHaveLength(1))
     expect(lastBody('POST', '/api/j2/routines').items).toEqual(STARTERS[3].items)
+  })
+
+  it('"A blank routine" takes a ready-made one back, and the choice leaves once the form is the member\'s own', async () => {
+    mount()
+    await startersIn()
+    choose('Start from', 'Pre-market routine')
+    choose('Start from', 'A blank routine')
+    expect(screen.getByRole('textbox', { name: 'Name' }).value).toBe('')
+    expect(itemValues()).toEqual([''])
+    choose('Start from', 'Pre-market routine')
+    fireEvent.change(itemInputs()[0], { target: { value: 'Read my own list' } })
+    expect(screen.queryByRole('button', { name: /^Start from/ })).toBeNull()     // it would throw that away
   })
 
   it('opened with starter: premarket, the form starts from it and Escape closes without asking', async () => {
@@ -77,7 +107,7 @@ describe('a new routine', () => {
 
   it('import_day_rules_fills_items', async () => {
     mount()
-    await screen.findByRole('group', { name: 'Start from' })
+    await startersIn()
     fireEvent.click(screen.getByRole('button', { name: 'Import my day rules' }))
     await waitFor(() => expect(itemValues()).toEqual(['Stop on every trade', 'No trades in the first 5 minutes']))
     expect(net.sent('GET', '/api/j2/routines/import-day-rules')).toHaveLength(1)
@@ -91,7 +121,7 @@ describe('a new routine', () => {
   it('an import with no rules says so and adds nothing', async () => {
     net = installServer({ labels: [] })
     mount()
-    await screen.findByRole('group', { name: 'Start from' })
+    await startersIn()
     fireEvent.click(screen.getByRole('button', { name: 'Import my day rules' }))
     await waitFor(() => expect(live()).toHaveTextContent('Your day notes have no rules to import yet.'))
     expect(itemValues()).toEqual([''])
@@ -99,28 +129,30 @@ describe('a new routine', () => {
 
   it('negative_and_suggest_options', async () => {
     mount()
-    await screen.findByRole('group', { name: 'Start from' })
+    await startersIn()
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Rules' } })
     fireEvent.change(itemInputs()[0], { target: { value: 'Max trades' } })
-    const neg = screen.getAllByRole('switch', { name: "Counts when it didn't happen" })[0]
-    expect(neg.getAttribute('aria-checked')).toBe('false')
-    fireEvent.click(neg)
-    expect(neg.getAttribute('aria-checked')).toBe('true')
-    const suggest = screen.getByRole('combobox', { name: 'Suggest from my trades' })
-    expect([...suggest.options].map((o) => o.textContent)).toEqual([
+    // what an item can do is behind its "…"; what is on is said under it
+    expect(within(openOptions('item 1')).getAllByRole('menuitem').map((el) => el.textContent.trim())).toEqual(['Suggest from my trades', 'Remove'])
+    expect(countsWhenNot(1)).toBe(false)
+    expect(screen.queryByText(`${NOT_DONE}.`)).toBeNull()
+    fireEvent.click(within(openOptions('item 1')).getByRole('menuitemcheckbox', { name: NOT_DONE }))
+    expect(countsWhenNot(1)).toBe(true)
+    expect(screen.getByText(`${NOT_DONE}.`)).toBeTruthy()
+    pressOption('item 1', 'Suggest from my trades')
+    expect(within(screen.getByRole('menu')).getAllByRole('menuitemradio').map((o) => o.textContent.trim())).toEqual([
       'Off', 'Stop on every trade', 'Max trades in a day', 'Stayed under my daily loss limit',
       'No trade soon after a loss', 'No revenge trades',
     ])
-    fireEvent.change(suggest, { target: { value: 'max_trades' } })
-    const most = screen.getByRole('combobox', { name: 'Most trades in a day' })
-    expect(most.value).toBe('3')
-    fireEvent.change(most, { target: { value: '5' } })
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: 'Max trades in a day' }))
+    expect(chosen('Most trades in a day')).toBe('3')
+    choose('Most trades in a day', '5')
     expect(screen.getByText('From your trades it suggests a tick when: Max 5 trades. You still tick it.')).toBeTruthy()
-    fireEvent.change(suggest, { target: { value: 'no_trade_after_loss' } })
-    expect(screen.getByRole('combobox', { name: 'Minutes after a loss' }).value).toBe('10')
+    suggestFor(1, 'No trade soon after a loss')
+    expect(chosen('Minutes after a loss')).toBe('10')
     expect(screen.getByText('From your trades it suggests a tick when: No trade within 10 min of a loss. You still tick it.')).toBeTruthy()
-    fireEvent.change(suggest, { target: { value: 'max_trades' } })
-    fireEvent.change(screen.getByRole('combobox', { name: 'Most trades in a day' }), { target: { value: '5' } })
+    suggestFor(1, 'Max trades in a day')
+    choose('Most trades in a day', '5')
     save()
     await waitFor(() => expect(net.sent('POST', '/api/j2/routines')).toHaveLength(1))
     expect(lastBody('POST', '/api/j2/routines').items).toEqual([
@@ -130,7 +162,7 @@ describe('a new routine', () => {
 
   it('items: add, rename, reorder and remove, at most 25', async () => {
     mount()
-    await screen.findByRole('group', { name: 'Start from' })
+    await startersIn()
     fireEvent.change(itemInputs()[0], { target: { value: 'A' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add an item' }))
     expect(document.activeElement).toBe(itemInputs()[1])        // focus goes to the new item
@@ -138,8 +170,9 @@ describe('a new routine', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move item 2 up' }))
     expect(itemValues()).toEqual(['B', 'A'])
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move item 1 up' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Remove item 1' }))
+    pressOption('item 1', 'Remove')
     expect(itemValues()).toEqual(['A'])
+    expect(document.activeElement).toBe(itemInputs()[0])         // focus goes to the item that took its place
     // ONE role query, clicked 30 times: a role query per click computes the accessible name of every element in a
     // DOM growing to 25 items, and that alone took this test past its 15 s timeout (16 s alone on master). The
     // button is the same element throughout; if it were re-created, clicks on the stale one would add nothing and
@@ -154,19 +187,36 @@ describe('a new routine', () => {
     expect(screen.getByText('A routine can hold up to 25 items.')).toBeTruthy()
   })
 
+  it('Enter in an item goes on to the next one, and makes one after the last', async () => {
+    mount()
+    await startersIn()
+    const [first] = itemInputs()
+    fireEvent.keyDown(first, { key: 'Enter' })
+    expect(itemInputs()).toHaveLength(1)                          // an empty last item makes no second empty one
+    fireEvent.change(first, { target: { value: 'A' } })
+    fireEvent.keyDown(first, { key: 'Enter' })
+    expect(itemInputs()).toHaveLength(2)
+    expect(document.activeElement).toBe(itemInputs()[1])
+    fireEvent.change(itemInputs()[1], { target: { value: 'B' } })
+    fireEvent.keyDown(itemInputs()[0], { key: 'Enter' })
+    expect(itemInputs()).toHaveLength(2)                          // from the first: on to the second, nothing made
+    expect(document.activeElement).toBe(itemInputs()[1])
+  })
+
   it('schedule_weekdays_toggles', async () => {
     mount()
-    await screen.findByRole('group', { name: 'Start from' })
-    expect(screen.getByRole('radio', { name: 'Every trading day' }).checked).toBe(true)
+    await startersIn()
+    expect(chosen('When it runs')).toBe('Every trading day')
+    expect(choicesOf('When it runs')).toEqual(['Every trading day', 'Chosen weekdays', 'Only days I trade'])
     expect(screen.queryByRole('group', { name: 'Weekdays' })).toBeNull()
-    fireEvent.click(screen.getByRole('radio', { name: 'Chosen weekdays' }))
+    choose('When it runs', 'Chosen weekdays')
     const days = screen.getByRole('group', { name: 'Weekdays' })
-    expect(within(days).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([
-      ['Mon', 'true'], ['Tue', 'true'], ['Wed', 'true'], ['Thu', 'true'], ['Fri', 'true'],
-    ])
-    fireEvent.click(within(days).getByRole('button', { name: 'Tue' }))
-    fireEvent.click(within(days).getByRole('button', { name: 'Thu' }))
-    expect(within(days).getByRole('button', { name: 'Tue' }).getAttribute('aria-pressed')).toBe('false')
+    const day = (name) => within(days).getByRole('checkbox', { name })
+    expect(['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((d) => day(d).checked)).toEqual([true, true, true, true, true])
+    expect(within(days).getAllByRole('checkbox')).toHaveLength(5)
+    fireEvent.click(day('Tue'))
+    fireEvent.click(day('Thu'))
+    expect(day('Tue').checked).toBe(false)
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'MWF' } })
     fireEvent.change(itemInputs()[0], { target: { value: 'x' } })
     save()
@@ -176,40 +226,55 @@ describe('a new routine', () => {
 
   it('no weekday chosen is refused beside the schedule, and nothing is sent', async () => {
     mount()
-    await screen.findByRole('group', { name: 'Start from' })
+    await startersIn()
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'N' } })
     fireEvent.change(itemInputs()[0], { target: { value: 'x' } })
-    fireEvent.click(screen.getByRole('radio', { name: 'Only days I trade' }))
-    fireEvent.click(screen.getByRole('radio', { name: 'Chosen weekdays' }))
-    for (const d of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']) fireEvent.click(screen.getByRole('button', { name: d }))
+    choose('When it runs', 'Only days I trade')
+    choose('When it runs', 'Chosen weekdays')
+    for (const d of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']) fireEvent.click(tick(d))
     save()
     expect(await screen.findByText('Pick when this routine runs.')).toBeTruthy()
+    expect(document.activeElement).toBe(choiceBtn('When it runs'))
     expect(net.sent('POST', '/api/j2/routines')).toHaveLength(0)
   })
 
   it('reminder_off_by_default_shows_local_time_line', async () => {
     mount()
-    await screen.findByRole('group', { name: 'Start from' })
-    const remind = screen.getByRole('switch', { name: 'Remind me' })
-    expect(remind.getAttribute('aria-checked')).toBe('false')
-    expect(screen.queryByRole('combobox', { name: 'Reminder time (ET)' })).toBeNull()
-    fireEvent.click(remind)
-    const time = screen.getByRole('combobox', { name: 'Reminder time (ET)' })
+    await startersIn()
+    expect(tick('Remind me').checked).toBe(false)
+    expect(screen.queryByLabelText('Reminder time (ET)')).toBeNull()
+    fireEvent.click(tick('Remind me'))
+    const time = screen.getByLabelText('Reminder time (ET)')
+    expect(time.type).toBe('time')
     expect(time.value).toBe('09:00')
-    expect(time.options).toHaveLength(288)                         // every 5 minutes of the day
+    expect(time.step).toBe('300')                                  // every 5 minutes of the day
     expect(screen.getByText('9:00 ET · 8:00 your time')).toBeTruthy()
     expect(screen.getByText('Through the alert bell only.')).toBeTruthy()
     fireEvent.change(time, { target: { value: '15:45' } })
     expect(screen.getByText('15:45 ET · 14:45 your time')).toBeTruthy()
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'R' } })
     fireEvent.change(itemInputs()[0], { target: { value: 'x' } })
-    fireEvent.change(screen.getByRole('combobox', { name: 'Counts as done with' }), { target: { value: '0.75' } })
-    fireEvent.click(screen.getByRole('switch', { name: 'Count skipped days as not done' }))
+    choose('Counts as done with', '3 of 4 items')
+    fireEvent.click(tick('Count skipped days as not done'))
     save()
     await waitFor(() => expect(net.sent('POST', '/api/j2/routines')).toHaveLength(1))
     expect(lastBody('POST', '/api/j2/routines').settings).toEqual({
       done_share: 0.75, strict: true, reminder: { on: true, time_et: '15:45' },
     })
+  })
+
+  it('a time between two steps goes to the nearest 5 minutes, on the form and to the server', async () => {
+    mount({ starter: 'premarket' })
+    await waitFor(() => expect(itemInputs()).toHaveLength(5))
+    fireEvent.click(tick('Remind me'))
+    const time = screen.getByLabelText('Reminder time (ET)')
+    fireEvent.change(time, { target: { value: '09:03' } })
+    fireEvent.blur(time)
+    expect(time.value).toBe('09:05')
+    fireEvent.change(time, { target: { value: '23:59' } })
+    save()                                                         // Enter in the field saves without leaving it
+    await waitFor(() => expect(net.sent('POST', '/api/j2/routines')).toHaveLength(1))
+    expect(lastBody('POST', '/api/j2/routines').settings.reminder).toEqual({ on: true, time_et: '00:00' })
   })
 
   it('count_cap_sentence', async () => {
@@ -245,7 +310,7 @@ describe('a new routine', () => {
 
   it('client-side limits are refused before any request', async () => {
     mount()
-    await screen.findByRole('group', { name: 'Start from' })
+    await startersIn()
     save()
     expect(await screen.findByText('Give the routine a name.')).toBeTruthy()
     expect(screen.getByText('Add at least one item.')).toBeTruthy()
@@ -273,7 +338,7 @@ describe('editing a routine', () => {
     expect(await screen.findByRole('heading', { name: 'Edit routine' })).toBeTruthy()
     const name = await screen.findByRole('textbox', { name: 'Name' })
     expect(name.value).toBe('Pre-market routine')
-    expect(screen.queryByRole('group', { name: 'Start from' })).toBeNull()   // the starters are for new routines only
+    expect(screen.queryByRole('button', { name: /^Start from/ })).toBeNull()   // the starters are for new routines only
     // another tab saved meanwhile
     net.store.set('r1', routine({ name: 'Morning prep', etag: 8 }))
     fireEvent.change(name, { target: { value: 'My prep' } })
@@ -291,6 +356,7 @@ describe('editing a routine', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Name' }).value).toBe('Morning prep'))
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'My prep' } })
+    expect(screen.getByRole('textbox', { name: 'Name' }).value, 'typed right after "Reload", it is kept').toBe('My prep')
     save()
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
     expect(net.sent('PUT', '/api/j2/routines/r1')[1].headers['If-Match']).toBe('8')
@@ -300,15 +366,15 @@ describe('editing a routine', () => {
     net = installServer({ tools: { r1: routine({ schedule: { kind: 'weekdays', days: [0, 2] }, settings: { done_share: 0.5, strict: true, reminder: { on: true, time_et: '08:30' } } }) } })
     mount({ routineId: 'r1' })
     await screen.findByRole('textbox', { name: 'Name' })
-    expect(screen.getByRole('switch', { name: 'Remind me' }).getAttribute('aria-checked')).toBe('true')
-    expect(screen.getByRole('combobox', { name: 'Reminder time (ET)' }).value).toBe('08:30')
+    expect(tick('Remind me').checked).toBe(true)
+    expect(screen.getByLabelText('Reminder time (ET)').value).toBe('08:30')
     expect(screen.getByText('8:30 ET · 7:30 your time')).toBeTruthy()
-    expect(screen.getByRole('radio', { name: 'Chosen weekdays' }).checked).toBe(true)
-    expect(screen.getByRole('button', { name: 'Tue' }).getAttribute('aria-pressed')).toBe('false')
-    expect(screen.getByRole('combobox', { name: 'Counts as done with' }).value).toBe('0.5')
-    expect(screen.getByRole('switch', { name: 'Count skipped days as not done' }).getAttribute('aria-checked')).toBe('true')
+    expect(chosen('When it runs')).toBe('Chosen weekdays')
+    expect(tick('Tue').checked).toBe(false)
+    expect(chosen('Counts as done with')).toBe('Half the items')
+    expect(tick('Count skipped days as not done').checked).toBe(true)
     // turning it off keeps the time on the routine, off
-    fireEvent.click(screen.getByRole('switch', { name: 'Remind me' }))
+    fireEvent.click(tick('Remind me'))
     save()
     await waitFor(() => expect(net.sent('PUT', '/api/j2/routines/r1')).toHaveLength(1))
     expect(lastBody('PUT', '/api/j2/routines/r1').settings.reminder).toEqual({ on: false, time_et: '08:30' })
@@ -419,11 +485,11 @@ describe('managing a routine from its editor', () => {
   it('delete needs the name typed (the My tools pattern), then Undo brings it back archived', async () => {
     net = installServer({ tools: { r1: routine({ archived: true }) } })
     mount({ routineId: 'r1' })
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete permanently' }))
-    expect(await screen.findByRole('heading', { name: 'Delete “Pre-market routine” permanently?' })).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    expect(await screen.findByRole('heading', { name: 'Delete “Pre-market routine”?' })).toBeTruthy()
     const field = screen.getByRole('textbox', { name: 'Type Pre-market routine to confirm' })
     expect(document.activeElement).toBe(field)
-    const go = screen.getByRole('button', { name: 'Delete permanently' })
+    const go = screen.getByRole('button', { name: 'Delete' })
     expect(go.getAttribute('aria-disabled')).toBe('true')
     fireEvent.click(go)
     expect(net.sent('POST', '/api/j2/routines/r1/delete')).toHaveLength(0)
@@ -432,7 +498,7 @@ describe('managing a routine from its editor', () => {
     net.refuseNext('POST', '/api/j2/routines/r1/delete', 400, { code: 'invalid', message: 'SERVER: type the name.' })
     fireEvent.click(go)
     expect(await screen.findByText('SERVER: type the name.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     expect(await screen.findByText('“Pre-market routine” moved to Recently deleted. It\'s kept for 30 days.')).toBeTruthy()
     expect(net.sent('POST', '/api/j2/routines/r1/delete').at(-1).body).toEqual({ typedName: 'Pre-market routine' })
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))

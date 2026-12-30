@@ -17,6 +17,7 @@ vi.mock('./PositionSizingBlock', () => {
 
 import BlockNodeView, { BLOCK_COMPONENTS } from './BlockNodeView'
 import { BLOCK_ERROR_SENTENCE } from './blockStates'
+import { menuButton, pressRow, rowNames } from '../../../lib/testing/card.testkit'
 
 const node = (widgetId, params = {}) => ({ attrs: { widgetId, params, searchText: '[x]' } })
 const editor = (extra = {}) => ({ isEditable: true, storage: { uctJournalWidgets: { noteId: 'n1', ...extra } } })
@@ -153,7 +154,7 @@ describe('BlockNodeView', () => {
     expect(screen.getByText('[x]')).toBeTruthy()
     expect(screen.queryByText('stamps yes')).toBeNull()
   })
-  it('keyboard path (S23): Tab reaches the block\'s first control, the Remove button, and leaves it again', async () => {
+  it('keyboard path (S23): Tab reaches the card\'s "…", then the block\'s first control, and leaves it again', async () => {
     const deleteNode = vi.fn()
     render(<>
       <button type="button">before</button>
@@ -164,14 +165,16 @@ describe('BlockNodeView', () => {
     const user = userEvent.setup()
     screen.getByRole('button', { name: 'before' }).focus()
     await user.tab()
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove Price stamps' }))
+    expect(document.activeElement).toBe(menuButton())
     await user.tab()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stamp prices as I write' }))
     await user.tab()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'after' }))   // and out again
     await user.tab({ shift: true })
     await user.tab({ shift: true })
-    await user.keyboard('{Enter}')                                                       // Enter on Remove
+    await user.keyboard('{Enter}')                                                       // Enter opens the menu
+    expect(rowNames()).toEqual(['Remove'])
+    pressRow('Remove')
     expect(deleteNode).toHaveBeenCalledTimes(1)
   })
 })

@@ -1,4 +1,4 @@
-// Insights, "Before / after this rule" (Notebook P2b Task 9; spec §P2 item 2; R-P2b-3; Review Focus 2).
+// Insights, "Before and after a rule" (Notebook P2b Task 9; spec §P2 item 2; R-P2b-3; Review Focus 2).
 // The card reads the account's rules and one rule's before / after windows; every case asserts what is
 // on screen once the read settles (R-RC-2).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -52,15 +52,39 @@ const column = (section, name) => within(section).getByRole('list', { name })
 describe('RuleBeforeAfterCard', () => {
   it('the "Rule" picker lists the account\'s rules; the newest version comes first, with its words and day', async () => {
     fresh(<RuleBeforeAfterCard accountId="a1" />)
-    const picker = screen.getByRole('combobox', { name: 'Rule' })
-    expect([...picker.options].map((o) => o.textContent)).toEqual(['Wait 15 minutes', 'No adds to a loser'])
+    fireEvent.click(screen.getByRole('button', { name: 'Rule: Wait 15 minutes' }))
+    expect(screen.getAllByRole('option').map((o) => o.textContent.replace('✓', ''))).toEqual(['Wait 15 minutes', 'No adds to a loser'])
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
     expect(rulesCalls).toContain('a1')
     const sections = await screen.findAllByRole('region', { name: /^Version / })
     expect(sections.map((s) => s.getAttribute('aria-label'))).toEqual(['Version 2', 'Version 1'])
     expect(within(sections[0]).getByText('Wait 15 minutes')).toBeTruthy()
-    expect(within(sections[0]).getByText('v2 · changed Oct 2')).toBeTruthy()
+    expect(within(sections[0]).getByText('Changed Oct 2')).toBeTruthy()
+    expect(within(sections[1]).getByText(/^Made [A-Z][a-z]{2} \d+$/)).toBeTruthy()
+    expect(sections.map((x) => x.textContent).join(' ')).not.toMatch(/\bv\d/)
     expect(within(sections[1]).getByText('Wait 5 minutes')).toBeTruthy()
     expect(urls).toContain('/api/j2/trader-blocks/rules/r1/before-after')
+  })
+
+  it('a rule whose words never changed says when it was made; the words are in the picker alone', async () => {
+    globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ versions: [{ ...V1, label: 'Wait 15 minutes' }] }) }))
+    fresh(<RuleBeforeAfterCard accountId="a1" />)
+    const only = await screen.findByRole('region', { name: 'Version 1' })
+    expect(only.firstChild.textContent).toMatch(/^Made [A-Z][a-z]{2} \d+$/)
+    expect(screen.getAllByText('Wait 15 minutes')).toHaveLength(1)
+  })
+
+  it('a rule that is a whole sentence: one line of it in the list, all of it on the pointer and above the figures', async () => {
+    const words = 'Three losses in a row and I stop for the day, close the platform, write down what happened and come back the next morning'
+    RULES_RET = { rules: [{ id: 'r1', label: words }, RULES[1]], isLoading: false }
+    globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ versions: [{ ...V1, label: words }] }) }))
+    fresh(<RuleBeforeAfterCard accountId="a1" />)
+    expect(within(await screen.findByRole('region', { name: 'Version 1' })).getByText(words)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^Rule: Three losses in a row/ }))
+    const [first, second] = screen.getAllByRole('option')
+    expect(first.title).toBe(words)
+    expect(first.textContent.replace('✓', '')).toBe('Three losses in a row and I stop for the day, close the platform, write down what…')
+    expect(second.title).toBe('')
   })
 
   it('each window reads its three lines from windowLines: sample sizes always, no bare rate under 10', async () => {
@@ -86,7 +110,8 @@ describe('RuleBeforeAfterCard', () => {
   it('a rule the server will not read (404) says so in words, never a status code', async () => {
     fresh(<RuleBeforeAfterCard accountId="a1" />)
     await screen.findAllByRole('region', { name: /^Version / })
-    fireEvent.change(screen.getByRole('combobox', { name: 'Rule' }), { target: { value: 'r2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Rule: Wait 15 minutes' }))
+    fireEvent.click(screen.getByRole('option', { name: 'No adds to a loser' }))
     expect(await screen.findByText('This rule could not be read. It may have been dismissed.')).toBeTruthy()
     expect(screen.queryByRole('region', { name: /^Version / })).toBeNull()
     expect(screen.queryByText(/404|Not found/)).toBeNull()
@@ -96,7 +121,8 @@ describe('RuleBeforeAfterCard', () => {
   it('another failure says it could not load, and Try again asks again', async () => {
     globalThis.fetch = vi.fn(async (url) => { urls.push(url); return { ok: false, status: 500, json: async () => ({}) } })
     fresh(<RuleBeforeAfterCard accountId="a1" />)
-    expect(await screen.findByText("The before and after numbers couldn't load.")).toBeTruthy()
+    expect(await screen.findByText("Couldn't load the trades before and after this rule.")).toBeTruthy()
+    expect(screen.queryByText(/500/)).toBeNull()
     const asked = urls.length
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(urls.length).toBeGreaterThan(asked))
@@ -124,7 +150,7 @@ describe('PsychologySection mounts the card only while Journal styles is on', ()
   async function warm() {
     stylesOn = true
     const view = fresh(<PsychologySection analytics={analytics} accountId="a1" />)
-    expect(await screen.findByText('Before / after this rule')).toBeTruthy()
+    expect(await screen.findByText('Before and after a rule')).toBeTruthy()
     expect(await screen.findAllByRole('region', { name: /^Version / })).toHaveLength(2)
     view.unmount()
     urls.length = 0
@@ -133,17 +159,17 @@ describe('PsychologySection mounts the card only while Journal styles is on', ()
     await warm()
     stylesOn = false
     fresh(<PsychologySection analytics={analytics} accountId="a1" />)
-    expect(screen.getByText('Trading psychology')).toBeTruthy()
-    expect(screen.queryByText('Before / after this rule')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'How trades felt' })).toBeTruthy()
+    expect(screen.queryByText('Before and after a rule')).toBeNull()
     await new Promise((r) => setTimeout(r, 50))
-    expect(screen.queryByText('Before / after this rule')).toBeNull()
+    expect(screen.queryByText('Before and after a rule')).toBeNull()
     expect(urls.filter((u) => String(u).includes('before-after'))).toEqual([])
   })
   it('switch on but no single account: no card', async () => {
     await warm()
     fresh(<PsychologySection analytics={analytics} accountId={null} />)
-    expect(screen.queryByText('Before / after this rule')).toBeNull()
+    expect(screen.queryByText('Before and after a rule')).toBeNull()
     await new Promise((r) => setTimeout(r, 50))
-    expect(screen.queryByText('Before / after this rule')).toBeNull()
+    expect(screen.queryByText('Before and after a rule')).toBeNull()
   })
 })

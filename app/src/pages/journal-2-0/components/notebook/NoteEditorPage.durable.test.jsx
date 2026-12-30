@@ -87,6 +87,9 @@ async function letTheServerSaveFire() {
 }
 
 const store = (name) => factory.databases.get(ACCOUNT_DB)?.dump(name) ?? []
+/** The one line under the note's top row, and any claim that the words are kept here. */
+const notice = () => document.querySelector('[data-save-notice]').textContent
+const KEPT_HERE = /on this device|in this browser/i
 
 describe('a keystroke reaches BOTH local layers', () => {
   it('writes the synchronous draft immediately and the durable copy after the window', async () => {
@@ -169,9 +172,10 @@ describe('the server ack and the local intent', () => {
     // says so only after the write COMMITTED. jsdom exposes no
     // `navigator.storage`, so `persisted()` is unknown and the honest noun is
     // the narrow one.
-    await waitFor(() => expect(screen.getByText(/Saved in this browser/i)).toBeInTheDocument())
-    expect(screen.getByText(/waiting to sync/i)).toBeInTheDocument()
-    expect(screen.queryByText(/Saved on this device/i)).toBeNull()
+    await waitFor(() => expect(notice()).toBe('Not saved yet. Your words are kept in this browser and will be sent again.'))
+    // One sentence, in one place: the word at the top claims nothing beside it.
+    expect(document.querySelector('[data-save-indicator]').textContent).toBe('')
+    expect(document.body.textContent).not.toMatch(/on this device/i)
   })
 })
 
@@ -232,8 +236,7 @@ describe('no durable store here', () => {
     expect(updateMock.mock.calls[0][0].title).toBe('still typing')
     expect(localStorage.getItem('uct.j2.notedraft.n1')).toBeNull()
     // ⛔ And nothing ever claimed anything was held locally.
-    expect(screen.queryByText(/Saved on this device/i)).toBeNull()
-    expect(screen.queryByText(/Saved in this browser/i)).toBeNull()
+    expect(document.body.textContent).not.toMatch(KEPT_HERE)
   })
 })
 
@@ -255,7 +258,7 @@ describe('⛔ the one-line rollback — OFF still means inert', () => {
     // The pre-Q1 behaviour, exactly: the draft is written and then retired by a
     // successful save.
     expect(localStorage.getItem('uct.j2.notedraft.n1')).toBeNull()
-    expect(screen.queryByText(/Saved on this device/i)).toBeNull()
+    expect(document.body.textContent).not.toMatch(KEPT_HERE)
   })
 
   it('⭐ and the same keystroke DOES reach the store when it is switched ON', async () => {
@@ -311,8 +314,8 @@ describe('⛔ the noun narrows when the platform will not promise retention', ()
   it('⭐ says "on this device" ONLY when persisted() was actually granted', async () => {
     withPersisted(true)
     await typeOfflineAndRead()
-    await waitFor(() => expect(screen.getByText(/Saved on this device/i)).toBeInTheDocument())
-    expect(screen.queryByText(/Saved in this browser/i)).toBeNull()
+    await waitFor(() => expect(notice()).toBe('Not saved yet. Your words are kept on this device and will be sent again.'))
+    expect(document.body.textContent).not.toMatch(/in this browser/i)
   })
 
   it('says "in this browser" when it was not — and does NOT call that private mode', async () => {
@@ -321,8 +324,8 @@ describe('⛔ the noun narrows when the platform will not promise retention', ()
     // granted, and NOTHING here may read it as a browsing mode.
     withPersisted(false)
     await typeOfflineAndRead()
-    await waitFor(() => expect(screen.getByText(/Saved in this browser/i)).toBeInTheDocument())
-    expect(screen.queryByText(/Saved on this device/i)).toBeNull()
+    await waitFor(() => expect(notice()).toBe('Not saved yet. Your words are kept in this browser and will be sent again.'))
+    expect(document.body.textContent).not.toMatch(/on this device/i)
     expect(screen.queryByText(/private/i)).toBeNull()
     expect(screen.queryByText(/incognito/i)).toBeNull()
     // ⛔ And it changes NOTHING else: the work is still durable and queued.

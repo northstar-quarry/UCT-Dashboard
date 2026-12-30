@@ -24,11 +24,13 @@ export default function useInterventions(accountId, { evaluate = true } = {}) {
     shouldRetryOnError: false,
   })
 
+  // A refusal throws like a lost connection does: whoever asked says that it is still there.
   const dismiss = useCallback(async (id) => {
     if (!id) return
-    await fetch(`/api/j2/accounts/${scope}/coach/interventions/${id}/dismiss`, {
+    const r = await fetch(`/api/j2/accounts/${scope}/coach/interventions/${id}/dismiss`, {
       method: 'POST', credentials: 'include',
     })
+    if (!r.ok) throw new Error(`${r.status}`)
     await mutate()
   }, [scope, mutate])
 

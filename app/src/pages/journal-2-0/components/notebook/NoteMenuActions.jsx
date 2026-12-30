@@ -37,7 +37,8 @@
  * lane K2 STAYS while the search is open (a disclosure button) -- never <body>.
  * Rail: NoteMenuActions.test.jsx ("keyboard" block).
  */
-import { Suspense, useEffect, useId, useRef, useState } from 'react'
+import { Suspense, useContext, useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import UIcon from '../../../../components/ui/UIcon'
 import { noteIsArchived, setNoteArchived } from '../../lib/noteArchive'
 import { noteIsLocked, setNoteLock } from '../../lib/lockedNote'
@@ -45,7 +46,10 @@ import { saveNoteAsTemplate } from '../../lib/memberTemplates'
 import NoteSearchPicker from './NoteSearchPicker'
 import lazyChunk from '../../lib/lazyChunk'
 import { journalStylesEnabled } from '../../lib/journalStylesFlag'
+import { TOOLBAR_ICON } from '../../lib/notebookIcons'
 import { loadStyle } from './styles/lazyStyles'
+import { MoreMenuOpenContext } from './NoteMoreMenu'
+import moreStyles from './NoteMoreMenu.module.css'
 import styles from './NoteMenuActions.module.css'
 
 /**
@@ -77,7 +81,7 @@ import styles from './NoteMenuActions.module.css'
 // Task 4: it is a choice INSIDE the one "Save as template" entry ("Keep live blocks"); choosing it fetches the lazy
 // door (its naming form), and nothing is fetched before.
 const SaveStyleDoor = lazyChunk(() => loadStyle('SaveStyleDoor'))
-const UNSENT_BEFORE_TEMPLATE = "Your latest edits haven't reached the server yet, so the template would miss them. Nothing was saved — try again in a moment."
+const UNSENT_BEFORE_TEMPLATE = "Your latest edits haven't reached the server yet, so the template would miss them. Nothing was saved. Try again in a moment."
 
 export default function NoteMenuActions({ note, onChanged, onOpenBeside, besideExclude = [], onUnlock, onBeforeTemplate }) {
   const [busy, setBusy] = useState(false)
@@ -85,6 +89,8 @@ export default function NoteMenuActions({ note, onChanged, onOpenBeside, besideE
   const [templateDraft, setTemplateDraft] = useState(null) // string while naming
   const [pickingBeside, setPickingBeside] = useState(false)
   const [keepBlocks, setKeepBlocks] = useState(false) // Task 4: the open template form's choice (plain by default)
+  // In the note's options, Save as template is drawn in "Share and export", not beside Lock and Archive.
+  const fileSlot = useContext(MoreMenuOpenContext)?.fileSlot
   // F4 / A2R-07: which door's button to hand focus back to once its inline form has closed.
   const templateBtnRef = useRef(null)
   const besideBtnRef = useRef(null)
@@ -185,68 +191,32 @@ export default function NoteMenuActions({ note, onChanged, onOpenBeside, besideE
   }
   const blocksOn = journalStylesEnabled()
 
-  return (
-    <span className={styles.group} role="group" aria-label="Organise this note">
-      <button
-        type="button"
-        className={`${styles.btn} ${locked ? styles.btnOn : ''}`}
-        onClick={toggleLock}
-        data-row="lock"
-        aria-disabled={busy || undefined}
-        title={locked
-          ? 'Turn editing back on for this note'
-          : 'Protect this note from accidental edits'}
-      >
-        <UIcon name={locked ? 'lock' : 'unlock'} size={13} gold={false} />
-        {locked ? 'Unlock' : 'Lock'}
-      </button>
-      <button
-        type="button"
-        className={styles.btn}
-        onClick={toggleArchive}
-        data-row="archive"
-        aria-disabled={busy || undefined}
-        title={archived
-          ? 'Bring this note back to your notes, in its own folder'
-          : 'Take this note out of your lists without deleting it'}
-      >
-        <UIcon name="library" size={13} gold={false} />
-        {archived ? 'Unarchive' : 'Archive'}
-      </button>
-      {templateDraft === null ? (
-        <button
-          ref={templateBtnRef}
-          type="button"
-          className={styles.btn}
-          onClick={() => { setStatus(null); setKeepBlocks(false); setTemplateDraft(note.title || '') }}
-          data-row="save_template"
-          disabled={busy}
-          title="Reuse this note's title, body and properties for new notes"
-        >
-          <UIcon name="copy" size={13} gold={false} />
-          Save as template
-        </button>
+  const template = templateDraft === null ? (
+    <button
+      ref={templateBtnRef}
+      type="button"
+      className={moreStyles.row}
+      onClick={() => { setStatus(null); setKeepBlocks(false); setTemplateDraft(note.title || '') }}
+      data-row="save_template"
+      disabled={busy}
+      title="Reuse this note's title, body and properties for new notes"
+    >
+      <UIcon name="document" {...TOOLBAR_ICON} />
+      Save as template
+    </button>
+  ) : (
+    <div className={styles.form} role="group" aria-label="Save as template">
+      {/* Notebook simplify, Task 4: ONE entry, two ways to save. Plain (the default) copies the title, body and
+          properties; "Keep live blocks" saves the note's blocks, outline and property values (the journal styles
+          path, offered only while that switch is on). Each is its existing save, unchanged. */}
+      {keepBlocks ? (
+        <Suspense fallback={<span className={styles.status} role="status">Opening…</span>}>
+          <SaveStyleDoor note={note} onBeforeSave={onBeforeTemplate} onDone={closeTemplate} />
+        </Suspense>
       ) : (
-        <span className={styles.templateForm} role="group" aria-label="Save as template">
-        {/* Notebook simplify, Task 4: ONE entry, two ways to save. Plain (the default) copies the title, body and
-            properties; "Keep live blocks" saves the note's blocks, outline and property values (the journal styles
-            path, offered only while that switch is on). Each is its existing save, unchanged. */}
-        {blocksOn && (
-          <span className={styles.templateForm} role="group" aria-label="What the template keeps">
-            <button type="button" className={`${styles.btn} ${keepBlocks ? '' : styles.btnOn}`}
-              aria-pressed={!keepBlocks} onClick={() => setKeepBlocks(false)}>Plain</button>
-            <button type="button" className={`${styles.btn} ${keepBlocks ? styles.btnOn : ''}`}
-              aria-pressed={keepBlocks} onClick={() => setKeepBlocks(true)}>Keep live blocks</button>
-          </span>
-        )}
-        {keepBlocks ? (
-          <Suspense fallback={<span className={styles.status} role="status">Opening…</span>}>
-            <SaveStyleDoor note={note} onBeforeSave={onBeforeTemplate} onDone={closeTemplate} />
-          </Suspense>
-        ) : (
-        <form className={styles.templateForm} onSubmit={submitTemplate}>
+        <form className={styles.form} onSubmit={submitTemplate}>
           <input
-            className={styles.templateInput}
+            className={styles.field}
             value={templateDraft}
             onChange={(e) => setTemplateDraft(e.target.value)}
             placeholder="Template name"
@@ -254,12 +224,51 @@ export default function NoteMenuActions({ note, onChanged, onOpenBeside, besideE
             maxLength={80}
             autoFocus
           />
-          <button type="submit" className={styles.btn} disabled={busy}>Save template</button>
-          <button type="button" className={styles.btn} onClick={() => closeTemplate(null)}>Cancel</button>
+          <div className={styles.formEnd}>
+            <button type="submit" className={styles.main} disabled={busy}>Save template</button>
+            <button type="button" className={styles.second} onClick={() => closeTemplate(null)}>Cancel</button>
+          </div>
         </form>
-        )}
-        </span>
       )}
+      {blocksOn && (
+        <button type="button" role="checkbox" aria-checked={keepBlocks} className={moreStyles.row}
+          onClick={() => setKeepBlocks((v) => !v)} title="New notes from it keep these charts and cards live">
+          <span className={styles.tick} aria-hidden="true">{keepBlocks && <UIcon name="check" size={16} gold={false} />}</span>
+          Keep live blocks
+        </button>
+      )}
+    </div>
+  )
+
+  return (
+    <>
+      <button
+        type="button"
+        className={moreStyles.row}
+        onClick={toggleLock}
+        data-row="lock"
+        aria-disabled={busy || undefined}
+        title={locked
+          ? 'Turn editing back on for this note'
+          : 'Protect this note from accidental edits'}
+      >
+        <UIcon name={locked ? 'unlock' : 'lock'} {...TOOLBAR_ICON} />
+        {locked ? 'Unlock' : 'Lock'}
+      </button>
+      <button
+        type="button"
+        className={moreStyles.row}
+        onClick={toggleArchive}
+        data-row="archive"
+        aria-disabled={busy || undefined}
+        title={archived
+          ? 'Bring this note back to your notes, in its own folder'
+          : 'Take this note out of your lists without deleting it'}
+      >
+        <UIcon name="library" {...TOOLBAR_ICON} />
+        {archived ? 'Unarchive' : 'Archive'}
+      </button>
+      {fileSlot ? createPortal(template, fileSlot) : template}
       {/* Wave 10 lane K2 (walk row S2-27): the door STAYS while its search is open -- a
           disclosure button (`aria-expanded`) with the search after it -- so Escape has a
           control to hand focus back to, and a screen reader hears what opened. The search is
@@ -268,21 +277,21 @@ export default function NoteMenuActions({ note, onChanged, onOpenBeside, besideE
         <button
           ref={besideBtnRef}
           type="button"
-          className={styles.btn}
+          className={moreStyles.row}
           onClick={() => { setStatus(null); setPickingBeside((v) => !v) }}
           data-row="open_beside"
           aria-expanded={pickingBeside}
           aria-controls={pickingBeside ? besidePickerId : undefined}
           title="Show another note beside this one"
         >
-          <UIcon name="columns" size={13} gold={false} />
+          <UIcon name="columns" {...TOOLBAR_ICON} />
           Open a note beside…
         </button>
       )}
       {onOpenBeside && pickingBeside && (
         // The quick switcher's own search; the note itself is never offered —
         // a note opens in one pane at a time.
-        <span id={besidePickerId}>
+        <div id={besidePickerId} className={styles.form}>
           <NoteSearchPicker
             onPick={(picked) => { setPickingBeside(false); onOpenBeside(picked) }}
             onCancel={() => { setPickingBeside(false); besideBtnRef.current?.focus() }}
@@ -291,16 +300,17 @@ export default function NoteMenuActions({ note, onChanged, onOpenBeside, besideE
             listLabel="Notes to open beside"
             placeholder="Open beside…"
           />
-        </span>
+        </div>
       )}
       {status && (
-        <span
+        <p
           className={status.tone === 'error' ? styles.statusError : styles.status}
           role={status.tone === 'error' ? 'alert' : 'status'}
         >
           {status.message}
-        </span>
+        </p>
       )}
-    </span>
+    </>
   )
+
 }

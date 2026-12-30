@@ -51,7 +51,7 @@ describe('CaptureDialogDoor -- the dialog loads on its first open', () => {
     release()
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
     expect(screen.queryByTestId('capture-dialog-door'), 'the door gives way to the dialog').toBeNull()
-    expect(screen.getByTestId('capture-destination')).toHaveTextContent('NVDA Research')
+    expect(screen.getByTestId('capture-destination')).toHaveTextContent('It becomes a new note in NVDA research.')
     expect(onClose).not.toHaveBeenCalled()
   })
 

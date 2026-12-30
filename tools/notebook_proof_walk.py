@@ -87,6 +87,7 @@ import time
 import traceback
 from pathlib import Path
 from urllib.parse import urlsplit
+import notebook_walk_doors as doors  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
@@ -1560,9 +1561,8 @@ def s_ed_history(W, pg) -> str:
 
 def s_ed_palette(W, pg) -> str:
     s_note(W, pg)
-    open_format_more(pg)   # phone-only: "Insert widget" is a `.formatRun` member (group -d)
-    press(pg, pg.get_by_role("button", name="Insert widget").filter(visible=True).first)
-    return mark_popup(pg.get_by_role("dialog", name="Insert widget"))
+    press(pg, pg.locator('[data-tour="note-toolbar"]').get_by_role("button", name=re.compile(r"^Insert( widget)?$")).filter(visible=True).first)
+    return mark_popup(pg.get_by_role("dialog", name=doors.INSERT_PANEL))
 
 
 def s_ed_share(W, pg) -> str:
@@ -3002,7 +3002,7 @@ def _act_tag(W, pg):
 
 
 def _act_new_folder(W, pg):
-    press(pg, pg.get_by_role("button", name="+ New folder").first)
+    press(pg, pg.get_by_role("button", name="New folder", exact=True).first)
     inp = pg.get_by_label("New folder name")
     inp.fill(f"Proof folder {time.time():.0f}")
     inp.press("Enter")
@@ -3391,7 +3391,7 @@ def open_more_note_actions(pg) -> bool:
     exactly WK's own 5d UNREACHED-write note ("Lock"/"Archive"/"Save as template"/"Delete" each
     sit in this menu) and the same-shaped axe/geometry UNREACHED this lane's own full run
     found for the read side. Not a feature's own door: never sets door_used."""
-    toggle = pg.get_by_role("button", name="More note actions", exact=True).filter(visible=True).first
+    toggle = pg.get_by_role("button", name=doors.MORE_NOTE_ACTIONS, exact=True).filter(visible=True).first
     if not toggle.count():
         return False
     if toggle.get_attribute("aria-expanded") == "true":
@@ -3604,11 +3604,11 @@ def f_word_count(W, door):
     probe did before -- always reads NO-DOOR on all 3 doors now; that is an instrument gap (WK,
     wave 10), not a missing feature. Open the door first, by mouse, tap or keyboard alike."""
     pg, nid = c_note(W, door)
-    how = use(pg, door, btn(pg, "More note actions"))
+    how = use(pg, door, btn(pg, doors.MORE_NOTE_ACTIONS))
     ok = wait_true(lambda: pg.get_by_text(re.compile(r"\b\d[\d,]* words?\b")).filter(visible=True).count() > 0, 5)
     if not ok:
-        raise NoDoor("the More note actions menu opened but no word count is shown inside it")
-    return how + "; shown in the More note actions menu"
+        raise NoDoor("the note's own menu opened but no word count is shown inside it")
+    return how + "; shown in the note's own menu"
 
 
 def f_find_replace(W, door):
@@ -3619,7 +3619,10 @@ def f_find_replace(W, door):
         how = "Ctrl+H"
     else:
         how = use(pg, door, btn(pg, "Find in note"))
-        how += "; " + use(pg, door, pg.get_by_role("button", name=re.compile(r"^Show replace")).filter(visible=True).first)
+        # "Replace" is a tick in the find bar's own menu
+        bar = pg.get_by_role("search", name="Find in note")
+        how += "; " + use(pg, door, bar.locator("button[aria-haspopup='menu']").filter(visible=True).first)
+        how += "; " + use(pg, door, pg.get_by_role("menuitemcheckbox", name=re.compile(r"^Replace")).filter(visible=True).first)
     find = pg.locator('input[aria-label="Find in note"]').first
     find.wait_for(state="visible", timeout=5000)
     find.fill("alpha")
@@ -3877,8 +3880,7 @@ def f_relation(W, door):
     how = use(pg, door, btn(pg, "Add property"))
     how += "; " + use(pg, door, pg.get_by_role("button", name=re.compile("New property")).filter(visible=True).first)
     pg.get_by_placeholder("Property name").fill(f"Rel {door}")
-    sel = pg.locator("select").filter(has=pg.locator('option[value="relation"]')).first
-    sel.select_option("relation")
+    doors.choose(pg, "Property type", "Relation")
     how += "; " + use(pg, door, btn(pg, "Create"))
     how += "; " + use(pg, door, btn(pg, "Link a note"))
     pg.get_by_label("Find a note to link").fill(tgt)
@@ -3968,9 +3970,9 @@ def f_email_in(W, door):
         how = use(pg, door, btn(pg, "Create my address", scope=region))
     else:
         # the member already has one: the door is making a NEW one (two steps, a confirmation)
-        how = use(pg, door, btn(pg, "Make a new address\u2026", scope=region))
-        grp = region.get_by_role("group", name="Make a new address")
-        how += "; " + use(pg, door, btn(pg, "Make a new address", scope=grp))
+        how = use(pg, door, btn(pg, "Make a new address", scope=region))
+        ask = pg.get_by_role("dialog", name="Make a new address?")
+        how += "; " + use(pg, door, btn(pg, "Make a new address", scope=ask))
     ok = wait_true(lambda: addr.count() > 0 and "@" in addr.input_value() and addr.input_value() != before, 10)
     must(ok, "no new address in the Email to Notebook card")
     return how + ("; a new address replaced the old one" if before else "; the address shows")
@@ -4123,7 +4125,7 @@ def f_share_target(W, door):
     pg, tap = W.page("seasoned", "phone")
     goto(W, pg, f"/journal/share?title=Census%20shared%20{mark}&text=Census%20shared%20{mark}"
                 "&url=https%3A%2F%2Fexample.com%2Fcensus")
-    dlg = pg.get_by_role("dialog", name="Capture").filter(visible=True).first
+    dlg = pg.get_by_role("dialog", name=doors.CAPTURE_WINDOW, exact=True).filter(visible=True).first
     try:
         dlg.wait_for(state="visible", timeout=15000)
     except Exception:  # noqa: BLE001
@@ -4131,11 +4133,12 @@ def f_share_target(W, door):
     pick = dlg.get_by_test_id("capture-destination-picker")
     nid, how = None, ""
     if pick.count():
-        opts = pick.locator("option")
-        if not wait_true(lambda: opts.count() > 1, 8):
+        if not wait_true(lambda: len(doors.options(pick, "Save into")) > 1, 8):
             raise StepMissing("the destination picker listed no note")
-        nid = opts.nth(1).get_attribute("value")
-        pick.select_option(nid)
+        doors.choose(pick, "Save into", index=1)
+        want = doors.chosen(pick, "Save into")
+        notes = W.api().get(W.base + "/api/j2/notes?limit=200").json().get("notes") or []
+        nid = next((n["id"] for n in notes if (n.get("title") or "").strip() == want), None)
         how = "destination chosen; "
     how += use(pg, door, btn(pg, "Save", scope=dlg))
     if nid:

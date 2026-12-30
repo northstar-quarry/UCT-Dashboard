@@ -13,6 +13,7 @@ import { QUICK_EVENT, openAlertSettings } from './popBus'
 import useAlertSettings from './alertSettings'
 import { bodyFor, rememberTemplate, templateById, templateSummary } from './alertTemplates'
 import { playSound, soundName, listMySounds, onMySoundsChange, NO_SOUND } from './alertSounds'
+import { menusOfPage } from '../components/chart/menusOf'
 import styles from './QuickAlert.module.css'
 
 const W = 296
@@ -80,6 +81,7 @@ export default function QuickAlertHost() {
     <div
       ref={ref}
       className={styles.pop}
+      data-menus={menusOfPage()}
       style={{ left: pos.left, top: pos.top, width: W }}
       role="dialog"
       aria-label={`Alert on ${q.sym}`}

@@ -17,41 +17,49 @@
     height: 56px;
     min-width: var(--tap-min);
     min-height: var(--tap-min);
-    border: 1px solid var(--text-bright);
+    border: 1px solid var(--set-outline);
     border-radius: var(--radius-pill);
-    background: var(--text-bright);
-    color: var(--bg);
-    box-shadow: var(--shadow-popover);
+    background: var(--set-raised);
+    color: var(--set-bright);
+    box-shadow: var(--set-shadow);
     cursor: pointer;
   }
 }
-.rows {
+/* The rows of the sheet: ways to start a note. */
+.group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
 }
 .row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-md);
   width: 100%;
-  min-height: var(--tap-min);
-  padding: 0 12px;
+  min-height: 48px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
-  color: var(--text-bright);
+  color: var(--set-text);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-lg);
   text-align: left;
   cursor: pointer;
 }
-.row:hover,
-.row:focus-visible {
-  background: var(--bg-hover);
+.row > svg {
+  flex: none;
+  color: var(--set-faint);
 }
-.row:disabled {
-  opacity: 0.45;
+.row:hover:not(:disabled):not([data-disabled]) {
+  background: var(--set-soft);
+  color: var(--set-bright);
+}
+.row:focus-visible {
+  outline: 2px solid var(--set-ring);
+  outline-offset: -2px;
+}
+.row:is(:disabled, [data-disabled]) {
+  color: var(--set-faint);
   cursor: default;
 }
 /* The touch tier is <=1024 px (tapFloor.test.js); the button is only drawn at <=640, where it is 56 px. */

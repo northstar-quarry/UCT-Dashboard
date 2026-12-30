@@ -1,7 +1,8 @@
 // The frame the four daily-prep blocks share (Notebook P2b, Task 10; spec §P2 item 6, R-P2b-6).
 // A prep block is a FROZEN snapshot: nothing is read until the member presses "Capture now", the
 // answer is written into the block's params through setParams (one editor transaction, the note's own
-// save path), and from then on the block shows that snapshot, "Captured {time} ET", and "Capture again".
+// save path), and from then on the block shows that snapshot (the card's head says when it was taken,
+// BlockNodeView), with "Capture again" in the card's "…".
 // ⛔ It never fetches on mount: an older note offered the block by "Update layout" has no snapshot and
 // must not quietly show today's data (IR-S11); a new note's create already captured one server-side.
 // ⛔ Every gap is named: a snapshot with `missing` shows its `detail`, one with `needs` says what switch
@@ -14,7 +15,8 @@
 // first full answer fills the block. ⛔ Still never a read for a block with no snapshot, nor for one captured on an
 // earlier day (that note must not quietly show today's data, IR-S11). A background read that fails says nothing.
 import EmptyNamesAsk from '../EmptyNamesAsk'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import useCardMenu from '../../../lib/cardMenu'
 import { BlockNeedsSwitch } from './blockStates'
 import { CAPTURE_FAILED } from '../../../lib/blocks/captureCopy'
 import styles from './Blocks.module.css'
@@ -39,13 +41,6 @@ export const FINAL_WORDS = {
   no_earnings_yet: "The earnings list wasn't loaded for this day.",
   no_quotes: "Prices weren't loaded for this day.",
   source_error: "This couldn't be read for this day.",
-}
-
-/** "Oct 5, 2026, 10:30 AM" in New York, or null for a time that cannot be read. */
-function easternTime(iso) {
-  const d = new Date(iso)
-  if (!iso || Number.isNaN(d.getTime())) return null
-  return d.toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' })
 }
 
 /** The New York calendar day of a time, or null. */
@@ -125,7 +120,13 @@ export default function PrepCapture({ part, params, setParams, editable, childre
       setBusy(false)
     }
   }
-  const when = snap ? easternTime(snap.capturedAt) : null
+  // While a gap fills itself there is nothing to press: the member is never asked to retry (S9).
+  const pressable = editable && !filling && snap?.missing !== 'no_names'
+  const again = Boolean(snap) && pressable
+  const captureRef = useRef(null)
+  useEffect(() => { captureRef.current = capture })
+  useCardMenu(useMemo(() => (again
+    ? [{ label: 'Capture again', icon: 'refresh', off: busy, run: () => captureRef.current?.() }] : []), [again, busy]))
   let body = null
   if (snap?.needs) body = <BlockNeedsSwitch what={snap.needs} />
   // S17 (audit 2026-11-05, M7): a block with no names to read ASKS for them, then captures again.
@@ -135,16 +136,11 @@ export default function PrepCapture({ part, params, setParams, editable, childre
   // M-4 (R-T12-C fix round): an empty block says why for an editor too, above its "Capture now".
   else body = <p className={styles.muted}>Not captured yet.</p>
   return (
-    <div>
+    <div className={styles.empty}>
       {body}
-      {when && !filling && <p className={styles.muted}>{`Captured ${when} ET`}</p>}
-      {failed && <p role="status" className={styles.muted}>{FAILED}</p>}
-      {/* While a gap fills itself there is nothing to press: the member is never asked to retry (S9). */}
-      {editable && !filling && !(snap?.missing === 'no_names') && (
-        // btn-secondary: the same visible button as the market context stamp's Capture now.
-        <button type="button" className={`btn btn-secondary ${styles.tap}`} disabled={busy} onClick={capture}>
-          {snap ? 'Capture again' : 'Capture now'}
-        </button>
+      {failed && <p role="status" className={styles.wrong}>{FAILED}</p>}
+      {pressable && !snap && (
+        <button type="button" className={styles.btn} disabled={busy} onClick={capture}>Capture now</button>
       )}
     </div>
   )

@@ -33,6 +33,7 @@ import { chunkRetry } from '../lib/lazyChunk'
 import { pageReload } from '../lib/heldModule'
 import { setCurrentAccountId } from '../lib/offline/currentAccount'
 import { __resetNotebookFlags } from '../lib/offline/notebookFlags'
+import { pressBulk } from './__tests__/menuDoors'
 
 const realLoad = noteBatchLoader.load
 const chunkError = () => new Error(`Failed to fetch dynamically imported module: ${window.location.origin}/assets/noteBatch-abc.js`)
@@ -79,7 +80,8 @@ describe('the bulk actions library on a flaky network', () => {
     renderTab()
     fireEvent.click(box('First note'))
     fireEvent.click(box('Second note'))
-    fireEvent.click(await screen.findByRole('button', { name: 'Move to Trash' }))
+    await screen.findByRole('group', { name: 'Actions for the selected notes' })
+    pressBulk('Move to Trash')
     expect(await screen.findByText(/"Second note" is waiting to sync \(edit it again first\)/, {}, { timeout: 4000 }))
       .toBeInTheDocument()
     expect(batchCalls).toEqual([{ ids: ['n1'], op: 'trash', args: {} }])
@@ -93,7 +95,8 @@ describe('the bulk actions library on a flaky network', () => {
     vi.spyOn(chunkRetry, 'importUrl').mockImplementation(() => Promise.reject(chunkError()))
     renderTab()
     fireEvent.click(box('First note'))
-    fireEvent.click(await screen.findByRole('button', { name: 'Move to Trash' }))
+    await screen.findByRole('group', { name: 'Actions for the selected notes' })
+    pressBulk('Move to Trash')
     const notice = await screen.findByTestId('bulk-notice', {}, { timeout: 4000 })
     await waitFor(() => expect(notice).toHaveTextContent('This action could not be loaded. Reload the page to get this back.'))
     expect(batchCalls).toEqual([])
@@ -103,7 +106,7 @@ describe('the bulk actions library on a flaky network', () => {
 
     // The network is back: the next press asks again and the action runs.
     noteBatchLoader.load = realLoad
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    pressBulk('Move to Trash')
     await waitFor(() => expect(batchCalls).toEqual([{ ids: ['n1'], op: 'trash', args: {} }]), { timeout: 4000 })
   }, 15000)
 })

@@ -131,7 +131,7 @@ export default function ThesisChip({ chip, currentPrice }) {
   if (!chip) return null
 
   const meta = chip.thesisStatus ? STATUS_META[chip.thesisStatus] : null
-  const toneClass = meta ? styles[`tone_${meta.color}`] : styles.toneNone
+  const toneClass = meta ? styles[`tone_${meta.color}`] : ''
   const label = chipLabel(chip, currentPrice)
   const hasLevels = chip.entry != null || chip.stop != null || chip.target != null
   const title = chip.title || 'Untitled note'
@@ -151,7 +151,13 @@ export default function ThesisChip({ chip, currentPrice }) {
 
   const details = (
     <>
-      {meta && <div className={`${styles.popStatus} ${toneClass}`}>{meta.label}</div>}
+      {meta && (
+        <div className={`${styles.popStatus} ${toneClass}`}>
+          <span className={styles.dot} aria-hidden="true" />{meta.label}
+          {/* A phone's chip has room for the status alone (ThesisChip.module.css). */}
+          {mode === 'sheet' && label !== meta.label && <span className={styles.far}>{label}</span>}
+        </div>
+      )}
       {hasLevels ? (
         <dl className={styles.popLevels}>
           {chip.entry != null && (<><dt>Entry</dt><dd>{formatLevel(chip.entry)}</dd></>)}

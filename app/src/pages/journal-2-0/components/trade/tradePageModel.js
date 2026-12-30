@@ -3,7 +3,7 @@
  * (/journal-2-0/trade/:id). No React, no I/O: every function is a pure
  * transform of the Task-1 trade payload so they're trivially unit-tested.
  *
- * Four exports:
+ * Exports:
  *   outcomeModel(trade)          → the outcome-header view-model
  *   hasDateOnlyFill(trade)       → true when the entry or the exit was logged
  *                                  with a date and no time
@@ -11,31 +11,27 @@
  *                                  trade only (useJ2ChartMarkers builds them
  *                                  for EVERY trade in a symbol, so it can't be
  *                                  reused for a single-trade page)
- *   neighborIds(trades, filters, currentId) → { prevId, nextId } honoring the
- *                                  SAME filters the table linked with
+ *   neighborIds(ids, currentId)  → { prevId, nextId } in a list of trade ids
+ *   tradeChartWindow(trade)      → { from, to } of a chart saved with this trade
  */
 
-import { rMultiple as fmtR } from '../../../../lib/journal-2-0'
-import { applyFilters } from '../../hooks/useJ2Filters'
+import { isStop, rMultiple as fmtR } from '../../../../lib/journal-2-0'
 import { computeBarTime } from '../../../../components/chart/barTime'
 import { parseFillTime } from '../../../../components/chart/myTradeMarkers'
+import { exitInk, tradeInk } from '../../lib/tradeInk'
 
-const COLOR_GREEN = '#22c55e'
-const COLOR_RED = '#ef4444'
-const COLOR_BE = '#eab308'
 
 const EMPTY_MARKERS = { markers: [], priceLines: [] }
 
 /**
- * The R-multiple is undefined when no stop was ever logged. The Task-1 payload
- * signals this as `rMultiple == null` AND `originalStop === entryPrice` (broker
- * imports store the entry as a placeholder stop). Distinct from "R just isn't
+ * The R-multiple is undefined when no stop was ever logged: the trade has no R
+ * and what is stored as its stop is none (`isStop`). Distinct from "R just isn't
  * computed" — a real stop with a null R still shows a plain dash.
  */
 export function isNoStop(trade) {
   return (
     trade.rMultiple == null &&
-    Number(trade.originalStop) === Number(trade.entryPrice)
+    !isStop(Number(trade.originalStop), Number(trade.entryPrice))
   )
 }
 
@@ -55,7 +51,7 @@ function holdLabelFor(trade) {
  * come from the OPTIONAL P2 excursion dict (nightly intraday excursion
  * analysis, camelCase from `excursions_store._row_to_dict`). When no excursion
  * is passed (or it's null / not yet computed) every excursion field is null so
- * the header can render its honest "pending" / "N/A" states. PURE.
+ * the result strip can show a dash with the reason. PURE.
  *
  * @param {object} trade
  * @param {object|null} [excursion]  {exitEfficiency, mfeR, maeR, missedR,
@@ -133,24 +129,25 @@ function compareTime(a, b) {
 }
 
 /**
- * Markers (entry + exit arrows) and price lines (entry green, original stop
- * red) for a SINGLE closed trade on the given timeframe. Exit arrow colored by
- * result (Win green / Loss red / BE yellow). The stop line is omitted when no
+ * Markers (entry + exit arrows) and price lines (entry, original stop) for a
+ * SINGLE closed trade on the given timeframe, in lib/tradeInk.js's colours: the
+ * exit arrow is coloured by its result. The stop line is omitted when no
  * real stop was logged (originalStop == entryPrice) so it doesn't overdraw the
  * entry line. Shapes mirror useJ2ChartMarkers.js. A fill with a date and no
  * time gets its arrow on D/W/M only (markerTimeFor).
  *
  * When a real P2 `excursion` is passed, two extra DOTTED horizontal lines are
- * drawn — MFE (best price reached, green) + MAE (worst price reached, red) —
+ * drawn — "Best price" (MFE) and "Worst price" (MAE) —
  * distinct from the DASHED entry/stop lines. Gracefully skipped for the
  * insufficient tier (null prices) or when no excursion is passed.
  *
  * @param {object} trade
  * @param {string} tf  "1"|"5"|"15"|"30"|"60"|"D"|"W"|"M"
  * @param {object|null} [excursion]  {mfePrice, maePrice, ...} or null
+ * @param {object} [ink]  the colours for the chart it goes on (lib/useTradeInk.js)
  * @returns {{ markers: Array, priceLines: Array }}
  */
-export function buildTradeMarkers(trade, tf, excursion = null) {
+export function buildTradeMarkers(trade, tf, excursion = null, ink = tradeInk()) {
   if (!trade || !tf) return EMPTY_MARKERS
   const isLong = trade.side === 'Long'
   const markers = []
@@ -161,7 +158,7 @@ export function buildTradeMarkers(trade, tf, excursion = null) {
     markers.push({
       time: entryTime,
       position: isLong ? 'belowBar' : 'aboveBar',
-      color: isLong ? COLOR_GREEN : COLOR_RED,
+      color: isLong ? ink.buy : ink.sell,
       shape: isLong ? 'arrowUp' : 'arrowDown',
       text: `${isLong ? 'BUY' : 'SHORT'}${trade.shares != null ? ` ${trade.shares}` : ''}`,
       size: 2,
@@ -170,14 +167,10 @@ export function buildTradeMarkers(trade, tf, excursion = null) {
 
   const exitTime = markerTimeFor(tf, trade.exitDate)
   if (exitTime != null) {
-    const exitColor =
-      trade.result === 'Win' ? COLOR_GREEN
-        : trade.result === 'Loss' ? COLOR_RED
-          : COLOR_BE
     markers.push({
       time: exitTime,
       position: isLong ? 'aboveBar' : 'belowBar',
-      color: exitColor,
+      color: exitInk(trade.result, ink),
       shape: isLong ? 'arrowDown' : 'arrowUp',
       text: `${isLong ? 'SELL' : 'COVER'}${trade.result ? ` ${trade.result}` : ''}`,
       size: 2,
@@ -188,7 +181,7 @@ export function buildTradeMarkers(trade, tf, excursion = null) {
   if (Number.isFinite(entryPrice) && entryPrice > 0) {
     priceLines.push({
       price: entryPrice,
-      color: COLOR_GREEN,
+      color: ink.entry,
       lineWidth: 1,
       lineStyle: 2,               // dashed
       axisLabelVisible: true,
@@ -197,10 +190,10 @@ export function buildTradeMarkers(trade, tf, excursion = null) {
   }
 
   const stop = Number(trade.originalStop)
-  if (Number.isFinite(stop) && stop > 0 && stop !== entryPrice) {
+  if (isStop(stop, entryPrice)) {
     priceLines.push({
       price: stop,
-      color: COLOR_RED,
+      color: ink.stop,
       lineWidth: 1,
       lineStyle: 2,
       axisLabelVisible: true,
@@ -208,29 +201,29 @@ export function buildTradeMarkers(trade, tf, excursion = null) {
     })
   }
 
-  // P2 excursion overlay — MFE (best) green + MAE (worst) red, DOTTED so they
+  // P2 excursion overlay — MFE (best) + MAE (worst), DOTTED so they
   // read as distinct from the DASHED entry/stop lines. Only real records carry
   // finite prices (the insufficient tier stores null → skipped).
   const mfe = Number(excursion?.mfePrice)
   if (Number.isFinite(mfe) && mfe > 0) {
     priceLines.push({
       price: mfe,
-      color: COLOR_GREEN,
+      color: ink.best,
       lineWidth: 1,
       lineStyle: 1,               // dotted
       axisLabelVisible: true,
-      title: 'MFE',
+      title: 'Best price',
     })
   }
   const mae = Number(excursion?.maePrice)
   if (Number.isFinite(mae) && mae > 0) {
     priceLines.push({
       price: mae,
-      color: COLOR_RED,
+      color: ink.worst,
       lineWidth: 1,
       lineStyle: 1,               // dotted
       axisLabelVisible: true,
-      title: 'MAE',
+      title: 'Worst price',
     })
   }
 
@@ -238,25 +231,27 @@ export function buildTradeMarkers(trade, tf, excursion = null) {
   return { markers, priceLines }
 }
 
+/**
+ * The span a chart saved with this trade shows: the holding period and five days on each side, so it shows the setup and
+ * not whatever the market is doing today (Wave 1, P1-1: tradeRef). A trade has no live-pane range to read one from. PURE.
+ *
+ * @returns {{ from?: number, to?: number }}  Unix seconds; empty when the entry has no date
+ */
+export function tradeChartWindow(trade) {
+  const entry = Date.parse(trade?.entryDate || '')
+  const exit = Date.parse(trade?.exitDate || '')
+  if (!Number.isFinite(entry)) return {}
+  const PAD = 5 * 86400
+  return { from: Math.floor(entry / 1000) - PAD, to: Math.floor((Number.isFinite(exit) ? exit : entry) / 1000) + PAD }
+}
+
 // ── Prev/next neighbors ─────────────────────────────────────────────────────
 
 /**
- * Previous/next trade ids for the header ‹ › nav + j/k/arrow keys. Applies the
- * SAME URL filters the table linked with so the page walks the exact set the
- * user was looking at, in array order. Nulls at the ends and when the current
- * id isn't in the filtered set (e.g. an option id, or a filtered-out trade).
- *
- * @param {Array<object>} trades   equity trades from useJ2Trades
- * @param {object} filters         a useJ2Filters filter object
- * @param {string} currentId
- * @returns {{ prevId: string|null, nextId: string|null }}
+ * The trade before and the one after `currentId` in a list of trade ids: for ‹ ›, J / K and the arrow keys. Null at the ends, and for a
+ * trade that is not in the list.
  */
-export function neighborIds(trades, filters, currentId) {
-  const list = applyFilters(trades || [], filters)
-  const i = list.findIndex((t) => t.id === currentId)
-  if (i === -1) return { prevId: null, nextId: null }
-  return {
-    prevId: i > 0 ? list[i - 1].id : null,
-    nextId: i < list.length - 1 ? list[i + 1].id : null,
-  }
+export function neighborIds(ids, currentId) {
+  const i = ids.indexOf(String(currentId))
+  return { prevId: i > 0 ? ids[i - 1] : null, nextId: i === -1 ? null : ids[i + 1] ?? null }
 }

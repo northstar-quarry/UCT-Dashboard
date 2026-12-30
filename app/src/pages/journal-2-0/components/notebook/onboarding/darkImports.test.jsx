@@ -42,10 +42,20 @@ function imports(rel) {
 }
 
 describe('no static import of a dark feature on the first-open path', () => {
+  // The library has ONE window (library/LibrarySheet.jsx), the same from every door; the gallery inside it is a chunk.
   it('the template picker reaches the community gallery only by a dynamic import', () => {
-    const { statics, dynamics } = imports('components/notebook/TemplatePicker.jsx')
+    const { statics } = imports('components/notebook/TemplatePicker.jsx')
     expect(statics).not.toContain('./TemplateGallery')
-    expect(dynamics).toContain('./TemplateGallery')
+    expect(statics).toContain('./library/LibrarySheet')
+    const sheet = imports('components/notebook/library/LibrarySheet.jsx')
+    expect(sheet.statics).not.toContain('../TemplateGallery')
+    expect(sheet.dynamics).toContain('../TemplateGallery')
+  })
+
+  it('the Notebook reaches the New note window (the picker, its library, its look) only by a dynamic import', () => {
+    const { statics, dynamics } = imports('tabs/NotebookTab.jsx')
+    expect(statics.filter((s) => /TemplatePicker|\/library\//.test(s))).toEqual([])
+    expect(dynamics).toContain('../components/notebook/TemplatePickerSheet')
   })
 
   it('My templates reaches the publish form only by a dynamic import', () => {
@@ -65,9 +75,9 @@ describe('no static import of a dark feature on the first-open path', () => {
     expect(door.statics.sort()).toEqual(['../../../lib/lazyChunk', '../../../lib/offline/notebookFlags', './gettingStartedPref', 'react'])
   })
 
-  // Wave 7 Task 7.4: the picker itself became a dynamic import, so the control names its static skeleton.
   it('CONTROL — the walk sees a static import when there is one', () => {
-    expect(imports('tabs/NotebookTab.jsx').statics).toContain('../components/notebook/TemplatePickerSkeleton')
+    expect(imports('tabs/NotebookTab.jsx').statics).toContain('../components/notebook/NoteCard')
+    expect(imports('components/notebook/TemplatePicker.jsx').statics).toContain('./TemplatePickerSkeleton')
   })
 })
 

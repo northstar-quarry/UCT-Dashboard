@@ -14,7 +14,7 @@
  * STARTER FORMULAS on those numbers (no new formula). The roles shown on each row are the
  * drawing's own field — what the member set — not a second plan.
  *
- * ⛔ ONE ALERT PIPELINE. "Arm alert at this level" posts to 13H-1's thin adapter
+ * ⛔ ONE ALERT PIPELINE. "Set an alert" posts to 13H-1's thin adapter
  * (`/api/j2/chart-plan/alerts`), which calls the EXISTING watchlist-alert route with a bound
  * `drawing_id`. Moving the line re-points the alert through the EXISTING bound PATCH, and
  * deleting it deletes the alert under the EXISTING seen-to-absent rule — both by mounting
@@ -39,7 +39,7 @@ import {
   canCarryPlanRole, drawingLevelPrice, setPlanRole, sizePlan, withPlanShares, SIZED_BY_LABEL,
   addLevel, moveLevel,
 } from '../../lib/chartPlan'
-import { AddLevelForm, AlertCell, LevelPriceField, RoleRadios } from './ChartPlanLevelControls'
+import { AddLevelForm, AlertButton, LevelPriceField, RoleChoice } from './ChartPlanLevelControls'
 import { PRICE_ROLES } from '../../lib/planLevels'
 import { PLAN_STOP_ARIA_KEYS, planStopChordLabel, usePlanStopShortcut } from '../../lib/planStopShortcut'
 import useBoundDrawingAlerts from '../../../../components/chart/useBoundDrawingAlerts'
@@ -48,17 +48,18 @@ import { money } from '../../../../lib/journal-2-0/format'
 import { etDayOf } from '../../lib/calendar'
 import BarReplay, { barTs } from './BarReplay'
 import styles from './ChartPlanPanel.module.css'
-import { planRoleColor } from '../../lib/planColors'
+import { planLineColor, planRoleColor } from '../../lib/planColors'
+import useChartCanvas from '../../lib/useChartCanvas'
+import { useThemeVersion } from '../../../../lib/theme'
 
 const ROLE_LABEL = { entry: 'Entry', stop: 'Stop', target: 'Target' }
 // VIS-5 (issue 20): one plan colour language (lib/planColors.js). It was the retired legacy gold #c9a84c here.
-const ROLE_COLOR = { get entry() { return planRoleColor('entry') }, get stop() { return planRoleColor('stop') }, get target() { return planRoleColor('target') } }
 // Fix round 2 (re-review N5): the replay's price lines, pure and exported so the chart-colour rail
 // (lib/planColors.canvas.test.js) reads them. Each colour is resolved once per build, not per access.
-export function replayPriceLines(plan) {
+export function replayPriceLines(plan, canvas = null) {
   return PRICE_ROLES
     .filter((r) => Number.isFinite(plan?.[r]))
-    .map((r) => ({ price: plan[r], color: planRoleColor(r), title: ROLE_LABEL[r].toLowerCase() }))
+    .map((r) => ({ price: plan[r], color: planRoleColor(r, canvas), title: ROLE_LABEL[r].toLowerCase() }))
 }
 const SIZE_DEBOUNCE_MS = 300
 const NATIVE_TFS = new Set(['1', '5', '15', '30', '60', 'D', 'W', 'M'])
@@ -265,14 +266,12 @@ export default function ChartPlanPanel({
     setMsg({ tone: 'ok', text: `Saved ${sized.shares.toLocaleString()} shares to this chart's plan.` })
   }
 
-  const [dirOverride, setDirOverride] = useState({})
   const [arming, setArming] = useState(null)
-  const armAlert = async (drawing) => {
-    const role = drawing.role || null
-    const direction = roleDirection(role, plan?.side) || dirOverride[drawing.id] || 'above'
+  const armAlert = async (drawing, side) => {
+    const direction = side || roleDirection(drawing.role || null, plan?.side)
     const geom = anchorsForDrawing(drawing, { tf })
     if (!geom || !noteId || !embedId) {
-      setMsg({ tone: 'err', text: 'This level cannot carry an alert yet.' })
+      setMsg({ tone: 'err', text: 'This level cannot hold an alert yet.' })
       return
     }
     setArming(drawing.id)
@@ -288,13 +287,13 @@ export default function ChartPlanPanel({
         try { detail = (await res.json())?.detail || '' } catch { /* the status speaks */ }
         setMsg({ tone: 'err', text: res.status === 404 && /not found in this note/i.test(String(detail))
           ? 'The note is still saving this chart. Try again in a moment.'
-          : (typeof detail === 'string' && detail) || 'The alert could not be armed.' })
+          : 'The alert was not set. Try again.' })
         return
       }
-      setMsg({ tone: 'ok', text: `Alert armed: ${symbol} ${direction} ${fmtPrice(geom.target_price)}. It follows the line if you move it.` })
+      setMsg({ tone: 'ok', text: `Alert set: ${symbol} ${direction} ${fmtPrice(geom.target_price)}. It follows the line if you move it.` })
       globalMutate((k) => typeof k === 'string' && k.startsWith('/api/watchlist-alerts'))
     } catch {
-      setMsg({ tone: 'err', text: 'The alert could not be armed (network).' })
+      setMsg({ tone: 'err', text: 'The alert was not set: the server could not be reached. Try again.' })
     } finally {
       setArming(null)
     }
@@ -309,7 +308,9 @@ export default function ChartPlanPanel({
     (all) => windowAfterNote(all, { day: asOfDay, sec: asOf, daily }),
     [asOf, asOfDay, daily],
   )
-  const replayLines = useMemo(() => replayPriceLines(plan), [plan])
+  const theme = useThemeVersion(), canvas = useChartCanvas()
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `theme`: the colours are read off the page
+  const replayLines = useMemo(() => replayPriceLines(plan, canvas), [plan, canvas, theme])
   const [replayStart, setReplayStart] = useState(null)
   const firstHit = useCallback((bars, from, test) => {
     for (let i = from; i < bars.length; i++) if (test(bars[i])) return i
@@ -331,10 +332,10 @@ export default function ChartPlanPanel({
   }, [windowBars])
   const markersAt = useCallback((idx, bars) => {
     if (replayStart == null || replayStart < 1) return []
-    const marks = [{ time: bars[replayStart - 1].t, position: 'aboveBar', color: '#c9a84c', shape: 'arrowDown', text: 'note' }]
+    const marks = [{ time: bars[replayStart - 1].t, position: 'aboveBar', color: planLineColor(null, canvas), shape: 'arrowDown', text: 'note' }]
     const { stopAt, targetAt } = hitsFor(bars, replayStart)
-    if (stopAt >= 0 && idx > stopAt) marks.push({ time: bars[stopAt].t, position: 'belowBar', color: ROLE_COLOR.stop, shape: 'circle', text: 'stop' })
-    if (targetAt >= 0 && idx > targetAt) marks.push({ time: bars[targetAt].t, position: 'aboveBar', color: ROLE_COLOR.target, shape: 'circle', text: 'target' })
+    if (stopAt >= 0 && idx > stopAt) marks.push({ time: bars[stopAt].t, position: 'belowBar', color: planRoleColor('stop', canvas), shape: 'circle', text: 'stop' })
+    if (targetAt >= 0 && idx > targetAt) marks.push({ time: bars[targetAt].t, position: 'aboveBar', color: planRoleColor('target', canvas), shape: 'circle', text: 'target' })
     return marks.sort((a, b) => barTs(a.time) - barTs(b.time))
   }, [replayStart, hitsFor])
   const statusAt = useCallback((idx, bars) => {
@@ -351,9 +352,9 @@ export default function ChartPlanPanel({
     const order = stopAt >= 0 && targetAt >= 0 && idx > Math.max(stopAt, targetAt)
       ? (stopAt <= targetAt ? ' (stop first)' : ' (target first)') : ''
     const label = after === 0
-      ? 'At the note — step forward'
+      ? 'At the note. Step forward.'
       : `${after} bar${after === 1 ? '' : 's'} after the note${hits.length ? ` · ${hits.join(', ')}${order}` : ''}`
-    return { label, value: chg == null ? null : `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`, tone: chg == null ? null : chg >= 0 ? 'pos' : 'neg' }
+    return { label, value: chg == null || after === 0 ? null : `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`, tone: chg == null ? null : chg >= 0 ? 'pos' : 'neg' }
   }, [replayStart, hitsFor])
 
   const replay = replayOpen ? (
@@ -387,8 +388,7 @@ export default function ChartPlanPanel({
         <h4 className={styles.head}>Trade plan</h4>
         {levels.length === 0 ? (
           <p className={styles.hint}>
-            Draw a horizontal line on this chart (Draw, then the horizontal-line tool), then mark it
-            Entry, Stop or Target here. Or type a price below.
+            Draw a horizontal line on the chart and mark it here, or type a price.
           </p>
         ) : (
           <ul className={styles.levels} aria-label="Drawn levels">
@@ -403,55 +403,38 @@ export default function ChartPlanPanel({
               const canArm = anchorsForDrawing(d, { tf }) != null
               return (
                 <li key={d.id} className={styles.level} data-level-id={d.id} data-level-role={role}>
+                  <RoleChoice
+                    role={role}
+                    label={`Role of the line at ${fmtPrice(price)}`}
+                    onChange={(r) => setRole(d.id, r)}
+                  />
                   <LevelPriceField
                     price={price}
                     label={role ? `Price of the ${ROLE_LABEL[role]} line, ${fmtPrice(price)}` : `Price of the line at ${fmtPrice(price)}`}
                     onCommit={(next, viaStep) => moveLevelTo(d.id, next, viaStep)}
                     onInvalid={badPrice}
                   />
-                  <RoleRadios
-                    role={role}
-                    label={`Role of the line at ${fmtPrice(price)}`}
-                    onChange={(r) => setRole(d.id, r)}
-                  />
-                  <AlertCell>
-                    {!derived && !armed && canArm && (
-                      <select
-                        className={styles.dirSelect}
-                        aria-label={`Alert direction at ${fmtPrice(price)}`}
-                        value={dirOverride[d.id] || 'above'}
-                        onChange={(e) => setDirOverride((o) => ({ ...o, [d.id]: e.target.value }))}
-                      >
-                        <option value="above">Crosses above</option>
-                        <option value="below">Crosses below</option>
-                      </select>
-                    )}
-                    {armed ? (
-                      <span className={styles.armed}>Alert armed</span>
-                    ) : !canArm ? (
-                      <span className={styles.hint}>Draw this level on the chart to set an alert.</span>
-                    ) : (
-                      <button
-                        type="button"
-                        className={styles.armBtn}
-                        data-tour="chart-plan-alert"
-                        data-plan-arm=""
-                        disabled={arming === d.id}
-                        onClick={() => armAlert(d)}
-                        aria-label={`Arm alert at this level, ${fmtPrice(price)}`}
-                        {...(role === 'stop' ? { 'aria-keyshortcuts': PLAN_STOP_ARIA_KEYS } : {})}
-                      >
-                        {arming === d.id ? 'Arming…' : 'Arm alert at this level'}
-                      </button>
-                    )}
-                  </AlertCell>
+                  {armed ? (
+                    <span className={styles.armed}>Alert set</span>
+                  ) : !canArm ? (
+                    <span className={styles.hint}>Draw this level on the chart to set an alert.</span>
+                  ) : (
+                    <AlertButton
+                      at={fmtPrice(price)}
+                      ask={!derived}
+                      busy={arming === d.id}
+                      onArm={(side) => armAlert(d, side)}
+                      buttonProps={{
+                        'data-tour': 'chart-plan-alert',
+                        'data-plan-arm': '',
+                        ...(role === 'stop' ? { 'aria-keyshortcuts': PLAN_STOP_ARIA_KEYS, title: planStopChordLabel() } : {}),
+                      }}
+                    />
+                  )}
                 </li>
               )
             })}
           </ul>
-        )}
-        {levels.some((d) => d.role === 'stop') && (
-          <p className={styles.hint} data-plan-keys="">{planStopChordLabel()} goes to the stop's alert.</p>
         )}
         <AddLevelForm onAdd={addLevelAt} onInvalid={badPrice} />
 
@@ -461,18 +444,18 @@ export default function ChartPlanPanel({
           {sized && (
             <>
               <dl className={styles.grid}>
-                <div><dt>R:R</dt><dd data-plan-value="rr">{sized.rewardToRisk == null ? '—' : `${sized.rewardToRisk.toFixed(2)}R`}</dd></div>
-                <div><dt>Risk / share</dt><dd data-plan-value="rps">{sized.riskPerShare == null ? '—' : /* privacy: price distance per share */ money(sized.riskPerShare)}</dd></div>
+                <div><dt>Reward to risk</dt><dd data-plan-value="rr">{sized.rewardToRisk == null ? '—' : `${sized.rewardToRisk.toFixed(2)}R`}</dd></div>
+                <div><dt>Risk per share</dt><dd data-plan-value="rps">{sized.riskPerShare == null ? '—' : /* privacy: price distance per share */ money(sized.riskPerShare)}</dd></div>
                 <div><dt>Account risk</dt><dd data-private data-plan-value="acct">{sized.accountRisk == null ? '—' : money(sized.accountRisk)}</dd></div>
-                <div><dt>Position size</dt><dd data-plan-value="shares">{sized.shares == null ? '—' : `${sized.shares.toLocaleString()} sh`}</dd></div>
+                <div><dt>Position size</dt><dd data-plan-value="shares">{sized.shares == null ? '—' : `${sized.shares.toLocaleString()} shares`}</dd></div>
               </dl>
               {sized.label && <p className={styles.engine} data-sized-by={sized.sizedBy}>{sized.label}</p>}
-              {sized.reason && <p className={styles.hint}>{sized.reason}{/account size|max risk/i.test(sized.reason) ? ' — set it in Journal Settings, Accounts.' : ''}</p>}
+              {sized.reason && <p className={styles.hint}>{sized.reason}{/account size|max risk/i.test(sized.reason) ? '. Set it in Account settings.' : ''}</p>}
               {sized.rewardToRiskReason && sized.rewardToRisk == null && sized.side && (
                 <p className={styles.hint}>{sized.rewardToRiskReason}</p>
               )}
               {sized.shares != null && (
-                <button type="button" className={styles.saveBtn} disabled={!canSaveSize} onClick={saveSize}>
+                <button type="button" className={`${styles.btn} ${styles.own}`} disabled={!canSaveSize} onClick={saveSize}>
                   {canSaveSize ? 'Use this size in the plan' : 'Size saved in the plan'}
                 </button>
               )}

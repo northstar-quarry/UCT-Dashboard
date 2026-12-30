@@ -1,8 +1,50 @@
 /* ChartDetailDock — inline Profile / News / Fundamentals panels docked into the
    Chart widget. The chart (StockChart, autoSize) sits in .dockChartCol as a flex
    child; opening a dock steals width/height from that column, so the chart reflows
-   automatically with no imperative resize. All chrome themes off app tokens so it
-   follows dark/light like the rest of the workspace. */
+   automatically with no imperative resize. */
+
+/* ── On the chart's own background ───────────────────────────────────────────
+   The panel, the earnings strip and the folded rail stand on the chart's colour (`--widget-canvas`), which the member
+   picks and the page's theme does not change. So their words are that colour's too: a dark chart on a light page showed
+   the page's brown headings and dark greens, a white chart on a dark page white words on white.
+   A dark chart on a dark page is the one pair where the page's own names are right, and nothing is set for it. The up and
+   down inks come from the component (dockInkVars), measured against the chart's colour.
+   Rail: ChartDetailDock.onChart.test.jsx. */
+.onChart { color: var(--text); }
+/* a button that is given no colour has the browser's own: black in a light theme, whatever the chart (the arrows of the search) */
+:where(.onChart) :where(button) { color: inherit; }
+:global([data-theme='light']) .onChart[data-canvas='dark'] {
+  --on: var(--signature-text); --on-bright: var(--signature-bright); --on-rest: var(--signature-rest);
+  --on-dim: var(--signature-dim); --on-gold: var(--menu-accent);
+  /* an icon's own pale golds again (components/ui/UIcon.jsx), not the light page's darker ones */
+  --icon-gold: initial; --icon-gold-1: initial; --icon-gold-2: initial; --icon-gold-3: initial; --icon-gold-4: initial; --icon-gold-5: initial; --icon-gold-glow: initial;
+}
+/* (the frame's own inks on a light chart: utils/dividerColor.js chromeFor, set by WidgetHost) */
+.onChart[data-canvas='light'] {
+  --on: var(--widget-text-strong); --on-bright: var(--widget-text-strong); --on-rest: var(--widget-text);
+  --on-dim: var(--widget-text); --on-gold: var(--widget-accent); --menu-accent: var(--widget-accent);
+  --icon-gold: var(--on-gold); --icon-gold-1: var(--on-gold); --icon-gold-2: var(--on-gold); --icon-gold-3: var(--on-gold); --icon-gold-4: var(--on-gold); --icon-gold-5: var(--on-gold); --icon-gold-glow: none;
+}
+:global([data-theme='light']) .onChart[data-canvas='dark'],
+.onChart[data-canvas='light'] {
+  --text: var(--on); --text-primary: var(--on-bright); --text-bright: var(--on-bright); --text-heading: var(--on-bright);
+  --text-muted: var(--on-rest); --text-secondary: var(--on-rest); --text-dim: var(--on-dim); --text-faint: var(--on-dim);
+  --accent: var(--on-gold); --ut-gold: var(--on-gold); --ut-gold-bright: var(--on-gold); --warn: var(--on-gold); --score-weak: var(--on-gold);
+  --bg: var(--widget-canvas);
+  --bg-surface: color-mix(in srgb, var(--on) 4%, var(--widget-canvas));
+  --bg-elevated: color-mix(in srgb, var(--on) 7%, var(--widget-canvas));
+  --bg-hover: color-mix(in srgb, var(--on) 10%, var(--widget-canvas));
+  --border: color-mix(in srgb, var(--on) 14%, transparent);
+  --border-accent: color-mix(in srgb, var(--on) 24%, transparent);
+  --success-ink: var(--dock-up-text); --danger-ink: var(--dock-down-text); --error-ink: var(--dock-bad);
+  /* the closed face of a list to choose from (ChoiceMenu) */
+  --menu-text: var(--on); --menu-text-dim: var(--on-rest); --menu-text-faint: var(--on-dim);
+  --pick-fill: color-mix(in srgb, var(--on) 7%, transparent); --pick-fill-hi: color-mix(in srgb, var(--on) 12%, transparent);
+  --pick-ring: color-mix(in srgb, var(--on) 45%, transparent);
+}
+
+/* what stands where a tab could not be drawn (its error boundary) */
+.emptyState { padding: 16px 12px; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
 
 .dockRoot {
   display: flex;

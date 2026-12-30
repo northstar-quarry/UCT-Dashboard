@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import Sheet from '../../../../../components/mobile/Sheet'
+import UIcon from '../../../../../components/ui/UIcon'
 import { listTools } from '../../../lib/toolsCrud'
 import { COPY } from './toolEditorLib'
+import Window from '../library/Window'
+import p from '../library/parts.module.css'
 import styles from './routines.module.css'
 
 /**
@@ -61,34 +63,35 @@ export default function ToolPicker({ kind, onPick, onNew, onClose }) {
   }
 
   return (
-    <Sheet open onClose={onClose} title={<h2 className={styles.dialogTitle}>{copy.title}</h2>} labelledByTitle
-      maxWidth={480} className={styles.sheetPanel}>
+    <Window open onClose={onClose} title={<h2>{copy.title}</h2>} maxWidth={400}>
       <div className={styles.root} data-testid={`${kind}-picker`}>
         {/* The ONE live region: always mounted, visible while it says something. */}
-        <div className={said.text ? styles.notice : styles.liveIdle} role="status">
+        <div className={said.text ? p.band : styles.liveIdle} role="status">
           <span key={said.n}>{said.text}</span>
         </div>
         {state.phase === 'failed' && (
-          <div className={styles.noticeActions}>
-            <button type="button" className={styles.btn} onClick={retry}>Try again</button>
+          <div className={p.actions}>
+            <button type="button" className={p.btn} onClick={retry}>Try again</button>
           </div>
         )}
-        {state.phase === 'loading' && <p className={styles.hint}>{copy.loading}</p>}
-        {state.phase === 'ready' && !state.list.length && <p className={styles.hint}>{copy.empty}</p>}
+        {state.phase === 'loading' && <p className={p.note}>{copy.loading}</p>}
+        {state.phase === 'ready' && !state.list.length && <p className={p.note}>{copy.empty}</p>}
         {state.phase === 'ready' && state.list.length > 0 && (
           // ⛔ role="list" spelled out: `list-style: none` drops the list role in Safari.
-          <ul className={styles.pickList} role="list" aria-label={copy.list}>
+          <ul className={p.list} role="list" aria-label={copy.list}>
             {state.list.map((t) => (
-              <li key={t.id}>
-                <button type="button" className={styles.btn} onClick={() => pick(t)}>{nameOf(t, kind)}</button>
+              <li key={t.id} className={p.row}>
+                <button type="button" className={p.rowMain} onClick={() => pick(t)}><span className={p.rowName}>{nameOf(t, kind)}</span></button>
               </li>
             ))}
           </ul>
         )}
-        <div className={styles.actions}>
-          <button type="button" className={styles.btnPrimary} onClick={() => { if (!picked.current) onNew?.() }}>{copy.new}</button>
+        <div className={p.actions}>
+          <button type="button" className={`${p.btn} ${p.main}`} onClick={() => { if (!picked.current) onNew?.() }}>
+            <UIcon name="plus" size={16} gold={false} /> {copy.new}
+          </button>
         </div>
       </div>
-    </Sheet>
+    </Window>
   )
 }

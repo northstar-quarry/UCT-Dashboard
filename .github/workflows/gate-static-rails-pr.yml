@@ -198,6 +198,18 @@ jobs:
         shell: python tools/ci_side_by_side.py step {0}
         run: python tools/support_loop/refusal_codes.py --check
 
+      # 2026-12-29: the account-deletion census reads every CREATE TABLE under api/ and fails by name on a table that
+      # holds a member's id and that no account deletion purges or names. It was red on master from 2026-12-28 (#6691:
+      # `alert_sounds`, the audio a member records or uploads) until this step's PR, and #6225 had added `table_tests`
+      # in a module it skipped by name, under a spelling it did not know: no pull-request job ran it (its domain is still queued in
+      # tools/domain_test_census.py), only the report-only nightly. The static half of the two files: the census and
+      # its ledger, and the generated block of docs/account-deletion-manifest.md. Standard library; it parses every
+      # module under api/ (about 25 s recorded for the whole of tests/test_alert_erasure.py).
+      - name: Every table that holds a member's id is erased with the account, or named with its reason
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: python tools/ci_side_by_side.py step {0}
+        run: python -m pytest tests/test_alert_erasure.py tests/test_account_deletion_manifest.py -k "census or ledger or generated_block" -q -p no:cacheprovider
+
       - name: This job mirrors the gate's static steps
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         shell: python tools/ci_side_by_side.py step {0}

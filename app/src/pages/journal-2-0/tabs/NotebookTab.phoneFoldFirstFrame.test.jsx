@@ -73,6 +73,7 @@ vi.mock('../components/notebook/NoteTasksView', () => ({
 }))
 
 import NotebookTab, { SORT_OPTIONS, phoneArrivalFolds } from './NotebookTab'
+import { choicesOf, chosen } from './__tests__/menuDoors'
 import { OPEN_JOURNAL_TOOLS_EVENT, journalToolsDoorMounted } from '../lib/journalToolsDoor'
 
 let realWidth
@@ -147,8 +148,8 @@ describe('"Journal tools" is a row of the list ⋯ menu (Tier 2 fix round 1)', (
     window.addEventListener(OPEN_JOURNAL_TOOLS_EVENT, seen)
     const { unmount } = render(<MemoryRouter initialEntries={['/journal/notebook?view=all']}><NotebookTab /></MemoryRouter>)
     expect(journalToolsDoorMounted()).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: 'More notebook actions' }))
-    const menu = screen.getByRole('menu', { name: 'More notebook actions' })
+    fireEvent.click(screen.getByRole('button', { name: 'Options for the Notebook' }))
+    const menu = screen.getByRole('menu', { name: 'Options for the Notebook' })
     // Simplify pass 2 (A9): "Trade journal tools", so it is not read as a sibling of "My tools".
     expect(within(menu).queryByRole('menuitem', { name: 'Journal tools' })).toBeNull()
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Trade journal tools' }))
@@ -167,8 +168,21 @@ describe('the sort words', () => {
   it('the full words where the screen is wide', () => {
     width(1200)
     render(<MemoryRouter initialEntries={['/journal/notebook?view=all']}><NotebookTab /></MemoryRouter>)
-    const sel = screen.getByRole('combobox', { name: 'Sort notes' })
-    expect([...sel.options].map((o) => o.textContent)).toEqual(['Recently updated', 'Recently created', 'Title'])
+    expect(chosen('Sort notes')).toBe('Recently updated')
+    expect(choicesOf('Sort notes')).toEqual(['Recently updated', 'Recently created', 'Title'])
+  })
+  it('the short words on a phone', () => {
+    width(390)
+    const real = window.matchMedia
+    window.matchMedia = (query) => ({
+      matches: 390 <= Number(/max-width:\s*(\d+)px/.exec(query)?.[1] ?? 0), media: query,
+      addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {},
+    })
+    try {
+      render(<MemoryRouter initialEntries={['/journal/notebook?view=all']}><NotebookTab /></MemoryRouter>)
+      expect(chosen('Sort notes')).toBe('Updated')
+      expect(choicesOf('Sort notes')).toEqual(['Updated', 'Created', 'Title'])
+    } finally { window.matchMedia = real }
   })
   it('the table of words', () => {
     expect(SORT_OPTIONS.map((o) => o.short)).toEqual(['Updated', 'Created', 'Title'])

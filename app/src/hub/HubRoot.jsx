@@ -74,7 +74,7 @@ function resolveNavTarget(to) {
  * handlers are never even reached while the hub is gated off. See
  * `HubRoot.test.jsx`'s "off adds no listeners" suite.
  */
-function HubShell({ setToastMsg }) {
+function HubShell({ setToastMsg, toastUp = false }) {
   const keyboardVisible = useKeyboardVisible()
   // §8 auto-hide. `useKeyboardVisible` infers a keyboard from a viewport resize; this reads the
   // artifact the spec names — focus in a text field — and covers the cases a resize never reports
@@ -566,8 +566,9 @@ function HubShell({ setToastMsg }) {
       }}
     >
       <HubVoiceBridge connectRef={voiceConnectRef} />
+      {/* One at a time: the message about showing the joystick again lay on this hint, in the same place. The hint waits. */}
       <HubCoachMark
-        show={!settings.coachMarkSeen}
+        show={!settings.coachMarkSeen && !toastUp}
         used={usedRef.current}
         mirrored={mirrored}
         onDismiss={dismissCoachMark}
@@ -793,7 +794,7 @@ export default function HubRoot() {
   return (
     <>
       {visible ? (
-        <HubShell setToastMsg={setToastMsg} />
+        <HubShell setToastMsg={setToastMsg} toastUp={Boolean(toastMsg)} />
       ) : showEdgeTab ? (
         <HubEdgeTab
           persistent={persistent}

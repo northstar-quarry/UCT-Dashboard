@@ -36,7 +36,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from api.services.auth_db import get_connection
-from api.services.journal_two import accounts as accounts_service
+from api.services.placeholder_stop import is_placeholder_stop
+from api.services.journal_two import accounts as accounts_service, coach_words
 from api.services.journal_two.coach_scope import is_unified, resolve_account_scope
 from api.services.journal_two.trade_refs import trade_ref_for_row
 
@@ -747,7 +748,8 @@ def _open_positions(conn: sqlite3.Connection, user_id: str, account_id: str) -> 
             "side": r["side"],
             "shares": float(r["shares"]) if r["shares"] is not None else None,
             "entry_price": float(r["entry_price"]) if r["entry_price"] is not None else None,
-            "stop_price": float(r["stop_price"]) if r["stop_price"] is not None else None,
+            # A position logged without a stop is stored with 0, a broker's with its entry price: neither is a stop.
+            "stop_price": None if is_placeholder_stop(r["stop_price"], r["entry_price"]) else float(r["stop_price"]),
             "entry_date": r["entry_date"],
             "days_held": days_held,
             "unrealized_r": None,        # v2: live price integration deferred
@@ -788,7 +790,7 @@ def _eod_feedback_signals(conn, user_id, account_id) -> list[dict]:
 
 
 def _detect_recent_arcs(rolling_window_trades: list[dict], *, today_date) -> list[str]:
-    """Run all arc detectors, cap at 3, sort by significance."""
+    """Run all arc detectors, cap at 3, sort by significance. The member reads them too ("Good and bad runs" in the chat)."""
     arcs: list[tuple[int, str]] = []   # (priority, text)
 
     # ── Detector A: consecutive setup losses ──
@@ -804,17 +806,18 @@ def _detect_recent_arcs(rolling_window_trades: list[dict], *, today_date) -> lis
                     break
             if len(streak_syms) >= 3 and setup:
                 streak_syms_quote = ", ".join(streak_syms[::-1])
-                arcs.append((10, f"{len(streak_syms)} consecutive losses on {setup} ({streak_syms_quote})"))
+                arcs.append((10, f"{len(streak_syms)} losses in a row on {setup} ({streak_syms_quote})"))
 
-    # ── Detector B: repeated mistake tag (rolling 7 days) ──
+    # ── Detector B: repeated mistake tag (the last 15 trades) ──
     from collections import Counter
     tag_count: Counter[str] = Counter()
-    for t in rolling_window_trades[-15:]:
+    last_15 = rolling_window_trades[-15:]
+    for t in last_15:
         for tag in t.get("mistake_tags") or []:
             tag_count[tag] += 1
     for tag, n in tag_count.most_common(2):
         if n >= 3:
-            arcs.append((8, f"the `{tag}` mistake tag has appeared on {n} trades in the last 7 days"))
+            arcs.append((8, f"the mistake “{coach_words.tag(tag)}” is on {n} of the last {len(last_15)} trades"))
 
     # ── Detector C: days since last winner ──
     days_back = 0
@@ -825,26 +828,20 @@ def _detect_recent_arcs(rolling_window_trades: list[dict], *, today_date) -> lis
             break
         days_back += 1
     if not seen_winner and days_back >= 3:
-        arcs.append((6, f"{days_back} most-recent trades with no closing winner"))
+        arcs.append((6, f"no winner in the last {days_back} trades"))
 
     # ── Detector D: cumulative drawdown approach ──
-    last_5 = rolling_window_trades[-15:]
-    five_day_pnl = sum(t.get("pnl_dollar") or 0 for t in last_5 if t.get("exit_date"))
-    if five_day_pnl <= -1000:
-        arcs.append((5, f"net P&L over the last several days is {_signed_money_str(five_day_pnl)}"))
+    made = sum(t.get("pnl_dollar") or 0 for t in last_15 if t.get("exit_date"))
+    if made <= -1000:
+        arcs.append((5, f"the last {len(last_15)} trades lost ${-made:,.0f} together"))
 
     # ── Detector E: regime-mismatch streak ──
-    hostile_regimes = [t for t in rolling_window_trades[-10:] if t.get("regime") in ("ORANGE", "RED")]
+    last_10 = rolling_window_trades[-10:]
+    hostile_regimes = [t for t in last_10 if t.get("regime") in ("ORANGE", "RED")]
     if len(hostile_regimes) >= 3:
-        arcs.append((4, f"{len(hostile_regimes)} of your recent trades were taken in ORANGE/RED regime"))
+        arcs.append((4, f"{len(hostile_regimes)} of the last {len(last_10)} trades were taken while the market regime was orange or red"))
 
     # (Detector F: consecutive discipline-cap breaches — deferred; needs accountSize injection.)
 
     arcs.sort(key=lambda x: -x[0])
     return [text for _, text in arcs[:3]]
-
-
-def _signed_money_str(v: float) -> str:
-    if v >= 0:
-        return f"+${v:.0f}"
-    return f"-${abs(v):.0f}"

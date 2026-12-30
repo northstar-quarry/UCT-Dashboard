@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { timeAgo, formatET } from '../../../../utils/timeAgo'
 import { notebookFlag } from '../../lib/offline/notebookFlags'
 import { describeUndo, listAiChangeSets, undoAiChangeSet } from '../../lib/aiActions'
-import styles from './AiActionsPanel.module.css'
+import plainReason from '../../lib/plainReason'
+import { PlainButton } from '../formParts'
+import styles from './NoteHistoryPanel.module.css'
 
 /**
  * Wave 11 lane 11C — the AI change sets that changed THIS note, in its version
@@ -31,11 +33,11 @@ export function AiChangeSetHistoryList({ noteId, open, onUndone }) {
     setError('')
     listAiChangeSets(noteId)
       .then((s) => { if (live) setSets(s) })
-      .catch((e) => { if (live) setError(e.message) })
+      .catch((e) => { if (live) setError(plainReason(e, "Couldn't load the changes AI made to this note.")) })
     return () => { live = false }
   }, [open, noteId])
 
-  if (error) return <p role="alert" className={styles.error}>{error}</p>
+  if (error) return <div className={styles.sets}><p role="alert">{error}</p></div>
   if (!sets || sets.length === 0) return null
 
   const undo = async (id) => {
@@ -49,38 +51,34 @@ export function AiChangeSetHistoryList({ noteId, open, onUndone }) {
       setSets((prev) => prev.map((s) => (s.id === id ? { ...s, status: 'undone' } : s)))
       onUndone?.(body)
     } catch (e) {
-      setMessage(e.message)
+      setMessage(plainReason(e, 'Those changes were not undone. Try again.'))
     } finally {
       setBusy(null)
     }
   }
 
   return (
-    <section aria-label="AI change sets on this note" className={styles.review} style={{ marginBottom: 12 }}>
-      <ul className={styles.changes}>
+    <section aria-label="AI change sets on this note" className={styles.sets}>
+      <ul>
         {sets.map((s) => (
-          <li key={s.id} className={styles.change}>
-            <div className={styles.changeBody}>
-              <span className={styles.changeLabel}>
-                AI change set <span className={styles.aiBadge}>AI</span> · “{s.request}”
-              </span>
-              <div className={styles.diff}>
-                <span className={styles.before} title={formatET(s.appliedAt || s.createdAt)}>
-                  {s.appliedChanges} {s.appliedChanges === 1 ? 'change' : 'changes'} · {timeAgo(s.appliedAt || s.createdAt)}
-                  {s.status === 'undone' ? ' · undone' : ''}
-                </span>
-              </div>
-            </div>
+          <li key={s.id}>
+            <span className={styles.setText} title={formatET(s.appliedAt || s.createdAt)}>
+              AI did what you asked: “{s.request}”
+              <small>
+                {s.appliedChanges} {s.appliedChanges === 1 ? 'change' : 'changes'} · {timeAgo(s.appliedAt || s.createdAt)}
+                {s.status === 'undone' ? ' · undone' : ''}
+              </small>
+            </span>
             {s.status !== 'undone' && (
-              <button type="button" className="btn btn-ghost" disabled={busy === s.id}
+              <PlainButton disabled={busy === s.id}
                 aria-label={`Undo AI change set “${s.request}”`} onClick={() => undo(s.id)}>
-                {busy === s.id ? 'Undoing…' : 'Undo change set'}
-              </button>
+                {busy === s.id ? 'Undoing…' : 'Undo'}
+              </PlainButton>
             )}
           </li>
         ))}
       </ul>
-      {message && <p role="status" className={styles.status}>{message}</p>}
+      {message && <p role="status">{message}</p>}
     </section>
   )
 }

@@ -9,10 +9,11 @@ import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import SharePreviewSheet, {
-  SENT_SENTENCE, DEBOUNCE_MS, pickLine, fieldsFromPrefill, sharedNumbers, FIELD_NAME_HINT, CATEGORY_HINT,
+  SENT_SENTENCE, DEBOUNCE_MS, pickLine, fieldsFromPrefill, sharedNumbers, FIELD_NAME_HINT, CATEGORY_HINT, NAME_HINT,
 } from './SharePreviewSheet'
 import { openSharePreview } from './openSharePreview'
 import { contractBody } from '../../../__fixtures__/contract'
+import { choicesOf, choose } from '../../../tabs/__tests__/menuDoors'
 
 const waves = vi.hoisted(() => ({ eleven: true, rest: false }))
 vi.mock('../../../lib/notebookWidgetsFlags', async (orig) => ({ ...(await orig()), widgetsWaveOn: (w) => (w === 11 ? waves.eleven : waves.rest) }))
@@ -100,7 +101,7 @@ function mount(props) {
   render(<SharePreviewSheet onClose={onClose} onDone={onDone} {...props} />)
   return { onClose, onDone }
 }
-const sendButton = () => screen.getByRole('button', { name: 'Send for review' })
+const sendButton = () => screen.getByRole('button', { name: 'Submit for review' })
 const travels = () => document.querySelector('[data-travels]')
 const settle = (ms = DEBOUNCE_MS + 150) => act(() => new Promise((r) => setTimeout(r, ms)))
 /** The sheet has asked twice (the prefill ask, then the ask WITH the prefilled words) and the answer is fresh. */
@@ -116,8 +117,8 @@ describe('the share preview of a widget', () => {
     const net = installServer(widgetAnswer)
     mount({ kind: 'widget', id: 'w1' })
     expect(await screen.findByRole('dialog', { name: 'Share to library' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'What will be shared' })).toBeTruthy()
     const name = await screen.findByRole('textbox', { name: 'Name' })
+    expect(screen.getByRole('group', { name: 'What you share' })).toContainElement(name)
     expect(name.value).toBe('My R curve')
     expect(screen.getByRole('textbox', { name: 'Description' }).value).toBe('R by setup')
     const field = screen.getByRole('textbox', { name: 'Name of field 1' })
@@ -125,7 +126,9 @@ describe('the share preview of a widget', () => {
     expect(field.getAttribute('placeholder')).toBe('Field 1')
     expect(name.getAttribute('maxlength')).toBe('80')
     expect(screen.getByRole('textbox', { name: 'Description' }).getAttribute('maxlength')).toBe('280')
-    expect(screen.getByText('A name can be at most 80 characters.')).toBeTruthy()
+    // A limit is said once a field is full, not under every field from the start.
+    expect(screen.queryByText(/can be at most/)).toBeNull()
+    expect(NAME_HINT).toBe('A name can be at most 80 characters.')
     await primed(net)
     // The first ask carries no edits (nothing typed yet); the second is exactly the fields' values.
     expect(net.previews()[0].body).toEqual({ kind: 'widget', id: 'w1', keep: [] })
@@ -140,6 +143,9 @@ describe('the share preview of a widget', () => {
     expect(body.edits).toEqual({ name: 'Setup win rate', description: 'R by setup', formulas: { f1: '' } })
     // Nothing else from the row: the stored number and its label never ride along unasked.
     expect(JSON.stringify(body)).not.toMatch(/2\.5|Hold days/)
+    fireEvent.change(name, { target: { value: 'x'.repeat(80) } })
+    expect(screen.getByText(NAME_HINT)).toBeTruthy()
+    expect(name).toHaveAccessibleDescription(NAME_HINT)
   })
 
   it('number_switch_off_by_default_and_keep_sent_when_on', async () => {
@@ -166,7 +172,7 @@ describe('the share preview of a widget', () => {
     expect((await screen.findByRole('textbox', { name: 'Name' })).value).toBe('My R curve')
     await primed(net)
     const t = within(travels())
-    expect(screen.getByRole('heading', { name: 'Exactly what travels' })).toBeTruthy()
+    expect(screen.getAllByRole('heading', { name: 'What will be shared' })).toHaveLength(1)
     expect(t.getByText('Server words')).toBeTruthy()
     expect(t.getByText('Server description')).toBeTruthy()
     expect(t.getByText('Server field')).toBeTruthy()
@@ -270,8 +276,9 @@ describe('fix round 1', () => {
     mount({ kind: 'widget', id: 'w1' })
     const field = await screen.findByRole('textbox', { name: 'Name of field 1' })
     expect(field.getAttribute('maxlength')).toBe('60')
-    const hint = document.getElementById(field.getAttribute('aria-describedby'))
-    expect(hint.textContent).toBe(FIELD_NAME_HINT)
+    expect(field).not.toHaveAccessibleDescription()
+    fireEvent.change(field, { target: { value: 'f'.repeat(60) } })
+    expect(field).toHaveAccessibleDescription(FIELD_NAME_HINT)
     expect(FIELD_NAME_HINT).toBe('A field name can be at most 60 characters.')
   })
 
@@ -337,11 +344,12 @@ describe('fix round 1', () => {
       travels: { name: 'T', blocks: [] }, slots: [], kept: [], notShared: [], prefill: { name: 'T', blocks: {} },
     }))
     mount({ kind: 'template', id: 's1' })
-    const select = await screen.findByRole('combobox', { name: 'Category (required)' })
+    await screen.findByRole('button', { name: /^Category \(required\)/ })
     expect(document.querySelector('[data-share-preview] form')).toBeNull()
-    expect(document.getElementById(select.getAttribute('aria-describedby')).textContent).toBe(CATEGORY_HINT)
+    expect(screen.getByText(CATEGORY_HINT)).toBeTruthy()
+    expect(choicesOf('Category (required)')[0]).toBe('Choose a category')
     await waitFor(() => expect(net.previews().length).toBe(2))
-    fireEvent.change(select, { target: { value: 'journal' } })
+    choose('Category (required)', 'Journal')
     expect(screen.queryByText(CATEGORY_HINT)).toBeNull()
   })
 
@@ -488,7 +496,7 @@ describe('the share preview of a template', () => {
     kept: [...(b.keep || [])], notShared: [], prefill: STYLE_PREFILL,
   })
 
-  it("F-FE-1 F1: the template's outline travels in the server's words, inside Exactly what travels", async () => {
+  it("F-FE-1 F1: the template's outline travels in the server's words, inside What will be shared", async () => {
     // template_gallery.share_preview's `outline` in the SERVER's sanitized shape (11.15 M-4, W11-R33/R40): the author
     // linked "the levels sheet"; `_without_links` dropped the link mark and kept its text. That the href never travels
     // is the server's guarantee (railed by the be canary tests); here: the kept text is drawn, and the sheet draws
@@ -505,7 +513,7 @@ describe('the share preview of a template', () => {
     expect(within(box).getByRole('heading', { name: 'Outline' })).toBeTruthy()
     expect(within(box).getByText('Before the bell')).toBeTruthy()
     expect(box.textContent).toContain('What would change the plan? Check the levels sheet')
-    // m-4: the author's headings sit BELOW the sheet's own (h2 title, h3 Exactly what travels, h4 Outline).
+    // m-4: the author's headings sit BELOW the sheet's own (h2 title, h3 What will be shared, h4 Outline).
     expect(within(box).getByRole('heading', { name: 'Before the bell' }).tagName).toBe('H5')
   })
 
@@ -564,7 +572,7 @@ describe('the share preview of a template', () => {
     fireEvent.click(sw)
     await waitFor(() => expect(net.previews().length).toBe(3))
     expect(net.previews()[2].body.keep).toEqual(['built_a/display/target'])
-    // Exactly what travels names each held item by the SERVER's answer, with its day in words.
+    // What will be shared names each held item by the SERVER's answer, with its day in words.
     await waitFor(() => expect(within(travels()).getByText('Widget: R curve')).toBeTruthy())
     expect(within(travels()).getByText('Routine: Morning prep (For the next trading day)')).toBeTruthy()
     expect(within(travels()).getByText('Tracker: Sleep (For the day of the note)')).toBeTruthy()
@@ -572,7 +580,7 @@ describe('the share preview of a template', () => {
     // A template needs its category before it can be sent (the style share's own field).
     await waitFor(() => expect(net.previews().length).toBe(3))
     expect(sendButton().disabled).toBe(true)
-    fireEvent.change(screen.getByRole('combobox', { name: 'Category (required)' }), { target: { value: 'journal' } })
+    choose('Category (required)', 'Journal')
     await waitFor(() => expect(sendButton().disabled).toBe(false))
     fireEvent.click(sendButton())
     expect((await screen.findByRole('status')).textContent).toBe(SENT_SENTENCE)
@@ -607,14 +615,16 @@ describe('keyboard_only_and_44px', () => {
     expect(body.keep).toEqual(['filters/0/values/0'])
   })
 
-  it('every control in the sheet wears a class the stylesheet floors at 44 px', async () => {
+  it('every control in the sheet wears a class the stylesheet floors at 44 px on touch', async () => {
     installServer(routineAnswer)
     mount({ kind: 'routine', id: 'r1' })
     await screen.findAllByRole('checkbox')
     const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/library/library.module.css'), 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/@media[^{]+\{(?:[^{}]|\{[^{}]*\})*\}/g, '')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+    // Quiet sizes with a mouse; on touch (the whole range the page calls touch) every control is floored.
+    const touch = [...css.matchAll(/@media \(max-width: 1024px\) \{((?:[^{}]|\{[^{}]*\})*)\}/g)].map((m) => m[1]).join('\n')
     const floored = new Set()
-    for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    for (const m of touch.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       if (!/min-height:\s*var\(--tap-min\)/.test(m[2])) continue
       for (const part of m[1].split(',')) { const cls = part.match(/\.[A-Za-z][\w-]*/g); if (cls) floored.add(cls[cls.length - 1].slice(1)) }
     }
@@ -657,10 +667,10 @@ describe('the doors', () => {
     unmount()
     waves.eleven = false
     render(<ShareStyleForm style={tpl} onClose={() => {}} onShared={() => {}} />)
-    expect(await screen.findByText('Share My prep to the Template library')).toBeTruthy()
+    expect(await screen.findByRole('dialog', { name: 'Share “My prep”' })).toBeTruthy()
     cleanup()
     waves.eleven = true
     render(<ShareStyleForm style={{ id: 's2', name: 'Plain', blocks: [{ block: 'marketcontext' }] }} onClose={() => {}} onShared={() => {}} />)
-    expect(await screen.findByText('Share Plain to the Template library')).toBeTruthy()
+    expect(await screen.findByRole('dialog', { name: 'Share “Plain”' })).toBeTruthy()
   })
 })

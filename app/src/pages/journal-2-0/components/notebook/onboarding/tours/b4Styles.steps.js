@@ -5,19 +5,18 @@
 // chooses Next instead sees step 1 only. Every anchor is a `data-tour` attribute, never an
 // accessible name (P5-R-T3-5: two firm cards titled "Weekend prep" share an "Adopt ..." name).
 //
-// Journal styles: Screen is the notes list (start `?view=all`, P5-R-C10). Step 1 is the Styles
-// button in the list header; at 390 px it is a 44 px icon, still on screen, so there is no
-// phone-only step (V8). Steps 2 to 4 are inside the Styles manager, opened from that button.
+// Journal styles: Screen is the notes list (start `?view=all`, P5-R-C10). Step 1 is the "…" of the Notebook, on screen
+// at every width (V8), whose menu holds Manage templates. Steps 2 to 4 are inside the window it opens.
 //
-// Community library: Screen is the notes list. Step 1 is Templates (wait for the gallery door in
-// the picker), step 2 the door (wait for the gallery's type chips), step 3 the chips, step 4 a
-// style card's Adopt button, which lives in StyleLibraryCard.jsx (P5-R-C11).
+// Template library: Screen is the notes list. The arrow beside "+ New" opens the New note window (on a phone the "…"
+// does, through "More ways to start a note"); its last row is the library's door (wait for the library's Filter);
+// then Filter, and a card's Use button (library/ItemCard.jsx, P5-R-C11).
 const step = (id, anchor, file) => Object.freeze({ id, anchor, file })
 const TAB = 'tabs/NotebookTab.jsx'
 const MANAGER = 'components/notebook/styles/StylesManager.jsx'
 const PICKER = 'components/notebook/TemplatePicker.jsx'
 const GALLERY = 'components/notebook/TemplateGallery.jsx'
-const CARD = 'components/notebook/StyleLibraryCard.jsx'
+const CARD = 'components/notebook/library/ItemCard.jsx'
 
 export const JOURNAL_STYLES_STEPS = Object.freeze([
   Object.freeze({ id: 'open', anchor: 'styles-button', file: TAB, waitFor: 'styles-manager' }),
@@ -29,7 +28,7 @@ export const JOURNAL_STYLES_STEPS = Object.freeze([
 export const JOURNAL_STYLES_COPY = Object.freeze({
   open: {
     title: 'Templates',
-    body: 'Manage templates, in the ⋯ menu, opens your templates, where you choose how each note type starts. Open ⋯ and select Manage templates.',
+    body: 'Open Options for the Notebook (the three dots) and choose Manage templates: your templates, and how each note type starts.',
   },
   manager: {
     title: 'How a note starts',
@@ -37,7 +36,7 @@ export const JOURNAL_STYLES_COPY = Object.freeze({
   },
   kinds: {
     title: 'Templates by note type',
-    body: 'Each note type, such as a trade plan or a review, lists its templates here. Set one as the default, or use Duplicate to edit on a built-in template to make it your own.',
+    body: 'Each note type, such as a trade plan or a review, lists its templates here. The options of a template make it the default for its type, or copy a built-in one so you can change it.',
   },
   new: {
     title: 'Make a new template',
@@ -45,8 +44,6 @@ export const JOURNAL_STYLES_COPY = Object.freeze({
   },
 })
 
-// Final fix (A1): on a phone the ▾ (`templates`) is not drawn, so the library tour opens there through ⋯ > "New from a
-// template" (the same phone door the template-gallery tour uses); steps 2 to 4 are the same at every width.
 export const STYLE_LIBRARY_STEPS = Object.freeze([
   Object.freeze({ id: 'templates', anchor: 'templates', file: TAB, waitFor: 'template-gallery-door', tier: 'wide' }),
   Object.freeze({ id: 'phone-open', anchor: 'styles-button', file: TAB, waitFor: 'new-from-template-phone', tier: 'phone' }),
@@ -59,26 +56,26 @@ export const STYLE_LIBRARY_STEPS = Object.freeze([
 export const STYLE_LIBRARY_COPY = Object.freeze({
   templates: {
     title: 'Templates other traders share',
-    body: 'The Template library is in the New note sheet. Open the ▾ beside New and select From a template to open it.',
+    body: 'The Template library is in the New note window. Open the arrow next to + New.',
   },
   'phone-open': {
     title: 'Templates other traders share',
-    body: 'The Template library is in the New note sheet. Open More notebook actions (the three dots) to find New from a template.',
+    body: 'The Template library is in the New note window. Open Options for the Notebook (the three dots) to find More ways to start a note.',
   },
   'phone-templates': {
     title: 'Templates other traders share',
-    body: 'The Template library is in the New note sheet. Select New from a template to open it.',
+    body: 'The Template library is in the New note window. Choose More ways to start a note.',
   },
   door: {
     title: 'Open the Template library',
-    body: 'Browse the Template library shows what other members shared. Select it to open the library.',
+    body: 'Browse the Template library, at the end of this window, shows what other members shared. Choose it.',
   },
   types: {
-    title: 'Outlines and templates',
-    body: 'These chips choose what you see: All, Outlines or Templates. A template brings its outline, blocks and properties with it.',
+    title: 'Find the right one',
+    body: 'Filter narrows the library: what kind of thing it is, what it is for, and how you trade. What you shared yourself is in there too.',
   },
   adopt: {
     title: 'Use a template',
-    body: 'Use makes a note from it at once. To keep a copy among your templates, choose Customize first or Add to my templates; if its author improves it later, Manage templates offers you the update to review.',
+    body: 'Use makes a note from it at once; its options (the three dots) let you customize it first or add it to your templates. If its author improves it later, Manage templates offers you the update.',
   },
 })

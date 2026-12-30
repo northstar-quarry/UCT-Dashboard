@@ -177,27 +177,38 @@ export function VoiceProvider({ children }) {
   const registerReadAloud = useCallback((fn) => {
     readAloudReplayRef.current = fn
   }, [])
+  /** false when there is nothing that could be read again. */
   const replayReadAloud = useCallback((overrides) => {
     const fn = readAloudReplayRef.current
-    if (typeof fn === 'function') fn(overrides || {})
+    if (typeof fn !== 'function') return false
+    fn(overrides || {})
+    return true
   }, [])
 
+  // The browser's own words ("The element has no supported sources") are not for a member.
+  const soundFailed = useCallback((err) => dispatch({
+    type: 'error',
+    message: err?.name === 'NotAllowedError' ? 'Your browser stopped the sound. Press Try again to hear it.' : 'The sound did not load. Check your connection and try again.',
+  }), [])
+
   const playUrl = useCallback(async ({ url, trackId, trackLabel }) => {
+    const gen = playGenRef.current
     dispatch({ type: 'load', trackId, trackLabel })
     const el = audioRef.current
-    if (!el) {
-      dispatch({ type: 'error', message: 'Audio element not ready' })
-      return
-    }
+    if (!el) { soundFailed(); return }
     try {
+      if (el.srcObject) el.srcObject = null      // a talk's stream wins over an address, and after the talk it is silent
       el.src = url
       el.playbackRate = state.speed
       await el.play()
       dispatch({ type: 'play' })
     } catch (err) {
-      dispatch({ type: 'error', message: err.message || 'Playback failed' })
+      // Stopped while it was still loading: the browser breaks off the play it had promised. That is no failure.
+      if (playGenRef.current !== gen) return
+      if (err?.name === 'AbortError') dispatch({ type: 'pause' })
+      else soundFailed(err)
     }
-  }, [state.speed])
+  }, [state.speed, soundFailed])
 
   // Guarded play for callers that fetch their audio asynchronously (proactive
   // insights, hands-free recaps, the J2 verdict/review cards). They all had the
@@ -213,20 +224,18 @@ export function VoiceProvider({ children }) {
     return true
   }, [playUrl])
 
-  const playStream = useCallback(async ({ stream, trackId, trackLabel }) => {
-    dispatch({ type: 'load', trackId, trackLabel })
+  // The other side of a live talk gets its sound here, and nothing else changes: the talk's own steps say how it stands. It was
+  // reported as a clip being played, so until the next word the talk counted as a read-aloud: the Compass, which ends it, left the
+  // screen, and the player's bar came up with a Stop that left the microphone open.
+  const playStream = useCallback(async ({ stream }) => {
     const el = audioRef.current
-    if (!el) {
-      dispatch({ type: 'error', message: 'Audio element not ready' })
-      return
-    }
+    if (!el) return
     try {
       el.srcObject = stream
       el.playbackRate = 1.0
       await el.play()
-      dispatch({ type: 'play' })
     } catch (err) {
-      dispatch({ type: 'error', message: err.message || 'Stream playback failed' })
+      if (err?.name !== 'AbortError') dispatch({ type: 'c_error', message: 'Your browser stopped the sound, so Compass cannot be heard.' })
     }
   }, [])
 
@@ -240,9 +249,9 @@ export function VoiceProvider({ children }) {
       await audioRef.current?.play()
       dispatch({ type: 'play' })
     } catch (err) {
-      dispatch({ type: 'error', message: err.message })
+      if (err?.name !== 'AbortError') soundFailed(err)
     }
-  }, [])
+  }, [soundFailed])
 
   // Stop whatever the shared <audio> element is doing — a read-aloud `src`
   // URL OR a Realtime/one-shot MediaStream `srcObject`. Called on stop and
@@ -355,7 +364,7 @@ export function VoiceProvider({ children }) {
     ...state,
     attachAudio, playUrl, playStream, playWhenCurrent, pause, resume, stop, setSpeed,
     beginLoad, getPlayGen, cancelPending,
-    registerReadAloud, replayReadAloud,
+    registerReadAloud, replayReadAloud, soundFailed,
     startListening, startThinking, startResponding,
     beginRealtime, realtimeConnected, realtimeUserTurn,
     realtimeAssistantPartial, realtimeAssistantDone,
@@ -363,7 +372,7 @@ export function VoiceProvider({ children }) {
     setWakeEnabled,
   }), [state, attachAudio, playUrl, playStream, playWhenCurrent, pause, resume, stop, setSpeed,
        beginLoad, getPlayGen, cancelPending,
-       registerReadAloud, replayReadAloud,
+       registerReadAloud, replayReadAloud, soundFailed,
        startListening, startThinking, startResponding,
        beginRealtime, realtimeConnected, realtimeUserTurn,
        realtimeAssistantPartial, realtimeAssistantDone,

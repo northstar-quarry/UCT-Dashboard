@@ -1,4 +1,6 @@
-/* Wave 10 lane K2 (D-3): the note's "More note actions" door and its panel. */
+/* Wave 10 lane K2 (D-3): the note's "Options for this note" door and its panel: one list in short groups, a row a line of
+   words with its icon, no box around any of them. Every row in it wears `.row` (NoteEditorPage, NoteMenuActions,
+   NoteExportControls and export/NoteExportMenu). */
 .anchor {
   position: relative;
   display: inline-flex;
@@ -8,7 +10,6 @@
   align-items: center;
   justify-content: center;
 }
-.trigger[aria-expanded='true'] { border-color: var(--border-accent); }
 
 .panel {
   position: absolute;
@@ -18,14 +19,19 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 2px;
-  min-width: 240px;
+  box-sizing: border-box;
+  width: 256px;
   max-width: min(320px, calc(100vw - 32px)); /* the 16 px gutter NoteMoreMenu.jsx clamps to */
-  padding: 6px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  /* Never past the window's foot: the panel hangs about 100 px down the page, and its rows scroll inside it. */
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  background: var(--set-raised);
+  border: 1px solid var(--set-outline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--set-shadow);
+  color: var(--set-text);
 }
 .panel[hidden] { display: none; }
 /* Simplify pass 2 (C3): the panel's first view and the slot its second view (Export's formats) is drawn into. Neither
@@ -33,49 +39,85 @@
 .view { display: contents; }
 .view[hidden] { display: none; }
 
-/* Every action is a full-width row: the editor's chrome buttons and the organise group
-   (NoteMenuActions) are laid out for a header line, so they are re-laid here. */
-.panel :global([role='group']) {
+.group {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
 }
-.panel button,
-.panel form {
-  width: 100%;
-  justify-content: flex-start;
-  text-align: left;
+.group + .group,
+.last {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--set-line);
 }
-.panel form { display: flex; flex-wrap: wrap; gap: 6px; }
-.panel form button { width: auto; }
+.groupLabel {
+  padding: 4px 8px;
+  color: var(--set-faint);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
 
-.sep {
-  height: 1px;
-  margin: 4px 2px;
-  background: var(--border);
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--set-text);
+  font: inherit;
+  font-size: var(--text-md);
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
 }
+.row > svg {
+  flex: none;
+  color: var(--set-dim);
+}
+.row:hover,
+.row:focus-visible,
+.row[aria-expanded='true'] {
+  background: var(--set-selected);
+  color: var(--set-bright);
+}
+.row:disabled,
+.row[aria-disabled='true'] {
+  background: transparent;
+  color: var(--set-faint);
+  cursor: default;
+}
+/* What stands at the end of a row: its keys, or the arrow of a row that opens a second view. */
+.rowEnd {
+  margin-left: auto;
+  color: var(--set-faint);
+  font-size: var(--text-base);
+  font-weight: 400;
+}
+/* The one gold thing in the list: the star of a note that is a favorite. */
+.row > .starOn { color: var(--ut-gold); }
+/* Move to Trash: last, apart, and red only as words (D-3). */
+.danger,
+.danger:hover,
+.danger:focus-visible { color: var(--set-bad); }
+.danger > svg { color: inherit; }
+
 .meta {
-  padding: 4px 10px;
-  font-size: 12px;
-  color: var(--text-muted);
+  padding: 8px 8px 4px;
+  color: var(--set-faint);
+  font-size: var(--text-base);
 }
-/* Delete: last, apart, and red only as TEXT -- the destructive action is findable without
-   being the loudest thing on every note (D-3). */
-.danger {
-  color: var(--error-ink);
-}
-.danger:hover { border-color: var(--error-ink); }
 
 @media (max-width: 1024px) {
-  .panel { min-width: 260px; }
+  .row { min-height: var(--tap-min); }
 }
 
 /* Wave 10 lane D3P (design re-check N-3): on a PHONE the open panel is pinned to the
    viewport, ABOVE the bottom band of floating controls, and scrolls inside itself.
-   Hanging from the "..." door it ran ~13 rows down the page: at 390 px the Log FAB sat over
-   "Print", the orb cluster over the lower rows, and Delete (last) fell below the fold (K2's
-   shots-more-after/more-390-unlocked-open.png).
    ⛔ THE BAND. The tallest thing on a phone's bottom edge is the joystick's pad: 68 px above
    the safe area plus its own 84 (hub/constants.js BOTTOM_OFFSET_PX + PAD_PX = 152). The Log
    FAB reaches 70 + 44 = 114 (JournalLayout.module.css), the orb cluster 16 + 64 = 80
@@ -91,10 +133,7 @@
     right: 16px;
     bottom: calc(env(safe-area-inset-bottom, 0px) + 160px);
     width: min(320px, calc(100vw - 32px));
-    min-width: 0;
     max-height: calc(100vh - var(--mobile-topbar-h, 48px) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 168px);
     max-height: calc(100dvh - var(--mobile-topbar-h, 48px) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 168px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
   }
 }

@@ -65,7 +65,7 @@ describe('context supplies DEFAULTS, visibly (§3/§4)', () => {
       destination: captureDestination({ noteId: 'n1', ticker: 'NVDA' }),
     })
     await screen.findByRole('dialog')
-    expect(screen.getByTestId('capture-destination')).toHaveTextContent('NVDA Research')
+    expect(screen.getByTestId('capture-destination')).toHaveTextContent('It becomes a new note in NVDA research.')
   })
 
   it('prefilled source fields arrive populated so the fast path is type-and-save', async () => {
@@ -80,14 +80,16 @@ describe('context supplies DEFAULTS, visibly (§3/§4)', () => {
     expect(screen.getByLabelText('Selected passage')).toHaveValue('A quoted line.')
   })
 
-  it('with no context it ASKS where to save rather than guessing', async () => {
+  it('with no context it can always be saved, and says where: a new note, which the web tab lets the member change', async () => {
     // ⛔ The measured defect was ["a destination"] with nothing to resolve it:
-    // a global command that could never complete. With no context the dialog
-    // now shows a picker -- one extra step, and only in the case that earns it.
+    // a global command that could never complete.
     mount()
     fireEvent.keyDown(window, { key: 'Y', code: 'KeyY', ctrlKey: true, shiftKey: true })
     await screen.findByRole('dialog')
-    expect(screen.getByTestId('capture-destination-picker')).toBeInTheDocument()
+    expect(screen.getByTestId('capture-destination')).toHaveTextContent('It becomes a new note.')
+    expect(screen.getByTestId('capture-save')).toBeEnabled()
+    fireEvent.click(screen.getByRole('tab', { name: 'From the web' }))
+    expect(screen.getByTestId('capture-destination-picker')).toHaveTextContent('A new note')
   })
 })
 
@@ -102,7 +104,7 @@ describe('capture preserves the member context (§5/§20)', () => {
     await screen.findByRole('dialog')
     fireEvent.change(screen.getByLabelText('Quick thought'), { target: { value: 'a thought' } })
     fireEvent.click(screen.getByTestId('capture-save'))
-    expect(await screen.findByRole('status')).toHaveTextContent('Saved to NVDA Research')
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Saved as a new note in NVDA research.'))
     // Still on the dialog, still on the same route — no churn.
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })

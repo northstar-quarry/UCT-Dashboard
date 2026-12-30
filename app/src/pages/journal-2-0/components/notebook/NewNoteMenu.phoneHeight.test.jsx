@@ -17,12 +17,15 @@ const phoneBlock = (css) => {
 const px = (css, name) => Number(new RegExp(`${name}:\\s*(\\d+)px`).exec(css)?.[1])
 
 describe('the phone menu fits above the floating "+" (CSS)', () => {
-  const block = phoneBlock(read('NewNoteMenu.module.css'))
+  const css = read('NewNoteMenu.module.css')
+  const block = phoneBlock(css)
   const menuRule = /\.menu\s*\{([^}]*)\}/.exec(block)?.[1] || ''
+  const baseRule = /\.menu\s*\{([^}]*)\}/.exec(css.slice(0, css.indexOf('@media')))?.[1] || ''
 
   it('is held to the room below its top and scrolls its rows', () => {
     expect(menuRule).toMatch(/max-height:[^;]*var\(--menu-room/)
-    expect(menuRule).toMatch(/overflow-y:\s*auto/)
+    expect(baseRule).toMatch(/overflow-y:\s*auto/)
+    expect(menuRule, 'the phone block does not take the scrolling away').not.toMatch(/overflow/)
   })
 
   it('the clearance it keeps is more than the "+" takes from the foot of the screen', () => {
@@ -35,10 +38,9 @@ describe('the phone menu fits above the floating "+" (CSS)', () => {
     expect(clearance).toBeGreaterThan(fabTakes)
   })
 
-  it('CONTROL: the desktop menu rule has no height limit (a phone-only change)', () => {
-    const css = read('NewNoteMenu.module.css')
-    const base = /\.menu\s*\{([^}]*)\}/.exec(css.slice(0, css.indexOf('@media')))?.[1] || ''
-    expect(base).not.toMatch(/max-height/)
+  it('CONTROL: on a wider screen it is held to the same room, without the "+" clearance (there is no "+")', () => {
+    expect(baseRule).toMatch(/max-height:\s*max\(calc\(var\(--menu-room, 100dvh\) - 16px\), 160px\)/)
+    expect(baseRule).not.toMatch(/--space-3xl/)
   })
 })
 

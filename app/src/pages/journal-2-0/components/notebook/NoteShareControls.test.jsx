@@ -14,6 +14,7 @@ import NoteShareControls from './NoteShareControls'
 import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/notebookFlags'
 import { sharedNoteUrl } from '../../lib/noteShareLink'
 import { publishedUrl } from '../../lib/notePublishLink'
+import { choices, choose, chosen } from '../../lib/testing/card.testkit'
 
 const AUTH = vi.hoisted(() => ({ value: { isPaid: true, user: { id: 'u1', role: 'member' } } }))
 vi.mock('../../../../context/AuthContext', () => ({ useAuth: () => AUTH.value }))
@@ -88,6 +89,8 @@ async function openDoor() {
   // S19 (M5): the sheet names the note it shares.
   const dialog = await screen.findByRole('dialog', { name: 'Share "NVDA plan"' })
   await waitFor(() => expect(within(dialog).queryByText('Loading…')).toBeNull())
+  // The window takes focus on the frame after it opens; nobody presses inside it before that.
+  await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
   return dialog
 }
 
@@ -98,6 +101,7 @@ async function confirmPublish(name = 'Publish to the web?') {
   return confirmDialog
 }
 
+const hide = (dialog) => within(dialog).getByRole('checkbox', { name: /^Hide P&L widgets and images/ })
 const statusText = (dialog) => within(dialog).getAllByRole('status').map((n) => n.textContent).join(' ')
 
 describe('who sees the door', () => {
@@ -131,13 +135,12 @@ describe('share links', () => {
     const dialog = await openDoor()
     expect(within(dialog).getByRole('region', { name: 'Private link' })).toBeInTheDocument()
     expect(dialog).toHaveTextContent("Anyone with the link can read this note. They don't need an account.")
-    const group = within(dialog).getByRole('group', { name: 'Expires in' })
-    expect(within(group).getAllByRole('radio').map((r) => r.closest('label').textContent)).toEqual(['7 days', '30 days', 'Never'])
-    expect(within(group).getByRole('radio', { name: '7 days' })).toBeChecked()
-    expect(within(dialog).getByRole('switch', { name: 'Hide P&L widgets and images' })).toBeChecked()
+    expect(chosen('Expires in', within(dialog))).toBe('7 days')
+    expect(choices('Expires in', within(dialog))).toEqual(['7 days', '30 days', 'Never'])
+    expect(hide(dialog)).toBeChecked()
     // No "Show live charts": the server cannot honour it (charts are the neutral line), so it is never offered.
     expect(within(dialog).queryByText(/live charts/i)).toBeNull()
-    expect(within(dialog).getByRole('button', { name: "Preview: see exactly what they'll see →" })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'See what they will see' })).toHaveAttribute('aria-expanded', 'false')
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
     expect(within(dialog).queryByRole('tab')).toBeNull()                       // one capability, no tabs
     expect(within(dialog).queryByRole('region', { name: 'Publish to the web' })).toBeNull()
@@ -165,7 +168,7 @@ describe('share links', () => {
   it('I1: with Hide OFF, the success line says the link SHOWS P&L widgets and images', async () => {
     mount({ j2_share_links_enabled: true })
     const dialog = await openDoor()
-    fireEvent.click(within(dialog).getByRole('switch', { name: 'Hide P&L widgets and images' }))
+    fireEvent.click(hide(dialog))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create link and copy' }))
     await within(dialog).findByText('Share link created and copied. P&L widgets you switched to share, and your images, are shown on this link.')
     expect(S.calls.find((c) => c.method === 'POST').body).toEqual({ expiresInDays: 7, hidePnl: false })
@@ -176,7 +179,7 @@ describe('share links', () => {
     S.share = null
     const dialog = await openDoor()
     S.share = { token: 'tokOLD', createdAt: '2026-09-01T00:00:00Z', expiresAt: null, hidePnl: true }  // another tab made it
-    fireEvent.click(within(dialog).getByRole('switch', { name: 'Hide P&L widgets and images' }))      // asks to SHOW
+    fireEvent.click(hide(dialog))      // asks to SHOW
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create link and copy' }))
     await within(dialog).findByText('Share link copied. P&L widgets and images are hidden on this link. This link already hides P&L. Make a new link to change it.')
     expect(within(dialog).getByLabelText('Share link address')).toHaveValue(sharedNoteUrl('tokOLD'))
@@ -200,10 +203,10 @@ describe('share links', () => {
   it("S19: the preview is the server's read for exactly this switch, and follows it", async () => {
     mount({ j2_share_links_enabled: true })
     const dialog = await openDoor()
-    fireEvent.click(within(dialog).getByRole('button', { name: "Preview: see exactly what they'll see →" }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'See what they will see' }))
     await waitFor(() => expect(S.calls.some((c) => c.url === `/api/j2/notes/${NOTE}/share/preview?hidePnl=true`)).toBe(true))
     expect(within(dialog).getByRole('region', { name: 'Preview of the shared page' })).toBeInTheDocument()
-    fireEvent.click(within(dialog).getByRole('switch', { name: 'Hide P&L widgets and images' }))
+    fireEvent.click(hide(dialog))
     await waitFor(() => expect(S.calls.some((c) => c.url === `/api/j2/notes/${NOTE}/share/preview?hidePnl=false`)).toBe(true))
     expect(S.calls.filter((c) => c.method !== 'GET')).toEqual([])            // a preview writes nothing
   })
@@ -219,11 +222,11 @@ describe('share links', () => {
   it('Create link and copy sends the chosen expiry and the P&L switch, copies the address and says so', async () => {
     const { onMessage } = mount({ j2_share_links_enabled: true })
     const dialog = await openDoor()
-    fireEvent.click(within(dialog).getByRole('radio', { name: '30 days' }))
+    choose('Expires in', '30 days', within(dialog))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create link and copy' }))
     await within(dialog).findByText('Share link created and copied. P&L widgets and images are hidden on this link.')
     expect(S.calls.find((c) => c.method === 'POST').body).toEqual({ expiresInDays: 30, hidePnl: true })
-    expect(within(dialog).getByText('P&L widgets and images are hidden on this link.', { selector: 'p:not([role])' })).toBeInTheDocument()
+    expect(within(dialog).getByText('It stops working on Oct 25, 2026. P&L widgets and images are hidden on this link.', { selector: 'p:not([role])' })).toBeInTheDocument()
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(sharedNoteUrl('tokABC'))
     expect(onMessage).toHaveBeenCalledWith('Share link created and copied. P&L widgets and images are hidden on this link.')
     expect(within(dialog).getByLabelText('Share link address')).toHaveValue(sharedNoteUrl('tokABC'))
@@ -271,7 +274,8 @@ describe('publish to the web', () => {
     expect(dialog).toHaveTextContent(
       'A published page can be read by anyone with its address, without signing in. Search engines are asked not to index it.')
     expect(within(dialog).getByRole('button', { name: 'Publish this note' })).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: 'Publish folder "Weekly plans"' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('heading', { name: 'The folder "Weekly plans"' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Publish the folder' })).toBeInTheDocument()
     expect(dialog).toHaveTextContent(
       'Publishes up to 500 notes in this folder and the folders inside it. A note added later appears when you update the page in Settings.')
     expect(within(dialog).queryByRole('region', { name: 'Private link' })).toBeNull()
@@ -295,7 +299,7 @@ describe('publish to the web', () => {
   it('Publish folder publishes the folder and says which', async () => {
     mount({ notebook_publish_enabled: true })
     const dialog = await openDoor()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Publish folder "Weekly plans"' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Publish the folder' }))
     await confirmPublish('Publish "Weekly plans" and the 3 notes inside it?')
     await within(dialog).findByText('Published "Weekly plans". Page link copied.')
     expect(S.calls.some((c) => c.method === 'POST' && c.url === '/api/j2/publish/folders/f1')).toBe(true)
@@ -310,7 +314,7 @@ describe('publish to the web', () => {
     const dialog = await openDoor()
     expect(within(dialog).getByRole('button', { name: 'Copy page link' })).toBeInTheDocument()
     // an EXPIRED folder page is not live: the door offers to publish it again
-    expect(within(dialog).getByRole('button', { name: 'Publish folder "Weekly plans"' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Publish the folder' })).toBeInTheDocument()
   })
 
   // Wave-8 backend M-3: the server refuses to publish an archived note and says so in
@@ -319,7 +323,7 @@ describe('publish to the web', () => {
     S.publishable = false
     mount({ notebook_publish_enabled: true })
     const dialog = await openDoor()
-    expect(dialog).toHaveTextContent('This note is archived. Unarchive it from the note menu to publish it.')
+    expect(dialog).toHaveTextContent('This note is archived. Take it out of the archive to publish it.')
     expect(within(dialog).queryByRole('button', { name: 'Publish this note' })).toBeNull()
   })
 
@@ -374,13 +378,13 @@ describe('focus follows the swap (M-1)', () => {
   it('Publish folder -> Copy folder link; Unpublish folder -> Publish folder', async () => {
     mount({ notebook_publish_enabled: true })
     const dialog = await openDoor()
-    press(dialog, 'Publish folder "Weekly plans"')
+    press(dialog, 'Publish the folder')
     await confirmPublish('Publish "Weekly plans" and the 3 notes inside it?')
     await within(dialog).findByText('Published "Weekly plans". Page link copied.')
     await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Copy folder link' })))
     press(dialog, 'Unpublish folder')
     await within(dialog).findByText('Unpublished. The page no longer works.')
-    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Publish folder "Weekly plans"' })))
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Publish the folder' })))
   })
 
   it('a refusal moves nothing: focus stays on the button that was pressed', async () => {
@@ -397,14 +401,16 @@ describe('focus follows the swap (M-1)', () => {
 // exist at once. Its ids come from useId, never a fixed string.
 describe('ids are per instance (M-3)', () => {
   it('no fixed id is left, and every label and description still points at its element', async () => {
-    const src = readFileSync(join(process.cwd(),
-      'src/pages/journal-2-0/components/notebook/NoteShareControls.jsx'), 'utf8')
-    expect(src).not.toMatch(/\b(?:id|htmlFor|aria-labelledby|aria-describedby)="[^"{]/)
+    for (const file of ['NoteShareControls.jsx', 'NoteSharePanel.jsx']) {
+      const src = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook', file), 'utf8')
+      expect(src, file).not.toMatch(/\b(?:id|htmlFor|aria-controls|aria-labelledby|aria-describedby)="[^"{]/)
+    }
     mount({ j2_share_links_enabled: true, notebook_publish_enabled: true })
     S.share = null
     const dialog = await openDoor()
-    // labelled and described through the generated ids
-    expect(within(dialog).getByLabelText('Hide P&L widgets and images').getAttribute('role')).toBe('switch')
+    // what a control opens is found through the generated id
+    const see = within(dialog).getByRole('button', { name: 'See what they will see' })
+    expect(document.getElementById(see.getAttribute('aria-controls'))).not.toBeNull()
     expect(within(dialog).getByRole('tabpanel', { name: 'Private link' })).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Publish to the web' }))
     expect(within(dialog).getByRole('tabpanel', { name: 'Publish to the web' })).toBeInTheDocument()
@@ -419,33 +425,47 @@ describe('ids are per instance (M-3)', () => {
     await waitFor(() => expect(screen.getAllByRole('dialog', { hidden: true })).toHaveLength(2))
     await waitFor(() => expect(screen.queryAllByText('Loading…')).toHaveLength(0))
     const ids = [...document.querySelectorAll('[role="dialog"] [id]')].map((el) => el.id)
-    expect(ids.length).toBeGreaterThan(4)
+    expect(ids.length).toBeGreaterThanOrEqual(4)                 // each window: its title and its preview
     expect(new Set(ids).size).toBe(ids.length)
   })
 })
 
 describe('the 44px touch floor', () => {
-  const css = readFileSync(join(process.cwd(),
-    'src/pages/journal-2-0/components/notebook/NoteShareControls.module.css'), 'utf8')
-  it('every control in the popover reaches var(--tap-min) on the touch tier (<=1024px)', () => {
-    const touch = /@media \(max-width: 1024px\) \{([\s\S]*?)\n\}/.exec(css)
-    expect(touch, 'no touch-tier block').not.toBeNull()
-    // VIS-3 (audit 2026-11-05): the actions are buttons.css `.btn`s now, whose own rule gives every button the
-    // floor at <=1024px (styles/buttons.css); the popover's own fields keep theirs here.
-    for (const cls of ['.select', '.field']) {
-      expect(touch[1]).toMatch(new RegExp(`\\${cls} \\{ min-height: var\\(--tap-min\\); \\}`))
-    }
-    const buttons = readFileSync(join(process.cwd(), 'src/styles/buttons.css'), 'utf8')
-    expect(buttons).toMatch(/@media \(max-width: 1024px\) \{\s*\.btn \{\s*min-height: var\(--tap-min\);/)
+  const read = (file) => readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components', file), 'utf8')
+  const touchTier = (css) => css.split('@media (max-width: 1024px) {')[1].split('\n}')[0]
+  it('every control in the window reaches var(--tap-min) on the touch tier (<=1024px)', () => {
+    // Its own: the "Expires in" menu, the folder's button and the preview's.
+    const own = touchTier(read('notebook/NoteShareControls.module.css'))
+    for (const cls of ['button.choice', '.soft', '.quiet']) expect(own).toContain(`${cls} { min-height: var(--tap-min); }`)
+    // The window's: the buttons of the foot, the tick and the address.
+    const window_ = touchTier(read('formParts.module.css'))
+    expect(window_).toMatch(/\.main, \.plain, \.danger \{ min-height: var\(--tap-min\)/)
+    expect(window_).toMatch(/\.tick \{ min-height: var\(--tap-min\)/)
+    expect(window_).toMatch(/\.input,[^{]*\{ height: var\(--tap-min\)/)
+  })
+})
+
+// The one main button is what the open tab is for; everything else is quieter.
+describe('one main button at a time', () => {
+  const main = (dialog) => [...dialog.querySelectorAll('button')].filter((b) => /(^|\s)_main_/.test(b.className)).map((b) => b.textContent)
+  const until = (dialog, words) => waitFor(() => expect(main(dialog)).toEqual([words]))
+
+  it('the private link: make it, then copy it', async () => {
+    mount({ j2_share_links_enabled: true })
+    const dialog = await openDoor()
+    await until(dialog, 'Create link and copy')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create link and copy' }))
+    await until(dialog, 'Copy link')
   })
 
-  it('VIS-3: Create link is the one solid primary; Publish is an outline; no bespoke .action class', () => {
-    // S19: the sheet's content is the lazy NoteSharePanel.jsx.
-    const jsx = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/NoteSharePanel.jsx'), 'utf8')
-    expect(jsx).toMatch(/className="btn btn-primary btn-sm" onClick=\{createLink\}/)
-    expect(jsx).toMatch(/className="btn btn-outline btn-sm" onClick=\{\(\) => askPublish\('note'\)\}/)
-    expect(jsx).not.toMatch(/styles\.action/)
-    expect(css).not.toMatch(/^\.action \{/m)
+  it('the public page: publish the note, then copy its address; the folder stays a second choice', async () => {
+    mount({ notebook_publish_enabled: true })
+    const dialog = await openDoor()
+    await until(dialog, 'Publish this note')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Publish this note' }))
+    await confirmPublish()
+    await until(dialog, 'Copy page link')
+    expect(within(dialog).getByRole('button', { name: 'Publish the folder' })).toBeInTheDocument()
   })
 })
 
@@ -519,7 +539,7 @@ describe('S1: publishing asks first', () => {
   it('Publish folder asks with the folder name and its note count, and sends nothing until confirmed', async () => {
     mount({ notebook_publish_enabled: true })
     const dialog = await openDoor()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Publish folder "Weekly plans"' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Publish the folder' }))
     await screen.findByRole('dialog', { name: 'Publish "Weekly plans" and the 3 notes inside it?' })
     expect(publishCalls()).toEqual([])
   })
@@ -555,9 +575,9 @@ describe('S1: publishing asks first', () => {
       ? json(500, { detail: 'boom-marker' }) : realFetch(url, opts))))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Publish this note' }))
     const confirmDialog = await confirmPublish()
-    await waitFor(() => expect(within(confirmDialog).getAllByRole('status').map((n) => n.textContent).join(' '))
-      .toContain("Couldn't publish. Nothing was made public."))
+    expect(await within(confirmDialog).findByRole('alert')).toHaveTextContent("Couldn't publish. Nothing was made public.")
     expect(screen.getByRole('dialog', { name: 'Publish to the web?' })).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('boom-marker')
   })
 
   it('after a confirmed publish, focus lands on Copy page link', async () => {

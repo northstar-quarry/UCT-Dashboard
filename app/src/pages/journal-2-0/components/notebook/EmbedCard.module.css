@@ -1,0 +1,56 @@
+/* A Charts widget in a note (EmbedCard.jsx): this card's head over the widget itself. */
+.card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+/* The card lays its "…" over the right end. */
+.head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 8px calc(var(--space-2xl) + var(--space-sm)) 8px 12px;
+}
+.title {
+  color: var(--set-bright);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.sub {
+  color: var(--set-faint);
+  font-size: var(--text-base);
+}
+/* The widget takes the rest. */
+.card > div:not(.head) {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+/* A widget's two views (Breadth) are plain words, as every tab in the Journal; its quiet words wear their ink in full. */
+.card > div:not(.head) > [data-chrome='subrow'] > button[aria-pressed] {
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: var(--bw-text-dim, var(--text-muted));
+  font-size: var(--text-base);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.card > div:not(.head) > [data-chrome='subrow'] > button[aria-pressed='true'],
+.card > div:not(.head) > [data-chrome='subrow'] > button[aria-pressed]:hover { color: var(--bw-text-strong, var(--text-bright)); }
+.card > div:not(.head) > [data-chrome='subrow'] > button[aria-pressed='true'] { font-weight: 600; }
+.card [class*='_v2Tab'] { opacity: 1; }
+/* Rows that do nothing do not show the hand; a real link still does. */
+.still *:not(a, a *) { cursor: default !important; }
+/* The widget's own bar and foot (`data-chrome`, or the first row of its root), which this card's head replaces; and its
+   settings button, which has nothing to save to in a note. */
+.noBar > div:not(.head) > [data-chrome='subrow'],
+.noBar > div:not(.head) > [class*='_bar_']:first-child,
+.noBar > div:not(.head) > [class*='_toolbar_']:first-child,
+.noFoot > div:not(.head) > [data-chrome='footer'],
+.card [data-guide='widget.settings'] { display: none; }
+@media (max-width: 1024px) {
+  .head { padding-right: calc(var(--tap-min) + var(--space-sm)); }
+}

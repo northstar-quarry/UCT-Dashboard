@@ -35,6 +35,7 @@ import { OFFLINE_FLAG_KEY } from '../../lib/offline/offlineFlag'
 import { dbNameFor } from '../../lib/offline/notebookDb'
 import { deriveDeclaredSchema } from '../../lib/notebookSchema'
 import { editorSchema } from '../../lib/tiptap'
+import { noteOption } from '../../lib/testing/note.testkit'
 
 Range.prototype.getClientRects = () => []
 Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
@@ -229,7 +230,9 @@ describe('⛔⛔ B1 — adoption: an old tab’s queued blank is never saved ove
     expect(bodyPuts()).toHaveLength(1)
     // The page shows the SERVER's note — the formula — not the stand-in.
     expect(hasFormula((await liveEditor()).getJSON()), 'the editor still holds the empty stand-in').toBe(true)
-    expect(screen.getByText(/kept as a separate copy/i)).toBeInTheDocument()
+    const { REFUSED_COPY_MESSAGE } = await import('./NoteEditorPage')
+    expect(document.querySelector('[data-save-notice]').textContent).toBe(REFUSED_COPY_MESSAGE)
+    expect(REFUSED_COPY_MESSAGE).toContain('kept as a separate note')
     // Settled: nothing left for the sweep to send later, nothing left to fork twice.
     expect(outbox()).toEqual([])
     expect(record()?.dirty).toBe(0)
@@ -435,8 +438,7 @@ describe('⭐ once recovered words LAND, the editor is this bundle’s own again
     await sit(4)                                            // the old tab's words are adopted; their save is held
     globalThis.__restoredVersion = { ...server.note, bodyJson: LEVEL1_BODY }
     // Tier 1a bytes: version history mounts on its FIRST open from More (its chunk is fetched then).
-    fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Version history' }))
+    fireEvent.click(noteOption('Version history'))
     const restore = await screen.findByRole('button', { name: 'stub: restore a version' })
     await act(async () => { fireEvent.click(restore); await settleIdb(4) })
     expect(hasFormula((await liveEditor()).getJSON()), 'precondition: the restored version is on screen').toBe(true)
@@ -462,7 +464,8 @@ describe('⛔ if keeping a copy FAILS, the refusal is reported — never retried
     expect(bodyPuts().map((p) => [p.header, p.status]), 'the refusal was retried').toEqual([['0', 409]])
     expect(server.storedBody()).toBe(before)
     expect(server.forks).toHaveLength(0)
-    expect(screen.getByText(/Save failed/)).toBeInTheDocument()
+    expect(document.querySelector('[data-save-notice]').textContent)
+      .toBe('This note could not be saved. Change anything in it to try again. Your words are kept in this browser.')
     expect(JSON.stringify(record()?.bodyJson)).toContain(TYPED)
     expect(record()?.dirty).toBe(1)
     expect(JSON.stringify(outbox()[0]?.patch)).toContain(TYPED)

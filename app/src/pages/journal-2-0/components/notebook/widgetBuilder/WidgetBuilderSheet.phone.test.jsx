@@ -5,6 +5,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react'
 import WidgetBuilderSheet, { PREVIEW_DEBOUNCE_MS, KEYBOARD_RATIO } from './WidgetBuilderSheet'
 import { __resetBuiltCaches } from '../../../lib/builtWidgets'
 import { installFetch, answer, payload } from './__fixtures__/builderFixtures'
+import { startFilter } from './__tests__/builderDoors'
 
 vi.mock('../../../../../hooks/useBreakpoint', () => ({
   useIsPhone: () => true, useIsTouch: () => true, useIsTablet: () => false, useIsDesktop: () => false,
@@ -210,8 +211,7 @@ describe('WidgetBuilderSheet at 390 px', () => {
     expect(screen.getByRole('heading', { name: 'Which ones' })).toBeInTheDocument()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: /Date range/ }))
     // A deeper picker (a filter's values) is still the same one sheet.
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Setup' }))
+    startFilter('Setup')
     await flush()
     expect(document.querySelectorAll('[data-sheet-panel]')).toHaveLength(1)
   })

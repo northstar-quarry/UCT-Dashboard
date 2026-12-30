@@ -82,9 +82,9 @@ const lower = (list) => [...new Set((Array.isArray(list) ? list : []).filter((k)
 export function shelfSnapshotKind(title) {
   return {
     id: BUILT_KIND, title,
-    // Offline is the insert's own sentence; anything else in the widget client's words (a 402, busy, a cap).
+    // Offline and a plain failure are the insert's own sentences; anything else in the widget client's words (a 402, busy, a cap).
     capture: (params) => runBuilt(params).then((got) => (got.ok ? { ok: true, payload: got.data }
-      : got.code === 'offline' ? { ok: false, reason: 'offline' } : { ok: false, message: failureText(got.code, got.message) })),
+      : got.code === 'offline' ? { ok: false, reason: 'offline' } : { ok: false, message: failureText(got.code, got.message, { failed: '' }) })),
   }
 }
 

@@ -11,12 +11,13 @@
 // The write lands through lane B's applyStyleUpdate (it settles the revision); the editor adopts the note
 // it returns (`onApplied`). Nothing here calls fetch.
 import { useCallback, useEffect, useState } from 'react'
-import Sheet from '../../../../../components/mobile/Sheet'
+import LoadFailed from '../../../components/LoadFailed'
 import { blockLabel } from '../../../lib/journalBlocks'
-import { applyStyleUpdate, knownStyleVersion, planStyleUpdate } from '../../../lib/journalStyles'
+import { applyStyleUpdate, planStyleUpdate } from '../../../lib/journalStyles'
 import useJournalStyles from '../../../hooks/useJournalStyles'
+import Window from '../library/Window'
+import p from '../library/parts.module.css'
 import { friendlyError, reportError } from './styleErrors'
-import styles from './StyleUpdateSheet.module.css'
 
 // ⛔ Review M-6: a 409's detail is the SERVER's plain string (journal_styles.CONFLICT_SENTENCE) and is shown as
 // it is. This copy is only the fallback for a 409 with no body, pinned to the server's recorded answer
@@ -94,96 +95,97 @@ export default function StyleUpdateSheet({ open, onClose, noteId, styleId = null
   }
 
   const plan = state.phase === 'plan' ? state.plan : null
-  const title = plan?.switching ? `Switch to ${plan.styleName}` : 'Update template'
-  // Nothing to do: the sheet says so and offers Close only.
+  const title = plan?.switching ? `Switch to “${plan.styleName}”` : 'Update template'
+  // Nothing to do: the sheet says so.
   const nothing = plan && (plan.locked || (!plan.switching && plan.upToDate))
 
+  const foot = [
+    notice && <p key="notice" className={p.error} role="alert">{notice}</p>,
+    recheck && <button key="check" type="button" className={p.btn} onClick={checkAgain}>Check again</button>,
+    plan && !nothing && (
+      <button key="apply" type="button" className={`${p.btn} ${p.main}`} onClick={apply}
+        disabled={busy || (!plan.add.length && !plan.switching)}>
+        {busy ? 'Adding…' : plan.switching ? 'Switch' : 'Add to this note'}
+      </button>
+    ),
+  ].filter(Boolean)
+
   return (
-    <Sheet open={open} onClose={onClose} title={title} labelledByTitle variant="auto" maxWidth={520}
-      footer={(
-        <div className={styles.actions}>
-          <button type="button" className={`btn btn-ghost ${styles.btn}`} onClick={onClose}>{nothing ? 'Close' : 'Cancel'}</button>
-          {recheck && <button type="button" className={`btn btn-ghost ${styles.btn}`} onClick={checkAgain}>Check again</button>}
-          {plan && !nothing && (
-            <button type="button" className={`btn btn-primary ${styles.btn}`} onClick={apply}
-              disabled={busy || (!plan.add.length && !plan.switching)}>
-              {busy ? 'Applying…' : 'Apply'}
-            </button>
-          )}
-        </div>
-      )}>
-      <div className={styles.wrap}>
-        {state.phase === 'loading' && <p className={styles.p} role="status">Checking what this would change…</p>}
-        {state.phase === 'error' && <p className={styles.p} role="alert">{state.message}</p>}
-        {plan && plan.locked && <p className={styles.p} role="status">{LOCKED_SENTENCE}</p>}
+    <Window open={open} onClose={onClose} title={title} maxWidth={480} footer={foot.length ? foot : null}>
+      <div className={p.stack}>
+        {state.phase === 'loading' && <p className={p.note} role="status">Checking what this would change…</p>}
+        {state.phase === 'error' && (
+          <div className={p.actions}>
+            <p className={p.error} role="alert">{state.message}</p>
+            {state.message !== GONE_SENTENCE && <button type="button" className={p.btn} onClick={() => setRound((r) => r + 1)}>Try again</button>}
+          </div>
+        )}
+        {plan && plan.locked && <p className={p.factsLead} role="status">{LOCKED_SENTENCE}</p>}
         {plan && !plan.locked && !plan.switching && plan.upToDate && (
-          <p className={styles.p} role="status">This note already has the latest template.</p>
+          <p className={p.factsLead} role="status">This note already has everything its template has.</p>
         )}
         {plan && !nothing && (
           <>
-            <p className={styles.p}>
-              {plan.switching
-                ? `Switch this note to ${plan.styleName}.`
-                : knownStyleVersion(plan.fromVersion) === null
-                  ? `Update this note to ${plan.styleName} v${plan.toVersion}.`
-                  : `Update this note from ${plan.styleName} v${plan.fromVersion} to v${plan.toVersion}.`}
+            <p className={p.factsLead}>
+              {plan.add.length === 0
+                ? 'There is nothing to add to this note.'
+                : plan.insertsOutline
+                  ? `This note is empty, so it gets the outline of “${plan.styleName}” and these blocks:`
+                  : `“${plan.styleName}” adds to this note:`}
             </p>
-            {plan.insertsOutline && <p className={styles.p}>This note is empty, so the template’s outline is added too.</p>}
-            {plan.add.length > 0 ? (
-              <>
-                <p className={styles.h}>Will be added</p>
-                <ul className={styles.list} aria-label="Will be added">
-                  {plan.add.map((a) => <li key={a.block}>{a.label || blockLabel(a.block)}</li>)}
-                </ul>
-              </>
-            ) : (
-              <p className={styles.p}>No blocks to add.</p>
+            {plan.add.length > 0 && (
+              <ul className={p.list} aria-label="Will be added">
+                {plan.add.map((a) => <li key={a.block} className={p.itemName}>{a.label || blockLabel(a.block)}</li>)}
+              </ul>
             )}
             {plan.skipped.length > 0 && (
-              <>
-                <p className={styles.h}>Left out</p>
-                <ul className={styles.list} aria-label="Left out">
-                  {plan.skipped.map((s) => <li key={s.block}>{blockLabel(s.block)}: {skipWords(s.reason)}</li>)}
+              <div>
+                <p className={p.label}>Left out</p>
+                <ul className={p.list} aria-label="Left out">
+                  {plan.skipped.map((s) => <li key={s.block} className={p.note}>{blockLabel(s.block)}: {skipWords(s.reason)}</li>)}
                 </ul>
-              </>
+              </div>
             )}
-            <p className={styles.p}>Nothing in your note is removed or moved.</p>
-            <p className={styles.muted}>Your latest words are saved first.</p>
+            <p className={p.note}>Nothing in your note is removed or moved. Your latest words are saved first.</p>
           </>
         )}
-        {notice && <p className={styles.p} role="alert">{notice}</p>}
       </div>
-    </Sheet>
+    </Window>
   )
 }
 
-/** `/style`: the member's styles grouped by kind; picking one opens the switch preview. */
+/** What a template's row says beside its name: the note type, where the name does not say it, and which one the type
+ *  starts from, where it has more than one. */
+function rowFacts(style, kind, many) {
+  return [style.name !== kind.name && kind.name, many && style.builtin && 'Built in', many && style.isDefault && 'Default']
+    .filter(Boolean).join(' · ')
+}
+
+/** `/template`: the member's templates, the note types in their own order; picking one opens the switch preview. */
 export function StyleChooser({ open, onClose, onPick }) {
-  const { data, error, isLoading } = useJournalStyles()
+  const { data, error, isLoading, mutate } = useJournalStyles()
   return (
-    <Sheet open={open} onClose={onClose} title="Choose a template" labelledByTitle variant="auto" maxWidth={520}>
-      <div className={styles.wrap}>
-        {isLoading && <p className={styles.p} role="status">Loading your templates…</p>}
-        {!isLoading && (error || !data) && <p className={styles.p} role="alert">Couldn't load your templates.</p>}
-        {data && data.kinds.map((k) => {
-          const list = data.styles.filter((s) => s.kindId === k.id)
-          if (!list.length) return null
-          return (
-            <section key={k.id} className={styles.kind} role="group" aria-label={k.name}>
-              <p className={styles.h}>{k.name}</p>
-              <ul className={styles.list}>
-                {list.map((s) => (
-                  <li key={s.id}>
-                    <button type="button" className={styles.pick} onClick={() => onPick(s.id)}>
-                      {s.name}{s.builtin ? ' · Built-in' : ''}{s.isDefault ? ' · Default' : ''}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )
-        })}
-      </div>
-    </Sheet>
+    <Window open={open} onClose={onClose} title="Choose a template" maxWidth={480}>
+      {isLoading && <p className={p.note} role="status">Loading your templates…</p>}
+      {!isLoading && !data && <LoadFailed what="your templates" error={error || new Error('no answer')} onRetry={mutate} compact />}
+      {data && (
+        <ul className={p.list}>
+          {data.kinds.map((k) => {
+            const list = data.styles.filter((s) => s.kindId === k.id)
+            return list.map((s) => {
+              const facts = rowFacts(s, k, list.length > 1)
+              return (
+                <li key={s.id} className={p.row}>
+                  <button type="button" className={p.rowMain} onClick={() => onPick(s.id)}>
+                    <span className={p.rowName}>{s.name}</span>
+                    {facts && <span className={p.rowHint}>{facts}</span>}
+                  </button>
+                </li>
+              )
+            })
+          })}
+        </ul>
+      )}
+    </Window>
   )
 }

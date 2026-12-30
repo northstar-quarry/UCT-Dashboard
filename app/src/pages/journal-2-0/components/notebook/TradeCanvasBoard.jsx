@@ -2,9 +2,14 @@ import {
   memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
 } from 'react'
 import UIcon from '../../../../components/ui/UIcon'
+import MenuButton from '../../board/MenuButton'
 import useNoteBacklinksList from '../../hooks/useNoteBacklinksList'
+import { TOOLBAR_ICON } from '../../lib/notebookIcons'
 import { useNoteNavigation } from '../../lib/splitView'
+import { CARD_MENU } from './CardMenu'
+import NoteGlyph from './noteGlyphs'
 import CanvasItem, { NO_LEVELS } from './TradeCanvasItem'
+import { watchSize } from '../../lib/watchers'
 import { ArrowDialog, ChartDialog, KeysDialog, LevelDialog, LinkThesisDialog } from './TradeCanvasDialogs'
 import {
   BIG_STEP, CHART_MIN_ZOOM, GRID, SIZES, ZOOM_STEP,
@@ -35,8 +40,9 @@ import styles from './TradeCanvasBoard.module.css'
  * their own tiny store.
  *
  * ⛔ EVERY ACTION HAS A REAL CONTROL. Drag, pinch and double-click are
- * conveniences; the toolbar, the selection bar, the levels list and the dialogs
- * reach everything by keyboard and by touch (HTML5 drag never fires on touch).
+ * conveniences; the toolbar with its menu, the bar of the selected card, the
+ * levels list and the windows reach everything by keyboard and by touch (HTML5
+ * drag never fires on touch).
  *
  * Props:
  *   editor          the note's TipTap editor (holds the canvas node)
@@ -46,7 +52,9 @@ import styles from './TradeCanvasBoard.module.css'
  *   onLinkFromNote(note)  open `note` offering to link this canvas at its end
  */
 
+export const CANVAS_MENU = 'Options for this canvas'
 const DRAG_SLOP = 4
+const NARROW = 560
 
 function createDragStore() {
   let state = null
@@ -115,10 +123,11 @@ export default function TradeCanvasBoard({
   editingRef.current = editingId
   const [dialog, setDialog] = useState(null) // {kind, ...}
   const [announce, setAnnounce] = useState('')
-  const [levelsOpen, setLevelsOpen] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth > 640))
+  const [levelsChosen, setLevelsOpen] = useState(null) // null: open where there is room for it beside the cards
   const [snapOn, setSnapOn] = useState(true)
   const [visible, setVisible] = useState(() => new Set())
   const [zoomOk, setZoomOk] = useState(true)
+  const [narrow, setNarrow] = useState(false) // the board itself: a phone, or a note beside the list on a tablet
   const dragStore = useMemo(createDragStore, [])
   // "What links to this plan": shown ON the board, open (walk run 2: the note's own
   // "Linked from" section starts collapsed, below a tall board -- the plan's thesis
@@ -228,6 +237,7 @@ export default function TradeCanvasBoard({
     if (!vp) return undefined
     const measure = () => {
       sizeRef.current = { w: vp.clientWidth, h: vp.clientHeight }
+      setNarrow(vp.clientWidth > 0 && vp.clientWidth < NARROW)
       if (!fittedRef.current && sizeRef.current.w) {
         fittedRef.current = true
         applyCamera(fitCamera(boardRef.current.items, sizeRef.current.w, sizeRef.current.h), { sync: true })
@@ -236,11 +246,13 @@ export default function TradeCanvasBoard({
       }
     }
     measure()
-    if (typeof ResizeObserver === 'undefined') return undefined
-    const ro = new ResizeObserver(measure)
-    ro.observe(vp)
-    return () => ro.disconnect()
+    return watchSize(vp, measure)
   }, [applyCamera])
+
+  // The zoom's figure is written by hand, above. A narrow board has none; the one drawn as it gets wide said "100%" at any zoom.
+  useLayoutEffect(() => {
+    if (zoomLabelRef.current) zoomLabelRef.current.textContent = `${Math.round(camRef.current.z * 100)}%`
+  }, [narrow])
 
   // New items (an add, an undo) may land off the rendered set.
   useEffect(() => { recomputeVisible() }, [board.items, recomputeVisible])
@@ -448,7 +460,8 @@ export default function TradeCanvasBoard({
 
   // ── keyboard ───────────────────────────────────────────────────────────────
   const onKeyDown = (e) => {
-    if (isTyping(e.target)) return
+    // React hands on what happens in a menu that hangs on the page's body: its keys are not the board's.
+    if (isTyping(e.target) || !viewportRef.current?.contains(e.target)) return
     // A card is opening for writing and its text box has not taken focus yet: no
     // shortcut may fire from what the member is already typing.
     if (editingRef.current && e.key !== 'Escape' && e.key !== 'Tab') { if (e.key.length === 1) e.preventDefault(); return }
@@ -546,6 +559,7 @@ export default function TradeCanvasBoard({
   const onPointerDown = (e) => {
     if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return
     const t = e.target
+    if (!viewportRef.current?.contains(t)) return
     // Controls inside the board (toolbar, panels, a card's editor) keep their own clicks --
     // but only a FIRST finger. ⛔ Walk run 5: on a phone the second finger of a pinch landed
     // on a panel over the board, was ignored here, and the pinch never became one.
@@ -736,75 +750,84 @@ export default function TradeCanvasBoard({
   const one = selList.length === 1 ? selList[0] : null
   const empty = board.items.length === 0 && board.levels.length === 0
   const levels = useMemo(() => sortedLevels(board.levels), [board.levels])
+  const levelsOpen = levels.length > 0 && (levelsChosen ?? !narrow)
+  const levelsRef = useRef(null)
+  // A list that was just asked for is brought into view: on a phone the foot of the board is below the fold.
+  useEffect(() => { if (levelsChosen) levelsRef.current?.scrollIntoView?.({ block: 'nearest' }) }, [levelsChosen])
   const chartName = (id) => {
     const c = charts.find((x) => x.id === id)
     return c ? `${c.symbol} · ${tfLabel(c.tf)}` : null
   }
   const closeDialog = () => setDialog(null)
+  const can = editable ? editor.can() : null
+  const boardRows = [
+    ...(levels.length ? [{ label: 'Show the levels', tick: levelsOpen, run: () => setLevelsOpen(!levelsOpen) }] : []),
+    ...(editable ? [{ label: 'Snap to the grid', tick: snapOn, run: () => setSnapOn((v) => !v) }] : []),
+    // a narrow board has no room for these beside the tools
+    ...(narrow ? [
+      { label: 'Zoom in', icon: 'plus', line: true, run: () => zoomBy(ZOOM_STEP) },
+      { label: 'Zoom out', icon: 'collapse', run: () => zoomBy(1 / ZOOM_STEP) },
+      { label: 'Show everything', icon: 'expand', run: fitAll },
+    ] : []),
+    ...(editable && onLinkFromNote ? [{ label: 'Link it from a thesis…', icon: 'link', line: true, run: () => setDialog({ kind: 'link' }) }] : []),
+    ...(narrow ? [] : [{ label: 'Keys', icon: 'help', line: !(editable && onLinkFromNote), run: () => setDialog({ kind: 'keys' }) }]),
+  ]
+  const cardRows = [
+    { label: 'Duplicate', icon: 'copy', run: duplicateSelection },
+    { label: 'Make larger', icon: 'expand', run: () => resizeSelection(BIG_STEP, BIG_STEP / 2) },
+    { label: 'Make smaller', icon: 'collapse', run: () => resizeSelection(-BIG_STEP, -BIG_STEP / 2) },
+    { label: 'Delete', icon: 'trash', danger: true, line: true, run: deleteSelection },
+  ]
+  const steps = [
+    ['Add a chart', 'Live, or as it was on one day', () => openChartDialog()],
+    ['Add entry, stop and target', 'They are drawn as lines on the chart', () => openLevelDialog()],
+    ['Link it from your thesis', `Or type [[ in the thesis and pick “${noteTitle || 'this plan'}”`, onLinkFromNote ? () => setDialog({ kind: 'link' }) : null],
+  ]
 
   return (
-    <section className={styles.board} aria-label="Trade-plan canvas" data-trade-canvas={noteId}>
+    <section className={styles.board} aria-label="Trade-plan canvas" data-trade-canvas={noteId} data-narrow={narrow ? '' : undefined}>
       {readOnlyReason && <p className={styles.readOnly} role="status">{readOnlyReason}</p>}
       {backlinks.count > 0 && (
-        <nav className={styles.linkedFrom} aria-label="Linked from">
-          <span className={styles.linkedFromLabel}>Linked from</span>
+        <nav className={styles.linkedFrom} aria-label="Linked from" data-export-exclude="">
+          <span>Linked from</span>
           {backlinks.notes.slice(0, 6).map((n) => (
-            <button key={n.id} type="button" className={styles.linkedChip} onClick={(e) => goToNote(n.id, e)}>
-              <UIcon name="link" size={12} gold={false} /> {n.title || 'Untitled'}
-            </button>
+            <button key={n.id} type="button" className={styles.linkedNote} onClick={(e) => goToNote(n.id, e)}>{n.title || 'Untitled'}</button>
           ))}
-          {backlinks.count > 6 && <span className={styles.linkedFromLabel}>+{backlinks.count - 6} more below</span>}
+          {backlinks.count > 6 && <span>and {backlinks.count - 6} more</span>}
         </nav>
       )}
-      <div className={styles.toolbar} role="toolbar" aria-label="Canvas tools" data-canvas-chrome>
+      <div className={styles.toolbar} role="toolbar" aria-label="Canvas tools" data-canvas-chrome data-export-exclude="">
         {editable && (
           <>
             <button type="button" className={styles.tool} onClick={() => addText('text')} aria-keyshortcuts="T" title="Add a text card (T)">
-              <UIcon name="edit" size={14} gold={false} /> Text
+              <UIcon name="edit" {...TOOLBAR_ICON} /> Text
             </button>
             <button type="button" className={styles.tool} onClick={() => addText('sticky')} aria-keyshortcuts="S" title="Add a sticky note (S)">
-              <UIcon name="pin" size={14} gold={false} /> Sticky
+              <UIcon name="pin" {...TOOLBAR_ICON} /> Sticky<span className={styles.wide}>&nbsp;note</span>
             </button>
             <button type="button" className={styles.tool} onClick={() => openChartDialog()} aria-keyshortcuts="C" title="Add a chart (C)">
-              <UIcon name="chart" size={14} gold={false} /> Chart
+              <UIcon name="chart" {...TOOLBAR_ICON} /> Chart
             </button>
             <button type="button" className={styles.tool} onClick={() => openLevelDialog()} aria-keyshortcuts="L" title="Add entry, stop and target (L)">
-              <UIcon name="flag" size={14} gold={false} /> Levels
+              <UIcon name="flag" {...TOOLBAR_ICON} /> Levels
             </button>
-            <button
-              type="button" className={styles.tool} onClick={() => one && openArrowDialog(one.id)} disabled={!one}
-              aria-keyshortcuts="A" title={one ? 'Draw an arrow from the selected card (A)' : 'Select one card to draw an arrow from it'}
-            >
-              <UIcon name="link" size={14} gold={false} /> Arrow
-            </button>
-            <span className={styles.sep} aria-hidden="true" />
-            <button type="button" className={styles.tool} onClick={undo} aria-keyshortcuts="Control+Z Meta+Z" title="Undo (Ctrl+Z)">Undo</button>
-            <button type="button" className={styles.tool} onClick={redo} aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" title="Redo (Ctrl+Shift+Z)">Redo</button>
-            <span className={styles.sep} aria-hidden="true" />
           </>
         )}
-        <button type="button" className={styles.tool} onClick={() => zoomBy(1 / ZOOM_STEP)} aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out (−)">−</button>
-        <button type="button" className={styles.toolZoom} onClick={fitAll} aria-label="Show everything" aria-keyshortcuts="0" title="Show everything (0)">
-          <span ref={zoomLabelRef}>100%</span>
-        </button>
-        <button type="button" className={styles.tool} onClick={() => zoomBy(ZOOM_STEP)} aria-label="Zoom in" aria-keyshortcuts="+" title="Zoom in (+)">+</button>
+        <span className={styles.gap} />
         {editable && (
-          <button type="button" className={styles.tool} aria-pressed={snapOn} onClick={() => setSnapOn((v) => !v)} title="Snap moves to the grid">
-            Snap
+          <>
+            <button type="button" className={styles.icon} onClick={undo} disabled={!can.undo()} aria-label="Undo" aria-keyshortcuts="Control+Z Meta+Z" title="Undo (Ctrl+Z)"><NoteGlyph name="undo" /></button>
+            <button type="button" className={styles.icon} onClick={redo} disabled={!can.redo()} aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" title="Redo (Ctrl+Shift+Z)"><NoteGlyph name="redo" /></button>
+          </>
+        )}
+        {!narrow && <button type="button" className={styles.icon} onClick={() => zoomBy(1 / ZOOM_STEP)} aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out (−)"><NoteGlyph name="less" /></button>}
+        {!narrow && (
+          <button type="button" className={styles.zoom} onClick={fitAll} aria-label="Show everything" aria-keyshortcuts="0" title="Show everything (0)">
+            <span ref={zoomLabelRef}>100%</span>
           </button>
         )}
-        <button
-          type="button" className={styles.tool} aria-expanded={levelsOpen} aria-controls={`${markerId}-levels`}
-          onClick={() => setLevelsOpen((v) => !v)}
-        >
-          Levels list ({board.levels.length})
-        </button>
-        {editable && onLinkFromNote && (
-          <button type="button" className={styles.tool} onClick={() => setDialog({ kind: 'link' })}>
-            <UIcon name="link" size={14} gold={false} /> Link from a thesis
-          </button>
-        )}
-        <button type="button" className={styles.tool} onClick={() => setDialog({ kind: 'keys' })} aria-keyshortcuts="?" title="Canvas keys (?)">Keys</button>
+        {!narrow && <button type="button" className={styles.icon} onClick={() => zoomBy(ZOOM_STEP)} aria-label="Zoom in" aria-keyshortcuts="+" title="Zoom in (+)"><UIcon name="plus" {...TOOLBAR_ICON} /></button>}
+        <MenuButton label={CANVAS_MENU} items={boardRows} className={styles.icon} size={16} testId="canvas-menu" />
       </div>
 
       <div
@@ -821,6 +844,7 @@ export default function TradeCanvasBoard({
         onPointerCancel={endPointer}
         onDoubleClick={onDoubleClick}
         data-zoom-ok={zoomOk ? 'true' : 'false'}
+        data-levels={levelsOpen ? '' : undefined}
       >
         <div ref={layerRef} className={styles.layer}>
           <EdgeLayer items={board.items} edges={board.edges} dragStore={dragStore} markerId={markerId} />
@@ -840,68 +864,74 @@ export default function TradeCanvasBoard({
         </div>
 
         {empty && (
-          <div className={styles.hint} data-canvas-chrome>
+          <div className={styles.hint} data-canvas-chrome data-export-exclude="">
             {editable ? (
               <>
                 <h3 className={styles.hintTitle}>Make your plan in three steps</h3>
-                <ol className={styles.hintSteps}>
-                  <li>
-                    <button type="button" className={styles.hintBtn} onClick={() => openChartDialog()}>Add a chart</button>
-                    <span> — live, or frozen at today so the plan keeps what you saw. Key: <kbd>C</kbd></span>
-                  </li>
-                  <li>
-                    <button type="button" className={styles.hintBtn} onClick={() => openLevelDialog()}>Add entry, stop and target</button>
-                    <span> — they are drawn as lines on the chart. Key: <kbd>L</kbd></span>
-                  </li>
-                  <li>
-                    {onLinkFromNote
-                      ? <button type="button" className={styles.hintBtn} onClick={() => setDialog({ kind: 'link' })}>Link it from your thesis</button>
-                      : <strong>Link it from your thesis</strong>}
-                    <span> — or type <kbd>[[</kbd> in the thesis and pick “{noteTitle || 'this plan'}”.</span>
-                  </li>
+                <ol className={styles.steps}>
+                  {steps.map(([name, about, run], i) => {
+                    const words = (
+                      <>
+                        <span className={styles.stepNumber} aria-hidden="true">{i + 1}</span>
+                        <span id={`${markerId}-step${i}`} className={styles.stepName}>{name}</span>
+                        <span id={`${markerId}-about${i}`} className={styles.stepAbout}>{about}</span>
+                      </>
+                    )
+                    return (
+                      <li key={name}>
+                        {run
+                          ? <button type="button" className={styles.step} aria-labelledby={`${markerId}-step${i}`} aria-describedby={`${markerId}-about${i}`} onClick={run}>{words}</button>
+                          : <div className={styles.step}>{words}</div>}
+                      </li>
+                    )
+                  })}
                 </ol>
-                <p className={styles.hintFoot}>Add notes with <kbd>T</kbd>, drag empty space to move around, pinch or Ctrl+scroll to zoom. <kbd>?</kbd> lists every key.</p>
+                <p className={styles.hintFoot}>
+                  <span className={styles.byMouse}>Drag empty space to move around, Ctrl and the wheel zoom.</span>
+                  <span className={styles.byFinger}>Drag to move around, pinch to zoom.</span>
+                </p>
               </>
             ) : <p className={styles.hintFoot}>This canvas is empty.</p>}
           </div>
         )}
 
         {selList.length > 0 && editable && (
-          <div className={styles.selBar} role="toolbar" aria-label="Selected cards" data-canvas-chrome>
-            <span className={styles.selCount}>{selList.length === 1 ? itemLabel(one) : `${selList.length} cards`}</span>
+          <div className={styles.selBar} role="toolbar" aria-label="Selected cards" data-canvas-chrome data-export-exclude="">
+            <span className={styles.selName}>{one ? itemLabel(one) : `${selList.length} cards`}</span>
             {one && <button type="button" className={styles.tool} onClick={() => editItem(one.id)}>Edit</button>}
-            {one && <button type="button" className={styles.tool} onClick={() => openArrowDialog(one.id)}>Arrow…</button>}
-            <button type="button" className={styles.tool} onClick={duplicateSelection}>Duplicate</button>
-            <button type="button" className={styles.tool} onClick={() => resizeSelection(-BIG_STEP, -BIG_STEP / 2)} aria-label="Make smaller">Smaller</button>
-            <button type="button" className={styles.tool} onClick={() => resizeSelection(BIG_STEP, BIG_STEP / 2)} aria-label="Make larger">Larger</button>
-            <button type="button" className={`${styles.tool} ${styles.toolDanger}`} onClick={deleteSelection}>Delete</button>
+            {one && <button type="button" className={styles.tool} onClick={() => openArrowDialog(one.id)} aria-keyshortcuts="A" title="Draw an arrow from this card (A)">Arrow</button>}
+            <MenuButton label={one ? CARD_MENU : 'Options for these cards'} items={cardRows} className={styles.icon} size={16} testId="canvas-card-menu" />
           </div>
         )}
 
         {levelsOpen && (
-          <section id={`${markerId}-levels`} className={styles.levels} aria-label="Plan levels" data-canvas-chrome>
+          <section ref={levelsRef} className={styles.levels} aria-label="Plan levels" data-canvas-chrome>
             <div className={styles.levelsHead}>
               <h3 className={styles.levelsTitle}>Levels</h3>
-              {editable && <button type="button" className={styles.tool} onClick={() => openLevelDialog()}>+ Add</button>}
+              {editable && <button type="button" className={styles.icon} onClick={() => openLevelDialog()} aria-label="Add levels" title="Add levels" data-export-exclude=""><UIcon name="plus" size={16} gold={false} /></button>}
+              <button type="button" className={styles.icon} onClick={() => { setLevelsOpen(false); focusBoard() }} aria-label="Hide the levels" title="Hide the levels" data-export-exclude=""><UIcon name="x" size={16} gold={false} /></button>
             </div>
-            {levels.length ? (
-              <ul className={styles.levelList}>
-                {levels.map((lv) => (
-                  <li key={lv.id} className={styles.levelRow} style={{ '--level-color': roleOf(lv.role).color }}>
+            <ul className={styles.levelList}>
+              {levels.map((lv) => {
+                const words = (
+                  <>
                     <span className={styles.levelDot} aria-hidden="true" />
-                    <span className={styles.levelName}>{lv.label}</span>
+                    <span className={styles.levelName}>{lv.label}{charts.length > 1 && chartName(lv.chartId) && <small>{chartName(lv.chartId)}</small>}</span>
                     <span className={styles.levelPrice}>{fmtPrice(lv.price)}</span>
-                    {lv.chartId && chartName(lv.chartId) && <span className={styles.levelOn}>on {chartName(lv.chartId)}</span>}
+                  </>
+                )
+                return (
+                  <li key={lv.id} className={styles.levelRow} style={{ '--level-color': roleOf(lv.role).color }}>
+                    {editable
+                      ? <button type="button" className={styles.levelOpen} onClick={() => openLevelDialog(lv)} aria-label={`Edit ${lv.label} ${fmtPrice(lv.price)}`} title="Edit this level">{words}</button>
+                      : <div className={styles.levelOpen}>{words}</div>}
                     {editable && (
-                      <span className={styles.levelActions}>
-                        <button type="button" className={styles.miniBtn} onClick={() => openLevelDialog(lv)} aria-label={`Edit ${lv.label} ${fmtPrice(lv.price)}`}>Edit</button>
-                        <button type="button" className={styles.miniBtn} onClick={() => deleteLevel(lv)} aria-label={`Delete ${lv.label} ${fmtPrice(lv.price)}`}>Delete</button>
-                      </span>
+                      <button type="button" className={styles.icon} onClick={() => deleteLevel(lv)} aria-label={`Delete ${lv.label} ${fmtPrice(lv.price)}`} title="Delete this level" data-export-exclude=""><UIcon name="x" size={16} gold={false} /></button>
                     )}
                   </li>
-                ))}
-              </ul>
-            ) : <p className={styles.levelsEmpty}>No levels yet.</p>}
+                )
+              })}
+            </ul>
           </section>
         )}
       </div>
@@ -909,14 +939,13 @@ export default function TradeCanvasBoard({
       <div className={styles.srOnly} role="status" aria-live="polite">{announce}</div>
 
       {dialog?.kind === 'chart' && (
-        <ChartDialog open initial={dialog.item} defaultSymbol={ticker || charts[0]?.symbol || ''} onSubmit={submitChart} onClose={closeDialog} />
+        <ChartDialog initial={dialog.item} defaultSymbol={ticker || charts[0]?.symbol || ''} onSubmit={submitChart} onClose={closeDialog} />
       )}
       {dialog?.kind === 'level' && (
-        <LevelDialog open initial={dialog.level} charts={charts} defaultChartId={dialog.defaultChartId} onSubmit={submitLevels} onClose={closeDialog} />
+        <LevelDialog initial={dialog.level} charts={charts} defaultChartId={dialog.defaultChartId} onSubmit={submitLevels} onClose={closeDialog} />
       )}
       {dialog?.kind === 'arrow' && (
         <ArrowDialog
-          open
           from={board.items.find((i) => i.id === dialog.fromId)}
           items={board.items}
           edges={board.edges}
@@ -932,9 +961,9 @@ export default function TradeCanvasBoard({
         />
       )}
       {dialog?.kind === 'link' && onLinkFromNote && (
-        <LinkThesisDialog open canvasId={noteId} onPick={(n) => { setDialog(null); onLinkFromNote(n) }} onClose={closeDialog} />
+        <LinkThesisDialog canvasId={noteId} onPick={(n) => { setDialog(null); onLinkFromNote(n) }} onClose={closeDialog} />
       )}
-      {dialog?.kind === 'keys' && <KeysDialog open onClose={closeDialog} />}
+      {dialog?.kind === 'keys' && <KeysDialog onClose={closeDialog} />}
     </section>
   )
 }

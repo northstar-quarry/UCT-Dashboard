@@ -74,9 +74,9 @@ const ink = (value) => hex(resolve(value))
 describe('the token reader (so a wrong read cannot pass for a pass)', () => {
   it('reads the light theme\'s own values', () => {
     expect(resolve('var(--set-card)')).toBe('#f4f5f6')
-    expect(resolve('var(--set-faint)')).toBe('#6b7280')
+    expect(resolve('var(--set-faint)')).toBe('#57606a')     // was #6b7280 until 2026-12-27: styles/signatureSurfaces.test.js
     expect(resolve('var(--set-dim)')).toBe('#57606a')
-    expect(resolve('var(--set-good)')).toBe('#1c7a45')
+    expect(resolve('var(--set-good)')).toBe('#1a703f')
     expect(resolve('var(--success-ink)')).toBe('#1a703f')
     expect(rgba(resolve('var(--set-soft)'))).toEqual({ rgb: [0, 0, 0], a: 0.045 })
   })
@@ -119,8 +119,8 @@ describe('light theme: the row\'s quiet text and the "Fixed" chip reach 4.5:1', 
   })
 
   it('CONTROL: the inks that were there miss it on the same grounds (4.43 and 4.45), which is why they changed', () => {
-    expect(ratio(ink('var(--set-faint)'), card)).toBeLessThan(4.5)
-    expect(ratio(ink('var(--set-good)'), chip)).toBeLessThan(4.5)
+    expect(ratio(hex('#6b7280'), card)).toBeLessThan(4.5)
+    expect(ratio(hex('#1c7a45'), chip)).toBeLessThan(4.5)
   })
 
   it('dark keeps its own inks: the change is the light theme\'s alone', () => {
@@ -163,7 +163,9 @@ describe('light theme: the filter and Topic buttons (the house dropdown, drawn f
     const btn = house.find((x) => x.media === '' && x.selectors.includes('.btn'))
     expect(decl(btn.body, 'color')).toBe('var(--menu-text, #ededed)')
     expect(props(TOKENS, ':root')['--menu-text']).toBe('#ededed')            // one value, whatever the theme
-    const fill = over(rgba(decl(btn.body, 'background').replace(/0\.(\d+)\)$/, '.$1)')), card)
+    // Support does not ask for its pop-ups in the page's theme (components/chart/menusOf.js), so it gets the dark value
+    const dark = /^var\(--pick-fill, (.+)\)$/.exec(decl(btn.body, 'background'))[1]
+    const fill = over(rgba(dark.replace(/0\.(\d+)\)$/, '.$1)')), card)
     expect(ratio(hex('#ededed'), fill)).toBeLessThan(1.5)
     const focus = house.find((x) => x.media === '' && x.selectors.includes('.btn:focus-visible'))
     expect(decl(focus.body, 'outline')).toMatch(/rgba\(248, 247, 243/)

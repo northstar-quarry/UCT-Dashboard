@@ -148,8 +148,11 @@ def _exit_day() -> date:
     """The control trade closes two days ago. Every period-scoped read (calendar month, tax year,
     Compass week) asks for the period THAT DAY falls in, never today's: on the 1st or 2nd of a
     month, or on a Monday or Tuesday, today's period does not hold a trade closed two days ago,
-    and the control read as 'cannot see a trade' (red on 2026-12-02)."""
-    return date.today() - timedelta(days=2)
+    and the control read as 'cannot see a trade' (red on 2026-12-02). And never a weekend day: a
+    Compass week is Monday to Friday, so on a Monday or Tuesday the day two days ago was in no
+    week at all (red on 2026-12-29)."""
+    d = date.today() - timedelta(days=2)
+    return d - timedelta(days=max(0, d.weekday() - 4))
 
 
 def _monday() -> str:

@@ -2,7 +2,7 @@
 //
 // Import a tweet through 8A's axe harness. The home and research recipes run with the gate OFF,
 // so they never render these controls. Each proves its state rendered before axe runs:
-//   * ticker-research-tweet  -- the workspace with its "Import a tweet" door;
+//   * ticker-research-tweet  -- the workspace, its "Add" menu open on "Import a tweet";
 //   * import-tweet-sheet     -- the sheet: posts, a ticked row, an already-saved row, a warning;
 //   * tweet-card             -- a saved post with its price line and My take, and one that left X.
 import { describe, beforeEach, afterEach, vi } from 'vitest'
@@ -41,7 +41,8 @@ describe('Import a tweet (axe)', () => {
     installFetch([[/^\/api\/j2\/notes\/research\/[^/]+\/summary$/, SUMMARY]])
     render(<Providers><TickerResearchWorkspace symbol="NVDA" onOpenNote={() => {}} /></Providers>)
     await screen.findByText('NVIDIA Corporation')
-    screen.getByRole('button', { name: /Import a tweet/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    screen.getByRole('menuitem', { name: 'Import a tweet' })
   }, { level: 'page' })
 
   axeSurface('import-tweet-sheet', async () => {

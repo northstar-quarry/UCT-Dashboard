@@ -17,6 +17,7 @@ import NoteBacklinksSection from '../components/notebook/NoteBacklinksSection'
 import NoteGraphView from '../components/notebook/NoteGraphView'
 import AccountSelector from '../components/accounts/AccountSelector'
 import { preloadLazyChunks, NOTE_EDITOR_CHUNKS } from '../../../testing/lazyChunks'
+import { noteOption } from '../lib/testing/note.testkit'
 
 // ⛔ The lazily loaded code these tests wait on is loaded first, with its own allowance (src/testing/lazyChunks.js):
 // a first wait that raced a cold module load went red on saturated CI runners, for no fault of the feature.
@@ -49,11 +50,10 @@ describe('a failed WRITE is said, and stays said', () => {
   it('favorite: the star goes back AND a sentence says the note was not added', async () => {
     installFetch([[/^\/api\/j2\/notes\/[^/]+\/favorite$/, FAIL]])
     await renderEditor()
-    const star = screen.getByRole('button', { name: 'Add to Favorites' })
-    fireEvent.click(star)
+    fireEvent.click(noteOption('Add to favorites'))
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent("Couldn't add this note to Favorites. Nothing changed.")
-    expect(screen.getByRole('button', { name: 'Add to Favorites' })).toHaveAttribute('aria-pressed', 'false')
+    expect(noteOption('Add to favorites')).toBeInTheDocument()   // the row offers it again: nothing was added
     // it outlives the old 2.4 s chrome message -- the proof walk read the page at 6 s
     await act(async () => { await new Promise((r) => setTimeout(r, 3000)) })
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't add this note to Favorites.")
@@ -78,13 +78,10 @@ describe('a failed WRITE is said, and stays said', () => {
   // ⛔⛔ Wave 10 F7 (Part A, 5d), wk4's incidental finding: the proof walk's forced-failure
   // sweep, while exercising add-tag, also found a SECOND write endpoint under that same
   // action -- `PUT /api/j2/notes/{id}`, the note's own body/title autosave, firing because
-  // the note was left dirty. It read SILENT under forced-offline. Traced: `commitSave`'s
-  // retryable branch (NoteEditorPage.jsx) already computed a real, member-readable sentence
-  // (`friendlySaveError(..., {retrying:true})`) -- but only ever put it in the `title`
-  // TOOLTIP attribute, rendering just the single word "Reconnecting…" as VISIBLE text
-  // (`is_sentence` needs 3+ words; one word reads SILENT). This drives that exact wire --
-  // a dirty title, autosave's PUT forced offline -- and asserts the VISIBLE text, not a
-  // tooltip nobody hovers.
+  // the note was left dirty. It read SILENT under forced-offline: the sentence was only in the
+  // `title` TOOLTIP, and what stood on screen was the single word "Reconnecting…". This drives
+  // that exact wire -- a dirty title, autosave's PUT forced offline -- and asserts the VISIBLE
+  // text, not a tooltip nobody hovers.
   it('the note-body autosave PUT (the secondary write add-tag also drives): a forced-offline retry says a real sentence, not just "Reconnecting…"', async () => {
     const spy = installFetch()
     spy.mockImplementation((input, init = {}) => {
@@ -120,11 +117,11 @@ describe('a failed WRITE is said, and stays said', () => {
     fireEvent.change(screen.getByPlaceholderText('Title'), { target: { value: 'edited while offline' } })
     // past the 800ms autosave debounce (AUTOSAVE_MS in NoteEditorPage.jsx)
     await act(async () => { await new Promise((r) => setTimeout(r, 900)) })
-    expect(screen.queryByText('Reconnecting…')).not.toBeInTheDocument()
-    const status = await screen.findByText(/couldn't reach the server/i)
-    expect(status.textContent).not.toBe('Reconnecting…')
-    expect(status.textContent.trim().split(/\s+/).length).toBeGreaterThanOrEqual(3)
-    expect(status.textContent).toMatch(/retrying automatically/i)
+    const said = await screen.findByText(/^Not saved yet\./)
+    expect(said.closest('[role="status"]')).not.toBeNull()   // said to a reader of the screen too
+    // what happened, where the words are, and what happens next: a member need not press anything
+    expect(said.textContent).toMatch(/Your words are kept (in this browser|on this device) and will be sent again\.$|it tries again by itself\.$/)
+    expect(document.body.textContent).not.toMatch(/Reconnecting|Failed to fetch/)
     unmount() // clears the retry timer this failure scheduled (real timers, not fake)
   }, 15_000)
 })
@@ -230,9 +227,8 @@ describe("one write's success never erases the other write's failure", () => {
     await waitFor(() => expect(alertTexts().join('|')).toContain(TAG_SENTENCE))
     await waitFor(() => expect(screen.getByLabelText('Add a tag to this note')).toHaveValue('prooftag'))
     // the favorite write LANDS
-    fireEvent.click(screen.getByRole('button', { name: 'Add to Favorites' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove from Favorites' }))
-      .toHaveAttribute('aria-pressed', 'true'))
+    fireEvent.click(noteOption('Add to favorites'))
+    await waitFor(() => expect(noteOption('Remove from favorites')).toBeInTheDocument())
     await settle(60)
     expect(alertTexts().join('|')).toContain(TAG_SENTENCE)
     expect(screen.getByLabelText('Add a tag to this note')).toHaveValue('prooftag')
@@ -245,7 +241,7 @@ describe("one write's success never erases the other write's failure", () => {
       [/^\/api\/j2\/notes\/[^/]+\/tags$/, { changed: false, note: noteDetail({ tags: ['semis', 'goodtag'] }) }],
     ])
     await renderEditor()
-    fireEvent.click(screen.getByRole('button', { name: 'Add to Favorites' }))
+    fireEvent.click(noteOption('Add to favorites'))
     await waitFor(() => expect(alertTexts().join('|')).toContain(FAV_SENTENCE))
     // the tag write LANDS
     const box = screen.getByLabelText('Add a tag to this note')
@@ -263,7 +259,7 @@ describe("one write's success never erases the other write's failure", () => {
   it('both can show at once, each with its own Dismiss', async () => {
     installFetch([[/^\/api\/j2\/notes\/[^/]+\/tags$/, FAIL], [/^\/api\/j2\/notes\/[^/]+\/favorite$/, FAIL]])
     await renderEditor()
-    fireEvent.click(screen.getByRole('button', { name: 'Add to Favorites' }))
+    fireEvent.click(noteOption('Add to favorites'))
     await waitFor(() => expect(alertTexts().join('|')).toContain(FAV_SENTENCE))
     const box = screen.getByLabelText('Add a tag to this note')
     fireEvent.change(box, { target: { value: 'prooftag' } })
@@ -306,7 +302,7 @@ describe('the account comparison under "All accounts" is said in the menu, where
     expect(pill()).toHaveTextContent('All accounts')
     expect(pill().textContent).not.toMatch(/\$|balance/i)
     fireEvent.click(pill())
-    const menu = await screen.findByRole('listbox')
+    const menu = (await screen.findByRole('listbox')).parentElement     // the sentence stands above the accounts
     expect(within(menu).getByText(SENTENCE)).toBeInTheDocument()
     expect(within(menu).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     expect(document.body.textContent).not.toContain('zqproofraw')
@@ -320,7 +316,7 @@ describe('the account comparison under "All accounts" is said in the menu, where
     renderSelector()
     await settle(60)
     fireEvent.click(pill())
-    const menu = await screen.findByRole('listbox')
+    const menu = (await screen.findByRole('listbox')).parentElement     // the sentence stands above the accounts
     await settle(40)
     expect(within(menu).queryByText(SENTENCE)).toBeNull()
     expect(within(menu).queryByRole('status')).toBeNull()

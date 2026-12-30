@@ -10,7 +10,7 @@ vi.mock('./useJ2SelectedAccount', () => ({
   default: () => ({ accountId: SEL.accountId, account: SEL.accountId ? { id: SEL.accountId, name: 'Main' } : null,
     isLoading: false, isAllAccounts: false, accounts: [{ id: 'a1', name: 'Main' }], ...SEL.extra }),
 }))
-vi.mock('swr', () => ({ default: () => ({ data: { accountSize: 50000 }, error: undefined, isLoading: false, mutate: vi.fn() }) }))
+vi.mock('swr', () => ({ default: () => ({ data: { accountSize: 50000 }, error: undefined, isLoading: false, mutate: vi.fn() }), useSWRConfig: () => ({ mutate: vi.fn() }) }))
 
 import useJ2Settings from './useJ2Settings'
 

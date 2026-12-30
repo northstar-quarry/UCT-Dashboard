@@ -7,7 +7,7 @@ import styles from './TranscriptBubble.module.css'
  * Ephemeral transcript popover above the FloatingOrb.
  *
  * Mode B: shows {You: ..., UCT: ...} for the current one-shot exchange.
- * Mode C: shows the last 2-3 turns of the live conversation (user + assistant).
+ * Mode C: shows the last 2-3 turns of the live conversation (user + assistant), how it stands, and the way to end it.
  *
  * Each assistant turn gets thumbs up/down controls. Thumbs-down opens an
  * inline correction input that POSTs to /api/voice/feedback. The correction
@@ -51,7 +51,7 @@ function FeedbackButtons({ turnText, sessionId }) {
           id="voice-correction-input"
           type="text"
           className={styles.fbInput}
-          placeholder="Type the right answer, Enter to save, Esc to cancel"
+          placeholder="What is the right answer?"
           value={correction}
           autoFocus
           aria-label="Correction text"
@@ -78,7 +78,7 @@ function FeedbackButtons({ turnText, sessionId }) {
         aria-label="Good answer — thumbs up"
         onClick={() => submit('up')}
       >
-        <span aria-hidden="true"><UIcon name="thumbsUp" size={14} /></span>
+        <span aria-hidden="true"><UIcon name="thumbsUp" size={14} gold={false} /></span>
       </button>
       <button
         type="button"
@@ -87,13 +87,13 @@ function FeedbackButtons({ turnText, sessionId }) {
         aria-label="Bad answer — open correction input"
         onClick={() => { setShowInput(true); submit('down') }}
       >
-        <span aria-hidden="true"><UIcon name="thumbsDown" size={14} /></span>
+        <span aria-hidden="true"><UIcon name="thumbsDown" size={14} gold={false} /></span>
       </button>
     </div>
   )
 }
 
-export default function TranscriptBubble() {
+export default function TranscriptBubble({ onEnd }) {
   const voice = useVoice()
   const [visible, setVisible] = useState(false)
   const bubbleRef = useRef(null)
@@ -118,23 +118,16 @@ export default function TranscriptBubble() {
   useEffect(() => {
     const el = bubbleRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [voice.rollingTranscript, voice.partialAssistant, voice.narration, voice.transcript])
+  }, [visible, voice.rollingTranscript, voice.partialAssistant, voice.narration, voice.transcript])
 
-  if (!visible) return null
-  if (!voice.mode) return null
-
-  const showThinking =
-    (voice.mode === 'b' && voice.status === 'thinking' && !voice.transcript) ||
-    (voice.mode === 'c' && voice.status === 'connecting')
-  const showListening =
-    (voice.mode === 'b' && voice.status === 'listening') ||
-    (voice.mode === 'c' && voice.status === 'speaking_user')
+  // Only a talk has words here: while something is read aloud (mode 'a') this stood over the page as an empty box.
+  if (!visible || (voice.mode !== 'b' && voice.mode !== 'c')) return null
 
   if (voice.mode === 'b') {
     return (
       <div ref={bubbleRef} className={styles.bubble} role="status" aria-live="polite">
-        {showListening && <div className={styles.listening}>Listening…</div>}
-        {showThinking && <div className={styles.thinking}>Thinking…</div>}
+        {voice.status === 'listening' && <div className={styles.state}>Listening…</div>}
+        {voice.status === 'thinking' && !voice.transcript && <div className={styles.state}>Thinking…</div>}
         {voice.transcript && (
           <div className={styles.you}>
             <span className={styles.tag}>You:</span> {voice.transcript}
@@ -150,25 +143,32 @@ export default function TranscriptBubble() {
     )
   }
 
-  // Mode C — rolling conversation
+  // Mode C — rolling conversation. The microphone is open, so this stands there from the first moment to the last, with the way to
+  // end it: the Compass that also ends it can be hidden, or lie under a window. A talk that broke off has a notice in this place.
+  if (voice.status === 'idle' || voice.status === 'error') return null
   const recent = voice.rollingTranscript?.slice(-6) || []
+  const speaking = voice.partialAssistant && voice.status === 'speaking_assistant'
   return (
-    <div ref={bubbleRef} className={styles.bubble} role="status" aria-live="polite">
-      {showListening && !recent.length && <div className={styles.listening}>Listening…</div>}
-      {showThinking && <div className={styles.thinking}>Connecting…</div>}
-      {recent.map((turn, i) => (
-        <div key={i} className={turn.role === 'user' ? styles.you : styles.assistant}>
-          <span className={styles.tag}>{turn.role === 'user' ? 'You:' : 'UCT:'}</span> {turn.text}
-          {turn.role === 'assistant' && (
-            <FeedbackButtons turnText={turn.text} sessionId={voice.realtimeSessionId} />
-          )}
-        </div>
-      ))}
-      {voice.partialAssistant && voice.status === 'speaking_assistant' && (
-        <div className={styles.assistant}>
-          <span className={styles.tag}>UCT:</span> {voice.partialAssistant}<span className={styles.cursor}>▍</span>
-        </div>
-      )}
+    <div className={`${styles.bubble} ${styles.talk}`} role="group" aria-label="Talk with Compass">
+      <div className={styles.head}>
+        <span className={styles.state}>{voice.status === 'connecting' ? 'Connecting…' : speaking ? 'Speaking…' : 'Listening…'}</span>
+        <button type="button" className={styles.end} aria-label="End the talk" onClick={onEnd}>End</button>
+      </div>
+      <div ref={bubbleRef} className={styles.turns} aria-live="polite">
+        {recent.map((turn, i) => (
+          <div key={i} className={turn.role === 'user' ? styles.you : styles.assistant}>
+            <span className={styles.tag}>{turn.role === 'user' ? 'You:' : 'UCT:'}</span> {turn.text}
+            {turn.role === 'assistant' && (
+              <FeedbackButtons turnText={turn.text} sessionId={voice.realtimeSessionId} />
+            )}
+          </div>
+        ))}
+        {speaking && (
+          <div className={styles.assistant}>
+            <span className={styles.tag}>UCT:</span> {voice.partialAssistant}<span className={styles.cursor}>▍</span>
+          </div>
+        )}
+      </div>
     </div>
   )
 }

@@ -1,83 +1,16 @@
 .wrap {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
   font-family: var(--font-sans);
 }
 
-
-.placeholder {
-  padding: 48px;
-  background: var(--bg-surface);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-lg);
-  color: var(--text); font-weight: 500;
-  text-align: center;
-  font-size: 13px;
-}
-
-.hint {
-  margin: 0;
-  font-size: 11px;
-  color: var(--text-muted);
-  font-style: italic;
-  text-align: center;
-}
-
-/* Subtle first-run guidance for a fresh (never-traded) account. Non-intrusive:
-   sits above the grid, does not replace it. */
+/* A new account: what the calendar will hold, on one quiet line over the grid. */
 .firstRun {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  background: var(--bg-surface);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-lg);
-  color: var(--text-muted);
-  font-size: 12.5px;
-  line-height: 1.4;
-}
-
-
-/* -- Month-recap share card actions ------------------------------------- */
-.monthCardRow {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
-}
-
-.monthCardBtn {
-  padding: 5px 12px;
-  font-size: 12px;
-  border: 1px solid var(--border, #2a2a2e);
-  border-radius: var(--radius-lg);
-  background: var(--surface-1, #101013);
-  color: var(--text, #e8e6e1);
-  cursor: pointer;
-}
-
-.monthCardBtn:hover { border-color: var(--border-accent); color: var(--text-bright); }
-.monthCardBtn:disabled { opacity: 0.5; cursor: default; }
-
-.monthCardErr { font-size: 12px; color: var(--danger, #ef4444); }
-
-/* Phone: the floating Compass orb rests fixed bottom-right (18px inset,
-   user-draggable) — a right-aligned button row near the viewport bottom
-   sits exactly under it at first paint. Left-align + reserve the orb's
-   corner zone so the buttons are always clear. */
-@media (max-width: 640px) {
-  .monthCardRow {
-    justify-content: flex-start;
-    flex-wrap: wrap;
-    /* clear BOTH fixed FABs: the "?" feedback button (bottom-left) and the
-       Compass orb's resting zone (bottom-right) */
-    padding-left: 60px;
-    /* the orb CLUSTER (orb + hub icons) is ~150px wide anchored right:18px —
-       clear its full width, not just the corner */
-    padding-right: 172px;
-  }
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--set-dim);
 }
 
 :global([data-jboard-part]) .wrap { min-height: 100%; gap: 12px; }

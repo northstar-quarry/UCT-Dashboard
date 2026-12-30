@@ -12,8 +12,41 @@
 
 import { computeBarTime, PERIOD_SECONDS } from './barTime'
 import { expectedDailyTailForPaintET } from '../../utils/marketSession'
+import { serverNow } from '../../lib/serverClock'
 
 const DWM = new Set(['D', 'W', 'M'])
+
+const sameDayET = (a, b) => computeBarTime('D', a) === computeBarTime('D', b)
+const KEPT_ROW_S = 3600   // a row read within the hour is this session's: no date is worked out for it
+
+/**
+ * Does this live-price row state an EARLIER session than today's? Then nothing dated today may be drawn from it.
+ *
+ * ⛔ (2026-12-29) Two such rows reach a page in the middle of a session, both for a stock that has not traded today:
+ *   1. `market_closed`: when none of the tickers a read had to fetch has a day at the vendor, /api/live-prices answers with
+ *      the LAST session's row (api/routers/live_prices.py `_last_session_row`: yesterday's open, high, low and close). Its
+ *      prices are cached ticker by ticker, so typing one quiet stock reads it alone. After 21:00 ET, when the vendor has
+ *      started its next day, that row IS today's session, and then its `session_close_at` says so.
+ *   2. a KEPT row: such a stock is left out of the other answers, and livePriceStore keeps the last row it had, on a page
+ *      that slept overnight yesterday's (`fetched_at_ms`: when the server read it).
+ * Taken as today's, either drew yesterday's candle a second time, dated today.
+ */
+export function rowOfEarlierSession(row, nowSec = serverNow() / 1000) {
+  if (!row) return false
+  if (row.market_closed === true) {
+    const at = Number(row.session_close_at)
+    return !(at > 0 && sameDayET(at, nowSec))
+  }
+  const read = Number(row.fetched_at_ms) / 1000
+  return read > 0 && nowSec - read > KEPT_ROW_S && !sameDayET(read, nowSec)
+}
+
+/** TODAY'S regular-session open on a live-price row, or null when it holds none. Every place that makes a new D / W / M
+ *  candle from a price row asks this (or `rowOfEarlierSession`). */
+export function todayOpenOf(row, nowSec) {
+  const o = Number(row?.day_open)
+  return Number.isFinite(o) && o > 0 && !rowOfEarlierSession(row, nowSec) ? o : null
+}
 
 /**
  * @param {object}   p
@@ -73,7 +106,7 @@ export function classifyLiveBar({ tf, last, live, tickSec, nowSec, session }) {
   }
 
   // ── Daily / Weekly / Monthly ────────────────────────────────────────────
-  const sessionConfirmed = Number(live?.day_open) > 0
+  const sessionConfirmed = todayOpenOf(live, tickSec ?? nowSec) != null
 
   // Primary path: the tick carries a real timestamp (SSE healthy). A newer
   // period only becomes a bar once the session is confirmed by day_open>0,

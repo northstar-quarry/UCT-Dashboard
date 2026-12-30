@@ -41,7 +41,6 @@ app/src/pages/journal-2-0/
 │   ├── useJ2Settings.js              — SWR settings + mutation
 │   ├── useJ2Positions.js             — SWR positions list (15s refresh)
 │   ├── useJ2Trades.js                — SWR trades list
-│   ├── useJ2Filters.js               — filter state + URL-state persistence
 │   └── useJ2ColumnPrefs.js           — localStorage-backed column order + hidden set
 └── lib/
     └── csvTemplates.js               — client-side template generators
@@ -162,7 +161,6 @@ Total at ship: **~470 tests** (Python + JS).
 - `lib/journal-2-0/calculations.test.js` — 75 (spec §14 + §14.7 YSS reference)
 - `lib/journal-2-0/format.test.js` — 42 (§14.8 display rules)
 - `pages/journal-2-0/**/*.test.jsx` — smoke tests for every modal + table + hook
-- `pages/journal-2-0/hooks/useJ2Filters.test.js` — 44 (§12 semantics + URL round-trip + perf anchor)
 - `pages/journal-2-0/hooks/useJ2ColumnPrefs.test.js` — 12 (incl. hiddenByDefault seeding)
 - `api/services/journal_two/test_*.py` — every write path, user isolation, validation rejections, FIFO edge cases, transaction rollback
 - `test_csv_import.py` — 64 (sanitization, every §15.9 injection vector, every format detect, FIFO edge cases, bulk insert)

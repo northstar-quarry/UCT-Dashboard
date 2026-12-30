@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from 'react'
 import { PickerHead } from './sections/Section'
+import p from '../library/parts.module.css'
 import styles from './WidgetBuilderSheet.module.css'
 
 /**
@@ -30,26 +31,27 @@ export default function SaveQuestion({ usedIn, answer, onAnswer, fromNote, busy,
   const name = useId()
   const first = useRef(null)
   useEffect(() => { first.current?.focus() }, [])
+  const choice = (key, label, line) => (
+    <label className={`${p.tick} ${styles.answer}`}>
+      <input ref={answer === key ? first : null} type="radio" name={name} checked={answer === key}
+        onChange={() => setAnswer(key)} />
+      <span className={styles.optionText}>
+        <span className={styles.optionLabel}>{label}</span>
+        <span className={styles.optionMeta}>{line}</span>
+      </span>
+    </label>
+  )
   return (
-    <div>
+    <div className={styles.page}>
       <PickerHead title="Save your changes" onBack={onBack} />
-      <p className={styles.question} id={`${name}-q`}>{usedInSentence(usedIn)}</p>
-      <div role="radiogroup" aria-labelledby={`${name}-q`} className={styles.optionGrid}>
-        <label className={`${styles.option} ${answer === UPDATE_ALL ? styles.optionOn : ''}`}>
-          <input ref={answer === UPDATE_ALL ? first : null} type="radio" className={styles.srOnlyInput} name={name}
-            checked={answer === UPDATE_ALL} onChange={() => setAnswer(UPDATE_ALL)} />
-          <span className={styles.optionLabel}>{`Update all ${usedIn} notes`}</span>
-          <span className={styles.optionMeta}>Each note shows the new version the next time you press See it now.</span>
-        </label>
-        <label className={`${styles.option} ${answer === SAVE_NEW ? styles.optionOn : ''}`}>
-          <input ref={answer === SAVE_NEW ? first : null} type="radio" className={styles.srOnlyInput} name={name}
-            checked={answer === SAVE_NEW} onChange={() => setAnswer(SAVE_NEW)} />
-          <span className={styles.optionLabel}>Save as a new widget</span>
-          <span className={styles.optionMeta}>{fromNote ? 'Only this note changes. The other notes keep the widget as it was.' : 'The notes keep the widget as it was.'}</span>
-        </label>
+      <p className={p.factsLead} id={`${name}-q`}>{usedInSentence(usedIn)}</p>
+      <div role="radiogroup" aria-labelledby={`${name}-q`}>
+        {choice(UPDATE_ALL, `Update all ${usedIn} notes`, 'Each note shows the new version the next time you press See it now.')}
+        {choice(SAVE_NEW, 'Save as a new widget', fromNote
+          ? 'Only this note changes. The other notes keep the widget as it was.' : 'The notes keep the widget as it was.')}
       </div>
-      <div className={styles.pickerActions}>
-        <button type="button" className={styles.btnPrimary} disabled={busy} aria-busy={busy}
+      <div className={p.actions}>
+        <button type="button" className={`${p.btn} ${p.main}`} disabled={busy} aria-busy={busy}
           onClick={() => onConfirm(answer)} data-save-confirm="">
           {answer === UPDATE_ALL ? `Update all ${usedIn} notes` : 'Save as a new widget'}
         </button>

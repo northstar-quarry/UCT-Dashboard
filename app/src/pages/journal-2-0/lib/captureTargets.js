@@ -33,6 +33,12 @@ export function freshLastNote() {
   return last?.id ? last : null
 }
 
+/** The note `id` is gone, so nothing more is saved into it. */
+export function forgetLastNote(id) {
+  if (freshLastNote()?.id !== id) return
+  try { localStorage.removeItem(LAST_NOTE_KEY) } catch { /* private mode */ }
+}
+
 // Ruling 149: a locked note takes no captures. The server already refuses
 // (423, `notes_service.NoteLockedError`) for append_widget_embed; this names
 // that case to the caller — never a silent 'false' indistinguishable from a

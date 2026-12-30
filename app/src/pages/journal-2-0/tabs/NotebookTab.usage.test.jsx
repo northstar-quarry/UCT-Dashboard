@@ -7,6 +7,7 @@ import { AUTH, installFetch, Providers } from '../a11y/fixtures'
 import { __resetNotebookFlags } from '../lib/offline/notebookFlags'
 import { telemetryBodies, expectNoContent } from '../lib/testing/telemetryFetch'
 import NotebookTab from './NotebookTab'
+import { preloadNewNoteWindow, pressNewNoteRow } from './__tests__/toolbarDoors'
 import { useNavigate } from 'react-router-dom'
 import { useState } from 'react'
 import { readFileSync } from 'node:fs'
@@ -41,6 +42,8 @@ const openViewMenu = () => {
   if (t.getAttribute('aria-expanded') !== 'true') fireEvent.click(t)
   return screen.getByRole('menu', { name: 'View' })
 }
+
+preloadNewNoteWindow()
 
 describe('the View menu', () => {
   it('Cards sends one list_layout_used {layout: cards} and one menu_row_used {view, cards}', async () => {
@@ -110,7 +113,7 @@ describe('a ?view= link (fix round 1, I2: only a link the member followed)', () 
     await settle()
     act(() => { mounted(true) })
     await settle()
-    expect(screen.getByRole('button', { name: /^View: Board/ })).toBeTruthy()   // non-vacuity: remounted on the board
+    expect(screen.getByRole('button', { name: /^View:\s*Board/ })).toBeTruthy()   // non-vacuity: remounted on the board
     expect(usage('view_used')).toHaveLength(1)
     await go('/journal/notebook?view=table')                                     // control: a new link still counts
     expect(usage('view_used')).toHaveLength(2)
@@ -130,27 +133,26 @@ describe('a ?view= link (fix round 1, I2: only a link the member followed)', () 
     await go('/journal/notebook?view=table')
     expect(usage('view_used')).toHaveLength(2)                // control: the two links counted
     await go(-1)
-    expect(screen.getByRole('button', { name: /^View: Board/ })).toBeTruthy()   // Back did reach the board
+    expect(screen.getByRole('button', { name: /^View:\s*Board/ })).toBeTruthy()   // Back did reach the board
     expect(usage('view_used')).toHaveLength(2)
   })
 })
 
-describe('the New and More menus', () => {
+describe('the New note window and the "…"', () => {
   it('New > Import sends one menu_row_used {new, import}', async () => {
     await renderTab()
-    fireEvent.click(within(bar()).getByRole('button', { name: 'More ways to start a note' }))
-    fireEvent.click(within(screen.getByRole('menu', { name: 'Start a note' })).getByRole('menuitem', { name: /Import/ }))
+    await pressNewNoteRow('Import notes')
     await settle()
     expect(usage('menu_row_used')).toEqual([{ event: 'menu_row_used', props: { menu: 'new', row: 'import' } }])
   })
 })
 
 describe("today's note", () => {
-  it("the list's Today's note button sends one today_door_used {list_button, created}", async () => {
+  it("the Today's note row of the folders panel sends one today_door_used {list_button, created}", async () => {
     await renderTab('/journal/notebook?view=all', [
       [/\/api\/j2\/notes\/daily$/, { note: { id: 'n9', title: 'Daily NVDA' }, created: true }],
     ])
-    fireEvent.click(within(bar()).getByRole('button', { name: /Today's note/ }))
+    fireEvent.click(document.querySelector('[data-todays-note-row]'))
     await waitFor(() => expect(usage('today_door_used')).toHaveLength(1))
     expect(usage('today_door_used')).toEqual([{ event: 'today_door_used', props: { door: 'list_button', created: true } }])
     expect(expectNoContent(telemetryBodies(fetchSpy), ['NVDA', 'n9'])).toEqual([])

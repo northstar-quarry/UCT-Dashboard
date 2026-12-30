@@ -14,7 +14,8 @@ import { createLegendInk } from './chart/engine/legendInk.js'
 import { hostLanePendingFor } from './chart/engine/hostLaneAsync'
 import { recordPaint, PaintMemberContext, noteMemberView, VIEW_LOOKBACK_ROWS } from './chart/paintLog'
 import { trimLookback, setChartLookback } from '../data/barStore/windowLookback'
-import { historyLookbackOf } from './chart/historyLookback'
+import { historyLookbackOf, rowStudyBack } from './chart/historyLookback'
+import { pressSamePictureOn } from './chart/pressSwitch'
 import { heldStudies } from './chart/studyHold'
 import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
@@ -128,6 +129,7 @@ import { useThemeVersion } from '../lib/theme/useThemeInk'
 // OHLC the price series draws — so it stays, and it is the only thing left here.
 import { toHeikinAshi, heikinAshiNext } from './chart/indicators'
 import useChartDrawings from './chart/useChartDrawings'
+import { drawingsFrom } from './chart/drawingTimeBase'
 import ChartDrawingOverlay from './chart/ChartDrawingOverlay'
 import ChartCalloutOverlay from './chart/ChartCalloutOverlay'
 import ChartVLineOverlay from './chart/ChartVLineOverlay'
@@ -378,6 +380,8 @@ const NO_FRAMED_COMPARISONS = Object.freeze([])
 /** `paneLegendKeys`' empty value. A stable identity, so the state write below
  *  can bail on "still nothing" without allocating a fresh `[]` every layout. */
 const NO_PANE_KEYS = Object.freeze([])
+/** The chart the mouse moved over last, by its `cursorPriceRef`: only that one is asked for "the price at the cursor" (Alt+N). */
+let cursorChart = null
 
 /**
  * The legend chips grouped by the INDICATOR PANE they are drawn in — one entry
@@ -1518,6 +1522,28 @@ let _tailLoadNonce = 0
 // fraction there would leave a freshly-opened narrow widget with no clearance —
 // so approximate from the container (minus a typical price axis) instead.
 // Null only when neither is measurable.
+/**
+ * ⚡ (2026-12-26, R10) A RANGE BUTTON'S VIEW, APPLIED IN THE PRESS: the build's library edit `setVisibleLogicalRangeNow`
+ * (scripts/chartLibraryPatch.mjs) queues the range as `setVisibleLogicalRange` does and applies it to the time scale in
+ * the call, so the chart reports the new view at once and every visible-range listener runs in the press, not inside the
+ * next frame's draw (what they ask for then lands in that frame, not the one after). The draw applies the queued range
+ * again: the view drawn is the one it always was. A library without the edit (vitest's, the shipped build) queues it.
+ */
+function setRangeNow(ts, range) {
+  if (typeof ts.setVisibleLogicalRangeNow === 'function') ts.setVisibleLogicalRangeNow(range)
+  else ts.setVisibleLogicalRange(range)
+}
+/**
+ * ⚡ (2026-12-28, the press profile: Origin on an intraday chart whose rows are held, 9 of 25 presses, 22-100 ms in the click)
+ * A VIEW THE APP IS ABOUT TO SET WITH NO BAR IN THE RENDER WINDOW MOVES THE WINDOW THERE (chart/windowedChart.js replaceFor),
+ * never widens it: Origin's extension handed every series every row from the first bar to the present. Asked by Origin and by
+ * the presses that lead back from it (a range button, Reset view: their view lies right of the window Origin left). From the
+ * present a range button's view holds the newest bar, which the window holds, so nothing is moved and it widens as before.
+ * Values are the app's: every series keeps its whole rows, the library is handed a part of them. Switch: rangeSwitches `place`.
+ */
+function placeWindowFor(chart, from, to) {
+  if (rangeOn('place')) { try { chart?.window?.placeFor?.(from, to) } catch { /* the window's own: the range widens it */ } }
+}
 function plotWidthOf(chart, containerEl = null) {
   try {
     const w = chart?.timeScale?.().width?.()
@@ -2048,8 +2074,13 @@ import CompanyLogo from './CompanyLogo'
 import { composeScreenshot, downloadBlob, copyBlobToClipboard, chartStateToUrl, urlToChartState } from './chart/chartScreenshot'
 import ScreenshotPopover from './chart/ScreenshotPopover'
 import { INDICATOR_CHORDS, matchShortcut, resolveTfCycle, chartNeverBindsKey } from './chart/keyboardShortcuts'
-import { RANGE_OPTS, RANGE_REST_MS, rangeWindow } from './chart/rangeOptions'
+import { RANGE_OPTS, RANGE_REST_MS } from './chart/rangeOptions'
+import { prepareFrameConflation } from './chart/prepareFrame'
 import { afterPaint } from '../utils/afterPaint'
+// (2026-12-28) a range press that cannot widen the view says so, on a line of its own that never renders the chart
+import { covers, rangeAlreadyWidest, rangeAsked, ORIGIN_READ_WAIT_MS, ORIGIN_STALL_MS, RANGE_OLDER_READS, RANGE_READ_WAIT_MS } from './chart/rangeNav'
+import { rangeOn } from './chart/rangeSwitches'
+import RangeHint from './chart/RangeHint'
 import useWatermarkAnchorMigration from './chart/useWatermarkAnchorMigration'
 import { anyAverageOn, withAveragesShown } from './chart/averageVisibility'
 import KeyboardHelpOverlay from './chart/KeyboardHelpOverlay'
@@ -2129,13 +2160,14 @@ import { markFirstChartPaint, afterFirstChartPaint } from '../lib/firstChartPain
 import { armSymbolResourceWarm, useSymbolResource } from '../lib/symbolResourceWarm'
 import { useRestedSWR } from '../lib/symbolPace'
 import { useLegacyChartBars, compareBarsRequest } from './chart/useLegacyChartBars'
+import { rowOfEarlierSession } from './chart/liveBarClassify'
 import { resampleForSpec } from '../utils/resampleBars'
 import { momentOfBars } from './chart/chartMoment'
 import { VISIBLE_SETTLE_MS } from './chart/engine/visibleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
 import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
 import { getBarStore } from '../data/barStore'
-import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, rangeFrame, lockWidthOk, ORIGIN_OLDER_READS } from './chart/rangeNav'
+import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, rangeFrame, lockWidthOk, ORIGIN_OLDER_READS, rangeWindowHold, rangeWindowReady, RANGE_WINDOW_HOLD_MS } from './chart/rangeNav'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
 // functions (`chart/chartDerived.js`), and with the switch on they are filed under the array they came from,
 // so the rows a member is about to reach are derived in idle time and found on the switch.
@@ -2143,8 +2175,10 @@ import { steadyPriceDecimals } from '../lib/priceDecimals'
 import { readoutIsUp } from './chart/readoutIsUp'
 import { COINGECKO_CREDIT, isPairShaped, useCryptoPair } from '../lib/cryptoPairs'
 import { COIN_LOGO_VERSION, looksLikeCoin } from '../lib/logoVersion'
-import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chart/chartDerived'
+import { sessionBarsOf, viewRowsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chart/chartDerived'
 import { closeDataWanted } from './chart/closeDataGate'
+// (a line of its own: #6607 adds to the rangeNav import above, and one shared line would conflict)
+import { originDrawn } from './chart/rangeNav'
 import { neighborFramesOn, stableSig, identitySig } from './chart/neighborFrames'
 import {
   useNeighborFrames, deriveSession, deriveDisplay, deriveHvc, deriveOhlcBase, deriveClose, deriveVol, deriveVolMa,
@@ -5730,6 +5764,23 @@ function StockChartBody({
    *  28px, because the legend never saw it. */
   const wrapperRef = useRef(null)
 
+  // ⚡ (2026-12-29: 22 clicks onto a drawn chart traced at 3x CPU) THE PRICE SCALE'S WIDTH GOES ON THE DRAWING TOOLBARS
+  // THEMSELVES (ChartToolbar `rootRef`), the one reader that took it by inheritance (ChartToolbar.module.css `.toolbar`), as it
+  // does on its other readers (`applyPriceAxisW`), never on the wrapper: there a new width restyled the whole chart (336
+  // elements, 11-13 ms, forced by the pass's next read) in the frame that showed the first click onto each layer, and any
+  // click onto a ticker whose scale is wider or narrower. The same value on the same element: the same pixels. A toolbar that
+  // mounts later takes the last width in its ref, inside the commit, as it inherited it before.
+  // Rail: StockChart.lookbackPlacement.test.jsx.
+  const toolbarAxisWRef = useRef('')
+  const toolbarElsRef = useRef(null)
+  if (toolbarElsRef.current == null) toolbarElsRef.current = new Set()
+  const toolbarRootRef = useCallback((el) => {
+    if (!el) return undefined
+    toolbarElsRef.current.add(el)
+    if (toolbarAxisWRef.current) el.style.setProperty('--price-axis-w', toolbarAxisWRef.current)
+    return () => { toolbarElsRef.current.delete(el) }
+  }, [])
+
   /**
    * Publish where the PRICE pane starts, so Price-owned chrome sits on it.
    *
@@ -5782,7 +5833,8 @@ function StockChartBody({
     try { axisW = Math.round(candleSeriesRef.current?.priceScale?.()?.width?.() || 0) } catch { axisW = 0 }
     if (axisW > 0) {
       const wantW = `${axisW}px`
-      if (host.style.getPropertyValue('--price-axis-w') !== wantW) host.style.setProperty('--price-axis-w', wantW)
+      toolbarAxisWRef.current = wantW
+      for (const el of toolbarElsRef.current) if (el.style.getPropertyValue('--price-axis-w') !== wantW) el.style.setProperty('--price-axis-w', wantW)
     }
   }, [])
   const wmCtrlRef = useRef(null)        // watermark primitive controller
@@ -6328,6 +6380,12 @@ function StockChartBody({
   // is read by updateChart so a data-poll can't re-enable the tags.
   const [lastBarOff, setLastBarOff] = useState(false)
   const lastBarOffRef = useRef(false)
+  // ⭐ (2026-12-27, the press frame of #6577) `lastBarOffRef` is THE authority every axis tag reads (the candle's, the
+  // averages', the volume's, the Pre/Post price lines); the state follows it after the frame (the to-present button, the
+  // pill, the narrow Pre/Post word). `candleTagOnRef` / `sessionTagsInRef`: the newest render's candle-tag rule and the
+  // session tags it last applied, so a view the app asks for sets every tag straight on the library, with no render.
+  const candleTagOnRef = useRef(null)
+  const sessionTagsInRef = useRef(null)
   const barCountRef = useRef(0)
   // ⭐ (2026-11-22) the newest shown bar's time: its KIND says which timeframe the shown rows belong to (`heldRowsFor`)
   const heldNewestTRef = useRef(null)
@@ -8777,6 +8835,7 @@ function StockChartBody({
       const len = lastBarCountRef.current || 0
       if (len > 1) {
         const { from, to } = computeDefaultLogicalRange(len, resolvedTf, { dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current) })
+        placeWindowFor(chartRef.current, from, to)   // (back from Origin)
         ts.setVisibleLogicalRange({ from, to })
       } else {
         ts.resetTimeScale()
@@ -9830,7 +9889,7 @@ function StockChartBody({
   // so quick ticker-flips while scanning never deepen.
   const [_intradayDeepArmed, _setIntradayDeepArmed] = useState(false)
   const [originReady, setOriginReady] = useState(0)          // an intraday Origin's rows are in (startIntradayOrigin)
-  const dropPendingNav = () => { if (!pendingNavRef.current) return; pendingNavRef.current = null; originSawFetchRef.current = false; setOriginLoading(false) }
+  const dropPendingNav = () => { if (!pendingNavRef.current) return; pendingNavRef.current = null; originSawFetchRef.current = false; setOriginLoading(false); rangeHintRef.current?.endWait() }
   const pendingNavRef = useRef(null)   // deferred time-nav awaiting full history: null | { kind:'origin'|'date'|'year', target }
   const originSawFetchRef = useRef(false)   // saw the deep fetch actually start (isValidating→true)
   const originBaseLenRef = useRef(0)        // filteredBars length at click — detects the deeper history landing
@@ -10230,12 +10289,31 @@ function StockChartBody({
   const _windowLookback = useMemo(() => _lookbackAt(resolvedTf, showExtended), [_lookbackAt, resolvedTf, showExtended])
   const [_lookbackId] = useState(() => ({}))
   useEffect(() => setChartLookback(_lookbackId, _lookbackAt), [_lookbackId, _lookbackAt])
+  // ⚡ (2026-12-29, chart/samePicture) DOES THIS CHART READ NOTHING BUT THE ROWS IT DRAWS, and how far back of a bar? Said in
+  // its layer report (`rowsBack`), for a press that asks whether a hidden layer handed other rows shows the same picture.
+  // ⛔ FAILS CLOSED (null): a study historyLookback cannot bound or that reads more than rows (a script reads the newest
+  // bar's forming flag, which only the server's answer brings), a custom stat in the header, anything a host lays over the
+  // chart from other rows, a series that is not a stock's own, the extended-hours view, a replay, a date.
+  const _hostReadsMore = !!(compareSymbol || indexPaneSymbol || annotations || staticAnnotations || callouts || setupMoves || startMarker
+    || darkPoolBars || vwapOverride || highlightBarTime || replayCutoff || anchorDate || exactDateRange || barsOverrideProp != null
+    || breadthSeries || _econId || _ratioId || _pairId || (Array.isArray(headerCustomStats) && headerCustomStats.length))
+  const _rowsBack = useMemo(
+    () => (!layerPaint || !pressSamePictureOn() || !isIntraday || showExtended || _hostReadsMore ? null
+      : historyLookbackOf({ cs: csView, overlays: resolvedOverlays, volumeMa: volMaPeriodEff, tf: resolvedTf, session: 'rth', studies: rowStudyBack })),
+    [layerPaint, isIntraday, showExtended, _hostReadsMore, csView, resolvedOverlays, volMaPeriodEff, resolvedTf],
+  )
+  const _rowsBackRef = useRef(null)
+  useLayoutEffect(() => { _rowsBackRef.current = _rowsBack }, [_rowsBack])   // (the committed render's, before its pass reports)
+  // ...and the oldest bar its saved drawings stand on: asked at the press, for a drawing is made or synced between two passes
+  const _drawingsShownRef = useRef(null)
+  useLayoutEffect(() => { _drawingsShownRef.current = cs.hideDrawings ? null : drawings }, [cs.hideDrawings, drawings])
+  const _drawingsFrom = useCallback(() => drawingsFrom(_drawingsShownRef.current), [])
   // ── Bar DATA region → chart/useLegacyChartBars.js | chart/useBarSnapshotBars.js (P3-S1 `useChartBars`) ──
   const {
     bars, data: _srcData, error: _srcError, retry: _srcRetry, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike, _studyHold,
-    _histPrependOn: _srcPrependOn, _loadOlder: _srcLoadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging, _historyPartial, _historyUnavailable,
+    _histPrependOn: _srcPrependOn, _loadOlder: _srcLoadOlder, _olderNow: _srcOlderNow, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging, _historyPartial, _historyUnavailable,
   } = useChartBars({
     sym, resolvedTf, _barsTf, _econId, showExtended, showOvernight, isIntraday, dedupMs, breadthSeries, replayCutoff,
     // (2026-12-04) a currency pair: its D/W/M bars follow the server's live cadence (useLegacyChartBars `_pairDailyLive`)
@@ -10276,6 +10354,8 @@ function StockChartBody({
   const retryBars = _ratioId ? ratioPrimary.retry : _srcRetry
   const _histPrependOn = _ratioId ? (isIntraday && !replayCutoff) : _srcPrependOn
   const _loadOlder = _ratioId ? ratioPrimary.loadOlder : _srcLoadOlder
+  // (a range press's older window: the bar store hook's backfill window, in flight or begun now; none on a ratio or the legacy source)
+  const _olderNow = !_ratioId && typeof _srcOlderNow === 'function' ? _srcOlderNow : null
   if (_ratioId) _storeDevRef.current = ratioPrimary.devNow()
   // (a ratio's rows are ordinary contiguous candles: drawn through the render window like any symbol's, never "whole")
   const _pinnedOverride = _hasOverride && !_ratioId
@@ -11828,18 +11908,22 @@ function StockChartBody({
     // lastBarOff), which also carries the session-tag suppression — so we must NOT
     // toggle it here or the off→on restore double-shows it beside the 'rth' chip.
     // This effect owns only the MA + volume tags (no session-tag suppression there).
-    const apply = () => {
-      let lr = null
-      try { lr = ts.getVisibleLogicalRange() } catch { return }
-      // the view this member shows, for its next switch (noteChartView: never from a hidden layer)
-      if (lr) noteChartView(lr, paintMemberRef, activeTfRef, boardVisibilityRef)
-      const N = barCountRef.current
-      if (!lr || N < 1) return
-      const lastIdx = N - 1
-      const off = lr.to < lastIdx - 0.5
-      if (off === lastBarOffRef.current) return
+    // (A view the app ASKED for applies the candle's rule and the session tags' applier straight, below: the same
+    // functions, the newest render's, reading the same `lastBarOffRef` their effects read when the state lands.)
+    // The state behind the to-present button, the pill and the narrow Pre/Post word, for an asked view: committed AFTER the
+    // frame that draws it (a task after the next animation frame), never inside the asking task. See `tagsFor`.
+    let stateF = 0, stateT = 0
+    // (the narrow DOM Pre/Post word hidden by a view that left, with its display then: put back on THAT element when the
+    // view returns before the state lands, since the state never went true, the chip never remounted and its loop rewrites
+    // `display` only when its placement changes. Review R4 F2; rail: StockChart.viewTagsSession.test S2)
+    let chipHid = null
+    const stateAfterPaint = () => {
+      if (stateF || stateT) return
+      stateF = requestAnimationFrame(() => { stateF = 0; stateT = setTimeout(() => { stateT = 0; setLastBarOff(lastBarOffRef.current) }, 0) })
+    }
+    const tagsFor = (off, asked = false) => {
+      if (off == null || off === lastBarOffRef.current) return
       lastBarOffRef.current = off
-      setLastBarOff(off)   // drives the candle-tag effect + drops the session tags
       overlaySeriesRefs.current.forEach((s) => { try { s?.applyOptions({ lastValueVisible: off ? false : !!cs.showMaLabels }) } catch { /* */ } })
       // ⭐ The averages that are instances now obey the same rule; the next
       // `updateChart` re-derives it from `lastBarOffRef` via `averageLook`.
@@ -11847,8 +11931,61 @@ function StockChartBody({
         try { b.series.applyOptions({ lastValueVisible: off ? false : !!cs.showMaLabels }) } catch { /* */ }
       })
       try { volumeSeriesRef.current?.applyOptions?.({ lastValueVisible: off ? false : defaultVolTag() }) } catch { /* */ }
+      // ⭐ THE LIBRARY'S TAGS FOLLOW THE REF ON BOTH PATHS (review R4 F1). The candle's price tag and the Pre/Post price lines
+      // are set here straight from `lastBarOffRef`, whichever path flipped it: an asked view's state is owed until after the
+      // frame, and a reported range that flips `off` back inside that window would set the state to the value it still holds
+      // (React bails out, no effect re-runs), leaving these at the asked value. Rail: viewTagsOnePaint P1.
+      try { const on = candleTagOnRef.current?.(off); if (on !== undefined) candleSeriesRef.current?.applyOptions({ lastValueVisible: on }) } catch { /* older LWC */ }
+      try { _applySessionTagsRef.current?.(sessionTagsInRef.current) } catch { /* series gone */ }
+      const chip = sessionExtChipRef.current
+      if (off && chip) { if (!chipHid) chipHid = { el: chip, display: chip.style.display }; chip.style.display = 'none' } else if (!off && chipHid) { if (chipHid.el === chip) chip.style.display = chipHid.display; chipHid = null }
+      if (!asked) { setLastBarOff(off); return }
+      // ⛔⛔ (2026-12-27, the cloud A/B of #6577 at 1b409c76cd: slow-device date jumps <=60 ms 13% -> 8%, NO-ARM) A VIEW THE APP
+      // ASKED FOR RENDERS NOTHING IN THE ASKING TASK. This was `flushSync(() => setLastBarOff(off))`: a whole StockChart render,
+      // commit and passive effects inside the press (the facade's microtask runs in the task that asked: a date press's
+      // keydown), so the moved view's first frame waited for it (keydown processing +4 ms median on matched warm date jumps,
+      // slow device). Even a plain set there renders in that task: under a real click or keydown React gives it Sync priority
+      // (window.event is still the event in its microtasks). So every axis tag the library draws is set here, straight on
+      // the library, from the same rules and the same ref their effects read: the candle's price tag (`candleTagOn`), the
+      // Pre/Post price lines (`_applySessionTags`), the averages and the volume, all above. The moved view is drawn once
+      // with its final tags. The state follows after that frame (`stateAfterPaint`): its effects then re-apply the same
+      // values. Late by a frame, as on master: the to-present button and the pill (placed after a paint in any case, see
+      // `_toPresent`'s effect) and, on a narrow plot coming back to the present, the DOM Pre/Post word (hidden here when the
+      // view leaves). Rail: StockChart.viewTagsOnePaint.test T4 / T5.
+      stateAfterPaint()
+    }
+    const apply = () => {
+      let lr = null
+      try { lr = ts.getVisibleLogicalRange() } catch { return }
+      // the view this member shows, for its next switch (noteChartView: never from a hidden layer)
+      if (lr) noteChartView(lr, paintMemberRef, activeTfRef, boardVisibilityRef)
+      if (!lr) return
+      tagsFor(offFor(lr))
     }
     visLabelApplyRef.current = apply
+    // ⭐⭐ (2026-12-26, first paint is final: the sweep's Origin presses) THE TAGS FOLLOW THE VIEW THE APP ASKS FOR, IN THE ASKING
+    // TASK. The library applies `setVisibleLogicalRange` in its next frame and reports the range change from inside that
+    // frame; `onRange` below then waits one more frame, and the options it sets are drawn in the frame after that. So an
+    // Origin / go-to-date / year / range press drew its new view with the newest bar's price, average and volume tags
+    // still on the axis, and took them off two frames later (and a press back to the present drew the newest bar without
+    // its tags, then added them): every such press painted twice. The render window's facade tells of the view asked for
+    // (`window.onTarget`, full indices, once, in a microtask of the asking task; nothing when the same task corrected it with
+    // another view move), so the tags are set from that view, before the library's frame, and the moved view is drawn once
+    // with its final tags. `apply` still reads the range the library REPORTS (a clamped view, a pan, a resize, a corrected
+    // frame): the same rule. The to-present button's animated scroll is not told (no single range): late by design.
+    // ONE newest bar for both readers (review of #6577, F2): the library's own logical index of the newest real candle,
+    // the candle count only where it cannot say. The view and the newest bar are then in the same index space whatever
+    // else the axis holds (a compare series' extra times, a series of the last symbol still on it).
+    const offFor = (r) => {
+      if (!r || !Number.isFinite(r.to)) return null
+      const last = newestLogicalIndex(chart, cSeries, barCountRef.current)
+      return Number.isFinite(last) && last >= 0 ? r.to < last - 0.5 : null
+    }
+    // (unsubscribed at the cleanup: a microtask the facade queued before then tells nothing, as the facade reads its
+    // listeners when it tells; rail: windowedChart.onTarget.test O3)
+    const onTarget = (r) => { const off = offFor(r); if (off != null) tagsFor(off, true) }
+    let offTarget = null
+    try { offTarget = chart.window?.onTarget?.(onTarget) || null } catch { offTarget = null }
     const onRange = () => {
       cancelAnimationFrame(raf); raf = requestAnimationFrame(apply)
       // (2026-12-09) a range press waiting on this chart: its view moved, drawn in the library's next frame (switch-speed)
@@ -11859,11 +11996,15 @@ function StockChartBody({
     return () => {
       cancelAnimationFrame(raf)
       try { ts.unsubscribeVisibleLogicalRangeChange(onRange) } catch { /* */ }
+      try { offTarget?.() } catch { /* */ }
+      // (a state still owed to an asked view: the reset below decides it now)
+      const owed = stateF || stateT
+      cancelAnimationFrame(stateF); clearTimeout(stateT); stateF = 0; stateT = 0
       if (lastBarOffRef.current) {
         lastBarOffRef.current = false
         setLastBarOff(false)   // candle-tag effect restores the price tag
         try { volumeSeriesRef.current?.applyOptions?.({ lastValueVisible: (volumeLastValue || (!boldCandles && !hidePriceLine)) && !volTagOffRef.current }) } catch { /* */ }
-      }
+      } else if (owed) setLastBarOff(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chartReady, cs.showMaLabels, hideLastValue, cs.showPriceLabels])
@@ -12082,7 +12223,8 @@ function StockChartBody({
               const _px = _snap ? _effLivePrice(_snap) : null
               // ⛔ REGULAR SESSION ONLY. Outside 09:30-16:00 ET `_effLivePrice` returns the
               // EXTENDED-hours price, but the period candle is settled at the 4pm close.
-              if (_px && !_snap.ext_session && _liveSane(sym, _px)) {
+              // ...and never from an earlier session's row: a stock that has not traded this period has no candle in it.
+              if (_px && !_snap.ext_session && !rowOfEarlierSession(_snap) && _liveSane(sym, _px)) {
                 const _o = (_snap.day_open && _snap.day_open > 0) ? _snap.day_open : _px
                 const _h = Math.max((_snap.day_high && _snap.day_high > 0) ? _snap.day_high : _px, _px)
                 const _l = Math.min((_snap.day_low && _snap.day_low > 0) ? _snap.day_low : _px, _px)
@@ -13528,7 +13670,7 @@ function StockChartBody({
     }
     const _reportLayer = !layerPaint ? null : (() => {
       const report = { sym, tf: resolvedTf, ext: !!showExtended, forced: forceExtendedHours !== null && forceExtendedHours !== undefined, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
-        anchor: reportAnchorRef.current }
+        anchor: reportAnchorRef.current, rowsBack: _rowsBackRef.current, drawingsFrom: _drawingsFrom }
       // (N1) the last report, for a date-only re-frame to report again (reReportAtAnchor)
       return () => {
         // ⚡ (2026-12-04) A HIDDEN LAYER WHOSE MEMBER DOCUMENTS ARE STILL IN THE WORKER (hostOffMain, below) IS NOT READY:
@@ -17042,7 +17184,9 @@ function StockChartBody({
     // Price labels off ⇒ suppress the Pre/Post chip + locked RTH close too, so the
     // one toggle governs every last-value tag on the axis. Empty list ⇒ the count
     // check below tears down any existing session price lines.
-    const tags = (cs.showPriceLabels === false || lastBarOff) ? [] : (activeSessionTags || [])
+    // (`lastBarOffRef`, the state's authority: a view the app asks for applies these before the state lands, see `tagsFor`)
+    sessionTagsInRef.current = activeSessionTags
+    const tags = (cs.showPriceLabels === false || lastBarOffRef.current) ? [] : (activeSessionTags || [])
     const opts = (t) => ({
       price: t.price,
       color: t.color || cs.textColor,
@@ -17095,8 +17239,9 @@ function StockChartBody({
   // The newest render's function, so it reads that render's settings; the quote is read fresh.
   const _liveExtAppliedRef = useRef(undefined)
   _liveExtAppliedRef.current = sessionExtPrice   // what this render's tags were built from
+  // (the committed render's: set in a layout effect, never during a render that may be discarded. Review R4 F4)
   const _applySessionTagsRef = useRef(null)
-  _applySessionTagsRef.current = _applySessionTags
+  useLayoutEffect(() => { _applySessionTagsRef.current = _applySessionTags })
   const _activeSessionTagsForRef = useRef(null)
   _activeSessionTagsForRef.current = _activeSessionTagsFor
   _onLiveTickRef.current = () => {
@@ -17277,14 +17422,17 @@ function StockChartBody({
   // exactly one price label. Gated on the tag actually existing (a pre-market
   // session with no prints yet has none) — otherwise the scale would go bare.
   const intradayExtTagActive = !!intradaySessionTagLines?.length
+  // THE candle tag's rule, ONE copy: this effect and the tags effect's asked-view path (`candleTagOnRef`, no render) apply it.
+  const candleTagOn = (off) => !hideLastValue && !sessionTagsActive && !intradayExtTagActive && cs.showPriceLabels !== false && !off
+  useLayoutEffect(() => { candleTagOnRef.current = candleTagOn })   // (the committed render's rule: review R4 F4)
   useEffect(() => {
     if (!chartReady || !candleSeriesRef.current) return
     // lastBarOff: the whole-axis hide when the latest bar is scrolled off-screen.
     // This is the SINGLE authority for the candle last-value tag — including the
     // session-tags suppression — so the off→on restore can't re-add a tag the
     // session 'rth' chip is already showing (the duplicate-716.43 bug).
-    const on = !hideLastValue && !sessionTagsActive && !intradayExtTagActive && cs.showPriceLabels !== false && !lastBarOff
-    try { candleSeriesRef.current.applyOptions({ lastValueVisible: on }) } catch { /* older LWC */ }
+    // (read from `lastBarOffRef`, which an asked view sets before the state lands: `lastBarOff` re-runs it)
+    try { candleSeriesRef.current.applyOptions({ lastValueVisible: candleTagOn(lastBarOffRef.current) }) } catch { /* older LWC */ }
   }, [sessionTagsActive, intradayExtTagActive, hideLastValue, chartReady, cs.chartType, cs.showPriceLabels, lastBarOff])
 
   // Once the tabular-figures axis font ('Instrument Sans Tab') has actually
@@ -19009,6 +19157,9 @@ function StockChartBody({
   indicatorsHiddenRef.current = indicatorsHidden
   const [addListOpen, setAddListOpen] = useState(false)
   const [addLists, setAddLists] = useState([])
+  // ⛔⛔ (2026-12-29) THE CURSOR'S PRICE IS ONE TICKER'S: `{ price, sym }`, `sym` = whose candles were on screen under the mouse.
+  // It was a bare number that outlived the ticker: the mouse at rest, an arrow key to the next row, Alt+N, and the new ticker
+  // got an alert at the last one's price. Another ticker's price is no price: "Hover the chart, then press Alt+N".
   const cursorPriceRef = useRef(null)
   const [chartToast, setChartToast] = useState(null)
   const chartToastTimer = useRef(null)
@@ -19038,7 +19189,9 @@ function StockChartBody({
     } catch { showChartToast('Could not add') }
   }, [sym, showChartToast])
   const createAlertAtCursor = useCallback(async () => {
-    const price = cursorPriceRef.current
+    const at = cursorPriceRef.current
+    // ...and only on the chart the mouse was last on (a widget's other layer, another cell, a popup over the board)
+    const price = at && at.sym === sym && cursorChart === cursorPriceRef ? at.price : null
     if (price == null || !Number.isFinite(price) || !sym) { showChartToast('Hover the chart, then press Alt+N'); return }
     const arr = drawBarsRef.current || []
     const last = arr.length ? arr[arr.length - 1]?.c : null
@@ -19063,7 +19216,7 @@ function StockChartBody({
       const series = candleSeriesRef.current
       if (!series) return
       const r = el.getBoundingClientRect()
-      try { cursorPriceRef.current = series.coordinateToPrice(ev.clientY - r.top) } catch { /* disposed */ }
+      try { cursorPriceRef.current = { price: series.coordinateToPrice(ev.clientY - r.top), sym: prevBarsSymRef.current }; cursorChart = cursorPriceRef } catch { /* disposed */ }
     }
     el.addEventListener('mousemove', onMove)
     return () => el.removeEventListener('mousemove', onMove)
@@ -19602,6 +19755,8 @@ function StockChartBody({
       // Commit only on a real pointer-UP that actually dragged — a pointercancel
       // (browser interrupt) or a stray Ctrl+click that never moved makes no line.
       if (!e || e.type !== 'pointerup') return
+      // the ticker moved under the drag: its first point is the last one's price, so no line
+      if (st.sym !== symRef.current) return
       const p = getPos(e)
       if (Math.abs(p.x - st.startX) < 4 && Math.abs(p.y - st.startY) < 4) return
       const b = ptAt(p.x, p.y); if (!b) return
@@ -19625,7 +19780,7 @@ function StockChartBody({
       // data-poll re-applyOptions so a poll can't unlock mid-draw.
       measureLockRef.current = true
       try { chartRef.current?.applyOptions({ handleScroll: false, handleScale: false }) } catch { /* noop */ }
-      trendDragStateRef.current = { startX: x, startY: y, a }
+      trendDragStateRef.current = { startX: x, startY: y, a, sym: symRef.current }
       window.addEventListener('pointermove', onMove)
       window.addEventListener('pointerup', end)
       window.addEventListener('pointercancel', end)
@@ -20428,6 +20583,11 @@ function StockChartBody({
     // change; keying on the element as well re-pins it immediately after a remount.
     let lastBottom = -1, lastTop = -1, lastRb = null, lastVl = null
     let lastAvoidKey = '', avoidNode = null, avoidW = 0, avoidH = 0   // (owner 12-27) the lookback bar's box, told to the badge rows under it
+    // ⚡ (2026-12-29, 22 clicks onto a drawn chart traced at 3x CPU: read in the pass, this box forced a style and a layout,
+    // 6.4 ms, in the very frame that showed 10 of them: once per run of this effect, which runs again for each row a hidden
+    // layer draws) IT COMES FROM THE RESIZE OBSERVER, like the container's and the legend's. The pass reads it itself only for
+    // a bar the observer has not delivered for.
+    const measureLookback = (rb) => { avoidNode = rb || null; avoidW = rb ? rb.offsetLeft + rb.offsetWidth : 0; avoidH = rb ? rb.offsetHeight : 0 }
     // The lookback bar is hidden (CSS: `.rangeBar:not([data-placed])`) until it sits at the anchor it
     // will keep -- see `lookbackPlacementSettled`. `rbSeen*` times each bar NODE, so a remount (a
     // symbol flip) waits again, and the time limit can never leave it hidden.
@@ -20595,7 +20755,7 @@ function StockChartBody({
             // the badge rows its box (in the price pane's px) so a badge it would cover steps up above it. The bar's size
             // is read once per node (it changes only with the text size, which remounts nothing — re-read on resize too).
             {
-              if (rb !== avoidNode || !avoidW) { avoidNode = rb; avoidW = rb.offsetLeft + rb.offsetWidth; avoidH = rb.offsetHeight }
+              if (rb !== avoidNode || !avoidW) measureLookback(rb)
               const over = lookbackOverPrice(measured) && avoidW > 0
               const avoid = over ? { right: avoidW + 4, top: Math.round(H - bottom - avoidH - plan.priceTop) } : null
               const key = avoid ? `${avoid.right}|${avoid.top}` : ''
@@ -20745,7 +20905,7 @@ function StockChartBody({
     try {
       ro = new ResizeObserver((entries) => {
         readBox(); boxLive = true
-        try { measureChrome(studyStackRef.current, legendRef.current) } catch { /* the pass measures it */ }
+        try { measureChrome(studyStackRef.current, legendRef.current); measureLookback(rangeBarRef.current) } catch { /* the pass measures it */ }
         if (loop.runPendingStart()) return
         // the container resized: every frame again. Only the legend or the stack did (a readout's text on a live tick, a
         // crosshair move): one pass, which goes back to every frame if what it measures changed
@@ -20787,6 +20947,15 @@ function StockChartBody({
   useTouchScrub({ enabled: !!touchScrub, chartReady, chartRef, containerRef, seriesRef: candleSeriesRef, activeToolRef,
     onScrubRef: onTouchScrubRef, onDoubleTapRef: onPlotDoubleTapRef, axisWidthOf: touchAxisWidthOf })
 
+  // ⛔ (2026-12-29) THE APP-ROOT MENU THIS CHART OPENED IS ABOUT ONE TICKER (its price, its bar, "Draw line at $187.42"): it closes
+  // when this chart's ticker moves (GlobalAddPositionProvider hears it). A host's own menu is the host's to close (ChartWidget).
+  const rootMenuElRef = useRef(null)   // the element it was opened on, until then
+  useLayoutEffect(() => {
+    const opener = rootMenuElRef.current
+    if (!opener) return
+    rootMenuElRef.current = null
+    window.dispatchEvent(new CustomEvent('uct:chart-contextmenu-close', { detail: { opener } }))
+  }, [sym])
   // The ⋯ door's opener (set by the effect below while the chart has a menu to open; null otherwise).
   const chartMenuDoorRef = useRef(null)
   useEffect(() => {
@@ -20939,6 +21108,7 @@ function StockChartBody({
 
       if (onBarContextMenu) {
         onBarContextMenu({
+          sym,   // the ticker `clickPrice` and `bar` belong to
           bar: closest,
           reportItem,
           clientX,
@@ -20999,10 +21169,12 @@ function StockChartBody({
             } catch { /* noop */ }
           },
           openSettings: () => { try { toolbarRef.current?.openSettings() } catch { /* noop */ } },
-          clearDrawings: () => { try { clearAll?.() } catch { /* noop */ } },
+          // the drawings of the ticker the menu opened on, while it is still the one on screen
+          clearDrawings: () => { if (symRef.current !== sym) return; try { clearAll?.() } catch { /* noop */ } },
           hasDrawings: (drawings?.length || 0) > 0,
         })
       } else {
+        rootMenuElRef.current = el
         window.dispatchEvent(new CustomEvent('uct:chart-contextmenu', {
           detail: {
             sym,
@@ -21985,7 +22157,8 @@ function StockChartBody({
       // the click, GNK D did not because nothing committed after it).
       userViewMovedRef.current = true
       const i = Number.isFinite(at) ? Math.max(0, barIdxAtOrAfter(bars, at)) : 0
-      ts.setVisibleLogicalRange({ from: i - W / 2, to: i + W / 2 })   // that bar at the centre
+      placeWindowFor(chartRef.current, i - W / 2, i + W / 2)
+      setRangeNow(ts, { from: i - W / 2, to: i + W / 2 })   // that bar at the centre
       appliedRangeRef.current = { val: 'origin', from: i - W / 2, to: i + W / 2 }
       return true
     } catch { return false }
@@ -22094,6 +22267,9 @@ function StockChartBody({
   // of `st.first` and the averages' lookback behind them are held, or the store proves the history whole. `st.alive()`: still
   // wanted. `st.first` is the first row held once the lake's depth is in (the bar the press will centre).
   const _originRows = () => { try { return storePeekBars(sym, resolvedTf, { showExtended }) || [] } catch { return [] } }
+  // (chartDerived.viewRowsOf) the store's rows of this chart as its view draws them: { n, first }. ⛔ (2026-12-27, reviews of
+  // #6607 / #6613) never the raw rows against the rows drawn: a regular-hours view of a key holding pre-market rows never draws them
+  const _originRowsAsDrawn = () => { try { return viewRowsOf(_originRows(), _nfSessionP) } catch { return { n: 0, first: null } } }
   const _originDepthHeld = (first, half) => _storeWholeNow() || _originRows().findIndex((b) => b.t >= first) >= half + VIEW_LOOKBACK_ROWS
   const _originDepth = async (st) => {
     if (st.due) { try { await storeLakeForView(st.key, { showExtended }) } catch { /* as far as it got */ } }
@@ -22136,6 +22312,10 @@ function StockChartBody({
    * ⚡ (2026-12-19) A PREPARED PRESS (prepareOrigin: the same reads, begun on the pointer's rest or its press) takes them: done
    * and drawn, it is framed in the click itself; else it waits for the preparation's reads, never asking them twice.
    */
+  // (rangeNav.originDrawn) do the rows drawn reach the store's first row as this view draws it (`target`: _originTarget)?
+  const _originTarget = () => _originRowsAsDrawn().first?.t ?? null
+  const _drawnReachesOrigin = (rows, target) => originDrawn({ drawnFirstMs: rows?.length ? _dateToMs(rows[0].t) : NaN,
+    firstMs: target != null ? _dateToMs(target) : NaN })
   const startIntradayOrigin = () => {
     const key = storeViewKeyFor(sym, resolvedTf, { showExtended })
     // (from a past date: the rows on screen are that date's window, and the press has just handed the date back)
@@ -22147,7 +22327,11 @@ function StockChartBody({
       // the preparation is in and DRAWN (its older rows are on the chart): framed now, in the click
       const drawn = __heavy.committed.filteredBars
       const older = _originRows()[0]?.t < prep.first
-      if (drawn?.length > 1 && (!older || _dateToMs(drawn[0].t) < _dateToMs(prep.first)) && centerFirstBar(older ? _dateToMs(prep.first) : null)) return
+      // ⛔ (2026-12-27, the cloud A/B's design-6 rows: DG 60m, the store holding 48,212 rows, the chart drawing 19,639 of them)
+      // THE STORE'S FIRST ROW, AS THIS VIEW DRAWS IT, MUST BE DRAWN. With nothing older than `prep.first` it centred the chart's
+      // own first row: a 2019 bar with a blank left half, then the 28,573 older rows were drawn into that half and the view
+      // stayed off the origin. Framed in the click only when they are drawn; else it waits for them (the effect below).
+      if (drawn?.length > 1 && _drawnReachesOrigin(drawn, _originTarget()) && centerFirstBar(older ? _dateToMs(prep.first) : null)) return
     }
     const nav = { kind: 'origin', intraday: true, ready: false, first: null, older: false, stale }
     const ours = () => stallStillOurs(pendingNavRef.current, nav)
@@ -22160,11 +22344,24 @@ function StockChartBody({
       nav.first = st.first
       if (!ours()) return
       nav.older = nav.first != null && _originRows()[0]?.t < nav.first
+      // (fixed here: the effect waits for these rows, never for a later read's. ⛔ The race this leaves, an older read landing
+      // after the target is captured, is the whole-history-proof (DD) case: the store proved whole while older rows could still
+      // come. That is fixed at the proof, by #6617, not here)
+      nav.target = _originTarget()
       nav.ready = true
+      if (waits) stallAt(Math.max(ORIGIN_STALL_MS - (Date.now() - t0), RANGE_WINDOW_HOLD_MS))
       setOriginReady((n) => n + 1)
     }
+    // ⛔ (2026-12-28) NEVER A BAR THAT IS NOT THE FIRST WHILE ITS READ RUNS. The 6 s stall timer centred whatever was drawn by then,
+    // and older rows landing after it filled the left half with the view left off the origin. While the reads run the note
+    // stays and the press waits, ORIGIN_READ_WAIT_MS at most; from their end the timer is what it was (6 s from the press),
+    // and never less than the time a hold gives rows to be drawn.
+    const waits = rangeOn('origin')
+    const t0 = Date.now()
+    let stall = null
+    const stallAt = (ms) => { clearTimeout(stall); stall = setTimeout(() => { if (ours()) { applyPendingNav(); dropPendingNav() } }, ms) }
+    stallAt(waits ? ORIGIN_READ_WAIT_MS : ORIGIN_STALL_MS)
     load().catch(() => {})
-    setTimeout(() => { if (ours()) { applyPendingNav(); dropPendingNav() } }, 6000)
   }
   const startNavLoad = (nav) => {
     pendingNavRef.current = nav
@@ -22225,7 +22422,16 @@ function StockChartBody({
       // and the rows drawn are the present's, the older ones it waited for among them
       const rows = __heavy.filteredBars
       if (!nav.ready || anchorCfgRef.current?.anchorWidth > 0 || rows === nav.stale || !(rows?.length > 1)) return
-      if (nav.older && !(_dateToMs(rows[0].t) < _dateToMs(nav.first))) return
+      // (the store's rows as this view draws them, the bar it centres and the older ones it waited for among them, drawn: never a
+      // first bar that is not the first. The 6 s stall timer is the last resort)
+      if (!_drawnReachesOrigin(rows, nav.target)) return
+      if (applyPendingNav()) dropPendingNav()
+      return
+    }
+    if (nav.window) {
+      // a range press held for its window (holdRangeForWindow): framed once the rows it frames are drawn
+      const rows = __heavy.filteredBars
+      if (!(rows?.length > 1) || !rangeWindowReady(_rangeWindowRows(nav, rows))) return
       if (applyPendingNav()) dropPendingNav()
       return
     }
@@ -22246,22 +22452,106 @@ function StockChartBody({
 
   // The window the last range button framed: getDateMeta reports that range only while the chart still shows it.
   const appliedRangeRef = useRef(null)
+  const rangeHintRef = useRef(null)   // (chart/RangeHint: { show })
+  /**
+   * The frame a range press of `val` (a month count or 'ytd') sets on the rows drawn: `{ from, to }` in full-history
+   * indices, or null when they cannot be measured. ONE routine for the press (applyRange) and its preparation
+   * (prepareRange), so what is prepared is what the press frames.
+   * Window width = the lookback span converted to bars via the series' own bar density (timeframe-agnostic: D/W/M and
+   * intraday). Anchor the newest candle at the SAME fractional position (lastCandlePos) as the default/reset view, NOT a
+   * fixed bars-of-right-pad: a fixed bar pad drifts the last candle left/right across ranges because bar spacing widens as
+   * fewer bars show (3M's 3-bar gap is wide; 5Y's 3-bar gap overlaps the price axis). Sizing `to` by the plot-width
+   * fraction keeps the right edge pinned so switching 3M→6M→1Y→5Y only zooms, never shifts the anchor.
+   * ⭐ …unless the member set their OWN right gap (TC2000 parity, owner 12-01): then it is that many bars, on every range.
+   * ⛔ Never wider than the axis holds (a year of 1-minute bars blanked the chart): rangeNav.rangeFrame.
+   */
+  const rangeFrameFor = (val, _bars = __heavy.committed.filteredBars) => {
+    const span = rangeSpanOf(val, _bars)
+    if (!span) return null
+    const { lastIdx, windowBars } = span
+    return rangeFrame({ lastIdx, windowBars, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current),
+      gapBars: memberGapBars, unknownGapBars: rightPadBars || 3 })
+  }
+  /** The bars a press of `val` asks to show (rangeNav.rangeAsked), whatever the chart holds; NaN when it cannot be measured. */
+  const rangeAskedFor = (val, _bars = __heavy.committed.filteredBars) => _askedOf(rangeSpanOf(val, _bars))
+  const _askedOf = (span) => (span ? rangeAsked({ windowBars: span.windowBars, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current), gapBars: memberGapBars }) : NaN)
+  // ⛔ (2026-12-28) COUNTED AGAIN AS ROWS LAND. A span is turned into bars at the density of the rows at hand, and a few sessions
+  // misjudge it (14 sessions with two weekends in them read 3M as 5,812 bars, it is ~5,000): kept from the press, a window
+  // that did cover the range read short, and the press waited for one more it did not need.
+  /** Do the rows the STORE holds, as this view draws them, reach what a press of each of `vals` asks to show? */
+  const _storeReaches = (vals) => {
+    const held = _originRowsAsDrawn()
+    const last = _originRows().at(-1)?.t
+    if (!held.first || last == null) return false
+    const [a, b] = [_dateToMs(held.first.t ?? held.first.time), _dateToMs(last)]
+    return [...vals].every((v) => covers(held.n, _askedOf(_spanOf(v, a, b, held.n))))
+  }
+  /** The lookback span of `val` in bars, at the rows' own density, and the newest row's index: { lastIdx, windowBars }, or null. */
+  const rangeSpanOf = (val, _bars) => {
+    if (!chartRef.current || !_bars || _bars.length < 2 || val === 'origin') return null
+    return _spanOf(val, _dateToMs(_bars[0].t), _dateToMs(_bars[_bars.length - 1].t), _bars.length)
+  }
+  const _spanOf = (val, firstMs, lastMs, n) => {
+    const lastIdx = n - 1
+    if (!(n > 1) || !Number.isFinite(lastMs) || !Number.isFinite(firstMs) || lastMs <= firstMs) return null
+    const d = new Date(lastMs)
+    const cutoffMs = val === 'ytd'
+      ? Date.UTC(d.getUTCFullYear(), 0, 1)
+      : Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - val, d.getUTCDate())
+    const msPerBar = (lastMs - firstMs) / lastIdx
+    const windowBars = msPerBar > 0 ? (lastMs - cutoffMs) / msPerBar : lastIdx
+    return windowBars >= 1 ? { lastIdx, windowBars } : null
+  }
   // ⚡ (2026-12-04, production, the test account's board: a 1Y / 5Y press on a 5m or 60m chart spent 33-160 ms of its click
   // handing the library the 9,000-20,000 older candles of the wider view, every series re-set, 64-96 ms press to pixels)
   // THE MOUSE RESTING ON A RANGE BUTTON WIDENS THE RENDER WINDOW TO THAT RANGE, the view untouched (windowedChart
   // `ensureFrom`: the same extension a pan left makes before paint). The press that follows only moves the view.
   // Nothing is fetched and nothing is framed here; a range whose history is not loaded prepares nothing.
+  // ⚡ (2026-12-26, R3: the first press of a range after the series were set drew 58-216 ms at 3x CPU, the same press again
+  // 13-32) ...TO THE PRESS'S OWN FRAME (rangeFrameFor: the frame applyRange sets, so the press's own `setVisibleLogicalRange`
+  // extends nothing more; it was the range's whole span, a five-year window where the axis frames ~11,000 bars), and every
+  // series builds the conflated rows that frame draws (chart/prepareFrame.js): the press's draw finds them held.
   const prepareRange = (val) => {
     try {
       if (val === 'origin') { prepareOriginRange(); return }
       if (pendingNavRef.current) return
-      const _bars = __heavy.committed.filteredBars
-      if (!chartRef.current || !_bars || _bars.length < 2) return
-      const lastIdx = _bars.length - 1
-      const w = rangeWindow(_dateToMs(_bars[0].t), _dateToMs(_bars[lastIdx].t), lastIdx, val)
-      if (w) chartRef.current.window?.ensureFrom?.(w.from, w.span)
+      rangeRestedRef.current = { val, first: __heavy.committed.filteredBars?.[0]?.t }
+      if (readRangeAhead(val)) return   // (its rows are coming: prepared again once they are drawn, rangeRestedRef)
+      const f = rangeFrameFor(val)
+      if (!f) return
+      chartRef.current.window?.ensureFrom?.(f.from, f.to - f.from)
+      prepareFrameConflation(chartRef.current, f.from, f.to)
     } catch { /* a chart mid-teardown: the press extends as before */ }
   }
+  /**
+   * ⚡ (2026-12-28) THE POINTER RESTING ON A RANGE BUTTON BRINGS THE ROWS THAT RANGE ASKS FOR (an intraday bar store chart), as
+   * it does for Origin (prepareOrigin): rows the store holds are drawn now, and older windows it does not hold are read now
+   * (readRangeRows), so the press finds them drawn, or joins the read already on its way. true: rows are coming.
+   */
+  const readRangeAhead = (val) => {
+    if (!BARSTORE || !isIntraday || !rangeOn('ahead') || replayCutoffRef.current || anchorCfgRef.current?.anchorWidth > 0) return false
+    const rows = __heavy.committed.filteredBars
+    const need = rangeAskedFor(val, rows)
+    if (!Number.isFinite(need)) return false
+    const plan = rangeWindowHold({ ..._rangeWindowRows({ need }, rows), from: rows.length - 1 - need, whole: _storeWholeNow(), canAsk: _canAskOlder() })
+    if (!plan) return false
+    const draw = () => setOriginReady((n) => n + 1)   // (a plain update: drawn now, not as the older rows' transition)
+    if (plan.ask) { const read = readRangeRows(val); Promise.resolve().then(() => read.p).then(() => { if (rangeReadRef.current === read) draw() }) } else draw()
+    return true
+  }
+  // the range the pointer is on ({ val, first }: the first row drawn when it was last prepared). Older rows drawn meanwhile drop
+  // what the rest prepared (every series was set again), so it is prepared again after the paint that shows them.
+  const rangeRestedRef = useRef(null)
+  // ⛔ (closureChains STRICT) the first row's TIME, read in the render: a closure that names `filteredBars` puts the array in this
+  // render's scope, and every callback made in it then keeps that symbol's rows alive after the chart has left it
+  const _firstRowT = filteredBars?.[0]?.t
+  useEffect(() => {
+    const on = rangeRestedRef.current
+    const first = _firstRowT
+    if (!on || on.first === first) return undefined
+    on.first = first
+    return afterPaint(() => { if (rangeRestedRef.current === on && !pendingNavRef.current) prepareRange(on.val) })
+  }, [filteredBars])  // eslint-disable-line react-hooks/exhaustive-deps -- only the rows drawn change it; the rest is read when it runs
   // ⚡ (2026-12-19) ...AND ORIGIN PREPARES ITS OWN: where the press will frame at once (the history proved whole as drawn, or the
   // deep rows here), the render window takes in the first bar now, so the press only moves the view (the 5Y rule above);
   // else (an intraday bar store chart not proved whole) the reads the press needs begin now (prepareOrigin). Nothing is framed.
@@ -22277,13 +22567,14 @@ function StockChartBody({
     if (whole || deep) {
       const cur = chartRef.current.timeScale().getVisibleLogicalRange()
       const W = (cur && Number.isFinite(cur.from) && Number.isFinite(cur.to) && cur.to > cur.from) ? (cur.to - cur.from) : 200
-      chartRef.current.window?.ensureFrom?.(-W / 2, W)
+      // (2026-12-28: the press moves the window to the first bar, a few hundred rows; widening it here first handed the library all of them)
+      if (!rangeOn('place')) chartRef.current.window?.ensureFrom?.(-W / 2, W)
       return
     }
     if (BARSTORE && isIntraday) prepareOrigin()
   }
   const rangeRestRef = useRef(0)
-  const cancelRangeRest = () => { if (rangeRestRef.current) { clearTimeout(rangeRestRef.current); rangeRestRef.current = 0 } }
+  const cancelRangeRest = () => { rangeRestedRef.current = null; if (rangeRestRef.current) { clearTimeout(rangeRestRef.current); rangeRestRef.current = 0 } }
   const armRangeRest = (val) => { cancelRangeRest(); rangeRestRef.current = setTimeout(() => { rangeRestRef.current = 0; prepareRange(val) }, RANGE_REST_MS) }
   // ⚡ (2026-12-04) ...AND A PRESS PREPARES ITS OWN RANGE (a touch, a pen, a mouse that never rested): after the paint of
   // the pointerdown (utils/afterPaint, a task of its own), so the click ~100 ms later only moves the view.
@@ -22291,8 +22582,125 @@ function StockChartBody({
   const cancelRangePress = () => { if (rangePressRef.current) { rangePressRef.current(); rangePressRef.current = null } }
   const prepareRangeOnPress = (val) => { cancelRangeRest(); cancelRangePress(); rangePressRef.current = afterPaint(() => { rangePressRef.current = null; prepareRange(val) }) }
   useEffect(() => () => { cancelRangeRest(); cancelRangePress() }, [])
+  /**
+   * ⭐⭐ (2026-12-27, the cloud A/B's design-6 rows: a 3M press on a 5m chart drew the ~1,050 rows held with ~5,000 empty
+   * slots left of them, then "filled ->4000 visible bars" 200-420 ms later as the backfill's 6,000-row window was drawn)
+   * A RANGE PRESS ON AN INTRADAY BAR STORE CHART WHOSE FRAME REACHES PAST THE ROWS DRAWN HOLDS ITS FRAME UNTIL THOSE ROWS ARE
+   * DRAWN: the store's rows the chart has not drawn yet, and the hook's next older window, asked now (`_olderNow`: the
+   * backfill's read, in flight or begun at the press). At most RANGE_WINDOW_HOLD_MS, then framed on what is drawn, as
+   * before. The decision and the readiness are rangeNav.rangeWindowHold / rangeWindowReady, pure. true: held.
+   */
+  // ⛔ (2026-12-27, review of #6607) the store counted AS THIS VIEW DRAWS IT (_originRowsAsDrawn): counted raw, a regular-hours
+  // view of a key holding pre- and post-market rows (~41% drawn) read "rows not drawn yet" forever and held every press 1.2 s
+  const _rangeWindowRows = (nav, rows) => {
+    const held = _originRowsAsDrawn()
+    const asked = nav.asked ? rangeAskedFor(nav.target, rows) : NaN   // (at the density of the rows drawn NOW)
+    return { need: Number.isFinite(asked) ? asked : nav.need, settled: nav.settled,
+      drawnRows: rows?.length || 0, drawnFirstMs: rows?.length ? _dateToMs(rows[0].t) : NaN,
+      storeRows: held.n, storeFirstMs: held.first ? _dateToMs(held.first.t ?? held.first.time) : NaN }
+  }
+  // (2026-12-27, review of #6607) A MEMBER WHO MOVES THE VIEW DURING THE HOLD KEEPS WHAT THEY DID: a wheel, or a drag past 8 px
+  // (a click's jitter is less), drops the held press, never framed over them later. Watched for the hold's life only.
+  const _watchMemberMove = (onMove) => {
+    const el = containerRef.current
+    if (!el) return () => {}
+    let down = null
+    const wheel = () => onMove()
+    const pdown = (e) => { down = { x: e.clientX, y: e.clientY } }
+    const pmove = (e) => { if (down && (Math.abs(e.clientX - down.x) > 8 || Math.abs(e.clientY - down.y) > 8)) { down = null; onMove() } }
+    const pup = () => { down = null }
+    el.addEventListener('wheel', wheel, { passive: true })
+    el.addEventListener('pointerdown', pdown)
+    el.addEventListener('pointermove', pmove)
+    el.addEventListener('pointerup', pup)
+    return () => {
+      el.removeEventListener('wheel', wheel)
+      el.removeEventListener('pointerdown', pdown)
+      el.removeEventListener('pointermove', pmove)
+      el.removeEventListener('pointerup', pup)
+    }
+  }
+  // ⚡ (2026-12-28) THE OLDER ROWS ONE RANGE NEEDS, READ BY ONE ROUTINE for the press and for the pointer's rest on its button
+  // (as Origin's prepareOrigin): one read per chart key, a later asker joins it with its own range. It takes the hook's next
+  // older window (`_olderNow`: the backfill's, never a second beside it), and the one after while the rows the store holds do
+  // not reach the ranges asked (`_storeReaches`; RANGE_OLDER_READS at most). A member waits on it, so the store reads it at a waiting chart's rank and joins its
+  // rows as they arrive, never in idle time (`raiseOlder`). `done`: it ended, whatever it brought.
+  const rangeReadRef = useRef(null)
+  const rangeNoneRef = useRef(null)   // { key, first }: the store answered that nothing is older than its first row: never asked again
+  // (another chart key: that read is nobody's. ⛔ (2026-12-28, review of build 2) AND NEITHER IS THE REST. The pointer left lying on 1Y
+  // while the arrow keys step a watchlist kept that range rested, and each ticker's first rows then prepared it again: up to
+  // three older windows read, joined and drawn for a ticker nobody asked a range of. A rest is of the chart it was made on.)
+  useEffect(() => { rangeReadRef.current = null; cancelRangeRest() }, [sym, resolvedTf, showExtended])  // eslint-disable-line react-hooks/exhaustive-deps -- refs only
+  const readRangeRows = (val) => {
+    const key = storeViewKeyFor(sym, resolvedTf, { showExtended })
+    const was = rangeReadRef.current
+    if (was && was.key === key && !was.done) { was.vals.add(val); return was }
+    const st = { key, vals: new Set([val]), done: false, p: null }
+    rangeReadRef.current = st
+    let release = null
+    try { release = getBarStore().raiseOlder?.(key) || null } catch { release = null }
+    const most = rangeOn('reads') ? RANGE_OLDER_READS : 1
+    st.p = (async () => {
+      for (let i = 0; i < most && rangeReadRef.current === st; i++) {
+        if (i > 0 && (_storeWholeNow() || _storeReaches(st.vals))) break
+        const res = await _olderNow()
+        if (res?.filling) { await new Promise((resolve) => setTimeout(resolve, res.retryAfterMs || 3000)); continue }   // (the server still reads it: asked again)
+        if (res?.exhausted) rangeNoneRef.current = { key, first: _originRows()[0]?.t ?? null }
+        if (!res?.added) break
+      }
+    })().catch(() => {}).then(() => { st.done = true; try { release?.() } catch { /* the store's own */ } })
+    return st
+  }
+  /** Can the store be asked for rows older than its first? */
+  const _canAskOlder = () => {
+    if (!_histPrependOn || !_olderNow) return false
+    const none = rangeNoneRef.current
+    return !(none && none.first != null && none.key === storeViewKeyFor(sym, resolvedTf, { showExtended }) && none.first === (_originRows()[0]?.t ?? null))
+  }
+  const holdRangeForWindow = (val, { from, lastIdx }) => {
+    if (!BARSTORE || !isIntraday || replayCutoffRef.current || anchorCfgRef.current?.anchorWidth > 0) return false
+    const rows = __heavy.committed.filteredBars
+    // ⛔ (2026-12-28) DECIDED ON THE RANGE ASKED (rangeNav.rangeAsked), not on the frame already cut to the rows held
+    const asked = rangeOn('asked') ? rangeAskedFor(val, rows) : NaN
+    const nav = { kind: 'range', target: val, window: true, asked: Number.isFinite(asked), need: Number.isFinite(asked) ? asked : lastIdx - from, settled: true }
+    let plan = null
+    try {
+      plan = rangeWindowHold({ ..._rangeWindowRows(nav, rows), from: lastIdx - nav.need, whole: _storeWholeNow(), canAsk: _canAskOlder() })
+    } catch { plan = null }
+    if (!plan) return false
+    pendingNavRef.current = nav
+    // ⚡ (2026-12-28, the stored runs: 5 of the 7 short presses had their rows in the store already, drawn 118-471 ms later)
+    // ROWS THE STORE HOLDS ARE DRAWN IN THE PRESS. A change that only adds older rows renders as a
+    // transition (useBarSnapshot), behind everything else; this plain update, in the press, renders the chart on the store's
+    // newest rows, and the effect above frames them in the same task.
+    if (!plan.ask && rangeOn('asked')) setOriginReady((n) => n + 1)
+    const unwatch = _watchMemberMove(() => { if (stallStillOurs(pendingNavRef.current, nav)) dropPendingNav() })
+    let bound = null
+    const holdFor = (ms) => {
+      clearTimeout(bound)
+      bound = setTimeout(() => { unwatch(); if (stallStillOurs(pendingNavRef.current, nav)) { applyPendingNav(); dropPendingNav() } }, ms)
+    }
+    holdFor(RANGE_WINDOW_HOLD_MS)
+    if (plan.ask) {
+      nav.settled = false
+      const waits = rangeOn('wait')
+      // ⭐ (2026-12-28) THE WAIT SAYS SO, and lasts as long as the read runs (RANGE_READ_WAIT_MS at most): framing short while the
+      // rows were on their way painted twice. The hold's own bound then starts when the read ends: the time to draw its rows.
+      if (waits) { holdFor(RANGE_READ_WAIT_MS); rangeHintRef.current?.show({ wait: true, tf: resolvedTf, sym }) }
+      const settle = () => {
+        if (!stallStillOurs(pendingNavRef.current, nav)) return
+        nav.settled = true
+        if (waits) holdFor(RANGE_WINDOW_HOLD_MS)
+        setOriginReady((n) => n + 1)
+      }
+      const read = readRangeRows(val)
+      Promise.resolve().then(() => read.p).then(settle, settle)
+    }
+    return true
+  }
   // `fromPending`: the pending press itself, applied by applyPendingNav once its history landed (or its stall timer)
   const applyRange = (val, fromPending = false) => {
+    rangeHintRef.current?.show(null)   // (what the last press said is over: silent unless this one cannot widen either)
     // (owner, 2026-11-27) a range button frames from the present: the date box's anchor is handed back
     const _released = anchorCfgRef.current?.anchorWidth > 0
     if (_released) { try { onAnchorRelease?.() } catch { /* the host's */ } }
@@ -22301,6 +22709,7 @@ function StockChartBody({
     // never applied later), a repeat of the same one changes nothing, and history the store has PROVED whole frames at
     // once (chart/rangeNav.js rangePressPlan).
     let _plan = null
+    let _wholeDrawn = false   // the store proved the history whole, and this chart draws all of it (the press's own reading)
     if (!fromPending) {
       const _rows = __heavy.committed.filteredBars || []
       const _first = _rows.length ? _dateToMs(_rows[0].t) : NaN
@@ -22312,6 +22721,7 @@ function StockChartBody({
           _complete = wholeAsDrawn({ storeComplete: true, storeFirstMs: _s0 ? _dateToMs(_s0.t ?? _s0.time) : NaN, chartFirstMs: _first })
         }
       } catch { _complete = false }
+      _wholeDrawn = _complete
       const _last = _rows.length ? _dateToMs(_rows[_rows.length - 1].t) : NaN
       let _cut = NaN
       if (Number.isFinite(_last) && val !== 'origin') {
@@ -22384,10 +22794,6 @@ function StockChartBody({
       if (!ts || !_bars || _bars.length < 2) return
       const lastMs = _dateToMs(_bars[_bars.length - 1].t)
       if (!Number.isFinite(lastMs)) return
-      const d = new Date(lastMs)
-      const cutoffMs = val === 'ytd'
-        ? Date.UTC(d.getUTCFullYear(), 0, 1)
-        : Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - val, d.getUTCDate())
       const lastIdx = _bars.length - 1
       const firstMs = _dateToMs(_bars[0].t)
       if (!Number.isFinite(firstMs) || lastMs <= firstMs) return
@@ -22415,23 +22821,20 @@ function StockChartBody({
         startNavLoad({ kind: 'range', target: val })
         return
       }
-      const msPerBar = (lastMs - firstMs) / lastIdx
-      const windowBars = msPerBar > 0 ? (lastMs - cutoffMs) / msPerBar : lastIdx
-      if (!(windowBars >= 1)) return
-      // Anchor the newest candle at the SAME fractional position (lastCandlePos)
-      // as the default/reset view — NOT a fixed bars-of-right-pad. A fixed bar pad
-      // drifts the last candle left/right across ranges because bar spacing widens
-      // as fewer bars show (3M's 3-bar gap is wide; 5Y's 3-bar gap overlaps the
-      // price axis). Sizing `to` by the plot-width fraction keeps the right edge
-      // pinned so switching 3M→6M→1Y→5Y only zooms, never shifts the anchor.
-      // ⭐ …unless the member set their OWN right gap (TC2000 parity, owner 12-01): then it is that many bars, on every range.
-      // ⛔ Never wider than the axis holds (a year of 1-minute bars blanked the chart): rangeNav.rangeFrame.
-      const { from, to } = rangeFrame({ lastIdx, windowBars, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current),
-        gapBars: memberGapBars, unknownGapBars: rightPadBars || 3 })
+      const _f = rangeFrameFor(val, _bars)
+      if (!_f) return
+      const { from, to } = _f
+      // (2026-12-27) a frame reaching past the rows drawn waits for the rows coming (holdRangeForWindow): ONE paint
+      if (!fromPending && holdRangeForWindow(val, { from, lastIdx })) return
       // ⛔ A RANGE BUTTON IS THE MEMBER MOVING THE VIEW (the Go-to-date rule, as Origin above): without
       // this the switch's settling guard put the outgoing zoom width back on the next commit.
       userViewMovedRef.current = true
-      ts.setVisibleLogicalRange({ from, to })
+      // (2026-12-28) the chart already shows the most it can: the press moves nothing, and says so (rangeNav.rangeAlreadyWidest).
+      // `whole`: every row held on screen is the most there is only when no older row can come
+      const _widest = rangeAlreadyWidest({ frame: _f, view: ts.getVisibleLogicalRange(), lastIdx, gapBars: memberGapBars, whole: _wholeDrawn, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current) })
+      placeWindowFor(chartRef.current, from, to)   // (back from Origin: read the view above first, a moved window renumbers it)
+      setRangeNow(ts, { from, to })
+      if (_widest) rangeHintRef.current?.show({ range: RANGE_OPTS.find(([, v]) => v === val)?.[0] ?? String(val), tf: resolvedTf, sym })
       appliedRangeRef.current = { val, from, to }
       // PERSIST the chosen range as the active view-lock so EVERY next ticker
       // (searched or scanned) opens on this same window — until the user pans/zooms
@@ -22795,7 +23198,7 @@ function StockChartBody({
   const _anchorGap = !!_gapBar && !barsOverridePending && (!!barsOverride || (BARSTORE && !isValidating)) && anchorGapProved({
     dateMs: _dateToMs(anchorDate), barMs: _dateToMs(_gapBar.t), tf: resolvedTf, toMs: _dateToMs, listedMs: _listedMs,
     ownRows: barsOverride ? __heavy.filteredBars : null,
-    settledRows: (t) => { try { return storeSettledRows(sym, t, t === resolvedTf ? { showExtended, viewWindow: _anchorViewWindow } : {}) } catch { return null } },
+    settledRows: (t) => { try { return storeSettledRows(sym, t, t === resolvedTf ? { showExtended, viewWindow: _anchorViewWindow, pastWindow: true } : {}) } catch { return null } },
   })
   const _gapBeforeListing = _anchorGap && Number.isFinite(_listedMs) && _listedMs > _dateToMs(anchorDate)
   const _anchorHistoryDone = anchorHistoryDone({
@@ -24987,6 +25390,7 @@ function StockChartBody({
               onClick={() => { cancelRangeRest(); cancelRangePress(); applyRange(val) }}
             >{label}</button>
           ))}
+          <RangeHint api={rangeHintRef} tf={resolvedTf} sym={sym} />
         </div>
       )}
       {/* "Scroll to present" — appears at the right edge only when today's / the most
@@ -25537,6 +25941,7 @@ function StockChartBody({
           )}
           <ChartToolbar
             ref={toolbarRef}
+            rootRef={toolbarRootRef}
             hiddenHost={mobileDrawBar}
             /* ⭐ 4-05 — the first add of a toured definition opens its tour here. */
             onIndicatorFirstAdd={handleIndicatorFirstAdd}
@@ -25721,6 +26126,7 @@ function StockChartBody({
           )}
           {annotationsEditable && (
             <ChartToolbar
+              rootRef={toolbarRootRef}
               favBoundsRef={containerRef}
               chartInstances={engineInstancesRef.current}
               chartId={chartId}
@@ -25821,6 +26227,7 @@ function StockChartBody({
           />
           {indexAnnotationsEditable && (
             <ChartToolbar
+              rootRef={toolbarRootRef}
               favBoundsRef={containerRef}
               chartInstances={engineInstancesRef.current}
               chartId={chartId}

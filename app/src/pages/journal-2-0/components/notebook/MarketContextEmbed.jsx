@@ -3,7 +3,7 @@ import { WorkspaceContext } from '../../../charts/WorkspaceContext'
 import MarketContextWidget from '../../../charts/widgets/MarketContextWidget'
 import { captureIso, CAPTURED_ANNOUNCEMENT } from '../../../charts/widgets/marketContextModel'
 import { frozenWorkspaceValue } from './frozenWorkspace'
-import { embedAutoCaption } from '../../lib/widgetEmbedCore'
+import EmbedCard from './EmbedCard'
 import { CAPTURE_FAILED } from '../../lib/blocks/captureCopy'
 import { RENDER_UNAVAILABLE } from '../../../../lib/captureSafety'
 import blockStyles from './blocks/Blocks.module.css'
@@ -108,9 +108,7 @@ export default function MarketContextEmbed({ attrs, height = 320, setParams = nu
   }
 
   return (
-    // Wave 8 (8A): a figure named by the embed's own caption -- the same
-    // words its archived image uses for alt (embedAutoCaption).
-    <div ref={figureRef} tabIndex={-1} style={{ height, overflow: 'hidden' }} role="figure" aria-label={embedAutoCaption(attrs)}>
+    <EmbedCard ref={figureRef} tabIndex={-1} attrs={attrs} height={height} title="Market context" at={attrs?.capturedAt} keepFoot>
       <WorkspaceContext.Provider value={value}>
         <MarketContextWidget
           opts={opts}
@@ -122,6 +120,6 @@ export default function MarketContextEmbed({ attrs, height = 320, setParams = nu
         />
       </WorkspaceContext.Provider>
       <p className="sr-only" role="status" aria-live="polite">{announced}</p>
-    </div>
+    </EmbedCard>
   )
 }

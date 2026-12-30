@@ -12,6 +12,9 @@ What each section makes impossible:
   * REVIEW FIRST; USE COUNTS ONCE AND NEVER THE AUTHOR; ONE REPORT, NEVER YOUR OWN; HIDE IS NEVER
     A DELETE; UNPUBLISH DELETES; NO ID OR EMAIL LEAVES; THE ACCOUNT TAKES ITS ROWS WITH IT; A
     REFUSED PUBLISH COSTS NOTHING.
+  * THE COMMUNITY'S SAFETY RULES REACH SHARED BOARDS (2026-12-29, App Store Guideline 1.2): a name goes through
+    the community's content filter under its own switches, and a member is not shown what a member they
+    blocked shared; the author, every other member and the admin's queue still are.
 """
 from __future__ import annotations
 
@@ -702,3 +705,117 @@ def test_the_three_limiter_scopes_are_named_in_the_single_process_roster():
     text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
     for scope in (mod.SCOPE_PUBLISH, mod.SCOPE_REPORT, mod.SCOPE_USE):
         assert f"`{scope}`" in text, scope
+
+
+# ── the community's safety rules reach shared boards (App Store Guideline 1.2) ──────────
+
+TERMINAL_BOARD = {"v": 3, "count": 2, "arr": "2a", "panels": [{"code": "GP", "args": ["W"]}, {"code": "FLWL"}]}
+
+
+@pytest.fixture
+def standards(monkeypatch, tmp_path):
+    """The community's own store (member blocks, the content filter's hit log) at a tmp path, its three switches
+    unset, and a word list of two made-up words: one on the block list, one on the review list."""
+    monkeypatch.setenv("COMMUNITY_DB_PATH", str(tmp_path / "community.db"))
+    for switch in ("UGC_FILTER_ENABLED", "UGC_FILTER_MODE", "UGC_BLOCK_ENABLED"):
+        monkeypatch.delenv(switch, raising=False)
+    from api.services import community_store, ugc_filter
+    community_store._init_db()
+    ugc_filter._set_terms_for_tests({"block": {ugc_filter.term_hash("zzbanned"): "hate"},
+                                     "review": {ugc_filter.term_hash("zzdoubtful"): "harassment"}})
+    ugc_filter._RECENT.clear()
+    yield community_store
+    ugc_filter._set_terms_for_tests(None)
+    ugc_filter._RECENT.clear()
+
+
+def _filter_hits(store) -> list[tuple]:
+    conn = store.get_connection()
+    try:
+        return [tuple(r) for r in conn.execute("SELECT user_id, surface, list, mode FROM ugc_filter_hits ORDER BY id")]
+    finally:
+        conn.close()
+
+
+def _items(app, client, who: str, query: str = "", key: str = "items") -> list[str]:
+    as_user(app, who)
+    r = client.get(BASE + query)
+    assert r.status_code == 200, r.text
+    return [i["id"] for i in r.json()[key]]
+
+
+def test_a_board_name_is_checked_only_while_the_filter_is_on_and_log_mode_stores_it(app, client, standards, monkeypatch):
+    # The filter's switch is unset: nothing is checked and nothing is recorded.
+    assert publish(app, client, A, "zzbanned one").status_code == 200
+    assert _filter_hits(standards) == []
+    # On, in its default mode (log): the hit is recorded and the board is stored all the same.
+    monkeypatch.setenv("UGC_FILTER_ENABLED", "1")
+    assert publish(app, client, A, "zzbanned two").status_code == 200
+    assert _filter_hits(standards) == [(A, "shared_board", "block", "log")]
+    assert _count("screener_layout_gallery", "user_id = ?", A) == 2
+
+
+def test_in_enforce_mode_a_block_list_name_is_refused_and_costs_nothing(app, client, svc, standards, monkeypatch):
+    monkeypatch.setenv("UGC_FILTER_ENABLED", "1")
+    monkeypatch.setenv("UGC_FILTER_MODE", "enforce")
+    # As written, in leetspeak and with a stretched letter: the filter's own reading of a word, not a second one.
+    for name in ("zzbanned three", "My ZZB4NNED board", "zzbannnnned"):
+        r = publish(app, client, A, name)
+        assert (r.status_code, r.json()["detail"]) == (400, svc.S_NAME_STANDARDS), (name, r.text)
+    assert (_count("screener_layout_gallery"), _charged(A)) == (0, 0)             # nothing stored, the day's charge given back
+    assert _filter_hits(standards) == [(A, "shared_board", "block", "enforce")] * 3
+    # A review-list word is stored: it waits for an admin, as every shared board does.
+    r = publish(app, client, A, "zzdoubtful idea")
+    assert r.status_code == 200 and r.json()["item"]["status"] == "pending", r.text
+    assert _filter_hits(standards)[-1] == (A, "shared_board", "review", "enforce")
+
+
+def test_a_clean_name_is_never_a_hit_and_an_admin_is_never_filtered(app, client, standards, monkeypatch):
+    monkeypatch.setenv("UGC_FILTER_ENABLED", "1")
+    monkeypatch.setenv("UGC_FILTER_MODE", "enforce")
+    assert publish(app, client, B, "Morning scan").status_code == 200
+    assert publish(app, client, ADMIN, "zzbanned house board").status_code == 200  # the community's rule for a mentor
+    assert _filter_hits(standards) == []
+    assert publish(app, client, B, "zzbanned again").status_code == 400            # the same word from a member
+
+
+def test_a_member_is_not_shown_what_a_member_they_blocked_shared(app, client, standards, monkeypatch):
+    """B blocks A; C is the control. Both ways, as tests/test_ugc_block.py checks every community read: the blocker
+    no longer sees A's boards, and everyone else still does."""
+    monkeypatch.setenv("UGC_BLOCK_ENABLED", "1")
+    alices, carols = shared(app, client, A, "Alices board"), shared(app, client, C, "Carols board")
+    desk = publish(app, client, A, "Alices desk", TERMINAL_BOARD).json()["item"]["id"]
+    assert approve(app, client, desk).status_code == 200
+    assert set(_items(app, client, B)) == {alices, carols} and _items(app, client, B, "?kind=terminal") == [desk]
+
+    assert standards.block_member(B, A) is True
+    for query in ("", "?boards=1"):                                         # both Screener pages
+        assert _items(app, client, B, query) == [carols], query
+    assert _items(app, client, B, "?kind=terminal") == []                   # and the Terminal
+    assert set(_items(app, client, C)) == {alices, carols} and _items(app, client, C, "?kind=terminal") == [desk]
+    assert set(_items(app, client, A)) == {alices, carols}                  # a block hides nothing from the blocked member
+
+    assert standards.unblock_member(B, A)
+    assert set(_items(app, client, B)) == {alices, carols} and _items(app, client, B, "?kind=terminal") == [desk]
+
+
+def test_a_stored_block_changes_nothing_while_blocks_are_switched_off(app, client, standards, monkeypatch):
+    alices = shared(app, client, A, "Alices board")
+    standards.block_member(B, A)
+    assert _items(app, client, B) == [alices]                               # UGC_BLOCK_ENABLED is unset
+    monkeypatch.setenv("UGC_BLOCK_ENABLED", "0")
+    assert _items(app, client, B) == [alices]
+    monkeypatch.setenv("UGC_BLOCK_ENABLED", "1")
+    assert _items(app, client, B) == []
+
+
+def test_a_block_never_cuts_the_members_own_list_or_the_admins_queue(app, client, standards, monkeypatch):
+    monkeypatch.setenv("UGC_BLOCK_ENABLED", "1")
+    listed_one = shared(app, client, A, "Alices board")
+    waiting = publish(app, client, A, "Alices second").json()["item"]["id"]
+    standards.block_member(ADMIN, A)                                        # an admin may block a member too
+    standards.block_member(A, C)
+    assert _items(app, client, ADMIN) == []                                 # the admin's own reading list honours it
+    assert _items(app, client, ADMIN, key="queue") == [waiting]             # the review queue never does
+    assert approve(app, client, waiting, "decline").status_code == 200      # and the admin can still rule on it
+    assert set(_items(app, client, A, key="mine")) == {listed_one, waiting}

@@ -15,8 +15,10 @@ import { ChartHostOverlayContext } from '../../charts/widgets/chartHostOverlay'
 import useDrillWorkspace from '../../breadth/drill/drillWorkspace'
 import useJ2Positions from '../hooks/useJ2Positions'
 import lazyChunk from '../lib/lazyChunk'
-import { BoardChartContext, LINE, positionLines } from '../lib/boardChart'
+import { BoardChartContext, inked, positionLines } from '../lib/boardChart'
+import useTradeInk from '../lib/useTradeInk'
 import { keepChart, largestHolding, readChart } from './chartPrefs'
+import Waiting from './Waiting'
 import s from './Board.module.css'
 
 const MobileChartsApp = lazyChunk(() => import('../../charts/mobile/MobileChartsApp'))
@@ -79,24 +81,27 @@ export default function JournalChart({ id, pinned = false, chrome = null, phone 
   const onReplaceWidget = useCallback((_id, w) => { if (w?.type === 'chart' && w.opts) onOptsChange(w.opts) }, [onOptsChange])
 
   const mark = pick && pick.sym === shown ? pick : null
+  const ink = useTradeInk((widgetCanvasById[widget.id] || widgetCanvasByType.chart)?.canvas)
   const overlay = useMemo(() => ({
     priceLinesFor: (sym) => {
       const lines = mark?.lines && sym === mark.sym ? mark.lines : (positions || []).filter(p => p.symbol === sym && !p.isOption).flatMap(positionLines)
-      return lines.length ? lines : null
+      return lines.length ? inked(lines, ink) : null
     },
     symbolDebounceMs: 0,
     newsPeek: true,
-  }), [mark, positions])
-  const value = useMemo(() => ({ ...workspace, markDay: mark?.day || null, markDayColor: LINE.entry }), [workspace, mark])
+  }), [mark, positions, ink])
+  const value = useMemo(() => ({ ...workspace, markDay: mark?.day || null, markDayColor: ink.entry }), [workspace, mark, ink])
 
   const onUp = chrome?.onUp
   useEffect(() => { onUp?.(true); return () => onUp?.(false) }, [onUp])
   return (
     <WorkspaceContext.Provider value={value}>
       <ChartHostOverlayContext.Provider value={overlay}>
-        <div className={s.chartHost} data-testid="journal-chart" data-sym={shown || ''} data-phone={phone ? '' : undefined}>
+        {/* data-charts-theme: in a light theme the chart's title rows are the page's, not the dark canvas's (ChartsWorkspace.module.css) */}
+        <div className={s.chartHost} data-charts-theme={chartsTheme} data-testid="journal-chart" data-sym={shown || ''} data-phone={phone ? '' : undefined}
+          style={{ '--chart-down': ink.loss, '--chart-quiet': ink.flat }}>
           {phone
-            ? <Suspense fallback={null}><MobileChartsApp embedded widgets={[widget]} onOptsChange={(_id, opts) => onOptsChange(opts)} onColorChange={noop} onRemove={noop} onAddWidget={noop} /></Suspense>
+            ? <Suspense fallback={<Waiting kind="chart" />}><MobileChartsApp embedded widgets={[widget]} onOptsChange={(_id, opts) => onOptsChange(opts)} onColorChange={noop} onRemove={noop} onAddWidget={noop} /></Suspense>
             : <WidgetHost widget={widget} onOptsChange={onOptsChange} onReplaceWidget={onReplaceWidget} onColorChange={noop} noTabs uctFrame integratedChartHeader hostChrome={chrome} />}
         </div>
       </ChartHostOverlayContext.Provider>

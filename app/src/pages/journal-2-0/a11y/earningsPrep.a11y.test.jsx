@@ -7,7 +7,7 @@
 //   * reporting-soon                 -- two names, one already prepped, the partial-calendar note;
 //   * reporting-soon-empty           -- no name reports this week (the one help line);
 //   * reporting-soon-refused         -- the daily cap's sentence after a click (role=alert);
-//   * ticker-research-earnings-prep  -- the research workspace with its Earnings prep button.
+//   * ticker-research-earnings-prep  -- the research workspace, its "Add" menu open on Earnings prep.
 import { describe, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import { installFetch, Providers } from './fixtures'
@@ -69,6 +69,7 @@ describe('lane 13C surfaces (earnings prep)', () => {
     installFetch([[/^\/api\/j2\/notes\/research\/[^/]+\/summary$/, SUMMARY]])
     render(<Providers><TickerResearchWorkspace symbol="NVDA" onOpenNote={() => {}} /></Providers>)
     await screen.findByText('NVIDIA Corporation')
-    screen.getByRole('button', { name: /Earnings prep/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    screen.getByRole('menuitem', { name: 'Earnings prep' })
   }, { level: 'page' })
 })

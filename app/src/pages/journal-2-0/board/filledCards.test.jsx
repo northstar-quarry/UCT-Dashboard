@@ -1,6 +1,7 @@
 // Cards that were only ever looked at empty. With something in them, each of these was wrong: a review squeezed to one
 // word a line, a list drawn as one long heading, raw "# Trader Profile" markup, a folded "Notices · 1", a dead switch.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { standAt } from '../../../testing/clock'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import process from 'node:process'
@@ -19,9 +20,12 @@ import CompassReview from '../components/CompassReview'
 import ChatMessage from '../components/ChatMessage'
 import CoachRows from '../components/CoachRows'
 import EODRecap from '../components/EODRecap'
-import TraderProfileEditor from '../components/TraderProfileEditor'
+import KnowsYou from '../components/compass/KnowsYou'
 import NoticesBox from '../components/notebook/NoticesBox'
+import MyRulesBlock from '../components/notebook/blocks/MyRulesBlock'
 import MyRulesPanel from '../surfaces/today/panels/MyRulesPanel'
+
+standAt('2026-12-28T15:00:00Z')
 
 const css = (f) => readFileSync(resolve(process.cwd(), 'src/pages/journal-2-0/board', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 const page = (el, onBoard = true) => render(
@@ -68,11 +72,12 @@ describe('what Compass writes', () => {
     expect(container.querySelector('header').textContent).toBe('Dec 21')
     expect(container.querySelector('header button')).toBeNull()
   })
-  it('what it knows about the member is words, not a marked-up document', () => {
+  it('what it knows about the member is words, not a marked-up document', async () => {
     const doc = '# Trader Profile\n\n*Last updated: 2026-12-20 | Compass v1*\n\n---\n\n## Strengths\n- Waits for the retest'
-    const { container } = page(<TraderProfileEditor alone profile={doc} onSave={noop} onClear={noop} />)
+    globalThis.fetch = vi.fn(async (u) => ({ ok: true, status: 200, json: async () => (String(u).endsWith('/coach/profile') ? { profile: doc } : { accounts: [] }) }))
+    const { container } = page(<KnowsYou accountId="a1" />)
+    expect(await screen.findByText('Updated Dec 20')).toBeInTheDocument()
     expect(container.textContent).not.toMatch(/[#*]|---|Compass v1|Trader Profile/)
-    expect(screen.getByText('Updated Dec 20')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Strengths' })).toBeInTheDocument()
     expect(screen.getByRole('listitem').textContent).toBe('Waits for the retest')
   })
@@ -99,15 +104,21 @@ describe('my rules, read-only', () => {
     { id: 'r1', label: 'Never add to a loser', version: 1, status: 'active', beforeEntry: false },
     { id: 'r2', label: 'Wait 15 minutes', version: 3, changedAt: '2026-10-02T15:00:00Z', status: 'active', beforeEntry: true },
   ] })
-  it('on a board: the words, no switch that cannot be turned, and a version only once it has changed', async () => {
+  it('on a board: the words, no tick that cannot be turned, and a version only once it has changed', async () => {
     page(<MyRulesPanel accountId="a1" />)
     await screen.findByText('Never add to a loser')
-    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
     expect(screen.getAllByRole('listitem').map(n => n.textContent)).toEqual(['Never add to a loser', 'Wait 15 minutesChecked before entry · v3 · changed Oct 2'])
   })
-  it('CONTROL: off a board the switches and versions are as they were', async () => {
+  it('off a board it reads the same', async () => {
     page(<MyRulesPanel accountId="a1" />, false)
-    expect(await screen.findAllByRole('switch')).toHaveLength(2)
+    await screen.findByText('Never add to a loser')
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.getAllByRole('listitem').map(n => n.textContent)).toEqual(['Never add to a loser', 'Wait 15 minutesChecked before entry · v3 · changed Oct 2'])
+  })
+  it('CONTROL: in a note, where a rule can be changed, each has its tick and its version', () => {
+    page(<MyRulesBlock params={{ which: 'active' }} editable />, false)
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2)
     expect(screen.getByText('v1')).toBeInTheDocument()
   })
 })
@@ -117,7 +128,7 @@ describe('what stands out', () => {
     page(<CoachRows onOpen={noop} items={[{ key: 'a', sev: 'danger', icon: 'noEntry', message: 'Two losses in ten minutes.', to: '/x', openLabel: 'Open Compass', action: { label: 'Dismiss', onClick: noop } }]} />)
     expect(screen.getByRole('button', { name: /Open Compass/ }).parentElement).toBe(screen.getByRole('button', { name: 'Dismiss' }).parentElement)
     const sheet = css('../components/CoachStrip.module.css')
-    const rule = (sel) => sheet.split(`:global([data-jboard-part]) ${sel} {`)[1].split('}')[0]
+    const rule = (sel) => sheet.split(`\n${sel} {`)[1].split('}')[0]
     expect(rule('.row')).toMatch(/flex-wrap: wrap/)
     expect(rule('.body')).toMatch(/flex: 1 1 min\(230px, calc\(100% - 26px\)\)/)
     expect(rule('.btns')).toMatch(/display: flex/)
@@ -128,7 +139,7 @@ describe('a conversation with Compass', () => {
   const said = (over) => page(<ChatMessage message={{ id: 'm', role: 'assistant', content: 'Wait for 9:45.', ...over }} />).container
   it('says what it looked at in words, never in a code name', () => {
     const c = said({ tool_calls: ['get_setup_stats', 'analyze_time_of_day', 'set_a_plus_setups', 'mute_setup'].map((name) => ({ id: name, name })) })
-    expect(within(c).getAllByRole('button').map(b => b.textContent)).toEqual(['Setup stats', 'Time of day', 'Set A+ setups', 'Mute setup'])
+    expect(within(c).getAllByRole('button').map(b => b.textContent)).toEqual(['Setup stats', 'Time of day'])      // what it changed stands apart, once it is done (ChatToolChip.test.jsx)
   })
   it('an answer it could not check says so in words; one it could says nothing', () => {
     expect(said({ metadata: { audit_passed: false } }).textContent).toContain('Some claims unverified')

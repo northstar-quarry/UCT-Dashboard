@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest'
 import { anchorsForDrawing } from './drawingAlertAnchors'
 import { drawingTimeFor } from './drawingTools'
 import { toChartTime, fromChartTime } from './barTime'
-import { isLegacyChartTimePoint, pointUnixTime, toUnixTimeBase, toRawUnixView, stampTimeBase, pointChartTime } from './drawingTimeBase'
+import { isLegacyChartTimePoint, pointUnixTime, toUnixTimeBase, toRawUnixView, stampTimeBase, pointChartTime, drawingsFrom } from './drawingTimeBase'
 
 const open = (y, mo, d) => {   // 09:30 ET as unix
   for (const off of [4, 5]) {
@@ -94,5 +94,38 @@ describe('chart drawing writes are stamped (useChartDrawings, the chart write do
     expect(read().find(x => x.id === id2).tb).toBeUndefined()
     act(() => { result.current.updateDrawing(id2, { points: [{ time: u, price: 5 }] }) })
     expect(read().find(x => x.id === id2).tb).toBe('unix')
+  })
+})
+
+describe('drawingsFrom: the oldest bar the drawings stand on', () => {
+  const t = open(2026, 12, 3)
+  const line = (a, b, x = {}) => ({ id: 'l', type: 'trendline', tb: 'unix', points: [{ time: a, price: 1 }, { time: b, price: 2 }], ...x })
+
+  it('the oldest point of every drawing shown; none: Infinity', () => {
+    for (const none of [null, undefined, [], {}]) expect(drawingsFrom(none)).toBe(Infinity)
+    expect(drawingsFrom([line(t, t + 300)])).toBe(t)
+    expect(drawingsFrom([line(t + 900, t + 600), line(t + 300, t + 1200)])).toBe(t + 300)
+    expect(drawingsFrom([line(t, t + 300, { hidden: true }), line(t + 600, t + 900)]), 'a hidden one is not drawn').toBe(t + 600)
+    expect(drawingsFrom([null, { type: 'hray', points: [{ time: t + 600, price: 1 }], rightBoundTime: t + 60 }]), 'a ray that ends at a bar').toBe(t + 60)
+  })
+
+  it('what stands on no bar does not count: a horizontal line, a point past the last bar, a daily date', () => {
+    expect(drawingsFrom([{ type: 'horizontal', points: [{ price: 10 }] }])).toBe(Infinity)
+    expect(drawingsFrom([line(t, undefined, { points: [{ time: t, price: 1 }, { futureBars: 4, price: 2 }] })])).toBe(t)
+    expect(drawingsFrom([line('2025-08-15', '2026-01-02')])).toBe(Infinity)
+  })
+
+  it('an unstamped Agent point is its true time, a callout not placed yet its day', () => {
+    const chartOpen = Date.UTC(2026, 11, 3, 9, 30) / 1000
+    expect(drawingsFrom([line(chartOpen, chartOpen, { tb: undefined })])).toBe(t)
+    expect(drawingsFrom([line(chartOpen, chartOpen)]), 'stamped: taken as it is').toBe(chartOpen)
+    const callout = { type: 'text', calloutRole: 'label', calloutAutoPlace: true, calloutAnchorTime: '2026-12-03' }
+    expect(drawingsFrom([callout])).toBe(Date.UTC(2026, 11, 3) / 1000)
+    expect(drawingsFrom([{ ...callout, points: [{ time: t + 600, price: 1 }] }]), 'placed: its point').toBe(t + 600)
+  })
+
+  it('a time that is none of these is older than any bar', () => {
+    for (const bad of [NaN, Infinity, { year: 2026, month: 12, day: 3 }, true]) expect(drawingsFrom([line(bad, t)]), String(bad)).toBe(-Infinity)
+    expect(drawingsFrom([{ type: 'text', calloutAnchorTime: 'soon' }])).toBe(-Infinity)
   })
 })

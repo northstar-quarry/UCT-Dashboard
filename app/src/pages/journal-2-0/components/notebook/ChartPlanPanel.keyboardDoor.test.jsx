@@ -3,17 +3,18 @@
 // Setups board) needs a level. The panel now has a keyboard and screen-reader door:
 //   * "Add a level at price": a number field, a role, a button;
 //   * each level's price is a number field with step keys;
-//   * the role radios are ONE Tab stop, moved with the arrow keys.
+//   * a level's role is ONE Tab stop, picked with the arrow keys in its list.
 // The door lives in the panel. It writes the same drawing shape the canvas writes
 // (a horizontal line whose anchor is the level), through the same updateAttributes.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, within, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SWRConfig } from 'swr'
 import { useState } from 'react'
 import ChartPlanPanel from './ChartPlanPanel'
 import { canCarryPlanRole, drawingLevelPrice } from '../../lib/chartPlan'
 import { _resetBoundAlertSync } from '../../../../components/chart/useBoundDrawingAlerts'
+import { chosen, choiceButton, choices, choose, menuButton, rowNames } from '../../lib/testing/card.testkit'
 
 vi.mock('lightweight-charts', () => ({
   createChart: () => ({
@@ -69,48 +70,48 @@ const renderHost = (annotations = ANNS) => {
   return { spy, last: () => spy.mock.calls[spy.mock.calls.length - 1][0].annotations }
 }
 
-const group = (price) => screen.getByRole('radiogroup', { name: 'Role of the line at ' + price })
-const radio = (price, name) => within(group(price)).getByRole('radio', { name })
+const role = (price) => 'Role of the line at ' + price
+const NEW_ROLE = 'Role of the new level'
 
-describe('I-6 -- the role radios are one Tab stop, moved with the arrow keys', () => {
-  it('only the checked radio (or the first) is in the Tab order', () => {
+describe('I-6 -- a level\'s role is one Tab stop, picked with the arrow keys', () => {
+  it('each level has one button that says its role; the list is not in the page until it is asked for', () => {
     renderHost()
-    const tabbable = (price) => within(group(price)).getAllByRole('radio').filter((r) => r.tabIndex === 0)
-    expect(tabbable('101.50').map((r) => r.textContent)).toEqual(['Entry'])
-    expect(tabbable('97.25').map((r) => r.textContent)).toEqual(['None'])
+    expect(chosen(role('101.50'))).toBe('Entry')
+    expect(chosen(role('97.25'))).toBe('No role yet')
+    expect(screen.queryByRole('option')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Role of the line at 97.25: No role yet' }).tabIndex).toBe(0)
   })
 
-  it('ArrowRight moves focus to the next role and selects it', async () => {
+  it('Enter opens it on the role in use, the arrows move, Enter picks and focus is back on the button', async () => {
     const user = userEvent.setup()
     const { last } = renderHost()
-    radio('97.25', 'None').focus()
-    await user.keyboard('{ArrowRight}')   // Entry
-    await user.keyboard('{ArrowRight}')   // Stop
-    expect(radio('97.25', 'Stop')).toHaveFocus()
-    expect(radio('97.25', 'Stop')).toHaveAttribute('aria-checked', 'true')
+    choiceButton(role('97.25')).focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getAllByRole('option').map((o) => o.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false'])
+    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}')   // Entry, Stop
     expect(last().find((d) => d.id === 's').role).toBe('stop')
+    expect(chosen(role('97.25'))).toBe('Stop')
+    expect(choiceButton(role('97.25'))).toHaveFocus()
+    expect(screen.queryByRole('option')).toBeNull()
   })
 
-  it('ArrowLeft from the first wraps to the last; Home and End jump', async () => {
+  it('the arrows stop at the ends, and Escape closes it without writing', async () => {
     const user = userEvent.setup()
-    renderHost()
-    radio('112.00', 'None').focus()
-    await user.keyboard('{ArrowLeft}')
-    expect(radio('112.00', 'Target')).toHaveFocus()
-    await user.keyboard('{Home}')
-    expect(radio('112.00', 'None')).toHaveFocus()
-    await user.keyboard('{End}')
-    expect(radio('112.00', 'Target')).toHaveFocus()
-    await user.keyboard('{ArrowUp}')
-    expect(radio('112.00', 'Stop')).toHaveFocus()
-    await user.keyboard('{ArrowDown}')
-    expect(radio('112.00', 'Target')).toHaveFocus()
+    const { spy, last } = renderHost()
+    choiceButton(role('112.00')).focus()
+    await user.keyboard('{ArrowDown}{ArrowUp}{Escape}')
+    expect(screen.queryByRole('option')).toBeNull()
+    expect(choiceButton(role('112.00'))).toHaveFocus()
+    expect(spy).not.toHaveBeenCalled()
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}')
+    expect(last().find((d) => d.id === 't').role).toBe('target')
   })
 
-  it('the selected role carries a check mark, not only a fill colour', () => {
+  it('the role in use is ticked in the list, not only coloured', () => {
     renderHost()
-    expect(radio('101.50', 'Entry').querySelector('svg')).not.toBeNull()
-    expect(radio('101.50', 'Stop').querySelector('svg')).toBeNull()
+    fireEvent.click(choiceButton(role('101.50')))
+    expect(screen.getByRole('option', { name: /^Entry/ })).toHaveTextContent('✓')
+    expect(screen.getByRole('option', { name: 'Stop' })).not.toHaveTextContent('✓')
   })
 })
 
@@ -185,7 +186,7 @@ describe('I-6 -- a level can be made without a pointer', () => {
   it('with nothing drawn, the panel offers "Add a level at price"', () => {
     renderHost([])
     expect(screen.getByRole('spinbutton', { name: 'Add a level at price' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Role of the new level' })).toBeInTheDocument()
+    expect(choices(NEW_ROLE)).toEqual(['No role yet', 'Entry', 'Stop', 'Target'])
     expect(screen.getByRole('button', { name: 'Add level' })).toBeInTheDocument()
   })
 
@@ -193,7 +194,7 @@ describe('I-6 -- a level can be made without a pointer', () => {
     const user = userEvent.setup()
     const { last } = renderHost([])
     await user.type(screen.getByRole('spinbutton', { name: 'Add a level at price' }), '105')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Role of the new level' }), 'entry')
+    choose(NEW_ROLE, 'Entry')
     await user.click(screen.getByRole('button', { name: 'Add level' }))
     const made = last()
     expect(made).toHaveLength(1)
@@ -221,7 +222,7 @@ describe('I-6 -- a level can be made without a pointer', () => {
     const user = userEvent.setup()
     const { last } = renderHost(ANNS)
     await user.type(screen.getByRole('spinbutton', { name: 'Add a level at price' }), '103')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Role of the new level' }), 'entry')
+    choose(NEW_ROLE, 'Entry')
     await user.click(screen.getByRole('button', { name: 'Add level' }))
     const entries = last().filter((d) => d.role === 'entry')
     expect(entries).toHaveLength(1)
@@ -264,54 +265,54 @@ describe('I-6 -- the door lives in the panel', () => {
 // Finish program, lane KEYS3 (Q20): typing a plan's three levels was 25 keys against a budget
 // of 22. Focus follows a new level's row (lane FIN-A11Y's rule, pinned above and kept), so the
 // way back to the add form is through that row. Two things in the way are removed:
-//   - Enter in the "Role of the new level" select adds the level (it used to need a Tab to
-//     the Add level button first: one key per level);
-//   - a row's alert direction and its Arm button are ONE Tab stop (Left / Right between them),
-//     so a row is three stops, not four.
-describe('lane KEYS3 (Q20): the add form takes Enter in its role select; the alert cell is one stop', () => {
-  it('Enter in the role select adds the level, with the role chosen', async () => {
+//   - the role stands before the price, so Enter in the price adds the level with the role
+//     chosen (no Tab on to the Add level button);
+//   - a row's alert is ONE Tab stop: which side to watch is asked in its own menu, and only
+//     where the plan cannot say.
+describe('lane KEYS3 (Q20): the role stands before the price, and Enter adds; the alert is one stop', () => {
+  it('Enter in the price adds the level, with the role chosen before it', async () => {
     const user = userEvent.setup()
     const { last } = renderHost([])
-    await user.type(screen.getByRole('spinbutton', { name: 'Add a level at price' }), '105')
-    const role = screen.getByRole('combobox', { name: 'Role of the new level' })
-    await user.selectOptions(role, 'stop')
-    role.focus()
-    await user.keyboard('{Enter}')
+    const price = screen.getByRole('spinbutton', { name: 'Add a level at price' })
+    expect(choiceButton(NEW_ROLE).compareDocumentPosition(price) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    choiceButton(NEW_ROLE).focus()
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}')
+    await user.tab()
+    expect(price).toHaveFocus()
+    await user.keyboard('105{Enter}')
     const made = last()
     expect(made).toHaveLength(1)
     expect(made[0].role).toBe('stop')
     expect(drawingLevelPrice(made[0])).toBe(105)
+    expect(chosen(NEW_ROLE)).toBe('No role yet')
   })
 
-  it('CONTROL: other keys in the role select add nothing, and Enter with no price says so', async () => {
+  it('CONTROL: choosing a role adds nothing, and Enter with no price says so', async () => {
     const user = userEvent.setup()
     const { spy } = renderHost([])
-    const role = screen.getByRole('combobox', { name: 'Role of the new level' })
-    role.focus()
-    await user.keyboard('{ArrowDown}s ')
+    choose(NEW_ROLE, 'Stop')
     expect(spy).not.toHaveBeenCalled()
+    screen.getByRole('spinbutton', { name: 'Add a level at price' }).focus()
     await user.keyboard('{Enter}')
     expect(spy).not.toHaveBeenCalled()
     expect(await screen.findByRole('alert')).toHaveTextContent('Enter a price above zero.')
   })
 
-  it('the form says that Enter adds the level', () => {
+  it('the button says that Enter adds the level', () => {
     renderHost([])
-    expect(document.querySelector('[data-add-level]').textContent).toMatch(/Enter adds it/)
+    expect(screen.getByRole('button', { name: 'Add level' }).title).toBe('Enter adds it')
   })
 
-  it('a row\'s alert direction and Arm button are one Tab stop, moved with Right and Left', async () => {
-    renderHost()      // no side yet, so every row offers a direction select beside its button
-    const dir = screen.getByRole('combobox', { name: 'Alert direction at 97.25' })
-    const arm = screen.getByRole('button', { name: 'Arm alert at this level, 97.25' })
-    expect([dir, arm].filter((el) => el.tabIndex === 0)).toEqual([dir])
-    expect(arm.tabIndex).toBe(-1)
-    dir.focus()
-    fireEvent.keyDown(dir, { key: 'ArrowRight' })
-    expect(document.activeElement).toBe(arm)
-    expect(arm.tabIndex).toBe(0)
-    fireEvent.keyDown(arm, { key: 'ArrowLeft' })
-    expect(document.activeElement).toBe(dir)
+  it('a row whose side is not known asks for it in the alert\'s own menu, and closes it with the focus back', async () => {
+    const user = userEvent.setup()
+    renderHost()      // no side yet
+    const alert = { name: 'Set an alert at 97.25' }
+    expect(rowNames(alert)).toEqual(['When it crosses above 97.25', 'When it crosses below 97.25'])
+    menuButton(alert).focus()
+    fireEvent.click(menuButton(alert))
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(menuButton(alert)).toHaveFocus()
   })
 
   it('a level row is three Tab stops (price, role, alert), not four', () => {

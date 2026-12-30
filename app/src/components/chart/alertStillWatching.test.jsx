@@ -90,7 +90,8 @@ describe('the two style sheets', () => {
     expect(still).not.toBeNull()
     expect(still).not.toMatch(/(^|[;\s])(color|background)\s*:/)
     expect(still).toMatch(/white-space:\s*normal/)
-    expect(ruleOf(sheet, 'cannotFire')).toMatch(/color:\s*var\(--loss/)
+    // the red of a failure: the pop-over's on the chart menus' panel (styles/signature.css), the manager's on the page
+    expect(ruleOf(sheet, 'cannotFire')).toMatch(/color:\s*var\(--(loss|signature-down)\b/)
     // CONTROL the reader can tell a coloured rule
     expect(ruleOf('\n.stillWatching { color: var(--loss, #f55); }', 'stillWatching')).toMatch(/(^|[;\s])(color|background)\s*:/)
   })

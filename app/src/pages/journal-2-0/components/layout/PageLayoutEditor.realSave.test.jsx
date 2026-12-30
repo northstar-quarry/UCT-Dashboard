@@ -66,7 +66,7 @@ afterEach(() => { globalThis.fetch = realFetch })
 describe('PageLayoutEditor over the real preferences hook', () => {
   it('waits for the stored layout, then shows it', async () => {
     open()
-    expect(await screen.findByRole('checkbox', { name: 'Show Coach notes' })).toBeTruthy()
+    expect(await screen.findByRole('checkbox', { name: 'Show What stands out' })).toBeTruthy()
   })
 
   it('a confirmed save POSTs the blob with only the edited list changed, then closes and announces', async () => {

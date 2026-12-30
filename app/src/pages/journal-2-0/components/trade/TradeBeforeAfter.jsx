@@ -12,18 +12,22 @@
  *     which reads 13A's frozen link READ-ONLY (opening this view freezes nothing);
  *   * the plan note's own chart, when it carries one, is its archived image.
  *
- * Herd-safety: two extra charts on a page that already has one, so both pass
- * `backgroundWarm={false}` (the grid's recipe, CLAUDE.md "Multi-Chart Grid Mode").
+ * Herd-safety: two extra charts on a page that already has one, so the card is folded and nothing is read or drawn until it
+ * is opened, and both pass `backgroundWarm={false}` (the grid's recipe, CLAUDE.md "Multi-Chart Grid Mode").
  *
  * Dark behind `notebook_visual_playbook_enabled` (latched): with the gate off nothing fetches.
  */
-import { Suspense, useId } from 'react'
+import { Suspense } from 'react'
 import useSWR from 'swr'
 import lazyChunk from '../../lib/lazyChunk'
 import { notebookFlag } from '../../lib/offline/notebookFlags'
 import { buildTradeMarkers } from './tradePageModel'
+import { Fold } from '../pageParts'
+import p from '../pageParts.module.css'
 import styles from './TradeBeforeAfter.module.css'
 import { planRoleColor } from '../../lib/planColors'
+import useTradeInk from '../../lib/useTradeInk'
+import useChartCanvas from '../../lib/useChartCanvas'
 import { dateWord } from '../../../../lib/journal-2-0'
 
 const ChartPane = lazyChunk(() => import('../../../../components/chart/pane/ChartPane'))
@@ -44,12 +48,12 @@ async function getJson(url) {
 }
 
 /** The plan's levels as price lines (pure; the rail reads it). */
-export function planPriceLines(plan) {
+export function planPriceLines(plan, canvas = null) {
   const out = []
   for (const role of ['entry', 'stop', 'target']) {
     const v = Number(plan?.[role])
     if (Number.isFinite(v) && v > 0) {
-      out.push({ price: v, color: planRoleColor(role), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: PLAN_TITLES[role] })
+      out.push({ price: v, color: planRoleColor(role, canvas), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: PLAN_TITLES[role] })
     }
   }
   return out
@@ -60,7 +64,7 @@ function FrozenChart({ symbol, day, markers, priceLines, label }) {
     <figure className={styles.chart} aria-label={label}>
       <figcaption className={styles.caption}>{label}</figcaption>
       <div className={styles.chartBox}>
-        <Suspense fallback={<div className={styles.loading} role="status">Loading chart…</div>}>
+        <Suspense fallback={<div className={p.chartWait} role="status">Loading chart…</div>}>
           <ChartPane
             sym={symbol}
             tf="D"
@@ -95,33 +99,35 @@ function FrozenChart({ symbol, day, markers, priceLines, label }) {
   )
 }
 
-export default function TradeBeforeAfter({ tradeId }) {
-  const on = beforeAfterEnabled()
-  const key = on && tradeId != null ? `/api/j2/notebook-visual-playbook/trades/${encodeURIComponent(tradeId)}/before-after` : null
+// Its own component below, so that with the gate off nothing is read, the member's chart colours included.
+export default function TradeBeforeAfter(props) {
+  return beforeAfterEnabled() ? <Fold title="Before and after" testId="trade-before-after"><BeforeAfter {...props} /></Fold> : null
+}
+
+function BeforeAfter({ tradeId }) {
+  const key = tradeId != null ? `/api/j2/notebook-visual-playbook/trades/${encodeURIComponent(tradeId)}/before-after` : null
   const { data, error, mutate } = useSWR(key, getJson, { revalidateOnFocus: false })
-  const titleId = useId()
-  if (!on) return null
+  const canvas = useChartCanvas(), ink = useTradeInk()
 
   const trade = data?.trade
   const plan = data?.plan
-  const markersAll = trade ? buildTradeMarkers({ ...trade, originalStop: null }, 'D').markers : []
+  const markersAll = trade ? buildTradeMarkers({ ...trade, originalStop: null }, 'D', null, ink).markers : []
   // The entry chart stops at the entry day, so it carries the entry arrow only.
   const beforeMarkers = markersAll.filter((m) => /^(BUY|SHORT)/.test(m.text || ''))
-  const lines = planPriceLines(plan)
+  const lines = planPriceLines(plan, canvas)
 
   return (
-    <section className={styles.card} aria-labelledby={titleId} data-testid="trade-before-after">
-      <h2 id={titleId} className={styles.title}>Before and after</h2>
+    <>
       {error && (
-        <p className={styles.error} role="alert">
-          Before and after could not be read ({error.status || 'network'}).{' '}
-          <button type="button" className={styles.linkBtn} onClick={() => mutate()}>Try again</button>
+        <p className={p.wrong} role="alert">
+          The two charts could not be loaded.{' '}
+          <button type="button" className={p.link} onClick={() => mutate()}>Try again</button>
         </p>
       )}
-      {!data && !error && <p className={styles.muted} role="status">Loading…</p>}
+      {!data && !error && <p className={p.quiet} role="status">Loading…</p>}
       {data && (
         <>
-          <p className={styles.planLine}>
+          <p className={p.quiet}>
             {data.planStatus === 'linked' && plan ? (
               <>
                 Plan levels from {plan.noteTitle ? `“${plan.noteTitle}”` : 'the frozen plan'}: entry {plan.entry ?? '—'},
@@ -134,7 +140,7 @@ export default function TradeBeforeAfter({ tradeId }) {
             )}
           </p>
           {/* FIN-A11Y (review R4, M-16): the arrows drawn on the two charts, in words. */}
-          <p className={styles.planLine} data-testid="before-after-fills">
+          <p className={p.quiet} data-testid="before-after-fills">
             Fills drawn: {String(trade.side || '').toLowerCase() === 'short' ? 'short' : 'long'} entry
             at {trade.entryPrice ?? '—'} on {dateWord(trade.entryDay)}, exit at {trade.exitPrice ?? '—'} on {dateWord(trade.exitDay)}.
           </p>
@@ -148,13 +154,13 @@ export default function TradeBeforeAfter({ tradeId }) {
             <figure className={styles.planChart}>
               <img src={data.planChart.image.url} alt={`The chart in the plan note, frozen ${data.planChart.asOf || ''}`}
                 loading="lazy" className={styles.planImg} />
-              <figcaption className={styles.muted}>
+              <figcaption className={p.quiet}>
                 The chart you planned on{data.planChart.setupTag ? ` (${data.planChart.setupTag})` : ''}, frozen {data.planChart.asOf}.
               </figcaption>
             </figure>
           )}
         </>
       )}
-    </section>
+    </>
   )
 }

@@ -25,6 +25,7 @@ import { indicatorTemplatesEnabled, TEMPLATE_NAME_MAX } from './builder/indicato
 // The save / apply / delete and their sentences live in ONE hook the phone's ƒx sheet shares (ROUND-3 #7, lane CH).
 import useIndicatorTemplateActions from './useIndicatorTemplateActions'
 import styles from './ChartSettingsModal.module.css'
+import UIcon from '../ui/UIcon'
 
 export default function IndicatorTemplatesBar(props) {
   if (!indicatorTemplatesEnabled()) return null
@@ -58,7 +59,7 @@ function IndicatorTemplatesBarInner({ settings, onChange, registry }) {
         onClick={() => { setOpen((o) => !o); setStatus(null); setConfirmId(null) }}
       >
         Indicator templates{templates.length ? ` (${templates.length})` : ''}
-        <span aria-hidden="true"> {open ? '▴' : '▾'}</span>
+        <UIcon name={open ? 'chevronUp' : 'chevronDown'} size={12} gold={false} />
       </button>
       {open && (
         <div className={styles.indTplPanel}>

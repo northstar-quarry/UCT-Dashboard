@@ -1,16 +1,16 @@
-// S7 fix round 1 (audit 2026-11-05): an outline card's "Use template" COPIES (no note), so it says so: "Add to my templates". One word, one outcome.
-// Lane FIN-A11Y (review R4: M-4 and the gallery items in M-16). In the community gallery
+// Lane FIN-A11Y (review R4: M-4 and the library's items in M-16). In the Template library
 // three actions swapped a control for another one and dropped focus (Unpublish to its
-// confirm row, "Keep it" back again, closing the Report form), the admin's Feature button
+// confirm row, "Keep it" back again, closing the Report form), the admin's actions
 // did not say which template, and results were written into a status region that mounted
 // together with its text.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, within, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SWRConfig } from 'swr'
 import { MemoryRouter } from 'react-router-dom'
 import TemplateGallery from './TemplateGallery'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
+import { choicesOf, choose, libraryFilter, optionsOf, optionsOffered, pressOption } from '../../tabs/__tests__/menuDoors'
 
 let admin
 const GALLERY = [
@@ -50,44 +50,47 @@ afterEach(() => { __resetNotebookFlags(); vi.restoreAllMocks() })
 
 const renderGallery = () => render(
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-    <MemoryRouter><TemplateGallery onBack={() => {}} onUseNow={() => {}} /></MemoryRouter>
+    <MemoryRouter><TemplateGallery onUseNow={() => {}} /></MemoryRouter>
   </SWRConfig>,
 )
 
-describe('M-4 -- the Report form gives focus back', () => {
-  it('Cancel returns focus to the Report button', async () => {
-    const user = userEvent.setup()
+describe('M-4 -- the Report window gives focus back', () => {
+  const REPORT = { name: 'Report “Breakout checklist”' }
+  const openReport = async () => {
     renderGallery()
-    const report = await screen.findByRole('button', { name: 'Report Breakout checklist' })
-    await user.click(report)
-    const form = screen.getByRole('form', { name: 'Report Breakout checklist' })
-    await user.click(within(form).getByRole('button', { name: 'Cancel' }))
-    expect(screen.queryByRole('form', { name: 'Report Breakout checklist' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Report Breakout checklist' })).toHaveFocus()
+    await screen.findByRole('button', { name: 'Options for Breakout checklist' })
+    pressOption('Breakout checklist', 'Report')
+    return screen.findByRole('dialog', REPORT)
+  }
+
+  it('closing it returns focus to the card\'s "…"', async () => {
+    const user = userEvent.setup()
+    const win = await openReport()
+    await user.click(within(win).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', REPORT)).toBeNull())
+    await waitFor(() => expect(optionsOf('Breakout checklist')).toHaveFocus())
   })
 
-  it('sending the report returns focus to the Report button too', async () => {
+  it('sending the report returns focus there too', async () => {
     const user = userEvent.setup()
-    renderGallery()
-    await user.click(await screen.findByRole('button', { name: 'Report Breakout checklist' }))
-    const form = screen.getByRole('form', { name: 'Report Breakout checklist' })
-    await user.selectOptions(within(form).getByRole('combobox'), within(form).getAllByRole('option')[1])
-    await user.click(within(form).getByRole('button', { name: 'Send report' }))
-    await waitFor(() => expect(screen.queryByRole('form', { name: 'Report Breakout checklist' })).toBeNull())
-    expect(screen.getByRole('button', { name: 'Report Breakout checklist' })).toHaveFocus()
+    const win = await openReport()
+    choose('Why are you reporting it?', choicesOf('Why are you reporting it?', within(win))[1], within(win))
+    await user.click(within(win).getByRole('button', { name: 'Send report' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', REPORT)).toBeNull())
+    await waitFor(() => expect(optionsOf('Breakout checklist')).toHaveFocus())
   })
 })
 
 describe('M-4 -- Unpublish and "Keep it" keep focus', () => {
-  const openMine = async (user) => {
+  const openMine = async () => {
     renderGallery()
-    await user.click(await screen.findByRole('button', { name: 'Your submissions' }))
-    return screen.findByRole('list', { name: 'Your submissions' })
+    libraryFilter('Shared by you')
+    return screen.findByRole('list', { name: 'Shared by you' })
   }
 
   it('Unpublish moves focus to "Keep it" in the confirm row (the safe answer)', async () => {
     const user = userEvent.setup()
-    const list = await openMine(user)
+    const list = await openMine()
     await user.click(within(list).getByRole('button', { name: 'Unpublish My weekly' }))
     const confirm = within(list).getByRole('group', { name: 'Unpublish My weekly?' })
     expect(within(confirm).getByRole('button', { name: 'Keep it' })).toHaveFocus()
@@ -95,7 +98,7 @@ describe('M-4 -- Unpublish and "Keep it" keep focus', () => {
 
   it('"Keep it" returns focus to that template\'s Unpublish button', async () => {
     const user = userEvent.setup()
-    const list = await openMine(user)
+    const list = await openMine()
     await user.click(within(list).getByRole('button', { name: 'Unpublish My earnings' }))
     await user.click(within(list).getByRole('button', { name: 'Keep it' }))
     expect(within(list).getByRole('button', { name: 'Unpublish My earnings' })).toHaveFocus()
@@ -104,32 +107,39 @@ describe('M-4 -- Unpublish and "Keep it" keep focus', () => {
 
 describe('M-16 -- results go into a status region that was already there', () => {
   it('the region is mounted and empty before anything happens, and is refilled, not replaced', async () => {
-    const user = userEvent.setup()
     renderGallery()
-    await screen.findByRole('button', { name: 'Report Breakout checklist' })
+    await screen.findByRole('button', { name: 'Options for Breakout checklist' })
     const region = document.querySelector('[data-gallery-message]')
     expect(region).not.toBeNull()
     expect(region).toHaveAttribute('role', 'status')
     expect(region).toHaveTextContent('')
-    await user.click(screen.getByRole('button', { name: 'Add Breakout checklist to my templates' }))
+    pressOption('Breakout checklist', 'Add to my templates')
     await waitFor(() => expect(region.textContent.length).toBeGreaterThan(0))
     expect(document.querySelector('[data-gallery-message]')).toBe(region)
   })
 })
 
 describe('M-4 and M-16 -- admin controls say which template', () => {
-  it('Feature and Unfeature carry the template name', async () => {
+  it('the admin rows are in the "…" that carries the template\'s name; a member has none', async () => {
     admin = true
+    const { unmount } = renderGallery()
+    await screen.findByRole('button', { name: 'Options for Breakout checklist' })
+    await waitFor(() => expect(optionsOffered('Breakout checklist')).toEqual(
+      ['Add to my templates', 'Report', 'Make it a UCT pick', 'Hide from the library']))
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    expect(optionsOffered('Pre-Market Plan')).toContain('Remove from UCT picks')
+    unmount()
+    admin = false
     renderGallery()
-    expect(await screen.findByRole('button', { name: 'Feature Breakout checklist' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Unfeature Pre-Market Plan' })).toBeInTheDocument()
+    await screen.findByRole('button', { name: 'Options for Breakout checklist' })
+    expect(optionsOffered('Breakout checklist')).toEqual(['Add to my templates', 'Report'])
   })
 
   it('the review queue names the template on Hide and Dismiss, and its items are headings', async () => {
     admin = true
-    const user = userEvent.setup()
     renderGallery()
-    await user.click(await screen.findByRole('button', { name: 'Review queue' }))
+    await screen.findByRole('button', { name: 'Options for Breakout checklist' })
+    libraryFilter('Review queue')
     expect(await screen.findByRole('button', { name: 'Hide template Reported one' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Dismiss the report on Reported one' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Reported one' })).toBeInTheDocument()

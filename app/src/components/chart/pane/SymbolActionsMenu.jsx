@@ -1,5 +1,7 @@
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import useFollowButton from '../../../hooks/useFollowButton'
+import { menusOfPage } from '../menusOf'
 import { BoardVisibilityContext } from '../boardVisibility'
 
 // The /charts chart widget's symbol menu: a small ▾ right after the company name that
@@ -59,20 +61,15 @@ export default function SymbolActionsMenu({ children, styles, themeVars = null, 
     if (body && body !== target) setTarget(body)
   }
 
-  useLayoutEffect(() => {
+  const place = () => {
     const btn = btnRef.current
-    if (!open || !btn) return undefined
     const win = btn.ownerDocument.defaultView || window
-    const place = () => {
-      const r = btn.getBoundingClientRect()
-      const W = 300
-      setPos({ top: Math.round(r.bottom + 6), left: Math.round(Math.max(8, Math.min(r.left - 10, win.innerWidth - W - 8))) })
-    }
-    place()
-    win.addEventListener('resize', place)
-    win.addEventListener('scroll', place, true)
-    return () => { win.removeEventListener('resize', place); win.removeEventListener('scroll', place, true) }
-  }, [open])
+    const r = btn.getBoundingClientRect()
+    const W = 300
+    setPos({ top: Math.round(r.bottom + 6), left: Math.round(Math.max(8, Math.min(r.left - 10, win.innerWidth - W - 8))) })
+  }
+  useLayoutEffect(() => { if (open && btnRef.current) place() }, [open])
+  useFollowButton(open, btnRef, place, () => setOpen(false))
 
   // Close on an outside click or Escape. Clicks inside the dropdown — or inside a menu /
   // panel one of its controls portals out (the leveraged-ETF list is role="menu") — stay.
@@ -115,11 +112,12 @@ export default function SymbolActionsMenu({ children, styles, themeVars = null, 
       {target && !inert && createPortal(
         <div
           data-symbol-actions-menu=""
+          data-menus={menusOfPage()}
           className={styles.symbolActionsMenu}
           role="group"
           aria-label={label}
           hidden={!open || !pos}
-          style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, ...(themeVars || {}) }}
+          style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, ...(menusOfPage() ? null : themeVars) }}
           onClick={(e) => { if (e.target.closest?.('[data-close-menu]')) setOpen(false) }}
         >
           <Fragment key={rowsGen}>{children}</Fragment>

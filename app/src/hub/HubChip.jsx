@@ -52,7 +52,7 @@ const ACTIONS_CLEARANCE_PX = 4
  *   (spec: "Scrub always shows a live readout in the mode chip").
  *
  * @param {object} props
- * @param {string} props.label Mode label, e.g. "Scan".
+ * @param {string} [props.label] Mode label, e.g. "Scan". On a page without a mode there is none, and nothing to say: no chip.
  * @param {string} props.tapHint What tap does in this mode, e.g. "tap: next result".
  * @param {boolean} [props.scrubbing] True while a hold+drag scrub is live.
  * @param {string|null} [props.scrubReadout] The live scrub value, e.g. "3/41" or a date.
@@ -83,6 +83,7 @@ export default function HubChip({
   const hint = open && ringName
     ? ringName
     : (scrubbing ? scrubReadout || 'Scrub' : tapHint)
+  if (!label && !hint) return null   // it was an empty bubble beside the buttons
   const verticalOffset = PAD_PX / 2 - CHIP_HEIGHT_PX / 2
 
   /* ⛔⛔ WHILE THE FAN IS OPEN THE CHIP LIFTS CLEAR OF IT. R8 critique pass 1, finding F2.
