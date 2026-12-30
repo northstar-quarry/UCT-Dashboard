@@ -451,6 +451,7 @@
   "script:deadline",
   "script:dropped-drawings",
   "script:forming-drawings",
+  "script:helper-value",
   "script:intrabars-chart",
   "script:memory",
   "script:months-from-day",

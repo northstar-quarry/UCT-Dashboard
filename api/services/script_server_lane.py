@@ -939,7 +939,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
             if supplied is not None:
                 ctx.eval(_ROUND_READER % json.dumps(data))
             ctx.eval(prelude())
-            ctx.eval(source)
+            ctx.eval(ctx.eval(f"__sited({json.dumps(source)})"))    # (2026-12-29) as the page does (`jsRun.js`)
             door_in_view.record_in(ctx)                # (2026-12-22) what it draws along the way, kept by kind
             out = ctx.eval(f"__run({json.dumps(payload)})")
         except quickjs.JSException as exc:
