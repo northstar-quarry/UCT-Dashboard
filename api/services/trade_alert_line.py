@@ -34,9 +34,9 @@ _TARGET = r"(?:targets?|tgts?|tp\d?|pt)"
 _RISK = r"\s*risk\b(?!\s*(?:of|is|:|about|only)?\s*-?[$.\d])"        # "$1 risk", not "138 risk 0.5%"
 
 _STOP_AFTER = re.compile(rf"\b(?:(?:hard|mental|tight)\s+)*{_STOP}\b{_LINK}"
-                         rf"({_LOW}\b|{_PCT}(?!{_A_SIZE})|{_NUM}(?!\s*(?:{_MA}|(?:c|p|calls?|puts?)\b)|{_RISK}))", re.I)
+                         rf"({_LOW}\b|-?{_PCT}(?!{_A_SIZE})|{_NUM}(?!\s*(?:{_MA}|(?:c|p|calls?|puts?)\b)|{_RISK}))", re.I)
 #: "138 stop", unless the words after it say where the stop is instead: "145.80 stop at yesterday's low".
-_STOP_BEFORE = re.compile(rf"(?<![\w.$])({_LOW}|{_NUM}|{_PCT})\s+{_STOP}\b"
+_STOP_BEFORE = re.compile(rf"(?<![\w.$/])({_LOW}|{_NUM}|{_PCT})\s+{_STOP}\b"
                           r"(?!\s*(?:at|under|below|above|is|:|=|yest|prior|prev|last|week|month|lows?\b|highs?\b"
                           rf"|\d+\s*-?\s*{_MA}))", re.I)
 _STOP_WORD = re.compile(rf"\b{_STOP}\b", re.I)
@@ -197,9 +197,19 @@ def _ticker(r: _Reader) -> str:
     return word.lstrip("$").upper()
 
 
+def _stop_before(r: _Reader) -> re.Match | None:
+    """"138 stop", and not the day of an option's date: "145c Jan 15 stop breakeven"."""
+    low = _lower(r.free)
+    dates = opt.date_words(low) if opt.STRIKE.search(low) or _CP_WORD.search(low) else []
+    m = next((m for m in _STOP_BEFORE.finditer(r.free) if not any(a <= m.start(1) < b for a, b in dates)), None)
+    if m:
+        r.take(*m.span())
+    return m
+
+
 def _stop(r: _Reader) -> str:
     """The stop's price, "LOD" / "HOD", or "5%"."""
-    m = r.find(_STOP_AFTER) or r.find(_STOP_BEFORE)
+    m = r.find(_STOP_AFTER) or _stop_before(r)
     if not m:
         return ""
     said = m[1]
@@ -408,7 +418,7 @@ def read_entry(raw, now: float, setups=()) -> Line:
             f["size"] = f"{m[1] or m[2]} contracts"
         f["size"] = f["size"] or _size(r, _SIZE[2:] if f["contract"] else (*_SIZE[2:], _FRACTION))
         if not f["stop"] and _STOP_WORD.search(r.free):
-            out.fail("Where is the stop? Give a price, `LOD` or `HOD`, like `stop 138`.")
+            out.fail("Where is the stop? Give a price, a percent, `LOD` or `HOD`, like `stop 138`.")
         f["chart"] = _chart(r, out, _FILLER) or f["chart"]   # again: "435p weekly 30 min", once the date is read
         f["price"] = _price(r, out)
         f["note"] = " ".join(x for x in (_note(r, out), note) if x)

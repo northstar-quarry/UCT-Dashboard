@@ -20,8 +20,8 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
 - A number that belongs to nothing is refused, with the words it was in, and nothing is posted (`nvda stpo 138`). So are
   two stops, two contracts, a sold option, and a stop given as a place the bot cannot price (`stop 200 sma`).
 - `/exit` takes a line too: `nvda half 3.10`, `nvda 145c 1/3 into strength`.
-- **A stop** is a price, `LOD` or `HOD` (the regular session's low or high at that moment, on an option its stock's), or on
-  shares a distance (`3%`). That holds wherever a stop is typed. Before the open there is no low of the day, and it says so.
+- **A stop** is a price, `LOD` or `HOD` (the regular session's low or high at that moment, on an option its stock's), or a
+  distance from the price paid (`3%`). That holds wherever a stop is typed. Before the open there is no low of the day, and it says so.
   The vendor's own low and high run up to two minutes behind, so the last four minutes are read second by second (`fetch_day`).
 - **The chart's timeframe** is `daily`, `1h`, `30m`, `15m` or `5m` (`hourly`, `30 min chart` and the like too), anywhere in
   the line. Unsaid, it is the one that trader chose last, in any server; Daily until they have chosen one. The read-back
@@ -35,8 +35,14 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
   the log, so two quick picks end with both on the picture.
 - `contract` on `/entry` makes it an option: `145c 1/15`, `Jan 15 145 calls`, `435p weekly`, `80c next week`, `500p Mar`,
   or one picked from the list, which shows live prices. The entry, the exit and the result are the option's; the picture
-  is the stock's chart, and `stop` is a price of the stock. Bought options only: a call is a bet up, a put a bet down.
+  is the stock's chart, and `stop` is a price of the stock or of the option (below). Bought options only: a call is a bet up, a put a bet down.
   Spreads and sold premium are refused.
+- **An option's stop** can be said both ways, and the number says which: `138` with NVDA at 140 is the stock's, `1.50` on a
+  call bought at 2.35 is the option's, `50%` is half of what was paid. The picker reads it back ("stop 1.50 on the call")
+  before anything is posted. In the log `stop_on` is `option` for the second kind, and empty for the first. Only a stop on
+  the option gives a risk in money, so only that one gives an R multiple and a risk smaller than the size; only a stop on
+  the stock is a line on the chart. A number that fits neither is refused with both prices. Before 2026-12-30 the option's
+  own price was refused, so older option trades have a stop on the stock or none.
 - An option left without a `price` is posted at the middle of its bid and ask. The trader is told privately when that
   market is wide, or when the options feed did not answer and the contract could not be checked.
 - An expired option stays in `/trades`, marked, until its trader closes it. `/exit` with `price:0` is worthless.
@@ -73,7 +79,8 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
   more than 1% (10% for an option) is measured at the market's instead, and the page marks it. The alert keeps what was
   typed. Alerts from before 2026-12-30 have no market price and count as typed. Not handled: a stock split while a trade
   is on (its percentages are then wrong on the board, the exit card and the record).
-- Risk on the card is position size x distance to the stop, as a share of the account. For an option it is its size.
+- Risk on the card is position size x distance to the stop, as a share of the account. For an option it is its size,
+  unless its stop is a price of the option.
 
 ## Members in the main chat (off until `TRADE_ALERT_MEMBER_CHANNEL_IDS` is set)
 
@@ -91,7 +98,8 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
 - **A stop is reached.** Every 10 seconds in the regular session (early closes included) one vendor call prices the stocks
   that have a stop. The bid and ask decide, so it is told within about ten seconds; a touch too short to be seen that way
   is told when that minute's candle comes, up to a minute and a half later. The trader gets one private message per stop, with Exit now, Exit at my price, Move my stop and Still
-  in. Nothing is posted or closed until they press. An option's stop is watched on its stock. A stop reached before the open
+  in. Nothing is posted or closed until they press. An option's stop is watched on what it is a price of: its stock, or the
+  option's own bid and ask (the middle, or the ask when they are far apart; one vendor call per strike). A stop reached before the open
   or after the close is told at the next open, if the price is still there.
 - **After the close.** Five minutes after the bell, one private message to each trader with something still on: expired
   options first, then the rest with their prices, and a list to post an exit from.
@@ -141,4 +149,4 @@ is kept.
 
 `[trade-alert] answered in N ms` is the text; `[trade-alert] entry NVDA chart=True in N ms` is the chart after it.
 `answer took over 1.6s, deferring` means the price vendor was slow and that trader saw "thinking..." first.
-`stop reached on NVDA: told=True` and `day notes: 3 of 3 traders` are the watch, in the jobs process's log lines.
+`refused: ...` is what a trader was told when a command did not go through. `stop reached on NVDA: told=True` and `day notes: 3 of 3 traders` are the watch, in the jobs process's log lines.

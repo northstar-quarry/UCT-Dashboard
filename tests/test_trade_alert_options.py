@@ -154,7 +154,7 @@ def test_the_weekly_of_a_holiday_week_is_the_thursday(desk, vendor):            
     ({"contract": "145c 1/16"}, "The closest: Dec 31, Jan 8, Jan 15."), ({"contract": "146c 1/15"}, "no $146 call"),
     ({"contract": "145c 1/15", "side": "short"}, "Leave `side` out"), ({"contract": "145c 1/15", "via": "NVDL"}, "not both"),
     ({"contract": "145c 1/15", "price": "140"}, "looks like the stock's price"),
-    ({"contract": "145c 1/15", "stop": "1.50"}, "a price of the stock"), ({"contract": "145c 1/15", "stop": "142"}, "wrong side"),
+    ({"contract": "145c 1/15", "stop": "3"}, "does not fit NVDA"), ({"contract": "145c 1/15", "stop": "142"}, "wrong side"),
     ({"contract": "140p 1/15", "stop": "138"}, "wrong side")])
 def test_a_contract_that_does_not_add_up_posts_nothing(desk, vendor, opts, says):                  # noqa: F811
     reply = desk.entry(**opts)
