@@ -26,7 +26,8 @@ A rebuilt day is corrected here as it is read, by what the Screener knows of the
     classes files no one count, and the dataset ends on 2026-10-06: 133 of the 1,000 most traded stocks had no size on
     2026-12-02 (Visa, Berkshire, Citigroup), and every scan with a floor for it went without them. Against the sizes known,
     today's count is within a third for nine in ten companies a year back, and within a half to twice for nine in ten large
-    ones in 2018. ⛔ Not for a small company years back: a count since grown tenfold makes a giant of it.
+    ones in 2018. ⛔ Not for a small company years back: a count since grown tenfold makes a giant of it. The rebuild itself does
+    better: it goes by the company's nearest counts before and after the day (`share_counts`), so few days are left to this.
 A night's own rows (kept since 2026-12-04) had the ratios right and printed home currency per share as dollars. The build
 stores `reporting_currency` since `listed_share` settles that: a session holding the column is right as it is.
 A night that was LOST and rebuilt goes by the money of the night after it (`of`).
@@ -86,14 +87,18 @@ RECENT = 20241203       # ... and any company's from here on, two years before t
 
 #: Receipts whose rebuilt days count only a part of them (a class, or home shares for receipts, by the companies' own reports):
 #: {ticker: the part of today's count under which that day's is such a one}.
-PART = {**dict.fromkeys(("ASX", "BBVA", "CIG", "EH", "FMS", "GGB", "GMAB", "IBN", "ITUB", "KEP", "KT", "NOAH", "NWG", "PBR", "SKM", "TAL",
-                         "UGP", "UL", "VOD", "WDH", "XPEV"), 0.67), **dict.fromkeys(("MSC", "TCOM", "TEO"), 0.3)}
+PART = {**dict.fromkeys(("ASX", "BBVA", "BCH", "CHT", "CIG", "EH", "FMS", "GGB", "GMAB", "IBN", "ITUB", "KEP", "KT", "NOAH", "NWG", "PBR",
+                         "SKM", "TAL", "UGP", "UL", "VOD", "WDH", "XPEV"), 0.67), **dict.fromkeys(("BHP", "MSC", "TCOM", "TEO"), 0.3)}
+#: What large companies' own reports say of years the dataset has nothing of, {ticker: [(day, number on today's shares)]}: Lloyds
+#: before and after its rescue (four shares a receipt), Praxair, whose chart is Linde's now, Takeda before Shire (half a share).
+REPORTED = {"LYG": [(20081231, 5.973e9 / 4), (20091231, 63.775e9 / 4)], "TAK": [(20190107, 794.7e6 * 2)],
+            "LIN": [(20090331, 307.5e6), (20140131, 294.0e6), (20181030, 287.9e6)]}
 #: A split no filing had counted by the last rebuilt day, where the dataset ends before it: SanDisk's of 2026-11-20.
 UNCOUNTED = {"SNDK": 8.0}
 
 CURRENCY_NOTE = "Price ratios and per-share figures are left blank for companies that report in another currency."
 COUNT_NOTE = ("Where no filing gives the number of shares, or it counts another share than the one listed, the market value is "
-              "that day's price times today's number of shares.")
+              "that day's price times the nearest number known, mostly today's.")
 
 
 def facts(row: dict) -> dict:
@@ -138,14 +143,14 @@ def share_counts(ticker: str, bars: list, caps, filed, known: dict, night: int) 
     ⛔ The filings' numbers miss some splits (Tidewater's are 31 times off), so only a large company's count, where the dataset has
     none within two quarters; and never a receipt's, which count the shares at home, as the dataset does for some (Honda). The
     dataset has a part of a company here and there: of a few receipts on every day (PART), of another where a filing of the
-    time says well over it (Comcast in 2010)."""
+    time says well over it (Comcast in 2010). A few come from the reports themselves (REPORTED)."""
     now, out = known.get(SHARES), {}
     if ticker in PART:
         return [(_ordinal(night), now)] if now else []
     days, (at, values) = [b["t"] for b in bars], caps or ((), ())
     for i in sorted({*range(0, len(at), EVERY), len(at) - 1} if at else ()):
         j = bisect.bisect_right(days, at[i]) - 1
-        if j >= 0 and _ordinal(at[i]) - _ordinal(days[j]) < 8 and bars[j]["c"]:
+        if j >= 0 and _ordinal(at[i]) - _ordinal(days[j]) < 8 and bars[j]["c"] and values[i] > 0:
             out[_ordinal(at[i])] = values[i] / bars[j]["c"]
     if RECEIPT in known and now:
         out = {d: n for d, n in out.items() if n < TWO_FOR_ONE * now}
@@ -156,6 +161,7 @@ def share_counts(ticker: str, bars: list, caps, filed, known: dict, night: int) 
                 del out[d]
         there = sorted(out)
         out.update((d, n) for d, n in own if not any(abs(d - e) <= 180 for e in there))
+    out.update((_ordinal(s), n) for s, n in REPORTED.get(ticker, ()))
     return sorted({**out, **({_ordinal(night): now} if now else {})}.items())
 
 
