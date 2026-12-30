@@ -47256,6 +47256,72 @@
     "MSTR",
     "DIA"
    ]
+  },
+  {
+   "id": "cloud/52671197269-1/LIVE-m5h1-typed",
+   "at": "2026-12-30T03:40:55+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ANF",
+    "CROX",
+    "DECK",
+    "ELF",
+    "CAVA",
+    "WING",
+    "TOST",
+    "DUOL",
+    "CELH",
+    "ONON",
+    "FIVE",
+    "TXRH"
+   ],
+   "reused": [
+    "ANF",
+    "CROX",
+    "DECK",
+    "ELF",
+    "CAVA",
+    "WING",
+    "TOST",
+    "DUOL",
+    "CELH",
+    "ONON",
+    "FIVE",
+    "TXRH"
+   ]
+  },
+  {
+   "id": "cloud/52671197269-1/LIVE-m5h1-arrows-fast",
+   "at": "2026-12-30T03:40:55+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ANF",
+    "CROX",
+    "DECK",
+    "ELF",
+    "CAVA",
+    "WING",
+    "TOST",
+    "DUOL",
+    "CELH",
+    "ONON",
+    "FIVE",
+    "TXRH"
+   ],
+   "reused": [
+    "ANF",
+    "CROX",
+    "DECK",
+    "ELF",
+    "CAVA",
+    "WING",
+    "TOST",
+    "DUOL",
+    "CELH",
+    "ONON",
+    "FIVE",
+    "TXRH"
+   ]
   }
  ]
 }
