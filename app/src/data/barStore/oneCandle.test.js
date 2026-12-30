@@ -7,6 +7,9 @@
 //   P6 (red first) the same on a timeframe both sessions share (1m - 30m), in an extended view alone: before the open and after
 //      the close. A quiet name's empty buckets are not missing: the server vouched for them
 //   P5 (red first) the switch waits for the server on such a copy, and shows a whole one at once (CONTROL)
+//   P7 (red first, 2026-12-30) the bucket a saved copy's proof ends inside is not vouched for: P7b nor one that closed less than
+//      TAIL_LAG_WINDOW_MS before the proof's end, P7c in an extended view too; P7d what the proof does cover stays covered, and an
+//      answered copy is read as ever; P7e the switch; P7f the reading itself; P7g its off switch, `uct.shortProof`
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -14,8 +17,9 @@ import { installFakeBarsServer, intradayRows, OPEN } from './testing/fakeBarsSer
 import { createRegistry } from './registry'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
-import { initialState, reduce, liveGapStart } from './reducer'
+import { initialState, reduce, liveGapStart, provenTo } from './reducer'
 import { ACTION, STATUS, keyOf } from './types'
+import { LIVE_SOON_KEY, SHORT_PROOF_KEY, __resetLiveSoonForTests } from './liveSoonSwitch'
 import { memClear } from '../../utils/barsMemCache'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
@@ -162,8 +166,9 @@ describe('before the open and after the close, on a timeframe both sessions shar
 
   it('P6b a quiet name: what the server vouched for without a bar is not missing', () => {
     const quiet = [...regular, bar(et(16, 20)), bar(et(16, 45))]          // two trades after the close, the newest 20 minutes ago
-    expect(at1705(copy(quiet, et(17, 2)), live).extGapFrom, 'vouched for to 17:02').toBe(null)
-    expect(at1705(live, copy(quiet, et(17, 2))).extGapFrom).toBe(null)
+    expect(at1705(copy(quiet, et(17, 5) + 10), live).extGapFrom, 'vouched for to 17:05:10').toBe(null)
+    expect(at1705(live, copy(quiet, et(17, 5) + 10)).extGapFrom).toBe(null)
+    expect(at1705(copy(quiet, et(17, 2)), live).extGapFrom, 'to 17:02: a trade after it is not known').toBe(et(17, 0))
     expect(at1705(copy(quiet, et(16, 50)), live).extGapFrom, 'to 16:50: 16:50 on is not known').toBe(et(16, 50))
     expect(at1705(copy(quiet), live).extGapFrom, 'not vouched for').toBe(et(16, 50))
     expect(at1705(copy([...quiet, bar(et(17, 0))]), live).extGapFrom, 'nothing between').toBe(null)
@@ -211,8 +216,99 @@ describe('before the open and after the close, on a timeframe both sessions shar
     expect(rth.shows, 'a regular-hours view').toBe(true)
     const whole = await run('WHOX', true, [...morning, ...fives(10, [16, 0], [17, 0])])
     expect(whole.shows, 'CONTROL').toBe(true)
-    const quiet = await run('QUIX', true, [...morning, bar(et(16, 20))], et(17, 2))
-    expect(quiet.shows, 'a quiet name, vouched for to 17:02').toBe(true)
+    const quiet = await run('QUIX', true, [...morning, bar(et(16, 20))], et(17, 5) + 10)
+    expect(quiet.shows, 'a quiet name, vouched for to 17:05:10').toBe(true)
+    const into = await run('QUIY', true, [...morning, bar(et(16, 20))], et(17, 2))
+    expect([into.shows, into.before], 'to 17:02: the server first').toEqual([false, null])
+    expect(into.after).not.toBe(null)
+  })
+})
+
+describe('a copy saved in the middle of the bucket before the live candle (2026-12-30)', () => {
+  // Thursday 2026-12-10, ET. A saved copy keeps no forming candle, and its proof ends at the moment its answer was proven to: one
+  // of 10:03 ends with 9:55. Taken up again at 10:06, the stream's 10:05 candle landed on it (its own answer over a second late).
+  const et = (h, m = 0, s = 0) => Date.UTC(2026, 11, 10, h + 5, m, s) / 1000
+  const rows = (tf, to, from = et(9, 30)) => { const out = []; for (let t = from; t <= to; t += tf * 60) out.push(bar(t)); return out }
+  const held = (bars, proof) => ({ type: ACTION.IDB_HIT, payload: { bars, saved_at: proof * 1000, verified_through: proof } })
+  const both = (tf, copy, at) => {
+    const key = keyOf({ sym: 'NVDA', tf }), live = push(key, 'NVDA', at)
+    return [[copy, live], [live, copy]].map((acts) => acts.reduce((s, a) => reduce(s, a, { nowMs: (at + 60) * 1000 }), initialState(key, {})))
+  }
+
+  it('P7 the 10:00 candle may be missing, whichever landed first', () => {
+    for (const s of both('5', held(rows(5, et(9, 55)), et(10, 3)), et(10, 5))) {
+      expect([s.bars.at(-1).t, s.developing?.t], 'NON-VACUITY: no 10:00 candle under the live one').toEqual([et(9, 55), et(10, 5)])
+      expect(s.liveGapFrom).toBe(et(10, 0))
+      expect(s.status, 'not whole').toBe(STATUS.PROVISIONAL)
+      expect(s.deltaFrom, 'the next ask covers it').toBeLessThanOrEqual(et(10, 0))
+    }
+  })
+
+  it('P7b nor is a minute that closed just before the proof was stamped', () => {
+    // stamped 3 s after 10:04, before the server had stored 10:03
+    for (const s of both('1', held(rows(1, et(10, 2)), et(10, 4, 3)), et(10, 5))) expect(s.liveGapFrom).toBe(et(10, 3))
+    // (10:03 stored: only 10:04, which the proof ends inside)
+    for (const s of both('1', held(rows(1, et(10, 3)), et(10, 4, 3)), et(10, 5))) expect(s.liveGapFrom).toBe(et(10, 4))
+  })
+
+  it('P7c the same after the close, for the view that draws those hours', () => {
+    for (const s of both('5', held(rows(5, et(16, 55)), et(17, 3)), et(17, 5))) {
+      expect(s.extGapFrom).toBe(et(17, 0))
+      expect([s.liveGapFrom, s.status], 'a regular-hours view is whole').toEqual([null, STATUS.CONTEXT])
+    }
+  })
+
+  it('P7d what the proof covers is empty, not missing; and a copy the server has answered for is read as ever', () => {
+    // a thin name, last traded in 9:50, proven to 10:05:10
+    for (const s of both('5', held(rows(5, et(9, 50)), et(10, 5, 10)), et(10, 5))) expect([s.liveGapFrom, s.status]).toEqual([null, STATUS.CONTEXT])
+    // nothing between the copy and the live candle
+    for (const s of both('5', held(rows(5, et(10, 0)), et(10, 5, 1)), et(10, 5))) expect([s.liveGapFrom, s.status]).toEqual([null, STATUS.CONTEXT])
+    // the same copy as P7's, but an answer of this page: the stream has carried it on since, and it is read by its proof as it stands
+    const key = keyOf({ sym: 'NVDA', tf: '5' })
+    const answered = [{ type: ACTION.REST_FULL, key, payload: { ticker: 'NVDA', tf: '5', bars: rows(5, et(9, 55)), verified_through: et(10, 3), tail_status: 'verified' } }, push(key, 'NVDA', et(10, 5))]
+      .reduce((s, a) => reduce(s, a, { nowMs: et(10, 6) * 1000 }), initialState(key, {}))
+    expect([answered.restSeen, answered.developing?.t, answered.liveGapFrom]).toEqual([true, et(10, 5), null])
+  })
+
+  it('P7e the switch waits for the server on it', async () => {
+    const run = async (sym, to, proof) => {
+      vi.setSystemTime(et(10, 6) * 1000)
+      const server = installFakeBarsServer()
+      const store = createBarStore({ history: null, device: null, stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(),
+        isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn() })
+      const pf = createPrefetch({ store, tickerMeta: () => {} })
+      const key = keyOf({ sym, tf: '5' })
+      store.registry.dispatch(key, held([...rows(5, et(15, 55) - 86400, et(9, 30) - 86400), ...rows(5, to)], proof))
+      store.registry.dispatch(key, push(key, sym, et(10, 5)))
+      const shows = pf.peekDisplayable(sym, '5')
+      let out = null
+      pf.prepareForDisplay(sym, '5').then((r) => { out = r })
+      await vi.advanceTimersByTimeAsync(900)
+      const before = out
+      await server.drain()
+      await vi.advanceTimersByTimeAsync(100)
+      return { shows, before, after: out }
+    }
+    const short = await run('MIDX', et(9, 55), et(10, 3))
+    expect([short.shows, short.before], 'a candle short').toEqual([false, null])
+    expect(short.after).toBe('current')
+    expect((await run('WHOX', et(10, 0), et(10, 5, 1))).shows, 'CONTROL').toBe(true)
+  })
+
+  it('P7f how far a proof is sure to reach: to the start of the bucket it ends inside, and nowhere on a tail the server could not verify', () => {
+    const to = (verifiedThrough, tailStatus = 'verified') => provenTo({ key: keyOf({ sym: 'NVDA', tf: '5' }), sym: 'NVDA', tf: '5', tailStatus, verifiedThrough })
+    expect([to(et(10, 3)), to(et(10, 5, 3)), to(et(10, 5, 10))]).toEqual([et(10, 0), et(10, 0), et(10, 5)])
+    expect([to(et(10, 5, 10), 'unverified'), to(null)]).toEqual([null, null])
+    expect(to(et(10, 5, 10), null), 'a saved copy hands over a proof only when its tail was verified (persist)').toBe(et(10, 5))
+  })
+
+  it('P7g `uct.shortProof` = 0, or the early joining off as a whole: every copy is read by its proof as it stands, as before', () => {
+    const P7 = () => both('5', held(rows(5, et(9, 55)), et(10, 3)), et(10, 5)).map((s) => [s.developing?.t, s.liveGapFrom, s.status])
+    for (const key of [SHORT_PROOF_KEY, LIVE_SOON_KEY]) {
+      localStorage.setItem(key, '0'); __resetLiveSoonForTests()
+      try { for (const got of P7()) expect(got, key).toEqual([et(10, 5), null, STATUS.CONTEXT]) } finally { localStorage.removeItem(key); __resetLiveSoonForTests() }
+    }
+    for (const got of P7()) expect(got, 'CONTROL: on').toEqual([et(10, 5), et(10, 0), STATUS.PROVISIONAL])
   })
 })
 
