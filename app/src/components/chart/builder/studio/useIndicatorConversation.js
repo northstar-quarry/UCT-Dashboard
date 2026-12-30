@@ -32,7 +32,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { readback, isDirty } from '../authoring'
 import { scriptTakesBench, steppedAside } from '../authoring/authoringState'
 import { converseTurn, transcriptSnippets } from '../authoring/converseClient'
-import { companionBesideBench, currentScriptOf, scriptOfEntry, NEW_INDICATOR_KIND, NEW_INDICATOR_LINE } from '../authoring/workingScript'
+import { companionBesideBench, currentScriptOf, withEarlier, scriptOfEntry, NEW_INDICATOR_KIND, NEW_INDICATOR_LINE } from '../authoring/workingScript'
 import { withoutOffer } from '../authoring/builtInOffer'
 import { writeSession, clearSession, holdInDock, releaseDock } from '../authoring/conversationSessions'
 import { logStudioAction, logReadingFlip } from '../authoring/studioTelemetry'
@@ -202,7 +202,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     // ⭐⭐ (2026-12-02) the WORKING SCRIPT this follow-up changes, while no formula is on the bench (`workingScript.js`)
     // ⭐ (2026-12-06, diag fc76b4b class V) ...or a COMPANION split off beside the bench, whatever the bench holds
     const working = currentScriptOf(transcriptRef.current)
-    const script = asNew ? null : !before.working || (working && working.companion) ? working : null
+    const script = asNew ? null : !before.working || (working && working.companion) ? withEarlier(working, transcriptRef.current, words) : null
     const prior = transcriptRef.current
     say({ role: 'member', text: words, ...(picture ? { picture: picture.name || 'picture' } : {}) })
     // the local half (pre-flight, a name-only message, "undo" about a script) — no request leaves the browser

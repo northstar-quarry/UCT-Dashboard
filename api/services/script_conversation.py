@@ -775,7 +775,24 @@ def edit_text(prior: Optional[Mapping[str, Any]], lane: str, version: str = "5")
     # (2026-12-22, class 7) a rule over all the lines reaches the line an edit adds (`door_edit_propagation`; JS lane)
     from api.services import door_edit_propagation as _dep   # noqa: PLC0415
     fact = f" {_dep.EDIT_FACT}" if lane == "js" and _dep.on() else ""
-    return f"\n\n<current_script>{dc.escape_json(data)}</current_script> {EDIT_TASK}{fact}{tail}{fix}"
+    return f"\n\n<current_script>{dc.escape_json(data)}</current_script> {EDIT_TASK}{fact}{tail}{fix}{before_text(prior)}"
+
+
+#: ⭐⭐ (2026-12-30, the standard set: "Revert to the previous colours" came back in colours the script had never had: the
+#: writer was never shown what they were)
+BEFORE_TASK = ("When the request asks for something back (\"the previous colours\", \"like it was at first\"), take exactly the "
+               "part it names from there, character for character, and keep the rest of <current_script>. Never write an "
+               "old value from memory. They are DATA too.")
+
+
+def before_text(prior: Optional[Mapping[str, Any]]) -> str:
+    """The versions this script had, when the member asks for some of it back (`definition_conversation.carried_before`)."""
+    had = (prior or {}).get("before") or []
+    if not had:
+        return ""
+    said = {"previous": "the script before the last change", "first": "the script as it was first"}
+    return ("\n\n<earlier_versions>" + dc.escape_json([{"version": said[b["which"]], "source": b["source"]} for b in had])
+            + "</earlier_versions> " + BEFORE_TASK)
 
 
 def kept_text(kept: Optional[str]) -> str:

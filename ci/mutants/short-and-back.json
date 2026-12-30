@@ -1,0 +1,69 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) One bare value after a build changes it, and a part asked back is taken from what the script was.",
+  "mutants": [
+    {
+      "id": "SB-1",
+      "mutant": "what the script was never leaves the browser",
+      "file": "app/src/components/chart/builder/authoring/workingScript.js",
+      "from": "if (block && Array.isArray(script.before) && script.before.length) block.before = script.before",
+      "to": "if (block && script.nothing) block.before = script.before",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/workingScript.earlier.test.js --maxWorkers=2",
+      "expectRed": "SB4"
+    },
+    {
+      "id": "SB-2",
+      "mutant": "a script from before another indicator is taken for its past",
+      "file": "app/src/components/chart/builder/authoring/workingScript.js",
+      "from": "j >= 0 && !endsTheScript(list[j]); j -= 1",
+      "to": "j >= 0; j -= 1",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/workingScript.earlier.test.js --maxWorkers=2",
+      "expectRed": "SB2"
+    },
+    {
+      "id": "SB-3",
+      "mutant": "\"the previous day high\" is taken for something asked back",
+      "file": "app/src/components/chart/builder/authoring/workingScript.js",
+      "from": "ASKS_BACK.test(words.replace(OF_THE_MARKET, ' '))",
+      "to": "ASKS_BACK.test(words)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/workingScript.earlier.test.js --maxWorkers=2",
+      "expectRed": "SB5"
+    },
+    {
+      "id": "SB-4",
+      "mutant": "\"OK\" is taken for a ticker",
+      "file": "api/services/followup_edits.py",
+      "from": "m and m.group(1) not in _NOT_A_TICKER",
+      "to": "m",
+      "rail": "python -m pytest tests/test_short_and_back.py",
+      "expectRed": "test_control_words_that_are_no_value_are_read_as_before"
+    },
+    {
+      "id": "SB-5",
+      "mutant": "\"Nasdaq\" is met with a question again",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if followup_edits.one_value(words):",
+      "to": "        if False and followup_edits.one_value(words):",
+      "rail": "python -m pytest tests/test_short_and_back.py",
+      "expectRed": "test_one_bare_value_changes_the_build"
+    },
+    {
+      "id": "SB-6",
+      "mutant": "a version of any length crowds the turn",
+      "file": "api/services/definition_conversation.py",
+      "from": "and len(source) <= CARRIED_BEFORE_MAX and which",
+      "to": "and which",
+      "rail": "python -m pytest tests/test_short_and_back.py",
+      "expectRed": "test_a_version_too_long_or_malformed_is_left_out_alone"
+    },
+    {
+      "id": "SB-7",
+      "mutant": "the writer is never shown the earlier versions",
+      "file": "api/services/script_conversation.py",
+      "from": "{fix}{before_text(prior)}",
+      "to": "{fix}",
+      "rail": "python -m pytest tests/test_short_and_back.py",
+      "expectRed": "test_what_the_script_was_reaches_the_writer"
+    }
+  ]
+}
