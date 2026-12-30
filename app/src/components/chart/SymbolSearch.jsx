@@ -1,5 +1,5 @@
 // app/src/components/chart/SymbolSearch.jsx — Clickable symbol badge + centered symbol-search modal
-import { memo, useState, useRef, useEffect, useCallback, useMemo, forwardRef, useImperativeHandle, useLayoutEffect } from 'react'
+import { memo, useState, useRef, useEffect, useCallback, useMemo, forwardRef, useImperativeHandle } from 'react'
 import { createPortal } from 'react-dom'
 import CompanyLogo from '../CompanyLogo'
 import uctMark from '../intro/assets/compass-mark.webp'
@@ -209,9 +209,6 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     lastIntentRef.current = null
   }
   useEffect(() => () => { closingRef.current = false }, [])
-  // ⛔ (2026-12-30) CLOSING UNTIL THE PAGE HAS RENDERED THE CLOSE, not until it was asked for: a letter in between (a slow PC's charts draw
-  // there) set `open` back before React had let it go, so the dialog Enter had hidden (opacity 0) was the one that stayed, unseen.
-  useLayoutEffect(() => { if (!open) closingRef.current = false }, [open])
   useImperativeHandle(ref, () => ({
     openWith: (text = '') => {
       // Append when already open so fast chart type-to-search keystrokes during the
@@ -679,6 +676,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     const toldHere = !!og && toldUnderGateRef.current.gate === og && toldUnderGateRef.current.names.has(chosen)
     if (og) { if (chosen && (chosen === og.text || toldHere)) og.open(); else og.cancel() }
     if (clean && clean !== sym) { typedSelectedRef.current = true; onSymbolChange(clean) }
+    // ⛔ (2026-12-30) `closingRef` stands until the next opening (`reshow`), not until the close is asked for: a letter before React had rendered
+    // it (a slow PC's charts draw there) set `open` back, and the dialog hidden above was the one that stayed, unseen
     const close = () => { if (closingRef.current === token) { setOpen(false); setQuery('') } }
     if (document.hidden) close()
     else requestAnimationFrame(() => setTimeout(close, 0))
