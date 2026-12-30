@@ -483,7 +483,7 @@ def entry_chart(trade: Trade, tf: str = "5", at: float | None = None) -> chart.S
     mood = chart.DOWN if trade.side == "short" else chart.UP
     return chart.Spec(
         symbol=trade.instrument, headline=_picture_words(trade), signature=trade.user_name, facts=entry_facts(trade),
-        tone=mood, mood=mood, number=money(trade, trade.entry), tf=tf, marks=tuple(m for m in marks if m.price))
+        tone=chart.INK if trade.contract else mood, mood=mood, number=money(trade, trade.entry), tf=tf, marks=tuple(m for m in marks if m.price))
 
 
 def exit_chart(trade: Trade, fill: Fill, tf: str) -> chart.Spec:

@@ -432,6 +432,17 @@ def test_stop_and_risk_on_the_card(kw, stop, risk):
     assert (facts["Stop"], facts["Risk"]) == (stop, risk)
 
 
+@pytest.mark.parametrize("kw,tone,mood", [
+    ({}, chart.UP, chart.UP),
+    ({"side": "short", "sign": -1}, chart.DOWN, chart.DOWN),
+    ({"contract": "O:NVDA270115C00145000"}, chart.INK, chart.UP),
+    ({"contract": "O:NVDA270115P00145000", "side": "short", "sign": -1}, chart.INK, chart.DOWN),
+])
+def test_an_option_is_named_in_black_and_the_shading_says_which_way(kw, tone, mood):
+    spec = ta.entry_chart(trade(under_entry=140.0, **kw))
+    assert (spec.tone, spec.mood) == (tone, mood)
+
+
 def test_a_log_from_the_first_release_gains_the_new_columns_and_keeps_its_trades(tmp_path, monkeypatch):
     path = tmp_path / "old.db"
     old = sqlite3.connect(path)
