@@ -269,7 +269,8 @@ describe('the chart opens', () => {
   })
 
   it('L23 (red first) a chart asks a second time ~1 s after the first, whenever its stream opened: before the press, before its first answer, after it', async () => {
-    /** When the chart asked (ms after it opened), each answer `lat` ms later; `opens`: when its stream does (null: before the press). */
+    /** When the chart asked (ms after it opened: the start of the 10 ms step), each answer `lat` ms later; `opens`: when its stream does
+     *  (null: before the press). */
     const asked = async ({ told, opens = null, closes = Infinity, back = Infinity, lat = 0 }) => {
       const w = boot(), A = w.nm(), key = w.pf.keyFor(A, '5', typed), at = [], sent = new Map()
       const open = () => { for (const s of w.stream.subsOf(`${A}:5`)) s.onReconnect?.(null) }
@@ -290,15 +291,15 @@ describe('the chart opens', () => {
       return at
     }
     const today = await asked({ told: false, opens: 100 })
-    expect([today.length, today[0] < 50, today[1] >= 1000 && today[1] <= 1100], 'NON-VACUITY: a chart whose stream opens after the press').toEqual([2, true, true])
+    expect([today.length, today[0] < 50, today[1] >= 990 && today[1] <= 1100], 'NON-VACUITY: a chart whose stream opens after the press').toEqual([2, true, true])
     const early = await asked({ told: true })
-    expect([early.length, early[0] < 50, early[1] >= 1000 && early[1] <= 1100], `its stream open before the press: ${early}`).toEqual([2, true, true])
+    expect([early.length, early[0] < 50, early[1] >= 990 && early[1] <= 1100], `its stream open before the press: ${early}`).toEqual([2, true, true])
     expect((await asked({ told: true, opens: 100 })).length, 'asked early, open only after the press: twice, not three times').toBe(2)
     expect((await asked({ told: true, closes: 500 })).length, 'closed again before its second ask').toBe(1)
     const slow = await asked({ told: false, opens: 100, lat: 200 })
-    expect([slow.length, slow[1] >= 1000 && slow[1] <= 1100], `(red first) its stream opens while its first answer is on its way: ${slow}`).toEqual([2, true])
+    expect([slow.length, slow[1] >= 990 && slow[1] <= 1100], `(red first) its stream opens while its first answer is on its way: ${slow}`).toEqual([2, true])
     const back = await asked({ told: true, closes: 500, back: 1500 })
-    expect(back.filter((ms) => ms >= 2500 && ms <= 2600).length, `one that comes back asks twice too: ${back}`).toBe(1)
+    expect(back.filter((ms) => ms >= 2490 && ms <= 2600).length, `one that comes back asks twice too: ${back}`).toBe(1)
   })
 
   it('L11 the store\'s end takes its subscriptions along', () => {

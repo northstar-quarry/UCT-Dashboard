@@ -103,9 +103,11 @@ frames their own `rev`) wins; ties rest > final > push > tick > local.
 **An answer behind the stream (2026-12-30, `_answerBehind`, `_wins`).** `rev` says when a side WROTE a candle, not how far it
 counts: `/api/bars` builds the forming candle from closed, stored minutes and stamps the time of the write (for a name nobody
 asked for lately: of the request). So on intraday timeframes, between an answer and the stream, the side that counts more VOLUME
-is the newer one while the answer's own proof leaves room for it: for the forming candle, the frame was written at or after the
-answer's `verified_through` (a stream that fell silent never holds the answers off); for a candle that just closed, the answer
-is proven to a moment before its end. A forming candle that is behind only widens the range; the stream's price, volume and
+is the newer one while the answer's own proof leaves room for it: for the forming candle, the frame was written (`rev`; the
+first frame of a connection has none: its newest trade, `trade_ts`) at or after the moment the answer is sure to hold (a stream
+that fell silent never holds the answers off); for a candle that just closed, that moment lies before its end. That moment
+(`_sureTo`) is the answer's `verified_through` on 1m, whose rows are their own proof, and one minute less above it: there the
+proof is the newest minute written for the whole market, and this name's own may still be missing. A forming candle that is behind only widens the range; the stream's price, volume and
 `rev` stand. In every other case, without a proof included, `rev` decides as above.
 
 ## Status

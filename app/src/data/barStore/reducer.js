@@ -437,10 +437,11 @@ function _wins(inc, held, state) {
   if (inc._sealed) return true
   // ⛔ (2026-12-30) ...AND UNTIL AN ANSWER IS PROVEN TO THE END OF THE BUCKET, THE ONE COUNTING MORE STANDS, whatever the revs. The
   // store has a bucket's last minute 1.4-4.2 s after it closed: a server row read before that is the candle without it, under a
-  // `rev` newer than the stream's. (`answerThrough`: the proof of the answer being merged, applyRest; else the newest one held.)
+  // `rev` newer than the stream's. (`answerThrough`: the proof of the answer being merged, applyRest; else the newest one held.
+  // What it is sure to hold: `_sureTo`.)
   if (inc.v !== held.v && isIntradayTf(state.tf) && (inc.src === 'rest' ? _streamed(held) : held.src === 'rest' && _streamed(inc))) {
     const through = state.answerThrough ?? state.verifiedThrough
-    if (through != null && through < bucketEnd(held.t, state)) return inc.v > held.v
+    if (through != null && _sureTo(state, through) < bucketEnd(held.t, state)) return inc.v > held.v
   }
   const ri = revOf(inc.rev), rh = Math.max(revOf(held.rev), revOf(_restatedRev.get(held)))
   if (ri !== rh) return ri > rh
@@ -865,13 +866,18 @@ function finalize(prev, next, ctx) {
  * 52598632953, META 5m and 60m, in session: 0.3 s), and a frame that had waited for the answer (liveFeed `_answerFirst`) was
  * refused as the older one. Both of:
  *   volume  it counts less: a candle's volume only grows as its trades are counted (`_wins` reads closed rows so)
- *   proof   the stream wrote `live` at or after the moment the answer is proven to (`through`, its verified_through, unix s): a
- *           stream that fell silent never holds the answers off
+ *   proof   `live` is of a moment at or after the one the answer is sure to hold (`through`, its verified_through, `_sureTo`): a stream
+ *           that fell silent never holds the answers off. Its moment is when it was written (`rev`), or, for the first frame of a
+ *           connection, which carries no rev (bar-contract.md section 5, the subscribe snapshot), its newest trade's
  * Intraday only (a day, week or month is folded here from minutes, on another count); without a proof `rev` decides, as before.
  */
 function _answerBehind(state, ans, live, through) {
-  return through != null && isIntradayTf(state.tf) && ans.v < live.v && revOf(live.rev) >= through * 1000
+  return through != null && isIntradayTf(state.tf) && ans.v < live.v && Math.max(revOf(live.rev), revOf(live.tradeTs)) >= _sureTo(state, through) * 1000
 }
+/** The moment (unix s) an answer proven to `through` is sure to hold every trade of. A 1m row is its own proof. A longer timeframe's
+ *  takes the newest minute written for the WHOLE MARKET (server bars_live_store.proven_through_s), and for 1-4 s after a minute's
+ *  end that is a minute this name's own candle may still lack. */
+const _sureTo = (state, through) => (state.tf === '1' ? through : through - 60)
 
 /** Close the developing bar into `bars` when a later bucket proves it ended. */
 function closeDeveloping(state, bars) {

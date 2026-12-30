@@ -39,8 +39,10 @@ describe('liveFeed push-only attach (a row ahead of the member)', () => {
 
   it('P2 beside a full attach of the same key, each frame reaches the store once', () => {
     const w = world()
-    const t = 1_800_000_000 - (1_800_000_000 % 60)
+    const t = 1_800_000_000 + 8 * 3600                         // a Friday, 11:00 ET: the row has a copy the frame follows
     w.registry.dispatch(KEY, { type: 'rest-full', payload: { bars: [{ t: t - 60, o: 10, h: 11, l: 9, c: 10.4, v: 100 }, { t, o: 10, h: 11, l: 9, c: 10.4, v: 4 }] } })
+    const held = w.registry.peek(KEY)
+    expect((held.developing ?? held.bars.at(-1))?.t, 'NON-VACUITY: a copy that reaches the frame').toBe(t)
     const seen = []
     const real = w.registry.dispatch.bind(w.registry)
     w.registry.dispatch = (key, action, ctx) => { if (key === KEY) seen.push(action.type); return real(key, action, ctx) }
