@@ -482,8 +482,10 @@ const _carries = (b, key) => b.pairs.has(key) && (!b.ahead.has(key) || !!b.frame
 const _carried = (key) => _buckets.some(b => _carries(b, key))
 /** ...and is it open? */
 const _open = (key) => _buckets.some(b => b.connected && _carries(b, key))
-/** The connection of its own that carries `key`, if any (`_quick`). */
-const _ownBucket = (key) => _buckets.find(b => b.extra && !b.reconnectTimer && b.pairs.has(key))
+/** The connection of its own that carries `key`, if any (`_quick`). (2026-12-30) From the moment an open chart has a pair of it, it is
+ *  the page's: the next regroup takes in whatever it still carries (a timeframe pressed, the others of its row: prefetch `tfsAhead`),
+ *  and the presses that follow find their candles there, with no further connection. */
+const _ownBucket = (key) => _buckets.find(b => b.extra && !b.reconnectTimer && b.pairs.has(key) && !_charted(b))
 /** Does an open chart (no early ask, no row ahead) hold a pair of it? */
 const _charted = (b) => [..._subscribers.values()].some(s => !s.early && !s.ahead && b.pairs.has(s.key))
 /** (2026-12-30) An early ask let go whose quick connection others still need: until somebody holds `key` again its frames there are

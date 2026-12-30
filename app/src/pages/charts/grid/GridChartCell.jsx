@@ -95,7 +95,7 @@ function GridChartCell({
   // until the new one can paint whole (hooks/useSymbolHandoff), and every identity reader below reads it (ChartWidget's
   // rule: never a new name over old candles). `cell.sym` stays the request and the only symbol anything writes.
   const extRef = useRef(true)   // this cell's extended-hours setting (resolved below), read when a switch starts
-  const { sym, member, search, primeTf } = useSoloSwitch(cell.sym || null, cell.tf, extRef)
+  const { sym, member, search, primeTf, nearTfs } = useSoloSwitch(cell.sym || null, cell.tf, extRef)
   const pendingCueSym = usePendingCue(cell.sym || null, sym)
 
   // ── Header data (mirrors ChartWidget so grid cells match the primary chart) ──
@@ -368,6 +368,7 @@ function GridChartCell({
         isEcon={isEcon}
         onTf={handleTfChange}
         onTfIntent={primeTf}
+        onTfsNear={nearTfs}
         persist={persistMainChart}
         session={sessionCfg}
         dateNavRef={dateNavRef}
