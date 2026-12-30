@@ -154,6 +154,17 @@ export function typedLikely(list, opts = null, sym = null) {
 }
 
 /**
+ * ⭐ (2026-12-30) THE OTHER TICKERS A TOLD TEXT MAY BE, `likely` (typedLikely) aside: the text itself when it is a ticker a longer one
+ * extends (BA, the guess BAC), then the next completions, best first; for a decided text too (VRT, on the way to VRTX). For the live
+ * stream only (prefetch `typedBeside`: they share the connection the likeliest one takes). Pure.
+ */
+export function typedOthers(list, likely, sym = null) {
+  if (!likely) return []
+  const not = new Set([_up(likely), _up(sym)])
+  return [...new Set((Array.isArray(list) ? list : []).map(_up))].filter((s) => s.length > 1 && !not.has(s))
+}
+
+/**
  * SymbolSearch's half: tell `onTypedLocal(list)` on every change of the typed text, once per distinct list per open
  * search, and `onTypedLocal(null)` ONCE when the search closes or unmounts after it told something (the host then
  * drops what is pending and withdraws its name: a read still in flight must not name a symbol for a closed search).

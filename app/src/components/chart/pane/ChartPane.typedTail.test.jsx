@@ -13,6 +13,7 @@
 //   T8 (red first) a browser without the device store (a touch screen, a narrow window) is told the guess too, and reads and names nothing
 //   T9 CONTROL ...and nothing for what T7 lists
 //   T10 CONTROL a chart at a past date shows no live price: nothing, with the device store and without
+//   T11 (red first, 2026-12-30) the other tickers the text may be are told right before the likeliest one asks, with the device store and without
 import { cleanup, render } from '@testing-library/react'
 import { vi, test, expect, beforeEach, afterEach } from 'vitest'
 
@@ -24,10 +25,12 @@ vi.mock('../SymbolSearch', async () => {
 })
 const storeWarm = vi.fn()
 const tailAhead = vi.fn(() => Promise.resolve(false))
+const typedBeside = vi.fn()
 vi.mock('../../../data/barStore/prefetch', async (orig) => ({
   ...(await orig()),
   warmTypedSymbol: (...a) => storeWarm(...a),
   tailAhead: (...a) => tailAhead(...a),
+  typedBeside: (...a) => typedBeside(...a),
   lakeJoined: () => Promise.resolve(false),
   heldRows: () => 0,
   deviceWarm: (...a) => { device.warm?.(...a); return Promise.resolve(true) },
@@ -53,7 +56,7 @@ vi.mock('../../../utils/extSession', () => ({ getExtSessionCached: () => ({ sess
 import ChartPane from './ChartPane'
 
 const chartSearch = () => [...search.props].reverse().find((p) => typeof p.onTypedIntent === 'function')
-beforeEach(() => { search.props.length = 0; storeWarm.mockReset(); tailAhead.mockClear(); device.on = true; device.warm = vi.fn() })
+beforeEach(() => { search.props.length = 0; storeWarm.mockReset(); tailAhead.mockClear(); typedBeside.mockClear(); device.on = true; device.warm = vi.fn() })
 afterEach(() => { cleanup() })
 const pane = (props = {}) => render(<ChartPane sym="NVDA" tf="5" onTfChange={() => {}} onSymbolChange={vi.fn()} onTypedIntent={vi.fn()} {...props} />)
 
@@ -160,4 +163,17 @@ test.each([[true], [false]])('T10 CONTROL a chart at a past date: nothing (devic
   noteMemberDate(member, null)
   typing().onTypedLocal(['AMZN', 'AMAT'])
   expect(tailAhead.mock.calls, 'NON-VACUITY: at the present it is asked').toEqual([['AMZN', '5', guess]])
+})
+
+test.each([[true], [false]])('T11 (red first) the other tickers the text may be are told right before the likeliest one asks (device store %s)', (on) => {
+  device.on = on
+  const host = vi.fn()
+  pane({ onTypedTail: host })
+  typing().onTypedLocal(['BA', 'BAC', 'BABA'], { ahead: 'BAC' })      // "BA"
+  typing().onTypedLocal(['BABA', 'BABX'], { decided: true })          // "BAB"
+  typing().onTypedLocal(['T'])
+  expect(typedBeside.mock.calls).toEqual([['BAC', ['BA', 'BABA']], ['BABA', ['BABX']]])
+  expect(tailAhead.mock.calls).toEqual([['BAC', '5', guess], ['BABA', '5', guess]])
+  const at = (f) => f.mock.invocationCallOrder
+  expect([at(typedBeside)[0] < at(tailAhead)[0], at(tailAhead)[0] < at(typedBeside)[1], at(typedBeside)[1] < at(tailAhead)[1], at(typedBeside)[0] < at(host)[0]]).toEqual([true, true, true, true])
 })
