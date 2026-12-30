@@ -135,7 +135,7 @@ class Wedged(Server):
     """A door that costs each read `secs` and then answers `status` (with `retry` as its Retry-After), or as the table."""
 
     def __init__(self, secs=0.0, status=None, retry=None):
-        super().__init__()
+        super().__init__(latency=0.0)
         self.secs, self.status, self.retry = secs, status, retry
 
     def fetch(self, path):
@@ -164,11 +164,17 @@ def test_R3_the_names_reads_end_inside_their_room_whatever_the_door_does(monkeyp
     runs = []
     t0 = d.mono()
     built = _build(table, lambda *a: runs.append(lo.begin(*a, room_s=room)) or runs[-1])
-    assert d.mono() - t0 <= room and runs[0].reads_s <= room, (d.mono() - t0, runs[0].report)
+    assert d.mono() - t0 <= room, (d.mono() - t0, runs[0].report)
+    assert runs[0].reads_s == pytest.approx(d.mono() - t0, abs=0.1), "what the build is told they took"
     assert bool(d.calls) == (room > lo.LAST_READ_S), "no read is begun that could pass the room"
     assert {"AAA", "BBB"} <= set(fmt.read_trailer(built["packs"]["5"])["symbols"]), "the pack is built all the same"
     rep = runs[0].report["5"]
     assert rep["left_out"] == len(OUT) and rep["asked"] <= max(1, len({c[1] for c in d.calls})), rep
+    # the end is that call's own: the same reads answer another caller afterwards
+    if runs[0]._reads.stopped is None:
+        d.secs, d.status = 0.0, None
+        d.sleep(200)
+        assert runs[0]._reads.read("5", "DEEP", "/api/bars/DEEP?tf=5&bars=1199")[0]["bars"]
 
 
 def test_R4_what_the_reads_took_is_no_part_of_the_main_builds_length(all_on, monkeypatch):
