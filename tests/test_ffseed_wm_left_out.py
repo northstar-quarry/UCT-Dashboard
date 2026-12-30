@@ -8,6 +8,7 @@
   X4 whatever goes wrong with them, the two packs and the reasons are the same bytes
   X5 they are out before the packs a reader waits for
   X6 a series longer than the page's first read: the same rows at the deepest a view asks, or it is left out and named
+  X7 the two packs wait for them no longer than APART_SECS; who had no turn is named
   P1 the candle of the period in progress: the daily's own, through its last day or an earlier one (counted apart), or the name
      stays out, counted by what the server has instead (a period that ENDS with the session: test_ffseed_wm_year_end.py)
   P2 another price scale   P3 a period the server lacks   P4 a daily of another day
@@ -218,6 +219,23 @@ def test_X6_a_longer_series_is_read_at_both_depths(r2, page, monkeypatch, caplog
     asked.clear()
     monkeypatch.setattr(ffseed, "WM_TAIL_READ", 600)
     assert _export(["ALSO"])["apart"]["why"] == {} and asked == [("ALSO", tf, 600) for tf in TFS], "all of it is in one read"
+
+
+def test_X7_it_ends_when_its_time_is_spent(r2, monkeypatch):  # noqa: F811
+    for s in ("HOLE", "NEXT"):
+        _thin(s)
+    _seed("AAA", spoil=_old)
+    real, asked = wm_served.answered, []
+    monkeypatch.setattr(wm_served, "answered", lambda *a: asked.append(a) or real(*a))
+    assert _export(["AAA", "HOLE", "NEXT"])["apart"]["why"] == {} and len(asked) == 4, "CONTROL: all of them in time"
+    want = {k: v for k, v in r2.items() if ".left-out.ffs" not in k}
+    asked.clear()
+    monkeypatch.setattr(wm_served, "APART_SECS", 1e-9)       # (the first turn spends it)
+    st = _export(["AAA", "HOLE", "NEXT"])
+    assert asked == [("HOLE", "W")] and st["apart"]["tried"] == 4
+    assert st["apart"]["why"] == {"late": {"n": 3, "names": ["HOLE M", "NEXT W", "NEXT M"]}}
+    assert [set(_second(r2, tf)[1]["symbols"]) for tf in TFS] == [{"HOLE"}, set()]
+    assert {k: v for k, v in r2.items() if ".left-out.ffs" not in k} == want and st["failed"] == 0
 
 
 # ---- the proof
