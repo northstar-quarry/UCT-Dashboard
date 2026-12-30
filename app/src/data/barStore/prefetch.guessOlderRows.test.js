@@ -4,7 +4,7 @@
 // the guess (prefetch.tailAhead, lane 'guess') asked its tail, and only that: the list of its older pieces was left to the
 // candidate pool, whose own read of the copy comes first (45 to 370 ms), and nothing joined them before Enter.
 // Real store, facade, history feed and lake source; `fetch` (testing/fakeBarsServer, `lakeOf`) and the piece decoder stand in.
-//   O1 (red first) the list and the piece a frame draws leave beside the tail and join behind it: Enter paints from memory, at once
+//   O1 (red first) the list and the pieces a frame draws leave beside the tail and join behind it: Enter paints from memory, at once
 //   O2 (red first) what the pool, the typed warm and Enter ask afterwards is that same reading: nothing new is asked
 //   O3 CONTROL a copy that covers the view, one whose older history is all held, another lane, switched off: the tail alone, as before
 //   O4 (red first) a newer likeliest name: the older one's piece is given up and nothing of it joins
@@ -107,16 +107,23 @@ function boot({ lake = lakeOf(), server = {}, extended = false } = {}) {
   /** The rows its view draws (a regular-hours one: the regular session's). */
   const drawn = (sym, tf) => pf.heldRows(sym, tf, { showExtended: extended, upTo: 100000 })
   const held = (sym, tf) => store.peek(pf.keyFor(sym, tf, { showExtended: extended }))
-  /** The pack's copy: the newest `n` rows of last night, every timeframe of `tfs`. */
-  const copy = async (sym, n = 300, tfs = ['5', '15']) => { for (const tf of tfs) await idbPutMonotonic(sym, tf, rowsBefore(Number(tf), 8).slice(-n)) }
+  /** The pack's copy: the newest `n` rows of last night, every timeframe of `tfs`. (Its write takes turns, on the fake clock.) */
+  const copy = async (sym, n = 300, tfs = ['5', '15']) => {
+    let left = tfs.length
+    for (const tf of tfs) idbPutMonotonic(sym, tf, rowsBefore(Number(tf), 8).slice(-n)).then(() => { left-- })
+    for (let i = 0; i < 500 && left; i++) await vi.advanceTimersByTimeAsync(1)
+    expect(left, 'NON-VACUITY: written').toBe(0)
+  }
   /** Enter: is the chart ready in the key's own turn, with no time gone by? */
   const enter = async (sym, tf) => { let got = 'waits'; pf.prepareForDisplay(sym, tf, { need: COVER_ROWS, showExtended: extended }).then((x) => { got = x }); await vi.advanceTimersByTimeAsync(0); return got }
   return { srv, store, pf, run, until, bars, lane, drawn, held, copy, enter, lake }
 }
 const TFS = ['5', '15']
+/** What the two charts' frames draw: a regular-hours view's 600 rows are about 1,700 of the day's, one piece at 5m, two at 15m. */
+const FRAME = ['15/P6', '15/P7', '5/P7', 'list']
 
 describe('the older rows of a likely name whose copy here is short', () => {
-  it('O1 (red first) the list and the piece a frame draws leave beside the tail and join behind it: Enter paints from memory', async () => {
+  it('O1 (red first) the list and the pieces a frame draws leave beside the tail and join behind it: Enter paints from memory', async () => {
     const w = boot(), A = nm()
     await w.copy(A)
     for (const tf of TFS) w.pf.tailAhead(A, tf, w.lane('guess'))
@@ -126,7 +133,7 @@ describe('the older rows of a likely name whose copy here is short', () => {
     expect(w.drawn(A, '5')).toBeLessThan(COVER_ROWS)
     expect(w.lake.asked(A), 'the list, beside the tails').toEqual(['list'])
     await w.run(100)
-    expect(w.lake.asked(A).sort(), 'then one piece a chart, its newest').toEqual([`15/${w.lake.last}`, `5/${w.lake.last}`, 'list'])
+    expect(w.lake.asked(A).sort(), 'then the newest pieces its frame draws, none older').toEqual(FRAME)
     const n = w.held(A, '5').bars.length
     expect(n, 'nothing joins before the tail is in').toBeLessThanOrEqual(300)
     await w.srv.drain(); await w.run(120)
@@ -148,7 +155,7 @@ describe('the older rows of a likely name whose copy here is short', () => {
     expect(w.lake.asked(A), 'NON-VACUITY').toEqual(['list'])
     await w.run(180); await w.srv.drain(); await w.run(60)
     const first = w.lake.asked(A).sort()
-    expect(first).toEqual([`15/${w.lake.last}`, `5/${w.lake.last}`, 'list'])
+    expect(first).toEqual(FRAME)
     for (const tf of TFS) w.pf.tailAhead(A, tf, w.lane('typed'))                       // the last letter
     w.pf.warmTypedCandidates([A], '5', { showExtended: false })
     w.pf.warmTypedSymbol(A, '5', { alsoTfs: TFS, showExtended: false })
