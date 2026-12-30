@@ -794,6 +794,126 @@ def test_a_number_of_shares_its_neighbours_contradict_is_on_no_day(market, monke
     assert rows["LATE"]["market_cap"] == pytest.approx(rows["LATE"]["price"] * 7.5e5, rel=1e-4) and "shares_outstanding" not in rows["LATE"]
 
 
+def _quarter(session, value, how="fmp"):
+    end = datetime.datetime.strptime(str(session), "%Y%m%d")
+    return [end.replace(tzinfo=datetime.timezone.utc).timestamp(), value, end.date().isoformat(), how]
+
+
+@pytest.mark.parametrize("dataset", [True, False])
+def test_a_quarter_another_vendor_has_wrong_is_on_no_day(dataset, market, monkeypatch):
+    """Netflix's number of shares in the summer of 2015, seven times too many: the quarters on both sides are its own. The rows of
+    OLDA and OLDB are of the build before; of OLDB's nothing is left, as that vendor had one number for all the years before, and its
+    size goes with it unless the `dataset` has one. OLDA has made two shares of one since."""
+    from api.services.screener import asof_mcap
+    close = {b["t"]: b["c"] for b in market.series["OLDB"]}
+    if dataset:
+        monkeypatch.setattr(asof_mcap, "read", lambda path, names: {"OLDB": ((S1, S2, S3), tuple(close[s] * 1e8 for s in (S1, S2, S3)))} if "OLDB" in names else {})
+    wrong = [_quarter(DAYS[2], 1.01e8), _quarter(DAYS[263], 1.0e8), _quarter(DAYS[-40], 7.0e8), _quarter(DAYS[-1], 1.02e8)]      # the second a year after the first
+    filler = [_quarter(DAYS[i], 3.0e8) for i in range(-90, -42, 6)] + [_quarter(DAYS[-1], 1.0e8)]
+    filed = {"OLDA": wrong, "NEWC": wrong, "OLDB": filler, "LATE": wrong[1:2]}
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda names, filed_by=None: {
+        t: {"shares_outstanding": filed[t], "equity": [_quarter(DAYS[-40], 5e9)]} for t in names if t in filed})
+    since = {"OLDA": [("2030-01-02", 2.0)]}
+    monkeypatch.setattr(B, "_split_lists", lambda names: {t: since.get(t, []) for t in names})
+    market.filings_list.update(since)
+    market.paid["OLDA"] = 2.0
+    market.as_it_was(monkeypatch)
+    for s in (S1, S2, S3):
+        market.change(s, lambda rows: (rows["OLDA"].update(shares_outstanding=3.5e8, market_cap=rows["OLDA"]["price"] * 5e7, book_value_ps=5e9 / 3.5e8, pb=0.3, shares_chg_1y=600.0),
+                                       rows["OLDB"].update(shares_outstanding=3.0e8, market_cap=rows["OLDB"]["price"] * 1e8, book_value_ps=5e9 / 3e8, pb=0.3, shares_chg_1y=50.0)))
+    market.run()
+    for s in (S1, S2, S3):
+        rows = B.rows_of(market.day(s))
+        for t, n in (("OLDA", 5e7), ("NEWC", 1e8), ("LATE", 1e8)):
+            assert rows[t]["shares_outstanding"] == pytest.approx(n) and rows[t]["book_value_ps"] == pytest.approx(5e9 / n), t
+            assert rows[t]["market_cap"] == pytest.approx(rows[t]["price"] * n, rel=1e-5), t
+        assert rows["OLDA"]["pb"] == pytest.approx(0.3)                                      # its size was right, and what rests on it
+        assert rows["OLDA"]["shares_chg_1y"] == rows["NEWC"]["shares_chg_1y"] == pytest.approx(-0.99) and "shares_chg_1y" not in rows["LATE"]
+        assert not {"shares_outstanding", "book_value_ps", "shares_chg_1y"} & rows["OLDB"].keys()
+        assert (rows["OLDB"].get("market_cap"), rows["OLDB"].get("pb")) == ((pytest.approx(rows["OLDB"]["price"] * 1e8, rel=1e-5), pytest.approx(0.3)) if dataset else (None, None))
+
+
+def test_a_year_after_such_a_quarter(market, monkeypatch):
+    """What a company grew by in a year goes with the quarter of a year before; there is no other to tell it by."""
+    said = [_quarter(20230901, 1.0e8), _quarter(DAYS[2], 7.0e8), _quarter(DAYS[62], 1.0e8), _quarter(DAYS[263], 1.01e8)]
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda names, filed_by=None: {t: {"shares_outstanding": said} for t in names if t in ("OLDA", NEW)})
+    market.as_it_was(monkeypatch)
+    for s in (S1, S2, S3):
+        market.change(s, lambda rows: rows["OLDA"].update(shares_outstanding=1.01e8, shares_chg_1y=-85.57))
+    market.run()
+    for s in (S1, S2, S3):
+        rows = B.rows_of(market.day(s))
+        assert all(rows[t]["shares_outstanding"] == pytest.approx(1.01e8) and "shares_chg_1y" not in rows[t] for t in ("OLDA", NEW))
+
+
+def test_a_market_value_from_before_a_later_split(market, monkeypatch):
+    """New Fortress Energy, one share of fifty: the dataset has today's shares at the price of before that day. Of a name with no split
+    since, a step like it is its own."""
+    from api.services.screener import asof_mcap
+    since = [(datetime.datetime.strptime(str(NIGHT), "%Y%m%d").date().isoformat(), 0.02)]
+    monkeypatch.setattr(B, "_split_lists", lambda names: {t: since if t == NEW else [] for t in names})
+    market.filings_list[NEW], market.paid[NEW] = since, 0.02
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda names, filed_by=None: {
+        t: {"shares_outstanding": [_quarter(DAYS[-60], 1e8, "instant")]} for t in names if t in (NEW, "OLDA")})
+    close = {t: {b["t"]: b["c"] for b in market.series[t]} for t in ALL}
+    monkeypatch.setattr(asof_mcap, "read", lambda path, names: {
+        t: ((S1, S2, S3, NIGHT), tuple(close[t][s] * 1e8 * (1.0 if s == NIGHT else 0.02) for s in (S1, S2, S3, NIGHT))) for t in names if t in (NEW, "OLDA")})
+    monkeypatch.setattr(asof_scan, "_closes", lambda names, days: {(t, s): close[t][s] for t in names for s in days if s in close[t]})
+    market.run()
+    for s in (S1, S2, S3):
+        rows = B.rows_of(market.day(s))
+        assert rows[NEW]["price"] == pytest.approx(close[NEW][s] * 0.02, rel=1e-5) and rows[NEW]["market_cap"] == pytest.approx(close[NEW][s] * 1e8, rel=1e-5)
+        assert rows["OLDA"]["market_cap"] == pytest.approx(close["OLDA"][s] * 0.02e8, rel=1e-5)
+
+
+def test_a_slip_is_looked_for_by_both_lists_of_splits(market, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(asof_traded, "cleaned", lambda metrics, *lists: seen.update({id(metrics): lists}) or metrics)
+    held = {t: {"x": []} for t in OLD}
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda names, filed_by=None: {t: held[t] for t in names if t in held})
+    monkeypatch.setattr(B, "_split_lists", lambda names: {t: [("2030-01-02", 2.0)] if t == "OLDA" else [] for t in names})
+    market.filings_list.update(OLDA=[("2030-01-02", 2.0), ("2031-01-02", 3.0)])
+    market.run()
+    assert sorted(map(str, seen.values())) == sorted(map(str, [([("2030-01-02", 2.0)], [("2030-01-02", 2.0), ("2031-01-02", 3.0)]), ([], None)]))
+
+
+def test_the_quarter_after_a_spin_off(market, monkeypatch):
+    """eBay after PayPal: until its next filing the store has 2.376 times its shares, and the dataset that many times its size.
+    OLDA's row is of the build before; NEWC's is new; OLDB's number is another vendor's and right; LATE's spin-off is longer ago."""
+    from api.services.screener import asof_mcap
+    monkeypatch.setattr(B, "NAMES_AT_ONCE", 1)
+    gone = lambda ago: (datetime.datetime.strptime(str(S1), "%Y%m%d") - datetime.timedelta(days=ago)).date().isoformat()
+    market.filings_list.update({t: [(gone(140 if t == "LATE" else 20), 2.376)] for t in ("OLDA", "NEWC", "OLDB", "LATE")})
+    n = {"OLDA": 1e8 * 2.376, "NEWC": 1e8 * 2.376, "OLDB": 1e8 * 2.376, "LATE": 1e8}
+    filed = {**{t: _quarter(DAYS[-60], n[t], "instant") for t in ("OLDA", "NEWC")}, "OLDB": _quarter(DAYS[-60], 1e8), "LATE": _quarter(DAYS[-40], 1e8, "instant")}
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda names, filed_by=None: {
+        t: {"shares_outstanding": [filed[t]], "equity": [_quarter(DAYS[-60], 5e9)]} for t in names if t in filed})
+    close = {t: {b["t"]: b["c"] for b in market.series[t]} for t in ALL}
+    monkeypatch.setattr(asof_mcap, "read", lambda path, names: {
+        t: ((S1, S2, S3), tuple(close[t][s] * n[t] * 1.01 for s in (S1, S2, S3))) for t in names if t in n})         # a size of its own
+    monkeypatch.setattr(asof_scan, "_closes", lambda names, days: {(t, s): close[t][s] for t in names for s in days if s in close[t]})
+    market.as_it_was(monkeypatch)
+    for s in (S1, S2, S3):
+        market.change(s, lambda rows: rows["OLDA"].update(shares_outstanding=n["OLDA"], book_value_ps=5e9 / n["OLDA"], market_cap=close["OLDA"][s] * n["OLDA"] * 1.01, pb=2.376,
+                                                          shares_chg_1y=12.3))
+    market.run()
+    for s in (S1, S2, S3):
+        rows = B.rows_of(market.day(s))
+        assert rows["OLDA"]["shares_chg_1y"] == pytest.approx(12.3)                          # no slip in its numbers: as it was worked out
+        for t in ("OLDA", "NEWC", "OLDB", "LATE"):
+            assert rows[t]["shares_outstanding"] == pytest.approx(1e8) and rows[t]["book_value_ps"] == pytest.approx(50.0, rel=1e-5), t
+            assert rows[t]["market_cap"] == pytest.approx(close[t][s] * 1.01e8, rel=1e-5), t
+        assert rows["OLDA"]["pb"] == pytest.approx(1.0)
+
+
+def test_the_reports_numbers_are_on_todays_shares(monkeypatch):
+    """What `asof_money.REPORTED` has of a company is asked for with its declared splits."""
+    monkeypatch.setitem(asof_money.REPORTED, "X", [(20240101, 1e8), (20250331, 1e8)])
+    others = lambda splits: B._others("X", [20240614], {20240614: 10.0}, lambda t: [{"t": 20240614, "c": 10.0, "v": 1e6}], None, None,
+                                      {"size": 3e10, "count": 3e8, "counted": NIGHT, "security_type": "Stock"}, splits)[20240614][0]
+    assert others([("2024-06-01", 3.0), ("2025-01-02", 2.0)]) == pytest.approx(6e8 * 6.0 ** (-165 / 455)) and others([]) == pytest.approx(1e8)
+
+
 @pytest.mark.parametrize("paid", [2.0, 2.6])
 def test_a_company_just_listed_has_the_size_of_its_shares_today(paid, market, monkeypatch):
     """LATE listed on 2024-12-03 and is looked at up to S2, OLDA long ago, NEWC a day before the year the rule looks at. By the

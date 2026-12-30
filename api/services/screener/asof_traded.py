@@ -22,6 +22,7 @@ tickers that were another company's then.
 """
 from __future__ import annotations
 
+import bisect
 import datetime
 import math
 import sqlite3
@@ -52,6 +53,17 @@ QUARTERS, TOLD = 130, 1.04
 BEGINS = 1.35
 #: The least spin-off such a step is taken for: Vishay's was 1.11, and its step 1.12, for the shares it bought back.
 SPUN = 1.2
+#: Slips in what another vendor fills in of a company's shares (`cleaned`): one number for so many quarters before the first it has,
+#: and well over it (under it, it is one: closed-end funds count the same for years, and New Mountain Finance did until it sold some);
+#: a quarter this far off both the one before and the one after, where those agree; the quarters before a split at so many times
+#: those after it, each on its own level, both sides within so many days of it (Suncor's stepped five months early).
+FILLED_IN, LEAVES, STAYS, LEVEL, BESIDE = 8, 1.5, 1.25, 1.35, 250
+#: So many quarters on each side say whether such a number comes back.
+ROUND = 5
+#: A step in the market values is a split's own within this, looked for on so many of their days before and after it.
+STEPPED, STEPS = 1.05, 5
+#: So many sessions of a chart that is off for a while lie between days its share was found on: InterContinental in June 2006.
+BRIDGED = 15
 
 LEVELS = ("price", "base_pivot_px", "prev_day_open", "prev_day_high", "prev_day_low", "prev_day_close", "live_base_close_1w",
           "live_base_close_1m", "live_base_close_3m", "live_base_close_6m", "live_base_close_1y", "live_base_prev_open",
@@ -129,6 +141,12 @@ def namesake(closes: np.ndarray, chart: np.ndarray, i: int):
     return best[2]
 
 
+def bridged(found: list, i: int) -> bool:
+    """Is day `i` between two of the days `found`, each at most BRIDGED away?"""
+    at = bisect.bisect_left(found, i)
+    return 0 < at < len(found) and i - found[at - 1] <= BRIDGED and found[at] - i <= BRIDGED
+
+
 def paid_on(sessions: list, days: list, row: dict, closes: np.ndarray, ticker: str, chart: dict, fund: bool) -> dict:
     """{session: that day's close as it was traded}, of the sessions it is known on. `chart`: {day: the chart's close}.
     ⛔ No other name is looked for a fund: funds on one index keep step for years, each on its own scale."""
@@ -139,6 +157,11 @@ def paid_on(sessions: list, days: list, row: dict, closes: np.ndarray, ticker: s
         r = row.get(ticker) if not again else namesake(closes, line, at[left[0]])
         if r is not None:
             out.update({s: close for s in left if (close := paid(closes[r], line, at[s])) is not None})
+            gaps = [s for s in left if s not in out and closes[r, at[s]] > 0] if out and not again else ()
+            if gaps:                                                   # the chart itself may be off in between
+                beside = (i for d, i in at.items() if d not in sessions and paid(closes[r], line, i) is not None)
+                found = sorted([*(at[s] for s in out), *beside])
+                out.update({s: float(closes[r, at[s]]) for s in gaps if bridged(found, at[s])})
         elif again:
             left = left[(len(left) + 1) // 2:]                         # not there yet on the first of them
         left = [s for s in left if s not in out]
@@ -174,7 +197,7 @@ def announced(lists: dict, names, which: int) -> dict:
     """`lists`, the declared ones (`which` 0) or the filings' (1), with what is KNOWN of `names`. Each keeps its other splits, and
     a declared list that could not be read stays unknown."""
     return {**lists, **{t: sorted([s for s in lists.get(t) or () if s[0] not in KNOWN[which][t]]
-                                  + [(day, ratio) for day, ratio in KNOWN[which][t].items() if ratio])
+                                  + [(day, ratio) for day, ratio in KNOWN[which][t].items() if ratio], key=lambda s: s[0])
                         for t in names if t in KNOWN[which] and (which or lists.get(t) is not None)}}
 
 
@@ -250,6 +273,95 @@ def _where_its_own_begin(metrics, session: int, declared, filings, k: float):
     return by if _near(step * apart, 1.0, within) else None
 
 
+def one_basis(caps, closes: dict, splits, said):
+    """A company's market values (`asof_mcap.read`: its days, their values) with every day on the same shares, or the very same.
+    They are its number of shares, on today's, times the close the price store had when a day was worked out; a split since leaves
+    the days before it at the split's ratio: New Fortress Energy at $0.16 billion in July 2021 for 8.1, by its 1 for 50 of
+    September 2026. `closes`: the chart's; `said`: the filed number of shares in force on a session. What such values make of
+    shares steps on the day of the split, by its own ratio; the filed number says of each day before whether it is one of them
+    (of Blue Ridge's in 2021 only those since its last report), measured as the last days have it: a receipt's is another."""
+    days, values = caps or ((), ())
+    held = lambda k: values[k] / closes[days[k]] if values[k] and closes.get(days[k]) else None
+    for iso, r in (splits or ()) if days else ():
+        i = bisect.bisect_left(days, int(iso.replace("-", "")))
+        before, after = (next((n for k in ks if (n := held(k))), None) for ks in (range(i - 1, max(-1, i - 1 - STEPS), -1), range(i, min(len(days), i + STEPS))))
+        if not before or not after or _near(r, 1.0, SPUN) or not _near(before / after, r, STEPPED):
+            continue
+        now = next((held(k) / n for k in range(len(days) - 1, max(-1, len(days) - 1 - STEPS), -1) if held(k) and (n := said(days[k]))), None)
+        if not now:
+            continue
+        put, alike, off = list(values), [], False
+        for k in range(i - 1, -1, -1):
+            alike.append(k)                                            # days no number is known for go by the next one before them
+            n, filed_ = held(k), said(days[k])
+            if (n and filed_) or not k:
+                off = abs(math.log(n / filed_ / now / r)) < abs(math.log(n / filed_ / now)) if n and filed_ else off
+                put[k:alike[0] + 1] = [v / r if off and v else v for v in values[k:alike[0] + 1]]
+                alike = []
+        values = put
+    return caps if not days or values == caps[1] else (days, values)
+
+
+def _again(this: float, other: float, around: list) -> bool:
+    """Is `this` number of shares, which the quarters before and after leave, that of as many of those `around` as the `other` one?
+    AMC has twice its shares in most quarters of 2014 and 2015 and not in one between them: which is the slip, those two do not say."""
+    same = sum(_near(n, this, STAYS) for n in around)
+    return same > 0 and same >= sum(_near(n, other, STAYS) for n in around)
+
+
+def cleaned(metrics, *lists):
+    """`metrics` with the numbers of shares a company can have had, or the very same where all can be. `lists`: its splits, the
+    declared ones and the filings'. Before a split only what came down is a slip (one counted twice, or a reverse one never): a small
+    company that makes one share of twenty has often sold twenty times as many by the next quarter (Central Pacific in 2011)."""
+    from api.services.bars_sanitize import price_split
+
+    from . import fmp_history
+    held = (metrics or {}).get(SERIES[COUNT]) or ()
+    counted = {i: p[1] for i, p in enumerate(held) if p[1] and p[1] > 0}              # a number withheld stays withheld
+    others, at, n = {i for i in counted if held[i][3] == fmp_history.METHOD}, list(counted), dict(counted)
+    same = next((k for k, i in enumerate(at) if i not in others or not _near(n[i], n[at[0]], 1.0005)), len(at))
+    if FILLED_IN <= same < len(at) and n[at[0]] > LEAVES * n[at[same]]:
+        at = at[same:]
+    k = 1
+    while k < len(at) - 1:
+        before, this, after = (n[i] for i in at[k - 1:k + 2])
+        if _near(before, after, STAYS) and not _near(this, before, LEAVES) and not _near(this, after, LEAVES) \
+                and not _again(this, before, [n[i] for i in (*at[max(0, k - ROUND):k - 1], *at[k + 2:k + ROUND + 1])]):
+            del at[k]
+        else:
+            k += 1
+    for iso, r in sorted({(iso, r) for one in lists for iso, r in one or () if r > 0 and price_split(r) and not _near(r, 1.0, SPUN)}):
+        day, times = datetime.date.fromisoformat(iso), max(r, 1.0 / r)
+        level = min(LEVEL, times ** 0.5)                                              # 4 for 3 is less than two levels apart
+        for k in range(len(at) - 1):
+            last, first = at[k:k + 2]
+            if last in others and all(abs((datetime.date.fromisoformat(held[i][2]) - day).days) <= BESIDE for i in (last, first)) \
+                    and _near(n[last] / n[first], times, min(1.15, times ** 0.4)) and all(_near(n[i], n[first], level) for i in at[k + 1:k + 4]):
+                begins = k
+                while begins and _near(n[at[begins - 1]], n[at[begins]], level):
+                    begins -= 1
+                n.update({i: n[i] / times for i in at[begins:k + 1]})
+                break
+    if len(at) == len(counted) and n == counted:
+        return metrics
+    return {**metrics, SERIES[COUNT]: [p if n.get(i) == p[1] or i not in counted else [p[0], n[i], *p[2:]]
+                                       for i, p in enumerate(held) if i not in counted or i in set(at)]}
+
+
+def _spun(filings, after: str, upto: int) -> float:
+    """The spin-offs of a filings' list after one day (ISO) and up to a session, as one."""
+    from api.services.bars_sanitize import price_split
+    return math.prod(r for iso, r in filings or () if r > 0 and iso > after and int(iso.replace("-", "")) <= upto and not price_split(r))
+
+
+def just_spun(filings, session: int):
+    """The spin-offs of the quarter up to a `session`, as one, or None: until the next filing the store has a company's number of
+    shares, and with it the dataset its market value, too high by it (eBay without PayPal: $77 billion for $32 billion)."""
+    day = datetime.date(session // 10000, session // 100 % 100, session % 100)
+    r = _spun(filings, (day - datetime.timedelta(days=QUARTERS)).isoformat(), session)
+    return None if _near(r, 1.0, TOLD) else r
+
+
 def filed(metrics, session: int, filings, declared=None, k: float = 1.0) -> dict:
     """{column: the company's own number on the shares of the day}, put back by the splits it was put on today's by, where the
     number in force that day is the filings store's, or where it is known what another vendor's was put there by. `declared`:
@@ -266,6 +378,11 @@ def filed(metrics, session: int, filings, declared=None, k: float = 1.0) -> dict
     for c, series in SERIES.items():
         points = [p for p in (metrics or {}).get(series) or () if float(p[0]) <= ref][-1:]
         by = others if points and points[0][3] == fmp_history.METHOD else factor
+        if points and points[0][3] != fmp_history.METHOD:
+            # its own of before a spin-off has been put on the shares after it as if there were more of them: a number of shares by the
+            # day it is of, what is earned on each by the day it was filed (in New York)
+            filed_on = datetime.datetime.fromtimestamp(float(points[0][0]) - 5 * 3600, datetime.timezone.utc).date().isoformat()
+            by = factor * _spun(filings, points[0][2] if c == COUNT else filed_on, session)
         v = group_stats_calc.in_force(points, ref, day) if points and by else None
         if v:
             out[c] = v / by if c == COUNT else v * by
@@ -306,11 +423,11 @@ def _told(sizes: tuple, filed_, sure: bool, worth, stands: bool, receipt: bool) 
     return worth if stands else sizes[0]
 
 
-def put_right(row: dict, close, lists: tuple, ours: dict, strayed=None) -> None:
+def put_right(row: dict, close, lists: tuple, ours: dict, strayed=None, late=None) -> None:
     """A rebuilt row at that day's `close` as it was traded (None: not known, or the one it has), in place, with all that rests
     on the price. `lists`: `between`; `ours`: `filed`. A row that has been put right already stays as it is.
     `strayed`: where the price store has another close than the chart, that close on the shares of the day, whether the filed
-    number of shares is the company's own, and what `_told` needs of today."""
+    number of shares is the company's own, and what `_told` needs of today. `late`: `just_spun`."""
     price = row.get("price")
     if not price:
         return
@@ -341,6 +458,8 @@ def put_right(row: dict, close, lists: tuple, ours: dict, strayed=None) -> None:
         (stored, sure, *today), was_paid = strayed, close if k != 1.0 else price
         by_count = (was_paid * count / n, *([price * count] if differs(apart, 1.0) else [])) if count else None
         bigger = _told((size * bigger, size, size * was_paid / stored), by_count, sure, *today) / size
+    if late and count and size and not own and _near(size * bigger, late * (close if k != 1.0 else price) * count / n, asof_money.TOO_SMALL ** 0.5):
+        bigger /= late
     if bigger != 1.0:
         by.update({c: 1.0 / bigger if c == "fcf_yield" else bigger for c in asof_money.SIZED})
     for c, times in by.items():
