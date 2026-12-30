@@ -15,7 +15,7 @@
 //       every round; G10c a refused tail is asked again for the typed ticker; G10d Enter waits on the refused read
 //   G11 (red first) GUESS_READS_MAX reads a minute at most, tails and first rows together; the member's own go on
 //   G12 (red first) a copy being read here already: asked the moment that read ends without rows, never 120 ms later
-//   G13 (red first) a linked chart's older history joins behind its answer, never before it
+//   G13 a linked chart's older history joins at once, answered or not, and again behind its answer
 //   G14 (red first) on a page that holds all it may, no other landing takes the rows of the name being typed (registry `expect`)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
@@ -188,7 +188,9 @@ describe('the first rows of a typed name this browser has never opened', () => {
     expect(log.filter((x) => x[0] === 'join').length).toBe(1)
   })
 
-  it('G13 (red first) a linked chart\'s older history joins behind its answer, never before it: only then does it prove a young name whole', async () => {
+  // (review of #6845: a closed market, a server that does not answer: the linked chart had nothing to show at Enter while its older
+  // history waited for that answer)
+  it('G13 a linked chart asked ahead and not answered yet gets its older history at once, and again behind its answer: only that proves a young name whole', async () => {
     const w = boot(), A = nm(), joins = []
     w.store.lakePending = () => true; w.store.lakeCarries = () => true; w.store.primeLake = () => {}
     w.store.lakeSeed = (k) => { joins.push([k, !!w.store.peek(k)?.restSeen]); return Promise.resolve(true) }
@@ -196,10 +198,9 @@ describe('the first rows of a typed name this browser has never opened', () => {
     await w.run(20)
     w.pf.warmTypedSymbol(A, '5', { alsoTfs: ['5', '60'] }); await w.run(200)      // the text is the name, both reads still out
     expect([w.reads().length, !!w.store.peek(w.key(A, '60'))], 'NON-VACUITY').toEqual([2, true])
-    expect(joins).toEqual([])
+    expect(joins).toEqual([[w.key(A, '60'), false]])
     await w.serve()
-    expect(joins.filter(([k]) => k === w.key(A, '60')).length).toBeGreaterThan(0)
-    expect(joins.every(([, answered]) => answered)).toBe(true)
+    expect(joins.filter(([k, answered]) => k === w.key(A, '60') && answered).length).toBeGreaterThan(0)
     // CONTROL a linked chart that holds rows has its history joined while the text is typed, as before
     const B = nm()
     await idbPutMonotonic(B, '60', intradayRows(60, OPEN + 1800, { from: OPEN - 86400 }))      // (yesterday's, and the running one)
