@@ -48731,6 +48731,56 @@
     "CRWD",
     "MU"
    ]
+  },
+  {
+   "id": "cloud/52790028444-1/COV-def-dd-arrows",
+   "at": "2026-12-30T16:18:46+00:00",
+   "source": "cloud",
+   "tickers": [
+    "JFIN",
+    "RDDT",
+    "LGN",
+    "HBNB",
+    "PUSA",
+    "JBLU",
+    "ISRG",
+    "HUBG",
+    "ARQ",
+    "RBA",
+    "MT",
+    "ATRO",
+    "RL"
+   ],
+   "reused": [
+    "JFIN",
+    "RDDT",
+    "LGN",
+    "HBNB",
+    "PUSA",
+    "JBLU",
+    "ISRG",
+    "HUBG",
+    "ARQ",
+    "RBA",
+    "MT",
+    "ATRO",
+    "RL"
+   ]
+  },
+  {
+   "id": "cloud/52790028444-1/COV-def-tabs",
+   "at": "2026-12-30T16:18:46+00:00",
+   "source": "cloud",
+   "tickers": [
+    "KLRS",
+    "RPID",
+    "HD"
+   ],
+   "reused": [
+    "KLRS",
+    "RPID",
+    "HD"
+   ]
   }
  ]
 }
