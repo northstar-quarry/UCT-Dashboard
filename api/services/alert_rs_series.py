@@ -990,11 +990,11 @@ def self_benchmark_refusal(address: Optional[str], sym: Optional[str],
             f"blanks that line, so the alert could never fire. Pick a different benchmark.")
 
 
-def benchmark_fault(address: Optional[str], sym: Optional[str], tf: Any,
-                    params: Optional[Mapping], bars: Sequence[Mapping]) -> Optional[str]:
-    """Why this RS alert's benchmark blanks its column for good, or ``None``:
-    it resolves to the symbol itself, or it has no stored bars. Read through the
-    current pass (one read per pass) or a default one. Never raises."""
+def blank_benchmark(address: Optional[str], sym: Optional[str], tf: Any,
+                    params: Optional[Mapping], bars: Sequence[Mapping]) -> Optional[tuple]:
+    """``(benchmark, is it the symbol itself)`` when this RS address's benchmark blanks its column for good (else it
+    has no stored bars), or ``None``. Read through the current pass (one read per pass) or a default one. Never
+    raises. The alert's words for it are `benchmark_fault`; a column's are `indicator_columns.house_column`."""
     if address not in _ALL_SPECS or not sym or not bars:
         return None
     try:
@@ -1006,12 +1006,24 @@ def benchmark_fault(address: Optional[str], sym: Optional[str], tf: Any,
     resolved = str(bench.get("resolved") or rs_benchmark_of(params)).upper()
     symbol = str(sym).upper()
     if resolved == symbol:
+        return resolved, True
+    if not bench.get("bars"):
+        return resolved, False
+    return None
+
+
+def benchmark_fault(address: Optional[str], sym: Optional[str], tf: Any,
+                    params: Optional[Mapping], bars: Sequence[Mapping]) -> Optional[str]:
+    """Why this RS alert's benchmark blanks its column for good (`blank_benchmark`), or ``None``."""
+    blank = blank_benchmark(address, sym, tf, params, bars)
+    if blank is None:
+        return None
+    resolved, itself = blank
+    if itself:
         return (f"the benchmark {resolved} resolves to the symbol itself, so the RS "
                 f"line is blank on every bar and this alert can never fire")
-    if not bench.get("bars"):
-        return (f"no stored bars for the benchmark {resolved} on this timeframe, so "
-                f"the RS line is blank on every bar and this alert cannot fire")
-    return None
+    return (f"no stored bars for the benchmark {resolved} on this timeframe, so "
+            f"the RS line is blank on every bar and this alert cannot fire")
 
 
 # ─── 2026-11-07 (RS 2b-06): the rating — read from the side table, not computed ──

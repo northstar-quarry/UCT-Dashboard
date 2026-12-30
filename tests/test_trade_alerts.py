@@ -244,9 +244,9 @@ def test_the_ticker_typed_in_the_picker_has_its_data_waiting(desk, monkeypatch):
     assert desk.send(typing)["data"]["choices"][0]["value"] == "NVDA"
     for _, future in list(ta._warm.values()):
         future.result(timeout=10)
-    assert desk.quote_calls == ["NVDA"] and desk.bar_calls == [("NVDA", "5")], "typing the ticker must start the reads"
+    assert desk.quote_calls == ["NVDA"] and desk.bar_calls == [("NVDA", "D")], "typing the ticker must start the reads"
     desk.entry("NVDA")
-    assert desk.quote_calls == ["NVDA"] and desk.bar_calls == [("NVDA", "5")], "the command must reuse the head start"
+    assert desk.quote_calls == ["NVDA"] and desk.bar_calls == [("NVDA", "D")], "the command must reuse the head start"
 
 
 @pytest.mark.parametrize("side,stop,ok", [("long", "95", True), ("long", "105", False), ("short", "105", True),
@@ -446,8 +446,8 @@ def test_the_board_is_for_paying_members_and_traders(desk, monkeypatch):
     board = desk.send(command("trades", uid="9", roles=(VIP,)))
     assert is_private(board)
     text = board["data"]["embeds"][0]["description"]
-    assert "**TSDR TRADING**\n[Long $NVDA]" in text and "→ $110.00 · **+10.0%**" in text
-    assert "**Trader 2**\n[Short $ANT via $ANTD]" in text
+    assert "**TSDR TRADING** · 1 open\n[Long $NVDA]" in text and "→ $110.00 · **+10.0%**" in text
+    assert "**Trader 2** · 1 open\n[Short $ANT via $ANTD]" in text
 
 
 def test_a_full_board_never_cuts_a_line_in_half(desk, monkeypatch):
@@ -456,7 +456,8 @@ def test_a_full_board_never_cuts_a_line_in_half(desk, monkeypatch):
         store.add(store.Trade(store.new_id(), UT_GUILD, "555", str(i), f"Trader {i}", "", "NVDA", "NVDA", "long", 1,
                               100.0, None, "", "", time.time(), message_id="1546563720702853280"))
     text = desk.send(command("trades"))["data"]["embeds"][0]["description"]
-    assert len(text) <= 4096 and ("not shown" in text or "More open trades" in text)
+    assert len(text) <= 4096 and "Pick a name below" in text
+    assert all(f"**Trader {i}** · 1 open" in text for i in range(45)), "nobody with a trade on is left out"
     assert all(line.count("[") == line.count("](") == line.count(")") for line in text.splitlines())
 
 
@@ -837,7 +838,7 @@ def test_a_price_off_the_candles_is_still_on_the_chart():
     assert row and changed(far, none), "the entry's level must be drawn inside the chart"
 
 
-@pytest.mark.parametrize("tf,step", [("5", 300), ("15", 900), ("60", 3600), ("D", 86400)])
+@pytest.mark.parametrize("tf,step", [("5", 300), ("15", 900), ("30", 1800), ("60", 3600), ("D", 86400)])
 def test_every_timeframe_an_exit_can_need_draws(tf, step):
     old = chart.Mark("Entry", 98.0, NOON - 20 * step)
     assert chart.render(spec(tf=tf, marks=(old, chart.Mark("Exit", 100.0))), bars(step=step))[:4] == b"\x89PNG"
@@ -849,9 +850,11 @@ def test_too_few_candles_is_an_error_not_a_blank_picture():
 
 
 def test_the_window_reaches_back_to_the_entry():
-    hours = {0.5: "5", 5: "15", 30: "60", 24 * 30: "D"}
-    assert {h: chart.pick_tf(NOON - h * 3600, NOON) for h in hours} == hours
+    hours = {0.5: "5", 5: "15", 30: "30", 24 * 6: "60", 24 * 30: "D"}
+    assert {h: chart.pick_tf(NOON - h * 3600, NOON, "5") for h in hours} == hours
+    assert [chart.pick_tf(NOON - 5 * 3600, NOON, tf) for tf in ("30", "60", "D")] == ["30", "60", "D"], "never a smaller one"
     assert chart.VISIBLE * 5 / 60 > 3 and chart.VISIBLE * 15 / 60 > 9, "each window must hold the longest trade it is for"
+    assert chart.VISIBLE / 13 > 3 and chart.VISIBLE / 7 > 5, "3 sessions of 30-minute candles, 5 of hourly ones"
 
 
 def test_the_log_is_backed_up_and_never_swept():
