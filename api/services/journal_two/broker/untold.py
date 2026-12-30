@@ -94,7 +94,10 @@ def came(runs: list[list], moves: Moves) -> tuple[list[tuple[str | None, float, 
         def agree(n: float) -> int:      # how many of the next lists say so too
             return next((k for k, c in enumerate(could[i + 1:]) if not _among(n, c)), len(points))
         new = max(could[i], key=lambda n: (agree(n), -could[i].index(n)))
-        if agree(level) >= agree(new) if _among(level, could[i]) else any(
+        # More was sold than had been bought, and the first list is met exactly when so many were there before. Otherwise it takes a short sale,
+        # and a list that is older than it says, or a record that is missing. The next list will tell; until then the simple reading holds.
+        sure = not i and could[i][0] >= moves.deepest(when) - _SAME > 0
+        if agree(level) >= agree(new) + sure if _among(level, could[i]) else any(
                 _among(level, c) and not any(_among(n, c) for n in could[i]) and t - at[i] < _SETTLED for t, c in zip(at[i + 1:], could[i + 1:])):
             continue      # nothing new, or one list that says something else than those before and after it
         certain = at[-1] - at[i] >= _SETTLED

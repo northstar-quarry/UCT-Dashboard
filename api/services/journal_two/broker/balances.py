@@ -385,6 +385,13 @@ def since_made(movements: list[tuple[str, str, float]], made: str | None) -> dic
     return out
 
 
+def moves_by_symbol(movements: list[tuple[str, str, float]]) -> dict[str, list[tuple[str, float]]]:
+    out: dict[str, list[tuple[str, float]]] = {}
+    for symbol, when, units in movements:
+        out.setdefault(symbol, []).append((when, units))
+    return out
+
+
 def reconcile_positions(
     user_id: str,
     broker_account: dict,
@@ -425,6 +432,7 @@ def reconcile_positions(
     ours = {p["symbol"]: p["shares"] * (1 if p["side"] == "Long" else -1) for p in fifo_open_positions} | (held_now or {})
     now_held = {s: held_by_now(listed[s]["units"] if s in listed else 0.0, ours.get(s, 0.0), since.get(s, [])) for s in {*listed, *since}}
     behind = {s: units for s, units in now_held.items() if abs(units - (listed[s]["units"] if s in listed else 0.0)) > 1e-6}
+    moves = moves_by_symbol(movements)
     try:
         conn.execute("BEGIN IMMEDIATE")      # it reads first: see activities_store.store_activities
         open_positions.hand_on(conn, user_id, j2_account_id)      # what was sold out of a position, before its row changes or goes
@@ -474,7 +482,7 @@ def reconcile_positions(
             seen_ext.add(ext)
             existing, by_hand = open_positions.row_of(
                 conn, user_id, broker_account, symbol, side, called=ext,
-                bought=fifo_match["entryDate"] if fifo_match else None, average=avg_cost)
+                bought=fifo_match["entryDate"] if fifo_match else None, average=avg_cost, held=units, moves=moves.get(symbol, []))
             if by_hand:      # the member closed it, and the broker's list does not know the sale yet; or has it in another account now
                 continue
 
@@ -643,6 +651,8 @@ def apply_intraday_growth(
     traded_symbols: dict[str, str],
     fifo_errors: list[dict] | None = None,
     conn: sqlite3.Connection | None = None,
+    held_now: dict[str, float] | None = None,
+    movements: list[tuple[str, str, float]] = (),
 ) -> dict[str, int]:
     """Materialize THIS POLL's equity fills into the served book, minutes
     after execution — the growth counterpart to the shrink/close fast path.
@@ -670,6 +680,8 @@ def apply_intraday_growth(
         average; a placeholder stop follows it in lockstep, a real stop is
         never touched.
       • FIFO-error symbols are skipped wholesale (untrustworthy count).
+      • A position that was sold and bought again since the last look is a new
+        one (`held_now`, `movements`: see open_positions.another).
 
     Cash derives forward over the same fills (live_cash), so book and cash
     move from the same ledger rows in the same minute — the conservation
@@ -697,6 +709,7 @@ def apply_intraday_growth(
     owned = conn is None
     conn = conn or get_connection()
     created = grown = 0
+    moves = moves_by_symbol(movements)
     try:
         conn.execute("BEGIN IMMEDIATE")      # it reads first: see activities_store.store_activities
         now = _now_iso()
@@ -713,22 +726,24 @@ def apply_intraday_growth(
                 continue
             shares = round(abs(shares) * 10000) / 10000
             existing = conn.execute(
-                "SELECT id, shares, entry_price, stop_price, entry_estimated "
+                "SELECT * "
                 "FROM j2_positions WHERE user_id = ? AND account_id = ? "
                 "AND symbol = ? AND side = ? AND closed_at IS NULL "
                 "AND source = 'broker' "
                 "AND (external_id LIKE 'bkpos:%' OR external_id LIKE 'bkprov:%')",
                 (user_id, j2_account_id, sym, side),
             ).fetchone()
+            fill_ts, origin = _dt(traded.get(sym)), _dt(p.get("entryDate"))
+            from datetime import timedelta as _td
+            begins = (fill_ts is not None and origin is not None and origin >= fill_ts - _td(minutes=1)      # else carried history: the sync owns it
+                      and not open_positions.moved_away(conn, user_id, broker_account_id, sym, side, str(p.get("entryDate"))))
+            ended = open_positions.another(dict(existing), (held_now or {}).get(sym, shares if side == "Long" else -shares), str(p.get("entryDate")),
+                                           moves.get(sym, [])) if existing is not None and begins else None
+            if ended:
+                open_positions.goes(conn, dict(existing), ended)
+                existing = None
             if existing is None:
-                fill_ts = _dt(traded.get(sym))
-                origin = _dt(p.get("entryDate"))
-                if fill_ts is None or origin is None:
-                    continue
-                from datetime import timedelta as _td
-                if origin < fill_ts - _td(minutes=1):
-                    continue  # carried history involved — the sync owns it
-                if open_positions.moved_away(conn, user_id, broker_account_id, sym, side, str(p.get("entryDate"))):
+                if not begins:
                     continue
                 called = open_positions.name(broker_account_id, sym, side, listed=False)
                 open_positions.free_name(conn, user_id, called)      # it begins now: one that the member closed by hand is another
@@ -790,6 +805,7 @@ def apply_intraday_fifo_to_open_positions(
     fifo_errors: list[dict] | None = None,
     conn: sqlite3.Connection | None = None,
     held_now: dict[str, float] | None = None,
+    movements: list[tuple[str, str, float]] = (),
 ) -> dict[str, Any]:
     """OPTIMISTIC Open-Positions update with NO broker holdings call.
 
@@ -827,6 +843,8 @@ def apply_intraday_fifo_to_open_positions(
       • FIFO shares >= row shares            → no-op (an add — the next full sync
         refreshes entry/basis; the fast path never grows a position or rewrites
         the average entry)
+      • sold and bought again since the last look → no-op: apply_intraday_growth
+        makes a new row for it, and must see this one as it was
 
     Returns {trimmed, closed}.
     """
@@ -861,6 +879,8 @@ def apply_intraday_fifo_to_open_positions(
     conn = conn or get_connection()
     trimmed = 0
     closed = 0
+    bought = {(p["symbol"], p["side"]): p.get("entryDate") for p in fifo_open_positions if p.get("symbol")}
+    moves = moves_by_symbol(movements)
     try:
         conn.execute("BEGIN IMMEDIATE")      # it reads first: see activities_store.store_activities
         open_positions.hand_on(conn, user_id, j2_account_id)
@@ -890,7 +910,8 @@ def apply_intraday_fifo_to_open_positions(
             else:
                 fs = fifo_shares.get((symbol, side), 0.0)
             if fs > 0:
-                if fs < row_shares - 1e-6:
+                if fs < row_shares - 1e-6 and not open_positions.another(
+                        dict(row), fs if side == "Long" else -fs, bought.get((symbol, side)), moves.get(symbol, [])):
                     conn.execute(
                         "UPDATE j2_positions SET shares = ?, updated_at = ? "
                         "WHERE id = ?",

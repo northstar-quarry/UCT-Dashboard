@@ -26,7 +26,8 @@ import pytest
 from api.services.journal_two import options as options_service
 from api.services.journal_two import timeutil
 from api.services.journal_two import trades as trades_service
-from api.services.journal_two.broker import activities_store, balances, connections, dedup, hand_over, option_reconstruct, recent_orders, sync
+from api.services.journal_two.broker import (activities_store, balances, connections, dedup, hand_over, open_positions, option_reconstruct, recent_orders,
+                                             sync, untold)
 from tests.test_broker_hand_over import CALL, NY, _holding, _written, at, broker, empty_file, on, order, record, run, write_on  # noqa: F401 -- two are fixtures
 
 FIRST, LAST = 10, 1      # days ago
@@ -343,8 +344,8 @@ WRITTEN = {"every fill seen": (3, 57), "some sales missed": (6, 19), "some purch
 def test_after_every_step_the_journal_holds_what_the_broker_books(broker, monkeypatch, way, dates, misses, seed):  # noqa: F811
     monkeypatch.setattr(activities_store, "PORTION", 1 if seed % 2 else 100)
     monkeypatch.setattr(activities_store, "_LETS_OTHERS_IN", 0)
-    for module in (activities_store, balances, connections, dedup, hand_over, option_reconstruct, options_service, recent_orders, sync, timeutil,
-                   trades_service):
+    for module in (activities_store, balances, connections, dedup, hand_over, open_positions, option_reconstruct, options_service, recent_orders, sync,
+                   timeutil, trades_service, untold):
         monkeypatch.setattr(module, "datetime", Clock)
     run("UPDATE j2_broker_accounts SET created_at = ?", at(FIRST + 20))
     books = Books(broker, seed, dates, misses, way)

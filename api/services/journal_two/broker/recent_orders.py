@@ -396,7 +396,7 @@ def _apply_fills(user_id: str, ba: dict, orders: list[dict], provisional: list[d
         # until the next full sync.
         balances.apply_intraday_fifo_to_open_positions(
             user_id, ba, recon.get("openPositions") or [],
-            fifo_errors=recon.get("fifoErrors") or [], held_now=recon.get("heldNow"))
+            fifo_errors=recon.get("fifoErrors") or [], held_now=recon.get("heldNow"), movements=recon.get("movements") or [])
         # Growth counterpart: post-balance-sync equity fills materialize as
         # served (provisional) rows in minutes — the 2026-08-26 gap where
         # the ledger + cash knew about a $10,990 fill all day while the
@@ -424,7 +424,7 @@ def _apply_fills(user_id: str, ba: dict, orders: list[dict], provisional: list[d
         if traded:
             balances.apply_intraday_growth(
                 user_id, ba, recon.get("openPositions") or [],
-                traded_symbols=traded,
+                traded_symbols=traded, held_now=recon.get("heldNow"), movements=recon.get("movements") or [],
                 fifo_errors=recon.get("fifoErrors") or [])
         historical_equity.invalidate_cache(user_id)
         _rebuild_owed.pop(ba["id"], None)

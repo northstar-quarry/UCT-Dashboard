@@ -62,14 +62,34 @@ def test_linked_after_they_were_sold(desk, first_day):  # noqa: F811
     assert (held(desk), trades(desk)) == ([], [("Long", 10, bought, sold, True) for bought, sold, _first, _last in book])
 
 
+def test_linked_the_day_after_and_one_reading_explains_it_all(desk):  # noqa: F811
+    """Six were there. Sold two weeks ago, twenty bought since, and all of them sold yesterday: the first list has none. Six from before explain it. Or
+    it was a short sale, the list does not know that of yesterday, and the record of another one is missing: that is a lot to assume."""
+    night(desk, 5, *SINCE, record("s", "SELL", 6, 100.0, at(15)), record("b1", "BUY", 5, 107.0, at(11)), record("b2", "BUY", 5, 108.0, at(11, "15:00")),
+          record("b3", "BUY", 10, 112.0, at(6, "12:00")), record("s2", "SELL", 20, 114.0, at(6, "15:00")))
+    assert (held(desk), trades(desk)) == ([], [("Long", 20, 109.75, 114.0, True)])
+
+
 def test_linked_on_the_day_they_were_sold(desk):  # noqa: F811
-    """That evening the list alone cannot say whether it knows the sale already, or the ten were sold short after it was made. The next one can."""
+    """That evening the list alone cannot say whether it knows the sale already, or the ten were sold short and it is older than it says. The first is
+    by far the likelier. The next list can tell."""
     night(desk, 5, *SINCE, record("s", "SELL", 10, 220.0, at(6, "15:00")))
+    assert (held(desk), trades(desk)) == ([], [])
     looks(desk, 5, "09:40", order("b", "BUY", 10, 230.0, at(5, "09:35")))
+    assert (held(desk), trades(desk)) == ([(NVDA, "Long", 10)], [])
     night(desk, 4, record("r-b", "BUY", 10, 230.0, at(5, "09:35")), holds=[(NVDA, 10, 230.0)])
     assert (held(desk), trades(desk)) == ([(NVDA, "Long", 10)], [])
     night(desk, 2, record("r-s", "SELL", 10, 240.0, at(3)))
     assert trades(desk) == [("Long", 10, 230.0, 240.0, True)]
+
+
+def test_linked_on_the_day_of_a_short_sale_and_the_list_is_an_old_one(desk):  # noqa: F811
+    """The other way round: they were sold short that day, and the list of the evening does not have it yet. The next one says so."""
+    night(desk, 5, *SINCE, record("s", "SELL", 10, 220.0, at(6, "15:00")))
+    night(desk, 4, holds=[(NVDA, -10, 220.0)])
+    assert held(desk) == [(NVDA, "Short", 10)]
+    night(desk, 2, record("b", "BUY", 10, 200.0, at(3)))
+    assert (held(desk), trades(desk)) == ([], [("Short", 10, 220.0, 200.0, True)])
 
 
 def test_a_part_of_them_and_more_bought(desk):  # noqa: F811

@@ -14,7 +14,8 @@ from api.services.journal_two import trades as trades_service
 from api.services.journal_two.broker import (activities_store, balances, connections, dedup, hand_over, open_positions, option_reconstruct, recent_orders,
                                              sync, untold)
 from api.services.journal_two.broker import snaptrade_client as snap
-from tests.test_broker_hand_over import at, broker, empty_file, order, record, run  # noqa: F401
+from api.services.placeholder_stop import is_placeholder_stop
+from tests.test_broker_hand_over import at, broker, day, empty_file, order, record, run  # noqa: F401
 from tests.test_broker_sync_against_its_books import Clock, _moment
 
 PLAN = {"setup": "Flag", "notes": "breakout over 198, out below the 10 day line", "stopPrice": 190.0}
@@ -280,3 +281,92 @@ def test_closed_by_hand_on_the_day_it_was_bought(desk, by_hand):
     looks(desk, 2, "09:55", b1, s1, b2)
     looks(desk, 2, "10:00", b1, s1, b2, amd)
     assert held(desk) == [("AMD", 7, 100.0), ("NVDA", 6, 201.0)]
+
+
+# ── sold and bought again ─────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("asked", (True, False), ids=("between two looks", "at a broker that is asked at night only"))
+def test_sold_and_bought_again_it_is_another_one(desk, asked):
+    """All of it is sold, and two minutes later as many are bought again. The plan and the stop of the first stood on the second, and since what is
+    written on a position goes to what is sold out of it, on every later trade in the stock."""
+    night(desk, 4, record("b", "BUY", 10, 200.0, at(5)), holds=[("NVDA", 10, 200.0)])
+    first = write(desk)
+    if asked:
+        looks(desk, 3, "10:35", order("s", "SELL", 10, 220.0, at(3, "10:31")), order("b2", "BUY", 10, 230.0, at(3, "10:33")))
+        assert (held(desk, "setup", "notes"), sold(desk)) == ([("NVDA", 10, 230.0, None, None)], [(10, 220.0, *WRITTEN)])
+    night(desk, 2, record("r-s", "SELL", 10, 220.0, at(3, "10:31")), record("r-b2", "BUY", 10, 230.0, at(3, "10:33")), holds=[("NVDA", 10, 230.0)])
+    assert (held(desk, "setup", "notes"), sold(desk)) == ([("NVDA", 10, 230.0, None, None)], [(10, 220.0, *WRITTEN)])
+    second = position(desk)
+    assert second["id"] != first and is_placeholder_stop(second["stopPrice"], second["entryPrice"])
+    positions_service.update_position("u1", second["id"], {"notes": "in again"})
+    night(desk, 1, record("r-s2", "SELL", 10, 240.0, at(2)))
+    assert [s[:4] for s in sold(desk)] == [(10, 220.0, *WRITTEN[:2]), (10, 240.0, None, "in again")]
+
+
+def test_more_is_bought_after_a_part_was_sold(desk):
+    """It was never gone, also when what was there first is sold in the end."""
+    night(desk, 5, record("b", "BUY", 10, 200.0, at(6)), holds=[("NVDA", 10, 200.0)])
+    first = write(desk)
+    looks(desk, 4, "10:35", order("s", "SELL", 6, 220.0, at(4, "10:31")), order("b2", "BUY", 6, 230.0, at(4, "10:33")))
+    night(desk, 3, record("r-s", "SELL", 6, 220.0, at(4, "10:31")), record("r-b2", "BUY", 6, 230.0, at(4, "10:33")), holds=[("NVDA", 10, 218.0)])
+    looks(desk, 3, "10:35", order("s2", "SELL", 4, 225.0, at(3, "10:31")))
+    night(desk, 2, record("r-s2", "SELL", 4, 225.0, at(3, "10:31")), holds=[("NVDA", 6, 230.0)])
+    assert position(desk)["id"] == first and held(desk, "setup", "notes", "stopPrice") == [("NVDA", 6, 230.0, *WRITTEN)]
+    assert sold(desk) == [(6, 220.0, *WRITTEN), (4, 225.0, *WRITTEN)]
+
+
+def test_sold_and_bought_again_with_some_from_before_the_records(desk):
+    """Ten that no record tells of. While they are there it is one holding, whatever comes and goes beside them. They are sold, and five are bought."""
+    night(desk, 6, holds=[("NVDA", 10, 150.0)])
+    first = write(desk, setup="Flag", notes=PLAN["notes"])
+    night(desk, 5, record("b", "BUY", 5, 200.0, at(6)), holds=[("NVDA", 15, 166.67)])
+    looks(desk, 5, "10:35", order("s", "SELL", 5, 220.0, at(5, "10:31")), order("b2", "BUY", 5, 230.0, at(5, "10:33")))
+    night(desk, 4, record("r-s", "SELL", 5, 220.0, at(5, "10:31")), record("r-b2", "BUY", 5, 230.0, at(5, "10:33")), holds=[("NVDA", 15, 180.0)])
+    assert position(desk)["id"] == first
+    looks(desk, 4, "10:35", order("s2", "SELL", 15, 240.0, at(4, "10:31")), order("b3", "BUY", 5, 250.0, at(4, "10:33")))
+    assert position(desk)["id"] != first and held(desk, "setup", "notes") == [("NVDA", 5, 250.0, None, None)]
+    night(desk, 3, record("r-s2", "SELL", 15, 240.0, at(4, "10:31")), record("r-b3", "BUY", 5, 250.0, at(4, "10:33")), holds=[("NVDA", 5, 250.0)])
+    assert held(desk, "setup", "notes") == [("NVDA", 5, 250.0, None, None)]
+    assert [s[:4] for s in sold(desk)] == [(5, 220.0, *WRITTEN[:2]), (5, 240.0, *WRITTEN[:2])]
+
+
+def test_the_one_from_before_the_records_ended_with_its_sale(desk):
+    """Ten that no record tells of are sold, and ten bought four minutes later. Of the first sale there is no trade. The next one is of the second ten,
+    and gets their note. (The first counted as closed when the look came by, after the purchase, and its words went along with the second.)"""
+    night(desk, 5, holds=[("NVDA", 10, 150.0)])
+    write(desk, notes="the old ones")
+    looks(desk, 5, "10:40", order("s", "SELL", 10, 220.0, at(5, "10:31")), order("b", "BUY", 10, 221.0, at(5, "10:35")))
+    write(desk, notes="in again")
+    night(desk, 4, record("r-s", "SELL", 10, 220.0, at(5, "10:31")), record("r-b", "BUY", 10, 221.0, at(5, "10:35")), holds=[("NVDA", 10, 221.0)])
+    looks(desk, 4, "10:35", order("s2", "SELL", 4, 230.0, at(4, "10:31")))
+    night(desk, 3, record("r-s2", "SELL", 4, 230.0, at(4, "10:31")), holds=[("NVDA", 6, 221.0)])
+    assert (held(desk, "notes"), [s[:4] for s in sold(desk)]) == ([("NVDA", 6, 221.0, "in again")], [(4, 230.0, None, "in again")])
+
+
+def test_the_record_of_the_purchase_is_some_seconds_later(desk):
+    """Sold at 10:31 and bought again at 10:33, as the look says. The broker books them half a minute later, each of them. It is the same purchase."""
+    night(desk, 4, record("b", "BUY", 10, 200.0, at(5)), holds=[("NVDA", 10, 200.0)])
+    looks(desk, 3, "10:35", order("s", "SELL", 10, 220.0, at(3, "10:32")), order("b2", "BUY", 10, 230.0, at(3, "10:33")))
+    second = write(desk, notes="in again")
+    night(desk, 2, record("r-s", "SELL", 10, 220.0, at(3, "10:33")), record("r-b2", "BUY", 10, 230.0, at(3, "10:34")), holds=[("NVDA", 10, 230.0)])
+    assert position(desk)["id"] == second and held(desk, "notes") == [("NVDA", 10, 230.0, "in again")]
+
+
+def test_sold_and_bought_on_one_day_and_the_broker_gives_the_day_alone(desk):
+    """Bought first and sold then, or the other way round: nobody knows, and what the member wrote stays where it is."""
+    night(desk, 4, record("b", "BUY", 10, 200.0, day(5)), holds=[("NVDA", 10, 200.0)])
+    first = write(desk)
+    night(desk, 2, record("r-s", "SELL", 10, 220.0, day(3)), record("r-b2", "BUY", 10, 230.0, day(3)), holds=[("NVDA", 10, 230.0)])
+    assert position(desk)["id"] == first and held(desk, "setup", "notes", "stopPrice") == [("NVDA", 10, 230.0, *WRITTEN)]
+    night(desk, 1, record("r-s2", "SELL", 10, 240.0, day(2)))
+    night(desk, 0, record("r-b3", "BUY", 10, 250.0, day(1)), holds=[("NVDA", 10, 250.0)])
+    assert held(desk, "setup", "notes") == [("NVDA", 10, 250.0, None, None)]
+
+
+def test_one_sold_short_twice(desk):
+    """The other way round it is the same: bought back, and sold short again."""
+    night(desk, 4, record("a", "SELL", 10, 200.0, at(5)), holds=[("NVDA", -10, 200.0)])
+    first = write(desk, setup="Fade", notes="over 205 it is wrong", stopPrice=205.0)
+    looks(desk, 3, "10:35", order("s", "BUY", 10, 190.0, at(3, "10:31")), order("b2", "SELL", 10, 195.0, at(3, "10:33")))
+    assert held(desk, "setup", "notes") == [("NVDA", -10, 195.0, None, None)] and position(desk)["id"] != first
+    assert sold(desk) == [(10, 190.0, "Fade", "over 205 it is wrong", 205.0)]
