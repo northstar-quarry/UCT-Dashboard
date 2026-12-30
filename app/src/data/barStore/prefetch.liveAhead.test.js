@@ -13,7 +13,7 @@
 //   L10 the push feed off, or its switch (liveSoonSwitch): nothing; L11 the store's end takes its subscriptions along
 //   L20 (red first) the chart closes while its name is still told: nobody looks at it, and one that comes back starts like any other
 //   L22 (red first) a chart on screen goes on in another session while its name is told: everything still lands at once
-//   L23 (red first) its stream was open before the press: it asks a second time ~1 s later, as every chart does when its stream opens
+//   L23 (red first) its stream was open before the press, or opens before its first answer: it asks a second time ~1 s later all the same
 //   L16 a copy the store holds stays held while its name is on the stream ahead, and no longer
 // ...and a ticker typed through others (AA and AAP on the way to AAPL; the text's likeliest name has the lane 'guess'):
 //   L12 (red first) the likeliest name stays on the stream from the letter that told it; the ones passed through never go on it
@@ -268,10 +268,10 @@ describe('the chart opens', () => {
     }
   })
 
-  it('L23 (red first) its stream was open before the press: the chart asks a second time ~1 s later, as every chart does when its stream opens', async () => {
-    /** When the chart asked (ms after it opened), its answers coming at once; `opens`: when its stream does (null: before the press). */
-    const asked = async ({ told, opens = null, closes = Infinity, back = Infinity }) => {
-      const w = boot(), A = w.nm(), key = w.pf.keyFor(A, '5', typed), at = []
+  it('L23 (red first) a chart asks a second time ~1 s after the first, whenever its stream opened: before the press, before its first answer, after it', async () => {
+    /** When the chart asked (ms after it opened), each answer `lat` ms later; `opens`: when its stream does (null: before the press). */
+    const asked = async ({ told, opens = null, closes = Infinity, back = Infinity, lat = 0 }) => {
+      const w = boot(), A = w.nm(), key = w.pf.keyFor(A, '5', typed), at = [], sent = new Map()
       const open = () => { for (const s of w.stream.subsOf(`${A}:5`)) s.onReconnect?.(null) }
       if (told) w.pf.liveAhead(A, '5', typed)
       if (opens == null) open()
@@ -282,7 +282,8 @@ describe('the chart opens', () => {
         if (ms === opens) open()
         if (ms === closes) { off(); off = null }
         if (ms === back) off = w.store.subscribe(key, () => {}, { session: 'rth' })
-        await w.run(10); for (const c of w.server.open()) c.respond()
+        await w.run(10)
+        for (const c of w.server.open()) { if (!sent.has(c)) sent.set(c, ms); if (ms - sent.get(c) >= lat) c.respond() }
         for (; n < w.asked().length; n++) at.push(ms)
       }
       off?.()
@@ -294,6 +295,8 @@ describe('the chart opens', () => {
     expect([early.length, early[0] < 50, early[1] >= 1000 && early[1] <= 1100], `its stream open before the press: ${early}`).toEqual([2, true, true])
     expect((await asked({ told: true, opens: 100 })).length, 'asked early, open only after the press: twice, not three times').toBe(2)
     expect((await asked({ told: true, closes: 500 })).length, 'closed again before its second ask').toBe(1)
+    const slow = await asked({ told: false, opens: 100, lat: 200 })
+    expect([slow.length, slow[1] >= 1000 && slow[1] <= 1100], `(red first) its stream opens while its first answer is on its way: ${slow}`).toEqual([2, true])
     const back = await asked({ told: true, closes: 500, back: 1500 })
     expect(back.filter((ms) => ms >= 2500 && ms <= 2600).length, `one that comes back asks twice too: ${back}`).toBe(1)
   })

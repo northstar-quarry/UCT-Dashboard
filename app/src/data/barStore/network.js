@@ -2602,6 +2602,7 @@ export function createNetwork({
   // ── the loop ──────────────────────────────────────────────────────────────
   function _schedule(r, ms) {
     if (r.timer != null) clearTimer(r.timer)
+    r.dueAt = steady() + Math.max(0, ms)
     r.timer = setTimer(() => { r.timer = null; _tick(r) }, Math.max(0, ms))
   }
 
@@ -2615,7 +2616,11 @@ export function createNetwork({
     if (res?.aborted && res.timedOut) { _schedule(r, 0); return }
     if (res?.aborted) return
     const ms = _nextDelay(r, res)
-    if (Number.isFinite(ms)) _schedule(r, ms)   // a windowed (replay) key is read once
+    // ⛔ (2026-12-30) AN ASK PLANNED WHILE THIS ANSWER WAS ON ITS WAY STANDS. A chart asks a second time ~1 s after the first because
+    // its stream opened (`kick`); since the stream opens within ~0.1 s of the press (#6811) that is often before the first answer,
+    // which planned the next poll over it: a candle read before its last minute was stored then stayed short for 30 s.
+    const planned = r.timer != null && !res?.error && !res?.noData ? Math.max(0, r.dueAt - steady()) : Infinity
+    if (Number.isFinite(ms)) _schedule(r, Math.min(ms, planned))   // a windowed (replay) key is read once
   }
 
   // ── (2026-12-28) A COIN IS READ THE MOMENT ITS PRICE CHANGES (lib/coinPush). Only a key a shown chart reads at the live
