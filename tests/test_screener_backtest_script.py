@@ -300,13 +300,147 @@ def test_a_program_that_cannot_be_replayed_is_refused_at_the_door_by_name_and_ru
     assert runs.calls == [] and bt._INFLIGHT == set()
 
 
-def test_uct_data_a_scan_can_read_is_still_not_replayed(monkeypatch):
+# --- UCT data, as a formula's backtest reads it (2026-12-29) ---------------------------------------
+
+def _data_program(did, test):
+    return doc("indicator({ data: ['%s'], outputs: { hit: {} }, compute(bar) { const d = bar.data('%s'); "
+               "return { hit: d !== null && %s } } })" % (did, did, test), data=[did])
+
+
+def _data_formula(did, over):
+    tree = {"type": "op", "name": ">", "args": [
+        {"type": "sym", "value": did, "args": [{"type": "series", "name": "close"}]}, over]}
+    return {"schemaVersion": 1, "id": DEF_ID, "version": 1, "meta": {"name": "F", "semantics": 2},
+            "compute": {"kind": "ast", "ast": tree, "fn": defs.ast_hash(tree), "rev": 1}, "placement": {"target": "price"},
+            "plots": [{"key": "value", "style": "line", "role": "primary"}], "inputs": []}
+
+
+def _index(monkeypatch, days):
+    import calendar
+    from api import index_bars
+    from api.services import ast_data_supply as fds
+    rows = [{"t": calendar.timegm((d // 10000, d // 100 % 100, d % 100, 0, 0, 0)), "o": v, "h": v, "l": v, "c": v, "v": 0}
+            for d, v in days]
+    monkeypatch.setattr(index_bars, "held_index_bars", lambda sym, tf="D", bars=600: rows)
+    fds.clear_cache()
+
+
+def _both(monkeypatch, program, formula):
+    """The program's receipt and the same screen's as a formula, through the one door."""
+    from api.services import ast_data_supply as fds
+    out = []
+    for document in (program, formula):
+        fds.clear_cache()
+        r = _post(_app(monkeypatch, row(document)))
+        assert r.status_code == 200, r.text[:400]
+        out.append(r.json())
+    return out
+
+
+SAME = ("signals", "symbols_tested", "coverage", "forward_returns", "baseline")
+
+
+def test_a_market_series_is_read_on_each_past_day_and_the_receipt_is_the_formulas(monkeypatch):
+    days = [(r[0], 20.0 + ((i * 5) % 11 - 5) * 0.3) for i, r in enumerate(TAPES["AAA"])]
+    _index(monkeypatch, days)
     runs = Runs(monkeypatch)
-    document = doc(data=["INDEX:NDX"])
-    assert scan_script.script_scan_spec(document)["plot"] == "hit"            # a saved scan reads it
-    r = _post(_app(monkeypatch, row(document)))
+    got, want = _both(monkeypatch, _data_program("INDEX:NDX", "d > bar.close"), _data_formula("INDEX:NDX", {"type": "series", "name": "close"}))
+    level = dict(days)
+    asked = [level[b["t"]] > b["c"] for c in runs.calls for b in c["bars"] if _in_window(b["t"])]
+    assert 20 < sum(asked) < len(asked) - 20 and got["signals"] == sum(asked)
+    assert {k: got.get(k) for k in SAME} == {k: want.get(k) for k in SAME}
+
+
+@pytest.mark.parametrize("depth", [1, 2])
+def test_a_saved_program_it_uses_reads_the_same_columns_however_deep(monkeypatch, depth):
+    """Read through a used program (or one that program uses), the receipt is the one reading it directly gives, and
+    nothing is asked again for the copy."""
+    begins = 70
+    _figures(monkeypatch, {t: [(r[0], 40.0 + i % 21) for i, r in enumerate(TAPES[t]) if i >= begins] for t in ("AAA", "BBB")})
+    direct = _post(_app(monkeypatch, row(_data_program("SCR:IV_RANK", "d > 50")))).json()
+    use = {"alias": "Rank", "def_id": "u_aaaaaaaaaaaa", "output": "v", "version": 1, "settings": {}, "reads": {"data": ["SCR:IV_RANK"]},
+           "source": "indicator({ data: ['SCR:IV_RANK'], outputs: { v: {} }, compute(bar) { return { v: bar.data('SCR:IV_RANK') } } })"}
+    for _ in range(depth - 1):
+        use = {**use, "source": "indicator({ uses: ['Rank'], outputs: { v: {} }, compute(bar) { return { v: bar.use('Rank') } } })",
+               "uses": [use]}
+    monkeypatch.setattr(aus, "_script_data_fns", _count(aus._script_data_fns, asked := []))
+    through = doc("indicator({ uses: ['Rank'], outputs: { hit: {} }, compute(bar) { const d = bar.use('Rank'); "
+                  "return { hit: d !== null && d > 50 } } })", data=["SCR:IV_RANK"], uses=[use])
+    got = _post(_app(monkeypatch, row(through)))
+    assert got.status_code == 200, got.text[:400]
+    assert direct["signals"] > 20 and {k: got.json().get(k) for k in SAME} == {k: direct.get(k) for k in SAME}
+    assert asked == []
+
+
+def _count(real, asked):
+    """``_script_data_fns`` whose UCT data reads note themselves when they are computed (the used programs' do not)."""
+    def build(def_id, definition):
+        out = real(def_id, definition)
+        for key, f in list(out.items()):
+            if str(key).startswith("use:"):
+                continue
+            inner = f.column
+
+            def column(*a, _k=key, _f=inner, **k):
+                asked.append(_k)
+                return _f(*a, **k)
+            for name in ("takes_ticker", "reads_daily", "reads_months", "reads_periods", "reads_symbols", "reads_data"):
+                if hasattr(inner, name):
+                    setattr(column, name, getattr(inner, name))
+            f.column = column
+        return out
+    return build
+
+
+def test_a_day_the_series_cannot_vouch_for_is_counted_as_the_formulas_is(monkeypatch):
+    days = [(r[0], 25.0) for i, r in enumerate(TAPES["AAA"]) if not 40 <= i < 60]
+    _index(monkeypatch, days)
+    got, want = _both(monkeypatch, _data_program("INDEX:NDX", "d > bar.close"), _data_formula("INDEX:NDX", {"type": "series", "name": "close"}))
+    assert got["coverage"] == want["coverage"] and got["signals"] == want["signals"]
+
+
+def _figures(monkeypatch, held):
+    from api.services import screener_series
+
+    def build(ticker, tf="D", n=0):
+        sym = ticker.split("@")[1] if "@" in ticker else None
+        rows = [{"t": "%s-%s-%s" % (str(d)[:4], str(d)[4:6], str(d)[6:]), "o": v, "h": v, "l": v, "c": v, "v": 0}
+                for d, v in held.get(sym, [])]
+        return {"ticker": ticker, "tf": tf, "bars": rows, "history": "holds no values yet for %s." % sym}
+    monkeypatch.setattr(screener_series, "build_bars", build)
+
+
+def test_each_stocks_own_figure_from_the_day_it_begins_and_one_uct_holds_nothing_for_is_not_tested(monkeypatch):
+    begins = 70                                       # a day inside the window: before it nobody can say
+    figure = {r[0]: 40.0 + i % 21 for i, r in enumerate(TAPES["AAA"]) if i >= begins}
+    _figures(monkeypatch, {"AAA": sorted(figure.items())})
+    runs = Runs(monkeypatch)
+    got, want = _both(monkeypatch, _data_program("SCR:IV_RANK", "d > 44"), _data_formula("SCR:IV_RANK", {"type": "num", "value": 44}))
+    c = got["coverage"]
+    assert (c["symbols_tested"], c["symbols_data_not_held"]) == (1, 1)
+    assert [run["ticker"] for run in runs.calls] == ["AAA"]                    # nothing is run for the other
+    before = sum(_in_window(b["t"]) and b["t"] not in figure for b in runs.calls[0]["bars"])
+    assert before > 20 and c["bars_not_computable"] == before                                  # never a "no"
+    hits = sum(figure.get(b["t"], 0) > 44 for b in runs.calls[0]["bars"] if _in_window(b["t"]))
+    assert got["signals"] == hits < c["bars_answered"]
+    assert {k: got.get(k) for k in SAME} == {k: want.get(k) for k in SAME}
+    reads = got["method"]["data_reads"]
+    assert reads["reads"] == ["SCR:IV_RANK"] and reads["supplied"] == 1 and sum(reads["refused"].values()) == 1
+
+
+def test_no_stock_with_the_figure_is_the_formulas_named_refusal(monkeypatch):
+    _figures(monkeypatch, {})
+    got, want = _both(monkeypatch, _data_program("SCR:IV_RANK", "d > 50"), _data_formula("SCR:IV_RANK", {"type": "num", "value": 50}))
+    assert got["backtestable"] is False and got["refused"] == want["refused"] == "data_not_held", got
+    assert got["detail"] == want["detail"]
+
+
+def test_a_series_this_server_cannot_read_just_now_refuses_the_backtest_by_name(monkeypatch):
+    runs = Runs(monkeypatch)
+    _index(monkeypatch, [])
+    r = _post(_app(monkeypatch, row(_data_program("INDEX:NDX", "d > 50"))))
     assert r.status_code == 409 and r.json()["detail"].startswith(script_replay.GUARD_READS + ": "), r.text
-    assert "UCT data (INDEX:NDX)" in r.json()["detail"] and runs.calls == []
+    assert "INDEX:NDX" in r.json()["detail"] and runs.calls == []
 
 
 @pytest.mark.parametrize("source,plots,guard,says", [

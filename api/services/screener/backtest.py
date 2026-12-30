@@ -897,6 +897,7 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
                  column_for: Optional[Callable[[str, Sequence[Mapping[str, Any]]],
                                                Sequence[Optional[float]]]] = None,
                  warmup_bars: int = 0,
+                 column_data: Any = None,
                  ) -> Receipt:
     """Backtest one screen. Returns a ``Receipt`` — an answer or a named refusal.
 
@@ -917,6 +918,10 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
                         that symbol's charge (the tree's own ``max_lookback`` is not there
                         to ask). A raise from ``column_for``
                         is NOT caught: a refusal of the run is the caller's to map.
+    :param column_data: (2026-12-29) the account of the per-symbol UCT data ``column_for`` reads
+                        (``ast_data_supply.SweepSupply``), or None when it reads none. A symbol ``column_for`` answers
+                        None for has no figure in hand: NOT TESTED, counted as a formula's is
+                        (``coverage.symbols_data_not_held``, ``method.data_reads``).
     :param withheld_for: ``bars -> sentence | None`` — ⭐ C48 / C45 (M3): why the
                         member's chart withholds this screen on a symbol's bars
                         (a saved definition's ``meta.blockRuns``, asked by the
@@ -1054,6 +1059,9 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
                     continue
                 sym_opts = dict(opts or {}, symbols={**dict((opts or {}).get("symbols") or {}), **got})
             col = column_for(sym, bars) if column_for is not None else None
+            if column_for is not None and col is None:
+                data_not_held += 1
+                continue
             # W5-T15 r2: a column MAY carry the warm-up the SERVICE reported for this run
             # (`.warmup_bars`, from the run's own `withheldBars`): those leading bars are
             # charged to warm-up whatever follows, never tallied as a signal or a "no".
@@ -1085,6 +1093,8 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
     warmup = warmup_seen
     method["warmup_bars"] = warmup
 
+    if per_symbol is None:
+        per_symbol = column_data or None          # one account, whichever lane read the figures
     tested = len(scans)
     _assert_closes("universe", len(symbols),
                    {"tested": tested, "missing_bars": missing_bars,

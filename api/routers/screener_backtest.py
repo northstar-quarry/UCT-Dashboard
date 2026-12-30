@@ -689,11 +689,13 @@ class _ScriptReplay:
                                                benchmark_bars=lambda t: read_bars(t, MAX_BARS_PER_SYMBOL))
         except script_replay.ReplayRefused as exc:
             raise _refuse_script(exc) from exc
+        # the account of the stocks' own UCT figures it reads (None: it reads none)
+        self.column_data = self.replay.data.per_symbol if self.replay.data is not None else None
 
     def bars_for(self, sym: str) -> list:
         return self.read_bars(sym, self.want)
 
-    def column_for(self, sym: str, bars: list) -> list:
+    def column_for(self, sym: str, bars: list) -> Optional[list]:
         try:
             return self.replay.column(sym, bars)
         except script_replay.ReplayRefused as exc:
@@ -1074,6 +1076,7 @@ def _run_engine(tree: dict, symbols: list[str], *, start: int, end: int,
         tree, symbols, _iso(start), _iso(end),
         bars_for=(replay.bars_for if replay else (lambda sym: read_bars(sym, want))),
         column_for=(replay.column_for if replay else None),
+        column_data=getattr(replay, "column_data", None),
         warmup_bars=0,
         horizons=horizons,
         bars_source=_bars_source_label(tf, want, to_key),

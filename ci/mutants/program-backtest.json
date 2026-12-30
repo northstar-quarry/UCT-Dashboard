@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "(2026-12-29) A stored JavaScript indicator is backtested as the screen it is (`POST /api/screener/backtest`, `api/services/screener/script_replay.py`): the scan's own door, the alert lane's own run on the backtest's bars keyed as the store keys them, the receipt filed under the screen's handle. Refused by name (409), never an empty receipt: not a screen, another symbol or UCT data, a plot that is not 0/1, a run a symbol stops, a plot that reads where the chart ends, more than the budget. The Evidence view asks for a program without a hash of its own and checks the receipt against the hash the server acknowledged; the save receipt offers the study for a one-output program. Before it the door answered every program a 400.",
+  "about": "(2026-12-29) A stored JavaScript indicator is backtested as the screen it is (`POST /api/screener/backtest`, `api/services/screener/script_replay.py`): the scan's own door, the alert lane's own run on the backtest's bars keyed as the store keys them, the receipt filed under the screen's handle. Refused by name (409), never an empty receipt: not a screen, another symbol or UCT data, a plot that is not 0/1, a run a symbol stops, a plot that reads where the chart ends, more than the budget. The Evidence view asks for a program without a hash of its own and checks the receipt against the hash the server acknowledged; the save receipt offers the study for a one-output program. Before it the door answered every program a 400. PBT-7 (a program that reads UCT data is replayed) is retired: since program-backtest-data.json that is the behaviour.",
   "mutants": [
     {
       "id": "PBT-1",
@@ -55,15 +55,6 @@
       "to": "            if False:",
       "rail": "tests/test_screener_backtest_script.py",
       "expectRed": "refuses_the_backtest_by_name"
-    },
-    {
-      "id": "PBT-7",
-      "mutant": "a program that reads UCT data is replayed",
-      "file": "api/services/screener/script_replay.py",
-      "from": "    if data:\n        raise ReplayRefused(",
-      "to": "    if False:\n        raise ReplayRefused(",
-      "rail": "tests/test_screener_backtest_script.py",
-      "expectRed": "uct_data_a_scan_can_read"
     },
     {
       "id": "PBT-8",
@@ -204,8 +195,8 @@
       "id": "PBT-23",
       "mutant": "a day the benchmark has no bar of is tallied as a no",
       "file": "api/services/screener/script_replay.py",
-      "from": "        return [v if all(r[\"t\"] in days for days in self._bench_days) else None for r, v in zip(rows, column)]",
-      "to": "        return column",
+      "from": "        return [v if all(r[\"t\"] in days for days in self._bench_days) and all(",
+      "to": "        return [v if all(",
       "rail": "tests/test_screener_backtest_script.py",
       "expectRed": "is_not_computable_never_a_no"
     },
