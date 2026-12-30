@@ -3,7 +3,8 @@
 //   D1 (red first) the page goes away: every series ON A CHART is stored with the newest candle the page had, wherever it is without
 //      the line (22 of the reviewer's 90 days had an older one: a newer save had lost to this page's own older one, landed late), and no
 //      copy is older or shorter than without the line unless saves were let go; at most two saves run while the page is shown;
-//      nothing waits for ever.
+//      nothing waits for ever. (A chart that leaves a ticker while a save of it runs drops what came after that save's snapshot,
+//      with and without the line; how much is chance. Those series, behind without the line too, are not compared.)
 //      (Not "the same as without the line": there two saves of a series can run at once, and the newer one loses now and then.)
 //   D2 (red first) a chart that rests: the same without the page ever going away
 //   D3 NON-VACUITY: in these days saves waited, took places and were let go
@@ -168,7 +169,7 @@ describe('random days on a board: what is stored, with the line and without', ()
     expect(worse(off, sa, on, sb), 'a series on a chart was stored without its newest candle').toEqual([])
     const lost = older(sa, sb)
     expect(lost.filter((k) => boardOf(on).includes(keyOfStored(on, k))), 'a series on a chart has less than without the line').toEqual([])
-    if (!l.letGo) expect(lost, 'a copy is older or missing though no save was let go').toEqual([])
+    if (!l.letGo) expect(lost.filter((k) => newest(sa[k]) === held(off, k)), 'a copy is older or missing though no save was let go').toEqual([])
     if (!day.ops.some((o) => o.hide)) expect(most, 'more than two saves ran at once').toBeLessThanOrEqual(2)
     expect(Object.keys(sb).filter((k) => !(k in sa)), 'something was stored that is not without the line').toEqual([])
   }, 60000)
