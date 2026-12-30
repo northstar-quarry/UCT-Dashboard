@@ -142,6 +142,9 @@ def live_passes() -> list[dict]:
     for board, sfx, ms in (("m5h1", "", 1000), ("m5h1", "-fast", 500), ("m1", "-scan", 200)):
         add(f"arrows{sfx}", board, ["--pattern=down", "--flips=12", f"--dwell={ms}", "--jump-in-dwell=1"], 13, 0, "arrows")
     add("rest", "four", ["--pattern=typed", "--dwell=60000", *FC], 3, 1, "typed")
+    files["h1m30"] = "h1m30-board"
+    add("indexclose", "h1m30", ["--pattern=typed", "--dwell=8000", *FC, "--ext-hours=1", "--more-charts=SPX:60,SPX:30,AAPL:5",
+                                "--not-before=2026-12-30T13:20:20Z", "--stand-until=2026-12-30T14:02:40Z"], 3, 1, "typed")
     return out
 
 

@@ -452,6 +452,9 @@ async function labelsNow(run) {
 }
 const BUILDS_JS = `(async()=>{const o={at:new Date().toISOString()};try{const j=await (await fetch('/api/health',{cache:'no-store'})).json();o.api={commit:String(j.commit||j.git_sha||'').slice(0,12)||null,uptime:j.uptime_seconds==null?null:j.uptime_seconds}}catch(e){o.api={error:String(e).slice(0,80)}}try{const j=await (await fetch('/build.json',{cache:'no-store'})).json();o.front={commit:String(j.commit||'').slice(0,12)||null,buildId:j.build_id||null}}catch(e){o.front={error:String(e).slice(0,80)}}o.commit=o.api&&o.api.commit||null;o.uptime=o.api&&o.api.uptime;return o})()`
 class DryDone extends Error {}
+// scratch (2026-12-30, never merged): one board of index charts stands open over a candle's close, its candles read every minute
+const NOT_BEFORE = arg('not-before', '')
+if (NOT_BEFORE) { const w = Date.parse(NOT_BEFORE) - Date.now(); console.log(`not before ${NOT_BEFORE}: ${Math.round(w / 1000)} s`); if (w > 0) await sleep(w) }
 const app = await startApp('chrome', PORT, launchArgs, { ...(PROFILE ? { profile: PROFILE } : {}), signIn: !DRY })
 let board = null
 let replay = null   // the time-shift replay (--replay-at), else null
@@ -921,6 +924,7 @@ try {
     cols: 24,
     version: 1,
   }
+  const moreGroups = {}
   if (BOARD) {
     const srcBoard = JSON.parse(readFileSync(BOARD, 'utf8'))
     const ws = Array.isArray(srcBoard) ? srcBoard : (srcBoard.widgets || [])
@@ -957,10 +961,23 @@ try {
       ...(wl ? [{ ...wl, id: 'flip-wl', color: 'A', opts: { ...wl.opts, ...(freshList ? { watchKey, watchName: pick.name } : {}) } }] : []),
     ]
     if (srcBoard.cols) layout.cols = srcBoard.cols
+    // scratch: --more-charts=SPX:60,SPX:30,AAPL:5: each symbol a link colour of its own, beside the two typed charts
+    const more = arg('more-charts', '').split(',').filter(Boolean).map((x) => x.split(':'))
+    if (more.length) {
+      const [a, b] = layout.widgets.filter((w) => w.type === 'chart')
+      Object.assign(a, { x: 0, y: 0, w: 8, h: 10 }); if (b) Object.assign(b, { x: 8, y: 0, w: 8, h: 10 })
+      const wlw = layout.widgets.find((w) => w.type === 'watchlist'); if (wlw) Object.assign(wlw, { x: 16, y: 0, w: 8, h: 10 })
+      const colours = {}
+      more.forEach(([sym, tf], i) => {
+        const colour = (colours[sym] ||= 'BCD'[Object.keys(colours).length])
+        moreGroups[colour] = sym
+        layout.widgets.push({ ...a, id: `more-${i}`, color: colour, x: (i % 3) * 8, y: 10, w: 8, h: 10, opts: { ...a.opts, tf } })
+      })
+    }
     TF2 = charts[1] ? String((charts[1].opts && charts[1].opts.tf) || 'D') : ''
     out.board = { file: BOARD, charts: charts.length, watchKey: wl && wl.opts && wl.opts.watchKey, dropUser: DROP_USER, renames }
   }
-  const groups = { A: 'SPY', B: null, C: null, D: null }
+  const groups = { A: 'SPY', B: null, C: null, D: null, ...moreGroups }
   if (UPDOWN === 'tabs' || KEPT_TAB) {
     if (!TAB_B) throw new Error('--pattern=tabs and --kept-tab need --tab-b=<board.json>')
     const srcB = JSON.parse(readFileSync(TAB_B, 'utf8'))
@@ -1572,6 +1589,18 @@ try {
         await c.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 })
         await c.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 })
         if (tprof) { await sleep(1500); const { profile } = await c.send('Profiler.stop'); writeFileSync(OUT.replace(/\.json$/, '') + `.flip${i}.cpuprofile`, JSON.stringify(profile)); await sleep(Math.max(0, DWELL - 1500)) } else await sleep(DWELL)
+        if (arg('stand-until', '')) {
+          const until = Date.parse(arg('stand-until', ''))
+          out.tails = []
+          for (;;) {
+            const got = await run(`(()=>{const r={};for(const [id,h] of Object.entries(window.__uctChartDebug||{})){try{const d=h.drawnSeries&&h.drawnSeries();r[id]={name:d?d.sym+'|'+d.tf:null,rows:(h.renderedTail(25)||[]).map((b)=>[b.time,b.open,b.high,b.low,b.close])}}catch(e){r[id]={error:String(e).slice(0,100)}}}return {at:Date.now(),charts:r}})()`)
+            out.tails.push(got); save()
+            console.log(`${new Date(got.at).toISOString().slice(11, 19)} ${Object.values(got.charts).map((c) => `${c.name} ${c.rows ? c.rows.length : c.error}`).join(', ')}`)
+            const left = until - Date.now()
+            if (left <= 0) break
+            await sleep(Math.min(60_000, left))
+          }
+        }
         if (ttraceAlign != null) await traceStop(i)
         const got = await run(`(()=>{const F=window.__flip;return {key:F.keys[0]||null,keyWall:(function(){var k=F.keys[0],p=k==null?null:(F.kw||[]).find(function(x){return x[0]===k});return p?p[1]:null})(),frames:F.frames.slice(),res:F.res.slice(),dom:F.dom.slice(),long:F.long.slice(),loaf:F.loaf?F.loaf.slice():null,end:F.sigOf(F.chart),end2:F.chart2?F.sigOf(F.chart2):null,title:document.title,...(F.take?F.take():{})}})()`)
         if (ORIGIN) Object.assign(got, await run(ORIGIN_END_JS))
