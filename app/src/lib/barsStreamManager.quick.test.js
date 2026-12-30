@@ -57,7 +57,8 @@ class MockES {
   _emit(type, data) { (this.listeners[type] || []).forEach((fn) => fn({ data: JSON.stringify(data) })) }
   _error() { this.onerror?.() }
 }
-const live = () => MockES.all.filter((e) => !e.closed)
+// the page's connections: an older one that goes on until the new one delivers is not among them (barsStreamManager.overlap.test.js)
+const live = () => MockES.all.filter((e) => !e.closed && !bars._getRetiring().some((b) => b.es === e))
 const pairs = (es) => { const p = new URL(es.url, 'http://x').searchParams; return [...(p.get('bars') || '').split(','), ...(p.get('ahead') || '').split(',')].filter(Boolean) }
 const carrying = (pair) => MockES.all.filter((e) => pairs(e).includes(pair))
 const frame = (sym, tf, t, c = 1) => ({ sym, tf, bar: { t, o: 1, h: 1, l: 1, c, v: 1 } })
@@ -147,7 +148,9 @@ describe("a chart's own pair, at once", () => {
     expect(live()).toEqual([main, small])                      // not before the quiet
     tick(1)
     expect(live().length).toBe(1)
-    expect(pairs(live()[0]).sort()).toEqual(['SPY:5', 'TSLA:5'])
+    const all = live()[0]
+    expect(pairs(all).sort()).toEqual(['SPY:5', 'TSLA:5'])
+    all._open(); all._emit('bar', frame('SPY', '5', 1000)); all._emit('bar', frame('TSLA', '5', 1000))
     expect(main.closed && small.closed).toBe(true)
     tick(60_000)
     expect(live().length).toBe(1)
@@ -212,6 +215,16 @@ describe("a chart's own pair, at once", () => {
     expect(prefix.closed).toBe(true)
     expect(main.closed).toBe(false)
     expect(live().map((e) => pairs(e).sort())).toEqual([pairs(main), ['TSLA:5', 'TSLA:60']])
+  })
+
+  it('Q6c so does the page\'s own, once nobody holds a pair of it: the chart on screen needs no regroup', () => {
+    const { off, main } = settled()
+    chart('A', '5', { shown: true }); off(); tick(REBUILD_GATHER_MS + 50)
+    chart('B', '5', { shown: true }); tick(REBUILD_GATHER_MS + 50)
+    expect(live().map(pairs)).toEqual([['SPY:5'], ['A:5'], ['B:5']])
+    chart('C', '5', { shown: true }); tick(REBUILD_GATHER_MS)
+    expect(main.closed).toBe(true)
+    expect(live().map(pairs)).toEqual([['A:5'], ['B:5'], ['C:5']])
   })
 
   it('Q6b (red first) back to the chart before: its connection is still there, and nothing is asked', () => {
@@ -358,9 +371,9 @@ describe("a chart's own pair, at once", () => {
     bars.subscribe('DEAD', '5', { ahead: true })               // (the server may refuse a row ahead: it is then never sent)
     bars.subscribe('LIVE', '5', { ahead: true })
     tick(bars.REBUILD_DEBOUNCE_MS)
-    expect(first.closed).toBe(true)
     const main = live()[0]
     main._open(); main._emit('bar', frame('SPY', '5', 1000)); main._emit('bar', frame('LIVE', '5', 1000))
+    expect(first.closed).toBe(true)
     chart('OTHER', '60'); tick(10)                             // the pool is busy
     const n = MockES.all.length
     chart('LIVE', '5', { shown: true })
@@ -409,9 +422,9 @@ describe("a chart's own pair, at once", () => {
     function two() {
       const { main: first } = settled()
       bars.subscribe('NVDA', '5', { ahead: true }); tick(bars.REBUILD_DEBOUNCE_MS)
-      expect(first.closed).toBe(true)
       const main = live()[0]
       main._open(); main._emit('bar', frame('SPY', '5', 1000))
+      expect(first.closed).toBe(true)
       tick(150)
       chart('NVDA', '5', { shown: true }); tick(REBUILD_GATHER_MS)
       const own = MockES.all.at(-1)

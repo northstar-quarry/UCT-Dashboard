@@ -96,7 +96,8 @@ function formatValue(value, chip, plot, type, format) {
 export function resolveInfoValue(cs, ref, env = {}) {
   const base = { instanceId: ref.instanceId, plotKey: ref.plotKey, format: ref.format || 'auto', severed: ref.severed === true }
   const broken = (guard, reason, label) => ({ ...base, state: INFO_VALUE_STATES.BROKEN,
-    text: 'unavailable', label: label || `Unavailable · ${ref.plotKey}`, guard, reason })
+    // the text says it is unavailable; the label says of what (it said it twice: "Slow average · unavailable unavailable")
+    text: 'unavailable', label: label || `Removed indicator · ${ref.plotKey}`, guard, reason })
 
   if (ref.severed === true) {
     return broken(INFO_VALUE_GUARDS.DELETED,
@@ -115,14 +116,14 @@ export function resolveInfoValue(cs, ref, env = {}) {
   const label = defLabel(def, ref.plotKey)
   if (!infoValueOutputExists(def, ref.plotKey)) {
     return broken(INFO_VALUE_GUARDS.OUTPUT_MISSING,
-      'The output this value read is no longer part of the indicator.', `${label} · unavailable`)
+      'The output this value read is no longer part of the indicator.', label)
   }
   // ⭐ LINE IDENTITY (`lineIdentity.js`): the key is declared, but by a DIFFERENT line
   // than the one this value was made to read (removed, then a new line took the name).
   // Exactly the missing-output answer — never the new line's number.
   if (!infoValueLineIntact(ref, def)) {
     return broken(INFO_VALUE_GUARDS.OUTPUT_MISSING,
-      'The output this value read was removed; a different output now uses its name.', `${label} · unavailable`)
+      'The output this value read was removed; a different output now uses its name.', label)
   }
 
   // ── THE SHARED GATE ───────────────────────────────────────────────────────
@@ -133,7 +134,7 @@ export function resolveInfoValue(cs, ref, env = {}) {
   const type = gate.type
   if (gate.status === STATUS.REFUSED) {
     if (gate.guard === GATE_GUARDS.UNDECLARED) {
-      return broken(INFO_VALUE_GUARDS.OUTPUT_MISSING, gate.reason, `${label} · unavailable`)
+      return broken(INFO_VALUE_GUARDS.OUTPUT_MISSING, gate.reason, label)
     }
     return { ...base, label, type, state: gate.pending ? INFO_VALUE_STATES.PENDING : INFO_VALUE_STATES.REFUSED,
       text: gate.pending ? '…' : 'n/a', guard: gate.guard, reason: gate.reason }

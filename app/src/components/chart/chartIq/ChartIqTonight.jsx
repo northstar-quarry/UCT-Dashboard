@@ -11,9 +11,9 @@
 // A row opens that chart: `onPickSymbol(sym)` when the host chart gives one (StockChart's onSymbolChange), else a link to
 // /charts?sym=. When the nightly read is not installed (the endpoints 404, or answer held: false) it says so in one line.
 // No odds, no score, "Education only" stays the popover's last line.
-import { useState } from 'react'
 import useSWR from 'swr'
 import { loadRisk } from './chartIqPlan'
+import { useWidgetChoice } from '../widgetChoices'
 import { chartsLinkPath } from '../../../lib/chartDeepLink'
 import { changeLines, overnightUrl, sessionLabel, setupLine, setupsUrl } from './chartIqDaily'
 
@@ -37,7 +37,7 @@ function SymLink({ sym, onPickSymbol, children }) {
 }
 
 export function TonightBody({ onPickSymbol = null }) {
-  const [mine, setMine] = useState(false)
+  const [mine, setMine] = useWidgetChoice('chartIq.tonightMine', false)
   const risk = loadRisk()
   const ov = useSWR(overnightUrl(), fetcher, SWR_OPTS)
   const st = useSWR(setupsUrl({ risk, mine }), fetcher, SWR_OPTS)
@@ -89,7 +89,7 @@ export function TonightBody({ onPickSymbol = null }) {
 }
 
 export default function ChartIqTonight({ onPickSymbol = null }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useWidgetChoice('chartIq.tonightOpen', false)
   return (
     <div data-testid="chart-iq-tonight" style={{ borderTop: '1px solid var(--border, #2a2f36)', margin: '4px 0', paddingTop: 4 }}>
       <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} data-testid="chart-iq-tonight-toggle"

@@ -15,9 +15,10 @@ import { hostLanePendingFor } from './chart/engine/hostLaneAsync'
 import { recordPaint, PaintMemberContext, noteMemberView, VIEW_LOOKBACK_ROWS } from './chart/paintLog'
 import { trimLookback, setChartLookback } from '../data/barStore/windowLookback'
 import { historyLookbackOf, rowStudyBack } from './chart/historyLookback'
-import { pressSamePictureOn } from './chart/pressSwitch'
+import { pressSamePictureOn, pressSamePictureWideOn } from './chart/pressSwitch'
 import { heldStudies } from './chart/studyHold'
 import { LayerPaintContext } from './chart/layerPaint'
+import { useWidgetChoice, useStoredMoved, useLayerHand, useLayerOpen } from './chart/widgetChoices'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
 import { chartReportItem, markersCarryAmounts, pickReportBar, withReportRow } from './chart/barReport'
@@ -129,7 +130,7 @@ import { useThemeVersion } from '../lib/theme/useThemeInk'
 // OHLC the price series draws — so it stays, and it is the only thing left here.
 import { toHeikinAshi, heikinAshiNext } from './chart/indicators'
 import useChartDrawings from './chart/useChartDrawings'
-import { drawingsFrom } from './chart/drawingTimeBase'
+import { drawingsFrom, drawingsFromDate } from './chart/drawingTimeBase'
 import ChartDrawingOverlay from './chart/ChartDrawingOverlay'
 import ChartCalloutOverlay from './chart/ChartCalloutOverlay'
 import ChartVLineOverlay from './chart/ChartVLineOverlay'
@@ -444,6 +445,11 @@ let cursorChart = null
  *  its own; this renders after its tags, so its layout effect runs after every commit of the island, once the tags'
  *  refs are attached and before the frame paints, in every render mode (a transition or a time-sliced render included:
  *  nothing is recorded or queued by a render that never commits). It hands StockChart the committed tags. */
+/** The position calculator's numbers for `sym`: the ones kept for it, or none (another ticker's say nothing about this one). */
+function positionFor(held, sym) {
+  return held && held.sym === sym ? held : { sym, entry: '', stop: '', target: '', risk: 200, direction: 'long' }
+}
+
 function EndLabelsCommitted({ ends, onCommit }) {
   useLayoutEffect(() => { onCommit(ends) })
   return null
@@ -5999,7 +6005,7 @@ function StockChartBody({
   // to localStorage (same idiom as the toolbar's favorites/hidden-tools prefs) so
   // "hide toolbar" survives a refresh / arrangement save until it's reopened.
   const TOOLBAR_COLLAPSED_LS = 'uct.chart.toolbar.collapsed'
-  const [toolbarCollapsed, setToolbarCollapsed] = useState(() => {
+  const [toolbarCollapsed, setToolbarCollapsed] = useWidgetChoice('toolbar.hidden', () => {
     // An explicit user choice (either direction) always wins; the host default
     // only seeds a browser that has never touched the toggle. The phone shell
     // passes toolbarDefaultCollapsed so its canvas starts clean, chevron to expand.
@@ -6024,11 +6030,11 @@ function StockChartBody({
   const setToolbarCollapsedPersist = useCallback((v) => {
     setToolbarCollapsed(v)
     try { localStorage.setItem(TOOLBAR_COLLAPSED_LS, v ? '1' : '0') } catch { /* private mode — non-fatal */ }
-  }, [])
+  }, [setToolbarCollapsed])
 
   // Explicit "adjust watermark" mode: the dragged spot is held here (pending)
   // until the user hits Confirm — so a hover-drag can't silently move the mark.
-  const [wmPending, setWmPending] = useState(null)
+  const [wmPending, setWmPending] = useWidgetChoice('watermark.pending', null)
   // (The company logo for the watermark's optional "Logo" field is `wmLogoRef` below: an image the loader hands
   // the primitive directly, never state — its landing re-rendered this whole chart for one badge.)
   useWatermarkDrag({
@@ -6079,7 +6085,7 @@ function StockChartBody({
       c?.setArmed?.(true)
     } catch { /* noop */ }
     return () => { try { wmCtrlRef.current?.setArmed?.(false) } catch { /* noop */ } }
-  }, [watermarkAdjusting])
+  }, [watermarkAdjusting, setWmPending])
   // Apply the watermark's placement (position + alignment + hard-centering) to the
   // primitive the INSTANT its inputs change — not only on the next data poll. This
   // is what makes "Reset to center" (watermarkX→null) and an alignment change take
@@ -7298,7 +7304,7 @@ function StockChartBody({
 
   // The `+N` fold, expanded in place. False on every mount on purpose: a strip
   // that reopens itself is a strip the user closed for nothing.
-  const [chipsExpanded, setChipsExpanded] = useState(false)
+  const [chipsExpanded, setChipsExpanded] = useWidgetChoice('legend.expanded', false)
   // ⭐ Owner 12-17 — the member's own fold of the indicator rows, a stored per-chart setting.
   // Opening or closing it changes the legend's height without changing its rows, so the height
   // the responsive collapse remembers is dropped, exactly as a row-count change drops it.
@@ -7818,12 +7824,22 @@ function StockChartBody({
   const [activeTool, setActiveTool] = useState(null)
   const activeToolRef = useRef(activeTool)
   activeToolRef.current = activeTool
-  const [positionTool, setPositionTool] = useState({ entry: '', stop: '', target: '', risk: 200, direction: 'long' })
+  // ⛔⛔ (2026-12-29) THE CALCULATOR'S NUMBERS ARE ONE TICKER'S. Nothing emptied them when the ticker moved: opened on NVDA after AAPL it
+  // started from AAPL's entry, stop and target, and named a share count worked out from them. They are kept WITH their ticker
+  // (`sym`) and read as empty for any other; a timeframe change keeps them.
+  const [positionHeld, setPositionHeld] = useWidgetChoice('position', () => positionFor(null, sym))
+  const positionTool = useMemo(() => positionFor(positionHeld, sym), [positionHeld, sym])
+  const positionSymRef = useRef(sym)   // the ticker last committed: the Agent's door is published less often than the ticker moves
+  useLayoutEffect(() => { positionSymRef.current = sym }, [sym])
+  const setPositionTool = useCallback((next) => {
+    const of = positionSymRef.current
+    setPositionHeld((held) => ({ ...next(positionFor(held, of)), sym: of }))
+  }, [setPositionHeld])
   // ⭐ UCT Agent (drawing extras): the Position Calculator's read-back (getDateMeta.positionCalc) reads the live values
   const positionToolRef = useRef(positionTool)
   positionToolRef.current = positionTool
   const positionPriceLines = useRef([])
-  const [drawColor, setDrawColor] = useState(cs.drawingDefaults.color || UCT_DRAW_GOLD)
+  const [drawColor, setDrawColor] = useWidgetChoice('draw.color', cs.drawingDefaults.color || UCT_DRAW_GOLD)
   // THE COLOUR FOLLOWS THE USER'S SAVED DEFAULT AND NOTHING ELSE.
   //
   // This used to read `canvasTheme === 'sunrise' ? '#000000' : cs.drawingDefaults.color`
@@ -7838,19 +7854,18 @@ function StockChartBody({
   // palette pick survives a theme switch, and someone who genuinely wants black
   // on Sunrise picks black and saves it as their default - which now sticks,
   // because nothing overrides it.
-  useEffect(() => {
-    setDrawColor(cs.drawingDefaults.color || UCT_DRAW_GOLD)
-  }, [cs.drawingDefaults.color])
-  const [drawWidth, setDrawWidth] = useState(cs.drawingDefaults.width)
-  const [magnet, setMagnet] = useState(false)  // snap drawings to nearest O/H/L/C
+  // ⛔ (2026-12-29) on a MOVE of the saved default, never at mount: a widget's hidden layer mounts after the member picked
+  useStoredMoved(cs.drawingDefaults.color || UCT_DRAW_GOLD, setDrawColor)
+  const [drawWidth, setDrawWidth] = useWidgetChoice('draw.width', cs.drawingDefaults.width)
+  const [magnet, setMagnet] = useWidgetChoice('draw.magnet', false)  // snap drawings to nearest O/H/L/C
   // The drawing bar's 45° snap (touch has no Shift key; a keyboard holds Shift). Remembered on this device.
-  const [angleSnap, setAngleSnapState] = useState(readAngleSnap)
-  const setAngleSnap = useCallback((on) => { setAngleSnapState(!!on); saveAngleSnap(!!on) }, [])
+  const [angleSnap, setAngleSnapState] = useWidgetChoice('draw.angleSnap', readAngleSnap)
+  const setAngleSnap = useCallback((on) => { setAngleSnapState(!!on); saveAngleSnap(!!on) }, [setAngleSnapState])
   const [selectedId, setSelectedId] = useState(null)
   // the date replay's ← / → read it at key time: a selected drawing owns the arrows (it is nudged instead)
   const selectedIdRef = useRef(selectedId)
   selectedIdRef.current = selectedId
-  const [repeatMode, setRepeatMode] = useState(() => {
+  const [repeatMode, setRepeatMode] = useWidgetChoice('draw.repeat', () => {
     // Default OFF: after placing a drawing the tool reverts to no-tool, so you can
     // immediately hover-and-drag annotations without clicking the cursor button.
     // Users who explicitly enabled repeat (localStorage 'true') keep it.
@@ -7859,7 +7874,7 @@ function StockChartBody({
   const handleSetRepeatMode = useCallback((val) => {
     setRepeatMode(val)
     try { localStorage.setItem('uct-draw-repeat', val ? 'true' : 'false') } catch {}
-  }, [])
+  }, [setRepeatMode])
   // ⭐ A1.2 — WHO AND WHERE for the indicator Undo stack (see `indicatorHistoryStore`).
   const historyUserId = useHistoryUserId()
   const _mountId = useId()
@@ -8140,28 +8155,29 @@ function StockChartBody({
   // waiting and stops the auto-arm for it on this chart; the chip menu's "Set <title> on chart"
   // re-arms it. ⛔ Never armed across a symbol or timeframe change (derived, as `rsPickArmed`).
   const [pinePick, setPinePick] = useState(null)
-  const pinePickArmed = pinePick && pinePick.sym === sym && pinePick.tf === resolvedTf ? pinePick : null
+  // the instances whose pick the member cancelled here: the widget's, so the other layer does not ask again
+  const [pineDeclined, setPineDeclined] = useWidgetChoice('pine.declined', () => new Set())
+  const pinePickArmed = pinePick && pinePick.sym === sym && pinePick.tf === resolvedTf && !pineDeclined.has(pinePick.instanceId) ? pinePick : null
   const pinePickRef = useRef(null)
   pinePickRef.current = pinePickArmed
-  const pinePickDeclinedRef = useRef(new Set())
   useEffect(() => { setPinePick(null) }, [sym, resolvedTf])
   const cancelPinePick = useCallback(() => {
     const was = pinePickRef.current
-    if (was) pinePickDeclinedRef.current.add(was.instanceId)
+    if (was) setPineDeclined((s) => new Set([...s, was.instanceId]))
     pinePickRef.current = null
     setPinePick(null)
-  }, [])
+  }, [setPineDeclined])
   const armPinePick = useCallback((instanceId, key) => {
     const inst = findInstance(cs, instanceId)
     const def = inst ? engineRegistry.getDefinition(inst.defId) : null
     const input = pickInputsOf(def).find((p) => p.key === key)
     if (!input) return
-    pinePickDeclinedRef.current.delete(instanceId)
+    setPineDeclined((s) => (s.has(instanceId) ? new Set([...s].filter((id) => id !== instanceId)) : s))
     setPinePick({ instanceId, input: input.key, kind: input.kind, label: input.label, sym, tf: resolvedTf })
-  }, [cs, sym, resolvedTf])
+  }, [cs, sym, resolvedTf, setPineDeclined])
   // the auto-arm: the first live instance still waiting, unless the member cancelled it here
   const pineAwaiting = firstAwaitingPick(cs.indicatorInstances, (id) => engineRegistry.getDefinition(id),
-    (id) => findInstance(cs, id), pinePickDeclinedRef.current)
+    (id) => findInstance(cs, id), pineDeclined)
   const pineAwaitingKey = pineAwaiting ? `${pineAwaiting.instanceId}|${pineAwaiting.key}` : ''
   useEffect(() => {
     if (!pineAwaiting || rsPickArmed) return
@@ -9337,32 +9353,33 @@ function StockChartBody({
   // Toggle persists via chart_settings (usePreferences). Local UI state mirrors
   // the persisted flag so toggle feels instant; handleTogglePatterns writes through.
   const persistedShowPatterns = !!cs.showPatterns
-  const [showPatterns, setShowPatterns] = useState(persistedShowPatterns)
-  useEffect(() => { setShowPatterns(persistedShowPatterns) }, [persistedShowPatterns])
+  const [showPatterns, setShowPatterns] = useWidgetChoice('patterns', persistedShowPatterns)
+  useStoredMoved(persistedShowPatterns, setShowPatterns)
   // ⚡ (2026-12-04, the owner's board: the Patterns press 50-92 ms) THIS CHART SHOWS THE CHANGE AT ONCE (its own state drives
   // its overlay and its button); the shared settings, which every other chart on the board re-renders for, follow in a
   // transition after that frame is painted.
   const handleTogglePatterns = useCallback((next) => {
     setShowPatterns(next)
     startTransition(() => { handleUpdateChartSettings({ ...cs, showPatterns: next, preset: 'custom' }) })
-  }, [cs, handleUpdateChartSettings])
+  }, [cs, handleUpdateChartSettings, setShowPatterns])
+  // ⛔ the panel is about ONE ticker's pattern and draws its lines on the chart: put down with the ticker, like a tool in hand
   const [activeDetection, setActiveDetection] = useState(null)
   // ── Chart IQ (pattern recognition drawn on the chart; api/routers/chart_iq.py) ── the toolbar switch persists in chart_settings
   // like Patterns; it shows only while the server allows this viewer (chart_iq_enabled), and the engine reads DAILY bars, so
   // the fetch and the drawing happen on the 1D timeframe only. `disablePatterns` (grid cells) kills it with the pattern layer.
   const chartIqAllowed = useChartIqAllowed()
   const persistedShowChartIq = !!cs.showChartIq
-  const [showChartIq, setShowChartIq] = useState(persistedShowChartIq)
-  useEffect(() => { setShowChartIq(persistedShowChartIq) }, [persistedShowChartIq])
+  const [showChartIq, setShowChartIq] = useWidgetChoice('chartIq', persistedShowChartIq)
+  useStoredMoved(persistedShowChartIq, setShowChartIq)
   const handleToggleChartIq = useCallback((next) => {
     setShowChartIq(next)
     handleUpdateChartSettings({ ...cs, showChartIq: next, preset: 'custom' })
-  }, [cs, handleUpdateChartSettings])
+  }, [cs, handleUpdateChartSettings, setShowChartIq])
   const chartIqOn = showChartIq && chartIqAllowed && !disablePatterns
   const chartIqActive = chartIqOn && CHART_IQ_TFS.includes(resolvedTf)   // daily, or weekly (the daily read's price levels)
   const { data: chartIqData, error: chartIqError, isLoading: chartIqLoading } = useChartIq(sym, resolvedTf, chartIqActive)
-  const [chartIqLayers, setChartIqLayers] = useState(chartIqDefaultLayers)   // per tab, not persisted
-  const handleChartIqLayer = useCallback((id, on) => setChartIqLayers((l) => ({ ...l, [id]: on })), [])
+  const [chartIqLayers, setChartIqLayers] = useWidgetChoice('chartIq.layers', chartIqDefaultLayers)   // per tab, not persisted
+  const handleChartIqLayer = useCallback((id, on) => setChartIqLayers((l) => ({ ...l, [id]: on })), [setChartIqLayers])
   // Auto Structures (AUTO_STRUCTURES_ENABLED): the overlay, its fetch and its toolbar toggle are
   // ADMIN-ONLY while the flag is on, and off for everyone else — a member whose persisted
   // `showPatterns` is true still sees (and fetches) nothing, exactly as before.
@@ -9375,7 +9392,7 @@ function StockChartBody({
   // TEAM DRAWING SET (owner direction 2026-10-17): an admin's chart draws the team set by default
   // (the trusted tier + the learned levels/trendlines); "All" shows every tier and the Levels layer.
   // Per-tab, not persisted.
-  const [showAllDrawings, setShowAllDrawings] = useState(false)
+  const [showAllDrawings, setShowAllDrawings] = useWidgetChoice('patterns.all', false)
   const autoStructuresTrustedOnly = autoStructuresScope === 'trusted' || (autoStructuresOn && !showAllDrawings)
   const patternsActive = showPatterns && autoStructuresScope != null && !disablePatterns
   // ── UCT Intelligence indicator (uctIntelligence.js) ── `showPatterns` above stays the ONE switch for
@@ -9388,9 +9405,9 @@ function StockChartBody({
   const patternsFetch = patternsActive || uctIntelOn
   // The ubiquitous level emitters (support/resistance, volume nodes) are a separate,
   // default-off layer; per-tab, not persisted.
-  const [showPatternLevels, setShowPatternLevels] = useState(false)
+  const [showPatternLevels, setShowPatternLevels] = useWidgetChoice('patterns.levels', false)
   // Admin panel toggle for the learned drawer's lines; per-tab, default ON (today's behaviour).
-  const [showLearnedLines, setShowLearnedLines] = useState(true)
+  const [showLearnedLines, setShowLearnedLines] = useWidgetChoice('patterns.learned', true)
   const {
     detections: patternDetections, drawn: patternDrawn, dealStatus: patternDealStatus,
     levelsSr: patternLevelsSr, candleMarks: patternCandleMarks, setupDraws: patternSetupDraws,
@@ -9422,12 +9439,12 @@ function StockChartBody({
   const handleUctIntelRemove = useCallback(() => {
     setShowPatterns(false)
     handleUpdateChartSettings({ ...removeUctIntelligence(cs), preset: 'custom' })
-  }, [cs, handleUpdateChartSettings])
+  }, [cs, handleUpdateChartSettings, setShowPatterns])
   // Offered in the toolbar's Indicators library only while the pattern layer exists for this viewer.
   const uctIntelLibraryRows = useMemo(() => (uctIntelAvailable ? [UCT_INTELLIGENCE_ROW] : null), [uctIntelAvailable])
 
   // ── Screenshot + Share state ──
-  const [screenshotPopoverOpen, setScreenshotPopoverOpen] = useState(false)
+  const [screenshotPopoverOpen, setScreenshotPopoverOpen] = useWidgetChoice('screenshot.open', false)
   const lastPriceRef = useRef(null)
   const lastChangePctRef = useRef(null)
   // Last (and prior) REGULAR-session close, for the PNG export header — so a downloaded
@@ -9600,7 +9617,7 @@ function StockChartBody({
   // Never includes `cs` in deps — that would re-fire and overwrite the member's changes.
   const shareClaimRef = useRef(null)
   const shareAppliedRef = useRef(false)
-  const [sharePrompt, setSharePrompt] = useState(null)   // { decoded, count }
+  const [sharePrompt, setSharePrompt] = useWidgetChoice('share.prompt', null)   // { decoded, count }
   useEffect(() => {
     shareClaimRef.current = claimShareState()
   }, [])
@@ -9652,7 +9669,7 @@ function StockChartBody({
     if (!sharePrompt) return
     handleUpdateChartSettings(applyShareIndicators(cs, sharePrompt.decoded), { historyLabel: "Used the shared chart's indicators", historyKind: 'share' })
     setSharePrompt(null)
-  }, [sharePrompt, cs, handleUpdateChartSettings])
+  }, [sharePrompt, cs, handleUpdateChartSettings, setSharePrompt])
   const { drawings, addDrawing, removeDrawing, updateDrawing, clearAll, undo, redo, snapshotHistory, canUndo, canRedo } = useChartDrawings(_study ? null : sym)
   addDrawingRef.current = addDrawing
   clearAllRef.current = clearAll
@@ -9690,7 +9707,7 @@ function StockChartBody({
   // time an alert was set.
   const boundAlerts = useBoundDrawingAlerts({
     sym, drawings, tf: resolvedTf, etOffset: fromChartTime,
-    getBars: useCallback(() => drawBarsRef.current || [], []),
+    getBars: useCallback(() => canvasBarsRef.current || [], []),
   })
 
   const chartToastRef = useRef(null)            // (showChartToast is declared further down)
@@ -9703,7 +9720,7 @@ function StockChartBody({
     // the path every other drawing alert already takes.
     const level = opts?.level
     const geom = anchorsForDrawing(drawing, {
-      bars: drawBarsRef.current || [], tf: resolvedTf, etOffset: fromChartTime, level,
+      bars: canvasBarsRef.current || [], tf: resolvedTf, etOffset: fromChartTime, level,
     })
     if (!geom) return { ok: false, error: 'This line cannot carry an alert yet. Try again once the chart has loaded.' }
     // FT-032: a position ENTRY alert points toward the entry from wherever
@@ -10293,14 +10310,16 @@ function StockChartBody({
   // its layer report (`rowsBack`), for a press that asks whether a hidden layer handed other rows shows the same picture.
   // ⛔ FAILS CLOSED (null): a study historyLookback cannot bound or that reads more than rows (a script reads the newest
   // bar's forming flag, which only the server's answer brings), a custom stat in the header, anything a host lays over the
-  // chart from other rows, a series that is not a stock's own, the extended-hours view, a replay, a date.
+  // chart from other rows, a series that is not a stock's own, a replay, a date, and in the extended view the 24-hour one or
+  // a symbol that trades round the clock (their day is not 04:00 to 20:00: `sessionRows` would size it wrong).
   const _hostReadsMore = !!(compareSymbol || indexPaneSymbol || annotations || staticAnnotations || callouts || setupMoves || startMarker
     || darkPoolBars || vwapOverride || highlightBarTime || replayCutoff || anchorDate || exactDateRange || barsOverrideProp != null
     || breadthSeries || _econId || _ratioId || _pairId || (Array.isArray(headerCustomStats) && headerCustomStats.length))
   const _rowsBack = useMemo(
-    () => (!layerPaint || !pressSamePictureOn() || !isIntraday || showExtended || _hostReadsMore ? null
-      : historyLookbackOf({ cs: csView, overlays: resolvedOverlays, volumeMa: volMaPeriodEff, tf: resolvedTf, session: 'rth', studies: rowStudyBack })),
-    [layerPaint, isIntraday, showExtended, _hostReadsMore, csView, resolvedOverlays, volMaPeriodEff, resolvedTf],
+    () => (!layerPaint || !(showExtended || !isIntraday ? pressSamePictureWideOn() : pressSamePictureOn()) || _hostReadsMore
+      || (isIntraday && showExtended && (showOvernight || roundTheClock)) ? null
+      : historyLookbackOf({ cs: csView, overlays: resolvedOverlays, volumeMa: volMaPeriodEff, tf: resolvedTf, session: showExtended ? 'extended' : 'rth', studies: rowStudyBack })),
+    [layerPaint, isIntraday, showExtended, showOvernight, roundTheClock, _hostReadsMore, csView, resolvedOverlays, volMaPeriodEff, resolvedTf],
   )
   const _rowsBackRef = useRef(null)
   useLayoutEffect(() => { _rowsBackRef.current = _rowsBack }, [_rowsBack])   // (the committed render's, before its pass reports)
@@ -10308,6 +10327,26 @@ function StockChartBody({
   const _drawingsShownRef = useRef(null)
   useLayoutEffect(() => { _drawingsShownRef.current = cs.hideDrawings ? null : drawings }, [cs.hideDrawings, drawings])
   const _drawingsFrom = useCallback(() => drawingsFrom(_drawingsShownRef.current), [])
+  const _drawingsFromDate = useCallback(() => drawingsFromDate(_drawingsShownRef.current), [])
+  // ...would its next drawing plan the panes from the height this one did? (The first one reads the stack before the library has
+  // sized it: engine/binder verifyPendingLayout. Their heights are a function of that number and the settings.)
+  const _panesStand = useCallback(() => {
+    try { const h = paneStackHeightPx(chartRef.current); return h > 0 && paneLayoutRef.current?.chartHeight === h } catch { return false }
+  }, [])
+  // ...how many of its newest rows does the library hold at least: the render window this load was given, and the one a view
+  // `span` bars wide is given (null: it holds every row)
+  const _heldRows = useCallback((span) => {
+    const rw = plotWindowRef.current?.rw
+    return rw ? Math.min(rw.rows ?? Infinity, renderWindowRows(span, 0)) : 0
+  }, [])
+  // ...and how many bars wide the library makes a time label (its own sum; one more, for the rounding), or null
+  const _labelRows = useCallback(() => {
+    try {
+      const ts = chartRef.current.timeScale().options()
+      const n = (((chartRef.current.options().layout.fontSize + 4) * 5) / 8) * (ts.tickMarkMaxCharacterLength || 8) / ts.barSpacing
+      return Number.isFinite(n) && n > 0 ? Math.ceil(n) + 1 : null
+    } catch { return null }
+  }, [])
   // ── Bar DATA region → chart/useLegacyChartBars.js | chart/useBarSnapshotBars.js (P3-S1 `useChartBars`) ──
   const {
     bars, data: _srcData, error: _srcError, retry: _srcRetry, isValidating, compareData, idbReadyForRef, idbBarsRef,
@@ -10785,6 +10824,17 @@ function StockChartBody({
   _ovTailCloseRef.current = _ovLive ? _ovTail.c : null
   // Index-by-bar readers (drawing anchors, jump to date) index the series that is DRAWN.
   if (overnightOn && sessionBars !== _sessionBarsBase) drawBarsRef.current = sessionBars
+  // ⛔⛔ (2026-12-29) WHERE THE POINTER IS ON THE CANVAS IS READ OFF THE ROWS THE CANVAS HOLDS. With extended hours hidden those are
+  // the regular session's only, and `drawBarsRef` above is every row the store has: on a 5-minute chart 192 a day against 78
+  // drawn, so a Ctrl+drag over today made a line days to the left, and Go to date, the custom period and the replay day landed
+  // as far off. The four tools that turn a place on the canvas into a bar (or a date into a place) read these: the drawing
+  // overlay's own rows, slot for slot. The same rows as `bars` wherever nothing is hidden or added (extended hours on, D/W/M).
+  // A line's alert reads them too: a point to the right of the last candle is "that candle plus N bars", counted on the canvas
+  // from the last candle DRAWN. Counted from 19:55 instead of 15:55, the alert's line was flatter than the one on the chart.
+  // ⛔ `drawBarsRef` stays for what asks for the newest PRICE: an alert's side (above or below what it trades at now), which
+  // after the close is an extended-hours price, drawn or not.
+  // (written below, where the overlay's own rows are made: before the open a daily chart holds one candle more, today's)
+  const canvasBarsRef = useRef(null)
 
   // ── Date replay (owner 12-08: the step bar replaced the old index-based Replay / Time Machine bar) ──
   // Replay-cutoff: a live ref so the developing-bar writers freeze the moment a cutoff is set, without re-subscribing
@@ -11882,6 +11932,7 @@ function StockChartBody({
   // so a truncated view hands the overlay the full session-filtered series — whose
   // first N indices are the series' own, so the alignment above still holds.
   const drawingBars = filteredBars === sessionBars ? sessionAppliedBars : sessionBars
+  canvasBarsRef.current = drawingBars
   // ⚡ (2026-11-30, the 40 ms flip program) THE DRAWING OVERLAY STAYS MOUNTED ACROSS A FLIP. It was gated on `bars?.length`,
   // and the bars are null between tickers, so every flip unmounted it and mounted it again: its canvas, listeners, frame
   // loop and the mount's layout read, inside the flip's commit (the 40 ms scoreboard). Through that gap it keeps the last
@@ -12755,7 +12806,7 @@ function StockChartBody({
   // Docked-legend layout: split comparisons into individual tickers + named groups
   // (theme/sector/industry added as a unit). A group renders as ONE collapsible row
   // ("Memory & HBM · N", avg %) so a 40-name overlay doesn't flood the legend.
-  const [openCmpGroups, setOpenCmpGroups] = useState({})
+  const [openCmpGroups, setOpenCmpGroups] = useWidgetChoice('compare.openGroups', () => ({}))
   const comparisonLegend = useMemo(() => {
     const inds = []
     const gmap = new Map()
@@ -13670,7 +13721,7 @@ function StockChartBody({
     }
     const _reportLayer = !layerPaint ? null : (() => {
       const report = { sym, tf: resolvedTf, ext: !!showExtended, forced: forceExtendedHours !== null && forceExtendedHours !== undefined, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
-        anchor: reportAnchorRef.current, rowsBack: _rowsBackRef.current, drawingsFrom: _drawingsFrom }
+        anchor: reportAnchorRef.current, rowsBack: _rowsBackRef.current, drawingsFrom: typeof __heavy.committed.bars?.[0]?.t === 'string' ? _drawingsFromDate : _drawingsFrom, labelRows: _labelRows, heldRows: _heldRows, panesStand: _panesStand }
       // (N1) the last report, for a date-only re-frame to report again (reReportAtAnchor)
       return () => {
         // ⚡ (2026-12-04) A HIDDEN LAYER WHOSE MEMBER DOCUMENTS ARE STILL IN THE WORKER (hostOffMain, below) IS NOT READY:
@@ -19135,7 +19186,7 @@ function StockChartBody({
   const [dateJumpOpen, setDateJumpOpen] = useState(false)
   const jumpToDate = useCallback((dateStr) => {
     const chart = chartRef.current
-    const arr = drawBarsRef.current || []
+    const arr = canvasBarsRef.current || []
     if (!chart || !arr.length || !dateStr) return
     const target = new Date(dateStr + 'T12:00:00').getTime() / 1000
     let bestIdx = 0, bestDiff = Infinity
@@ -19149,13 +19200,13 @@ function StockChartBody({
   }, [])
 
   // ── Hide all indicators (Alt+Shift+I) · add-to-watchlist (Alt+Q) · alert (Alt+N) ──
-  const [indicatorsHidden, setIndicatorsHidden] = useState(false)
+  const [indicatorsHidden, setIndicatorsHidden] = useWidgetChoice('indicators.hidden', false)
   // Mirrored into a ref during render (before any effect runs) so `updateChart`
   // — defined far above, and deliberately not re-created when this flips — can
   // tell the indicator engine whether its series should be visible. See the ref's
   // declaration for why this is not a dependency.
   indicatorsHiddenRef.current = indicatorsHidden
-  const [addListOpen, setAddListOpen] = useState(false)
+  const [addListOpen, setAddListOpen] = useWidgetChoice('addToList.open', false)
   const [addLists, setAddLists] = useState([])
   // ⛔⛔ (2026-12-29) THE CURSOR'S PRICE IS ONE TICKER'S: `{ price, sym }`, `sym` = whose candles were on screen under the mouse.
   // It was a bare number that outlived the ticker: the mouse at rest, an arrow key to the next row, Alt+N, and the new ticker
@@ -19170,13 +19221,19 @@ function StockChartBody({
   }, [])
   chartToastRef.current = showChartToast
 
-  const openAddList = useCallback(async () => {
-    setAddListOpen(true)
-    try {
-      const r = await fetch('/api/watchlists')
-      if (r.ok) { const d = await r.json(); setAddLists(Array.isArray(d) ? d : (d.watchlists || d.lists || [])) }
-    } catch { /* offline / unauth */ }
-  }, [])
+  const openAddList = useCallback(() => { setAddListOpen(true) }, [setAddListOpen])
+  // (each layer of a widget reads the lists for the box it shows)
+  useEffect(() => {
+    if (!addListOpen) return undefined
+    let live = true
+    ;(async () => {
+      try {
+        const r = await fetch('/api/watchlists')
+        if (r.ok && live) { const d = await r.json(); if (live) setAddLists(Array.isArray(d) ? d : (d.watchlists || d.lists || [])) }
+      } catch { /* offline / unauth */ }
+    })()
+    return () => { live = false }
+  }, [addListOpen])
   const addToList = useCallback(async (listId) => {
     setAddListOpen(false)
     try {
@@ -19187,7 +19244,7 @@ function StockChartBody({
       showChartToast(r.ok ? `${sym} added` : 'Could not add')
       if (r.ok) notePositiveMoment('watchlist_add') // the phone app may ask for a store rating (lib/reviewPrompt.js)
     } catch { showChartToast('Could not add') }
-  }, [sym, showChartToast])
+  }, [sym, showChartToast, setAddListOpen])
   const createAlertAtCursor = useCallback(async () => {
     const at = cursorPriceRef.current
     // ...and only on the chart the mouse was last on (a widget's other layer, another cell, a popup over the board)
@@ -19435,7 +19492,7 @@ function StockChartBody({
   // two vertical edges (TC2000-style) and, on release, reports the [start, end] calendar
   // dates (YYYYMMDD ints) so the workspace can rank the whole market over that span.
   // Locks pan/zoom for the drag; maps pixels→dates via the same coordinateToLogical →
-  // drawBarsRef lookup the trendline/measure handlers use.
+  // canvasBarsRef lookup the trendline handler uses.
   useEffect(() => {
     const el = containerRef.current
     if (!el || !chartReady || !periodSelect) return undefined
@@ -19454,7 +19511,7 @@ function StockChartBody({
       const chart = chartRef.current; if (!chart) return null
       let logical = null; try { logical = chart.timeScale().coordinateToLogical(x) } catch { return null }
       if (logical == null) return null
-      const arr = drawBarsRef.current || []
+      const arr = canvasBarsRef.current || []
       if (!arr.length) return null
       const idx = Math.max(0, Math.min(arr.length - 1, Math.round(logical)))
       return arr[idx] || null
@@ -19593,7 +19650,7 @@ function StockChartBody({
       const chart = chartRef.current; if (!chart) return null
       let logical = null; try { logical = chart.timeScale().coordinateToLogical(x) } catch { return null }
       if (logical == null) return null
-      const arr = drawBarsRef.current || []
+      const arr = canvasBarsRef.current || []
       if (!arr.length) return null
       const bar = arr[Math.max(0, Math.min(arr.length - 1, Math.round(logical)))]
       const t = bar?.t
@@ -19676,7 +19733,7 @@ function StockChartBody({
   // trendline drawing on release (clean single undo/redo — no create-then-reshape
   // degenerate-redo). Available wherever drawing is enabled (showDrawingTools).
   // Coordinate mapping matches ChartDrawingOverlay.toChart exactly (same chart
-  // timeScale + the overlay's own `bars` via drawBarsRef) so the point.time
+  // timeScale + the overlay's own `bars` via canvasBarsRef) so the point.time
   // always resolves in the overlay's timeToIndex.
   useEffect(() => {
     const el = containerRef.current
@@ -19690,7 +19747,7 @@ function StockChartBody({
       let price = null; try { price = series.coordinateToPrice(y) } catch { /* disposed */ }
       let logical = null; try { logical = chart.timeScale().coordinateToLogical(x) } catch { /* disposed */ }
       if (price == null || logical == null) return null
-      const arr = drawBarsRef.current || []
+      const arr = canvasBarsRef.current || []
       if (!arr.length) return null
       // Allow the endpoint to extend PAST the last candle, matching the overlay's
       // toChart→fromLogical: a logical index beyond the last bar is stored as the
@@ -22123,11 +22180,19 @@ function StockChartBody({
     return vis.subscribe(follow)
   }, [])   // eslint-disable-line react-hooks/exhaustive-deps -- one board for life; the refs and chartId are read when it fires
 
-  // ── Clear drawing selection on symbol/tf change ──
+  // ── Clear drawing selection on symbol/tf change ── (and the pattern panel: another ticker's trigger, entry and stop)
   useEffect(() => {
     setActiveTool(null)
     setSelectedId(null)
+    setActiveDetection(null)
   }, [sym, resolvedTf])
+  // (2026-12-29) ...and when a swap hides this layer: the ticker the member left is still on it until its next row, and a
+  // swap back found the tool still in hand. Everything a move of the ticker or the timeframe puts down here, by the same rule.
+  useLayerHand(!!(activeTool || selectedId || rsPick || tourPending || earningsPopup || ipoPopup || activeDetection), () => {
+    setActiveTool(null); setSelectedId(null); setActiveDetection(null); cancelRsPick(); setTourPending(null); setEarningsPopup(null); setIpoPopup(null)
+  })
+  // ...and what the member is typing in or reading this moment: the next ticker is drawn here, not on the other layer
+  useLayerOpen(!!(helpOpen || dateJumpOpen))
 
   // ── Writer C (realtimeCandle registry) → chart/legacyLiveWriters.js; inert under BARSTORE (P3-S2) ──
   useLegacyRegistryWriterC({

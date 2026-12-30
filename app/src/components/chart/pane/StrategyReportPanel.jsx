@@ -19,9 +19,10 @@
 // ⛔ D10 IS NOT APPLIED. Our counts are reported in full whatever the number of trades.
 // ⛔ NO FLAG READ IN THIS FILE: it is a pure view. The gate lives in the one mount,
 // `AttachedStrategyReports.jsx`.
-import { useId, useRef, useState } from 'react'
+import { useId, useRef } from 'react'
 import { SERVED_METRICS, REFUSED_METRICS } from '../engine/runtime/brokerReport.js'
 import { withoutGuardIds } from '../engine/ast/guardIdText'
+import { useWidgetChoice } from '../widgetChoices'
 import styles from './StrategyReportPanel.module.css'
 
 /** TradingView's Overview tab headline figures, by report key (any refused one shows its sentence). */
@@ -184,7 +185,7 @@ function Stamp({ window: w }) {
  * @param {string} [props.name]  the strategy's name, for the heading
  */
 export default function StrategyReportPanel({ report, name = 'Strategy' }) {
-  const [tab, setTab] = useState('overview')
+  const [tab, setTab] = useWidgetChoice(`strategyReport.tab:${name}`, 'overview')
   const base = useId()
   const tabRefs = useRef([])
   if (!report || typeof report !== 'object') return null

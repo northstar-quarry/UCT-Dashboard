@@ -7,9 +7,10 @@
 // changes what is inside that space; an opened note or the full list grows UPWARD over the chart, and closes again.
 //
 // ⛔ THE FULL TEXT IS ALWAYS IN THE PAGE (hidden until asked for), word for word: it is the honest record.
-import { memo, useId, useState } from 'react'
+import { memo, useId } from 'react'
 import { TIER } from './plainChartNotes.js'
 import { lineCountOf, namesText, sameNotes } from './chartNoteList.js'
+import { useWidgetChoice } from '../widgetChoices'
 import styles from './AttachedPineDisclosures.module.css'
 
 export const MAX_LINES = 3
@@ -49,8 +50,8 @@ function NoteRow({ note, id, open, onToggle, onRetry, className, hidden }) {
 
 function ChartNoteStrip({ notes, lines, onRetry }) {
   const uid = useId()
-  const [all, setAll] = useState(false)
-  const [open, setOpen] = useState(() => new Set())
+  const [all, setAll] = useWidgetChoice('notes.all', false)
+  const [open, setOpen] = useWidgetChoice('notes.open', () => new Set())
   const toggle = (key) => setOpen((was) => {
     const next = new Set(was)
     if (!next.delete(key)) next.add(key)

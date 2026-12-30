@@ -5,6 +5,7 @@ The whole rebuild (`asof_backfill.run`) runs here in one process over a small ma
 the names it lacks are built, and what is ranked across the day is ranked again. api/services/screener/asof_backfill.py."""
 import datetime
 import json
+import logging
 import math
 import multiprocessing
 import os
@@ -152,10 +153,10 @@ def market(tmp_path, monkeypatch):
             return json.loads(r2.objs[h.INDEX_KEYS[src]].decode())["sessions"]
 
         @staticmethod
-        def set_index(src, s, **kw):
-            entries = M.index(src)
+        def set_index(which, s, **kw):
+            entries = M.index(which)
             entries[str(s)] = {**entries.get(str(s), {}), **kw}
-            r2.objs[h.INDEX_KEYS[src]] = json.dumps({"sessions": entries}).encode()
+            r2.objs[h.INDEX_KEYS[which]] = json.dumps({"sessions": entries}).encode()
             import os
             for name in os.listdir(h.cache_dir()):
                 if name.endswith(".json"):
@@ -209,6 +210,133 @@ def test_a_kept_day_says_what_a_day_built_from_nothing_says(market, monkeypatch)
         for t in new:
             assert kept[s][t] == new[t], (s, t, {c for c in {**kept[s][t], **new[t]} if kept[s][t].get(c) != new[t].get(c)})
     assert {"rs_rating_ibd", "rs_rank", "price", "pct_vs_40wk", "rs_rating_chg_20"} <= set(kept[S3]["OLDA"])
+
+
+def _some_names(market, monkeypatch):
+    """The days as rebuilt, then: a mark on every row; sizes that a run over all names would change (OLDA by both numbers of shares, LATE as a
+    note of OLDA's company, NEWC as too large for what is traded); and OLDB's and OLDA's charts at twice the price."""
+    night = {"OLDA": {"price": 10.0, "market_cap": 1e10}, "OLDB": {"price": 10.0, "market_cap": 1e10}, "NEWC": {"price": 10.0}, "LATE": {"price": 25.0}}
+    h.publish(NIGHT, {**{t: {"security_type": "Stock", **r} for t, r in night.items()}, "FUND": {"price": 1.0, "security_type": "ETF"}}, "nightly")
+
+    def filed(tickers, filed_by=None):
+        if filed_by is not None:
+            filed_by.update({t: 7 for t in tickers if t in ("OLDA", "LATE")})
+        return {}
+    monkeypatch.setattr(B, "_w_fund_metrics", filed)
+    market.run()
+    marks = {"OLDA": {"market_cap": 1e9, "shares_outstanding": 1e9}, "LATE": {"market_cap": 7e9}, "NEWC": {"market_cap": 6e10, "dollar_vol_30d": 1e5}}
+    for s in (S1, S2, S3):
+        market.change(s, lambda rows: [rows[t].update(rsi14=12.5, **marks.get(t, {})) for t in ALL], version=AC.ROW_VERSION)
+    for t in OLD:
+        for b in market.series[t]:
+            b.update({c: b[c] * 2 for c in "ohlc"})
+    return {s: B.rows_of(market.day(s)) for s in (S1, S2, S3)}
+
+
+def _own(row):
+    """A row without what is worked out across the whole day: that moves for everyone when one of them does."""
+    row = dict(row)
+    AC.unrank(row)
+    return row
+
+
+def test_some_names_are_built_anew_and_the_others_rows_stay(market, monkeypatch):
+    before = _some_names(market, monkeypatch)
+    at = {s: market.index()[str(s)]["at"] for s in before}
+    assert market.run(only={"OLDB"})["written"] == 3
+    for s, was in before.items():
+        day = market.day(s)
+        rows = B.rows_of(day)
+        assert set(rows) == ALL and day.version == AC.ROW_VERSION and market.index()[str(s)]["at"] > at[s]
+        assert rows["OLDB"]["price"] == pytest.approx(2 * was["OLDB"]["price"], rel=1e-5) and rows["OLDB"]["rsi14"] != 12.5
+        assert {t: _own(rows[t]) for t in ALL - {"OLDB"}} == {t: _own(was[t]) for t in ALL - {"OLDB"}}, s
+        assert rows["OLDA"]["rs_rating_ibd"] > 0 and rows["OLDB"]["rs_rating_ibd"] > 0
+
+
+def test_some_names_only_on_the_days_that_are_rebuilt(market, monkeypatch):
+    """The full run builds the others with every name; a night is nobody's to change; and an index entry alone is no day."""
+    _some_names(market, monkeypatch)
+    market.set_index("backfill", S1, v=AC.ROW_VERSION - 1)
+    market.set_index("backfill", S2, src="nightly")
+    files = {s: market.store.objs[h.session_key(s)] for s in (S1, S2, NIGHT)}
+    assert market.run(only={"OLDB"})["written"] == 1
+    assert {s: market.store.objs[h.session_key(s)] for s in files} == files
+    del market.store.objs[h.session_key(S3)]
+    assert market.run(only={"OLDB"})["todo"] == 0
+
+
+def test_a_day_finished_before_it_was_indexed_is_not_built_again(market, monkeypatch):
+    """A run that is stopped has written days its index does not name yet. S1's entry is the rebuild's before this one, S2 has none."""
+    market.as_it_was(monkeypatch)
+    market.run()
+    for s in (S1, S2):
+        market.change(s, lambda rows: rows["OLDA"].update(rsi14=12.5), version=AC.ROW_VERSION)
+    market.set_index("backfill", S1, v=AC.ROW_VERSION - 1, n=2, cols=1)
+    entries = market.index()
+    del entries[str(S2)]
+    market.store.objs[h.INDEX_KEYS["backfill"]] = json.dumps({"sessions": entries}).encode()
+    for name in os.listdir(h.cache_dir()):
+        if name.endswith(".json"):
+            os.remove(os.path.join(h.cache_dir(), name))
+    files = {s: market.store.objs[h.session_key(s)] for s in (S1, S2, S3)}
+    got = market.run()
+    assert got["todo"] == 2 and got["written"] == 2 and got["rows"] == 10
+    assert {s: market.store.objs[h.session_key(s)] for s in files} == files
+    for s in (S1, S2):
+        e = market.index()[str(s)]
+        assert (e["v"], e["n"], e["cols"]) == (AC.ROW_VERSION, 5, len(market.day(s).columns)) and e["at"] > time.time() - 60
+    assert market.run()["todo"] == 0
+    # asked for, every day is built anew
+    assert market.run(force=True)["written"] == 3 and B.rows_of(market.day(S2))["OLDA"]["rsi14"] != 12.5
+
+
+def test_CONTROL_a_day_of_the_build_before_is_not_finished(market, monkeypatch):
+    market.as_it_was(monkeypatch)
+    market.change(S2, lambda rows: None, version=AC.ROW_VERSION - 1)
+    assert market.run()["rows"] == 15 and set(market.day(S2).tickers) == ALL
+
+
+def test_an_older_block_that_ends_first_leaves_what_the_newer_one_reads(market, monkeypatch):
+    """12-30: twenty days of ratings went with the older block while the days of the newest were still to be put together, and the
+    run ended there. Here the days of S3 wait until the block of S2 has said that it is done."""
+    ended = threading.Event()
+
+    class Heard(logging.Handler):
+        def emit(self, record):
+            if f"block {S2}..{S2}" in record.getMessage():
+                ended.set()
+
+    class Waits(B._Paced):
+        def submit(self, fn, *args):
+            if fn is B._w_day and args[0] == S3:
+                assert ended.wait(30), "the older block did not end"
+            return super().submit(fn, *args)
+    heard = Heard(level=logging.INFO)
+    B.log.addHandler(heard)
+    monkeypatch.setattr(B.log, "level", logging.INFO)
+    monkeypatch.setattr(B, "_Paced", Waits)
+    left = []
+    real = B.shutil.rmtree
+    monkeypatch.setattr(B.shutil, "rmtree", lambda path, **k: left.extend(n for n in os.listdir(path) if n.startswith("rs-") and n != "rs-")
+                        if os.path.basename(path).startswith("screener_history_") and os.path.isdir(path) else None or real(path, **k))
+    try:
+        got = market.run(block=1)
+    finally:
+        B.log.removeHandler(heard)
+    assert ended.is_set() and got["written"] == 3
+    whole = {s: B.rows_of(market.day(s)) for s in (S1, S2, S3)}
+    monkeypatch.undo()
+    assert all(whole[s]["OLDA"]["rs_rating_chg_20"] is not None for s in whole)
+    # nothing newer than the oldest block's first day stays behind; the twenty before it go with the folder
+    assert left and all(int(n[3:]) < S1 for n in left)
+
+
+def test_the_names_of_the_command_line(monkeypatch):
+    asked = []
+    monkeypatch.setattr(B, "run", lambda *a, **k: asked.append(k["only"]) or {})
+    B.main(["--since", "2006-01-03", "--names", "ul, bhp,"])
+    B.main(["--since", "2006-01-03"])
+    assert asked == [{"UL", "BHP"}, set()]
 
 
 def test_a_row_whose_price_is_no_longer_the_charts_is_built_anew(market, monkeypatch):
@@ -474,6 +602,40 @@ def test_a_size_nobody_traded_is_not_stored_nor_kept(counted, market, monkeypatc
         assert {t: rows[t].get("market_cap") and pytest.approx(rows[t]["market_cap"]) for t in size} == {
             "OLDA": 5e12 if counted else None, "OLDB": None, "NEWC": None, "LATE": 5e9}
         assert not RESTS_ON_A_SHARE & rows["NEWC"].keys() and rows["NEWC"]["gross_margin"] == 44.0
+
+
+def test_a_day_no_number_of_shares_is_known_for_goes_by_the_nearest(market, monkeypatch):
+    """OLDA is large today and filed its shares more than a year before; OLDB is small, and in the dataset until half a year
+    before, like LATE, a receipt that was not listed yet; NEWC has a filing in force. A fund gets none."""
+    from api.services.screener import asof_mcap
+    before = DAYS[-180]
+    night = {"OLDA": (3e10, "Stock"), "OLDB": (1e9, "Stock"), "NEWC": (3e10, "Stock"), "LATE": (1e9, "ADR"), "FUND": (1e9, "ETF")}
+    h.publish(NIGHT, {t: {"price": 10.0, "market_cap": c, "security_type": k} for t, (c, k) in night.items()}, "nightly")
+
+    def point(session, value):
+        end = datetime.datetime.strptime(str(session), "%Y%m%d")
+        return [end.replace(tzinfo=datetime.timezone.utc).timestamp(), value, end.date().isoformat(), "instant"]
+    filed = {"OLDA": {"shares_outstanding": [point(DAYS[5], 1e9)], "revenue_ttm": [point(DAYS[-40], 5e9)]},
+             "NEWC": {"shares_outstanding": [point(DAYS[-40], 5e8)]}, "OLDB": {"revenue_ttm": [point(DAYS[-40], 5e8)]}}
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda names, filed_by=None: {t: filed[t] for t in names if t in filed})
+    close = {t: {b["t"]: b["c"] for b in market.series[t]} for t in ALL}
+    n = {"OLDB": 8e7, "LATE": 9e7, "FUND": 9e7}
+    monkeypatch.setattr(asof_mcap, "read", lambda path, names: {t: ((before,), (n[t] * close[t].get(before, 1.0),)) for t in names if t in n})
+    market.as_it_was(monkeypatch)
+    market.change(S2, lambda rows: rows["OLDB"].update(market_cap=7e9))                       # what a day has stays
+    market.run()
+    ago = lambda s: datetime.datetime.strptime(str(s), "%Y%m%d").toordinal()
+    for s in (S1, S2, S3):
+        rows, part = B.rows_of(market.day(s)), lambda first: (ago(s) - ago(first)) / (ago(NIGHT) - ago(first))
+        a, b = 1e9 * 3.0 ** part(DAYS[5]), 8e7 * 1.25 ** part(before)
+        assert rows["OLDA"]["market_cap"] == pytest.approx(rows["OLDA"]["price"] * a, rel=1e-5)
+        assert rows["OLDA"]["ps"] == pytest.approx(rows["OLDA"]["market_cap"] / 5e9, rel=1e-3)
+        assert rows["OLDB"]["market_cap"] == (7e9 if s == S2 else pytest.approx(rows["OLDB"]["price"] * b, rel=1e-5))
+        assert rows["NEWC"]["market_cap"] == pytest.approx(rows["NEWC"]["price"] * 5e8, rel=1e-5)
+        assert rows["FUND"].get("market_cap") is None
+        assert "shares_outstanding" not in rows["OLDA"]                                       # nobody counted them that day
+    # the receipt was listed after that day: its own number of today is a day or two away
+    assert rows["LATE"]["market_cap"] == pytest.approx(rows["LATE"]["price"] * 1e8, rel=1e-5)
 
 
 @pytest.mark.parametrize("paid", [2.0, 2.6])

@@ -2567,18 +2567,15 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     // has already put in view, where it scrolls nothing. A row ScanRows places is marked `data-index` (its window).
     const win = row ? row.closest('[data-index]') : null
     if (win && pageRef.current.contains(win)) {
-      // ...except a CLICKED row (an arrow press keeps the early return): nudged fully into view a frame later, outside
-      // the click's task, so a click behaves the same on a 100-row list and a 130-row one (review of #2982)
+      // ...except a CLICKED row (an arrow press keeps the early return): nudged fully into view after the click's frame,
+      // so a click behaves the same on a 100-row list and a 130-row one (review of #2982), and the same way: by an
+      // observer's answer (2026-12-29: `scrollIntoView` in the next animation frame laid out the board once more inside
+      // the very frame that shows the press, 0.9 ms of it at normal speed, for a row that was in view)
       if (clickNudgeRef.current === selectedSym) {
         clickNudgeRef.current = null
-        const sym = selectedSym
-        const page = pageRef.current
-        requestAnimationFrame(() => {
-          const r = page?.querySelector(`[data-watch-sym="${CSS.escape(sym)}"]`)
-          if (r && typeof r.scrollIntoView === 'function') r.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-        })
+        return scrollRowWhenOut(row)
       }
-      return
+      return undefined
     }
     // ⚡ (2026-11-28, the zoomed-out tc flip profile: 8.4 ms of scrollIntoView in the arrow's key task, a synchronous layout
     // of the whole board for a row that was already in view) A ROW OF A LIST RENDERED OUTRIGHT IS SCROLLED ONLY WHEN IT IS

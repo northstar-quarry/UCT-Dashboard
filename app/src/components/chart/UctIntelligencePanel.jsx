@@ -7,9 +7,10 @@
 // The one exception: a RELEASED layer with nothing to draw on THIS chart (Support & resistance withheld
 // "too_few_levels" / "out_of_frame") shows its toggle quiet (disabled, unchecked, with the reason as the hint),
 // so the switch never lights over a chart that draws nothing.
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import useSWR from 'swr'
 import { cautionListRows, isCautionRow } from './cautionLayer'
+import { useWidgetChoice } from './widgetChoices'
 
 const EMPTY = Object.freeze([])
 
@@ -144,7 +145,7 @@ export default function UctIntelligencePanel({
   state, availability, onSetLayer, onRemove, setups = null, setupsList = true, setupDraws = null, admin = null,
   defaultOpen = true,
 }) {
-  const [open, setOpen] = useState(defaultOpen)
+  const [open, setOpen] = useWidgetChoice('uctIntel.open', defaultOpen)
   const a = availability || {}
   const cautionRows = useMemo(() => cautionListRows(setupDraws), [setupDraws])
   const setupCount = state.setups && a.setups && setups ? setups.setups.length : 0

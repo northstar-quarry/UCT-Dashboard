@@ -426,10 +426,14 @@ export function flipDecision(want, report, barsNow, view) {
   if (!report.bars) return { flip: false, why: 'stale' }
   const tail = !barsCurrentFor(now, report.bars, want.need || 0)
   // ⚡ (2026-12-29, chart/samePicture) ...or the rows differ only where a regular-hours view draws nothing (the pre- and
-  // post-market rows the server's first answer joined to a device's copy): the same picture, caught up after the paint
+  // post-market rows the server's first answer joined to a device's copy), or further back than an extended view and its
+  // studies read (`want.seen(report)`: that view's width, and is the newest bar forming): the same picture, caught up after
+  // the paint
   let same = false
   if (tail && !barsCurrentButTail(now, report.bars, want.need || 0)) {
-    const no = samePictureRefusal(report, now, want.need || 0)
+    let seen = null
+    try { seen = want.seen ? want.seen(report) : null } catch { seen = null }
+    const no = samePictureRefusal(report, now, want.need || 0, seen)
     if (no) return no === 'off' ? { flip: false, why: 'stale' } : { flip: false, why: 'stale', same: no }
     same = true
   }
