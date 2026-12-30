@@ -38,7 +38,7 @@ export function documentTextNotice(doc) {
   if (doc.status === 'processing_failed') {
     // Status alone is enough for this one, and it predates the page fields.
     return { tone: 'error', icon: 'warning', name,
-             text: "couldn't be processed, so its text isn't searchable." }
+             text: " couldn't be processed, so its text isn't searchable." }
   }
 
   // ⛔⛔ ABSENCE OF DATA IS NOT EVIDENCE OF A SCAN. Caught by the existing
@@ -50,7 +50,7 @@ export function documentTextNotice(doc) {
   if (!Number.isFinite(doc.pagesTotal)) return null
 
   if (doc.status === 'pending' && total === 0) {
-    return { tone: 'busy', icon: 'clock', name, text: 'is still being read…' }
+    return { tone: 'busy', icon: 'clock', name, text: ' is still being read…' }
   }
   if (awaiting > 0) {
     // ⛔⛔ WAVE P2 §19: "READING…" MUST NOT BE FOREVER. Pages are claimed only
@@ -62,9 +62,9 @@ export function documentTextNotice(doc) {
       return {
         tone: 'muted', icon: 'document', name,
         text: withText > 0
-          ? `— text available for ${withText} of ${total} pages. `
-            + 'The scanned pages have not been read, so Search and Ask cannot use them.'
-          : 'looks like a scan — its text has not been read, so Search and Ask cannot use it.',
+          ? `: text available for ${withText} of ${total} pages. `
+            + 'The scanned pages have not been read, so search and AI cannot use them.'
+          : ' looks like a scan. Its text has not been read, so search and AI cannot use it.',
       }
     }
     // ⛔ Say what is already usable. "Reading…" alone reads as "nothing works
@@ -72,8 +72,8 @@ export function documentTextNotice(doc) {
     return {
       tone: 'busy', icon: 'clock', name,
       text: withText > 0
-        ? `— reading scanned text… ${withText} of ${total} pages ready so far.`
-        : '— reading scanned text…',
+        ? `: reading scanned text… ${withText} of ${total} pages ready so far.`
+        : ': reading scanned text…',
     }
   }
   if (doc.textComplete) {
@@ -82,7 +82,7 @@ export function documentTextNotice(doc) {
     // text UCT derived, and the scanned page — not this text — is the source of
     // truth for it. Native documents keep their silence.
     const scanned = scannedPagesNotice(doc)
-    return scanned ? { tone: 'muted', icon: 'document', name, text: `— ${scanned}` } : null
+    return scanned ? { tone: 'muted', icon: 'document', name, text: `: ${scanned[0].toLowerCase()}${scanned.slice(1)}` } : null
   }
   if (withText === 0) {
     // A captured web source (`web:` passage, `x:` post) is not a file, so it cannot be a scan. An
@@ -90,12 +90,13 @@ export function documentTextNotice(doc) {
     // card already says so; "looks like a scan" would be a false statement about it.
     if (doc.sourceKind === 'web') return null
     return { tone: 'muted', icon: 'document', name,
-             text: 'looks like a scan — no readable text yet, so Search and Ask cannot use it.' }
+             text: ' looks like a scan. It has no readable text yet, so search and AI cannot use it.' }
   }
   const short = total - withText
+  if (short <= 0) return null // every page can be read: nothing to explain
   return {
     tone: 'warn', icon: 'warning', name,
-    text: `— text available for ${withText} of ${total} pages. `
+    text: `: text available for ${withText} of ${total} pages. `
       + `${short} page${short === 1 ? '' : 's'} could not be read.`,
   }
 }
@@ -117,11 +118,11 @@ export const isImageDocument = (doc) => inlineKey(doc?.attachmentUrl) !== null
 export function imageTextNotice(doc) {
   const name = doc?.name || 'Image'
   if (doc?.status === 'pending' || (doc?.pagesAwaitingOcr || 0) > 0) {
-    return { tone: 'busy', icon: 'clock', name, text: 'is still being read…' }
+    return { tone: 'busy', icon: 'clock', name, text: ' is still being read…' }
   }
   if (doc?.status === 'no_text' || (Number.isFinite(doc?.pagesTotal) && (doc?.pagesWithText || 0) === 0 && !doc?.textComplete
       && doc?.status !== 'processing_failed')) {
-    return { tone: 'muted', icon: 'document', name, text: 'has no readable text, so Search and Ask cannot use it.' }
+    return { tone: 'muted', icon: 'document', name, text: ' has no readable text, so search and AI cannot use it.' }
   }
   return null
 }
@@ -154,9 +155,9 @@ export default function DocumentTextStatus({ documents = [], imageUrls = null })
         <div key={doc.id} className={`${styles.row} ${styles[notice.tone]}`}>
           {/* ⛔ The icon is decoration; the sentence carries the meaning, so
               the state never depends on colour alone (§52). */}
-          <UIcon name={notice.icon} size={12} gold={false} aria-hidden="true" />
+          <UIcon name={notice.icon} size={16} gold={false} aria-hidden="true" />
           <span className={styles.text}>
-            <strong className={styles.name}>{notice.name}</strong> {notice.text}
+            <strong className={styles.name}>{notice.name}</strong>{notice.text}
           </span>
         </div>
       ))}

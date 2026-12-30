@@ -23,7 +23,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 from api.services.auth_db import get_connection
-from api.services.journal_two.filters import FilterSpec, trades_where
+from api.services.journal_two.account_results import closed_results
+from api.services.journal_two.filters import FilterSpec
 
 
 # 12-color curated palette — keys map to hex client-side.
@@ -846,6 +847,19 @@ def _drop_broker_mapping(
         conn.execute("DELETE FROM j2_broker_accounts WHERE id = ?", (row["id"],))
 
 
+def _held(conn: sqlite3.Connection, user_id: str, account_id: str) -> tuple[int, int]:
+    """(open, finished) trades of one account, shares and options alike."""
+    def count(table: str, only: str = "") -> int:
+        return conn.execute(
+            f"SELECT COUNT(*) FROM {table} WHERE user_id = ? AND account_id = ? {only}",
+            (user_id, account_id),
+        ).fetchone()[0]
+    return (
+        count("j2_positions") + count("j2_option_strategies", "AND status = 'open'"),
+        count("j2_trades") + count("j2_option_strategies", "AND status != 'open'"),
+    )
+
+
 def delete_account(
     user_id: str,
     account_id: str,
@@ -855,9 +869,11 @@ def delete_account(
 ) -> bool:
     """Delete an account.
 
-    By default, deletes ONLY if it has zero positions and zero trades —
-    raises AccountConflictError with counts otherwise (the caller is
-    expected to move trades elsewhere first).
+    By default, deletes ONLY if it has zero positions and zero trades, option
+    trades counted (`_held`) — raises AccountConflictError with counts otherwise
+    (the caller is expected to move trades elsewhere first). Until 2026-12-28 the
+    count left options out: an account with nothing else read as empty, and its
+    option trades stayed behind on an account that no longer existed.
 
     When ``purge=True``, the account's positions, trades, option
     strategies and all coach artifacts are deleted along with it — no
@@ -886,16 +902,7 @@ def delete_account(
             )
 
         if not purge:
-            pos_count = conn.execute(
-                "SELECT COUNT(*) AS n FROM j2_positions "
-                "WHERE user_id = ? AND account_id = ?",
-                (user_id, account_id),
-            ).fetchone()["n"]
-            trade_count = conn.execute(
-                "SELECT COUNT(*) AS n FROM j2_trades "
-                "WHERE user_id = ? AND account_id = ?",
-                (user_id, account_id),
-            ).fetchone()["n"]
+            pos_count, trade_count = _held(conn, user_id, account_id)
             if pos_count > 0 or trade_count > 0:
                 raise AccountConflictError(
                     "Account has positions or trades — move them first.",
@@ -930,7 +937,9 @@ def move_all_to(
     target_id: str,
     conn: sqlite3.Connection | None = None,
 ) -> dict[str, int]:
-    """Atomically reassign every position + trade from source to target."""
+    """Atomically reassign everything traded in `source` to `target`: positions, trades
+    and option trades, with the notes and Compass reviews written about them. The counts
+    are what a member calls positions and trades, options included."""
     if source_id == target_id:
         raise AccountValidationError("source and target must differ")
 
@@ -948,16 +957,14 @@ def move_all_to(
 
         try:
             conn.execute("BEGIN")
-            pos = conn.execute(
-                "UPDATE j2_positions SET account_id = ? "
-                "WHERE user_id = ? AND account_id = ?",
-                (target_id, user_id, source_id),
-            ).rowcount
-            tr = conn.execute(
-                "UPDATE j2_trades SET account_id = ? "
-                "WHERE user_id = ? AND account_id = ?",
-                (target_id, user_id, source_id),
-            ).rowcount
+            pos, tr = _held(conn, user_id, source_id)
+            for table in ("j2_positions", "j2_trades", "j2_option_strategies",
+                          "j2_trade_reviews", "j2_verdicts", "j2_notes"):
+                conn.execute(
+                    f"UPDATE {table} SET account_id = ? "
+                    "WHERE user_id = ? AND account_id = ?",
+                    (target_id, user_id, source_id),
+                )
             conn.commit()
             return {"movedPositions": pos, "movedTrades": tr}
         except Exception:
@@ -980,7 +987,7 @@ def comparison(
     """Per-account aggregate metrics for the Comparison view.
 
     Scope (Task A4): a passed ``spec`` scopes each account's trade-derived
-    metrics (via ``trades_where`` in ``_account_metrics``) — the full non-date +
+    metrics (via ``closed_results`` in ``_account_metrics``) — the full non-date +
     date facets. Broker equity/return resolution is unchanged (account-row based,
     not trade-derived). Absent ``spec`` → behavior identical to before."""
     owned = conn is None
@@ -1024,6 +1031,7 @@ def comparison(
                 "totalReturn": total_return,
                 "totalPnl": metrics["totalPnl"],
                 "tradeCount": metrics["tradeCount"],
+                "shareTradeCount": metrics["shareTradeCount"],
                 "winRate": metrics["winRate"],
                 "profitFactor": metrics["profitFactor"],
                 "maxDrawdown": metrics["maxDrawdown"],
@@ -1046,22 +1054,9 @@ def _account_metrics(
     *,
     spec: FilterSpec | None = None,
 ) -> dict[str, Any]:
-    sql = (
-        "SELECT pnl_dollar, fees, result, exit_date, trading_day_et "
-        "  FROM j2_trades "
-        " WHERE user_id = ? AND account_id = ? "
-        # FIX-C: account stat aggregate — skip trades the reconstruction can't
-        # vouch for (phantom short / user opt-out). The list still shows them.
-        "   AND (analytics_excluded IS NULL OR analytics_excluded = 0)"
-    )
-    params: list[Any] = [user_id, account_id]
-    if spec is not None:
-        frag, filter_params = trades_where(spec, user_id=user_id, account_id=account_id, aggregate=True)
-        if frag:
-            sql += " " + frag
-            params.extend(filter_params)
-    sql += " ORDER BY exit_date ASC"
-    rows = conn.execute(sql, params).fetchall()
+    # Shares and option trades alike, net of fees, as the calendar counts them (account_results). A trade left out
+    # of the statistics (phantom short / user opt-out) is left out; the trade list still shows it.
+    rows = closed_results(conn, user_id, account_id, spec=spec)
 
     if not rows:
         return {
@@ -1069,6 +1064,7 @@ def _account_metrics(
             "totalReturn": 0.0,
             "totalPnl": 0.0,
             "tradeCount": 0,
+            "shareTradeCount": 0,
             "winRate": None,
             "profitFactor": None,
             "maxDrawdown": 0.0,
@@ -1078,8 +1074,7 @@ def _account_metrics(
             "expectancy": None,
         }
 
-    # One definition (journal_two.measures): a result is NET, what the trade made after its fees.
-    pnls = [float(r["pnl_dollar"] or 0) - float(r["fees"] or 0) for r in rows]
+    pnls = [r["net"] for r in rows]
     wins = [p for p, r in zip(pnls, rows) if r["result"] == "Win"]
     losses = [p for p, r in zip(pnls, rows) if r["result"] == "Loss"]
     bes = [p for p, r in zip(pnls, rows) if r["result"] == "BE"]
@@ -1105,11 +1100,9 @@ def _account_metrics(
 
     # Drawdown: running peak vs current, walked DAY BY DAY on the ET trading day (the one drawdown
     # rule: two trades of one day are that day's net, never a dip between them).
-    from api.services.journal_two.calendar import _row_et_day
     by_day: dict[str, float] = {}
-    for p, r in zip(pnls, rows):
-        d = _row_et_day(r, "exit_date")
-        by_day[d] = by_day.get(d, 0.0) + p
+    for r in rows:
+        by_day[r["day"]] = by_day.get(r["day"], 0.0) + r["net"]
     peak = starting_balance
     max_dd = 0.0
     max_dd_pct = 0.0
@@ -1129,6 +1122,7 @@ def _account_metrics(
         "totalReturn": total_return,
         "totalPnl": total_pnl,
         "tradeCount": len(pnls),
+        "shareTradeCount": sum(not r["option"] for r in rows),     # what the first edge report is made of
         "winRate": win_rate,
         "profitFactor": profit_factor,
         "maxDrawdown": max_dd,
@@ -1150,17 +1144,12 @@ def goal_progress(
     spec: FilterSpec | None = None,
 ) -> dict[str, Any] | None:
     """Return current Daily/Weekly/Monthly/Yearly P&L totals + each
-    goal's percentage. Buckets each trade on its ET trading-session day via
-    the shared calendar._row_et_day spine (stamped trading_day_et when present,
-    else to_et_date(exit_date)) so Goals agree with Calendar/Analytics.
-
-    Scope (Task A4): a passed ``spec`` splices the full FilterSpec WHERE fragment
-    (date spine + symbol/sides/setups/tags via ``trades_where``) after the base
-    predicate — this surface is date-bucketed on the spine, so the full facets
-    apply. Absent ``spec`` → behavior identical to before.
+    goal's percentage. The trades are the calendar's own (account_results:
+    shares and options, net of fees, on the ET day they were closed), so a goal
+    agrees with the calendar beside it. A passed ``spec`` filters them.
     """
     from datetime import date as Date, timedelta
-    from api.services.journal_two.calendar import _row_et_day, ET
+    from api.services.journal_two.calendar import ET
 
     owned = conn is None
     conn = conn or get_connection()
@@ -1176,32 +1165,17 @@ def goal_progress(
         month_start = today_et.replace(day=1)
         year_start = today_et.replace(month=1, day=1)
 
-        sql = (
-            "SELECT exit_date, trading_day_et, pnl_dollar, fees "
-            "  FROM j2_trades "
-            " WHERE user_id = ? AND account_id = ? "
-            "   AND exit_date >= ? "
-            # FIX-C: goal P&L aggregate excludes unvouched trades.
-            "   AND (analytics_excluded IS NULL OR analytics_excluded = 0)"
-        )
-        params: list[Any] = [
-            user_id, account_id, year_start.isoformat() + "T00:00:00Z",
-        ]
-        if spec is not None:
-            frag, filter_params = trades_where(spec, user_id=user_id, account_id=account_id, aggregate=True)
-            if frag:
-                sql += " " + frag
-                params.extend(filter_params)
-        rows = conn.execute(sql, params).fetchall()
+        # In the first days of January this week began last year.
+        rows = closed_results(conn, user_id, account_id, spec=spec,
+                              since=min(year_start, monday).isoformat())
 
         daily_pnl = 0.0
         weekly_pnl = 0.0
         monthly_pnl = 0.0
         yearly_pnl = 0.0
         for r in rows:
-            d_str = _row_et_day(r, "exit_date")
-            d = Date.fromisoformat(d_str)
-            pnl = float(r["pnl_dollar"] or 0) - float(r["fees"] or 0)     # net, as Calendar is
+            d = Date.fromisoformat(r["day"])
+            pnl = r["net"]
             if d >= year_start:
                 yearly_pnl += pnl
             if d >= month_start:
@@ -1343,6 +1317,8 @@ def upsert_account_settings(
                 now, account_id, user_id,
             ),
         )
+        if full_validated.get("shareJournalData"):
+            _begin_sharing(conn, user_id, account_id, now)
         conn.commit()
         acc = get_account(user_id, account_id, conn=conn)
         return _account_to_settings(acc, conn=conn)
@@ -1361,9 +1337,14 @@ def _row_to_account(row: sqlite3.Row) -> dict[str, Any]:
         goals = json.loads(goals_raw) if goals_raw else {}
     except (TypeError, json.JSONDecodeError):
         goals = {}
+    # What a share of this account is worked out from (account_size_basis adds these up for All Accounts), and whether
+    # it is the default because the member set none.
+    size, size_is_default = _enforcement_size(row)
     return {
         "id": row["id"],
         "userId": row["user_id"],
+        "accountSize": size,
+        "accountSizeIsDefault": size_is_default,
         "name": row["name"],
         "color": row["color"],
         "broker": row["broker"],
@@ -1372,6 +1353,8 @@ def _row_to_account(row: sqlite3.Row) -> dict[str, Any]:
         "compassEnabled": (
             bool(row["compass_enabled"]) if "compass_enabled" in keys else True
         ),
+        # What its lists show: "both", "shares" or "options" (with All Accounts chosen each row goes by its own account).
+        "tradingMode": (row["trading_mode"] if "trading_mode" in keys else None) or "both",
         # Broker-sync balance fields (null on manual accounts; populated by the
         # broker balances sync). Consumed by balance_resolver.
         "balanceSource": row["balance_source"] if "balance_source" in keys else "manual",
@@ -1434,6 +1417,33 @@ def update_goals(
             conn.close()
 
 
+def _sharing_began(conn: sqlite3.Connection, user_id: str) -> bool:
+    """Has this member ever turned community sharing on where it is read (community.shared_only)? Until then every
+    account's switch reads as off, which is the truth: one that stands on from before 2026-12-28 has shared nothing
+    so far, and must not begin to by itself."""
+    return conn.execute(
+        "SELECT 1 FROM j2_settings WHERE user_id = ? AND json_extract(data, '$.shareJournalData') = 1",
+        (user_id,),
+    ).fetchone() is not None
+
+
+def _begin_sharing(conn: sqlite3.Connection, user_id: str, account_id: str, now: str) -> None:
+    """The member turned this account's switch on. From the first time on each account's own switch decides; the
+    others, which have been read as off until now, go off in the table too."""
+    if _sharing_began(conn, user_id):
+        return
+    from api.services.journal_two.settings import default_settings_data
+    conn.execute("UPDATE j2_accounts SET share_journal_data = 0 WHERE user_id = ? AND id <> ?", (user_id, account_id))
+    conn.execute(
+        "INSERT OR IGNORE INTO j2_settings (id, user_id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+        (str(uuid.uuid4()), user_id, json.dumps(default_settings_data()), now, now),
+    )
+    conn.execute(
+        "UPDATE j2_settings SET data = json_set(data, '$.shareJournalData', json('true')), updated_at = ?"
+        " WHERE user_id = ?", (now, user_id),
+    )
+
+
 def _account_to_settings(acc: dict[str, Any], *, conn: sqlite3.Connection | None = None) -> dict[str, Any]:
     """Translate a j2_accounts row to the canonical settings shape that
     PortfolioSettingsModal + downstream services expect.
@@ -1470,7 +1480,7 @@ def _account_to_settings(acc: dict[str, Any], *, conn: sqlite3.Connection | None
             "breakevenRange": json.loads(row["breakeven_range"]),
             "setups": json.loads(row["setups"]),
             "setupRules": json.loads(row["setup_rules"]) if "setup_rules" in keys else {},
-            "shareJournalData": bool(row["share_journal_data"]),
+            "shareJournalData": bool(row["share_journal_data"]) and _sharing_began(conn, row["user_id"]),
             "tradingMode": row["trading_mode"] if "trading_mode" in keys else "both",
             "defaultSizePct": row["default_size_pct"] if "default_size_pct" in keys else None,
             "defaultRMultipleTarget": row["default_r_multiple_target"] if "default_r_multiple_target" in keys else None,

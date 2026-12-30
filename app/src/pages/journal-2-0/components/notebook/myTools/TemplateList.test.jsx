@@ -1,6 +1,6 @@
 // Follow-up C (one room for templates): the member's archived and recently deleted templates, drawn by TemplateList
-// inside Manage templates' Archived and Recently deleted views. These are My tools' Templates tab rails
-// (TemplatesTab.test.jsx until follow-up C, wave 11 Task 11.19), pointed at the manager, where the list now lives;
+// inside Manage templates' Archived and Recently deleted views (its "Show" choice). They were My tools' Templates tab
+// rails until the list moved to the manager;
 // the tab's Active-only rails (Open, Rename, Duplicate, Share, Archive) moved with their actions: the manager's own Edit,
 // Duplicate and Share are railed by styles/StylesManager.test.jsx, its Archive and "Used in" by
 // styles/StylesManager.views.test.jsx. Every assertion reads what the member SEES (rendered text, roles, names) or what
@@ -23,6 +23,7 @@ vi.mock('../../../../../hooks/usePreferences', () => ({
 }))
 
 import StylesManager from '../styles/StylesManager'
+import { choose, optionsOffered } from '../../../tabs/__tests__/menuDoors'
 
 const KINDS = [...BUILTIN_NOTE_KINDS.map((k) => ({ ...k, builtin: true })), { id: 'k-mine', name: 'Swing check', builtin: false }]
 const own = (x) => ({ builtin: false, isDefault: false, version: 1, blocks: [], properties: {}, credit: null,
@@ -99,17 +100,25 @@ async function openManager() {
       </SWRConfig>
     </AuthContext.Provider>,
   )
-  await screen.findByRole('tablist', { name: 'Show' })
+  await screen.findByRole('button', { name: 'Show: Active' })
 }
 const rows = () => screen.getAllByTestId('my-tools-template-row')
 const rowOf = (name) => rows().find((r) => r.querySelector('[data-template-name]')?.textContent === name)
 async function menuFor(name) {
-  fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }))
+  fireEvent.click(screen.getByRole('button', { name: `Options for ${name}` }))
   return bp.touch ? screen.findByRole('dialog', { name }) : screen.findByRole('menu', { name })
 }
 const menuItem = (label) => screen.getByRole(bp.touch ? 'button' : 'menuitem', { name: label })
 const menuLabels = () => screen.queryAllByRole(bp.touch ? 'button' : 'menuitem').map((b) => b.textContent)
-const showList = (label) => fireEvent.click(screen.getByRole('tab', { name: label }))
+/** The list on show, by the "Show" choice. */
+const showList = (label) => choose('Show', label)
+const list = () => screen.getByTestId('template-list')
+const rowButtons = (name) => within(rowOf(name)).getAllByRole('button').map((b) => b.getAttribute('aria-label'))
+/** The notes of an archived template, from its "…". */
+async function usedIn(name, n) {
+  await menuFor(name)
+  fireEvent.click(menuItem(`Used in ${n} notes`))
+}
 const sent = (method, path) => net.calls.filter((c) => c.method === method && c.path === path)
 
 describe('Manage templates: Archived and Recently deleted (TemplateList)', () => {
@@ -129,7 +138,7 @@ describe('Manage templates: Archived and Recently deleted (TemplateList)', () =>
     await waitFor(() => expect(rowOf(gone.name)).toBeTruthy())
     const row = rowOf(gone.name)
     expect(row).toHaveTextContent(gone.credit)                              // "Based on UCT's Watchlist review"
-    fireEvent.click(within(row).getByRole('button', { name: new RegExp(`^Used in ${usedBody.notes.length} notes`) }))
+    await usedIn(gone.name, usedBody.notes.length)
     expect(await screen.findByRole('heading', { name: `“${gone.name}” is in ${usedBody.notes.length} notes` })).toBeInTheDocument()
     const links = await screen.findAllByRole('link', { name: /Untitled note/ })
     expect(links.map((a) => a.getAttribute('href')).sort())
@@ -141,31 +150,34 @@ describe('Manage templates: Archived and Recently deleted (TemplateList)', () =>
     showList('Archived')
     expect(await screen.findByRole('heading', { name: '2 archived' })).toBeInTheDocument()
     const old = rowOf('Old prep')
-    expect(old).toHaveTextContent('Daily prep')
-    expect(within(old).getByRole('button', { name: /^Used in 2 notes/ })).toBeInTheDocument()
-    expect(old).toHaveTextContent('Edited Jan 9, 2025')
+    expect(old).toHaveTextContent('Daily prep · Used in 2 notes · Edited Jan 9, 2025')
     expect(old).not.toHaveTextContent('Based on')
+    expect(rowButtons('Old prep')).toEqual(['Restore Old prep', 'Options for Old prep'])
     const swing = rowOf('Swing review')
     expect(swing).toHaveTextContent('Swing check')                          // the member's own kind, by its name
     expect(swing).toHaveTextContent('Not in any note')
     expect(swing).not.toHaveTextContent(/\b0\b/)                            // no zeros
     expect(swing).toHaveTextContent("Based on Sam's Swing review")
     // Used in: each note a real link; Back returns to the row's actions
-    fireEvent.click(within(old).getByRole('button', { name: /^Used in 2 notes/ }))
+    await usedIn('Old prep', 2)
     expect(await screen.findByRole('link', { name: /Monday prep/ })).toHaveAttribute('href', '/journal/notebook?note=n1')
     fireEvent.click(screen.getByRole('button', { name: 'Back to your templates' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for Old prep' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Options for Old prep' })).toHaveFocus())
   })
 
   it('delete_only_from_archived_with_typed_name', async () => {
+    net = installFetch([['DELETE', 'journal-styles/s1', () => ({ ok: true, style: STYLES.live[0] })]])
     await openManager()
     await screen.findByText('Morning prep', { selector: 'span' })
-    expect(screen.queryByRole('button', { name: /Delete permanently/ })).toBeNull()      // never from Active
+    expect(optionsOffered('Morning prep')).toEqual(expect.arrayContaining(['Archive', 'Delete']))
+    fireEvent.click(menuItem('Delete'))
+    expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument()   // a live one goes at once, with Undo
+    expect(screen.queryByTestId('delete-typed-name')).toBeNull()                      // and with no name to type
     showList('Archived')
     await screen.findByRole('heading', { name: '2 archived' })
     await menuFor('Old prep')
-    expect(menuLabels()).toEqual(expect.arrayContaining(['Restore', 'Used in 2 notes', 'Delete permanently']))
-    fireEvent.click(menuItem('Delete permanently'))
+    expect(menuLabels()).toEqual(['Used in 2 notes', 'Delete'])
+    fireEvent.click(menuItem('Delete'))
     const field = await screen.findByTestId('delete-typed-name')
     expect(screen.getByText(/It moves to Recently deleted for 30 days/)).toBeInTheDocument()
     expect(screen.getByText(/Your 2 notes stay as they are\./)).toBeInTheDocument()
@@ -185,7 +197,7 @@ describe('Manage templates: Archived and Recently deleted (TemplateList)', () =>
     showList('Archived')
     await screen.findByRole('heading', { name: '2 archived' })
     await menuFor('Old prep')
-    fireEvent.click(menuItem('Delete permanently'))
+    fireEvent.click(menuItem('Delete'))
     const field = await screen.findByTestId('delete-typed-name')
     fireEvent.change(field, { target: { value: 'Old prep' } })
     fireEvent.submit(field.closest('form'))
@@ -199,9 +211,8 @@ describe('Manage templates: Archived and Recently deleted (TemplateList)', () =>
     const row = rowOf('Gone prep')
     expect(row).toHaveTextContent('Deleted Jan 20, 2025')
     expect(row).toHaveTextContent('Kept until Feb 19, 2025')
-    await menuFor('Gone prep')
-    expect(menuLabels()).toEqual(['Restore'])
-    fireEvent.click(menuItem('Restore'))
+    expect(rowButtons('Gone prep')).toEqual(['Restore Gone prep'])          // all it can do: no "…" around it
+    fireEvent.click(within(row).getByRole('button', { name: 'Restore Gone prep' }))
     await saysLive('Restored “Gone prep”. It\'s in Archived.')
     expect(sent('POST', 'journal-styles/sx1/restore')).toHaveLength(1)
   })
@@ -212,7 +223,7 @@ describe('Manage templates: Archived and Recently deleted (TemplateList)', () =>
     await openManager()
     showList('Archived')
     expect(await screen.findByRole('heading', { name: 'Archived', level: 3 })).toBeInTheDocument()
-    expect(screen.getByRole('tabpanel', { name: 'Archived' })).not.toHaveTextContent(/\b0\b/)
+    expect(list()).not.toHaveTextContent(/\b0\b/)
     showList('Recently deleted')
     await screen.findByRole('heading', { name: '1 recently deleted' })
     expect(rowOf('Gone prep')).not.toHaveTextContent('Deleted')
@@ -314,16 +325,13 @@ describe('Manage templates: Archived and Recently deleted (TemplateList)', () =>
     await waitFor(() => expect(sent('GET', 'journal-styles').length).toBeGreaterThanOrEqual(2))
   })
 
-  it('phone: rows hold no second button, and every action is in the row menu', async () => {
+  it('phone: the same row, Restore beside its "…"', async () => {
     bp.phone = true
     await openManager()
     showList('Archived')
     await screen.findByRole('heading', { name: '2 archived' })
-    const old = rowOf('Old prep')
-    expect(within(old).queryByRole('button', { name: 'Restore Old prep' })).toBeNull()
-    expect(within(old).queryByRole('button', { name: /Used in/ })).toBeNull()
-    expect(old).toHaveTextContent('Used in 2 notes')
-    expect(within(old).getByRole('button', { name: 'Actions for Old prep' })).toBeInTheDocument()
+    expect(rowOf('Old prep')).toHaveTextContent('Used in 2 notes')
+    expect(rowButtons('Old prep')).toEqual(['Restore Old prep', 'Options for Old prep'])
   })
 
   it('member words only: no engine noun reaches the screen', async () => {
@@ -333,9 +341,11 @@ describe('Manage templates: Archived and Recently deleted (TemplateList)', () =>
     for (const label of ['Archived', 'Recently deleted']) {
       showList(label)
       await screen.findByRole('heading', { name: /archived|deleted/ })
-      seen.push(screen.getByRole('tabpanel', { name: label }).textContent)
+      seen.push(list().textContent)
     }
-    await menuFor('Gone prep')
+    showList('Archived')
+    await screen.findByRole('heading', { name: '2 archived' })
+    await menuFor('Old prep')
     seen.push(document.body.textContent.replace(/Manage templates/, ''))
     expect(seen.filter((t) => BANNED.test(t))).toEqual([])
     expect(BANNED.test('a journal style')).toBe(true)                        // CONTROL: the check can see one

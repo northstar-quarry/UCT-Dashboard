@@ -1,10 +1,9 @@
-// Finish batch (audit 2026-11-05, iPhone): the phone note header is ONE row at 360 px and up.
+// Finish batch (audit 2026-11-05, iPhone): the phone note header is ONE row at 360 px and up: back and Folders (the tab's
+// own round buttons, the row is padded past them), how the note is saved, AI, Share and "…".
 //
-// Measured on production before (Chromium, 390 x 844 and 360 x 844, bench member): back and Folders on the first row
-// with "Saved", whose box was 186 px wide (`.savedIndicator`'s base `min-width: 15.5em` is declared AFTER the phone
-// block, so the phone's own 5.5em never applied); Favorite, AI and Share (71 px) on a second row; More alone on a third.
-// The header was 144 px tall and the title's top sat at y=336. With this change applied to the same page: one 61 px
-// row at 360 and at 390, every control 44 x 44, and the title's top at y=253.
+// Measured on production once (Chromium, 390 x 844 and 360 x 844, bench member): back and Folders on the first row with
+// "Saved", whose box was 186 px wide; Favorite, AI and Share on a second row; More alone on a third. The header was 144 px
+// tall and the title's top sat at y=336.
 //
 // ⛔ A STRUCTURAL RAIL, NOT THE VERDICT. jsdom lays nothing out, so this rail does the row's arithmetic from the
 // declarations that size it (the cascade's EFFECTIVE value, base and phone rules in source order -- the trap that hid
@@ -81,8 +80,9 @@ const px = (v, vars) => {
   return NaN
 }
 
-/** The phone note header's width budget, from the stylesheets. `widthOk` is what the row needs at `width` px. */
-export function headerRowBudget({ editorCss, tabCss, layoutCss, tokensCss, width, count = 4 }) {
+/** The phone note header's width budget, from the stylesheets: what its fixed parts take, and what is left for the word
+ *  that says how the note is saved (it gives way and wraps, it never pushes a control out). */
+export function headerRowBudget({ editorCss, tabCss, layoutCss, tokensCss, width, count = 3 }) {
   const vars = {}
   for (const [, n, v] of tokensCss.matchAll(/(--tap-min|--space-sm):\s*([\d.]+px)/g)) if (!(n in vars)) vars[n] = parseFloat(v)
   const ed = rulesAt(editorCss, width)
@@ -92,19 +92,18 @@ export function headerRowBudget({ editorCss, tabCss, layoutCss, tokensCss, width
   const reserve = px(effective(tab, '.wrap[data-note-open] .mainNote [data-note-header]', 'padding-left'), vars)
   const padRight = px((effective(ed, '.header', 'padding') || '').split(/\s+/)[1], vars)
   const gap = px(effective(ed, '.headerControls', 'gap'), vars)
-  // The phone rule is `.headerControls .aiGroup` (0,2,0): the bare `.aiGroup` is declared after the phone block, so a
-  // bare phone rule would lose. Specificity, then source order: the compound selector wins wherever it applies.
-  const aiGap = px(effective(ed, '.headerControls .aiGroup', 'gap') ?? effective(ed, '.aiGroup', 'gap'), vars)
+  const rowGap = px(effective(ed, '.header', 'gap'), vars)
   const control = px(effective(ed, '.chromeBtn', 'min-width'), vars)
-  // `count` is the controls a phone shows in the row (Favorite · AI · Share · ⋯ today). The render half below COUNTS them
-  // in a rendered editor and passes the number in, so a fifth control cannot pass by being left out of the sum.
-  // Review 3: transient items (`chromeMsg`, the SaveFailed lines) are NOT in the row on a phone: `.headerMsg` takes a
-  // line of its own (railed below), so they are excluded here on purpose.
-  const controls = count * control + (count - 1) * gap + aiGap
-  const need = reserve + controls + padRight
+  // `count` is the controls a phone shows in the row (AI · Share · "…" today). The render half below COUNTS them in a
+  // rendered editor and passes the number in, so a fourth control cannot pass by being left out of the sum.
+  const controls = count * control + (count - 1) * gap
+  // The row's own children on a phone: the title's (empty) place, the save word, the controls.
+  const need = reserve + controls + 2 * rowGap + padRight
   const room = width - 2 * gutter
-  return { gutter, reserve, padRight, gap, aiGap, control, controls, need, room, fits: need <= room }
+  return { gutter, reserve, padRight, gap, rowGap, control, controls, need, room, forTheWord: room - need }
 }
+/** "Saved" and "Saving…" at 11.5 px with the word's own 4 px each side: measured 50 px in Chromium. */
+const WORD = 50
 
 const SHEETS = () => ({
   editorCss: read('pages/journal-2-0/components/notebook/NoteEditorPage.module.css'),
@@ -114,50 +113,45 @@ const SHEETS = () => ({
 })
 
 describe('the phone note header row fits ONE line at 360 and 390 px (structural)', () => {
-  it.each([360, 390])('at %i px: back + Folders (104) + four 44 px controls + the right pad fit the Journal frame', (width) => {
+  it.each([360, 390])('at %i px: back + Folders (104), three 44 px controls and the word "Saving…" fit the Journal frame', (width) => {
     const b = headerRowBudget({ ...SHEETS(), width })
     // ⛔ NON-VACUITY: every term was read, none is NaN or a silent 0 where a size belongs.
-    expect(b).toMatchObject({ gutter: 24, reserve: 104, control: 44, padRight: 12, gap: 4, aiGap: 0 })
-    expect(b.need, JSON.stringify(b)).toBeLessThanOrEqual(b.room)
+    expect(b).toMatchObject({ gutter: 24, reserve: 104, control: 44, padRight: 8, gap: 2, rowGap: 2 })
+    expect(b.forTheWord, JSON.stringify(b)).toBeGreaterThanOrEqual(WORD)
   })
 
-  it('the save indicator is on the line under the title on a phone, in a box that holds Saved and Saving… alike', () => {
-    // Review 2: a reserved width, so "Saved" <-> "Saving…" never wraps and unwraps the details line while typing.
+  it('the save word gives way: a long one ("Offline · saved on this device") wraps in its place, it never pushes a control out', () => {
     const ed = rulesAt(SHEETS().editorCss, 390)
-    expect(effective(ed, '.savedLine', 'min-width')).toBe('4.5em')
-    expect(effective(ed, '.savedLine', 'text-align')).toBe('right')
-    expect(effective(ed, '.savedLine', 'margin-left')).toBe('auto')
+    expect(effective(ed, '.savedIndicator', 'flex')).toBe('0 1 auto')
+    expect(effective(ed, '.savedIndicator', 'min-width')).toBe('0')
+    expect(effective(ed, '.savedIndicator', 'white-space')).toBeNull()
+    expect(effective(ed, '.headerControls', 'flex')).toBe('none')
+    // CONTROL: above a phone it keeps its width and the title beside it gives way instead
+    expect(effective(rulesAt(SHEETS().editorCss, 1200), '.savedIndicator', 'flex')).toBe('none')
   })
 
-  it('a header message takes a line of its own on a phone, never a place in the row (review 3)', () => {
-    const ed = rulesAt(SHEETS().editorCss, 390)
-    expect(effective(ed, '.headerControls .headerMsg', 'flex-basis')).toBe('100%')
-    expect(effective(ed, '.headerControls .headerMsg', 'order')).toBe('3')
-    // ...and above a phone the rule does not apply (the desktop row is unchanged)
-    expect(effective(rulesAt(SHEETS().editorCss, 1200), '.headerControls .headerMsg', 'flex-basis')).toBeNull()
-    // every message the header can show wears the class: chromeMsg and the three SaveFailed lines
+  it('a message is never in the row: it stands on a line of its own under it (review 3)', () => {
     const jsx = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/NoteEditorPage.jsx'), 'utf8')
-    const header = jsx.slice(jsx.indexOf('data-tour="ask-row"'), jsx.indexOf('data-tour="note-export"'))
-    expect(header.match(/<SaveFailed [^\n]*\/>/g)).toHaveLength(3)
-    for (const sf of header.match(/<SaveFailed [^\n]*\/>/g)) expect(sf).toContain('className={styles.headerMsg}')
-    expect(header).toMatch(/className=\{`\$\{styles\.chromeMsg\} \$\{styles\.headerMsg\}`\}/)
+    const start = jsx.indexOf('data-note-header=""')
+    const end = jsx.indexOf('</header>', start)
+    expect(start).toBeGreaterThan(0)
+    expect(end).toBeGreaterThan(start)
+    expect(jsx.slice(start, end)).not.toMatch(/<SaveFailed|data-save-notice/)
+    const under = jsx.slice(end, jsx.indexOf('{unsentTrash && (', end))
+    expect(under.length, 'non-vacuity: the lines between the header and the first window').toBeLessThan(2000)
+    expect(under).toMatch(/data-save-notice=""/)
+    const lines = under.match(/<SaveFailed [^\n]*\/>/g)
+    expect(lines).toHaveLength(3)
+    for (const sf of lines) expect(sf).toContain('className={styles.headerMsg}')
   })
 
-  it('⭐ CONTROL -- the budget reads the cascade: the pre-batch phone CSS (8 px gaps, the AI gap) does NOT fit', () => {
-    // Review 7: the old phone rules spliced back out of the REAL stylesheet, so the base `.headerControls` gap (8) and
-    // the bare `.aiGroup` gap (4) are what the reader finds -- 104 + 176 + 24 + 4 + 12 = 320 > 312.
+  it('⭐ CONTROL -- the budget can fail: a wider gap, a wider reserve or a fifth control leaves no room for the word', () => {
     const sheets = SHEETS()
-    const old = sheets.editorCss
-      .replace(/\.headerControls\s*\{\s*gap:\s*4px;[^}]*\}/, '')
-      .replace(/\.headerControls \.aiGroup\s*\{\s*gap:\s*0;\s*\}/, '')
-    // non-vacuity: BOTH rules were found in the real stylesheet and removed
-    expect(/\.headerControls\s*\{\s*gap:\s*4px;[^}]*\}/.test(sheets.editorCss)).toBe(true)
-    expect(/\.headerControls \.aiGroup\s*\{\s*gap:\s*0;\s*\}/.test(sheets.editorCss)).toBe(true)
-    const b = headerRowBudget({ ...sheets, editorCss: old, width: 360 })
-    expect(b).toMatchObject({ gap: 8, aiGap: 4 })
-    expect(b.fits, JSON.stringify(b)).toBe(false)
-    // ...and a fifth control does not fit either: the count is a real term
-    expect(headerRowBudget({ ...sheets, width: 360, count: 5 }).fits).toBe(false)
+    const old = sheets.editorCss.replace(/(\.headerControls\s*\{[^}]*gap:\s*)2px/, '$118px')
+    expect(old).not.toBe(sheets.editorCss)   // non-vacuity: the rule was found and changed
+    expect(headerRowBudget({ ...sheets, editorCss: old, width: 360 }).forTheWord).toBeLessThan(WORD)
+    expect(headerRowBudget({ ...sheets, width: 360, count: 4 }).forTheWord).toBeLessThan(WORD)
+    expect(headerRowBudget({ ...sheets, width: 360, count: 5 }).forTheWord).toBeLessThan(0)
     // ...and the effective-value reader sees a later base rule beat an earlier phone rule (the trap).
     const css = '@media (max-width: 640px) { .x { min-width: 5.5em; } } .x { min-width: 15.5em; }'
     expect(effective(rulesAt(css, 390), '.x', 'min-width')).toBe('15.5em')
@@ -226,60 +220,55 @@ const header = () => document.querySelector('[data-note-header]')
 const indicators = () => [...document.querySelectorAll('[data-save-indicator]')]
 
 describe('where the indicator and Share\'s word are', () => {
-  it('on a phone: ONE indicator, on the line under the title, not in the header', async () => {
-    await renderAt(390)
-    expect(indicators()).toHaveLength(1)
-    expect(header().contains(indicators()[0])).toBe(false)
-    expect(indicators()[0].closest('[data-note-details-line]')).not.toBeNull()
-    expect(indicators()[0].getAttribute('role')).toBe('status')
-  })
-
-  it('CONTROL: above a phone the indicator stays in the header (tablet and desktop unchanged)', async () => {
-    for (const w of [820, 1440]) {
+  it('ONE indicator, in the header row, at every width', async () => {
+    for (const w of [390, 820, 1440]) {
       await renderAt(w)
       expect(indicators(), `${w}`).toHaveLength(1)
       expect(header().contains(indicators()[0]), `${w}`).toBe(true)
-      expect(indicators()[0].closest('[data-note-details-line]')).toBeNull()
+      expect(indicators()[0].closest('[data-tour="ask-row"]'), `${w}: beside the controls, not one of them`).toBeNull()
+      expect(indicators()[0].getAttribute('role')).toBe('status')
       document.body.innerHTML = ''
     }
   })
 
-  it('Share is named "Share" and its word is the phone-hidden label (the icon shows on a phone)', async () => {
+  it('Share is named "Share", and its word is hidden on a phone only (the icon shows there)', async () => {
     await renderAt(390)
     const share = screen.getByRole('button', { name: 'Share' })
     expect(header().contains(share)).toBe(true)
     const word = [...share.querySelectorAll('span')].find((s) => s.textContent === 'Share')
-    expect(word).toBeTruthy()
-    // the same hidden-label class Writing help uses (`.phoneIconLabel`, declared in the phone block only)
-    const wh = screen.getByRole('button', { name: 'Writing help' })
-    const whLabel = [...wh.querySelectorAll('span')].find((s) => s.textContent === 'Writing help')
-    expect(word.className).toBe(whLabel.className)
-    expect(word.className).not.toBe('')
+    expect(word.className).toBe(editorStyles.phoneIconLabel)
+    expect(share.querySelector('svg')).not.toBeNull()
+    const { editorCss } = SHEETS()
+    expect(effective(rulesAt(editorCss, 390), '.phoneIconLabel', 'position')).toBe('absolute')
+    expect(effective(rulesAt(editorCss, 390), '.phoneIconLabel', 'clip')).toBe('rect(0 0 0 0)')
+    expect(effective(rulesAt(editorCss, 820), '.phoneIconLabel', 'position')).toBeNull()
   })
 })
 
 describe('the row the phone draws, counted (review 4)', () => {
-  // The controls a phone SHOWS in the header row: real buttons, not inside a closed panel (`[hidden]`), not the Ask
-  // toggle and not a `.phoneInMore` item (both `display: none` in the phone block), not a header message.
-  // Notebook simplify, Task 4: nor the desktop "AI" menu (`.desktopOnly`: `display: none` below 1025 px,
-  // NoteEditorPage.calmToolbar.test.jsx holds that rule).
-  const phoneVisibleControls = () => [...header().querySelectorAll('[data-tour="ask-row"] button')].filter((el) =>
-    !el.closest('[hidden]') && !el.closest('[data-ask-toggle]') && !el.closest(`.${editorStyles.phoneInMore}`)
-    && !el.closest(`.${editorStyles.headerMsg}`) && !el.closest(`.${editorStyles.desktopOnly}`))
+  // The controls a phone SHOWS in the header row: real buttons, not inside the closed options (`[hidden]`).
+  const phoneVisibleControls = () => [...header().querySelectorAll('[data-tour="ask-row"] button')].filter((el) => !el.closest('[hidden]'))
 
   it('counts the controls the phone shows and the budget fits THAT count at 360 and 390 px', async () => {
     await renderAt(390)
     const n = phoneVisibleControls().length
-    expect(n, phoneVisibleControls().map((b) => b.getAttribute('aria-label')).join(', ')).toBe(4)
-    for (const w of [360, 390]) expect(headerRowBudget({ ...SHEETS(), width: w, count: n }).fits, `${w}`).toBe(true)
+    expect(n, phoneVisibleControls().map((b) => b.getAttribute('aria-label') || b.textContent).join(', ')).toBe(3)
+    for (const w of [360, 390]) expect(headerRowBudget({ ...SHEETS(), width: w, count: n }).forTheWord, `${w}`).toBeGreaterThanOrEqual(WORD)
+  })
+
+  it('the way back in the row is the desktop\'s: a phone has the tab\'s round one, so this one is not drawn there', async () => {
+    await renderAt(390)
+    const outside = [...header().querySelectorAll('button')].filter((el) => !el.closest('[data-tour="ask-row"]'))
+    for (const el of outside) expect(el.className).toContain(editorStyles.backBtn)
+    expect(effective(rulesAt(SHEETS().editorCss, 390), '.backBtn', 'display')).toBe('none')
+    expect(effective(rulesAt(SHEETS().editorCss, 820), '.backBtn', 'display')).toBeNull()
   })
 
   it('CONTROL: the count sees a control dropped into the row', async () => {
     await renderAt(390)
     const stray = document.createElement('button')
     header().querySelector('[data-tour="ask-row"]').appendChild(stray)
-    expect(phoneVisibleControls()).toHaveLength(5)
-    expect(headerRowBudget({ ...SHEETS(), width: 360, count: 5 }).fits).toBe(false)
+    expect(phoneVisibleControls()).toHaveLength(4)
     stray.remove()
   })
 })

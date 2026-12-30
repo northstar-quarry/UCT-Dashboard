@@ -5,7 +5,8 @@
 // Same capabilities the panel section had, moved, never re-implemented: a row applies the view (`onSelectView`),
 // each row renames (an inline field, Enter or leaving it saves, Escape cancels, an empty name is a cancel) and
 // deletes (`onDeleteView`, the tab's own confirm), and with no saved views at all the group offers "Add thesis
-// starter views". The row icon is derived from VIEW_MODES, never a list/table binary (competitive audit UX #6).
+// starter views". The word at a row's end says which kind of view it is; it is derived from VIEW_MODES, never a
+// list/table binary (competitive audit UX #6). "Save this view" is the group's last row.
 //
 // ⛔ The apply row, Rename and Delete are three SIBLING buttons, never a control inside a button (wave 7 lane J,
 // J5). The apply row alone carries `title={view.name}`; the two controls keep the titles "Rename view" /
@@ -22,8 +23,8 @@ import styles from './SavedViewsMenuGroup.module.css'
 /** Go-live wave 1 (D3): what the group says when the saved views could not be read. */
 export const SAVED_VIEWS_FAILED = 'Saved views could not be loaded.'
 
-/** The mode's icon; an unrecognised viewType (older, or saved by a newer client) falls back to List's. */
-const iconFor = (viewType) => VIEW_MODES.find((m) => m.id === viewType)?.icon || 'rows'
+/** The mode's word; an unrecognised viewType (older, or saved by a newer client) falls back to List's. */
+const kindOf = (viewType) => (VIEW_MODES.find((m) => m.id === viewType) || VIEW_MODES[0]).short
 
 export default function SavedViewsMenuGroup({
   // `views` defaults to none, as the panel section's `savedViews` prop did: a caller with no list yet draws no rows.
@@ -31,6 +32,8 @@ export default function SavedViewsMenuGroup({
   // null while the starter set must not be offered (the list has not answered, or failed): offering it then would
   // add four views beside ones the member may already have.
   onAddStarterViews = null,
+  // "Save this view", or null where there is nothing of the view's own to save.
+  onSaveView = null,
   // Go-live wave 1 (D3): the saved views' read failed. With none to show, the group says so in one quiet line
   // (the list's own failure line, LoadFailed, carries the retry), instead of drawing nothing.
   loadFailed = false,
@@ -52,7 +55,7 @@ export default function SavedViewsMenuGroup({
     ;[...rows].find((el) => el.getAttribute('data-saved-view-row') === id)?.focus()
   })
 
-  if (!views.length && !onAddStarterViews && !loadFailed) return null
+  if (!views.length && !onAddStarterViews && !onSaveView && !loadFailed) return null
 
   const startRename = (view) => { finished.current = false; setEditingId(view.id); setEditName(view.name) }
   const finishRename = (id, save) => {
@@ -69,13 +72,12 @@ export default function SavedViewsMenuGroup({
       <div className={styles.label} aria-hidden="true">Saved views</div>
       {!views.length && loadFailed ? (
         <p className={styles.failed}>{SAVED_VIEWS_FAILED}</p>
-      ) : !views.length ? (
+      ) : !views.length ? (onAddStarterViews && (
         <button type="button" role="menuitem" className={menuStyles.item} onClick={menu.run(onAddStarterViews, 'starter_views')} data-row="starter_views">
-          <UIcon name="sliders" {...TOOLBAR_ICON} /> Add thesis starter views
+          Add thesis starter views
         </button>
-      ) : views.map((view) => {
+      )) : views.map((view) => {
         const active = activeViewId === view.id
-        const icon = iconFor(view.viewType)
         return (
           <div key={view.id} className={styles.row}>
             {editingId === view.id ? (
@@ -102,11 +104,11 @@ export default function SavedViewsMenuGroup({
                 onClick={menu.run(() => onSelectView(view), 'saved_view')}
                 data-row="saved_view"
                 title={view.name}
+                aria-description={kindOf(view.viewType)}
                 data-saved-view-row={view.id}
               >
-                <UIcon name={icon} {...TOOLBAR_ICON} data-view-icon={icon} />
                 <span className={styles.name}>{view.name}</span>
-                {active && <MenuTick />}
+                {active ? <MenuTick /> : <span className={styles.kind} data-view-kind="" aria-hidden="true">{kindOf(view.viewType)}</span>}
               </button>
               <button
                 type="button"
@@ -130,6 +132,11 @@ export default function SavedViewsMenuGroup({
           </div>
         )
       })}
+      {onSaveView && (
+        <button type="button" role="menuitem" className={menuStyles.item} onClick={menu.run(onSaveView, 'save_view')} data-row="save_view">
+          Save this view
+        </button>
+      )}
     </div>
   )
 }

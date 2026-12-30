@@ -105,9 +105,9 @@ export default function ScannedTextPanel({
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        <UIcon name="document" size={12} gold={false} aria-hidden="true" />
+        <UIcon name={open ? 'chevronDown' : 'chevronRight'} size={16} gold={false} aria-hidden="true" />
         {SCANNED_TEXT_LABEL}
-        <span className={styles.pageTag}>page {pageNumber}</span>
+        <span className={styles.pageTag}>Page {pageNumber}</span>
       </button>
 
       {open && (

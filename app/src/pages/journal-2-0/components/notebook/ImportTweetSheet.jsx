@@ -1,17 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { mutate as mutateSWR } from 'swr'
-import { Sheet } from '../../../../components/mobile'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import { useIsTouch } from '../../../../hooks/useBreakpoint'
 import UIcon from '../../../../components/ui/UIcon'
+import { SkeletonLine } from '../../../../components/Skeleton'
 import {
   fetchRecent, resolveLink, saveTweets, groupByDay, postAge, isPostLink, setPendingFocus,
-  authorInitials, avatarTint, splitCashtags, discardEmptyNote,
+  authorInitials, splitCashtags, discardEmptyNote,
 } from '../../lib/tweetImportHelpers'
 import { createNoteViaApi } from '../../lib/noteCreation'
 import { settleNoteWrite } from '../../lib/offline/settleNoteWrite'
 import { TOOLBAR_ICON } from '../../lib/notebookIcons'
 import useNoteExcerpts from '../../hooks/useNoteExcerpts'
+import LoadFailed from '../LoadFailed'
 import PoliteStatus from './PoliteStatus'
+import { serverSentence } from './styles/styleErrors'
+import Window from './library/Window'
+import p from './library/parts.module.css'
 import styles from './ImportTweetSheet.module.css'
 
 const NEW_NOTE = '__new__'
@@ -19,30 +24,33 @@ const MAX_POSTS = 20
 const LINK_WAIT_MS = 180
 const NOT_A_LINK = "That doesn't look like a link to a post on X."
 const AT_MOST = `Import at most ${MAX_POSTS} posts at a time.`
-const KINDS = [['news', 'Headlines'], ['commentary', 'Theses and takes']]
+const KINDS = [
+  { value: '', label: 'Every kind' }, { value: 'news', label: 'Headlines' }, { value: 'commentary', label: 'Theses and takes' },
+]
+/** The one field takes a link or words to look for: an address is a link, anything else is words. */
+const looksLikeLink = (text) => /^\s*(https?:\/\/|www\.|(mobile\.)?(x|twitter)\.com\/)/i.test(text)
 
 function Avatar({ post }) {
   const [failed, setFailed] = useState(false)
   if (post.avatarUrl && !failed) {
     return <img className={styles.avatar} src={post.avatarUrl} alt="" loading="lazy" onError={() => setFailed(true)} />
   }
-  return <span className={styles.avatar} style={{ borderColor: avatarTint(post.handle) }} aria-hidden="true">{authorInitials(post.name)}</span>
+  return <span className={styles.avatar} aria-hidden="true">{authorInitials(post.name)}</span>
 }
 
-/** The post's words, with its cashtags in gold. */
+/** The post's words, with its cashtags brighter. */
 function PostText({ text }) {
   return splitCashtags(text).map((part, i) => (
     i % 2 ? <span key={i} className={styles.cash}>{part}</span> : part
   ))
 }
 
-/** One row of the list. Not the note's card: that is a separate component. */
+/** One row of the list: the whole row ticks it. Not the note's card: that is a separate component. */
 function PostRow({ post, ticked, already, onToggle }) {
   const media = Array.isArray(post.media) ? post.media[0] : null
   return (
-    <button type="button" role="checkbox" aria-checked={ticked} disabled={already}
-      className={`${styles.post} ${ticked ? styles.ticked : ''} ${already ? styles.already : ''}`}
-      onClick={() => onToggle(post.id)}>
+    <label className={`${styles.post} ${already ? styles.already : ''}`}>
+      <input type="checkbox" checked={ticked} disabled={already} onChange={() => onToggle(post.id)} />
       <Avatar post={post} />
       <span className={styles.postMain}>
         <span className={styles.postLine}>
@@ -55,10 +63,7 @@ function PostRow({ post, ticked, already, onToggle }) {
           ? <span className={styles.tag}>Already in this note</span>
           : post.savedInNote && <span className={styles.tag}>Saved in one of your notes</span>}
       </span>
-      <span className={styles.check} aria-hidden="true">
-        {ticked && <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>}
-      </span>
-    </button>
+    </label>
   )
 }
 
@@ -76,10 +81,10 @@ export default function ImportTweetSheet({
   const isTouch = useIsTouch()
   const [scope, setScope] = useState(symbol ? 'ticker' : 'all')
   const [kind, setKind] = useState('')
-  const [query, setQuery] = useState('')
+  const [text, setText] = useState('')
   const [posts, setPosts] = useState(null)
-  const [loadError, setLoadError] = useState('')
-  const [link, setLink] = useState('')
+  const [loadError, setLoadError] = useState(null)
+  const [asked, setAsked] = useState(0)
   const [linkError, setLinkError] = useState('')
   const [resolving, setResolving] = useState(0)
   const [linked, setLinked] = useState([])
@@ -122,8 +127,7 @@ export default function ImportTweetSheet({
     if (!open) return
     setScope(symbol ? 'ticker' : 'all')
     setKind('')
-    setQuery('')
-    setLink('')
+    setText('')
     setLinkError('')
     setLinked([])
     setTicked([])
@@ -138,12 +142,12 @@ export default function ImportTweetSheet({
     if (!open) return undefined
     let current = true
     setPosts(null)
-    setLoadError('')
+    setLoadError(null)
     fetchRecent({ symbol, scope })
-      .then((p) => { if (current) setPosts(p) })
-      .catch((e) => { if (current) { setPosts([]); setLoadError(e.message) } })
+      .then((found) => { if (current) setPosts(found) })
+      .catch((e) => { if (current) { setPosts([]); setLoadError(e) } })
     return () => { current = false }
-  }, [open, scope, symbol])
+  }, [open, scope, symbol, asked])
 
   const toggle = (id) => {
     if (already.has(id)) return
@@ -169,32 +173,32 @@ export default function ImportTweetSheet({
     try {
       const post = await resolveLink(url)
       if (!live.current || !post) return
-      setLinked((prev) => (prev.some((p) => p.id === post.id) ? prev : [post, ...prev]))
-      setLink((current) => (current.trim() === url ? '' : current))
+      setLinked((prev) => (prev.some((x) => x.id === post.id) ? prev : [post, ...prev]))
+      setText((current) => (current.trim() === url ? '' : current))
       if (!alreadyRef.current.has(post.id) && !tickedRef.current.includes(post.id)
         && tickedRef.current.length < MAX_POSTS) {
         setTicked((prev) => (prev.includes(post.id) ? prev : [...prev, post.id]))
       }
     } catch (e) {
-      if (live.current) setLinkError(e?.message || NOT_A_LINK)
+      if (live.current) setLinkError(serverSentence(e, "Couldn't read that post. Try again."))
     } finally {
       if (live.current) setResolving((n) => n - 1)
     }
   }
 
-  const onLinkChange = (value) => {
-    setLink(value)
+  const onText = (value) => {
+    setText(value)
+    setLinkError('')
+    setError('')
     clearTimeout(linkTimer.current)
-    linkTimer.current = setTimeout(() => handleLink(value), LINK_WAIT_MS)
+    if (looksLikeLink(value)) linkTimer.current = setTimeout(() => handleLink(value), LINK_WAIT_MS)
   }
 
-  const linkedIds = useMemo(() => new Set(linked.map((p) => p.id)), [linked])
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return (posts || []).filter((p) => !linkedIds.has(p.id)
-      && (!kind || p.kind === kind)
-      && (!q || `${p.text} ${p.name} ${p.handle}`.toLowerCase().includes(q)))
-  }, [posts, linkedIds, kind, query])
+  const query = looksLikeLink(text) ? '' : text.trim().toLowerCase()
+  const linkedIds = useMemo(() => new Set(linked.map((x) => x.id)), [linked])
+  const visible = useMemo(() => (posts || []).filter((x) => !linkedIds.has(x.id)
+    && (!kind || x.kind === kind)
+    && (!query || `${x.text} ${x.name} ${x.handle}`.toLowerCase().includes(query))), [posts, linkedIds, kind, query])
   const days = useMemo(() => groupByDay(visible), [visible])
 
   const selected = ticked.filter((id) => !already.has(id))
@@ -235,7 +239,7 @@ export default function ImportTweetSheet({
         if (onOpenNote && !fixedNoteId) onOpenNote({ id: noteId })
       }
     } catch (e) {
-      setError(e?.detail || e?.message || "Couldn't import those posts. Your note is unchanged.")
+      setError(serverSentence(e, "Couldn't import those posts. Your note is unchanged."))
     } finally {
       importing.current = false
       setSaving(false)
@@ -248,103 +252,82 @@ export default function ImportTweetSheet({
   )
   const nothingToShow = posts !== null && !visible.length && !linked.length && !resolving && !loadError
 
+  const narrowed = Boolean(query || kind)
+
   return (
-    <Sheet open={open} onClose={onClose} variant="auto" ariaLabel="Import a tweet" maxWidth={760}
-      className={styles.sheet} bodyClassName={styles.body}>
-      <div className={styles.head}>
-        <h3 className={styles.title}><UIcon name="xLogo" {...TOOLBAR_ICON} /> Import a tweet</h3>
-        <button type="button" className={styles.close} onClick={onClose} aria-label="Close">
-          <UIcon name="x" {...TOOLBAR_ICON} />
-        </button>
-      </div>
-
-      <div className={styles.linkRow}>
-        <div className={styles.linkBox}>
-          <UIcon name="link" {...TOOLBAR_ICON} className={styles.linkIcon} />
-          <input className={styles.linkInput} type="text" autoComplete="off" autoFocus={!isTouch}
-            aria-label="Link to a post on X" placeholder="Paste a link to any post on X"
-            value={link} onChange={(e) => onLinkChange(e.target.value)} />
-        </div>
-        {linkError && <p className={styles.linkError} role="alert">{linkError}</p>}
-      </div>
-
-      <div className={styles.filters}>
-        {symbol && (
-          <button type="button" className={`${styles.chip} ${scope === 'ticker' ? styles.chipOn : ''}`}
-            aria-pressed={scope === 'ticker'} onClick={() => setScope('ticker')}>${symbol}</button>
-        )}
-        <button type="button" className={`${styles.chip} ${scope === 'all' ? styles.chipOn : ''}`}
-          aria-pressed={scope === 'all'} onClick={() => setScope('all')}>All recent</button>
-        {KINDS.map(([value, label]) => (
-          <button key={value} type="button" className={`${styles.chip} ${kind === value ? styles.chipOn : ''}`}
-            aria-pressed={kind === value} onClick={() => setKind(kind === value ? '' : value)}>{label}</button>
-        ))}
-        <label className={styles.search}>
-          <UIcon name="search" {...TOOLBAR_ICON} />
-          <input type="search" className={styles.searchInput} placeholder="Search name or words"
-            aria-label="Search posts" value={query} onChange={(e) => setQuery(e.target.value)} />
-        </label>
-      </div>
-      <PoliteStatus text={query.trim() ? `${visible.length} ${visible.length === 1 ? 'post matches' : 'posts match'}.` : ''} />
-
-      <div className={styles.list}>
-        {(resolving > 0 || linked.length > 0) && (
-          <div role="group" aria-label="From your link">
-            <div className={styles.day}>From your link</div>
-            {resolving > 0 && <div className={styles.shim} aria-hidden="true" />}
-            {linked.map(row)}
-          </div>
-        )}
-        {posts === null && (
-          <div role="status" aria-label="Loading posts">
-            <div className={styles.shim} /><div className={styles.shim} /><div className={styles.shim} />
-          </div>
-        )}
-        {days.map((group) => (
-          <div key={group.day} role="group" aria-label={group.day}>
-            <div className={styles.day}>{group.day}</div>
-            {group.posts.map(row)}
-          </div>
-        ))}
-        {loadError && <p className={styles.none} role="alert">{loadError}</p>}
-        {nothingToShow && <p className={styles.none}>No recent posts match. Paste a link above to bring in any post.</p>}
-      </div>
-
-      {(error || result) && (
-        <div className={styles.notices}>
-          {error && <p className={styles.error} role="alert">{error}</p>}
-          {result && (
-            <div className={styles.result} role="status" data-import-result="">
-              {result.stopped
-                ? <p className={styles.warn}>{result.stopped}</p>
-                : <p>{result.saved === 1 ? '1 post' : `${result.saved} posts`} imported.</p>}
-              {result.warnings.map((w) => <p key={w} className={styles.warn}>{w}</p>)}
-              {onOpenNote && !fixedNoteId && (
-                <button type="button" className={styles.openNote}
-                  onClick={() => { onClose?.(); onOpenNote({ id: result.noteId }) }}>Open the note</button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className={styles.foot}>
+    <Window open={open} onClose={onClose} title="Import a tweet" maxWidth={640} steady footer={(
+      <>
         {fixedNoteId ? (
-          <span className={styles.adding}>Adding to <b>{noteTitle?.trim() || 'this note'}</b></span>
+          <span className={styles.dest}>Adding to <b>{noteTitle?.trim() || 'this note'}</b></span>
         ) : (
-          <>
-            <label className={styles.saveTo} htmlFor="tw-dest">Save to</label>
-            <select id="tw-dest" className={styles.select} value={dest} onChange={(e) => setDest(e.target.value)}>
-              <option value={NEW_NOTE}>New {symbol} note</option>
-              {(notes || []).map((n) => <option key={n.id} value={n.id}>{n.title?.trim() || 'Untitled'}</option>)}
-            </select>
-          </>
+          <span className={styles.dest}>
+            Save to
+            <ChoiceMenu ariaLabel="Save to" value={dest} onChange={setDest} options={[
+              { value: NEW_NOTE, label: `New ${symbol} note` },
+              ...(notes || []).map((n) => ({ value: n.id, label: n.title?.trim() || 'Untitled' })),
+            ]} />
+          </span>
         )}
-        <span className={styles.count}>{count ? `${count} selected` : 'Nothing saved until you import'}</span>
-        <button type="button" className={styles.go} onClick={doImport} disabled={!count || saving}>
+        <button type="button" className={`${p.btn} ${p.main}`} onClick={doImport} disabled={!count || saving}>
           {saving ? 'Importing…' : `Import${count > 1 ? ` ${count} posts` : ''}`}
         </button>
+      </>
+    )}>
+      <div className={p.searchBar}>
+        <span className={p.search}>
+          <UIcon name="search" {...TOOLBAR_ICON} className={p.searchIcon} />
+          <input className={`${p.input} ${p.searchInput}`} type="text" autoComplete="off" autoFocus={!isTouch}
+            aria-label="Paste a link to a post on X, or search" placeholder="Paste a link to a post on X, or search"
+            value={text} onChange={(e) => onText(e.target.value)} />
+        </span>
+        {symbol && (
+          <ChoiceMenu ariaLabel="Posts" btnClassName={p.quietChoice} value={scope} onChange={setScope}
+            options={[{ value: 'ticker', label: `About ${symbol}` }, { value: 'all', label: 'All recent' }]} />
+        )}
+        <ChoiceMenu ariaLabel="Kind" btnClassName={p.quietChoice} value={kind} onChange={setKind} options={KINDS} />
+        {linkError && <p className={`${p.error} ${styles.said}`} role="alert">{linkError}</p>}
+        {error && <p className={`${p.band} ${p.error} ${styles.said}`} role="alert">{error}</p>}
+        {result && (
+          <div className={`${p.band} ${styles.said}`} role="status" data-import-result="">
+            <span className={p.bandText}>
+              {result.stopped || `${result.saved === 1 ? '1 post' : `${result.saved} posts`} imported.`}
+              {result.warnings.map((w) => <span key={w} className={styles.warning}>{w}</span>)}
+            </span>
+            {onOpenNote && !fixedNoteId && (
+              <button type="button" className={p.btn}
+                onClick={() => { onClose?.(); onOpenNote({ id: result.noteId }) }}>Open the note</button>
+            )}
+          </div>
+        )}
       </div>
-    </Sheet>
+      <PoliteStatus text={query ? `${visible.length} ${visible.length === 1 ? 'post matches' : 'posts match'}.` : ''} />
+
+      {(resolving > 0 || linked.length > 0) && (
+        <div role="group" aria-label="From your link">
+          <div className={styles.day}>From your link</div>
+          {resolving > 0 && <div className={styles.waiting} aria-hidden="true"><SkeletonLine width="40%" height={12} /><SkeletonLine width="90%" height={12} /></div>}
+          {linked.map(row)}
+        </div>
+      )}
+      {posts === null && (
+        <div role="status" aria-label="Loading posts">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className={styles.waiting}><SkeletonLine width="40%" height={12} /><SkeletonLine width="90%" height={12} /></div>
+          ))}
+        </div>
+      )}
+      {days.map((group) => (
+        <div key={group.day} role="group" aria-label={group.day}>
+          <div className={styles.day}>{group.day}</div>
+          {group.posts.map(row)}
+        </div>
+      ))}
+      {loadError && <LoadFailed compact what="the recent posts" error={loadError} onRetry={() => setAsked((n) => n + 1)} />}
+      {nothingToShow && (
+        <p className={p.note}>
+          {narrowed ? 'No recent posts match.' : `No recent posts${symbol && scope === 'ticker' ? ` about ${symbol}` : ''}.`} Paste a link above to bring in any post.
+        </p>
+      )}
+    </Window>
   )
 }

@@ -37,6 +37,14 @@ const E = match('2025-06-18', 92.2, {})                                         
 const FIVE = [A, B, C, D, E]
 const answer = (analogues, over = {}) => ({ reference_date: '2026-11-19', reference_metrics: { breadth_score: 63 }, analogues, ...over })
 
+/** The fields the 2008+ search adds to the route's answer. */
+const DEEP = {
+  history_start: '2008-01-02', history_end: '2026-11-19', history_sessions: 4778, forward_basis: 'SPY daily close',
+  features_used: ['vix', 'pct_above_50sma'].map((key) => ({ key })), method: { exclude_recent: 20, min_gap: 10 },
+  summary: { n: 20, horizons: { fwd_20d: { n: 20, share_higher: 0.65, median: 1.4, base: { n: 4757, share_higher: 0.6213, median: 1.12 } },
+    fwd_60d: { n: 20, share_higher: 0.7, median: 3, base: { n: 0, share_higher: null, median: null } } } },
+}
+
 const fail = (status, extra = {}) => Object.assign(new Error(`http ${status}`), { status }, extra)
 const PENDING = Symbol('pending')
 /** Serves each route its body (an Error is thrown, PENDING never answers); anything else is a 500. */
@@ -144,7 +152,7 @@ describe('ANLG states', () => {
     const box = await screen.findByTestId('terminal-anlg-thin')
     expect(box.getAttribute('data-kind')).toBe('empty')
     expect(box.textContent).toContain('There is not enough breadth history stored yet to compare days.')
-    expect(box.textContent).toContain('at least 20 stored sessions')
+    expect(box.textContent).toContain('at least 60 stored sessions')
     expect(screen.getByTestId('terminal-anlg').getAttribute('data-state')).toBe('thin')
     expect(screen.queryByTestId('terminal-anlg-error')).toBeNull()
     expect(noDated(setFreshness)).toBe(true)
@@ -172,7 +180,7 @@ describe('ANLG the answer', () => {
     expect(screen.getByTestId('terminal-anlg-record').textContent).toBe('A record of what followed similar days, not a forecast.')
     expect(screen.getByTestId('terminal-anlg-count-line').textContent)
       .toBe('The 5 past sessions whose breadth looked most like Thu Nov 19, closest first, and what the S&P 500 did after each. 5 sessions is a small sample.')
-    expect(lastReport(setFreshness)).toEqual({ source: 'UCT breadth history (16 weighted breadth measures)', age: { asOfDate: '2026-11-19' } })
+    expect(lastReport(setFreshness)).toEqual({ source: 'UCT breadth history', age: { asOfDate: '2026-11-19' } })
     expect(screen.getByLabelText('The 5 sessions most like Thu Nov 19, closest first, with the S&P 500 return after each')).toBeTruthy()
   })
 
@@ -246,15 +254,16 @@ describe('ANLG the answer', () => {
   })
 
   it('says how the comparison is made, and never words a forecast', async () => {
-    serve({ [URL]: answer(FIVE) })
+    serve({ [URL]: answer(FIVE, DEEP) })
     renderPanel()
     await screen.findByTestId('terminal-anlg-table')
     const method = screen.getByTestId('terminal-anlg-method').textContent
-    expect(method).toContain('16 weighted breadth measures')
-    expect(method).toContain('last 500 trading days')
-    expect(method).toContain('leaves out the 5 newest sessions')
+    expect(method).toContain('over 2 weighted breadth measures')
+    expect(method).toContain('covers 4,778 sessions of our own breadth history since 2008, leaves out the 20 newest sessions')
     expect(method).toContain('at least 10 trading days apart')
-    expect(method).toContain('Returns are the S&P 500 close, counted in trading days.')
+    expect(method).toContain('Returns are the SPY daily close, counted in trading days.')
+    expect(screen.getByTestId('terminal-anlg-normal-fwd_20d').textContent).toBe('20 days65% median +1.40%62% median +1.12%')
+    expect(screen.queryByTestId('terminal-anlg-normal-fwd_60d')).toBeNull()        // no normal to compare with: left out
     const all = screen.getByTestId('terminal-anlg').textContent
     expect(all).not.toMatch(/\bwill\b|expect|predict|likely|probab|bullish|bearish|last time|should/i)
     expect(all).not.toMatch(/—|–/)

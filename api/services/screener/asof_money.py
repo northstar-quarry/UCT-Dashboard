@@ -1,4 +1,4 @@
-"""A past day's money, for a company that files in another currency or counts another share than the one listed here.
+"""A past day's money, where what a company filed and that day's price are not of the same share.
 
 `asof_backfill` sets what a company filed against that day's price. Filed figures are in the currency of the filing, per
 share of the company at home; the price is in dollars, for the share listed here. On 2026-10-15 that put TSMC at 0.98 times
@@ -9,17 +9,36 @@ companies on top of a list by size (Garmin at $8.8 trillion in June 2016).
 A rebuilt day is corrected here as it is read, by what the Screener knows of the company today:
   * another currency: what sets a filed figure against a price, and what is filed per share, is left blank;
   * a count that is not of the listed share: a receipt's market value is that day's price times today's count, a misfiled one
-    is divided by its thousands, and what else needs the count is left blank. ⛔ Only where the value is the price times the
-    filing's count, or no count was kept beside it (Total at $66 quadrillion, Honda at four times its size); never the
-    market-cap dataset's: none of its 1,143 on seven days was off. And only a receipt, or a count a hundred times today's:
-    a company may well have bought back three quarters of its shares since (Assured Guaranty).
-    The chart's price tells a later split from a wrong count.
+    is put right by its thousands, and what else needs the count is left blank. ⛔ Only where the value is the price times the
+    filing's count, or no count was kept beside it (Total at $66 quadrillion, Honda at four times its size). And only a
+    receipt, or a count a hundred times today's: a company may well have bought back three quarters of its shares since
+    (Assured Guaranty). The chart's price tells a later split from a wrong count;
+  * a market value well under that day's price times the filing's count: the filing's stands, and the price ratios follow. The
+    market-cap dataset carries a spin-off's adjustment back many times over, and some mergers (Danaher at $26 billion in June
+    2022, for $175 billion; Pfizer, Merck & Co., IBM, MetLife, GE). On 27 days since 2007 another vendor's sizes side with the
+    filing in 412 of 423 cases from 1.2 times up, and in every second one below. ⛔ Never the other way round: a value above
+    the filing's is right (Honeywell, eBay; a filing may count one class of two);
+  * a split the filing's side does not know, by the declared list: what it states per share goes onto the share of the price
+    (SanDisk at 2.6 times earnings before its 8 for 1; Gladstone Capital). ⛔ So a filing's count above the value is no error
+    where a later reverse split explains it (six old Sarepta shares for one), nor where a split of the last months is in it
+    twice (First Financial Bankshares in June 2014);
+  * no market value at all: that day's price times today's count, for a recent day or a company large today. A company with two
+    classes files no one count, and the dataset ends on 2026-10-06: 133 of the 1,000 most traded stocks had no size on
+    2026-12-02 (Visa, Berkshire, Citigroup), and every scan with a floor for it went without them. Against the sizes known,
+    today's count is within a third for nine in ten companies a year back, and within a half to twice for nine in ten large
+    ones in 2018. ⛔ Not for a small company years back: a count since grown tenfold makes a giant of it. The rebuild itself does
+    better: it goes by the company's nearest counts before and after the day (`share_counts`), so few days are left to this.
 A night's own rows (kept since 2026-12-04) had the ratios right and printed home currency per share as dollars. The build
 stores `reporting_currency` since `listed_share` settles that: a session holding the column is right as it is.
+A night that was LOST and rebuilt goes by the money of the night after it (`of`).
 """
 from __future__ import annotations
 
+import bisect
+import datetime
+import json
 import math
+import sqlite3
 
 import numpy as np
 
@@ -28,9 +47,10 @@ SETTLED = "reporting_currency"
 READS = (SETTLED, "market_cap", "price", "security_type")
 
 #: What is known of a stock today, under names that are no columns: a past day is never answered with them.
-CURRENCY, SHARES, RECEIPT = FACTS = ("_currency", "_shares", "_receipt")
+CURRENCY, SHARES, RECEIPT, LARGE = FACTS = ("_currency", "_shares", "_receipt", "_large")
 
 PER_SHARE = frozenset({"eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps"})
+SIZED = ("market_cap", "ps", "pb", "p_fcf", "p_ocf", "fcf_yield")
 OF_THE_COUNT = frozenset({"ps", "pb", "p_fcf", "p_ocf", "fcf_yield", "shares_outstanding"}) | PER_SHARE - {"eps_ttm"}
 FILED = PER_SHARE | (OF_THE_COUNT - {"shares_outstanding"}) | {"pe_ttm", "earnings_yield", "dividend_yield"}
 PRINTED = PER_SHARE | {"enterprise_value", "working_capital"}
@@ -38,10 +58,47 @@ MONEY = FILED | OF_THE_COUNT | PRINTED | {"market_cap"}
 
 TWO_FOR_ONE = 1.8       # a receipt for two shares or more; the fewest seen for one is 1.83 (Jumia), the most buybacks made 1.54
 MISFILED = 100.0        # between a real 48 and a misfiled 399 there is nothing
+IN_THOUSANDS = 0.02     # a value under this part of a year's sales: Teva in June 2016, its count filed in thousands
+TOO_SMALL = 1.2         # from here on the filing's count is the right one of the two
+ONE_SPLIT = 1.06        # two counts a split apart agree within this
+
+#: A size over the first needs a witness where the company has since made one share of several (by the last at least): a day's
+#: trading of this part of it.
+WITNESSED, CHANGED_HANDS, MADE_ONE = 300e6, 0.001, 1.5
+#: ... and one over this of a company that has no count of today to go by, a day's trading of this part of it: Black Hills
+#: (merged in 2026) at $1.4 trillion in June 2012 traded 5 millionths of it. The least of a true one is 36 (PureTech in 2023).
+UNHEARD_OF, HARDLY = 50e9, 0.00002
+
+#: Two numbers of shares years apart are one company's within the first; a size this many times off both is another's.
+ONE_NUMBER, ANOTHER = 2.5, 3.0
+
+#: So many days after its listing two reports have counted a company's shares as they stand; and two counts this near are one.
+#: Only a company listed in the year before the first night kept: one of early 2025 has often issued ten times its shares since.
+FIRST_DAYS, ONE_COUNT, LISTED = 200, 1.25, 20251204
+
+#: A day no number of a company's shares is known for goes by the nearest ones before and after it (`share_counts`), a dataset's
+#: point in so many sessions (EVERY) being enough. For a company that isn't large today the two are at most AGREE times apart and
+#: one of them within FAR days, or the only one is within NEAR. A large one's are LEAST to MOST of today's: MPLX had a 27th of
+#: them in 2012, AutoZone 9.5 times as many; what is filed in thousands is a thousandth, and what is misfiled 100 times and more.
+EVERY, AGREE, FAR, NEAR, LEAST, MOST = 63, 2.0, 800, 100, 0.003, 15.0
+
+LARGE_CAP = 10e9        # of today: its count of today stands in on any rebuilt day that holds no market value ...
+RECENT = 20241203       # ... and any company's from here on, two years before the last rebuilt day
+
+#: Receipts whose rebuilt days count only a part of them (a class, or home shares for receipts, by the companies' own reports):
+#: {ticker: the part of today's count under which that day's is such a one}.
+PART = {**dict.fromkeys(("ASX", "BBVA", "BCH", "CHT", "CIG", "EH", "FMS", "GGB", "GMAB", "IBN", "ITUB", "KEP", "KT", "NOAH", "NWG", "PBR",
+                         "SKM", "TAL", "UGP", "UL", "VOD", "WDH", "XPEV"), 0.67), **dict.fromkeys(("BHP", "MSC", "TCOM", "TEO"), 0.3)}
+#: What large companies' own reports say of years the dataset has nothing of, {ticker: [(day, number on today's shares)]}: Lloyds
+#: before and after its rescue (four shares a receipt), Praxair, whose chart is Linde's now, Takeda before Shire (half a share).
+REPORTED = {"LYG": [(20081231, 5.973e9 / 4), (20091231, 63.775e9 / 4)], "TAK": [(20190107, 794.7e6 * 2)],
+            "LIN": [(20090331, 307.5e6), (20140131, 294.0e6), (20181030, 287.9e6)]}
+#: A split no filing had counted by the last rebuilt day, where the dataset ends before it: SanDisk's of 2026-11-20.
+UNCOUNTED = {"SNDK": 8.0}
 
 CURRENCY_NOTE = "Price ratios and per-share figures are left blank for companies that report in another currency."
-COUNT_NOTE = ("Where a filing counts another share than the one listed, the market value is that day's price times today's "
-              "number of shares.")
+COUNT_NOTE = ("Where no filing gives the number of shares, or it counts another share than the one listed, the market value is "
+              "that day's price times the nearest number known, mostly today's.")
 
 
 def facts(row: dict) -> dict:
@@ -49,11 +106,153 @@ def facts(row: dict) -> dict:
     out = {}
     if row.get(SETTLED) not in (None, "USD"):
         out[CURRENCY] = row[SETTLED]
-    if row.get("market_cap") and row.get("price"):
+    if row.get("market_cap") and row.get("price") and row.get("security_type") != "ETF":     # a fund's grow by the day
         out[SHARES] = row["market_cap"] / row["price"]
+        if row["market_cap"] >= LARGE_CAP:
+            out[LARGE] = 1
     if row.get("security_type") == "ADR":
         out[RECEIPT] = 1
     return out
+
+
+def of(sess):
+    """The session whose money a past day goes by: its own, or for a lost night the one that answers for it."""
+    from . import asof_archive
+    near = asof_archive.night_for(sess.session)
+    return near and asof_archive.load(near) or sess
+
+
+def stands_in(session: int, known: dict) -> bool:
+    """May today's count of shares give a market value to a rebuilt day that holds none?"""
+    return SHARES in known and (session >= RECENT or LARGE in known)
+
+
+def _ordinal(session: int) -> int:
+    return datetime.date(session // 10000, session // 100 % 100, session % 100).toordinal()
+
+
+def may_be(count: float, known: dict) -> bool:
+    """May a company have had so many shares, on today's shares? Of one that isn't large today nobody can tell."""
+    return LARGE not in known or LEAST < count / known[SHARES] < MOST
+
+
+def share_counts(ticker: str, bars: list, caps, filed, known: dict, night: int) -> list:
+    """[(day, number)], oldest first: how many shares a company is known to have had, all as today's shares.
+    `bars`: its chart; `caps`: (sessions, market values) of the dataset, each over that day's close, so on the chart's shares
+    whatever was split since; `filed`: the company's own numbers, [(session, number)]; and what `night`, the newest one, says.
+    ⛔ The filings' numbers miss some splits (Tidewater's are 31 times off), so only a large company's count, where the dataset has
+    none within two quarters; and never a receipt's, which count the shares at home, as the dataset does for some (Honda). The
+    dataset has a part of a company here and there: of a few receipts on every day (PART), of another where a filing of the
+    time says well over it (Comcast in 2010). A few come from the reports themselves (REPORTED)."""
+    now, out = known.get(SHARES), {}
+    if ticker in PART:
+        return [(_ordinal(night), now)] if now else []
+    days, (at, values) = [b["t"] for b in bars], caps or ((), ())
+    for i in sorted({*range(0, len(at), EVERY), len(at) - 1} if at else ()):
+        j = bisect.bisect_right(days, at[i]) - 1
+        if j >= 0 and _ordinal(at[i]) - _ordinal(days[j]) < 8 and bars[j]["c"] and values[i] > 0:
+            out[_ordinal(at[i])] = values[i] / bars[j]["c"]
+    if RECEIPT in known and now:
+        out = {d: n for d, n in out.items() if n < TWO_FOR_ONE * now}
+    if LARGE in known and now:
+        own = sorted((_ordinal(s), n) for s, n in filed or () if RECEIPT not in known and n and may_be(n, known))
+        for d, n in list(out.items()):
+            if not may_be(n, known) or any(n * 1.35 < m for _e, m in [x for x in own if -50 <= d - x[0] <= 400][-1:]):
+                del out[d]
+        there = sorted(out)
+        out.update((d, n) for d, n in own if not any(abs(d - e) <= 180 for e in there))
+    out.update((_ordinal(s), n) for s, n in REPORTED.get(ticker, ()))
+    return sorted({**out, **({_ordinal(night): now} if now else {})}.items())
+
+
+def count_between(points: list, session: int, known: dict):
+    """How many shares a company had on a `session` nobody counted them for, by its `share_counts`: between the one before and the
+    one after by time, or the nearest; None where they don't tell (AGREE, FAR, NEAR).
+    Measured on 45,000 company days since 2008 whose number is known, with that and every other within 400 days left out:
+    where the two agree within twice, it is within a third of the true one in 95 to 100 of 100 cases. Today's number is in 59, and
+    it made PG&E $91 billion in June 2011 for $16 billion, Baker Hughes 85 in 2008 for 26, MPLX 60 in 2014 for 4."""
+    day = _ordinal(session)
+    i = bisect.bisect_right([d for d, _n in points], day)
+    around = [*points[max(i - 1, 0):i], *points[i:i + 1]]
+    if not around:
+        return None
+    if LARGE not in known:
+        near = min(abs(d - day) for d, _n in around)
+        if near > (FAR if len(around) == 2 and _near(around[0][1], around[1][1], AGREE) else NEAR):
+            return None
+    if len(around) < 2 or around[0][0] == day:
+        return around[0][1]
+    (a, m), (b, n) = around
+    return m * (n / m) ** ((day - a) / (b - a))
+
+
+def uncounted(row: dict, money: dict) -> None:
+    """A rebuilt row of a day no number of the company's shares is known for, in place: `money` (SIZED), by `count_between`. A size
+    the row has stays, but one that is its price times a number that is not the company's: that one goes, with all it made."""
+    size, count = row.get("market_cap"), row.get("shares_outstanding")
+    if size and not (count and _near((row.get("price") or 0.0) * count, size, 1.01)):
+        return
+    if size:
+        for c in OF_THE_COUNT:
+            row.pop(c, None)
+    row.update(money)
+
+
+def believable(size: float, traded, price, close, known: dict) -> bool:
+    """May the company have been worth `size` on a day its share cost `price` and `traded` dollars of it a day, on average?
+    `close`: that price on today's shares. `known`: `facts`.
+
+    ⚰️ A count goes onto today's shares through every split since, and for a small company with many of them each source has
+    lost some (those under a former ticker) or was filed in thousands: Kustom Entertainment at $16 trillion in 2008, FuelCell
+    Energy at $193 billion in 2012, NewGenIvf at $195 billion in 2025. What was traded is right in any case. On eight days
+    since 2008 that takes up to 22 sizes away and leaves Lucid, Beyond Meat, AMC, agilon and Lufax, which traded more. The few
+    true ones among them hardly trade here (Danaos in 2012, Sprott in 2015): a blank, where the others were on top of a list."""
+    if size <= WITNESSED or LARGE in known or not (price and close and close >= MADE_ONE * price):
+        return True
+    return (traded or 0.0) >= CHANGED_HANDS * size
+
+
+def own_security(row: dict, count) -> None:
+    """A rebuilt row of a company's note or preferred share, in place. The filings count and pay the company's common share, so
+    nothing that rests on one is this security's; its value is that day's price times its own `count`, where one is known."""
+    for c in OF_THE_COUNT | FILED | {"market_cap"}:
+        row.pop(c, None)
+    if count and row.get("price"):
+        row["market_cap"] = row["price"] * count
+
+
+def as_both_say(row: dict, close, held, facts: dict) -> None:
+    """A rebuilt row's size, in place, where the filed number of shares and today's come to one another's and three times it, or
+    a third: then it is the price times the filed one; or as both were `held` before the price was put right, where the split
+    lists differ (else None).
+    `close`: the chart's, on today's shares; `facts`: today's `count`, `security_type`. The market values had Automatic Data
+    Processing at $2.8 billion in 2008 for 22, Commerce Bancshares at nothing for 3, Qiagen at 14.5 for 4, and so 48 of the old
+    list's 3,000. ⛔ A receipt's filing counts the shares at home; and once a company has made one share of several, today's number
+    is after the many it has sold since: Rigel's size of 2008 was right, and both of these ten times it."""
+    size, price, filed, count = row.get("market_cap"), row.get("price"), row.get("shares_outstanding"), facts.get("count")
+    if not (size and price and filed and close and count) or close >= MADE_ONE * price or facts.get("security_type") == "ADR":
+        return
+    today = close * count
+    right = min((price * filed, held or price * filed), key=lambda x: abs(math.log(x / today)))
+    if _near(right, today, ONE_NUMBER) and not _near(size, right, ANOTHER) and not _near(size, today, ANOTHER):
+        for c, by in _by(size=right / size).items():
+            if by != 1.0 and row.get(c) is not None:
+                row[c] *= by
+
+
+def just_listed(row: dict, close, count) -> None:
+    """A rebuilt row of a company's first months on the exchange, in place: its size is that day's `close` (on today's shares)
+    times today's `count`. Its first reports count the shares of before the listing, or a quarter's average: SpaceX stood at
+    $867 billion in October 2026 for $2 trillion, Lincoln International at ten times its size after its third quarter."""
+    size = row.get("market_cap")
+    if not (size and close and count):
+        return
+    x = close * count / size
+    if 1 / ONE_COUNT < x < ONE_COUNT:
+        return
+    for c, by in _by(size=x, shares=x).items():
+        if c not in ("eps_ttm", "pe_ttm", "earnings_yield", "dividend_yield") and row.get(c) is not None:
+            row[c] *= by
 
 
 def notes(need, sess) -> list:
@@ -76,36 +275,133 @@ def settle(need, session: int, sess, statics: dict, rows: dict, closes=None) -> 
             row.update(dict.fromkeys(need & (FILED if rebuilt else PRINTED)))
     if not rebuilt or closes is None:
         return
-    for t, value in _recounted(session, sess, statics, closes).items():
+    for t, times in corrections(session, sess, statics, closes).items():
         row = rows.get(t)
-        if row is None:
-            continue
-        row.update(dict.fromkeys(need & (OF_THE_COUNT | FILED if RECEIPT in statics[t] else OF_THE_COUNT)))
-        if "market_cap" in need:
-            row["market_cap"] = value
+        for c in need & times.keys() if row is not None else ():
+            row[c] = None if times[c] is None or row.get(c) is None else row[c] * times[c]
+    if "market_cap" in need:
+        none = [t for t, row in rows.items() if row.get("market_cap") is None and stands_in(session, statics.get(t) or {})]
+        for (t, _), close in (closes(none, [session]) if none else {}).items():
+            size = close * statics[t][SHARES]
+            if believable(size, sess.value("dollar_vol_30d", t), sess.value("price", t), close, statics[t]):
+                rows[t]["market_cap"] = size
 
 
-def _recounted(session: int, sess, statics: dict, closes) -> dict:
-    """{TICKER: market value} of the stocks whose value that day rests on a count that is not of the listed share."""
-    cap, price, count = (sess.col(c) for c in ("market_cap", "price", "shares_outstanding"))
+def corrections(session: int, sess, statics: dict, closes) -> dict:
+    """{TICKER: `correction`} of the stocks that need one that day."""
+    cap, price, count, ps = (sess.col(c) for c in ("market_cap", "price", "shares_outstanding", "ps"))
     if not all(isinstance(col, np.ndarray) for col in (cap, price, count)):
         return {}
     known = [statics.get(t) or {} for t in sess.tickers]
     with np.errstate(all="ignore"):
-        of_the_filing = ~(np.abs(cap / (price * count) - 1.0) >= 0.01)      # also where no count was kept
+        apart = np.abs(np.log(price * count / cap))
         times = cap / price / np.array([k.get(SHARES) or np.nan for k in known])
-    # as traded, so a later reverse split looks the same: the chart's price of that day is on today's shares
-    odd = [t for t, k, filed, x in zip(sess.tickers, known, of_the_filing, times)
-           if filed and x > (1.0 if RECEIPT in k else MISFILED / 10)]
-    charted = closes(odd, [session]) if odd else {}
-    out = {t: recounted(sess.value("market_cap", t), charted.get((t, session)), statics[t]) for t in odd}
-    return {t: value for t, value in out.items() if value is not None}
+        thousands = ps < IN_THOUSANDS if isinstance(ps, np.ndarray) else np.zeros(len(known), dtype=bool)
+    odd = {}
+    for t, k, gap, x, low in zip(sess.tickers, known, apart.tolist(), times.tolist(), thousands.tolist()):
+        if not x > 0:
+            continue
+        own = not gap >= 0.01                                               # also where no count was kept
+        # as traded, so a later reverse split looks the same: the chart's price of that day is on today's shares
+        if (t in PART or own and x > 1.0) if RECEIPT in k else \
+                (x > MISFILED / 10 or low or t in UNCOUNTED) if own else gap > math.log(TOO_SMALL / ONE_SPLIT):
+            odd[t] = own
+    charted = closes(list(odd), [session]) if odd else {}
+    splits = _declared(list(odd))
+    out = {t: correction(t, session, *(sess.value(c, t) for c in ("market_cap", "price", "shares_outstanding", "ps")),
+                         charted.get((t, session)), statics[t], splits.get(t)) for t in odd}
+    return {t: by for t, by in out.items() if by}
 
 
-def recounted(value, close, known: dict):
+def _declared(tickers: list) -> dict:
+    """{TICKER: [(YYYYMMDD, new shares for one old), ...]}, the declared splits the ratings job keeps, in one step (a scan runs
+    on a web thread). A stock it has never asked for is not in it."""
+    from contextlib import closing
+
+    from api.services import declared_splits
+
+    from . import asof_scan, snapshot_db
+    if not tickers:
+        return {}
+    try:
+        with closing(sqlite3.connect(f"file:{snapshot_db.get_db_path()}?mode=ro", uri=True, timeout=30)) as c:
+            raw = asof_scan._one_step(c, f"SELECT json_group_array(json_array(ticker, splits)) FROM {declared_splits.TABLE} "
+                                         "WHERE ticker IN (SELECT value FROM json_each(?))", (json.dumps(tickers),))
+        return {t: sorted((int(day.replace("-", "")), ratio) for day, ratio in declared_splits._clean(json.loads(held)))
+                for t, held in json.loads(raw or "[]")}
+    except (sqlite3.Error, ValueError):
+        return {}
+
+
+def on_todays(price: float, close: float, splits, session: int) -> tuple:
+    """That day's price on today's shares: by the chart, and where the row has another, the one paid (`asof_traded`), by the
+    declared `splits` since. Either may be off, the chart's by the spin-offs since, the other by a split the list lacks: what a
+    company was worth is set against the one that puts it nearer to today's shares."""
+    paid = price / math.prod(ratio for day, ratio in splits or () if day > session)
+    return (close,) if splits is None or _near(paid, close, 1.02) else (close, paid)
+
+
+def paid_over(session: int, sess, statics: dict, closes) -> dict:
+    """{TICKER: so many times the chart's} was the price paid that day, on today's shares, of the receipts where it was another."""
+    price = {t: p for t in sess.tickers if RECEIPT in (statics.get(t) or {}) for p in (sess.value("price", t),) if p}
+    charted, splits = (closes(list(price), [session]), _declared(list(price))) if price else ({}, {})
+    both = {t: on_todays(p, charted[t, session], splits.get(t), session) for t, p in price.items() if charted.get((t, session))}
+    return {t: of[1] / of[0] for t, of in both.items() if len(of) > 1}
+
+
+def _near(x: float, y: float, by: float) -> bool:
+    return x > 0 and y > 0 and abs(math.log(x / y)) < math.log(by)
+
+
+def _products(splits, after: int, upto: int = 99999999):
+    """The ratio of the last split of those days, of the last two, the last three."""
+    whole = 1.0
+    for day, ratio in sorted(splits, reverse=True):
+        if after < day <= upto:
+            whole *= ratio
+            yield whole
+
+
+def _by(size: float = 1.0, shares: float = 1.0) -> dict:
+    """What a day's figures are multiplied by: the company is `size` times what was held, its shares `shares` times as many."""
+    return {**dict.fromkeys(("market_cap", "ps", "pb", "p_fcf", "p_ocf"), size), "fcf_yield": 1.0 / size,
+            **dict.fromkeys(("shares_outstanding", "pe_ttm"), shares),
+            **dict.fromkeys(PER_SHARE | {"earnings_yield", "dividend_yield"}, 1.0 / shares)}
+
+
+def correction(ticker: str, session: int, value, price, count, ps, close, known: dict, splits) -> "dict | None":
+    """What to multiply a stock's figures of a rebuilt day by, {column: factor}, None for one that is left blank; None where they
+    stand. `value`, `price`, `count`, `ps`: as the archive holds them. `close`: the chart's, on today's shares, like the count
+    in `known` (`facts`). `splits`: the declared ones, None where nobody has asked for them.
+    ⛔ A price off the chart's says nothing of a split: a spin-off moves it too, and the filing's count with it."""
+    if not (value and price and close):
+        return None
+    filed, closes = price * count if count else value, on_todays(price, close, splits, session)
+    own = _near(filed, value, 1.01)
+    if own and _near(UNCOUNTED.get(ticker, 0.0) * value, close * known[SHARES], 1.3):
+        return _by(size=UNCOUNTED[ticker], shares=UNCOUNTED[ticker])
+    if own or RECEIPT in known:
+        right = recounted(ticker, value, closes, known, own, ps)
+        return right and {**dict.fromkeys(OF_THE_COUNT | FILED if RECEIPT in known else OF_THE_COUNT), "market_cap": right / value}
+    small, later = filed / value, [*_products(splits or (), session), UNCOUNTED.get(ticker, 1.0)]
+    for ratio in later:
+        if _near(small * ratio, 1.0, ONE_SPLIT) and not _near(ratio, 1.0, TOO_SMALL):
+            return _by(shares=ratio)
+    if splits is None or small < TOO_SMALL or not any(0.1 < filed / c / known[SHARES] < 3.0 for c in closes):
+        return None
+    if any(ratio < 1.0 and 0.6 < small * ratio < 1.1 for ratio in later) \
+            or any(_near(small, ratio, ONE_SPLIT) for ratio in _products(splits, session - 10000, session)):
+        return None
+    return _by(size=small)
+
+
+def recounted(ticker: str, value, closes, known: dict, own: bool = True, ps=None):
     """A past day's market value on the listed share's own count, where `value` rests on another one; None where it stands.
-    `close`: the chart's, on today's shares, like the count in `known` (`facts`)."""
-    x = value / close / known[SHARES] if close else 0.0
+    `closes`: `on_todays`. `own`: the value is the price times the filing's count. `ps`: the value over a year's sales."""
+    x = min((value / close / known[SHARES] for close in closes), key=lambda x: abs(math.log(x)), default=1.0)
     if RECEIPT in known:
-        return value / x if x > TWO_FOR_ONE else None
-    return value / 1000.0 ** round(math.log(x, 1000.0)) if x > MISFILED else None
+        return value / x if own and x > TWO_FOR_ONE or x < PART.get(ticker, 0.0) else None
+    if x > MISFILED:
+        thousands = 1000.0 ** round(math.log(x, 1000.0))
+        return value / (thousands if _near(x, thousands, 3.0) else 10.0 ** round(math.log10(x)))
+    return value * 1000.0 if ps and 0 < ps < IN_THOUSANDS and _near(x, 0.001, 2.5) else None

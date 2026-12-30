@@ -163,6 +163,7 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
       result.source === 'backfill' ? 'Fundamentals as SEC filings had made them public by that close; no price ratios or per-share figures for companies that report in another currency.' : null,
       STATICS_NOTE,
       'Only stocks still listed today are included.',
+      result.covers, // which stocks a rebuilt day holds, in the server's words
     ].filter(Boolean).join(' ')
     // Option A, "quiet line" (owner 12-03): no card, one row on the widget's own canvas: the day in full, the count
     // (fine print on hover), two soft buttons. Every colour comes from the widget theme; no gold (UCT Signature §2b).

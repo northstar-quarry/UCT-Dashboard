@@ -1,83 +1,48 @@
 /**
- * BrokerAccountHero — broker-app-style summary at the top of Open positions.
- * Dominant account value + Today / period P&L + an INTERACTIVE equity curve
- * (Robinhood-style: drag/hover to scrub — the headline value, change, and date
- * follow your finger to that point in time) + a secondary balances strip.
+ * BrokerAccountHero — a broker account's value over time: an INTERACTIVE curve (drag or hover to scrub: the value, the
+ * change and the date follow the finger), what the chosen period did, and the cash.
  *
- * Curve + period P&L come from the cash-flow-adjusted performance engine
- * (/api/j2/broker/performance → equitySeries), which prepends ESTIMATED history
- * walked back through realized trades — so the curve is populated from day one
- * and converges to accurate daily net-liq snapshots over time. Account
- * value/cash/buying-power come from the account object; Open P&L / Invested%
- * from the already-computed portfolioAggregates. Renders null for non-broker.
+ * Over the open positions it is the chart alone, unfolded from the account's value in the line of figures above it
+ * (OpenBookStats.jsx), which says the value, today's dollars and the buying power. `full` (Today without boards) says those
+ * here, with the open P&L and what is invested.
+ *
+ * Curve and period P&L come from the cash-flow-adjusted performance engine (/api/j2/broker/performance → equitySeries),
+ * which prepends ESTIMATED history walked back through realized trades, so the curve is there from day one and converges to
+ * the daily values as they come in. Today's curve is reconstructed from the holdings' own bars (useIntradayEquityCurve.js).
+ * The value itself, today and after hours are lib/accountHeadline.js. Renders null for an account kept by hand.
  */
 import { useMemo, useRef, useState } from 'react'
-import { money, moneySigned, percent, extendedSessionSplit, effectiveBrokerCash, vintageLabel } from '../../../lib/journal-2-0'
+import ChoiceMenu from '../../../components/chart/ChoiceMenu'
+import { money, moneySigned, percent, effectiveBrokerCash } from '../../../lib/journal-2-0'
 import useJ2BrokerPerformance from '../hooks/useJ2BrokerPerformance'
 import useIntradayEquityCurve from '../hooks/useIntradayEquityCurve'
 import useAnimatedNumber from '../../../hooks/useAnimatedNumber'
-import { SkeletonBlock, SkeletonLine } from '../../../components/Skeleton'
+import Waiting from '../board/Waiting'
 import PrivacyToggle from '../../../components/a11y/PrivacyToggle'
+import { accountHeadline, isBrokerAccount } from '../lib/accountHeadline'
+import LoadFailed from './LoadFailed'
 import styles from './BrokerAccountHero.module.css'
 
-// Robinhood range tabs. 1D is an intraday reconstruction (bars); the rest come
-// from the daily broker-performance equity series.
+// The periods. 1D is an intraday reconstruction (bars); the rest come from the
+// daily broker-performance equity series. `said` stands behind the change.
 const RANGES = [
-  { label: '1D', period: '1D' },
-  { label: '1W', period: '1W' },
-  { label: '1M', period: '1M' },
-  { label: '3M', period: '3M' },
-  { label: 'YTD', period: 'YTD' },
-  { label: '1Y', period: '1Y' },
-  { label: 'All', period: 'ALL' },
+  { period: '1D', label: 'Today', said: 'Today' },
+  { period: '1W', label: '1 week', said: 'in 1 week' },
+  { period: '1M', label: '1 month', said: 'in 1 month' },
+  { period: '3M', label: '3 months', said: 'in 3 months' },
+  { period: 'YTD', label: 'This year', said: 'this year' },
+  { period: '1Y', label: '1 year', said: 'in 1 year' },
+  { period: 'ALL', label: 'All time', said: 'in all' },
 ]
+const PERIODS = RANGES.map((r) => ({ value: r.period, label: r.label }))
+const signClass = (n) => (n > 0 ? styles.pos : n < 0 ? styles.neg : '')
+const named = (list) => (list.length > 3 ? `${list.slice(0, 2).join(', ')} and ${list.length - 2} more` : list.join(', ').replace(/, ([^,]*)$/, ' and $1'))
 
 /** Map a 0..1 pointer fraction across the chart to a clamped data index. */
 export function indexFromFraction(frac, n) {
   if (!n || n < 1) return 0
   const i = Math.round(frac * (n - 1))
   return Math.max(0, Math.min(n - 1, i))
-}
-
-// Divergence tolerance for trusting the live reconstruction over broker truth:
-// the larger of 15% of equity or $1,000 (covers real intraday moves + small
-// accounts, but rejects a missing-positions blowout / sign flip).
-const HEADLINE_DIVERGENCE_PCT = 0.15
-const HEADLINE_DIVERGENCE_FLOOR = 1000
-
-/**
- * Resolve the headline account value for a broker account.
- *
- * Broker-reported equity (`brokerTotalEquity`) is the anchor of record. The live
- * client reconstruction (`liveNetLiq` = cash + live market value) is trusted for
- * the headline ONLY while it stays coherent with broker truth — so an incomplete
- * or stale positions set can never pair a full margin debit with a partial market
- * value and flip a funded account deeply negative (the −$17,774-vs-+$9,588 bug).
- * When they diverge, we fall back to the broker's own number, never the
- * reconstructed one. With no live reconstruction, use the perf base, then truth.
- *
- * @param {{brokerTotalEquity?: number, liveNetLiq?: number, perfBase?: number}} args
- * @returns {number|null}
- */
-export function resolveHeadlineEquity({ brokerTotalEquity, liveNetLiq, perfBase } = {}) {
-  const truth = Number.isFinite(brokerTotalEquity) ? brokerTotalEquity : null
-  const live = Number.isFinite(liveNetLiq) ? liveNetLiq : null
-  const base = Number.isFinite(perfBase) ? perfBase : null
-  if (live != null) {
-    if (truth == null) return live
-    // Broker equity is stale intraday (background sync is ~daily; broker truth is
-    // near-morning), and the live reconstruction EXISTS to surface today's move —
-    // so a real gain or a moderate loss MUST reach the headline. Only the
-    // missing-positions blowup is a hazard, and it can only push the
-    // reconstruction implausibly BELOW truth (a full margin debit paired with a
-    // truncated market value), typically flipping a funded account non-positive.
-    // Reject just that signature; trust every plausible live value.
-    const tol = Math.max(HEADLINE_DIVERGENCE_PCT * Math.abs(truth), HEADLINE_DIVERGENCE_FLOOR)
-    const blewUp = (truth > 0 && live <= 0)             // funded account driven <= 0 (sign flip)
-      || (live < truth - tol && live < truth / 2)       // collapsed far below truth
-    return blewUp ? truth : live
-  }
-  return base != null ? base : truth // no live reconstruction → perf base, else truth
 }
 
 function fmtDate(iso) {
@@ -102,32 +67,28 @@ function pointLabel(p) {
 export default function BrokerAccountHero({
   account, aggregates, liveSummary = null, isLive = false,
   positions = [], prices = {}, optionMarketValue = 0,
-  // True when the hero was composed from the BROKER's own marks (closed
-  // session — see useBrokerMarkPreference). The extended-hours split must
-  // then be suppressed: see where extLine is built.
+  // True when the book was composed from the BROKER's own marks (closed session: useBrokerMarkPreference).
   preferBrokerMarks = false,
+  full = false,
 }) {
   const [range, setRange] = useState(RANGES[0]) // default 1D (Robinhood default)
   const [scrub, setScrub] = useState(null)       // hovered/dragged data index
   const wrapRef = useRef(null)
 
   const isIntraday = range.period === '1D'
-  // Derived from props (no hook) — computed up here so the data hooks below
-  // can be gated off entirely for non-broker accounts (the component renders
-  // null for them, but ungated hooks were still firing the whole intraday
-  // bar fan-out on manual books).
-  const isBroker = account?.balanceSource === 'broker' && account?.brokerTotalEquity != null
+  // The data hooks below are gated on it: an account kept by hand has nothing to ask for.
+  const isBroker = isBrokerAccount(account)
   // Live-derived cash (stored cash carried forward over post-sync fills) —
   // every consumer below pairs cash with LIVE position values, so all of them
   // must use the same vintage-consistent figure.
   const brokerCash = effectiveBrokerCash(account)
-  // Daily equity curve across ALL brokers for the multi-day ranges; for 1D we
+  // This account's own daily values for the longer periods (never all brokers together: useAccountHeadline.js); for 1D we
   // reconstruct an intraday curve from each holding's bars (still fetch a light
   // perf window so endEquity/fallbacks stay available).
-  const { data, isLoading: perfLoading } = useJ2BrokerPerformance(
-    null, isIntraday ? '1W' : range.period, { portfolio: true },
+  const { data, isLoading: perfLoading, error: perfError, refresh: refreshPerf } = useJ2BrokerPerformance(
+    isBroker ? account.id : null, isIntraday ? '1W' : range.period,
   )
-  const { series: intradaySeries, loading: intraLoading } = useIntradayEquityCurve({
+  const { series: intradaySeries, loading: intraLoading, failedSymbols = [], retry: retryToday } = useIntradayEquityCurve({
     positions, prices, optionMarketValue, cash: brokerCash ?? 0,
     enabled: isIntraday && isBroker,
   })
@@ -135,16 +96,13 @@ export default function BrokerAccountHero({
   const rawSeries = isIntraday ? (intradaySeries || []) : (data?.equitySeries || [])
   const isLoading = isIntraday ? intraLoading : perfLoading
 
-  // Tween target = the non-scrub headline. Broker-reported equity is the anchor
-  // of record; the live reconstruction only wins while it stays coherent with it
-  // (see resolveHeadlineEquity). Computed before the early return so the hook
-  // order is stable for non-broker accounts too.
-  const baseValue = data?.endEquity ?? account?.brokerTotalEquity
-  const headTarget = resolveHeadlineEquity({
-    brokerTotalEquity: account?.brokerTotalEquity,
-    liveNetLiq: liveSummary?.netLiq,
-    perfBase: baseValue,
-  })
+  const todayIso = useMemo(
+    () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
+    [],
+  )
+  const headline = accountHeadline({ account, live: liveSummary, perfBase: data?.endEquity, positions, prices, optionMarketValue, todayIso, preferBrokerMarks })
+  const headTarget = headline?.value == null ? null : Number(headline.value)
+  // RH-style "slides, doesn't jump": ticks tween; scrubbing stays instant (the finger IS the animation).
   const animatedHead = useAnimatedNumber(headTarget)
 
   // Anchor the intraday (1D) curve on the same headline value: a constant offset
@@ -178,72 +136,30 @@ export default function BrokerAccountHero({
     return { line, area, up, coords, baselineY: coords[0].y, estimated: series.some((p) => p.estimated) }
   }, [series])
 
-  // RH extended-hours split — null during regular session/closed. Computed
-  // before the early return so hook order stays stable.
-  const todayIso = useMemo(
-    () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
-    [],
-  )
-  const extSplit = useMemo(
-    () => extendedSessionSplit(positions, prices, {
-      cash: brokerCash ?? 0, optionMarketValue, todayIso,
-    }),
-    [positions, prices, brokerCash, optionMarketValue, todayIso],
-  )
-
-  if (!isBroker) return null
+  if (!headline) return null
 
   const marginUsed = brokerCash != null && brokerCash < 0 ? -brokerCash : 0
-  const curveColor = model && !model.up ? 'var(--loss, #e74c3c)' : 'var(--gain, #3cb868)'
+  const curveColor = model && !model.up ? 'var(--set-down)' : 'var(--set-up)'
 
   // Scrub state → what the headline shows.
   const scrubbing = scrub != null && model && series[scrub]
-  // Headline = the live net-liq (cash + live market value of holdings — the
-  // Robinhood-accurate number), or the scrub point, or the portfolio perf base.
-  // RH-style "slides, doesn't jump" — ticks tween via animatedHead; scrubbing
-  // stays instant (the finger IS the animation).
   const shownValue = scrubbing ? series[scrub].value : animatedHead
 
   // ONE change line that rebaselines to the selected range (Robinhood behavior):
-  // 1D = today's move (prefer the live summary), else the change over the window
+  // 1D = today's move (prefer the live one), else the change over the window
   // (last − first of the series).
+  const ofToday = isIntraday && headline.today != null
   const first = series[0]?.value
   const last = series[series.length - 1]?.value
   let rangeChange = (Number.isFinite(first) && Number.isFinite(last)) ? last - first : null
   let rangePct = (rangeChange != null && first) ? rangeChange / Math.abs(first) : null
-  if (isIntraday && liveSummary?.today != null) {
-    rangeChange = liveSummary.today
-    rangePct = liveSummary.todayPct
+  let rangeLabel = range.said
+  if (ofToday) {
+    rangeChange = headline.today
+    rangePct = headline.todayPct
+    if (headline.word === 'overnight') rangeLabel = 'Overnight'
   }
-  let rangeLabel = isIntraday ? 'Today' : range.label
-  // RH extended-hours behavior (1D only): after the close, Today FREEZES at
-  // the 4pm close and the after-hours move gets its own stacked line;
-  // pre-market, the whole move since prev close IS the overnight move — the
-  // single line just relabels.
-  let extLine = null
-  // liveSummary == null means multi-broker (portfolio base) — the extended
-  // split is built from the SELECTED account's book, so applying it there
-  // would mix single-account legs under a portfolio headline. Single-broker only.
-  // ⛔ Under broker marks the split is REFUSED, not recomputed. Its legs come
-  // from our vendor's day_close/ext_price, so pairing them with a headline
-  // composed from the broker's marks puts two vendors in one line. And the
-  // broker's mark IS its final word on the session — we do not model the
-  // broker's own after-hours (measured 2026-08-29: our ext prices produced
-  // -$30.71 where Robinhood showed +$2.28, on thin odd-lot prints). Showing
-  // Today whole, on one basis, beats splitting it across two.
-  if (isIntraday && extSplit && liveSummary != null && !preferBrokerMarks) {
-    if (extSplit.session === 'post_market') {
-      rangeChange = extSplit.regularDollar
-      rangePct = extSplit.regularPct
-      extLine = { label: 'After-Hours', dollar: extSplit.extDollar, pct: extSplit.extPct }
-    } else {
-      rangeLabel = 'Overnight'
-    }
-  }
-  const rangeUp = (rangeChange ?? 0) >= 0
-  // Only meaningful for the 1D view: the longer ranges are a curve of closes,
-  // not a composition of today's marks.
-  const vintageNote = isIntraday ? vintageLabel(liveSummary?.vintage) : null
+  const after = isIntraday ? headline.after : null
 
   const scrubChange = scrubbing ? series[scrub].value - series[0].value : null
   const scrubPct = scrubbing && series[0].value ? scrubChange / Math.abs(series[0].value) : null
@@ -259,79 +175,82 @@ export default function BrokerAccountHero({
   }
   const clearScrub = () => setScrub(null)
 
+  const changes = (
+    <div className={styles.changes}>
+      {scrubbing ? (
+        <>
+          {!full && <b className={styles.at} data-private>{money(shownValue)}</b>}
+          <span className={`${styles.change} ${signClass(scrubChange)}`} data-private>
+            {moneySigned(scrubChange)}
+            {scrubPct != null && <>{' '}({percent(scrubPct, { signed: true, dp: 1, isRatio: true })})</>}
+            <span className={styles.changeLabel}> {pointLabel(series[scrub])}</span>
+          </span>
+        </>
+      ) : !full && ofToday ? (
+        // the dollars of the day are in the figures over the chart
+        <>
+          <span className={`${styles.change} ${signClass(rangePct)}`}>{percent(rangePct, { signed: true, dp: 1 })}<span className={styles.changeLabel}> {rangeLabel.toLowerCase()}</span></span>
+          {after && <span className={`${styles.change} ${signClass(after.pct)}`}>{percent(after.pct, { signed: true, dp: 2 })}<span className={styles.changeLabel}> after hours</span></span>}
+        </>
+      ) : (
+        <>
+          {rangeChange != null && (
+            <span className={`${styles.change} ${signClass(rangeChange)}`} data-private>
+              {moneySigned(rangeChange)}
+              {rangePct != null && <>{' '}({percent(rangePct, { signed: true, dp: 1, isRatio: true })})</>}
+              <span className={styles.changeLabel}> {rangeLabel}{model?.estimated && <span title="The days before your broker was connected are worked out from your trades">, partly estimated</span>}</span>
+            </span>
+          )}
+          {after && (
+            <span className={`${styles.change} ${styles.extChange} ${signClass(after.dollar)}`} data-private>
+              {moneySigned(after.dollar)}
+              {after.pct != null && <>{' '}({percent(after.pct, { signed: true, dp: 2, isRatio: true })})</>}
+              <span className={styles.changeLabel}> After hours</span>
+            </span>
+          )}
+        </>
+      )}
+      {/* WHICH MOMENT this number is from. The owner called the account "unreliable" over a $19.96 gap they could not
+          account for: a difference you cannot explain reads as broken whatever its size. Nothing on an all-live book: a
+          label on every screen is noise. Of the longer periods, a curve of closes, it is not true. */}
+      {full && isIntraday && headline.from && <div className={styles.vintageNote} title="Where these prices came from">{headline.from}</div>}
+    </div>
+  )
+
   return (
-    <section className={styles.hero} aria-label="Account summary">
+    <section className={styles.hero} data-menus="theme" data-full={full || undefined} aria-label={full ? 'Account summary' : 'Account value over time'}>
       <header className={styles.top}>
-        <div className={styles.valueBlock}>
-          <div className={styles.label}>
-            Account value
-            {isLive && <span className={styles.liveBadge}> LIVE</span>}
-            {/* privacy mode's quick switch, where Robinhood puts it (lib/privacyMode.js) */}
-            <PrivacyToggle />
+        {full ? (
+          <div className={styles.valueBlock}>
+            <div className={styles.label}>
+              Account value{isLive && <span title="Follows the market as it moves">, live</span>}
+              {/* privacy mode's quick switch, where Robinhood puts it (lib/privacyMode.js) */}
+              <PrivacyToggle />
+            </div>
+            <div className={styles.value} data-private>{money(shownValue)}</div>
+            {changes}
           </div>
-          <div className={styles.value} data-private>{money(shownValue)}</div>
-          <div className={styles.changes}>
-            {scrubbing ? (
-              <span className={`${styles.change} ${scrubUp ? styles.pos : styles.neg}`} data-private>
-                {scrubUp ? '▲' : '▼'} {moneySigned(scrubChange)}
-                {scrubPct != null && <>{' '}({percent(scrubPct, { signed: true, dp: 1, isRatio: true })})</>}
-                <span className={styles.changeLabel}> {pointLabel(series[scrub])}</span>
-              </span>
-            ) : (
-              <>
-                {rangeChange != null && (
-                  <span className={`${styles.change} ${rangeUp ? styles.pos : styles.neg}`} data-private>
-                    {rangeUp ? '▲' : '▼'} {moneySigned(rangeChange)}
-                    {rangePct != null && <>{' '}({percent(rangePct, { signed: true, dp: 1, isRatio: true })})</>}
-                    <span className={styles.changeLabel}> {rangeLabel}{model?.estimated ? ' · est.' : ''}</span>
-                  </span>
-                )}
-                {extLine && (
-                  <span className={`${styles.change} ${styles.extChange} ${extLine.dollar >= 0 ? styles.pos : styles.neg}`} data-private>
-                    {extLine.dollar >= 0 ? '▲' : '▼'} {moneySigned(extLine.dollar)}
-                    {extLine.pct != null && <>{' '}({percent(extLine.pct, { signed: true, dp: 2, isRatio: true })})</>}
-                    <span className={styles.changeLabel}> {extLine.label}</span>
-                  </span>
-                )}
-              </>
-            )}
-            {/* WHICH MOMENT this number is from. The owner called the account
-                "unreliable" over a $19.96 gap they could not account for; the
-                gap is now 2c, but a difference you cannot explain reads as
-                broken whatever its size. Renders nothing on an all-live book —
-                a label on every screen is noise. */}
-            {vintageNote && (
-              <div className={styles.vintageNote} title="Where these prices came from">
-                {vintageNote}
-              </div>
-            )}
-          </div>
+        ) : changes}
+        <div className={styles.strip}>
+          {full && <Metric label="Open P&L" value={moneySigned(aggregates?.unrealized ?? 0)} money tone={aggregates?.unrealized} />}
+          {brokerCash != null && <Metric label="Cash" value={money(brokerCash)} money />}
+          {full && account.brokerBuyingPower != null && <Metric label="Buying power" value={money(account.brokerBuyingPower)} money />}
+          {marginUsed > 0 && <Metric label="Margin used" value={money(marginUsed)} money />}
+          {full && <Metric label="Invested" value={aggregates?.invested == null ? '—' : percent(aggregates.invested, { dp: 1 })} />}
         </div>
-        <div className={styles.ranges} role="tablist" aria-label="Range">
-          {RANGES.map((r) => (
-            <button
-              key={r.label}
-              type="button"
-              role="tab"
-              aria-selected={r.label === range.label}
-              className={`${styles.rangeBtn} ${r.label === range.label ? styles.rangeActive : ''}`}
-              onClick={() => { setScrub(null); setRange(r) }}
-            >
-              {r.label}
-            </button>
-          ))}
+        <div className={styles.period}>
+          <ChoiceMenu ariaLabel="Period" value={range.period} options={PERIODS}
+            onChange={(v) => { setScrub(null); setRange(RANGES.find((r) => r.period === v)) }} />
         </div>
       </header>
 
-      {!model && isLoading && (
-        <div className={styles.chartSkeleton} role="status" aria-busy="true" aria-label="Loading equity curve">
-          <SkeletonBlock width="100%" height={120} />
-          <div className={styles.chartSkeletonAxis} aria-hidden="true">
-            <SkeletonLine width="52px" height={9} />
-            <SkeletonLine width="52px" height={9} />
-          </div>
-        </div>
+      {!model && !isLoading && (
+        // ⛔ A price that could not be read is said: drawn without it, the curve of today would be made up.
+        isIntraday && failedSymbols.length > 0 ? <LoadFailed compact what={`today's prices of ${named(failedSymbols)}`} error onRetry={retryToday} />
+          : !isIntraday && perfError ? <LoadFailed compact what="your account value in this period" error={perfError} onRetry={refreshPerf} />
+            : <p className={styles.none}>{isIntraday ? noLineToday(positions) : 'No account values in this period yet.'}</p>
       )}
+      {!model && isLoading && <div className={styles.toCome}><Waiting kind="chart" /></div>}
 
       {model && (
         <>
@@ -342,7 +261,7 @@ export default function BrokerAccountHero({
             onPointerMove={(e) => { if (scrub != null || e.buttons || e.pointerType === 'mouse') onScrub(e) }}
             onPointerLeave={clearScrub}
             onPointerUp={clearScrub}
-            style={{ touchAction: 'none' }}
+            onPointerCancel={clearScrub}
           >
             <svg className={styles.svg} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
               <defs>
@@ -354,8 +273,8 @@ export default function BrokerAccountHero({
               </defs>
               {/* period-open baseline (dotted) */}
               <line x1="0" y1={model.baselineY} x2="100" y2={model.baselineY}
-                    stroke="var(--text-muted, #8a8a8a)" strokeWidth="1" strokeDasharray="2 3"
-                    vectorEffect="non-scaling-stroke" opacity="0.4" />
+                    stroke="var(--set-outline)" strokeWidth="1" strokeDasharray="2 3"
+                    vectorEffect="non-scaling-stroke" />
               <path d={model.area} fill="url(#heroFill)" />
               <path
                 d={model.line}
@@ -384,25 +303,21 @@ export default function BrokerAccountHero({
           </div>
         </>
       )}
-
-      <div className={styles.strip}>
-        <Metric label="Open P&L" value={moneySigned(aggregates?.unrealized ?? 0)} money
-                tone={(aggregates?.unrealized ?? 0) >= 0 ? 'pos' : 'neg'} />
-        {brokerCash != null && <Metric label="Cash" value={money(brokerCash)} money />}
-        {account.brokerBuyingPower != null && <Metric label="Buying power" value={money(account.brokerBuyingPower)} money />}
-        <Metric label="Margin used" value={money(marginUsed)} money tone={marginUsed > 0 ? 'neg' : undefined} />
-        <Metric label="Invested"
-                value={aggregates?.invested == null ? '—' : percent(aggregates.invested, { dp: 1 })} />
-      </div>
     </section>
   )
+}
+
+/** Why there is no curve of today. */
+function noLineToday(positions) {
+  const shares = positions.some((p) => p && !p.isOption && Number.isFinite(p.shares))
+  return shares ? 'Today’s line starts when the market opens.' : 'Today’s line is drawn from shares, and you hold none.'
 }
 
 function Metric({ label, value, tone, money: isMoney = false }) {
   return (
     <div className={styles.metric}>
       <span className={styles.metricLabel}>{label}</span>
-      <span className={`${styles.metricValue} ${tone === 'pos' ? styles.pos : tone === 'neg' ? styles.neg : ''}`} data-private={isMoney || undefined}>
+      <span className={`${styles.metricValue} ${signClass(tone)}`} data-private={isMoney || undefined}>
         {value}
       </span>
     </div>

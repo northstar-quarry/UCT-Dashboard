@@ -2,15 +2,14 @@
 // Finish program, lane KEYS3 (Q21): arm an alert at the drawn stop, on a keyboard.
 //
 // It was 15 keys against a budget of 4. Opening the plan puts focus in it (lane KEYS), and the
-// stop's "Arm alert at this level" was then 12 Tab stops on: each level row is four stops (its
-// price, its role, an alert direction, the button) and the stop is the lowest line, so the
-// last row. A row cannot become one arrow-key stop: its price field and its role radios both
-// own the arrow keys.
+// stop's "Set an alert" is then many Tab stops on: each level row is three stops (its role, its
+// price, its alert) and the stop is the lowest line, so the last row. A row cannot become one
+// arrow-key stop: its price field and its role both own the arrow keys.
 //
 // So the plan has ONE documented key, Ctrl+Alt+S (Cmd+Option+S on a Mac): from anywhere inside
 // an open plan it moves focus to the stop's alert button. It arms nothing by itself: Enter on
 // the button does. It is declared in the shared shortcut registry (`notebook.planStopAlert`),
-// never a raw key listener, and the plan says so in a line of its own.
+// never a raw key listener, and the button's tooltip says so.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { SWRConfig } from 'swr'
@@ -58,7 +57,7 @@ const ui = (children) => (
 )
 const panels = () => [...document.querySelectorAll('[data-chart-plan-panel]')]
 const chord = (extra = {}) => fireEvent.keyDown(window, { key: 's', code: 'KeyS', ctrlKey: true, altKey: true, ...extra })
-const armStop = (root = panels()[0]) => within(root).getByRole('button', { name: 'Arm alert at this level, 140.00' })
+const armStop = (root = panels()[0]) => within(root).getByRole('button', { name: 'Set an alert at 140.00' })
 const TABBABLE = 'a[href], button:not([disabled]), select, input, textarea'
 /** How many Tab stops lie between the panel taking focus and `el` (el included). */
 const stopsTo = (root, el) => {
@@ -75,14 +74,13 @@ describe('Q21: Ctrl+Alt+S in an open plan goes to the stop\'s alert', () => {
 
   it('WITHOUT the key: the stop\'s alert is many Tab stops into the plan (the cost this removes)', () => {
     render(ui(<Panel />))
-    // The stop is the last row, and its alert cell is that row's last Tab stop (the cell is
-    // one stop: its direction select where one shows, else the button itself).
+    // The stop is the last row, and its alert is that row's last Tab stop.
     const row = armStop().closest('[data-level-id]')
     const cellStop = [...row.querySelectorAll(TABBABLE)].filter((n) => n.tabIndex >= 0).pop()
     expect(stopsTo(panels()[0], cellStop)).toBeGreaterThanOrEqual(9)
   })
 
-  it('from the panel itself, the key puts focus on the stop\'s "Arm alert at this level"', () => {
+  it('from the panel itself, the key puts focus on the stop\'s "Set an alert"', () => {
     render(ui(<Panel />))
     panels()[0].focus()                                  // where opening the plan puts focus
     chord()
@@ -123,24 +121,26 @@ describe('Q21: Ctrl+Alt+S in an open plan goes to the stop\'s alert', () => {
   it('a stop whose alert is already armed: focus goes to the stop\'s price field instead', async () => {
     alerts = [{ id: 1, sym: 'NVDA', is_active: true, drawing_id: 'nb:emb-1:d-stop', target_price: 140, direction: 'below' }]
     render(ui(<Panel />))
-    await waitFor(() => expect(within(panels()[0]).getByText('Alert armed')).toBeTruthy())
+    await waitFor(() => expect(within(panels()[0]).getByText('Alert set')).toBeTruthy())
     panels()[0].focus()
     chord()
     expect(document.activeElement).toBe(screen.getByRole('spinbutton', { name: 'Price of the Stop line, 140.00' }))
   })
 
-  it('no level is marked Stop: nothing moves, and the plan does not advertise the key', () => {
+  it('no level is marked Stop: nothing moves, and no button advertises the key', () => {
     render(ui(<Panel annotations={[line('a', 150, 'entry'), line('b', 140)]} />))
     panels()[0].focus()
     chord()
     expect(document.activeElement).toBe(panels()[0])
-    expect(document.querySelector('[data-plan-keys]')).toBeNull()
+    expect(document.querySelector('[aria-keyshortcuts]')).toBeNull()
+    expect([...document.querySelectorAll('[data-plan-arm]')].filter((b) => b.title)).toEqual([])
   })
 
-  it('the plan says the key in words, and the button carries it for assistive tech', () => {
+  it('the stop\'s button says the key in its tooltip, and carries it for assistive tech; no other one does', () => {
     render(ui(<Panel />))
-    expect(document.querySelector('[data-plan-keys]').textContent).toMatch(/Ctrl\+Alt\+S goes to the stop's alert/)
+    expect(armStop().title).toBe('Ctrl+Alt+S')
     expect(armStop().getAttribute('aria-keyshortcuts')).toBe('Control+Alt+S Meta+Alt+S')
+    expect(document.querySelectorAll('[aria-keyshortcuts]')).toHaveLength(1)
   })
 
   it('two plans open in one note: no conflict, and the plan that holds focus answers', () => {

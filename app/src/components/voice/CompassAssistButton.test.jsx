@@ -5,12 +5,13 @@ import { VoiceContext } from '../../context/VoiceContext'
 import CompassAssistButton from './CompassAssistButton'
 
 const mockConnect = vi.fn()
+const mockDisconnect = vi.fn()
 const mockSetVoicePageHint = vi.fn()
 
 vi.mock('../../hooks/useRealtimeSession', () => ({
   default: () => ({
     connect: mockConnect,
-    disconnect: vi.fn(),
+    disconnect: mockDisconnect,
     isConnected: false,
   }),
 }))
@@ -34,6 +35,7 @@ function withVoiceProvider(node, providerValue = { mode: null, status: 'idle' })
 describe('CompassAssistButton', () => {
   beforeEach(() => {
     mockConnect.mockReset()
+    mockDisconnect.mockReset()
     mockSetVoicePageHint.mockReset()
   })
 
@@ -57,6 +59,18 @@ describe('CompassAssistButton', () => {
     await user.click(screen.getByRole('button', { name: /compass/i }))
     expect(mockSetVoicePageHint).toHaveBeenCalledWith('TradeDrawer · NVDA long')
     expect(mockConnect).toHaveBeenCalledWith('compass')
+  })
+
+  it('while a talk runs it is the button that ends it, and says so', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(withVoiceProvider(<CompassAssistButton pageHint="X" label="Talk about it" ariaLabel="Talk about this trade" />, { mode: 'c', status: 'connected' }))
+    const button = screen.getByRole('button', { name: 'End the talk' })
+    expect(button).toHaveTextContent('End the talk')
+    await user.click(button)
+    expect(mockDisconnect).toHaveBeenCalledTimes(1)
+    expect(mockConnect).not.toHaveBeenCalled()
+    rerender(withVoiceProvider(<CompassAssistButton pageHint="X" label="Talk about it" ariaLabel="Talk about this trade" />, { mode: 'c', status: 'error' }))
+    expect(screen.getByRole('button', { name: 'Talk about this trade' })).toHaveTextContent('Talk about it')
   })
 
   it('is disabled when disabled prop is true', () => {

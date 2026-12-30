@@ -343,13 +343,28 @@ class _BoundedReader:
         return self._body.read(size)
 
 
-def _extract_tar_stream(body, dest: str) -> None:
+class NoRoom(Exception):
+    """A file of a tarball does not fit: args = (its name, its bytes, the free bytes, the bytes that must stay free)."""
+
+
+def _that_fit(tar, dest: str, keep_free: int):
+    """The members of `tar` in the stream's order, each once its size (its header says it, before a byte of the file) is
+    seen to leave `keep_free` bytes free on `dest`'s volume; else NoRoom, and nothing of it is written."""
+    for m in tar:
+        free = shutil.disk_usage(dest).free
+        if free - m.size < keep_free:
+            raise NoRoom(m.name, m.size, free, keep_free)
+        yield m
+
+
+def _extract_tar_stream(body, dest: str, keep_free: Optional[int] = None) -> None:
     """Decompress + extract a .tar.gz R2 body into `dest` WHILE it downloads.
     Resident memory is bounded by `_STREAM_READ_BYTES` plus tarfile's own buffers,
     independent of the object's size. Same extraction semantics as the previous
-    `tarfile.open(fileobj=BytesIO(data), mode="r:gz").extractall(dest)`."""
+    `tarfile.open(fileobj=BytesIO(data), mode="r:gz").extractall(dest)`.
+    `keep_free`: no file is begun that would leave fewer free bytes than that (`NoRoom`); None: no check."""
     with tarfile.open(fileobj=_BoundedReader(body), mode="r|gz") as tar:
-        tar.extractall(dest)
+        tar.extractall(dest, members=None if keep_free is None else _that_fit(tar, dest, keep_free))
 
 
 def credentials_ok() -> bool:
@@ -713,10 +728,71 @@ def base_can_wait(now: Optional[_dt.datetime] = None) -> bool:
     """True when the daily base should wait for the quiet window: it is not that window now, and a delta built within
     BASE_WAIT_MAX_DELTA_AGE_S is already in the local store. No delta on record, or an old one: it cannot wait."""
     at = now or _dt.datetime.now(_dt.timezone.utc)
-    if in_quiet_window(at):
-        return False
+    return not in_quiet_window(at) and _delta_is_recent(at)
+
+
+def _delta_is_recent(at: _dt.datetime) -> bool:
     applied = _read_marker(_LAST_DELTA_MARKER)["snapshot_ts"] or ""
     return applied.isdigit() and at.timestamp() - int(applied) < BASE_WAIT_MAX_DELTA_AGE_S
+
+
+#: ⛔ THE NIGHTLY BASE IS UNPACKED ONLY WHERE IT IS WANTED, AND ONLY WHERE IT FITS (2026-12-29). To fold it, a store unpacks
+#: the worker's whole bars.db (33 GB) beside its own. On bars-api (36 GB used of 78) that made a top of 66.7 GB in the
+#: night of 12-25 and of 71.5 on 12-29, growing by about 1 GB a day, with no look at the free space: full around January 5,
+#: and a full volume fails every write of the live store. What the fold brought: 801 rows on 12-28 (95 minutes) and 1,022
+#: on 12-29 (69 minutes, no delta applied meanwhile), nearly all of them finished weeks and months, which the read path
+#: takes from the stored daily anyway (bars_fetch `_WM_BACK_PERIODS`: the same 8 weeks and 3 months). So:
+#:   * DATA_SYNC_FOLD_BASE=0: this store takes the deltas alone (`deltas_alone`). Unset: the base is folded, as before.
+#:   * DATA_SYNC_KEEP_FREE_GB (6): a base is not begun when its files would leave less than that free. "off": no check.
+BASE_ROOM_RETRY_S = 6 * 3600                 # a base that did not fit is not asked for again for this long
+_NO_ROOM_MARKER = ".base_no_room"
+
+
+def deltas_alone(now: Optional[_dt.datetime] = None) -> bool:
+    """DATA_SYNC_FOLD_BASE=0, and a delta built within BASE_WAIT_MAX_DELTA_AGE_S is in the store. Without one (a volume put
+    back from an old copy, deltas that stopped) the days between our newest rows and the next delta's oldest are in
+    neither, and once a delta has landed no later base fills them: the base is folded after all, before the deltas."""
+    return (os.environ.get("DATA_SYNC_FOLD_BASE", "1").strip() == "0"
+            and _delta_is_recent(now or _dt.datetime.now(_dt.timezone.utc)))
+
+
+def base_keep_free() -> Optional[int]:
+    """The bytes that must stay free beside an unpacked base (DATA_SYNC_KEEP_FREE_GB; 6 GB when unset or unreadable), or
+    None: no check ("off")."""
+    raw = os.environ.get("DATA_SYNC_KEEP_FREE_GB", "").strip().lower()
+    if raw == "off":
+        return None
+    try:
+        return int(max(float(raw or 6), 0.0) * (1 << 30))
+    except (ValueError, OverflowError):
+        return 6 << 30
+
+
+def _base_refused_lately(ts: str) -> bool:
+    was = _read_marker(_NO_ROOM_MARKER)
+    return was["snapshot_ts"] == str(ts) and time.time() - (was["synced_at"] or 0) < BASE_ROOM_RETRY_S
+
+
+def _refuse_base(ts: str, e: NoRoom) -> None:
+    """Base `ts` does not fit: one WARNING with the three numbers, one ops alert, and the marker that keeps it from being
+    asked for again for BASE_ROOM_RETRY_S. Never raises."""
+    name, size, free, keep = e.args
+    then = ("The deltas go on" if _delta_is_recent(_dt.datetime.now(_dt.timezone.utc)) else
+            "THIS STORE NEEDS IT: it has no delta of the last 5 days, and the days between its newest bars and the next "
+            "delta's first stay missing. Enlarge the volume (or lower DATA_SYNC_KEEP_FREE_GB for that once), then set "
+            "DATA_SYNC_FOLD_BASE=1 and restart; days still missing after that come only by putting the store back again")
+    said = (f"nightly base {ts} not unpacked: its {name} takes {size / (1 << 30):.1f} GB, {free / (1 << 30):.1f} GB are "
+            f"free and {keep / (1 << 30):.1f} GB must stay free. {then}; this base is tried again in "
+            f"{BASE_ROOM_RETRY_S // 3600} h")
+    logger.warning(f"[data_sync] {said}")
+    _write_marker(_NO_ROOM_MARKER, ts)
+    try:
+        from api.services import chart_health_alerts
+        chart_health_alerts.emit("base_no_room", "critical",
+                                 f"{os.environ.get('RAILWAY_SERVICE_NAME') or 'a bars store'}: {said}",
+                                 {"base": ts, "bytes": size, "free": free, "keep_free": keep})
+    except Exception as err:  # noqa: BLE001 - the line above says it too
+        logger.warning(f"[data_sync] the alert for base {ts} was not sent: {err}")
 
 
 def _log_once(key: str, msg: str) -> None:
@@ -2491,6 +2567,139 @@ def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
         conn.close()
 
 
+# ── TODAY'S 15m / 30m / 60m ARE MADE OF OUR OWN 5m (2026-12-28). ONE SWITCH: DATA_SYNC_MERGE_OWN_TODAY ─────────────────
+# WHY (production, 2026-12-28, read only). The worker reads a series once a session, so the newest 15m / 30m / 60m row
+# it ships was caught while its bucket was still forming. The merge added that short row to bars-api, on top of tickers
+# whose 5m bars-api keeps whole itself from the stream (`bars_live_store`), and a read whose own rebuild did not finish
+# in 0.75 s (a merge holds the write lock up to 16 s) served it: PLUG's first hour 14.6M shares, 23.2M in its own 5m.
+# At 21:14Z, in a 1-in-24 sample, 414 of the covered tickers' 661 newest closed rows were short, and 249 of them (60%)
+# were the worker's row to the share; the worker held no row at 163 of the rest (bars-api's own reads inside a bucket:
+# BARS_SETTLED_INTRADAY's to finish).
+# THE RULE, on, while the extended session is open (04:00 ET to its close, trading days): of a ticker the stream covers
+# HERE, a snapshot's row of today at 15m / 30m / 60m is merged only when its bucket has closed and it IS the bar made of
+# our own 5m rows (o, h, l, c, v). From the first row that is not, the rest of that series' rows of today wait too: a
+# later row on top of a gap would never be filled (a read rebuilds from the newest stored bucket on).
+# HOW: the rows are taken out of the DOWNLOADED COPY before it is merged, so nothing in the merge itself changes: it adds,
+# fills and corrects by its own rules what is left. What waited is in every later snapshot, so its pair no longer
+# matches the fingerprint kept for it (`_DELTA_FP_TABLE`) and is merged once the session closes, before the night's settle.
+# LEFT AS BEFORE: a ticker the stream does not cover here (its only source of today's bars until a read asks the
+# vendor), every ticker while the stream is silent or after a restart until it is covered again, 1m and 5m (our 5m is
+# the base; the worker's fills what the stream missed, and 1m coverage is another list), D / W / M, every earlier day,
+# and `adopt_clustered_store`, which carries this store's OWN rows into a new file with the same merge.
+# The web pod and the worker cover no ticker in their own process, so the switch does nothing there.
+# ⚠️ THE COST: where OUR 5m is the short one, the worker's truer bar waits, and the rest of its series with it. The line
+# counts it: per timeframe `series` held, `larger` (the bar that stopped it holds more shares than our 5m) and
+# `larger_past_rounding` (by more than a share a minute: past what whole shares explain); `top_over` names the ten largest.
+# "0" (default): nothing is read. "dry": counted (`[data_sync] today's own bars (dry)`), nothing taken out. "1".
+OWN_TODAY_TFS = ("15", "30", "60")
+_OWN_TODAY_SQL = """
+CREATE TEMP TABLE _today AS
+SELECT s.ticker, s.tf, s.ts, COALESCE(s.v, 0) AS v, b.te IS NULL AS forming,
+       (SELECT SUM(m.v) FROM live.ohlcv m WHERE m.ticker = s.ticker AND m.tf = '5' AND m.ts >= s.ts AND m.ts < b.te) AS ours,
+       COALESCE((ROUND(s.h, 4), ROUND(s.l, 4), COALESCE(s.v, 0)) =
+                (SELECT ROUND(MAX(m.h), 4), ROUND(MIN(m.l), 4), SUM(m.v) FROM live.ohlcv m
+                 WHERE m.ticker = s.ticker AND m.tf = '5' AND m.ts >= s.ts AND m.ts < b.te), 0)
+       AND ROUND(s.o, 4) IS (SELECT ROUND(m.o, 4) FROM live.ohlcv m WHERE m.ticker = s.ticker AND m.tf = '5'
+                             AND m.ts >= s.ts AND m.ts < b.te ORDER BY m.ts LIMIT 1)
+       AND ROUND(s.c, 4) IS (SELECT ROUND(m.c, 4) FROM live.ohlcv m WHERE m.ticker = s.ticker AND m.tf = '5'
+                             AND m.ts >= s.ts AND m.ts < b.te ORDER BY m.ts DESC LIMIT 1) AS own
+FROM temp._covered c CROSS JOIN main.ohlcv s LEFT JOIN temp._closed b ON b.tf = s.tf AND b.ts = s.ts
+WHERE s.ticker = c.ticker AND s.tf IN ('15', '30', '60') AND s.ts >= ?
+"""
+
+
+def own_today_mode() -> str:
+    """"off" (the default) | "dry" | "on": DATA_SYNC_MERGE_OWN_TODAY, read per snapshot merged."""
+    return {"1": "on", "dry": "dry"}.get(os.environ.get("DATA_SYNC_MERGE_OWN_TODAY", "0").strip().lower(), "off")
+
+
+def _covered_here() -> list:
+    """The tickers whose 5m THIS process's live store keeps whole now (none: no live store, a follower, or a silent
+    stream). Reads the list itself: `covered()` would queue a repair for every ticker it says no to."""
+    from api.services import bars_live_store as bls
+    if not bls.enabled() or bls._view is not None or not bls.stream_alive():
+        return []
+    with bls._lock:
+        return sorted(bls._covered5)
+
+
+def _session_open(now: float) -> Optional[int]:
+    """When today's extended session opened, while it is open (its early closes included); else None."""
+    from api.services import bars_fetch, rth_calendar
+    d = _dt.datetime.fromtimestamp(now, _ET)
+    if not rth_calendar.is_trading_day(d.date()):
+        return None
+    lo, hi = bars_fetch._session_window(d, "eth")
+    return int(lo) if lo <= now < hi else None
+
+
+def _wait_for_own_today(src_db: str, now: Optional[float] = None) -> Optional[dict]:
+    """(block above) Take out of the downloaded copy `src_db` the rows of today that wait ("on"), or count them ("dry").
+    The live store is only read. The counts, or None: nothing to do. Never raises: a failure merges the copy as it is."""
+    how = own_today_mode()
+    if how == "off":
+        return None
+    try:
+        now, t0 = time.time() if now is None else now, time.monotonic()
+        lo = _session_open(now)
+        covered = _covered_here() if lo is not None else []
+        if not covered:
+            return None
+        from pathlib import Path
+
+        from api.services import bars_fetch as bf
+        closed = {}
+        for q in range(lo, int(now), 900):
+            for tf in OWN_TODAY_TFS:
+                b = bf._derived_bucket_start(tf, q)
+                closed[(tf, b)] = bf._bucket_end(tf, b, int(tf) * 60)
+        live = Path(os.path.join(_DATA_DIR, "bars.db")).resolve().as_uri() + "?mode=ro"
+        conn = sqlite3.connect(Path(src_db).resolve().as_uri(), uri=True, timeout=30, isolation_level=None)
+        try:
+            conn.execute("ATTACH DATABASE ? AS live", (live,))
+            conn.execute("CREATE TEMP TABLE _covered (ticker TEXT PRIMARY KEY) WITHOUT ROWID")
+            conn.executemany("INSERT INTO _covered VALUES (?)", [(t,) for t in covered])
+            conn.execute("CREATE TEMP TABLE _closed (tf TEXT, ts INTEGER, te INTEGER, PRIMARY KEY (tf, ts)) WITHOUT ROWID")
+            conn.executemany("INSERT INTO _closed VALUES (?,?,?)", [(*k, te) for k, te in closed.items() if te <= now])
+            conn.execute(_OWN_TODAY_SQL, (lo,))
+            conn.execute("CREATE TEMP TABLE _wait AS SELECT ticker, tf, MIN(ts) AS ts FROM _today WHERE NOT own GROUP BY 1, 2")
+            waits = ("FROM _wait w JOIN _today t ON t.ticker = w.ticker AND t.tf = w.tf AND t.ts >= w.ts "
+                     "LEFT JOIN live.ohlcv m ON m.ticker = t.ticker AND m.tf = t.tf AND m.ts = t.ts ")
+            out = {"covered": len(covered), "tfs": {}}
+            for tf, n in conn.execute("SELECT tf, COUNT(*) FROM _today GROUP BY tf").fetchall():
+                out["tfs"][tf] = {"rows": n, "wait": 0}
+            for tf, n, new, forming, short, over in conn.execute(
+                    "SELECT t.tf, COUNT(*), SUM(m.ts IS NULL), SUM(t.forming), SUM(NOT t.forming AND t.v < t.ours), "
+                    "SUM(NOT t.forming AND t.v > COALESCE(t.ours, 0)) " + waits + "GROUP BY t.tf").fetchall():
+                out["tfs"][tf].update(wait=n, new=new, forming=forming, short=short, over=over)
+            for tf, n, larger, past in conn.execute(      # what stopped each series: its first row that is not ours
+                    "SELECT t.tf, COUNT(*), SUM(NOT t.forming AND t.v > COALESCE(t.ours, 0)), "
+                    "SUM(NOT t.forming AND t.v > COALESCE(t.ours, 0) + ? * CAST(t.tf AS INTEGER)) FROM _wait w "
+                    "JOIN _today t ON t.ticker = w.ticker AND t.tf = w.tf AND t.ts = w.ts GROUP BY t.tf",
+                    (bf.DERIVE_VOL_TOL_PER_MIN,)).fetchall():
+                out["tfs"][tf].update(series=n, larger=larger, larger_past_rounding=past)
+
+            def ten(which: str) -> list:                 # [ticker, tf, its start (ET), the worker's shares, our 5m's]
+                return [[s, tf, _dt.datetime.fromtimestamp(t, _ET).strftime("%H:%M"), v, ours] for s, tf, t, v, ours in
+                        conn.execute("SELECT t.ticker, t.tf, t.ts, t.v, t.ours " + waits + "WHERE NOT t.forming AND "
+                                     + which + ", t.ticker, t.tf, t.ts LIMIT 10").fetchall()]
+            out["top"] = ten("m.ts IS NULL AND t.v < t.ours ORDER BY t.ours - t.v DESC")
+            out["top_over"] = ten("t.v > COALESCE(t.ours, 0) ORDER BY t.v - COALESCE(t.ours, 0) DESC")
+            if how == "on":
+                conn.execute("BEGIN")
+                conn.executemany("DELETE FROM main.ohlcv WHERE ticker=? AND tf=? AND ts>=?",
+                                 conn.execute("SELECT ticker, tf, ts FROM _wait").fetchall())
+                conn.execute("COMMIT")
+        finally:
+            conn.close()                                 # (an open transaction is rolled back: the copy as it came)
+        out["seconds"] = round(time.monotonic() - t0, 1)
+        logger.warning("[data_sync] today's own bars (%s) %s", how, json.dumps(out, sort_keys=True))
+        return out
+    except Exception as e:  # noqa: BLE001 - the copy is merged as it came
+        logger.warning("[data_sync] today's own bars (%s) failed, merged as before: %s: %s", how, type(e).__name__, e)
+        return None
+
+
 #: set while a base snapshot is being folded into this store (minutes of reading and writing)
 _folding = threading.Event()
 
@@ -2519,6 +2728,9 @@ def _merge_snapshot(ts: str) -> bool:
         return False
     if not os.path.exists(os.path.join(_DATA_DIR, "bars.db")):
         return download_snapshot(ts)
+    keep_free = base_keep_free()
+    if keep_free is not None and _base_refused_lately(ts):
+        return False
     key = f"{_SNAPSHOT_PREFIX}{ts}.tar.gz"
     try:
         resp = client.get_object(Bucket=bucket, Key=key)
@@ -2530,7 +2742,12 @@ def _merge_snapshot(ts: str) -> bool:
     tmpdir = tempfile.mkdtemp(prefix="data_sync_merge_")
     try:
         # Streamed: never `resp["Body"].read()` -- see _STREAM_READ_BYTES.
-        _extract_tar_stream(resp["Body"], tmpdir)
+        try:
+            _extract_tar_stream(resp["Body"], tmpdir, keep_free)
+        except NoRoom as e:
+            _refuse_base(ts, e)
+            resp["Body"].close()                 # the rest of the object is never downloaded
+            return False
         src_db = os.path.join(tmpdir, "bars.db")
         if not os.path.exists(src_db):
             logger.warning(f"[data_sync] snapshot {ts} has no bars.db; skip merge")
@@ -2541,6 +2758,7 @@ def _merge_snapshot(ts: str) -> bool:
                 f"refusing to merge"
             )
             return False
+        _wait_for_own_today(src_db)
         adopted = _merge_ohlcv_from(src_db)
         if adopted < 0:
             return download_snapshot(ts)
@@ -2775,6 +2993,7 @@ def apply_delta(ts: str) -> bool:
         if not os.path.exists(src) or not _verify_snapshot_db(src):
             logger.warning(f"[data_sync] delta {ts} missing/invalid; skipping")
             return False
+        _wait_for_own_today(src)
         # SAME newer-wins merge as the full path, over the pairs this delta changed.
         adopted = _merge_ohlcv_from(src, skip_unchanged=True)
         if adopted < 0:
@@ -2817,32 +3036,38 @@ def apply_newest_delta() -> Optional[str]:
 def sync_with_deltas(base_waits: bool = False) -> Optional[str]:
     """Base + delta pull. Cold start installs the latest full base; thereafter
     folds the daily base in (newer-wins, cheap) and applies every delta newer
-    than both the base and the last-applied delta, in ascending ts order.
+    than both the base folded last and the last-applied delta, in ascending ts order.
     Returns the newest ts applied, or None. Order-independent + idempotent by
     construction (the merge is newer-wins per (ticker,tf,ts)).
 
     `base_waits` (the web pod's loop): a new base waits for the quiet window while the
     deltas keep the store current (`base_can_wait`); the newest delta goes first
-    (`apply_newest_delta`): behind a base of ~40 minutes it waited for a pod that lives 20."""
+    (`apply_newest_delta`): behind a base of ~40 minutes it waited for a pod that lives 20.
+    A base this store leaves out (`deltas_alone`) or has no room for (`_refuse_base`) never
+    holds up the deltas: they are applied in the same call."""
     if _adoption_active.is_set():        # adopt_clustered_store owns bars.db right now
         return None
     newest = apply_newest_delta() if base_waits else None
     base_ts = get_latest_snapshot_ts()
     have_local = os.path.exists(os.path.join(_DATA_DIR, "bars.db"))
+    folded = base_ts                       # the base whose rows are in: no delta built before it is needed
     if base_ts and not have_local:
         if download_snapshot(base_ts):     # cold-start full install
             newest = base_ts
     elif base_ts:
-        local = get_local_sync_state()
-        if local["snapshot_ts"] != base_ts:
+        folded = get_local_sync_state()["snapshot_ts"]
+        if folded != base_ts:
             if base_waits and base_can_wait():
                 _log_once(f"base-waits-{base_ts}", f"[data_sync] base {base_ts} waits for the quiet window (20:15 ET); "
                                                    "the deltas keep this store current")
+            elif deltas_alone():
+                _log_once(f"base-left-out-{base_ts}", f"[data_sync] base {base_ts} is not folded here "
+                                                      "(DATA_SYNC_FOLD_BASE=0): the deltas keep this store current")
             elif merge_snapshot(base_ts):
-                newest = newest or base_ts
+                newest, folded = newest or base_ts, base_ts
 
     last_delta = _read_marker(_LAST_DELTA_MARKER)["snapshot_ts"] or "0"
-    floor = max(int(base_ts) if base_ts and base_ts.isdigit() else 0,
+    floor = max(int(folded) if folded and folded.isdigit() else 0,
                 int(last_delta) if last_delta.isdigit() else 0)
     for ts in sorted(_list_remote_deltas(), key=int):
         if int(ts) > floor and apply_delta(ts):

@@ -64,6 +64,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import notebook_perf_harness as h  # noqa: E402  -- imports no api.* (asserted at the end)
+import notebook_walk_doors as doors  # noqa: E402  -- which menu or window holds what, read from the product
 
 MEMBER = ("w13g1@local.dev", "LocalTest2026!", "w13g1")
 FLAGS = ("notebook_transcript_capture_enabled", "notebook_passed_setups_enabled")
@@ -266,8 +267,7 @@ def run(base: str, w: Walk, meta: dict) -> None:
         sheet = pg.locator("[data-save-transcript]")
         sheet.wait_for(state="visible", timeout=30000)
         pg.get_by_role("button", name="Quote from turn 2").wait_for(state="visible", timeout=30000)
-        quarter_opt = pg.get_by_role("combobox", name="Call quarter").evaluate(
-            "(s) => s.options[s.selectedIndex].textContent")
+        quarter_opt = doors.chosen(sheet, "Call")
         source_line = sheet.locator("p").filter(has_text="FMP transcript").first.inner_text()
         pg.get_by_role("button", name="Quote from turn 2").click()
         box = pg.get_by_label("Passage from turn 2", exact=False)

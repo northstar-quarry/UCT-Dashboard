@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useIsTouch } from '../../hooks/useBreakpoint'
 import Sheet from './Sheet'
 import useFocusTrap, { focusableWithin } from './useFocusTrap'
+import { menusOfPage } from '../chart/menusOf'
 import styles from './ContextPopover.module.css'
 
 /* ContextPopover — action menu that adapts to input.
@@ -184,7 +185,8 @@ export default function ContextPopover({
     const onDown = (e) => {
       if (menuRef.current && !menuRef.current.contains(e.target)) onClose?.()
     }
-    const onKey = (e) => { if (e.key === 'Escape') onClose?.() }
+    // Marked as used, so a page under it that goes back on Escape stays where it is.
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); onClose?.() } }
     document.addEventListener('mousedown', onDown, true)
     document.addEventListener('keydown', onKey, true)
     return () => {
@@ -246,7 +248,7 @@ export default function ContextPopover({
       <Sheet open={open} onClose={onClose} variant="bottom-sheet" title={title} className={sheetClassName} returnFocusTo={returnFocusTo}
         labelledByTitle={typeof title === 'string' && Boolean(title)}
         ariaLabel={typeof title === 'string' && title ? undefined : (children != null ? 'Options' : 'Actions')}>
-        <div className={styles.sheetList}>
+        <div className={styles.sheetList} data-menus="theme">
           {children ?? <>{header}{renderItems()}</>}
         </div>
       </Sheet>
@@ -277,6 +279,7 @@ export default function ContextPopover({
     <div
       ref={menuRef}
       className={`${styles.menu}${dense ? ' ' + styles.menuDense : ''}${sig}`}
+      data-menus={signature ? menusOfPage() : undefined}
       style={{
         left: pos?.left ?? anchor?.x ?? 0,
         top: pos?.top ?? anchor?.y ?? 0,

@@ -4,6 +4,21 @@ import os
 import uuid
 from datetime import datetime, timezone
 
+from api.services.journal_two import coach_words
+from api.services.journal_two.timeutil import compute_trading_day_et
+
+_REVIEWS = {"weekly_review": "a weekly review", "eod_recap": "a day recap", "trade_review": "a trade review"}
+
+
+def for_the_member(suggestion: dict) -> str:
+    """A suggestion as the member reads it. One that came of a review marked as not helpful is written for Compass
+    ("Trader marked this weekly_review as unhelpful … ask the trader what specifically was off"): the member is told
+    which review that was."""
+    review = _REVIEWS.get(suggestion["source_type"])
+    if review is None:
+        return suggestion["suggestion"]
+    return f"You marked {review} as not helpful on {coach_words.day(compute_trading_day_et(suggestion['created_at']))}."
+
 
 def _get_conn(conn=None):
     if conn is not None:
@@ -51,7 +66,7 @@ def list_pending(*, user_id: str, account_id: str, conn=None) -> dict:
                ORDER BY created_at DESC""",
             (user_id, account_id),
         ).fetchall()
-        return {"suggestions": [dict(r) for r in rows]}
+        return {"suggestions": [{**dict(r), "said": for_the_member(dict(r))} for r in rows]}
     finally:
         if _close:
             _conn.close()

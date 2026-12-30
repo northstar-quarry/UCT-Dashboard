@@ -90,7 +90,7 @@ A late answer from before a correction / delete can therefore never resurrect a 
 | `rest-full` | rows ingested once (`foldOffGridBars`, sort, dedupe); P1 `developing` removed from rows and merged into the developing bar; seal = `complete_through`. NULL (before a series' first tail repair; D/W/M, bar-contract.md §8) seals NOTHING: those rows stay ordered by rev, so a revision with the same `history_rev` still lands. Only a LEGACY answer (no contract fields) uses I8 (the answer holds a LATER bucket); absences inside its sealed span remove non-server rows. A risen `history_rev` or changed `cache_key` resets the entry first. |
 | `rest-delta` | as `rest-full` over `[since, …]`; a risen `history_rev` / changed `cache_key` ⇒ bars kept, `needsFull`, `pendingHistoryRev`, `gen`+1 (rows not applied, later deltas refused until the full read). |
 | `rest-error` | `no_data` is terminal (`unavailable`); other errors are recorded, data kept. |
-| `push-bar` | `t` must be on the grid and its `trade_ts` inside the bucket (I4). Same bucket as `developing`: `liveBarMerge.mergePushBar` (I1–I3, I6, I7) gated by `rev` (≤ held ⇒ ignored). Later bucket: the developing bar closes into `bars`. Earlier bucket: competes as a closed row (never inside a sealed span). |
+| `push-bar` | `t` must be on the grid and its `trade_ts` inside the bucket (I4). Same bucket as `developing`: `liveBarMerge.mergePushBar` (I1–I3, I6, I7) gated by `rev` (≤ held ⇒ ignored; over an answer's candle that is BEHIND it, see below, it lands). Later bucket: the developing bar closes into `bars`. Earlier bucket: competes as a closed row (never inside a sealed span). |
 | `push-final` | merges `final: true` and closes the bucket into `bars` (`fin`). An older-`rev` final still closes it. For an earlier bucket it is the `correct` case: replaces the closed row by rev — never a sealed one. NOT a seal (bar-contract.md §5). |
 | `tick-fallback` | only when `ctx.streamLive` is false (S6). `liveTickBaseline.isSaneLivePriceFor` with this key's own closes; bucket by trade time; same bucket ⇒ `foldPrice` (never the open, never `authHigh/authLow`) and the bar is marked `ticked` (closed later, it ranks as a tick, never as the server's); later ⇒ `provisionalOpen` (`src: tick`). Never touches a closed row. |
 | `scroll-back` | rows older than the first held bar (and the developing bar) are prepended; raises `depthFloor`. A newer `history_rev` ⇒ needsFull as for a delta. |
@@ -99,6 +99,16 @@ A late answer from before a correction / delete can therefore never resurrect a 
 Closed-row precedence (one rule, `_wins`): a sealed held row is immutable; an incoming sealed
 row wins; otherwise the greater `rev` (P1 HLC ms: REST rows carry the answer's `series_rev`,
 frames their own `rev`) wins; ties rest > final > push > tick > local.
+
+**An answer behind the stream (2026-12-30, `_answerBehind`, `_wins`).** `rev` says when a side WROTE a candle, not how far it
+counts: `/api/bars` builds the forming candle from closed, stored minutes and stamps the time of the write (for a name nobody
+asked for lately: of the request). So on intraday timeframes, between an answer and the stream, the side that counts more VOLUME
+is the newer one while the answer's own proof leaves room for it: for the forming candle, the frame was written (`rev`; the
+first frame of a connection has none: its newest trade, `trade_ts`) at or after the moment the answer is sure to hold (a stream
+that fell silent never holds the answers off); for a candle that just closed, that moment lies before its end. That moment
+(`_sureTo`) is the answer's `verified_through` on 1m, whose rows are their own proof, and one minute less above it: there the
+proof is the newest minute written for the whole market, and this name's own may still be missing. A forming candle that is behind only widens the range; the stream's price, volume and
+`rev` stand. In every other case, without a proof included, `rev` decides as above.
 
 ## Status
 
@@ -152,7 +162,7 @@ absence rule, the rev gate, the stream-live tick gate or the foreign check each 
 |---|---|
 | `persist.js` | the ONLY cache reader/writer of the store: hydrate (mem, then IDB → `mem-hit` / `idb-hit` with the read's `gen`), writes through the existing `memPutMonotonic` / `idbPutMonotonic` (barsMerge one write rule, `_entryReadable`), pack import facade |
 | `network.js` | per-key loop, ≤1 request in flight per key, AbortController, `gen` on every action, delta vs full, cadence, scroll-back, `barsUrl` (the store's one /api/bars URL builder) |
-| `liveFeed.js` | push frames → `push-bar` / `push-final`; tick fallback (one source, only while push is not delivering); D/W/M fold of the 1m stream |
+| `liveFeed.js` | push frames → `push-bar` / `push-final`; tick fallback (one source, only while push is not delivering); D/W/M fold of the 1m stream; a chart's pair the stream does not carry yet asks for a small connection of its own at once (`soon`, `want`; the bound and the reason: `lib/streamRebuildDelay.js` QUICK_*, the switch: `liveSoonSwitch.js`); until a key's own answer lands (one refused for a new history is none), frames of a candle later than the copy's newest one wait and land right behind it (`_answerFirst`; `ANSWER_FIRST_MS` at most on screen or from a press) |
 | `index.js` / `useBarSnapshot.js` | public API (subscribe / getSnapshot / peek / ensure / prefetch / invalidate / scrollBack / applyLive) and the React binding |
 
 ### Persist

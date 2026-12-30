@@ -45,7 +45,6 @@ beforeEach(() => {
     SR: global.SpeechRecognition, wSR: global.webkitSpeechRecognition, MR: global.MediaRecorder,
     md: global.navigator.mediaDevices, fetch: global.fetch,
   }
-  try { localStorage.setItem('voice.dictation.hintSeen', '1') } catch { /* ignore */ }
 })
 afterEach(() => {
   global.SpeechRecognition = saved.SR

@@ -1,0 +1,12 @@
+.more {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px; margin: 0; padding: 0;
+  border: 0; border-radius: 6px; background: none; color: var(--set-dim); cursor: pointer; opacity: 0; transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+[data-book-row]:hover .more, .more:focus-visible, .more[data-open] { opacity: 1; }
+.more:hover, .more[data-open] { background: var(--set-soft-hi); color: var(--set-bright); }
+.more:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+/* Where nothing hovers it is always there, pressed as 44. */
+@media (hover: none), (max-width: 1024px) {
+  .more { opacity: 1; }
+  .more::after { content: ''; position: absolute; inset: -9px; }
+}

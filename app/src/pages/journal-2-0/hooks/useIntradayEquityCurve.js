@@ -30,6 +30,7 @@ export default function useIntradayEquityCurve({
   const [series, setSeries] = useState(null)
   const [loading, setLoading] = useState(false)
   const [failedSymbols, setFailedSymbols] = useState([])
+  const [asked, setAsked] = useState(0)                 // Try again reads the bars once more
 
   const symbols = useMemo(
     () => positions.filter((p) => p && !p.isOption && Number.isFinite(p.shares)).map((p) => p.symbol),
@@ -102,7 +103,7 @@ export default function useIntradayEquityCurve({
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, symKey, prevKey, cash, optionMarketValue])
+  }, [enabled, symKey, prevKey, cash, optionMarketValue, asked])
 
-  return { series, loading, failedSymbols }
+  return { series, loading, failedSymbols, retry: () => setAsked((n) => n + 1) }
 }

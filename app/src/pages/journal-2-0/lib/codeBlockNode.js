@@ -20,10 +20,9 @@
  * a code block, a block added or removed, a step spanning a whole block) and adds one:
  * the highlighter arriving.
  *
- * The picker is a real `<select>` in a plain DOM node view (no React per code
- * block): keyboard-operable as it stands, and on a phone it opens the native
- * picker. `Mod-Alt-l` with the caret in a code block moves focus to it; Enter
- * or Escape hands focus back to the code. A read-only renderer (the shared
+ * The picker is the app's own ChoiceMenu (choiceDom.js) in a plain DOM node view.
+ * `Mod-Alt-l` with the caret in a code block opens it; a choice, or Escape on the
+ * closed button, hands focus back to the code. A read-only renderer (the shared
  * note page, a version preview) shows the language as a label and offers no
  * control.
  */
@@ -32,6 +31,7 @@ import { findChildren } from '@tiptap/core'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { CODE_LANGUAGES, PLAIN_TEXT_LABEL, canonicalLanguage, languageLabel, loadHighlighter, loadedHighlighter } from './codeLanguages'
+import { mountChoice } from './choiceDom'
 import { altKeyLabel, modKeyLabel } from './platform'
 import { stepsIntroduceNodeType } from './stepInsertsNodeType'
 
@@ -183,24 +183,21 @@ function codeBlockAtSelection(state, typeName) {
 }
 
 /**
- * Fill `select` with Plain text + the roster. A stored language the roster
- * does not know (a pasted ```pinescript fence) is offered as itself, selected,
- * so opening the picker never reads as if the member's label was discarded —
- * and choosing another language is the only thing that replaces it.
+ * Plain text + the roster. A stored language the roster does not know (a pasted
+ * ```pinescript fence) is offered as itself, chosen, so opening the picker never
+ * reads as if the member's label was discarded — and choosing another language is
+ * the only thing that replaces it.
  */
-function fillOptions(select, language) {
-  select.textContent = ''
-  const add = (value, label) => {
-    const opt = document.createElement('option')
-    opt.value = value
-    opt.textContent = label
-    select.appendChild(opt)
-  }
-  add('', PLAIN_TEXT_LABEL)
+function languageChoice(language) {
   const known = canonicalLanguage(language)
-  if (language && !known) add(language, language)
-  for (const lang of CODE_LANGUAGES) add(lang.id, lang.label)
-  select.value = language ? (known || language) : ''
+  return {
+    value: language ? (known || language) : '',
+    options: [
+      { value: '', label: PLAIN_TEXT_LABEL },
+      ...(language && !known ? [{ value: language, label: language }] : []),
+      ...CODE_LANGUAGES.map((lang) => ({ value: lang.id, label: lang.label })),
+    ],
+  }
 }
 
 export const NotebookCodeBlock = CodeBlock.extend({
@@ -211,16 +208,16 @@ export const NotebookCodeBlock = CodeBlock.extend({
   addKeyboardShortcuts() {
     return {
       ...this.parent?.(),
-      // Keyboard door to the language picker (the select is also reachable by
-      // pointer and touch). Returns false outside a code block so the key
-      // falls through to the browser.
+      // Keyboard door to the language picker: its button takes the focus and opens its
+      // list. Returns false outside a code block so the key falls through to the browser.
       'Mod-Alt-l': () => {
         const hit = codeBlockAtSelection(this.editor.state, this.name)
         if (!hit) return false
         const dom = this.editor.view.nodeDOM(hit.pos)
-        const select = dom?.querySelector?.('select.uctCodeLang')
-        if (!select) return false
-        select.focus()
+        const button = dom?.querySelector?.('button.uctCodeLang')
+        if (!button) return false
+        button.focus()
+        button.click()
         return true
       },
     }
@@ -239,17 +236,13 @@ export const NotebookCodeBlock = CodeBlock.extend({
       bar.setAttribute('contenteditable', 'false')
       dom.appendChild(bar)
 
-      let select = null
+      let picker = null
       let label = null
       if (editable) {
         // Chrome, not content: kept out of the PNG / print export exactly like
         // the rest of the editor's controls.
         bar.setAttribute('data-export-exclude', '')
-        select = document.createElement('select')
-        select.className = 'uctCodeLang'
-        select.setAttribute('aria-label', CODE_LANGUAGE_PICKER_LABEL)
-        select.title = `${CODE_LANGUAGE_PICKER_LABEL} (${modKeyLabel()}+${altKeyLabel()}+L)`
-        bar.appendChild(select)
+        picker = mountChoice(bar.appendChild(document.createElement('span')))
       } else {
         label = document.createElement('span')
         label.className = 'uctCodeLangLabel'
@@ -272,14 +265,16 @@ export const NotebookCodeBlock = CodeBlock.extend({
         code.className = language ? `language-${language}` : ''
         if (language) dom.setAttribute('data-language', language)
         else dom.removeAttribute('data-language')
-        if (select) fillOptions(select, language)
+        picker?.update({
+          ...languageChoice(language), onChange: choose, ariaLabel: CODE_LANGUAGE_PICKER_LABEL, btnClassName: 'uctCodeLang',
+          title: `${CODE_LANGUAGE_PICKER_LABEL} (${modKeyLabel()}+${altKeyLabel()}+L)`,
+        })
         if (label) {
           label.textContent = languageLabel(language)
           // A plain block has nothing worth labelling on a reading surface.
           bar.hidden = !language
         }
       }
-      paint()
 
       // Synchronous (not the focus command's next-frame focus): the key that
       // hands focus back must leave it in the code before the next key lands.
@@ -291,39 +286,23 @@ export const NotebookCodeBlock = CodeBlock.extend({
         editor.view.focus()
       }
 
-      let pointerChoice = false
-      const onPointerDown = () => { pointerChoice = true }
-      const onChange = () => {
+      function choose(value) {
         const pos = typeof getPos === 'function' ? getPos() : null
         if (typeof pos !== 'number') return
         const current = editor.state.doc.nodeAt(pos)
         if (!current || current.type.name !== node.type.name) return
-        const language = select.value || null
-        if ((current.attrs.language || null) !== language) {
-          editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, language }))
-        }
-        // A pointer pick is finished the moment it is made; a keyboard user
-        // may still be arrowing through the options, so focus stays until
-        // they press Enter or Escape.
-        if (pointerChoice) {
-          pointerChoice = false
-          backToCode()
-        }
+        editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, language: value || null }))
+        backToCode()
       }
-      const onKeyDown = (event) => {
-        if (event.key === 'Escape' || event.key === 'Enter') {
-          event.preventDefault()
-          // Escape here means "done with the picker", never "close the page's
-          // find bar / sheet" further up.
-          event.stopPropagation()
-          backToCode()
-        }
-      }
-      if (select) {
-        select.addEventListener('pointerdown', onPointerDown)
-        select.addEventListener('change', onChange)
-        select.addEventListener('keydown', onKeyDown)
-      }
+      // The open list's own Escape stops at the list; on the closed button it means "done with the picker",
+      // never "close the page's find bar or sheet" further up.
+      bar.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        event.stopPropagation()
+        backToCode()
+      })
+      paint()
 
       return {
         dom,
@@ -335,7 +314,7 @@ export const NotebookCodeBlock = CodeBlock.extend({
           return true
         },
         // The bar is ours: ProseMirror must neither handle its events (a
-        // mousedown on the select is not a caret placement) nor re-read its
+        // press on the picker is not a caret placement) nor re-read its
         // DOM as document content.
         stopEvent(event) {
           return bar.contains(event.target)
@@ -346,12 +325,7 @@ export const NotebookCodeBlock = CodeBlock.extend({
           // Our own class / data-language writes on the wrapper and <code>.
           return mutation.type === 'attributes' && (mutation.target === dom || mutation.target === code)
         },
-        destroy() {
-          if (!select) return
-          select.removeEventListener('pointerdown', onPointerDown)
-          select.removeEventListener('change', onChange)
-          select.removeEventListener('keydown', onKeyDown)
-        },
+        destroy() { picker?.destroy() },
       }
     }
   },

@@ -4045,6 +4045,17 @@
       ]
     },
     {
+      "key": "uct.j2.openPositions.account",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Journal",
+      "kind": "setting",
+      "label": "Whether the account's chart is open over the open positions",
+      "files": [
+        "app/src/pages/journal-2-0/tabs/OpenPositionsTab.jsx"
+      ]
+    },
+    {
       "key": "uct.j2.openPositions.columns",
       "store": "localStorage",
       "scope": "device-local",
@@ -4297,6 +4308,17 @@
       "label": "Live candle paint cadence (measurement switch)",
       "files": [
         "app/src/utils/streamStatus.js"
+      ]
+    },
+    {
+      "key": "uct.liveSoon",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Live candle right after a chart switch, switch",
+      "files": [
+        "app/src/data/barStore/liveSoonSwitch.js"
       ]
     },
     {
@@ -4621,7 +4643,7 @@
       ]
     },
     {
-      "key": "uct.press.lateCatchUp",
+      "key": "uct.press.ownDraw",
       "store": "localStorage",
       "scope": "device-local",
       "surface": "Charts",
@@ -4629,6 +4651,105 @@
       "label": "Chart switching rollout switch",
       "files": [
         "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.press.samePicture",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.chart.originPlace",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.chart.originWait",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.chart.rangeAsked",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.chart.rangeReadAhead",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.chart.rangeReads",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.chart.rangeWait",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.barStore.windowOnce",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart date jump rollout switch",
+      "files": [
+        "app/src/data/barStore/network.js"
+      ]
+    },
+    {
+      "key": "uct.press.vouch",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/data/barStore/heldVouchSwitch.js"
       ]
     },
     {
@@ -5376,17 +5497,6 @@
       "pattern": true,
       "files": [
         "app/src/components/wire/WireIndicatorStrip.jsx"
-      ]
-    },
-    {
-      "key": "voice.dictation.hintSeen",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Compass & Voice",
-      "kind": "state",
-      "label": "Dictation tip seen",
-      "files": [
-        "app/src/pages/journal-2-0/components/VoiceInputButton.jsx"
       ]
     },
     {

@@ -78,7 +78,7 @@
       "id": "ASC-9",
       "mutant": "the form says the stored key beside the box",
       "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
-      "from": "            <span className={styles.label}>{said}</span>",
+      "from": "            <span className={styles.label}>{said === key ? inputWord(key) : said}</span>",
       "to": "            <span className={styles.label}>{key}</span>",
       "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.test.jsx --maxWorkers=2",
       "expectRed": "says the served name beside the box"

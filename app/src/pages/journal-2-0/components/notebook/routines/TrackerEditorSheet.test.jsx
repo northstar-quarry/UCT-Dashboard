@@ -1,10 +1,11 @@
 // Wave 9 Task 9.16: the tracker editor. Every assertion reads what the member SEES or what the server is SENT.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within, act, cleanup } from '@testing-library/react'
 import TrackerEditorSheet from './TrackerEditorSheet'
 import { openTrackerEditor } from './openTrackerEditor'
 import { openRoutineEditor } from './openRoutineEditor'
 import { installServer, tracker } from './__fixtures__/toolsServer'
+import { choicesOf, choose, chosen } from '../../../tabs/__tests__/menuDoors'
 
 vi.mock('../../../../../hooks/useBreakpoint', () => ({
   useIsPhone: () => false, useIsTouch: () => false, useIsTablet: () => false, useIsDesktop: () => true,
@@ -24,19 +25,20 @@ function mount(props = {}) {
   return { onClose, onSaved }
 }
 const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-const radio = (name) => screen.getByRole('radio', { name })
+const type = (kind) => choose('Type', kind)
 
 describe('a new tracker', () => {
   it('kind, unit (for a number) and days: Trading days by default', async () => {
     const { onSaved } = mount()
     expect(await screen.findByRole('heading', { name: 'New tracker' })).toBeTruthy()
-    expect(['Yes / no', 'Number', '1-5 scale', 'Duration'].map((k) => radio(k).checked)).toEqual([true, false, false, false])
+    expect(chosen('Type')).toBe('Yes / no')
+    expect(choicesOf('Type')).toEqual(['Yes / no', 'Number', '1-5 scale', 'Duration'])
     expect(screen.queryByRole('textbox', { name: 'Unit' })).toBeNull()       // a unit is for a number only
-    expect(radio('Trading days').checked).toBe(true)
+    expect(chosen('Days it logs')).toBe('Trading days')
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Sleep' } })
-    fireEvent.click(radio('Number'))
+    type('Number')
     fireEvent.change(screen.getByRole('textbox', { name: 'Unit' }), { target: { value: 'hours' } })
-    fireEvent.click(radio('Any day'))
+    choose('Days it logs', 'Any day')
     save()
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
     expect(net.sent('POST', '/api/j2/trackers')[0].body).toEqual({ name: 'Sleep', kind: 'number', unit: 'hours', settings: { days: 'any' } })
@@ -46,9 +48,9 @@ describe('a new tracker', () => {
     mount()
     await screen.findByRole('heading', { name: 'New tracker' })
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Journaled' } })
-    fireEvent.click(radio('Number'))
+    type('Number')
     fireEvent.change(screen.getByRole('textbox', { name: 'Unit' }), { target: { value: 'pages' } })
-    fireEvent.click(radio('Yes / no'))
+    type('Yes / no')
     save()
     await waitFor(() => expect(net.sent('POST', '/api/j2/trackers')).toHaveLength(1))
     expect(net.sent('POST', '/api/j2/trackers')[0].body).toEqual({ name: 'Journaled', kind: 'yesno', settings: { days: 'trading' } })
@@ -58,7 +60,7 @@ describe('a new tracker', () => {
     mount()
     await screen.findByRole('heading', { name: 'New tracker' })
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Sleep' } })
-    fireEvent.click(radio('Number'))
+    type('Number')
     const unit = screen.getByRole('textbox', { name: 'Unit' })
     fireEvent.change(unit, { target: { value: 'x'.repeat(16) } })
     expect(screen.queryByText(S_UNIT)).toBeNull()                            // 16 is fine
@@ -74,7 +76,7 @@ describe('a new tracker', () => {
     mount()
     await screen.findByRole('heading', { name: 'New tracker' })
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Sleep' } })
-    fireEvent.click(radio('Number'))
+    type('Number')
     fireEvent.change(screen.getByRole('textbox', { name: 'Unit' }), { target: { value: 'hrs' } })
     net.refuseNext('POST', '/api/j2/trackers', 400, { code: 'invalid', message: 'A unit can be at most 16 characters.' })
     save()
@@ -98,16 +100,12 @@ describe('editing a tracker', () => {
   it('tracker_kind_fixed_after_create', async () => {
     const { onSaved } = mount({ trackerId: 't1' })
     expect(await screen.findByRole('heading', { name: 'Edit tracker' })).toBeTruthy()
-    // The title is up before the tracker has loaded; its form follows the GET. Wait for the form, not the title
-    // (a slow remote shard read the radios before they existed: "Unable to find ... radio ... Number").
-    expect((await screen.findByRole('radio', { name: 'Number' })).checked).toBe(true)
+    // The title is up before the tracker has loaded; its form follows the GET. Wait for the form, not the title.
+    const fixed = await screen.findByRole('group', { name: 'Type' })
+    expect(fixed).toHaveTextContent('Number')
+    expect(fixed).toHaveAccessibleDescription(S_KIND_FIXED)
+    expect(within(fixed).queryByRole('button')).toBeNull()                   // a fact, not a choice that cannot be made
     expect(screen.getByText(S_KIND_FIXED)).toBeTruthy()
-    for (const k of ['Yes / no', 'Number', '1-5 scale', 'Duration']) {
-      expect(radio(k).getAttribute('aria-disabled')).toBe('true')
-      expect(radio(k).hasAttribute('disabled')).toBe(false)
-    }
-    fireEvent.click(radio('Duration'))
-    expect(radio('Number').checked).toBe(true)                               // the guard holds
     expect(screen.getByRole('textbox', { name: 'Unit' }).value).toBe('hours')
     fireEvent.change(screen.getByRole('textbox', { name: 'Unit' }), { target: { value: '' } })
     save()
@@ -147,7 +145,7 @@ describe('editing a tracker', () => {
     cleanup()
     const second = mount({ trackerId: 't1' })
     const n2 = await screen.findByRole('textbox', { name: 'Name' })
-    fireEvent.click(radio('Any day'))
+    choose('Days it logs', 'Any day')
     fireEvent.keyDown(n2, { key: 'Escape' })
     expect(await screen.findByRole('heading', { name: 'Keep your changes?' })).toBeTruthy()
     expect(second.onClose).not.toHaveBeenCalled()

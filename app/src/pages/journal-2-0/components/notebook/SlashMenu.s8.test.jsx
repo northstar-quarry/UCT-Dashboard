@@ -1,4 +1,4 @@
-// S8 (the audit's M3): the slash menu leads with Basics, shows ten rows and "All N blocks…" on a bare `/`,
+// The slash menu leads with the text blocks, shows ten rows and "Show all N" on a bare `/`,
 // lets the keyboard own Enter once the member has typed (B8), and answers a query with no block by saying
 // where the thing lives, Esc keeping the typed text (detail #26). Driven the way a member drives it: the
 // REAL slash extension, the menu as rendered, keys through the editor.
@@ -38,34 +38,41 @@ async function mount() {
 }
 const type = (text) => act(async () => { ed.commands.insertContent(text) })
 
-describe('a bare / (M3: ten rows, basics first)', () => {
-  it('shows ten rows under Basics first, then "All N blocks…", which opens every row in place', async () => {
+describe('a bare / (ten rows, text first)', () => {
+  it('shows ten rows, then "Show all N", which opens every row in place under its section', async () => {
     await mount()
     await type('/')
     await waitFor(() => expect(options().length).toBeGreaterThan(0))
     const shown = rows()
     expect(shown).toHaveLength(COMPACT_ROWS + 1)
     const all = shown[COMPACT_ROWS]
-    const n = Number(/^All (\d+) blocks…$/.exec(all)?.[1])
+    const n = Number(/^Show all (\d+)$/.exec(all)?.[1])
     expect(n).toBeGreaterThan(COMPACT_ROWS)
-    expect(labels()[0]).toBe('Basics')
+    expect(labels()).toEqual([])          // ten rows need no headings
     expect(shown).toEqual(expect.arrayContaining(['Heading 2', 'Checklist', 'Table', 'Image', 'Chart']))
-    // The keyboard reaches it too: up from the top wraps to "All N blocks…", and Enter opens rather than inserts.
+    // The keyboard reaches it too: up from the top wraps to "Show all N", and Enter opens rather than inserts.
     await act(async () => { pressKey('ArrowUp') })
     await act(async () => { pressKey('Enter') })
     expect(options()).toHaveLength(n)
     expect(ed.state.doc.textContent).toBe('Plan /')   // nothing was inserted
     expect(rows()[0]).toBe('Heading 1')
+    expect(labels()[0]).toBe('Text')
+    expect(labels().length).toBeGreaterThan(3)
   })
 
-  it('the compact list is a few from each section, in menu order', () => {
-    const full = groupedSlashItems(ITEMS, [])
-    const few = compactSlashItems(full)
+  it('the ten are the ones reached for most, a few from each section, in menu order', () => {
+    const TEN = ['Heading 1', 'Heading 2', 'Table', 'Checklist', 'Image', 'Chart', 'Trade plan', 'My watchlist today', 'Price', 'Ticker card']
+    const capture = (title, group) => ({ title, group, description: 'x' })
+    const full = groupedSlashItems(ITEMS, [capture('Ticker card', 'plan'), capture('Chart'), capture('Price'), capture('Trade plan'),
+      capture('My watchlist today', 'open')])
+    expect(compactSlashItems(full).map((it) => it.title)).toEqual(TEN)
+    // Where some of them are off, the next rows of the menu fill the ten.
+    const blocksOnly = groupedSlashItems(ITEMS, [])
+    const few = compactSlashItems(blocksOnly)
     expect(few).toHaveLength(COMPACT_ROWS)
-    // Order kept: the ten are a subsequence of the full list.
-    const idx = few.map((it) => full.indexOf(it))
+    const idx = few.map((it) => blocksOnly.indexOf(it))
     expect(idx).toEqual([...idx].sort((a, b) => a - b))
-    expect(few.filter((it) => it.section === 'basics').length).toBeGreaterThanOrEqual(4)
+    expect(few.map((it) => it.title)).toEqual(expect.arrayContaining(TEN.slice(0, 5)))
     // A short list is shown whole.
     expect(compactSlashItems(full.slice(0, 3))).toEqual(full.slice(0, 3))
   })
@@ -120,7 +127,7 @@ describe('no match (detail #26): say where it lives; Esc keeps the text', () => 
     await type('scanner')
     await waitFor(() => expect(note()).not.toBeNull())
     expect(note().textContent).toContain('No block called "scanner".')
-    expect(note().textContent).toContain('Screener results come in from the Screener page: Send to Notebook.')
+    expect(note().textContent).toContain('A screen comes in from the Screener page, with Save to Notebook.')
     expect(note().textContent).toContain('Esc to keep typing')
     expect(status().textContent).toContain('No block called "scanner".')
     await act(async () => { pressKey('Escape') })

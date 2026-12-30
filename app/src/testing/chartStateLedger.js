@@ -41,7 +41,9 @@ export const CHART_STATE = {
     stored: 'scaleOverride',
     // studioPreview*: the docked Create Indicator's, which is `held`; addLists: the list box's rows, read by each layer
     panel: 'settingsInstanceId chipMenu chipPage chipAbout reportFor studioPreview studioPreviewReplaces addLists',
-    moment: 'dpHover legendHeld legendHoverPeek crosshairHeld measureReadout periodDragging chartToast frameFadeAlpha',
+    // priceEase, volumeEase: the smooth zoom's easing of one drawn scale (chart/smoothNav.js createRangeEase); each layer draws its own
+    moment: `dpHover legendHeld legendHoverPeek crosshairHeld measureReadout periodDragging chartToast frameFadeAlpha
+      priceEase volumeEase`,
     drawn: `metaStore _pairDecimals legendInks overlayBounds indexOverlayBounds chartReady chartGen dpSettingsBars _mv deskCallLevels
       archiveRefLines paneLegendKeys lastBarOff extTagInline readoutStore compactLegend studyRowBudget studyMoreRows fetchDepth
       _plotWindowFullKey _intradayDeepArmed originReady originLoading _fpDwellReady _heldLoaded _heldSessions
@@ -140,6 +142,8 @@ export const WHOLE_FILES = [
   ['pages/charts/density/', 'panel'], ['pages/charts/widgets/TimeframeMenu.jsx', 'panel'],
   // the screenshot box's last answer ("copied"); the pinned mark's card, gone with its mark
   ['components/chart/ScreenshotPopover.jsx', 'moment'], ['components/chart/chartIq/ChartIqMarkCard.jsx', 'panel'],
+  // the line a range press answers with for a few seconds, gone with the ticker or the timeframe (it comes with #6667)
+  ['components/chart/RangeHint.jsx', 'moment'],
   // the header's search box: what is being typed
   ['components/chart/SymbolSearch.jsx', 'moment'],
 ]

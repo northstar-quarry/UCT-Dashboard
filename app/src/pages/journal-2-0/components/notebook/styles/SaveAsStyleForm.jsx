@@ -3,13 +3,14 @@
 // `onBeforeSave` is the editor's sendPendingEdits (the note menu's onBeforeTemplate). If words are still
 // unsent, nothing is copied. Lazy chunk (NoteMenuActions lazyChunk).
 import { useEffect, useRef, useState } from 'react'
+import ChoiceMenu from '../../../../../components/chart/ChoiceMenu'
 import useJournalStyles from '../../../hooks/useJournalStyles'
 import { createJournalStyle, MAX_STYLE_NAME_CHARS } from '../../../lib/journalStyles'
 import { NOTE_KIND_PROPERTY } from '../../../lib/noteKinds'
 import { blockLabel } from '../../../lib/journalBlocks'
 import { WIDGET_REGISTRY } from '../../../../../widgets/registry'
+import p from '../library/parts.module.css'
 import { reportError } from './styleErrors'
-import styles from './SaveAsStyleForm.module.css'
 
 export const UNSENT_BEFORE_STYLE = 'Some words are still saving. Try again in a moment.'
 const SAVE_FAILED = "Couldn't save this template. Nothing was saved."
@@ -22,6 +23,9 @@ const leftOutSentence = (items) => (items?.length
   ? ` Left out: ${items.map((x) => `${x.reason === 'repeat' ? 'another ' : ''}${widgetName(x.widgetId)} (${WHY[x.reason] || 'not a template block yet'})`).join(', ')}.`
   : '')
 
+// The list of types is drawn at <body>: a press in it is a press in this form, never one outside the note's menu.
+const within = (e) => e.stopPropagation()
+
 /**
  * @param onBeforeSave  `() => Promise<boolean>`; true once the server holds every word the editor has.
  * @param onDone  `(sentence | null, { failed? }) => void`: the host says the sentence and closes the form.
@@ -31,22 +35,19 @@ export default function SaveAsStyleForm({ note, onBeforeSave, onDone }) {
   const [phase, setPhase] = useState('checking')        // checking | form
   // `maxLength` does not trim an initial value: the seed is cut to the server's cap (review M-5).
   const [name, setName] = useState((note?.title || '').slice(0, MAX_STYLE_NAME_CHARS))
-  const [picked, setPicked] = useState(null)             // null = the member has not touched the select
+  const [picked, setPicked] = useState(null)             // null = the member has not touched the choice
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
-  const startedRef = useRef(false)
+  const wordsRef = useRef(null)                          // the one answer to "are the latest words saved?"
 
   // Words first: nothing is shown to name until the server holds the note as the editor has it.
   useEffect(() => {
-    if (startedRef.current) return undefined
-    startedRef.current = true
     let live = true
-    ;(async () => {
-      let ok = true
-      try { ok = !onBeforeSave || (await onBeforeSave()) } catch { ok = false }
+    wordsRef.current ??= Promise.resolve().then(() => (onBeforeSave ? onBeforeSave() : true)).catch(() => false)
+    wordsRef.current.then((ok) => {
       if (!live) return
       if (ok) setPhase('form'); else onDone?.(UNSENT_BEFORE_STYLE, { failed: true })
-    })()
+    })
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per mount
   }, [])
@@ -83,23 +84,26 @@ export default function SaveAsStyleForm({ note, onBeforeSave, onDone }) {
     }
   }
 
-  if (phase === 'checking') return <span className={styles.status} role="status">Saving your latest words…</span>
+  if (phase === 'checking') return <span className={p.note} role="status">Saving your latest words…</span>
+  const types = [
+    ...(defaultKind ? [] : [{ value: '', label: 'Choose a note type' }]),
+    ...kinds.map((k) => ({ value: k.id, label: k.name })),
+  ]
   return (
-    <form className={styles.form} onSubmit={submit}>
-      <label className={styles.field}>
-        <span className={styles.label}>Template name</span>
-        <input className={styles.input} value={name} onChange={(e) => setName(e.target.value)} maxLength={MAX_STYLE_NAME_CHARS} autoFocus autoComplete="off" />
+    <form className={p.stack} onSubmit={submit}>
+      <label className={p.field}>
+        Template name
+        <input className={p.input} value={name} onChange={(e) => setName(e.target.value)} maxLength={MAX_STYLE_NAME_CHARS} autoFocus autoComplete="off" />
       </label>
-      <label className={styles.field}>
-        <span className={styles.label}>Note type</span>
-        <select className={styles.input} value={chosenKind} onChange={(e) => setPicked(e.target.value)}>
-          {!defaultKind && <option value="">Choose a note type</option>}
-          {kinds.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
-        </select>
-      </label>
-      <button type="submit" className={styles.btn} disabled={busy || cannotSave}>Save template</button>
-      <button type="button" className={styles.btn} onClick={() => onDone?.(null)}>Cancel</button>
-      {error && <span className={styles.error} role="alert">{error}</span>}
+      <div className={p.field} onMouseDown={within} onTouchStart={within}>
+        <span aria-hidden="true">Note type</span>
+        <ChoiceMenu value={chosenKind} options={types} onChange={setPicked} ariaLabel="Note type" btnClassName={p.choiceBtn} />
+      </div>
+      {error && <p className={p.error} role="alert">{error}</p>}
+      <div className={p.actions}>
+        <button type="submit" className={`${p.btn} ${p.main}`} disabled={busy || cannotSave}>Save template</button>
+        <button type="button" className={p.btn} onClick={() => onDone?.(null)}>Cancel</button>
+      </div>
     </form>
   )
 }

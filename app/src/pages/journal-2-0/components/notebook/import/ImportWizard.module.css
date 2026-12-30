@@ -1,538 +1,179 @@
-.wrap {
+/* The import window: the files, the review, the run and the report. The window, its buttons and its settings are
+   library/parts.module.css's; the report's rows page.module.css's. */
+.lead {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-lg, 16px);
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--set-bright);
+}
+.good {
+  flex: none;
+  color: var(--set-good);
+}
+.warn {
+  flex: none;
+  color: var(--set-warn);
+}
+.bad {
+  flex: none;
+  color: var(--set-bad);
 }
 
-/* ── shared bits ── */
-.fieldLabel {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.primaryBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
-  color: var(--text-bright);
-  border: none;
-  padding: 9px 16px;
-  border-radius: var(--radius-md, 6px);
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
-}
-.primaryBtn:hover { background: color-mix(in srgb, var(--text) 16%, transparent); }
-.primaryBtn:disabled { opacity: 0.5; cursor: default; }
-.secondaryBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  background: transparent;
-  color: var(--text-bright);
-  border: 1px solid var(--border);
-  padding: 8px 14px;
-  border-radius: var(--radius-md, 6px);
-  cursor: pointer;
-  font-size: 13px;
-}
-.secondaryBtn:hover { background: var(--bg-hover); }
-
-/* ── drop step ── */
-.dropWrap {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
+/* Where files are dropped: brighter while something is held over it. */
 .dropzone {
-  border: 2px dashed var(--border-accent);
-  border-radius: var(--radius-lg, 8px);
-  padding: 36px 20px;
-  text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  transition: border-color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
+  gap: var(--space-sm);
+  padding: var(--space-xl) var(--space-lg);
+  border: 1px dashed var(--set-outline);
+  border-radius: var(--radius-lg);
+  text-align: center;
 }
 .dropzoneActive {
-  border-color: var(--ut-gold);
-  background: rgba(220, 187, 94, 0.06);
-}
-.dropIcon { opacity: 0.85; margin-bottom: 6px; }
-.dropTitle {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-heading);
-  margin: 0;
-}
-.dropHint {
-  font-size: 12.5px;
-  color: var(--text-muted);
-  max-width: 440px;
-  margin: 0;
+  border-color: var(--set-dim);
+  background: var(--set-soft);
 }
 .dropButtons {
   display: flex;
-  gap: 10px;
-  margin-top: 14px;
   flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-top: var(--space-xs);
+}
+.dropzone .dropButtons {
   justify-content: center;
 }
 .hiddenInput {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  opacity: 0;
-  pointer-events: none;
+  display: none;
 }
 
-.accordion {
-  border-top: 1px solid var(--border);
-  padding-top: 12px;
-}
-.accordionHeader {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: transparent;
-  border: none;
-  color: var(--text-bright);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 4px 0;
-  /* WK, proof walk wk-7bd834b9f (clause 6c): measured 195.4x23 at both 390 and
-     820 -- 1px short of the product's own 24px WCAG 2.5.8 floor
-     (a11y/targetFloors.test.js). */
-  min-height: 24px;
-}
-/* ── scanning / running steps ── */
-.scanningWrap,
-.runningWrap {
+/* Reading and importing: one line of words in the middle of the window. */
+.busy {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
-  padding: 40px 12px;
+  gap: var(--space-md);
+  padding-top: 20%;
   text-align: center;
 }
-/* Secondary progress line: which note is converting, and why a large one
-   pauses. Muted so it reads as detail under the main progress sentence. */
-.progressDetail {
-  margin: -6px 0 0;
-  max-width: 40ch;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--text-muted);
-}
-
 .spinner {
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--set-soft-hi);
+  border-top-color: var(--set-dim);
   border-radius: 50%;
-  border: 3px solid var(--border-accent);
-  border-top-color: var(--text-bright);
-  animation: uctImportSpin 0.9s linear infinite;
 }
-@keyframes uctImportSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .spinner {
+    animation: importSpin 0.9s linear infinite;
+  }
+}
+@keyframes importSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 .progressTrack {
-  width: 100%;
-  max-width: 320px;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--border);
+  width: min(100%, 320px);
+  height: 4px;
   overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--set-soft-hi);
 }
 .progressFill {
   height: 100%;
-  background: var(--text-bright);
-  transition: width var(--duration-fast) var(--ease-out);
+  background: var(--set-text);
 }
 
-/* ── preview step ── */
-.previewWrap {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.sourceLabel { margin: 0; font-size: 13px; color: var(--text-bright); }
-.summaryLine { margin: 0; font-size: 13px; color: var(--text-muted); }
-.countsLine {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-heading);
-}
-.destSelect {
-  background: var(--bg-surface);
-  border: 1px solid var(--field-edge);
-  color: var(--text-bright);
-  border-radius: var(--radius-md, 6px);
-  padding: 8px 10px;
-  font-size: 13px;
-}
-.excludeWrap, .warningsWrap {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.excludeRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--text-bright);
-}
-.notesWrap {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.notesHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.notesBulkRow {
-  display: flex;
-  gap: 8px;
-}
-.bulkBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-bright);
-  border-radius: var(--radius-md, 6px);
-  padding: 5px 10px;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.bulkBtn:hover { background: var(--bg-hover); }
-/* Fixed max-height + overflow-y: auto make this the virtualizer's scroll
-   element (`getScrollElement`, ImportWizard.jsx) — position: relative so its
-   absolutely-positioned rows (each a virtual item) anchor here rather than
-   the Sheet's own scrolling `.body`. Rows are NOT flex/gap children of this
-   element any more (a decade-of-Evernote import can carry thousands of
-   them — every row used to mount unconditionally, which stalled every
-   checkbox click for seconds; see Task 3 of
-   2026-09-02-closing-the-transfer-gap.md) — only the ones scrolled into view
-   ever exist in the DOM.
-*/
-.notesList {
-  position: relative;
-  max-height: 280px;
-  overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 6px);
-  padding: 10px;
-}
-.notesGroupHeader {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-muted);
-  padding-bottom: 2px;
-  border-bottom: 1px solid var(--border);
-}
-.notesGroupLabel {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.groupBulkBtn {
-  background: transparent;
-  border: none;
-  color: var(--text-bright);
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: none;
-  cursor: pointer;
-  padding: 2px 4px;
-}
-.groupBulkBtn:hover { color: var(--text-bright); }
-.noteRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--text-bright);
-  padding: 2px 0;
-}
-/* Single line, always — a wrapped title would make this row's real height
-   disagree with the virtualizer's fixed NOTE_ROW_H estimate (ImportWizard.jsx)
-   and rows would start overlapping. */
-.noteTitle {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-.warningsList {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 12.5px;
-  color: var(--warn);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.previewActions {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  margin-top: 4px;
-}
-
-/* ── error step ── */
-.errorWrap, .crash {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding: 32px 12px;
-  text-align: center;
-}
-.errorIcon, .crashIcon { color: var(--error-ink); }
-.crashDetail {
-  font-size: 12px;
-  color: var(--text-muted);
-  word-break: break-word;
-}
-
-/* ── summary step ── */
-.summaryWrap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding: 20px 12px;
-  text-align: center;
-}
-.successIcon { color: var(--gain); }
-.summaryHeadline {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-heading);
-}
-.summaryStats {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 0;
-  display: flex;
-  gap: 18px;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-.failures {
-  width: 100%;
-  max-width: 420px;
-  text-align: left;
-  font-size: 12.5px;
-  /* Wave 8 (8A, A5): a pale literal pink read 1.8:1 on the light theme. */
-  color: var(--danger-ink);
-}
-.failures ul { margin: 6px 0 0; padding-left: 18px; }
-
-/* ── arrival screen: per-folder breakdown (spec §9) ── */
-.folderBreakdown {
-  width: 100%;
-  max-width: 420px;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-/* Wide content scrolls inside its own container rather than the page —
-   a long folder name (or a member on a narrow phone) must never force the
-   whole Sheet to scroll sideways. */
-.folderTableWrap { overflow-x: auto; }
-.folderTable {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12.5px;
-  color: var(--text-bright);
-}
-.folderTable th, .folderTable td {
-  text-align: left;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border);
-  white-space: nowrap;
-}
-.folderTable th {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-.folderTable td:first-child { white-space: normal; word-break: break-word; }
-
-/* ── post-migration enrichment offer (spec §8.1) ── */
-.enrichCard {
-  width: 100%;
-  max-width: 420px;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 6px);
-  background: var(--bg-surface);
-}
-.enrichHeadline {
-  margin: 0;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--text-heading);
-}
-
-/* ── Plan B Task 11: re-import to recover, Stop, and the arrival report ── */
-.recoverWrap {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.recoverRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--text-bright);
-  cursor: pointer;
-}
-.recoverHelp {
+/* The review: one tree of folders and notes, each with its tick. */
+.underTick {
   margin: 0 0 0 24px;
-  font-size: 12.5px;
-  color: var(--text-muted);
 }
-.stopBtn { margin-top: 6px; }
-.stoppedLine {
-  margin: 0;
-  max-width: 420px;
-  font-size: 12.5px;
-  color: var(--warn);
-  text-align: left;
-}
-.reportSection {
-  width: 100%;
-  max-width: 420px;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.reportTitle {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-heading);
-}
-.reportHelp {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--text-muted);
-}
-.reportList {
-  margin: 0;
-  padding-left: 18px;
-  max-height: 200px;
+/* As tall as the window leaves room for: the list scrolls in itself, never the window around it. */
+.notesList {
+  max-height: max(240px, min(82vh, 700px) - 320px);
   overflow-y: auto;
-  font-size: 12.5px;
-  color: var(--text-bright);
+  border-top: 1px solid var(--set-line);
+  border-bottom: 1px solid var(--set-line);
+}
+.pick {
+  display: flex;
+  font-size: var(--text-md);
+  box-sizing: border-box;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 28px;
+  padding-right: var(--space-sm);
+  border-radius: var(--radius-sm);
+  color: var(--set-text);
+  cursor: pointer;
+}
+.pick:hover {
+  background: var(--set-soft);
+}
+.pick input {
+  flex: none;
+  margin: 0;
+}
+.pickAll,
+.pickFolder {
+  font-weight: 600;
+}
+.name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.count {
+  flex: none;
+  font-size: var(--text-base);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--set-faint);
+}
+
+.lines {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-xs);
+  max-height: 240px;
+  margin: var(--space-xs) 0 0;
+  padding: 0;
+  overflow-y: auto;
+  font-size: var(--text-md);
+  line-height: 1.5;
+  color: var(--set-dim);
+  overflow-wrap: anywhere;
+  list-style: none;
 }
-.reportRow { overflow-wrap: anywhere; }
-.reportMore { list-style: none; margin-left: -18px; color: var(--text-muted); font-style: italic; }
-.reportNote { font-weight: 600; }
-.reportLink { color: var(--accent, var(--text-bright)); text-decoration: underline; }
-
-@media (max-width: 640px) {
-  .dropButtons { flex-direction: column; width: 100%; }
-  .dropButtons .secondaryBtn { width: 100%; justify-content: center; }
-  .previewActions { flex-direction: column-reverse; align-items: stretch; }
-  .summaryStats { flex-direction: column; gap: 6px; }
-  .enrichCard .previewActions { width: 100%; }
+.lines b {
+  font-weight: 600;
+  color: var(--set-text);
+}
+.reason {
+  margin: var(--space-xs) 0 0;
+  font-size: var(--text-md);
+  line-height: 1.5;
+  color: var(--set-text);
 }
 
-/* This product's touch tier is <=1024px, NOT <=640px. */
+/* TOUCH tier (phone AND tablet): a row is a full tap target, and the list's rows are as tall as the list believes
+   (NOTE_ROW_H_TOUCH). */
 @media (max-width: 1024px) {
-  .enrichCard button { min-height: 44px; }
-}
-
-/* This product's touch tier is <=1024px, NOT <=640px — a floor restored only
-   at 640 leaves tablet broken (a defect this repo has hit repeatedly). */
-@media (max-width: 1024px) {
-  /* Finish program (fin-walk F2, 820 and 390 px): a group's "All" button measured 38 x 44.
-     The height floor was here; the width was whatever "All" at 11 px plus padding came to.
-     A floor on both axes, so a two-letter label is as tappable as a long one. */
-  .bulkBtn, .groupBulkBtn {
-    min-height: 44px;
-    min-width: 44px;
-    padding: 8px 12px;
+  .pick {
+    min-height: var(--tap-min);
   }
-  .noteRow {
-    min-height: 44px;
+  /* A link at the end of each line: a finger apart. */
+  .withLinks li {
+    min-height: var(--tap-min);
   }
-  .noteRow input[type='checkbox'],
-  .excludeRow input[type='checkbox'] {
-    width: 20px;
-    height: 20px;
+  .notesList {
+    max-height: max(240px, 100dvh - 400px);
   }
-  /* Lane KEYS3 round 3 (walk finding F2, 820 and 390 px). The destination select was 37 px
-     tall. And a checkbox keeps its 20 px box: its hit area is the <label> row it sits in, so
-     the "leave out" rows get the 44 px the note rows above already have. */
-  .destSelect,
-  .excludeRow {
-    min-height: 44px;
-  }
-  /* Plan B Task 11: the recover box's hit area is its label row; Stop and the report's
-     "open the original" links get the same 44 px floor. */
-  .recoverRow {
-    min-height: 44px;
-  }
-  .recoverRow input[type='checkbox'] {
-    width: 20px;
-    height: 20px;
-  }
-  .stopBtn {
-    min-height: 44px;
-  }
-  .reportLink {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-  }
-}
-
-/* S14: the "?" to Import's own Quick Answer, with the words it answers. */
-.helpRow {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-muted);
 }

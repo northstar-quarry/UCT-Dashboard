@@ -60,6 +60,7 @@ from api.services.journal_two import (
     settings as settings_service,
     setup_stats as setup_stats_service,
     trade_refs as trade_refs_service,
+    trade_log,
     trades as trades_service,
     trading_day_backfill,
     verdict_scorecard as verdict_scorecard_service,
@@ -727,6 +728,10 @@ _EXPORT_CSV_HEADERS = [
 #: exported trade has a why: a member who never wrote one gets the file exactly as it was.
 _EXPORT_WHY_HEADERS = ["entryWhy", "entryWhyUpdatedAt"]
 
+#: The last two columns, and ONLY in a file that holds an option trade: which rows those are, and their stock. In such a row
+#: `symbol` is the name the trade log shows ("PLTR Feb 19 $78P"), `shares` counts contracts, and the prices are the premium.
+_EXPORT_OPTION_HEADERS = ["type", "underlying"]
+
 
 def _split_export_datetime(iso: Any) -> tuple[str, str]:
     """(date, time-of-day) for a stored ISO timestamp, matching the trading-day
@@ -761,33 +766,34 @@ def _export_cell(value: Any) -> Any:
 def export_trades(
     format: str = "csv",
     account_id: str | None = None,
+    kind: trade_log.Kind = "all",
     spec: FilterSpec = Depends(parse_filter_query),
     user: dict = Depends(get_current_user),
 ) -> Response:
     """Filtered CSV/JSON export over the SAME FilterSpec as `/trades` — so the
-    file leaving with the user == exactly what's on screen (spec §8). Returns a
-    downloadable attachment (`Content-Disposition`). CSV columns are a stable,
-    documented set (see `_EXPORT_CSV_HEADERS`), built via the stdlib `csv`
-    module for safe quoting; JSON is the full filtered `list_trades_for_user`
-    row list. Unknown format → 422."""
+    file leaving with the user == exactly what's on screen (spec §8): share trades
+    and finished option trades, `kind` naming one of the two for an account that
+    trades only that (`trade_log.log_rows`). Returns a downloadable attachment
+    (`Content-Disposition`). CSV columns are a stable, documented set (see
+    `_EXPORT_CSV_HEADERS`), built via the stdlib `csv` module for safe quoting;
+    JSON is the same rows as dicts. Unknown format → 422."""
     fmt = (format or "").strip().lower()
     if fmt not in ("csv", "json"):
         raise HTTPException(status_code=422, detail="format must be 'csv' or 'json'")
 
-    # SAME filtered read the on-screen list uses (drop the paging total — export
-    # is the full match set unless the caller explicitly paged via limit/offset).
-    trades, _total = trades_service.list_trades_for_user(
-        user["id"], account_id=account_id, spec=spec,
-    )
+    # The full match set, unless the caller explicitly paged via limit/offset.
+    trades = trade_log.log_rows(user["id"], account_id=account_id, spec=spec, kind=kind)
+    with_options = any(t.get("isOption") for t in trades)
 
     # fin-data I5: the words a member wrote about WHY they took a trade are their data, and
     # they were in no export. They ride next to their own trade here. Read by the same
     # (symbol, entry day) key the card uses; read-only; not gated on the entry-context switch
     # (turning a feature off must not hide a member's words from their own export); and
     # absent entirely -- no column, no key -- when none of the exported trades has one.
-    whys = entry_context_service.why_for_trades(user["id"], trades)
+    whys = entry_context_service.why_for_trades(user["id"], [t for t in trades if not t.get("isOption")])
     if whys:
-        trades = [{**t, "entryWhy": whys.get(str(t.get("id")))} for t in trades]
+        # a share trade and an option trade can carry the same id: they are two tables
+        trades = [{**t, "entryWhy": None if t.get("isOption") else whys.get(str(t.get("id")))} for t in trades]
 
     date_str = datetime.now().strftime("%Y-%m-%d")
     filename = f"uct-journal-trades-{date_str}.{fmt}"
@@ -804,7 +810,7 @@ def export_trades(
     # quote / newline automatically (no fragile hand-rolled joining).
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(_EXPORT_CSV_HEADERS + (_EXPORT_WHY_HEADERS if whys else []))
+    writer.writerow(_EXPORT_CSV_HEADERS + (_EXPORT_WHY_HEADERS if whys else []) + (_EXPORT_OPTION_HEADERS if with_options else []))
     for t in trades:
         entry_date, entry_time = _split_export_datetime(t.get("entryDate"))
         exit_date, exit_time = _split_export_datetime(t.get("exitDate"))
@@ -825,7 +831,8 @@ def export_trades(
             ";".join(t.get("mistakeTags") or []),
             ";".join(t.get("emotionTags") or []),
             _export_cell(t.get("source")),
-        ] + ([_export_cell(why.get("text")), _export_cell(why.get("updatedAt"))] if whys else []))
+        ] + ([_export_cell(why.get("text")), _export_cell(why.get("updatedAt"))] if whys else [])
+          + (["Option" if t.get("isOption") else "Shares", _export_cell(t.get("underlying") or t.get("symbol"))] if with_options else []))
     return Response(content=buf.getvalue(), media_type="text/csv", headers=headers)
 
 
@@ -1235,25 +1242,27 @@ def community_traders(user: dict = Depends(get_current_user)) -> dict[str, Any]:
 @router.get("/community/trades")
 def community_trades(
     limit: int = 500,
+    trader: str | None = None,
     user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Closed trades from every user who has opted in via
-    settings.shareJournalData. Stripped of shares + pnlDollar (which
+    """Closed trades of every account whose owner shares it (its switch
+    in Account settings). Stripped of shares + pnlDollar (which
     would reveal portfolio size); everything else — pnlPercent, R,
-    result, setup, context — is kept. Includes traderId + isMe so the
-    client can filter by trader and highlight the current user."""
+    result, setup, context — is kept. `trader` = one trader's own trades.
+    Includes traderId + isMe so the client can highlight the current user."""
     limit = max(1, min(int(limit or 500), 2000))
     return {
         "trades": community_service.list_shared_trades(
             limit=limit,
             current_user_id=user["id"],
+            trader_id=trader,
         ),
     }
 
 
 @router.get("/community/positions")
 def community_positions(user: dict = Depends(get_current_user)) -> dict[str, Any]:
-    """Open positions from every opted-in trader. Stripped of shares +
+    """Open positions of every shared account. Stripped of shares +
     originalShares (reveal absolute size); entry/stop price levels are
     kept since those are public market data. Includes traderId + isMe."""
     return {
@@ -5532,10 +5541,11 @@ def pre_trade_verdict(
 @router.get("/accounts/{account_id}/coach/trade-reviews")
 def list_trade_reviews(
     account_id: str,
+    trade_id: str | None = None,
     user: dict = Depends(get_current_user),
 ):
     from api.services.journal_two import trade_review as tr
-    return tr.list_reviews(user_id=user["id"], account_id=account_id)
+    return tr.list_reviews(user_id=user["id"], account_id=account_id, trade_id=trade_id)
 
 
 @router.get("/accounts/{account_id}/coach/trade-reviews/{review_id}")

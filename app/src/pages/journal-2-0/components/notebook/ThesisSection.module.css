@@ -1,388 +1,56 @@
-.wrap {
-  margin: 4px 0 20px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.evidenceBlock {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.evidenceList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.evidenceRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 28px;
-}
-.stancePill {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 999px;
-  flex-shrink: 0;
-}
-.supports {
-  color: var(--success-ink);
-  background: var(--gain-bg);
-}
-.opposes {
-  color: var(--danger-ink);
-  background: var(--loss-bg);
-}
-.evidenceLink {
-  background: none;
-  border: none;
-  color: var(--text-bright);
-  font-size: 13px;
-  cursor: pointer;
-  padding: 0;
-  text-align: left;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.evidenceLink:hover {
-  color: var(--text-bright);
-}
-/* The source behind the reason — dimmed so the caption still leads, present
-   so a document_excerpt row is always a real, page-aware citation. */
-.evidenceCitation {
-  color: var(--text-muted);
-}
-/* Wave N §10 — a purged source. Muted and NOT interactive: it is a record of
-   a judgement the member made, not a door to something that still exists.
-   Deliberately not colour-only — the row says "source no longer available" in
-   words and carries a warning glyph. */
-.evidenceGone {
-  color: var(--text-muted);
-  cursor: default;
-}
-.evidenceGone:hover {
-  color: var(--text-muted);
-}
-.evidenceLabel {
-  font-size: 13px;
-  color: var(--text-bright);
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.removeBtn {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 4px;
-  flex-shrink: 0;
-}
-.removeBtn:hover {
-  color: var(--danger-ink);
-}
-.addLink {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 12px;
-  padding: 4px 2px;
-  cursor: pointer;
-  min-height: 28px;
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-}
-.addLink:hover {
-  color: var(--text-bright);
-}
-.picker {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 6px);
-}
-.pickerRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.stanceToggle {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm, 4px);
-  overflow: hidden;
-}
-.stanceBtn {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 12px;
-  padding: 5px 10px;
-  cursor: pointer;
-  min-height: 28px;
-}
-.stanceBtnActive {
-  background: color-mix(in srgb, var(--text) 14%, transparent);
-  color: var(--text-bright);
-  box-shadow: inset 0 -2px 0 var(--ut-gold);
-}
-.searchInput {
-  width: 100%;
-  min-height: 32px;
-  padding: 4px 8px;
-  font-size: 13px;
-  background: var(--bg);
-  border: 1px solid var(--field-edge);
-  border-radius: var(--radius-sm, 4px);
-  color: var(--text-bright);
-}
-.hint {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.searchingSkeleton {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 4px 0;
-}
-.resultsList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 160px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.resultItem {
-  text-align: left;
-  background: none;
-  border: none;
-  color: var(--text-bright);
-  font-size: 13px;
-  padding: 6px 8px;
-  min-height: 32px;
-  border-radius: var(--radius-sm, 4px);
-  cursor: pointer;
-}
-.resultItem:hover {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
-}
-.selectedRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--text-bright);
-  padding: 4px 0;
-}
-.clearSel {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 11px;
-  cursor: pointer;
-}
-.clearSel:hover {
-  color: var(--text-bright);
-}
-.pickerActions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-.cancelBtn {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 12px;
-  min-height: 30px;
-  padding: 4px 10px;
-  cursor: pointer;
-}
-.saveBtn {
-  min-height: 30px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
-  color: var(--text-bright);
-  border: none;
-  border-radius: var(--radius-sm, 4px);
-  font-size: 12px;
-  font-weight: 600;
-  padding: 4px 12px;
-  cursor: pointer;
-}
-.saveBtn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.error {
-  font-size: 12px;
-  color: var(--error-ink);
-}
-.emptyChangelog {
-  font-size: 12px;
-  color: var(--text-muted);
-  padding: 4px 0;
-}
-.changelogList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.changelogRow {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  font-size: 12px;
-}
-.changelogDate {
-  flex: 0 0 76px;
-  color: var(--text-muted);
-}
-.changelogText {
-  color: var(--text-bright);
-}
+/* What a thesis adds to the details of its note (ThesisSection.jsx): the evidence, the reviews, what changed. The rows, buttons and
+   fields are PropertiesSection.module.css's. */
+.cell { min-width: 0; padding-top: 2px; }
 
-@media (max-width: 640px) {
-  .changelogRow {
-    flex-direction: column;
-    gap: 2px;
-  }
-  .changelogDate {
-    flex: none;
-  }
-}
+.evidence { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; min-height: 30px; padding-left: 8px; border-radius: var(--radius-md); }
+.evidence:hover { background: var(--set-soft); }
+.stance { color: var(--set-dim); font-size: var(--text-base); }
+.link,
+.gone,
+.fact { min-width: 0; padding: 4px 0; overflow: hidden; border: 0; background: none; font: 400 var(--text-md)/1.45 var(--font-sans, inherit); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.link { color: var(--set-blue); cursor: pointer; }
+.link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.link:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; border-radius: var(--radius-sm); }
+.fact { color: var(--set-text); }
+/* A source that is gone: a record of a judgement, not a door. It says so in words. */
+.gone { color: var(--set-faint); }
+/* The source stands behind the member's reason. */
+.citation { color: var(--set-faint); }
+.remove { opacity: 0; }
+.evidence:hover .remove,
+.remove:focus-visible { opacity: 1; }
+.removed { display: flex; align-items: center; gap: 4px; margin: 0; padding-left: 8px; color: var(--set-dim); font-size: var(--text-md); }
 
-/* Wave N — an evidence candidate shows three distinct things, and they must
-   stay visually distinct: what it IS, what the SOURCE said, and what the MEMBER
-   wrote about it. Collapsing them into one line is how a member's own opinion
-   ends up attached to a thesis as a publisher's claim. */
-.candidateLabel {
-  display: block;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
+/* The form: what is picked from. */
+.which { min-width: 0; padding: 4px 0; }
+.selected { display: flex; align-items: center; gap: 4px; min-height: 28px; color: var(--set-bright); font-size: var(--text-md); }
+.results { max-height: 200px; margin: 4px 0 0 -8px; padding: 0; overflow-y: auto; list-style: none; }
+.result {
+  display: block; width: 100%; min-height: 30px; padding: 4px 8px; border: 0; border-radius: var(--radius-md); background: none; color: var(--set-text);
+  font: 500 var(--text-md) var(--font-sans, inherit); text-align: left; cursor: pointer;
 }
-.candidateSource {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  line-height: 1.45;
-  font-style: italic;
-  opacity: 0.86;
-  border-left: 2px solid var(--field-edge);
-  padding-left: 8px;
-}
-.candidateAnnotation {
-  display: block;
-  margin-top: 3px;
-  font-size: 11px;
-  line-height: 1.4;
-  opacity: 0.72;
-}
-.resultItem:disabled { opacity: 0.55; cursor: default; }
+.result:hover:not(:disabled) { background: var(--set-soft-hi); color: var(--set-bright); }
+.result:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
+.result:disabled { color: var(--set-faint); cursor: default; }
+/* What it is, what the source said, and what the member wrote about it: three things, told apart. */
+.candidate { display: block; }
+.source { display: block; margin-top: 2px; padding-left: 8px; border-left: 2px solid var(--set-outline); color: var(--set-dim); font-size: var(--text-base); font-weight: 400; line-height: 1.45; }
+.annotation { display: block; margin-top: 2px; color: var(--set-faint); font-size: var(--text-base); font-weight: 400; }
+.scanned { margin-left: 4px; color: var(--set-faint); font-size: var(--text-base); font-weight: 400; }
+.hint { margin: 0; color: var(--set-faint); font-size: var(--text-base); line-height: 28px; }
+.searching { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; --bg-elevated: var(--set-soft); --bg-hover: var(--set-soft-hi); } /* the waiting bars (Skeleton.module.css) are drawn in these two */
 
+.changes { margin: 0 0 4px; padding: 0 8px; list-style: none; }
+.changes li { display: flex; align-items: baseline; gap: 12px; min-height: 24px; color: var(--set-text); font-size: var(--text-base); line-height: 24px; }
+.when { flex: 0 0 84px; color: var(--set-faint); font-variant-numeric: tabular-nums; }
 
-/* ⛔⛔ WAVE N §13 — THE TOUCH TIER. Measured on a real 390x844 coarse-pointer
-   viewport with the picker OPEN (tools/wave_n_mobile_a11y.py): the trigger was
-   28px, both stance buttons 28px, the type buttons 38px, the caption field
-   32px and the primary "Add evidence" action 30px — every control in the
-   evidence flow under the app's own documented `--tap-min: 44px`. Nothing was
-   occluded and nothing overflowed; the flow was simply built at desktop
-   density and never re-measured on a phone.
-
-   ⭐ TOUCH, not phone. `@media (max-width: 1024px)` is the canonical string
-   from `styles/breakpoints.css` — a tablet has the same thumb, and a floor
-   restored only at 640px leaves tablets broken (the mistake this repo has
-   already made once across 54 stylesheets). Desktop density is untouched. */
 @media (max-width: 1024px) {
-  .addLink,
-  .stanceBtn,
-  .saveBtn,
-  .cancelBtn,
-  .clearSel {
-    min-height: var(--tap-min, 44px);
-  }
-  .searchInput,
-  .resultItem {
-    min-height: var(--tap-min, 44px);
-  }
-  .removeBtn {
-    min-height: var(--tap-min, 44px);
-    min-width: var(--tap-min, 44px);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-  /* The two toggle groups wrap rather than squeeze once their buttons are
-     thumb-sized — five controls at 44px do not fit across 390px, and a
-     horizontally scrolling toggle row is worse than a second line. */
-  .pickerRow {
-    flex-wrap: wrap;
-  }
-  .stanceBtn {
-    padding: 8px 12px;
-  }
-  /* ⛔ AND THE ATTACHED ROW MUST STILL NAME ITS SOURCE. `nowrap` + ellipsis is
-     right on a wide row; at 390px it cut "Captured passage · Reuters: NVDA
-     margins (reuters.com)" down to "Captured passage · …", which is a
-     citation that cites nothing. Two lines beat a truncated provenance. */
-  .evidenceLink {
-    white-space: normal;
-    overflow: visible;
-    text-overflow: clip;
-    line-height: 1.45;
-  }
-  .evidenceRow {
-    align-items: flex-start;
-  }
-}
-
-/* Announcements only — the same shape AskPanel already uses. */
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-/* Wave P4 §24: provenance in the evidence picker.
-   ⛔ Quiet — the candidate is a good one; this only says the words were read
-   off an image, so an exact figure deserves a look at the page. */
-.scannedChip {
-  margin-left: 6px;
-  padding: 0 4px;
-  font-size: 11px;
-  line-height: 14px;
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  vertical-align: 1px;
+  .evidence { min-height: var(--tap-min); }
+  .remove { opacity: 1; }
+  .result { min-height: var(--tap-min); }
+  /* The row still names its source: two lines instead of a cut one. */
+  .link,
+  .gone,
+  .fact { overflow: visible; white-space: normal; }
+  .link { min-height: var(--tap-min); }
 }

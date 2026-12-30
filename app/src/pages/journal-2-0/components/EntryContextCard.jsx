@@ -18,6 +18,8 @@ import { SkipLinkPortal } from '../../../components/skipLinks'
 import { useEntryContextFor, useEntryContextMeta } from '../hooks/useEntryContext'
 import WhyPrompt from './WhyPrompt'
 import { regimeWord } from '../lib/blocks/regimeWords'
+import { dateWord } from '../../../lib/journal-2-0'
+import p from './pageParts.module.css'
 import styles from './EntryContextCard.module.css'
 
 const REGIME_DOT = {
@@ -28,25 +30,38 @@ function humanizeScan(name) {
   return String(name || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 }
 
+// What the card shows, in order: the field, its name and how its value reads.
+const ROWS = [
+  ['regime', 'Regime', ({ value }) => <><span className={`${styles.dot} ${REGIME_DOT[value] || ''}`} aria-hidden="true" />{regimeWord(value) ?? 'Unknown'}</>],
+  ['exposure', 'Exposure', ({ value }) => `${Math.round(value)} / 150`],
+  ['breadth_pct_above_50', '% above the 50-day', ({ value }) => `${Number(value).toFixed(1)}%`],
+  ['rs_rank', 'RS rank', ({ value }) => `${value}`],
+  ['days_to_earnings', 'Days to earnings', ({ value }) => (value === 0 ? 'Reports today' : `${value} day${value === 1 ? '' : 's'}`)],
+  ['uct_scans', 'UCT scans', ({ value }) => ((value || []).length ? value.map(humanizeScan).join(', ') : 'None')],
+]
+
+const asOfDay = (field) => (field && !field.missing && field.asOf ? String(field.asOf).slice(0, 10) : null)
+
 /** One field row. Missing is rendered as a muted "Not available" with the server's own missing
- *  reason as the title — never a guessed or blank-defaulted value. */
-function FieldRow({ fieldKey, label, field, format, missingReasons }) {
+ *  reason as the title — never a guessed or blank-defaulted value. `dayIsSaid`: the card's name
+ *  already carries the one day every value is from. */
+function FieldRow({ fieldKey, label, field, format, missingReasons, dayIsSaid }) {
   if (!field) return null
-  const asOf = field.asOf ? String(field.asOf).slice(0, 10) : null
+  const asOf = dayIsSaid ? null : asOfDay(field)
   return (
     <div className={styles.row} data-field={fieldKey}>
       <span className={styles.label}>{label}</span>
       {field.missing ? (
         // The reason is TEXT beside the value (FIN-A11Y, review R4 M-8): as a title it could
         // only be read with a mouse.
-        <span className={styles.valueMuted}>
+        <span className={styles.quiet}>
           Not available
           <span className={styles.reason}> ({missingReasons?.[field.missing] || field.missing})</span>
         </span>
       ) : (
         <span className={styles.value}>{format(field)}</span>
       )}
-      {!field.missing && asOf && <span className={styles.asOf}>as of {asOf}</span>}
+      {asOf && <span className={styles.asOf}>as of {dateWord(asOf)}</span>}
     </div>
   )
 }
@@ -59,7 +74,8 @@ const LANDING = {
 // `skipLink` (lane KEYS): the page asks for a "Skip to why you took it" link in the shell's
 // skip-link slot. A position page passes it: there the field sits below a chart whose header
 // is 22 Tab stops. Off by default, so every other caller is unchanged.
-export default function EntryContextCard({ kind, id, skipLink = false }) {
+// `onlyKept`: draw the card for a kept context only (a position page has one card per lot).
+export default function EntryContextCard({ kind, id, skipLink = false, onlyKept = false }) {
   const whyLandingRef = useRef(null)
   const { meta } = useEntryContextMeta()
   const { enabled, status, context, reason, error, isLoading, paidOut, retry } =
@@ -67,23 +83,24 @@ export default function EntryContextCard({ kind, id, skipLink = false }) {
   const titleId = useId()     // one per card: a position page shows a card per lot
 
   if (!enabled || paidOut) return null
+  if (onlyKept && !error && (isLoading || status !== 'captured') && !context) return null
 
   if (isLoading && !context) {
     return (
-      <section className={styles.card} aria-labelledby={titleId} data-testid="entry-context-loading">
-        <h2 id={titleId} className={styles.title}>Market context at the fill</h2>
-        <p className={styles.muted}>Reading the market context…</p>
+      <section className={`${p.card} ${p.line}`} aria-labelledby={titleId} data-testid="entry-context-loading">
+        <h2 id={titleId} className={p.title}>Market at entry</h2>
+        <p className={p.quiet}>Reading the market context…</p>
       </section>
     )
   }
 
   if (error) {
     return (
-      <section className={styles.card} aria-labelledby={titleId}>
-        <h2 id={titleId} className={styles.title}>Market context at the fill</h2>
-        <p className={styles.muted} role="alert">
+      <section className={`${p.card} ${p.line}`} aria-labelledby={titleId}>
+        <h2 id={titleId} className={p.title}>Market at entry</h2>
+        <p className={p.quiet} role="alert">
           Couldn’t load the market context.{' '}
-          <button type="button" className={styles.linkBtn} onClick={retry}>Try again</button>
+          <button type="button" className={p.link} onClick={retry}>Try again</button>
         </p>
       </section>
     )
@@ -93,53 +110,34 @@ export default function EntryContextCard({ kind, id, skipLink = false }) {
   // server's own sentence is the whole body, and the fields grid below is unreachable from here.
   if (status !== 'captured' || !context) {
     return (
-      <SettledCard titleId={titleId} testId="entry-context-not-captured">
-        <h2 id={titleId} className={styles.title}>Market context at the fill</h2>
-        <p className={styles.muted}>{reason || 'No market context was captured for this entry.'}</p>
+      <SettledCard titleId={titleId} testId="entry-context-not-captured" className={p.line}>
+        <h2 id={titleId} className={p.title}>Market at entry</h2>
+        <p className={p.quiet}>{reason || 'No market context was captured for this entry.'}</p>
       </SettledCard>
     )
   }
 
   const f = context.fields || {}
   const missingReasons = meta?.missingReasons || {}
+  const days = [...new Set(ROWS.map(([key]) => asOfDay(f[key])).filter(Boolean))]
 
   return (
     <SettledCard titleId={titleId} testId="entry-context-card">
-      <h2 id={titleId} className={styles.title}>
-        Market context at the fill
-        {context.capturedLate && (
-          <span
-            className={styles.lateBadge}
-            data-testid="entry-context-late"
-          >
-            captured late
-          </span>
-        )}
+      <h2 id={titleId} className={`${p.title} ${styles.title}`}>
+        Market at entry
+        {days.length === 1 && <span className={styles.lateWhen}>as of {dateWord(days[0])}</span>}
+        {context.capturedLate && <span className={styles.late} data-testid="entry-context-late">captured late</span>}
         {/* When, as text beside the badge (FIN-A11Y, review R4 M-8): it was a mouse-only title. */}
         {context.capturedLate && context.captureDay && (
           <span className={styles.lateWhen} data-testid="entry-context-late-when">
-            on {context.captureDay}, after the entry
-          </span>        )}
+            on {dateWord(context.captureDay)}, after the entry
+          </span>
+        )}
       </h2>
       <div className={styles.grid} data-tour="entry-context-fields">
-        <FieldRow fieldKey="regime" label="Regime" field={f.regime} missingReasons={missingReasons}
-          format={(field) => (
-            <>
-              <span className={`${styles.dot} ${REGIME_DOT[field.value] || ''}`} aria-hidden="true" />
-              {regimeWord(field.value) ?? 'Unknown'}
-            </>
-          )} />
-        <FieldRow fieldKey="exposure" label="Exposure" field={f.exposure} missingReasons={missingReasons}
-          format={(field) => `${Math.round(field.value)} / 150`} />
-        <FieldRow fieldKey="breadth_pct_above_50" label="% above the 50-day" field={f.breadth_pct_above_50}
-          missingReasons={missingReasons} format={(field) => `${Number(field.value).toFixed(1)}%`} />
-        <FieldRow fieldKey="rs_rank" label="RS rank" field={f.rs_rank} missingReasons={missingReasons}
-          format={(field) => `${field.value}`} />
-        <FieldRow fieldKey="days_to_earnings" label="Days to earnings" field={f.days_to_earnings}
-          missingReasons={missingReasons}
-          format={(field) => (field.value === 0 ? 'Reports today' : `${field.value} day${field.value === 1 ? '' : 's'}`)} />
-        <FieldRow fieldKey="uct_scans" label="UCT scans" field={f.uct_scans} missingReasons={missingReasons}
-          format={(field) => ((field.value || []).length ? field.value.map(humanizeScan).join(', ') : 'None')} />
+        {ROWS.map(([key, label, format]) => (
+          <FieldRow key={key} fieldKey={key} label={label} field={f[key]} format={format} missingReasons={missingReasons} dayIsSaid={days.length === 1} />
+        ))}
       </div>
       {skipLink && (
         <>
@@ -168,9 +166,9 @@ export default function EntryContextCard({ kind, id, skipLink = false }) {
  *  on the captured card only, the tour never opened for a member whose newest trade has no
  *  saved context -- every past-day entry -- and closed quietly. Its first step's sentence is
  *  true of either card; the steps after it skip on the not-captured one. */
-function SettledCard({ testId, titleId, children }) {
+function SettledCard({ testId, titleId, className = '', children }) {
   return (
-    <section className={styles.card} aria-labelledby={titleId} data-testid={testId} data-tour="entry-context-card">
+    <section className={`${p.card} ${className}`} aria-labelledby={titleId} data-testid={testId} data-tour="entry-context-card">
       {children}
     </section>
   )

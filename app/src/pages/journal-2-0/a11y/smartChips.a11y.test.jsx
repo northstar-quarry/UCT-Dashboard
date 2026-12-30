@@ -27,6 +27,7 @@ import { buildExtensions } from '../lib/tiptap'
 import AlertPhraseMenu, { ALERT_MENU_LABEL, CHECK_DELAY_MS } from '../components/notebook/AlertPhraseMenu'
 import TextAlertSheet from '../components/notebook/TextAlertSheet'
 import ScreenshotTagOffer, { SCREENSHOT_OFFER_LABEL } from '../components/notebook/ScreenshotTagOffer'
+import { choiceButton, chosen } from '../lib/testing/card.testkit'
 
 if (!Range.prototype.getClientRects) Range.prototype.getClientRects = () => []
 if (!Range.prototype.getBoundingClientRect) {
@@ -105,9 +106,8 @@ describe('Tier 2 part A surfaces (the smart chips)', () => {
     expect(dialog).toBeTruthy()
     expect(screen.getByLabelText('Ticker').value).toBe('NVDA')
     expect(screen.getByLabelText('Price').value).toBe('120')
-    const when = screen.getByLabelText('When')
-    expect(when.options[when.selectedIndex].textContent).toBe('Closes below')
-    screen.getByLabelText('Chart')
+    expect(chosen('When')).toBe('Closes below')
+    choiceButton('Chart')
     screen.getByRole('button', { name: 'Cancel' })
     screen.getByRole('button', { name: 'Set alert' })
     await wait(30) // let the catalog answer so the dialog is axe-read in its settled state

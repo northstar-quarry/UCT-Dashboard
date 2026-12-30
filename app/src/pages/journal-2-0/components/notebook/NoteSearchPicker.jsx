@@ -26,11 +26,13 @@ import styles from './RelationPropertyValue.module.css'
 
 const SEARCH_DEBOUNCE_MS = 150
 
+// `wide`: as broad as what holds it, with the notes it finds in the flow under it (a window, a menu), not hung over the page.
 export default function NoteSearchPicker({
-  onPick, onCancel, exclude = [], inputLabel = 'Find a note', listLabel = 'Notes', placeholder = 'Find a note…',
+  onPick, onCancel, exclude = [], inputLabel = 'Find a note', listLabel = 'Notes', placeholder = 'Find a note…', wide = false,
 }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState([])
+  const [answered, setAnswered] = useState('') // the words the list below was looked up for
   const [searchError, setSearchError] = useState(false)
   const seq = useRef(0)
   const excludeKey = exclude.join('|')
@@ -43,7 +45,7 @@ export default function NoteSearchPicker({
 
   useEffect(() => {
     const q = query.trim()
-    if (!q) { setResults([]); return undefined }
+    if (!q) { setResults([]); setAnswered(''); return undefined }
     const mine = ++seq.current
     const t = setTimeout(async () => {
       try {
@@ -54,6 +56,7 @@ export default function NoteSearchPicker({
         setSearchError(false)
         const skip = new Set(exclude)
         setResults((body.notes || []).filter((n) => !skip.has(n.id)))
+        setAnswered(q)
       } catch {
         if (mine === seq.current) { setSearchError(true); setResults([]) }
       }
@@ -63,7 +66,7 @@ export default function NoteSearchPicker({
   }, [query, excludeKey])
 
   return (
-    <span className={styles.picker} ref={boxRef} {...disclosureProps}>
+    <span className={wide ? `${styles.picker} ${styles.wide}` : styles.picker} ref={boxRef} {...disclosureProps}>
       <input
         className={styles.search}
         value={query}
@@ -75,7 +78,8 @@ export default function NoteSearchPicker({
         aria-label={inputLabel}
         autoFocus
       />
-      {searchError && <span className={styles.hint} role="alert">Couldn't search your notes.</span>}
+      {searchError && <span className={styles.hint} role="alert">Couldn't search your notes. Type a letter to try again.</span>}
+      {!searchError && answered && answered === query.trim() && results.length === 0 && <span className={styles.none} role="status">No note found.</span>}
       {results.length > 0 && (
         // Wave 8 (8A, axe nested-interactive): a named LIST of buttons. It was a
         // listbox whose <li role="option"> held a <button> -- an option's

@@ -235,8 +235,9 @@ export function auditTerminalContrast(files = terminalCss(), themes = signatureT
   return files.flatMap((file) => auditCss(file, readFileSync(join(SRC, file), 'utf8'), themes))
 }
 
-/** The pairs of ONE stylesheet's text — exported so a rail can feed it a fixture. */
-export function auditCss(file, css, themes = allThemes()) {
+/** The pairs of ONE stylesheet's text — exported so a rail can feed it a fixture. `grounds`: the surfaces a rule without a
+ *  background of its own is measured on (the page's four; a pop-up that paints its own panel names that one). */
+export function auditCss(file, css, themes = allThemes(), grounds = SURFACES) {
   const rows = []
   for (const rule of parseRules(css)) {
     if (rule.selector.startsWith('@')) continue
@@ -248,7 +249,7 @@ export function auditCss(file, css, themes = allThemes()) {
       const raw = decls.get(prop)
       if (KEYWORD.test(raw.trim())) continue
       for (const [theme, vars] of Object.entries(themes)) {
-        const page = opaque(parseColor(resolveVars('var(--bg)', vars)), [0, 0, 0])
+        const page = opaque(parseColor(resolveVars(`var(${grounds[0]})`, vars)), [0, 0, 0])   // what a wash lies on
         const ink = parseColor(resolveVars(raw, vars))
         const opacity = decls.has('opacity') ? Number(resolveVars(decls.get('opacity'), vars)) : 1
         const size = pxOf(decls.get('font-size'), vars)
@@ -256,7 +257,7 @@ export function auditCss(file, css, themes = allThemes()) {
         const large = size != null && (size >= 24 || (size >= 18.66 && weight >= 700))
         const bar = large ? BARS.large : BARS.text
         const bgRaw = ownBackground(decls)
-        const surfaces = bgRaw && !KEYWORD.test(bgRaw) ? [['own', bgRaw]] : SURFACES.map((s) => [s, `var(${s})`])
+        const surfaces = bgRaw && !KEYWORD.test(bgRaw) ? [['own', bgRaw]] : grounds.map((s) => [s, `var(${s})`])
         for (const [surface, bgValue] of surfaces) {
           const bg = opaque(parseColor(resolveVars(bgValue, vars)), page)
           const fg = opaque({ rgb: ink.rgb, alpha: ink.alpha * opacity }, bg)

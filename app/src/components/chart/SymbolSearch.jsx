@@ -5,6 +5,7 @@ import CompanyLogo from '../CompanyLogo'
 import uctMark from '../intro/assets/compass-mark.webp'
 import styles from './SymbolSearch.module.css'
 import { SymbolLabel } from './SymbolLabel'
+import { menusOfPage } from './menusOf'
 import { POPULAR_RESULTS, CHIPS, INDICES_PRESET, TYPE_LABEL, matchQ, rowIdentity, shownTicker, isBreadthRow, breadthChipRows, canonicalTicker, coinRows } from './symbolSearchModel'
 import useMarketIndicators from '../../hooks/marketIndicatorRegistry'
 import { ensureTickerUniverse, ensureCommonShares, ensureEtfs, isKnownTicker, hasLongerCompletion, noteTickerUniverseVersion } from '../../lib/tickerUniverse'
@@ -713,6 +714,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   const capRows = open && !!query.trim() && rowsAllFor !== rowsKey && activeIdx < TYPED_ROWS_FIRST - 1
   const keyedRows = resultKeys(results)
   const shownRows = capRows ? keyedRows.slice(0, TYPED_ROWS_FIRST) : keyedRows
+  const menus = menusOfPage()   // the Journal's windows wear the member's theme
 
   if (!onSymbolChange) {
     // Read-only mode — just show symbol, not clickable
@@ -751,7 +753,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
           <div
             ref={dialogRef}
             className={styles.dialog}
-            style={themeVars || undefined}
+            data-menus={menus}
+            style={(!menus && themeVars) || undefined}
             role="dialog"
             aria-modal="true"
             aria-label="Symbol search"

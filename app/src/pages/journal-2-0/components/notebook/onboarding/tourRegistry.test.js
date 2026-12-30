@@ -363,16 +363,18 @@ const extraFields = (s) => Object.keys(s).filter((k) => !STEP_FIELDS.includes(k)
 
 describe('`waitFor` and `sample:<key>` are declarative and railed', () => {
   // Follow-up B fix round 1: `noBack` is accepted, as `true` only; an unknown key is refused as before.
+  // No tour needs it now (the reviews open under their row, which stays on screen), so the check is shown to bite on a
+  // step of its own.
   it('`noBack` is a known step field, only ever `true`; an unknown key is still refused', async () => {
-    let seen = 0
+    const wrong = (steps) => steps.filter((s) => 'noBack' in s && s.noBack !== true).map((s) => s.id)
+    let read = 0
     for (const t of TOUR_REGISTRY) {
-      for (const s of (await t.load()).steps) {
-        if (!('noBack' in s)) continue
-        seen += 1
-        expect(s.noBack, `${t.id}.${s.id} noBack`).toBe(true)
-      }
+      const { steps } = await t.load()
+      read += steps.length
+      expect(wrong(steps), `${t.id} noBack`).toEqual([])
     }
-    expect(seen, 'non-vacuity: some tour declares noBack').toBeGreaterThan(0)
+    expect(read, 'non-vacuity: the steps were read').toBeGreaterThan(50)
+    expect(wrong([{ id: 'yes', noBack: true }, { id: 'no', noBack: false }, { id: 'none' }])).toEqual(['no'])   // CONTROL
     expect(extraFields({ id: 'a', anchor: 'x', file: 'f', noBack: true })).toEqual([])
     expect(extraFields({ id: 'a', anchor: 'x', file: 'f', back: false })).toEqual(['back'])   // CONTROL
   })

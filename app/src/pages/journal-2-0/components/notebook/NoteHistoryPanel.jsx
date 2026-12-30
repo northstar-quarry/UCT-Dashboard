@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import Sheet from '../../../../components/mobile/Sheet'
 import UIcon from '../../../../components/ui/UIcon'
+import { PanelTabs } from '../../board/panelKit'
 import ConfirmModal from '../ConfirmModal'
+import LoadFailed from '../LoadFailed'
+import { MainButton, PlainButton } from '../formParts'
+import plainReason from '../../lib/plainReason'
 import { timeAgo, formatET } from '../../../../utils/timeAgo'
 import { useJ2NoteVersions, useJ2NoteVersion, restoreNoteVersion } from '../../hooks/useJ2NoteVersions'
 import { diffNoteBodies, diffHasChanges } from '../../lib/noteVersionDiff'
@@ -32,10 +36,27 @@ async function adoptAfterUndo(noteId, onRestored) {
   } catch { /* the note reloads on its next open */ }
 }
 
-export default function NoteHistoryPanel({ open, onClose, noteId, currentNote, onRestored }) {
-  const { versions, isLoading, error } = useJ2NoteVersions(noteId, { enabled: open })
+const TABS = [['preview', 'Preview'], ['diff', 'What changed']]
+/** How much of an unchanged stretch stays beside a change. */
+const AROUND = 160
+
+/** The unchanged part of a comparison: a long one shows only its ends, so the changes stand close together. */
+function Unchanged({ text, first, last, whole }) {
+  if (whole || text.length < 3 * AROUND) return <span>{text}</span>
+  return (
+    <span>
+      {!first && text.slice(0, AROUND)}
+      <span className={styles.cut} title="A part that did not change">…</span>
+      {!last && text.slice(-AROUND)}
+    </span>
+  )
+}
+
+export default function NoteHistoryPanel({ open, onClose, noteId, currentNote, onRestored, returnFocusTo }) {
+  const { versions, isLoading, error, refresh } = useJ2NoteVersions(noteId, { enabled: open })
   const [selectedId, setSelectedId] = useState(null)
   const [mode, setMode] = useState('preview') // 'preview' | 'diff'
+  const [whole, setWhole] = useState(false)
   const [confirmingRestore, setConfirmingRestore] = useState(false)
   const [restoreStatus, setRestoreStatus] = useState('idle') // idle | busy | done | conflict | error
   const [restoreErrorMsg, setRestoreErrorMsg] = useState('')
@@ -71,13 +92,16 @@ export default function NoteHistoryPanel({ open, onClose, noteId, currentNote, o
     } catch (err) {
       if (err?.status === 409) {
         setRestoreStatus('conflict')
-        setRestoreErrorMsg('This note changed since History opened — refresh the note and try again.')
+        setRestoreErrorMsg('This note changed since History opened. Close History, open it again and restore then.')
       } else {
         setRestoreStatus('error')
-        setRestoreErrorMsg(err?.message || 'Something went wrong restoring this version.')
+        setRestoreErrorMsg(plainReason(err, 'That version was not restored, and your note is as it was. Try again.'))
       }
     }
   }
+
+  const changed = diff && !diff.tooLargeToDiff && diffHasChanges(diff.ops)
+  const canShorten = changed && diff.ops.some((op) => op.type === 'equal' && op.text.length >= 3 * AROUND)
 
   return (
     <Sheet
@@ -87,6 +111,7 @@ export default function NoteHistoryPanel({ open, onClose, noteId, currentNote, o
       variant="auto"
       maxWidth={860}
       ariaLabel="Version history"
+      returnFocusTo={returnFocusTo}
     >
       <div className={styles.wrap}>
         {/* Wave 11 lane 11C: the AI change sets that changed this note, each
@@ -96,25 +121,17 @@ export default function NoteHistoryPanel({ open, onClose, noteId, currentNote, o
         {/* G-106 (Wave B lower-frequency sweep): same skeleton-line idiom as
             NoteEditorPage's, instead of bare text. */}
         {isLoading && (
-          <div className={styles.centered} role="status" aria-label="Loading history…">
+          <div className={styles.quiet} role="status" aria-label="Loading history…">
             <SkeletonLine width="70%" height={13} />
             <SkeletonLine width="55%" height={13} />
             <SkeletonLine width="65%" height={13} />
           </div>
         )}
-        {!isLoading && error && (
-          <div className={styles.centered} role="alert">
-            Couldn't load history for this note. <button type="button" className="btn btn-ghost" onClick={onClose}>Close</button>
-          </div>
-        )}
+        {!isLoading && error && <LoadFailed what="history for this note" error={error} onRetry={refresh} />}
         {!isLoading && !error && versions.length === 0 && (
-          <div className={styles.centered} data-testid="history-empty">
-            <p>No earlier versions yet.</p>
-            <p className={styles.emptyHint}>
-              History begins the next time you make an edit — nothing is
-              backfilled, so there's nothing here to lose track of yet.
-            </p>
-          </div>
+          <p className={styles.quiet} data-testid="history-empty">
+            No earlier versions yet. One is kept each time you change the note.
+          </p>
         )}
         {!isLoading && !error && versions.length > 0 && (
           <div className={styles.split}>
@@ -130,76 +147,74 @@ export default function NoteHistoryPanel({ open, onClose, noteId, currentNote, o
                   <button
                     type="button"
                     aria-current={v.id === selectedId ? 'true' : undefined}
-                    className={`${styles.listItem} ${v.id === selectedId ? styles.listItemActive : ''}`}
+                    className={styles.item}
                     onClick={() => { setSelectedId(v.id); setRestoreStatus('idle'); setRestoreErrorMsg('') }}
                   >
-                    <span className={styles.listItemTitle}>{v.title || 'Untitled'}</span>
-                    <span className={styles.listItemTime} title={formatET(v.createdAt)}>{timeAgo(v.createdAt)}</span>
+                    <span className={styles.when}>
+                      <span>{formatET(v.createdAt)}</span>
+                      <span className={styles.ago}>{timeAgo(v.createdAt)}</span>
+                    </span>
+                    {/* A title is said only where the note was called something else. */}
+                    {(v.title || 'Untitled') !== (currentNote?.title || 'Untitled') && <span className={styles.name}>{v.title || 'Untitled'}</span>}
                   </button>
                 </li>
               ))}
             </ul>
             <div className={styles.detail}>
               {versionLoading && (
-                <div className={styles.centered} role="status" aria-label="Loading version…">
+                <div className={styles.quiet} role="status" aria-label="Loading version…">
                   <SkeletonLine width="45%" height={16} />
                   <SkeletonLine width="90%" height={13} />
                   <SkeletonLine width="80%" height={13} />
                 </div>
               )}
+              {!versionLoading && !selected && selectedId && <LoadFailed what="this version" error={new Error('no answer')} />}
               {!versionLoading && selected && (
                 <>
-                  <div className={styles.detailHeader}>
-                    <div className={styles.tabs}>
-                      {/* The chosen mode was a CSS class only; `aria-pressed` says it. */}
-                      <button type="button" className={mode === 'preview' ? styles.tabActive : styles.tab} onClick={() => setMode('preview')} aria-pressed={mode === 'preview'}>
-                        Preview
-                      </button>
-                      <button type="button" className={mode === 'diff' ? styles.tabActive : styles.tab} onClick={() => setMode('diff')} aria-pressed={mode === 'diff'}>
-                        What changed
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => setConfirmingRestore(true)}
-                      disabled={restoreStatus === 'busy'}
-                    >
-                      <UIcon name="clock" size={14} gold={false} />
+                  <div className={styles.head}>
+                    <PanelTabs tabs={TABS} value={mode} onChange={setMode} label="How to look at this version" />
+                    <MainButton onClick={() => setConfirmingRestore(true)} disabled={restoreStatus === 'busy'}>
                       Restore this version
-                    </button>
+                    </MainButton>
                   </div>
 
                   {restoreStatus === 'done' && (
-                    <div className={styles.statusOk} role="status">
+                    <p className={styles.done} role="status">
+                      <UIcon name="check" size={16} gold={false} />
                       Restored. What this note said a moment ago is still saved right here in History.
-                    </div>
+                    </p>
                   )}
                   {(restoreStatus === 'conflict' || restoreStatus === 'error') && (
-                    <div className={styles.statusErr} role="alert">{restoreErrorMsg}</div>
+                    <p className={styles.failed} role="alert">{restoreErrorMsg}</p>
                   )}
 
                   {mode === 'preview' && (
                     <NoteVersionPreview title={selected.title} subtitle={selected.subtitle} bodyJson={selected.bodyJson} />
                   )}
                   {mode === 'diff' && (
-                    <div className={styles.diffWrap} data-testid="history-diff">
+                    <div data-testid="history-diff">
                       {diff?.tooLargeToDiff && (
-                        <div className={styles.centered}>
-                          This note is too large to show a word-by-word diff — view each version's Preview instead.
-                        </div>
-                      )}
-                      {diff && !diff.tooLargeToDiff && !diffHasChanges(diff.ops) && (
-                        <div className={styles.centered}>No text changes between this version and the current note.</div>
-                      )}
-                      {diff && !diff.tooLargeToDiff && diffHasChanges(diff.ops) && (
-                        <p className={styles.diffText}>
-                          {diff.ops.map((op, i) => {
-                            if (op.type === 'equal') return <span key={i}>{op.text}</span>
-                            if (op.type === 'removed') return <del key={i} className={styles.diffRemoved}>{op.text}</del>
-                            return <ins key={i} className={styles.diffAdded}>{op.text}</ins>
-                          })}
+                        <p className={styles.quiet}>
+                          This note is too long to compare word by word. Open Preview to read the version.
                         </p>
+                      )}
+                      {diff && !diff.tooLargeToDiff && !changed && (
+                        <p className={styles.quiet}>No text changes between this version and the note as it is now.</p>
+                      )}
+                      {changed && (
+                        <>
+                          <div className={styles.legend}>
+                            <span>Since then <del>this was taken out</del> and <ins>this was added</ins>.</span>
+                            {canShorten && <PlainButton onClick={() => setWhole((w) => !w)}>{whole ? 'Only what changed' : 'Show the whole note'}</PlainButton>}
+                          </div>
+                          <p className={styles.diff}>
+                            {diff.ops.map((op, i) => {
+                              if (op.type === 'equal') return <Unchanged key={i} text={op.text} first={i === 0} last={i === diff.ops.length - 1} whole={whole} />
+                              if (op.type === 'removed') return <del key={i}>{op.text}</del>
+                              return <ins key={i}>{op.text}</ins>
+                            })}
+                          </p>
+                        </>
                       )}
                     </div>
                   )}
@@ -213,7 +228,7 @@ export default function NoteHistoryPanel({ open, onClose, noteId, currentNote, o
       {confirmingRestore && (
         <ConfirmModal
           title="Restore this version?"
-          body="Your current content is saved to History first, so nothing is lost — you can always undo this by restoring again."
+          body="What the note says now is saved to History first, so nothing is lost and you can go back to it."
           confirmLabel="Restore"
           tone="primary"
           onConfirm={doRestore}

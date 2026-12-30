@@ -107,6 +107,27 @@ describe('ClosePositionModal', () => {
   })
 })
 
+describe('ClosePositionModal: fees', () => {
+  // The save once kept the fees of an earlier render: typed last, they were sent as 0.
+  it('fees typed last go along, and come off what it shows', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue({})
+    render(<ClosePositionModal position={YSS} currentPrice={35.53} onSave={onSave} onClose={vi.fn()} />)
+    await user.type(screen.getByRole('spinbutton', { name: 'Fees' }), '4.95')
+    expect(screen.getByText('+$1,485.05')).toBeInTheDocument()
+    expect(screen.getByText('after fees')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Close position' }))
+    expect(onSave.mock.calls[0][0].fees).toBe(4.95)
+  })
+
+  it('R stays on the first stop after the stop was raised to breakeven', () => {
+    const raised = { ...YSS, raiseToBreakeven: true, breakevenStop: 29.57 }
+    render(<ClosePositionModal position={raised} currentPrice={34.5} onSave={vi.fn()} onClose={vi.fn()} />)
+    expect(screen.getByText('+3.0R')).toBeInTheDocument()
+    expect(screen.getByTestId('position-facts').textContent).toMatch(/stop \$29\.57$/)
+  })
+})
+
 // ─── 🔴 THE LAST SURFACE HOLDING THE OTHER ANSWER ABOUT A $0 STOP ───────────
 //
 // `calculations.js` now says `realStop` is "the predicate every surface should
@@ -117,28 +138,25 @@ describe('ClosePositionModal', () => {
 describe('ClosePositionModal — a position with no real stop', () => {
   const NO_STOP = { ...YSS, id: 'nostop-1', entryPrice: 100, stopPrice: 0 }
 
-  it('renders a dash, never "$0.00", for a stop that does not exist', () => {
+  it('says "no stop", never "$0.00", for a stop that does not exist', () => {
     render(<ClosePositionModal position={NO_STOP} currentPrice={110} onSave={vi.fn()} onClose={vi.fn()} />)
-    const banner = document.querySelector('[class*="infoBanner"]')
-    expect(banner, 'the info banner is gone').not.toBeNull()
-    expect(banner.textContent).toMatch(/Stop:\s*—/)
-    expect(banner.textContent,
+    const facts = screen.getByTestId('position-facts')
+    expect(facts.textContent).toMatch(/, no stop$/)
+    expect(facts.textContent,
       'a $0.00 stop is presented as protection in the close dialog — the cockpit '
-      + 'and the Positions tab both call this row unstopped').not.toMatch(/Stop:\s*\$0\.00/)
+      + 'and the Positions tab both call this row unstopped').not.toMatch(/\$0\.00/)
   })
 
   it('a BROKER placeholder stop reads the same way', () => {
     const placeholder = { ...YSS, id: 'ph-1', entryPrice: 100, stopPrice: 100, source: 'broker' }
     render(<ClosePositionModal position={placeholder} currentPrice={110} onSave={vi.fn()} onClose={vi.fn()} />)
-    const banner = document.querySelector('[class*="infoBanner"]')
-    expect(banner.textContent).toMatch(/Stop:\s*—/)
+    expect(screen.getByTestId('position-facts').textContent).toMatch(/, no stop$/)
   })
 
   it('CONTROL: a REAL stop still renders its price', () => {
     // Without this, the assertions above are satisfied by a dialog that never
     // shows a stop at all.
     render(<ClosePositionModal position={YSS} currentPrice={35.53} onSave={vi.fn()} onClose={vi.fn()} />)
-    const banner = document.querySelector('[class*="infoBanner"]')
-    expect(banner.textContent).toMatch(/Stop:\s*\$27\.90/)
+    expect(screen.getByTestId('position-facts').textContent).toBe('250 shares bought at $29.57, stop $27.90')
   })
 })

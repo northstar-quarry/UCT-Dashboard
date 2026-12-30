@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, act, fireEvent, waitFor } from '@testing-library/react'
 import TradeReplay from './TradeReplay'
+import { buildTradeMarkers } from './tradePageModel'
 
 // The chart (the member's main chart, ReplayChart.jsx) as a stand-in that keeps what it is handed.
 const chart = vi.hoisted(() => ({ props: null, all: [] }))
@@ -55,6 +56,25 @@ describe('TradeReplay', () => {
     act(() => { fireEvent.change(scrub, { target: { value: '3' } }) })
     expect(chart.props.markers).toHaveLength(2)
     expect(screen.getByText(/\+\$80\.00 realized/)).toBeInTheDocument()
+  })
+
+  it('ends on the result its page shows, after fees', async () => {
+    render(<TradeReplay trade={{ ...TRADE, pnlDollar: 80, fees: 1.5, pnlDollarNet: 78.5 }} onClose={() => {}} />)
+    const scrub = await screen.findByLabelText('Replay position')
+    act(() => { fireEvent.change(scrub, { target: { value: '4' } }) })
+    expect(screen.getByText('+$78.50 realized')).toBeInTheDocument()
+  })
+
+  // ⚰️ A short was drawn as a long one: an up arrow in the buy colour where it was sold, against the chart on the same page.
+  it.each([['Long', 'Win'], ['Long', 'Loss'], ['Short', 'Win'], ['Short', 'Loss'], ['Short', 'BE']])('marks a %s that ended as %s as the page\'s own chart does', async (side, result) => {
+    const trade = { ...TRADE, side, result }
+    render(<TradeReplay trade={trade} onClose={() => {}} />)
+    const scrub = await screen.findByLabelText('Replay position')
+    await screen.findByTestId('replay-chart')
+    act(() => { fireEvent.change(scrub, { target: { value: '4' } }) })
+    const look = (m) => ({ position: m.position, shape: m.shape, color: m.color, word: m.text.split(' ')[0] })
+    expect(chart.props.markers.map(look)).toEqual(buildTradeMarkers(trade, 'D').markers.map(look))
+    expect(chart.props.markers.map((m) => m.text.split(' ')[1])).toEqual(['$101.00', '$109.00'])
   })
 
   it('window with no covering bars shows the honest error', async () => {

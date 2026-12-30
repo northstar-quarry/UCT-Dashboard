@@ -20,6 +20,7 @@ import ScriptInspect from './ScriptInspect'
 import { declareData, declareUse } from '../editor/jsReference'
 import { readError } from '../authoring/handEdit'
 import { unknownCallHint, nextStepHint } from '../editor/jsErrorHint'
+import { unknownFieldNotes } from '../editor/jsUnknownFields'
 import { DISCARD_EDITS } from './studioWords'
 import { CODE_WORDS, JS_CHECK_MS, fileNameOf, isNotDrawnNote } from './scriptCodeWords'
 import { useScriptReadNotes } from './useScriptReadNotes'
@@ -133,6 +134,10 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
     const caret = from + piece.length + (also && also.at < from ? also.insert.length : 0)
     if (area) setTimeout(() => { try { area.focus(); area.setSelectionRange(caret, caret) } catch { /* the box left */ } }, 0)
   }, [text, type])
+  // (2026-12-29) a field nothing holds (`bar.prevClose`) is no error, only always empty: said beside what the run noted,
+  // once the typing has paused, and of the program on the chart too
+  const fieldNotes = useMemo(() => unknownFieldNotes(text), [text])
+  const checkThese = [...new Set([...((shown && shown.notes) || []), ...(!shown || shown.state !== 'checking' ? fieldNotes : [])])]
   // (2026-12-29) the chart ran this very program and drew nothing (its reason is the note below): never "drawn"
   const notDrawn = unreadNotes.some(isNotDrawnNote)
   const status = !shown ? (runs && notDrawn ? { state: 'invalid', text: CODE_WORDS.sameNotDrawn }
@@ -165,9 +170,9 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
         )}</span>
       </p>
       {saveProblem && <p className={styles.replyNote} role="alert" data-testid="create-indicator-js-download-problem">{saveProblem}</p>}
-      {shown && Array.isArray(shown.notes) && shown.notes.length > 0 && (
-        <ul className={styles.codeNotes} data-testid="create-indicator-js-notes" aria-label="It runs, but check these">
-          {shown.notes.map((n) => <li key={n}>{n}</li>)}
+      {checkThese.length > 0 && (
+        <ul className={styles.codeNotes} data-testid="create-indicator-js-notes" aria-label="Check these">
+          {checkThese.map((n) => <li key={n}>{n}</li>)}
         </ul>
       )}
       {unreadNotes.length > 0 && (

@@ -11,6 +11,7 @@ from typing import Any
 from api.services.auth_db import get_connection
 from api.services.journal_two import accounts as accounts_service
 from api.services.journal_two import coach_data_assembler
+from api.services.journal_two.account_results import closed_results
 
 
 def _get_conn(conn=None):
@@ -73,6 +74,18 @@ def profile_plain(profile: str) -> str:
         out.append(line)
     return " ".join(out)
 
+def _totals(rows: list[dict]) -> dict:
+    """How many finished trades, how many won and lost, what they made and their average R."""
+    rs = [r["r"] for r in rows if r["r"] is not None]
+    return {
+        "trade_count": len(rows),
+        "wins": sum(r["result"] == "Win" for r in rows),
+        "losses": sum(r["result"] == "Loss" for r in rows),
+        "net_pnl_dollar": round(sum(r["net"] for r in rows), 2),
+        "avg_r": sum(rs) / len(rs) if rs else None,
+    }
+
+
 def get_overview(*, user_id: str, account_id: str, conn=None) -> dict:
     """Aggregate everything Compass knows about the trader's CURRENT state."""
     _conn, _close = _get_conn(conn)
@@ -102,27 +115,21 @@ def get_overview(*, user_id: str, account_id: str, conn=None) -> dict:
             except (TypeError, json.JSONDecodeError):
                 pass
 
-        # Week-to-date aggregates (Mon → now, ET)
+        # Week so far (Mon → now, ET) and today, as the calendar counts them: shares and options, net of fees
         from zoneinfo import ZoneInfo
         et = ZoneInfo("America/New_York")
         now_et = datetime.now(et)
         wtd_start_et = now_et - timedelta(days=now_et.weekday())
-        wtd_start_et = wtd_start_et.replace(hour=0, minute=0, second=0, microsecond=0)
-        wtd_start = wtd_start_et.astimezone(timezone.utc)
-        wtd_end = datetime.now(timezone.utc)
-        wtd_trades = coach_data_assembler._trades_in_range(
-            _conn, user_id, account_id, wtd_start, wtd_end,
-        )
-        wtd_agg = coach_data_assembler._aggregate_trades(wtd_trades)
-
-        # Today (ET calendar day)
-        today_start_et = now_et.replace(hour=0, minute=0, second=0, microsecond=0)
-        today_start = today_start_et.astimezone(timezone.utc)
-        today_trades = coach_data_assembler._trades_in_range(
-            _conn, user_id, account_id, today_start, wtd_end,
-        )
-        today_agg = coach_data_assembler._aggregate_trades(today_trades)
         today_iso = now_et.date().isoformat()
+        monday_iso = wtd_start_et.date().isoformat()
+        week = [r for a in coach_data_assembler.resolve_account_scope(_conn, user_id, account_id)
+                for r in closed_results(_conn, user_id, a, since=monday_iso) if r["day"] <= today_iso]
+        # a trade without a stop has its stop-free R, as everywhere Compass reads one
+        true_r = coach_data_assembler._true_r_by_ref(_conn, user_id, [r["ref"] for r in week if r["r"] is None])
+        week = [{**r, "r": r["r"] if r["r"] is not None else true_r.get(r["ref"])} for r in week]
+        wtd_agg = _totals(week)
+        today_agg = _totals([r for r in week if r["day"] == today_iso])
+        today_start = now_et.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
         eod_row = _conn.execute(
             """SELECT id FROM j2_coach_outputs
                WHERE user_id = ? AND account_id = ? AND output_type='eod_recap' AND forgotten=0
@@ -159,10 +166,13 @@ def get_overview(*, user_id: str, account_id: str, conn=None) -> dict:
         # Recent 3 trade reviews
         recent_reviews_rows = _conn.execute(
             """SELECT tr.id, tr.body, tr.summary, tr.created_at, tr.trade_id,
-                      t.symbol, t.r_multiple, t.result
+                      COALESCE(t.symbol, o.underlying) AS symbol, COALESCE(t.r_multiple, o.r_multiple) AS r_multiple,
+                      COALESCE(t.result, o.result) AS result, t.id IS NULL AS is_option
                FROM j2_trade_reviews tr
-               LEFT JOIN j2_trades t ON t.id = tr.trade_id
+               LEFT JOIN j2_trades t ON t.id = tr.trade_id AND t.user_id = tr.user_id
+               LEFT JOIN j2_option_strategies o ON o.id = tr.trade_id AND o.user_id = tr.user_id
                WHERE tr.user_id = ? AND tr.account_id = ? AND tr.forgotten = 0
+                 AND COALESCE(t.id, o.id) IS NOT NULL     -- a trade that was deleted since has no name and no page
                ORDER BY tr.created_at DESC LIMIT 3""",
             (user_id, account_id),
         ).fetchall()
@@ -171,7 +181,7 @@ def get_overview(*, user_id: str, account_id: str, conn=None) -> dict:
             recent_reviews.append({
                 "id": r["id"], "trade_id": r["trade_id"],
                 "symbol": r["symbol"], "r_multiple": r["r_multiple"],
-                "result": r["result"], "summary": (r["summary"] or r["body"] or "")[:160],
+                "result": r["result"], "is_option": bool(r["is_option"]), "summary": (r["summary"] or r["body"] or "")[:160],
                 "created_at": r["created_at"],
             })
 
@@ -298,9 +308,8 @@ def get_overview(*, user_id: str, account_id: str, conn=None) -> dict:
                 "wins": wtd_agg.get("wins", 0),
                 "losses": wtd_agg.get("losses", 0),
                 "net_pnl_dollar": wtd_agg.get("net_pnl_dollar"),
-                "net_pnl_pct": wtd_agg.get("net_pnl_pct"),
                 "avg_r": wtd_agg.get("avg_r"),
-                "range": f"{wtd_start_et.date().isoformat()} to {today_iso}",
+                "range": f"{monday_iso} to {today_iso}",
             },
             "today": {
                 "date": today_iso,

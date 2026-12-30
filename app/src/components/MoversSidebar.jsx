@@ -1,9 +1,11 @@
 // app/src/components/MoversSidebar.jsx
 import { useMemo, useState } from 'react'
 import useMobileSWR from '../hooks/useMobileSWR'
+import useMarketOpen from '../hooks/useMarketOpen'
 import useBatchTweetCounts from '../hooks/useBatchTweetCounts'
 import useTickerTweets from '../hooks/useTickerTweets'
 import useTweetFeed from '../hooks/useTweetFeed'
+import { showXPosts } from '../lib/xPosts'
 import { timeAgo } from '../utils/timeAgo'
 import TickerPopup from './TickerPopup'
 import CompanyLogo from './CompanyLogo'
@@ -129,8 +131,19 @@ function MoverSection({ label, items, positive, tweetCounts }) {
   )
 }
 
+// ⛔ (phone UX audit #16, 2026-12-29) THE TITLE SAYS WHICH SESSION THE LIST IS FROM. It read "Movers at the Open" on a
+// Sunday. The list starts as the pre-market gappers and follows the day's prices (api/services/massive.py get_movers),
+// so that name is right from pre-market through the close and wrong after it. The session is the app's one market
+// clock (hooks/useMarketOpen: the NYSE calendar, holidays and early closes included), the same one this list's
+// refresh already reads through useMobileSWR.
+export function moversTitle({ isOpen, isPremarket, isExtended } = {}) {
+  if (isOpen || isPremarket) return 'Movers at the Open'
+  return isExtended ? 'Today\u2019s movers' : 'Last session\u2019s movers'
+}
+
 export default function MoversSidebar({ data: propData }) {
   const [open, setOpen] = useState(true)
+  const title = moversTitle(useMarketOpen())
   const { data: fetched, error, mutate } = useMobileSWR(
     propData !== undefined ? null : '/api/movers',
     fetcher,
@@ -153,7 +166,7 @@ export default function MoversSidebar({ data: propData }) {
   return (
     <div className={styles.tile}>
       <button className={styles.header} onClick={() => setOpen((o) => !o)}>
-        <span className={styles.title}><UIcon name="equity" size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} />Movers at the Open</span>
+        <span className={styles.title}><UIcon name="equity" size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} />{title}</span>
         <span className={styles.chevron}>{open ? '▾' : '▸'}</span>
       </button>
       {open && (
@@ -170,7 +183,8 @@ export default function MoversSidebar({ data: propData }) {
               </div>
               {/* TapeFeed has no route of its own; the rail is its home. Full
                   width, below both mover columns (not a 3rd grid cell). */}
-              {UI_ENABLED && (
+              {/* inside the phone apps there is no tape: no label, no rows, no request (lib/xPosts.js) */}
+              {UI_ENABLED && showXPosts() && (
                 <div className={styles.tapeSection}>
                   <span className={styles.tapeLabel}>ON THE TAPE</span>
                   <TapeList items={tweets} failed={Boolean(tweetsError)} />

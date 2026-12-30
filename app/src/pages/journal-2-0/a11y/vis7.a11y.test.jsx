@@ -77,18 +77,21 @@ describe('VIS-7: the serious axe rules', () => {
     expect(css).not.toMatch(/overflow-x|min-width:\s*[2-9]\d{2}px/)
   })
 
-  it('the Browser Capture links paint the theme accent with no dimming parent (axe colour needs layout)', () => {
+  it('the Browser Capture links are words of the theme with no dimming parent (axe colour needs layout)', () => {
     const src = readFileSync(join(J2_DIR, 'components/BrowserCaptureCard.jsx'), 'utf8')
-    expect(src).toMatch(/const LINK_STYLE = \{ color: 'var\(--accent\)', textDecoration: 'underline' \}/)
+    const css = readFileSync(join(J2_DIR, 'components/connectors/connections.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const rule = (name) => css.match(new RegExp(`(?:^|\\n)\\.${name} \\{([^}]*)\\}`))[1]
     const links = [...src.matchAll(/<a href=\{CAPTURE_INSTALL_URL\}[^>]*>/g)].map((m) => m[0])
-    expect(links.length).toBe(2)                              // non-vacuity: both install links
-    for (const a of links) expect(a).toMatch(/style=\{LINK_STYLE\}/)
-    // the 1.59:1 came from the UA blue under a parent at opacity 0.75: each link's wrapper reads --text-muted, and
-    // no opacity sits between the card and either link
-    for (const m of src.matchAll(/<div style=\{\{([^}]*)\}\}>\s*(?:Not connected\.|On another computer\?)/g)) {
-      expect(m[1]).toMatch(/color: 'var\(--text-muted\)'/)
-      expect(m[1]).not.toMatch(/opacity/)
-    }
-    expect([...src.matchAll(/<div style=\{\{([^}]*)\}\}>\s*(?:Not connected\.|On another computer\?)/g)].length).toBe(2)
+    expect(links.length).toBe(1)                              // one link, written in one place ...
+    expect(links[0]).toMatch(/className=\{c\.link\}/)
+    expect(src.match(/\{install\('/g)).toHaveLength(2)         // ... and used for both (non-vacuity)
+    // the 1.59:1 came from the UA blue under a parent at opacity 0.75: both links stand in the card's first line, which
+    // reads --set-dim, and no opacity sits between the card and either link
+    const lead = src.slice(src.indexOf('<p className={c.lead}>'), src.indexOf('</p>'))
+    expect(lead.match(/\{install\('/g)).toHaveLength(2)
+    expect(rule('link')).toMatch(/color: var\(--set-text\); text-decoration: underline/)
+    expect(rule('lead')).toMatch(/color: var\(--set-dim\)/)
+    for (const name of ['link', 'lead']) expect(rule(name)).not.toMatch(/opacity/)
+    expect(src).not.toMatch(/style=|opacity/)
   })
 })

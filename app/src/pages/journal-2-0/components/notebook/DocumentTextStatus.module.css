@@ -1,37 +1,25 @@
-/* Wave P1 §23 — a disclosure strip, not a dashboard. It exists only when a
-   document's text is incomplete, so it must read as a quiet aside rather than
-   competing with the note itself. */
+/* Wave P1 §23 — a disclosure, not a dashboard. It exists only when a document's text is incomplete, so it reads as a quiet
+   aside above the note (one box for all of them) rather than competing with the note itself. */
 .wrap {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin: 0 0 10px;
-}
-.row {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  font-size: 12px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--set-soft);
+  color: var(--set-text);
+  font-size: var(--text-md);
   line-height: 1.45;
-  padding: 7px 10px;
-  border-radius: 6px;
-  border-left: 2px solid transparent;
-  background: rgba(255, 255, 255, 0.03);
 }
-.text { min-width: 0; }
-.name { font-weight: 600; }
+.row { display: flex; align-items: flex-start; gap: 8px; }
+.row > svg { flex: none; margin-top: 2px; color: var(--set-dim); }
+.text { min-width: 0; overflow-wrap: anywhere; }
+.name { color: var(--set-bright); font-weight: 600; }
 
-/* ⛔ TONE IS CARRIED BY A BORDER AND BY THE SENTENCE, NEVER BY COLOUR ALONE
-   (§52). A background wash is the part that disappears in forced-colors mode;
-   a left rule survives it, and the words survive everything. */
-.busy   { border-left-color: #8aa0b8; color: var(--text-muted); }
-.muted  { border-left-color: #6d7683; color: var(--text-muted); }
-.warn   { border-left-color: var(--warn); color: var(--text-bright); }
-.error  { border-left-color: var(--error); color: var(--text-bright); }
-
-/* Touch tier from the first commit (§51) — this row is not interactive today,
-   but it sits in a stack that is, and a 12px line in a 44px world is what the
-   mobile audits keep finding after the fact. */
-@media (max-width: 1024px) {
-  .row { padding: 10px 12px; font-size: 13px; }
-}
+/* ⛔ TONE IS CARRIED BY THE ICON AND BY THE SENTENCE, NEVER BY COLOUR ALONE (§52): a warning has a warning's picture, and
+   the words say what is wrong. */
+.busy,
+.muted { color: var(--set-text); }
+.row.warn > svg { color: var(--set-warn); }
+.row.error > svg { color: var(--set-bad); }

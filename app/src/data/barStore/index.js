@@ -31,6 +31,7 @@ import { STATUS } from './types'
 import { onDeskHiddenChange } from '../../lib/deskVisibility'
 import { serverNow, serverStampNow, steadyNow } from '../../lib/serverClock'
 import { barBudget, registerBarHolder } from '../../lib/barBudget'
+import { keptTickerIpo } from '../../hooks/tickerIpoKept'
 
 export { keyOf, parseKey } from './types'
 
@@ -76,6 +77,7 @@ export function createBarStore(o = {}) {
   /** key → { n, stop } for the rows ahead riding the push stream (`watchLive`), at most NEIGHBOR_LIVE_MAX_KEYS */
   const watched = new Map()
   const kept = new Map()      // (P2) key -> { n, stop }: the habitual next timeframes' keeps (keepKey)
+  const early = new Set()     // the releases of the charts about to open (`watchEarly`)
   // the history lake (per-browser switch until its edge route is live; historyFeed.js)
   // (2026-12-22) ...behind the series-start floor: no lake row keyed before a reused ticker's stated start leaves the feed
   // (seriesStart.js `withSeriesFloor`; a symbol with no statement reads the feed's own answer, untouched)
@@ -90,6 +92,8 @@ export function createBarStore(o = {}) {
     },
     // a device copy that is the symbol's WHOLE series needs no deep history join (zero-network PR 3.2)
     wholeHistory: (key) => persist?.deviceWhole?.(key) === true,
+    // (2026-12-26) a date window that starts on the symbol's first trade day is whole however short (network `_listingWhole`)
+    listingOf: o.listingOf !== undefined ? o.listingOf : keptTickerIpo,
     history,
     registry, request: o.request, setTimer, clearTimer, now, steady,
     ...(o.isHidden ? { isHidden: o.isHidden } : {}), ...(o.onVisible ? { onVisible: o.onVisible } : {}),
@@ -112,6 +116,7 @@ export function createBarStore(o = {}) {
     ...(o.stream ? { stream: o.stream } : {}), ...(o.candle !== undefined ? { candle: o.candle } : {}),
     ...(o.prices !== undefined ? { prices: o.prices } : {}),
     ...(o.pushEnabled ? { pushEnabled: o.pushEnabled } : {}),
+    ...(network.subscribeAnswered ? { onAnswered: (key, cb) => network.subscribeAnswered(key, cb) } : {}), setTimer, clearTimer,
   })
 
   let statusTimer = null
@@ -161,8 +166,9 @@ export function createBarStore(o = {}) {
       })
       a.stops.push(persist.attach(key))
       // the live feed streams in the session its subscribers need (`_fitLive`: extended when any of them shows the
-      // extended hours, whose stream carries the regular session too); re-fitted when one subscribes, retunes or leaves
-      a.live = { off: live.attach(key, { session }), session }
+      // extended hours, whose stream carries the regular session too); re-fitted when one subscribes, retunes or leaves.
+      // `answerDue`: `network.start` below asks the key now, and its later candles wait for that answer (liveFeed `_answerFirst`)
+      a.live = { off: live.attach(key, { session, answerDue: true }), session }
       a.stops.push(() => { try { a.live?.off?.() } catch { /* ignore */ } a.live = null })
       // P3-S2b: a live gap (reducer.liveGapStart) asks the server NOW — once per gap; the answer
       // clears it. (The network keeps ≤ 1 request per key; a kick joins one in flight.)
@@ -183,6 +189,9 @@ export function createBarStore(o = {}) {
     a.n++
     _countSession(a, cur, +1)
     _fitLive(key, a)
+    // (2026-12-29) a chart on screen asks for its live candle now, whatever the hidden charts are doing (liveFeed `want`)
+    const wantLive = () => { if (!hid) live.want?.(key, a.live?.session) }
+    wantLive()
     let done = false
     const stop = () => {
       if (done) return
@@ -222,6 +231,7 @@ export function createBarStore(o = {}) {
       if (!!next === hid) return
       hid = !!next
       try { net?.setHidden?.(hid) } catch { /* ignore */ }
+      wantLive()
     }
     stop.retune = ({ session: next = cur } = {}) => {
       if (done || next === cur) return
@@ -246,7 +256,9 @@ export function createBarStore(o = {}) {
     const want = a.sessions.has('eth') ? 'eth' : 'rth'
     if (a.live.session === want) return
     try { a.live.off?.() } catch { /* ignore */ }
-    a.live = { off: live.attach(key, { session: want }), session: want }
+    const due = network.answered?.(key) === false   // (its first answer is still on its way: liveFeed `_answerFirst`)
+    a.live = { off: live.attach(key, { session: want, ...(due ? { answerDue: true } : {}) }), session: want }
+    if (due && a.shown > 0) live.want?.(key, want)
   }
 
   const api = {
@@ -342,6 +354,8 @@ export function createBarStore(o = {}) {
       return n
     },
     scrollBack: (key, opts) => network.scrollBack(key, opts),
+    /** A member waits on `key`'s older window already on its way (network.raiseOlder). Returns the release. */
+    raiseOlder: (key) => network.raiseOlder?.(key) ?? (() => {}),
     /** Prime the history lake for `key` ahead of its open (network.primeLake). */
     primeLake: (key, opts) => (opts ? network.primeLake?.(key, opts) : network.primeLake?.(key)),
     /** Warm the edge's copy of `key`'s whole lake depth, no download (network.lakeEdgeWarm). */
@@ -351,6 +365,8 @@ export function createBarStore(o = {}) {
     /** Paint `key` from the lake's newest bars now, if it holds nothing and no answer landed (network.lakeSeed).
      *  `{ awaited: true }`: the caller waits on it to paint (its pieces then decode without yielding). */
     lakeSeed: (key, opts) => network.lakeSeed?.(key, opts) ?? Promise.resolve(false),
+    /** Does `key` hold rows the lake's joined, and no answer since (network.lakeSeeded)? */
+    lakeSeeded: (key) => !!network.lakeSeeded?.(key),
     /** Is the lake's whole depth still due for `key` (network.lakePending)? */
     lakePending: (key) => !!network.lakePending?.(key),
     /** The lake's depth failed to load for `key` and none is out again (network.lakeUnavailable): not settled. */
@@ -433,8 +449,28 @@ export function createBarStore(o = {}) {
         wl.stop()
       }
     },
+    /**
+     * ⭐ (2026-12-29) THE CHART A MEMBER IS ABOUT TO OPEN (prefetch `liveAhead`: its name still being typed, its row under the
+     * pointer) is on the live stream already, so the press finds its current candle (liveFeed `early`: its push frames only;
+     * no request, no polling, nothing painted). A copy the store holds stays held meanwhile; none is made. Returns the release.
+     * With the push feed or its switch off (liveFeed `earlyOn`): nothing, a no-op release.
+     */
+    watchEarly(key, { session = 'rth' } = {}) {
+      if (!key || !live.earlyOn?.()) return () => {}
+      const held = registry.has(key)
+      if (held) registry.acquire(key)
+      const off = live.attach(key, { session, early: true })
+      const stop = () => {
+        if (!early.delete(stop)) return
+        try { off() } catch { /* ignore */ }
+        if (held) registry.release(key, { soon: true })
+      }
+      early.add(stop)
+      return stop
+    },
     flush: () => persist.flush(),
     dispose() {
+      for (const stop of [...early]) stop()
       for (const wl of [...watched.values()]) wl.stop()
       watched.clear()
       for (const kp of [...kept.values()]) kp.stop()

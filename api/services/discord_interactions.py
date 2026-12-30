@@ -1293,6 +1293,11 @@ def build_renderhealth_command() -> dict:
             "default_member_permissions": "8"}
 
 
+def _build_trade_commands() -> list:
+    from api.services.trade_alerts import build_trade_commands
+    return build_trade_commands()
+
+
 def _build_news_command() -> dict:
     from api.services.discord_tx_news import build_news_command
     return build_news_command()
@@ -1332,7 +1337,7 @@ def build_commands(activity: bool = False, renderhealth: bool = False) -> list:
     cmds = [build_chart_command(), build_alias_command(),
             build_settings_command(), build_buzz_command(), build_flow_command(),
             build_lesson_command(), build_cot_command(), build_study_command(),
-            _build_news_command(), build_report_command()]
+            _build_news_command(), *_build_trade_commands(), build_report_command()]
     if activity:
         cmds.append(build_launch_command())
     if renderhealth:

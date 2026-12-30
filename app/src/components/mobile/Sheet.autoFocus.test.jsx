@@ -54,7 +54,9 @@ test('CONTROL: with nothing focused inside, the panel still takes focus on open'
 test('the Notebook "Save view" dialog opens with its name field focused, ready to type', async () => {
   render(<SavedViewEditor open onClose={() => {}} onSave={() => {}} />)
   await frames(3)
-  expect(document.activeElement).toBe(document.getElementById('save-view-name'))
+  const field = screen.getByRole('dialog').querySelector('input')
+  expect(field).toBeTruthy()
+  expect(document.activeElement).toBe(field)
 })
 
 // Wave 8, lane 8A (A4): the restore half. React focuses an autoFocus child

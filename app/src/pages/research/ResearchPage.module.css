@@ -385,3 +385,25 @@
 .historyRow:last-child { border-bottom: 0; }
 .historyDate { font-variant-numeric: tabular-nums; }
 .historySource { display: block; font-size: var(--text-sm); }
+
+/* ── The phone stock page's top (UX audit 2026-12-27, finding 5): a light price line, range chips and Chart · Alert ·
+   Watchlist under the price. ResearchPhoneBar.jsx renders it on the phone tier only (<= 640 px), so nothing here
+   reaches a tablet or a desktop. The finger targets are floored in the BASE rule, not inside a phone media block, so
+   they hold wherever the bar is drawn (styles/tapFloor.test.js). ── */
+.phoneBar { margin-top: 10px; }
+.phoneSpark { height: 64px; }
+.phoneSpark svg { display: block; width: 100%; }
+.phoneRanges { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.phoneRange {
+  min-height: var(--tap-min); min-width: var(--tap-min); padding: 0 12px;
+  border: 1px solid var(--border); border-radius: 999px; background: none;
+  color: var(--text-muted); font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer;
+}
+.phoneRangeOn { color: var(--ut-gold); border-color: var(--ut-gold); }
+.phoneRangePct { margin-left: auto; font-size: var(--text-sm); font-weight: 700; font-variant-numeric: tabular-nums; }
+.phoneActions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.phoneAction {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: var(--tap-min); border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg-surface); color: var(--text-heading); font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer;
+}

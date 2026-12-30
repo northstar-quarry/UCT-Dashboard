@@ -153,7 +153,7 @@ beforeEach(() => {
   H.session = 'closed'
   H.alerts = []; H.alertCalls = []
   _resetAlertCache()
-  try { localStorage.clear() } catch { /* */ }
+  try { localStorage.clear(); sessionStorage.clear() } catch { /* */ }
   globalThis.fetch = vi.fn(async (url, init = {}) => {
     const u = String(url)
     const body = init.body ? JSON.parse(init.body) : null

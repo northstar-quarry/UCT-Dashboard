@@ -196,7 +196,7 @@ export function linkTickerConfirmPayload({ noteId = null, symbol = null, write }
   return {
     title: 'Set ticker',
     body: seed
-      ? `File this note under a ticker. ${seed} is the symbol in scope — change it if it is not the one.`
+      ? `File this note under a ticker. ${seed} is the one you looked at last: change it if you mean another.`
       : 'File this note under a ticker. Type the symbol, e.g. NVDA.',
     primaryLabel: 'Set ticker',
     fields: [{ name: 'ticker', type: 'text', value: seed }],
@@ -204,17 +204,20 @@ export function linkTickerConfirmPayload({ noteId = null, symbol = null, write }
   }
 }
 
-/** Note ids, in the order the grid rendered them. */
-export function noteIdsInDocument(root = typeof document === 'undefined' ? null : document) {
-  if (!root) return []
-  return [...root.querySelectorAll(NOTE_CARD_SELECTOR)]
-    .map((el) => el.getAttribute('data-note-card-id'))
-    .filter(Boolean)
-}
+/** The rows of the side panel while it is closed. They stay in the document, and on a phone it is closed whenever the list shows:
+ *  the first tap stood on one of them, with no marker anywhere on the screen and one note too many in the count. */
+const IN_CLOSED_PANEL = '#notebook-folders-panel[inert]'
 
 /** Card nodes, in the same order as `noteIdsInDocument` — what `paintCursor` is handed. */
 export function noteCardNodes(root = typeof document === 'undefined' ? null : document) {
-  return root ? [...root.querySelectorAll(NOTE_CARD_SELECTOR)] : []
+  return root ? [...root.querySelectorAll(NOTE_CARD_SELECTOR)].filter((el) => !el.closest(IN_CLOSED_PANEL)) : []
+}
+
+/** Note ids, in the order the grid rendered them. */
+export function noteIdsInDocument(root = typeof document === 'undefined' ? null : document) {
+  return noteCardNodes(root)
+    .map((el) => el.getAttribute('data-note-card-id'))
+    .filter(Boolean)
 }
 
 /**
@@ -291,7 +294,8 @@ export default function useNotebookSection() {
     // The grid arrives after its fetch resolves, so one read at mount is not enough. A
     // MutationObserver over the subtree is cheaper and more honest than a poll.
     const mo = new MutationObserver(sync)
-    mo.observe(document.body, { childList: true, subtree: true })
+    // (`inert` is how the side panel says that it was closed or opened.)
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['inert'] })
     return () => mo.disconnect()
   }, [onRoute, scope])
 

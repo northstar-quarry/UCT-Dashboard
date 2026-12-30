@@ -126,6 +126,22 @@ def test_overview_returns_3_most_recent_trade_reviews(db_conn):
     assert result["recent_trade_reviews"][0]["symbol"] == "AMD"
 
 
+def test_a_review_of_an_option_trade_has_a_name_and_one_of_a_deleted_trade_is_left_out(db_conn):
+    from api.services.journal_two import options
+    from api.services.journal_two import overview as ov
+    acc = _seed_account(db_conn)
+    leg = {"side": "buy", "contract_type": "call", "strike": 100, "expiration": "2099-01-15", "qty": 1, "entry_price": 2.0}
+    trade = options.create_strategy("u_ov", {"underlying": "PLTR", "strategyType": "long_call", "direction": "bullish", "entryDate": "2026-05-01",
+                                             "fees": 0, "legs": [leg]}, account_id=acc["id"], conn=db_conn)["id"]
+    options.close_strategy("u_ov", trade, {"exitPrices": {"0": 3.0}, "exitDate": "2026-05-04", "exitFees": 0}, conn=db_conn)
+    for i, trade_id in enumerate([trade, "deleted-since"]):
+        db_conn.execute("INSERT INTO j2_trade_reviews (id, user_id, account_id, trade_id, body, summary, metadata, feedback, forgotten, created_at)"
+                        " VALUES (?, 'u_ov', ?, ?, 'Well done.', NULL, '{}', NULL, 0, ?)", (str(uuid.uuid4()), acc["id"], trade_id, f"2026-05-1{i}T21:00:00+00:00"))
+    db_conn.commit()
+    [review] = ov.get_overview(user_id="u_ov", account_id=acc["id"], conn=db_conn)["recent_trade_reviews"]
+    assert (review["trade_id"], review["symbol"], review["is_option"], review["result"]) == (trade, "PLTR", True, "Win")
+
+
 def test_overview_includes_today_block(db_conn):
     from api.services.journal_two import overview as ov
     acc = _seed_account(db_conn)

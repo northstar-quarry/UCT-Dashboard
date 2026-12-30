@@ -29,6 +29,10 @@ import { hasNativeCapability, setAppBadge } from '../lib/nativeBridge'
 import { showDesktopNotification } from '../lib/desktopBridge'
 import useAlertVoice, { pollWhileHidden } from '../hooks/useAlertVoice'
 import { QUICK_ACTION_OPEN_ALERTS } from '../lib/quickActionsEntry'
+// The member's Inbox choices (owner 12-29): this bell lists what the workspace bell lists. Show in Inbox (inboxMuted),
+// a deleted row (inboxHidden) and Clear all (inboxClearedAt) are one setting on every device, in either bell.
+import { useAlertCenterSettings } from '../alerts2/alertSettings'
+import { INBOX_KINDS, isMutedRow } from '../alerts2/inboxKinds'
 
 // `credentials: 'same-origin'` is the browser default, stated explicitly
 // because the session cookie is now load-bearing: without it every request is
@@ -52,6 +56,18 @@ const fetcher = url =>
 // travels.) A 402 reads as an absent answer.
 const deliveryFetcher = url =>
   sectionFetcher(url).then(b => (b && typeof b === 'object' && !b.paywalled ? b : null))
+
+// (UX audit 2026-12-27, finding 2) A delivery that failed is news for a week, not for ever: the panel pinned "SPY
+// failed on email · 35d ago" above everything, a month later. A fire older than FAILURE_SHOW_DAYS leaves the banner
+// and the bell's dot (the server's read is unchanged). A row with no readable time stays: never hidden on a guess.
+export const FAILURE_SHOW_DAYS = 7
+export function recentFailures(failures, now = Date.now()) {
+  const floor = now - FAILURE_SHOW_DAYS * 86400000
+  return failures.filter((f) => {
+    const t = Number(f && f.fired_at)
+    return !(t > 0) || (t < 1e12 ? t * 1000 : t) >= floor     // unix seconds or ms, as the server sends either
+  })
+}
 
 /** Which channels a fire FAILED on — from the server's own per-channel map.
  *
@@ -90,7 +106,6 @@ const TYPE_ICONS = {
 const SEV_CLASS = {
   critical: 'sevCritical',
   warning: 'sevWarning',
-  info: 'sevInfo',
 }
 
 // timeAgo extracted to ../utils/timeAgo.js for reuse across MoversSidebar
@@ -143,14 +158,23 @@ export default function AlertBell() {
   const initialLoadRef = useRef(true)
   const identityRef = useRef(userId)
 
-  const items = userId && Array.isArray(alerts) ? alerts : []
+  const { settings: inboxPrefs, save: saveInboxPrefs } = useAlertCenterSettings()
+  const muted = inboxPrefs.inboxMuted
+  const hiddenIds = new Set(inboxPrefs.inboxHidden)
+  const stampOf = (a) => { const v = Date.parse(a?.timestamp); return Number.isFinite(v) ? v : 0 }
+  const [choosing, setChoosing] = useState(false)
+  const toggleKind = (id) => saveInboxPrefs({ inboxMuted: muted.includes(id) ? muted.filter((x) => x !== id) : [...muted, id] })
+  // A row turned off, deleted or cleared is not listed, not counted (the badge) and never notifies from this tab.
+  const items = userId && Array.isArray(alerts)
+    ? alerts.filter((a) => !hiddenIds.has(String(a.id)) && (!inboxPrefs.inboxClearedAt || stampOf(a) > inboxPrefs.inboxClearedAt) && !isMutedRow(muted, a))
+    : []
   const unreadCount = items.filter(a => !a.read).length
 
   // ⛔ THE LIST IS THE AUTHORITY, NOT THE COUNT. The server serves both a
   // `health.trouble` total and the failing rows; rendering the total beside a
   // list built from the rows would be two answers to one question, and the
   // header would say "2" over one row the first time the limit clipped it.
-  const failures = userId && Array.isArray(delivery?.failures) ? delivery.failures : []
+  const failures = userId && Array.isArray(delivery?.failures) ? recentFailures(delivery.failures) : []
   // A failed delivery check with no earlier answer to stand on. Once an answer has
   // landed, SWR keeps it through a failed refresh and this stays false.
   const deliveryUnknown = Boolean(userId && deliveryError && delivery === undefined)
@@ -302,6 +326,10 @@ export default function AlertBell() {
           <div className={styles.header}>
             <span className={styles.headerTitle}>Notifications</span>
             <span className={styles.headerActions}>
+              <button type="button" className={styles.markAll} aria-pressed={choosing} data-testid="alertbell-kinds"
+                title="Choose what shows here" onClick={() => setChoosing((c) => !c)}>
+                {choosing ? 'Done' : 'Filter'}{!choosing && muted.length > 0 && <span className={styles.filterDot} aria-hidden="true" />}
+              </button>
               {unreadCount > 0 && (
                 <button className={styles.markAll} onClick={markAllRead}>Mark all read</button>
               )}
@@ -312,6 +340,19 @@ export default function AlertBell() {
               </button>
             </span>
           </div>
+
+          {choosing && (
+            <div className={styles.kinds} data-testid="alertbell-kinds-panel">
+              <div className={styles.kindsHead}>Show here</div>
+              {INBOX_KINDS.map((k) => (
+                <label key={k.id} className={styles.kind}>
+                  <input type="checkbox" checked={!muted.includes(k.id)} onChange={() => toggleKind(k.id)} data-testid={`alertbell-kind-${k.id}`} />
+                  <span className={styles.kindText}><span className={styles.kindLabel}>{k.label}</span><span className={styles.kindHint}>{k.hint}</span></span>
+                </label>
+              ))}
+              <div className={styles.kindsNote}>Turned off: not listed here, and no pop-up or sound. Phone and browser push have their own switches in Settings.</div>
+            </div>
+          )}
 
           {/* 🔴 THE ALERTS THAT DID NOT REACH YOU. Rendered ABOVE the feed on
               purpose: it is a statement about what is MISSING from the list
@@ -347,16 +388,16 @@ export default function AlertBell() {
             </div>
           )}
 
-          {items.length === 0 && failures.length === 0 && (
+          {!choosing && items.length === 0 && failures.length === 0 && (
             <div className={styles.empty}>
-              {watchingCount > 0
+              {muted.length > 0 ? 'Nothing to show. Some kinds are turned off with Filter above.' : watchingCount > 0
                 ? `Nothing has fired yet. Watching ${watchingCount} price alert${watchingCount === 1 ? '' : 's'}.`
                 : 'No notifications yet'}
             </div>
           )}
 
           <div className={styles.list}>
-            {items.map(a => (
+            {!choosing && items.map(a => (
               <div
                 key={a.id}
                 data-panel-row
@@ -378,13 +419,16 @@ export default function AlertBell() {
                   }
                 }}
               >
-                <span className={styles.itemIcon}><UIcon name={TYPE_ICONS[a.type] || 'bell'} size={16} /></span>
+                <span className={styles.itemIcon}><UIcon name={TYPE_ICONS[a.type] || 'bell'} size={16} gold={false} /></span>
                 <div className={styles.itemBody}>
                   {/* the server writes these as markdown: render it, never show raw `**` (mobile UX audit problem 6) */}
                   <div className={styles.itemTitle}>{renderInlineMarkdown(a.title)}</div>
                   <div className={styles.itemMsg}>{renderInlineMarkdown(a.message)}</div>
                 </div>
-                <span className={styles.itemTime}>{timeAgo(a.timestamp)}</span>
+                <span className={styles.itemSide}>
+                  <span className={styles.itemTime}>{timeAgo(a.timestamp)}</span>
+                  {!a.read && <span className={styles.dot} aria-hidden="true" />}
+                </span>
               </div>
             ))}
           </div>

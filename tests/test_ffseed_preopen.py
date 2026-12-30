@@ -105,6 +105,7 @@ def world(store, monkeypatch):
     test's. The main build is recorded (`main`), not run."""
     clock = {"t": EVENING}
     monkeypatch.setattr(time, "time", lambda: clock["t"])
+    monkeypatch.setattr(eth, "_wall", lambda: clock["t"])        # (`ffseed_eth.delta_room` reads the same clock)
     # FRI is older than the extended packs' default junk floor (ffseed_eth THE JUNK FLOOR, 2026-12-11): built with none,
     # as before it (the floor's own rails: tests/test_ffseed_eth.py)
     monkeypatch.setenv("FFSEED_ETH_FLOOR", "0")
@@ -389,6 +390,7 @@ def test_the_most_traded_first_and_a_clean_stop_when_the_window_closes(monkeypat
     stop_at = intraday.gap_end(FRI) - pre.reserve_s()
     clock = {"t": float(stop_at - 150)}
     monkeypatch.setattr(time, "time", lambda: clock["t"])
+    monkeypatch.setattr(eth, "_wall", lambda: clock["t"])        # (`ffseed_eth.delta_room` reads the same clock)
     parts = []
 
     def session(asof, part, **kw):

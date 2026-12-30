@@ -66,10 +66,12 @@ const NOTE_EDITOR_PAGE_READS = {
   // confirmed O(1) the same way, not assumed.
   "bold: editor.isActive('bold'),": 'bold',
   "italic: editor.isActive('italic'),": 'italic',
+  "link: editor.isActive('link'),": 'link',
   "h1: nodeActiveAtCursor(editor, 'heading', { level: 1 }),": 'h1',
   "h2: nodeActiveAtCursor(editor, 'heading', { level: 2 }),": 'h2',
   "bulletList: nodeActiveAtCursor(editor, 'bulletList'),": 'bulletList',
   "orderedList: nodeActiveAtCursor(editor, 'orderedList'),": 'orderedList',
+  "taskList: nodeActiveAtCursor(editor, 'taskList'),": 'taskList',
   "blockquote: nodeActiveAtCursor(editor, 'blockquote'),": 'blockquote',
   "codeBlock: nodeActiveAtCursor(editor, 'codeBlock'),": 'codeBlock',
   "fontFamily: editor.getAttributes('textStyle').fontFamily || '',": 'fontFamily',
@@ -84,17 +86,13 @@ const NOTE_EDITOR_PAGE_READS = {
   'try { return Boolean(editor.can()[cmd]?.()) } catch { return false }': 'canUndo/canRedo/canBlockquote (via canRunHistory)',
   // the toolbar JSX -- LIVE reads at NoteEditorPage's OWN render time, each
   // covered by the signature field of the same name above.
-  "value={editor.getAttributes('textStyle').fontFamily || ''}": 'fontFamily',
-  "value={editor.getAttributes('textStyle').fontSize || ''}": 'fontSize',
-  "active={editor.isActive('bold')}": 'bold',
-  "active={editor.isActive('italic')}": 'italic',
-  '<span className={`${styles.colorGlyph} ${editor.getAttributes(\'textColor\').color ? textColorClass(editor.getAttributes(\'textColor\').color) : \'\'}`}>A</span>': 'textColor',
-  "active={editor.isActive('heading', { level: 1 })}": 'h1',
-  "active={editor.isActive('heading', { level: 2 })}": 'h2',
-  "active={editor.isActive('bulletList')}": 'bulletList',
-  "active={editor.isActive('orderedList')}": 'orderedList',
-  "active={editor.isActive('blockquote')}": 'blockquote',
-  "active={editor.isActive('codeBlock')}": 'codeBlock',
+  "<ToolButton active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}": 'bold',
+  "<ToolButton active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}": 'italic',
+  "<ToolButton active={editor.isActive('heading', { level: 1 })}": 'h1',
+  "<ToolButton active={editor.isActive('heading', { level: 2 })}": 'h2',
+  "<ToolButton active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()}": 'bulletList',
+  "<ToolButton active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()}": 'orderedList',
+  "<ToolButton active={editor.isActive('taskList')} onClick={() => editor.chain().focus().toggleTaskList().run()}": 'taskList',
   // event handlers -- never render time. (`editor.state.doc` reads -- the
   // task-open effect, the conflict-merge walk -- use `.doc`, not `.selection`,
   // so this file's READ_RE does not even see them; they are not listed here.)
@@ -115,6 +113,15 @@ describe('NoteEditorPage.jsx: every render-time (or handler/effect) editor read 
   it('non-vacuity: the named set is not empty and covers real, distinct signature fields', () => {
     const fields = new Set(Object.values(NOTE_EDITOR_PAGE_READS).filter((v) => !v.startsWith('event') && !v.startsWith('effect')))
     expect(fields.size).toBeGreaterThan(5)
+  })
+})
+
+describe('NoteFormatMenu.jsx: "Aa" reads the signature it is handed, never the editor', () => {
+  it('has no read of its own', () => {
+    expect(findReads(read('NoteFormatMenu.jsx'))).toEqual([])
+    // control: it does work on the editor, and the page does hand it the signature
+    expect(read('NoteFormatMenu.jsx')).toMatch(/chain\(\)/)
+    expect(read('NoteEditorPage.jsx')).toMatch(/<NoteFormatMenu\s+editor=\{editor\}\s+format=\{toolbarFormat\}/)
   })
 })
 

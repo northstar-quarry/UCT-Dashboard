@@ -41,7 +41,7 @@ describe('touch hit areas, QA pass 2', () => {
 
   it('the docked orb dot keeps its 24 px look and gets a 44 px-tall hit area anchored at its left edge, clear of More', () => {
     const t = touchBlocks(css('components/voice/FloatingOrb.module.css'))
-    expect(t).toMatch(/\.orbCluster\.tuckedRight\.tuckDock \{ transform: translate\(10px, var\(--orb-dock-y\)\) scale\(0\.375\); \}/)
+    expect(t).toMatch(/\.orbCluster\.tuckedRight\.tuckDock \{ transform: translate\(10px, var\(--orb-dock-y\)\) scale\(0\.375\);/)
     expect(t).toMatch(/\.orbCluster\.tuckedRight\.tuckDock \.orb::after \{ content: ''; position: absolute; left: 0; top: 50%; width: calc\(var\(--tap-min, 44px\) \/ 0\.375\); height: calc\(var\(--tap-min, 44px\) \/ 0\.375\);/)
   })
 

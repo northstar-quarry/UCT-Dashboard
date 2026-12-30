@@ -23,7 +23,7 @@ export function sharedRow(room, n, most, least = ROW_LEAST) {
 export default function ListView({ params, onDrill, height: tall, board = false, look = null }) {
   const p = params || {}
   const raw = tableModelOf(p)
-  const model = board ? boardModel(raw) : raw
+  const model = board ? boardModel(raw, p) : raw
   const measures = measuresOf(p)
   const group = useCellGroup()
   if (!model.rows.length) return <p className={s.empty}>{'No rows to show.'}</p>

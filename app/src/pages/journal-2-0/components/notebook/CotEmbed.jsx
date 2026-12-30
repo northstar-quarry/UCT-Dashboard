@@ -1,7 +1,10 @@
+import { useMemo } from 'react'
 import { COT_CAPTURE_GROUPS } from '../../../../widgets/registry'
 import { fmtNum, fmtSignedCompact } from '../../../cot/cotFormat'
 import { embedAutoCaption } from '../../lib/widgetEmbedCore'
-import { etDate, isoDayText } from './captureStamp'
+import useCardMenu from '../../lib/cardMenu'
+import { etDateTime, isoDayText } from './captureStamp'
+import useGoTo from './useGoTo'
 import styles from './InternalCaptureEmbed.module.css'
 
 /**
@@ -14,12 +17,13 @@ import styles from './InternalCaptureEmbed.module.css'
  * trader group, open interest, and the rail's two verdicts as shown. This file
  * makes NO request; `CotEmbed.test.jsx` proves a live answer is never asked for.
  *
- * ⭐ "Current COT for <market>" is the one way to today's positioning, and it opens
+ * ⭐ `latestRow`, in the card's menu, is the one way to today's positioning, and it opens
  * the COT tab on that market — a different week, never a refresh of this card.
  */
 
 // The rail's own short labels (pages/cot/cotRead.js GROUPS `short`).
-const GROUP_LABEL = { commercials: 'Commercials', largeSpecs: 'Large Specs', smallSpecs: 'Small Specs' }
+const GROUP_LABEL = { commercials: 'Commercials', largeSpecs: 'Large specs', smallSpecs: 'Small specs' }
+export const latestRow = (market) => `Open the latest COT report for ${market}`
 
 const indexText = (v) => (Number.isFinite(v) ? String(Math.round(v)) : '—')
 
@@ -34,45 +38,41 @@ export default function CotEmbed({ attrs, height = 320 }) {
   const groups = p.groups && typeof p.groups === 'object' ? p.groups : {}
   const oi = p.openInterest && typeof p.openInterest === 'object' ? p.openInterest : null
   const week = isoDayText(p.reportDate)
-  const captured = etDate(attrs?.capturedAt)
+  const captured = etDateTime(attrs?.capturedAt)
   const href = cotHref(p.market)
+  const goTo = useGoTo()
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a card's captured market never changes
+  useCardMenu(useMemo(() => (href ? [{ label: latestRow(p.market), icon: 'chart', run: () => goTo(href) }] : null), [href]))
 
   return (
     <div style={{ height }} role="figure" aria-label={embedAutoCaption(attrs)} data-testid="cot-embed">
       <div className={styles.root}>
         <div className={styles.head}>
           <span className={styles.title}>{p.marketName ? `${p.marketName} (${p.market})` : p.market}</span>
-          <span className={styles.sub}>COT positioning</span>
+          <span className={styles.sub} data-testid="cot-embed-week" title={captured ? `Saved ${captured}` : undefined}>
+            COT, {week ? `week of ${week}` : 'week not recorded'}
+          </span>
         </div>
-        <p className={styles.stamp} data-testid="cot-embed-week">
-          Report week {week || 'unknown'}, captured {captured || 'at an unrecorded time'}
-        </p>
-        <div className={styles.verdicts}>
-          {p.bias?.label && (
-            <div className={styles.tile}>
-              <div className={styles.tileLabel}>Contrarian bias</div>
-              <div className={styles.tileValue} data-testid="cot-embed-bias">{p.bias.label}</div>
-              <div className={styles.tileLabel}>
-                {p.bias.strength ? `${p.bias.strength} signal · 3Y index` : 'no group at an extreme'}
-              </div>
-            </div>
-          )}
-          {p.crowding?.label && (
-            <div className={styles.tile}>
-              <div className={styles.tileLabel}>Crowding</div>
-              <div className={styles.tileValue} data-testid="cot-embed-crowding">{p.crowding.label}</div>
-              <div className={styles.tileLabel}>large specs · 3Y index {indexText(p.crowding.index)}</div>
-            </div>
-          )}
-        </div>
+        {(p.bias?.label || p.crowding?.label) && (
+          <dl className={styles.dl}>
+            {p.bias?.label && (<>
+              <dt>Contrarian bias</dt>
+              <dd><span data-testid="cot-embed-bias">{p.bias.label}</span>, {p.bias.strength ? `${p.bias.strength} signal` : 'no group at an extreme'}</dd>
+            </>)}
+            {p.crowding?.label && (<>
+              <dt>Crowding</dt>
+              <dd><span data-testid="cot-embed-crowding">{p.crowding.label}</span>, large specs at {indexText(p.crowding.index)} of 100</dd>
+            </>)}
+          </dl>
+        )}
         <div className={styles.tableWrap}>
           <table className={styles.table} aria-label="Net positioning by trader group, as captured">
             <thead>
               <tr>
                 <th scope="col">Group</th>
                 <th scope="col">Net</th>
-                <th scope="col">WoW</th>
-                <th scope="col">3Y index</th>
+                <th scope="col">Week change</th>
+                <th scope="col">3-year index</th>
               </tr>
             </thead>
             <tbody>
@@ -89,7 +89,7 @@ export default function CotEmbed({ attrs, height = 320 }) {
               })}
               {oi && (
                 <tr data-testid="cot-embed-oi">
-                  <td>Open Interest</td>
+                  <td>Open interest</td>
                   <td>{fmtNum(oi.value) || '—'}</td>
                   <td>{fmtSignedCompact(oi.wow)}</td>
                   <td>{indexText(oi.index)}</td>
@@ -98,12 +98,6 @@ export default function CotEmbed({ attrs, height = 320 }) {
             </tbody>
           </table>
         </div>
-        {href && (
-          <p className={styles.note}>
-            <a className={styles.link} href={href} data-testid="cot-embed-current">Current COT for {p.market}</a>
-            {' '}— the latest report, not this week.
-          </p>
-        )}
       </div>
     </div>
   )

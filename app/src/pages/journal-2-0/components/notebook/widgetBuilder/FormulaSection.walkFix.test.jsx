@@ -105,7 +105,7 @@ const fieldGroups = () => screen.getAllByTestId('formula-field')
 const boxOf = (g) => within(g).getByLabelText('Formula')
 const nameOf = (g) => within(g).getByLabelText('Name')
 async function addBlankField() {
-  fireEvent.click(screen.getByRole('button', { name: 'Add your own field' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Add a field' }))
   await flush()
   return fieldGroups().at(-1)
 }

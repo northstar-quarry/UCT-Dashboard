@@ -1,9 +1,9 @@
 /**
- * SyncFreshnessChip — the small "Synced 12m ago · Sync now" broker pill.
+ * SyncFreshnessChip — how fresh the broker's trades are, with "Sync now" beside it.
  *
  * Asserts:
- *   - relative time renders from the broker status data
- *   - "Sync now" fires the manual-sync call (mocked fetch)
+ *   - its words come from the broker status data
+ *   - "Sync now" fires the manual-sync call (mocked fetch) and says what it brought, or that it did not work
  *   - renders NOTHING for manual / non-broker accounts
  *   - no emoji
  */
@@ -26,24 +26,24 @@ beforeEach(() => {
 })
 
 describe('SyncFreshnessChip — relative time', () => {
-  it('renders "Synced 12m ago" from the latest lastSyncAt', () => {
+  it('says "Up to date, 12 minutes ago" from the last sync', () => {
     const twelveMinAgo = new Date(Date.now() - 12 * 60 * 1000).toISOString()
     statusData = {
       connected: true,
       accounts: [{ brokerageName: 'Robinhood', status: 'active', lastSyncAt: twelveMinAgo }],
     }
     render(<SyncFreshnessChip />)
-    expect(screen.getByText(/Synced 12m ago/i)).toBeInTheDocument()
+    expect(screen.getByText('Up to date, 12 minutes ago')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /sync now/i })).toBeInTheDocument()
   })
 
-  it('shows "Reconnect needed" when a connection is broken', () => {
+  it('says what to do when a connection is broken', () => {
     statusData = {
       connected: true,
       accounts: [{ brokerageName: 'Robinhood', status: 'broken', lastSyncAt: null }],
     }
     render(<SyncFreshnessChip />)
-    expect(screen.getByText(/Reconnect needed/i)).toBeInTheDocument()
+    expect(screen.getByText('Connect it again: new trades are not coming in')).toBeInTheDocument()
   })
 })
 
@@ -67,6 +67,22 @@ describe('SyncFreshnessChip — Sync now', () => {
     )
     await waitFor(() => expect(onSynced).toHaveBeenCalled())
     expect(mutateMock).toHaveBeenCalled()
+    expect(screen.getByText('Up to date, nothing new')).toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+
+  it('a sync that did not run is not called done', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: false, status: 503, json: () => Promise.resolve({}) })))
+    statusData = {
+      connected: true,
+      accounts: [{ brokerageName: 'Robinhood', status: 'active', lastSyncAt: new Date().toISOString() }],
+    }
+    const onSynced = vi.fn()
+    render(<SyncFreshnessChip onSynced={onSynced} />)
+    fireEvent.click(screen.getByRole('button', { name: /sync now/i }))
+    expect(await screen.findByText(/The sync did not work/)).toBeInTheDocument()
+    expect(onSynced).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
   })
 })

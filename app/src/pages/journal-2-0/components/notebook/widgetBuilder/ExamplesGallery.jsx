@@ -8,10 +8,13 @@ import { dedicatedSnapshotKind, loadTrades, tradeLabel } from '../../../lib/note
 import { recordUse, shelfSnapshotKind } from '../../../lib/builtInWidgets'
 // The / menu's insert arrives through the door (`door.snapshot`). Never import the / menu in this file.
 import { BuilderDoor } from './builderDoor'
+import UIcon from '../../../../../components/ui/UIcon'
 import useMediaQuery from '../../../../../hooks/useMediaQuery'
 import { useIsPhone } from '../../../../../hooks/useBreakpoint'
 import ExampleCard from './ExampleCard'
 import { rankExamples, examplesFailureText, REDUCED_MOTION } from './examplesModel'
+import { watcherOf } from '../../../lib/watchers'
+import p from '../library/parts.module.css'
 import styles from './ExamplesGallery.module.css'
 
 /**
@@ -283,8 +286,9 @@ function ExamplesGallery({
   // One observer for every card, rooted on the sheet's scroller: what comes into view is wanted. Rebuilt when the width
   // crosses the phone boundary (8.16 N5): the builder lays out differently there, so the scroller is found again.
   useEffect(() => {
-    if (typeof IntersectionObserver !== 'function') return undefined
-    const obs = new IntersectionObserver((entries) => {
+    const Watcher = watcherOf(rootEl.current, 'IntersectionObserver')
+    if (typeof Watcher !== 'function') return undefined
+    const obs = new Watcher((entries) => {
       const fresh = []
       for (const e of entries) {
         const id = e.target.getAttribute('data-example-id')
@@ -409,53 +413,48 @@ function ExamplesGallery({
 
   return (
     <div className={styles.gallery} hidden={hidden} data-testid="examples-gallery" ref={rootEl}>
-      <h3 className={styles.title} tabIndex={-1} data-gallery-heading="">{GALLERY_TITLE}</h3>
+      <h3 className={p.pageTitle} tabIndex={-1} data-gallery-heading="">{GALLERY_TITLE}</h3>
       {resume && (
-        <div className={styles.offer} role="group" aria-label={resume.text}>
-          <p className={styles.offerText}>{resume.text}</p>
-          <p className={styles.hint}>{resume.kept}</p>
-          <div className={styles.actions}>
-            <button type="button" className={styles.btnPrimary} ref={resumeRef} onClick={onResume}>Resume</button>
-            <button type="button" className={styles.btn} onClick={onFresh}>Start fresh</button>
-          </div>
+        <div className={p.band} role="group" aria-label={resume.text}>
+          <span className={p.bandText}>
+            <span>{resume.text}</span>{' '}<span className={p.note}>{resume.kept}</span>
+          </span>
+          <button type="button" className={p.btn} ref={resumeRef} onClick={onResume}>Resume</button>
+          <button type="button" className={`${p.btn} ${p.ghost}`} onClick={onFresh}>Start fresh</button>
         </div>
       )}
-      <div className={styles.top}>
-        <label className={styles.field} htmlFor={searchId}>
-          <span className={styles.fieldLabel}>{SEARCH_LABEL}</span>
-          <input id={searchId} className={styles.search} type="search" value={query} autoComplete="off"
-            data-gallery-search="" placeholder="Win rate, drawdown, by weekday…"
+      <div className={p.searchBar}>
+        <div className={p.search}>
+          <UIcon name="search" size={16} gold={false} className={p.searchIcon} aria-hidden="true" />
+          <input className={`${p.input} ${p.searchInput}`} type="search" value={query} autoComplete="off"
+            data-gallery-search="" aria-label={SEARCH_LABEL} placeholder="Win rate, drawdown, by weekday…"
             onChange={(e) => setQuery(e.target.value)} />
-        </label>
-        <button type="button" className={styles.btn} onClick={(e) => onBlank(e.currentTarget)}>{START_BLANK}</button>
+        </div>
+        <button type="button" className={p.btn} onClick={(e) => onBlank(e.currentTarget)}>{START_BLANK}</button>
       </div>
       {sample && (
-        <div className={styles.banner} data-testid="sample-banner">
-          <p className={styles.bannerText}>{SAMPLE_BANNER}</p>
-          <div className={styles.actions}>
-            <a className={styles.linkBtn} href={LINK_BROKER_HREF} onClick={(e) => onLink(LINK_BROKER_HREF, e)}>{LINK_BROKER}</a>
-            <a className={styles.linkBtn} href={LOG_TRADE_HREF} onClick={(e) => onLink(LOG_TRADE_HREF, e)}>{LOG_TRADE}</a>
-          </div>
+        <div className={p.band} data-testid="sample-banner">
+          <span className={p.bandText}>{SAMPLE_BANNER}</span>
+          <a className={p.link} href={LINK_BROKER_HREF} onClick={(e) => onLink(LINK_BROKER_HREF, e)}>{LINK_BROKER}</a>
+          <a className={p.link} href={LOG_TRADE_HREF} onClick={(e) => onLink(LOG_TRADE_HREF, e)}>{LOG_TRADE}</a>
         </div>
       )}
       {sample && widgetsWaveOn(9) && (
-        <div className={styles.offer} role="group" aria-label={FIRST_STEP} data-testid="first-step">
-          <p className={styles.hint}>{FIRST_STEP_HINT}</p>
-          <div className={styles.actions}>
-            <button type="button" className={styles.btnPrimary} onClick={firstStep}>{FIRST_STEP}</button>
-          </div>
+        <div className={p.band} role="group" aria-label={FIRST_STEP} data-testid="first-step">
+          <span className={p.bandText}>{FIRST_STEP_HINT}</span>
+          <button type="button" className={p.btn} onClick={firstStep}>{FIRST_STEP}</button>
         </div>
       )}
-      <div className={note ? styles.note : styles.noteIdle}>
-        <p className={styles.noteText} role="status" data-testid="examples-note">{note}</p>
-        {note && <button type="button" className={styles.btn} onClick={retryFailed}>Try again</button>}
+      <div className={note ? p.actions : styles.noteIdle}>
+        <p className={p.warn} role="status" data-testid="examples-note">{note}</p>
+        {note && <button type="button" className={p.btn} onClick={retryFailed}>Try again</button>}
       </div>
       <p className={styles.srOnly} role="status" data-testid="examples-count">{countSaid}</p>
-      {shelf.status === 'loading' && <p className={styles.hint}>{SHELF_LOADING}</p>}
+      {shelf.status === 'loading' && <p className={p.note}>{SHELF_LOADING}</p>}
       {shelf.status === 'failed' && (
-        <div className={styles.note}>
-          <p className={styles.noteText} role="alert">{examplesFailureText(shelf.code, SHELF_FAILED)}</p>
-          <button type="button" className={styles.btn} onClick={() => {
+        <div className={p.actions}>
+          <p className={p.error} role="alert">{examplesFailureText(shelf.code, SHELF_FAILED)}</p>
+          <button type="button" className={p.btn} onClick={() => {
             setShelf((st) => ({ ...st, status: 'loading' }))
             setShelfTick((n) => n + 1)
           }}>Try again</button>
@@ -463,28 +462,30 @@ function ExamplesGallery({
       )}
       {picking && (
         <section className={styles.pick} aria-labelledby={`${searchId}-pick`} data-testid="trade-pick">
-          <h4 className={styles.pickTitle} id={`${searchId}-pick`} tabIndex={-1} ref={pickHeading}>{PICK_TITLE}</h4>
-          <p className={styles.hint}>{PICK_HINT}</p>
-          {pick.status === 'loading' && <p className={styles.hint} role="status">{TRADES_LOADING}</p>}
+          <div className={p.pageHead}>
+            <button type="button" className={`${p.btn} ${p.icon}`} aria-label={PICK_BACK} onClick={backFromPick}>
+              <UIcon name="chevronLeft" size={16} gold={false} aria-hidden="true" />
+            </button>
+            <h4 className={p.pageTitle} id={`${searchId}-pick`} tabIndex={-1} ref={pickHeading}>{PICK_TITLE}</h4>
+          </div>
+          <p className={p.note}>{PICK_HINT}</p>
+          {pick.status === 'loading' && <p className={p.note} role="status">{TRADES_LOADING}</p>}
           {pick.status === 'failed' && (
-            <div className={styles.note}>
-              <p className={styles.noteText} role="alert">{TRADES_FAILED}</p>
-              <button type="button" className={styles.btn} onClick={readTrades}>Try again</button>
+            <div className={p.actions}>
+              <p className={p.error} role="alert">{TRADES_FAILED}</p>
+              <button type="button" className={p.btn} onClick={readTrades}>Try again</button>
             </div>
           )}
-          {pick.status === 'ok' && !pick.trades.length && <p className={styles.hint}>{NO_TRADES}</p>}
+          {pick.status === 'ok' && !pick.trades.length && <p className={p.note}>{NO_TRADES}</p>}
           {pick.status === 'ok' && pick.trades.length > 0 && (
-            <ul className={styles.pickList} role="list" aria-label="Your trades">
+            <ul className={p.list} role="list" aria-label="Your trades">
               {pick.trades.map((t) => (
-                <li key={t.id}>
-                  <button type="button" className={styles.btn} onClick={() => pickTrade(t)}>{tradeLabel(t)}</button>
+                <li key={t.id} className={p.row}>
+                  <button type="button" className={p.rowMain} onClick={() => pickTrade(t)}>{tradeLabel(t)}</button>
                 </li>
               ))}
             </ul>
           )}
-          <div className={styles.actions}>
-            <button type="button" className={styles.btn} onClick={backFromPick}>{PICK_BACK}</button>
-          </div>
         </section>
       )}
       {shelf.status === 'ok' && !picking && (shown.length ? (
@@ -497,7 +498,7 @@ function ExamplesGallery({
               onOpen={onOpen} observe={observe} onAdd={canPlace && widgetsWaveOn(10) ? addShelf : undefined} />
           )))}
         </ul>
-      ) : <p className={styles.hint}>{NO_MATCH}</p>)}
+      ) : <p className={p.note}>{NO_MATCH}</p>)}
     </div>
   )
 }

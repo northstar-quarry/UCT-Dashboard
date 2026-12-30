@@ -1,219 +1,104 @@
-/* Notebook widgets phase 2 (wave 8, Task 8.16): "Start from an example", the widget builder's start screen.
+/* "Start from an example", the widget builder's start screen. Its fields, buttons and rows are
+ * library/parts.module.css; here are the cards and the little drawings on them.
  *
- * ⛔ Every control here is at least var(--tap-min) (44 px) at EVERY width, in its base rule (styles/tapFloor.test.js
- * derives the clickable classes from this file and checks 390, 820 and 1200 px).
  * ⛔ A class rendered with the `hidden` attribute that sets `display` carries its own [hidden] rule
  * (widgetBuilder/builderCss.test.js).
- * ⛔ Focus rings are `outline: 2px solid var(--ut-gold)`, never `var(--focus-ring)` (a box-shadow value: invalid in
- * `outline`, so the ring silently disappears; styles/focusRingOutline.test.js).
  * ⛔ Motion: the skeleton shimmers only when motion is allowed (the component leaves the class off under reduced
  * motion, and the media query below stops it too). */
 
 .gallery {
   display: flex;
   flex-direction: column;
-  gap: var(--space-md);
+  gap: var(--space-sm);
 }
 .gallery[hidden] {
   display: none;
 }
-
-.title {
-  margin: 0;
-  font-size: var(--text-md, 1rem);
-  font-weight: 700;
-  color: var(--text-bright);
-}
-.title:focus:not(:focus-visible) {
-  outline: none;
-}
-.title:focus-visible {
-  outline: 2px solid var(--ut-gold);
-  outline-offset: 2px;
-}
-
-.hint {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--text-secondary, var(--text-muted));
-}
-
-.top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-sm);
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1 1 220px;
-  min-width: 0;
-}
-.fieldLabel {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--text-secondary, var(--text-muted));
-}
-.search {
-  min-height: var(--tap-min);
-  padding: 6px 12px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--field-edge, var(--border));
-  background: var(--bg-elevated);
-  color: var(--text-primary, var(--text));
-  font: inherit;
-  font-size: var(--text-sm);
-}
-
-.btn,
-.btnPrimary,
-.linkBtn,
-.card {
-  font: inherit;
-  cursor: pointer;
-}
-.btn,
-.btnPrimary,
-.linkBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: var(--tap-min);
-  min-width: var(--tap-min);
-  padding: 6px 14px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  color: var(--text-primary, var(--text));
-  font-size: var(--text-sm);
-  text-decoration: none;
-}
-.btn:hover,
-.linkBtn:hover {
-  background: var(--bg-hover);
-}
-.btnPrimary {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
-  border-color: transparent;
-  color: var(--text-bright);
-  font-weight: 600;
-}
-.btnPrimary:hover {
-  background: color-mix(in srgb, var(--text) 16%, transparent);
-}
-.btn:focus-visible,
-.btnPrimary:focus-visible,
-.linkBtn:focus-visible,
-.search:focus-visible,
-.card:focus-visible {
-  outline: 2px solid var(--ut-gold);
-  outline-offset: 2px;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-}
-
-.offer,
-.banner,
-.note {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs, 6px);
-  padding: var(--space-md);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border-accent);
-  background: var(--bg-elevated);
-}
-/* The refused-batch live region stays mounted while there is nothing to say: no box, no space. */
+/* The refused-batch live region stays mounted while there is nothing to say: no room of its own. */
 .noteIdle {
-  margin: 0;
-  padding: 0;
-}
-.offerText,
-.bannerText,
-.noteText {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--text-bright);
-}
-.offerText {
-  font-weight: 600;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
 }
 
 .list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
   gap: var(--space-sm);
   margin: 0;
   padding: 0;
   list-style: none;
 }
+/* The list item is the card; its first button is all of it but the foot. */
 .item {
   display: flex;
   flex-direction: column;
-  gap: 4px;
   min-width: 0;
+  border: 1px solid var(--set-edge);
+  border-radius: var(--radius-lg);
+  background: var(--set-card);
+}
+.item:hover {
+  background: var(--set-raised);
 }
 .card {
-  display: grid;
-  grid-template-rows: auto auto 1fr auto;
-  gap: 4px;
+  display: flex;
   flex: 1 1 auto;
-  width: 100%;
+  flex-direction: column;
+  gap: 2px;
   min-height: var(--tap-min);
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  color: var(--text-primary, var(--text));
+  padding: var(--space-md);
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--set-text);
+  font: inherit;
   text-align: left;
+  cursor: pointer;
 }
-.card:hover {
-  border-color: var(--border-accent);
-  background: var(--bg-hover);
+.card:focus-visible {
+  outline: 2px solid var(--set-ring);
+  outline-offset: 1px;
+}
+.add {
+  align-self: flex-start;
+  margin: 0 var(--space-md) var(--space-md);
 }
 
 .thumbBox {
   display: flex;
   align-items: center;
-  min-height: 52px;
+  min-height: 56px;
+  margin-bottom: var(--space-xs);
 }
 .cardName {
-  font-size: var(--text-sm);
-  font-weight: 700;
-  color: var(--text-bright);
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--set-bright);
 }
 .cardDesc {
-  font-size: var(--text-xs);
-  color: var(--text-secondary, var(--text-muted));
-  line-height: var(--lh-snug, 1.35);
+  flex: 1 1 auto;
+  font-size: var(--text-base);
+  line-height: 1.5;
+  color: var(--set-dim);
 }
 .cardMeta {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+  gap: 0 var(--space-sm);
   min-height: 20px;
-  font-size: var(--text-xs);
-  color: var(--text-secondary, var(--text-muted));
-}
-.ribbon {
-  padding: 1px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--warn-bg, rgba(201, 168, 76, 0.16));
-  border: 1px solid var(--warn-border, var(--ut-gold));
-  color: var(--ut-gold);
-  font-weight: 700;
+  margin-top: var(--space-xs);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--set-faint);
 }
 .cardEmpty {
-  font-size: var(--text-xs);
-  color: var(--text-secondary, var(--text-muted));
+  font-size: var(--text-base);
+  line-height: 1.5;
+  color: var(--set-faint);
 }
 
 .skeleton {
@@ -221,10 +106,10 @@
   width: 120px;
   height: 48px;
   border-radius: var(--radius-md);
-  background: var(--bg-elevated);
+  background: var(--set-soft);
 }
 .shimmer {
-  background: linear-gradient(90deg, var(--bg-elevated) 0%, var(--bg-hover) 50%, var(--bg-elevated) 100%);
+  background: linear-gradient(90deg, var(--set-soft) 0%, var(--set-soft-hi) 50%, var(--set-soft) 100%);
   background-size: 200% 100%;
   animation: exampleShimmer 1.4s ease-in-out infinite;
 }
@@ -244,16 +129,21 @@
   max-width: 100%;
 }
 .mini .pos {
-  fill: var(--gain);
-  stroke: var(--gain);
+  fill: var(--set-up);
+  stroke: var(--set-up);
 }
 .mini .neg {
-  fill: var(--loss);
-  stroke: var(--loss);
+  fill: var(--set-down);
+  stroke: var(--set-down);
 }
 .mini .flat {
-  fill: var(--text-secondary, var(--text-muted));
-  stroke: var(--text-secondary, var(--text-muted));
+  fill: var(--set-dim);
+  stroke: var(--set-dim);
+}
+/* A view's bare shape, with no numbers in it. */
+.glyph {
+  fill: var(--set-faint);
+  stroke: var(--set-faint);
 }
 .mini polyline.pos,
 .mini polyline.neg,
@@ -261,35 +151,32 @@
 .glyph polyline {
   fill: none;
 }
-.glyph {
-  fill: var(--border);
-  stroke: var(--border);
-}
 .figure {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   min-width: 0;
 }
 .figureLabel {
-  font-size: var(--text-xs);
-  color: var(--text-secondary, var(--text-muted));
+  font-size: var(--text-sm);
+  color: var(--set-faint);
 }
 .figureValue {
-  font-size: var(--text-lg, 1.25rem);
-  font-weight: 700;
-  color: var(--text-bright);
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  color: var(--set-bright);
 }
 .figureValue.pos {
-  color: var(--success-ink);
+  color: var(--set-up);
 }
 .figureValue.neg {
-  color: var(--danger-ink);
+  color: var(--set-down);
 }
 .figureHidden {
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--text-secondary, var(--text-muted));
+  font-size: var(--text-md);
+  font-weight: 500;
+  color: var(--set-dim);
 }
 
 .srOnly {
@@ -304,30 +191,9 @@
   border: 0;
 }
 
-/* Wave 10 (Task 10.21): Plan vs actual's trade pick, in place of the cards. Its buttons are `.btn` (44 px). */
+/* Wave 10 (Task 10.21): Plan vs actual's trade pick, in place of the cards. */
 .pick {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
-}
-.pickTitle {
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 700;
-  color: var(--text-bright);
-}
-.pickTitle:focus:not(:focus-visible) {
-  outline: none;
-}
-.pickTitle:focus-visible {
-  outline: 2px solid var(--ut-gold);
-  outline-offset: 2px;
-}
-.pickList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs, 6px);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  gap: var(--space-xs);
 }

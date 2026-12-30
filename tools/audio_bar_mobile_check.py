@@ -53,8 +53,8 @@ PAGE = """
     <span class="time">1:07</span>
     <input class="seek" type="range" min="0" max="434" value="67" aria-label="Seek">
     <span class="time">7:14</span>
-    <select class="speedSel voiceSel" aria-label="Reader voice"><option>Alloy</option></select>
-    <select class="speedSel" aria-label="Playback speed"><option>1.25x</option></select>
+    <button class="voiceSel" aria-label="Reader voice: Alloy" style="height:28px;padding:0 10px">Alloy</button>
+    <button aria-label="Playback speed: 1.25x" style="height:28px;padding:0 10px">1.25x</button>
     <button class="iconBtn stopBtn" aria-label="Stop">X</button>
   </div>
   <nav class="tabbar"></nav>

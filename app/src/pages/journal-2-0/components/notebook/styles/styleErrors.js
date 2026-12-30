@@ -9,6 +9,8 @@ export const OFFLINE_SENTENCE = "You're offline. Changes to templates need a con
 export const SERVER_SIDE_SENTENCE = 'Something went wrong on our side. Try again.'
 
 const NETWORK_WORDS = /failed to fetch|networkerror|network request failed|load failed|fetch failed/i
+/** A status with no sentence: "404", or a client's own "request failed (404)". */
+const BARE = /^(\d{3}|request failed \(\d+\))$/i
 
 const offlineNow = () => typeof navigator !== 'undefined' && navigator.onLine === false
 const isNetworkFailure = (e) => e instanceof TypeError && NETWORK_WORDS.test(String(e?.message || ''))
@@ -22,7 +24,7 @@ export function friendlyError(e, fallback = SERVER_SIDE_SENTENCE) {
   if (offlineNow()) return OFFLINE_SENTENCE
   const message = String(e?.message || '').trim()
   if (!e?.status) return isNetworkFailure(e) ? OFFLINE_SENTENCE : fallback      // lib/journalStyles.call: a network failure has no status
-  if (!message || /^\d{3}$/.test(message)) return fallback                     // a body that was not JSON
+  if (e.status >= 500 || !message || BARE.test(message)) return fallback        // a fault of ours, or a body that was not JSON
   return message
 }
 
@@ -48,5 +50,12 @@ export function libraryError(e, fallback = SERVER_SIDE_SENTENCE) {
   logIfUnexpected(e)
   if (offlineNow() || (!e?.status && isNetworkFailure(e))) return OFFLINE_SENTENCE
   const message = String(e?.message || '').trim()
-  return SPOKEN.has(e?.status) && message && !/^request failed \(\d+\)$/.test(message) ? message : fallback
+  return SPOKEN.has(e?.status) && message && !BARE.test(message) ? message : fallback
+}
+
+/** The words for a failed call to a route that words EVERY refusal for members, whatever its status. */
+export function serverSentence(e, fallback = SERVER_SIDE_SENTENCE) {
+  logIfUnexpected(e)
+  const message = String(e?.message || '').trim()
+  return e?.status && message && !BARE.test(message) ? message : fallback
 }

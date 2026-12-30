@@ -21,10 +21,14 @@ from datetime import datetime, timezone, timedelta, date
 from typing import Any, Callable
 
 from api.services.auth_db import get_connection
+from api.services.placeholder_stop import had_no_stop
 from api.services.notebook_flags import flag_on
 from api.services.journal_two import accounts as accounts_service
-from api.services.journal_two import coach_data_assembler
+from api.services.journal_two import coach_data_assembler, coach_words
+from api.services.journal_two.calendar import et_today
 from api.services.journal_two.coach_scope import is_unified
+from api.services.journal_two.filters import DAY_SQL
+from api.services.journal_two.timeutil import compute_hour_et, compute_trading_day_et
 
 
 _UNIFIED_REJECT = {
@@ -34,6 +38,22 @@ _UNIFIED_REJECT = {
         "Switch the account selector to a single account, then try again."
     ),
 }
+
+
+def _asks(narration: str, confirm_label: str, *, warnings: list[str] | None = None, elevated: bool = False, **more) -> dict:
+    """What the card says that asks the member. A preview with an `error` instead has nothing to ask about: the chat
+    gives that answer to Compass, and no card is shown."""
+    return {"narration": narration, "contextual_warnings": warnings or [], "confirm_label": confirm_label,
+            "elevated": elevated, **more}
+
+
+def _one_account(preview: Callable[..., dict]) -> Callable[..., dict]:
+    """A question about one account's own settings: with "All accounts" chosen there is none to change."""
+    def ask(*, account_id, **more) -> dict:
+        if is_unified(account_id):
+            return {"error": _UNIFIED_REJECT["error"]}
+        return preview(account_id=account_id, **more)
+    return ask
 
 
 def _date_from_for_period(period: str) -> str | None:
@@ -56,6 +76,11 @@ def _trades_range_to_iso(days: int) -> tuple[datetime, datetime]:
     end = datetime.now(timezone.utc) + timedelta(days=2)
     start = end - timedelta(days=int(days) + 2)
     return start, end
+
+
+def _range_said(start: datetime) -> str:
+    """The days that were looked at. They end today: the two days more above are slack, not days there can be trades on."""
+    return f"{compute_trading_day_et(start.isoformat())} to {et_today()}"
 
 
 def _exec_list_recent_trades(*, user_id, account_id, args, conn=None) -> dict:
@@ -86,7 +111,7 @@ def _exec_list_recent_trades(*, user_id, account_id, args, conn=None) -> dict:
     trades = trades[-limit:] if len(trades) > limit else trades
     return {
         "count": len(trades),
-        "range": f"{start.date().isoformat()} to {end.date().isoformat()}",
+        "range": _range_said(start),
         "trades": trades,
     }
 
@@ -103,7 +128,7 @@ def _exec_get_aggregates(*, user_id, account_id, args, conn=None) -> dict:
     start, end = _trades_range_to_iso(days)
     trades = coach_data_assembler._trades_in_range(conn or get_connection(), user_id, account_id, start, end)
     agg = coach_data_assembler._aggregate_trades(trades)
-    out = {"aggregates": agg, "period": period, "range": f"{start.date().isoformat()} to {end.date().isoformat()}"}
+    out = {"aggregates": agg, "period": period, "range": _range_said(start)}
     breakdown_by = args.get("breakdown_by")
     if breakdown_by:
         out["breakdown"] = _breakdown_trades(trades, breakdown_by)
@@ -128,6 +153,18 @@ def _breakdown_trades(trades: list[dict], dimension: str) -> list[dict]:
     return out
 
 
+def _weekday(iso) -> str | None:
+    """The New York weekday, "Mon". A trade typed with its day only is on that day."""
+    day = compute_trading_day_et(iso)
+    return ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][date.fromisoformat(day).weekday()] if day else None
+
+
+def _hour(iso) -> str | None:
+    """The New York hour, "09:00". None for a trade typed with its day only: nobody knows its hour."""
+    hour = compute_hour_et(iso)
+    return None if hour is None else f"{hour:02d}:00"
+
+
 def _bucket_key(t: dict, dimension: str) -> str | None:
     if dimension == "setup":
         return t.get("setup") or "(no setup)"
@@ -136,17 +173,9 @@ def _bucket_key(t: dict, dimension: str) -> str | None:
     if dimension == "regime":
         return t.get("regime") or "(no regime)"
     if dimension == "day_of_week":
-        try:
-            d = datetime.fromisoformat(str(t.get("exit_date")).replace("Z", "+00:00"))
-            return ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][d.weekday()]
-        except Exception:
-            return None
+        return _weekday(t.get("exit_date"))
     if dimension == "hour":
-        try:
-            d = datetime.fromisoformat(str(t.get("exit_date")).replace("Z", "+00:00"))
-            return f"{d.hour:02d}:00"
-        except Exception:
-            return None
+        return _hour(t.get("exit_date"))
     if dimension == "mistake":
         tags = t.get("mistake_tags") or []
         return tags[0] if tags else None
@@ -252,16 +281,11 @@ def _exec_analyze_time_of_day(*, user_id, account_id, args, conn=None) -> dict:
     if args.get("symbol"):
         sym = args["symbol"].upper()
         trades = [t for t in trades if (t.get("symbol") or "").upper() == sym]
-    from zoneinfo import ZoneInfo
-    et = ZoneInfo("America/New_York")
     buckets: dict[str, list[dict]] = {}
     for t in trades:
-        try:
-            d = datetime.fromisoformat(str(t.get("entry_date")).replace("Z", "+00:00"))
-            key = f"{d.astimezone(et).hour:02d}:00"
-        except Exception:
-            continue
-        buckets.setdefault(key, []).append(t)
+        key = _hour(t.get("entry_date"))
+        if key is not None:
+            buckets.setdefault(key, []).append(t)
     out_buckets = {k: coach_data_assembler._aggregate_trades(v) for k, v in buckets.items()}
     n = sum(len(v) for v in buckets.values())
     return {"buckets": out_buckets, "days": days, "confidence": _confidence_for(n)}
@@ -273,15 +297,11 @@ def _exec_analyze_day_of_week(*, user_id, account_id, args, conn=None) -> dict:
     trades = coach_data_assembler._trades_in_range(conn or get_connection(), user_id, account_id, start, end)
     if args.get("setup"):
         trades = [t for t in trades if t.get("setup") == args["setup"]]
-    weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     buckets: dict[str, list[dict]] = {}
     for t in trades:
-        try:
-            d = datetime.fromisoformat(str(t.get("entry_date")).replace("Z", "+00:00"))
-            key = weekdays[d.weekday()]
-        except Exception:
-            continue
-        buckets.setdefault(key, []).append(t)
+        key = _weekday(t.get("entry_date"))
+        if key is not None:
+            buckets.setdefault(key, []).append(t)
     out = {k: coach_data_assembler._aggregate_trades(v) for k, v in buckets.items()}
     n = sum(len(v) for v in buckets.values())
     return {"buckets": out, "days": days, "confidence": _confidence_for(n)}
@@ -340,6 +360,17 @@ def _size_fields(is_default: bool) -> dict:
             "account_size_note": default_size_sentence() if is_default else None}
 
 
+def _risks(trades: list[dict], account_size: float) -> list[tuple[float, dict]]:
+    """Each trade with what it risked to its first stop, in percent of the account. One opened without a stop (a broker's
+    import holds its entry price in that place) has no such figure: it is left out, never counted as 0%."""
+    out = []
+    for t in trades:
+        shares, entry, stop = (float(t.get(k) or 0) for k in ("shares", "entry_price", "original_stop"))
+        if shares > 0 and not had_no_stop(stop, entry):
+            out.append((shares * abs(entry - stop) / account_size * 100.0, t))
+    return out
+
+
 def _exec_analyze_sizing_curve(*, user_id, account_id, args, conn=None) -> dict:
     days = int(args.get("days", 180))
     start, end = _trades_range_to_iso(days)
@@ -350,25 +381,12 @@ def _exec_analyze_sizing_curve(*, user_id, account_id, args, conn=None) -> dict:
     account_size, size_is_default = accounts_service.account_size_of(settings)
     if account_size <= 0:
         return {"buckets": [], "note": "account size not configured"}
-    rows: list[dict] = []
-    for t in trades:
-        shares = float(t.get("shares") or 0)
-        entry = float(t.get("entry_price") or 0)
-        stop = float(t.get("original_stop") or 0)
-        if shares <= 0 or entry <= 0 or stop <= 0:
-            continue
-        per_share = abs(entry - stop)
-        risk_pct = (shares * per_share / account_size) * 100.0
-        rows.append({"risk_pct": risk_pct, **t})
-    buckets: dict[str, list[dict]] = {}
-    for r in rows:
-        band = int(r["risk_pct"] // 0.5) * 0.5
-        key = f"{band:.1f}-{band + 0.5:.1f}%"
-        buckets.setdefault(key, []).append(r)
-    out = []
-    for k, group in sorted(buckets.items()):
-        agg = coach_data_assembler._aggregate_trades(group)
-        out.append({"band": k, **agg})
+    rows = _risks(trades, account_size)
+    buckets: dict[int, list[dict]] = {}
+    for risk_pct, t in rows:
+        buckets.setdefault(int(risk_pct // 0.5), []).append(t)
+    out = [{"band": f"{n * 0.5:.1f}-{n * 0.5 + 0.5:.1f}%", **coach_data_assembler._aggregate_trades(group)}
+           for n, group in sorted(buckets.items())]
     return {"buckets": out, "days": days, "account_size": account_size, "confidence": _confidence_for(len(rows)),
             **_size_fields(size_is_default)}
 
@@ -377,7 +395,7 @@ def _exec_analyze_correlation(*, user_id, account_id, args, conn=None) -> dict:
     positions = coach_data_assembler._open_positions(conn or get_connection(), user_id, account_id)
     open_count = len(positions)
     return {"open_positions_overlap": {"sector": None, "theme": None}, "open_count": open_count,
-            "note": "Sector/theme enrichment not wired yet — v1 returns counts only.",
+            "note": "How the open positions overlap by sector or theme is not known here, only how many are open.",
             "confidence": _confidence_for(open_count)}
 
 
@@ -406,7 +424,7 @@ def _exec_get_trade_by_id(*, user_id, account_id, args, conn=None) -> dict:
     c = conn or get_connection()
     row = c.execute(
         """SELECT id, symbol, side, shares, entry_price, exit_price, entry_date, exit_date,
-                  original_stop, setup, notes, pnl_dollar, pnl_percent, r_multiple,
+                  original_stop, setup, notes, pnl_dollar, fees, pnl_percent, r_multiple,
                   hold_days, result, mistake_tags, emotion_tags, regime
            FROM j2_trades WHERE id = ? AND user_id = ?""",
         (trade_id, user_id),
@@ -414,6 +432,10 @@ def _exec_get_trade_by_id(*, user_id, account_id, args, conn=None) -> dict:
     if row is None:
         return {"error": f"trade {trade_id} not found"}
     out = dict(row)
+    # Its P&L is what it made after its fees, as in the list of trades (_trades_in_range).
+    if out["pnl_dollar"] is not None:
+        out["gross_pnl_dollar"] = out["pnl_dollar"]
+        out["pnl_dollar"] = out["pnl_dollar"] - (out["fees"] or 0)
     try:
         out["mistake_tags"] = json.loads(out.get("mistake_tags") or "[]")
         out["emotion_tags"] = json.loads(out.get("emotion_tags") or "[]")
@@ -423,20 +445,13 @@ def _exec_get_trade_by_id(*, user_id, account_id, args, conn=None) -> dict:
 
 
 def _record_trade_lesson_preview(*, user_id, account_id, args, conn=None) -> dict:
-    trade_id = args.get("trade_id")
-    lesson = (args.get("lesson") or "")[:1000]
-    c = conn or get_connection()
-    row = c.execute(
-        "SELECT symbol, exit_date FROM j2_trades WHERE id = ? AND user_id = ?",
-        (trade_id, user_id),
-    ).fetchone()
-    if row is None:
-        return {"narration": f"Trade {trade_id} not found.", "contextual_warnings": [],
-                "confirm_label": "Confirm", "elevated": False}
-    return {
-        "narration": f"Append lesson to your {row['symbol']} trade ({row['exit_date'][:10]}): \"{lesson[:120]}{'...' if len(lesson) > 120 else ''}\"",
-        "contextual_warnings": [], "confirm_label": "Save lesson", "elevated": False,
-    }
+    lesson = (args.get("lesson") or "").strip()[:1000]
+    named = _trade_named(conn, user_id, args.get("trade_id"))
+    if named is None:
+        return {"error": "trade not found"}
+    if not lesson:
+        return {"error": "there is no lesson to save"}
+    return _asks(f"Add this lesson to the notes of your {named}: “{lesson}”", "Add it")
 
 
 def _record_trade_lesson_execute(*, user_id, account_id, args, conn=None) -> dict:
@@ -452,14 +467,14 @@ def _record_trade_lesson_execute(*, user_id, account_id, args, conn=None) -> dic
     if row is None:
         return {"ok": False, "error": "trade not found"}
     prev = (row["notes"] or "").strip()
-    stamp = datetime.now(timezone.utc).date().isoformat()
-    appended = f"{prev}\n\n[Compass lesson {stamp}]: {lesson}".strip() if prev else f"[Compass lesson {stamp}]: {lesson}"
+    lesson = f"Compass lesson, {coach_words.day(et_today())}: {lesson}"
+    appended = f"{prev}\n\n{lesson}" if prev else lesson
     c.execute(
         "UPDATE j2_trades SET notes = ? WHERE id = ? AND user_id = ?",
         (appended, trade_id, user_id),
     )
     c.commit()
-    return {"ok": True, "summary": "Lesson saved to trade notes."}
+    return {"ok": True, "summary": "The lesson is in the notes of the trade."}
 
 
 def _exec_search_conversation(*, user_id, account_id, args, conn=None) -> dict:
@@ -498,15 +513,7 @@ def _exec_check_profile_divergence(*, user_id, account_id, args, conn=None) -> d
     if claimed_risk_pct is not None and account_size > 0:
         start, end = _trades_range_to_iso(days)
         trades = coach_data_assembler._trades_in_range(c, user_id, account_id, start, end)
-        actual_risk_pcts = []
-        for t in trades:
-            shares = float(t.get("shares") or 0)
-            entry = float(t.get("entry_price") or 0)
-            stop = float(t.get("original_stop") or 0)
-            if shares <= 0 or entry <= 0 or stop <= 0:
-                continue
-            actual = (shares * abs(entry - stop) / account_size) * 100.0
-            actual_risk_pcts.append(actual)
+        actual_risk_pcts = [risk for risk, _ in _risks(trades, account_size)]
         if actual_risk_pcts:
             avg_actual = sum(actual_risk_pcts) / len(actual_risk_pcts)
             if avg_actual > float(claimed_risk_pct) * 1.3:
@@ -515,7 +522,7 @@ def _exec_check_profile_divergence(*, user_id, account_id, args, conn=None) -> d
                     "claimed": float(claimed_risk_pct),
                     "actual_avg": round(avg_actual, 2),
                     "n_trades": len(actual_risk_pcts),
-                    "note": f"Profile says {claimed_risk_pct}% risk per trade; last {len(actual_risk_pcts)} trades averaged {avg_actual:.1f}%.",
+                    "note": f"Your max risk per trade is {coach_words.number(claimed_risk_pct)}%. Your last {len(actual_risk_pcts)} trades risked {avg_actual:.1f}% on average.",
                 })
     return {"divergences": divergences, "checked_days": days, **_size_fields(size_is_default)}
 
@@ -523,27 +530,23 @@ def _exec_check_profile_divergence(*, user_id, account_id, args, conn=None) -> d
 # ── Action tools (preview + execute halves) ──────────────────────────────────
 
 
-def _tag_trade_preview(*, user_id, account_id, args, conn=None) -> dict:
-    trade_id = args.get("trade_id")
-    mistake = args.get("mistake_tags") or []
-    emotion = args.get("emotion_tags") or []
+def _trade_named(conn, user_id: str, trade_id) -> str | None:
+    """A trade in words, "META trade of December 25"; None when the member has none with this id."""
     row = (conn or get_connection()).execute(
-        "SELECT symbol, exit_date FROM j2_trades WHERE id = ? AND user_id = ?",
-        (trade_id, user_id),
+        f"SELECT symbol, {DAY_SQL} AS day FROM j2_trades WHERE id = ? AND user_id = ?", (trade_id, user_id),
     ).fetchone()
-    if row is None:
-        return {"narration": f"Trade {trade_id} not found.", "contextual_warnings": [],
-                "confirm_label": "Confirm", "elevated": False, "error": "not_found"}
-    pieces = []
-    if mistake:
-        pieces.append(f"mistake tags {mistake}")
-    if emotion:
-        pieces.append(f"emotion tags {emotion}")
-    parts = " and ".join(pieces) or "tags"
-    return {
-        "narration": f"Add {parts} to your {row['symbol']} trade from {row['exit_date'][:10]}.",
-        "contextual_warnings": [], "confirm_label": "Confirm", "elevated": False,
-    }
+    return None if row is None else f"{row['symbol']} trade of {coach_words.day(row['day'])}"
+
+
+def _tag_trade_preview(*, user_id, account_id, args, conn=None) -> dict:
+    named = _trade_named(conn, user_id, args.get("trade_id"))
+    if named is None:
+        return {"error": "trade not found"}
+    pieces = [f"the {kind}{'s' if len(tags) > 1 else ''} {coach_words.quoted(map(coach_words.tag, tags))}"
+              for kind, tags in (("mistake", args.get("mistake_tags") or []), ("emotion", args.get("emotion_tags") or [])) if tags]
+    if not pieces:
+        return {"error": "no tags were given"}
+    return _asks(f"Add to your {named}: {' and '.join(pieces)}.", "Add to the trade")
 
 
 def _tag_trade_execute(*, user_id, account_id, args, conn=None) -> dict:
@@ -572,12 +575,14 @@ def _tag_trade_execute(*, user_id, account_id, args, conn=None) -> dict:
         (json.dumps(new_m), json.dumps(new_e), trade_id, user_id),
     )
     c.commit()
-    return {"ok": True, "summary": "Tags added."}
+    return {"ok": True, "summary": f"The trade now has {coach_words.quoted(map(coach_words.tag, [*mistake, *emotion]))}."}
 
 
 def _set_weekly_focus_preview(*, user_id, account_id, args, conn=None) -> dict:
-    return {"narration": f"Set this week's focus to: \"{args.get('text', '')}\"",
-            "contextual_warnings": [], "confirm_label": "Set focus", "elevated": False}
+    text = (args.get("text") or "").strip()[:500]
+    if not text:
+        return {"error": "there is no focus to set"}
+    return _asks(f"Make this your focus for the week: “{text}”", "Set the focus")
 
 
 def _set_weekly_focus_execute(*, user_id, account_id, args, conn=None) -> dict:
@@ -612,15 +617,17 @@ def _set_weekly_focus_execute(*, user_id, account_id, args, conn=None) -> dict:
             (json.dumps(meta), row["id"]),
         )
     c.commit()
-    return {"ok": True, "summary": "Focus set."}
+    return {"ok": True, "summary": f"Your focus for the week: “{text}”"}
 
 
+@_one_account
 def _mute_setup_preview(*, user_id, account_id, args, conn=None) -> dict:
     setup = args.get("setup_name")
+    if not setup:
+        return {"error": "setup_name required"}
     until = args.get("until_date") or (date.today() + timedelta(days=14)).isoformat()
-    return {"narration": f"Mute {setup} until {until}. Pre-trade verdict will reject entries on this setup until then.",
-            "contextual_warnings": [], "confirm_label": "Mute setup", "elevated": False,
-            "resolved_args": {"setup_name": setup, "until_date": until}}
+    return _asks(f"Mute {setup} until {coach_words.day(until)}. Until then Compass's check before a trade says no to it.",
+                 "Mute it", resolved_args={"setup_name": setup, "until_date": until})
 
 
 def _mute_setup_execute(*, user_id, account_id, args, conn=None) -> dict:
@@ -640,12 +647,15 @@ def _mute_setup_execute(*, user_id, account_id, args, conn=None) -> dict:
     c.execute("UPDATE j2_accounts SET muted_setups = ? WHERE id = ? AND user_id = ?",
               (json.dumps(current), account_id, user_id))
     c.commit()
-    return {"ok": True, "summary": f"Muted {setup} until {until}."}
+    return {"ok": True, "summary": f"{setup} is muted until {coach_words.day(until)}."}
 
 
+@_one_account
 def _unmute_setup_preview(*, user_id, account_id, args, conn=None) -> dict:
-    return {"narration": f"Unmute {args.get('setup_name')}.",
-            "contextual_warnings": [], "confirm_label": "Unmute", "elevated": False}
+    setup = args.get("setup_name")
+    if not setup:
+        return {"error": "setup_name required"}
+    return _asks(f"Unmute {setup}: Compass's check before a trade no longer says no to it.", "Unmute it")
 
 
 def _unmute_setup_execute(*, user_id, account_id, args, conn=None) -> dict:
@@ -663,14 +673,18 @@ def _unmute_setup_execute(*, user_id, account_id, args, conn=None) -> dict:
     c.execute("UPDATE j2_accounts SET muted_setups = ? WHERE id = ? AND user_id = ?",
               (json.dumps(current), account_id, user_id))
     c.commit()
-    return {"ok": True, "summary": f"Unmuted {setup}."}
+    return {"ok": True, "summary": f"{setup} is no longer muted."}
 
 
+@_one_account
 def _set_a_plus_setups_preview(*, user_id, account_id, args, conn=None) -> dict:
-    add = args.get("add") or []
-    remove = args.get("remove") or []
-    return {"narration": f"Update A+ setups — add {add}, remove {remove}.",
-            "contextual_warnings": [], "confirm_label": "Update A+ list", "elevated": False}
+    add = coach_words.listed(args.get("add") or [])
+    remove = coach_words.listed(args.get("remove") or [])
+    if not add and not remove:
+        return {"error": "no setup to add or to remove was given"}
+    words = (f"Add {add} to your A+ setups and take {remove} off them." if add and remove
+             else f"Add {add} to your A+ setups." if add else f"Take {remove} off your A+ setups.")
+    return _asks(words, "Change the list")
 
 
 def _set_a_plus_setups_execute(*, user_id, account_id, args, conn=None) -> dict:
@@ -692,7 +706,7 @@ def _set_a_plus_setups_execute(*, user_id, account_id, args, conn=None) -> dict:
     c.execute("UPDATE j2_accounts SET a_plus_setups = ? WHERE id = ? AND user_id = ?",
               (json.dumps(current), account_id, user_id))
     c.commit()
-    return {"ok": True, "summary": "A+ list updated."}
+    return {"ok": True, "summary": f"Your A+ setups: {', '.join(current)}." if current else "You have no A+ setups now."}
 
 
 # Mapping from camelCase API field → snake_case j2_accounts column
@@ -704,11 +718,17 @@ _DISCIPLINE_FIELD_MAP = {
 }
 
 
+@_one_account
 def _update_discipline_setting_preview(*, user_id, account_id, args, conn=None) -> dict:
     field = args.get("field")
     new_value = args.get("value")
+    if field not in _DISCIPLINE_FIELD_MAP or new_value is None:
+        return {"error": f"field must be one of {sorted(_DISCIPLINE_FIELD_MAP)}, with a value"}
     settings = accounts_service.get_account_settings(user_id, account_id, conn=conn) or {}
     current = settings.get(field)
+    name, now, then = coach_words.setting(field), current is not None and coach_words.setting_value(field, current), coach_words.setting_value(field, new_value)
+    if now == then:
+        return {"error": f"the {name} is {then} already"}
     warnings: list[str] = []
     loosening = False
     if field in {"maxRiskPerTradePct", "dailyLossLimitPct"} and current is not None and new_value > current:
@@ -718,22 +738,15 @@ def _update_discipline_setting_preview(*, user_id, account_id, args, conn=None) 
     if loosening:
         breach_count = _count_recent_breaches(conn or get_connection(), user_id, account_id, field, current, 30)
         if breach_count > 0:
-            warnings.append(f"You've breached the current {field}={current} {breach_count} times in the last 30 days.")
+            warnings.append(f"You went over {now} on {breach_count} trade{'' if breach_count == 1 else 's'} in the last 30 days.")
             if accounts_service.account_size_of(settings)[1]:   # the count rests on the default size
                 warnings.append(_size_fields(True)["account_size_note"])
-        warnings.append(f"This change weakens the guardrail from {current} to {new_value}.")
-    confirm_label = (
-        "Yes, raise the cap" if (field == "maxRiskPerTradePct" and loosening) else
-        "Yes, raise the loss limit" if (field == "dailyLossLimitPct" and loosening) else
-        "Yes, change it" if loosening else
-        f"Set {field}"
+        warnings.append("This loosens a limit you set for yourself.")
+    return _asks(
+        f"Change your {name} from {now} to {then}." if now else f"Set your {name} to {then}.",
+        "Yes, shorten it" if loosening and field == "coolingOffMinutesAfterLoss" else "Yes, raise it" if loosening else "Change it" if now else "Set it",
+        warnings=warnings, elevated=loosening,
     )
-    return {
-        "narration": f"Change {field} from {current} to {new_value}.",
-        "contextual_warnings": warnings,
-        "confirm_label": confirm_label,
-        "elevated": loosening,
-    }
 
 
 def _count_recent_breaches(conn, user_id, account_id, field, current_value, days) -> int:
@@ -745,17 +758,7 @@ def _count_recent_breaches(conn, user_id, account_id, field, current_value, days
     account_size, _is_default = accounts_service.account_size_of(settings)
     if account_size <= 0:
         return 0
-    count = 0
-    for t in trades:
-        shares = float(t.get("shares") or 0)
-        entry = float(t.get("entry_price") or 0)
-        stop = float(t.get("original_stop") or 0)
-        if shares <= 0 or entry <= 0 or stop <= 0:
-            continue
-        risk_pct = (shares * abs(entry - stop) / account_size) * 100.0
-        if risk_pct > float(current_value):
-            count += 1
-    return count
+    return sum(risk > float(current_value) for risk, _ in _risks(trades, account_size))
 
 
 def _update_discipline_setting_execute(*, user_id, account_id, args, conn=None) -> dict:
@@ -770,12 +773,17 @@ def _update_discipline_setting_execute(*, user_id, account_id, args, conn=None) 
     c.execute(f"UPDATE j2_accounts SET {column} = ? WHERE id = ? AND user_id = ?",
               (value, account_id, user_id))
     c.commit()
-    return {"ok": True, "summary": f"{field} set to {value}."}
+    return {"ok": True, "summary": f"Your {coach_words.setting(field)} is now {coach_words.setting_value(field, value)}."}
 
 
+@_one_account
 def _schedule_paper_only_day_preview(*, user_id, account_id, args, conn=None) -> dict:
-    return {"narration": f"Mark {args.get('date')} as paper-only.",
-            "contextual_warnings": [], "confirm_label": "Schedule paper day", "elevated": False}
+    try:
+        d = date.fromisoformat(str(args.get("date"))).isoformat()
+    except ValueError:
+        return {"error": "date must be a day as YYYY-MM-DD"}
+    return _asks(f"Make {coach_words.day(d)} a paper-only day. On that day Compass's check before a trade says no to every live trade.",
+                 "Make it paper-only")
 
 
 def _schedule_paper_only_day_execute(*, user_id, account_id, args, conn=None) -> dict:
@@ -794,7 +802,7 @@ def _schedule_paper_only_day_execute(*, user_id, account_id, args, conn=None) ->
     c.execute("UPDATE j2_accounts SET paper_only_days = ? WHERE id = ? AND user_id = ?",
               (json.dumps(current), account_id, user_id))
     c.commit()
-    return {"ok": True, "summary": f"Marked {d} paper-only."}
+    return {"ok": True, "summary": f"{coach_words.day(d)} is a paper-only day."}
 
 
 # ── Pattern Engine bridge (text mode) ────────────────────────────────────────
@@ -1315,23 +1323,16 @@ _TOOLS_UNGATED.update({
 })
 
 
+@_one_account
 def _propose_account_settings_preview(*, user_id, account_id, args, conn=None) -> dict:
-    pieces = []
-    if "maxRiskPerTradePct" in args and args["maxRiskPerTradePct"] is not None:
-        pieces.append(f"max risk per trade {args['maxRiskPerTradePct']}%")
-    if "dailyLossLimitPct" in args and args["dailyLossLimitPct"] is not None:
-        pieces.append(f"daily loss limit {args['dailyLossLimitPct']}%")
-    if "coolingOffMinutesAfterLoss" in args and args["coolingOffMinutesAfterLoss"] is not None:
-        pieces.append(f"cooling-off {args['coolingOffMinutesAfterLoss']} min after each loss")
+    limits = [f"{'the' if field == 'coolingOffMinutesAfterLoss' else 'your'} {coach_words.setting(field)} to {coach_words.setting_value(field, args[field])}"
+              for field in ("maxRiskPerTradePct", "dailyLossLimitPct", "coolingOffMinutesAfterLoss") if args.get(field) is not None]
+    said = ([f"Set {coach_words.listed(limits)}."] if limits else [])
     if args.get("aPlusSetups"):
-        pieces.append("A+ setups: " + ", ".join(args["aPlusSetups"]))
-    if not pieces:
-        return {"narration": "No settings to update.", "contextual_warnings": [],
-                "confirm_label": "Confirm", "elevated": False}
-    return {
-        "narration": "Set " + "; ".join(pieces) + ".",
-        "contextual_warnings": [], "confirm_label": "Apply settings", "elevated": False,
-    }
+        said.append(f"Your A+ setups: {coach_words.listed(args['aPlusSetups'])}.")
+    if not said:
+        return {"error": "no settings were given"}
+    return _asks(" ".join(said), "Save these settings")
 
 
 def _propose_account_settings_execute(*, user_id, account_id, args, conn=None) -> dict:
@@ -1360,23 +1361,16 @@ def _propose_account_settings_execute(*, user_id, account_id, args, conn=None) -
         values,
     )
     c.commit()
-    return {"ok": True, "summary": f"Updated {len(updates)} setting(s)."}
+    return {"ok": True, "summary": "Your settings are saved."}
 
 
 def _complete_onboarding_preview(*, user_id, account_id, args, conn=None) -> dict:
-    profile = args.get("trader_profile") or ""
-    focus = args.get("this_weeks_focus") or ""
-    excerpt = profile[:200] + ("..." if len(profile) > 200 else "")
-    bits = [f"Save your trader profile ({len(profile)} chars)."]
-    if focus:
-        bits.append(f"Set this week's focus to: \"{focus}\"")
-    return {
-        "narration": " ".join(bits),
-        "contextual_warnings": [],
-        "confirm_label": "Save profile",
-        "elevated": False,
-        "profile_excerpt": excerpt,
-    }
+    profile = (args.get("trader_profile") or "").strip()
+    focus = (args.get("this_weeks_focus") or "").strip()
+    if not profile:
+        return {"error": "trader_profile is required"}
+    return _asks("Save this as your profile, what Compass knows about you." + (f" Your focus for the week: “{focus}”" if focus else ""),
+                 "Save it", profile=profile)
 
 
 def _complete_onboarding_execute(*, user_id, account_id, args, conn=None) -> dict:
@@ -1403,7 +1397,7 @@ def _complete_onboarding_execute(*, user_id, account_id, args, conn=None) -> dic
         _set_weekly_focus_execute(user_id=user_id, account_id=account_id,
                                   args={"text": focus}, conn=c)
     c.commit()
-    return {"ok": True, "summary": "Onboarding complete. Profile saved."}
+    return {"ok": True, "summary": "Your profile is saved."}
 
 
 _TOOLS_UNGATED.update({
@@ -1465,12 +1459,10 @@ def _exec_list_pending_profile_suggestions(*, user_id, account_id, args, conn=No
 
 
 def _update_trader_profile_preview(*, user_id, account_id, args, conn=None) -> dict:
-    new_profile = (args.get("trader_profile") or "")[:8000]
-    return {
-        "narration": f"Update your Trader Profile with a refinement ({len(new_profile)} chars).",
-        "contextual_warnings": [], "confirm_label": "Save refinement", "elevated": False,
-        "profile_excerpt": new_profile[:300] + ("…" if len(new_profile) > 300 else ""),
-    }
+    new_profile = (args.get("trader_profile") or "").strip()
+    if not new_profile:
+        return {"error": "trader_profile required"}
+    return _asks("Save this as your profile, in place of what Compass knows about you now.", "Save it", profile=new_profile)
 
 
 def _update_trader_profile_execute(*, user_id, account_id, args, conn=None) -> dict:
@@ -1481,20 +1473,22 @@ def _update_trader_profile_execute(*, user_id, account_id, args, conn=None) -> d
     if is_unified(account_id):
         from api.services.journal_two import unified_coach
         unified_coach.update_state(c, user_id, trader_profile=new_profile)
-        return {"ok": True, "summary": "Unified trader profile updated."}
+        return {"ok": True, "summary": "Your profile is saved."}
     c.execute(
         "UPDATE j2_accounts SET trader_profile = ? WHERE id = ? AND user_id = ?",
         (new_profile, account_id, user_id),
     )
     c.commit()
-    return {"ok": True, "summary": "Trader profile updated."}
+    return {"ok": True, "summary": "Your profile is saved."}
 
 
 def _resolve_profile_suggestion_preview(*, user_id, account_id, args, conn=None) -> dict:
-    return {
-        "narration": "Mark this profile suggestion as resolved (no further action needed).",
-        "contextual_warnings": [], "confirm_label": "Mark resolved", "elevated": False,
-    }
+    from api.services.journal_two import profile_suggestions as ps
+    said = next((s for s in ps.list_pending(user_id=user_id, account_id=account_id, conn=conn)["suggestions"]
+                 if s["id"] == args.get("suggestion_id")), None)
+    if said is None:
+        return {"error": "suggestion not found"}
+    return _asks(f"Take this off the list of what Compass wants to ask you: {ps.for_the_member(said)}", "Take it off")
 
 
 def _resolve_profile_suggestion_execute(*, user_id, account_id, args, conn=None) -> dict:
@@ -1505,7 +1499,7 @@ def _resolve_profile_suggestion_execute(*, user_id, account_id, args, conn=None)
     n = ps.resolve_suggestion(sid, user_id=user_id, conn=conn)
     if n == 0:
         return {"ok": False, "error": "suggestion not found"}
-    return {"ok": True, "summary": "Suggestion resolved."}
+    return {"ok": True, "summary": "It is off the list."}
 
 
 _TOOLS_UNGATED.update({

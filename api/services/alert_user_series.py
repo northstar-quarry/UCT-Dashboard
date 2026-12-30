@@ -595,12 +595,31 @@ _SYMBOL_CACHE: "dict" = {}
 _SYMBOL_LOCK = threading.Lock()
 
 
+#: (2026-12-29) where a run over PAST sessions gets another symbol's bars (`symbol_supply`); None: the store's newest
+_SYMBOL_SUPPLY: contextvars.ContextVar = contextvars.ContextVar("alert_symbol_supply", default=None)
+
+
+@contextlib.contextmanager
+def symbol_supply(bars_of: Callable[[str], list]):
+    """Every ``_symbol_bars`` asked inside is ``bars_of(store ticker)``: a backtest's own window of the benchmark, keyed
+    as the store keys it, never the store's newest bars (which on a past window line up with nothing). This thread's
+    calls only, and never through the cache an alert reads."""
+    held = _SYMBOL_SUPPLY.set(bars_of)
+    try:
+        yield
+    finally:
+        _SYMBOL_SUPPLY.reset(held)
+
+
 def _symbol_bars(ticker: str, tf: str, want: int) -> list:
     """Another symbol's latest ``want`` bars at ``tf`` -- THE SCAN'S OWN LOCAL LOADER
     (``local_bars.read_bars``, which ``scan_evaluator._read_bars`` also reads:
     ``bars_sqlite``, no network), so ``t`` is the
     same store key the alert's own bars carry and ``sym``'s exact-``t`` alignment
     holds. A bar the benchmark lacks is NaN there (UNKNOWN), never forward-filled."""
+    supplied = _SYMBOL_SUPPLY.get()
+    if supplied is not None:
+        return list(supplied(store_ticker(ticker)) or [])
     import time as _time
     key = (ticker, str(tf), int(want))
     now = _time.monotonic()
@@ -2115,14 +2134,23 @@ def _script_data_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
             copied = {"id": def_id, "name": alias, "version": 1, "plots": [{"key": out_key, "style": "line"}],
                       # the settings it was saved with, as its own run is handed them (`script_inputs_for`)
                       "inputs": [{"key": k, "default": v} for k, v in (held.items() if isinstance(held, Mapping) else ())],
+                      # (2026-12-29) and the reads its text declares: its own value function supplies them, as the
+                      # saved program's own does
                       "compute": {"kind": "script", "fn": f"script-use:{alias}", "data": [],
-                                  "source": use[definition_uses.COPY_SOURCE]}}
+                                  "source": use[definition_uses.COPY_SOURCE],
+                                  **{k: list(v) for k, v in (use.get(definition_uses.COPY_READS) or {}).items()
+                                     if k in definition_uses.READ_KINDS},
+                                  # (2026-12-29) and the copies it was itself saved with, supplied to its run as
+                                  # these are supplied to this one (this function, one layer down)
+                                  **({definition_uses.SCRIPT_USES_KEY: list(use[definition_uses.COPY_USES])}
+                                     if isinstance(use.get(definition_uses.COPY_USES), list) else {})}}
             try:
                 out[definition_uses.use_key(alias)] = _make_script_value_fn(f"{def_id}[use:{alias}]", out_key, copied)
             except AdmissionRefused as exc:
                 raise AdmissionRefused(exc.gate, f"{def_id!r} uses {use.get('name') or alias}: {exc}") from exc
             continue
-        synth = {"id": def_id, "name": alias, "version": 1, "meta": {"semantics": 2},
+        # (2026-12-29) under the comparison rule its source is computed under (`definition_uses.COPY_SEMANTICS`)
+        synth = {"id": def_id, "name": alias, "version": 1, "meta": {"semantics": definition_uses.semantics_of_copy(use)},
                  "plots": [{"key": "v", "style": "line"}],
                  "compute": {"kind": "ast", "fn": f"script-use:{alias}", "ast": use["tree"]}}
         try:
@@ -2380,12 +2408,22 @@ def _periods_inside_read(k: Mapping[str, Any], bars: list, tf: Optional[str], sy
 
 def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Mapping[str, Any], bars: Any,
                              params: Any, tf: Optional[str] = None, sym: Optional[str] = None) -> tuple:
+    """``(plots, drawings_note)`` of `_admit_script_plots`: the outputs an alert may watch, and the note."""
+    plots, _withheld, note = _admit_script_plots(row, def_id, definition, bars, params, tf=tf, sym=sym)
+    return plots, note
+
+
+def _admit_script_plots(row: Mapping[str, Any], def_id: str, definition: Mapping[str, Any], bars: Any,
+                        params: Any, tf: Optional[str] = None, sym: Optional[str] = None) -> tuple:
     """⭐⭐ (2026-11-29) A script document's plots, each a value function over the SAME prelude the chart runs. The
     script is run once here on the arm-time bars: a script that fails is refused by name before anything is armed.
     ⭐⭐ (2026-11-30, gap #1) with its declared other symbols and higher timeframes, each the formula lane's read.
     ⭐⭐ (gap #2) ``(plots, drawings_note)``: a plot is a column the run returns (a colour by bar is one: a number), and
     the script's labels, boxes, lines and tables are never one; when it draws any, ``drawings_note`` says so
-    (``script_server_lane.DRAWINGS_NOTE``), else None."""
+    (``script_server_lane.DRAWINGS_NOTE``), else None.
+    ⭐⭐ (2026-12-29) ``(plots, withheld, drawings_note)``: an output that changes with where the chart ends on these bars
+    (`_script_chart_end`) is not a plot here; ``withheld`` keeps its refusal under its address, so its siblings still arm
+    and an alert on it is refused by name (`arm_for_alert`'s C45 read). With no output left, the first refusal is raised."""
     from api.services import script_server_lane as ssl
     source = str((definition.get("compute") or {}).get("source") or "")
     stored = definition
@@ -2399,24 +2437,56 @@ def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Ma
     rows = list(bars or [])
     supply = _script_reads_supply(definition, read_fns, rows, tf, sym)
     try:
-        probe = ssl.run(source, rows, script_inputs_for(definition, params), supply,
-                        _script_data_supply(data_fns, rows, tf, None), ticker=sym)
+        placed = _script_data_supply(data_fns, rows, tf, None)
+        probe = ssl.run(source, rows, script_inputs_for(definition, params), supply, placed, ticker=sym)
+        # ⭐⭐ (2026-12-29) which outputs change with where the chart ends, on these bars (`_script_chart_end`)
+        changes = _script_chart_end(probe, lambda: ssl.run(source, rows, script_inputs_for(definition, params), supply,
+                                                           placed, ticker=sym, settled=True))
     except ssl.ScriptRefused as exc:
         said = ssl.ALERT_TOO_MUCH_WORK if exc.guard == ssl.GUARD_DEADLINE else exc.sentence
         raise AdmissionRefused("lane", f"{def_id!r}: {said}") from exc
     out = []
+    withheld: dict = {}
+
+    def offer(key: str, asked: Optional[str], document: Mapping[str, Any]) -> None:
+        address = f"{def_id}.{key}"
+        if changes is not None and changes(asked):
+            withheld[address] = AdmissionRefused("repaint", f"{REFUSAL_FRAGMENTS['repaint']}: {address} {ssl.CHART_END_WHY}")
+        else:
+            out.append((address, _make_script_value_fn(def_id, key, document)))
+
     for plot in definition.get("plots") or []:
         key = str((plot or {}).get("key") or "")
         if not key or key not in probe["columns"]:
             continue
-        out.append((f"{def_id}.{key}", _make_script_value_fn(def_id, key, stored)))
+        offer(key, key, stored)
     if runtime_offers_alert_calls(definition):
         # (coverage item 2) the script's bar.alert() calls: an event per closed bar, with its message
-        out.append((f"{def_id}.{ALERT_CALLS_KEY}", _make_script_value_fn(def_id, ALERT_CALLS_KEY, definition)))
+        offer(ALERT_CALLS_KEY, None, definition)
     if not out:
+        if withheld:
+            raise next(iter(withheld.values()))
         raise AdmissionRefused("plot", f"{def_id!r}: the script returns none of its declared plots")
-    return out, "; ".join(n for n in ((probe.get("drawings") or {}).get("note"), _script_start_note(
+    return out, withheld, "; ".join(n for n in ((probe.get("drawings") or {}).get("note"), _script_start_note(
         source, rows, probe, definition, params, read_fns, data_fns, tf, sym), *((supply or {}).get("notes") or [])) if n) or None
+
+
+def _script_chart_end(first: Mapping[str, Any], again: Callable[[], Mapping[str, Any]]) -> Optional[Callable[[Optional[str]], bool]]:
+    """⭐⭐ (2026-12-29) None when the run ``first`` read neither ``bar.isLast`` nor ``bar.count``: nothing it returned can
+    depend on where the chart ends, and no second run is made. Else ``changes(key)``: is that output (None: its
+    ``bar.alert()`` calls) different in the settled run ``again()`` makes on the same bars, which is the run every one of
+    these bars gets once newer bars have arrived? A settled run that stops where the first did not changes every output; one
+    that runs out of time is the lane's own refusal, raised."""
+    from api.services import script_server_lane as ssl
+    if not ssl.reads_chart_end(first):
+        return None
+    try:
+        settled = again()
+    except ssl.ScriptRefused as exc:
+        if exc.guard == ssl.GUARD_DEADLINE:
+            raise
+        return lambda key: True
+    return lambda key: not ssl.settles(first, settled, key)
 
 
 def _script_start_note(source: str, rows: list, probe: Mapping[str, Any], definition: Mapping[str, Any], params: Any,
@@ -2526,13 +2596,19 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
                 # ⭐⭐ (2026-12-29) a caller that placed the UCT data itself (a scan) placed no saved indicator the
                 # program uses: those are computed here on these bars whoever calls. ⚰️ Handed ``data`` alone, a
                 # screen over a program that uses one read it empty on every symbol, and said nothing.
-                r = ssl.run(source, rows, script_inputs_for(definition, params), supply,
-                            _script_data_supply(own, rows, tf, sym) if data is None
-                            else {**data, **_script_data_supply(_used_only(own), rows, tf, sym)}, ticker=ticker or sym)
+                placed = (_script_data_supply(own, rows, tf, sym) if data is None
+                          else {**data, **_script_data_supply(_used_only(own), rows, tf, sym)})
+                r = ssl.run(source, rows, script_inputs_for(definition, params), supply, placed, ticker=ticker or sym)
+                # ⭐⭐ (2026-12-29) a run that read where the chart ends is run once more, settled: a value that differs
+                # there is one the chart will not show on this bar once a newer one arrives, and is never handed on
+                changes = _script_chart_end(r, lambda: ssl.run(source, rows, script_inputs_for(definition, params), supply,
+                                                               placed, ticker=ticker or sym, settled=True))
         except ssl.ScriptRefused as exc:
             if exc.guard != ssl.GUARD_DEADLINE:
                 raise
             raise ssl.ScriptRefused(ssl.GUARD_DEADLINE, ssl.ALERT_TOO_MUCH_WORK) from exc
+        if changes is not None and changes(None if plot_key == ALERT_CALLS_KEY else plot_key):
+            raise ssl.ScriptRefused(ssl.GUARD_CHART_END, f"{address} {ssl.CHART_END_WHY}")
         if plot_key == ALERT_CALLS_KEY:
             # (coverage item 2) 1.0 on a bar the script called bar.alert() on, else 0.0, with each bar's message
             ran = min(len(rows), ssl.MAX_BARS)
@@ -3161,6 +3237,12 @@ def _gate_repaint(row: Mapping[str, Any], definition: Mapping[str, Any]) -> None
     # ⭐ W5-T13 -- a runtime document's class is RE-DERIVED from its source by the one
     # reader the store and the client door use (`runtime_definitions.repaint_stamp`,
     # design 5.1), never read off the stored column or the document.
+    # ⭐⭐ (2026-12-29) a script document is MEASURED, per output, on the bars the alert reads: at arming
+    # (`_admit_script_definition`) and at every evaluation (`_make_script_value_fn`). ⚰️ Its stored label is the
+    # text's ("it mentions bar.isLast or bar.count"), and reading it here refused the line beside a last-bar table.
+    from api.services import script_definitions as _sd
+    if _sd.is_script(definition):
+        return
     if is_runtime_document(definition):
         from api.services import runtime_definitions
         verdicts = runtime_definitions.repaint_stamp(definition)
@@ -3434,13 +3516,14 @@ def admit_user_definition(user_id: Any, def_id: str,
     _gate_repaint(row, definition)
     from api.services import script_definitions as _sd
     if _sd.is_script(definition):
-        fns, drawings_note = _admit_script_definition(row, def_id, definition, bars, params, tf=tf, sym=sym)
+        fns, withheld, drawings_note = _admit_script_plots(row, def_id, definition, bars, params, tf=tf, sym=sym)
         with _REGISTRY_LOCK:
             for address, fn in fns:
                 _with_line(fn, user_id, def_id, split_user_address(address)[1], row.get("version"))
                 USER_FUNCS[scoped_key(user_id, address)] = fn
         return {"def_id": def_id, "version": row.get("version"), "rev": row.get("rev"),
                 "ast_hash": row.get("ast_hash"), "addresses": [a for a, _ in fns], "compared": None, "rel_tol": None,
+                **({"withheld": withheld} if withheld else {}),
                 **({"drawings_note": drawings_note} if drawings_note else {})}
     if is_runtime_document(definition):
         # ⭐ W5-T13 -- `sym`, `tf` and `params` are the alert's own: the arm-time run

@@ -1,5 +1,6 @@
-// The Journal's one bar, as the Charts board has one: the boards as tabs, what can be done to the open one, and the
-// account on the right. Under it, only when there is something to say, what the board is filtered to.
+// The Journal's one bar, as the Charts board has one: the boards as tabs on the left; on the right what the open one is
+// narrowed to, the account, one Customize button for everything that can be changed, and "Log trade", the one filled
+// button. Under it, only when there is something to say, what the board is filtered to.
 import { useEffect, useRef, useState } from 'react'
 import { useLongPressBinder } from '../../../components/mobile/useLongPress'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
@@ -12,6 +13,7 @@ import { MAX_BOARDS, MAX_NAME, stripMore, stripScroll } from './boardModel'
 import { RANGES } from './widgetRegistry'
 import { CLEARED, chosenFilters } from './filters'
 import MenuButton from './MenuButton'
+import { watchSize } from '../lib/watchers'
 import s from './Board.module.css'
 
 const RANGE_OPTIONS = RANGES.map(([value, label]) => ({ value, label }))
@@ -74,10 +76,7 @@ function BoardTabs({ boards, openId, api, onPick }) {
     }
     show()
     // The strip narrows when what is beside it grows (an account with a longer name, a smaller window).
-    if (typeof ResizeObserver !== 'function') return undefined
-    const seen = new ResizeObserver(show)
-    seen.observe(el)
-    return () => seen.disconnect()
+    return watchSize(el, show)
   }, [openId, boards.boards.length, openName, renaming])
   // The end that hides a tab fades, and a mouse wheel moves the strip: its scroll bar is not shown, so a mouse had no way
   // to a tab past the edge, and nothing said there was one.
@@ -97,9 +96,8 @@ function BoardTabs({ boards, openId, api, onPick }) {
     mark()
     el.addEventListener('scroll', mark, { passive: true })
     el.addEventListener('wheel', wheel, { passive: false })
-    const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(mark) : null
-    sized?.observe(el)
-    return () => { el.removeEventListener('scroll', mark); el.removeEventListener('wheel', wheel); sized?.disconnect() }
+    const stop = watchSize(el, mark)
+    return () => { el.removeEventListener('scroll', mark); el.removeEventListener('wheel', wheel); stop() }
   }, [boards.boards, renaming])
   const reach = openId || boards.boards[0].id      // the one tab the Tab key stops on
   return (
@@ -110,7 +108,7 @@ function BoardTabs({ boards, openId, api, onPick }) {
             onChange={e => setDraft(e.target.value)} onBlur={() => end(true)}
             onKeyDown={(e) => { if (e.key === 'Enter') end(true); if (e.key === 'Escape') { e.stopPropagation(); end(false) } }} />
         ) : (
-          <button key={b.id} type="button" role="tab" className={s.tab} aria-selected={b.id === openId} tabIndex={b.id === reach ? 0 : -1}
+          <button key={b.id} type="button" role="tab" className={s.tab} data-name={b.name} aria-selected={b.id === openId} tabIndex={b.id === reach ? 0 : -1}
             aria-haspopup="menu" title="Right-click for more, double-click to rename"
             onClick={() => onPick(b.id)} onDoubleClick={() => start(b.id)}
             {...boardTabPress((e) => { e.preventDefault(); setMenu({ id: b.id, x: e.clientX, y: e.clientY }) })}
@@ -128,48 +126,61 @@ function BoardTabs({ boards, openId, api, onPick }) {
   )
 }
 
+const NO_FILTERS = 'No filters yet: every trade counts.'
+
+/** The tabs of the one Customize window (windows.jsx), each a kind of `open`. */
+const CUSTOMIZE = ['picker', 'boards', 'settings']
+
 /** `filterable` / `dated`: a widget on the open board follows the filters / the dates; a control nothing obeys is not
- *  shown. `show(kind, event)` opens a window; `open` is the one that is open. `menu`: the rest of the Journal. */
-export default function WorkspaceBar({ boards, openId, api, onPick, open, show, view, filterable, dated, note, noteHint, phone, tablet, getBoard, menu, moreRef, logRef = null }) {
+ *  shown. `show(kind, event)` opens a window; `open` is the one that is open. `menu`: the rest of the Journal.
+ *  Left: where the member is. Right: what the board is narrowed to, whose trades, and the one thing most often done. */
+export default function WorkspaceBar({ boards, openId, api, onPick, open, show, onClose, view, filterable, dated, note, noteHint, phone, tablet, getBoard, menu, moreRef, logRef = null }) {
   const chips = filterable ? chosenFilters(boards.settings) : []
   const onBoard = openId !== null
-  const doing = [
-    { kind: 'picker', label: 'Add widget', icon: 'plus' },
-    { kind: 'boards', label: 'Boards', icon: 'board' },
-    { kind: 'settings', label: 'Settings', icon: 'sliders' },
-  ].filter(d => onBoard || d.kind === 'boards')
+  const customizing = CUSTOMIZE.includes(open?.kind) && !open.into
+  const customize = e => (customizing ? onClose() : show(onBoard ? 'picker' : 'boards', e))
+  const moving = onBoard && tablet && boards.edit
+  // While the filters are open beside the board their line under the bar is already there: ticking the first one must
+  // not push the window down under the pointer (a press on Done after typing a symbol used to land on nothing).
+  const narrowing = open?.kind === 'filters' && !phone && !tablet
+  const shot = useRef(null)
+  const ruled = menu.items.findIndex(it => it.line), apart = ruled < 0 ? menu.items.length : ruled   // where the ruled group starts
   const icon = (name, size = 14) => <UIcon name={name} size={size} gold={false} />
   return (
-    <div className={s.head} data-journal-bar="" data-quiet={!filterable && !dated && !boards.canUndo && !(onBoard && tablet) ? '' : undefined}>
+    <div className={s.head} data-journal-bar="" data-menus="theme" data-quiet={!filterable && !dated && !boards.canUndo && !moving ? '' : undefined}>
       <div className={s.top}>
         <BoardTabs boards={boards} openId={openId} api={api} onPick={onPick} />
+        {!phone && <button type="button" className={s.addTab} aria-label="Add a board" title="Add a board" aria-expanded={open?.kind === 'boards' && open.id === 'add'} onClick={e => show('boards', e, 'add')}>{icon('plus', 15)}</button>}
         <div className={s.actions}>
-          {!phone && doing.map(d => (
-            <button key={d.kind} type="button" className={s.btn} aria-expanded={open?.kind === d.kind} onClick={e => show(d.kind, e)}>{icon(d.icon)}{d.label}</button>
-          ))}
+          {boards.canUndo && <button type="button" className={s.btn} onClick={() => api.undo()}>{icon('refresh')}Undo</button>}
           {dated && <ChoiceMenu ariaLabel="Date range for this board" value={view.range} options={RANGE_OPTIONS} onChange={v => api.setSetting('range', v)} />}
           {filterable && <button type="button" className={s.btn} aria-expanded={open?.kind === 'filters'} aria-pressed={chips.length > 0} onClick={e => show('filters', e)}>{icon('screener')}{chips.length ? `Filter · ${chips.length}` : 'Filter'}</button>}
-          {onBoard && tablet && <button type="button" className={s.btn} aria-pressed={boards.edit} onClick={() => api.setEdit(!boards.edit)}>{icon(boards.edit ? 'check' : 'edit')}{boards.edit ? 'Done moving' : 'Move widgets'}</button>}
-          {boards.canUndo && <button type="button" className={s.btn} onClick={() => api.undo()}>{icon('refresh')}Undo</button>}
         </div>
         <div className={s.right}>
           <AgentDockButton />
-          <span className={s.log}><LogTradeButton buttonClass={s.btn} stay openRef={logRef} /></span>
           <span className={s.acct}><AccountSelector onNewAccount={menu.newAccount} /></span>
-          {/* The Charts board's own screenshot: copy or download the board as a picture. */}
-          {onBoard && !phone && <span className={s.shot}><WorkspaceShotButton getBoard={getBoard} layoutName={boards.board.name} /></span>}
-          <span className={s.moreAt}><MenuButton label="More" menuLabel="More for the Journal" className={`${s.btn} ${s.more}`} testId="journal-more-menu" buttonRef={moreRef} buttonProps={{ 'data-journal-help': '' }}
-            items={[...(phone ? doing.map(d => ({ label: d.label, icon: d.icon, run: el => show(d.kind, { currentTarget: el }) })) : []),
-              ...menu.items.map((it, i) => (i === 0 && phone ? { ...it, line: true } : it))]} /></span>
+          {!phone && (moving
+            ? <button type="button" className={s.btn} aria-pressed="true" onClick={() => api.setEdit(false)}>{icon('check')}Done moving</button>
+            : <button type="button" className={s.btn} aria-expanded={customizing} onClick={customize} data-testid="customize">{icon('sliders')}Customize</button>)}
+          <span className={s.log}><LogTradeButton buttonClass={`${s.btn} ${s.btnMain}`} stay openRef={logRef} /></span>
+          <span className={s.moreAt}>
+            <MenuButton label="More" menuLabel="More for the Journal" className={`${s.btn} ${s.more}`} testId="journal-more-menu" buttonRef={moreRef} buttonProps={{ 'data-journal-help': '' }}
+              items={[...(phone ? [{ label: 'Customize', icon: 'sliders', run: el => customize({ currentTarget: el }) }] : []),
+                ...menu.items.slice(0, apart).map((it, i) => (i === 0 && phone ? { ...it, line: true } : it)),
+                ...(onBoard && !phone ? [{ label: 'Picture of this board', icon: 'camera', run: () => shot.current?.() }] : []),
+                ...menu.items.slice(apart)]} />
+            {/* The Charts board's own screenshot: copy or download the board as a picture. Its window opens under this button. */}
+            {onBoard && !phone && <span className={s.shot}><WorkspaceShotButton getBoard={getBoard} layoutName={boards.board.name} runRef={shot} /></span>}
+          </span>
         </div>
       </div>
-      {(chips.length > 0 || note) && (
+      {(chips.length > 0 || note || narrowing) && (
         <div className={s.status} data-testid="board-status">
           {chips.map(c => (
             <button key={`${c.key}:${c.value}`} type="button" className={s.chip} aria-label={`Stop filtering by ${c.label}`} onClick={() => api.setSetting(...c.off)}>{c.label}{icon('x', 10)}</button>
           ))}
           {chips.length > 1 && <button type="button" className={s.quiet} onClick={() => Object.entries(CLEARED).forEach(([k, v]) => api.setSetting(k, v))}>Clear filters</button>}
-          <span className={s.barNote} role="status" title={noteHint}>{note}</span>
+          <span className={s.barNote} role="status" title={noteHint}>{note || (narrowing && !chips.length ? NO_FILTERS : '')}</span>
         </div>
       )}
     </div>

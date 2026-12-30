@@ -1,179 +1,33 @@
-.popover {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 50;
-  min-width: 260px;
-  max-height: 420px;
-  overflow-y: auto;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-accent);
-  border-radius: 10px;
-  box-shadow: 0 18px 34px rgba(0, 0, 0, 0.45);
-  padding: 10px 8px;
+/* A small window over the board, in the look of its menus (board/Board.module.css .wMenu). */
+.box {
+  position: fixed; z-index: 9300; display: flex; flex-direction: column; box-sizing: border-box; width: min(264px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); padding: 6px;
+  border: 1px solid var(--set-outline); border-radius: 10px; background: var(--set-raised); box-shadow: var(--set-shadow); color: var(--set-text); font: 500 13px/1.4 var(--font-sans, inherit);
 }
+.head { display: flex; align-items: center; justify-content: space-between; flex: none; min-height: 30px; padding: 0 2px 4px 8px; }
+.title { color: var(--set-dim); font-size: 11.5px; font-weight: 600; }
+.reset { position: relative; min-height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--set-dim); font: 500 12px var(--font-sans, inherit); cursor: pointer; }
+.reset:hover { background: var(--set-soft); color: var(--set-bright); }
+.noRoom { flex: none; margin: 0; padding: 0 8px 8px; color: var(--set-dim); font-size: 12px; font-weight: 400; line-height: 1.45; }
 
-.popoverHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 4px 10px 8px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 6px;
-}
+.list { min-height: 0; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.row { display: flex; align-items: center; border-radius: 6px; outline-offset: -1px; }
+.row:hover { background: var(--set-soft); }
+.pick { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 30px; padding: 0 8px; cursor: pointer; }
+.pick input { margin: 0; flex: none; }
+/* How to move it comes with the pointer or the keyboard. */
+.moves { display: flex; flex: none; padding-right: 4px; opacity: 0; }
+.row:is(:hover, :focus-within) .moves { opacity: 1; }
+.move { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--set-dim); font: 500 12px var(--font-sans, inherit); cursor: pointer; }
+.move:hover:not(:disabled) { background: var(--set-soft-hi); color: var(--set-bright); }
+.move:disabled { visibility: hidden; }
+.grip { cursor: grab; }
+.grip:active { cursor: grabbing; }
+.box :is(button, input):focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 
-.popoverTitle {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-bright);
-  letter-spacing: 0.4px;
-}
-
-.resetBtn {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-family: inherit;
-  font-size: 11px;
-  cursor: pointer;
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
-}
-.resetBtn:hover {
-  color: var(--text-bright);
-  background: var(--bg-hover);
-}
-
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border-radius: var(--radius-md);
-  font-size: 12px;
-  color: var(--text-bright);
-}
-
-.row:hover {
-  background: var(--bg-hover);
-}
-
-.handle {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: grab;
-  font-size: 13px;
-  padding: 2px 4px;
-  border-radius: var(--radius-sm);
-}
-
-.handle:hover {
-  color: var(--text-bright);
-  background: var(--border);
-}
-
-.handle:active {
-  cursor: grabbing;
-}
-
-.labelWrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  cursor: pointer;
-}
-
-.checkbox {
-  accent-color: var(--text-bright);
-  cursor: pointer;
-}
-
-.checkbox:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.label {
-  flex: 1;
-}
-
-.lockedTag {
-  margin-left: 6px;
-  font-size: 10px;
-  color: var(--text-muted);
-  font-style: italic;
-}
-
-.moveBtns {
-  display: flex;
-  gap: 2px;
-}
-
-.moveBtn {
-  background: none;
-  border: 1px solid var(--border-accent);
-  color: var(--text-muted);
-  font-family: inherit;
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  line-height: 1.2;
-}
-
-.moveBtn:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text-bright);
-}
-
-.moveBtn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-/* Phone: keep the popover within the viewport and give the reorder arrows /
- * rows real tap targets (the drag handle is unreliable on touch, so the
- * up/down arrows are the primary reorder affordance). Desktop unchanged. */
-@media (max-width: 640px) {
-  .popover {
-    min-width: 0;
-    width: min(300px, calc(100vw - 24px));
-    max-height: 70dvh;
-  }
-  .row { padding: 8px; }
-  .moveBtn { min-width: var(--tap-min, 44px); min-height: var(--tap-min, 44px); }
-  .handle { min-width: var(--tap-min, 44px); min-height: var(--tap-min, 44px); }
-  .resetBtn { min-height: var(--tap-min, 44px); }
-}
-
-/* TOUCH TIER (<=1024px) -- generated ------------------------------------------
-   These selectors are declared finger targets by the PHONE block(s)
-   in this file and nowhere else, so the TABLET tier (641-1024) -- which
-   breakpoints.css calls TOUCH -- sat under the 44px `--tap-min` floor.
-   Only the finger-target declarations are repeated here; the phone
-   LAYOUT (padding, font-size, flex, overflow) deliberately does not
-   travel. Rail: app/src/styles/tapFloor.test.js. */
+/* A finger: every row is 44 high, the arrows are always there, and there is nothing to drag. */
 @media (max-width: 1024px) {
-  .moveBtn {
-    min-width: var(--tap-min, 44px);
-    min-height: var(--tap-min, 44px);
-  }
-  .handle {
-    min-width: var(--tap-min, 44px);
-    min-height: var(--tap-min, 44px);
-  }
-  .resetBtn {
-    min-height: var(--tap-min, 44px);
-  }
+  .pick, .reset { min-height: var(--tap-min, 44px); }
+  .moves { opacity: 1; }
+  .move { width: var(--tap-min, 44px); height: var(--tap-min, 44px); font-size: 14px; }
+  .grip { display: none; }
 }

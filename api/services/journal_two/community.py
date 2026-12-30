@@ -1,13 +1,13 @@
 """
 Journal 2.0 — community feed.
 
-Returns CLOSED trades from users who have opted in to sharing
-(settings.shareJournalData === true), stripped of account-size-
-revealing fields (shares, pnlDollar). Joined with the users table
-for trader attribution.
+Returns the trades and open positions of accounts whose owner opted in
+to sharing (`shared_only` below), stripped of account-size-revealing
+fields (shares, pnlDollar). Joined with the users table for trader
+attribution.
 
 Privacy stance:
-  • OPT-IN ONLY — default off in default_settings_data.
+  • OPT-IN ONLY — an account's switch is off until its owner turns it on.
   • Stripped fields: shares, pnlDollar. Kept: everything else including
     pnlPercent, rMultiple, holdDays, result, contextAtEntry, setup,
     notes, entry/exit prices and dates. The stripped fields would
@@ -28,6 +28,20 @@ from typing import Any
 from api.services.auth_db import get_connection
 
 
+def shared_only(t: str) -> tuple[str, str]:
+    """(JOIN, condition) that keep only the shared rows of `t`, an alias of j2_trades or j2_positions.
+
+    An account's rows are shared while that account's OWN switch is on (Account settings, what
+    `accounts.upsert_account_settings` writes). Until 2026-12-28 these lists read only the switch from
+    before there were accounts, `j2_settings.shareJournalData`. It is still asked, as the record that
+    the member has turned sharing on where it is read (`accounts._begin_sharing`), so nobody appears
+    who never did. A row from before accounts (no account_id) has only that older one."""
+    return (f"""JOIN j2_settings s ON s.user_id = {t}.user_id
+              LEFT JOIN j2_accounts a ON a.id = {t}.account_id AND a.user_id = {t}.user_id""",
+            f"""json_extract(s.data, '$.shareJournalData') = 1
+               AND ({t}.account_id IS NULL OR a.share_journal_data = 1)""")
+
+
 def _display_name(row: sqlite3.Row) -> str:
     """Best-available display name without leaking the raw email."""
     for key in ("display_name", "full_name"):
@@ -45,21 +59,26 @@ def list_shared_trades(
     limit: int = 500,
     current_user_id: str | None = None,
     conn: sqlite3.Connection | None = None,
+    trader_id: str | None = None,
 ) -> list[dict[str, Any]]:
-    """All CLOSED trades from users with shareJournalData=true,
+    """All CLOSED trades of shared accounts (`shared_only`),
     stripped of portfolio-size-revealing fields, newest first.
 
     Includes `traderId` (stable per-trader identifier for client-side
     grouping into trader profiles) and `isMe` (true when the row belongs
     to the authenticated user) so the Community tab can highlight the
-    current user's own card and filter trades by trader in the detail
-    view.
+    current user's own card.
+
+    `trader_id` = one trader's own trades. A trader's page asks for them: the list of
+    everybody is cut at `limit`, so among many traders it held only a part of theirs.
     """
     owned_conn = conn is None
     conn = conn or get_connection()
     try:
+        join, is_shared = shared_only("t")
+        one = "AND t.user_id = ?" if trader_id else ""
         rows = conn.execute(
-            """
+            f"""
             SELECT
                 t.id, t.user_id, t.symbol, t.side,
                 t.entry_price, t.entry_date, t.exit_price, t.exit_date,
@@ -68,13 +87,13 @@ def list_shared_trades(
                 t.context_at_entry, t.created_at,
                 u.display_name, u.full_name, u.email
               FROM j2_trades t
-              JOIN j2_settings s ON s.user_id = t.user_id
+              {join}
               JOIN users u        ON u.id      = t.user_id
-             WHERE json_extract(s.data, '$.shareJournalData') = 1
+             WHERE {is_shared} {one}
              ORDER BY t.entry_date DESC, t.created_at DESC
              LIMIT ?
             """,
-            (limit,),
+            ((trader_id, limit) if trader_id else (limit,)),
         ).fetchall()
 
         out = []
@@ -111,7 +130,7 @@ def list_shared_open_positions(
     current_user_id: str | None = None,
     conn: sqlite3.Connection | None = None,
 ) -> list[dict[str, Any]]:
-    """Open positions from every opted-in trader, stripped of
+    """Open positions of shared accounts (`shared_only`), stripped of
     portfolio-size-revealing fields.
 
     STRIPPED: shares, originalShares (reveal absolute size)
@@ -122,8 +141,9 @@ def list_shared_open_positions(
     owned_conn = conn is None
     conn = conn or get_connection()
     try:
+        join, is_shared = shared_only("p")
         rows = conn.execute(
-            """
+            f"""
             SELECT
                 p.id, p.user_id, p.symbol, p.side, p.entry_date,
                 p.entry_price, p.stop_price, p.breakeven_stop,
@@ -131,9 +151,9 @@ def list_shared_open_positions(
                 p.context_at_entry, p.created_at, p.updated_at,
                 u.display_name, u.full_name, u.email
               FROM j2_positions p
-              JOIN j2_settings s ON s.user_id = p.user_id
+              {join}
               JOIN users u        ON u.id      = p.user_id
-             WHERE json_extract(s.data, '$.shareJournalData') = 1
+             WHERE {is_shared}
                AND p.closed_at IS NULL
              ORDER BY p.entry_date DESC, p.created_at DESC
             """
@@ -170,7 +190,7 @@ def list_trader_summaries(
     current_user_id: str | None = None,
     conn: sqlite3.Connection | None = None,
 ) -> list[dict[str, Any]]:
-    """Aggregated per-trader stats across all opted-in users. Powers the
+    """Aggregated per-trader stats across all shared accounts. Powers the
     Community tab's trader-card grid (scannable overview).
 
     Privacy: only scale-independent stats (win rate, avg R, PF, %
@@ -179,8 +199,9 @@ def list_trader_summaries(
     owned_conn = conn is None
     conn = conn or get_connection()
     try:
+        join, is_shared = shared_only("t")
         base_rows = conn.execute(
-            """
+            f"""
             SELECT
                 u.id          AS user_id,
                 u.display_name, u.full_name, u.email,
@@ -196,9 +217,9 @@ def list_trader_summaries(
                 SUM(CASE WHEN t.result = 'Win'  THEN t.pnl_percent ELSE 0 END) AS win_sum,
                 SUM(CASE WHEN t.result = 'Loss' THEN t.pnl_percent ELSE 0 END) AS loss_sum
               FROM j2_trades t
-              JOIN j2_settings s ON s.user_id = t.user_id
+              {join}
               JOIN users u        ON u.id      = t.user_id
-             WHERE json_extract(s.data, '$.shareJournalData') = 1
+             WHERE {is_shared}
                -- FIX-C: public leaderboard stats exclude unvouched trades.
                AND (t.analytics_excluded IS NULL OR t.analytics_excluded = 0)
              GROUP BY u.id

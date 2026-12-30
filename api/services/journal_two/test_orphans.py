@@ -99,6 +99,8 @@ def test_scan_surfaces_orphan_after_trade_deleted():
     assert o["kind"] == "attachment+excursion"
     assert "2 screenshots" in o["summary"]
     assert "excursion data" in o["summary"]
+    # what leads back to the trade: its symbol, known from the measurement, and the day of its first screenshot
+    assert (o["symbol"], o["date"]) == ("NVDA", "2026-01-01")
 
 
 def test_live_ref_not_surfaced():
@@ -118,6 +120,7 @@ def test_scan_kinds_and_summary_counts():
 
     assert by_ref["id:gone_a"]["kind"] == "attachment"
     assert by_ref["id:gone_a"]["summary"] == "1 screenshot"
+    assert (by_ref["id:gone_a"]["symbol"], by_ref["id:gone_a"]["date"]) == (None, "2026-01-01")
     # Machine-generated excursion-only refs are NEVER queued for manual
     # reattach — they're recomputable (prune_dead_excursions collects them).
     assert "id:gone_e" not in by_ref

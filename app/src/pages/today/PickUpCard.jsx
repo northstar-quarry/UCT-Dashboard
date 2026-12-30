@@ -6,7 +6,7 @@
 // "Dismiss" hides the card until a newer place exists (per device, localStorage). Nothing when the member switched
 // recording off (Settings > Privacy & data) or the read fails: Today works the same without it.
 import { useContext, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import useSWR from 'swr'
 import { AuthContext } from '../../context/AuthContext'
 import jsonFetcher from '../../utils/jsonFetcher'
@@ -43,11 +43,22 @@ export function pickUpUnknownHere() {
   try { return localStorage.getItem(PICKUP_ROWS_KEY) === null } catch { return false }
 }
 
+// ⛔ (phone UX audit #16, 2026-12-29) NEVER THE SCREEN THE MEMBER IS ALREADY ON. Another device that was last on Today
+// gave this card, on Today, a row "Today · On your phone": a tap on it went nowhere. A stored place is this screen
+// when it names this page and no view of its own that differs (its `?…` and `#…`, when it has them, are the ones in
+// the address now). Pure.
+export function isPlaceHere(url, loc) {
+  const m = /^([^?#]*)(\?[^#]*)?(#.*)?$/.exec(String(url || ''))
+  const bare = (p) => String(p || '').replace(/\/+$/, '')
+  if (!m || !loc || !bare(m[1]) || bare(m[1]) !== bare(loc.pathname)) return false
+  return (!m[2] || m[2] === (loc.search || '')) && (!m[3] || m[3] === (loc.hash || ''))
+}
 
 /** `onSettled()`: called once the card knows what it is (answered, failed, or no read to make). */
 export default function PickUpCard({ onSettled } = {}) {
   const auth = useContext(AuthContext)
   const navigate = useNavigate()
+  const location = useLocation()
   const deviceId = useMemo(() => placeDeviceId(), [])
   const key = auth?.user?.id && deviceId ? `${PLACES_URL}?device_id=${encodeURIComponent(deviceId)}` : null
   // Read on open and on focus (the member comes back to the app after working on the desktop), never polled.
@@ -55,7 +66,9 @@ export default function PickUpCard({ onSettled } = {}) {
   const [dismissed, setDismissed] = useState(readDismissed)
   const [held] = useState(readRows)
   // Switched off, the server answers no places (member_places.recent): it is the one authority on that.
-  const places = placesToOffer(data?.places, dismissed)
+  // (left out BEFORE the three newest are taken, so the row it would have had goes to the next place)
+  const elsewhere = Array.isArray(data?.places) ? data.places.filter((p) => !isPlaceHere(p?.url, location)) : data?.places
+  const places = placesToOffer(elsewhere, dismissed)
   const answered = data !== undefined
   const shown = places.length
   useEffect(() => { if (answered) writeRows(shown) }, [answered, shown])

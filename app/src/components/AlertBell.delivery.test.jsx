@@ -33,7 +33,7 @@ import { AuthContext } from '../context/AuthContext'
 import { Parser } from 'acorn'
 import jsx from 'acorn-jsx'
 
-import AlertBell, { failedChannelsOf } from './AlertBell'
+import AlertBell, { failedChannelsOf, recentFailures, FAILURE_SHOW_DAYS } from './AlertBell'
 
 /** JSX-aware parser — the same pair `Screener.door.test.jsx` uses. */
 const JSXParser = Parser.extend(jsx())
@@ -141,6 +141,50 @@ describe('AlertBell — undelivered alerts have a surface', () => {
     expect(
       screen.getByText((t) => failed.every(c => t.includes(c))),
     ).toBeInTheDocument()
+  })
+
+  // (UX audit 2026-12-27, finding 2) The panel pinned "SPY failed on email · 35d ago" above everything, a month later.
+  it('a failure older than a week has left the banner; a newer one beside it stays', async () => {
+    const old = partialFire(43, 'SPY')
+    old.fired_at = Math.floor(Date.now() / 1000) - 35 * 86400
+    const fresh = partialFire(44, 'NVDA')
+    delivery = { health: { trouble: 2, partial: 2 }, failures: [fresh, old] }
+    renderAs('u_a')
+    await openBell()
+
+    expect(await screen.findByText('NVDA')).toBeInTheDocument()     // the answer has landed, and the new one is told
+    expect(screen.queryByText('SPY')).toBeNull()
+    expect(screen.getByText(/not delivered everywhere/i)).toBeInTheDocument()
+  })
+
+  it('only old failures: no banner at all, and the bell no longer says an alert could not be delivered', async () => {
+    const old = partialFire(45, 'SPY')
+    old.fired_at = Math.floor(Date.now() / 1000) - 35 * 86400
+    delivery = { health: { trouble: 1, partial: 1 }, failures: [old] }
+    renderAs('u_a')
+    await waitFor(() => expect(global.fetch.mock.calls.some(([u]) => String(u).startsWith(DELIVERY_URL))).toBe(true))
+    await openBell()
+    await act(() => new Promise(r => setTimeout(r, 30)))
+
+    expect(screen.queryByText(/not delivered everywhere/i)).toBeNull()
+    expect(screen.queryByText('SPY')).toBeNull()
+    expect(document.querySelector('button[aria-label="Notifications"]').getAttribute('title')).toBe('Notifications')
+  })
+
+  it('recentFailures: a week by the fire\'s own time, in seconds or milliseconds; a row with no time is kept', () => {
+    const now = Date.UTC(2026, 11, 29, 12)
+    const day = 86400000
+    const at = (ms, id) => ({ id, fired_at: ms })
+    const rows = [
+      at((now - 1 * day) / 1000, 1),                          // yesterday, unix seconds
+      at(now - (FAILURE_SHOW_DAYS * day - 1000), 2),          // just inside the week, unix ms
+      at((now - (FAILURE_SHOW_DAYS * day + 60000)) / 1000, 3),  // just past it
+      at((now - 35 * day) / 1000, 4),                         // the audit's "35d ago"
+      at(null, 5), at('yesterday', 6), { id: 7 },             // no readable time: never hidden on a guess
+    ]
+    expect(recentFailures(rows, now).map(f => f.id)).toEqual([1, 2, 5, 6, 7])
+    expect(recentFailures([], now)).toEqual([])
+    expect(FAILURE_SHOW_DAYS).toBe(7)
   })
 
   it('says nothing at all when every delivery landed (the control)', async () => {

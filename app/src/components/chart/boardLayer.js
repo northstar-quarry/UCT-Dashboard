@@ -2,7 +2,9 @@
 // (ChartsWorkspace) and a chart slot (the double-buffered row). Spread it on the layer's wrapper element.
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import styles from './boardLayer.module.css'
-import { msSinceBoardInput, noteBoardInput } from './boardVisibility'
+import { noteBoardInput } from './boardVisibility'
+import { registerShortcuts } from '../../pages/command/shortcutRegistry'
+import { afterPaint } from '../../utils/afterPaint'
 
 /** The wrapper props of a layer: hidden, it is the absolutely positioned, invisible, inert, aria-hidden layer;
  *  shown, it carries `shownClassName` (if any) and nothing else.
@@ -23,11 +25,10 @@ export function boardLayerProps(hidden, shownClassName, { keepLayout = false } =
   // What `visibility: hidden` also did, and what does it now:
   //   the accessibility tree    -> aria-hidden (as before)
   //   focus                     -> useLayerFocusFixup: focus in the layer that hid moves to the front, and so does a
-  //                                Tab or a script's focus that lands in a clipped layer later
-  //   find-in-page (Ctrl+F)     -> THE REST (useLayerRest below): once the member has made no press for LAYER_REST_MS,
-  //                                or the window loses focus (the find bar takes it), the hidden layer ALSO gets
-  //                                `visibility: hidden`, in idle time. Held and rapid flips never pay for it; the
-  //                                first press after a rest un-hides ONE layer's subtree (the new front's).
+  //                                script's focus that lands in a clipped layer later
+  //   find-in-page, select-all, -> THE REST (useLayerRest below): the hidden layer ALSO gets `visibility: hidden`, but only
+  //   the Tab order                from one of those keys until the member is back on the page. A press that shows a chart
+  //                                pays nothing for it.
   // The layer's box is `shownClassName`'s (doubleBuffer.module.css `.layer`), the same shown or hidden. A kept board's
   // hidden slot is `.boardSlotLayer` + `.boardSlotBox` (visibility, the box, `contain: strict`) and `inert`, as it was.
   // Railed: boardLayer.flipOnly.test.jsx.
@@ -46,17 +47,20 @@ export function boardLayerProps(hidden, shownClassName, { keepLayout = false } =
  * layer (the clip class, `aria-hidden`), `showEl` exactly what `boardLayerProps(false, shown, ...)` renders (neither), and
  * `data-db-layer` (ChartWidget) follows. React's own render of the swapped state then writes the same values (rail:
  * boardLayer.swapDom.test.jsx), so its catch-up changes nothing on screen. The rest's attribute needs the clip class to apply
- * (boardLayer.module.css), so a shown layer is visible whatever it says.
+ * (boardLayer.module.css), so a shown layer is visible whatever it says. Returns whether `showEl` was at rest (its whole
+ * subtree is restyled in this press's frame: lib/switchSpeed SWITCH_REST counts such presses).
  */
 export function swapLayerDom(hideEl, showEl) {
+  const rested = showEl.hasAttribute(LAYER_REST_ATTR)
   hideEl.classList.add(styles.slotLayerHidden)
   hideEl.setAttribute('aria-hidden', 'true')
   hideEl.setAttribute('data-db-layer', 'shadow')
   showEl.classList.remove(styles.slotLayerHidden)
   showEl.removeAttribute('aria-hidden')
   showEl.setAttribute('data-db-layer', 'front')
-  // (useLayerRest's commit takes the rest off the layer shown; the catch-up's commit rests the hidden one as after any flip)
+  // (for a flip React makes, useLayerRest's commit takes the rest off)
   showEl.removeAttribute(LAYER_REST_ATTR)
+  return rested
 }
 
 export const BOARD_LAYER_CLASS = styles.boardSlotLayer
@@ -94,9 +98,9 @@ export function useLayerFocusFixup(front, layerEls, focusFront) {
     }
   }, [front, layerEls, focusFront])
   // ...and focus that lands inside a hidden layer LATER (a Tab, a script) is sent to the front: a clipped layer's
-  // controls stay focusable until the layer rests, unlike a `visibility: hidden` one's. The layer RESTS at that moment
-  // (nothing in it can take the focus again: the next Tab does not bounce off it a second time). Bound once per layer
-  // element.
+  // controls stay focusable unless it rests, unlike a `visibility: hidden` one's. (On this page the Tab key rests it first;
+  // a popped-out desk's keys are not heard.) The layer RESTS at that moment: nothing in it can take the focus again, so the
+  // next Tab does not bounce off it a second time. Bound once per layer element.
   const now = useRef({ front, focusFront })
   useLayoutEffect(() => { now.current = { front, focusFront } })
   const bound = useRef([])
@@ -113,7 +117,7 @@ export function useLayerFocusFixup(front, layerEls, focusFront) {
         // ⛔ (2026-12-19) hidden AS SHOWN, by its class: a layer the imperative swap showed (useDoubleBuffer `applySwap`) is
         // still React's hidden one until the catch-up, and the focus the swap carries into it must stay there
         if (now.current.front < 0 || !el.classList.contains(styles.slotLayerHidden)) return
-        restNow(el)
+        restLayers([el])
         try { now.current.focusFront?.() } catch { /* a pane mid-unmount */ }
         if (el.contains(activeIn(el))) { try { e.target.blur() } catch { /* detached */ } }
       }
@@ -124,136 +128,67 @@ export function useLayerFocusFixup(front, layerEls, focusFront) {
   useEffect(() => () => { for (const b of bound.current) b?.off(); bound.current = [] }, [])
 }
 
-// ── THE REST: a hidden chart layer's `visibility: hidden`, taken in idle time ──────────────────────────────────────────
-// A clipped layer's text can still be matched by find-in-page, which `visibility: hidden` never allowed. So a hidden
-// layer RESTS once the member has stopped: `data-layer-rest` on it, and `.slotLayerHidden[data-layer-rest]` is
-// `visibility: hidden` (boardLayer.module.css). That restyles the layer's subtree, which is why it never happens in a
-// flip: only LAYER_REST_MS after the page's last key, pointer or wheel press (boardVisibility's input clock: any press
-// puts it off), ONE layer per frame, so a press that arrives meanwhile waits behind one layer's restyle at most; and at
-// once when the window loses focus or the tab hides (the find bar takes the focus; nobody is watching a frame).
+// ── THE REST: a hidden chart layer's `visibility: hidden`, for the keys that could reach it ────────────────────────────
+// A clipped layer's text can still be matched by find-in-page and taken by select-all, and its controls are still in the
+// Tab order; `visibility: hidden` allows none of it. (The accessibility tree never sees the layer: `aria-hidden` is on at
+// the flip.) So the hidden layers REST when one of those keys goes down (Ctrl/Cmd+F, +G, +A, F3, Tab: shortcutRegistry
+// `chart.hidden*`; the page hears it before the browser acts on it): `data-layer-rest`, and
+// `.slotLayerHidden[data-layer-rest]` is `visibility: hidden` (boardLayer.module.css). They WAKE when the member is back on
+// the page: the window's focus (the find bar let it go) or a pointer press, one layer a frame.
+// ⛔⛔ (2026-12-29) NEVER ON A TIMER, A BLUR OR A HIDDEN TAB. Waking a layer restyles its whole subtree, and a layer still at
+// rest when a press shows it is woken in that press's own frame. It rested 300 ms after the last press (12-01), then 5 s
+// (12-02: a list walk met it on every press), and at once on a blur. But a member READS a chart before the next press:
+// traced on the signed-in Charts page with two charts, a press after 7 to 10 s restyled ~800 elements, 10-13 ms at normal
+// speed and 13-53 at 3x CPU, where one within a few seconds restyles 3-45. And the click that brings the focus back from
+// another window IS the press. The rest saves no memory and no work, so nothing else may take it.
+// ⛔ THE PRICE: a find opened from the browser's own menu, or in a popped-out desk (its keys never reach the registry), can
+// match the hidden chart's text.
 // The attribute is this module's alone (React never renders it). The CSS needs BOTH the hidden class and the attribute,
 // so a layer shown again is visible in the very style pass of its flip, whatever the attribute says.
-// (2026-12-02, cloud rig run 46831408511, same base, 4x CPU) WHY 5 s AND NOT 300 ms. With the rest at 300 ms a member
-// walking a list (a press every second or two) found the incoming layer at rest on nearly every press, and un-resting
-// it restyled its whole subtree in the press's frame: 406-789 elements a press on the owner's board, 5-758 on one
-// chart. With no rest between presses the flip restyles 8-10. So the rest waits until the member has really stopped.
-// ⛔ THE PRICE, accepted by the lead: for 5 s after the last press (it was ~0.3 s) a clipped layer's text can still be
-// matched by find-next or taken by select-all. (The accessibility tree never sees it: `aria-hidden` is on at the flip.)
-// Opening the find bar blurs the window, and blur, a hidden tab and focus landing in the layer still rest it AT ONCE.
-/** How long after the page's last press a hidden chart layer takes `visibility: hidden`. */
-export const LAYER_REST_MS = 5000
 export const LAYER_REST_ATTR = 'data-layer-rest'
-const _pending = new Set()
-let _armed = false
-const _restClocks = typeof WeakSet === 'function' ? new WeakSet() : null   // the windows whose blur / hide are watched
-const winOf = (el) => { try { return el.ownerDocument.defaultView || null } catch { return null } }
-const _restStats = { rested: 0, atOnce: 0 }
-/** (rails, the rig) how many hidden layers took the rest on this page, how many of them at once (blur, a quiet mount) */
-export function layerRestStats() { return { ..._restStats, pending: _pending.size } }
-export function __resetLayerRestForTests() { _pending.clear(); _armed = false; _restStats.rested = 0; _restStats.atOnce = 0 }
-function rest(el, atOnce) {
-  if (!el.isConnected || !el.classList.contains(styles.slotLayerHidden) || el.hasAttribute(LAYER_REST_ATTR)) return false
-  el.setAttribute(LAYER_REST_ATTR, '')
-  _restStats.rested++
-  if (atOnce) _restStats.atOnce++
-  return true
-}
-/** The longest the pump waits for a frame that may never come (the tab hid after the frame was asked for). */
-export const LAYER_REST_FRAME_TIMEOUT_MS = 250
-function afterFrame(fn) {
-  // the next step runs in a task AFTER a frame took this one's restyle (no frames in a hidden tab: a plain timer)
-  if (typeof requestAnimationFrame !== 'function' || (typeof document !== 'undefined' && document.hidden)) { setTimeout(fn, 16); return }
-  // ⛔ a frame asked for just before the tab hides never comes: without the timer the pump stayed armed for good and
-  // no layer queued afterwards ever rested
-  let ran = false
-  const once = () => { if (ran) return; ran = true; fn() }
-  requestAnimationFrame(() => setTimeout(once, 0))
-  setTimeout(once, LAYER_REST_FRAME_TIMEOUT_MS)
-}
-/** How long a rest that is due waits for the main thread to be idle before it runs anyway. */
-export const LAYER_REST_IDLE_TIMEOUT_MS = 2000
-function whenIdle(fn) {
-  // quiet INPUT is not a quiet main thread: 300 ms after a press a slow machine is still drawing the row ahead
-  // (measured at 4x CPU, run 46794716695: key -> commit alone is 260-390 ms). The rest waits for an idle period.
-  if (typeof requestIdleCallback === 'function') requestIdleCallback(fn, { timeout: LAYER_REST_IDLE_TIMEOUT_MS })
-  else fn()
-}
-function pump() {
-  _armed = false
-  if (!_pending.size) return
-  const left = LAYER_REST_MS - msSinceBoardInput()
-  if (left > 0) { _armed = true; setTimeout(pump, left); return }
-  _armed = true
-  whenIdle(() => {
-    _armed = false
-    if (LAYER_REST_MS - msSinceBoardInput() > 0) { pump(); return }   // a press came while it waited for idle
-    for (const el of _pending) {
-      _pending.delete(el)
-      if (rest(el, false)) break   // one layer's subtree per frame
-    }
-    if (_pending.size) { _armed = true; afterFrame(pump) }
-  })
-}
-/** Every hidden layer waiting takes the rest now (`win`: only that window's; it lost focus, or its tab hid). */
-export function restLayersNow(win = null) {
-  for (const el of [..._pending]) {
-    if (win && winOf(el) !== win) continue
-    _pending.delete(el)
-    rest(el, true)
+let _back = null            // set from a rest until the member is back on the page
+let _keysBound = false
+/** These hidden layers rest, until the member is back on the page. */
+function restLayers(els) {
+  for (const el of els) el.toggleAttribute(LAYER_REST_ATTR, true)
+  if (_back || !els.length) return
+  _back = () => {
+    window.removeEventListener('focus', _back)
+    window.removeEventListener('pointerdown', _back, true)
+    _back = null
+    afterPaint(wakeNext)
   }
+  window.addEventListener('focus', _back)
+  window.addEventListener('pointerdown', _back, true)
 }
-/** This one layer takes the rest now (focus landed inside it). */
-function restNow(el) {
-  _pending.delete(el)
-  rest(el, true)
+/** One resting layer wakes, and the next one after the frame that took its restyle. */
+function wakeNext() {
+  const el = _back ? null : document.querySelector(`[${LAYER_REST_ATTR}]`)   // (_back: at rest again meanwhile)
+  if (!el) return
+  el.removeAttribute(LAYER_REST_ATTR)
+  afterPaint(wakeNext)
 }
-// ⛔ PER WINDOW: a popped-out desk's layers live in another window, with its own blur, its own find bar and its own
-// tab visibility. Bound once per window the first time one of its layers is queued (the window's own listeners die
-// with it).
-function ensureRestClock(el) {
-  const win = winOf(el)
-  if (!win || !_restClocks || _restClocks.has(win) || typeof win.addEventListener !== 'function') return
-  _restClocks.add(win)
-  win.addEventListener('blur', () => restLayersNow(win))
-  win.document.addEventListener('visibilitychange', () => { if (win.document.hidden) restLayersNow(win) })
+/** Every hidden layer of this window rests, by its class: also one a board's swap hid before React has rendered it. */
+function restHidden() { restLayers(document.getElementsByClassName(styles.slotLayerHidden)) }
+function bindRestKeys() {
+  if (_keysBound || typeof window === 'undefined') return
+  _keysBound = true                                       // (heard only: the key is never prevented or stopped)
+  try { registerShortcuts({ 'chart.hiddenFind': restHidden, 'chart.hiddenAll': restHidden, 'chart.hiddenTab': restHidden }) } catch { /* bound already: once per page */ }
 }
-function queueRest(el) {
-  ensureRestClock(el)
-  _pending.add(el)
-  if (_armed) return
-  _armed = true
-  setTimeout(pump, LAYER_REST_MS)   // (only how soon pump looks: pump itself asks the input clock, and waits out the rest)
-}
-/** The rest of a double-buffered slot's hidden layers. `layerEls()` -> the layer elements by index; `front` the shown
- *  one (-1: no slot). Every commit: the layer shown drops the mark, every other layer is queued for it (a layer that
- *  MOUNTS hidden in a quiet spell takes it at once: it has no style yet to redo). */
+/** A double-buffered slot takes part in THE REST. `layerEls()` -> the layer elements by index; `front` the shown one (-1:
+ *  no slot). Every commit: the layer shown drops the mark. */
 export function useLayerRest(front, layerEls) {
-  const seen = useRef(null)
-  if (seen.current == null) seen.current = new WeakSet()
-  const queued = useRef(null)   // the elements this slot queued (at unmount the ref callbacks have already cleared layerEls())
-  if (queued.current == null) queued.current = new Set()
+  const was = useRef(front)
   useLayoutEffect(() => {
+    const flipped = was.current >= 0 && was.current !== front
+    was.current = front
     if (front < 0) return
-    const els = layerEls() || []
-    for (let i = 0; i < els.length; i++) {
-      const el = els[i]
-      if (!el) continue
-      const fresh = !seen.current.has(el)
-      seen.current.add(el)
-      if (i === front) {
-        // (a rest still queued for it is refused by rest(): the layer shown has no hidden class)
-        if (el.hasAttribute(LAYER_REST_ATTR)) el.removeAttribute(LAYER_REST_ATTR)
-      } else if (!el.hasAttribute(LAYER_REST_ATTR) && !_pending.has(el)) {
-        if (fresh && msSinceBoardInput() >= LAYER_REST_MS) rest(el, true)
-        else {
-          // a pop-out's keys do not reach the page's input clock (the registry listens on the main window): there a
-          // layer hidden after its first commit IS a press (a flip), so the rest waits its quiet spell out from it
-          if (!fresh && typeof window !== 'undefined' && winOf(el) && winOf(el) !== window) noteBoardInput()
-          queued.current.add(el)
-          queueRest(el)
-        }
-      }
-    }
+    bindRestKeys()
+    const el = layerEls()?.[front]
+    if (!el) return
+    if (el.hasAttribute(LAYER_REST_ATTR)) el.removeAttribute(LAYER_REST_ATTR)
+    // a pop-out's keys do not reach the page's input clock (the registry listens on the main window): there a flip IS a
+    // press, and the kept boards' quiet waits must hear of it
+    if (flipped && el.ownerDocument.defaultView !== window) noteBoardInput()
   })
-  useEffect(() => () => { for (const el of queued.current) _pending.delete(el); queued.current.clear() }, [])
 }

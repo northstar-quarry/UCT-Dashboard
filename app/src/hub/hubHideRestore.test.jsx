@@ -41,6 +41,8 @@ vi.mock('../hooks/usePreferences', () => ({
 }))
 
 const { default: HubRoot } = await import('./HubRoot.jsx')
+// The page's mode comes from the provider, as in Layout: without it the hub is on a page that has none (HubActionsButton.jsx).
+const { HubProvider } = await import('./HubContext.jsx')
 const { default: JoystickSettingsCard } = await import('../pages/settings/JoystickSettingsCard.jsx')
 
 const realVisualViewport = Object.getOwnPropertyDescriptor(window, 'visualViewport')
@@ -256,11 +258,25 @@ describe('the copy contract — in this fix the words ARE the feature', () => {
     mockPrefs = { joystick_hub: JSON.stringify({ enabled: true }) }
     renderIn(<HubRoot />)
     // The sheet is the WCAG 2.5.1 door — "Hide joystick" lives there, not on the pad.
-    fireEvent.click(screen.getByLabelText(/actions/i))
+    fireEvent.click(screen.getByTestId('hub-actions'))
     fireEvent.click(screen.getByText('Hide joystick'))
 
     expect(screen.getByText('Hidden for now. Reload to bring it back.')).toBeTruthy()
     expect(setPrefMerged, 'the sheet must not write a persistent hide').not.toHaveBeenCalled()
+  })
+
+  it('the message and the first-use hint take turns: they share one place', () => {
+    vi.useFakeTimers()
+    try {
+      mockPrefs = { joystick_hub: JSON.stringify({ enabled: false, coachMarkSeen: false }) }
+      renderIn(<HubProvider><HubRoot /></HubProvider>)
+      fireEvent.click(screen.getByRole('button', { name: 'Show joystick' }))
+      expect(screen.getByText(restoreToast(true))).toBeTruthy()
+      expect(screen.queryByText(/Drag for shortcuts/)).toBeNull()
+      act(() => { vi.advanceTimersByTime(2300) })
+      expect(screen.queryByText(restoreToast(true))).toBeNull()
+      expect(screen.getByText(/Drag for shortcuts/)).toBeTruthy()
+    } finally { vi.useRealTimers() }
   })
 
   it('a PERSISTENT hide points at the permanent switch by its real name', () => {

@@ -93,6 +93,17 @@ describe('while the member types', () => {
     type(`${SOURCE} // slip fixed`)
     expect(screen.queryByTestId('create-indicator-js-notes')).toBeNull()
   })
+  it('a field the bar does not hold is named, on the program as it stands and after an edit, never while it is being typed', async () => {
+    const wrong = 'indicator({ outputs: { s: {} }, compute(bar) { return { s: bar.prevClose } } })'
+    mount({ source: wrong, check: vi.fn(async () => ({ ok: true, notes: ['Another note.'] })) })
+    expect(screen.getByTestId('create-indicator-js-notes').textContent).toContain('Did you mean bar.close[1]?')
+    type(wrong.replace('prevClose', 'volum'))
+    expect(screen.queryByTestId('create-indicator-js-notes')).toBeNull()
+    await settle()
+    expect([...screen.getByTestId('create-indicator-js-notes').children].map((n) => n.textContent)).toEqual(
+      ['Another note.', 'Line 1: bar.volum is not something a bar holds, so it is always empty. Did you mean bar.volume?'])
+    expect(status().getAttribute('data-state')).toBe('valid')                    // a note, never a refusal
+  })
   it('⛔ an answer about text the member has since changed is dropped', async () => {
     let release
     const check = vi.fn(() => new Promise((r) => { release = r }))

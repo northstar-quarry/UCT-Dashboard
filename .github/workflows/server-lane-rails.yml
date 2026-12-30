@@ -37,6 +37,7 @@ on:
       - 'api/services/ast_interpret.py'
       - 'api/services/conversation_preflight.py'
       - 'api/services/data_registry.py'
+      - 'api/services/definition_uses.py'
       - 'api/services/member_own_data.py'
       # the chart's half: the prelude's folder, and the engine modules and tables it imports
       - 'app/src/components/chart/engine/jsLane/**'
@@ -59,6 +60,8 @@ on:
       - 'api/services/picture_compare.py'
       - 'api/services/screener/scan_evaluator.py'
       - 'api/services/screener/scan_script.py'
+      - 'api/services/screener/script_replay.py'
+      - 'api/routers/screener_backtest.py'
       - 'api/services/script_js_conversation.py'
       # this job's own definition, tooling and environment (requirements.txt pins quickjs, the lane's JavaScript engine)
       - '.github/workflows/server-lane-rails.yml'

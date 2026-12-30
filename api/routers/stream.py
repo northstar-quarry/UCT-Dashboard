@@ -109,7 +109,7 @@ def subscriber_count(stream: str) -> int:
 #   * at most AHEAD_MAX_PER_CONN a connection (the client's own page cap; a rail reads it from the JS);
 #   * a pod-wide budget, STREAM_MAX_AHEAD_PAIRS, admitted per connection at its open and released at its end (a member's
 #     connection is rebuilt on every symbol switch, so the budget re-applies within seconds as load moves). Its default
-#     (review of #2721, at 1 Hz) is what the load line lets through: ceil(0.8 x 300) x 4 = 960, so below the line the
+#     (review of #2721) is what the load line lets through: ceil(0.8 x 300) x 4 = 960, so below the line the
 #     budget never refuses and the shed is what binds; set the env var lower to cap it below that;
 #   * none at all while the bars subscriber registry is at or past STREAM_AHEAD_LOAD_FRACTION of MAX_SUBSCRIBERS;
 #   * they count against the same 50-pair cap per connection as the chart's own pairs (admitted after them).
@@ -125,12 +125,14 @@ def _default_max_ahead_pairs() -> int:
 
 
 MAX_AHEAD_PAIRS = int(os.environ.get("STREAM_MAX_AHEAD_PAIRS") or _default_max_ahead_pairs())
-# ⭐ (review of #2721, 2026-11-25) AN AHEAD PAIR IS SENT AT ABOUT 1 Hz. A row ahead is not on screen: it needs its bar M at the
-# next roll, not every trade. Its developing bar goes out at most once per AHEAD_INTERVAL_S (the newest value then), while
+# ⭐ (review of #2721, 2026-11-25) AN AHEAD PAIR IS SENT AT A FEW Hz. A row ahead is not on screen: it needs its bar M at the
+# next roll, not every trade. ⭐ (2026-12-29) At 1 Hz the price an arrow key showed was up to a second old until the chart's own
+# frames came; at 4 Hz it is a quarter of one, for at most 16 small frames a second a page (the edge ran at 0.09 of a core).
+# Its developing bar goes out at most once per AHEAD_INTERVAL_S (the newest value then), while
 # every FINAL and a new bucket's first frame go out at the next poll; the chart's own pairs are untouched (every frame, at
 # once). Ahead queues hold no pending get(): the generator drains them every AHEAD_POLL_S, so a frame the member will not
 # see costs a queue put, never a wake of this loop, an encode or a write.
-AHEAD_INTERVAL_S = float(os.environ.get("STREAM_AHEAD_INTERVAL_S", "1.0"))
+AHEAD_INTERVAL_S = float(os.environ.get("STREAM_AHEAD_INTERVAL_S", "0.25"))
 AHEAD_POLL_S = 0.25
 _ahead = {"live": 0, "admitted": 0, "refused": 0}
 

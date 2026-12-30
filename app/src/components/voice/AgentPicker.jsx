@@ -1,7 +1,11 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
 import useRealtimeSession from '../../hooks/useRealtimeSession'
 import { useVoice } from '../../context/VoiceContext'
+import UIcon from '../ui/UIcon'
 import styles from './AgentPicker.module.css'
+
+// the app's own icons, by specialist (the server sends an emoji and a colour of its own, which no theme can follow)
+const AGENT_ICON = { orchestrator: 'compass', compass: 'compass', analyst: 'chart', risk_officer: 'shield', coach: 'education', scout: 'search' }
 
 /**
  * Small button next to FloatingOrb that opens a popover listing the 4
@@ -11,13 +15,16 @@ import styles from './AgentPicker.module.css'
  *
  * Hidden while in a session — orb is the disconnect control then.
  */
-export default function AgentPicker({ onMinimize, onHide }) {
+/* `onInUse(open)`: the orb stays out while the list is open. */
+export default function AgentPicker({ onMinimize, onHide, onInUse }) {
   const voice = useVoice()
   const { connect, disconnect } = useRealtimeSession()
   const [agents, setAgents] = useState([])
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const popRef = useRef(null)
+
+  useEffect(() => { onInUse?.(open); return () => onInUse?.(false) }, [open, onInUse])
 
   const status = voice.status
   const inSession = voice.mode === 'c' && status !== 'idle' && status !== 'error'
@@ -93,30 +100,29 @@ export default function AgentPicker({ onMinimize, onHide }) {
               type="button"
               role="menuitem"
               className={styles.agentRow}
-              style={{ borderLeftColor: a.color || '#888' }}
               onClick={() => pickAgent(a)}
               title={a.description}
             >
-              <span className={styles.emoji} aria-hidden="true">{a.emoji}</span>
+              <span className={styles.icon} aria-hidden="true"><UIcon name={AGENT_ICON[a.id] || 'user'} size={18} /></span>
               <span className={styles.body}>
                 <span className={styles.name}>{a.display_name}</span>
                 <span className={styles.desc}>{a.description}</span>
               </span>
             </button>
           ))}
+          {(onMinimize || onHide) && <div className={styles.own} role="none">
           {onMinimize && (
             <button
               type="button"
               role="menuitem"
               className={styles.agentRow}
-              style={{ borderLeftColor: 'transparent', borderTop: '1px solid rgba(255,255,255,0.09)', marginTop: 3, paddingTop: 8 }}
               onClick={() => { setOpen(false); onMinimize() }}
               title="Hide the buttons and shrink Compass to a small dot in the corner"
             >
-              <span className={styles.emoji} aria-hidden="true">–</span>
+              <span className={styles.icon} aria-hidden="true"><UIcon name="collapse" size={16} /></span>
               <span className={styles.body}>
                 <span className={styles.name}>Minimize Compass</span>
-                <span className={styles.desc}>Shrink to a small dot — tap it to expand</span>
+                <span className={styles.desc}>Shrink to a small dot; tap it to expand</span>
               </span>
             </button>
           )}
@@ -125,17 +131,17 @@ export default function AgentPicker({ onMinimize, onHide }) {
               type="button"
               role="menuitem"
               className={styles.agentRow}
-              style={{ borderLeftColor: 'transparent' }}
               onClick={() => { setOpen(false); onHide() }}
               title="Take Compass off your screen. Settings › Compass turns it back on."
             >
-              <span className={styles.emoji} aria-hidden="true">✕</span>
+              <span className={styles.icon} aria-hidden="true"><UIcon name="eyeOff" size={16} /></span>
               <span className={styles.body}>
                 <span className={styles.name}>Hide Compass</span>
                 <span className={styles.desc}>Remove it from your screen. Turn it back on in Settings › Compass</span>
               </span>
             </button>
           )}
+          </div>}
         </div>
       )}
     </div>

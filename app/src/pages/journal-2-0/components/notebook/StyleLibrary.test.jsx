@@ -4,9 +4,9 @@
 // S7 (audit 2026-11-05, one vocabulary): the copy these rails pin was renamed (styles -> templates, Adopt -> Use,
 // Community styles/gallery -> Template library, Active setups -> Setups); the rails follow the new words.
 // P3a Task 9 — the community STYLE library inside the lazy gallery, end to end in the client:
-// the switch, the type and trading-style chips, a style card's Adopt (with "Notify me") and its
-// refusal, Helpful, an author's page with Follow and Back, the Following view, and Preview through
-// the journal styles preview door.
+// the switch, the types and trading styles of its Filter menu, a style card's "…" (keep a copy, with or without
+// its updates; Helpful; its author's page, with Follow and the way back), the authors you follow, and Preview
+// through the journal styles preview door.
 // ⛔ Feedback is asserted by RENDERED TEXT, never by a state transition.
 //
 // CONTRACT: everything the fake server answers is the REAL server's (`__fixtures__/contract`, written by
@@ -16,7 +16,7 @@
 // The fake keeps state (whom the member follows, which answer adopt gives) and routes; it types no
 // shape of its own.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, within, waitFor, act } from '@testing-library/react'
+import { render, screen, within, waitFor, act, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SWRConfig, mutate as swrMutate } from 'swr'
 import { MemoryRouter } from 'react-router-dom'
@@ -27,8 +27,11 @@ import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/note
 import { GALLERY_SORTS } from '../../lib/templateGallery'
 import { EXAMPLE_NOTE_TYPE, ITEM_TYPES, LIBRARY_SORTS, LISTED_ITEM_TYPES, TOOL_ITEM_TYPES, TRADING_STYLES } from '../../lib/styleLibrary'
 import { contract, contractBody } from '../../__fixtures__/contract'
-import { helpfulWords, usedByWords } from './library/LibraryCardFacts'
+import { cardLine, helpfulWords, usedByWords } from './library/LibraryCardFacts'
 import { openAdoptSheet } from './library/openAdoptSheet'
+import {
+  choicesOf, libraryFilter, libraryFiltered, libraryFilterOffers, openOptions, optionsOf, optionsOffered, pressOption,
+} from '../../tabs/__tests__/menuDoors'
 import { holdsFamilySlot, addedWords, notAddedWords } from './StyleLibraryCard'
 
 // Task 11.16 fix round 1 (ruling W11-R25): a style holding a family slot opens the adoption sheet; stood in for here.
@@ -129,23 +132,33 @@ function wrap(node) {
   )
 }
 
+const inLibrary = async () => within(await screen.findByRole('dialog', { name: 'Template library' }))
+
 async function openGallery() {
   const user = userEvent.setup()
   render(wrap(<TemplatePicker onPick={vi.fn()} onPickMember={vi.fn()} />))
   await user.click(await screen.findByRole('button', { name: /Browse the Template library/ }))
-  await screen.findByRole('heading', { name: 'Template library · From members' })
+  await (await inLibrary()).findByRole('region', { name: 'From members' })
   return user
 }
 
 async function openStyles() {
   const user = await openGallery()
-  const types = await screen.findByRole('group', { name: 'Filter by type' })
-  await user.click(within(types).getByRole('button', { name: 'Templates' }))
+  libraryFilter('Type', 'Templates')
   await screen.findByRole('heading', { name: STYLE.title })
   return user
 }
 
 const styleCard = () => screen.getByRole('heading', { name: STYLE.title }).closest('[data-library-style]')
+const helpfulRow = () => within(openOptions(STYLE.title)).queryByRole('menuitemcheckbox', { name: 'Helpful' })
+/** What there is to know about the item is in its preview, not on its card. */
+async function facts(user) {
+  await user.click(within(styleCard()).getByRole('button', { name: `Preview ${STYLE.title}` }))
+  const sheet = await screen.findByRole('dialog', { name: STYLE.title })
+  const words = sheet.querySelector('[data-library-facts]').textContent
+  await user.click(within(sheet).getByRole('button', { name: 'Close' }))
+  return words
+}
 
 describe('the recorded library holds what these rails read (non-vacuity)', () => {
   it('a listed swing style with a handle, its payload, a composed preview, an adopt credit and a 409', () => {
@@ -163,117 +176,112 @@ describe('the recorded library holds what these rails read (non-vacuity)', () =>
 })
 
 describe('the switch', () => {
-  it('off: the gallery renders exactly as before — no Styles chip, no trading-style row, no Following', async () => {
+  it('off: Filter offers no types, no trading styles and no authors you follow', async () => {
     flags({ library: false })
     await openGallery()
     await screen.findByRole('region', { name: 'UCT picks' })
-    expect(screen.queryByRole('group', { name: 'Filter by type' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Templates' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('group', { name: 'Filter by trading style' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Following' })).not.toBeInTheDocument()
-    expect([...screen.getByLabelText('Sort').options].map((o) => o.textContent)).toEqual(GALLERY_SORTS.map((s) => s.label))
+    expect(libraryFilterOffers()).toEqual(['Everything', 'Shared by you', 'Category'])
+    expect(choicesOf('Sort')).toEqual(GALLERY_SORTS.map((s) => s.label))
     expect(listCalls().length).toBeGreaterThan(0)
     expect(listCalls().every((c) => !c.search.includes('type=') && !c.search.includes('trading_style='))).toBe(true)
     expect(calls.some((c) => c.path.endsWith('/feed'))).toBe(false)
   })
 
-  it('on: the type chips, the library sorts and a Following view chip are offered', async () => {
+  it('on: the types, the trading styles, the library sorts and the authors you follow are offered', async () => {
     flags()
     await openGallery()
-    const types = await screen.findByRole('group', { name: 'Filter by type' })
-    // P3b (R-P3b-2): an example note is never a chip of its own. P4b (X21): the chips are the types this answer
-    // offers. This fake's list answer carries no `capabilities`, so layout sharing reads as off and the Page layouts
-    // chip is not offered (LayoutLibrary.test.jsx holds the "on" half). Wave 11 (W11-R17): these flags leave wave 11
-    // off, so neither are the Widgets, Routines and Trackers chips (the "on" half is the test below).
-    expect(within(types).getAllByRole('button').map((b) => b.textContent))
-      .toEqual(['All', ...LISTED_ITEM_TYPES.filter((t) => t.key !== 'page_layout' && !TOOL_ITEM_TYPES.includes(t.key))
-        .map((t) => t.label)])
-    for (const name of ['Widgets', 'Routines', 'Trackers']) expect(within(types).queryByRole('button', { name })).toBeNull()
-    expect(within(types).queryByRole('button', { name: 'Example notes' })).toBeNull()
-    expect(within(types).queryByRole('button', { name: 'Page layouts' })).not.toBeInTheDocument()
+    await screen.findByRole('region', { name: 'UCT picks' })
+    expect(libraryFilterOffers()).toEqual(
+      ['Everything', 'From authors you follow', 'Shared by you', 'Type', 'Trading style', 'Category'])
+    // P3b (R-P3b-2): an example note is never a type of its own. P4b (X21): the types are the ones this answer
+    // offers. This fake's list answer carries no `capabilities`, so layout sharing reads as off and Page layouts
+    // is not offered (LayoutLibrary.test.jsx holds the "on" half). Wave 11 (W11-R17): these flags leave wave 11
+    // off, so neither are Widgets, Routines and Trackers (the "on" half is the test below).
+    const types = libraryFilterOffers('Type')
+    expect(types).toEqual(['All types',
+      ...LISTED_ITEM_TYPES.filter((t) => t.key !== 'page_layout' && !TOOL_ITEM_TYPES.includes(t.key)).map((t) => t.label)])
+    for (const name of ['Widgets', 'Routines', 'Trackers', 'Example notes', 'Page layouts']) expect(types).not.toContain(name)
     expect(ITEM_TYPES.some((t) => t.key === EXAMPLE_NOTE_TYPE)).toBe(true)
     expect(LISTED_ITEM_TYPES.map((t) => t.key)).toEqual(ITEM_TYPES.map((t) => t.key).filter((k) => k !== EXAMPLE_NOTE_TYPE))
     expect(TOOL_ITEM_TYPES.every((k) => LISTED_ITEM_TYPES.some((t) => t.key === k))).toBe(true)   // non-vacuity
-    const ts = screen.getByRole('group', { name: 'Filter by trading style' })
-    expect(within(ts).getAllByRole('button').map((b) => b.textContent)).toEqual(['All', ...TRADING_STYLES.map((t) => t.label)])
-    expect([...screen.getByLabelText('Sort').options].map((o) => o.textContent)).toEqual(LIBRARY_SORTS.map((s) => s.label))
-    expect(screen.getByRole('button', { name: 'Following' })).toBeInTheDocument()
+    expect(libraryFilterOffers('Trading style')).toEqual(['All trading styles', ...TRADING_STYLES.map((t) => t.label)])
+    expect(choicesOf('Sort')).toEqual(LIBRARY_SORTS.map((s) => s.label))
   })
 })
 
-describe('the tool type chips follow wave 11 (W11-R17)', () => {
-  it('wave 11 on: Widgets, Routines and Trackers are offered, after Styles', async () => {
+describe('the tool types follow wave 11 (W11-R17)', () => {
+  it('wave 11 on: Widgets, Routines and Trackers are offered too', async () => {
     server.library = true
     latchNotebookFlags({ notebook_template_gallery_enabled: true, notebook_style_library_enabled: true,
       notebook_widgets_w11_enabled: true })
     await openGallery()
-    const types = await screen.findByRole('group', { name: 'Filter by type' })
-    expect(within(types).getAllByRole('button').map((b) => b.textContent))
-      .toEqual(['All', ...LISTED_ITEM_TYPES.filter((t) => t.key !== 'page_layout').map((t) => t.label)])
-    for (const name of ['Widgets', 'Routines', 'Trackers']) expect(within(types).getByRole('button', { name })).toBeInTheDocument()
+    const types = libraryFilterOffers('Type')
+    expect(types).toEqual(['All types', ...LISTED_ITEM_TYPES.filter((t) => t.key !== 'page_layout').map((t) => t.label)])
+    for (const name of ['Widgets', 'Routines', 'Trackers']) expect(types).toContain(name)
   })
 
-  it('wave 11 off: a door asking for a tool type opens at All, never on a chip the row does not offer', async () => {
+  it('wave 11 off: a door asking for a tool type opens on every type, never on one the menu does not offer', async () => {
     flags()
-    render(wrap(<TemplateGallery onBack={vi.fn()} initialType="routine" />))
-    const types = await screen.findByRole('group', { name: 'Filter by type' })
-    expect(within(types).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
-    expect(within(types).queryByRole('button', { name: 'Routines' })).toBeNull()
+    render(wrap(<TemplateGallery initialType="routine" />))
     await waitFor(() => expect(listCalls().length).toBeGreaterThan(0))
+    expect(screen.getByRole('button', { name: 'Filter' })).toBeInTheDocument()       // nothing on: no count in its name
+    expect(libraryFiltered('Type')).toBe('Type')
+    expect(libraryFilterOffers('Type')).not.toContain('Routines')
     expect(listCalls().some((c) => c.search.includes('type=routine'))).toBe(false)
   })
 })
 
-describe('the Styles chip and trading style', () => {
-  it('lists style items with their trading-style label, and a trading-style chip filters the request', async () => {
+describe('one type and one trading style', () => {
+  it('the card is its name, one line and its buttons; a trading style filters the request', async () => {
     flags()
     const user = await openStyles()
     expect(listCalls().some((c) => c.search.includes('type=style'))).toBe(true)
-    expect(within(styleCard()).getByText(new RegExp(`· ${TRADING_STYLES.find((t) => t.key === STYLE.tradingStyle).label}`))).toBeInTheDocument()
-    expect(within(styleCard()).getByText(`Used by ${STYLE.usedBy}`, { exact: false })).toBeInTheDocument()
-    const ts = screen.getByRole('group', { name: 'Filter by trading style' })
-    await user.click(within(ts).getByRole('button', { name: 'Swing' }))
+    expect(within(styleCard()).getByText(cardLine(STYLE))).toBeInTheDocument()
+    expect(cardLine(STYLE)).toBe(STYLE.description)                                // the recorded row has one
+    const swing = TRADING_STYLES.find((t) => t.key === STYLE.tradingStyle).label
+    const said = await facts(user)
+    for (const words of [`by ${STYLE.author}`, swing, usedByWords(STYLE.usedBy)]) {
+      expect(said).toContain(words)
+      expect(styleCard()).not.toHaveTextContent(words)                             // said once, in the preview
+    }
+    libraryFilter('Trading style', 'Swing')
     await waitFor(() => expect(listCalls().some((c) => c.search.includes('type=style&trading_style=swing'))).toBe(true))
-    // Outlines hides the trading-style row (an outline has no trading style)
-    await user.click(within(screen.getByRole('group', { name: 'Filter by type' })).getByRole('button', { name: 'Outlines' }))
-    expect(screen.queryByRole('group', { name: 'Filter by trading style' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Filter, 2 on' })).toBeInTheDocument()
+    // An outline has no trading style: with Outlines on, it is neither offered nor asked for.
+    libraryFilter('Type', 'Outlines')
+    expect(libraryFilterOffers().some((t) => t.startsWith('Trading style'))).toBe(false)
     await waitFor(() => expect(listCalls().at(-1).search).not.toContain('trading_style='))
   })
 
-  it('initialType opens the gallery on Styles', async () => {
+  it('initialType opens the library on Templates', async () => {
     flags()
-    render(wrap(<TemplateGallery onBack={vi.fn()} initialType="style" />))
+    render(wrap(<TemplateGallery initialType="style" />))
     await screen.findByRole('heading', { name: STYLE.title })
-    const types = screen.getByRole('group', { name: 'Filter by type' })
-    expect(within(types).getByRole('button', { name: 'Templates' })).toHaveAttribute('aria-pressed', 'true')
+    expect(libraryFiltered('Type')).toBe('Templates')
     expect(listCalls()[0].search).toContain('type=style')
   })
 })
 
 describe('adopt', () => {
-  it('with "Notify me" ticked posts notify: true and says what was added, with the credit', async () => {
+  it('"Add and get its updates" posts notify: true and says what was added, with the credit', async () => {
     flags()
-    const user = await openStyles()
-    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates: ${STYLE.title}` }))
-    const confirm = screen.getByRole('group', { name: `Add ${STYLE.title} to your templates?` })
-    const box = within(confirm).getByRole('checkbox', { name: 'Notify me when the author updates' })
-    expect(box).not.toBeChecked()                                              // default off
-    await user.click(box)
-    await user.click(within(confirm).getByRole('button', { name: 'Add to my templates' }))
+    await openStyles()
+    pressOption(STYLE.title, 'Add and get its updates')
+    // `Added “<title>” to your templates. You'll hear when its author changes it. <credit>.`: the name and the credit
+    // are the server's.
+    expect(await screen.findByText(
+      `${addedWords(ADOPTED.style.name)} You'll hear when its author changes it. ${ADOPTED.credit}.`)).toBeInTheDocument()
     const sent = sentTo(`/api/j2/template-gallery/${STYLE.id}/adopt`, 'POST')
     expect(sent).toHaveLength(1)
     expect(sent[0].body).toEqual({ notify: true })
     expect(Object.keys(sent[0].body)).toEqual(Object.keys(contract('template-gallery.adopt')._contract.requestBody))
-    // `Added "<title>" to your templates. <credit>.` — the name and credit are the server's
-    expect(await screen.findByText(`Added "${ADOPTED.style.name}" to your templates. ${ADOPTED.credit}.`)).toBeInTheDocument()
   })
 
-  it('without ticking it posts notify: false', async () => {
+  it('the card’s own button posts notify: false, and promises no news', async () => {
     flags()
     const user = await openStyles()
-    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates: ${STYLE.title}` }))
-    await user.click(within(screen.getByRole('group', { name: `Add ${STYLE.title} to your templates?` })).getByRole('button', { name: 'Add to my templates' }))
-    await screen.findByText(/to your templates\./)
+    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates ${STYLE.title}` }))
+    expect(await screen.findByText(`${addedWords(ADOPTED.style.name)} ${ADOPTED.credit}.`)).toBeInTheDocument()
     expect(sentTo(`/api/j2/template-gallery/${STYLE.id}/adopt`, 'POST')[0].body).toEqual({ notify: false })
   })
 
@@ -281,11 +289,10 @@ describe('adopt', () => {
     flags()
     server.adoptAnswer = ADOPT_REFUSED
     const user = await openStyles()
-    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates: ${STYLE.title}` }))
-    await user.click(within(screen.getByRole('group', { name: `Add ${STYLE.title} to your templates?` })).getByRole('button', { name: 'Add to my templates' }))
+    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates ${STYLE.title}` }))
     const sentence = ADOPT_REFUSED.body.detail
     expect(await screen.findByRole('alert')).toHaveTextContent(sentence)
-    expect(screen.queryByText(/Added "/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Added/)).not.toBeInTheDocument()
   })
 
   it('a body-less 429 (a proxy’s own page) is our fixed sentence, never "request failed (429)" (final review M-7)', async () => {
@@ -296,9 +303,8 @@ describe('adopt', () => {
       ? { ok: false, status: 429, json: async () => { throw new SyntaxError('Unexpected token <') } }
       : real(url, init)))
     const user = await openStyles()
-    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates: ${STYLE.title}` }))
-    await user.click(within(screen.getByRole('group', { name: `Add ${STYLE.title} to your templates?` })).getByRole('button', { name: 'Add to my templates' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(`Couldn't add "${STYLE.title}" to your templates. Nothing was changed.`)
+    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates ${STYLE.title}` }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(notAddedWords(STYLE.title))
     expect(screen.getByRole('alert')).not.toHaveTextContent(/request failed/)
     expect(global.fetch.mock.calls.some(([u]) => String(u).endsWith(`/${STYLE.id}/adopt`))).toBe(true)  // non-vacuity
   })
@@ -307,42 +313,34 @@ describe('adopt', () => {
     flags()
     server.adoptAnswer = 'template-gallery.adopt.not-found'
     const user = await openStyles()
-    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates: ${STYLE.title}` }))
-    await user.click(within(screen.getByRole('group', { name: `Add ${STYLE.title} to your templates?` })).getByRole('button', { name: 'Add to my templates' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(`Couldn't add "${STYLE.title}" to your templates. Nothing was changed.`)
+    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates ${STYLE.title}` }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(notAddedWords(STYLE.title))
     expect(screen.getByRole('alert')).not.toHaveTextContent(contractBody('template-gallery.adopt.not-found').detail)
   })
 })
 
 describe('Helpful', () => {
-  it('flips aria-pressed and the count text after the response', async () => {
+  it('is a tick in the card’s "…", and follows the answer', async () => {
     flags()
-    const user = await openStyles()
-    const card = styleCard()
-    const btn = within(card).getByRole('button', { name: `Helpful: ${STYLE.title}` })
-    expect(btn).toHaveAttribute('aria-pressed', 'false')
-    expect(within(card).getByText(`${STYLE.helpfulCount} found this helpful`)).toBeInTheDocument()
-    await user.click(btn)
+    await openStyles()
+    expect(helpfulRow()).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(helpfulRow())
     const on = contractBody('template-gallery.helpful')
-    await waitFor(() => expect(btn).toHaveAttribute('aria-pressed', String(on.helpful)))
-    expect(within(card).getByText(`${on.count} found this helpful`)).toBeInTheDocument()
+    await waitFor(() => expect(helpfulRow()).toHaveAttribute('aria-checked', String(on.helpful)))
+    expect(on.helpful).toBe(true)                                                  // non-vacuity
     expect(sentTo(`/api/j2/template-gallery/${STYLE.id}/helpful`, 'POST')).toHaveLength(1)
-    await user.click(btn)
+    await waitFor(() => expect(helpfulRow()).toBeEnabled())
+    fireEvent.click(helpfulRow())
     const off = contractBody('template-gallery.unhelpful')
-    await waitFor(() => expect(btn).toHaveAttribute('aria-pressed', String(off.helpful)))
-    expect(within(card).getByText(`${off.count} found this helpful`)).toBeInTheDocument()
+    await waitFor(() => expect(helpfulRow()).toHaveAttribute('aria-checked', String(off.helpful)))
     expect(sentTo(`/api/j2/template-gallery/${STYLE.id}/helpful`, 'DELETE')).toHaveLength(1)
   })
 
-  it('is absent on your own item (as are Adopt and Report); Preview stays', async () => {
+  it('your own item has no "…" at all and no button to add it; Preview stays', async () => {
     flags()
     server.styleMine = true
     await openStyles()
-    const card = styleCard()
-    expect(within(card).queryByRole('button', { name: /^Helpful/ })).not.toBeInTheDocument()
-    expect(within(card).queryByRole('button', { name: /^Adopt/ })).not.toBeInTheDocument()
-    expect(within(card).queryByRole('button', { name: /^Report/ })).not.toBeInTheDocument()
-    expect(within(card).getByRole('button', { name: `Preview ${STYLE.title}` })).toBeInTheDocument()
+    expect(within(styleCard()).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([`Preview ${STYLE.title}`])
   })
 })
 
@@ -355,23 +353,20 @@ const sentEvents = (event) => calls.filter((c) => c.path === '/api/j2/telemetry'
 describe('telemetry: style_adopted', () => {
   it('fires once after an adopt the server accepted, with the member’s notify choice and nothing of the item', async () => {
     flags()
-    const user = await openStyles()
-    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates: ${STYLE.title}` }))
-    const confirm = screen.getByRole('group', { name: `Add ${STYLE.title} to your templates?` })
-    await user.click(within(confirm).getByRole('checkbox', { name: 'Notify me when the author updates' }))
-    expect(sentEvents('style_adopted')).toEqual([])                            // the confirm alone sends nothing
-    await user.click(within(confirm).getByRole('button', { name: 'Add to my templates' }))
+    await openStyles()
+    openOptions(STYLE.title)
+    expect(sentEvents('style_adopted')).toEqual([])                            // looking at the choices sends nothing
+    pressOption(STYLE.title, 'Add and get its updates')
     await screen.findByText(/to your templates\./)
     expect(sentEvents('style_adopted')).toEqual([{ notify: true }])
     const sent = JSON.stringify(sentEvents('style_adopted'))
     for (const leaked of [STYLE.id, STYLE.title, STYLE.author]) expect(sent).not.toContain(leaked)
   })
 
-  it('sends notify: false when the box was left unticked', async () => {
+  it('sends notify: false when its news was not asked for', async () => {
     flags()
     const user = await openStyles()
-    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates: ${STYLE.title}` }))
-    await user.click(within(screen.getByRole('group', { name: `Add ${STYLE.title} to your templates?` })).getByRole('button', { name: 'Add to my templates' }))
+    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates ${STYLE.title}` }))
     await screen.findByText(/to your templates\./)
     expect(sentEvents('style_adopted')).toEqual([{ notify: false }])
   })
@@ -380,35 +375,36 @@ describe('telemetry: style_adopted', () => {
     flags()
     server.adoptAnswer = ADOPT_REFUSED
     const user = await openStyles()
-    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates: ${STYLE.title}` }))
-    await user.click(within(screen.getByRole('group', { name: `Add ${STYLE.title} to your templates?` })).getByRole('button', { name: 'Add to my templates' }))
+    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates ${STYLE.title}` }))
     await screen.findByRole('alert')
     expect(sentEvents('style_adopted')).toEqual([])
   })
 })
 
 describe('telemetry: library_viewed', () => {
-  it('fires once per view change while the switch is on, and never for Your submissions', async () => {
+  it('fires once per view change while the switch is on, and never for what you shared', async () => {
     flags()
-    const user = await openStyles()                                            // Browse · All, then Browse · Styles
+    const user = await openStyles()                                            // every type, then Templates
     await waitFor(() => expect(sentEvents('library_viewed')).toEqual([
       { type: 'all', view: 'browse' }, { type: 'style', view: 'browse' }]))
     // a re-render that changes no view (typing a search) sends nothing
-    await user.type(screen.getByRole('searchbox'), 'sw')
-    await user.click(within(styleCard()).getByRole('button', { name: `See templates by ${STYLE.author}` }))
-    await screen.findByRole('heading', { name: AUTHOR_PAGE.author.label })
-    await user.click(screen.getByRole('button', { name: 'Back to the library' }))
+    await user.type(screen.getByRole('searchbox', { name: 'Search the Template library' }), 'sw')
     await screen.findByRole('heading', { name: STYLE.title })
-    await user.click(screen.getByRole('button', { name: 'Following' }))
+    pressOption(STYLE.title, `More from ${STYLE.author}`)
+    await screen.findByRole('heading', { name: AUTHOR_PAGE.author.label })
+    await user.click(screen.getByRole('button', { name: 'All templates' }))
+    await screen.findByRole('heading', { name: STYLE.title })
+    libraryFilter('From authors you follow')
     await screen.findByRole('heading', { name: FEED[0].title })
-    await user.click(screen.getByRole('button', { name: 'Your submissions' }))
-    await user.click(screen.getByRole('button', { name: 'Browse' }))
+    libraryFilter('Shared by you')
+    await screen.findByRole('heading', { name: 'Shared by you' })
+    libraryFilter('Everything')
     await screen.findByRole('heading', { name: STYLE.title })
     await waitFor(() => expect(sentEvents('library_viewed')).toEqual([
       { type: 'all', view: 'browse' }, { type: 'style', view: 'browse' },
       { type: 'all', view: 'author' }, { type: 'style', view: 'browse' },     // an author's page lists every type (M-2)
       { type: 'style', view: 'following' },
-      { type: 'style', view: 'browse' },                                       // back from Your submissions
+      { type: 'style', view: 'browse' },                                       // back from what you shared
     ]))
     // ⛔ never a handle, a query or an item
     const sent = JSON.stringify(sentEvents('library_viewed'))
@@ -428,17 +424,21 @@ describe('telemetry: library_viewed', () => {
 })
 
 describe('an author’s page', () => {
-  it('opens from the author name; Follow flips to Following; Back returns to the list with the filters kept', async () => {
+  it('opens from the card’s "…"; Follow flips to Following; the way back keeps the filters', async () => {
     flags()
     const user = await openStyles()
-    await user.click(within(screen.getByRole('group', { name: 'Filter by trading style' })).getByRole('button', { name: 'Swing' }))
+    libraryFilter('Trading style', 'Swing')
     await waitFor(() => expect(listCalls().some((c) => c.search.includes('type=style&trading_style=swing'))).toBe(true))
-    await user.click(within(styleCard()).getByRole('button', { name: `See templates by ${STYLE.author}` }))
+    await screen.findByRole('heading', { name: STYLE.title })
+    pressOption(STYLE.title, `More from ${STYLE.author}`)
     const heading = await screen.findByRole('heading', { name: AUTHOR_PAGE.author.label })
     await waitFor(() => expect(heading).toHaveFocus())
     expect(screen.getByText(`${AUTHOR_PAGE.author.itemCount} published`)).toBeInTheDocument()
     const items = screen.getByRole('list', { name: `Published by ${AUTHOR_PAGE.author.label}` })
     for (const t of AUTHOR_PAGE.items) expect(within(items).getByRole('heading', { name: t.title })).toBeInTheDocument()
+    // The author's own page does not offer itself again.
+    expect(optionsOffered(AUTHOR_PAGE.items[0].title)).not.toContain(`More from ${STYLE.author}`)
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
     expect(sentTo(`/api/j2/template-gallery/authors/${AUTHOR_PAGE.author.handle}`, 'GET').length).toBeGreaterThan(0)
     const follow = screen.getByRole('button', { name: `Follow ${AUTHOR_PAGE.author.label}` })
     expect(follow).toHaveAttribute('aria-pressed', 'false')
@@ -447,12 +447,12 @@ describe('an author’s page', () => {
     expect(now).toHaveAttribute('aria-pressed', 'true')
     expect(now).toHaveTextContent('Following')
     expect(sentTo(`/api/j2/template-gallery/authors/${AUTHOR_PAGE.author.handle}/follow`, 'POST')).toHaveLength(1)
-    await user.click(screen.getByRole('button', { name: 'Back to the library' }))
+    await user.click(screen.getByRole('button', { name: 'All templates' }))
     await screen.findByRole('heading', { name: STYLE.title })
-    expect(within(screen.getByRole('group', { name: 'Filter by type' })).getByRole('button', { name: 'Templates' })).toHaveAttribute('aria-pressed', 'true')
-    expect(within(screen.getByRole('group', { name: 'Filter by trading style' })).getByRole('button', { name: 'Swing' })).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(optionsOf(STYLE.title)).toHaveFocus())
+    expect(libraryFiltered('Type')).toBe('Templates')
+    expect(libraryFiltered('Trading style')).toBe('Swing')
     expect(listCalls().at(-1).search).toContain('type=style&trading_style=swing')
-    await waitFor(() => expect(within(styleCard()).getByRole('button', { name: `See templates by ${STYLE.author}` })).toHaveFocus())
     // R-P3-2: nothing the client sent named a user id or an email
     expect(JSON.stringify(calls)).not.toMatch(/@|user_?id/i)
   })
@@ -470,10 +470,9 @@ describe('an author’s page', () => {
       }
       return answer('template-gallery.item.not-found')
     })
-    const user = userEvent.setup()
-    render(wrap(<TemplateGallery onBack={vi.fn()} initialType="style" />))
+    render(wrap(<TemplateGallery initialType="style" />))
     await screen.findByRole('heading', { name: STYLE.title })
-    await user.click(screen.getByRole('button', { name: `See templates by ${STYLE.author}` }))
+    pressOption(STYLE.title, `More from ${STYLE.author}`)
     await screen.findByRole('heading', { name: own.author.label })
     expect(screen.queryByRole('button', { name: `Follow ${own.author.label}` })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: `Following ${own.author.label}` })).not.toBeInTheDocument()
@@ -481,12 +480,12 @@ describe('an author’s page', () => {
   })
 })
 
-describe('the Following view', () => {
-  it('lists what the authors you follow listed', async () => {
+describe('the authors you follow', () => {
+  it('lists what they shared', async () => {
     flags()
-    const user = await openGallery()
-    await user.click(screen.getByRole('button', { name: 'Following' }))
-    expect(screen.getByRole('button', { name: 'Following' })).toHaveAttribute('aria-pressed', 'true')
+    await openGallery()
+    libraryFilter('From authors you follow')
+    expect(await screen.findByRole('heading', { name: 'From authors you follow' })).toBeInTheDocument()
     for (const t of FEED) expect(await screen.findByRole('heading', { name: t.title })).toBeInTheDocument()
     expect(sentTo('/api/j2/template-gallery/feed', 'GET').length).toBeGreaterThan(0)
   })
@@ -494,9 +493,10 @@ describe('the Following view', () => {
   it('says how to fill it when it is empty', async () => {
     flags()
     server.feedEmpty = true
-    const user = await openGallery()
-    await user.click(screen.getByRole('button', { name: 'Following' }))
-    expect(await screen.findByText('Follow an author to see their new templates here.')).toBeInTheDocument()
+    await openGallery()
+    libraryFilter('From authors you follow')
+    // It says where an author's page is: under "More from" in a card's "…".
+    expect(await screen.findByText(/^Follow an author to see their new templates here\. An author's page is under More from,/)).toBeInTheDocument()
   })
 })
 
@@ -507,34 +507,37 @@ describe('Preview', () => {
     await user.click(within(styleCard()).getByRole('button', { name: `Preview ${STYLE.title}` }))
     const sheet = await screen.findByRole('dialog', { name: STYLE.title })
     expect(await within(sheet).findByText(composedText(PREVIEW.body.bodyJson))).toBeInTheDocument()
-    expect(within(sheet).getByText(/Rendered with your own data\./)).toBeInTheDocument()
-    expect(within(sheet).getByText(/Your own property defaults are not shared\./)).toBeInTheDocument()
+    expect(within(sheet).getByText('Shown with your own data.')).toBeInTheDocument()
     expect(sentTo(`/api/j2/template-gallery/${STYLE.id}`, 'GET')).toHaveLength(1)
     const door = sentTo('/api/j2/journal-styles/preview', 'POST')
     expect(door).toHaveLength(1)
     const p = STYLE_ITEM.payload
     expect(door[0].body).toEqual({ style: { kindId: p.kindId, outlineBodyJson: p.outlineBodyJson, blocks: p.blocks, properties: p.properties } })
     expect(door[0].body).toEqual(PREVIEW._contract.requestBody)                // the recorded request, byte for byte
-    // a preview is for looking: no "Use this template" on a style
-    expect(within(sheet).queryByRole('button', { name: 'Use this template' })).not.toBeInTheDocument()
+    // Where no note can be made (wave 11 off) a preview is for looking: its only button closes it.
+    expect(within(sheet).getAllByRole('button').map((b) => b.getAttribute('aria-label') || b.textContent)).toEqual(['Close'])
   })
 })
 
 describe('accessible names', () => {
-  it('every new control is named, with the adopt confirm open', async () => {
+  it('every control is named, with a card’s "…" and the Filter menu open, and on an author’s page', async () => {
     flags()
-    const user = await openStyles()
-    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates: ${STYLE.title}` }))
-    for (const name of ['Filter by type', 'Filter by trading style', `Add ${STYLE.title} to your templates?`]) {
-      expect(screen.getByRole('group', { name })).toBeInTheDocument()
-    }
+    await openStyles()
     const gallery = document.querySelector('[data-template-community-gallery]')
-    for (const el of within(gallery).getAllByRole('button')) expect(el).toHaveAccessibleName()
-    for (const el of within(gallery).getAllByRole('checkbox')) expect(el).toHaveAccessibleName()
-    for (const el of within(gallery).getAllByRole('combobox')) expect(el).toHaveAccessibleName()
-    // and on an author's page
-    await user.click(screen.getByRole('button', { name: 'Cancel' }))
-    await user.click(within(styleCard()).getByRole('button', { name: `See templates by ${STYLE.author}` }))
+    const named = (roles, root = gallery) => {
+      for (const role of roles) {
+        const found = within(root).queryAllByRole(role)
+        expect([role, found.length > 0]).toEqual([role, true])
+        for (const el of found) expect(el).toHaveAccessibleName()
+      }
+    }
+    named(['button', 'searchbox', 'region', 'group'])
+    named(['menuitem', 'menuitemcheckbox'], openOptions(STYLE.title))
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    fireEvent.click(screen.getByRole('button', { name: /^Filter/ }))
+    named(['menuitem', 'menuitemradio', 'group'], screen.getByRole('menu', { name: 'Filter' }))
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    pressOption(STYLE.title, `More from ${STYLE.author}`)
     await screen.findByRole('heading', { name: AUTHOR_PAGE.author.label })
     for (const el of within(gallery).getAllByRole('button')) expect(el).toHaveAccessibleName()
   })
@@ -558,8 +561,8 @@ async function openStylesOnTheDefaultCache() {
     </MemoryRouter>,
   )
   await user.click(await screen.findByRole('button', { name: /Browse the Template library/ }))
-  const types = await screen.findByRole('group', { name: 'Filter by type' })
-  await user.click(within(types).getByRole('button', { name: 'Templates' }))
+  await (await inLibrary()).findByRole('region', { name: 'From members' })
+  libraryFilter('Type', 'Templates')
   await screen.findByRole('heading', { name: STYLE.title })
   return user
 }
@@ -571,7 +574,7 @@ describe('fix round 1: focus and refresh', () => {
   it('I-1: Follow and Unfollow keep focus on the toggle, through the page’s refetch', async () => {
     flags()
     const user = await openStylesOnTheDefaultCache()
-    await user.click(within(styleCard()).getByRole('button', { name: `See templates by ${STYLE.author}` }))
+    pressOption(STYLE.title, `More from ${STYLE.author}`)
     const heading = await screen.findByRole('heading', { name: AUTHOR_PAGE.author.label })
     await waitFor(() => expect(heading).toHaveFocus())             // the page itself still takes focus on open
     const pageUrl = `/api/j2/template-gallery/authors/${AUTHOR_PAGE.author.handle}`
@@ -594,8 +597,7 @@ describe('fix round 1: focus and refresh', () => {
     const count = (q) => listCalls().filter((c) => c.search === q).length
     const before = lists.map(count)
     expect(before.every((n) => n >= 1)).toBe(true)                     // both lists are mounted
-    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates: ${STYLE.title}` }))
-    await user.click(within(screen.getByRole('group', { name: `Add ${STYLE.title} to your templates?` })).getByRole('button', { name: 'Add to my templates' }))
+    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates ${STYLE.title}` }))
     await screen.findByText(/to your templates\./)
     await settle(80)
     expect(lists.map(count).map((n, i) => n - before[i])).toEqual([1, 1])
@@ -603,28 +605,26 @@ describe('fix round 1: focus and refresh', () => {
 })
 
 describe('fix round 1: the card', () => {
-  it('M-1: after a successful adopt, focus returns to the card’s Adopt button, never the page', async () => {
+  it('M-1: after a copy is added, focus is on the card’s own button, or on its "…", never the page', async () => {
     flags()
     const user = await openStyles()
-    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates: ${STYLE.title}` }))
-    await user.click(within(screen.getByRole('group', { name: `Add ${STYLE.title} to your templates?` })).getByRole('button', { name: 'Add to my templates' }))
+    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates ${STYLE.title}` }))
     await screen.findByText(/to your templates\./)
-    expect(screen.queryByRole('group', { name: `Add ${STYLE.title} to your templates?` })).not.toBeInTheDocument()
-    expect(within(styleCard()).getByRole('button', { name: `Add to my templates: ${STYLE.title}` })).toHaveFocus()
-    expect(document.body).not.toHaveFocus()
+    expect(within(styleCard()).getByRole('button', { name: `Add to my templates ${STYLE.title}` })).toHaveFocus()
+    await user.click(optionsOf(STYLE.title))
+    await user.click(screen.getByRole('menuitem', { name: 'Add and get its updates' }))
+    await screen.findByText(/You'll hear when its author changes it\./)
+    expect(optionsOf(STYLE.title)).toHaveFocus()
   })
 
   it('M-6: Helpful re-seeds from the server when the item it is handed changes', () => {
     const card = (item) => <ul><StyleLibraryCard item={item} onMessage={vi.fn()} /></ul>
     const { rerender } = render(card(STYLE))
-    const btn = () => screen.getByRole('button', { name: `Helpful: ${STYLE.title}` })
-    expect(btn()).toHaveAttribute('aria-pressed', String(Boolean(STYLE.helpedByMe)))
-    expect(screen.getByText(`${STYLE.helpfulCount} found this helpful`)).toBeInTheDocument()
-    // a refresh brings other members' votes and this member's own (the server's values, not ours)
+    expect(helpfulRow()).toHaveAttribute('aria-checked', String(Boolean(STYLE.helpedByMe)))
+    // a refresh brings this member's own vote (the server's value, not ours)
     const newer = { ...STYLE, helpfulCount: STYLE.helpfulCount + 3, helpedByMe: !STYLE.helpedByMe }
     rerender(card(newer))
-    expect(btn()).toHaveAttribute('aria-pressed', String(newer.helpedByMe))
-    expect(screen.getByText(`${newer.helpfulCount} found this helpful`)).toBeInTheDocument()
+    expect(helpfulRow()).toHaveAttribute('aria-checked', String(newer.helpedByMe))
   })
 })
 
@@ -633,40 +633,31 @@ describe('fix round 1: the card', () => {
 describe('fix round 1 (P5): admin controls on a style card', () => {
   const adminPatches = () => calls.filter((c) => c.path === `/api/j2/template-gallery/admin/items/${STYLE.id}` && c.method === 'PATCH')
 
-  it('a member sees no Feature, Unfeature or Hide on a style card', async () => {
+  it('a member sees no admin row in a style’s "…"', async () => {
     flags()
     await openStyles()
-    const card = styleCard()
-    expect(within(card).getByRole('button', { name: `Add to my templates: ${STYLE.title}` })).toBeInTheDocument()
-    expect(within(card).queryByRole('button', { name: `Feature ${STYLE.title}` })).toBeNull()
-    expect(within(card).queryByRole('button', { name: `Unfeature ${STYLE.title}` })).toBeNull()
-    expect(within(card).queryByRole('button', { name: `Hide ${STYLE.title}` })).toBeNull()
+    expect(optionsOffered(STYLE.title)).toEqual(['Add and get its updates', `More from ${STYLE.author}`, 'Report'])
   })
 
-  it('an admin features a style: the button reads Feature, the PATCH says feature, and the sentence says so', async () => {
+  it('an admin makes a style a UCT pick: the PATCH says feature, and the sentence says so', async () => {
     server.admin = true
     server.styleFeatured = false
     flags()
-    const user = await openStyles()
-    const card = styleCard()
-    const btn = within(card).getByRole('button', { name: `Feature ${STYLE.title}` })
-    expect(btn).toHaveTextContent(/^Feature$/)
-    expect(within(card).getByRole('button', { name: `Hide ${STYLE.title}` })).toHaveTextContent(/^Hide$/)
+    await openStyles()
+    expect(optionsOffered(STYLE.title).slice(-2)).toEqual(['Make it a UCT pick', 'Hide from the library'])
     const before = listCalls().length
-    await user.click(btn)
+    pressOption(STYLE.title, 'Make it a UCT pick')
     expect(await screen.findByText(`“${STYLE.title}” is now a UCT pick.`)).toBeInTheDocument()
     expect(adminPatches().map((c) => c.body)).toEqual([{ action: 'feature', note: '' }])
     await waitFor(() => expect(listCalls().length).toBeGreaterThan(before))
   })
 
-  it('an admin unfeatures a featured style: the button reads Unfeature and the PATCH says unfeature', async () => {
+  it('an admin takes a pick out of UCT picks: the PATCH says unfeature', async () => {
     server.admin = true
     server.styleFeatured = true
     flags()
-    const user = await openStyles()
-    const btn = within(styleCard()).getByRole('button', { name: `Unfeature ${STYLE.title}` })
-    expect(btn).toHaveTextContent(/^Unfeature$/)
-    await user.click(btn)
+    await openStyles()
+    pressOption(STYLE.title, 'Remove from UCT picks')
     expect(await screen.findByText(`“${STYLE.title}” is no longer a UCT pick.`)).toBeInTheDocument()
     expect(adminPatches().map((c) => c.body)).toEqual([{ action: 'unfeature', note: '' }])
   })
@@ -675,48 +666,30 @@ describe('fix round 1 (P5): admin controls on a style card', () => {
     server.admin = true
     server.styleFeatured = false
     flags()
-    const user = await openStyles()
-    await user.click(within(styleCard()).getByRole('button', { name: `Hide ${STYLE.title}` }))
+    await openStyles()
+    pressOption(STYLE.title, 'Hide from the library')
     expect(await screen.findByText(`Hid “${STYLE.title}”. It is still in the Review queue.`)).toBeInTheDocument()
     expect(adminPatches().map((c) => c.body)).toEqual([{ action: 'hide', note: '' }])
   })
 })
 
-// Task 11.16: while wave 11 is on, a style card shows the library facts: "Used by N" becomes "Used by N traders"
-// ("New" at 0), the Helpful line shows from 1 up (never "0 found this helpful"), the description reads "For: ...".
-// The live Helpful count still drives the line. Off: exactly as before (every rail above).
-describe('Task 11.16 -- the style card under wave 11', () => {
-  const facts = () => styleCard().querySelector('[data-used-by]')
-  it('card_fields_and_new_instead_of_zero, with the live Helpful count', async () => {
-    server.library = true
-    latchNotebookFlags({ notebook_template_gallery_enabled: true, notebook_style_library_enabled: true, notebook_widgets_w11_enabled: true })
+// Task 11.16: what there is to know about a style is in its preview: "Used by N traders" ("New" at 0) and the Helpful
+// count from 1 up (never "0 found this helpful").
+describe('Task 11.16 -- the facts of a style', () => {
+  it('no zeros: who, its style, its use, its last change, and Helpful only from one up', async () => {
+    flags()
     const user = await openStyles()
-    const card = styleCard()
-    expect(within(card).getByText('Template')).toBeInTheDocument()
-    expect(within(card).getByText(`For: ${STYLE.description}`)).toBeInTheDocument()
-    expect(within(card).queryByText(/^Used by \d+ · \d+ found this helpful$/)).toBeNull()
-    const line = (n) => [usedByWords(STYLE.usedBy), 'Updated Oct 5', helpfulWords(n)].filter(Boolean).join(' · ')
-    expect(facts().textContent).toBe(line(STYLE.helpfulCount))
-    expect(card.textContent).not.toMatch(/\b0 found this helpful|Used by 0|Used by 0/)
-    await user.click(within(card).getByRole('button', { name: `Helpful: ${STYLE.title}` }))
-    const on = contractBody('template-gallery.helpful')
-    await waitFor(() => expect(facts().textContent).toBe(line(on.count)))
-    expect(on.count).toBeGreaterThan(0)
-    expect(facts().textContent).toContain(`${on.count} found this helpful`)
-  })
-
-  it('"New" for an item nobody has adopted', async () => {
-    server.library = true
-    latchNotebookFlags({ notebook_template_gallery_enabled: true, notebook_style_library_enabled: true, notebook_widgets_w11_enabled: true })
-    render(wrap(<ul><StyleLibraryCard item={{ ...STYLE, usedBy: 0, helpfulCount: 0 }} /></ul>))
-    expect(screen.getByText('New · Updated Oct 5')).toBeInTheDocument()
-    expect(screen.queryByText(/found this helpful|Used by/)).toBeNull()
+    const said = await facts(user)
+    for (const words of [usedByWords(STYLE.usedBy), 'Updated Oct 5', helpfulWords(STYLE.helpfulCount)].filter(Boolean)) {
+      expect(said).toContain(words)
+    }
+    expect(said).not.toMatch(/\b0 found this helpful|Used by 0/)
   })
 })
 
-// Ruling W11-R25: under wave 11, Adopt on a listed style that holds a widget, routine or tracker slot opens the
-// adoption sheet (kind 'template'); a style without one keeps today's confirm and adoptStyle. The listing's blocks
-// decide (templateSlots.slotFamily), read once through GET /{id}. Wave 11 off: no read, today's confirm.
+// Ruling W11-R25: under wave 11, "Add to my templates" on a listed style that holds a widget, routine or tracker slot
+// opens the adoption sheet (kind 'template'); a style without one is copied at once (adoptStyle). The listing's blocks
+// decide (templateSlots.slotFamily), read once through GET /{id}. Wave 11 off: no read.
 describe('W11-R25 -- Adopt on a style with family slots', () => {
   const W11 = { notebook_template_gallery_enabled: true, notebook_style_library_enabled: true, notebook_widgets_w11_enabled: true }
   const itemReads = () => calls.filter((c) => c.path === `/api/j2/template-gallery/${STYLE.id}` && c.method === 'GET')
@@ -750,28 +723,28 @@ describe('W11-R25 -- Adopt on a style with family slots', () => {
   it('Customize first opens the choices for a note (use mode), titled, and makes no copy', async () => {
     server.library = true
     latchNotebookFlags(W11)
-    const user = await openStyles()
-    await user.click(within(styleCard()).getByRole('button', { name: `Customize first: ${STYLE.title}` }))
+    await openStyles()
+    pressOption(STYLE.title, 'Customize first')
     await waitFor(() => expect(openAdoptSheet).toHaveBeenCalledTimes(1))
     const args = openAdoptSheet.mock.calls[0][0]
     expect(args).toMatchObject({ galleryId: STYLE.id, kind: 'template', name: STYLE.title })
     expect(args.mode === undefined || args.mode === 'use').toBe(true)
     expect(adopts()).toEqual([])
-    expect(screen.queryByRole('group', { name: `Add ${STYLE.title} to your templates?` })).toBeNull()
   })
 
   it('the add-a-copy words say templates, never styles', () => {
-    expect(addedWords('Weekend prep')).toBe('Added "Weekend prep" to your templates.')
-    expect(notAddedWords('Weekend prep')).toBe("Couldn't add \"Weekend prep\" to your templates. Nothing was changed.")
+    expect(addedWords('Weekend prep')).toBe('Added “Weekend prep” to your templates.')
+    expect(notAddedWords('Weekend prep')).toBe("Couldn't add “Weekend prep” to your templates. Nothing was changed.")
   })
 
-  it('a style WITHOUT family slots keeps the confirm and adoptStyle (the recorded listing)', async () => {
+  it('a style WITHOUT family slots is copied at once (the recorded listing)', async () => {
     server.library = true
     latchNotebookFlags(W11)
-    const user = await openStyles()
+    await openStyles()
     expect(holdsFamilySlot(STYLE_ITEM)).toBe(false)                            // non-vacuity: the recorded row has none
-    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates: ${STYLE.title}` }))
-    expect(await screen.findByRole('group', { name: `Add ${STYLE.title} to your templates?` })).toBeInTheDocument()
+    pressOption(STYLE.title, 'Add to my templates')
+    await screen.findByText(`${addedWords(ADOPTED.style.name)} ${ADOPTED.credit}.`)
+    expect(adopts().map((c) => c.body)).toEqual([{ notify: false }])
     expect(itemReads()).toHaveLength(1)
     expect(openAdoptSheet).not.toHaveBeenCalled()
   })
@@ -779,7 +752,7 @@ describe('W11-R25 -- Adopt on a style with family slots', () => {
   it('a style WITH a family slot opens the adoption sheet, and makes no copy itself', async () => {
     server.library = true
     latchNotebookFlags(W11)
-    const user = await openStyles()
+    await openStyles()
     const real = globalThis.fetch
     globalThis.fetch = vi.fn(async (url, init = {}) => {
       const u = new URL(String(url), 'http://x')
@@ -790,61 +763,56 @@ describe('W11-R25 -- Adopt on a style with family slots', () => {
       }
       return real(url, init)
     })
-    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates: ${STYLE.title}` }))
+    pressOption(STYLE.title, 'Add to my templates')
     await waitFor(() => expect(openAdoptSheet).toHaveBeenCalledTimes(1))
     expect(openAdoptSheet.mock.calls[0][0]).toEqual({ galleryId: STYLE.id, kind: 'template', mode: 'adopt' })
-    expect(screen.queryByRole('group', { name: `Add ${STYLE.title} to your templates?` })).toBeNull()
     expect(adopts()).toEqual([])
   })
 
-  it('CONTROL: wave 11 off, Adopt opens the confirm at once and reads nothing', async () => {
+  it('CONTROL: wave 11 off, the card’s button copies it and reads nothing first', async () => {
     flags()
     const user = await openStyles()
-    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates: ${STYLE.title}` }))
-    expect(screen.getByRole('group', { name: `Add ${STYLE.title} to your templates?` })).toBeInTheDocument()
+    await user.click(within(styleCard()).getByRole('button', { name: `Add to my templates ${STYLE.title}` }))
+    await screen.findByText(/to your templates\./)
+    expect(adopts()).toHaveLength(1)
     expect(itemReads()).toEqual([])
     expect(openAdoptSheet).not.toHaveBeenCalled()
   })
 })
 
 // Task 11.18 (W11-R8): marking a style Helpful needs use on 3 different days. The server's 409 `helpful_days` is said
-// UNDER the Helpful button (never a toast), the button stays enabled, and nothing else changes.
+// on the card itself (never in the library's message line), the row stays there to press, and nothing else changes.
 describe('Task 11.18 -- Helpful after three days', () => {
   const DAYS = 'You can mark this helpful after using it on 3 different days.'
-  it('helpful_days_sentence_under_button (style card)', async () => {
+  const W11 = { notebook_template_gallery_enabled: true, notebook_style_library_enabled: true, notebook_widgets_w11_enabled: true }
+  it('the refusal is said on the card, and the next answer clears it', async () => {
     server.library = true
     server.helpfulRefusal = { status: 409, body: { detail: { code: 'helpful_days', message: DAYS } } }
-    latchNotebookFlags({ notebook_template_gallery_enabled: true, notebook_style_library_enabled: true, notebook_widgets_w11_enabled: true })
-    const user = await openStyles()
+    latchNotebookFlags(W11)
+    await openStyles()
     const card = styleCard()
-    const btn = within(card).getByRole('button', { name: `Helpful: ${STYLE.title}` })
     const region = card.querySelector('[data-helpful-days]')
     expect(region).toHaveAttribute('role', 'status')                       // it exists BEFORE its text (M-3)
     expect(region).toHaveTextContent(/^$/)
-    expect(btn).not.toHaveAttribute('aria-describedby')
-    await user.click(btn)
-    const note = await within(card).findByText(DAYS)
-    expect(note).toBe(region)
-    expect(note).toHaveAttribute('data-helpful-days')
-    expect(btn).toHaveAttribute('aria-describedby', note.id)
-    expect(btn.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    await waitFor(() => expect(btn).toBeEnabled())
-    expect(btn).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.queryByRole('alert')).toBeNull()                            // no toast
+    fireEvent.click(helpfulRow())
+    expect(await within(card).findByText(DAYS)).toBe(region)
+    await waitFor(() => expect(helpfulRow()).toBeEnabled())
+    expect(helpfulRow()).toHaveAttribute('aria-checked', 'false')
+    expect(document.querySelector('[data-gallery-message]')).toHaveTextContent(/^$/)
     expect(sentTo(`/api/j2/template-gallery/${STYLE.id}/helpful`, 'POST')).toHaveLength(1)
-    // The button still answers: a later success clears the sentence.
+    // The row still answers: a later success clears the sentence.
     server.helpfulRefusal = null
-    await user.click(btn)
+    fireEvent.click(helpfulRow())
     await waitFor(() => expect(within(card).queryByText(DAYS)).toBeNull())
-    expect(btn).toHaveAttribute('aria-pressed', String(contractBody('template-gallery.helpful').helpful))
+    await waitFor(() => expect(helpfulRow()).toHaveAttribute('aria-checked', String(contractBody('template-gallery.helpful').helpful)))
   })
 
-  it('CONTROL: any other 409 is still the toast, never the 3-day sentence', async () => {
+  it('CONTROL: any other 409 is the library’s message, never the 3-day sentence', async () => {
     server.library = true
     server.helpfulRefusal = { status: 409, body: { detail: { code: 'conflict', message: 'Someone else changed this.' } } }
-    latchNotebookFlags({ notebook_template_gallery_enabled: true, notebook_style_library_enabled: true, notebook_widgets_w11_enabled: true })
-    const user = await openStyles()
-    await user.click(within(styleCard()).getByRole('button', { name: `Helpful: ${STYLE.title}` }))
+    latchNotebookFlags(W11)
+    await openStyles()
+    fireEvent.click(helpfulRow())
     expect(await screen.findByRole('alert')).toHaveTextContent('Someone else changed this.')
     expect(screen.queryByText(DAYS)).toBeNull()
     expect(document.querySelector('[data-helpful-days]')).toHaveTextContent(/^$/)   // the region waits, empty

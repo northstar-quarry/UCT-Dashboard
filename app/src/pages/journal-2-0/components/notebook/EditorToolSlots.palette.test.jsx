@@ -19,7 +19,7 @@ import findStyles from './NoteFindBar.module.css'
 function StubPalette() {
   const ref = useRef(null)
   useEffect(() => { ref.current?.focus() }, [])
-  return <div role="dialog" aria-label="Insert widget" data-stub-palette=""><input ref={ref} aria-label="Ticker" /></div>
+  return <div role="dialog" aria-label="Insert into this note" data-stub-palette=""><input ref={ref} aria-label="Ticker" /></div>
 }
 const STUB = { default: StubPalette }
 const REAL = { ...widgetPaletteLoaders }
@@ -108,7 +108,7 @@ describe('the Insert palette slot', () => {
     expect(frame.classList.contains(slotStyles.paletteFrame)).toBe(true)
     expect(frame.classList.contains(findStyles.bar)).toBe(false)
     const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/EditorToolSlots.module.css'), 'utf8')
-    expect(css).toMatch(/\.paletteFrame \{\s*position: absolute;/)
+    expect(css).toMatch(/\.paletteFrame,\s*\.aiFrame \{\s*position: absolute;/)
   })
 
   it('a failed load says so in plain words, with a Reload the member presses (never by itself)', async () => {
@@ -128,6 +128,8 @@ describe('the Insert palette slot', () => {
     expect(src).toContain('<WidgetPaletteSlot ')
     expect(src).not.toMatch(/lazyChunk\([^)]*WidgetPalette/)
     expect(src).not.toMatch(/import\('\.\/WidgetPalette'\)/)
-    expect(src.match(/onPointerEnter=\{warmWidgetPalette\}/g)).toHaveLength(2)
+    // One Insert button, at every width; the keyboard reaching it warms it too.
+    expect(src.match(/onPointerEnter=\{warmWidgetPalette\}/g)).toHaveLength(1)
+    expect(src.match(/onFocus=\{warmWidgetPalette\}/g)).toHaveLength(1)
   })
 })

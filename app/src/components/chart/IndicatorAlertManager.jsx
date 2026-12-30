@@ -68,13 +68,21 @@ export function groupBySymbol(alerts) {
   }))
 }
 
+/** A member formula's ADDRESS (`u_<12 hex>.<plot>`). The server names a member's own indicator
+ *  (`indicator_alert_evaluator.label_for_alert`, 2026-12-29) and leaves the address only where it has no name to
+ *  give: the formula is no longer saved. A member cannot read an address, so the row says "Your indicator" there
+ *  (UX audit 2026-12-27, finding 2): never a name the server did not give, and never the id. */
+const USER_ADDRESS_RE = /^u_[0-9a-f]{12}\.[A-Za-z0-9_-]+/
+export const OWN_INDICATOR = 'Your indicator'
+
 /** One row's headline. `instance_label` is computed SERVER-SIDE from the row's
  *  own `params_json` by the module that evaluates it, so "RSI(7)" and the number
  *  that fires come from the same field; the raw address is the fallback for a
  *  row served before that shipped. ⛔ No second parameter table here — that twin
  *  is what `list_for_user` was written to retire. */
 export function headline(a) {
-  const label = a.instance_label || a.indicator
+  const served = a.instance_label || a.indicator
+  const label = typeof served === 'string' ? served.replace(USER_ADDRESS_RE, OWN_INDICATOR) : served
   const thr = a.threshold !== null && a.threshold !== undefined ? ` @ ${a.threshold}` : ''
   return `${label} ${a.condition}${thr} · ${a.tf}`
 }

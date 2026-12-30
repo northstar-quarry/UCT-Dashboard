@@ -173,7 +173,7 @@ describe('D-1 -- the phone Notebook header folds (rendered)', () => {
     fireEvent.click(toggle())
     fireEvent.click(screen.getByRole('button', { name: /log trade/i }))
     const menu = screen.getByRole('menu', { name: 'Log a trade' })
-    expect(within(menu).getAllByRole('menuitem').length).toBe(2)
+    expect(within(menu).getAllByRole('menuitem').map(i => i.textContent)).toEqual(['Log open position', 'Log closed trade', 'Log option strategy', 'Import a CSV file'])
   })
 
   it('every Journal tab stays in the phone strip on the Notebook (none folded away)', () => {

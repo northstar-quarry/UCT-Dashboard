@@ -1,13 +1,12 @@
 // @vitest-environment node
-// Go-live wave 1 (D1): on a phone, an open note's More panel (NoteMoreMenu, `position: fixed; z-index: 60`) must cover
+// Go-live wave 1 (D1): on a phone, an open note's options (NoteMoreMenu, `position: fixed; z-index: 60`) must cover
 // the in-note folders button and the back chevron (NotebookTab.module.css, `z-index: 41`). Measured at 390 wide, the
-// folders button painted over the panel's "Find in note" row.
+// folders button once painted over the options' rows.
 //
 // The cause: `.chrome` (the editor's header and toolbar) is a FLEX ITEM of `.page`, and a flex item with a z-index makes
-// a stacking context even when it is not positioned. On a phone the chrome turns static but kept `z-index: 40`, so
-// every layer inside it -- the panel's 60 included -- was painted inside a z 40 context, under the buttons' 41 outside
-// it. jsdom does no painting, so this reads the stylesheets: the static chrome drops its z-index, and the numbers the
-// fix relies on stay ordered.
+// a stacking context, so every layer inside it -- the options' 60 included -- was painted inside a z 40 context, under
+// the buttons' 41 outside it. On a phone the chrome has no box at all (`display: contents`): the header is laid out in
+// the page itself, and the format bar is the sticky one. jsdom does no painting, so this reads the stylesheets.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -39,13 +38,23 @@ const rulesFor = (css, selector) => parseRules(css).filter((r) => r.selector ===
 const EDITOR = read('components/notebook/NoteEditorPage.module.css')
 
 describe('the phone note: the open More panel covers the folders button and the back chevron', () => {
-  it('a phone chrome that turns static also drops its z-index (no stacking context of its own)', () => {
+  it('on a phone the chrome has no box, so it makes no layer of its own', () => {
     const phone = mediaBodies(EDITOR, '(max-width: 640px)').join('\n')
     const chrome = rulesFor(phone, '.chrome')
     expect(chrome.length, 'non-vacuity: the phone block has a .chrome rule').toBeGreaterThan(0)
-    const statics = chrome.filter((p) => p.position === 'static')
-    expect(statics.length, 'the phone chrome is static').toBeGreaterThan(0)
-    for (const p of statics) expect(p['z-index'], 'a static flex item with a z-index is still a stacking context').toBe('auto')
+    expect(chrome.at(-1)).toMatchObject({ display: 'contents' })
+  })
+
+  it('nor does the header, which holds the options; the format bar is the one that sticks', () => {
+    for (const css of [EDITOR, mediaBodies(EDITOR, '(max-width: 640px)').join('\n')]) {
+      for (const p of rulesFor(css, '.header')) {
+        for (const makesALayer of ['z-index', 'transform', 'filter', 'opacity', 'isolation', 'will-change', 'position']) expect(p[makesALayer], makesALayer).toBeUndefined()
+      }
+    }
+    const bar = rulesFor(mediaBodies(EDITOR, '(max-width: 640px)').join('\n'), '.toolbarRow')[0]
+    expect(bar).toMatchObject({ position: 'sticky', top: '0' })
+    const panel = rulesFor(read('components/notebook/NoteMoreMenu.module.css'), '.panel')[0]
+    expect(Number(panel['z-index']), 'the options lie over the bar too').toBeGreaterThan(Number(bar['z-index']))
   })
 
   it('the base chrome keeps its sticky layer (desktop and tablet are unchanged)', () => {
@@ -62,9 +71,8 @@ describe('the phone note: the open More panel covers the folders button and the 
     expect(Number(panel['z-index'])).toBeGreaterThan(Number(back['z-index']))
   })
 
-  it('CONTROL: the check sees a static chrome that keeps its z-index', () => {
+  it('CONTROL: the check sees a phone chrome that keeps its box', () => {
     const css = '@media (max-width: 640px) {\n  .chrome { position: static; z-index: 40; }\n}'
-    const statics = rulesFor(mediaBodies(css, '(max-width: 640px)').join('\n'), '.chrome').filter((p) => p.position === 'static')
-    expect(statics[0]['z-index']).not.toBe('auto')
+    expect(rulesFor(mediaBodies(css, '(max-width: 640px)').join('\n'), '.chrome').at(-1).display).toBeUndefined()
   })
 })

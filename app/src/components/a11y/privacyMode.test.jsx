@@ -156,8 +156,8 @@ describe('the surfaces carry the mark', () => {
   })
 
   it('open positions and closed trades mask size and dollars, never prices', async () => {
-    const { PRIVATE_COLUMNS: pos } = await import('../../pages/journal-2-0/components/PositionsTable')
-    const { PRIVATE_COLUMNS: trades } = await import('../../pages/journal-2-0/components/TradesTable')
+    const { PRIVATE_POSITIONS_COLUMNS: pos } = await import('../../pages/journal-2-0/lib/positionColumns')
+    const { PRIVATE_TRADE_COLUMNS: trades } = await import('../../pages/journal-2-0/lib/tradeLog')
     expect([...pos].sort()).toEqual(['beSell', 'heat', 'pnlDollar', 'riskDollar', 'sharesCol'])
     expect([...trades].sort()).toEqual(['fees', 'pnlDollar', 'pnlDollarNet', 'shares'])
     for (const p of [pos, trades]) for (const price of ['entry', 'entryPrice', 'current', 'exitPrice', 'stop']) expect(p.has(price)).toBe(false)

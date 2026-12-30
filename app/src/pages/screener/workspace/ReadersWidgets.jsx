@@ -42,13 +42,14 @@ const AlsoOn = ({ label, lists, open }) => (
     <Parts parts={lists.map((it, i) => <>{i === 0 && <span className={css.alsoOnHead}>{label} </span>}<button type="button" title={it.description || undefined} onClick={() => open(it)}>{it.name}</button></>)} />
   </div>
 )
-/** How its group moves today. The group's name opens its stocks, unless they are the list the stock was picked in. Beside a
- *  long name the number has no room: it starts the next line with the words that go with it. */
-const ItsGroup = ({ group: { name, chg, said }, open }) => (
+/** How its group moves today (`day`: the last session's weekday while the numbers are still of that). The group's name opens
+ *  its stocks, unless they are the list the stock was picked in. Beside a long name the number has no room: it starts the next
+ *  line with the words that go with it. */
+const ItsGroup = ({ group: { name, chg, said }, day, open }) => (
   <div className={css.alsoOn} role="group" aria-label="Its group today">
     <span className={css.alsoOnHead}>Its group </span>{open ? <button type="button" title={`Every stock in ${name}, the strongest first`} onClick={open}>{name}</button> : name}
     <span className={css.groupGap}> </span>
-    <span className={css.groupMove}><span className={`${css.groupChg} ${chg > 0 ? focus.up : chg < 0 ? focus.down : focus.flat}`}>{fmtChg(chg)}</span><Dot />{said} today</span>
+    <span className={css.groupMove}><span className={`${css.groupChg} ${chg > 0 ? focus.up : chg < 0 ? focus.down : focus.flat}`}>{fmtChg(chg)}</span><Dot />{said} {day ? `on ${day}` : 'today'}</span>
   </div>
 )
 function Why({ color }) {
@@ -99,7 +100,7 @@ function Why({ color }) {
   return (
     <DetailsCard framed={false} row={v.row} livePx={v.livePx} liveChg={v.liveChg} why={v.why} theme={v.theme === group?.name ? null : v.theme} isFlagged={v.isFlagged} structures={v.structures} busy={v.busy} called={v.called}
       also={(group || lists.length > 0) && <>
-        {group && <ItsGroup group={group} open={v.screenId === itsItem.id ? null : openGroup} />}
+        {group && <ItsGroup group={group} day={v.groupDay} open={v.screenId === itsItem.id ? null : openGroup} />}
         {lists.length > 0 && <AlsoOn label={listsLabel} lists={lists} open={openList} />}
       </>}
       own={rules.length ? rules.map(r => ({ id: r.handle, name: r.name, parts: told?.[r.handle]?.parts || null })) : null}

@@ -52,7 +52,7 @@ describe('DeleteAccountModalDoor -- the dialog loads on its first open', () => {
     expect(onClose).not.toHaveBeenCalled()
 
     // The dialog's own confirmation is still the only way to delete.
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Account' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account' }))
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(fetchSpy).toHaveBeenCalledTimes(1)
     expect(fetchSpy.mock.calls[0][0]).toBe('/api/j2/accounts/a1')
@@ -62,10 +62,25 @@ describe('DeleteAccountModalDoor -- the dialog loads on its first open', () => {
   it('passes the caller’s props through unchanged: a blocked account still asks how to resolve it', async () => {
     renderDoor({ conflict: { tradeCount: 3, openPositionCount: 1 } })
     expect(await screen.findByRole('radiogroup', { name: 'How to delete this account' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Move + Delete' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Move and delete' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('radio', { name: /Delete the account and all its trades/ }))
-    expect(screen.getByRole('button', { name: 'Delete Everything' }), 'purge must wait for its checkbox').toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Delete everything' }), 'purge must wait for its checkbox').toBeDisabled()
     expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('the only account stays: the window says so and offers no delete the server would refuse', async () => {
+    renderDoor({ allAccounts: [MAIN] })
+    expect(await screen.findByText(/This is your only account/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /delete/i })).toBeNull()
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('a delete that failed after the move says where the trades are now, never "nothing was removed"', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    fetchSpy.mockImplementation(async (url, init) => new Response('{}', { status: init?.method === 'DELETE' ? 500 : 200 }))
+    renderDoor({ conflict: { tradeCount: 3, openPositionCount: 1 } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Move and delete' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The trades are in "Swing" now, but this account couldn\'t be deleted. Please try again.')
   })
 
   it('a purge confirmed for one account never carries over to another account', async () => {
@@ -76,13 +91,13 @@ describe('DeleteAccountModalDoor -- the dialog loads on its first open', () => {
     )
     fireEvent.click(await screen.findByRole('radio', { name: /Delete the account and all its trades/ }))
     fireEvent.click(screen.getByRole('checkbox'))
-    expect(screen.getByRole('button', { name: 'Delete Everything' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Delete everything' })).toBeEnabled()
 
     rerender(<DeleteAccountModalDoor account={SWING} allAccounts={[MAIN, SWING]} conflict={conflict} onClose={onClose} />)
     expect(await screen.findByRole('heading', { name: 'Delete "Swing"?' })).toBeInTheDocument()
     expect(screen.queryByRole('checkbox'), 'the purge box came over to the other account').toBeNull()
     expect(screen.getByRole('radio', { name: /Move trades, then delete/ })).toBeChecked()
-    expect(screen.queryByRole('button', { name: 'Delete Everything' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Delete everything' })).toBeNull()
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 

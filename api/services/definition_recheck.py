@@ -161,7 +161,7 @@ class NotComputable(Exception):
 def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: str, tf: str,
                     params: Optional[Mapping[str, Any]] = None,
                     outputs: Optional[Sequence[str]] = None, data_reads: bool = False,
-                    other_reads: bool = False, name_blanks: bool = False) -> tuple:
+                    other_reads: bool = False, name_blanks: bool = False, own_frames: bool = False) -> tuple:
     """``({output: column}, {output: why not computed})`` over ``bars`` on the server lane.
     RAISES ``NotComputable`` when no output can be computed.
 
@@ -187,7 +187,11 @@ def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: 
     ``name_blanks`` (2026-12-28, seen on production): an output with no value on ANY bar is named with the engine's
     own reason where it has one (``_blank_reason``: a timeframe below these bars, a daily read on daily bars, a history
     shorter than it reads), instead of handed back as a column of blanks a table can only call "no value". Off (the
-    nightly re-check), the blank column is returned as before."""
+    nightly re-check), the blank column is returned as before.
+
+    ``own_frames`` (2026-12-29): compute a script's weekly and monthly reads of ITS OWN symbol on daily bars whatever
+    the size of the table. They are built from the bars handed in (no other bar is read), as a formula's ``tf(…, 'W')``
+    always was here. Off (the nightly re-check), a script that declares one is named as before."""
     from api.services import alert_user_series as aus
     from api.services import user_definitions
     definition = row.get("definition") or {}
@@ -211,7 +215,10 @@ def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: 
         syms, tfs = _ssl.script_reads(definition)
         # ⭐⭐ (2026-12-01) and its UCT data reads (`bar.data`), each placed point in time from its own feed
         data = [str(d) for d in (definition.get("compute") or {}).get("data") or []]
-        named = ([] if other_reads else syms + [f"the {t} timeframe" for t in tfs]) + ([] if data_reads else data)
+        own = own_frames and tf == "D" and not any(isinstance(x, Mapping) and x.get("scriptRead")
+                                                   for x in (definition.get("inputs") or []))
+        named = ([] if other_reads else syms + [f"the {t} timeframe" for t in tfs if not (own and t in ("W", "M"))]) \
+            + ([] if data_reads else data)
         if named:
             for k in plot_keys:
                 skipped[k] = ("it reads " + ", ".join(named) + ", whose "

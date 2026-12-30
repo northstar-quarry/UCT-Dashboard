@@ -3,6 +3,7 @@
 ``bars`` is a list of dicts ``{"o","h","l","c","v"}`` ordered oldest -> newest.
 Pure; returns Nones where there isn't enough history.
 """
+from api.services import rs_weighted_return
 
 
 def _sma(vals, n):
@@ -298,7 +299,14 @@ def usable_bars(bars: list[dict]) -> list[dict]:
     def ok(v):
         return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v
 
-    return [b for b in (bars or []) if all(ok(b.get(k)) for k in ("o", "h", "l", "c"))]
+    out = []
+    for b in bars or ():
+        o, h, l, c = b.get("o"), b.get("h"), b.get("l"), b.get("c")
+        # four plain floats are nearly every bar: the same question, asked once (a row asks it of its whole history)
+        if (type(o) is type(h) is type(l) is type(c) is float and o == o and h == h and l == l and c == c) \
+                or (ok(o) and ok(h) and ok(l) and ok(c)):
+            out.append(b)
+    return out
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -378,7 +386,7 @@ def _window_full(bars, column, ipo_date=None, *, listing_exempt=False) -> bool:
     return bool(listing_exempt and holds_whole_life(bars, ipo_date))
 
 
-def ath_fields(all_bars: list[dict], ipo_date=None) -> dict:
+def ath_fields(all_bars: list[dict], ipo_date=None, chart_high=None) -> dict:
     """Distance to the all-time high of the STORED history (bars.db holds
     since-inception dailies for the cap universe; a recent IPO's 'all-time'
     is its whole life — that is the honest reading, same as any provider).
@@ -388,6 +396,11 @@ def ath_fields(all_bars: list[dict], ipo_date=None) -> dict:
     (see the block above ``holds_whole_life``). Requiring the WHOLE life for an
     old name is not possible here — ``DEEP_BARS`` caps the read at ~20 years —
     so a year of history is the floor, not the definition.
+
+    ``chart_high``: the highest price of the ticker's whole chart, these bars
+    included (``chart_prices.high``), where it is known. It reaches back past
+    ``DEEP_BARS``, and it is right where the store holds old prices on another
+    scale (InterContinental Hotels: 91% under a high it never had).
     """
     out = {"dist_ath_pct": None, "new_ath": False}
     bars = usable_bars(all_bars)
@@ -396,7 +409,7 @@ def ath_fields(all_bars: list[dict], ipo_date=None) -> dict:
     if not _window_full(bars, "dist_52w_high_pct", ipo_date, listing_exempt=True):
         out["new_ath"] = None
         return out
-    hi = max(b["h"] for b in bars)
+    hi = chart_high or max(b["h"] for b in bars)
     out["dist_ath_pct"] = _pct(bars[-1]["c"], hi)
     out["new_ath"] = bars[-1]["h"] >= hi
     return out
@@ -520,6 +533,9 @@ def series_contradicts_itself(bars):
     return True, (len(bars) - 1) - newest
 
 
+#: {"3m", "6m": how many sessions back}, as far as the relative-strength return of the same name reaches (one table).
+MONTHS_BACK = {label: back for label, back, _weight in rs_weighted_return.RS_TERMS if label in ("3m", "6m")}
+
 #: column -> how many trailing bars its value READS. A statistic is withheld
 #: when the newest seam falls inside its own window; one that does not reach
 #: back that far is measured entirely within a single price regime and is fine.
@@ -549,6 +565,8 @@ _WINDOW_BARS = {
     "live_base_close_1w": 5, "live_base_close_1m": 21, "live_base_close_1y": 252,
     "live_base_min_volume_3d": 3,
     "live_base_prev_open": 1, "live_base_prev_high": 1, "live_base_prev_low": 1,
+    **{f"chg_pct_{m}": back + 1 for m, back in MONTHS_BACK.items()},
+    **{f"live_base_close_{m}": back for m, back in MONTHS_BACK.items()},
     "vol_up_run": 10 ** 9, "vol_down_run": 10 ** 9,
     "new_high_lookback": 253, "new_low_lookback": 253, "breakout_20d_age": 83,
     "high_52w_age": 252, "low_52w_age": 252,
@@ -581,8 +599,10 @@ SCAN_PRIMITIVE_COLUMNS = (
     "new_high_lookback", "new_low_lookback", "breakout_20d_age", "high_52w_age", "low_52w_age",
 )
 #: Also written by `scan_primitives`, but NOT filters: the session-shifted levels `live_tier` restates
-#: the 5-day/1-month/1-year change and MINV3.1 from during the next session (see the comment there).
-LIVE_BASE_COLUMNS = ("live_base_close_1w", "live_base_close_1m", "live_base_close_1y", "live_base_min_volume_3d",
+#: the changes since a week, a month, 3 months, 6 months and a year ago and MINV3.1 from during the next session (see the
+#: comment there).
+LIVE_BASE_COLUMNS = ("live_base_close_1w", "live_base_close_1m", "live_base_close_3m", "live_base_close_6m",
+                     "live_base_close_1y", "live_base_min_volume_3d",
                      "live_base_prev_open", "live_base_prev_high", "live_base_prev_low")
 #: The longest "N-day high" `new_high_lookback` can state: a trading year.
 LOOKBACK_CAP = 252
@@ -681,14 +701,15 @@ def scan_primitives(bars, closes, ipo_date=None) -> dict:
     out["min_volume_3d_prior"] = (min(prior3) if len(prior3) == 3 and all(v is not None for v in prior3)
                                   else None)
 
-    # LIVE-TIER BASES. Not filters: the levels `live_tier` needs to restate four columns DURING the next
+    # LIVE-TIER BASES. Not filters: the levels `live_tier` needs to restate six columns DURING the next
     # session, when today's developing bar is "bar 0" and every lookback shifts one session later than it
     # did at this build. Recovering them from the stored columns would give the wrong day:
     #   chg_pct_1w at 03:00 is close / close 5 sessions back; at 10:42 tomorrow TC2000's c/c5 is the live
     #   price / the close 4 sessions before the newest completed one, which is `closes[-5]` here.
-    # Same for 1m (`closes[-22]` -> `closes[-21]`) and 1y (`closes[-253]` -> `closes[-252]`), and for MINV3.1:
+    # Same for 1m (`closes[-22]` -> `closes[-21]`), 3m, 6m and 1y (`closes[-253]` -> `closes[-252]`), and for MINV3.1:
     # tomorrow "the 3 sessions ending 1 bar ago" are the 3 newest COMPLETED sessions, `vols[-3:]`.
-    for name, back in (("live_base_close_1w", 5), ("live_base_close_1m", 21), ("live_base_close_1y", 252)):
+    for name, back in (("live_base_close_1w", 5), ("live_base_close_1m", 21), ("live_base_close_1y", 252),
+                       *((f"live_base_close_{m}", back) for m, back in MONTHS_BACK.items())):
         base = closes[-back] if len(closes) >= back else None
         out[name] = base if (base is not None and base > 0) else None
     last3 = vols[-3:]
@@ -728,7 +749,7 @@ def compute_technicals(bars: list[dict], ipo_date=None) -> dict:
         "chg_pct_1d", "chg_pct_1w", "chg_pct_1m", "rsi14", "pct_vs_sma20",
         "pct_vs_sma50", "pct_vs_sma200", "pct_vs_ema20", "adr_pct", "atr_pct",
         "vol_ratio", "gap_pct", "dist_52w_high_pct", "dist_52w_low_pct", "price",
-        "chg_pct_1y", "chg_pct_ytd", "chg_from_open_pct", "adr_pct_1w",
+        "chg_pct_3m", "chg_pct_6m", "chg_pct_1y", "chg_pct_ytd", "chg_from_open_pct", "adr_pct_1w",
         "dist_20d_high_pct", "dist_20d_low_pct", "pole_pct", "atr_ext_sma50",
         "prev_day_open", "prev_day_high", "prev_day_low", "prev_day_close", "dollar_vol_1d",
         *SCAN_PRIMITIVE_COLUMNS, *LIVE_BASE_COLUMNS)}
@@ -882,6 +903,9 @@ def compute_technicals(bars: list[dict], ipo_date=None) -> dict:
         out["new_52w_high"] = None
 
     # ── Wave 1: performance ──────────────────────────────────────────────
+    for m, back in MONTHS_BACK.items():
+        if len(closes) > back:
+            out[f"chg_pct_{m}"] = _pct(price, closes[-1 - back])
     if len(closes) >= 253:
         out["chg_pct_1y"] = _pct(price, closes[-253])
     out["chg_from_open_pct"] = _pct(price, bars[-1]["o"])
