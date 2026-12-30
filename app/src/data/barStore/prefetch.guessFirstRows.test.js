@@ -15,6 +15,7 @@
 //       every round; G10c a refused tail is asked again for the typed ticker; G10d Enter waits on the refused read
 //   G11 (red first) GUESS_READS_MAX reads a minute at most, tails and first rows together; the member's own go on
 //   G12 (red first) a copy being read here already: asked the moment that read ends without rows, never 120 ms later
+//   G13 (red first) a linked chart's older history joins behind its answer, never before it
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -182,6 +183,28 @@ describe('the first rows of a typed name this browser has never opened', () => {
     w.store.lakePending = () => false                          // (its whole history is held)
     w.pf.tailAhead(nm(), '5', guess); await w.serve()
     expect(log.filter((x) => x[0] === 'join').length).toBe(1)
+  })
+
+  it('G13 (red first) a linked chart\'s older history joins behind its answer, never before it: only then does it prove a young name whole', async () => {
+    const w = boot(), A = nm(), joins = []
+    w.store.lakePending = () => true; w.store.lakeCarries = () => true; w.store.primeLake = () => {}
+    w.store.lakeSeed = (k) => { joins.push([k, !!w.store.peek(k)?.restSeen]); return Promise.resolve(true) }
+    for (const tf of ['5', '60']) w.pf.tailAhead(A, tf, guess)
+    await w.run(20)
+    w.pf.warmTypedSymbol(A, '5', { alsoTfs: ['5', '60'] }); await w.run(200)      // the text is the name, both reads still out
+    expect([w.reads().length, !!w.store.peek(w.key(A, '60'))], 'NON-VACUITY').toEqual([2, true])
+    expect(joins).toEqual([])
+    await w.serve()
+    expect(joins.filter(([k]) => k === w.key(A, '60')).length).toBeGreaterThan(0)
+    expect(joins.every(([, answered]) => answered)).toBe(true)
+    // CONTROL a linked chart that holds rows has its history joined while the text is typed, as before
+    const B = nm()
+    await idbPutMonotonic(B, '60', intradayRows(60, OPEN + 1800, { from: OPEN - 86400 }))      // (yesterday's, and the running one)
+    w.pf.tailAhead(B, '60', typed); await w.serve(200)
+    expect(w.store.peek(w.key(B, '60')).bars.length, 'NON-VACUITY').toBeGreaterThan(0)
+    joins.length = 0
+    w.pf.warmTypedSymbol(B, '5', { alsoTfs: ['5', '60'] }); await w.run(100)
+    expect(joins.some(([k]) => k === w.key(B, '60'))).toBe(true)
   })
 
   it('G8 (red first) a failed read is asked again with the next letter; a name the server has nothing of is not', async () => {
