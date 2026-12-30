@@ -216,6 +216,7 @@ const TF_SEQ = arg('tf-seq', '1,5,15,30,45,60,120,240,D,W,M').split(',').map((s)
 // --tf-back=1 (2026-12-30): the sequence as written, a timeframe may come again (5m between the others); without it one press for each
 const TF_BACK = arg('tf-back', '') === '1'
 // --tf-mouse=1 (2026-12-30): a hand's press, trusted input: the pointer moves onto the button, rests 150 ms, presses, lets go after 80 ms.
+// A chart too narrow for the button: the same hand on the arrow beside the buttons, then on its entry in the menu (`via` mouse-menu).
 // The flip's key time is the CLICK. Without it the button is clicked by script, with nothing before it (the hardest case)
 const TF_MOUSE = arg('tf-mouse', '') === '1'
 // --tf-syms=all (2026-11-30, COV-tf-axis): walk EVERY row of the list (a fixed list from --tickers, or the axis scan's
@@ -1703,15 +1704,29 @@ try {
         const profiling = PROFILE_FLIPS.has(i)
         if (profiling) { await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 100 }); await c.send('Profiler.start') }
         const profAlign = profiling ? await run(`(()=>{const t0=performance.now();const end=t0+3;function __flipAlign(){let x=0;while(performance.now()<end){x++}return x};__flipAlign();return t0})()`) : null
-        const hand = TF_MOUSE ? await run(`(()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');const b=W&&[...W.querySelectorAll('[data-guide="chart.timeframe"] button')].find((x)=>!__inHidden(x)&&x.textContent.trim()===${JSON.stringify(label)});if(!b)return null;const r=b.getBoundingClientRect();b.addEventListener('click',(e)=>window.__flip.keys.push(e.timeStamp),{capture:true,once:true});return {x:r.x+r.width/2,y:r.y+r.height/2}})()`) : null
-        if (hand) {
-          await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hand.x, y: hand.y })
+        // the button on the bar; on a chart too narrow to show it, the arrow beside the buttons and its entry in the menu
+        const spot = (where, key) => run(`(()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');const b=[...((${where === 'menu' ? 'document' : 'W'})?.querySelectorAll(${JSON.stringify(where === 'menu' ? '[data-guide="chart.timeframeMenu"] button' : where === 'more' ? '[aria-label="More timeframes"]' : '[data-guide="chart.timeframe"] button')})||[])].find((x)=>!__inHidden(x)&&(${where === 'more'}||x.textContent.trim()===${JSON.stringify(label)}));if(!b)return null;const r=b.getBoundingClientRect();if(${!!key})b.addEventListener('click',(e)=>window.__flip.keys.push(e.timeStamp),{capture:true,once:true});return {x:r.x+r.width/2,y:r.y+r.height/2}})()`)
+        const press = async (at) => {
+          await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y })
           await sleep(150)
-          await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: hand.x, y: hand.y, button: 'left', clickCount: 1 })
+          await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 })
           await sleep(80)
-          await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: hand.x, y: hand.y, button: 'left', clickCount: 1 })
+          await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 })
         }
-        const clicked = hand ? { via: 'mouse' } : await run(`(async()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');if(!W)return null;const bs=[...W.querySelectorAll('[data-guide="chart.timeframe"] button')].filter((b)=>!__inHidden(b));const b=bs.find((x)=>x.textContent.trim()===${JSON.stringify(label)});if(b){const t=performance.now();window.__flip.keys.push(t);b.click();return {t,via:'bar'}}const more=[...W.querySelectorAll('[aria-label="More timeframes"]')].find((x)=>!__inHidden(x));if(!more)return {miss:bs.map((x)=>x.textContent.trim()).join(' ')};more.click();await new Promise((r)=>requestAnimationFrame(()=>requestAnimationFrame(r)));await new Promise((r)=>setTimeout(r,250));const menu=document.querySelector('[data-guide="chart.timeframeMenu"]');const it=menu?[...menu.querySelectorAll('button')].find((x)=>x.textContent.trim()===${JSON.stringify(label)}):null;if(!it){more.click();return {miss:'menu: '+(menu?[...menu.querySelectorAll('button')].map((x)=>x.textContent.trim()).filter(Boolean).join(' '):'no menu')}}await new Promise((r)=>setTimeout(r,150));const t=performance.now();window.__flip.keys.push(t);it.click();return {t,via:'menu'}})()`)
+        let hand = null
+        if (TF_MOUSE) {
+          let at = await spot('bar', true)
+          if (at) hand = 'mouse'
+          else if ((at = await spot('more'))) {
+            await press(at)
+            await sleep(250)
+            at = await spot('menu', true)
+            hand = at ? 'mouse-menu' : null
+            if (!at) throw new Error(`no ${label} in the timeframes menu`)
+          }
+          if (at) await press(at)
+        }
+        const clicked = hand ? { via: hand } : await run(`(async()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');if(!W)return null;const bs=[...W.querySelectorAll('[data-guide="chart.timeframe"] button')].filter((b)=>!__inHidden(b));const b=bs.find((x)=>x.textContent.trim()===${JSON.stringify(label)});if(b){const t=performance.now();window.__flip.keys.push(t);b.click();return {t,via:'bar'}}const more=[...W.querySelectorAll('[aria-label="More timeframes"]')].find((x)=>!__inHidden(x));if(!more)return {miss:bs.map((x)=>x.textContent.trim()).join(' ')};more.click();await new Promise((r)=>requestAnimationFrame(()=>requestAnimationFrame(r)));await new Promise((r)=>setTimeout(r,250));const menu=document.querySelector('[data-guide="chart.timeframeMenu"]');const it=menu?[...menu.querySelectorAll('button')].find((x)=>x.textContent.trim()===${JSON.stringify(label)}):null;if(!it){more.click();return {miss:'menu: '+(menu?[...menu.querySelectorAll('button')].map((x)=>x.textContent.trim()).filter(Boolean).join(' '):'no menu')}}await new Promise((r)=>setTimeout(r,150));const t=performance.now();window.__flip.keys.push(t);it.click();return {t,via:'menu'}})()`)
         if (!clicked || clicked.miss != null) throw new Error(`no ${label} button on the flip chart's toolbar (front layer has: ${clicked && clicked.miss})`)
         // (2026-11-30, --inject-shift=1: the instrument's control) a genuine view change two frames after the press, a wheel on the
         // front chart's plot: the grader must still flag it after the first paint (the post-frame view read does not hide it)
