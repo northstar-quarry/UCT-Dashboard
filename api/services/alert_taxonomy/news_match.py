@@ -45,7 +45,12 @@ to `on_tweet`; the same rules and the same delivery apply, plus three of its own
   * a stock the member was alerted about in the last ``REPEAT_S`` (headline or
     tweet) stays quiet, so one story is one alert;
   * a tweet read again (the poller re-reads the last minutes) is not evaluated
-    again, and one first seen late is stale, as for a headline.
+    again, and one first seen late is stale, as for a headline;
+  * a rule can say `tweets: False`: headlines only (UNEWS, "Also posts on X");
+  * ⛔ NOT IN THE PHONE APPS (app/src/lib/xPosts.js: posts from X are not shown
+    there). `data.tweet_url` marks the row: the app's lists leave it out, no
+    notice goes to a phone app and its icon count skips it. A browser, a
+    browser's push, the desktop app and email are as for a headline.
 
 SWITCH: `ALERT_NEWS_MATCH_ENABLED` (default off, read per call). Off: the routes
 404 and `on_headline` does nothing. Not registered at boot (no CP3 entry is
@@ -90,6 +95,7 @@ PARAMS_SCHEMA = {
     "tickers": "list[str] -- fire when the headline names any of these (canonical, upper-case)",
     "keywords": "list[str] -- fire when the headline contains any of these (>= 3 chars)",
     "watchlists": "bool, optional -- also fire for any stock on the member's own watchlists",
+    "tweets": "bool, optional -- False: headlines only, never a followed account's tweet",
     "mode": "'any' (default): a ticker OR a keyword; 'all': a ticker AND a keyword",
 }
 
@@ -110,7 +116,8 @@ def register() -> None:
 
 # ── rules ────────────────────────────────────────────────────────────────────
 
-def clean_params(tickers=None, keywords=None, mode: str = "any", watchlists: bool = False) -> dict[str, Any]:
+def clean_params(tickers=None, keywords=None, mode: str = "any", watchlists: bool = False,
+                 tweets: bool = True) -> dict[str, Any]:
     ts = sorted({str(t).strip().upper().replace(".", "-") for t in (tickers or []) if str(t).strip()})
     bad = [t for t in ts if not _TICKER_RE.match(t)]
     if bad:
@@ -136,6 +143,8 @@ def clean_params(tickers=None, keywords=None, mode: str = "any", watchlists: boo
     out = {"tickers": ts, "keywords": kws, "mode": mode}
     if watchlists:                              # absent otherwise: older rules keep their identity
         out["watchlists"] = True
+    if not tweets:                              # absent = both, as every older rule
+        out["tweets"] = False
     return out
 
 
@@ -143,15 +152,17 @@ def rule_id(params: dict[str, Any]) -> str:
     """A rule's identity is its content: the same tickers+keywords+mode is the
     same rule (re-adding it reactivates rather than duplicates)."""
     blob = "|".join([",".join(params["tickers"]), ",".join(params["keywords"]), params["mode"],
-                     *(["watchlists"] if params.get("watchlists") else [])])
+                     *(["watchlists"] if params.get("watchlists") else []),
+                     *(["no-tweets"] if params.get("tweets") is False else [])])
     return "news:" + hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
 
 def register_predicate_for_user(user_id: str, *, tickers=None, keywords=None,
-                                mode: str = "any", watchlists: bool = False) -> str:
+                                mode: str = "any", watchlists: bool = False,
+                                tweets: bool = True) -> str:
     if not user_id:
         raise PredicateRegistrationError("user is required")
-    params = clean_params(tickers, keywords, mode, watchlists)
+    params = clean_params(tickers, keywords, mode, watchlists, tweets)
     active = _predicates.list_predicates(type_id=TYPE_ID, user_id=user_id, active_only=True)
     rid = rule_id(params)
     if len(active) >= MAX_RULES_PER_USER and all(p["entity_scope"].get("id") != rid for p in active):
@@ -173,6 +184,8 @@ def match(params: dict[str, Any], headline: dict[str, Any],
           followed: set[str] | frozenset = frozenset()) -> dict[str, list[str]] | None:
     """The matched tickers/keywords, or None. Pure. `followed` = the member's own
     watchlist symbols, read by the caller only when a rule asks for them."""
+    if headline.get("tweet_url") and params.get("tweets") is False:
+        return None
     names = {str(t).upper() for t in headline.get("tickers") or []}
     tick = [t for t in params.get("tickers") or [] if t in names]
     if params.get("watchlists"):
@@ -203,11 +216,12 @@ def _texts(d: dict[str, Any]) -> tuple[str, str]:
 def outside_words(d: dict[str, Any]) -> str:
     """What an email, a phone notice or a webhook says: what matched, never the
     headline's own words (see THE RULES)."""
-    kind = "tweet" if d.get("tweet_url") else "headline"
+    tweet = bool(d.get("tweet_url"))
+    kind = "post on X" if tweet else "headline"
     ts, kws = d.get("matched_tickers") or [], [f'"{k}"' for k in d.get("matched_keywords") or []]
     parts = [*([f"names {', '.join(ts)}"] if ts else []), *([f"contains {', '.join(kws)}"] if kws else [])]
     return (f"A new {kind} {' and '.join(parts) or 'matches one of your news alerts'}. "
-            "Open UCT to read it: it is in your alert bell and on the news wire (UNEWS).")
+            "Open UCT to read it: it is in your alert bell" + ("." if tweet else " and on the news wire (UNEWS)."))
 
 
 def _followed(active: list[dict]) -> dict[str, set]:

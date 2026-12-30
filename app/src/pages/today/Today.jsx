@@ -33,6 +33,7 @@ import ErrorState from '../../components/ErrorState'
 import useSessionState from '../dashboard/useSessionState'
 import PickUpCard, { pickUpUnknownHere } from './PickUpCard'
 import NewsWidget, { NEWS_URL } from './NewsWidget'
+import { showXPosts } from '../../lib/xPosts'
 import {
   TODAY_LAYOUT_KEY, TODAY_WIDGETS, normalizeTodayLayout, moveWidget, setWidgetShown, visibleWidgets, DEFAULT_TODAY_LAYOUT,
   FLAGGED_CHOICE, setTodayWatchlist,
@@ -127,7 +128,7 @@ function AlertsWidget() {
   // The chart menus' key (hooks/useWatchlistAlerts.js): one request between them.
   const { data: watching, mutate: mutateWatching } = useSWR(userId ? '/api/watchlist-alerts' : null, jsonFetcher)
   const active = Array.isArray(watching) ? watching.filter((x) => x && x.is_active) : []
-  const fired = Array.isArray(data) ? data.slice(0, active.length ? 3 : 4) : []
+  const fired = Array.isArray(data) ? data.filter((x) => !x?.data?.tweet_url || showXPosts()).slice(0, active.length ? 3 : 4) : []
   if (error && !data && !active.length) {
     return <ErrorState compact testId="today-alerts-error" message="Your alerts could not be read right now." onRetry={() => Promise.all([mutate(), mutateWatching()])} />
   }

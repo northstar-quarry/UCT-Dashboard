@@ -5,6 +5,8 @@
 // Groups come from the feed row's `type` (what the server wrote it as). Anything not named here is "Everything else",
 // so a new kind of notification shows until the member says otherwise.
 
+import { showXPosts } from '../lib/xPosts'
+
 export const INBOX_KINDS = [
   { id: 'alerts', label: 'Your alerts', hint: 'price, indicator and trendline alerts' },
   { id: 'catalysts', label: 'Catalysts', hint: 'catalysts, gappers and the morning list' },
@@ -30,4 +32,7 @@ export function inboxKindOf(row) {
 /** The stored list, cleaned: known group ids only. */
 export const cleanMuted = (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => IDS.has(x)))] : [])
 
-export const isMutedRow = (muted, row) => (muted && muted.length ? muted.includes(inboxKindOf(row)) : false)
+/** Not listed, not counted, no pop-up and no sound. Two reasons: the member turned its group off, or it is an alert
+ *  about a post on X (the server marks it `data.tweet_url`) and this is a phone app, which shows no posts (lib/xPosts). */
+export const isMutedRow = (muted, row) => (row?.data?.tweet_url && !showXPosts()
+  ? true : muted && muted.length ? muted.includes(inboxKindOf(row)) : false)

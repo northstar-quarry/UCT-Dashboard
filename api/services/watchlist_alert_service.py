@@ -65,7 +65,7 @@ def _alert_actions(**kw) -> dict | None:
 
 def _push_channel(user_id, title: str, message: str, url: str | None,
                   tag: str | None = None, category: str | None = None,
-                  actions: dict | None = None) -> None:
+                  actions: dict | None = None, phones: bool = True) -> None:
     """BRK-04 + iOS PR-8: push (the phone app AND web push), AFTER every other channel.
     Fire-and-forget, through the ONE push door `push_fanout.dispatch` (app first, web push
     second, home-screen web push on an iPhone with the app skipped). `category` is the
@@ -82,6 +82,8 @@ def _push_channel(user_id, title: str, message: str, url: str | None,
         # `actions` (uct-ios lane N) is passed only when there are some, so a notification without
         # buttons makes exactly the call it always made.
         extra = {"actions": actions} if actions else {}
+        if not phones:
+            extra["phones"] = False
         push_fanout.dispatch(user_id, title, message, url=url, tag=tag, category=category, **extra)
     except Exception as e:
         _logger.warning("push channel failed (%s: %s)", type(e).__name__, e)
@@ -1293,6 +1295,8 @@ def deliver_alert_payload(
     # ticker, plus Snooze 1 hour when it is an indicator alert (the one kind the server can snooze).
     actions = _alert_actions(source=source, alert=bell, sym=sym, data=data)
     extra = {"actions": actions} if actions else {}
+    if data.get("tweet_url"):
+        extra["phones"] = False     # posts from X are not shown in the phone apps (app/src/lib/xPosts.js), nor announced there
     _push_channel(user_id, title, outside, data.get("research_url"),
                   tag=str(data.get("alert_id") or "") or None, category=category_for_source(source), **extra)
     return _delivery_report(True, channels, errors)

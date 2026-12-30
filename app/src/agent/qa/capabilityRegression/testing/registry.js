@@ -28,7 +28,8 @@ export const PROD_KINDS = ['instrument.resolve', 'quote', 'quotes', 'bars.daily'
   'estimates.revisionBreadth', 'options.ivRankLeaders', 'ipo.lockups', 'cot.byTrader', 'estimates.history',
   'analyst.ratings', 'company.segments', 'stock.failsToDeliver', 'company.deals',
   'insider.market', 'market.history', 'econ.latest', 'market.liquidity', 'market.oil', 'market.analogs',
-  'options.straddleHistory', 'options.positioning', 'filings.feed', 'market.deals', 'market.setupStudy', 'market.periodChange']
+  'options.straddleHistory', 'options.positioning', 'filings.feed', 'market.deals', 'market.setupStudy', 'market.periodChange',
+  'congress.trades']
 // every kind once (since 2026-11-24 most of the dark kinds below are in PROD_KINDS too)
 export const ALL_KINDS = [...new Set([...PROD_KINDS, 'history.eventStudy', 'research.company', 'knowledge.search', 'setup.playbook', 'setup.record',
   'index.quote', 'commodity.quote', 'crypto.quote', 'cot.positioning', 'rs.leadership', 'catalysts.board',

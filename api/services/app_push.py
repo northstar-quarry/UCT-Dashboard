@@ -452,7 +452,9 @@ def unread_alert_count(user_id) -> Optional[int]:
     try:
         from api.services import alerts
         rows = alerts.get_alerts(BADGE_WINDOW, user_id=user_id)
-        return sum(1 for a in rows if isinstance(a, dict) and not a.get("read"))
+        # A post on X is not listed inside the phone apps (alerts2/inboxKinds.js isMutedRow), so it is not counted there.
+        return sum(1 for a in rows if isinstance(a, dict) and not a.get("read")
+                   and not (a.get("data") or {}).get("tweet_url"))
     except Exception as e:
         _logger.warning("app push: unread count unavailable (%s)", type(e).__name__)
         return None
