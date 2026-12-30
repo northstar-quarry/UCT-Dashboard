@@ -9,7 +9,9 @@
 //   K2 the widest chart's ticker changes to a narrower one: every column shrinks, to the width a grid opened on these three has
 //   K3 a wider ticker: every column widens with it, and still only that chart renders
 //   K4 the widest chart is taken away: the others shrink
-//   K5 CONTROL a share made anew for the new ticker, as before: every chart renders, and the widths end the same
+//   K5 (the charts long at rest) one of two equally wide charts changes: the other still holds the column
+//   K6 a frame already asked for when the column is set anew does not put the old width back
+//   K7 CONTROL a share made anew for the new ticker, as before: every chart renders, and the widths end the same
 import { memo, useMemo } from 'react'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
@@ -91,10 +93,10 @@ const priceOf = (i) => { const c = [...S.live.values()].filter((x) => x.kind ===
 const near = (i, sym) => { const p = priceOf(i); return p != null && Math.abs(p / PRICE[sym] - 1) < 0.05 }
 
 /** A board of charts up and at rest. `S.told[i]`: every width the library was given for chart i since. */
-async function open(syms, { kept = true } = {}) {
+async function open(syms, { kept = true, rest = 1200 } = {}) {
   const view = render(<Board syms={syms} kept={kept} />)
   expect(await until(() => charts().length === syms.length && syms.every((s, i) => near(i, s)), 20_000), `up: ${syms}`).toBe(true)
-  await wait(1200)
+  await wait(rest)
   S.told = syms.map(() => [])
   charts().forEach((c, i) => {
     const set = c.applyOptions.bind(c)
@@ -102,11 +104,12 @@ async function open(syms, { kept = true } = {}) {
   })
   S.renders.length = 0
   return {
-    async to(next) { await act(async () => { view.rerender(<Board syms={next} kept={kept} />) }); expect(await until(() => next.every((s, i) => near(i, s)), 10_000), `shows ${next}`).toBe(true); await wait(1200) },
+    async to(next, meanwhile = null) { await act(async () => { meanwhile?.(); view.rerender(<Board syms={next} kept={kept} />) }); expect(await until(() => next.every((s, i) => near(i, s)), 10_000), `shows ${next}`).toBe(true); await wait(1200) },
     close: () => { view.unmount() },
   }
 }
 const rendered = () => [...new Set(S.renders)].sort()
+const LONG = 7000   // (past the first seconds in which every chart measures again and again)
 /** The one width of a board opened on these tickers. */
 async function widthOf(syms) {
   const b = await open(syms)
@@ -140,7 +143,7 @@ describe('three charts with one price-axis width', () => {
 
   it('K3 a wider ticker widens every column, and renders alone', async () => {
     const want = await widthOf(['LOWA', 'WIDEA', 'LOWB'])
-    const b = await open(['LOWA', 'LOWC', 'LOWB'])
+    const b = await open(['LOWA', 'LOWC', 'LOWB'], { rest: LONG })
     expect(widths()[0], 'NON-VACUITY').toBeLessThan(want)
     await b.to(['LOWA', 'WIDEA', 'LOWB'])
     expect(rendered()).toEqual(['WIDEA'])
@@ -156,7 +159,25 @@ describe('three charts with one price-axis width', () => {
     expect(rendered()).toEqual([])
   }, 120_000)
 
-  it('K5 CONTROL a new share for the new ticker: every chart renders, to the same widths', async () => {
+  it('K5 one of two equally wide charts changes: the other holds the column', async () => {
+    const b = await open(['WIDEA', 'LOWA', 'WIDEB'], { rest: LONG })
+    const was = widths()
+    await b.to(['WIDEA', 'LOWA', 'LOWC'])
+    expect(widths(), 'the third changed').toEqual(was)
+    await b.to(['WIDEA', 'LOWA', 'WIDEB'])
+    await wait(LONG)
+    await b.to(['LOWB', 'LOWA', 'WIDEB'])
+    expect(widths(), 'the first changed').toEqual(was)
+  }, 120_000)
+
+  it('K6 a chart that was about to say its width when the column is set anew says the new one', async () => {
+    const want = await widthOf(['LOWC', 'LOWA', 'MIDA'])
+    const b = await open(['WIDEA', 'LOWA', 'MIDA'], { rest: LONG })
+    await b.to(['LOWC', 'LOWA', 'MIDA'], () => { for (const c of charts()) c.timeScale().scrollToPosition(-4, false) })
+    expect(widths()).toEqual([want, want, want])
+  }, 120_000)
+
+  it('K7 CONTROL a new share for the new ticker: every chart renders, to the same widths', async () => {
     const b = await open(['WIDEA', 'LOWA', 'LOWB'], { kept: false })
     const was = widths()
     await b.to(['WIDEA', 'LOWC', 'LOWB'])

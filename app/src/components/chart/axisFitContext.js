@@ -51,8 +51,7 @@ export function createKeptAxisShare() {
   const tell = (again) => { for (const f of [...subs]) { try { f(max, again) } catch { /* one chart's failure never stops the rest */ } } }
   const left = (id) => { if (id === widest) { max = 0; widest = null; tell(true) } }
   return {
-    // (the library lays a column out at the next even width: that much wider is no demand)
-    report(id, w) { if (Number.isFinite(w) && w > max + (max % 2)) { max = Math.ceil(w); widest = id; tell(false) } },
+    report(id, w) { if (Number.isFinite(w) && w > max) { max = Math.ceil(w); widest = id; tell(false) } },
     /** The chart shows another ticker: what it asked for before no longer counts. */
     changed: left,
     drop: left,
