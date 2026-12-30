@@ -36,7 +36,8 @@ INGEST_SNAPSHOT_LOOKBACK_MIN minutes (default 15), finals included (PR3 review: 
 stall drops pending finals, so the developing bucket alone is not enough).
 
 A ticker that had a chart stays held for INGEST_CHART_KEEP_S after its last one closed (CHART_KEEP_S): going back to it is
-not a cold start.
+not a cold start. With INGEST_HOLD_TOP the most traded tickers of the last session are held all day (HOLD_TOP): nor is a first
+look at one of them.
 
 Finality resets: when the broadcaster drops a symbol (`_clear_symbol`: its last
 subscriber and interest left), every live buffer forgets that symbol's final
@@ -161,6 +162,48 @@ def vendor_spelling(sym: str) -> str:
     return sym.replace("-", ".") if CLASS_SHARES_ON and _CLASS_SHARE.fullmatch(sym) else sym
 
 
+#: ⭐ (2026-12-30) THE MOST TRADED TICKERS ARE ON THE TAPE ALL DAY, ETFs included: the HOLD_TOP with the most dollars traded in the
+#: last closed session (INGEST_HOLD_TOP=2500 switches it on; 0, the default: none), from the vendor's own day list, one request a day.
+#: A ticker's trades run only while a list or a chart holds it, so the first chart of one nobody held was a cold start: 61 of 80
+#: well-known ETFs, 1.2 to 4.4 s for their running candle or none at all (live site, 12-30). Most of the 2,500 are held by the
+#: members' lists anyway (~3,600 tickers in the session): it adds about 1,200, the least traded of them.
+#: A newer list is taken while the market sleeps (20:00 to 04:00 ET); at a start there is none yet, and it is taken at once.
+#: Only a process that opens the vendor's socket holds any. Held by KEEP_CLIENT, under an owner of its own.
+HOLD_TOP = int(os.environ.get("INGEST_HOLD_TOP", "0") or "0")
+HOLD_OWNER = "hold"
+#: The day list is asked again at most this often while it is missing.
+HOLD_RETRY_S = 600.0
+#: THE FUSE: after HOLD_LATE_MINUTES minutes in a row in which one trade in ten was handled more than HOLD_LATE_MS after it
+#: happened (a normal day: 100 to 250 ms), the held tickers are let go until the next session's list. No restart is needed for
+#: it: that would cut every member's candles. Judged by bar_stream's own minute count, and only with this many trades in it.
+HOLD_LATE_MS, HOLD_LATE_MINUTES, HOLD_LATE_TRADES = 1000, 2, 1000
+_HOLDABLE = re.compile(r"[A-Z]{1,5}(?:-[A-Z])?")
+
+
+def most_traded(day_list: dict, n: int) -> list:
+    """The `n` tickers of a day list ({vendor ticker: {"c", "v", ...}}) with the most dollars traded, most first, as the app
+    spells them. A row without a price or a volume, and a name no chart asks this feed for (a warrant, a unit), is left out."""
+    from api.services.vendor_symbols import app_symbol
+    rows = []
+    for name, r in day_list.items():
+        sym, c, v = app_symbol(name), r.get("c"), r.get("v")
+        if sym and _HOLDABLE.fullmatch(sym) and c and v and c > 0 and v > 0:
+            rows.append((-c * v, sym))
+    return [s for _, s in sorted(rows)[:max(0, n)]]
+
+
+def _default_day_fetcher(day_iso: str) -> dict:
+    from api.services import massive
+    return massive.get_grouped_daily_ohlcv(day_iso)
+
+
+def _market_sleeps(now_ms: int) -> bool:
+    """20:00 to 04:00 in New York."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    return not 4 <= datetime.fromtimestamp(now_ms / 1000.0, ZoneInfo("America/New_York")).hour < 20
+
+
 #: Seconds after boot before the first Massive connect (see DEPLOY HANDOFF).
 CONNECT_GRACE_S = float(os.environ.get("INGEST_CONNECT_GRACE_S", "45"))
 #: Ingest buffers hold a connect-time snapshot (~16 bars per 1m key) on top of the
@@ -267,7 +310,8 @@ class IngestRuntime:
                  seeding: Optional[bool] = None,
                  policy: Optional[massive_reconnect.MaxConnLadder] = None,
                  snapshot_lookback_ms: Optional[int] = None,
-                 grouped_fetcher: Optional[Callable[[str], dict]] = _default_grouped_fetcher):
+                 grouped_fetcher: Optional[Callable[[str], dict]] = _default_grouped_fetcher,
+                 day_fetcher: Callable[[str], dict] = _default_day_fetcher):
         self.sink = _Sink()
         # Upstream subscriptions follow the union, not the broadcaster's refcount, so
         # its first-subscribe hook is a no-op; its last-unsubscribe hook is the
@@ -321,6 +365,14 @@ class IngestRuntime:
         self._kept: dict = {}
         self._keep_held: dict = {}
         self._keep_next = 0.0
+        # the most traded tickers (HOLD_TOP): {sym: channels} of session `_hold_day`; `_hold_sent`: what the union has of it
+        self._hold: dict = {}
+        self._hold_sent: dict = self._hold
+        self._hold_day: Optional[str] = None
+        self._hold_tried: Optional[tuple] = None
+        self._hold_busy = False
+        self._hold_minute, self._hold_late = None, 0
+        self._day_fetcher = day_fetcher
         # names with a dot at the vendor: its spelling -> {the spelling asked for: channels} (see `vendor_spelling`)
         self._asked_as: dict = {}
         self._reader: Optional[asyncio.Task] = None
@@ -351,7 +403,8 @@ class IngestRuntime:
                          "seeds_superseded": 0, "seeds_empty": 0, "seed_retries": 0,
                          "seed_retry_exhausted": 0, "reseeds_on_flow": 0,
                          "seeds_before_flow": 0, "seed_tape_behind": 0,
-                         "charts_kept": 0, "charts_kept_expired": 0, "charts_kept_over": 0}
+                         "charts_kept": 0, "charts_kept_expired": 0, "charts_kept_over": 0,
+                         "hold_loads": 0, "hold_empty": 0, "hold_errors": 0, "hold_let_go": 0}
 
     def attach(self, server) -> None:
         self.server = server
@@ -435,11 +488,14 @@ class IngestRuntime:
 
     def _keep_charts(self) -> None:
         """Bring KEEP_CLIENT's wish up to date (at most once per CHART_KEEP_EVERY_S): the tickers with a chart, so that the tape
-        never lets go of one between its last chart and the next, and those whose last chart closed less than CHART_KEEP_S ago."""
+        never lets go of one between its last chart and the next, those whose last chart closed less than CHART_KEEP_S ago, and
+        the most traded ones (HOLD_TOP)."""
         now = self._now()
         if self.server is None or now < self._keep_next:
             return
         self._keep_next = now + CHART_KEEP_EVERY_S
+        self._hold_fuse()
+        self._hold_refresh(now)
         for sym in [s for s, (_, t) in self._kept.items() if t is not None and now - t >= CHART_KEEP_S]:
             del self._kept[sym]
             self.counters["charts_kept_expired"] += 1
@@ -447,15 +503,60 @@ class IngestRuntime:
         for _, sym in idle[:max(0, len(idle) - CHART_KEEP_MAX)]:
             del self._kept[sym]
             self.counters["charts_kept_over"] += 1
-        want = {s: ch for s, (ch, _) in self._kept.items()}
-        if want == self._keep_held:
+        want, hold = {s: ch for s, (ch, _) in self._kept.items()}, self._hold
+        if want == self._keep_held and hold is self._hold_sent:
             return
         union = self.server.union
         if KEEP_CLIENT not in union.clients():
             union.hello(KEEP_CLIENT, 1, now)
         self.counters["charts_kept"] += len(want.keys() - self._keep_held.keys())
-        self._keep_held = want
-        self.server._apply(union.set_desired(KEEP_CLIENT, fp.Desired(gen=1, owners={KEEP_OWNER: want}), now))
+        self._keep_held, self._hold_sent = want, hold
+        self.server._apply(union.set_desired(KEEP_CLIENT, fp.Desired(gen=1, owners={KEEP_OWNER: want, HOLD_OWNER: hold}), now))
+
+    def _hold_fuse(self) -> None:
+        """Let the held tickers go when the feed falls behind (HOLD_LATE_MS)."""
+        if not self._hold:
+            return
+        st = bar_stream._ingest_status()
+        if st["minute_start"] == self._hold_minute:
+            return
+        self._hold_minute = st["minute_start"]
+        lag = st["last_minute"]["trade_lag_ms"]
+        self._hold_late = self._hold_late + 1 if lag["n"] >= HOLD_LATE_TRADES and lag["p90"] > HOLD_LATE_MS else 0
+        if self._hold_late >= HOLD_LATE_MINUTES:
+            self.counters["hold_let_go"] += 1
+            log.warning("[stream-ingest] one trade in ten is %d ms late: the %d most traded tickers are let go until the next "
+                        "session's list", lag["p90"], len(self._hold))
+            self._hold, self._hold_late = {}, 0
+
+    def _hold_refresh(self, now: float) -> None:
+        """Take the newest closed session's list of the most traded tickers when it is time to (HOLD_TOP), off the loop."""
+        if HOLD_TOP <= 0 or self._hold_busy or not connect_requested():
+            return
+        now_ms = int(self.bc._clock_ms())
+        day = last_closed_session(now_ms)
+        if day is None or day == self._hold_day or (self._hold_day is not None and not _market_sleeps(now_ms)):
+            return
+        if self._hold_tried is not None and self._hold_tried[0] == day and now - self._hold_tried[1] < HOLD_RETRY_S:
+            return
+        self._hold_tried = (day, now)
+        self._hold_busy = True
+
+        def run():
+            try:
+                top = most_traded(self._day_fetcher(day) or {}, HOLD_TOP)
+                if top:
+                    self._hold_day, self._hold = day, dict.fromkeys(top, bar_stream.CHANNELS_FULL)
+                    self.counters["hold_loads"] += 1
+                    log.info("[stream-ingest] the %d most traded tickers of %s are held (last one: %s)", len(top), day, top[-1])
+                else:
+                    self.counters["hold_empty"] += 1
+            except Exception as e:  # noqa: BLE001 - no list: what is held stays, and it is asked for again
+                self.counters["hold_errors"] += 1
+                log.warning("[stream-ingest] day list of %s failed: %s", day, type(e).__name__)
+            finally:
+                self._hold_busy = False
+        threading.Thread(target=run, daemon=True, name="ingest-hold").start()
 
     def _upstream(self, sym: str, want) -> None:
         self.counters["upstream_changes"] += 1
@@ -666,8 +767,7 @@ class IngestRuntime:
 
     def before_flush(self) -> None:
         """Once per batch tick: the side feeds, then the changed quotes."""
-        if self._kept:
-            self._keep_charts()
+        self._keep_charts()
         self.side.flush()
         if not self._price_dirty:
             return
@@ -1231,6 +1331,7 @@ class IngestRuntime:
             "broadcaster": bstat,
             "held": {"interest_symbols": len(self._interest), "keys": len(self._keys),
                      "kept_after_chart": sum(t is not None for _, t in self._kept.values()),
+                     "most_traded": len(self._hold), "most_traded_day": self._hold_day,
                      "class_shares": sum(s != name for name, asked in self._asked_as.items() for s in asked)},
             "routing": {"clients": len(self._routes), "keys": len(self._key_routes),
                         "symbols": len(self._sym_routes)},
