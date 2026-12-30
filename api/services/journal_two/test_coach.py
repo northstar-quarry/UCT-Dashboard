@@ -66,6 +66,27 @@ def test_generate_weekly_review_idempotent_on_same_week(db_conn):
     assert n == 1
 
 
+def test_a_focus_set_before_the_first_review_does_not_take_its_place(db_conn, monkeypatch):
+    """It is kept in a row of that kind without a text, dated by its day. Set on a Monday, it was that week's review for good: nothing was
+    written, and the e-mail went out with figures and an empty review."""
+    from api.services.journal_two import coach, coach_chat_tools
+    acc = _seed_account(db_conn)
+
+    class Monday(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 5, 4, 15, 0, tzinfo=timezone.utc).astimezone(tz)
+    monkeypatch.setattr(coach_chat_tools, "datetime", Monday)
+    who = {"user_id": "u_coach", "account_id": acc["id"], "conn": db_conn}
+    assert coach_chat_tools._set_weekly_focus_execute(args={"text": "Only A+ setups."}, **who)["ok"]
+    assert coach.list_weekly_reviews("u_coach", acc["id"], conn=db_conn) == []
+    assert coach_chat_tools._exec_get_recent_recaps(args={"kind": "weekly"}, **who)["count"] == 0
+    client = FakeClient(review_body="You took one trade.", summary="One trade.", observations=[])
+    first, again = (coach.generate_weekly_review(week_start="2026-05-04", client=client, **who) for _ in range(2))
+    assert first["body"] == again["body"] == "You took one trade." and first["id"] == again["id"]
+    assert [r["body"] for r in coach.list_weekly_reviews("u_coach", acc["id"], conn=db_conn)] == ["You took one trade."]
+
+
 # ── Phase G v2: EOD orchestrator ────────────────────────────────────────────
 
 

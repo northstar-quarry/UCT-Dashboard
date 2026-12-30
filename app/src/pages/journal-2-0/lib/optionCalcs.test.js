@@ -15,6 +15,12 @@ describe('days to expiration', () => {
     expect(days('2026-12-28T20:00:00Z', '2027-01-15')).toBe(18)
     expect(days('2027-03-12T20:00:00Z', '2027-03-19')).toBe(7)        // over the clock change
   })
+  // ⚰️ A calendar was "expired" as soon as its near leg was, and the Journal offered to close it at zero while the far one still ran.
+  it('goes on with the leg that still runs when the first is over, and is over with the last', () => {
+    expect(days('2026-12-28T20:00:00Z', '2026-12-24', '2027-01-15')).toBe(18)
+    expect(days('2026-12-28T20:00:00Z', '2026-12-24', '2026-12-28')).toBe(0)
+    expect(days('2026-12-28T20:00:00Z', '2026-12-18', '2026-12-24')).toBe(-4)
+  })
   it('is the nearest leg\'s, and nothing when a leg has no day', () => {
     expect(days('2026-12-28T20:00:00Z', '2027-03-19', '2027-01-15')).toBe(18)
     expect(computeDaysToExpiration([{ expiration: '' }])).toBeNull()

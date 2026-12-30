@@ -809,10 +809,9 @@ def test_a_review_that_was_forgotten_has_no_focus_and_takes_none(conn):  # noqa:
     assert coach_chat_tools._set_weekly_focus_execute(user_id=UID, account_id=aid, args={"text": "Wait for the close"}, conn=conn)["ok"]
     assert voice_session_context._load_weekly_focus(conn, UID, aid) == "Wait for the close"
     assert "Trade less" in conn.execute("SELECT metadata FROM j2_coach_outputs WHERE id = 'old'").fetchone()[0]
-    # what the focus was written into holds no figures, so nothing is said to be missing from them
+    # what the focus was written into is no review, and nothing is said to be missing from its figures
     add_opt(conn, UID, closed_at=_now(), account=aid)
-    [recap] = coach_chat_tools._exec_get_recent_recaps(user_id=UID, account_id=aid, args={}, conn=conn)["recaps"]
-    assert "counted" not in recap
+    assert coach_chat_tools._exec_get_recent_recaps(user_id=UID, account_id=aid, args={}, conn=conn)["recaps"] == []
 
 
 def test_a_review_of_before_is_not_quoted_beside_figures_it_did_not_have(conn, monkeypatch):  # noqa: F811
