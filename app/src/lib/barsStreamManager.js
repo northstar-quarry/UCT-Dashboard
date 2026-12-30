@@ -99,7 +99,7 @@ export const BARS_LIVE_STALE_MS = 120000       // engage: a bar within 2min = pu
 export const BARS_LIVE_DISENGAGE_MS = 150000
 
 let _nextId = 1
-const _subscribers = new Map()  // id -> { sym, tf, key, ahead, soon, early, onBar, onReconnect, onStatus }
+const _subscribers = new Map()  // id -> { sym, tf, key, ahead, soon, early, onBar, onPrice, onReconnect, onStatus }
 let _buckets = []               // [{ key, pairs:Set<string>, ahead:Set<string>, es, connected, retryDelay, reconnectTimer, lastMsg, lastEventId }]
 // 'SYM:TF' -> { everDelivered:boolean, lastBarAt:number, lastBarT:number, liveSince:number|null, rejoin?:boolean, rejoinT?:number }
 // `liveSince`: when the pair started delivering WITHOUT A BREAK (its first developing frame since the last break). A break
@@ -134,10 +134,34 @@ let _watchdogTimer = null
 export { EDGE_REFRESH_MS } from './edgeEntitlement'
 
 function _dispatchBar(key, data) {
+  const price = _priceIn(key, data)
   for (const sub of _subscribers.values()) {
     if (sub.key === key && sub.onBar) { try { sub.onBar(data) } catch { /* never break on a bad listener */ } }
+    else if (price && sub.sym === price.sym && sub.key !== key && !_keyState.get(sub.key)?.everDelivered) _tellPrice(sub, price)
   }
 }
+
+/**
+ * ⭐ (2026-12-30, the live page before the open: the price in a new chart's header came 0.5-1.1 s after the switch) A TICKER'S PRICE IS IN
+ * EVERY PAIR OF IT. The server makes the running candle of every timeframe from the same minutes, so each ends with the last trade
+ * (api/services/bar_broadcaster `_derive`). The header reads the ticker's 1m pair, which joins the page's connection only once the
+ * switch has settled, while the chart's own pairs are on the stream before the press: a reader with `onPrice` is told their price until
+ * its own pair has sent a running candle, and the newest one known when it subscribes.
+ * ⛔ Not from the 1h candle of the regular session: before the open and after the close it stands still. Nor from a candle whose time is
+ * over: the first one a connection sends is the ticker's newest, and before its first trade of the day that is yesterday's last.
+ */
+const _prices = new Map()      // SYM -> { sym, bar: { t, c } (its minute on the server's clock, ms; the price), rev, at }
+function _priceIn(key, data) {
+  const c = data.bar?.c, sym = String(data.sym).toUpperCase()
+  if (data.bar?.final === true || !Number.isFinite(c) || (String(data.tf) === '60' && _keySession(key) !== 'eth')) return null
+  if (!(data.bar.t + Number(data.tf) * 60_000 > serverNow())) return null
+  const rev = Number.isFinite(data.rev) ? data.rev : null    // (the candle a connection starts with has none: it is the current one)
+  if (rev != null && _prices.get(sym)?.rev > rev) return null    // (each pair hands its candles on at its own pace: never back to an older trade)
+  const price = { sym, bar: { t: Math.floor((rev ?? serverNow()) / 60_000) * 60_000, c }, rev, at: Date.now() }
+  _prices.set(sym, price)
+  return price
+}
+function _tellPrice(sub, price) { if (sub.onPrice) { try { sub.onPrice(price.bar, price.at) } catch { /* never break on a bad listener */ } } }
 
 // ⭐ LEADING EDGE, THEN ONE ANIMATION FRAME (2026-11-25, objective 2: a trade on screen in ~150 ms).
 // A developing bar used to wait for ONE global trailing setTimeout of LIVE_CANDLE_CADENCE_MS (250 ms):
@@ -314,13 +338,16 @@ function _notifyAllStatus() {
  *   early — (with soon) the chart a member is about to open, its name still being typed or its row under the pointer: asked at
  *     once on a connection of its own, and the page's other pairs stay as they are. The unsubscribe's `opened()` says the
  *     chart is open: from there it is subscribed like any other. Unsubscribed before that, its connection just closes.
+ *   onPrice({ t, c }, at) — (2026-12-30) this reader wants the ticker's price: the newest one known, now, and until its own pair has
+ *     sent a running candle each one another pair of the ticker brings (`_priceIn`). `t`: its minute, `at`: when it came, both ms.
  * @returns {(() => void) & {opened: () => void}} unsubscribe
  */
-export function subscribe(sym, tf, { onBar, onReconnect, onStatus, session, ahead = false, soon = false, early = false } = {}) {
+export function subscribe(sym, tf, { onBar, onPrice, onReconnect, onStatus, session, ahead = false, soon = false, early = false } = {}) {
   const id = _nextId++
   const sub = { sym: String(sym).toUpperCase(), tf: String(tf), key: _pairKey(sym, tf, session), ahead: ahead === true, soon: soon === true,
-    early: early === true && soon === true && ahead !== true, onBar, onReconnect, onStatus }
+    early: early === true && soon === true && ahead !== true, onBar, onPrice, onReconnect, onStatus }
   _subscribers.set(id, sub)
+  if (onPrice && !_killed() && _prices.has(sub.sym)) _tellPrice(sub, _prices.get(sub.sym))
   if (!sub.early) _scheduleRebuild()
   if (sub.soon && !sub.ahead) _askSoon(sub.key, false, sub.early)
   const off = () => {
@@ -330,6 +357,7 @@ export function subscribe(sym, tf, { onBar, onReconnect, onStatus, session, ahea
     // resubscribe starts fresh (everDelivered=false) instead of instantly reporting
     // delivering on stale state, and _keyState can't grow unbounded (review #3).
     if (last) _keyState.delete(sub.key)
+    if (last && ![..._subscribers.values()].some(s => s.sym === sub.sym)) _prices.delete(sub.sym)
     if (sub.early) {
       if (last) { if (_closeIdle()) _askLeftOut(); _leave(sub.key); _keepWatch() }
       // (its pair still rides a connection a chart needs, or its own while a row ahead holds the pair too: regrouped)
@@ -976,6 +1004,7 @@ export function _resetForTests() {
   _buckets = []
   _subscribers.clear()
   _keyState.clear()
+  _prices.clear()
   _lastResume = null
   _nextId = 1
 }
