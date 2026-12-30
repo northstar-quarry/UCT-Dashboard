@@ -196,13 +196,12 @@ def compute_days_to_expiration(
     legs: list[dict[str, Any]],
     as_of: Date | None = None,
 ) -> int | None:
-    """Minimum days across legs (nearest expiry). None if any invalid."""
+    """Days until the next leg expires, of those that still run; once the last one is over too, how long ago that was (negative). None if
+    any invalid."""
     as_of = as_of or Date.today()
     try:
-        return min(
-            (Date.fromisoformat(l["expiration"]) - as_of).days
-            for l in legs
-        )
+        days = [(Date.fromisoformat(l["expiration"]) - as_of).days for l in legs]
+        return min((d for d in days if d >= 0), default=max(days, default=None))
     except (ValueError, TypeError, KeyError):
         return None
 
@@ -885,6 +884,10 @@ def mark_expired(
             # Pass just the date string; close_strategy anchors at ET noon
             # so calendar bucketing lands on the correct day.
             exit_date = max(r["expiration"] for r in legs_rows)
+            if exit_date > compute_trading_day_et(_now_iso()):
+                # A calendar whose near leg has run out: closed at zero, the far one was counted as lost on a day that had not come
+                # (offered on the page until 2026-12-30).
+                raise OptionValidationError(f"one of its options still runs, until {exit_date}")
 
         return close_strategy(
             user_id,

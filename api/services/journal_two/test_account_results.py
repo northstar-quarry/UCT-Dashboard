@@ -248,6 +248,22 @@ def test_the_pause_after_a_loss_sees_an_option_trade(db_conn, acc):
     assert [r["type"] for r in discipline.compute_discipline_state("u_res", acc, conn=db_conn)["reasons"]] == ["cooling_off"]
 
 
+def test_a_closing_day_that_has_not_come_starts_no_pause(db_conn, acc):
+    """A wrong year typed, or a calendar closed as expired while its far leg still ran: the account was shut until that day (2026-12-30)."""
+    st = accounts.get_account_settings("u_res", acc, conn=db_conn)
+    accounts.upsert_account_settings("u_res", acc, {**st, "coolingOffMinutesAfterLoss": 1440}, conn=db_conn)
+    _option(db_conn, acc, _today() + timedelta(days=16), 1.0)
+    _share(db_conn, acc, _today() + timedelta(days=365), -10)
+    assert newest_loss_at(db_conn, "u_res", acc) is None
+    assert discipline.compute_discipline_state("u_res", acc, conn=db_conn)["reasons"] == []
+    # it hides no real loss, and more of them do not either
+    for ahead in range(1, 8):
+        _option(db_conn, acc, _today() + timedelta(days=ahead), 1.0)
+    _option(db_conn, acc, _today(), 1.0)
+    assert newest_loss_at(db_conn, "u_res", acc) == datetime(*_today().timetuple()[:3], tzinfo=ET).isoformat()
+    assert [r["type"] for r in discipline.compute_discipline_state("u_res", acc, conn=db_conn)["reasons"]] == ["cooling_off"]
+
+
 def test_compass_counts_today_and_this_week_as_the_calendar_does(db_conn, acc):
     today = _today()
     _option(db_conn, acc, today, 3.0)

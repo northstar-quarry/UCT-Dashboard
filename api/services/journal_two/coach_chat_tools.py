@@ -218,7 +218,7 @@ def _exec_get_recent_recaps(*, user_id, account_id, args, conn=None) -> dict:
     limit = int(args.get("limit", 10))
     sql = """SELECT id, account_id, output_type, body, summary, metadata, created_at
              FROM j2_coach_outputs
-             WHERE user_id = ? AND account_id = ? AND forgotten = 0"""
+             WHERE user_id = ? AND account_id = ? AND forgotten = 0 AND body != ''"""
     params: list = [user_id, account_id]
     if kind == "eod":
         sql += " AND output_type = 'eod_recap'"
