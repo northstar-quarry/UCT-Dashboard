@@ -391,7 +391,9 @@ export function createLiveFeed({
     const p = parseKey(key)
     const off = []
     const a = { refs: 0, charts: 0, off, fold: null, arb: null, live: { massive: null, trade: null }, since: stampNow(), opened: null,
-      strict: false, due: false, free: true, joined: false, later: null, timer: null, take: null }   // (`_answerFirst`)
+      strict: false, due: false, free: true, joined: false, later: null, timer: null, take: null,   // (`_answerFirst`)
+      unheard: false, again: null }   // its stream opened while no chart was here; (attach) the second ask made up for
+    off.push(() => clearTimer(a.again))
     if (!p || p.window) return a   // a replay slice has no live edge
     if ((answerDue || early) && typeof onAnswered === 'function' && liveSoonOn()) _answerFirst(key, session, a, early)   // (off: exactly as before)
     const sTf = streamTf(p)
@@ -445,7 +447,7 @@ export function createLiveFeed({
           }
           a.take({ t, final: data?.final === true || b?.final === true, land })
         },
-        onReconnect: (lastBarT, lost) => { a.joined = false; try { onReconnect?.(key, lastBarT, lost) } catch { /* never break the pool */ } },
+        onReconnect: (lastBarT, lost) => { a.joined = false; a.unheard = !a.charts; try { onReconnect?.(key, lastBarT, lost) } catch { /* never break the pool */ } },
       })
       off.push(unsub)
     }
@@ -550,15 +552,25 @@ export function createLiveFeed({
           pushOnly.delete(key)
         }
       }
-      let a = attached.get(key)
+      let a = attached.get(key), goesOn = false
       if (!a) { a = _attach(key, session, answerDue, early); attached.set(key, a) } else if (!early && !a.charts) {
         // (an early ask alone held it. The chart's own answer is on its way now; and if its copy has left the store meanwhile
-        // it starts as any other chart)
-        if (answerDue && !a.free) { a.due = true; a.strict = !registry.peek(key)?.bars?.length }
+        // it starts as any other chart. No answer due: a chart that was here goes on in another session, as on screen: index
+        // `_fitLive`)
+        if (!answerDue) goesOn = a.free = true
+        else if (!a.free) { a.due = true; a.strict = !registry.peek(key)?.bars?.length }
         a.opened?.()
+        // ⛔ EVERY CHART ASKS A SECOND TIME WHEN ITS STREAM OPENS, ~1 s after the first (network.kick); this one's was open already.
+        // Pressed right after a roll, before the server had stored the last minute, a 5m candle stayed short of it for 30 s, to the
+        // next poll (review of #6845). Not sooner: the first answer, landing, plans the next poll over a kick that came before it.
+        if (a.unheard) {
+          clearTimer(a.again)
+          a.again = setTimer(() => { if (a.unheard && a.charts) { a.unheard = false; try { onReconnect?.(key, null) } catch { /* never break the feed */ } } }, ANSWER_FIRST_MS)
+        }
       }
       a.refs++
       if (!early) a.charts++
+      if (goesOn) _release(a)
       let done = false
       return () => {
         if (done) return
