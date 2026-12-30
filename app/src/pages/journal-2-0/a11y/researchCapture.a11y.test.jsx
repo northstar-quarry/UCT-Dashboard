@@ -3,9 +3,9 @@
 // Wave 13 lane 13G-1 (research capture) through 8A's axe harness. The home and research recipes
 // run with both 13G gates OFF, so they never render these controls -- hence recipes of their own.
 // Each proves its state rendered before axe runs, so an empty screen can never pass as clean:
-//   * ticker-research-transcript   -- the workspace with its "Save from a transcript" door;
-//   * save-transcript-passage      -- the sheet: a held call, its turns, a picked turn's editor;
-//   * save-transcript-saved        -- the same sheet after a save (the citation line);
+//   * ticker-research-transcript   -- the workspace, its "Add" menu open on "Save from a transcript";
+//   * save-transcript-passage      -- the window: a held call, its turns, then a picked turn's step;
+//   * save-transcript-saved        -- the same window after a save (where it went, and what it is cited to);
 //   * save-transcript-not-held     -- no held transcript (the one help line);
 //   * passed-setups                -- scored, gapped and no-bars rows + the traded count;
 //   * passed-setups-empty          -- nothing yet (the help line and the add form).
@@ -71,7 +71,8 @@ describe('lane 13G-1 surfaces (research capture)', () => {
     installFetch([[/^\/api\/j2\/notes\/research\/[^/]+\/summary$/, SUMMARY]])
     render(<Providers><TickerResearchWorkspace symbol="NVDA" onOpenNote={() => {}} /></Providers>)
     await screen.findByText('NVIDIA Corporation')
-    screen.getByRole('button', { name: /Save from a transcript/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    screen.getByRole('menuitem', { name: 'Save from a transcript' })
   }, { level: 'page' })
 
   axeSurface('save-transcript-passage', async () => {
@@ -80,7 +81,7 @@ describe('lane 13G-1 surfaces (research capture)', () => {
       notes={SUMMARY.notes} /></Providers>)
     fireEvent.click(await screen.findByRole('button', { name: 'Quote from turn 2' }))
     screen.getByLabelText(/Passage from turn 2/)
-    screen.getByRole('combobox', { name: 'Destination note' })
+    screen.getByRole('button', { name: 'Save into: NVDA thesis' })
   })
 
   axeSurface('save-transcript-saved', async () => {
@@ -89,19 +90,19 @@ describe('lane 13G-1 surfaces (research capture)', () => {
       notes={SUMMARY.notes} /></Providers>)
     fireEvent.click(await screen.findByRole('button', { name: 'Quote from turn 2' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save passage' }))
-    await screen.findByText(/Cited as/)
+    await screen.findByText('Saved to “NVDA thesis”, cited to turn 2.')
   })
 
   axeSurface('save-transcript-not-held', async () => {
     installFetch([[/\/research-capture\/transcripts\/NVDA\/quarters$/, { ...QUARTERS, quarters: [] }]])
     render(<Providers><SaveTranscriptPassage open onClose={() => {}} symbol="NVDA" notes={[]} /></Providers>)
-    await screen.findByText(/does not hold a NVDA call transcript yet/)
+    await screen.findByText(/^No NVDA call is stored yet\./)
   })
 
   axeSurface('passed-setups', async () => {
     installFetch([[/^\/api\/j2\/research-capture\/passed-setups$/, PASSED]])
     render(<Providers><PassedSetups /></Providers>)
-    await screen.findByText('$NVDA')
+    await screen.findByRole('link', { name: 'NVDA research' })
     screen.getByText('Bars missing from the store')
     screen.getByText(/No stored daily bars/)
     screen.getByRole('note')

@@ -1,0 +1,77 @@
+/* The cards of Settings, Connections, and the windows they open, in one look: what is connected in rows with a hairline, its
+   buttons across from it. The card itself is the page's (TileCard), the window FormWindow. */
+.lead { margin: 0 0 6px; color: var(--set-dim); font: 13px/1.5 var(--font-sans, inherit); }
+.lead + .lead { margin-top: -2px; }
+.rows { margin: 0; padding: 0; list-style: none; font: 13px/1.5 var(--font-sans, inherit); }
+.rows > * + * { border-top: 1px solid var(--set-line); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 46px; padding: 7px 0; box-sizing: border-box; }
+.who { flex: 1 1 220px; min-width: 0; }
+.name { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: 22px; margin: 0; color: var(--set-bright); font: 600 13px/1.5 var(--font-sans, inherit); overflow-wrap: anywhere; }
+/* The pencil stays beside a name on two lines. */
+.name:has(> .icon) { flex-wrap: nowrap; }
+/* A name in one long piece breaks inside the window that asks about it. */
+.asked { overflow-wrap: anywhere; }
+.note { display: block; margin: 0; color: var(--set-dim); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.note > * + *::before { content: '\00b7'; margin: 0 6px; color: var(--set-dim); }
+.note [data-level='2'], .said[data-level='2'] { color: var(--set-warn); }
+.note [data-level='3'], .said[data-level='3'] { color: var(--set-bad); }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+/* What was asked for and how it went, in the row it belongs to. */
+.said { flex: 1 1 100%; margin: 0; color: var(--set-dim); font: 12.5px/1.5 var(--font-sans, inherit); }
+
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 8px; }
+.rows + .foot { border-top: 1px solid var(--set-line); }
+.foot > .said { flex: 1 1 160px; margin-left: 6px; }
+
+.main, .btn, .plain {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 0 12px; border: 0; border-radius: 7px;
+  background: var(--set-soft); color: var(--set-text); font: 500 12.5px var(--font-sans, inherit); white-space: nowrap; text-decoration: none; cursor: pointer;
+}
+.btn:hover:not(:disabled) { background: var(--set-soft-hi); color: var(--set-bright); }
+.main { background: var(--set-soft-top); color: var(--set-bright); font-weight: 600; }
+.main:hover:not(:disabled) { background: var(--set-soft-top-hi); }
+.plain { padding: 0 8px; background: none; }
+.plain:hover:not(:disabled) { background: var(--set-soft); color: var(--set-bright); }
+.foot > .plain:last-child:not(.first) { margin-left: auto; }
+.first { margin-left: -8px; }
+.main:disabled, .btn:disabled, .plain:disabled { color: var(--set-faint); cursor: default; }
+.btn svg, .plain svg { flex: none; color: var(--set-dim); }
+
+.icon { display: grid; flex: none; place-items: center; width: 26px; height: 26px; margin: -2px 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--set-dim); cursor: pointer; }
+.icon:hover { background: var(--set-soft); color: var(--set-bright); }
+@media (hover: hover) {
+  .row:not(:hover, :focus-within) .icon:not(:focus-visible, [aria-expanded='true']) { opacity: 0; }
+}
+.input {
+  box-sizing: border-box; width: min(100%, 280px); height: 30px; padding: 0 9px; border: 1px solid var(--field-edge); border-radius: 7px;
+  background: var(--set-well); color: var(--set-bright); font: 500 13px var(--font-sans, inherit);
+}
+.input::placeholder { color: var(--set-dim); font-weight: 400; }
+.input:focus-visible { outline-offset: -1px; }
+.input + .note { margin-top: 5px; }
+.tick { display: inline-flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 6px; color: var(--set-text); font-size: 12.5px; cursor: pointer; }
+.tick input { margin: 0; }
+
+.link { color: var(--set-text); text-decoration: underline; text-decoration-color: var(--set-faint); text-underline-offset: 3px; }
+.link:hover { color: var(--set-bright); text-decoration-color: currentColor; }
+.words { margin: 0; color: var(--set-text); line-height: 1.55; }
+.points { margin: 0; padding: 0 0 0 18px; color: var(--set-text); line-height: 1.5; }
+.points > li + li { margin-top: 6px; }
+.points b { font-weight: 600; }
+.points code { font-size: 12px; }
+
+/* A key, an address or a code to take along, with its Copy beside it. */
+.copy { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.copy + .rows, .foot + .rows { margin-top: 6px; }
+.copy > .input, .code { flex: 1 1 180px; width: auto; min-width: 0; font-family: var(--font-mono, monospace); font-size: 12.5px; }
+.code {
+  display: flex; align-items: center; box-sizing: border-box; min-height: 30px; padding: 5px 9px; border-radius: 7px; background: var(--set-well);
+  box-shadow: inset 0 0 0 1px var(--field-edge); color: var(--set-bright); word-break: break-all; user-select: all;
+}
+
+@media (max-width: 1024px) {
+  .main, .btn, .plain, .tick { min-height: var(--tap-min); }
+  .icon { width: var(--tap-min); height: var(--tap-min); margin: -11px -6px; }
+  .input { height: var(--tap-min); }
+  .code { min-height: var(--tap-min); }
+}

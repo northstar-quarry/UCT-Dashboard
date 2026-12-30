@@ -7,16 +7,25 @@
 // a code block, so every assertion about COLOUR first waits for it (`settled`). The
 // lazy load itself -- never fetched for a note without a code block, plain text until
 // it arrives -- is railed in codeBlockNode.lazyHighlighter.test.js, in a fresh module.
-import { describe, it, expect, afterEach, vi } from 'vitest'
+import { describe, it, expect, afterEach, beforeAll, vi } from 'vitest'
+import { act, fireEvent, screen } from '@testing-library/react'
 import { Editor } from '@tiptap/core'
 import { undo } from '@tiptap/pm/history'
 import { buildExtensions } from './tiptap'
 import { CODE_LANGUAGES, grammarAliases, notebookLowlight } from './codeHighlight'
 import { CODE_LANGUAGE_ALIASES, CODE_LANGUAGES as ROSTER, canonicalLanguage, languageLabel, loadHighlighter } from './codeLanguages'
 import { CODE_LANGUAGE_PICKER_LABEL } from './codeBlockNode'
+import { choices, choose } from './testing/card.testkit'
 
+// jsdom has no layout: ProseMirror asks a text range where it is when it scrolls to the caret.
+beforeAll(() => {
+  const rect = { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }
+  Range.prototype.getClientRects ||= () => [rect]
+  Range.prototype.getBoundingClientRect ||= () => rect
+})
 let editor
-afterEach(() => { editor?.destroy(); editor = null; document.body.innerHTML = '' })
+// The open list stands in the body and goes with its button, a moment after the editor.
+afterEach(async () => { await act(async () => { editor?.destroy() }); editor = null; document.body.innerHTML = '' })
 
 function mount(content, opts = {}) {
   const el = document.createElement('div')
@@ -27,7 +36,8 @@ function mount(content, opts = {}) {
 const CODE = (text, language) => ({ type: 'codeBlock', attrs: { language: language ?? null }, content: [{ type: 'text', text }] })
 const PY = 'def total(xs):\n    return sum(xs)  # add them up'
 const hljsSpans = (ed) => [...ed.view.dom.querySelectorAll('[class*="hljs-"]')]
-const picker = (ed) => ed.view.dom.querySelector('select.uctCodeLang')
+const picker = (ed) => ed.view.dom.querySelector('button.uctCodeLang')
+const LANGUAGE = CODE_LANGUAGE_PICKER_LABEL
 const firstCodePos = (ed) => { let p = null; ed.state.doc.descendants((n, pos) => { if (p == null && n.type.name === 'codeBlock') p = pos }); return p }
 // The highlighter has arrived and the plugin's re-decoration has been dispatched.
 const settled = async () => { await loadHighlighter(); await new Promise((r) => setTimeout(r, 0)) }
@@ -144,56 +154,78 @@ describe('the curated roster (no lowlight/common, no auto-detect)', () => {
 describe('the language picker', () => {
   it('offers Plain text + the roster, labelled, with the stored language selected', () => {
     const ed = mount([CODE(PY, 'python')])
-    const sel = picker(ed)
-    expect(sel.getAttribute('aria-label')).toBe(CODE_LANGUAGE_PICKER_LABEL)
-    expect([...sel.options].map((o) => o.textContent)).toEqual(['Plain text', ...CODE_LANGUAGES.map((l) => l.label)])
-    expect(sel.value).toBe('python')
+    expect(picker(ed).getAttribute('aria-label')).toBe('Code block language: Python')
+    expect(picker(ed).textContent).toBe('Python')
+    expect(choices(LANGUAGE)).toEqual(['Plain text', ...CODE_LANGUAGES.map((l) => l.label)])
+    fireEvent.click(picker(ed))
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Python')
   })
 
   it('an alias shows as its language; an unknown language is offered as itself, selected', () => {
     const ed = mount([CODE('a', 'py'), CODE('b', 'pinescript')])
-    const [a, b] = ed.view.dom.querySelectorAll('select.uctCodeLang')
-    expect(a.value).toBe('python')
-    expect(b.value).toBe('pinescript')
-    expect([...b.options].map((o) => o.value)).toContain('pinescript')
+    const [a, b] = ed.view.dom.querySelectorAll('button.uctCodeLang')
+    expect(a.textContent).toBe('Python')
+    expect(b.textContent).toBe('pinescript')
+    fireEvent.click(b)
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('pinescript')
   })
 
   it('choosing a language sets the node attribute (and highlights); undo restores it', async () => {
     const ed = mount([CODE(PY, null)])
     await settled()
-    const sel = picker(ed)
-    sel.value = 'python'
-    sel.dispatchEvent(new Event('change', { bubbles: true }))
+    choose(LANGUAGE, 'Python')
     expect(ed.getJSON().content[0].attrs.language).toBe('python')
+    expect(picker(ed).textContent).toBe('Python')
     expect(hljsSpans(ed).some((s) => s.className.includes('hljs-keyword'))).toBe(true)
     undo(ed.state, ed.view.dispatch)
     expect(ed.getJSON().content[0].attrs.language).toBe(null)
+    expect(picker(ed).textContent).toBe('Plain text')
+  })
+
+  it('choosing a language goes back to the code, at its end', () => {
+    const ed = mount([CODE('x = 1', null), { type: 'paragraph' }])
+    choose(LANGUAGE, 'Python')
+    expect(ed.view.hasFocus()).toBe(true)
+    expect(ed.state.selection.$head.parent.type.name).toBe('codeBlock')
+    expect(ed.state.selection.$head.parentOffset).toBe('x = 1'.length)
   })
 
   it('choosing "Plain text" stores null (never the string "")', () => {
     const ed = mount([CODE(PY, 'python')])
-    const sel = picker(ed)
-    sel.value = ''
-    sel.dispatchEvent(new Event('change', { bubbles: true }))
+    choose(LANGUAGE, 'Plain text')
     expect(ed.getJSON().content[0].attrs.language).toBe(null)
   })
 
   it('typing in the block does not rebuild the picker (update() only paints a language change)', () => {
     const ed = mount([CODE('x = 1', 'python')])
-    const before = picker(ed).options[1]
+    const before = picker(ed)
+    const word = before.firstChild
+    const seen = []
+    const watch = new MutationObserver((m) => seen.push(...m))
+    watch.observe(before, { attributes: true, childList: true, characterData: true, subtree: true })
     ed.commands.setTextSelection(3)
     ed.commands.insertContent('y')
-    expect(picker(ed).options[1]).toBe(before)
+    seen.push(...watch.takeRecords())
+    watch.disconnect()
+    expect(picker(ed)).toBe(before)
+    expect(before.firstChild).toBe(word)
+    expect(seen).toEqual([])
   })
 
-  it('Mod-Alt-l moves focus to the picker from inside a code block; Escape hands it back', () => {
+  it('Mod-Alt-l opens the picker from inside a code block; Escape closes it, and Escape again hands the keys back', async () => {
     const ed = mount([{ type: 'paragraph', content: [{ type: 'text', text: 'prose' }] }, CODE(PY, 'python')])
     ed.commands.setTextSelection(firstCodePos(ed) + 2)
-    const handled = ed.view.someProp('handleKeyDown', (f) => f(ed.view, new KeyboardEvent('keydown', { key: 'l', ctrlKey: true, altKey: true })))
+    let handled
+    await act(async () => { handled = ed.view.someProp('handleKeyDown', (f) => f(ed.view, new KeyboardEvent('keydown', { key: 'l', ctrlKey: true, altKey: true }))) })
     expect(handled).toBe(true)
     expect(document.activeElement).toBe(picker(ed))
-    picker(ed).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(screen.getByRole('listbox', { name: LANGUAGE })).toBeTruthy()
+    fireEvent.keyDown(picker(ed), { key: 'Escape' })
+    expect(screen.queryByRole('listbox')).toBe(null)
+    expect(document.activeElement).toBe(picker(ed))
+    fireEvent.keyDown(picker(ed), { key: 'Escape' })
     expect(document.activeElement).not.toBe(picker(ed))
+    expect(ed.view.hasFocus()).toBe(true)
   })
 
   it('Mod-Alt-l outside a code block is not swallowed', () => {
@@ -205,9 +237,14 @@ describe('the language picker', () => {
 
   it('the picker is chrome: kept out of PNG/print and out of ProseMirror\'s event handling', () => {
     const ed = mount([CODE(PY, 'python')])
-    const bar = picker(ed).parentElement
+    const bar = picker(ed).closest('.uctCodeBlockBar')
     expect(bar.hasAttribute('data-export-exclude')).toBe(true)
     expect(bar.getAttribute('contenteditable')).toBe('false')
+    // A press on the picker is not a caret placement: the caret stays where it was.
+    ed.commands.setTextSelection(4)
+    fireEvent.mouseDown(picker(ed))
+    fireEvent.click(picker(ed))
+    expect(ed.state.selection.from).toBe(4)
   })
 })
 

@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import useNoteBacklinks, { notePath } from '../hooks/useNoteBacklinks'
+import InAppLink from './InAppLink'
 import UIcon from './ui/UIcon'
 import styles from './JournalBacklinks.module.css'
 
@@ -12,33 +13,45 @@ import styles from './JournalBacklinks.module.css'
  * every symbol you have never written about is noise, not information.
  *
  * `enabled` gates the fetch — see useNoteBacklinks (TickerPopup hovers).
+ * `onLeave`: a note was opened from here (inside the app), so a window it stands in can go.
  */
-export default function JournalBacklinks({ symbol, enabled = true, style }) {
+export default function JournalBacklinks({ symbol, enabled = true, style, onLeave }) {
   const { count, notes } = useNoteBacklinks(symbol, enabled)
   const [open, setOpen] = useState(false)
+  const box = useRef(null)
+  const chip = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    const away = (e) => { if (!box.current?.contains(e.target)) setOpen(false) }
+    document.addEventListener('mousedown', away)
+    return () => document.removeEventListener('mousedown', away)
+  }, [open])
   if (!count) return null
+  // One Escape, one layer: the list goes, the window it stands in stays.
+  const onKeyDown = (e) => { if (open && e.key === 'Escape') { e.stopPropagation(); setOpen(false); chip.current?.focus() } }
 
   return (
-    <span className={styles.wrap} style={style}>
+    <span className={styles.wrap} style={style} ref={box} onKeyDown={onKeyDown}>
       <button
         type="button"
+        ref={chip}
         className={`${styles.chip} ${open ? styles.chipOpen : ''}`}
         onClick={() => setOpen((o) => !o)}
         title={`${symbol} appears in ${count} journal ${count === 1 ? 'entry' : 'entries'}`}
         aria-expanded={open}
       >
-        <UIcon name="journal" size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+        <UIcon name="journal" size={16} gold={false} />
         {count} {count === 1 ? 'entry' : 'entries'}
       </button>
       {open && (
         <div className={styles.pop} role="dialog" aria-label={`Journal entries mentioning ${symbol}`}>
           {notes.map((n) => (
-            <a key={n.id} className={styles.row} href={notePath(n.id)}>
+            <InAppLink key={n.id} className={styles.row} href={notePath(n.id)} onClick={onLeave}>
               <span className={styles.rowTitle}>{n.title}</span>
               <span className={styles.rowMeta}>
                 {n.refs > 1 ? `${n.refs}×` : ''} {fmtDay(n.updatedAt)}
               </span>
-            </a>
+            </InAppLink>
           ))}
           {count > notes.length && (
             <div className={styles.more}>+{count - notes.length} more</div>

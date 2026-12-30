@@ -1,10 +1,12 @@
-import { render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter, useLocation } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import EngineWidget from './EngineWidget'
 import { FILTERED_OUT, LOADING_SENTENCE, NOTHING_YET } from './boardWords'
 import Waiting from './Waiting'
+import { BoardChartContext, createPickStore } from '../lib/boardChart'
 
-const EMPTY = 'No closed trades in this range. Widen the range, or log a trade.'
+const EMPTY = 'No closed share trades in this range. Widen the range, or log a trade.'
 const card = (over = {}) => ({ payload: { view: 'number', sourceKey: 'closed_trades', empty: EMPTY, measures: [], rows: [], scope: {}, ...over } })
 
 describe('a board widget with nothing to show', () => {
@@ -72,6 +74,18 @@ describe('small samples on a board', () => {
       unmount()
     }
   })
+  it('a table that lists how many trades each row has explains its faded figures itself, unless a figure rests on fewer', () => {
+    const trades = { label: 'Trades', fmt: 'count', kind: 'count', unit: 'trades', key: 'trades' }
+    const rate = { label: 'Win rate', fmt: 'pct', kind: 'rate', unit: 'trades', key: 'win_rate' }
+    const table = n2 => ({ view: 'table', sourceKey: 'closed_trades', scope: {}, measures: [trades, rate], value: {},
+      rows: [{ label: 'Had a stop', v1: 51, n1: 51, s1: '', v2: 0.55, n2: 51, s2: '', n: 51 }, { label: 'No stop set', v1: 9, n1: 9, s1: '', v2: 0.66, n2, s2: 'small', n: 9 }] })
+    const { unmount } = render(<EngineWidget card={{ payload: table(9) }} />)
+    expect(screen.getByText('66.0%', { exact: false, selector: 'td' }).title).toBe('Small sample')
+    expect(screen.queryByTestId('small-key')).toBeNull()
+    unmount()
+    render(<EngineWidget card={{ payload: table(7) }} />)
+    expect(screen.getByTestId('small-key')).toBeInTheDocument()
+  })
   it('CONTROL: says nothing about fading when no figure is faded', () => {
     render(<EngineWidget card={{ payload: { ...AVG, rows: [AVG.rows[2]] } }} />)
     expect(screen.queryByTestId('small-key')).toBeNull()
@@ -100,5 +114,48 @@ describe('until the figures arrive', () => {
   it('a part that may end as one sentence waits as one line', () => {
     const { container } = render(<Waiting kind="line" />)
     expect(container.querySelectorAll('i')).toHaveLength(1)
+  })
+})
+
+describe('one trade in a list of trades', () => {
+  const LIST = { view: 'list', sourceKey: 'closed_trades', scope: {}, def: { measures: [{ key: 'net_pnl' }, { key: 'total_r' }] },
+    measures: [{ label: 'Net P&L', fmt: 'money', kind: 'sum', unit: 'trades' }, { label: 'Total R', fmt: 'r', kind: 'sum', unit: 'trades' }],
+    rows: [{ label: 'META', label2: '2026-10-21', v1: 20, n1: 1, s1: '', v2: 1, n2: 1, s2: '', n: 1 }, { label: 'META', label2: '2026-10-20', v1: 10, n1: 1, s1: '', v2: 0.5, n2: 1, s2: '', n: 1 }] }
+  const asked = []
+  let rows = []
+  beforeEach(() => {
+    asked.length = 0
+    rows = [{ id: 't-9', symbol: 'META', side: 'Long', day: '2026-10-20', net: 10, r: 0.5 }]
+    vi.stubGlobal('fetch', vi.fn((url, init) => { asked.push([String(url), JSON.parse(init.body)]); return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ rows, more: 0 }) }) }))
+  })
+  afterEach(() => { vi.unstubAllGlobals() })
+  function Where() { return <p data-testid="where">{useLocation().pathname}</p> }
+  const draw = (chart = null) => render(
+    <MemoryRouter initialEntries={['/journal']}><BoardChartContext value={chart}><EngineWidget card={{ payload: LIST }} symbols /></BoardChartContext><Where /></MemoryRouter>,
+  )
+  const press = async (n) => { fireEvent.click(document.querySelectorAll('[data-built-cell]')[n]); await act(async () => {}) }
+
+  it('opens that trade: the row says which one, never every trade in its symbol', async () => {
+    draw()
+    await press(1)
+    expect(asked).toHaveLength(1)
+    expect(asked[0][1].cell).toEqual({ label: 'META', label2: '2026-10-20' })
+    expect(screen.getByTestId('where').textContent).toBe('/journal-2-0/trade/t-9')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+  it('goes to the board\'s chart where there is one, with the way to its page beside it', async () => {
+    const store = createPickStore()
+    draw({ store, follows: true })
+    await press(1)
+    expect(store.get().sym).toBe('META')
+    expect(screen.getByTestId('where').textContent).toBe('/journal')
+    expect(screen.getByRole('dialog').querySelector('a[href="/journal-2-0/trade/t-9"]')).toBeTruthy()
+  })
+  it('lists what fits when it cannot tell which one, and opens nothing by guess', async () => {
+    rows = [{ id: 't-1', symbol: 'META', day: '2026-10-20', net: 10, r: 0.5 }, { id: 't-2', symbol: 'META', day: '2026-10-20', net: 10, r: 0.5 }]
+    draw()
+    await press(1)
+    expect(screen.getByTestId('where').textContent).toBe('/journal')
+    expect(screen.getByRole('dialog', { name: 'META · Oct 20: the trades behind it' })).toBeTruthy()
   })
 })

@@ -7,14 +7,18 @@ import { currentBoard } from './boardModel'
 
 export const HOME = '/journal'
 export const NOTEBOOK_WIDGET = 'notebook-page'
-// `widgets`: what a board must hold to stand for the page. `pick`: which of them this address asks for by name.
+// `/journal/compass?part=day` opens the day recap: the widget each part of that page is on a board.
+const COMPASS_PARTS = { week: 'week-review', day: 'day-recap', you: 'trader-profile' }
+// `widgets`: what a board must hold to stand for the page. `pick`: the widgets that show what this address asks for by name, the best
+// first, or null.
 export const SECTIONS = Object.freeze({
   trades: { path: '/journal/trades', widgets: ['open-book', 'trade-log'],
-    pick: (q) => { const seg = q.get('seg'); return seg === 'open' ? 'open-book' : seg === 'closed' || seg === 'all' || q.has('openTrade') ? 'trade-log' : null } },
+    pick: (q) => { const seg = q.get('seg'); return seg === 'open' ? ['open-book'] : seg === 'closed' || seg === 'all' || q.has('openTrade') ? ['trade-log'] : null } },
   calendar: { path: '/journal/calendar', widgets: ['month-calendar'] },
   notebook: { path: NOTEBOOK_PATH, widgets: [NOTEBOOK_WIDGET] },
   insights: { path: '/journal/insights', widgets: ['insights-page'] },
-  compass: { path: '/journal/compass', widgets: ['coach-chat', 'compass-page'] },
+  compass: { path: '/journal/compass', widgets: ['coach-chat', 'compass-page'],
+    pick: (q) => { const part = COMPASS_PARTS[q.get('part')]; return part ? [part, 'compass-page'] : null } },
 })
 const NAMES = Object.keys(SECTIONS)
 const bare = p => String(p || '').replace(/\/+$/, '').toLowerCase()
@@ -44,8 +48,9 @@ export function boardFor(state, name, search = '') {
   const def = SECTIONS[name]
   if (!def) return null
   const want = def.pick?.(new URLSearchParams(search)) || null
-  const has = b => (want ? b.widgets.some(w => w.type === want) : holds(b, name))
+  const shows = b => want.map(type => b.widgets.find(w => w.type === type)).find(Boolean) || null
+  const has = b => Boolean(want ? shows(b) : holds(b, name))
   const cur = currentBoard(state)
   const board = [cur, ...state.boards].find(b => sectionOf(b) === name && has(b)) || [cur, ...state.boards].find(has)
-  return board ? { board, widget: want ? board.widgets.find(w => w.type === want) : null } : null
+  return board ? { board, widget: want ? shows(board) : null } : null
 }

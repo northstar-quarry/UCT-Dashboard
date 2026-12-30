@@ -357,7 +357,7 @@ describe('the review queue for a page layout item (P4b Task 8)', () => {
     await within(row).findByRole('list', { name: 'Trade page panels' })
     expect(within(row).getByText('Page: Trade page')).toBeInTheDocument()
     expect(within(row).getByText(`Trading style: ${tradingStyleLabel(LAYOUT_ITEM.tradingStyle)}`)).toBeInTheDocument()
-    expect(listItems(row, 'Trade page panels')).toEqual(['The story: Shown', 'Chart: Hidden', 'Outcome: Shown'])
+    expect(listItems(row, 'Trade page panels')).toEqual(['Notes and tags: Shown', 'Chart: Hidden', 'Result: Shown'])
     expect(within(row).queryByRole('button', { name: `Preview ${PENDING_LAYOUT.title}` })).not.toBeInTheDocument()
   })
 
@@ -377,7 +377,7 @@ describe('the review queue for a page layout item (P4b Task 8)', () => {
     await within(row).findByRole('list', { name: 'Trade page panels' })
     expect(within(row).getByText(layoutRevisionLine(LAYOUT_REV.pendingRevision.version))).toBeInTheDocument()
     expect(layoutRevisionLine(2)).toBe('Update to a listed layout (version 2). Approving lists it; the current version stays until then.')
-    expect(listItems(row, 'Trade page panels')).toEqual(['Outcome: Shown', 'Chart: Hidden', 'The story: Shown'])
+    expect(listItems(row, 'Trade page panels')).toEqual(['Result: Shown', 'Chart: Hidden', 'Notes and tags: Shown'])
     expect(within(row).getByText(`Trading style: ${tradingStyleLabel('day')}`)).toBeInTheDocument()
     expect(within(row).queryByText(`Trading style: ${tradingStyleLabel('swing')}`)).not.toBeInTheDocument()
   })
@@ -427,7 +427,7 @@ describe('the Reported section for a page layout item (P4b final A2)', () => {
     await within(row).findByRole('list', { name: 'Trade page panels' })
     expect(within(row).getByText('Page: Trade page')).toBeInTheDocument()
     expect(within(row).getByText(`Trading style: ${tradingStyleLabel(LAYOUT_ITEM.tradingStyle)}`)).toBeInTheDocument()
-    expect(listItems(row, 'Trade page panels')).toEqual(['The story: Shown', 'Chart: Hidden', 'Outcome: Shown'])
+    expect(listItems(row, 'Trade page panels')).toEqual(['Notes and tags: Shown', 'Chart: Hidden', 'Result: Shown'])
     expect(within(row).queryByRole('button', { name: `Preview ${PENDING_LAYOUT.title}` })).not.toBeInTheDocument()
     // item 5: the moderator hides a LAYOUT, never a template
     expect(within(row).getByRole('button', { name: `Hide layout ${PENDING_LAYOUT.title}` })).toHaveTextContent(/^Hide layout$/)
@@ -439,7 +439,7 @@ describe('the Reported section for a page layout item (P4b final A2)', () => {
     renderPanel()
     const row = await reportedRow(LAYOUT_REVISION.id)
     await within(row).findByRole('list', { name: 'Trade page panels' })
-    expect(listItems(row, 'Trade page panels')).toEqual(['The story: Shown', 'Chart: Hidden', 'Outcome: Shown'])
+    expect(listItems(row, 'Trade page panels')).toEqual(['Notes and tags: Shown', 'Chart: Hidden', 'Result: Shown'])
     expect(within(row).queryByText(layoutRevisionLine(LAYOUT_REV.pendingRevision.version))).not.toBeInTheDocument()
   })
 

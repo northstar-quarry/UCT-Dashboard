@@ -3,7 +3,7 @@
 // docs/notebook/evidence/fin-a11y/before/walk.json; tool tools/notebook_fin_a11y_overflow_walk.py):
 //
 //   research workspace   763 px in a 390 px page (transcript capture and the other header
-//                        buttons on): `.headerActions` was a no-wrap row that could not shrink
+//                        buttons on): its row of actions was a no-wrap row that could not shrink
 //   closed trades        534 px: `.toolbarRight` was a no-wrap row of four buttons
 //   trade page           470 px: the header's action group was an inline-styled no-wrap span
 //   Help                 406 px: the header's negative margin (28 px) was wider than the page's
@@ -46,27 +46,30 @@ const ruleIn = (block, selector) => {
 }
 
 describe('a row of buttons wraps instead of pushing the page sideways', () => {
-  it('research workspace: the header actions wrap and may shrink', () => {
-    const rule = baseRule(css('pages/journal-2-0/components/notebook/TickerResearchWorkspace.module.css'), '.headerActions')
-    expect(rule).toMatch(/flex-wrap:\s*wrap/)
-    expect(rule).not.toMatch(/flex-shrink:\s*0/)
-    expect(rule).toMatch(/min-width:\s*0/)
+  it('a page of the Notebook (a ticker’s research, Setups, Playbook): its head and the actions in it wrap and may shrink', () => {
+    const text = css('pages/journal-2-0/components/notebook/page.module.css')
+    for (const cls of ['.head', '.end']) expect(baseRule(text, cls), cls).toMatch(/flex-wrap:\s*wrap/)
+    expect(baseRule(text, '.end')).not.toMatch(/flex-shrink:\s*0/)
+    expect(baseRule(text, '.end')).toMatch(/min-width:\s*0/)
+    expect(read('pages/journal-2-0/components/notebook/PageHead.jsx')).toMatch(/className=\{s\.end\}/)
+    for (const page of ['TickerResearchWorkspace', 'SetupsBoard', 'VisualPlaybook']) {
+      expect(read(`pages/journal-2-0/components/notebook/${page}.jsx`), page).toMatch(/page\.module\.css/)
+    }
   })
 
-  it('closed trades: the right-hand toolbar wraps', () => {
-    const text = css('pages/journal-2-0/tabs/TradeJournalTab.module.css')
-    const phone = ruleIn(mediaBlocks(text, 640), '.toolbarRight')
-    expect(phone, 'a .toolbarRight rule at 640px and under').not.toBeNull()
-    expect(phone).toMatch(/flex-wrap:\s*wrap/)
+  it('the figures over the open book and the trade log: they wrap, and in a narrow card they stand in columns that shrink', () => {
+    const text = css('pages/journal-2-0/components/FigureLine.module.css')
+    expect(baseRule(text, '.line')).toMatch(/flex-wrap:\s*wrap/)
+    expect(text.slice(text.indexOf('@container (max-width: 560px)'))).toMatch(/grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/)
   })
 
-  it('trade page: the header actions are a class that wraps, not an inline no-wrap style', () => {
+  it('trade page: on a phone the actions beside the name are icons, and the words between them give way', () => {
     const jsx = read('pages/journal-2-0/components/trade/TradeDetailPage.jsx')
-    expect(jsx).not.toMatch(/<span style=\{\{ marginLeft: 'auto', display: 'inline-flex'/)
-    expect(jsx).toMatch(/className=\{styles\.headActions\}/)
-    const rule = baseRule(css('pages/journal-2-0/components/trade/TradeDetailPage.module.css'), '.headActions')
-    expect(rule).toMatch(/flex-wrap:\s*wrap/)
-    expect(rule).toMatch(/margin-left:\s*auto/)
+    expect(jsx).toMatch(/className=\{p\.acts\}/)
+    const sheet = css('pages/journal-2-0/components/pageParts.module.css')
+    expect(ruleIn(mediaBlocks(sheet, 640), '.actWord')).toMatch(/display:\s*none/)
+    expect(baseRule(sheet, '.words')).toMatch(/min-width:\s*0/)
+    expect(baseRule(sheet, '.acts')).toMatch(/margin-left:\s*auto/)
   })
 })
 
@@ -103,8 +106,9 @@ describe('Help: the header never bleeds past the page padding', () => {
 
 describe('the saved "why" Edit control meets the floor in both dimensions', () => {
   it('at 1024px and under it is at least 44 wide and 44 tall', () => {
-    const touch = ruleIn(mediaBlocks(css('pages/journal-2-0/components/WhyPrompt.module.css'), 1024), '.linkBtn')
-    expect(touch, 'a .linkBtn rule at 1024px and under').not.toBeNull()
+    const touch = ruleIn(mediaBlocks(css('pages/journal-2-0/components/pageParts.module.css'), 1024), '.btn')
+    expect(read('pages/journal-2-0/components/WhyPrompt.jsx')).toMatch(/ref=\{editRef\} className=\{p\.btn\}/)
+    expect(touch, 'a .btn rule at 1024px and under').not.toBeNull()
     expect(touch).toMatch(/min-height:\s*var\(--tap-min/)
     expect(touch).toMatch(/min-width:\s*var\(--tap-min/)
   })
@@ -112,10 +116,12 @@ describe('the saved "why" Edit control meets the floor in both dimensions', () =
 
 describe('only the canonical widths are used in the files this round touched', () => {
   for (const rel of [
-    'pages/journal-2-0/components/notebook/TickerResearchWorkspace.module.css',
-    'pages/journal-2-0/tabs/TradeJournalTab.module.css',
+    'pages/journal-2-0/components/notebook/page.module.css',
+    'pages/journal-2-0/components/BookTable.module.css',
+    'pages/journal-2-0/components/BookList.module.css',
     'pages/journal-2-0/components/trade/TradeDetailPage.module.css',
-    'pages/journal-2-0/components/WhyPrompt.module.css',
+    'pages/journal-2-0/components/pageParts.module.css',
+    'pages/journal-2-0/components/formParts.module.css',
   ]) {
     it(rel, () => {
       const widths = [...css(rel).matchAll(/@media[^{]*?(?:max|min)-width:\s*(\d+)px/g)].map((m) => m[1])

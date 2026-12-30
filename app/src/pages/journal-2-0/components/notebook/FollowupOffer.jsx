@@ -5,6 +5,7 @@
 // sentence, never the server's.
 import { useRef, useState } from 'react'
 import { createFollowupNote, followupWhen, parseFollowupParams } from '../../lib/followupCreate'
+import { SaveFailed } from '../LoadFailed'
 import styles from './FollowupOffer.module.css'
 
 export const FOLLOWUP_REGION = 'Earnings follow-up'
@@ -56,11 +57,11 @@ export default function FollowupOffer({ open, searchParams, folderId, onCreated,
       <p className={styles.line}>
         {p.symbol} reported on {followupWhen(p.reportDate)}. Write what you expected, what happened, and what you&apos;ll do differently.
       </p>
-      {error && <p className={styles.error} role="alert">{error}</p>}
       <div className={styles.actions}>
-        <button type="button" className={styles.primary} onClick={write} aria-busy={busy || undefined}>Write follow-up</button>
-        <button type="button" className={styles.secondary} onClick={notNow} disabled={busy}>Not now</button>
+        <button type="button" className="btn btn-primary btn-sm" onClick={write} aria-busy={busy || undefined}>Write follow-up</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={notNow} disabled={busy}>Not now</button>
       </div>
+      {error && <SaveFailed message={error} />}
     </section>
   )
 }

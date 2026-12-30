@@ -1,17 +1,18 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 /**
- * Notebook P1 (Task 12): the New-note sheet's kind picker, through the real NotebookTab. Switch on:
+ * Notebook P1 (Task 12): the New note window's kind picker, through the real NotebookTab. Switch on:
  * one press on a kind makes the note through the ONE create door (createNoteViaApi, mocked at that
  * boundary: Task 9 owns its wire) with `kindId`, and a chosen style goes as `styleId`. Switch off:
- * today's sheet exactly, and the styles list is never requested.
+ * the window without kinds, and the styles list is never requested.
  */
+const H = vi.hoisted(() => ({ notes: [] }))
 vi.mock('../hooks/useJ2Notes', () => ({
   default: () => ({
-    notes: [], isLoading: false, error: null, refresh: vi.fn(), mutate: vi.fn(),
-    total: 0, hasMore: false, loadMore: vi.fn(), isLoadingMore: false,
+    notes: H.notes, isLoading: false, error: null, refresh: vi.fn(), mutate: vi.fn(),
+    total: H.notes.length, hasMore: false, loadMore: vi.fn(), isLoadingMore: false,
   }),
 }))
 vi.mock('../components/notebook/FolderSidebar', () => ({ default: () => <div data-testid="folder-sidebar" /> }))
@@ -32,7 +33,9 @@ import { BUILTIN_NOTE_KINDS } from '../lib/noteKinds'
 import { latchNotebookFlags, __resetNotebookFlags } from '../lib/offline/notebookFlags'
 import { setCurrentAccountId } from '../lib/offline/currentAccount'
 import { contractBody } from '../__fixtures__/contract'
-import { pressToolbar } from './__tests__/toolbarDoors'
+import { newNoteWindow, preloadNewNoteWindow, pressToolbar } from './__tests__/toolbarDoors'
+
+preloadNewNoteWindow()
 
 const listBody = {
   kinds: BUILTIN_NOTE_KINDS.map((k) => ({ ...k, builtin: true })),
@@ -52,6 +55,7 @@ vi.setConfig({ testTimeout: 40000 })   // role queries over the whole Notebook a
 let urls
 beforeEach(() => {
   vi.clearAllMocks()
+  H.notes = []
   urls = []
   setCurrentAccountId('acct-A')
   global.fetch = vi.fn(async (url) => {
@@ -122,54 +126,63 @@ describe('New note: pick a kind (Notebook P1)', () => {
       .toContain("Couldn't create that note. Nothing was saved."))
   })
 
-  // Notebook simplify, Task 5: through the list ▾ (it went through Research Home's menu, which is not routed).
-  it('From a template opens the New-note sheet with focus on the first kind, not the search box (M6)', async () => {
+  // One press on the ▾ opens the window: no menu with the same choices in between. It opens in its search field, whose
+  // Up, Down and Enter drive the rows, so a member types a kind's name and presses Enter.
+  it('the ▾ opens the New note window in one press, with focus in its search field', async () => {
     latchNotebookFlags({ notebook_journal_styles_enabled: true })
     render(<MemoryRouter initialEntries={['/journal']}><NotebookTab /></MemoryRouter>)
-    const bar = await screen.findByRole('toolbar', { name: 'Notes list tools' })
-    fireEvent.click(within(bar).getByRole('button', { name: 'More ways to start a note' }))
-    act(() => { within(screen.getByRole('menu', { name: 'Start a note' })).getByRole('menuitem', { name: 'From a template' }).click() })
-    const dialog = await screen.findByRole('dialog', { name: 'New note' })
-    // not even for a moment: the search box must not grab focus while the kinds are still loading
-    expect(document.activeElement).not.toBe(within(dialog).getByRole('searchbox', { name: 'Search templates' }))
-    const first = await within(dialog).findByLabelText('New Trade plan', {}, T)
-    await waitFor(() => expect(document.activeElement).toBe(first))
-    expect(document.activeElement).not.toBe(within(dialog).getByRole('searchbox', { name: 'Search templates' }))
-  })
-
-  // Tier 1b fix round 1 (review Minor 11): the list's ▾ lost the note-type door (the old caret's "From a style"). It
-  // is back as "From a template", exactly Home's. Notebook simplify, Task 3: the list's "From an outline" (the same
-  // sheet, search first) is gone from the ▾ -- one door to the sheet (Research Home's own went with it in Task 5).
-  it('switch on: the list ▾ offers From a template (no From an outline), and it focuses the first kind', async () => {
-    latchNotebookFlags({ notebook_journal_styles_enabled: true })
-    renderTab()
-    const bar = screen.getByRole('toolbar', { name: 'Notes list tools' })
-    fireEvent.click(within(bar).getByRole('button', { name: 'More ways to start a note' }))
-    const menu = screen.getByRole('menu', { name: 'Start a note' })
-    expect(within(menu).getAllByRole('menuitem').map((el) => el.textContent.trim()))
-      .toEqual(['Blank', 'From a template', 'Import'])
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'From a template' }))
-    const dialog = await screen.findByRole('dialog', { name: 'New note' })
-    const first = await within(dialog).findByLabelText('New Trade plan', {}, T)
-    await waitFor(() => expect(document.activeElement).toBe(first))
-  })
-
-  // Notebook simplify, Task 3: the list's search-first door ("From an outline") left the ▾. The search box is still in
-  // the sheet "From a template" opens, so searching the templates is still reachable from the list.
-  it('the sheet the Templates door opens still carries the template search', async () => {
-    latchNotebookFlags({ notebook_journal_styles_enabled: true })
-    renderTab()
-    pressToolbar('Templates')
-    const dialog = await screen.findByRole('dialog', { name: 'New note' })
+    await screen.findByRole('toolbar', { name: 'Notes list tools' })
+    const dialog = await newNoteWindow()
+    expect(screen.queryByRole('menu')).toBeNull()
+    const search = await within(dialog).findByRole('searchbox', { name: 'Search templates' })
+    await waitFor(() => expect(document.activeElement).toBe(search))
+    // the kinds arriving does not take the focus away from what is being typed
     await within(dialog).findByLabelText('New Trade plan', {}, T)
-    expect(within(dialog).getByRole('searchbox', { name: 'Search templates' })).toBeTruthy()
+    expect(document.activeElement).toBe(search)
   })
 
-  it('switch off: today\'s sheet exactly, and the styles list is never requested', async () => {
+  it('typing a kind and pressing Enter in that field makes the note', async () => {
+    latchNotebookFlags({ notebook_journal_styles_enabled: true })
+    renderTab()
+    const dialog = await newNoteWindow()
+    await within(dialog).findByLabelText('New Trade plan', {}, T)
+    const search = within(dialog).getByRole('searchbox', { name: 'Search templates' })
+    fireEvent.change(search, { target: { value: 'trade plan' } })
+    fireEvent.keyDown(search, { key: 'Enter' })
+    await waitFor(() => expect(createNoteViaApi).toHaveBeenCalled())
+    expect(createNoteViaApi.mock.calls[0][0]).toMatchObject({ kindId: 'trade_plan' })
+  })
+
+  it('the kinds used last stand first, under "Recent"; the others keep their order', async () => {
+    latchNotebookFlags({ notebook_journal_styles_enabled: true })
+    H.notes = [
+      { id: 'a', title: 'A', createdAt: '2026-12-01T00:00:00Z', propertiesJson: { 'builtin:note_kind': 'post_trade_review' } },
+      { id: 'b', title: 'B', createdAt: '2026-12-02T00:00:00Z', propertiesJson: { 'builtin:note_kind': 'daily_prep' } },
+      { id: 'c', title: 'C', createdAt: '2026-12-03T00:00:00Z' },
+    ]
+    renderTab()
+    const dialog = await newNoteWindow()
+    await within(dialog).findByLabelText('New Trade plan', {}, T)
+    const recent = within(dialog).getByRole('group', { name: 'Recent' })
+    expect([...recent.querySelectorAll('[data-note-kind]')].map((el) => el.dataset.noteKind)).toEqual(['daily_prep', 'post_trade_review'])
+    const rest = within(dialog).getByRole('group', { name: 'Note types' })
+    expect([...rest.querySelectorAll('[data-note-kind]')].map((el) => el.dataset.noteKind))
+      .toEqual(BUILTIN_NOTE_KINDS.map((k) => k.id).filter((id) => !['daily_prep', 'post_trade_review'].includes(id)))
+  })
+
+  it('CONTROL: with no kind used yet there is no "Recent"', async () => {
+    latchNotebookFlags({ notebook_journal_styles_enabled: true })
+    renderTab()
+    const dialog = await newNoteWindow()
+    await within(dialog).findByLabelText('New Trade plan', {}, T)
+    expect(within(dialog).queryByRole('group', { name: 'Recent' })).toBeNull()
+  })
+
+  it('switch off: no kinds in the window, and the styles list is never requested', async () => {
     renderTab()
     pressToolbar('Templates')
     await screen.findAllByRole('region', { name: 'Your templates' })
-    expect(screen.queryByRole('group', { name: 'Start from a template' })).toBeNull()
+    expect(document.querySelector('[data-note-kind]')).toBeNull()
     expect(screen.queryByRole('button', { name: 'New Trade plan' })).toBeNull()
     expect(screen.queryByText(/journal styles/i)).toBeNull()   // not even the picker's failure line
     expect(urls).not.toContain('/api/j2/journal-styles')

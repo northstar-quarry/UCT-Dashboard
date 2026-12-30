@@ -139,22 +139,29 @@ export function removeImageCaption(editor, pos) {
   return true
 }
 
+/** Take the image at `pos` out of the note. The words of its caption stay, as a line of text. One undo brings it back. */
+export function removeImage(editor, pos) {
+  const at = imageAt(editor.state, pos)
+  if (!at || !editor.isEditable) return false
+  const { schema } = editor.state
+  const tr = editor.state.tr
+  const figure = at.inFigure ? editor.state.doc.nodeAt(at.figurePos) : null
+  const words = figure?.lastChild?.content
+  if (words?.size) {
+    tr.replaceWith(at.figurePos, at.figurePos + figure.nodeSize, schema.nodes.paragraph.create(null, words))
+    tr.setSelection(TextSelection.create(tr.doc, at.figurePos + 1))
+  } else if (figure) {
+    tr.delete(at.figurePos, at.figurePos + figure.nodeSize)
+  } else {
+    tr.delete(pos, pos + at.node.nodeSize)
+  }
+  editor.view.dispatch(tr.scrollIntoView())
+  return true
+}
+
 /** Delete a SELECTED image that has a caption, keeping the caption's words. */
 export function deleteSelectedFigureImage(editor) {
   const sel = editor.state.selection
   if (!(sel instanceof NodeSelection) || sel.node.type.name !== 'image') return false
-  const at = imageAt(editor.state, sel.from)
-  if (!at || !at.inFigure) return false
-  const figure = editor.state.doc.nodeAt(at.figurePos)
-  const caption = figure.lastChild
-  const { schema } = editor.state
-  const tr = editor.state.tr
-  if (caption && caption.content.size) {
-    tr.replaceWith(at.figurePos, at.figurePos + figure.nodeSize, schema.nodes.paragraph.create(null, caption.content))
-    tr.setSelection(TextSelection.create(tr.doc, at.figurePos + 1))
-  } else {
-    tr.delete(at.figurePos, at.figurePos + figure.nodeSize)
-  }
-  editor.view.dispatch(tr.scrollIntoView())
-  return true
+  return Boolean(imageAt(editor.state, sel.from)?.inFigure) && removeImage(editor, sel.from)
 }

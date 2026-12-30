@@ -1,10 +1,10 @@
 // S7 fix round 2 (audit 2026-11-05, re-review R1-1): the copy these rails pin was renamed (style -> template).
 // P3b Task 5 — the author's door to "Add an example note": in the Share form of a style already in the library,
-// and on the author's own style in Your submissions; the picker of the author's notes of the style's kind; and
+// and on the author's own style in "Shared by you"; the picker of the author's notes of the style's kind; and
 // the hand-off to the preview sheet. Through the REAL clients (lib/styleLibrary.js) with only the network faked.
 // ⛔ Feedback is asserted by RENDERED TEXT, never by a state transition.
 //
-// CONTRACT: the author's Your submissions list AS THE SERVER LISTS IT (`template-gallery.examples.list.mine`: their
+// CONTRACT: the author's own list ("Shared by you") AS THE SERVER LISTS IT (`template-gallery.examples.list.mine`: their
 // shared style with its `sourceStyleId`, their pending example, and `capabilities`), the style item in full (its
 // `payload.kindId`) and the example preview are the server's recorded answers (`__fixtures__/contract`). A
 // variation (the capability off, a hidden or rejected row) is a spread + override of a fixture object; the field
@@ -23,6 +23,7 @@ import TemplateGallery from '../TemplateGallery'
 import { PICKER_TITLE } from './ExampleNotePicker'
 import { ADD_EXAMPLE_LABEL } from './AddExampleNoteDoor'
 import { EXAMPLE_SENT_SENTENCE, PREVIEW_TITLE } from './ExamplePreviewSheet'
+import { libraryFilter } from '../../../tabs/__tests__/menuDoors'
 
 // ── the server's answers ──
 const LIST = contractBody('template-gallery.list')
@@ -97,7 +98,7 @@ const tree = (node) => (
   </MemoryRouter>
 )
 const shareForm = () => render(tree(<ShareStyleForm style={MEMBER} onShared={vi.fn()} onClose={vi.fn()} />))
-const shareDialog = () => screen.findByRole('dialog', { name: `Share ${MEMBER.name} to the Template library` })
+const shareDialog = () => screen.findByRole('dialog', { name: `Share “${MEMBER.name}”` })
 
 describe('the recorded answers hold what these rails read (non-vacuity)', () => {
   it('the author\'s list carries the capability, a pending style naming the style it shares, and an example', () => {
@@ -167,7 +168,9 @@ describe('2. the picker', () => {
     expect(rows.map((r) => r.textContent)).toEqual([
       expect.stringContaining('Monday plan'), expect.stringContaining('Last week plan'),
     ])
-    expect(rows[0]).toHaveAccessibleName(expect.stringMatching(/^Monday plan, Oct 12, 2026$/))
+    // The day in words, with the year only outside this one.
+    const year = new Date().getFullYear() === 2026 ? '' : ', 2026'
+    expect(rows[0]).toHaveAccessibleName(`Monday plan, Oct 12${year}`)
     expect(within(picker).queryByText('Thesis on NVDA')).toBeNull()
     expect(within(picker).queryByText('No kind at all')).toBeNull()
     // the kind is the style ITEM's (the server checks the listed payload), and the server is asked to filter by it
@@ -214,15 +217,16 @@ describe('2. the picker', () => {
     return preview
   }
   const door = async () => within(await shareDialog()).findByRole('button', { name: ADD_EXAMPLE_LABEL })
-  it('Cancel in the preview gives focus back to the door', async () => {
+  it('closing the preview gives focus back to the door', async () => {
     const preview = await toPreview()
-    fireEvent.click(within(preview).getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(within(preview).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: PREVIEW_TITLE })).toBeNull())
     const button = await door()
     await waitFor(() => expect(document.activeElement).toBe(button))
   })
   it('Escape in the preview gives focus back to the door, and leaves the Share form open', async () => {
-    await toPreview()
+    const preview = await toPreview()
+    await waitFor(() => expect(preview.contains(document.activeElement)).toBe(true))      // the keyboard is in it
     fireEvent.keyDown(document.activeElement || document.body, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog', { name: PREVIEW_TITLE })).toBeNull())
     expect(await shareDialog()).toBeInTheDocument()
@@ -249,11 +253,11 @@ describe('2. the picker', () => {
   })
 })
 
-describe('the door on the author\'s own listed style in Your submissions', () => {
+describe('the door on the author\'s own listed style in "Shared by you"', () => {
   const submissions = async () => {
-    render(tree(<TemplateGallery onBack={vi.fn()} />))
-    fireEvent.click(await screen.findByRole('button', { name: 'Your submissions' }))
-    return screen.findByRole('list', { name: 'Your submissions' })
+    render(tree(<TemplateGallery />))
+    libraryFilter('Shared by you')
+    return screen.findByRole('list', { name: 'Shared by you' })
   }
   it('a pending or approved style of theirs has the door when the capability is on', async () => {
     mineAnswer = withCapability(true, [MINE_ROW, { ...MINE_ROW, id: 'rej', status: 'rejected', title: 'Turned down' }])
@@ -302,7 +306,7 @@ describe('the door on the author\'s own listed style in Your submissions', () =>
     fireEvent.click(within(row).getByRole('button', { name: `Unpublish ${EXAMPLE_ROW.title}` }))
     expect(within(row).getByText(`Withdraw the example “${EXAMPLE_ROW.title}”? It will no longer show on your template.`))
       .toBeInTheDocument()
-    expect(within(row).queryByText(/out of the gallery/)).toBeNull()
+    expect(within(row).queryByText(/out of the library/)).toBeNull()
   })
 })
 

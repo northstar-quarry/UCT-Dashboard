@@ -44,6 +44,7 @@ export default function SecuritySymbolInput({
   disabled = false,
   autoFocus = false,
   className,
+  wrong = false,
   id,
   // TERM-067: the field's own accessible name. Both callers wrap it in a visible
   // "Symbol *" label too; this keeps the combobox named wherever it is mounted.
@@ -182,6 +183,7 @@ export default function SecuritySymbolInput({
       <Input aria-label={ariaLabel}
         ref={inputRef}
         id={inputId}
+        error={wrong || undefined}
         type="text"
         role="combobox"
         aria-expanded={!!showDropdown}
@@ -231,7 +233,7 @@ export default function SecuritySymbolInput({
           )}
           {searchState === 'empty' && (
             <div className={styles.status}>
-              Not found in current search — you can still use this symbol.
+              Not found. You can still use this symbol.
             </div>
           )}
         </div>

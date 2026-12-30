@@ -1,60 +1,36 @@
-/* Shared alert/info banner styles for J2 surfaces.
-   Two base variants:
-     .alert   — red, role="alert"-style box for blocks and breaches
-     .info    — gold-tinted box for coaching hints and CTAs
-   Tighter sub-variant for inline strips:
-     .alertSm — compact .alert (less padding) */
+/* A note in a form or over a page: what is refused or went wrong. */
 
-.alert,
-.alertSm,
-.info {
+.alert {
   margin: 0 0 12px;
-  border-radius: var(--radius-lg);
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--set-bad) 9%, transparent);
+  color: var(--set-bad);
   font-size: 13px;
   line-height: 1.5;
 }
 
-.alert {
-  padding: 10px 14px;
-  background: rgba(239, 68, 68, 0.12);
-  border: 1px solid var(--loss, #ef4444);
-  color: var(--loss, #ef4444);
-}
+/* The lock: its name, then a line for each reason, the button at the end. */
+.lock { display: flex; align-items: flex-start; gap: 10px; }
+.lock > svg { flex: none; margin-top: 3px; }
+.lockWords { flex: 1; min-width: 0; }
+.lockWords strong { font-weight: 600; }
+.lockWords p { margin: 0; color: var(--set-text); }
 
-.alertSm {
-  padding: 8px 12px;
-  background: rgba(239, 68, 68, 0.12);
-  border: 1px solid var(--loss, #ef4444);
-  color: var(--loss, #ef4444);
-}
-
-.info {
-  padding: 8px 12px;
-  background: color-mix(in srgb, var(--text) 5%, transparent);
-  border: 1px solid transparent;
-  color: var(--text-bright);
-}
-
-/* Override button inside an alert — outlined in the loss color */
 .alertOverrideBtn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
   margin-left: 6px;
-  padding: 2px 10px;
-  background: transparent;
-  border: 1px solid var(--loss, #ef4444);
-  color: var(--loss, #ef4444);
-  border-radius: var(--radius-md);
-  font-size: 12px;
+  min-height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--set-soft-hi);
+  color: var(--set-bright);
+  font: 500 12.5px var(--font-sans, inherit);
   cursor: pointer;
 }
-
-/* CTA-style button used inside info banners */
-.infoCtaBtn {
-  padding: 6px 14px;
-  font-size: 12px;
-  font-weight: 600;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
-  color: var(--text);
-  border: none;
-  border-radius: var(--radius-md);
-  cursor: pointer;
+@media (max-width: 1024px) {
+  .alertOverrideBtn { min-height: var(--tap-min); }
 }

@@ -71,8 +71,25 @@ def handle(definition: Mapping[str, Any], plot: str) -> str:
     body = {"lane": HANDLE_LANE, "source": str(compute.get("source") or ""), "plot": plot,
             "inputs": definition.get("inputs") or [],
             "timeframes": [str(t).strip().upper() for t in (compute.get("timeframes") or []) if str(t).strip()]}
+    # (2026-12-29) what a program COMPUTES is its source and the saved indicators it copies (`compute.uses`), so each
+    # copy's hash is part of the handle, as it is of the store's (`script_definitions.handle`). ⚰️ Two programs with one
+    # text and different copies shared one handle, and so one night's hits. A program that uses none hashes as before.
+    from api.services import definition_uses
+    pins = [f"{u.get('alias')}={u.get('tree_hash')}" for u in definition_uses.script_uses_of(definition)]
+    if pins:
+        body["uses"] = pins
     text = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
     return HANDLE_PREFIX + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def results_handle(definition: Any) -> Optional[str]:
+    """The handle a script document's scan results are filed under (`script_scan_spec`'s ``def_hash``), or None for a
+    document that is not a script with exactly one plot. Pure and cheap: the list stamps it on every scannable script row
+    (`routers/user_definitions.py::_stamped`), because the browser cannot derive it (it is a hash of the stored document)."""
+    if not is_script(definition):
+        return None
+    plots = scan_plots(definition)
+    return handle(definition, plots[0]) if len(plots) == 1 else None
 
 
 def data_ids(definition: Mapping[str, Any]) -> list:

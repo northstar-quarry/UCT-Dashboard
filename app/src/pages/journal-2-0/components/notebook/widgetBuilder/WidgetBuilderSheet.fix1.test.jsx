@@ -14,6 +14,9 @@ import { __resetBuiltCaches, FAILURE_COPY } from '../../../lib/builtWidgets'
 import {
   installFetch, answer, refusal, payload, callsTo, bodyOf, SUMMARY, CATALOG,
 } from './__fixtures__/builderFixtures'
+import {
+  goBack, openFields, openMeasures, openRanges, openSources, pickSource, pressMeasure, source, startFilter,
+} from './__tests__/builderDoors'
 
 const flush = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
 
@@ -66,13 +69,13 @@ describe('Task 8.15 fix 1', () => {
     let runs = 0
     route('POST', (u) => u.endsWith('/run'), (u, init) => {
       runs += 1
-      return runs === 1 ? refusal(503, 'busy', 'x') : answer(payload({ defId: 'd-9', defRev: bodyOf([u, init]).defRev }))
+      return runs === 1 ? answer({ detail: 'boom' }, 500) : answer(payload({ defId: 'd-9', defRev: bodyOf([u, init]).defRev }))
     })
     route('PUT', (u) => u.endsWith('/d-9'), () => answer({ ...SAVED, id: 'd-9', rev: 2, etag: 2, usedIn: 0 }))
     const { onClose } = await openBuilder({ editor })
     fireEvent.click(saveButton())
     await flush()
-    expect(screen.getByRole('alert')).toHaveTextContent(SAVED_NOT_PLACED)
+    expect(screen.getByRole('alert')).toHaveTextContent(new RegExp(`${SAVED_NOT_PLACED} Try again\\.$`))
     expect(insertWidgetEmbed).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed after' } })
     fireEvent.click(saveButton())
@@ -97,16 +100,16 @@ describe('Task 8.15 fix 1', () => {
 
   it('I-6: Ctrl+Z in a text field and Ctrl+Z inside a picker leave the builder history alone', async () => {
     await openBuilder()
-    fireEvent.click(screen.getByRole('radio', { name: 'Trading days' }))
+    pickSource('Trading days')
     const name = screen.getByLabelText('Name')
     fireEvent.keyDown(name, { key: 'z', ctrlKey: true })
-    expect(screen.getByRole('radio', { name: 'Trading days' })).toHaveAttribute('aria-checked', 'true')
-    fireEvent.click(screen.getByRole('button', { name: /Date range/ }))
+    expect(source()).toBe('Trading days')
+    openRanges()
     fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
-    fireEvent.click(screen.getByRole('button', { name: /Back to the widget/ }))
-    expect(screen.getByRole('radio', { name: 'Trading days' })).toHaveAttribute('aria-checked', 'true')
+    goBack()
+    expect(source()).toBe('Trading days')
     fireEvent.keyDown(document.body, { key: 'z', metaKey: true })
-    expect(screen.getByRole('radio', { name: 'Closed trades' })).toHaveAttribute('aria-checked', 'true')
+    expect(source()).toBe('Closed trades')
     expect(isTextControl(name)).toBe(true)
     expect(isTextControl(screen.getByRole('button', { name: 'Undo' }))).toBe(false)
   })
@@ -150,15 +153,14 @@ describe('Task 8.15 fix 1', () => {
   it('I-8: side, regime and month offer lists or a month picker, never a blank text box', async () => {
     await openBuilder()
     const openField = async (name) => {
-      fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-      fireEvent.click(screen.getByRole('button', { name }))
+      startFilter(name)
       await flush()
     }
     await openField('Side')
     expect(screen.getByRole('button', { name: 'Long' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Short' })).toBeInTheDocument()
     expect(screen.queryByRole('textbox')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /Back to the widget/ }))
+    goBack()
     await openField('Regime at entry')
     expect(screen.getByRole('button', { name: 'Yellow' })).toBeInTheDocument()     // the member's word
     expect(screen.queryByRole('textbox')).toBeNull()
@@ -219,19 +221,21 @@ describe('Task 8.15 fix 1', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(FAILURE_COPY.unavailable)
   })
 
-  it('I-12: arrow keys move focus across the tiles without changing what is looked at', async () => {
+  it('I-12: moving through what a widget can look at changes nothing until a row is pressed', async () => {
     await openBuilder()
-    const closed = screen.getByRole('radio', { name: 'Closed trades' })
-    const open = screen.getByRole('radio', { name: 'Open positions' })
-    expect(closed).toHaveAttribute('tabindex', '0')
-    expect(open).toHaveAttribute('tabindex', '-1')
-    act(() => closed.focus())
-    fireEvent.keyDown(closed, { key: 'ArrowDown' })
-    expect(document.activeElement).toBe(open)
-    expect(closed).toHaveAttribute('aria-checked', 'true')                       // nothing reset
-    expect(open).toHaveAttribute('tabindex', '0')
-    fireEvent.click(open)                                                        // Enter / Space click a button
-    expect(open).toHaveAttribute('aria-checked', 'true')
+    const list = openSources()
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'What to look at' }))
+    const open = list.getByRole('button', { name: 'Open positions' })
+    expect(open).not.toHaveAttribute('tabindex')                                 // every row is a stop of its own
+    act(() => open.focus())
+    fireEvent.keyDown(open, { key: 'ArrowDown' })
+    expect(list.getByRole('button', { name: 'Closed trades' })).toHaveAttribute('aria-pressed', 'true')   // nothing reset
+    fireEvent.keyDown(open, { key: 'Escape' })
+    expect(source()).toBe('Closed trades')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'What to look at: Closed trades. Change' }))
+    fireEvent.click(openSources().getByRole('button', { name: 'Open positions' }))   // Enter / Space click a button
+    expect(source()).toBe('Open positions')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'What to look at: Open positions. Change' }))
   })
 
   it('I-13 (R-36): a widget in one note, opened from it, is replaced by its new revision there', async () => {
@@ -334,15 +338,13 @@ describe('Task 8.15 fix 1', () => {
   })
   it.each(CHUNKS)('I-14: member words in the filter editors of %s', async (_label, src, from) => {
     await openBuilder()
-    fireEvent.click(screen.getByRole('radio', { name: src.label }))
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    expect(within(screen.getByRole('list', { name: 'Fields' })).getAllByRole('button')).toHaveLength(src.fields.length)
+    pickSource(src.label)
+    expect(openFields().getAllByRole('button')).toHaveLength(src.fields.length)
     fireEvent.keyDown(document.body, { key: 'Escape' })
     let walked = 0
     const to = Math.min(src.fields.length, from + CHUNK)
     for (let i = from; i < to; i += 1) {
-      fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-      fireEvent.click(within(screen.getByRole('list', { name: 'Fields' })).getAllByRole('button')[i])
+      fireEvent.click(openFields().getAllByRole('button')[i])
       await flush()
       sweepPanel()
       walked += 1
@@ -387,8 +389,7 @@ describe('Task 8.15 fix 1', () => {
 
   it('minor: Ctrl+Enter does not save while a filter is being edited', async () => {
     await openBuilder()
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Hold days' }))
+    startFilter('Hold days')
     fireEvent.keyDown(document.body, { key: 'Enter', ctrlKey: true })
     await flush()
     expect(callsTo(fetchSpy, 'POST', (u) => u === DEFS)).toHaveLength(0)
@@ -424,8 +425,7 @@ describe('Task 8.15 fix 1', () => {
 
   it('minor: a changeable filter chip is still named by its sentence alone', async () => {
     await openBuilder()
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Side' }))
+    startFilter('Side')
     fireEvent.click(screen.getByRole('button', { name: 'Long' }))
     fireEvent.click(screen.getByLabelText('Let each note change this filter'))
     fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
@@ -439,14 +439,15 @@ describe('Task 8.15 fix 1', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Resume' }))
     expect(screen.getByRole('heading', { level: 2, name: 'Build a widget' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Start fresh' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Measure' }))
-    for (const m of ['Win rate', 'Trades']) fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${m}`) }))
-    const off = screen.getByRole('button', { name: /^Expectancy \(R\)/ })
+    openMeasures()
+    expect(screen.getByText('Pick up to 3. Picked 1.')).toBeInTheDocument()
+    for (const m of ['Win rate', 'Trades']) pressMeasure(m)
+    const off = screen.getByRole('button', { name: 'Expectancy (R)' })
     expect(off).toHaveAttribute('aria-disabled', 'true')
     expect(off).not.toBeDisabled()
     act(() => off.focus())
     expect(document.activeElement).toBe(off)
-    expect(off).toHaveAccessibleDescription(/Average R per trade/)
+    expect(off).toHaveAccessibleDescription(/Average R per trade.*3 picked\. Take one out to pick another\./)
     fireEvent.click(off)
     expect(off).toHaveAttribute('aria-pressed', 'false')
   })
@@ -454,11 +455,10 @@ describe('Task 8.15 fix 1', () => {
   it('minor: unit-correct nouns and "a"/"an" before a field', async () => {
     route('GET', (u) => u.includes('/vocabulary?field=emotion'), () => refusal(500, 'failed'))
     await openBuilder()
-    fireEvent.click(screen.getByRole('radio', { name: 'Trading days' }))
+    pickSource('Trading days')
     expect(screen.getByText('Show how many days each figure is from')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('radio', { name: 'Closed trades' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Emotion' }))
+    pickSource('Closed trades')
+    startFilter('Emotion')
     await flush()
     expect(screen.getByLabelText('Type an emotion')).toBeInTheDocument()
   })

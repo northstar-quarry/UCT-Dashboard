@@ -17,6 +17,9 @@ import { useCallback, useMemo } from 'react'
 import BarReplay, { barTs } from '../notebook/BarReplay'
 import { money, moneySigned } from '../../../../lib/journal-2-0'
 import { hideIfPrivate } from '../../../../lib/privacyMode'
+import { exitInk } from '../../lib/tradeInk'
+import useTradeInk from '../../lib/useTradeInk'
+import { netOf } from '../../lib/tradeLog'
 
 const PAD_BEFORE = 20        // context bars before entry
 const PAD_AFTER = 10
@@ -66,26 +69,31 @@ export default function TradeReplay({ trade, onClose }) {
     return { bars: w, startIdx: 0 }
   }, [cmpTs, entryTs, exitTs, tf])
 
+  // The arrows of the trade page's own chart (buildTradeMarkers, tradePageModel.js), with their prices.
+  const ink = useTradeInk()
   const markersAt = useCallback((idx, bars) => {
     const entryIdx = indexAt(bars, entryTs)
     const exitIdx = indexAt(bars, exitTs)
     const marks = []
+    const short = trade.side === 'Short'
+    const below = { position: 'belowBar', shape: 'arrowUp' }, above = { position: 'aboveBar', shape: 'arrowDown' }
     if (entryIdx >= 0 && idx > entryIdx) {
       marks.push({
-        time: bars[entryIdx].t, position: 'belowBar', color: '#22c55e',
-        shape: 'arrowUp', text: `${trade.side === 'Short' ? 'SHORT' : 'BUY'} ${/* privacy: price (chart marker) */ money(trade.entryPrice)}`,
+        time: bars[entryIdx].t, ...(short ? above : below), color: short ? ink.sell : ink.buy,
+        text: `${short ? 'SHORT' : 'BUY'} ${/* privacy: price (chart marker) */ money(trade.entryPrice)}`,
       })
     }
     if (exitIdx >= 0 && idx > exitIdx) {
       marks.push({
-        time: bars[exitIdx].t, position: 'aboveBar', color: '#ef4444',
-        shape: 'arrowDown', text: `EXIT ${/* privacy: price (chart marker) */ money(trade.exitPrice)}`,
+        time: bars[exitIdx].t, ...(short ? below : above), color: exitInk(trade.result, ink),
+        text: `${short ? 'COVER' : 'SELL'} ${/* privacy: price (chart marker) */ money(trade.exitPrice)}`,
       })
     }
     return marks
-  }, [indexAt, entryTs, exitTs, trade.side, trade.entryPrice, trade.exitPrice])
+  }, [indexAt, entryTs, exitTs, trade.side, trade.result, trade.entryPrice, trade.exitPrice, ink])
 
-  // Running P&L off the last revealed close, side-aware; realized past exit.
+  // Running P&L off the last revealed close, side-aware; past the exit the trade's own result, after fees, as its page says it.
+  const net = netOf(trade)
   const statusAt = useCallback((idx, bars) => {
     if (idx === 0) return { label: 'Waiting…', value: null, tone: null }
     const entryIdx = indexAt(bars, entryTs)
@@ -97,7 +105,7 @@ export default function TradeReplay({ trade, onClose }) {
     let label
     let done = false
     if (exitIdx >= 0 && idx > exitIdx) {
-      pnl = sign * (trade.exitPrice - trade.entryPrice) * (trade.shares || 0)
+      pnl = net ?? sign * (trade.exitPrice - trade.entryPrice) * (trade.shares || 0)
       label = 'Closed'
       done = true
     } else {
@@ -105,13 +113,13 @@ export default function TradeReplay({ trade, onClose }) {
       label = 'In trade'
     }
     return { label, value: `${hideIfPrivate(moneySigned(pnl))}${done ? ' realized' : ''}`, tone: pnl >= 0 ? 'pos' : 'neg' }
-  }, [indexAt, entryTs, exitTs, trade.side, trade.exitPrice, trade.entryPrice, trade.shares])
+  }, [indexAt, entryTs, exitTs, trade.side, trade.exitPrice, trade.entryPrice, trade.shares, net])
 
   // A trade logged with a date and no time is stored as exactly midnight UTC (positions.py): 7pm in New York, which is no
   // moment it was made at, so it must not count as an after-hours trade.
   const moments = useMemo(() => [entryTs, exitTs].filter((ts) => ts != null && ts % 86400 !== 0), [entryTs, exitTs])
-  const priceLines = [{ price: trade.entryPrice, color: '#c9a84c', title: 'entry' }]
-  if (trade.exitPrice != null) priceLines.push({ price: trade.exitPrice, color: '#8a8a8a', title: 'exit' })
+  const priceLines = [{ price: trade.entryPrice, color: ink.entry, title: 'entry' }]
+  if (trade.exitPrice != null) priceLines.push({ price: trade.exitPrice, color: ink.exit, title: 'exit' })
 
   return (
     <BarReplay

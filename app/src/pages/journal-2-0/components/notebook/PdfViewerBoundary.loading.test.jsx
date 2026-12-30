@@ -10,13 +10,18 @@
  */
 import { render, screen } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 vi.mock('./PdfDocumentViewer', () => new Promise(() => {})) // never settles
 
 describe('PdfViewerBoundary — Suspense fallback (G-106)', () => {
-  it('shows a Skeleton loading state, not bare text, while the viewer chunk loads', async () => {
+  it('says that it is opening the file, in the words the viewer itself uses, while the viewer chunk loads', async () => {
     const { default: PdfViewerBoundary } = await import('./PdfViewerBoundary')
     render(<PdfViewerBoundary url="/x.pdf" />)
-    expect(screen.getByRole('status')).toHaveAccessibleName('Loading preview…')
+    const line = screen.getByRole('status').textContent
+    expect(line).toBe('Opening the PDF…')
+    const viewer = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/PdfDocumentViewer.jsx'), 'utf8')
+    expect(viewer).toContain(`<p role="status">${line}</p>`)
   })
 })

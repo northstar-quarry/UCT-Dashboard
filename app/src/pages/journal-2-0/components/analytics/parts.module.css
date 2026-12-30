@@ -1,0 +1,148 @@
+/* What an Insights section is made of (parts.jsx): parts a hairline apart, a line of figures, rows without boxes. */
+.part { min-width: 0; }
+.part + .part { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--set-line); }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 28px; margin-bottom: 10px; }
+.name { margin: 0; color: var(--set-bright); font-size: 13px; font-weight: 600; line-height: 1.3; }
+.hint { color: var(--set-faint); font-size: 12px; }
+.right { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-width: 100%; margin-left: auto; }
+.text { margin: 0; max-width: 72ch; color: var(--set-dim); font-size: 13px; line-height: 1.5; }
+.text + .tableBox { margin-top: 12px; }
+.foot { margin: 12px 0 0; max-width: 80ch; color: var(--set-faint); font-size: 12px; line-height: 1.5; text-wrap: balance; }
+.nothing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0; padding: 6px 0; color: var(--set-dim); font-size: 13px; line-height: 1.5; }
+
+/* Rows that open a part, under what a section shows first. */
+.folds { margin-top: 20px; }
+.folds > :last-child { border-bottom: 1px solid var(--set-line); }
+
+/* ── Figures, side by side ── */
+.figures { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 0; }
+.figure { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.figure dt { color: var(--set-dim); font-size: 11.5px; }
+.figure dd { margin: 0; color: var(--set-bright); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.figure dd[data-lead] { font-size: 28px; font-weight: 650; line-height: 1.15; }
+.figure dd[data-few] { color: var(--set-dim); }
+.figure .figureNote { color: var(--set-faint); font-size: 11.5px; font-weight: 400; }
+.figure dd[data-tone='up'] { color: var(--set-up); }
+.figure dd[data-tone='down'] { color: var(--set-down); }
+/* On a tablet a main figure and four more do not fit one line: the four stand together under it. */
+@container (min-width: 641px) and (max-width: 860px) { .figures[data-five] > .figure[data-main] { flex-basis: 100%; } }
+@media (max-width: 640px) {
+  /* Even columns; the names, the values and the notes of a row share their lines. */
+  .figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; margin-bottom: -12px; }
+  .figures[data-cols='3'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .figure { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 2px; padding-bottom: 12px; }
+  .figure[data-main] { grid-column: span 2; }
+  .figure dt { align-self: end; }
+}
+
+/* ── Rows that compare ── */
+.tableBox { min-width: 0; }
+.table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.table :is(th, td) { padding: 0 10px; text-align: right; white-space: nowrap; }
+.table thead th { height: 26px; color: var(--set-faint); font-size: 11.5px; font-weight: 500; }
+.table tbody :is(th, td) { height: 38px; border-top: 1px solid var(--set-line); color: var(--set-text); font-weight: 400; }
+.table tbody tr:hover > :is(th, td) { background: var(--set-soft); }
+.table :is(th, td):first-child { padding-left: 4px; text-align: left; }
+.table :is(th, td)[data-text] { text-align: left; }
+.table :is(th, td):last-child { padding-right: 4px; }
+.table tbody .rowName { min-width: 120px; padding-top: 6px; padding-bottom: 6px; color: var(--set-bright); font-weight: 500; white-space: normal; overflow-wrap: break-word; }
+.table:not([data-narrow]) tbody .rowName[data-short] { white-space: nowrap; }
+.rowNote { display: block; color: var(--set-faint); font-size: 11.5px; font-weight: 400; white-space: normal; }
+.table tbody tr[data-line] td { height: auto; padding: 0 4px 9px; border-top: 0; background: none; color: var(--set-faint); font-size: 11.5px; text-align: left; white-space: normal; }
+.table tbody tr[data-few] td:not([data-main]) { color: var(--set-dim); }
+.value[data-tone='up'] { color: var(--set-up); }
+.value[data-tone='down'] { color: var(--set-down); }
+.table tbody td[data-main] .value { font-weight: 600; }
+.table tbody td[data-bar] { width: 46%; min-width: 170px; }
+.table[data-many]:not([data-narrow]) :is(th, td):not(:first-child, :last-child) { padding-left: 6px; padding-right: 6px; }
+.table[data-many]:not([data-narrow]) tbody td[data-bar] { width: 26%; min-width: 150px; }
+.barCell { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.barCell > .value { flex: none; min-width: 84px; }
+.bar { position: relative; flex: 1; min-width: 40px; height: 8px; }
+.bar i { position: absolute; top: 0; bottom: 0; background: var(--set-up); border-radius: 0 3px 3px 0; }
+.bar i[data-sign='down'] { background: var(--set-down); border-radius: 3px 0 0 3px; }
+.bar:not([data-none])::before { content: ''; position: absolute; left: var(--zero); top: -5px; bottom: -5px; border-left: 1px solid var(--set-outline); }
+
+/* A narrow card has no room for the columns: a row is its name and its result, and the rest in small words under them. */
+.table[data-narrow], .table[data-narrow] tbody { display: block; }
+.table[data-narrow] thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.table[data-narrow] tbody tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 14px; padding: 9px 2px; border-top: 1px solid var(--set-line); }
+.table[data-narrow] tbody tr:hover > :is(th, td) { background: none; }
+.table[data-narrow] tbody :is(th, td) { width: auto; min-width: 0; height: auto; padding: 0; border: 0; font-size: 12px; text-align: left; }
+.table[data-narrow] tbody .rowName { flex: 1 1 calc(100% - 150px); font-size: 13px; }
+.table[data-narrow] tbody td[data-main] { flex: none; min-width: 120px; margin-left: auto; font-size: 13px; text-align: right; }
+.table[data-narrow] tbody td:not([data-label]) { margin-left: auto; }
+.table[data-narrow='phone'] tbody td[data-extra], .table[data-narrow] tbody td[data-unknown] { display: none; }
+.table[data-narrow] tbody td:not([data-main])[data-label]::before { content: attr(data-label) '\00a0'; color: var(--set-faint); }
+.table[data-narrow] tbody tr[data-line] { padding: 0 2px 9px; border-top: 0; }
+.table[data-narrow] tbody tr[data-line] td { margin-left: 0; padding: 0; font-size: 11.5px; }
+.table[data-narrow] .bar { display: none; }
+.table[data-narrow] .barCell > .value { min-width: 0; }
+
+/* ── Words and buttons ── */
+.few { color: var(--set-faint); font-size: 11.5px; }
+.quiet {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px; margin: 0 -6px; border: 0; border-radius: 6px; background: none;
+  color: var(--set-rest); font: inherit; font-size: 12.5px; font-weight: 500; text-decoration: none; cursor: pointer;
+}
+.quiet:hover:not(:disabled) { background: var(--set-soft); color: var(--set-bright); }
+.quiet:disabled { color: var(--set-faint); cursor: default; }
+.inline { padding: 0; border: 0; background: none; color: var(--set-rest); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.inline:hover { color: var(--set-bright); }
+/* A row's own button: where there is a mouse, seen when the row is pointed at or reached with the keyboard. */
+@media (hover: hover) and (min-width: 1025px) {
+  .table .onRow { opacity: 0; }
+  .table tr:hover .onRow, .table .onRow:focus-visible, .table .onRow[aria-expanded='true'] { opacity: 1; }
+}
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 28px; padding: 0 12px; border: 0; border-radius: 7px;
+  background: var(--set-soft); color: var(--set-text); font: inherit; font-size: 12.5px; font-weight: 600; text-decoration: none; cursor: pointer;
+}
+.btn:hover:not(:disabled) { background: var(--set-soft-hi); }
+.btn[data-main] { background: var(--set-soft-top); color: var(--set-bright); }
+.btn[data-main]:hover:not(:disabled) { background: var(--set-soft-top-hi); }
+.btn:disabled { color: var(--set-faint); cursor: default; }
+.quiet:focus-visible, .btn:focus-visible, .inline:focus-visible, .help:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+.help {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--set-soft); color: var(--set-dim); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
+}
+.help:hover, .help[aria-expanded='true'] { background: var(--set-soft-hi); color: var(--set-bright); }
+.helpBox {
+  position: fixed; z-index: 9300; width: max-content; max-width: min(320px, calc(100vw - 24px)); padding: 10px 12px; box-sizing: border-box;
+  border: 1px solid var(--set-outline); border-radius: 10px; background: var(--set-raised); box-shadow: var(--set-shadow);
+  color: var(--set-text); font-size: 12.5px; line-height: 1.5;
+}
+.helpBox p { margin: 0; }
+.helpBox p + p { margin-top: 8px; }
+
+/* An icon button in a part's head (its "…"). */
+.icon {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 28px; height: 28px; padding: 0 6px; border: 0; border-radius: 7px; background: none;
+  color: var(--set-rest); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.icon:hover, .icon[aria-expanded='true'] { background: var(--set-soft); color: var(--set-bright); }
+.icon:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+
+/* ── A chart ── */
+.under { margin-top: 14px; }
+.under + .quiet { margin-top: 10px; }   /* not tight under the names of an axis */
+/* A chart that is on its way holds its room, so that nothing under it moves. */
+.toCome { height: 330px; }
+.chart { min-width: 0; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 20px 28px; }
+.pair > .part { margin: 0; padding: 0; border: 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 6px; padding: 0; list-style: none; color: var(--set-dim); font-size: 12px; }
+.legend li { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 12px; height: 0; border-top: 2px solid currentColor; }
+.legend i[data-dash] { width: 18px; height: 2px; border-top: 0; background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 7px); }
+.legend i[data-ink='up'] { color: var(--set-up); }
+.legend i[data-ink='down'] { color: var(--set-down); }
+.legend i[data-ink='main'] { color: var(--set-bright); }
+.legend i[data-ink='quiet'] { color: var(--set-dim); }
+
+@media (max-width: 1024px) {
+  .quiet, .btn { min-height: var(--tap-min, 44px); }
+  .icon { min-width: var(--tap-min, 44px); height: var(--tap-min, 44px); }
+  .help::after { content: ''; position: absolute; inset: -13px; }   /* it looks 18px and is pressed as 44 */
+}

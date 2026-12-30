@@ -1,12 +1,13 @@
-import { render, waitFor, act, within, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, act, within, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { formatButton, formatRow } from '../../lib/testing/note.testkit'
 
 // G-160 (wave 10 follow-up F4, amendment; found by lane 10E-1's path census): the editor
 // toolbar's ToolButton ran its action on `mousedown` only, so Enter and Space -- which fire
-// `click`, never `mousedown` -- did nothing. "Attach a file", "Insert link", "Insert image",
-// Bold and the rest were dead to a keyboard member (WCAG 2.1.1).
+// `click`, never `mousedown` -- did nothing: "Insert link", "Insert image", Bold and the rest
+// were dead to a keyboard member (WCAG 2.1.1).
 //
 // Asserted on the REAL page with the keyboard (user-event Enter / Space on the focused
 // button), plus the property the mousedown path exists for: a pointer press runs the action
@@ -52,7 +53,7 @@ async function mount() {
   return { editor: pm.editor, toolbar }
 }
 
-const boldButton = (toolbar) => within(toolbar).getAllByRole('button').find((b) => b.textContent === 'B')
+const boldButton = (toolbar) => within(toolbar).getByRole('button', { name: 'Bold' })
 const selectStart = (editor) => act(() => { editor.commands.setTextSelection({ from: 1, to: 6 }) })
 const isBold = (editor) => editor.isActive('bold')
 // A mark command ends in TipTap's `focus()`, which hands focus to the note on the NEXT frame
@@ -75,21 +76,29 @@ describe('ToolButton — a keyboard member can use the editor toolbar (G-160)', 
     await waitFor(() => expect(isBold(editor)).toBe(false))
   }, 60000)   // the first test pays the page module's transform
 
-  it('Enter on "Attach a file" and "Insert image" opens the file picker; Enter on "Insert link" asks for the URL', async () => {
+  it('"Insert image" and, in "Aa", "Attach a file" open the file picker; Enter on "Insert link" opens the link window', async () => {
     const user = userEvent.setup()
     const { toolbar } = await mount()
     const picks = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function () {})
-    within(toolbar).getByRole('button', { name: 'Attach a file' }).focus()
-    await user.keyboard('{Enter}')
-    expect(picks).toHaveBeenCalledTimes(1)
-    expect(picks.mock.contexts[0].type).toBe('file')
     within(toolbar).getByRole('button', { name: 'Insert image' }).focus()
     await user.keyboard(' ')
-    expect(picks).toHaveBeenCalledTimes(2)
-    const ask = vi.spyOn(window, 'prompt').mockReturnValue(null)
-    within(toolbar).getByRole('button', { name: 'Insert link' }).focus()
+    expect(picks).toHaveBeenCalledTimes(1)
+    expect(picks.mock.contexts[0].type).toBe('file')
+    formatButton(within(toolbar)).focus()
     await user.keyboard('{Enter}')
-    expect(ask).toHaveBeenCalledTimes(1)
+    formatRow('Attach a file').focus()
+    await user.keyboard('{Enter}')
+    expect(picks).toHaveBeenCalledTimes(2)
+    expect(picks.mock.contexts[1].getAttribute('aria-label')).toBe('Upload file attachment')
+    const link = within(toolbar).getByRole('button', { name: 'Insert link' })
+    link.focus()
+    await user.keyboard('{Enter}')
+    expect(await screen.findByRole('dialog', { name: 'Add a link' })).toBeInTheDocument()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Address' })))
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a link' })).toBeNull())
+    // back in the note, with the words the link was for still selected
+    await waitFor(() => expect(document.activeElement).toBe(document.querySelector('.ProseMirror')))
   }, 60000)
 
   it('a pointer press still runs the action exactly ONCE, and keeps the selection', async () => {

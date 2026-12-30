@@ -44,6 +44,10 @@
   background: transparent;
 }
 
-/* A coin's white mark on nothing (XRP, ADA, XLM; lib/whiteMark) sits on a dark circle. The menu greys, because they are
-   the ones that stay dark in every theme: a theme's own surface is white in light, and the mark would vanish again. */
-.wrap .whiteMark { background: color-mix(in srgb, var(--menu-text-faint) 10%, var(--menu-bg-top)); }
+/* The monogram's letters are light in every theme, because its tile is dark in every theme (CompanyLogo.jsx bgFor): a
+   light theme's own text was near-black on it. */
+.wrap .base { color: var(--logo-tile-ink); background: var(--logo-tile); }
+
+/* A coin's white mark on nothing (XRP, ADA, XLM; lib/whiteMark) sits on a dark circle, the same in every theme: a
+   theme's own surface is white in light, and the mark would vanish again. */
+.wrap .whiteMark { background: var(--logo-mark-bg); }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GROUPS, RANGE_KEYS, TYPES, WIDGET_LIST, cardFor, searchWidgets, widgetTitle } from './widgetRegistry'
+import { GROUPS, RANGE_KEYS, TYPES, WIDGET_LIST, cardFor, cardOf, ownRangeOf, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
 import { COLS, MAX_ID } from './boardModel'
 import { BOARD_DATA_KEY } from './useBoardData'
 import { isJournalDataKey } from '../lib/invalidateJournal'
@@ -12,7 +12,7 @@ describe('the journal widget list', () => {
       expect(GROUPS).toContain(w.group)
       expect(w.id.length).toBeLessThanOrEqual(MAX_ID)
       expect(TYPES[w.id].w).toBeLessThanOrEqual(COLS)
-      expect(Boolean(w.plan?.source) !== Boolean(w.part), w.id).toBe(true)
+      expect([w.plan?.source, w.part, w.strip].filter(Boolean), w.id).toHaveLength(1)
     }
   })
   it('finds a widget by name, group or a word from its description', () => {
@@ -40,6 +40,13 @@ describe('what a widget asks the engine for', () => {
     expect(cardFor({ id: 'w-1', type: 'net-pnl', opts: { range: 'ytd' } }, board).settings.range).toEqual({ token: 'ytd' })
     expect(cardFor({ id: 'w-1', type: 'net-pnl', opts: { range: 'nonsense' } }, board).settings.range).toEqual({ token: 'last_30d' })
   })
+  it('days kept from what the widget showed before are not sent while it shows something with days of its own', () => {
+    const was = { id: 'w-1', opts: { range: 'ytd' } }
+    const own = WIDGET_LIST.find(w => w.ownRange && w.plan)
+    expect(ownRangeOf({ ...was, type: own.id })).toBeNull()
+    expect('range' in cardFor({ ...was, type: own.id }, board).settings, own.id).toBe(false)
+    expect(cardFor({ ...was, type: 'net-pnl' }, board).settings.range).toEqual({ token: 'ytd' })      // and they are back with it
+  })
   it('never sends the board\'s range to a widget that has none of its own to follow', () => {
     const own = WIDGET_LIST.filter(w => w.ownRange)
     expect(own.length).toBeGreaterThan(0)
@@ -48,6 +55,13 @@ describe('what a widget asks the engine for', () => {
   it('sends nothing it was not given, and no card for a type it does not know', () => {
     expect(cardFor({ id: 'w-1', type: 'net-pnl' }, { range: 'bad', scope: {} }).settings).toEqual({})
     expect(cardFor({ id: 'w-1', type: 'from-the-future' }, board)).toBeNull()
+  })
+  it('a widget just turned into another waits for its own answer, never drawing the last one\'s under its new name', () => {
+    const was = { key: 'w-1', payload: { view: 'bar' }, asked: JSON.stringify(widgetDef('setup-net').plan) }
+    expect(cardOf({ 'w-1': was }, { id: 'w-1', type: 'setup-net' })).toBe(was)
+    expect(cardOf({ 'w-1': was }, { id: 'w-1', type: 'setup-win-rate' })).toBeUndefined()
+    const unsaid = { key: 'w-1', payload: { view: 'bar' } }          // an answer that does not say what it is for is taken as it is
+    expect(cardOf({ 'w-1': unsaid }, { id: 'w-1', type: 'setup-net' })).toBe(unsaid)
   })
   it('offers only ranges the catalogue itself uses or the engine names', () => {
     for (const w of WIDGET_LIST.filter(o => o.plan)) expect(RANGE_KEYS).toContain(w.plan.range.token)

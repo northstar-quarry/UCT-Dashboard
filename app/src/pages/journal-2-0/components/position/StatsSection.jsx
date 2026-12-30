@@ -1,19 +1,15 @@
-/** RH-style Stats grid — the CLOSED stats list from statsModel. */
-import styles from './PositionDetailPage.module.css'
+/** The company's numbers (statsModel, a closed list), folded. The market cap stands beside the name. */
+import { Figure, Fold } from '../pageParts'
+import p from '../pageParts.module.css'
 
 export default function StatsSection({ rows }) {
   if (!rows?.length || rows.every((r) => r.value === '—')) return null
+  const cap = rows.find((r) => r.label === 'Market cap')?.value
   return (
-    <section className={styles.section} aria-label="Stats">
-      <h2 className={styles.sectionTitle}>Stats</h2>
-      <div className={styles.statsGrid}>
-        {rows.map((r) => (
-          <div key={r.label} className={styles.statCell}>
-            <div className={styles.statLabel}>{r.label}</div>
-            <div className={styles.statValue}>{r.value}</div>
-          </div>
-        ))}
+    <Fold title="Stats" note={cap && cap !== '—' ? `${cap} market cap` : null}>
+      <div className={p.figures}>
+        {rows.map((r) => <Figure key={r.label} name={r.label}>{r.value}</Figure>)}
       </div>
-    </section>
+    </Fold>
   )
 }

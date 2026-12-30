@@ -26,7 +26,7 @@ import {
   notebookSchemaHeaders,
 } from './notebookSchema'
 import { runImport } from './importer/commit'
-import { revertChartEmbed } from './importer/enrichment'
+import { removeChartEmbeds } from './importer/enrichment'
 import { sendNoteUpdate } from './offline/useOutboxDrain'
 import { useJ2Note } from '../hooks/useJ2Notes'
 import { saveEntryBody } from '../../modelbook/builder/UpbEntryPage'
@@ -142,8 +142,13 @@ describe('every body-writing door sends the declaration (S1)', () => {
     expect(headerOf(put)).toBe(await expected())
   })
 
-  it('the enrichment undo’s PUT (revertChartEmbed)', async () => {
-    await revertChartEmbed('n1', { type: 'doc', content: [{ type: 'paragraph' }, { type: 'widgetEmbed', attrs: {} }] })
+  it('the enrichment undo’s PUT (removeChartEmbeds)', async () => {
+    const note = { id: 'n1', updatedAt: 'r1', bodyJson: { type: 'doc', content: [{ type: 'paragraph' }, { type: 'widgetEmbed', attrs: { embedId: 'a' } }] } }
+    globalThis.fetch = vi.fn(async (url, init = {}) => {
+      calls.push({ url: String(url), init })
+      return { ok: true, status: 200, json: async () => ({ note }) }
+    })
+    await removeChartEmbeds('n1', ['a'])
     const put = calls.find((c) => c.init.method === 'PUT')
     expect(put.url).toBe('/api/j2/notes/n1')
     expect(headerOf(put)).toBe(await expected())

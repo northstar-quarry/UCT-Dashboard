@@ -5,7 +5,10 @@
 // — see MarketBreadth.wirestamp.test.jsx, ChartWidget.test.jsx et al.) and
 // AlertBell's own context (AuthContext, react-router-dom) is supplied via
 // wrappers rather than stubbed, since the affordance IS the real component.
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import process from 'node:process'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { AuthContext } from '../../context/AuthContext'
@@ -41,6 +44,21 @@ vi.mock('../../components/AlertBell', () => ({
 }))
 
 import L0Strip from './L0Strip'
+import { MQ } from '../../styles/breakpoints'
+
+// A screen `width` px wide, the way every breakpoint hook reads one (hooks/useMediaQuery.js). The test setup's own
+// matchMedia answers "no" to every query, which is a wide screen with a mouse; each test here goes back to it.
+const wideScreen = window.matchMedia
+function setViewport(width) {
+  window.matchMedia = (query) => {
+    const max = /max-width:\s*(\d+)px/.exec(query)
+    const min = /min-width:\s*(\d+)px/.exec(query)
+    const matches = (!max || width <= Number(max[1])) && (!min || width >= Number(min[1]))
+    return { matches, media: query, onchange: null, addListener() {}, removeListener() {},
+      addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false } }
+  }
+}
+afterEach(() => { window.matchMedia = wideScreen })
 
 function renderStrip(props = {}, auth = { user: null }) {
   return render(
@@ -140,18 +158,49 @@ describe('L0Strip', () => {
       expect(clock.textContent).not.toMatch(/\d{1,2}:\d{2}:\d{2}/)
     })
 
-    it('still renders all four parts on phone — compact, not absent', () => {
+    it('on a phone it keeps the clock, the exposure chip and the group chip (compact, not absent) and leaves the bell to the top bar', () => {
+      setViewport(390)
       renderStrip({ isPhone: true })
       expect(screen.getByTestId('l0-clock')).toBeInTheDocument()
       expect(screen.getByTestId('l0-regime-chip')).toBeInTheDocument()
-      expect(screen.getByTestId('l0-alert-bell')).toBeInTheDocument()
       expect(screen.getByTestId('l0-channel-chip')).toBeInTheDocument()
+      expect(screen.queryByTestId('l0-alert-bell')).toBeNull()
+      expect(screen.queryByTestId('alert-bell-stub')).toBeNull()
     })
 
     it('data-phone is false on the non-phone render', () => {
       renderStrip({ isPhone: false })
       expect(screen.getByTestId('terminal-l0-strip')).toHaveAttribute('data-phone', 'false')
     })
+  })
+})
+
+// Phone UX audit 2026-12-27 (#7): on a phone the Terminal showed two notification bells one row apart, the app's
+// top bar's and this strip's. The strip mounts its own only where there is no top bar.
+describe('L0Strip: one notifications bell on screen, never two', () => {
+  it('at 1024px and under (the top bar is on screen) the strip mounts no bell; above that it has the only one', () => {
+    for (const [width, mounted] of [[390, 0], [640, 0], [820, 0], [1024, 0], [1025, 1], [1440, 1]]) {
+      setViewport(width)
+      const { unmount } = renderStrip({ isPhone: width <= 640 })
+      expect(screen.queryAllByTestId('alert-bell-stub'), `${width}px`).toHaveLength(mounted)
+      expect(screen.queryAllByTestId('l0-alert-bell'), `${width}px`).toHaveLength(mounted)
+      // the rest of the strip is there at every width
+      expect(screen.getByTestId('l0-clock')).toBeInTheDocument()
+      expect(screen.getByTestId('l0-regime-chip')).toBeInTheDocument()
+      expect(screen.getByTestId('l0-channel-chip')).toBeInTheDocument()
+      unmount()
+    }
+  })
+
+  it('the width the strip drops its bell at IS the width the top bar and its bell are shown at', () => {
+    const read = (rel) => fs.readFileSync(path.join(process.cwd(), 'src', rel), 'utf8').replace(/\r\n/g, '\n')
+    // the strip asks the one touch-tier question the app has
+    expect(read('pages/terminal/L0Strip.jsx')).toMatch(/const topBarHasBell = useIsTouch\(\)/)
+    expect(MQ.touchDown).toBe('(max-width: 1024px)')
+    // the top bar mounts the bell, and its stylesheet hides that bar from 1025px up
+    expect(read('components/MobileNav.jsx')).toMatch(/<AlertBell\s*\/>/)
+    const css = read('components/MobileNav.module.css').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/@media \(min-width: 1025px\) \{\s*\.topBar,[^}]*display: none !important;/)
   })
 })
 

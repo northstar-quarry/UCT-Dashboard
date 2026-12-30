@@ -3,8 +3,7 @@
 // Notebook widgets wave 11 (Task 11.18 fix round 1, c4): the template library's surfaces through 8A's axe harness,
 // in a state a member meets. Each recipe asserts what painted before axe runs, so an empty screen cannot pass as a
 // clean one. `fetch` is a fake of Task 11.12's routes (the shapes the surfaces' own tests code against):
-//   * my-tools-templates          -- My tools > Templates: the way to Manage templates (follow-up C);
-//   * template-library-section    -- the Template library section: group headings and cards with their facts;
+//   * template-library-section    -- the library's templates in the New note window: one row each, with its Preview;
 //   * template-detail-sheet       -- a template's detail: its outline and the preview with the member's data;
 //   * template-adopt-sheet        -- "Make it yours": the choices, the preview cards and the routine;
 //   * template-slot-picker        -- one choice's picker, its values loaded;
@@ -14,7 +13,6 @@
 import { describe, beforeEach, afterEach, vi, expect } from 'vitest'
 import { render, screen, waitFor, act } from '@testing-library/react'
 import { axeSurface } from './surface'
-import MyToolsSheet from '../components/notebook/myTools/MyToolsSheet'
 import TemplateLibrarySection, { SECTION_TITLE } from '../components/notebook/library/TemplateLibrarySection'
 import TemplateDetailSheet, { DATA_HEADING } from '../components/notebook/library/TemplateDetailSheet'
 import AdoptSheet, { TITLE as ADOPT_TITLE } from '../components/notebook/library/AdoptSheet'
@@ -136,21 +134,12 @@ describe('a11y: the template library (wave 11)', () => {
   beforeEach(() => { installFetch() })
   afterEach(() => { vi.unstubAllGlobals() })
 
-  // Follow-up C: My tools > Templates is the way to Manage templates (one sentence, one button); the template list it
-  // drew is drawn by the manager's Archived and Recently deleted views (a11y/journalStyles.a11y.test.jsx).
-  axeSurface('my-tools-templates', async () => {
-    render(<MyToolsSheet onClose={() => {}} uid="u1" tab="templates" />)
-    await screen.findByRole('button', { name: 'Open Manage templates' })
-    expect(screen.getByText('Templates are managed in one place now.')).toBeTruthy()
-    await settle()
-  })
-
   axeSurface('template-library-section', async () => {
     render(<TemplateLibrarySection />)
     await screen.findByRole('heading', { name: SECTION_TITLE })
-    await waitFor(() => expect(document.querySelectorAll('[data-library-card]').length).toBe(LIBRARY.length))
-    expect(screen.getByRole('heading', { level: 5, name: 'Daily recap' })).toBeTruthy()
-    expect(document.querySelector('[data-library-card="g-recap"] [data-library-facts]')).toBeTruthy()
+    await waitFor(() => expect(document.querySelectorAll('[data-library-row]').length).toBe(LIBRARY.length))
+    expect(screen.getByRole('button', { name: 'Daily recap, from the Template library' })).toHaveAccessibleDescription('closing the trading day')
+    expect(screen.getByRole('button', { name: 'Preview Daily recap, from the Template library' })).toBeTruthy()
     await settle()
   })
 
@@ -184,7 +173,7 @@ describe('a11y: the template library (wave 11)', () => {
     render(<SharePreviewSheet kind="widget" id="w1" onClose={() => {}} onDone={() => {}} />)
     expect(await screen.findByDisplayValue('Risk multiple')).toBeTruthy()
     expect(screen.getByText('Your setups are left out; people pick their own.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Send for review' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Submit for review' })).toBeTruthy()
     await settle()
   })
 

@@ -71,7 +71,7 @@ describe('Version history', () => {
     const marks = [...rows[1].querySelectorAll('mark')].map((m) => m.textContent)
     expect(marks).toEqual(['symbol,', '30'])
     expect(rows[0].querySelectorAll('mark')).toHaveLength(0)
-    expect(screen.getByText('Highlighted words differ from the current version.')).toBeInTheDocument()
+    expect(screen.getByText('Underlined words differ from the current version.')).toBeInTheDocument()
   })
 
   it('version_history_restore_then_question_when_used_elsewhere', async () => {
@@ -151,7 +151,7 @@ describe('Version history', () => {
     ])
     await askRestore(2)
     await waitFor(() => expect(within(revRow(2)).getByTestId('restore-confirm')).toHaveTextContent(S_CONFLICT))
-    expect(announce).toHaveBeenCalledWith(S_CONFLICT, 'error')
+    expect(announce).toHaveBeenCalledWith(S_CONFLICT, 'quiet')
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
     await waitFor(() => expect(net.calls.some((c) => c.method === 'GET' && c.path === '/w1')).toBe(true))
     // The next restore carries the fresh etag.

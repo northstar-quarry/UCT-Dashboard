@@ -4,7 +4,7 @@
 // SetsDialog.openSetsDialog pattern): a second call while it is open returns the open one's close.
 //   * `editor`: the note's editor when opened from a note ("Manage…" in a placed widget's ⋯ menu); it only names the
 //     signed-in member (`editor.storage.uctJournalWidgets.uid`). My tools never writes into a note.
-//   * `tab`: 'widgets' | 'routines' | 'trackers' | 'templates'.
+//   * `tab`: 'widgets' | 'routines' | 'trackers'. (Templates have a window of their own: `/journal/notebook?view=all#templates`.)
 //   * `defId`: the widget to show first (its row takes focus; an archived one opens the Archived list). Called again
 //     while open, the open sheet switches to the new widget.
 //   * `navigate`: the app router's navigate, when the door has one (BuiltWidgetEmbed). A note link then moves the

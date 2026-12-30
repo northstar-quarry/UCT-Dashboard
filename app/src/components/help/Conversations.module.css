@@ -100,6 +100,7 @@
 .word::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.9; }
 .word[data-tone="ours"] { color: var(--signature-bright); }
 .word[data-tone="done"] { color: var(--good); }
+:global([data-menus='theme']) .word[data-tone="done"] { color: var(--set-good); }
 .fresh { background: var(--signature-sel); color: var(--signature-bright); box-shadow: inset 0 0 0 1px var(--signature-outline); }
 .urgent { background: transparent; color: var(--signature-down); box-shadow: inset 0 0 0 1px currentColor; }
 .subject {
@@ -293,7 +294,7 @@
 .stuck button:not(.quiet) { background: var(--signature-raised); }
 .stuck button:not(.quiet):hover:not([aria-disabled="true"]) { background: var(--signature-sel); color: var(--signature-bright); }
 .stuck button[aria-disabled="true"] { opacity: 0.45; cursor: default; }
-.reply:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.45); outline-offset: 1px; }
+.reply:focus-visible { outline: 2px solid var(--pick-ring, rgba(248, 247, 243, 0.45)); outline-offset: 1px; }
 .replyRow { display: flex; align-items: center; gap: 10px; }
 .attach {
   flex: none;
@@ -342,12 +343,13 @@
   height: 22px;
   border-radius: 6px;
   background: rgba(17, 18, 20, 0.82);
+  color: #f8f7f3;   /* on a picture: a light cross on its own dark square, in every theme */
 }
 .thumbOff:hover .thumbX, .thumbOff:active .thumbX { background: rgba(17, 18, 20, 0.96); }
 
 .row:focus-visible, .link:focus-visible, .quiet:focus-visible, .attach:focus-visible, .diagToggle:focus-visible,
 .shot:focus-visible, .thumbOff:focus-visible, .jump:focus-visible {
-  outline: 2px solid rgba(248, 247, 243, 0.45);
+  outline: 2px solid var(--pick-ring, rgba(248, 247, 243, 0.45));
   outline-offset: 1px;
 }
 /* the remove target fills most of a small picture: its ring is drawn inside, where the picture's own edge cuts nothing */

@@ -29,6 +29,7 @@ vi.mock('../lib/offline/useBlockedNotes', () => ({ useBlockedNotes: () => ({ blo
 
 import NotebookTab from './NotebookTab'
 import { chooseView, currentView, offersSaveView } from './__tests__/toolbarDoors'
+import { chosen } from './__tests__/menuDoors'
 
 const TASKS = {
   today: '2026-09-25',
@@ -61,8 +62,7 @@ describe('the Tasks view is mounted (review I-2)', () => {
     renderTab('/journal/notebook?view=tasks')
     // The REAL component's rendered words, not a stub's test id.
     expect(await screen.findByText('Trim NVDA into earnings')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: /tasks/i })).toBeInTheDocument()
-    expect(screen.getByText('To tick a task off, open its note.')).toBeInTheDocument()
+    expect(chosen('Show')).toBe('Open tasks')
     expect(global.fetch.mock.calls.some(([u]) => String(u) === '/api/j2/notes/tasks?status=open')).toBe(true)
     // S11 (audit 2026-11-05): the view LIVES in the address now -- it stays `?view=tasks`, so a reload
     // reopens it. (It was a one-shot instruction rewritten to `?view=all`.)
@@ -79,10 +79,10 @@ describe('the Tasks view is mounted (review I-2)', () => {
 
   it('offers no Save view — a tasks list is not a saveable view type', async () => {
     renderTab('/journal/notebook?view=all')
-    expect(offersSaveView()).toBe(true)  // control
+    expect(await offersSaveView()).toBe(true)  // control
     chooseView('Tasks')
     await screen.findByText('Trim NVDA into earnings')
-    expect(offersSaveView()).toBe(false)
+    expect(await offersSaveView()).toBe(false)
   })
 
   it('a task row opens its note AT that task, through the tab’s own door', async () => {

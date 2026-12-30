@@ -1,0 +1,17 @@
+.list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.list li {
+  display: flex; align-items: flex-start; gap: 9px; padding: 8px 10px; border-radius: 7px; background: color-mix(in srgb, var(--set-warn) 8%, transparent);
+  color: var(--set-bright); font-size: 13px; line-height: 1.5;
+}
+.list li[data-severity='danger'] { background: color-mix(in srgb, var(--set-bad) 8%, transparent); }
+.list li[data-severity='info'] { background: color-mix(in srgb, var(--set-blue) 8%, transparent); }
+.list svg { flex: none; margin-top: 3px; color: var(--set-warn); }
+.list li[data-severity='danger'] svg { color: var(--set-bad); }
+.list li[data-severity='info'] svg { color: var(--set-blue); }
+.list li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.list button { position: relative; flex: none; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--set-dim); font: inherit; font-size: 12px; line-height: 20px; cursor: pointer; }
+.list button:hover { color: var(--set-bright); text-decoration: underline; }
+.list button:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
+@media (max-width: 1024px) {
+  .list button::after { content: ''; position: absolute; inset: -12px -10px; }
+}

@@ -1,48 +1,38 @@
 /**
- * Multi-select chip picker for mistake/emotion taxonomies (Phase E).
+ * Pick any of a list of tags: the member's own mistakes, or emotions.
  *
- * Fully controlled — parent owns the `selected` array. Each chip toggles
+ * Fully controlled — parent owns the `selected` array. Each tag toggles
  * membership via onChange(nextArray).
  *
  * Props:
- *   available: string[]
- *   selected:  string[]
+ *   available: string[]   null while the member's lists are being read: nothing is drawn yet
+ *   selected:  string[]   a tag that has since left the list is still shown, so it can be taken off
  *   onChange(next: string[]): void
- *   placeholder?: string — shown when `available` is empty
+ *   placeholder?: node    shown when there is nothing to pick
+ *   label?: string        the group's name, for a screen reader
+ *   words?(tag): string   how a tag is written on its button ("early_exit" as "Early exit"); what is saved is the tag
  */
 
 import UIcon from '../../../components/ui/UIcon'
+import tagWords from '../lib/tagWords'
+import styles from './TagChipPicker.module.css'
 
-export default function TagChipPicker({ available, selected, onChange, placeholder }) {
-  if (!available || available.length === 0) {
-    return (
-      <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>
-        {placeholder || 'No tags configured. Add some in Settings.'}
-      </span>
-    )
-  }
+export default function TagChipPicker({ available, selected, onChange, placeholder, label, words = tagWords }) {
+  const tags = [...(available || []), ...selected.filter((t) => !(available || []).includes(t))]
+  if (!tags.length) return available ? <span className={styles.none}>{placeholder || 'No tags yet. Add some in Account settings.'}</span> : null
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-      {available.map((t) => {
+    <div className={styles.tags} role="group" aria-label={label}>
+      {tags.map((t) => {
         const active = selected.includes(t)
         return (
           <button
             key={t}
             type="button"
+            className={styles.tag}
             aria-pressed={active}
             onClick={() => onChange(active ? selected.filter((x) => x !== t) : [...selected, t])}
-            style={{
-              padding: '4px 10px',
-              fontSize: 11,
-              background: active ? 'color-mix(in srgb, var(--text) 14%, transparent)' : 'transparent',
-              boxShadow: active ? 'inset 0 -2px 0 var(--ut-gold)' : 'none',
-              color: 'var(--text-bright)',
-              border: `1px solid ${active ? 'transparent' : 'var(--border)'}`,
-              borderRadius: 999,
-              cursor: 'pointer',
-            }}
           >
-            {active ? <UIcon name="check" size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} /> : ''}{t}
+            {active && <UIcon name="check" size={11} gold={false} />}{words(t)}
           </button>
         )
       })}

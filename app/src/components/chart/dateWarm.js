@@ -51,10 +51,15 @@ export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch 
   // waiting chart's (`wanted`: at once, not among the eight background places beside the rows' primes; network
   // `_windowReadOne`). The rows beside it keep their turn.
   // (`drawn`, 2026-12-26: the drawn rows of the view Go gives, all its read lands: network `_trimWindow`)
-  const _readAhead = (s, key, ac, depth, front = false, drawn = 0) => {
+  // ⛔⛔ (2026-12-28, the design-7 cloud A/A rows: 601 of 756 intraday jumps read their window TWICE, and all 20 staged ones were
+  // this) `session`: IN THE SESSION THE CHART SHOWS. It named none, which is the regular session's: on a chart showing
+  // extended hours the read ahead was then not the read Go makes, so Go asked the same window again (one more 8,000-row lake
+  // read and its merge, in front of the paint), and where the page's own rows answered it (network `_windowFromHeld`, a
+  // regular-hours rule) the chart was painted without its extended bars, which the second read then put in: the view moved.
+  const _readAhead = (s, key, ac, depth, front = false, drawn = 0, session = 'rth') => {
     try {
       if (!s?.ensure) return
-      const p = s.ensure(key, { priority: 'background', warm: true, race: true, ...(front ? { wanted: true } : {}), ...(depth > 0 ? { depth } : {}), ...(drawn > 0 ? { drawn } : {}), ...(ac ? { signal: ac.signal } : {}) })
+      const p = s.ensure(key, { priority: 'background', warm: true, race: true, session, ...(front ? { wanted: true } : {}), ...(depth > 0 ? { depth } : {}), ...(drawn > 0 ? { drawn } : {}), ...(ac ? { signal: ac.signal } : {}) })
       if (p && typeof p.catch === 'function') p.catch(() => {})
     } catch { /* a warm only */ }
   }
@@ -167,7 +172,7 @@ export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch 
           if (!key) continue
           keys.push(key)
           try { s?.primeLake?.(key, ac ? { signal: ac.signal } : undefined) } catch { /* a warm only */ }
-          if (paneTf != null && tf === String(paneTf)) _readAhead(s, key, ac, depth, sy === syms[0], drawn)
+          if (paneTf != null && tf === String(paneTf)) _readAhead(s, key, ac, depth, sy === syms[0], drawn, showExtended ? 'eth' : 'rth')
         }
       }
       return keys

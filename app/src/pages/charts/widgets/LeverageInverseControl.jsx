@@ -11,8 +11,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useChartSingleStockEtfs as useSingleStockEtfs } from '../../../components/chart/restedReaders'
+import { menusOfPage } from '../../../components/chart/menusOf'
+import useFollowButton from '../../../hooks/useFollowButton'
 import styles from './LeverageInverseControl.module.css'
 import { formatCompact } from '../../../lib/presentation/presentationPrimitives'
+import UIcon from '../../../components/ui/UIcon'
 
 // TERM-066: the K/M/B suffix comes from lib/presentation (formatCompact) on this row's own
 // ladder. Exported for the frozen-oracle test (widgetFormatters.term066.test.js).
@@ -39,14 +42,13 @@ const fmtFactor = (f) => {
 // the chrome (3 labels) and the row count (+1) budget for them. Used to estimate
 // the panel height BEFORE it renders so we can clamp it on-screen — the charts
 // workspace is viewport-locked, so an off-screen panel is unrecoverable.
-const PANEL_W = 316
+const PANEL_W = 400
 const PANEL_CHROME_H = 72
 const PANEL_ROW_H = 30
 const GUTTER = 8
 const GAP = 4
 
-// variant 'tabs' (the /charts chart widget's symbol menu): plain text tabs with a gold
-// underline on the current seat, matching the header. Default = the bordered pill.
+// variant 'tabs' (the symbol menu of a chart on a board): plain words, the current seat bright. Default = the bordered pill.
 export default function LeverageInverseControl({ sym, onSelect, themeVars = null, candleColors = null, variant = null }) {
   // Long/short + factor labels track the chart's candle up/down colors so the pill
   // and the family panel match the canvas (e.g. blue up / pink down) out of the box.
@@ -56,6 +58,7 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
         ...(candleColors.down ? { '--li-down': candleColors.down } : {}),
       }
     : null
+  const menus = menusOfPage()   // the Journal's lists wear the member's theme, its up and down included
   const { family, hasFamily } = useSingleStockEtfs(sym)
   // Panel state carries the sym it was opened FOR: `open` derives false the
   // moment the ticker changes under us (via this control or any other path),
@@ -90,8 +93,7 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
     }
   }, [open])
 
-  const toggleOpen = useCallback(() => {
-    if (open) { setPanel(null); return }
+  const place = useCallback(() => {
     const el = wrapRef.current
     if (!el || !family) return
     const r = el.getBoundingClientRect()
@@ -109,7 +111,9 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
     const top = openAbove ? Math.max(GUTTER, r.top - estH - GAP) : r.bottom + GAP
     const maxHeight = Math.max(96, openAbove ? r.top - GAP - GUTTER : spaceBelow)
     setPanel({ sym, top, left, maxHeight })
-  }, [open, family, sym])
+  }, [family, sym])
+  const toggleOpen = () => { if (open) setPanel(null); else place() }
+  useFollowButton(open, wrapRef, place, () => setPanel(null))
 
   const pick = useCallback((ticker) => {
     setPanel(null)
@@ -152,7 +156,6 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
         <span className={styles.rowName}>Common stock</span>
         <span className={`${styles.rowFactor} ${styles.rowFactorStock}`}>1X</span>
         <span className={styles.rowVol}>—</span>
-        <span className={styles.rowBestPad} aria-hidden="true" />
         <span
           className={`${styles.rowDot} ${on ? styles.rowDotOn : ''}`}
           aria-hidden="true"
@@ -161,7 +164,7 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
     )
   }
 
-  const renderRow = (row, side, best) => (
+  const renderRow = (row, side) => (
     <button
       key={row.ticker}
       type="button"
@@ -175,9 +178,6 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
         {fmtFactor(row.factor)}X{side === 'short' ? '↓' : '↑'}
       </span>
       <span className={styles.rowVol}>{fmtVol(row.avg_dollar_vol)}</span>
-      {row.ticker === best
-        ? <span className={styles.rowBest}>★ most liquid</span>
-        : <span className={styles.rowBestPad} aria-hidden="true" />}
       {/* filled indicator on the currently-charted member — an empty span
           (reserved on every row) so it never pollutes the row's textContent */}
       <span
@@ -186,6 +186,9 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
       />
     </button>
   )
+
+  // The server hands each side over by how much of it trades a day. A mark on the first row took the width the names need.
+  const groupLabel = (name, rows) => <div className={styles.groupLabel}>{name}{rows.length > 1 && <span>, most liquid first</span>}</div>
 
   return (
     <div ref={wrapRef} className={variant === 'tabs' ? `${styles.wrap} ${styles.wrapTabs}` : styles.wrap}>
@@ -228,7 +231,7 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
           aria-expanded={open}
           onClick={toggleOpen}
         >
-          ▾
+          <UIcon name="chevronDown" size={12} gold={false} />
         </button>
       </div>
 
@@ -236,23 +239,24 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
         <div
           ref={panelRef}
           className={styles.panel}
-          style={{ ...(themeVars || {}), ...(liVars || {}), top: panel.top, left: panel.left, maxHeight: panel.maxHeight }}
+          data-menus={menus}
+          style={{ ...(menus ? null : themeVars), ...(menus ? null : liVars), top: panel.top, left: panel.left, maxHeight: panel.maxHeight }}
           role="menu"
           aria-label={`${family.underlying} single-stock ETFs`}
         >
           <div className={styles.panelScroll}>
-            <div className={`${styles.groupLabel} ${styles.groupStock}`}>Stock</div>
+            <div className={styles.groupLabel}>Stock</div>
             {renderStockRow()}
             {longs.length > 0 && (
               <>
-                <div className={`${styles.groupLabel} ${styles.groupLong}`}>Long</div>
-                {longs.map(row => renderRow(row, 'long', bestLong))}
+                {groupLabel('Long', longs)}
+                {longs.map(row => renderRow(row, 'long'))}
               </>
             )}
             {shorts.length > 0 && (
               <>
-                <div className={`${styles.groupLabel} ${styles.groupShort}`}>Short</div>
-                {shorts.map(row => renderRow(row, 'short', bestShort))}
+                {groupLabel('Short', shorts)}
+                {shorts.map(row => renderRow(row, 'short'))}
               </>
             )}
           </div>

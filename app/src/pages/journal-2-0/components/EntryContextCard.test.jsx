@@ -6,11 +6,14 @@
 // written by tools/notebook_contract_fixtures.py and held current by
 // tests/test_notebook_contract_fixtures.py), the meta included. Nothing types a context by hand.
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { standAt } from '../../../testing/clock'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import EntryContextCard from './EntryContextCard'
 import { latchNotebookFlags, __resetNotebookFlags } from '../lib/offline/notebookFlags'
 import { contract, contractBody, contractResponse } from '../__fixtures__/contract'
+
+standAt('2026-12-28T15:00:00Z')
 
 function mockFetch(answer) {
   global.fetch = vi.fn(async (url) => {
@@ -95,13 +98,39 @@ describe('a captured context', () => {
     expect(field('rs_rank').getByText('91')).toBeTruthy()
     expect(field('days_to_earnings').getByText('15 days')).toBeTruthy()
     expect(field('uct_scans').getByText('Pullback Ma')).toBeTruthy()
-    // Each as-of is the server's, cut to its day, whatever precision the source stamped.
-    expect(field('regime').getByText('as of 2026-10-05')).toBeTruthy()
-    expect(field('breadth_pct_above_50').getByText('as of 2026-10-05')).toBeTruthy()
+    // Each as-of is the server's, cut to its day, whatever precision the source stamped. Here they are all one day, so it
+    // is said once, beside the card's name, and not on every row.
+    expect(within(screen.getByRole('heading', { name: /Market at entry/ })).getByText('as of Oct 5')).toBeTruthy()
+    expect(screen.getAllByText(/as of/)).toHaveLength(1)
     expect(screen.queryByText('Not available')).toBeNull()
     expect(screen.queryByTestId('entry-context-late')).toBeNull()
     expect(String(global.fetch.mock.calls.map((c) => String(c[0])).find((u) => !u.endsWith('/meta'))))
       .toBe(contract('entry-context.position.captured')._contract.path)
+  })
+
+  it('values from different days each say their own', async () => {
+    on()
+    const body = contractBody('entry-context.position.captured')
+    const fields = { ...body.context.fields, regime: { ...body.context.fields.regime, asOf: '2026-10-02' } }
+    mockFetch(() => ({ ok: true, status: 200, json: async () => ({ ...body, context: { ...body.context, fields } }) }))
+    render(<EntryContextCard kind="position" id="ec-two-days" />)
+    await screen.findByTestId('entry-context-card')
+    expect(field('regime').getByText('as of Oct 2')).toBeTruthy()
+    expect(field('breadth_pct_above_50').getByText('as of Oct 5')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Market at entry' })).toBeTruthy()
+  })
+
+  it('onlyKept: a lot whose market was not kept draws nothing, a kept one draws its card', async () => {
+    on()
+    mockFetch(() => contractResponse('entry-context.position.not-captured'))
+    const { container, unmount } = render(<EntryContextCard kind="position" id="ec-none" onlyKept />)
+    await waitFor(() => expect(global.fetch.mock.calls.length).toBeGreaterThan(1))
+    await new Promise((r) => { setTimeout(r, 30) })
+    expect(container.textContent).toBe('')
+    unmount()
+    mockFetch(() => contractResponse('entry-context.position.captured'))
+    render(<EntryContextCard kind="position" id="ec-kept" onlyKept />)
+    expect(await screen.findByTestId('entry-context-card')).toBeTruthy()
   })
 
   it('labels a missing value "Not available" with the server\'s reason, and keeps a real zero', async () => {
@@ -135,7 +164,7 @@ describe('a captured context', () => {
     render(<EntryContextCard kind="position" id="ec-old" />)
     await screen.findByTestId('entry-context-late')
     expect(screen.getByText('captured late')).toBeTruthy()
-    expect(screen.getByTestId('entry-context-late-when').textContent).toBe('on 2026-10-05, after the entry')
+    expect(screen.getByTestId('entry-context-late-when').textContent).toBe('on Oct 5, after the entry')
     expect(field('rs_rank').getByText('77')).toBeTruthy()
   })
 

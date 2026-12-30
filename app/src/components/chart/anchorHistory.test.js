@@ -1,6 +1,6 @@
 // "No bars at the date" waits for the whole history (review of #2947, M2; LOW 1: the store D/W/M branch had no rail).
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { anchorHistoryDone, anchorInGap, anchorGapProved } from './anchorHistory'
 
@@ -68,7 +68,8 @@ describe('anchorHistoryDone', () => {
       toMs: (v) => (typeof v === 'number' ? v * 1000 : at(v)), settledRows: (tf) => (tf === 'D' ? NEW_DAYS : MIN), listedMs: at('2026-02-10'), ...o })
     expect(say({}), 'BEZ 1m').toBe(true)
     expect(say({ tf: '5' }), 'BTQ 5m').toBe(true)
-    expect(say({ listedMs: null }), 'no listing known: the days alone cannot prove it (the rule before)').toBe(false)
+    // (2026-12-28, changed on purpose) the days start after the date and the rows end 12 years before it: said without a listing
+    expect(say({ listedMs: null }), 'no listing known: days that start after the date, and a gap of 150 days or more').toBe(true)
     expect(say({ settledRows: (tf) => (tf === 'D' ? null : MIN) , listedMs: null }), '...nor with no days held').toBe(false)
     expect(say({ listedMs: at('1996-12-05') }), 'a listing before the date (MGLD) proves nothing').toBe(false)
     expect(say({ listedMs: at('2023-05-19') }), 'listed ON the date: not after it').toBe(false)
@@ -91,6 +92,56 @@ describe('anchorHistoryDone', () => {
     expect(src).toMatch(/anchorGapProved\(\{[^}]*listedMs: _listedMs,/)
     expect(src).toMatch(/current listing began \$\{_mdy\(_firstTradeDate\)\}; shown: earlier rows under the symbol, to \$\{_mdy\(_gapBar\.t\)\}/)
     expect(src, '(review of #6008, F1) "first traded" claims more than a final first_trade_date proves').not.toMatch(/first traded \$\{/)
+  })
+  // ⭐ (2026-12-28, the goal scorecard CLEAN1222) BRR 1m at 9/11/2015: its rows end 8/9/2007 (an earlier company's), its days start
+  // 7/31/2025, and its listing is not final. It drew 2007 and said nothing.
+  it('anchorGapProved: a symbol whose days start after the date, its listing NOT final', () => {
+    const at = (iso) => Date.parse(`${iso}T00:00:00Z`)
+    const MIN = [{ t: at('2007-08-09') / 1000 + 19 * 3600 }]
+    const DAYS = [{ t: '2025-07-31' }, { t: '2025-08-01' }], WEEKS = [{ t: '2025-08-01' }, { t: '2025-08-08' }]
+    const held = (d, w = null) => (tf) => (tf === 'D' ? d : tf === 'W' ? w : MIN)
+    const say = (o) => anchorGapProved({ dateMs: at('2015-09-11'), barMs: at('2007-08-09') + 19 * 3600e3, tf: '1',
+      toMs: (v) => (typeof v === 'number' ? v * 1000 : at(v)), settledRows: held(DAYS), listedMs: null, ...o })
+    expect(say({}), 'BRR 1m').toBe(true)
+    expect(say({ settledRows: held(null, WEEKS) }), 'no day held, the weekly chart beside it').toBe(true)
+    // silent: the same company's own history
+    expect(say({ settledRows: held([{ t: '2007-08-09' }, ...DAYS.slice(1)]) }), 'a day before the date and one after: the rule before says it').toBe(true)
+    expect(say({ settledRows: held([{ t: '2015-09-10' }, ...DAYS]) }), 'its days run up to the date').toBe(false)
+    expect(say({ settledRows: held([{ t: '2015-09-11' }, ...DAYS]) }), '...or start on it').toBe(false)
+    expect(say({ settledRows: held([{ t: '2015-09-10' }, ...DAYS], WEEKS) }), 'weeks never overrule held days').toBe(false)
+    expect(say({ barMs: at('2015-09-11') - 149 * 86400e3 }), 'a gap of 149 days').toBe(false)
+    expect(say({ barMs: at('2015-09-11') - 150 * 86400e3 }), 'CONTROL 150 days').toBe(true)
+    expect(say({ settledRows: held(null, [{ t: '2015-09-18' }, ...WEEKS]) }), 'a week that may hold the date').toBe(false)
+    expect(say({ listedMs: at('1996-12-05') }), 'a final listing before the date: it was listed then').toBe(false)
+    // silent: nothing settled to say it from
+    expect(say({ settledRows: held(null, null) }), 'no day and no week held').toBe(false)
+    expect(say({ settledRows: (tf) => (tf === 'D' ? DAYS : null) }), 'its window filling, failed or a saved copy').toBe(false)
+    expect(say({ settledRows: null, ownRows: MIN }), 'a host that brought its own rows').toBe(false)
+  })
+  // (2026-12-28, review of build 2) the looser reading of a past window (prefetch settledRows `pastWindow`) is the note's alone
+  it('settledRows is called with the looser rule from the note only', () => {
+    const root = resolve(globalThis.process.cwd(), 'src')
+    const strip = (x) => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/[^\n]*/g, '$1')
+    const files = readdirSync(root, { recursive: true }).map(String).filter((f) => /\.jsx?$/.test(f) && !/\.test\.jsx?$/.test(f))
+    const using = [], passing = []
+    for (const f of files) {
+      const raw = readFileSync(resolve(root, f), 'utf8')
+      if (!/settledRows|storeSettledRows/.test(raw)) continue
+      const src = strip(raw), name = f.replace(/\\/g, '/')
+      if (name === 'data/barStore/prefetch.js') continue   // (it defines both)
+      if (/\b(?:settledRows|storeSettledRows)\b/.test(src) && name !== 'components/chart/anchorHistory.js') {   // (anchorHistory takes it as an argument)
+        using.push(name)
+        for (const _m of src.matchAll(/\bpastWindow\b/g)) passing.push(name)
+      }
+    }
+    expect(using, 'a new reader of settledRows: which rule does it need?').toEqual(['components/StockChart.jsx'])
+    expect(passing).toEqual(['components/StockChart.jsx'])
+    const sc = strip(readFileSync(resolve(root, 'components/StockChart.jsx'), 'utf8'))
+    expect(sc.match(/storeSettledRows\(/g)).toHaveLength(1)
+    expect(sc).toMatch(/anchorGapProved\(\{[\s\S]{0,400}?settledRows: \(t\) => \{ try \{ return storeSettledRows\(sym, t, t === resolvedTf \? \{ showExtended, viewWindow: _anchorViewWindow, pastWindow: true \} : \{\}\)/)
+    const pf = strip(readFileSync(resolve(root, 'data/barStore/prefetch.js'), 'utf8'))
+    expect(pf.match(/\bpastWindow\b/g), 'its default is off, and one line reads it').toHaveLength(2)
+    expect(pf).toMatch(/pastWindow = false/)
   })
   it('StockChart decides its note with this function, passing the store\'s deepPending', () => {
     const src = readFileSync(resolve(globalThis.process.cwd(), 'src/components/StockChart.jsx'), 'utf8')

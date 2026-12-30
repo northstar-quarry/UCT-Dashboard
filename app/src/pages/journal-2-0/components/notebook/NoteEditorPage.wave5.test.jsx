@@ -1,6 +1,8 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { menuRow } from '../../lib/testing/card.testkit'
+import { formatButton, noteOption, pressFormat } from '../../lib/testing/note.testkit'
 
 // Wave 5 — the editor-completeness features as the member reaches them, through
 // the REAL NoteEditorPage (real editor mount; same convention as
@@ -50,43 +52,43 @@ const selectWord = (editor, word) => {
 }
 
 describe('NoteEditorPage — text color + highlight door (Wave 5)', () => {
-  it('the toolbar button opens the picker; a pick colours the selection and closes it', async () => {
+  const picker = () => screen.queryByRole('group', { name: 'Text color and highlight' })
+
+  it('"Aa" opens the picker; a pick colours the selection and closes it', async () => {
     const editor = await renderEditor()
     selectWord(editor, 'widened')
-    const toggle = screen.getByRole('button', { name: 'Text color and highlight' })
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    fireEvent.click(toggle)
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(picker()).toBe(null)
+    pressFormat('Text color and highlight')
+    expect(picker()).not.toBe(null)
     fireEvent.click(screen.getByRole('button', { name: 'Red text' }))
     expect(document.querySelector('.ProseMirror span.uct-tc-red')?.textContent).toBe('widened')
-    expect(screen.queryByRole('group', { name: 'Text color and highlight' })).toBe(null)
+    expect(picker()).toBe(null)
   })
 
-  it('N6: the toggle is a disclosure -- no menu promise (aria-haspopup), and aria-controls names the open picker', async () => {
-    await renderEditor()
-    const toggle = screen.getByRole('button', { name: 'Text color and highlight' })
-    expect(toggle.hasAttribute('aria-haspopup')).toBe(false)
-    expect(toggle.hasAttribute('aria-controls')).toBe(false)
-    fireEvent.click(toggle)
-    const id = toggle.getAttribute('aria-controls')
-    expect(id).toBeTruthy()
-    expect(document.getElementById(id)).toBe(screen.getByRole('group', { name: 'Text color and highlight' }))
+  it('N6: the picker takes the focus on the color in use, and Escape closes it back to "Aa"', async () => {
+    const editor = await renderEditor()
+    selectWord(editor, 'widened')
+    pressFormat('Text color and highlight')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Default text color' })))
+    expect(picker().contains(document.activeElement)).toBe(true)
+    expect(formatButton()).toHaveAttribute('aria-expanded', 'false')   // the menu itself is gone, one thing open at a time
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    expect(picker()).toBe(null)
+    expect(document.activeElement).toBe(formatButton())
   })
 })
 
 describe('NoteEditorPage — outline door (Wave 5)', () => {
-  it('the toolbar Outline button opens the note\'s headings, H4 included; it shares the palette\'s corner', async () => {
+  it('the Outline row opens the note\'s headings, H4 included; it shares the insert panel\'s corner', async () => {
     await renderEditor()
-    // S10 (audit 2026-11-05, M4): the Outline door is an item in "More note actions" now.
-    fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))
-    const toggle = screen.getByRole('button', { name: 'Outline' })
+    const toggle = noteOption('Outline')
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(toggle)
     const nav = screen.getByRole('navigation', { name: 'Outline' })
     expect([...nav.querySelectorAll('button[data-outline-item]')].map((b) => [b.getAttribute('data-level'), b.textContent]))
-      .toEqual([['1', 'H1Thesis'], ['4', 'H4Risks']])
-    // Opening the widget palette closes the outline (one panel in that corner).
-    fireEvent.click(screen.getByRole('button', { name: 'Insert widget' }))
+      .toEqual([['1', 'Thesis'], ['4', 'Risks']])
+    // Opening the insert panel closes the outline (one panel in that corner).
+    fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
     expect(screen.queryByRole('navigation', { name: 'Outline' })).toBe(null)
   })
 })
@@ -118,7 +120,7 @@ describe('NoteEditorPage — find AND replace door (Wave 5)', () => {
       expect(screen.queryByRole('searchbox', { name: 'Find in note' })).toBeNull()
       fireEvent.keyDown(editor.view.dom, { key: 'ƒ', code: 'KeyF', metaKey: true, altKey: true })
       await screen.findByRole('textbox', { name: 'Replace with' })
-      expect(screen.getByRole('button', { name: 'Hide replace' })).toBeInTheDocument()
+      expect(menuRow('Replace', { name: 'Find options' })).toHaveAttribute('aria-checked', 'true')
     } finally {
       delete navigator.platform
     }

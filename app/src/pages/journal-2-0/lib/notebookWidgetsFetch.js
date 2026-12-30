@@ -228,7 +228,7 @@ export const ACTUAL_CMD = 'actual'
 
 /** Wave 10 (Task 10.21): a ready-made dedicated kind as the one snapshot insert reads it. Its only door is a POST
  *  (lib/dedicatedWidgets.js, W10-R4): `capture(params)` runs it with the member's own `params.settings` and answers in
- *  the insert's words (offline is the insert's own sentence; anything else the widget client's). Both clients load
+ *  the insert's words (offline and a plain failure are the insert's own sentences; anything else the widget client's). Both clients load
  *  only when it runs. Null for a kind that is not dedicated. */
 export function dedicatedSnapshotKind(id) {
   const k = widgetKind(id)
@@ -237,7 +237,7 @@ export function dedicatedSnapshotKind(id) {
     .then(([d, b]) => d.runDedicated(id, d.dedicatedRequestOf(id, params)).then((got) => {
       if (got.ok) return { ok: true, payload: got.data }
       if (got.code === 'offline') return { ok: false, reason: 'offline' }
-      return { ok: false, message: b.failureText(got.code, got.message) }
+      return { ok: false, message: b.failureText(got.code, got.message, { failed: '' }) }
     }))
   return { ...k, capture }
 }

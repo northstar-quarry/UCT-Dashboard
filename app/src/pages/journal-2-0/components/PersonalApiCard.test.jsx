@@ -115,10 +115,10 @@ describe('PersonalApiCard', () => {
     renderCard()
     const row = await screen.findByTestId('personal-api-token')
     expect(within(row).getByText(/iPhone Shortcuts/)).toBeInTheDocument()
-    expect(within(row).getByText(/not used yet/)).toBeInTheDocument()
+    expect(within(row).getByText('Not used yet')).toBeInTheDocument()
     fireEvent.click(within(row).getByRole('button', { name: 'Revoke iPhone Shortcuts' }))
-    // S1: the first press asks; the confirm's Revoke is what revokes.
-    fireEvent.click(within(screen.getByRole('group', { name: 'Confirm revoke' })).getByRole('button', { name: 'Revoke' }))
+    // S1: the first press asks; the Revoke of the question is what revokes.
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Revoke “iPhone Shortcuts”?' })).getByRole('button', { name: 'Revoke' }))
     await waitFor(() => expect(screen.queryByTestId('personal-api-token')).not.toBeInTheDocument())
     expect(global.fetch).toHaveBeenCalledWith(`${TOKENS}/t1`, expect.objectContaining({ method: 'DELETE' }))
   })
@@ -192,29 +192,28 @@ describe('PersonalApiCard', () => {
     renderCard()
     const row = await screen.findByTestId('personal-api-token')
     fireEvent.click(within(row).getByRole('button', { name: 'Revoke iPhone Shortcuts' }))
-    const ask = screen.getByRole('group', { name: 'Confirm revoke' })
-    expect(ask).toHaveTextContent('Revoke "iPhone Shortcuts"? Shortcuts using this key stop working at once.')
+    const ask = await screen.findByRole('dialog', { name: 'Revoke “iPhone Shortcuts”?' })
+    expect(ask).toHaveTextContent('Shortcuts and tools that use this token stop working at once. This can’t be undone.')
     expect(global.fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
     await waitFor(() => expect(document.activeElement).toBe(within(ask).getByRole('button', { name: 'Cancel' })))
     fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
-    expect(screen.queryByRole('group', { name: 'Confirm revoke' })).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(global.fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
     expect(screen.getByTestId('personal-api-token')).toBeInTheDocument()
   })
 
-  // Fix round 1 (review minor 9): Cancel returned focus to <body> (the Revoke button it brings back
-  // is a new element), Esc did nothing, and the buttons were not tied to the sentence.
-  it('Esc cancels the confirm, and focus goes back to that row’s Revoke', async () => {
+  // Fix round 1 (review minor 9): Cancel dropped focus on <body>, and Esc did nothing.
+  it('Esc cancels the question, and focus goes back to that row’s Revoke', async () => {
     const tokens = [{ id: 't1', label: 'iPhone Shortcuts', createdAt: '2026-09-01T00:00:00+00:00', expired: false }]
     global.fetch = vi.fn(async (url, init = {}) => (init.method === 'DELETE' ? json(200, {}) : json(200, { tokens })))
     renderCard()
     const row = await screen.findByTestId('personal-api-token')
-    fireEvent.click(within(row).getByRole('button', { name: 'Revoke iPhone Shortcuts' }))
-    const ask = screen.getByRole('group', { name: 'Confirm revoke' })
-    const sentence = within(ask).getByText(/Shortcuts using this key stop working at once/)
-    expect(within(ask).getByRole('button', { name: 'Revoke' }).getAttribute('aria-describedby')).toBe(sentence.id)
+    const revoke = within(row).getByRole('button', { name: 'Revoke iPhone Shortcuts' })
+    revoke.focus()
+    fireEvent.click(revoke)
+    const ask = await screen.findByRole('dialog', { name: 'Revoke “iPhone Shortcuts”?' })
     fireEvent.keyDown(within(ask).getByRole('button', { name: 'Cancel' }), { key: 'Escape' })
-    expect(screen.queryByRole('group', { name: 'Confirm revoke' })).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(within(row).getByRole('button', { name: 'Revoke iPhone Shortcuts' })))
     expect(global.fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
   })
@@ -224,9 +223,25 @@ describe('PersonalApiCard', () => {
     global.fetch = vi.fn(async () => json(200, { tokens }))
     renderCard()
     const row = await screen.findByTestId('personal-api-token')
-    fireEvent.click(within(row).getByRole('button', { name: 'Revoke iPhone Shortcuts' }))
-    fireEvent.click(within(screen.getByRole('group', { name: 'Confirm revoke' })).getByRole('button', { name: 'Cancel' }))
+    const revoke = within(row).getByRole('button', { name: 'Revoke iPhone Shortcuts' })
+    revoke.focus()
+    fireEvent.click(revoke)
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Revoke “iPhone Shortcuts”?' })).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(document.activeElement).toBe(within(row).getByRole('button', { name: 'Revoke iPhone Shortcuts' })))
+  })
+
+  it('a revoke that did not work says that the token still works', async () => {
+    const tokens = [{ id: 't1', label: 'iPhone Shortcuts', createdAt: '2026-09-01T00:00:00+00:00', expired: false }]
+    for (const refuse of [() => { throw new TypeError('Failed to fetch') }, () => json(500, { detail: 'database is locked' })]) {
+      global.fetch = vi.fn(async (url, init = {}) => (init.method === 'DELETE' ? refuse() : json(200, { tokens })))
+      const { unmount } = renderCard()
+      fireEvent.click(within(await screen.findByTestId('personal-api-token')).getByRole('button', { name: 'Revoke iPhone Shortcuts' }))
+      fireEvent.click(within(await screen.findByRole('dialog', { name: 'Revoke “iPhone Shortcuts”?' })).getByRole('button', { name: 'Revoke' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not revoke “iPhone Shortcuts”. It still works. Try again.')
+      expect(screen.queryByText(/database is locked/)).toBeNull()
+      expect(screen.getByTestId('personal-api-token')).toBeInTheDocument()
+      unmount()
+    }
   })
 
   // Fix round 3 (re-review m-9): after a confirmed revoke the row (and the focused button) is gone;
@@ -240,7 +255,7 @@ describe('PersonalApiCard', () => {
     renderCard()
     const row = await screen.findByTestId('personal-api-token')
     fireEvent.click(within(row).getByRole('button', { name: 'Revoke iPhone Shortcuts' }))
-    fireEvent.click(within(screen.getByRole('group', { name: 'Confirm revoke' })).getByRole('button', { name: 'Revoke' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Revoke “iPhone Shortcuts”?' })).getByRole('button', { name: 'Revoke' }))
     await waitFor(() => expect(screen.queryByTestId('personal-api-token')).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Token name' })))
   })

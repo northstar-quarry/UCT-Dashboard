@@ -17,6 +17,11 @@ import {
 import { TOOL_CATALOG } from './__fixtures__/toolCatalog'
 import { FORMULA_CATALOG } from './__fixtures__/formulaCatalog'
 import { reportInsertedBlock } from '../../../lib/notebookUsage'
+import {
+  addMeasure, goBack, openFields, openMeasures, openRanges, openSources, openSplit, openViews, pickRange, pickSource,
+  pickView, pressMeasure, source, sourcesOffered, splitBy, startFilter, view,
+} from './__tests__/builderDoors'
+import { choiceBtn, openChoice } from '../../../tabs/__tests__/menuDoors'
 
 const flush = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
 
@@ -120,8 +125,7 @@ describe('WidgetBuilderSheet', () => {
     }
     // too_long offers the one-tap shorter range.
     route('POST', (u) => u.endsWith('/preview'), () => refusal(503, 'too_long', 'x'))
-    fireEvent.click(screen.getByRole('button', { name: /Date range/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Year to date' }))
+    pickRange('Year to date')
     await flush(PREVIEW_DEBOUNCE_MS)
     expect(screen.getByRole('button', { name: 'Last 90 days' })).toBeInTheDocument()
     routes.shift()
@@ -138,31 +142,44 @@ describe('WidgetBuilderSheet', () => {
 
   it('invalid_view_disabled_with_reason', async () => {
     await openBuilder()
-    const bar = screen.getByRole('radio', { name: 'Bar' })
-    expect(bar).toBeDisabled()
+    expect(view()).toBe('Number')
+    let views = openViews()
+    const bar = views.getByRole('button', { name: 'Bar' })
+    expect(bar).toHaveAttribute('aria-disabled', 'true')
     expect(bar).toHaveAccessibleDescription('A bar chart needs a split.')
-    expect(screen.getByRole('radio', { name: 'Progress bar' })).toHaveAccessibleDescription('A progress bar needs a target.')
-    expect(screen.getByRole('radio', { name: 'Number, suggested' })).toBeChecked()
+    // It takes focus, so its reason can be read, and a press on it picks nothing.
+    expect(bar).not.toBeDisabled()
+    fireEvent.click(bar)
+    expect(screen.getByRole('heading', { name: 'Show it as' })).toBeInTheDocument()
+    expect(bar).toHaveAttribute('aria-pressed', 'false')
+    expect(views.getByRole('button', { name: 'Progress bar' })).toHaveAccessibleDescription('A progress bar needs a target.')
+    expect(views.getByRole('button', { name: 'Number' })).toHaveAttribute('aria-pressed', 'true')
+    expect(views.getByRole('button', { name: 'Number' })).toHaveAccessibleDescription('Suggested for what you picked.')
+    goBack()
     // With a split, Bar is the suggestion and Number cannot show it.
-    fireEvent.click(screen.getByRole('button', { name: 'No split. Pick one' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Setup' }))
-    expect(screen.getByRole('radio', { name: 'Bar, suggested' })).toBeEnabled()
-    expect(screen.getByRole('radio', { name: 'Bar, suggested' })).toBeChecked()
-    expect(screen.getByRole('radio', { name: 'Number' })).toHaveAccessibleDescription(
+    splitBy('Setup')
+    expect(view()).toBe('Bar')
+    views = openViews()
+    expect(views.getByRole('button', { name: 'Bar' })).not.toHaveAttribute('aria-disabled')
+    expect(views.getByRole('button', { name: 'Bar' })).toHaveAttribute('aria-pressed', 'true')
+    expect(views.getByRole('button', { name: 'Bar' })).toHaveAccessibleDescription('Suggested for what you picked.')
+    expect(views.getByRole('button', { name: 'Number' })).toHaveAccessibleDescription(
       'This view shows one number. Remove the split to use it.')
+    goBack()
     // R-17: open positions cannot compare.
-    fireEvent.click(screen.getByRole('radio', { name: 'Open positions' }))
-    expect(screen.getByRole('radio', { name: 'Number with comparison' })).toHaveAccessibleDescription(
-      'Open positions are a snapshot of right now, so there is no earlier period to compare.')
+    pickSource('Open positions')
     expect(screen.getByText('Right now')).toBeInTheDocument()
+    expect(openViews().getByRole('button', { name: 'Number with comparison' })).toHaveAccessibleDescription(
+      'Open positions are a snapshot of right now, so there is no earlier period to compare.')
   })
 
-  it('tool_tiles_absent_when_catalog_omits_them', async () => {
+  it('tool_sources_absent_when_catalog_omits_them', async () => {
     // Wave 9 off: the server lists no tool source, and the builder reads no flag of its own (no extra request).
     const { unmount } = await openBuilder()
-    expect(screen.getByRole('radio', { name: 'Trading days' })).toBeInTheDocument()
-    expect(screen.queryByRole('radio', { name: 'Routine history' })).toBeNull()
-    expect(screen.queryByRole('radio', { name: 'Tracker history' })).toBeNull()
+    const offered = sourcesOffered()
+    expect(offered).toContain('Trading days')
+    expect(offered).not.toContain('Routine history')
+    expect(offered).not.toContain('Tracker history')
     const urls = fetchSpy.mock.calls.map(([u]) => String(u))
     expect(urls.every((u) => u.startsWith('/api/j2/widget-definitions') || u === '/api/j2/accounts')).toBe(true)
     unmount()
@@ -170,18 +187,79 @@ describe('WidgetBuilderSheet', () => {
     __resetBuiltCaches()
     route('GET', (u) => u.endsWith('/vocabulary'), () => answer(TOOL_CATALOG))
     await openBuilder()
-    expect(screen.getByRole('radio', { name: 'Routine history' })).toHaveAccessibleDescription(
+    const sources = openSources()
+    expect(sources.getByRole('button', { name: 'Routine history' })).toHaveAccessibleDescription(
       'Every scheduled day of your routines: done, not done or skipped.')
-    expect(screen.getByRole('radio', { name: 'Tracker history' })).toHaveAccessibleDescription('Every value you have logged.')
+    expect(sources.getByRole('button', { name: 'Tracker history' })).toHaveAccessibleDescription('Every value you have logged.')
+  })
+
+  it('what the widget looks at is one line with the choice under it; its page warns when a change starts things over', async () => {
+    await openBuilder()
+    const closed = CATALOG.sources.find((s) => s.key === 'closed_trades')
+    expect(source()).toBe('Closed trades')
+    expect(screen.getByText(closed.description)).toBeInTheDocument()
+    const loses = 'Another choice starts the filters, the split and your own fields over.'
+    let sources = openSources()
+    expect(sources.getByRole('button', { name: 'Closed trades' })).toHaveAttribute('aria-pressed', 'true')
+    expect(sources.getByRole('button', { name: 'Trading days' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.queryByText(loses)).toBeNull()                                 // nothing to lose yet
+    goBack()
+    splitBy('Setup')
+    sources = openSources()
+    expect(screen.getByText(loses)).toBeInTheDocument()
+    fireEvent.click(sources.getByRole('button', { name: 'Trading days' }))
+    expect(source()).toBe('Trading days')
+    expect(screen.getByRole('button', { name: 'No split. Pick one' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))                // one step brings both back
+    expect(source()).toBe('Closed trades')
+    expect(screen.getByRole('button', { name: 'Split by Setup. Change' })).toBeInTheDocument()
+  })
+
+  it('a long list has a search field, a short one has none', async () => {
+    await openBuilder()
+    const closed = CATALOG.sources.find((s) => s.key === 'closed_trades')
+    expect(closed.fields.length).toBeGreaterThan(12)
+    openFields()
+    const search = screen.getByRole('searchbox', { name: 'Search fields' })
+    fireEvent.change(search, { target: { value: 'emot' } })
+    expect(within(screen.getByRole('list', { name: 'Fields' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Emotion'])
+    fireEvent.change(search, { target: { value: 'zzz' } })
+    expect(screen.getByText('Nothing by that name.')).toBeInTheDocument()
+    goBack()
+    openSources()
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    goBack()
+    openRanges()
+    expect(screen.queryByRole('searchbox')).toBeNull()
+  })
+
+  it('a control that is gone when its page closes hands focus to its section', async () => {
+    await openBuilder()
+    openMeasures()
+    pressMeasure('Win rate')
+    pressMeasure('Trades')
+    goBack()
+    // Three are the most a widget measures, so "Add a measure" is not offered any more.
+    expect(screen.queryByRole('button', { name: 'Add a measure' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'What to measure' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Win rate. Change measures' }))
+    pressMeasure('Win rate')
+    goBack()
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'What to measure' }))
+    openMeasures()
+    goBack()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add a measure' }))
   })
 
   it('previous-period comparison is refused against a number of trades (R-12)', async () => {
     await openBuilder()
-    fireEvent.click(screen.getByRole('radio', { name: 'Number with comparison' }))
-    fireEvent.click(screen.getByRole('button', { name: /Date range/ }))
-    const lastN = screen.getByRole('button', { name: 'Last 20 trades' })
-    expect(lastN).toBeDisabled()
+    pickView('Number with comparison')
+    const lastN = openRanges().getByRole('button', { name: 'Last 20 trades' })
+    expect(lastN).toHaveAttribute('aria-disabled', 'true')
     expect(lastN).toHaveAccessibleDescription(CATALOG.reasons.no_earlier)
+    fireEvent.click(lastN)
+    expect(lastN).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('heading', { name: 'Date range' })).toBeInTheDocument()    // nothing was picked
   })
 
   it('save_new_inserts_built_widget_in_note', async () => {
@@ -212,12 +290,12 @@ describe('WidgetBuilderSheet', () => {
     const { onClose } = await openBuilder({ editor, from: { defId: 'd-1', getPos } })
     expect(screen.getByRole('dialog', { name: 'Edit widget' })).toBeInTheDocument()
     // A content change (a measure added).
-    fireEvent.click(screen.getByRole('button', { name: 'Measure' }))
-    fireEvent.click(screen.getByRole('button', { name: /Win rate/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    addMeasure('Win rate')
     fireEvent.click(saveButton())
     await flush()
     expect(screen.getByText('This widget is in 14 notes.')).toBeInTheDocument()
+    // The question has its own answers: the foot offers no second Save beside them.
+    expect(screen.queryByTestId('builder-save')).toBeNull()
     expect(screen.getByRole('radio', { name: /Update all 14 notes/ })).not.toBeChecked()
     expect(screen.getByRole('radio', { name: /Save as a new widget/ })).toBeChecked()
     expect(callsTo(fetchSpy, 'PUT', () => true)).toHaveLength(0)       // nothing saved before the answer
@@ -244,9 +322,7 @@ describe('WidgetBuilderSheet', () => {
     route('PUT', (u) => u.endsWith('/d-1'), () => answer({ ...SAVED, id: 'd-2', rev: 1, usedIn: 0 }))
     route('POST', (u) => u.endsWith('/run'), () => answer(payload({ defId: 'd-2', defRev: 1 })))
     await openBuilder({ editor, from: { defId: 'd-1', getPos: () => 5 } })
-    fireEvent.click(screen.getByRole('button', { name: 'Measure' }))
-    fireEvent.click(screen.getByRole('button', { name: /Win rate/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    addMeasure('Win rate')
     fireEvent.click(saveButton())
     await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Save as a new widget' }))
@@ -378,6 +454,23 @@ describe('WidgetBuilderSheet', () => {
     expect(typeof kept.at).toBe('number')
   })
 
+  it('escape on an open choice closes its list, never the page or the window around it', async () => {
+    const { onClose } = await openBuilder()
+    startFilter('Hold days')
+    fireEvent.change(screen.getByLabelText('Value'), { target: { value: '5' } })
+    openChoice('Comparison')
+    fireEvent.keyDown(choiceBtn('Comparison'), { key: 'Escape' })
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Hold days' })).toBeInTheDocument()   // the page is still open
+    expect(screen.getByLabelText('Value')).toHaveValue(5)
+    fireEvent.keyDown(choiceBtn('Comparison'), { key: 'Escape' })                  // no list open: back one level
+    expect(screen.queryByRole('heading', { name: 'Hold days' })).toBeNull()
+    openChoice('Color')
+    fireEvent.keyDown(choiceBtn('Color'), { key: 'Escape' })
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
   it('escape with nothing changed closes without asking', async () => {
     const { onClose } = await openBuilder()
     fireEvent.keyDown(document.body, { key: 'Escape' })
@@ -390,9 +483,9 @@ describe('WidgetBuilderSheet', () => {
     window.localStorage.setItem(`${DRAFT_PREFIX}u1`, JSON.stringify({ v: 1, at: Date.now() - 2 * 3600e3, plan, nameTouched: false, target: null }))
     const first = await openBuilder()
     expect(screen.getByText(RESUME_OFFER)).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: 'Closed trades' })).toBeChecked()
+    expect(source()).toBe('Closed trades')
     fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
-    expect(screen.getByRole('radio', { name: 'Trading days' })).toBeChecked()
+    expect(source()).toBe('Trading days')
     expect(screen.queryByText(RESUME_OFFER)).toBeNull()
     first.unmount()
     // Older than a day: no offer, and the stale draft is gone.
@@ -423,34 +516,32 @@ describe('WidgetBuilderSheet', () => {
 
   it('ctrl+z undoes and ctrl+shift+z redoes', async () => {
     await openBuilder()
-    fireEvent.click(screen.getByRole('radio', { name: 'Trading days' }))
-    expect(screen.getByRole('radio', { name: 'Trading days' })).toBeChecked()
+    pickSource('Trading days')
+    expect(source()).toBe('Trading days')
     fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
-    expect(screen.getByRole('radio', { name: 'Closed trades' })).toBeChecked()
+    expect(source()).toBe('Closed trades')
     fireEvent.keyDown(document.body, { key: 'Z', ctrlKey: true, shiftKey: true })
-    expect(screen.getByRole('radio', { name: 'Trading days' })).toBeChecked()
+    expect(source()).toBe('Trading days')
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
-    expect(screen.getByRole('radio', { name: 'Closed trades' })).toBeChecked()
+    expect(source()).toBe('Closed trades')
   })
 
   // The builder's keys go through the shared key registry (notebook.builderUndo): the chord must keep the raw
   // listener's rule exactly, Ctrl OR Cmd with z/Z/y/Y, Shift and Alt not read, and nothing without Ctrl/Cmd.
   it('ctrl+y and cmd+Y redo, ctrl+alt+z still undoes, and a bare z or y does nothing', async () => {
     await openBuilder()
-    const days = () => screen.getByRole('radio', { name: 'Trading days' })
-    const closed = () => screen.getByRole('radio', { name: 'Closed trades' })
-    fireEvent.click(days())
+    pickSource('Trading days')
     fireEvent.keyDown(document.body, { key: 'z' })
     fireEvent.keyDown(document.body, { key: 'y' })
-    expect(days()).toBeChecked()
+    expect(source()).toBe('Trading days')
     fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true, altKey: true })
-    expect(closed()).toBeChecked()
+    expect(source()).toBe('Closed trades')
     fireEvent.keyDown(document.body, { key: 'y', ctrlKey: true })
-    expect(days()).toBeChecked()
+    expect(source()).toBe('Trading days')
     fireEvent.keyDown(document.body, { key: 'z', metaKey: true })
-    expect(closed()).toBeChecked()
+    expect(source()).toBe('Closed trades')
     fireEvent.keyDown(document.body, { key: 'Y', metaKey: true, shiftKey: true })
-    expect(days()).toBeChecked()
+    expect(source()).toBe('Trading days')
   })
 
   it('live_region_announces_summary_only', async () => {
@@ -472,8 +563,7 @@ describe('WidgetBuilderSheet', () => {
 
   it('chip_has_remove_button_named_by_sentence', async () => {
     await openBuilder()
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Setup' }))
+    startFilter('Setup')
     await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Flag' }))
     fireEvent.click(screen.getByRole('button', { name: 'VCP' }))
@@ -503,10 +593,13 @@ describe('WidgetBuilderSheet', () => {
       coverage: [null, { have: 23, total: 47, hint: null }],
     })))
     await openBuilder()
-    fireEvent.click(screen.getByRole('button', { name: 'Measure' }))
-    fireEvent.click(screen.getByRole('button', { name: /Expectancy \(R\)/ }))
+    openMeasures()
+    pressMeasure('Expectancy (R)')
     await flush(PREVIEW_DEBOUNCE_MS)
-    expect(screen.getAllByText('R known on 23 of 47 trades').length).toBeGreaterThan(0)
+    // On its row of the list, after what the measure means, and on the picked measure's own row.
+    expect(screen.getByRole('button', { name: 'Expectancy (R)' })).toHaveAccessibleDescription(/R known on 23 of 47 trades$/)
+    goBack()
+    expect(screen.getByRole('button', { name: 'Expectancy (R). Change measures' })).toHaveTextContent('R known on 23 of 47 trades')
   })
 
   // W11-R84 New-1 (PD-2's "never a zero" on the other surfaces): over an empty source the coverage line read "Days open
@@ -518,8 +611,8 @@ describe('WidgetBuilderSheet', () => {
       summary: 'Expectancy for trades in the last 90 days, all accounts. 0 trades.',
     })))
     await openBuilder()
-    fireEvent.click(screen.getByRole('button', { name: 'Measure' }))
-    fireEvent.click(screen.getByRole('button', { name: /Expectancy \(R\)/ }))
+    openMeasures()
+    pressMeasure('Expectancy (R)')
     await flush(PREVIEW_DEBOUNCE_MS)
     expect(screen.getAllByText('No closed trades in this range.').length).toBeGreaterThan(0)
     expect(document.body.textContent).not.toMatch(/known on 0 of 0/)
@@ -527,12 +620,7 @@ describe('WidgetBuilderSheet', () => {
 
   it('member words: the builder never says definition, shelf, built widget, source, plan or scope', async () => {
     await openBuilder()
-    const opened = [
-      () => fireEvent.click(screen.getByRole('button', { name: /Date range/ })),
-      () => fireEvent.click(screen.getByRole('button', { name: 'Filter' })),
-      () => fireEvent.click(screen.getByRole('button', { name: 'Measure' })),
-      () => fireEvent.click(screen.getByRole('button', { name: 'No split. Pick one' })),
-    ]
+    const opened = [openSources, openRanges, openFields, openMeasures, openSplit, openViews]
     const banned = /\b(definitions?|shelf|built widgets?|sources?|plans?|scopes?)\b/i
     const sweep = () => {
       const panel = document.querySelector('[data-sheet-panel]')
@@ -585,7 +673,7 @@ describe('WidgetBuilderSheet with "Your own fields" offered', () => {
 
   it('escape with nothing changed closes without asking, the section mounted', async () => {
     const { onClose } = await openBuilder()
-    expect(screen.getByRole('button', { name: 'Add your own field' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add a field' })).toBeInTheDocument()
     fireEvent.keyDown(document.body, { key: 'Escape' })
     expect(screen.queryByText(KEEP_QUESTION)).toBeNull()
     expect(onClose).toHaveBeenCalledTimes(1)

@@ -1,221 +1,113 @@
-/* Wave 11 lane 11C — "Ask Notebook to do something". Inline on Research Home
-   (never a floating popover): the review list can be long, and it must scroll
-   with the page at 390 px rather than inside a box. Touch tier <=1024. */
-
-.wrap {
+/* "Change notes" in the Notebook's AI window (AiActionsPanel.jsx): the request, every change to look through, what was done.
+   Text field, ticks and buttons are formParts.module.css's. The list is as long as it is: the page (or the sheet) scrolls. */
+.part,
+.step {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: 12px;
+  color: var(--set-text);
+  font-size: var(--text-md);
+  line-height: 1.5;
 }
-
-.toggle {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 13px;
-  cursor: pointer;
-}
-.toggle:hover,
-.toggle[aria-expanded='true'] {
-  color: var(--text-bright);
-  border-color: var(--border-accent);
-}
-.toggle:focus-visible,
-.request:focus-visible,
-.heading:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.panel {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg-elevated);
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  max-width: 760px;
-}
-
-.form,
-.review {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-bright);
-}
-
-.request {
-  width: 100%;
-  box-sizing: border-box;
-  resize: vertical;
-  min-height: 64px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-}
-
-.hint,
-.asked,
-.summary {
+.part p {
   margin: 0;
-  font-size: 12px;
-  color: var(--text-muted);
   overflow-wrap: anywhere;
 }
-.asked {
-  color: var(--text);
+.part .asked {
+  color: var(--set-dim);
+  font-size: var(--text-base);
 }
-
+.part .error {
+  color: var(--set-bad);
+}
+.heading {
+  margin: 4px 0 -4px;
+  border-radius: var(--radius-sm);
+  color: var(--set-bright);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
 .row {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
-  align-items: center;
 }
 
-.status {
-  margin: 0;
-  font-size: 13px;
-  color: var(--text);
-}
-.error {
-  margin: 0;
-  font-size: 13px;
-  color: var(--error-ink);
-}
-.capped {
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-bright);
-}
-
-.heading {
-  margin: 0;
-  font-size: 15px;
-  color: var(--text-bright);
-}
-
+/* One note, and the changes to it. */
 .group {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 6px 10px 8px;
-  margin: 0;
   min-width: 0;
+  margin: 0;
+  padding: 12px 0;
+  border: 0;
+  border-top: 1px solid var(--set-line);
+}
+.group:last-child {
+  border-bottom: 1px solid var(--set-line);
 }
 .legend {
-  padding: 0 4px;
-  font-size: 13px;
+  float: left;
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 0;
+  color: var(--set-bright);
   font-weight: 600;
-  color: var(--text-bright);
   overflow-wrap: anywhere;
 }
-
 .changes {
-  list-style: none;
+  clear: both;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  list-style: none;
 }
 .change {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  padding: 4px 0;
 }
-.change input[type='checkbox'] {
-  margin-top: 3px;
-  width: 18px;
-  height: 18px;
-  flex: none;
-}
-@media (max-width: 1024px) {
-  .change input[type='checkbox'] {
-    width: 22px;
-    height: 22px;
-  }
-  .toggle {
-    min-height: 44px;
-  }
-}
-.changeBody {
-  min-width: 0;
-  flex: 1;
-}
-.changeLabel {
-  font-size: 13px;
-  color: var(--text);
-  cursor: pointer;
-}
-.aiBadge {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 0 5px;
-  border-radius: 4px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--accent);
-  border: 1px solid rgba(201, 168, 76, 0.4);
-  vertical-align: 1px;
-}
-.diff {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  margin-top: 2px;
-  font-size: 12px;
+.change .diff > span {
+  display: block;
   overflow-wrap: anywhere;
 }
-.diffKey {
-  font-weight: 600;
+.diff [data-after] {
+  color: var(--set-text);
 }
-.before {
-  color: var(--text-muted);
-}
-.after {
-  color: var(--text);
+.diff i {
+  font-style: normal;
+  color: var(--set-faint);
 }
 
 .skipped {
-  font-size: 12px;
-  color: var(--text-muted);
+  margin-left: -8px;
 }
-.skipped ul,
-.failures {
-  margin: 4px 0 0;
-  padding-left: 18px;
-  font-size: 12px;
-  color: var(--text);
-  overflow-wrap: anywhere;
+.lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--set-dim);
+  font-size: var(--text-md);
+}
+.skipped .lines {
+  padding-left: 8px;
+}
+.lines li + li {
+  margin-top: 4px;
+}
+.lines strong {
+  color: var(--set-text);
+  font-weight: 600;
 }
 
-.progressRow {
+.working {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--set-dim);
+  font-size: var(--text-md);
 }
-.progressRow progress {
-  flex: 1;
-  max-width: 260px;
+.progress { appearance: none; display: block; width: 100%; height: 4px; border: 0; border-radius: var(--radius-pill); background: var(--set-soft-hi); overflow: hidden; }
+.progress::-webkit-progress-bar { background: var(--set-soft-hi); }
+.progress::-webkit-progress-value { background: var(--set-dim); }
+.progress::-moz-progress-bar { background: var(--set-dim); }
+
+@media (max-width: 1024px) {
+  .part, .step { font-size: var(--text-lg); }
 }

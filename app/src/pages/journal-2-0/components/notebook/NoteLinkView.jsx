@@ -1,5 +1,4 @@
 import { NodeViewWrapper } from '@tiptap/react'
-import UIcon from '../../../../components/ui/UIcon'
 import useNoteLinkTarget from '../../hooks/useNoteLinkTarget'
 import { useNoteNavigation } from '../../lib/splitView'
 import styles from './NoteLinkView.module.css'
@@ -36,17 +35,17 @@ export default function NoteLinkView({ node }) {
 
   const unavailable = target.status === 'unavailable'
   const trashed = target.status === 'trashed'
+  const loading = target.status === 'loading'
+  const unread = target.status === 'unread' // its title could not be looked up: the link itself still works
   const label = unavailable
     ? 'Note unavailable'
-    : target.status === 'loading'
-      ? '…'
-      : target.title
+    : loading ? '…' : unread ? 'Linked note' : target.title
 
   // Wave 8 (8A): what a screen reader hears. The chip's visible text stays its
   // name when it names the note; the states whose text alone misleads get a
   // sentence -- "…" while loading read as "ellipsis", and a trashed chip's
   // title and badge ran together ("NVDA thesisTrashed").
-  const spoken = target.status === 'loading'
+  const spoken = loading
     ? 'Linked note, loading'
     : trashed ? `Linked note ${target.title}, in Trash` : undefined
 
@@ -59,11 +58,11 @@ export default function NoteLinkView({ node }) {
         disabled={unavailable}
         aria-label={spoken}
         contentEditable={false}
-        title={trashed ? `${target.title} (in Trash)` : unavailable ? 'This note is no longer available' : `Open "${target.title}"`}
+        title={trashed ? `${target.title} (in Trash)` : unavailable ? 'This note is no longer available'
+          : loading ? undefined : unread ? "Couldn't load its title. The link still opens the note." : `Open "${target.title}"`}
       >
-        <UIcon name="link" size={12} style={{ verticalAlign: '-2px', marginRight: 3 }} />
         {label}
-        {trashed && <span className={styles.badge}>Trashed</span>}
+        {trashed && <span className={styles.badge}>In Trash</span>}
       </button>
     </NodeViewWrapper>
   )

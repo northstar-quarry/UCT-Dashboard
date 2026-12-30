@@ -40,7 +40,6 @@ export function isDayDetailKey(key, date) {
 
 export default function useJ2DayNotesMutation(date) {
   const { mutate } = useSWRConfig()
-  const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   const lastRef = useRef(Promise.resolve())
 
@@ -48,7 +47,6 @@ export default function useJ2DayNotesMutation(date) {
     async (input) => {
       if (!date) return null
       setError(null)
-      setSaving(true)
       const body = dayNotesBody(input)
       const matches = (key) => isDayDetailKey(key, date)
       const withNotes = (patch) => (current) => (
@@ -74,10 +72,8 @@ export default function useJ2DayNotesMutation(date) {
       } catch (e) {
         setError(e)
         // Roll back by reading the server's copy again for every view of this day.
-        await mutate(matches)
+        await mutate(matches).catch(() => {})
         return false
-      } finally {
-        setSaving(false)
       }
     },
     [date, mutate],
@@ -85,5 +81,5 @@ export default function useJ2DayNotesMutation(date) {
   // `send` never rejects, so one failed save does not stop the next.
   const save = useCallback((input) => (lastRef.current = lastRef.current.then(() => send(input))), [send])
 
-  return { save, saving, error }
+  return { save, error }
 }

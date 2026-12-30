@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event'
 import NotesTableView from './NotesTableView'
 import { ComputedChips } from './ComputedValue'
 import NoteCard from './NoteCard'
+import { choiceBtn, choose, openChoice } from '../../tabs/__tests__/menuDoors'
 
 const defs = [
   { id: 'e1', name: 'Entry', type: 'number', source: 'user_set' },
@@ -71,8 +72,15 @@ describe('computed columns', () => {
     await user.keyboard('{Enter}')
     const dialog = screen.getByRole('dialog', { name: 'Filter R' })
     await new Promise((r) => requestAnimationFrame(r))
-    expect(document.activeElement).toBe(within(dialog).getByRole('combobox', { name: 'Show notes where R' }))
-    await user.selectOptions(within(dialog).getByRole('combobox'), 'gt')
+    expect(dialog).toHaveTextContent('Show notes where R')
+    const condition = choiceBtn('Condition', within(dialog))
+    expect(document.activeElement).toBe(condition)
+    // The condition's own list is worked from the keyboard too, and the dialog stays open under it.
+    await user.keyboard('{Enter}')
+    screen.getByRole('option', { name: 'is above' }).focus()
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Filter R' })).toBe(dialog)
     await user.type(within(dialog).getByRole('spinbutton', { name: 'Number' }), '1{Enter}')
     expect(p.onComputedFilter).toHaveBeenCalledWith('r1', { op: 'gt', value: 1 })
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -82,17 +90,30 @@ describe('computed columns', () => {
     const user = userEvent.setup()
     const p = setup()
     await user.click(screen.getByRole('button', { name: 'Filter R' }))
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Show notes where R' }), 'is_empty')
+    choose('Condition', 'is empty')
     expect(screen.queryByRole('spinbutton')).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Apply' }))
+    await user.click(screen.getByRole('button', { name: 'Show' }))
     expect(p.onComputedFilter).toHaveBeenCalledWith('r1', { op: 'is_empty' })
+  })
+
+  it('the list of conditions is drawn outside the dialog and still belongs to it: a press there does not close it', async () => {
+    const user = userEvent.setup()
+    setup()
+    await user.click(screen.getByRole('button', { name: 'Filter R' }))
+    const list = openChoice('Condition')
+    expect(screen.getByRole('dialog', { name: 'Filter R' }).contains(list)).toBe(false)
+    await user.click(within(list).getByRole('option', { name: 'is below' }))
+    expect(screen.getByRole('dialog', { name: 'Filter R' })).toBeTruthy()
+    expect(choiceBtn('Condition')).toHaveAttribute('aria-label', 'Condition: is below')
+    await user.click(document.body)                                   // CONTROL: a press beside both does
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('a missing number is refused with a sentence, and nothing is applied', async () => {
     const user = userEvent.setup()
     const p = setup()
     await user.click(screen.getByRole('button', { name: 'Filter R' }))
-    await user.click(screen.getByRole('button', { name: 'Apply' }))
+    await user.click(screen.getByRole('button', { name: 'Show' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Type a number to compare with')
     expect(p.onComputedFilter).not.toHaveBeenCalled()
   })

@@ -1,10 +1,9 @@
 // app/src/pages/journal-2-0/a11y/traderBlockTracker.a11y.test.jsx
 //
 // Wave 9 Task 9.14: the tracker block through 8A's axe harness, in the REAL BlockNodeView frame (its named group and
-// Remove button), in the states a member meets: a scale with a value picked (its five buttons, the average, the
-// latest, the chart and its table toggle), a duration input, the table shown, the ⋯ menu open, read-only (no
-// controls), a built-in check-in, archived, a read failure with its Retry, a refused value beside its box, and
-// offline. Each recipe asserts what painted before axe runs, so an empty screen cannot pass as a clean one. `fetch` is
+// one "…"), in the states a member meets: a scale with a value picked (its five buttons, the average, the latest and
+// the chart), a duration input, the table shown, the "…" open, read-only (no controls in the block), a built-in
+// check-in, archived, a read failure with its Try again, a refused value beside its box, and offline. Each recipe asserts what painted before axe runs, so an empty screen cannot pass as a clean one. `fetch` is
 // a fake trackers server; nothing reaches the network.
 //
 // ⛔ DETERMINISTIC (Task 9.14 fix round 1): every recipe runs on FAKE timers and drives them itself (`settle`), so no
@@ -18,7 +17,10 @@ import { axeSurface } from './surface'
 vi.mock('@tiptap/react', () => ({ NodeViewWrapper: ({ children, ...p }) => <div {...p}>{children}</div> }))
 import BlockNodeView from '../components/notebook/blocks/BlockNodeView'
 import '../components/notebook/blocks/TrackerBlock'          // loaded up front: the lazy body resolves at once
+import { CARD_MENU } from '../components/notebook/CardMenu'
+import { TRACKER_FLIP } from '../components/notebook/blocks/VsPnlPanel'
 import { TOOL_COPY } from '../lib/blocks/toolsApi'
+import { closeMenu, menuRow, menuRows, pressRow, rowNames } from '../lib/testing/card.testkit'
 
 /** A channel with no OS handle (the data layer opens one lazily). */
 class QuietBC { constructor() { this.onmessage = null } postMessage() {} addEventListener() {} close() {} }
@@ -94,9 +96,7 @@ axeSurface('trader-block-tracker', async () => {
   expect(within(frame).getByText('Average 3.25 from 4 entries')).toBeTruthy()
   expect(within(frame).getByText('Latest 4 (Tue Oct 27)')).toBeTruthy()
   expect(within(frame).getByRole('img')).toBeTruthy()
-  expect(within(frame).getByRole('button', { name: 'Show as table' })).toBeTruthy()
-  expect(within(frame).getByRole('button', { name: 'Tracker options' })).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Remove Tracker' })).toBeTruthy()
+  expect(within(frame).getAllByRole('button').map((b) => b.getAttribute('aria-label') || b.textContent).filter((n) => !/^[1-5]$/.test(n))).toEqual([CARD_MENU])
   await done()
 })
 
@@ -113,12 +113,14 @@ axeSurface('trader-block-tracker:table', async () => {
   serve()
   mount()
   const frame = await frameOf()
-  fireEvent.click(await when(() => within(frame).getByRole('button', { name: 'Show as table' })))
+  await when(() => menuRow('Show as table'))
+  pressRow('Show as table')
   await settle(2)
   const table = within(frame).getByRole('table')
   expect(within(table).getAllByRole('row')).toHaveLength(5)
   expect(within(table).getAllByRole('rowheader')).toHaveLength(4)
-  expect(within(frame).getByRole('button', { name: 'Hide table' })).toBeTruthy()
+  expect(menuRow('Show as table').getAttribute('aria-checked')).toBe('true')
+  closeMenu()
   await done()
 })
 
@@ -127,10 +129,9 @@ axeSurface('trader-block-tracker:menu', async () => {
   mount()
   const frame = await frameOf()
   await when(() => within(frame).getByRole('button', { name: '4' }))
-  fireEvent.click(within(frame).getByRole('button', { name: 'Tracker options' }))
+  menuRows()
   await settle(2)
-  const menu = screen.getByRole('menu')
-  expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Edit tracker', 'Manage…', 'Follow today', 'Show the P&L comparison first'])
+  expect(rowNames()).toEqual([TRACKER_FLIP, 'Show as table', 'Follow today', 'Edit tracker', 'Manage trackers', 'Remove'])
   await done()
 })
 
@@ -167,7 +168,7 @@ axeSurface('trader-block-tracker:read-failed', async () => {
   mount()
   const frame = await frameOf()
   await when(() => within(frame).getByText(TOOL_COPY.readFailedTracker))
-  expect(within(frame).getByRole('button', { name: 'Retry' })).toBeTruthy()
+  expect(within(frame).getByRole('button', { name: 'Try again' })).toBeTruthy()
   await done()
 })
 

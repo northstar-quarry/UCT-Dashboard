@@ -1,0 +1,126 @@
+/* Every window that opens in the Journal, in one look: the window of the boards (docs/uct-signature-style.md). The panel in the
+   page's own tone with a line around it, a small title, a close button like the boards'. The shared Sheet is given it through a
+   context (components/mobile/sheetSkin.js), so it reaches a window whichever file opens it. What is IN a window is that window's.
+   A chart in its own light theme keeps that theme in its sheets (.uctSunSheet). */
+.window { background: var(--set-scrim); }
+.window[data-sheet-variant='docked'] { background: transparent; }
+.window > :global([data-sheet-panel]:not(.uctSunSheet)) { border-color: var(--set-outline); background: var(--set-panel); color: var(--set-text); }
+.window[data-sheet-variant='modal'] > :global([data-sheet-panel]) { border-radius: 12px; }
+.window[data-sheet-variant='bottom-sheet'] > :global([data-sheet-panel]) { border-radius: 12px 12px 0 0; }
+.window:is([data-sheet-variant='modal'], [data-sheet-variant='bottom-sheet']) > :global([data-sheet-panel]:not(.uctSunSheet)) { box-shadow: var(--set-shadow-window); }
+
+.window > :global([data-sheet-panel]:not(.uctSunSheet)) > :global([data-sheet-head]) { padding-block: 11px; }
+.window > :global([data-sheet-panel]:not(.uctSunSheet)) > :global([data-sheet-head]) > :first-child,
+.window > :global([data-sheet-panel]:not(.uctSunSheet)) > :global([data-sheet-head]) > :first-child :is(h1, h2, h3) {
+  margin: 0; color: var(--set-bright); font: 700 15px/1.4 var(--font-sans, inherit); letter-spacing: 0;
+}
+/* The close button is the boards' (a drawn cross, so it is the same size in every font). */
+.window > :global([data-sheet-panel]:not(.uctSunSheet)) > :global([data-sheet-head]) > button {
+  width: 28px; height: 28px; min-width: 0; min-height: 0; margin: -2px -7px -2px 0; padding: 0; border-radius: 7px; color: var(--set-dim); font-size: 0;
+}
+.window > :global([data-sheet-panel]:not(.uctSunSheet)) > :global([data-sheet-head]) > button::before {
+  content: ''; width: 14px; height: 14px; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3 3l8 8M11 3l-8 8' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3 3l8 8M11 3l-8 8' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.window > :global([data-sheet-panel]:not(.uctSunSheet)) > :global([data-sheet-head]) > button:hover { background: var(--set-soft-hi); color: var(--set-bright); }
+@media (max-width: 1024px) {
+  .window > :global([data-sheet-panel]:not(.uctSunSheet)) > :global([data-sheet-head]) { padding-block: 4px; }
+  .window > :global([data-sheet-panel]:not(.uctSunSheet)) > :global([data-sheet-head]) > button { width: var(--tap-min); height: var(--tap-min); margin: 0 -15px 0 0; }
+}
+
+/* ── What the pages and their windows are filled in with. ──
+   A window hangs on <body>: on a page of the Journal it is reached through the mark on <html> (JournalLayout.jsx), and a form of the
+   Journal opened from a chart elsewhere through its own mark (windowLook.js). */
+/* No gold buttons and no gold icons: a primary button is the soft one a step brighter; an icon is gold only where that means
+   something (`data-gold`). */
+:global(:is(html[data-journal-page] [role='dialog'], [data-journal-window]) .btn-primary) {
+  background: var(--set-soft-top);
+  color: var(--text-bright);
+  border-color: transparent;
+  box-shadow: none;
+}
+:global(:is(html[data-journal-page] [role='dialog'], [data-journal-window]) .btn-primary:hover:not(:disabled)) {
+  background: var(--set-soft-top-hi);
+  color: var(--text-bright);
+}
+:global(:is(html[data-journal-page] :is([role='dialog'], [role='menu']), [data-journal-window]) svg[stroke^='url(#uig']:not([data-gold])) {
+  stroke: currentColor;
+  color: inherit !important;
+  filter: none !important;
+}
+/* The browser's own controls (radios, tick boxes, date fields, the lists a select opens) follow the theme: on a computer they
+   were drawn white on the dark page. (styles/mobileTokens.css does this for the touch tier.) */
+:global(html[data-journal-page]:not([data-theme='light'])),
+:global(html:not([data-theme='light']) [data-journal-window]) { color-scheme: dark; }
+/* One ring round what has the focus, in the pages and their windows: the boards' quiet one. No weight (:where), so a control with
+   a ring of its own keeps it. */
+:global(:where(:is(html[data-journal-page], [data-journal-window])) :focus-visible) { outline-color: var(--set-ring); }
+:global(:is(html[data-journal-page], [data-journal-window]) .btn:focus-visible) { outline-color: var(--set-ring); }
+/* Round a field the ring lies on its border (beside it, a field had two rings), and a number is typed, not counted up by arrows. */
+:global(:where(:is(html[data-journal-page], [data-journal-window])) :where(input:not([type='checkbox'], [type='radio'], [type='range']), textarea):focus-visible) { outline-offset: -1px; }
+:global(:where(:is(html[data-journal-page], [data-journal-window])) input[type='number']) { appearance: textfield; -moz-appearance: textfield; }
+:global(:where(:is(html[data-journal-page], [data-journal-window])) input[type='number'])::-webkit-inner-spin-button,
+:global(:where(:is(html[data-journal-page], [data-journal-window])) input[type='number'])::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+/* Radio circles are drawn, so the chosen one shows on every browser: a ring, and a light dot when chosen. */
+:global(:where(:is(html[data-journal-page], [data-journal-window]) input[type='radio'])) {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--field-edge);
+  cursor: pointer;
+}
+:global(:where(:is(html[data-journal-page], [data-journal-window]) input[type='radio']:checked)) {
+  background: radial-gradient(circle, var(--text-bright) 0 4px, transparent 4.5px);
+  box-shadow: inset 0 0 0 1.5px var(--text-bright);
+}
+/* Every tick box, in the pages and in their windows: the soft square of the board windows (Tick, board/panelKit.jsx). A ring when
+   off, a filled square with a tick when on, never gold. It is drawn in ::before at a fixed size, so a box that a component makes
+   larger for a finger keeps the same square in the middle of it. No weight (:where), so a box with a look of its own keeps it. */
+:global(:where(:is(html[data-journal-page], [data-journal-window]) input[type='checkbox'])) {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  vertical-align: middle;
+  cursor: pointer;
+}
+:global(:where(:is(html[data-journal-page], [data-journal-window]) input[type='checkbox']))::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 17px;
+  height: 17px;
+  transform: translate(-50%, -50%);
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1.5px var(--field-edge);
+}
+:global(:where(:is(html[data-journal-page], [data-journal-window]) input[type='checkbox']:is(:checked, :indeterminate)))::before { background: var(--set-selected); }
+:global(:where(:is(html[data-journal-page], [data-journal-window]) input[type='checkbox']:is(:checked, :indeterminate)))::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  background: var(--set-bright);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.4 2.4 4.6-5' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.4 2.4 4.6-5' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+/* some of a list is ticked: a short line */
+:global(:where(:is(html[data-journal-page], [data-journal-window]) input[type='checkbox']:indeterminate))::after { height: 1.5px; width: 8px; -webkit-mask: none; mask: none; }
+:global(:where(:is(html[data-journal-page], [data-journal-window]) input[type='checkbox']:disabled)) { cursor: default; }
+:global(:where(:is(html[data-journal-page], [data-journal-window]) input[type='checkbox']:disabled))::before { box-shadow: inset 0 0 0 1.5px var(--set-square-ring); }

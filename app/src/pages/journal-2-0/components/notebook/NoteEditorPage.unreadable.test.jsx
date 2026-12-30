@@ -20,6 +20,7 @@ import { __resetNotebookConnections } from '../../lib/offline/useDurableNote'
 import { OFFLINE_FLAG_KEY } from '../../lib/offline/offlineFlag'
 import { dbNameFor } from '../../lib/offline/notebookDb'
 import { UNREADABLE_NOTE_MESSAGE } from '../../lib/noteContentGuard'
+import { choose } from '../../lib/testing/card.testkit'
 
 Range.prototype.getClientRects = () => []
 Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
@@ -122,9 +123,8 @@ describe('the metadata doors on a locked note', () => {
   it('a folder change is sent (it carries no body) but puts NOTHING in the durable copy or the outbox', async () => {
     body = BODIES.node
     await renderEditor()
-    await act(async () => {
-      fireEvent.change(screen.getByDisplayValue('Unfiled'), { target: { value: 'f1' } })
-    })
+    choose('Folder', 'Theses')
+    await act(async () => {})
     await act(async () => { vi.advanceTimersByTime(500); await settleIdb(8) })
     // The door DID run (non-vacuity) — and carried no body.
     expect(updateMock).toHaveBeenCalledWith({ folderId: 'f1' })

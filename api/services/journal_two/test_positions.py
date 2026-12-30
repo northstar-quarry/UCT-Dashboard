@@ -438,3 +438,22 @@ def test_broker_import_honesty_fields_survive_the_list_payload(db_conn):
     one = svc.get_position("u1", pid)
     assert one["entryEstimated"] is True
     assert one["source"] == "broker"
+
+
+# ── A broker's import has no stop: it is stored with its entry price as one ──
+
+
+@pytest.mark.parametrize("patch, stop", [
+    ({"entryPrice": 30.25}, 0.0), ({"side": "Short"}, 0.0),      # the old entry price is not left behind as a stop
+    ({"notes": "Trimmed"}, 29.57), ({"entryPrice": 30.25, "stopPrice": 28.0}, 28.0),
+])
+def test_changing_a_position_that_has_no_stop_does_not_give_it_one(db_conn, patch, stop):
+    from api.services.journal_two import positions as svc
+    pid = _insert_position(db_conn, "u1", entry_price=29.57, stop_price=29.57)
+    assert svc.update_position("u1", pid, patch, conn=db_conn)["stopPrice"] == stop
+
+
+def test_CONTROL_a_real_stop_stays_when_the_entry_changes(db_conn):
+    from api.services.journal_two import positions as svc
+    pid = _insert_position(db_conn, "u1", entry_price=29.57, stop_price=27.90)
+    assert svc.update_position("u1", pid, {"entryPrice": 30.25}, conn=db_conn)["stopPrice"] == 27.90

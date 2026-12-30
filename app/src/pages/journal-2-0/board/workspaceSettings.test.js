@@ -4,11 +4,12 @@ import * as model from './boardModel'
 
 describe('the Journal settings window\'s choices', () => {
   it('reads the defaults from nothing, and from anything it does not know', () => {
-    const def = { lookFrom: 'charts', palette: 'classic', openOn: 'last', drill: true }
+    const def = { lookFrom: 'charts', openOn: 'last', drill: true }
     expect(lookOf(undefined)).toEqual(def)
-    expect(lookOf({ lookFrom: 'mine', palette: null, openOn: 'b-9', noDrill: 'yes' })).toEqual(def)
-    expect(lookOf({ lookFrom: 'own', palette: 'blue', openOn: 'first', noDrill: true }))
-      .toEqual({ lookFrom: 'own', palette: 'blue', openOn: 'first', drill: false })
+    expect(lookOf({ lookFrom: 'mine', openOn: 'b-9', noDrill: 'yes' })).toEqual(def)
+    expect(lookOf({ lookFrom: 'own', openOn: 'first', noDrill: true })).toEqual({ lookFrom: 'own', openOn: 'first', drill: false })
+    // the up and down colours are the whole app's choice now (journalLook.js reads an old one); Restore still clears it
+    expect(lookOf({ palette: 'blue' })).toEqual(def)
     // the Journal's old two look settings are gone: a stored value is read as nothing
     expect(lookOf({ spacing: 'compact', style: 'outlined' })).toEqual(def)
   })
@@ -23,11 +24,12 @@ describe('the Journal settings window\'s choices', () => {
   })
   it('every choice survives the board model\'s own cleaning, and the filter bar\'s settings are left alone', () => {
     let state = model.setSetting(model.setSetting(model.emptyState ? model.emptyState() : { boards: [], settings: {} }, 'range', 'ytd'), 'side', 'Long')
-    for (const [k, v] of [['lookFrom', 'own'], ['palette', 'blue'], ['openOn', 'first'], ['drill', false]]) {
+    for (const [k, v] of [['lookFrom', 'own'], ['openOn', 'first'], ['drill', false]]) {
       const [key, value] = stored(k, v)
       state = model.setSetting(state, key, value)
     }
-    expect(lookOf(state.settings)).toEqual({ lookFrom: 'own', palette: 'blue', openOn: 'first', drill: false })
+    expect(lookOf(state.settings)).toEqual({ lookFrom: 'own', openOn: 'first', drill: false })
+    state = model.setSetting(state, 'palette', 'blue')
     for (const k of LOOK_KEYS) state = model.setSetting(state, k, undefined)
     expect(state.settings).toEqual({ range: 'ytd', side: 'Long' })
   })

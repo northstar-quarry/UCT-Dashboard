@@ -1,0 +1,28 @@
+/* What is in the windows of an account: New account, and "Delete …?" with its choice of what happens to the trades. The window and
+   its fields are formParts.module.css. */
+.form { display: contents; }
+/* A name in one long piece breaks inside its window. */
+.named { overflow-wrap: anywhere; }
+
+/* Twelve colours, with a ring round the chosen one. */
+.colors { display: flex; flex-wrap: wrap; gap: 8px; }
+.colors input {
+  appearance: none; -webkit-appearance: none; display: grid; place-items: center; width: 26px; height: 26px; margin: 0; border: 0; border-radius: 7px;
+  background: var(--account-color); box-shadow: none; cursor: pointer;
+}
+.colors input:checked { background: var(--account-color); box-shadow: 0 0 0 2px var(--set-panel), 0 0 0 4px var(--set-bright); }
+.colors input:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 5px; }
+
+/* Two ways to go, and what the chosen one still asks for: the same room for both, so the window keeps its size. */
+.ways { display: flex; flex-direction: column; gap: 12px; }
+.way { display: flex; align-items: flex-start; gap: 10px; color: var(--set-text); font-size: 13px; line-height: 1.45; cursor: pointer; }
+.way input { margin-top: 2px; }
+.way small { display: block; margin-top: 2px; color: var(--set-dim); font-size: 12px; }
+.then { display: flex; flex-direction: column; justify-content: flex-start; min-height: 58px; }
+
+@media (max-width: 1024px) {
+  .colors { gap: 12px; }
+  .colors input { width: 40px; height: 40px; }
+  .way { min-height: var(--tap-min); align-items: center; }
+  .then { min-height: 72px; }
+}

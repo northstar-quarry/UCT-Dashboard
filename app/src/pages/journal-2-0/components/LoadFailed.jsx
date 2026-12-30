@@ -23,9 +23,11 @@
  *   · the server answered with a fault "Couldn't load your folders."
  * `stale: true` on a failure = an earlier good read is still on screen (a refresh failed), so nothing is missing:
  *   "Couldn't refresh your open positions. What you see is from the last time it loaded."
+ * `sentence`: other words for something that did load and then stopped working (Guard.jsx).
  * Rail: LoadFailed.test.jsx (the rendered sentence, and Try again asks again).
  */
 import { useState } from 'react'
+import UIcon from '../../../components/ui/UIcon'
 import styles from './LoadFailed.module.css'
 
 /** A fetch that never got an answer: the browser rejects it with a TypeError. */
@@ -53,7 +55,7 @@ export function loadFailedSentence(failures) {
   return `Couldn't load ${what}.`
 }
 
-export default function LoadFailed({ failures, what, error, onRetry, stale = false, compact = false, className = '' }) {
+export default function LoadFailed({ failures, what, error, onRetry, stale = false, sentence = '', compact = false, className = '' }) {
   const list = failures || [{ what, error, retry: onRetry, stale }]
   const failed = list.filter((f) => f && f.error)
   const [asking, setAsking] = useState(false)
@@ -74,7 +76,7 @@ export default function LoadFailed({ failures, what, error, onRetry, stale = fal
       className={`${styles.loadFailed} ${compact ? styles.compact : ''} ${className}`.trim()}
       data-load-failed={failed.map((f) => f.what).join('|')}
     >
-      <span className={styles.sentence}>{loadFailedSentence(failed)}</span>
+      <span className={styles.sentence}><UIcon name="warning" size={14} gold={false} />{sentence || loadFailedSentence(failed)}</span>
       {retries.length > 0 && (
         <button type="button" className={styles.retry} onClick={retry} disabled={asking}>
           {asking ? 'Trying…' : 'Try again'}
@@ -95,7 +97,7 @@ export function SaveFailed({ message, onDismiss, className = '' }) {
   if (!message) return null
   return (
     <div role="alert" className={`${styles.loadFailed} ${styles.compact} ${className}`.trim()} data-save-failed="">
-      <span className={styles.sentence}>{message}</span>
+      <span className={styles.sentence}><UIcon name="warning" size={14} gold={false} />{message}</span>
       {onDismiss && (
         <button type="button" className={styles.retry} onClick={onDismiss}>Dismiss</button>
       )}

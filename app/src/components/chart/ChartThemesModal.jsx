@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import UIcon from '../ui/UIcon'
 import { CHART_THEMES, THEME_FAMILIES } from './chartThemes'
+import { menusOfPage } from './menusOf'
+import useFocusTrap from '../mobile/useFocusTrap'
 import styles from './ChartThemesModal.module.css'
 
 // A fixed, idealized OHLC series (an uptrend with pullbacks so BOTH candle colors
@@ -107,9 +110,10 @@ function isApplied(settings, theme) {
  * header. `onApply(theme, scope)` applies the theme's visual layer; `scope` is
  * 'one' (this chart) or 'all' (every chart in the layout — only offered when
  * `canApplyAll` is true). Applies and closes so the user immediately sees the
- * reskinned chart behind the (now dismissed) blur.
+ * reskinned chart behind the (now dismissed) blur. `menus`: 'theme' where the page that opens it
+ * wears the member's theme (menusOf.js; left out, it asks the page); elsewhere the gallery is dark like every chart menu.
  */
-export default function ChartThemesModal({ open, onClose, onApply, canApplyAll = false, currentSettings = null, themeVars = null, variant = 'chart' }) {
+export default function ChartThemesModal({ open, onClose, onApply, canApplyAll = false, currentSettings = null, themeVars = null, variant = 'chart', menus = menusOfPage() }) {
   // 'widget' variant: opened from a non-chart widget's ⚙ settings. Same gallery, but
   // the copy reads "this widget" and the chart-only "All charts" scope is gone.
   // 'board' variant (owner 12-09): Widget settings → Board → Colors. Every pick themes every widget
@@ -129,15 +133,26 @@ export default function ChartThemesModal({ open, onClose, onApply, canApplyAll =
   }
   const famLabel = (id) => (THEME_FAMILIES.find(f => f.id === id) || {}).label || id
 
+  // Escape closes the gallery and nothing else. It is heard here BEFORE the window the gallery was opened from hears it: that window
+  // (Chart settings, a widget's settings) listens for Escape too, and used to close with it.
   useEffect(() => {
     if (!open) return
-    const onKey = (e) => { if (e.key === 'Escape') onClose?.() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose?.() } }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [open, onClose])
 
-  // Reset transient UI each open — but the apply scope persists (see above).
-  useEffect(() => { if (open) { setFamily('all'); setQuery('') } }, [open])
+  // It lies over the page: the focus comes in, Tab stays in, and closing it gives the focus back.
+  const layer = useRef(null)
+  useEffect(() => {
+    if (!open) return
+    const back = document.activeElement
+    layer.current?.focus({ preventScroll: true })
+    return () => { if (back?.isConnected) back.focus?.({ preventScroll: true }) }
+  }, [open])
+  useFocusTrap(open, layer)
+
+  // The family and the search start afresh each time (ChartThemesDoor draws it anew); the apply scope persists (see above).
   // A scope is only honored when the surface actually supports it — clamp at read
   // time so a stale scope can never fall through to the wrong target.
   const effScope = isBoard ? 'allwidgets'
@@ -156,21 +171,21 @@ export default function ChartThemesModal({ open, onClose, onApply, canApplyAll =
   const pick = (theme) => { onApply?.(theme, effScope); onClose?.() }
 
   return createPortal(
-    <div className={styles.backdrop} data-uct-theme-gallery onMouseDown={onClose} role="dialog" aria-modal="true" aria-label={isWidget ? 'UCT Themes' : 'UCT Chart Themes'}>
-      <div className={styles.panel} style={themeVars || undefined} onMouseDown={(e) => e.stopPropagation()}>
+    <div ref={layer} tabIndex={-1} className={styles.backdrop} data-uct-theme-gallery data-menus={menus} onMouseDown={onClose} role="dialog" aria-modal="true" aria-label={isWidget ? 'UCT Themes' : 'UCT Chart Themes'}>
+      <div className={styles.panel} style={(!menus && themeVars) || undefined} onMouseDown={(e) => e.stopPropagation()}>
         <div className={styles.header}>
           <div className={styles.titleWrap}>
             <span className={styles.title}>{isWidget ? 'UCT Themes' : 'UCT Chart Themes'}</span>
-            <span className={styles.subtitle}>{isBoard ? 'Pick a look for every widget on this board — their data and layout stay put.' : isWidget ? 'Pick a look — this widget’s data and layout stay put.' : 'Pick a look — your indicators, timeframes and layout stay put.'}</span>
+            <span className={styles.subtitle}>{isBoard ? 'Pick a look for every widget on this board. Their data and layout stay put.' : isWidget ? 'Pick a look. This widget’s data and layout stay put.' : 'Pick a look. Your indicators, timeframes and layout stay put.'}</span>
           </div>
-          <button type="button" className={styles.close} onClick={onClose} aria-label="Close">✕</button>
+          <button type="button" className={styles.close} onClick={onClose} aria-label="Close"><UIcon name="x" size={12} strokeWidth={2} gold={false} /></button>
         </div>
 
         <div className={styles.controls}>
           <div className={styles.pills}>
-            <button type="button" className={`${styles.pill} ${family === 'all' ? styles.pillOn : ''}`} onClick={() => setFamily('all')}>All</button>
+            <button type="button" className={`${styles.pill} ${family === 'all' ? styles.pillOn : ''}`} aria-pressed={family === 'all'} onClick={() => setFamily('all')}>All</button>
             {THEME_FAMILIES.map(f => (
-              <button key={f.id} type="button" className={`${styles.pill} ${family === f.id ? styles.pillOn : ''}`} onClick={() => setFamily(f.id)}>{f.label}</button>
+              <button key={f.id} type="button" className={`${styles.pill} ${family === f.id ? styles.pillOn : ''}`} aria-pressed={family === f.id} onClick={() => setFamily(f.id)}>{f.label}</button>
             ))}
           </div>
           <input
@@ -196,7 +211,7 @@ export default function ChartThemesModal({ open, onClose, onApply, canApplyAll =
                 <div className={styles.tileHead}>
                   <span className={styles.tileName}>{theme.name}</span>
                   {applied
-                    ? <span className={styles.appliedTag}>✓ Active</span>
+                    ? <span className={styles.appliedTag}><UIcon name="check" size={12} strokeWidth={2.4} gold={false} /> In use</span>
                     : <span className={styles.tileFam}>{famLabel(theme.family)}</span>}
                 </div>
                 <ThemePreview theme={theme} />
@@ -208,17 +223,19 @@ export default function ChartThemesModal({ open, onClose, onApply, canApplyAll =
 
         <div className={styles.footer}>
           {/* One place for each scope (owner 12-09): a widget's gallery themes that widget; every widget is themed
-              from Widget settings → Board (the 'board' variant); a chart's gallery themes this chart or all charts. */}
-          {isBoard ? <span className={styles.footLabel}>Applies to every widget on this board. Charts keep their own.</span>
-            : isWidget ? <span className={styles.footLabel}>Applies to this widget. For every widget: Widget settings → Board.</span>
+              from Widget settings → Board (the 'board' variant; in the Journal, Customize, Look); a chart's gallery themes
+              this chart or all charts. */}
+          {isBoard ? <span className={styles.footLabel}>{menus === 'theme' ? 'Applies to every widget in the Journal.' : 'Applies to every widget on this board.'} Charts keep their own.</span>
+            : isWidget ? <span className={styles.footLabel}>Applies to this widget. For every widget: {menus === 'theme' ? 'Customize, Look' : 'Widget settings → Board'}.</span>
             : (<>
-          <span className={styles.footLabel}>Apply to:</span>
+          <span className={styles.footLabel}>Apply to</span>
           <div className={styles.scopeSeg} data-guide="chartThemes.scope">
-            <button type="button" className={`${styles.scopeBtn} ${effScope === 'one' ? styles.scopeOn : ''}`} onClick={() => setScope('one')}>This chart</button>
+            <button type="button" className={`${styles.scopeBtn} ${effScope === 'one' ? styles.scopeOn : ''}`} aria-pressed={effScope === 'one'} onClick={() => setScope('one')}>This chart</button>
             <button
               type="button"
               className={`${styles.scopeBtn} ${effScope === 'all' ? styles.scopeOn : ''}`}
               data-guide="chartThemes.scope.all"
+              aria-pressed={effScope === 'all'}
               onClick={() => canApplyAll && setScope('all')}
               disabled={!canApplyAll}
               title={canApplyAll ? 'Apply the next pick to every chart in the layout' : 'Available on the Charts workspace'}

@@ -176,7 +176,7 @@ NOTEBOOK_PROP_SCHEMAS: dict[str, dict[str, Any]] = {
                 "ask_note", "writing_help", "font", "font_pick", "size", "size_pick", "color", "quote", "code",
                 "attach", "divider", "find", "outline", "history", "duplicate", "make_thesis", "lock", "archive",
                 "save_template", "open_beside", "trash", "export_png", "export_print", "export_md", "export_html",
-                "export_json", "export_docx", "quick_note", "photo", "help"),
+                "export_json", "export_docx", "quick_note", "photo"),
     },
     "today_door_used": {
         "door": ("list_button", "shortcut", "phone_row", "brief_start", "brief_open", "recap", "journal_panel"),

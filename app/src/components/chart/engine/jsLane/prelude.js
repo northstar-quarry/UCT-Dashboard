@@ -868,7 +868,13 @@ function deepvue(dvOf, h) {
     put("prev", prevOf); put("ta", taOf(bar));
     put("sessionAt", once.sessionAt); put("timepart", __dvTimepart);
     var count = __S.close ? __S.close.length : 0;
-    put("barCount", count); put("lastBarIndex", count - 1);
+    // (2026-12-29) the count and the last bar's index say where the chart ends, as 'bar.count' does ('__run')
+    var endOf = function (k, v) {
+      Object.defineProperty(mid, k, { enumerable: true, configurable: true,
+        get: function () { __liveRead = true; return __settledRun ? v + __SETTLED_AHEAD : v; },
+        set: function (x) { Object.defineProperty(this, k, { value: x, writable: true, enumerable: true, configurable: true }); } });
+    };
+    endOf("barCount", count); endOf("lastBarIndex", count - 1);
     put("symbolInfo", once.symbolInfoOf(bar.ticker));
     // createNewSessionCheck(): a test of a time for the exact start of a regular session (09:30 New York; every bar of a
     // daily or longer chart starts one)
@@ -1033,7 +1039,16 @@ function deepvue(dvOf, h) {
   var states = {};
   var stateOf = function (first, last) {
     var k = (first ? 1 : 0) + (last ? 2 : 0);
-    return states[k] || (states[k] = { isfirst: first, islast: last, isconfirmed: !last, isnew: true, isrealtime: last, ishistory: !last, islastconfirmedhistory: false });
+    if (states[k]) return states[k];
+    var s = { isfirst: first, islast: last, isconfirmed: !last, isnew: true, isrealtime: last, ishistory: !last, islastconfirmedhistory: false };
+    // (2026-12-29) on the chart's last bar these four say so: a program that reads one there has read where the chart ends
+    // ('__liveRead'; on every other bar they read the same whether or not a newer bar has arrived)
+    if (last) ["islast", "isconfirmed", "isrealtime", "ishistory"].forEach(function (name) {
+      var v = s[name];
+      Object.defineProperty(s, name, { enumerable: true, configurable: true, get: function () { __liveRead = true; return v; },
+        set: function (x) { Object.defineProperty(s, name, { value: x, writable: true, enumerable: true, configurable: true }); } });
+    });
+    return (states[k] = s);
   };
   var planOf = function () {
     var p = { outs: [], backs: [], fills: [], bands: [], columns: [], draws: [], tables: [], chars: [] }, k, od;
@@ -1075,7 +1090,8 @@ function deepvue(dvOf, h) {
       if (srcName !== "hlcc4" && __BUILTIN.indexOf(srcName) < 0) own.source = __num(__at(srcName, __i));
       drawingsOf(bar);
       cur.live = liveReqs(paramsOf); cur.bar = bar; cur.tf0 = tf0; cur.sym0 = bar.symbol;
-      var last = !!bar.isLast;
+      var readBefore = __liveRead, last = !!bar.isLast;
+      __liveRead = readBefore;   // this layer's own read of the last bar is not the program's
       own.barstate = stateOf(__i === 0, last);
       var pendingTables = cur.tables = [];
       // own properties, never assignments: bar's own readers (session, time, ...) are getters with no setter
@@ -4534,8 +4550,14 @@ function __logText(v) {
   if (typeof v === "function") return "[function]";
   try { var j = JSON.stringify(v); return j === undefined ? String(v) : j; } catch (e) { return String(v); }
 }
+// ⭐⭐ (2026-12-29) WHERE THE CHART ENDS. 'bar.isLast' and 'bar.count' are the two things a script reads that change when a newer
+// bar arrives. A run says whether it read either ('meta.live'). A host that needs the value history will keep runs it once more
+// SETTLED ('IN.settled'): no bar is the last and the count is far ahead, which is how every bar of this run reads once newer bars
+// have arrived. An output that is the same in both runs does not depend on where the chart ends (alert_user_series.py).
+var __liveRead = false, __settledRun = false, __SETTLED_AHEAD = 1000003;
 function __run(IN) {
   if (!__def) throw new Error("the script never called indicator({...})");
+  __liveRead = false; __settledRun = IN.settled === true;
   __LOG = IN.inspect === true ? { lines: Object.create(null), kept: 0, dropped: 0 } : null;
   // ⛔ a host that hands no caps gets none of the drawings: every drawing call is refused by name
   __caps = IN.caps && typeof IN.caps === "object" ? IN.caps : { maxDrawings: 0, maxTableCells: 0, maxTextChars: 0 };
@@ -4612,10 +4634,10 @@ function __run(IN) {
   var __alerts = Object.create(null);
   var bar = {
     trade: __trades.api,
-    get index() { return __i; }, get count() { return n; },
+    get index() { return __i; }, get count() { __liveRead = true; return __settledRun ? n + __SETTLED_AHEAD : n; },
     get open() { return o[__i]; }, get high() { return h[__i]; }, get low() { return l[__i]; }, get close() { return c[__i]; },
     get volume() { return v[__i]; }, get time() { return t[__i]; },
-    get isFirst() { return __i === 0; }, get isLast() { return __i === n - 1; },
+    get isFirst() { return __i === 0; }, get isLast() { __liveRead = true; return !__settledRun && __i === n - 1; },
     get session() { return __session(__i); },
     input: inputs, state: __state, ta: __ta,
     label: __draw.label, box: __draw.box, line: __draw.line, table: __draw.table, linefill: __draw.linefill, polyline: __draw.polyline, remove: __draw.remove,
@@ -4908,6 +4930,7 @@ function __run(IN) {
   if (__parts.gapBlank()) meta.gapBlank = true;   // bar.earnings().gap was read where it has no value
   if (__reach > 0) meta.reach = Math.floor(__reach);   // a window longer than the chart: how many bars it takes
   if (__dvRead.length) meta.breadth = __dvRead;   // the breadth this run read, for the note on the indicator
+  if (__liveRead) meta.live = true;   // it read bar.isLast or bar.count: where the chart ends
   // ⭐⭐ (2026-12-20, headline HL1220 relative_strength-D005, long_conversation-D001, lane_specific-D004: a 0-100 reading
   // auto-scaled to 40-60, or ran to 120) 'scale: { min, max }' frames the indicator's own pane to that range, as the chart's
   // own RSI is ('placement.scale'): it widens for a value outside it, never clips. Refused by name on the price pane.

@@ -1,0 +1,213 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) Where the chart ends, measured per output. A script's run says whether it read bar.isLast or bar.count (`meta.live`, the prelude's getters); a second run of the same bars, settled (no bar is the last, the count far ahead), says which outputs change (`script_server_lane.settles`). An output that is the same arms an alert; one that differs is refused by name at arming (`alert_user_series._admit_script_plots`) and never handed on at an evaluation (`_make_script_value_fn`). Before it the text was the answer: a script that mentioned either was refused on every output.",
+  "mutants": [
+    {
+      "id": "PCE-1",
+      "mutant": "reading bar.isLast is not marked",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "get isLast() { __liveRead = true; return",
+      "to": "get isLast() { return",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "a_run_says_whether_it_read"
+    },
+    {
+      "id": "PCE-2",
+      "mutant": "reading bar.count is not marked",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "get count() { __liveRead = true; return",
+      "to": "get count() { return",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "a_run_says_whether_it_read"
+    },
+    {
+      "id": "PCE-3",
+      "mutant": "the settled run still has a last bar",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "return !__settledRun && __i === n - 1; },",
+      "to": "return __i === n - 1; },",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "the_settled_run_has_no_last_bar"
+    },
+    {
+      "id": "PCE-4",
+      "mutant": "the settled run's count is the chart's own",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "return __settledRun ? n + __SETTLED_AHEAD : n; },",
+      "to": "return n; },",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "the_settled_run_has_no_last_bar"
+    },
+    {
+      "id": "PCE-5",
+      "mutant": "the settled count is one bar ahead only, so a window counted back from the end looks unchanged",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "__SETTLED_AHEAD = 1000003;",
+      "to": "__SETTLED_AHEAD = 1;",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "a_window_counted_back_from_the_end"
+    },
+    {
+      "id": "PCE-6",
+      "mutant": "every run says it read where the chart ends",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "  if (__liveRead) meta.live = true;",
+      "to": "  meta.live = true;",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "CONTROL_a_run_that_read_neither"
+    },
+    {
+      "id": "PCE-7",
+      "mutant": "the host never asks for the settled run",
+      "file": "api/services/script_server_lane.py",
+      "from": "**({\"settled\": True} if settled else {})}",
+      "to": "**{}}",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "the_settled_run_has_no_last_bar"
+    },
+    {
+      "id": "PCE-8",
+      "mutant": "settles compares the newest bar alone",
+      "file": "api/services/script_server_lane.py",
+      "from": "            and all(_same(x, y) for x, y in zip(a, b)))",
+      "to": "            and _same(a[-1], b[-1]))",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "settles_compares_every_bar"
+    },
+    {
+      "id": "PCE-9",
+      "mutant": "settles ignores a column of another length",
+      "file": "api/services/script_server_lane.py",
+      "from": "    return (isinstance(a, list) and isinstance(b, list) and len(a) == len(b)\n",
+      "to": "    return (isinstance(a, list) and isinstance(b, list)\n",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "settles_compares_every_bar"
+    },
+    {
+      "id": "PCE-10",
+      "mutant": "no value and zero are the same to settles",
+      "file": "api/services/script_server_lane.py",
+      "from": "    return a == b or (isinstance(a, float) and isinstance(b, float) and a != a and b != b)",
+      "to": "    return (a or 0) == (b or 0) or (isinstance(a, float) and isinstance(b, float) and a != a and b != b)",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "settles_compares_every_bar"
+    },
+    {
+      "id": "PCE-11",
+      "mutant": "the alert calls are never compared",
+      "file": "api/services/script_server_lane.py",
+      "from": "        return (result.get(\"alerts\") or {}) == (settled.get(\"alerts\") or {})",
+      "to": "        return True",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "alert_calls_made_only_on_the_last_bar"
+    },
+    {
+      "id": "PCE-12",
+      "mutant": "arming offers every output, whatever the settled run says",
+      "file": "api/services/alert_user_series.py",
+      "from": "        if changes is not None and changes(asked):\n",
+      "to": "        if False:\n",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "ARMING_the_plain_line_beside"
+    },
+    {
+      "id": "PCE-13",
+      "mutant": "a settled run is made of every script",
+      "file": "api/services/alert_user_series.py",
+      "from": "    if not ssl.reads_chart_end(first):\n        return None\n",
+      "to": "",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "CONTROL_a_script_that_reads_neither_is_run_once"
+    },
+    {
+      "id": "PCE-14",
+      "mutant": "a settled run that stops changes nothing",
+      "file": "api/services/alert_user_series.py",
+      "from": "        return lambda key: True\n",
+      "to": "        return lambda key: False\n",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "a_settled_run_that_stops_where"
+    },
+    {
+      "id": "PCE-15",
+      "mutant": "a settled run the clock stops is called a repaint",
+      "file": "api/services/alert_user_series.py",
+      "from": "        if exc.guard == ssl.GUARD_DEADLINE:\n            raise\n        return lambda key: True\n",
+      "to": "        return lambda key: True\n",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "the_clock_stops_is_the_lanes_own"
+    },
+    {
+      "id": "PCE-16",
+      "mutant": "an evaluation hands on a value that reads where the chart ends",
+      "file": "api/services/alert_user_series.py",
+      "from": "        if changes is not None and changes(None if plot_key == ALERT_CALLS_KEY else plot_key):\n",
+      "to": "        if False:\n",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "EVALUATING_the_plain_output"
+    },
+    {
+      "id": "PCE-17",
+      "mutant": "the gate refuses a script on its stored label again",
+      "file": "api/services/alert_user_series.py",
+      "from": "    if _sd.is_script(definition):\n        return\n    if is_runtime_document(definition):\n        from api.services import runtime_definitions\n        verdicts = runtime_definitions.repaint_stamp(definition)",
+      "to": "    if is_runtime_document(definition):\n        from api.services import runtime_definitions\n        verdicts = runtime_definitions.repaint_stamp(definition)",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "does_not_refuse_a_script_on_its_stored_label"
+    },
+    {
+      "id": "PCE-18",
+      "mutant": "with no output left the script is refused for returning no plot",
+      "file": "api/services/alert_user_series.py",
+      "from": "        if withheld:\n            raise next(iter(withheld.values()))\n",
+      "to": "",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "whose_every_output_reads_it"
+    },
+    {
+      "id": "PCE-19",
+      "mutant": "the ported-program layer's own read of the last bar marks the run",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "      __liveRead = readBefore;",
+      "to": "      void readBefore;",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "CONTROL_a_ported_program_that_reads_none"
+    },
+    {
+      "id": "PCE-20",
+      "mutant": "a ported program's read of its last-bar state is not marked",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "get: function () { __liveRead = true; return v; },\n        set: function (x) { Object.defineProperty(s, name,",
+      "to": "get: function () { return v; },\n        set: function (x) { Object.defineProperty(s, name,",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "a_ported_program_that_reads_the_last_bar"
+    },
+    {
+      "id": "PCE-21",
+      "mutant": "a ported program's read of the bar count is not marked",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "        get: function () { __liveRead = true; return __settledRun ? v + __SETTLED_AHEAD : v; },",
+      "to": "        get: function () { return __settledRun ? v + __SETTLED_AHEAD : v; },",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "a_ported_program_that_reads_the_last_bar"
+    },
+    {
+      "id": "PCE-22",
+      "mutant": "a ported program's bar count is the chart's own in the settled run",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "return __settledRun ? v + __SETTLED_AHEAD : v; },",
+      "to": "return v; },",
+      "rail": "tests/test_script_chart_end.py",
+      "expectRed": "a_ported_program_that_reads_the_last_bar"
+    },
+    {
+      "id": "PCE-23",
+      "mutant": "the builder's run recorder marks the run with its own read of the last bar",
+      "file": "api/services/door_run_probe.py",
+      "from": "      __liveRead = read;\n",
+      "to": "",
+      "rail": "tests/test_door_run_probe.py",
+      "expectRed": "the_run_with_the_recorder_is_the_programs_own_run"
+    }
+  ]
+}

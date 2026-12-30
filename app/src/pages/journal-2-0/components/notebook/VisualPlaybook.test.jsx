@@ -9,12 +9,16 @@
 // current by tests/test_notebook_contract_fixtures.py). Nothing types a card, a facet or a
 // slice by hand.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { standAt } from '../../../../testing/clock'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 import VisualPlaybook, { VisualPlaybookBody, buildPlaybookQuery } from './VisualPlaybook'
 import { tagsInFamily } from '../../lib/setupTagMap'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
 import { contract, contractBody, contractResponse } from '../../__fixtures__/contract'
+import { choicesOf, choose, chosen } from '../../tabs/__tests__/menuDoors'
+
+standAt('2026-12-28T15:00:00Z')
 
 const BASE = '/api/j2/notebook-visual-playbook/cards'
 const serve = (name) => { global.fetch = vi.fn(async () => contractResponse(name)) }
@@ -77,11 +81,11 @@ describe('VisualPlaybookBody', () => {
     const sent = contractBody('visual-playbook.cards').cards.find((c) => c.symbol === 'VPNV')
     const c = await cardFor('VPNV')
     expect(c.querySelector('img').getAttribute('src')).toBe(sent.image.url)
-    expect(c.querySelector('img').getAttribute('alt')).toBe('VPNV D chart as of 2026-09-30')
+    expect(c.querySelector('img').getAttribute('alt')).toBe('VPNV D chart as of Sep 30')
     expect(c.textContent).toContain('RS rank 95')
     expect(c.textContent).toContain('Base depth 12.0%')
     expect(c.textContent).toContain('Win · +2.00R')
-    expect(c.querySelector('a').getAttribute('href')).toBe(`/journal?j2tab=notebook&note=${sent.noteId}`)
+    expect(c.querySelector('a').getAttribute('href')).toBe(`/journal/notebook?note=${sent.noteId}`)
     expect(c.getAttribute('data-outcome')).toBe('win')
     expect((await screen.findAllByTestId('playbook-card')).length).toBe(3)
     expect(String(global.fetch.mock.calls[0][0])).toBe(BASE)
@@ -97,7 +101,16 @@ describe('VisualPlaybookBody', () => {
     expect((await cardFor('VPAM')).textContent).not.toContain('left out')
   })
 
-  it('a loss and a chart with no trade are each worded, and a missing fingerprint value reads n/a', async () => {
+  it('a picture whose address no longer answers says so instead of a broken picture', async () => {
+    serve('visual-playbook.cards')
+    renderBody()
+    const c = await cardFor('VPNV')
+    fireEvent.error(c.querySelector('img'))
+    expect(c.querySelector('img')).toBeNull()
+    expect(c.querySelector('[role="img"]')).toHaveAccessibleName('VPNV D chart as of Sep 30: the picture did not load')
+  })
+
+  it('a loss and a chart with no trade are each worded, and a missing fingerprint value reads as not known', async () => {
     serve('visual-playbook.cards')
     renderBody()
     const loss = await cardFor('VPAM')
@@ -108,7 +121,7 @@ describe('VisualPlaybookBody', () => {
     expect(sent).toMatchObject({ outcome: 'none', trades: [] })
     expect(sent.values.rs_rank).toBeNull()
     expect(none.getAttribute('data-outcome')).toBe('none')
-    expect(none.textContent).toContain('RS rank n/a')
+    expect(none.textContent).toContain('RS rank —not known')   // a dash to see, the words to hear
     expect(none.textContent).not.toMatch(/R$/)                 // no R figure invented for it
   })
 
@@ -116,8 +129,14 @@ describe('VisualPlaybookBody', () => {
     serve('visual-playbook.cards')
     renderBody()
     await screen.findAllByTestId('playbook-card')
-    fireEvent.change(screen.getByLabelText('Setup'), { target: { value: 'tag:VCP' } })
-    fireEvent.change(screen.getByLabelText('RS rank at least'), { target: { value: '90' } })
+    choose('Setup', 'VCP (2)')
+    // The ranges are behind "Filter", which says when something in there is on.
+    const filter = screen.getByRole('button', { name: 'Filter' })
+    expect(filter).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('spinbutton')).toBeNull()
+    fireEvent.click(filter)
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'RS rank at least' }), { target: { value: '90' } })
+    expect(filter).toHaveAccessibleName(/^Filter\s?, in use$/)
     await waitFor(() => {
       const last = String(global.fetch.mock.calls.at(-1)[0])
       expect(last).toBe(`${BASE}?setup=VCP&range=rs_rank%3A90%3A`)
@@ -126,6 +145,11 @@ describe('VisualPlaybookBody', () => {
     const recorded = new URL(contract('visual-playbook.cards.filtered')._contract.path, 'http://x')
     expect(recorded.pathname).toBe(BASE)
     expect([recorded.searchParams.get('setup'), recorded.searchParams.get('range')]).toEqual(['VCP', 'rs_rank:90:'])
+    // "Clear" takes every filter off at once and goes away with them.
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(chosen('Setup')).toBe('All setups')
+    expect(screen.getByRole('spinbutton', { name: 'RS rank at least' })).toHaveValue(null)
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull()
   })
 
   it('too few to judge: the numbers sit behind a reveal', async () => {
@@ -148,8 +172,8 @@ describe('VisualPlaybookBody', () => {
     renderBody()
     const s = await screen.findByTestId('slice-stats')
     expect(s.textContent).toContain('thin sample')
-    expect(s.textContent).toContain('58% (range 32%–81%)')
-    expect(s.textContent).toContain('+0.75R (range -0.23R to +1.73R)')
+    expect(s.textContent).toContain('58%likely 32% to 81%')
+    expect(s.textContent).toContain('+0.75Rlikely -0.23R to +1.73R')
   })
 
   it('missing fingerprint values excluded by a range are counted out loud', async () => {
@@ -162,17 +186,20 @@ describe('VisualPlaybookBody', () => {
   it('a member with no tagged chart is told how to start', async () => {
     serve('visual-playbook.cards.empty')
     renderBody()
-    expect(await screen.findByText(
-      'No tagged charts match. Tag a chart in a note (the Setup picker under the chart) to build your playbook.')).toBeTruthy()
+    expect(await screen.findByText('Tag a chart in a note with its setup (under the chart) and it shows here.')).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.queryByTestId('playbook-card')).toBeNull()
   })
 
-  it('a failed read is an error, never an empty playbook', async () => {
+  it('a failed read is an error in words with a way to try again, never a code and never an empty playbook', async () => {
     serve('visual-playbook.cards.bad-range')
     renderBody()
-    expect((await screen.findByRole('alert')).textContent).toContain('could not be read (422)')
-    expect(screen.queryByText(/No tagged charts match/)).toBeNull()
+    expect(await screen.findByText(/Couldn't load your playbook/)).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/422/)
+    expect(screen.queryByText(/No tagged chart|Tag a chart in a note/)).toBeNull()
+    serve('visual-playbook.cards')
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findAllByTestId('playbook-card')).toHaveLength(3)
   })
 
   // ── wave 14 playbook fixes, item 2 ────────────────────────────────────────
@@ -184,20 +211,22 @@ describe('VisualPlaybookBody', () => {
     renderBody({ initialSetup: 'VCP' })
     await screen.findAllByTestId('playbook-card')
     expect(String(global.fetch.mock.calls[0][0])).toBe(BASE)
-    expect(screen.getByLabelText('Setup').value).toBe('')
-    expect(screen.getByTestId('playbook-scope').textContent).toContain('All 3 tagged charts')
+    expect(chosen('Setup')).toBe('All setups')
+    expect(screen.getAllByTestId('playbook-card')).toHaveLength(3)
+    expect(screen.getByTestId('slice-stats').textContent).toContain('from 3 charts')
   })
 
-  it("the chart's own setup is a one-tap shortcut, and the way back names the whole count", async () => {
+  it("the chart's own setup is a one-tap shortcut, and one press leads back to all of them", async () => {
     serve('visual-playbook.cards')
     renderBody({ initialSetup: 'VCP' })
     await screen.findAllByTestId('playbook-card')
-    fireEvent.click(screen.getByRole('button', { name: "Only this chart's setup (VCP)" }))
+    fireEvent.click(screen.getByRole('button', { name: 'Only this chart’s setup (VCP)' }))
+    expect(chosen('Setup')).toBe('VCP (2)')
     await waitFor(() => {
       expect(String(global.fetch.mock.calls.at(-1)[0])).toBe(`${BASE}?setup=VCP`)
     }, { timeout: 2000 })
-    fireEvent.click(await screen.findByRole('button', { name: 'Show all 3 tagged charts' }))
-    expect(screen.getByLabelText('Setup').value).toBe('')
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear' }))
+    expect(chosen('Setup')).toBe('All setups')
   })
 
   // O8: one word for the regime. The id stays `amber` on the wire and in the query; the member reads Yellow.
@@ -209,25 +238,34 @@ describe('VisualPlaybookBody', () => {
     global.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(body)) }))
     renderBody()
     const card = await cardFor('VPRG')
-    expect(card.textContent).toContain('Regime at entry: not known')
+    expect(card.textContent).toContain('Regime at entry —not known')
     expect(card.textContent).not.toMatch(/constructor|function|undefined/)
-    const sel = screen.getByLabelText(/Market regime/)
-    expect([...sel.options].map((o) => o.textContent)).toEqual(['Any regime', 'Green (0)', 'Unknown (2)', 'Unknown (1)'])
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    expect(choicesOf('Market regime at entry')).toEqual(['Any', 'Green (0)', 'Unknown (2)', 'Unknown (1)'])
   })
 
   // ── wave 14 playbook fixes, item 1: the regime filter reads 13E ──────────
-  it('with 13E on, the regime select is live, counted, and its choice reaches the server', async () => {
+  it('with 13E off there is no regime filter at all (never a greyed one)', async () => {
+    const body = { ...contractBody('visual-playbook.cards'), regime: { available: false, reason: 'x' } }
+    global.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(body)) }))
+    renderBody()
+    await screen.findAllByTestId('playbook-card')
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    expect(screen.getByRole('button', { name: /^Timeframe: / })).toBeTruthy()       // non-vacuity: the fold is open
+    expect(screen.queryByRole('button', { name: /^Market regime/ })).toBeNull()
+  })
+
+  it('with 13E on, the regime choice is live, counted, and reaches the server', async () => {
     serve('visual-playbook.cards.with-regime')
     const { regime } = contractBody('visual-playbook.cards.with-regime')
     expect(regime).toMatchObject({ available: true, facets: { green: 0, amber: 1, orange: 0, red: 0 }, unknown: 3 })
     renderBody()
-    expect((await cardFor('VPRG')).textContent).toContain('Regime at entry: Yellow')
+    expect((await cardFor('VPRG')).textContent).toContain('Regime at entry Yellow')
     // a chart whose trade has no frozen context says so, never a guessed regime
-    expect((await cardFor('VPNV')).textContent).toContain('Regime at entry: not known')
-    const sel = screen.getByLabelText(/Market regime/)
-    expect(sel.disabled).toBe(false)
-    expect([...sel.options].map((o) => o.textContent)).toEqual(['Any regime', 'Green (0)', 'Yellow (1)', 'Orange (0)', 'Red (0)'])
-    fireEvent.change(sel, { target: { value: 'amber' } })
+    expect((await cardFor('VPNV')).textContent).toContain('Regime at entry —not known')
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    expect(choicesOf('Market regime at entry')).toEqual(['Any', 'Green (0)', 'Yellow (1)', 'Orange (0)', 'Red (0)'])
+    choose('Market regime at entry', 'Yellow (1)')
     await waitFor(() => {
       expect(String(global.fetch.mock.calls.at(-1)[0])).toBe(`${BASE}?regime=amber`)
     }, { timeout: 2000 })
@@ -279,7 +317,7 @@ describe('VisualPlaybookBody — sample cards', () => {
     const cards = await screen.findAllByTestId('playbook-card')
     expect(cards).toHaveLength(1)
     expect(cards[0].querySelector('[data-example]').textContent).toBe('Example')   // text, not colour alone
-    expect(screen.getByText(/Tag a chart in a note/)).toBeTruthy()
+    expect(screen.getByText(/^Tag a chart in a note/)).toBeTruthy()
     expect(screen.getByTestId('slice-stats').textContent).toMatch(/0\s*trades from\s*0\s*charts/)
   })
 
@@ -303,13 +341,13 @@ describe('VisualPlaybookBody: opened from a chart, focus lands on its setup shor
   )
   const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)) })
 
-  it('focus goes to "Only this chart\'s setup (VCP)" when the cards arrive', async () => {
+  it('focus goes to "Only this chart’s setup (VCP)" when the cards arrive', async () => {
     serve('visual-playbook.cards')
     dialog({ initialSetup: 'VCP', landOnSetup: true })
     screen.getByTestId('sheet').focus()                 // where a sheet puts focus when it opens
     await screen.findAllByTestId('playbook-card')
     await waitFor(() => expect(document.activeElement).toBe(
-      screen.getByRole('button', { name: "Only this chart's setup (VCP)" })))
+      screen.getByRole('button', { name: 'Only this chart’s setup (VCP)' })))
   })
 
   it('a member who has already moved focus keeps it', async () => {

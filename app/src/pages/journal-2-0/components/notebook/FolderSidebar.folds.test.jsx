@@ -1,8 +1,8 @@
 // Notebook simplify, Task 2 (2026-11-11): the left panel is for finding notes.
 //
-// Top to bottom: Favorites (when any), Recents (when any), All notes, the folder tree, "+ New folder", a "More" fold
-// (Unfiled, Archived, Trash, My Playbook) and a "Tags" fold (the tag list, unchanged). Both folds start closed and are
-// remembered in this browser (`uct.notebook.sidebar.moreOpen` / `.tagsOpen`, '1' or absent). A fold is held open while
+// Top to bottom: the pages (All notes, Today's note, Daily brief, Setups, Playbook), Favorites (when any), Recents (when
+// any), Folders with its "+", a "Tags" fold (the tag list) and an "Other notes" fold (Unfiled, Archived, Trash). The last
+// two start closed and are remembered in this browser (`uct.notebook.sidebar.tagsOpen` / `.moreOpen`, '1' or absent). A fold is held open while
 // what it holds is the list on screen. A shelf counter of 0 is not drawn. The saved views are not in the panel at all
 // any more (they are the View menu's "Saved views" group, SavedViewsMenuGroup.test.jsx).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -75,15 +75,14 @@ afterEach(() => {
 })
 
 describe('the folds start closed', () => {
-  it('"More" and "Tags" are closed buttons; none of their rows is drawn', () => {
+  it('"Other notes" and "Tags" are closed buttons; none of their rows is drawn', () => {
     latchNotebookFlags({ notebook_playbook_enabled: true })
     renderSidebar()
-    expect(foldBtn('More')).toHaveAttribute('aria-expanded', 'false')
+    expect(foldBtn('Other notes')).toHaveAttribute('aria-expanded', 'false')
     expect(foldBtn('Tags')).toHaveAttribute('aria-expanded', 'false')
     for (const name of ['Unfiled', 'Archived', 'Trash']) expect(shelfRow(name), name).toBeNull()
-    expect(screen.queryByRole('link', { name: 'My Playbook' })).toBeNull()
     expect(screen.queryByText('#swing')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Rename swing' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Options for #swing' })).toBeNull()
   })
 
   it('CONTROL: the rows outside the folds are drawn (All notes and the folder tree)', () => {
@@ -94,15 +93,15 @@ describe('the folds start closed', () => {
 })
 
 describe('opening a fold, and remembering it', () => {
-  it('"More" opens to Unfiled, Archived, Trash and My Playbook, and stores "1"', () => {
+  it('"Other notes" opens to Unfiled, Archived and Trash, and stores "1"; the playbook is a page, not a shelf', () => {
     latchNotebookFlags({ notebook_playbook_enabled: true })
     renderSidebar()
-    fireEvent.click(foldBtn('More'))
-    expect(foldBtn('More')).toHaveAttribute('aria-expanded', 'true')
-    const more = screen.getByRole('tree', { name: 'More' })
+    fireEvent.click(foldBtn('Other notes'))
+    expect(foldBtn('Other notes')).toHaveAttribute('aria-expanded', 'true')
+    const more = screen.getByRole('tree', { name: 'Other notes' })
     expect(within(more).getAllByRole('treeitem').map((el) => el.getAttribute('aria-label')))
-      .toEqual(['Unfiled', 'Archived', 'Trash', 'My Playbook'])
-    expect(within(more).getByRole('link', { name: 'My Playbook' })).toBeInTheDocument()
+      .toEqual(['Unfiled', 'Archived', 'Trash'])
+    expect(within(screen.getByRole('tree', { name: 'Pages' })).getByRole('link', { name: 'Playbook' })).toBeInTheDocument()
     expect(window.localStorage.getItem(MORE_FOLD_KEY)).toBe('1')
   })
 
@@ -116,9 +115,9 @@ describe('opening a fold, and remembering it', () => {
 
   it('closing removes the key (absent, never "0")', () => {
     renderSidebar()
-    fireEvent.click(foldBtn('More'))
-    fireEvent.click(foldBtn('More'))
-    expect(foldBtn('More')).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(foldBtn('Other notes'))
+    fireEvent.click(foldBtn('Other notes'))
+    expect(foldBtn('Other notes')).toHaveAttribute('aria-expanded', 'false')
     expect(window.localStorage.getItem(MORE_FOLD_KEY)).toBeNull()
   })
 
@@ -126,12 +125,12 @@ describe('opening a fold, and remembering it', () => {
     window.localStorage.setItem(TAGS_FOLD_KEY, '1')
     renderSidebar()
     expect(foldBtn('Tags')).toHaveAttribute('aria-expanded', 'true')
-    expect(foldBtn('More')).toHaveAttribute('aria-expanded', 'false')
+    expect(foldBtn('Other notes')).toHaveAttribute('aria-expanded', 'false')
     cleanup()
     window.localStorage.removeItem(TAGS_FOLD_KEY)
     window.localStorage.setItem(MORE_FOLD_KEY, '1')
     renderSidebar()
-    expect(foldBtn('More')).toHaveAttribute('aria-expanded', 'true')
+    expect(foldBtn('Other notes')).toHaveAttribute('aria-expanded', 'true')
     expect(foldBtn('Tags')).toHaveAttribute('aria-expanded', 'false')
   })
 
@@ -139,30 +138,30 @@ describe('opening a fold, and remembering it', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
     renderSidebar()
-    expect(foldBtn('More')).toHaveAttribute('aria-expanded', 'false')
-    fireEvent.click(foldBtn('More'))
-    expect(foldBtn('More')).toHaveAttribute('aria-expanded', 'true')
+    expect(foldBtn('Other notes')).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(foldBtn('Other notes'))
+    expect(foldBtn('Other notes')).toHaveAttribute('aria-expanded', 'true')
     expect(shelfRow('Trash')).not.toBeNull()
   })
 })
 
 describe('a fold is held open while what it holds is on screen', () => {
-  it.each(['__unfiled__', '__archived__', '__trash__'])('"More" is open while the list is %s, and says it stays', (id) => {
+  it.each(['__unfiled__', '__archived__', '__trash__'])('"Other notes" is open while the list is %s, and says it stays', (id) => {
     renderSidebar({ activeFolderId: id })
-    const btn = foldBtn('More')
+    const btn = foldBtn('Other notes')
     expect(btn).toHaveAttribute('aria-expanded', 'true')
     expect(btn).toHaveAttribute('aria-disabled', 'true')
-    const active = screen.getByRole('tree', { name: 'More' }).querySelector('[aria-selected="true"]')
+    const active = screen.getByRole('tree', { name: 'Other notes' }).querySelector('[aria-selected="true"]')
     expect(active.querySelector('[data-shelf-row]').getAttribute('data-shelf-row')).toBe(id)
     fireEvent.click(btn)                                       // pressing it does nothing
-    expect(foldBtn('More')).toHaveAttribute('aria-expanded', 'true')
+    expect(foldBtn('Other notes')).toHaveAttribute('aria-expanded', 'true')
     expect(window.localStorage.getItem(MORE_FOLD_KEY)).toBeNull()
   })
 
-  it('CONTROL: a folder of the tree does not hold "More" open', () => {
+  it('CONTROL: a folder of the tree does not hold "Other notes" open', () => {
     renderSidebar({ activeFolderId: 'f1' })
-    expect(foldBtn('More')).toHaveAttribute('aria-expanded', 'false')
-    expect(foldBtn('More')).not.toHaveAttribute('aria-disabled')
+    expect(foldBtn('Other notes')).toHaveAttribute('aria-expanded', 'false')
+    expect(foldBtn('Other notes')).not.toHaveAttribute('aria-disabled')
   })
 
   it('"Tags" is open while a tag is the filter, with that tag marked current', () => {
@@ -181,7 +180,7 @@ describe('a fold is held open while what it holds is on screen', () => {
           activeTag={null} onSelectTag={onSelectTag} onRenameTag={vi.fn()} />
       </MemoryRouter>,
     )
-    expect(foldBtn('More')).toHaveAttribute('aria-expanded', 'false')
+    expect(foldBtn('Other notes')).toHaveAttribute('aria-expanded', 'false')
     expect(shelfRow('Trash')).toBeNull()
   })
 })
@@ -216,16 +215,17 @@ describe('a counter of 0 is not drawn', () => {
 })
 
 describe('the order, top to bottom', () => {
-  it('Favorites, Recents, All notes, the folder tree, + New folder, More, Tags', () => {
+  it('the pages, Favorites, Recents, Folders with its "+", the folders, Tags, Other notes', () => {
     renderSidebar()
     const marks = [
+      screen.getByRole('treeitem', { name: 'All notes, 4' }),
       screen.getByText('Favorites'),
       screen.getByText('Recents'),
-      screen.getByRole('treeitem', { name: 'All notes, 4' }),
+      foldBtn('Folders'),
+      screen.getByRole('button', { name: 'New folder' }),
       screen.getByRole('treeitem', { name: 'Theses' }),
-      screen.getByRole('button', { name: '+ New folder' }),
-      foldBtn('More'),
       foldBtn('Tags'),
+      foldBtn('Other notes'),
     ]
     for (let i = 1; i < marks.length; i += 1) {
       expect(marks[i - 1].compareDocumentPosition(marks[i]) & Node.DOCUMENT_POSITION_FOLLOWING, `${i}`).toBeTruthy()
@@ -246,7 +246,7 @@ describe('the saved views are not in the panel', () => {
   })
 })
 
-describe('the tag rename pencil shows on hover and focus, always on touch (stylesheet)', () => {
+describe('a row\'s "…" shows on hover and focus, always on touch (stylesheet)', () => {
   // jsdom applies no stylesheet: the rules themselves are read.
   const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/FolderSidebar.module.css'), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -265,9 +265,10 @@ describe('the tag rename pencil shows on hover and focus, always on touch (style
   const outsideMedia = css.replace(/@media[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '')
 
   it('at rest it is hidden (opacity 0) outside any media query', () => {
-    expect(decls(outsideMedia, '.renameTagBtn').join(';')).toMatch(/opacity:\s*0\b/)
+    expect(decls(outsideMedia, '.rowOptions').join(';')).toMatch(/opacity:\s*0\b/)
   })
-  it.each(['.rowWrap:hover > .renameTagBtn', '.rowWrap:focus-within > .renameTagBtn', '.renameTagBtn:focus-visible'])(
+  it.each(['.rowWrap:hover > .rowOptions', '.rowWrap:focus-within > .rowOptions', '.rowWrap[data-menu-open] > .rowOptions',
+    ".folderItem[role='treeitem']:focus-visible > .folderRow > .rowOptions", '.rowOptions:focus-visible'])(
     '%s shows it', (sel) => {
       expect(decls(outsideMedia, sel).join(';')).toMatch(/opacity:\s*1\b/)
     })
@@ -283,7 +284,7 @@ describe('the tag rename pencil shows on hover and focus, always on touch (style
       touchBodies.push(css.slice(start, i - 1))
       at = css.indexOf('@media (max-width: 1024px)', i)
     }
-    expect(touchBodies.flatMap((b) => decls(b, '.renameTagBtn')).join(';')).toMatch(/opacity:\s*1\b/)
-    expect(decls(mediaBody('(hover: none)'), '.renameTagBtn').join(';')).toMatch(/opacity:\s*1\b/)
+    expect(touchBodies.flatMap((b) => decls(b, '.rowOptions')).join(';')).toMatch(/opacity:\s*1\b/)
+    expect(decls(mediaBody('(hover: none)'), '.rowOptions').join(';')).toMatch(/opacity:\s*1\b/)
   })
 })

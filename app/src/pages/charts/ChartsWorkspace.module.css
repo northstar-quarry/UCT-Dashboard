@@ -680,17 +680,21 @@
    Rail: `pages/charts/lightChrome.b2.test.js`. */
 :global([data-ticker-hub-chart]) .chartHeaderTop [data-day-gain='up'],
 :global([data-ticker-popup-chart]) .chartHeaderTop [data-day-gain='up'],
+:global([data-theme='light']) .paneHeadScope .chartHeaderTop [data-day-gain='up'],
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .chartHeaderTop [data-day-gain='up'] { color: var(--success-ink) !important; }
 :global([data-ticker-hub-chart]) .chartHeaderTop [data-day-gain='down'],
 :global([data-ticker-popup-chart]) .chartHeaderTop [data-day-gain='down'],
+:global([data-theme='light']) .paneHeadScope .chartHeaderTop [data-day-gain='down'],
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .chartHeaderTop [data-day-gain='down'] { color: var(--danger-ink) !important; }
 :global([data-ticker-hub-chart]) .chartDayGainExt,
 :global([data-ticker-popup-chart]) .chartDayGainExt,
+:global([data-theme='light']) .paneHeadScope .chartHeaderTop .chartDayGainExt,
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .chartHeaderTop .chartDayGainExt { background: var(--bg-surface); }
 /* The delisted badge's gold is an inline literal (#c9a84c, 2.3:1 on white): on an app-surface
    header it takes the surface's own gold, with its border and wash derived from it. */
 :global([data-ticker-hub-chart]) .chartHeaderTop [data-delisted],
 :global([data-ticker-popup-chart]) .chartHeaderTop [data-delisted],
+:global([data-theme='light']) .paneHeadScope .chartHeaderTop [data-delisted],
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .chartHeaderTop [data-delisted] {
   color: var(--ut-gold) !important;
   border-color: color-mix(in srgb, var(--ut-gold) 45%, transparent) !important;
@@ -701,34 +705,30 @@
    colours: the title is `header.colors.title`, which applying a /charts theme writes from that
    theme's canvas (`applyThemeToSettings`: #e8e8ec on a dark canvas, #14181d on a light one), and
    the popup shows the member's own chart settings; the info values are each field's built-in
-   `dflt` (headerFields.js: #6ba3be market cap / next earnings, #dcbb5e UCT rating) or the
-   member's override. On the light app theme's white header axe (WebKit) read the title at 1.22:1
+   `dflt` (headerFields.js: then #6ba3be market cap / next earnings, #dcbb5e UCT rating; the plain
+   light ink since 11-16) or the member's override. On the light app theme's white header axe (WebKit) read the title at 1.22:1
    and the values at 2.76:1 and 1.85:1; a light /charts theme under a dark app theme fails the
    other way round. Here they take app tokens that clear 4.5:1 on `--bg-elevated` in every theme
-   (worst: --text-bright 14:1, --info 6.0:1, --accent 6.1:1, the sign inks 5.3:1), keeping each
-   field's hue family and a signed field's meaning. `!important` because the chart colour is an
+   (worst: --text-bright 14:1, the sign inks 5.3:1): every value in the one plain ink, as on a
+   dark header (2026-12-28: market cap and the earnings date had kept their old blue here), and a
+   signed field in its meaning. `!important` because the chart colour is an
    inline style. Desktop /charts keeps its chart colours: every rule is scoped.
    Rail: `components/TickerPopup.chartHeaderInk.test.js`. */
 :global([data-ticker-hub-chart]) .chartHeaderTop [data-testid='sym-label'],
 :global([data-ticker-popup-chart]) .chartHeaderTop [data-testid='sym-label'],
+:global([data-theme='light']) .paneHeadScope .chartHeaderTop [data-testid='sym-label'],
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .chartHeaderTop [data-testid='sym-label'] { color: var(--text-bright) !important; }
 :global([data-ticker-hub-chart]) .chartMetaVal,
 :global([data-ticker-popup-chart]) .chartMetaVal,
+:global([data-theme='light']) .paneHeadScope .chartMetaVal,
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .tfBar .chartMetaVal { color: var(--text-bright) !important; }
-:global([data-ticker-hub-chart]) .chartMetaVal[data-meta-key='mcap'],
-:global([data-ticker-hub-chart]) .chartMetaVal[data-meta-key='earn'],
-:global([data-ticker-popup-chart]) .chartMetaVal[data-meta-key='mcap'],
-:global([data-ticker-popup-chart]) .chartMetaVal[data-meta-key='earn'],
-:global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .tfBar .chartMetaVal[data-meta-key='mcap'],
-:global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .tfBar .chartMetaVal[data-meta-key='earn'] { color: var(--info) !important; }
-:global([data-ticker-hub-chart]) .chartMetaVal[data-meta-key='rating'],
-:global([data-ticker-popup-chart]) .chartMetaVal[data-meta-key='rating'],
-:global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .tfBar .chartMetaVal[data-meta-key='rating'] { color: var(--accent) !important; }
 :global([data-ticker-hub-chart]) .chartMetaVal[data-sign='pos'],
 :global([data-ticker-popup-chart]) .chartMetaVal[data-sign='pos'],
+:global([data-theme='light']) .paneHeadScope .chartMetaVal[data-sign='pos'],
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .tfBar .chartMetaVal[data-sign='pos'] { color: var(--success-ink) !important; }
 :global([data-ticker-hub-chart]) .chartMetaVal[data-sign='neg'],
 :global([data-ticker-popup-chart]) .chartMetaVal[data-sign='neg'],
+:global([data-theme='light']) .paneHeadScope .chartMetaVal[data-sign='neg'],
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .tfBar .chartMetaVal[data-sign='neg'] { color: var(--danger-ink) !important; }
 
 /* The hub's 1D/1W/1M chips measured 32-35 x 40 (390) and x 18 (834) in WebKit: on the touch
@@ -2236,7 +2236,9 @@
    against the ticker). The logo is 20px here (SymbolSearch splitLabel) to match the ticker. */
 .widgetIntegrated .symbolSlot > div > button:first-child { display: inline-flex; align-items: center; height: 28px; }
 .widgetIntegrated .symbolSlot span:has(> [data-testid=sym-label]) { display: inline-flex; align-items: center; gap: 8px; }
-.widgetIntegrated [data-testid=sym-label]:has([data-sym-ticker]) { display: inline-flex; align-items: center; gap: 8px; line-height: 1; }
+/* (2026-12-28) a title that is only the company's name too: its box is trimmed to its capitals (below) and hung from the
+   bottom of the line, 3px under every other word of the row. */
+.widgetIntegrated [data-testid=sym-label]:has([data-sym-ticker], [data-sym-name]) { display: inline-flex; align-items: center; gap: 8px; line-height: 1; }
 .widgetIntegrated [data-sym-ticker],
 .widgetIntegrated [data-sym-name] { display: inline-block; line-height: 1; margin-left: 0; }
 /* (2026-11-29, zero shifts item 2) a RESERVED name room (SymbolSearch `reserveName`): the same width before and after the
@@ -2396,6 +2398,12 @@
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 26px rgba(0, 0, 0, 0.28);
 }
 :global([data-theme='light']) .widgetIntegrated { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.08); }
+/* In a light theme the title row is the page's and the canvas keeps its own colour (B2). The frame's ground is the canvas's,
+   and round the two top corners it showed through as a dark arc: behind the title row it is the row's colour. */
+:global([data-theme='light']) [data-charts-theme='default'] .widget.widgetIntegrated:not(.paneHeadScope) {
+  background: linear-gradient(var(--pg-bg-elevated) 20px, transparent 20px) no-repeat, var(--widget-canvas, var(--bg-elevated));
+  background-clip: padding-box;      /* the see-through edge shows the page, not the dark ground */
+}
 :global(.react-grid-item[data-widget-type='chart']) .rzCorner::after,
 :global(.react-grid-item[data-widget-type='chart']:hover) .rzCorner::after { border-color: transparent; }
 :global(.react-grid-item[data-widget-type='chart']) .rzCorner:hover::after { border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
@@ -2438,16 +2446,14 @@
   border-radius: 10px;
   background: var(--menu-bg, var(--bg-elevated, #1b1c20));
   border: 1px solid var(--menu-border, var(--border-accent, #383b41));
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--pick-shadow, 0 14px 36px rgba(0, 0, 0, 0.5));
 }
 .symbolActionsMenu[hidden] { display: none; }
 .symActRow { display: flex; flex-direction: column; gap: 4px; }
 .symActLabel {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.7px;
-  text-transform: uppercase;
-  color: var(--menu-text-muted, var(--text-muted, #8b8a85));
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--menu-text-faint);
 }
 .symbolActionsMenu .viewHoldingsBtn {
   margin: 0;
@@ -2822,7 +2828,44 @@
   border-radius: 0;
   box-shadow: none;
 }
-:global([data-theme='light']) .widgetIntegrated.paneHeadScope { box-shadow: none; }
+/* (2026-12-28) On the LIGHT app theme it follows the page, as the board chart's header does (B2, above). It sat on the
+   member's own canvas, usually a dark chart, with the page's inks: the timeframes, the clock and the info strip read
+   1.1 to 2.8:1. The canvas vars are inline on this scope (ChartPane ownHeadStyle), so these are `!important`. Its inline
+   chart colours (day change, title, info values) take the app-surface inks in the lists above.
+   Rail: pages/charts/lightChrome.b2.test.js. */
+:global([data-theme='light']) .widgetIntegrated.paneHeadScope {
+  box-shadow: none;
+  --widget-canvas: var(--bg-elevated) !important;
+  --widget-divider: var(--border) !important;
+  --widget-divider-strong: var(--border-accent) !important;
+  --chart-title-ink: var(--text-bright) !important;
+  --widget-text: var(--text-muted) !important;
+  --widget-text-strong: var(--text-bright) !important;
+  --widget-accent: var(--ut-gold) !important;
+  --widget-accent-bg: var(--ut-gold-dim) !important;
+  --widget-row-hover: var(--bg-hover) !important;
+  --widget-popup-bg: var(--bg-elevated) !important;
+  --widget-popup-border: var(--border-accent) !important;
+}
+/* (2026-12-29) A LIGHT chart on a DARK page. The row is painted with the chart's own canvas, and the app-surface inks in the lists
+   above are the dark page's: in the ticker window, the phone's sheet and a stock's page the symbol, the clock and the day's
+   change stood white on white. On such a row the tokens those lists read are the light family's (tokens.css, --paper-*): the
+   canvas is not one of the app's surfaces. Rail: components/TickerPopup.chartHeaderInk.test.js. */
+:global(:root:not([data-theme='light'])) .widgetIntegrated.paneHeadScope[data-light-canvas] {
+  --text: var(--paper-text);
+  --text-muted: var(--paper-text-muted);
+  --text-bright: var(--paper-text-bright);
+  --text-heading: var(--paper-text-heading);
+  --bg-surface: var(--paper-surface);
+  --bg-elevated: var(--paper-elevated);
+  --bg-hover: var(--paper-hover);
+  --border: var(--paper-border);
+  --border-accent: var(--paper-border-accent);
+  --ut-gold: var(--paper-gold);
+  --accent: var(--paper-gold);
+  --success-ink: var(--paper-up);
+  --danger-ink: var(--paper-down);
+}
 .widgetIntegrated.paneHeadScope .chartHeaderTop { cursor: auto; }
 
 /* ═══ Top-bar menus — Widgets · Layouts · Tools (owner 11-14) ═══════════════════════════
@@ -2972,34 +3015,36 @@
    #ededed rows, the #1a1b1f card shade on hover, grey icons, hairline dividers — the Theme
    Tracker "…" menu and the widget settings menus. The gold Ask AI row keeps its accent. ═══ */
 .chartCtxMenu, .chartCtxFlyout {
-  background: #111214; border-color: #383b41; border-radius: 10px; padding: 5px;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5); font-family: var(--font-sans); color-scheme: dark;
+  background: var(--signature-panel); border-color: var(--signature-outline); border-radius: 10px; padding: 5px;
+  box-shadow: var(--pick-shadow, 0 14px 36px rgba(0, 0, 0, 0.5)); font-family: var(--font-sans); color-scheme: var(--pick-scheme, dark);
 }
 .chartCtxMenu .chartCtxItem, .chartCtxFlyout .chartCtxItem {
-  color: #ededed; font-family: var(--font-sans); font-size: 13px; padding: 7px 10px; border-radius: 6px;
+  color: var(--signature-text); font-family: var(--font-sans); font-size: 13px; padding: 7px 10px; border-radius: 6px;
 }
 .chartCtxMenu .chartCtxItem:hover:not(:disabled), .chartCtxFlyout .chartCtxItem:hover:not(:disabled),
-.chartCtxMenu .chartCtxItemOpen { background: #1a1b1f; color: #f8f7f3; }
-.chartCtxMenu .chartCtxIcon, .chartCtxFlyout .chartCtxIcon { color: #a9a59b; opacity: 1; }
-.chartCtxMenu .menuDivider, .chartCtxFlyout .menuDivider { background: #2a2c31; margin: 4px 6px; }
-.chartCtxMenu .chartCtxAi { border-top-color: #2a2c31; color: var(--accent, #dcbb5e); }
-.chartCtxMenu .chartCtxAi .chartCtxIcon { color: var(--accent, #dcbb5e); }
-.chartCtxMenu .chartCtxAi:hover { color: var(--accent, #dcbb5e); }
+.chartCtxMenu .chartCtxItemOpen { background: var(--signature-card); color: var(--signature-bright); }
+.chartCtxMenu .menuDivider, .chartCtxFlyout .menuDivider { background: var(--signature-line); margin: 4px 6px; }
+.chartCtxMenu .chartCtxAi { border-top-color: var(--signature-line); }
 
 /* Owner 11-15: NO gold in the chart right-click menu — every icon (they paint their own gold
    stroke) and the Ask AI row are the menus' grey. */
 .chartCtxMenu .chartCtxIcon svg, .chartCtxMenu .chartCtxIcon svg *, .chartCtxFlyout .chartCtxIcon svg, .chartCtxFlyout .chartCtxIcon svg * { stroke: currentColor !important; color: inherit !important; filter: none !important; }
-.chartCtxMenu .chartCtxAi, .chartCtxMenu .chartCtxAi:hover { color: #ededed; font-weight: 500; }
-.chartCtxMenu .chartCtxAi .chartCtxIcon { color: #a9a59b; }
+.chartCtxMenu .chartCtxAi, .chartCtxMenu .chartCtxAi:hover { color: var(--signature-text); font-weight: 500; }
 
 /* M4 · "Labelled, no icons" (owner 11-15): the chart right-click menu shows no icons; small grey
    group labels (At this price · This chart · Settings · Add · Drawings) replace the dividers,
    and a submenu row ends in a quiet chevron. Every row, its order and its handler are unchanged. */
 .chartCtxMenu .chartCtxIcon, .chartCtxFlyout .chartCtxIcon { display: none; }
-.chartCtxLabel { padding: 8px 10px 3px; font: 600 10.5px var(--font-sans); color: #93939a; letter-spacing: 0; }
+.chartCtxLabel, .chartCtxMenu .chartCtxCaret { color: var(--signature-faint); }
+.chartCtxLabel { padding: 8px 10px 3px; font: 600 10.5px var(--font-sans); letter-spacing: 0; }
 .chartCtxMenu .chartCtxLabel:first-child { padding-top: 5px; }
 .chartCtxMenu .chartCtxItem { gap: 0; padding: 6px 10px; }
-.chartCtxMenu .chartCtxCaret { color: #93939a; opacity: 1; font-size: 10px; }
+/* The typed ▸ is a speck at this size: the arrow is drawn, as in every other menu (UIcon chevronRight). */
+.chartCtxMenu .chartCtxCaret { opacity: 1; font-size: 0; }
+.chartCtxMenu .chartCtxCaret::before {
+  content: ''; display: block; width: 5px; height: 5px; margin-right: 3px;
+  border: solid currentColor; border-width: 1.4px 1.4px 0 0; transform: rotate(45deg);
+}
 .chartCtxMenu .chartCtxAi { margin-top: 4px; padding-top: 9px; }
 
 /* Chart-type button centred between its two hairlines (owner 11-15): this header's 8px item gap
@@ -3008,8 +3053,8 @@
 .widgetIntegrated .tfBar [data-guide='chart.typeMenu'] { margin-right: -8px; }
 /* UCT Signature gold "mix" (owner 11-15): gold marks only what is current or chosen — see docs/uct-signature-style.md §2b. */
 /* the right-click menu: the chosen template's ✓, and UCT Intelligence's mark on "Ask AI" (its one icon) */
-.chartCtxMenu .chartCtxCheck, .chartCtxFlyout .chartCtxCheck { color: var(--ut-gold); }
-.chartCtxMenu .chartCtxAi .chartCtxIcon { display: inline-flex; color: var(--ut-gold); margin-right: 8px; }
+.chartCtxMenu .chartCtxCheck, .chartCtxFlyout .chartCtxCheck { color: var(--menu-accent); }
+.chartCtxMenu .chartCtxAi .chartCtxIcon { display: inline-flex; color: var(--menu-accent); opacity: 1; margin-right: 8px; }
 
 /* ═══ The /charts top row in UCT Signature (owner 11-15, docs/uct-signature-style.md) ═══
    Left: the open layout's NAME (it is the Layouts button) + its save state. Then "+ Add widget"
@@ -3143,8 +3188,8 @@
 /* Owner 11-16: "same contrast and brightness" — the label and its neutral value share ONE ink (the header's
    resting text, --widget-text → --text-muted: #cfcac0 on the dark theme); the value takes the label's weight too (500); size is the only step. */
 /* Owner 11-16 step-up: the shared ink is lifted 45% toward the theme's bright text (≈#e1ddd5 on dark), a step under the title. */
-.widgetIntegrated .chartMetaLabel { font-size: 12px; font-weight: 500; color: color-mix(in srgb, var(--widget-text, var(--text-muted, #cfcac0)) 55%, var(--text-bright, #f8f7f3)); }
-.widgetIntegrated .chartMetaVal { font-size: 13px; font-weight: 500; color: color-mix(in srgb, var(--widget-text, var(--text-muted, #cfcac0)) 55%, var(--text-bright, #f8f7f3)); }
+.widgetIntegrated .chartMetaLabel { font-size: 12px; font-weight: 500; color: color-mix(in srgb, var(--widget-text, var(--text-muted, #cfcac0)) 55%, var(--widget-text-strong, var(--text-bright, #f8f7f3))); }
+.widgetIntegrated .chartMetaVal { font-size: 13px; font-weight: 500; color: color-mix(in srgb, var(--widget-text, var(--text-muted, #cfcac0)) 55%, var(--widget-text-strong, var(--text-bright, #f8f7f3))); }
 /* Info-row dividers (owner 11-15): the header's own divider (1px, --widget-divider, as around the chart-type
    button and the date box) centred in the gap between stats. */
 .widgetIntegrated .chartMetaItem { position: relative; }
@@ -3298,7 +3343,11 @@
    all. The chosen timeframe and session are the BRIGHT word; the rest sit dimmer; hover brightens. Typography carries the
    state, so the header reads as one clean line of text. */
 .widgetIntegrated .tfBtn,
-.widgetIntegrated .sessionBtn { color: color-mix(in srgb, var(--widget-text, var(--text)) 70%, transparent); border-color: transparent; }
+.widgetIntegrated .sessionBtn { color: color-mix(in srgb, var(--widget-text, var(--text)) 76%, transparent); border-color: transparent; } /* 70% read 4.2:1 on the default canvas */
+/* On a light page this row is white, and that much of that theme's grey (80% for the company's name) was 3.3:1 and 4.0:1 on it:
+   there the quieter words are the grey itself. */
+:global([data-theme='light']) .widgetIntegrated.paneHeadScope :is(.tfBtn:not(.tfBtnActive), .sessionBtn:not(.sessionBtnActive), [data-sym-name]:not([data-sym-custom])):not(:hover),
+:global([data-theme='light']) [data-charts-theme='default'] .widgetIntegrated :is(.tfBtn:not(.tfBtnActive), .sessionBtn:not(.sessionBtnActive), [data-sym-name]:not([data-sym-custom])):not(:hover) { color: var(--widget-text, var(--text-muted)); }
 .widgetIntegrated .sessionBtn + .sessionBtn { border-left-color: transparent; }
 .widgetIntegrated .tfBtn:hover,
 .widgetIntegrated .sessionBtn:hover:not(:disabled) { color: var(--widget-text-strong, var(--text-bright, var(--text-bright))); background: color-mix(in srgb, var(--widget-text-strong, var(--text-bright)) 6%, transparent); border-radius: 5px; }

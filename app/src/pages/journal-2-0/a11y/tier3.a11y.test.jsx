@@ -5,20 +5,20 @@
 // each recipe. Every payload is a contract fixture (the server's REAL answer, recorded by
 // tools/notebook_contract_fixtures.py), never a hand-typed shape. Each recipe proves the state it
 // is about rendered before axe runs, so an empty screen can never pass as a clean one:
-//   * checkin-outcomes        -- Insights > Psychology > By check-in, every mood level on screen,
-//                                the too-few level marked, then the Focus tab selected;
-//   * checklist-from-winners  -- two suggestions with their evidence links, one offering the add
-//                                with its confirm OPEN, one offering only the mark;
+//   * checkin-outcomes        -- Insights > Psychology > Days with a check-in, every mood level on screen,
+//                                the too-few level marked, then the list of choices open and Focus chosen;
+//   * checklist-from-winners  -- two suggestions, one with its evidence links open and its rule window OPEN,
+//                                one offering only the mark;
 //   * wrapped-surface         -- Your 2025 in trading, all four sections rendered;
 //   * wrapped-door            -- the Report page door in December: the current-year link and the
-//                                earlier-years picker.
+//                                list of earlier years, open.
 // Task 10 fix round 1 (review M6), the non-happy states, each on contract fixtures too:
 //   * checklist-from-winners-added         -- Save rule, both writes answered: the role=status line;
 //   * checklist-from-winners-create-failed -- the rules POST refused: the role=alert line;
 //   * checklist-from-winners-mark-failed   -- the before-entry PUT refused: the pending role=alert line
 //                                             with its Try again button;
 //   * wrapped-surface-not-ready / -no-trades -- the current year before December 1, a year with no trades;
-//   * wrapped-door-october                 -- outside December: the earlier-years picker, no current link.
+//   * wrapped-door-october                 -- outside December: the latest earlier year and its list, no current link.
 // The two rule writes answer with the server's recorded rule (`trader-blocks.rules.edit.before-entry`,
 // the before-entry PUT's real answer; the panel reads only the rule's `id` from the create answer).
 // The check-in BLOCK (components/notebook/blocks/MoodCheckInBlock.jsx) is in the derived
@@ -29,10 +29,9 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { axeSurface } from './surface'
-import CheckInOutcomes, { TOO_FEW_TEXT } from '../components/insights/CheckInOutcomes'
-import ChecklistFromWinners, {
-  ADDED_TEXT, CREATE_FAILED_TEXT, MARK_FAILED_TEXT, PENDING_MARK_TEXT,
-} from '../components/insights/ChecklistFromWinners'
+import CheckInOutcomes from '../components/insights/CheckInOutcomes'
+import ChecklistFromWinners from '../components/insights/ChecklistFromWinners'
+import { ADDED_TEXT, CREATE_FAILED_TEXT, MARK_FAILED_TEXT, PENDING_MARK_TEXT } from '../components/insights/winnersWords'
 import WrappedSurface from '../surfaces/WrappedSurface'
 import WrappedDoor from '../components/WrappedDoor'
 import { latchNotebookFlags, __resetNotebookFlags } from '../lib/offline/notebookFlags'
@@ -56,7 +55,7 @@ describe('a11y: Tier 3 surfaces (P2 Tier 3, Task 10)', () => {
   beforeEach(() => {
     latchNotebookFlags({ journal_tier3_enabled: true })
     writesAnswer = null
-    global.fetch = vi.fn(async (url, opts = {}) => {
+    globalThis.fetch = vi.fn(async (url, opts = {}) => {
       const u = String(url)
       const method = (opts.method || 'GET').toUpperCase()
       if (method !== 'GET') {
@@ -87,25 +86,27 @@ describe('a11y: Tier 3 surfaces (P2 Tier 3, Task 10)', () => {
   axeSurface('checkin-outcomes', async () => {
     const checkIns = contractBody('analytics.check-ins').psychology.checkIns
     render(<Shell><CheckInOutcomes checkIns={checkIns} /></Shell>)
-    const panel = screen.getByRole('tabpanel')
-    const words = within(panel).getAllByRole('rowheader').map((th) => th.textContent.replace(TOO_FEW_TEXT, ''))
-    expect(words).toEqual(['Rough', 'Low', 'Okay', 'Good', 'Great'])
-    expect(within(panel).getAllByText(TOO_FEW_TEXT).length).toBeGreaterThan(0)
-    await userEvent.click(screen.getByRole('tab', { name: 'Focus' }))
-    expect(screen.getByRole('tab', { name: 'Focus' }).getAttribute('aria-selected')).toBe('true')
-    expect(within(screen.getByRole('tabpanel')).getByRole('rowheader', { name: /^Locked in/ })).toBeTruthy()
+    const mood = screen.getByRole('table', { name: 'Results by mood' })
+    expect(within(mood).getAllByRole('rowheader').map((th) => th.firstChild.textContent)).toEqual(['Rough', 'Low', 'Okay', 'Good', 'Great'])
+    expect(within(mood).getAllByText('Too few to judge').length).toBeGreaterThan(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Check-in: By mood' }))
+    await userEvent.click(screen.getByRole('option', { name: 'By focus' }))
+    expect(within(screen.getByRole('table', { name: 'Results by focus' })).getByRole('rowheader', { name: /^Locked in/ })).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Check-in: By focus' }))
+    expect(screen.getByRole('option', { name: 'By focus' }).getAttribute('aria-selected')).toBe('true')
   })
 
   axeSurface('checklist-from-winners', async () => {
     render(<Shell><ChecklistFromWinners accountId="acc1" /></Shell>)
-    const patient = (await screen.findByText('patient', { selector: 'span' })).closest('li')
-    const calm = screen.getByText('calm', { selector: 'span' }).closest('li')
-    expect(within(patient).getAllByRole('link').length).toBe(10)
+    const patient = (await screen.findByText('Patient', { selector: 'span' })).closest('li')
+    const calm = screen.getByText('Calm', { selector: 'span' }).closest('li')
+    await userEvent.click(within(patient).getByRole('button', { name: 'Show the best trades tagged Patient' }))
+    expect(within(within(patient).getByRole('list', { name: 'Best trades tagged Patient' })).getAllByRole('link').length).toBe(10)
     expect(within(calm).getByText(PENDING_MARK_TEXT)).toBeTruthy()
     expect(within(calm).getByRole('button', { name: /mark it for before entry/i })).toBeTruthy()
-    await userEvent.click(within(patient).getByRole('button', { name: /add to my checklist/i }))
-    const confirm = within(patient).getByRole('group', { name: 'Add "patient" to your checklist' })   // M5: non-modal
-    expect(within(confirm).getByLabelText('Your rule')).toBeTruthy()
+    await userEvent.click(within(patient).getByRole('button', { name: 'Add to my checklist' }))
+    const confirm = screen.getByRole('dialog', { name: 'Make a rule' })
+    expect(within(confirm).getByRole('textbox', { name: 'Your rule' })).toBeTruthy()
     expect(within(confirm).getByRole('button', { name: 'Save rule' })).toBeTruthy()
     await settle()
   })
@@ -133,8 +134,8 @@ describe('a11y: Tier 3 surfaces (P2 Tier 3, Task 10)', () => {
     render(<Shell><WrappedDoor accountId={null} /></Shell>)
     const door = await screen.findByRole('navigation', { name: 'Your trading year' })
     expect(within(door).getByRole('link', { name: 'Your 2026 in trading' })).toBeTruthy()
-    const picker = within(door).getByRole('combobox', { name: 'Earlier years' })
-    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual(['2025', '2023'])
+    await userEvent.click(within(door).getByRole('button', { name: 'Earlier years' }))
+    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((o) => o.textContent)).toEqual(['2025', '2023'])
     await settle()
   })
 
@@ -142,17 +143,16 @@ describe('a11y: Tier 3 surfaces (P2 Tier 3, Task 10)', () => {
 
   async function openPatientConfirmAndSave() {
     render(<Shell><ChecklistFromWinners accountId="acc1" /></Shell>)
-    const patient = (await screen.findByText('patient', { selector: 'span' })).closest('li')
-    await userEvent.click(within(patient).getByRole('button', { name: /add to my checklist/i }))
-    const confirm = within(patient).getByRole('group', { name: 'Add "patient" to your checklist' })   // M5: non-modal
-    await userEvent.click(within(confirm).getByRole('button', { name: 'Save rule' }))
+    const patient = (await screen.findByText('Patient', { selector: 'span' })).closest('li')
+    await userEvent.click(within(patient).getByRole('button', { name: 'Add to my checklist' }))
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Make a rule' })).getByRole('button', { name: 'Save rule' }))
   }
 
   axeSurface('checklist-from-winners-added', async () => {
     writesAnswer = { post: 'ok', put: 'ok' }
     await openPatientConfirmAndSave()
     expect(await screen.findByText(ADDED_TEXT)).toBeTruthy()
-    expect(screen.queryByText('patient', { selector: 'span' })).toBeNull()        // the added habit left the list
+    expect(screen.queryByText('Patient', { selector: 'span' })).toBeNull()        // the added habit left the list
     await settle()
   })
 
@@ -168,7 +168,7 @@ describe('a11y: Tier 3 surfaces (P2 Tier 3, Task 10)', () => {
     writesAnswer = { post: 'ok', put: 'fail' }
     await openPatientConfirmAndSave()
     expect(await screen.findByText(MARK_FAILED_TEXT)).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Try again to mark "patient" for before entry' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again to mark “Patient” for before entry' })).toBeTruthy()
     await settle()
   })
 
@@ -202,8 +202,8 @@ describe('a11y: Tier 3 surfaces (P2 Tier 3, Task 10)', () => {
     render(<Shell><WrappedDoor accountId={null} /></Shell>)
     const door = await screen.findByRole('navigation', { name: 'Your trading year' })
     expect(within(door).getAllByRole('link').map((a) => a.textContent)).toEqual(['Your 2025 in trading'])
-    const picker = within(door).getByRole('combobox', { name: 'Earlier years' })
-    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual(['2025', '2023'])
+    await userEvent.click(within(door).getByRole('button', { name: 'Earlier years' }))
+    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((o) => o.textContent)).toEqual(['2023'])
     await settle()
   })
 })

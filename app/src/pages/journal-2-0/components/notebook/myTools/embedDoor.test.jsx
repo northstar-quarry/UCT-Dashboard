@@ -1,9 +1,13 @@
-// Wave 8 (Task 8.17 fix round 1): the door from a placed widget ("Manage…") hands My tools the app router's navigate
-// when the widget is drawn inside a router, and nothing when it is not (BuiltWidgetEmbed.test.jsx covers that half).
+// Wave 8 (Task 8.17 fix round 1): the door from a placed widget ("Manage this widget", a row of its card's "…") hands
+// My tools the app router's navigate when the widget is drawn inside a router, and nothing when it is not
+// (BuiltWidgetEmbed.test.jsx covers that half).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
+import { useState } from 'react'
 import BuiltWidgetEmbed from '../widgets/BuiltWidgetEmbed'
+import CardMenu, { CARD_MENU } from '../CardMenu'
+import { CardMenuContext } from '../../../lib/cardMenu'
 import { widgetEmbedNode } from '../../../lib/notebookWidgets'
 import { openMyTools } from './openMyTools.js'
 
@@ -26,19 +30,27 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-describe('Manage… from a placed widget inside the app router', () => {
+/** The card around a placed widget: it draws the "…" with the rows the widget hands it. */
+function Card({ children }) {
+  const [rows, setRows] = useState(null)
+  return <CardMenuContext.Provider value={setRows}><CardMenu rows={rows || []} />{children}</CardMenuContext.Provider>
+}
+
+describe('Manage this widget, from a placed widget inside the app router', () => {
   it('passes a navigate that moves the router', async () => {
     function Where() { const l = useLocation(); return <p data-testid="where">{l.pathname + l.search}</p> }
     const editor = { id: 'editor' }
     render(
       <MemoryRouter initialEntries={['/journal/notebook?note=here']}>
         <Routes><Route path="*" element={<Where />} /></Routes>
-        <BuiltWidgetEmbed attrs={widgetEmbedNode('builtWidget', PARAMS).attrs} editable onUpdateParams={() => true}
-          editor={editor} getPos={() => 1} />
+        <Card>
+          <BuiltWidgetEmbed attrs={widgetEmbedNode('builtWidget', PARAMS).attrs} editable onUpdateParams={() => true}
+            editor={editor} getPos={() => 1} />
+        </Card>
       </MemoryRouter>,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'More for this widget' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Manage…' }))
+    fireEvent.click(screen.getByRole('button', { name: CARD_MENU }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Manage this widget' }))
     await waitFor(() => expect(openMyTools).toHaveBeenCalledTimes(1))
     const arg = openMyTools.mock.calls[0][0]
     expect(arg).toMatchObject({ editor, defId: 'd-1' })

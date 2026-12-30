@@ -10,7 +10,7 @@ vi.mock('./NoticesBox', () => ({ default: () => <section data-testid="notices-bo
 
 import TodayHome from './TodayHome'
 import { TODAY_READ_URL as TODAY_URL } from '../../lib/todayHome'
-import { NEEDS_REVIEW_TITLE, OPEN_POSITIONS_TITLE, OPEN_POSITION_TAG, reviewReasonsLine } from './TodayHomeNotes'
+import { NEEDS_REVIEW_TITLE, OPEN_POSITIONS_TITLE, reviewReasonsLine } from './TodayHomeNotes'
 import {
   __resetRegistryTourControl, announceRegistryTourClosed, carryRegistryTourOpen, publishRegistryTourWanted,
 } from './onboarding/tourRegistryControl'
@@ -58,17 +58,50 @@ const renderToday = (props = {}) => render(
   <MemoryRouter><TodayHome onOpenNote={vi.fn()} onOpenToday={vi.fn()} {...props} /></MemoryRouter>)
 
 describe('Needs review and Notes on your open positions, on the Daily brief', () => {
-  it('draws both sections after the phase cards, with the reasons line and the Open position tag', async () => {
+  it('draws both sections after the phase cards, with the reasons line; the heading alone says why a note is there', async () => {
     renderToday()
     const review = await screen.findByTestId('today-needs-review')
     expect(within(review).getByRole('heading', { name: NEEDS_REVIEW_TITLE })).toBeInTheDocument()
     expect(within(review).getByText('review due today · 2 new trades since you last looked')).toBeInTheDocument()
     const positions = screen.getByTestId('today-open-positions')
     expect(within(positions).getByRole('heading', { name: OPEN_POSITIONS_TITLE })).toBeInTheDocument()
-    expect(within(positions).getByText(OPEN_POSITION_TAG)).toBeInTheDocument()
+    expect(within(positions).getAllByRole('button').map((b) => b.textContent)).toEqual(['CRWD plan'])
     // After the phase cards: every phase card precedes both sections in document order.
     const plan = screen.getByTestId('today-plan')
     expect(plan.compareDocumentPosition(review) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  // The two late cards never leave a hole between the cards of a column.
+  it('two columns side by side: each ends with one of the two sections; one column: both follow the cards', async () => {
+    const TWO = { ...TODAY, setups: { count: 1, rows: [{ noteId: 's1', symbol: 'NVDA', title: 'NVDA plan', distancePct: 1.2 }] } }
+    const real = window.matchMedia
+    const width = (desktop) => {
+      window.matchMedia = (q) => ({
+        matches: desktop && /min-width:\s*1025px/.test(q), media: q, addEventListener() {}, removeEventListener() {},
+        addListener() {}, removeListener() {},
+      })
+    }
+    vi.stubGlobal('fetch', vi.fn((url) => ok(String(url) === TODAY_URL ? TWO : String(url) === HOME_URL ? HOME : {})))
+    try {
+      width(true)
+      const { unmount } = renderToday()
+      const review = await screen.findByTestId('today-needs-review')
+      const positions = await screen.findByTestId('today-open-positions')
+      const [first, second] = [review.parentElement, positions.parentElement]
+      expect(first).not.toBe(second)
+      expect(first.parentElement).toBe(second.parentElement)
+      expect(first.lastElementChild).toBe(review)
+      expect(second.lastElementChild).toBe(positions)
+      expect(first).toContainElement(screen.getByTestId('today-plan'))
+      expect(document.querySelector('[data-today-home-notes]')).toBeNull()
+      unmount()
+
+      width(false)
+      renderToday()
+      const apart = (await screen.findByTestId('today-needs-review')).closest('[data-today-home-notes]')
+      expect(apart).toContainElement(screen.getByTestId('today-open-positions'))
+      expect(apart).not.toContainElement(screen.getByTestId('today-plan'))
+    } finally { window.matchMedia = real }
   })
 
   it('a note title opens the note', async () => {

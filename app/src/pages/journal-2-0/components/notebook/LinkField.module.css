@@ -1,0 +1,5 @@
+/* The small window that asks for a link's address (LinkField.jsx). The field and the buttons are formParts.jsx's. */
+.form { display: flex; flex-direction: column; gap: 8px; padding: 4px 8px 8px; }
+.problem { margin: 0; color: var(--set-bad); font-size: var(--text-base); line-height: 1.45; }
+.buttons { display: flex; align-items: center; gap: 8px; }
+.gap { flex: 1; }

@@ -14,3 +14,13 @@ export function resolvedAccountSize(settings) {
   if (settings.accountSizeIsDefault === true) return Number(settings.defaultAccountSize) || UNSET_ACCOUNT_SIZE
   return Number(settings.accountSize) || 0
 }
+
+/** What a share of "the account" is worked out from, and whether any of it is the default. `accounts`: with All accounts chosen, all of
+ *  them. Their sizes are added up then, as the calendar does (accounts.py `account_size_basis`); the settings that are read without a
+ *  chosen account are a frozen copy from before accounts, and every share came out against that. */
+export function sizeOfAccounts(settings, accounts = null) {
+  const sizes = (accounts || []).map((a) => Number(a.accountSize))
+  const sum = sizes.every(Number.isFinite) ? sizes.reduce((a, b) => a + b, 0) : 0
+  if (sum) return { size: sum, isDefault: accounts.some((a) => a.accountSizeIsDefault === true) }
+  return { size: resolvedAccountSize(settings), isDefault: settings?.accountSizeIsDefault === true }
+}

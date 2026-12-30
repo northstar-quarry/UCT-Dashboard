@@ -42,7 +42,8 @@ describe('the Toast Dismiss is a whole finger target on the touch tier (W11-R81 
     expect(touch.length).toBeGreaterThan(0)
     expect(touch.map((r) => decl(r.body, 'min-width')).filter(Boolean)).toContain('var(--tap-min)')
     expect(touch.map((r) => decl(r.body, 'min-height')).filter(Boolean)).toContain('var(--tap-min)')
-    expect(touch.map((r) => decl(r.body, 'justify-content')).filter(Boolean)).toContain('center')
+    const all = rules(CSS).filter((r) => r.selectors.includes('.dismiss'))      // centred at every size, so said once, at rest
+    expect(all.map((r) => decl(r.body, 'justify-content')).filter(Boolean)).toEqual(['center'])
   })
   it('CONTROL: at rest the Dismiss declares no floor', () => {
     const rest = rules(CSS).filter((r) => !r.media && r.selectors.includes('.dismiss'))

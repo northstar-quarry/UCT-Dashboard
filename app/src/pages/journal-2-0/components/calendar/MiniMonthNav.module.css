@@ -1,111 +1,23 @@
-.wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+/* The small month beside a day. */
+.head { display: flex; align-items: center; justify-content: space-between; margin: -4px -6px 4px; }
+.name { color: var(--set-text); font-size: 13px; font-weight: 600; }
+.turn {
+  display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--set-dim); cursor: pointer;
 }
+.turn:hover { background: var(--set-soft); color: var(--set-bright); }
 
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px 0; margin-inline: -4px; justify-items: center; }
+.dow { padding: 4px 0; color: var(--set-dim); font-size: 11px; }
+.day {
+  display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--set-text);
+  font: 500 12px var(--font-sans, inherit); font-variant-numeric: tabular-nums; cursor: pointer;
 }
+.day:hover { background: var(--set-soft); color: var(--set-bright); }
+.day[aria-current] { background: var(--set-selected); color: var(--set-bright); font-weight: 700; cursor: default; }
+.day[data-today] > span { box-shadow: 0 2px 0 var(--ut-gold); }
 
-.label {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text-heading);
-}
-
-.navBtn {
-  width: 22px;
-  height: 22px;
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--text-bright);
-  font-size: 12px;
-  cursor: pointer;
-  padding: 0;
-}
-
-.navBtn:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
-
-.dowRow {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 2px;
-}
-
-.dowLabel {
-  font-size: 9px;
-  font-weight: 700;
-  color: var(--text-muted);
-  text-align: center;
-  padding: 2px 0;
-}
-
-.grid {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 2px;
-}
-
-.cell {
-  height: 26px;
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  padding: 0;
-}
-
-.cell:hover {
-  background: var(--bg-hover);
-  color: var(--text-bright);
-}
-
-.cellCurrent {
-  background: color-mix(in srgb, var(--text) 13%, transparent);
-  color: var(--text);
-  font-weight: 600;
-  box-shadow: inset 0 -2px 0 var(--ut-gold);
-}
-
-.cellCurrent:hover {
-  background: color-mix(in srgb, var(--text) 13%, transparent);
-  color: var(--text);
-  box-shadow: inset 0 -2px 0 var(--ut-gold);
-}
-
-.blank {
-  height: 26px;
-}
-
-.hint {
-  margin: 4px 0 0;
-  font-size: 10px;
-  color: var(--text-muted);
-  font-style: italic;
-  text-align: center;
-}
-
-/* A touch screen has no arrow keys to name. */
 @media (max-width: 1024px) {
-  .hint { display: none; }
-}
-
-/* Phone: enlarge the cramped month-nav arrows and day cells for touch. */
-@media (max-width: 640px) {
-  .navBtn { width: var(--tap-min, 44px); height: var(--tap-min, 44px); font-size: 16px; }
-  .cell, .blank { height: 40px; }
-  .cell { font-size: 14px; }
+  .head { margin-bottom: 0; }
+  .turn, .day { width: var(--tap-min); height: var(--tap-min); }
+  .day { width: 100%; font-size: 14px; }
 }

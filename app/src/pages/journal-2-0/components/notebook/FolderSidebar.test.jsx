@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { Profiler, useEffect, useState } from 'react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
-import { render, screen, fireEvent, within, waitFor, act } from '@testing-library/react'
+import { render, screen, fireEvent, within, waitFor, act, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import FolderSidebar, {
   buildFolderTree, renderSnippetMarks, matchReasonFor, MORE_FOLD_KEY, TAGS_FOLD_KEY,
 } from './FolderSidebar'
 import { SplitViewContext } from '../../lib/splitView'
+import { choicesOf, choiceBtn, choose, chosen, pressOption } from '../../tabs/__tests__/menuDoors'
 
 const removeMock = vi.fn()
 
@@ -113,7 +114,7 @@ beforeEach(() => {
   }))
 })
 
-// Notebook simplify, Task 2: Unfiled/Archived/Trash/My Playbook sit under the panel's "More" fold and the tags
+// Notebook simplify, Task 2: Unfiled/Archived/Trash sit under the panel's "Other notes" fold and the tags
 // under its "Tags" fold, both closed by default. This file is about what those rows DO, so it opens both folds
 // the way a member's browser remembers them (FolderSidebar.folds.test.jsx owns the folds themselves).
 beforeEach(() => {
@@ -451,7 +452,7 @@ describe('search panel — the true total, not the length of the loaded page (B2
                           activeTag={null} onSelectTag={() => {}} />)
     typeQuery('sndk')
     settle()
-    expect(screen.getByText('Showing 1 of 1 note')).toBeInTheDocument()
+    expect(screen.getByText('1 note')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /load more/i })).not.toBeInTheDocument()
   })
 })
@@ -504,10 +505,13 @@ describe('search panel — rows related by MEANING say so, and the count is hone
     expect(screen.getByText('2 shown: 1 match, 1 related')).toBeInTheDocument()
   })
 
-  it('CONTROL — no meaning rows: the count is the familiar "Showing N of M" and no reason line appears', () => {
+  it('CONTROL — no meaning rows: a plain count, "Showing N of M" while more can be loaded, and no reason line', () => {
     serve([lexical('l1', 'Fear log'), lexical('l2', 'Exit review')], 2)
-    expect(screen.getByText('Showing 2 of 2 notes')).toBeInTheDocument()
+    expect(screen.getByText('2 notes')).toBeInTheDocument()
     expect(screen.queryByText('Related by meaning')).not.toBeInTheDocument()
+    cleanup()
+    serve([lexical('l1', 'Fear log'), lexical('l2', 'Exit review')], 240)
+    expect(screen.getByText('Showing 2 of 240 notes')).toBeInTheDocument()
   })
 })
 
@@ -562,9 +566,8 @@ describe('folder delete error surfacing', () => {
     render(<FolderSidebar notes={[]} activeFolderId={null} onSelectFolder={() => {}}
                           activeTag={null} onSelectTag={() => {}} />)
 
-    const journalButton = screen.getByText('Journal').closest('button')
-    // Wave 8 (8A): Delete is a real button BESIDE the row now, named for the folder.
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Journal' }))
+    // Delete is in the folder's own "…".
+    pressOption('Journal', 'Delete')
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
 
     // The member is told, in an alert REGION (not a native modal).
@@ -587,15 +590,14 @@ describe('folder delete uses ConfirmModal, not native confirm() (Wave B, G-103)'
   it('does not call remove() until the modal is confirmed, and cancel leaves the folder intact', async () => {
     render(<FolderSidebar notes={[]} activeFolderId={null} onSelectFolder={() => {}}
                           activeTag={null} onSelectTag={() => {}} />)
-    const journalButton = screen.getByText('Journal').closest('button')
-    // Wave 8 (8A): Delete is a real button BESIDE the row now, named for the folder.
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Journal' }))
+    // Delete is in the folder's own "…".
+    pressOption('Journal', 'Delete')
 
-    expect(screen.getByText('Delete folder "Journal"?')).toBeInTheDocument()
+    expect(screen.getByText('Delete folder “Journal”?')).toBeInTheDocument()
     expect(removeMock).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(screen.queryByText('Delete folder "Journal"?')).not.toBeInTheDocument()
+    expect(screen.queryByText('Delete folder “Journal”?')).not.toBeInTheDocument()
     expect(removeMock).not.toHaveBeenCalled()
   })
 
@@ -603,9 +605,8 @@ describe('folder delete uses ConfirmModal, not native confirm() (Wave B, G-103)'
     removeMock.mockResolvedValueOnce(undefined)
     render(<FolderSidebar notes={[]} activeFolderId={null} onSelectFolder={() => {}}
                           activeTag={null} onSelectTag={() => {}} />)
-    const journalButton = screen.getByText('Journal').closest('button')
-    // Wave 8 (8A): Delete is a real button BESIDE the row now, named for the folder.
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Journal' }))
+    // Delete is in the folder's own "…".
+    pressOption('Journal', 'Delete')
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(removeMock).toHaveBeenCalledWith('c'))
   })
@@ -613,12 +614,11 @@ describe('folder delete uses ConfirmModal, not native confirm() (Wave B, G-103)'
   it('Escape closes the modal without deleting', async () => {
     render(<FolderSidebar notes={[]} activeFolderId={null} onSelectFolder={() => {}}
                           activeTag={null} onSelectTag={() => {}} />)
-    const journalButton = screen.getByText('Journal').closest('button')
-    // Wave 8 (8A): Delete is a real button BESIDE the row now, named for the folder.
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Journal' }))
-    expect(screen.getByText('Delete folder "Journal"?')).toBeInTheDocument()
-    fireEvent.keyDown(window, { key: 'Escape' })
-    expect(screen.queryByText('Delete folder "Journal"?')).not.toBeInTheDocument()
+    // Delete is in the folder's own "…".
+    pressOption('Journal', 'Delete')
+    expect(screen.getByText('Delete folder “Journal”?')).toBeInTheDocument()
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    expect(screen.queryByText('Delete folder “Journal”?')).not.toBeInTheDocument()
     expect(removeMock).not.toHaveBeenCalled()
   })
 })
@@ -988,7 +988,7 @@ describe('search panel — Wave 4 date/sector/theme filters', () => {
     render(<FolderSidebar notes={[]} activeFolderId={null} onSelectFolder={() => {}}
                           activeTag={null} onSelectTag={() => {}} />)
     openSearch()
-    expect(screen.queryByText('Note created from')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Note created from')).not.toBeInTheDocument()
   })
 
   it('the filter toggle reveals date/sector/theme inputs', () => {
@@ -996,7 +996,8 @@ describe('search panel — Wave 4 date/sector/theme filters', () => {
                           activeTag={null} onSelectTag={() => {}} />)
     openSearch()
     fireEvent.click(screen.getByLabelText('Search filters'))
-    expect(screen.getByText('Note created from')).toBeInTheDocument()
+    expect(screen.getByLabelText('Note created from')).toHaveAttribute('type', 'date')
+    expect(screen.getByLabelText('Note created to')).toHaveAttribute('type', 'date')
     expect(screen.getByText('Sector')).toBeInTheDocument()
     expect(screen.getByText('Theme')).toBeInTheDocument()
   })
@@ -1006,8 +1007,7 @@ describe('search panel — Wave 4 date/sector/theme filters', () => {
                           activeTag={null} onSelectTag={() => {}} />)
     openSearch()
     fireEvent.click(screen.getByLabelText('Search filters'))
-    // Select the date-from input by its wrapping label text.
-    const fromInput = screen.getByText('Note created from').parentElement.querySelector('input')
+    const fromInput = screen.getByLabelText('Note created from')
     fireEvent.change(fromInput, { target: { value: '2026-03-01' } })
     settle()
     const call = useJ2NotesMock.mock.calls.filter(([opts]) => opts && 'dateFrom' in opts).at(-1)[0]
@@ -1035,11 +1035,10 @@ describe('search panel — Wave 4 date/sector/theme filters', () => {
     openSearch()
     fireEvent.click(screen.getByLabelText('Search filters'))
     expect(screen.queryByText('Clear filters')).not.toBeInTheDocument()
-    const sectorSelect = screen.getByText('Sector').parentElement.querySelector('select')
-    fireEvent.change(sectorSelect, { target: { value: 'Technology' } })
+    choose('Sector', 'Technology')
     expect(screen.getByText('Clear filters')).toBeInTheDocument()
     fireEvent.click(screen.getByText('Clear filters'))
-    expect(screen.getByText('Sector').parentElement.querySelector('select')).toHaveValue('')
+    expect(chosen('Sector')).toBe('Any sector')
     expect(screen.queryByText('Clear filters')).not.toBeInTheDocument()
   })
 
@@ -1047,18 +1046,17 @@ describe('search panel — Wave 4 date/sector/theme filters', () => {
   // (the exact-match filter had no way for a member to discover a valid
   // value -- see get_sector_theme_facets's own docstring) ──────────────────
 
-  it('Sector/Theme render as real dropdowns, never free-text inputs', () => {
+  it('Sector/Theme render as real choices, never free-text inputs', () => {
     render(<FolderSidebar notes={[]} activeFolderId={null} onSelectFolder={() => {}}
                           activeTag={null} onSelectTag={() => {}} />)
     openSearch()
     fireEvent.click(screen.getByLabelText('Search filters'))
-    expect(screen.getByText('Sector').parentElement.querySelector('select')).toBeInTheDocument()
-    expect(screen.getByText('Theme').parentElement.querySelector('select')).toBeInTheDocument()
+    for (const name of ['Sector', 'Theme']) expect(choiceBtn(name)).toHaveAttribute('aria-haspopup', 'listbox')
     expect(screen.queryByPlaceholderText(/e\.g\. Technology/i)).not.toBeInTheDocument()
     expect(screen.queryByPlaceholderText(/e\.g\. AI Infrastructure/i)).not.toBeInTheDocument()
   })
 
-  it('the dropdowns are populated from the facets hook, not a hardcoded or taxonomy-wide list', () => {
+  it('the choices are populated from the facets hook, not a hardcoded or taxonomy-wide list', () => {
     useJ2SectorThemeFacetsMock.mockImplementation(() => ({
       sectors: ['Financials', 'Technology'], themes: ['AI Infrastructure'],
       isLoading: false, error: null, refresh: vi.fn(),
@@ -1067,29 +1065,24 @@ describe('search panel — Wave 4 date/sector/theme filters', () => {
                           activeTag={null} onSelectTag={() => {}} />)
     openSearch()
     fireEvent.click(screen.getByLabelText('Search filters'))
-    const sectorSelect = screen.getByText('Sector').parentElement.querySelector('select')
-    const themeSelect = screen.getByText('Theme').parentElement.querySelector('select')
-    expect(within(sectorSelect).getAllByRole('option').map((o) => o.value))
-      .toEqual(['', 'Financials', 'Technology'])
-    expect(within(themeSelect).getAllByRole('option').map((o) => o.value))
-      .toEqual(['', 'AI Infrastructure'])
+    expect(choicesOf('Sector')).toEqual(['Any sector', 'Financials', 'Technology'])
+    expect(choicesOf('Theme')).toEqual(['Any theme', 'AI Infrastructure'])
   })
 
-  it('a member with no mentioned tickers yet sees an honest "No sectors/themes yet", not a blank dropdown', () => {
+  it('a member with no mentioned tickers yet sees an honest "No sectors/themes yet", and nothing to press', () => {
     // Default mock (isLoading:false, sectors:[]/themes:[]) already covers
     // this -- asserted explicitly so the honest-empty copy can't silently
-    // regress to a bare blank option.
+    // regress to a bare blank button.
     render(<FolderSidebar notes={[]} activeFolderId={null} onSelectFolder={() => {}}
                           activeTag={null} onSelectTag={() => {}} />)
     openSearch()
     fireEvent.click(screen.getByLabelText('Search filters'))
-    expect(within(screen.getByText('Sector').parentElement.querySelector('select'))
-      .getByText('No sectors yet')).toBeInTheDocument()
-    expect(within(screen.getByText('Theme').parentElement.querySelector('select'))
-      .getByText('No themes yet')).toBeInTheDocument()
+    expect(chosen('Sector')).toBe('No sectors yet')
+    expect(chosen('Theme')).toBe('No themes yet')
+    for (const name of ['Sector', 'Theme']) expect(choiceBtn(name)).toBeDisabled()
   })
 
-  it('while the facets are loading, the placeholder option reads "Loading…", not "No sectors yet"', () => {
+  it('while the facets are loading, the choice reads "Loading…", not "No sectors yet"', () => {
     useJ2SectorThemeFacetsMock.mockImplementation(() => ({
       sectors: undefined, themes: undefined, isLoading: true, error: null, refresh: vi.fn(),
     }))
@@ -1097,8 +1090,7 @@ describe('search panel — Wave 4 date/sector/theme filters', () => {
                           activeTag={null} onSelectTag={() => {}} />)
     openSearch()
     fireEvent.click(screen.getByLabelText('Search filters'))
-    expect(within(screen.getByText('Sector').parentElement.querySelector('select'))
-      .getByText('Loading…')).toBeInTheDocument()
+    expect(chosen('Sector')).toBe('Loading…')
   })
 
   it('the facets fetch is gated on the filter panel actually being open', () => {
@@ -1120,8 +1112,7 @@ describe('search panel — Wave 4 date/sector/theme filters', () => {
                           activeTag={null} onSelectTag={() => {}} />)
     openSearch()
     fireEvent.click(screen.getByLabelText('Search filters'))
-    const sectorSelect = screen.getByText('Sector').parentElement.querySelector('select')
-    fireEvent.change(sectorSelect, { target: { value: 'Technology' } })
+    choose('Sector', 'Technology')
     settle()
     const call = useJ2NotesMock.mock.calls.filter(([opts]) => opts?.sector === 'Technology').at(-1)[0]
     expect(call.enabled).toBe(true)
@@ -1486,6 +1477,49 @@ describe('search — thesis reviews section', () => {
   })
 })
 
+describe('a search that failed says so, once, with a way to ask again', () => {
+  const settle = () => act(() => { vi.advanceTimersByTime(300) })
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  function search(text) {
+    render(<FolderSidebar notes={[]} activeFolderId={null} onSelectFolder={() => {}} activeTag={null} onSelectTag={() => {}} />)
+    fireEvent.click(screen.getByLabelText('Search notes'))
+    fireEvent.change(screen.getByPlaceholderText(/search notes/i), { target: { value: text } })
+    settle()
+  }
+
+  it('the notes: one sentence and Try again; never "No notes match"', () => {
+    const refresh = vi.fn(() => Promise.resolve())
+    useJ2NotesMock.mockImplementation((opts) => (opts?.q === 'capex'
+      ? { notes: [], isLoading: false, isValidating: false, error: new Error('500'), refresh }
+      : { notes: [], isLoading: false, isValidating: false, error: null }))
+    search('capex')
+    expect(screen.getByText("Couldn't load your results.")).toBeInTheDocument()
+    expect(screen.queryByText(/No notes match/)).not.toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('500')
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('a side read (documents, excerpts, reviews) that failed is named, and the notes found stay on screen', () => {
+    useJ2NotesMock.mockImplementation((opts) => (opts?.q === 'capex'
+      ? { notes: [{ id: 'n1', title: 'Thesis', ticker: null, tags: [] }], isLoading: false, isValidating: false, error: null, total: 1 }
+      : { notes: [], isLoading: false, isValidating: false, error: null }))
+    useDocumentSearchMock.mockImplementation(() => ({ results: [], isLoading: false, error: new Error('500') }))
+    useReviewSearchMock.mockImplementation(() => ({ results: [], isLoading: false, error: new Error('500') }))
+    search('capex')
+    expect(screen.getByText("Couldn't load the matching documents and your thesis reviews.")).toBeInTheDocument()
+    expect(screen.getByText('Thesis')).toBeInTheDocument()
+  })
+
+  it('CONTROL: nothing failed, nothing is said', () => {
+    search('capex')
+    expect(document.querySelector('[data-load-failed]')).toBeNull()
+    expect(screen.getByText(/No notes match/)).toBeInTheDocument()
+  })
+})
+
 // ── Wave B (High-Frequency Notebook UX) — Favorites + Recents sidebar
 // sections. Both populated-conditional: absent from the DOM entirely with
 // zero items. ────────────────────────────────────────────────────────────
@@ -1522,17 +1556,19 @@ describe('Favorites + Recents sidebar sections (Wave B)', () => {
     expect(onOpenNote).toHaveBeenCalledWith({ id: 'r1', title: 'Recently Opened' })
   })
 
-  it('collapsing a section hides its rows without removing the section header', () => {
+  it('closing a section hides its rows and keeps its head, which says so', () => {
     useJ2FavoritesMock.mockImplementation(() => ({
       notes: [{ id: 'f1', title: 'Favorited Thesis' }], isLoading: false, error: null, refresh: vi.fn(),
     }))
     render(<FolderSidebar notes={[]} activeFolderId={null} onSelectFolder={() => {}}
                           activeTag={null} onSelectTag={() => {}} />)
     expect(screen.getByText('Favorited Thesis')).toBeInTheDocument()
-    fireEvent.click(screen.getByLabelText('Collapse Favorites'))
+    const head = screen.getByRole('button', { name: 'Favorites' })
+    expect(head).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(head)
     expect(screen.queryByText('Favorited Thesis')).not.toBeInTheDocument()
-    expect(screen.getByText('Favorites')).toBeInTheDocument()
-    fireEvent.click(screen.getByLabelText('Expand Favorites'))
+    expect(head).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(head)
     expect(screen.getByText('Favorited Thesis')).toBeInTheDocument()
   })
 
@@ -1578,17 +1614,17 @@ describe('Favorites + Recents sidebar sections (Wave B)', () => {
 // panel's own rail that the section is GONE is FolderSidebar.folds.test.jsx.
 
 /**
- * ⛔⛔ RENAME HAD ZERO VISUAL AFFORDANCE — discoverable only by
+ * ⛔⛔ RENAME HAD ZERO VISUAL AFFORDANCE (it is in the row's "…" now) — discoverable only by
  * double-clicking a folder row, a desktop-file-manager convention this
  * product never taught anywhere. Competitive audit finding UX #10,
  * 2026-09-22.
  */
 describe('Folder rename affordance (UX #10)', () => {
-  it('a visible Rename icon enters edit mode, the same as double-click', () => {
+  it('Rename in the visible "…" enters edit mode, the same as double-click', async () => {
     render(<FolderSidebar notes={[]} activeFolderId={null} onSelectFolder={() => {}}
                           activeTag={null} onSelectTag={() => {}} />)
-    fireEvent.click(screen.getByLabelText('Rename Trading'))
-    const input = screen.getByDisplayValue('Trading')
+    pressOption('Trading', 'Rename')
+    const input = await screen.findByDisplayValue('Trading')
     expect(input.tagName).toBe('INPUT')
   })
 })
@@ -1892,11 +1928,11 @@ describe('FolderSidebar — Best matches (wave 10, R-5)', () => {
 
   it('KEEPS the sections: each still lists and counts its own kind below', () => {
     search()
-    expect(screen.getByText('Showing 3 of 3 notes')).toBeInTheDocument()
+    expect(screen.getByText('3 notes')).toBeInTheDocument()
     expect(screen.getByText('2 document pages')).toBeInTheDocument()
     expect(screen.getByText('1 saved excerpt')).toBeInTheDocument()
     // the third note is in its section even though Best matches left it out
-    const noteSection = screen.getByText('Showing 3 of 3 notes').parentElement
+    const noteSection = screen.getByText('3 notes').parentElement
     expect(within(noteSection).getByText('Old margins memo')).toBeInTheDocument()
     expect(within(best()).queryByText('Old margins memo')).toBeNull()
   })
@@ -1919,7 +1955,7 @@ describe('FolderSidebar — Best matches (wave 10, R-5)', () => {
   it('is absent with only ONE kind of hit (it would only repeat that section)', () => {
     search({ pages: [], excerpts: [] })
     expect(best()).toBeNull()
-    expect(screen.getByText('Showing 3 of 3 notes')).toBeInTheDocument()
+    expect(screen.getByText('3 notes')).toBeInTheDocument()
   })
 
   it('is absent while any section is still searching (no rows moving under a thumb)', () => {

@@ -13,7 +13,8 @@ const src = (p) => readFileSync(join(process.cwd(), 'src', p), 'utf8')
 describe('alerts naming: "My alerts" is what you set, "Notifications" is what reached you', () => {
   it('desktop rail, phone More row, phone top bar, tab title, page heading and Today card all say "My alerts"', () => {
     expect(ALERTS_RAIL_ITEM.label).toBe('My alerts')
-    expect(src('components/mobile/MoreSheet.jsx')).toMatch(/to: '\/alerts', label: 'My alerts'/)
+    // the More menu's rows live in moreNav.js (the full sheet and the instant menu both read them)
+    expect(src('components/mobile/moreNav.js')).toMatch(/to: '\/alerts', label: 'My alerts'/)
     expect(src('components/MobileNav.jsx')).toMatch(/'\/alerts': 'My alerts'/)
     expect(src('surfaces/pageTitle.js')).toMatch(/\['\/alerts', brandedTitle\('My alerts'\)\]/)
     expect(src('pages/AlertsCenter.jsx')).toMatch(/<h1 className=\{styles\.title\}>My alerts<\/h1>/)

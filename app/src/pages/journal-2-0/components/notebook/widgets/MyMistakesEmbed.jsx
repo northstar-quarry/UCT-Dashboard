@@ -1,3 +1,4 @@
+import tagWords from '../../../lib/tagWords'
 import { embedAutoCaption } from '../../../lib/widgetEmbedCore'
 import UIcon from '../../../../../components/ui/UIcon'
 import SnapshotFrame, {
@@ -6,15 +7,8 @@ import SnapshotFrame, {
 
 const NO_MISTAKES = 'No tagged mistakes yet.'
 
-/** The Journal keeps no label map for mistake tags (its taxonomy is a bare list of raw tags), so the
- *  tag is title-cased with underscores as spaces. A tag already in capitals (FOMO) is left as it is. */
-export function humanizeMistake(tag) {
-  const words = String(tag ?? '').trim().replace(/_+/g, ' ').split(/\s+/).filter(Boolean)
-  if (words.length === 0) return 'Unnamed mistake'
-  const text = words.join(' ')
-  if (text === text.toUpperCase()) return text
-  return text.charAt(0).toUpperCase() + text.slice(1).toLowerCase()
-}
+/** A mistake as the rest of the Journal says it (lib/tagWords.js); one saved without a name says so. */
+export const humanizeMistake = (tag) => tagWords(tag) || 'Unnamed mistake'
 
 // Text first, an arrow second: the words carry the meaning, so colour is never the only signal.
 const TREND = {
@@ -61,7 +55,7 @@ export default function MyMistakesEmbed({ attrs, height = 260, editable = false,
                       <td>
                         {trend ? (
                           <span>
-                            <UIcon name={trend.icon} size={12} gold={false} />
+                            <UIcon name={trend.icon} size={16} gold={false} />
                             {' '}{trend.text}
                           </span>
                         ) : (

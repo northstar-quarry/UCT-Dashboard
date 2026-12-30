@@ -207,7 +207,7 @@ describe('⛔ the entry chunk does not statically reach the chart engine', () =>
 //
 // Wave 12-15 landing, 2026-10-07: the Journal layout no longer holds the embed core at all.
 // Its only static path to it was LogTradeButton → AddPositionModal, and those two dialogs
-// load on first open now (LogTradeButton.jsx, JournalLogFab.jsx). So the non-vacuity anchor
+// load on first open now (LogTradeButton.jsx). So the non-vacuity anchor
 // is named per start: the Notebook surface must still hold the embed core (the editor), and
 // the Journal layout must hold LogTradeButton, the module the old edge went through. The
 // last test pins the new fact itself, so the edge cannot come back as a static import.
@@ -215,6 +215,9 @@ describe('⛔ the Notebook and Journal routes do not statically reach the chart 
   const STARTS = [
     ['pages/journal-2-0/surfaces/NotebookSurface.jsx', 'pages/journal-2-0/lib/widgetEmbedCore.js'],
     ['pages/journal-2-0/JournalLayout.jsx', 'pages/journal-2-0/LogTradeButton.jsx'],
+    // 2026-12-29: /journal's own root, with its lists. The colours of a trade's marks (lib/tradeInk.js) held their hook too,
+    // and the hook knows the member's chart: 780 KB compressed on every first opening of the Journal. lib/useTradeInk.js.
+    ['pages/journal-2-0/JournalTwoRoot.jsx', 'pages/journal-2-0/lib/tradeInk.js'],
   ]
   for (const [start, anchor] of STARTS) {
     it(`${start}: no components/chart/engine/ module on its static closure`, () => {

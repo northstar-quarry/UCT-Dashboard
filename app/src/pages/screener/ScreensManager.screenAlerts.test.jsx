@@ -114,6 +114,37 @@ describe('🔴 a saved screen can be alerted on', () => {
     expect(String(posted.name).length).toBeGreaterThan(0)
   })
 
+  // (2026-12-29) a PROGRAM's results are filed under a hash of its stored document, which its row says (`scan_handle`).
+  // Its `ast_hash` is the store's handle of its source: the nightly diff reads a key nothing is filed under, so the bell
+  // never rang. The subscription is keyed on the handle, and a subscription on it shows as pressed.
+  it('a PROGRAM subscribes on the handle its results are filed under, and shows pressed on it', async () => {
+    const PROGRAM = { def_id: 'u_upday', version: 1, rev: 1, ast_hash: 'script:sha256:bbb', scannable: true, scan_refusal: null,
+      scan_handle: 'script-scan:sha256:ccc',
+      definition: { compute: { kind: 'script', fn: 'script:u_upday', source: 'indicator({})' }, meta: { name: 'Up day' } } }
+    defsState.rows = [ROW, PROGRAM]
+    try {
+      const first = mount(); openMenu()
+      fireEvent.click(await screen.findByTestId('screen-alert-u_upday', {}, { timeout: 5000 }))
+      await waitFor(() => expect(of('POST').length).toBe(1))
+      expect(of('POST')[0].body.def_hash).toBe('script-scan:sha256:ccc')
+      expect(of('POST')[0].body.def_id).toBe('u_upday')
+      first.unmount()
+      // a subscription held on the handle is this row's; one held on the old key is not shown as armed
+      H.subs = [{ def_hash: 'script-scan:sha256:ccc', def_id: 'u_upday', name: 'Up day', mode: 'both' }]
+      const second = mount(); openMenu()
+      await waitFor(() => expect(screen.getByTestId('screen-alert-u_upday').getAttribute('aria-pressed')).toBe('true'))
+      expect(bell().getAttribute('aria-pressed')).toBe('false')
+      second.unmount()
+      H.subs = [{ def_hash: 'script:sha256:bbb', def_id: 'u_upday', name: 'Up day', mode: 'both' }]
+      mount(); openMenu()
+      await screen.findByTestId('screen-alert-u_upday', {}, { timeout: 5000 })
+      await waitFor(() => expect(of('GET').length).toBeGreaterThan(2))
+      expect(screen.getByTestId('screen-alert-u_upday').getAttribute('aria-pressed')).toBe('false')
+    } finally {
+      defsState.rows = [ROW]
+    }
+  })
+
   it('⭐ an EXISTING subscription shows as pressed', async () => {
     H.subs = [SUBBED]
     mount(); openMenu()

@@ -55,7 +55,7 @@ export const TOURS = Object.freeze([
   {
     id: 'template-gallery',
     flag: 'notebook_template_gallery_enabled',
-    title: 'Template gallery',
+    title: 'Start from a template',
     replayable: true,
     // its door is in the notes list's header (W14-Q1 S6: from Home it never opened)
     start: '/journal/notebook?view=all',
@@ -66,7 +66,7 @@ export const TOURS = Object.freeze([
     flag: 'notebook_voice_notes_enabled',
     title: 'Voice notes',
     replayable: true,
-    // its door is the voice item in the notes list's New menu (go-live wave 1; on a phone, ⋯ carries it)
+    // its door is a row of the New note window, which the notes list's bar opens
     start: '/journal/notebook?view=all',
     load: steps(() => import('./b1VoiceNotes.steps')),
   },

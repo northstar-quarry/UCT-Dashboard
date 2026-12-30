@@ -10,7 +10,7 @@
 // screen by their accessible names, so axe is not run over an empty shell. NoticesBox keeps its own manifest
 // entry (recipe 'notices-box'); this id is an extra rail on the same file, so notebookSurfaces.js is unchanged.
 import { describe, expect, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { axeSurface } from './surface'
@@ -41,7 +41,7 @@ describe('Tier 2 part B surfaces (the Notices row that opens the earnings follow
         </AuthContext.Provider>
       </SWRConfig>,
     )
-    await screen.findByText(/Notices · 1/)
+    await waitFor(() => expect(container.querySelector('summary')).toHaveTextContent(/^Notices 1$/))
     const details = container.querySelector('details')
     details.open = true
     const box = within(details)

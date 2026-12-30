@@ -60,6 +60,7 @@ import PageLayoutEditorSlot from '../components/layout/PageLayoutEditorSlot'
 // P4b: the shared layouts library, opened from Customize. The door holds the gallery's lazy import.
 import LayoutLibraryDoor from '../components/layout/LayoutLibraryDoor'
 import { invalidateJournal } from '../lib/invalidateJournal'
+import { accountForNew } from '../lib/tradingMode'
 import { SkeletonLine, SkeletonBlock } from '../../../components/Skeleton'
 import LoadFailed from '../components/LoadFailed'
 import styles from './TodaySurface.module.css'
@@ -127,7 +128,8 @@ export default function TodaySurface() {
     wasFinding.current = findingLayouts
   }, [findingLayouts])
 
-  const targetAccountId = accountId || accounts?.[0]?.id || null
+  const target = account || accountForNew('share', accounts)
+  const targetAccountId = accountId || target?.id || null
 
   const scopeNote = scopeActive ? (
     <div className={styles.scopeNote} role="note">
@@ -328,7 +330,7 @@ export default function TodaySurface() {
         <AddTradeModal
           settings={settings}
           accountId={targetAccountId}
-          accountName={account?.name || accounts?.[0]?.name}
+          accountName={target?.name}
           onSave={async (payload) => {
             await jsonFetch('/api/j2/trades', 'POST', {
               ...payload,
@@ -343,7 +345,7 @@ export default function TodaySurface() {
       {modal === 'position' && (
         <AddPositionModal
           settings={settings}
-          accountName={account?.name || accounts?.[0]?.name}
+          accountName={target?.name}
           onSave={async (payload) => {
             // Wave 3 (Thesis-Trade Link) / P0-18 fix: this used to (a) discard
             // the created position, so the linking step below never got a

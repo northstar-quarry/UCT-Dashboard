@@ -60,7 +60,7 @@ describe('<NoteOutline> (desktop panel)', () => {
     expect(screen.getByRole('navigation', { name: 'Outline' })).toBeTruthy()
     const list = items()
     expect(list.map((b) => b.getAttribute('data-level'))).toEqual(['2', '3', '4', '6'])
-    expect(list.map((b) => b.style.paddingLeft)).toEqual(['8px', '22px', '36px', '64px'])
+    expect(list.map((b) => b.style.paddingLeft)).toEqual(['8px', '20px', '32px', '56px'])
     expect(list[0].textContent).toContain('Thesis')
   })
 
@@ -82,7 +82,7 @@ describe('<NoteOutline> (desktop panel)', () => {
     act(() => { ed.commands.insertContentAt(ed.state.doc.content.size, H(1, 'Conclusion')) })
     expect(items()).toHaveLength(4)
     act(() => { vi.advanceTimersByTime(OUTLINE_DEBOUNCE_MS) })
-    expect(items().map((b) => b.textContent)).toContain('H1Conclusion')
+    expect(items().map((b) => b.textContent)).toContain('Conclusion')
   })
 
   it('the heading the caret is in is the current location', () => {
@@ -149,7 +149,7 @@ describe('<NoteOutline> follows every change to the note, and every jump lands s
       ed.commands.setContent({ type: 'doc', content: [H(2, 'Restored thesis'), P('x'), H(3, 'Restored risks')] }, { emitUpdate: false })
     })
     act(() => { vi.advanceTimersByTime(OUTLINE_DEBOUNCE_MS) })
-    expect(items().map((b) => b.textContent)).toEqual(['H2Restored thesis', 'H3Restored risks'])
+    expect(items().map((b) => b.textContent)).toEqual(['Restored thesis', 'Restored risks'])
     // ...and a click on the redrawn list lands (it was a dead click before).
     fireEvent.click(items()[1])
     expect(ed.state.selection.from).toBe(outlineOf(ed.state.doc)[1].pos + 1)
@@ -169,7 +169,7 @@ describe('<NoteOutline> follows every change to the note, and every jump lands s
     const txs = []
     ed.on('transaction', ({ transaction }) => { if (transaction.docChanged || transaction.selectionSet) txs.push(transaction) })
     render(<NoteOutline editor={ed} onClose={() => {}} />)
-    expect(items().map((b) => b.textContent)).toEqual(['H2Top', 'H3Hidden heading'])
+    expect(items().map((b) => b.textContent)).toEqual(['Top', 'Hidden heading'])
     fireEvent.click(items()[1])
     let toggleNode = null
     ed.state.doc.descendants((n) => { if (n.type.name === 'toggle') toggleNode = n })

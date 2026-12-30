@@ -6,15 +6,15 @@
 // because it must replace SWR itself, which would change what these recipes render.
 //
 // Recipes, each proving its state is on screen BEFORE axe runs so an empty render cannot pass as a clean one:
-//   * page-layout-editor-premarket / -market / -postclose -- the Customize sheet on Today, one per phase tab,
-//     over a saved layout (rows reordered and one hidden), the live region and the footer included;
-//   * page-layout-editor-trade                              -- the same sheet for the trade page (no tabs);
+//   * page-layout-editor-premarket / -market / -postclose -- the Customize window on Today, one per phase,
+//     over a saved layout (rows reordered and one hidden), the live region and the foot included;
+//   * page-layout-editor-trade                              -- the same window for the trade page (no phases);
 //   * today-page-layout-panels                              -- TodaySurface with the page-layouts switch ON and
 //     a saved market layout that shows all five new panels (Regime first), with the Customize button;
 //   * today-page-layout-panels-states                       -- the same five panels in the states the first
 //     recipe does not reach: no rules, no notices, All accounts selected (My rules' "Pick an account" line).
 //   * page-layout-share-controls (P4b)                      -- the trade page's editor with layout sharing
-//     answering: the status line, Share this layout and Find shared layouts;
+//     answering: the status line, and the "…" open on Share this layout and Find shared layouts;
 //   * page-layout-share-form (P4b)                          -- ShareLayoutForm open in the editor's sheet body;
 //   * layout-library-door (P4b)                             -- LayoutLibraryDoor open on the library at Page layouts.
 //
@@ -22,7 +22,7 @@
 // here; Quick actions, the Customize button, and the five new panels are the real components, over the real
 // hooks, with only the network faked.
 import { describe, beforeEach, afterEach, vi, expect } from 'vitest'
-import { render, screen, within, act } from '@testing-library/react'
+import { render, screen, waitFor, within, act } from '@testing-library/react'
 import { installFetch, Providers } from './fixtures'
 import { axeSurface } from './surface'
 import { __resetNotebookFlags, latchNotebookFlags } from '../lib/offline/notebookFlags'
@@ -84,7 +84,8 @@ import PageLayoutEditor from '../components/layout/PageLayoutEditor'
 import LayoutLibraryDoor from '../components/layout/LayoutLibraryDoor'
 import TodaySurface from '../surfaces/TodaySurface'
 import { contractBody } from '../__fixtures__/contract'
-import userEvent from '@testing-library/user-event'
+import { categoryLabel } from '../lib/templateGallery'
+import { choose, chosen, libraryFiltered, openOptions, optionsOf, pressOption } from '../tabs/__tests__/menuDoors'
 
 const clone = (v) => JSON.parse(JSON.stringify(v))
 const TODAY = todayET()
@@ -137,7 +138,7 @@ beforeEach(() => {
 afterEach(() => __resetNotebookFlags())
 
 describe('the Customize editor', () => {
-  const editor = async (page, initialPhase, tabName) => {
+  const editor = async (page, initialPhase, phaseName) => {
     routes()
     render(<Providers route="/journal"><PageLayoutEditor page={page} initialPhase={initialPhase} onClose={() => {}} onSaved={() => {}} /></Providers>)
     // The sheet is rebuilt once the preference has loaded (the loading sheet is a different element), so the
@@ -145,11 +146,11 @@ describe('the Customize editor', () => {
     await screen.findAllByRole('checkbox', { name: /^Show / })
     const dialog = screen.getByRole('dialog', { name: page === 'trade' ? 'Customize trade page' : 'Customize Today' })
     expect(within(dialog).getAllByRole('checkbox').length).toBeGreaterThanOrEqual(9)
-    if (tabName) expect(within(dialog).getByRole('button', { name: tabName }).getAttribute('aria-pressed')).toBe('true')
-    else expect(within(dialog).queryByRole('button', { name: 'Premarket' })).toBeNull()
+    if (phaseName) expect(chosen('Phase', within(dialog))).toBe(phaseName)
+    else expect(within(dialog).queryByRole('button', { name: /^Phase: / })).toBeNull()
     within(dialog).getByRole('button', { name: 'Save' })
     within(dialog).getByRole('button', { name: 'Cancel' })
-    within(dialog).getByRole('button', { name: 'Reset to default' })
+    optionsOf('this layout', within(dialog))
     expect(within(dialog).getByRole('status').getAttribute('aria-live')).toBe('polite')
     return dialog
   }
@@ -176,7 +177,7 @@ describe('the Customize editor', () => {
   axeSurface('page-layout-editor-trade', async () => {
     const dialog = await editor('trade', undefined, null)
     const boxes = within(dialog).getAllByRole('checkbox')
-    expect(boxes[0].getAttribute('aria-label')).toBe('Show The story')
+    expect(boxes[0].getAttribute('aria-label')).toBe('Show Notes and tags')
     expect(within(dialog).getByRole('checkbox', { name: 'Show Compass review' }).checked).toBe(false)
   })
 })
@@ -189,16 +190,16 @@ describe('Today with the five new panels shown', () => {
     // Each of the five, proved from what it renders (a panel that failed to load says so in a muted line).
     await screen.findByRole('button', { name: /Customize/ })
     await screen.findByText('Yellow')                                                       // Market regime
-    await screen.findByLabelText('Waited for confirmation')                                  // Checklist for today
+    await screen.findByLabelText('Waited for confirmation')                                  // Today's checklist
     await screen.findByText('Wait 15 minutes')                                               // My rules (the lazy chunk loaded)
     await screen.findByRole('button', { name: "Open today's note" })                         // Today's note
-    await screen.findByText(/^Notices · \d+$/)                                               // Notices
+    await waitFor(() => expect(container.querySelector('[data-tour="home-notices"] summary')).toHaveTextContent(/^Notices \d+$/))   // Notices
     // Regime is first among the five, as the saved layout says (each panel is a named region).
     const before = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
     const regime = screen.getByRole('region', { name: 'Market regime' })
     const rules = screen.getByRole('region', { name: 'My rules' })
     const note = screen.getByRole('region', { name: "Today's note" })
-    const checklist = screen.getByRole('region', { name: 'Checklist for today' })
+    const checklist = screen.getByRole('region', { name: "Today's checklist" })
     expect(before(regime, checklist) && before(checklist, rules) && before(rules, note)).toBe(true)
     await settle()
     return { root: container }
@@ -211,8 +212,8 @@ describe('Today with the five new panels shown', () => {
     await screen.findByRole('button', { name: /Customize/ })
     // All accounts: My rules says so (the checklist still shows: day notes belong to the member, P4a m4); the
     // regime read failed and says that; no notices, no box.
-    await screen.findByText('Pick an account to see its rules.')
-    await screen.findByText('Market regime is not available right now.')
+    await screen.findByText('Pick one account to see its rules.')
+    await screen.findByText("Couldn't load the market regime.")
     await settle()
     expect(screen.queryByText(/^Notices · /)).toBeNull()
     return { root: container }
@@ -238,25 +239,26 @@ describe('sharing a page layout (P4b)', () => {
     render(<Providers route="/journal"><PageLayoutEditor page="trade" onClose={() => {}} onSaved={() => {}} onFindLayouts={() => {}} /></Providers>)
     await screen.findAllByRole('checkbox', { name: /^Show / })
     const dialog = screen.getByRole('dialog', { name: 'Customize trade page' })
-    await within(dialog).findByText('Listed. Version 1.')
+    await within(dialog).findByText('Shared in the Template library.')
     return dialog
   }
 
   axeSurface('page-layout-share-controls', async () => {
     const dialog = await openEditor()
-    within(dialog).getByRole('button', { name: 'Share this layout' })
-    within(dialog).getByRole('button', { name: 'Find shared layouts' })
+    const menu = within(openOptions('this layout', within(dialog)))
+    menu.getByRole('menuitem', { name: 'Share this layout' })
+    menu.getByRole('menuitem', { name: 'Find shared layouts' })
+    menu.getByRole('menuitem', { name: 'Reset to default' })
     await settle()
   })
 
   axeSurface('page-layout-share-form', async () => {
     const dialog = await openEditor()
-    const user = userEvent.setup()
-    await user.click(within(dialog).getByRole('button', { name: 'Share this layout' }))
+    pressOption('this layout', 'Share this layout', within(dialog))
     const form = within(dialog).getByRole('form', { name: 'Share this layout' })
-    await user.selectOptions(within(form).getByLabelText('Category'), 'journal')
+    choose('Category', categoryLabel('journal'), within(form))
     within(form).getByLabelText('Title in the library')
-    within(form).getByRole('button', { name: 'Submit' })
+    expect(within(form).getByRole('button', { name: 'Submit for review' }).disabled).toBe(false)
     await settle()
   })
 
@@ -265,8 +267,7 @@ describe('sharing a page layout (P4b)', () => {
     render(<Providers route="/journal"><LayoutLibraryDoor open onClose={() => {}} /></Providers>)
     const sheet = await screen.findByRole('dialog', { name: 'Shared page layouts' })
     await within(sheet).findAllByRole('heading', { name: LAYOUTS.templates[0].title })
-    const types = within(sheet).getByRole('group', { name: 'Filter by type' })
-    expect(within(types).getByRole('button', { name: 'Page layouts' }).getAttribute('aria-pressed')).toBe('true')
+    expect(libraryFiltered('Type', within(sheet))).toBe('Page layouts')
     await settle()
   })
 })

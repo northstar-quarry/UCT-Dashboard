@@ -1,8 +1,7 @@
 /**
  * Journal 2.0 — `useScope`: URL-backed global Scope + live-account sync (P3 §6).
  *
- * The SUCCESSOR to `useJ2Filters` (which stays in the tree until later tasks
- * remove its consumers). The URL is the source of truth for every facet EXCEPT
+ * The URL is the source of truth for every facet EXCEPT
  * the account: the account lives in localStorage + a window event and is owned
  * by `useJ2SelectedAccount`. This hook reconciles the two so the Scope bar and
  * the fetch layer always agree with the live account.
@@ -25,7 +24,7 @@
  *
  * Every URL write preserves all non-scope params (j2tab, calendar y/m/w/view,
  * ins, …) — only the `sc_*` keys are ever touched — and uses `{replace:true}`
- * to avoid history spam, mirroring `useJ2Filters`.
+ * to avoid history spam.
  */
 
 import { useCallback, useMemo } from 'react'

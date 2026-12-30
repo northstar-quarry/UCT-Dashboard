@@ -41,6 +41,15 @@ describe('researchReturnContext', () => {
     expect(researchReturnLabel(parsed)).toBe('Back to Trade')
   })
 
+  // It has no page of its own: the trade log opens it.
+  it('round-trips an option trade to the trade log with that trade open, and keeps its id as it is', () => {
+    expect(withResearchReturnParam('/research/NVDA', 'option', 'strat_7')).toBe('/research/NVDA?from=option%3Astrat_7')
+    const parsed = parseResearchReturnParam('option:strat_7')
+    expect(parsed).toEqual({ kind: 'option', ref: 'strat_7' })
+    expect(researchReturnTarget(parsed)).toBe('/journal?j2tab=journal&openTrade=strat_7')
+    expect(researchReturnLabel(parsed)).toBe('Back to Trade')
+  })
+
   it('round-trips a position marker, uppercasing the symbol', () => {
     const parsed = parseResearchReturnParam('position:aapl')
     expect(parsed).toEqual({ kind: 'position', ref: 'AAPL' })

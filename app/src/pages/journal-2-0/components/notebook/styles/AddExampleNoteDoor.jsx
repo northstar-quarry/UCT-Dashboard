@@ -1,6 +1,6 @@
 // P3b Task 5: the author's door, "Add an example note" (plan R-P3b-9, ruling P3b-R7). There is no style item page:
 // the door is in the Share form of a style already in the library (ShareStyleForm) and on the author's own listed
-// style in Your submissions (TemplateGallery's MySubmissions). Each host offers it only while the library list says
+// style in "Shared by you" (TemplateGallery's MySubmissions). Each host offers it only while the library list says
 // `capabilities.exampleNotes` (ruling P3b-R6), and only on a style the server would link (styleLibrary.js's
 // `isLinkableStyleItem`: the author's own, pending or approved, not hidden; the server re-checks under its lock).
 // The door is the button, then the picker (ExampleNotePicker), then the preview (ExamplePreviewSheet). It stays
@@ -14,7 +14,7 @@
 import { useRef, useState } from 'react'
 import ExampleNotePicker from './ExampleNotePicker'
 import ExamplePreviewSheet from './ExamplePreviewSheet'
-import styles from './ExampleNote.module.css'
+import p from '../library/parts.module.css'
 
 export const ADD_EXAMPLE_LABEL = 'Add an example note'
 
@@ -22,7 +22,7 @@ export const ADD_EXAMPLE_LABEL = 'Add an example note'
  * The door: the button, then the picker, then the preview sheet. It stays mounted through all three, so the
  * sentence after Submit is said by something that outlives the sheet that closed.
  * @param styleItemId the author's style item (pending or approved, not hidden)
- * @param describedBy optional id of the element naming the style (a Your submissions row's title)
+ * @param describedBy optional id of the element naming the style (a "Shared by you" row's title)
  * @param onSent      optional `(sentence) => void`: the host says it (the gallery's message line); without it the
  *                    door says it beside itself
  */
@@ -45,12 +45,12 @@ export default function AddExampleNoteDoor({ styleItemId, describedBy, onSent })
   }
 
   return (
-    <div className={styles.door}>
-      <button type="button" ref={doorRef} className={styles.btn} aria-describedby={describedBy || undefined}
+    <div className={p.actions}>
+      <button type="button" ref={doorRef} className={p.btn} aria-describedby={describedBy || undefined}
         onClick={() => { setSaid(''); setStep('pick') }}>
         {ADD_EXAMPLE_LABEL}
       </button>
-      {!onSent && <p className={styles.status} role="status">{said}</p>}
+      {!onSent && <p className={p.note} role="status">{said}</p>}
       {step === 'pick' && (
         <ExampleNotePicker styleItemId={styleItemId} onClose={() => setStep(null)} onPick={pick} />
       )}

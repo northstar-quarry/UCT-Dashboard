@@ -7,6 +7,7 @@ import { Fragment, useRef, useState, useEffect, useLayoutEffect } from 'react'
 import UIcon from '../../../../components/ui/UIcon'
 import { TOOLBAR_ICON } from '../../lib/notebookIcons'
 import { trackMenuRow } from '../../lib/notebookTelemetry'
+import { watchSize } from '../../lib/watchers'
 import styles from './NewNoteMenu.module.css'
 
 // ONE menu-button engine (S11, audit 2026-11-05): the notes list's toolbar menus (View, New, More, in
@@ -32,11 +33,19 @@ export function useMenuButton(name = null) {
   // it: the list's ⋯ menu is a dozen rows, and its last ones sat under the "+" or past the screen's end. A layout
   // effect, so the first frame of the open menu is already the right height. Arrow keys focus a row, and focusing a
   // row scrolls it into view inside the menu.
+  // A menu that would run under the folders panel (the View menu, beside a wide one) is moved right, into the pane; it
+  // is placed again when its rows change (the saved views arrive after it opens).
   useLayoutEffect(() => {
     const el = menuRef.current
-    if (!open || !el) return
-    const top = el.getBoundingClientRect().top
-    el.style.setProperty('--menu-room', `${Math.max(0, Math.round(window.innerHeight - top))}px`)
+    if (!open || !el) return undefined
+    const place = () => {
+      const edge = el.closest('#notebook-pane')?.getBoundingClientRect().left || 0
+      const left = (el.offsetParent?.getBoundingClientRect().left || 0) + el.offsetLeft
+      el.style.translate = left < edge ? `${Math.round(edge + 8 - left)}px` : ''
+      el.style.setProperty('--menu-room', `${Math.max(0, Math.round(el.ownerDocument.defaultView.innerHeight - el.getBoundingClientRect().top))}px`)
+    }
+    place()
+    return watchSize(el, place)
   }, [open])
 
   useEffect(() => {
@@ -55,6 +64,16 @@ export function useMenuButton(name = null) {
     return () => document.removeEventListener('pointerdown', away)
   }, [open])
 
+  // Escape in a second view goes back to the first; otherwise it closes the menu. A window around the menu
+  // (components/mobile/Sheet) hears the key before it and leaves it to whatever is marked `data-own-escape`. A field in
+  // the menu (a saved view's new name) has the key first: it reaches `onMenuKey` only when the field let it go.
+  const escape = (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (sub) setSub(null)
+    else { setOpen(false); triggerRef.current?.focus() }
+  }
+
   // A closed menu always reopens on its first view.
   useEffect(() => { if (!open) { setSub(null); subFrom.current = null } }, [open])
   // A second view takes focus to its first child (after "Back"; "Back" itself when every child is disabled). Closing it
@@ -71,10 +90,10 @@ export function useMenuButton(name = null) {
   const openSub = (key, row) => { track(row); subFrom.current = key; setSub(key) }
   const back = () => setSub(null)
 
-  const close = () => { setOpen(false); triggerRef.current?.focus() }
   // ArrowDown / ArrowUp on the trigger open the menu on its first / last item (the menu button pattern);
   // on an already-open menu they just move focus into it.
   const onTriggerKey = (e) => {
+    if (open && e.key === 'Escape') { escape(e); return }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
     const last = e.key === 'ArrowUp'
@@ -94,10 +113,10 @@ export function useMenuButton(name = null) {
   const onMenuKey = (e) => {
     const list = rowsOf(menuRef.current)
     const i = list.indexOf(document.activeElement)
-    // In a second view Escape and Left go back to the first view; Right on a row that opens one opens it.
-    if (sub && (e.key === 'Escape' || e.key === 'ArrowLeft')) { e.preventDefault(); e.stopPropagation(); back() }
+    if (e.key === 'Escape') escape(e)
+    // In a second view Left (and Escape, above) goes back to the first view; Right on a row that opens one opens it.
+    else if (sub && e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); back() }
     else if (e.key === 'ArrowRight' && document.activeElement?.dataset?.menuSub) { e.preventDefault(); e.stopPropagation(); document.activeElement.click() }
-    else if (e.key === 'Escape') { e.preventDefault(); close() }
     else if (e.key === 'ArrowDown') { e.preventDefault(); list[(i + 1) % list.length]?.focus() }
     else if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length]?.focus() }
     // An open menu keeps Left/Right/Home/End to itself, in every form. The list's triggers sit in a
@@ -126,13 +145,14 @@ export function useMenuButton(name = null) {
       ref: triggerRef,
       'aria-haspopup': 'menu',
       'aria-expanded': open,
+      'data-own-escape': open ? '' : undefined,
       onClick: () => setOpen((o) => !o),
       onKeyDown: onTriggerKey,
     },
-    menuProps: { ref: menuRef, className: styles.menu, role: 'menu', onKeyDown: onMenuKey, onBlur: onMenuBlur },
+    menuProps: { ref: menuRef, className: styles.menu, role: 'menu', 'data-own-escape': '', onKeyDown: onMenuKey, onBlur: onMenuBlur },
   }
 }
-const ROW = '[role="menuitem"], [role="menuitemradio"]'
+const ROW = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]'
 const icon = (name) => <UIcon name={name} size={14} gold={false} />
 // Tier 1b fix round 1 (review Important 4): a row with NO BOX (the list's phone-only ⋯ rows on a desktop) is not a
 // stop -- focusing it is a no-op that left the menu open with focus nowhere useful. Where NOTHING has a box (a test
@@ -147,6 +167,7 @@ function rowsOf(menuEl) {
 
 /** The rows of a `useMenuButton` menu. `items`: {key, label, icon?, run, checked?, current?, separator?, className?,
  *  disabled?, children?, childLabel?, row}. `row` is the row's fixed usage id (follow-up A, `menu_row_used`). A row whose `checked` is a boolean is a `menuitemradio` (the View menu's modes);
+ *  with `toggle: true` it is a `menuitemcheckbox`, a choice that is on or off by itself.
  *  `current` marks a plain row as holding the mode in use (aria-current); `separator: true` draws a rule.
  *  Notebook simplify, Task 3: `{key, group, items, heading?, className?}` is a named role="group" of rows (the View
  *  menu's "Show as" under List, the New menu's "Reviews"); `heading: true` also draws its name, set apart by a rule.
@@ -207,7 +228,7 @@ function rowsFor(menu, items) {
     const sub = Boolean(it.children)
     const rowProps = {
       type: 'button',
-      role: radio ? 'menuitemradio' : 'menuitem',
+      role: radio ? (it.toggle ? 'menuitemcheckbox' : 'menuitemradio') : 'menuitem',
       'aria-checked': radio ? it.checked : undefined,
       // `current`: the row holds the mode in use without being a radio (the View menu's "More views" while Graph is on).
       className: `${styles.item} ${it.checked || it.current ? styles.itemChecked : ''} ${it.className || ''}`,

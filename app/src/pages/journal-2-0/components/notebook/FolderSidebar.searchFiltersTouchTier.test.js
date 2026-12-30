@@ -11,8 +11,8 @@
 // tall, well under the 44px floor, on BOTH widths.
 //
 // ⛔ ONE SELECTOR PAIR, NOT A ROSTER -- `.searchFilterField input` and
-// `.searchFilterField select` are the two node shapes this panel renders
-// (date inputs, sector/theme selects); a hand-kept list of every possible
+// `.searchFilterChoice` are the two node shapes this panel renders
+// (date inputs, sector/theme choices); a hand-kept list of every possible
 // future filter type is the artifact this repo keeps watching go stale.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -22,7 +22,7 @@ import { join } from 'node:path'
 // a `/* ... */` block explaining the fix sits directly above the
 // comma-separated selector it documents, and a naive `sels.split(',')`
 // without this folds the comment text into the first selector chunk --
-// `.searchFilterField select` (the chunk with no comment ahead of it)
+// `.searchFilterChoice` (the chunk with no comment ahead of it)
 // matched; `.searchFilterField input` (the chunk right after the comment)
 // did not, and read as an absent rule rather than a present one.
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -97,9 +97,9 @@ describe('the notebook search filter fields are finger-sized on phone AND tablet
     expect(pxOf(tablet, '.searchFilterField input', 'min-height')).toBeGreaterThanOrEqual(FLOOR)
   })
 
-  it('gives the sector/theme selects the floor on both widths', () => {
-    expect(pxOf(phone, '.searchFilterField select', 'min-height')).toBeGreaterThanOrEqual(FLOOR)
-    expect(pxOf(tablet, '.searchFilterField select', 'min-height')).toBeGreaterThanOrEqual(FLOOR)
+  it('gives the sector/theme choices the floor on both widths', () => {
+    expect(pxOf(phone, '.searchFilterField .searchFilterChoice', 'min-height')).toBeGreaterThanOrEqual(FLOOR)
+    expect(pxOf(tablet, '.searchFilterField .searchFilterChoice', 'min-height')).toBeGreaterThanOrEqual(FLOOR)
   })
 
   it('⭐ CONTROL — a phone-only floor does NOT satisfy the tablet width', () => {

@@ -2,9 +2,7 @@
  * VoiceInputButton — push-to-talk dictation for any text field.
  *
  * Primary path: MediaRecorder → POST /api/voice/transcribe (OpenAI Whisper).
- * Fallback path: window.SpeechRecognition (browser-native, free, lower
- * accuracy on tickers/jargon). Falls back automatically when MediaRecorder
- * is unavailable OR the backend transcribe call fails.
+ * Where a browser cannot record: window.SpeechRecognition (browser-native, free, lower accuracy on tickers/jargon).
  *
  * Props:
  *   onTranscript(text: string): void   — called when a transcript is ready
@@ -13,44 +11,11 @@
  *                                        (filler removal, ticker fixes,
  *                                        punctuation). Default true. Only
  *                                        applies to the Whisper path.
- *   holdOnFailure?: bool               — wave 7 fix round 1 (review I-4),
- *                                        OPT-IN, default false. When the
- *                                        transcription fails, KEEP the member's
- *                                        recording, say WHY in a sentence
- *                                        (monthly cap, plan, network...), and
- *                                        offer Try again / Discard -- plus the
- *                                        browser's own speech as a VISIBLE
- *                                        choice, never an automatic switch.
- *                                        ⚰️ The default path throws the audio
- *                                        away and silently starts Web Speech
- *                                        (a pure no-op where there is none,
- *                                        e.g. Firefox): the member's words are
- *                                        gone without a trace. The Notebook
- *                                        editor opts in; the four other callers
- *                                        keep today's behaviour until they do.
- *   hintInFlow?: bool                  — wave 10 follow-up F5, OPT-IN, default
- *                                        false. The one-time first-run hint
- *                                        takes its own place in the row, after
- *                                        the mic, instead of hanging ABOVE it.
- *                                        ⚰️ Hanging above, it covered the
- *                                        Notebook's tag input at 1200 px and the
- *                                        editor's formatting row at 820 and 390
- *                                        (proof walk 10E-1 6b): a toolbar that
- *                                        wraps has controls on the line above
- *                                        the mic. In a wrapping row the hint is
- *                                        a flex item, so the row makes room and
- *                                        it covers nothing. The Notebook editor
- *                                        opts in, and so does Add position: the
- *                                        P2b pre-entry checklist sits right above
- *                                        its Notes mic, and the float covered a
- *                                        checklist item (c2 walk, review-pack).
- *                                        The other callers keep the float.
- *   hintDeferred?: bool                — wave 10 lane D3P round 2, default
- *                                        false. The host defers the first-run
- *                                        hint: it does not render HERE, and it
- *                                        is NOT marked seen, so it stays pending
- *                                        for the next surface. The Notebook
- *                                        editor sets it on a phone (<= 640 px).
+ *
+ * What the member said is never dropped without a word. When it cannot be turned into text, the recording is KEPT, a
+ * sentence says why (monthly cap, plan, network, a blocked microphone, nothing heard), and Try again / Discard stand
+ * under it, with the browser's own speech as a choice they make. ⚰️ Four of the five fields used to throw the audio
+ * away and quietly start the browser's speech instead: nothing at all in Firefox.
  *
  * Ref (optional — wave 7 lane H1, ADDITIVE): `{ start(), available }`.
  *   start()   — begin listening exactly as a click on the mic would. Returns
@@ -62,10 +27,11 @@
  * asks the toolbar mic of ITS editor to start. Every existing caller passes no
  * ref and renders exactly as before (VoiceInputButton.ref.test.jsx rails it).
  */
-import { forwardRef, useState, useRef, useEffect, useLayoutEffect, useCallback, useImperativeHandle } from 'react'
+import { forwardRef, useState, useRef, useEffect, useCallback, useImperativeHandle } from 'react'
 import { useIsPaid } from '../../../context/AuthContext'
+import useKeepOnScreen from '../../../hooks/useKeepOnScreen'
 import UIcon from '../../../components/ui/UIcon'
-import { placeHint, HINT_GUTTER } from './voiceHintPlacement'
+import styles from './VoiceInputButton.module.css'
 
 function getSpeechRecognitionCtor() {
   if (typeof window === 'undefined' && typeof global === 'undefined') return null
@@ -79,25 +45,13 @@ function hasMediaRecorder() {
     && !!root.navigator?.mediaDevices?.getUserMedia
 }
 
-// One-time discoverability hint. Shown once ever across all surfaces, gated
-// by a single localStorage flag. Dismissed by the X button OR first voice use.
-const HINT_KEY = 'voice.dictation.hintSeen'
-
-function hintAlreadySeen() {
-  try { return localStorage.getItem(HINT_KEY) === '1' } catch { return true }
-}
-
-function markHintSeen() {
-  try { localStorage.setItem(HINT_KEY, '1') } catch { /* ignore */ }
-}
-
-// ── holdOnFailure: what went wrong, in the member's words ───────────────────
+// ── What went wrong, in the member's words ───────────────────────────────────
 // Every sentence says WHY and that nothing was added (the kept recording is the
 // member's to retry or discard). `/api/voice/transcribe` answers 429 for the
 // monthly dictation cap AND for its 60-a-minute rate limit, 402 when the plan
 // does not include voice, 400 when voice is off in settings; anything else is
 // the server's failure.
-const KEPT = 'Nothing was added — your recording is kept.'
+const KEPT = 'Nothing was added. Your recording is kept.'
 export const FAILURE_SENTENCES = {
   cap: { sentence: `You've used this month's dictation. ${KEPT}` },
   rate: { sentence: `Too many dictations in a minute. ${KEPT} Try again in a moment.` },
@@ -105,8 +59,12 @@ export const FAILURE_SENTENCES = {
   disabled: { sentence: `Voice is turned off in your settings. ${KEPT}` },
   network: { sentence: `Couldn't reach the server. ${KEPT}` },
   server: { sentence: `Couldn't transcribe that. ${KEPT}` },
-  microphone: { sentence: "Couldn't use the microphone — allow it for this site in your browser, then try again." },
+  microphone: { sentence: "Couldn't use the microphone. Allow it for this site in your browser, then try again." },
+  silent: { sentence: 'No words were heard. Nothing was added.' },
+  speech: { sentence: "The browser couldn't turn that into text. Nothing was added." },
 }
+// What the browser's own speech answers when it stops early. `aborted` is the member's own Stop.
+const SPEECH_FAILURES = { 'not-allowed': 'microphone', 'service-not-allowed': 'microphone', 'audio-capture': 'microphone', 'no-speech': 'silent' }
 
 export function transcribeFailureSentence(status, detail) {
   const said = String(detail || '').toLowerCase()
@@ -116,15 +74,8 @@ export function transcribeFailureSentence(status, detail) {
   return FAILURE_SENTENCES.server
 }
 
-const FAILURE_BUTTON = {
-  background: 'transparent', color: 'var(--text-bright)',
-  border: '1px solid var(--border)', borderRadius: 6,
-  padding: '4px 10px', fontSize: 12, cursor: 'pointer',
-  minHeight: 'var(--tap-min)', display: 'inline-flex', alignItems: 'center',
-}
-
 const VoiceInputButton = forwardRef(function VoiceInputButton(
-  { onTranscript, disabled = false, className, cleanup = true, holdOnFailure = false, hintInFlow = false, hintDeferred = false }, ref,
+  { onTranscript, disabled = false, className, cleanup = true }, ref,
 ) {
   const isPaid = useIsPaid()
   const SR = getSpeechRecognitionCtor()
@@ -134,58 +85,13 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
 
   const [recording, setRecording] = useState(false)
   const [uploading, setUploading] = useState(false)
-  // holdOnFailure: the sentence on screen, and the recording it is about.
+  // The sentence on screen, and the recording it is about.
   const [failure, setFailure] = useState(null)
   const heldBlobRef = useRef(null)
   const clearHeld = useCallback(() => {
     heldBlobRef.current = null
     setFailure(null)
   }, [])
-  const [showHint, setShowHint] = useState(() => supported && !hintAlreadySeen())
-
-  const dismissHint = useCallback(() => {
-    markHintSeen()
-    setShowHint(false)
-  }, [])
-
-  // The hint's measured place (placeHint, voiceHintPlacement.js -- wave 10 follow-up
-  // F1: it ran off a 390 px phone's right edge). Measured after layout, on a resize,
-  // and when the row the mic sits in changes size (a toolbar that re-wraps moves the
-  // mic). The hint is absolutely positioned, so moving it never resizes that row:
-  // setting the offset cannot re-trigger the observer, and an unchanged value is a
-  // no-op for React.
-  const hintRef = useRef(null)
-  const [hintLeft, setHintLeft] = useState(0)
-  // `hintDeferred` (wave 10 lane D3P round 2): the host says "not here" -- the phone note editor.
-  // A RENDER condition only: `showHint` and the stored flag are untouched, so the hint stays
-  // pending and shows on the next surface that does not defer it.
-  const hintVisible = showHint && !recording && !uploading && !hintDeferred
-  useLayoutEffect(() => {
-    // In flow the row places the hint; `left` would OFFSET a relatively placed box.
-    if (!hintVisible || hintInFlow) return undefined
-    const el = hintRef.current
-    const anchor = el && el.parentElement
-    if (!el || !anchor) return undefined
-    const place = () => {
-      const width = el.offsetWidth
-      if (!width) return   // not laid out (a test DOM, a hidden subtree): keep the authored anchor
-      setHintLeft(placeHint({
-        anchorLeft: anchor.getBoundingClientRect().left,
-        hintWidth: width,
-        viewportWidth: document.documentElement.clientWidth,
-      }))
-    }
-    place()
-    window.addEventListener('resize', place)
-    const row = anchor.parentElement
-    const ro = row && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(place) : null
-    if (ro) ro.observe(row)
-    return () => {
-      window.removeEventListener('resize', place)
-      if (ro) ro.disconnect()
-    }
-  }, [hintVisible, hintInFlow])
-
   // Whisper path refs
   const mediaRecorderRef = useRef(null)
   const audioChunksRef = useRef([])
@@ -230,14 +136,19 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
       }
       if (finalText) transcriptRef.current += finalText
     }
-    r.onerror = () => stopRecording()
+    let told = false                // an error has said why already; the end comes after it
+    r.onerror = (event) => {
+      told = true
+      stopRecording()
+      if (event?.error !== 'aborted') setFailure(FAILURE_SENTENCES[SPEECH_FAILURES[event?.error] || 'speech'])
+    }
     r.onend = () => {
       setRecording(false)
       const text = transcriptRef.current.trim()
-      if (text && onTranscript) {
-        onTranscript(text)
+      if (text) {
+        onTranscript?.(text)
         clearHeld()               // the member's words landed; the kept recording is spent
-      }
+      } else if (!told) setFailure(FAILURE_SENTENCES.silent)
     }
     recognitionRef.current = r
     setRecording(true)
@@ -256,31 +167,23 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
         body: form,
       })
       if (!resp.ok) {
-        if (holdOnFailure) {
-          const body = await resp.json().catch(() => ({}))
-          heldBlobRef.current = blob
-          setFailure(transcribeFailureSentence(resp.status, body?.detail))
-          return
-        }
-        // Fallback: try Web Speech if we have it
-        if (webSpeechAvailable) startWebSpeech()
+        const body = await resp.json().catch(() => ({}))
+        heldBlobRef.current = blob
+        setFailure(transcribeFailureSentence(resp.status, body?.detail))
         return
       }
       const data = await resp.json()
       const text = (data?.text || '').trim()
-      if (holdOnFailure) clearHeld()
-      if (text && onTranscript) onTranscript(text)
+      clearHeld()
+      if (text) onTranscript?.(text)
+      else setFailure(FAILURE_SENTENCES.silent)
     } catch {
-      if (holdOnFailure) {
-        heldBlobRef.current = blob
-        setFailure(FAILURE_SENTENCES.network)
-        return
-      }
-      if (webSpeechAvailable) startWebSpeech()
+      heldBlobRef.current = blob
+      setFailure(FAILURE_SENTENCES.network)
     } finally {
       setUploading(false)
     }
-  }, [onTranscript, webSpeechAvailable, startWebSpeech, cleanup, holdOnFailure, clearHeld])
+  }, [onTranscript, cleanup, clearHeld])
 
   const startWhisper = useCallback(async () => {
     audioChunksRef.current = []
@@ -288,8 +191,7 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
     } catch {
-      if (holdOnFailure) { setFailure(FAILURE_SENTENCES.microphone); return }
-      if (webSpeechAvailable) startWebSpeech()
+      setFailure(FAILURE_SENTENCES.microphone)
       return
     }
     streamRef.current = stream
@@ -297,7 +199,8 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
     try {
       rec = new window.MediaRecorder(stream)
     } catch {
-      if (webSpeechAvailable) startWebSpeech()
+      stopRecording()                                       // the microphone's light goes out
+      if (!webSpeechAvailable || !startWebSpeech()) setFailure(FAILURE_SENTENCES.speech)
       return
     }
     rec.ondataavailable = (e) => {
@@ -312,21 +215,21 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
       }
       setRecording(false)
       if (blob.size > 0) uploadAudioToWhisper(blob)
+      else setFailure(FAILURE_SENTENCES.silent)
     }
     rec.onerror = () => stopRecording()
     mediaRecorderRef.current = rec
     setRecording(true)
-    try { rec.start() } catch { setRecording(false) }
-  }, [webSpeechAvailable, startWebSpeech, stopRecording, uploadAudioToWhisper, holdOnFailure])
+    try { rec.start() } catch { stopRecording(); setFailure(FAILURE_SENTENCES.speech) }
+  }, [webSpeechAvailable, startWebSpeech, stopRecording, uploadAudioToWhisper])
 
   const startRecording = useCallback(() => {
     if (!supported || disabled) return
-    dismissHint()
     // A NEW recording replaces a kept one: the member chose to say it again.
     clearHeld()
     if (whisperAvailable) startWhisper()
     else if (webSpeechAvailable) startWebSpeech()
-  }, [supported, disabled, dismissHint, clearHeld, whisperAvailable, webSpeechAvailable, startWhisper, startWebSpeech])
+  }, [supported, disabled, clearHeld, whisperAvailable, webSpeechAvailable, startWhisper, startWebSpeech])
 
   const toggle = useCallback(() => {
     if (recording) stopRecording()
@@ -347,6 +250,13 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
     },
   }), [available, disabled, recording, uploading, startRecording])
 
+  // The sentence is wider than the microphone it hangs from: it stays inside the window or panel around it, and opens
+  // upward where the microphone stands at the foot of one (the Compass chat).
+  const showFailure = Boolean(failure) && !recording && !uploading
+  const micRef = useRef(null)
+  const saidRef = useRef(null)
+  useKeepOnScreen(saidRef, showFailure, micRef, { inside: true })
+
   // Voice dictation hits the paid Whisper transcription endpoint — hidden
   // entirely for free users (placed after all hooks to respect rules-of-hooks).
   if (!isPaid) return null
@@ -358,14 +268,9 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
         aria-label="Voice not supported in this browser"
         title="Voice not supported in this browser (try Chrome or Edge)"
         disabled
-        style={{
-          padding: '6px 10px', fontSize: 14,
-          background: 'transparent', color: 'var(--text-muted)',
-          border: '1px solid var(--border)', borderRadius: 6,
-          cursor: 'not-allowed', opacity: 0.5,
-        }}
+        className={className || styles.mic}
       >
-        <UIcon name="mic" size={14} />
+        <UIcon name="mic" size={14} gold={false} />
       </button>
     )
   }
@@ -373,155 +278,52 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
   const showStatus = recording || uploading
   const statusText = uploading ? 'Transcribing…' : 'Listening…'
   const retryHeld = () => { if (heldBlobRef.current) uploadAudioToWhisper(heldBlobRef.current) }
-  const showFailure = Boolean(failure) && !recording && !uploading
-
-  // The first-run hint. Floating (the default) it hangs above the mic, placed inside the
-  // viewport by placeHint; IN FLOW (the Notebook) it is a flex item after the mic, so the
-  // row makes room for it and it covers no control (wave 10 follow-up F5).
-  const hintEl = hintVisible && (hintInFlow ? (
-    <span
-      ref={hintRef}
-      role="status"
-      data-hint-placement="in-flow"
-      style={{
-        position: 'relative', display: 'flex', alignItems: 'center', gap: 4, order: -1,
-        flex: '1 0 100%', maxWidth: '100%', boxSizing: 'border-box',
-        background: 'color-mix(in srgb, var(--text) 6%, transparent)',
-        borderRadius: 8, padding: '2px 4px 2px 10px',
-        fontSize: 12, lineHeight: 1.45, color: 'var(--text-bright)',
-      }}
-    >
-      <span style={{ flex: 1, minWidth: 0, alignSelf: 'center' }}>
-        <strong><UIcon name="mic" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />New:</strong>{' '}
-        speak instead of type. Tap the mic to dictate, or <UIcon name="compass" size={11} style={{ verticalAlign: '-1px' }} /> to talk through it with Compass.
-      </span>
-      <button
-        type="button"
-        aria-label="Dismiss tip"
-        onClick={dismissHint}
-        style={{
-          flex: 'none', background: 'transparent', border: 'none',
-          color: 'var(--text-muted)', cursor: 'pointer',
-          fontSize: 13, lineHeight: 1, padding: 2,
-          minWidth: 'var(--tap-min)', minHeight: 'var(--tap-min)',
-          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-        }}
-      >
-        <UIcon name="x" size={13} gold={false} />
-      </button>
-    </span>
-  ) : null)
 
   return (
-    <span style={hintVisible && hintInFlow && !showFailure
-      // The tip is an item of the HOST's wrapping row, so it takes a whole line of it and the mic keeps its place
-      // beside the row's other buttons.
-      ? { display: 'contents' }
-      : hintInFlow
-      ? { position: 'relative', display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, maxWidth: '100%' }
-      : { position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
-      {hintVisible && !hintInFlow && (
-        <span
-          ref={hintRef}
-          role="status"
-          style={{
-            position: 'absolute', bottom: 'calc(100% + 8px)', left: hintLeft,
-            zIndex: 20, width: 230, maxWidth: `calc(100vw - ${2 * HINT_GUTTER}px)`,
-            background: 'var(--bg-base, #1a1a1a)',
-            border: '1px solid var(--border-accent)',
-            borderRadius: 6, padding: '8px 10px',
-            fontSize: 11, lineHeight: 1.45, color: 'var(--text-bright)',
-            boxShadow: '0 4px 16px rgba(0,0,0,0.4)',
-          }}
-        >
-          <strong><UIcon name="mic" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />New:</strong>{' '}
-          speak instead of type. Tap the mic to dictate, or <UIcon name="compass" size={11} style={{ verticalAlign: '-1px' }} /> to talk through it with Compass.
-          <button
-            type="button"
-            aria-label="Dismiss tip"
-            onClick={dismissHint}
-            style={{
-              position: 'absolute', top: -6, right: -4,
-              background: 'transparent', border: 'none',
-              color: 'var(--text-muted)', cursor: 'pointer',
-              fontSize: 13, lineHeight: 1, padding: 2,
-              // audited 17x19 — an unhittable dismiss keeps the tip up forever
-              minWidth: 'var(--tap-min)', minHeight: 'var(--tap-min)',
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-            }}
-          >
-            <UIcon name="x" size={13} />
-          </button>
-        </span>
-      )}
+    <span ref={micRef} className={styles.box}>
       <button
         type="button"
         aria-label={recording ? 'Stop voice input' : 'Start voice input'}
-        title={recording
-          ? 'Stop recording (click)'
-          : (whisperAvailable
-              ? 'Voice input — high accuracy (Whisper)'
-              : 'Voice input (browser STT)')}
+        title={recording ? 'Stop' : 'Dictate'}
         onClick={toggle}
         disabled={disabled || uploading}
-        className={className}
-        style={{
-          // `className`: the host's own button face (the note toolbar), so the mic is one of the row's buttons.
-          ...(className ? null : { padding: '6px 10px', fontSize: 14, minWidth: 'var(--tap-min)', minHeight: 'var(--tap-min)' }),
-          background: recording ? '#ef4444' : className ? undefined : 'transparent',
-          color: recording ? '#fff' : 'var(--text-bright)',
-          border: `1px solid ${recording ? '#ef4444' : className ? 'transparent' : 'var(--border)'}`,
-          borderRadius: 6,
-          cursor: (disabled || uploading) ? 'not-allowed' : 'pointer',
-          animation: recording ? 'compass-pulse 1.2s ease-in-out infinite' : 'none',
-          opacity: uploading ? 0.6 : 1,
-          // Inline styles can't media-query; the tap-min rides everywhere a host brings no face of its own.
-          // Audited 36x31 on every dictation surface (app-wide sweep).
-          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-        }}
+        // `className`: the host's own button face (the note toolbar), so the mic is one of the row's buttons.
+        className={`${className || styles.mic} ${recording ? styles.recording : ''}`}
       >
-        {recording ? <UIcon name="noEntry" size={14} /> : <UIcon name="mic" size={14} />}
+        {recording ? <UIcon name="noEntry" size={14} gold={false} /> : <UIcon name="mic" size={14} gold={false} />}
       </button>
       {showStatus && (
         <span style={{
-          fontSize: 11, color: uploading ? 'var(--text-muted)' : 'var(--loss, #ef4444)',
+          fontSize: 12, color: uploading ? 'var(--set-dim)' : 'var(--set-bad)',
           marginLeft: 6, display: 'inline-flex', alignItems: 'center',
         }}>
           {statusText}
         </span>
       )}
-      {hintEl}
       {showFailure && (
         <span
+          ref={saidRef}
           role="alert"
           data-testid="dictation-failure"
-          style={{
-            position: 'absolute', top: 'calc(100% + 8px)', left: 0,
-            zIndex: 20, width: 260,
-            background: 'var(--bg-base, #1a1a1a)',
-            border: '1px solid var(--loss, #ef4444)',
-            borderRadius: 6, padding: '8px 10px',
-            fontSize: 12, lineHeight: 1.45, color: 'var(--text-bright)',
-            boxShadow: '0 4px 16px rgba(0,0,0,0.4)',
-          }}
+          className={styles.failed}
         >
           {failure.sentence}
-          <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+          <span className={styles.failedActions}>
             {heldBlobRef.current && (
-              <button type="button" onClick={retryHeld} style={FAILURE_BUTTON}>Try again</button>
+              <button type="button" onClick={retryHeld} className={styles.failedBtn}>Try again</button>
             )}
             {webSpeechAvailable && (
-              <button type="button" onClick={() => startWebSpeech()} style={FAILURE_BUTTON}>
+              <button type="button" onClick={() => startWebSpeech()} className={styles.failedBtn}>
                 Use browser speech
               </button>
             )}
-            <button type="button" onClick={clearHeld} style={FAILURE_BUTTON}>
+            <button type="button" onClick={clearHeld} className={styles.failedBtn}>
               {heldBlobRef.current ? 'Discard recording' : 'Dismiss'}
             </button>
           </span>
         </span>
       )}
-      <style>{`@keyframes compass-pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.6); } 50% { box-shadow: 0 0 0 6px rgba(239,68,68,0); } }`}</style>
+      <style>{`@keyframes compass-pulse { 0%,100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--error) 60%, transparent); } 50% { box-shadow: 0 0 0 6px transparent; } }`}</style>
     </span>
   )
 })

@@ -1,15 +1,16 @@
 // A phone's column of cards: a card holds the room it took last time from the first paint, and the open book's card
-// starts at the least it ever takes, so the cards under it are not pushed down when the numbers arrive (2026-12-23).
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+// starts from the room its first rows take, so the cards under it are not pushed down when the numbers arrive (2026-12-23). Neither
+// is a rule for good: a book with one position is as tall as one position (2026-12-28; it used to keep 480 px, mostly empty).
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 vi.mock('react-grid-layout', () => ({ default: ({ children }) => <div>{children}</div>, WidthProvider: C => C }))
 vi.mock('react-grid-layout/css/styles.css', () => ({}))
 vi.mock('./PartWidget', () => ({ default: ({ part }) => <div data-testid="part-widget" data-part={part} />, BOUND_PARTS: [] }))
 import JournalBoard from './JournalBoard'
-import { boardFromPreset } from './boardModel'
-import { ROOM_KEY, forgetRooms, keepRoom } from './keptRoom'
+import { boardFromPreset, inOrder, isPlaced } from './boardModel'
+import { ROOM_KEY, SETTLED_MS, forgetRooms, keepRoom } from './keptRoom'
 import { PRESETS } from './presets'
 import { TYPES } from './widgetRegistry'
 
@@ -17,18 +18,29 @@ const VIEW = { range: { kind: 'all' }, accountId: 'acc-1', scope: null }
 const TODAY = boardFromPreset(PRESETS.find(p => p.id === 'today'), 'b-1', TYPES)
 const draw = (board = TODAY) => render(<MemoryRouter><JournalBoard board={board} cards={{}} view={VIEW} phone api={{}} onSettings={() => {}} /></MemoryRouter>)
 const rooms = () => [...screen.getByTestId('journal-board').children].map(e => e.style.minHeight)
-const at = (type) => [...TODAY.widgets].sort((a, b) => a.y - b.y || a.x - b.x).findIndex(w => w.type === type)
+// The cards of the column, in order: two widgets that share a place are one card.
+const CARDS = inOrder(TODAY.widgets.filter(isPlaced))
+const at = type => CARDS.findIndex(w => w.type === type)
 
 beforeEach(() => { window.localStorage.removeItem(ROOM_KEY); forgetRooms() })
+afterEach(() => { vi.useRealTimers() })
 
 describe('a phone column', () => {
-  it('first visit: the open book has its least height, a card that is as tall as what it says has none', () => {
+  it('first visit: the open book starts from the room of its first rows, a card that is as tall as what it says from none', () => {
     draw()
-    expect(rooms()).toHaveLength(TODAY.widgets.length)
-    expect(rooms()[at('open-book')]).toBe('480px')
+    expect(rooms()).toHaveLength(CARDS.length)
+    expect(CARDS.length).toBeLessThan(TODAY.widgets.length)
+    expect(rooms()[at('open-book')]).toBe('340px')
     expect(rooms()[at('recent-trades')]).toBe('')
   })
-  it('next visit: every card starts at the height it had, never under its least', () => {
+  it('once it has its data it is as tall as what it says', () => {
+    vi.useFakeTimers()
+    draw()
+    expect(rooms()[at('open-book')]).toBe('340px')
+    act(() => { vi.advanceTimersByTime(SETTLED_MS + 10) })
+    expect(rooms()[at('open-book')]).toBe('')
+  })
+  it('next visit: every card starts at the height it had', () => {
     const id = t => TODAY.widgets.find(w => w.type === t).id
     keepRoom(`card:${id('open-book')}`, 900); keepRoom(`card:${id('recent-trades')}`, 854)
     draw()
@@ -36,13 +48,14 @@ describe('a phone column', () => {
     expect(rooms()[at('recent-trades')]).toBe('854px')
   })
   it('small figure tiles stand two to a row, their settings in the menu; an odd one keeps the whole row', () => {
-    const over = boardFromPreset(PRESETS.find(p => p.id === 'overview'), 'b-3', TYPES)
+    const over = boardFromPreset(PRESETS.find(p => p.id === 'day'), 'b-3', TYPES)
     const halves = () => [...document.querySelectorAll('[data-half]')].map(e => e.querySelector('[data-widget]').getAttribute('data-widget'))
     const { unmount } = draw(over)
     expect(halves()).toHaveLength(4)
     expect(document.querySelectorAll('[data-half] [data-slim]')).toHaveLength(4)
-    fireEvent.click(document.querySelector('[data-half] [aria-label^="More for"]'))
-    expect(screen.getByText('Widget settings')).toBeTruthy()        // the gear is not drawn there: the menu has it
+    expect(document.querySelectorAll('[data-half] header button')).toHaveLength(4)       // one button each
+    fireEvent.click(document.querySelector('[data-half] [aria-label^="Options for"]'))
+    expect(screen.getByRole('menuitem', { name: /^Settings for / })).toBeTruthy()
     const first = halves()[0]
     unmount()
     draw({ ...over, widgets: over.widgets.filter(w => w.type !== first) })

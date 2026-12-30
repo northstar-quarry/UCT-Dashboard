@@ -260,6 +260,13 @@ export const SHORTCUTS = Object.freeze([
       + 'the page. Window capture, stops propagation when it acts. Before it, a menu closed only when the pointer left it.',
   }),
   decl({
+    id: 'chartWidget.menuEscape',
+    chord: { keys: ['Escape'] },
+    target: 'window', capture: true, inEditable: true, repeat: true,
+    why: 'Escape closes the right-click menu of a chart on a board. Bound only while it is open; it acts only when no '
+      + 'layer is open above the menu. Window capture, stops propagation when it acts.',
+  }),
+  decl({
     // c705ca4fe3 (breadth line style editor) added this raw on document; migrated here (master-red5 follow-up)
     id: 'breadth.lineStyleEscape',
     chord: { keys: ['Escape'] },
@@ -667,6 +674,7 @@ export const SHORTCUTS = Object.freeze([
   observer('agent.guideEscapeGate', 'Agent guide: note which layers and menus are open before any closes.'),
   observer('tickerPopup.escapeGate', 'Ticker popup: note which layers are open before any closes.'),
   observer('breadth.drillEscapeGate', 'Breadth drill: note an open chart header menu before it closes.'),
+  observer('journal.tradeEscapeGate', "A trade's page: note an open window, menu or list before it closes."),
   // ── the board keep-alive (components/chart/boardVisibility.js, review of #3052) ──
   // An OBSERVER: every key on the page restarts the kept boards' quiet clock, so no hidden board's catch-up runs
   // within KEPT_QUIET_MS of a press. Window capture, before any handler can stop the key.
@@ -716,7 +724,7 @@ const ack = (ids, kind, why) => Object.freeze({ ids, kind, why })
 
 /** The three surface Escape bindings, and what each one closes (for the overlap reasons). */
 const SURFACE_ESCAPES = ['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape', 'breadth.chartsMeasureKeys',
-  'chartIq.panelEscape', 'chartIq.markCardEscape', 'widgetSettings.windowEscape', 'workspace.toolbarMenuEscape']
+  'chartIq.panelEscape', 'chartIq.markCardEscape', 'widgetSettings.windowEscape', 'workspace.toolbarMenuEscape', 'chartWidget.menuEscape']
 /** The Notebook sheet Escapes (window capture, each acting only when its own sheet panel is the topmost one). */
 const SHEET_ESCAPES = ['myTools.tabEscape', 'notebook.toolEditorEscape', 'notebook.builderEscape']
 const SHEET_WHAT = {
@@ -734,6 +742,7 @@ const SURFACE_WHAT = {
   'chartIq.markCardEscape': 'The pinned Chart IQ mark card closes on it.',
   'widgetSettings.windowEscape': 'The Charts Widget settings window closes on it (or a text field in it blurs).',
   'workspace.toolbarMenuEscape': 'The open Charts toolbar menu (Add widget, layouts, Tools, Sync) closes on it.',
+  'chartWidget.menuEscape': 'The open right-click menu of a chart on a board closes on it.',
 }
 
 export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
@@ -870,6 +879,15 @@ export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
     'Escape matches both. The toolbar menu is a surface Escape in the window capture phase that stops propagation when '
       + 'it acts; the Widget settings window listens on document in the bubble phase, so one press closes one of them '
       + 'and the next press the other.'),
+  // A chart's right-click menu on a board (2026-12-28) says it is a layer (`data-escape-layer`, lib/topLayer.js), and these ask for
+  // one before they act. The two after them listen on document in the bubble phase, behind the menu's window capture.
+  ...['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape', 'breadth.chartsMeasureKeys',
+    'chartIq.panelEscape', 'chartIq.markCardEscape', 'workspace.toolbarMenuEscape'].map((other) => ack([other, 'chartWidget.menuEscape'], 'layer',
+    'Escape matches both. The other stands down while a layer is open above it, and the right-click menu of a chart is '
+      + 'one, so one press closes the menu only and the next press is the other\'s.')),
+  ...['breadth.lineStyleEscape', 'widgetSettings.windowEscape'].map((other) => ack([other, 'chartWidget.menuEscape'], 'propagation',
+    'Escape matches both. The right-click menu of a chart hears it in the window capture phase and stops propagation when it '
+      + 'acts; the other listens on document in the bubble phase, so one press closes the menu and the next press the other.')),
   ack(['breadth.chartsMeasureKeys', 'breadth.popoverEscape'], 'layer', 'Escape matches both on the Charts tab, and '
     + 'with a toolbar menu open both answer one press: the measure selection clears and the menu closes. Two dismissals '
     + 'of the same gesture, exactly what the two raw listeners did before the migration; neither undoes the other.'),

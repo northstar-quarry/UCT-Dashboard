@@ -3,8 +3,9 @@
 // the server's own sentence (default_size_sentence), read from the one pinned client copy (R2-3).
 import { DEFAULT_SIZE_SENTENCE } from '../../lib/accountSize'
 
-export default function DefaultSizeMarker({ settings, style }) {
-  if (settings?.accountSizeIsDefault !== true) return null
+// `on`: for a number that rests on more than one account's size (lib/accountSize.js sizeOfAccounts says whether one is the default).
+export default function DefaultSizeMarker({ settings, on = settings?.accountSizeIsDefault === true, style }) {
+  if (!on) return null
   return (
     <span
       data-testid="default-size-marker"

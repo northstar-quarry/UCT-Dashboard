@@ -1,6 +1,6 @@
-import { Sheet } from '../../../../components/mobile'
-import UIcon from '../../../../components/ui/UIcon'
 import { sourceDomain } from '../../lib/searchResultLabel'
+import { FormWindow, PlainButton } from '../formParts'
+import f from '../formParts.module.css'
 import styles from './CapturedSourceSheet.module.css'
 
 /**
@@ -27,73 +27,41 @@ import styles from './CapturedSourceSheet.module.css'
  * "Your note" and never merged into the quotation.
  */
 export default function CapturedSourceSheet({ open, excerpt, onClose, onOpenOwningNote }) {
-  if (!excerpt) return null
+  if (!open || !excerpt) return null
   const url = excerpt.sourceUrl || ''
   const domain = sourceDomain(url)
   const name = excerpt.documentName || 'Captured source'
+  const removed = Boolean(excerpt.tweet?.removed)
   return (
-    <Sheet
-      open={open}
-      onClose={onClose}
-      variant="auto"
+    <FormWindow
+      title={name}
+      note={domain}
       ariaLabel={`Captured passage from ${name}`}
-      className={styles.sheet}
+      onClose={onClose}
+      width={520}
+      foot={(
+        <>
+          {onOpenOwningNote && <PlainButton onClick={onOpenOwningNote}>Open the note it lives in</PlainButton>}
+          {url && <a className={`${f.main} ${styles.open}`} href={url} target="_blank" rel="noreferrer noopener">Open the source</a>}
+        </>
+      )}
     >
-      <div className={styles.head}>
-        <div className={styles.identity}>
-          {/* The link glyph, not the document glyph: a captured web source is
-              not a filed document (FolderSidebar made the same call). */}
-          <UIcon name="link" size={13} gold={false} />
-          <div>
-            <div className={styles.name}>{name}</div>
-            {domain && <div className={styles.domain}>{domain}</div>}
-          </div>
-        </div>
-        <button type="button" className={styles.close} onClick={onClose}
-                aria-label="Close captured source">
-          <UIcon name="x" size={13} gold={false} />
-        </button>
-      </div>
-
-      <div className={styles.section}>
-        {excerpt.tweet?.removed ? (
-          <p className={styles.coverage}>This post is no longer on X.</p>
-        ) : (
-          <>
-            <div className={styles.label} id="captured-passage-label">Captured passage</div>
-            <blockquote className={styles.quote} aria-labelledby="captured-passage-label">
-              {excerpt.capturedText}
-            </blockquote>
-            {/* ⛔ Says what we hold, so nobody reads the quotation as the article.
-                This is the same coverage boundary Ask carries on every item. */}
-            <p className={styles.coverage}>
-              This is the passage you kept — not the whole article.
-            </p>
-          </>
-        )}
-      </div>
-
-      {excerpt.annotation && (
-        <div className={styles.section}>
-          <div className={styles.label} id="your-note-label">Your note</div>
-          <p className={styles.annotation} aria-labelledby="your-note-label">
-            {excerpt.annotation}
-          </p>
+      {removed ? (
+        <p className={f.facts}>This post is no longer on X.</p>
+      ) : (
+        <div>
+          <blockquote className={styles.quote} aria-label="Captured passage">{excerpt.capturedText}</blockquote>
+          {/* ⛔ Says what we hold, so nobody reads the quotation as the article.
+              This is the same coverage boundary Ask carries on every item. */}
+          <p className={f.facts}>This is the passage you kept, not the whole article.</p>
         </div>
       )}
-
-      <div className={styles.actions}>
-        {url && (
-          <a className={styles.action} href={url} target="_blank" rel="noreferrer noopener">
-            <UIcon name="link" size={12} gold={false} /> Open the source
-          </a>
-        )}
-        {onOpenOwningNote && (
-          <button type="button" className={styles.action} onClick={onOpenOwningNote}>
-            <UIcon name="document" size={12} gold={false} /> Open the note it lives in
-          </button>
-        )}
-      </div>
-    </Sheet>
+      {excerpt.annotation && (
+        <div>
+          <h3 className={styles.label}>Your note</h3>
+          <p className={styles.annotation}>{excerpt.annotation}</p>
+        </div>
+      )}
+    </FormWindow>
   )
 }

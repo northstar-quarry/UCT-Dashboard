@@ -191,13 +191,59 @@ NVDA,Sideways,100,500,2026-04-01,520,2026-04-02
         assert len(result.errors) == 1
         assert "must be Long or Short" in result.errors[0].message
 
-    def test_non_iso_date_rejected(self):
+    def test_the_template_saved_in_excel_still_reads(self):
+        """Excel writes a US date back as 4/1/2026. Every row of our own template was refused then."""
         csv = b"""symbol,side,shares,entry_price,entry_date,exit_price,exit_date
-NVDA,Long,100,500,04/01/2026,520,2026-04-02
+NVDA,Long,100,500,4/1/2026,520,04/02/26
+AAPL,Long,50,190,2026-04-01 09:45,195,2026-04-01
 """
         result = parse_csv(csv)
-        assert len(result.trades) == 0
+        assert result.errors == []
+        assert [(t["entryDate"], t["exitDate"]) for t in result.trades] == [
+            ("2026-04-01T00:00:00Z", "2026-04-02T00:00:00Z"),
+            # a time is New York's; an exit without one, on the same day, is not before it
+            ("2026-04-01T13:45:00Z", "2026-04-01T00:00:00Z"),
+        ]
+
+    @pytest.mark.parametrize("day", ["31/12/2026", "2026-02-30", "Q1", "", "12/2026"])
+    def test_what_is_no_day_is_refused(self, day):
+        csv = f"""symbol,side,shares,entry_price,entry_date,exit_price,exit_date
+NVDA,Long,100,500,{day},520,2026-12-31
+""".encode()
+        result = parse_csv(csv)
+        assert result.trades == []
         assert any("ISO date" in e.message for e in result.errors)
+
+    @pytest.mark.parametrize("word,side", [
+        ("Buy", "Long"), ("B", "Long"), ("buy to open", "Long"), ("LONG", "Long"),
+        ("Sell", "Short"), ("S", "Short"), ("Sell Short", "Short"), ("short", "Short"),
+        ("Sell to close", "Long"), ("STC", "Long"), ("Buy to close", "Short"), ("Buy to cover", "Short"), ("BTC", "Short"), ("Cover", "Short"),
+        ("Short (closed)", "Short"), ("Closed long", "Long"), ("Buy to cover short", "Short"),
+        ("SELL_TO_CLOSE", "Long"), ("BUY_TO_COVER", "Short"), ("Sell-to-close", "Long"), ("BUY_TO_OPEN", "Long"), ("sell_short", "Short"),
+    ])
+    def test_how_a_trade_was_opened_or_closed_is_its_side(self, word, side):
+        csv = f"""symbol,side,shares,entry_price,entry_date,exit_price,exit_date
+NVDA,{word},100,500,2026-04-01,520,2026-04-02
+""".encode()
+        assert parse_csv(csv).trades[0]["side"] == side
+
+    @pytest.mark.parametrize("word", ["Covered call", "Close", "Spread"])
+    def test_what_names_no_side_is_refused(self, word):
+        out = parse_csv(f"symbol,side,shares,entry_price,entry_date,exit_price,exit_date\nNVDA,{word},100,500,2026-04-01,520,2026-04-02\n".encode())
+        assert out.trades == [] and len(out.errors) == 1
+
+    def test_a_bare_sell_is_read_as_a_short_and_that_is_said(self):
+        file = """symbol,side,shares,entry_price,entry_date,exit_price,exit_date
+NVDA,{},100,500,2026-04-01,520,2026-04-02
+"""
+        assert [w.startswith("“Sell” in the Side column") for w in parse_csv(file.format("Sell").encode()).warnings] == [True]
+        assert parse_csv(file.format("Sell short").encode()).warnings == parse_csv(file.format("Long").encode()).warnings == []
+
+    def test_a_short_written_with_a_minus(self):
+        csv = b"""symbol,side,shares,entry_price,entry_date,exit_price,exit_date
+NVDA,Short,-100,500,2026-04-01,480,2026-04-02
+"""
+        assert parse_csv(csv).trades[0]["shares"] == 100
 
     def test_class_share_dot_normalizes_to_hyphen(self):
         """Identity Normalization Hardening V1: CSV import must canonicalize

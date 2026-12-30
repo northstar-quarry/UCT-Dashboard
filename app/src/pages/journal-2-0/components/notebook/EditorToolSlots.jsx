@@ -67,21 +67,27 @@ function FindStandIn({ value, onChange, onClose, failed, onRetry }) {
   return (
     <div className={styles.bar} role="search" aria-label="Find in note" data-find-stand-in="">
       <div className={styles.row}>
-        <UIcon name="search" {...TOOLBAR_ICON} />
-        <input
-          ref={inputRef}
-          className={styles.input}
-          type="text"
-          role="searchbox"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder="Find in note"
-          aria-label="Find in note"
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <span className={styles.count} aria-live="polite">
+        <span className={styles.field}>
+          <input
+            ref={inputRef}
+            className={styles.input}
+            type="text"
+            role="searchbox"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder="Find in note"
+            aria-label="Find in note"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </span>
+        <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close find" title="Close (Esc)">
+          <UIcon name="x" {...TOOLBAR_ICON} />
+        </button>
+      </div>
+      <div className={styles.said}>
+        <span aria-live="polite">
           {failed ? (stale ? `${FIND_UNAVAILABLE} ${RELOAD_TO_RECOVER}` : FIND_UNAVAILABLE) : ''}
         </span>
         {failed && (
@@ -90,9 +96,6 @@ function FindStandIn({ value, onChange, onClose, failed, onRetry }) {
         {failed && stale && (
           <button type="button" className={styles.textBtn} onClick={pageReload.run}>Reload</button>
         )}
-        <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close find" title="Close (Esc)">
-          <UIcon name="x" {...TOOLBAR_ICON} />
-        </button>
       </div>
     </div>
   )
@@ -140,7 +143,8 @@ export const INSERT_LOADING = 'Loading Insert…'
 // passive cleanup hands focus back to "+" after any layout effect of ours (the real palette focuses passively too).
 // It sits in the palette's own absolute slot (EditorToolSlots.module.css), so the chrome never grows. Close (the real
 // palette's own name) or Escape closes it and hands focus back to the door ("Insert", or "+" on a phone).
-function PaletteFrame({ failed, onClose, returnFocusTo }) {
+function PaletteFrame({ failed, onClose, returnFocusTo, name = 'Insert into this note', className = slotStyles.paletteFrame,
+  unavailable = INSERT_UNAVAILABLE, loading = INSERT_LOADING, closeName = 'Close insert panel' }) {
   const ref = useRef(null)
   useEffect(() => {
     const el = ref.current
@@ -158,13 +162,13 @@ function PaletteFrame({ failed, onClose, returnFocusTo }) {
     close()
   }
   return (
-    <div ref={ref} tabIndex={-1} className={slotStyles.paletteFrame} role="dialog" aria-label="Insert widget"
+    <div ref={ref} tabIndex={-1} className={className} role="dialog" aria-label={name}
       data-palette-stand-in="" onKeyDown={onKeyDown}>
       <span className={slotStyles.paletteFrameText} role={failed ? 'alert' : 'status'}>
-        {failed ? `${INSERT_UNAVAILABLE} ${RELOAD_TO_RECOVER}` : INSERT_LOADING}
+        {failed ? `${unavailable} ${RELOAD_TO_RECOVER}` : loading}
       </span>
       {failed && <button type="button" className={slotStyles.paletteFrameBtn} onClick={pageReload.run}>Reload</button>}
-      <button type="button" className={slotStyles.paletteFrameBtn} onClick={close} aria-label="Close insert panel">
+      <button type="button" className={slotStyles.paletteFrameBtn} onClick={close} aria-label={closeName}>
         <UIcon name="x" {...TOOLBAR_ICON} />
       </button>
     </div>
@@ -177,4 +181,21 @@ export function WidgetPaletteSlot(props) {
   useEffect(() => { widgetPaletteModule.warm() }, [])
   if (Component) return <Component {...props} />
   return <PaletteFrame failed={status === 'failed'} onClose={props.onClose} returnFocusTo={props.returnFocusTo} />
+}
+
+// ── The note's AI window (NoteAiPanel), held the same way ─────────────────────────────────────────────────────────────
+// Asked for once the editor is idle and when a pointer or focus reaches "AI". It stays mounted from its first press on, so
+// an answer or a draft outlives closing the window; until its chunk lands a frame says so in the window's place.
+export const noteAiLoaders = { panel: () => import('./NoteAiPanel') }
+export const noteAiModule = heldModule(() => noteAiLoaders.panel())
+export const warmNoteAi = () => { noteAiModule.warm() }
+
+export function NoteAiSlot(props) {
+  const { status, Component } = useHeldModule(noteAiModule)
+  useEffect(() => { noteAiModule.warm() }, [])
+  if (Component) return <Component {...props} />
+  return props.open ? (
+    <PaletteFrame failed={status === 'failed'} onClose={props.onClose} name="AI" className={slotStyles.aiFrame}
+      unavailable="AI could not be loaded." loading="Loading…" closeName="Close AI" />
+  ) : null
 }

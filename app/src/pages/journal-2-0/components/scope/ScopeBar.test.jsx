@@ -66,10 +66,9 @@ beforeEach(() => {
 })
 
 describe('ScopeBar — facets (desktop)', () => {
-  it("renders the 6 facets for surface='journal'", () => {
+  it("offers dates, side, symbol, setup and tag, and leaves the account to the Journal's own bar", () => {
     renderBar()
-    // account · date · symbol · side · setup · tag
-    expect(screen.getByRole('button', { name: /^Account: / })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Account/ })).toBeNull()
     expect(screen.getByRole('button', { name: 'Date range: All time' })).toBeInTheDocument()
     expect(screen.getByLabelText('Symbol starts-with filter')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Side: All sides' })).toBeInTheDocument()
@@ -77,13 +76,63 @@ describe('ScopeBar — facets (desktop)', () => {
     expect(screen.getByRole('button', { name: /^Tag/ })).toBeInTheDocument()
   })
 
-  it('account dropdown lists All accounts + each account', async () => {
+  it('its choice buttons wear the member’s theme on every page that has it, with boards or without', () => {
     renderBar()
-    fireEvent.click(screen.getByRole('button', { name: /^Account: / }))
-    const list = await screen.findByRole('listbox', { name: 'Account' })
-    expect(within(list).getByRole('option', { name: 'All accounts' })).toBeInTheDocument()
-    expect(within(list).getByRole('option', { name: 'Robinhood' })).toBeInTheDocument()
-    expect(within(list).getByRole('option', { name: 'Fidelity' })).toBeInTheDocument()
+    for (const name of ['Date range: All time', 'Side: All sides']) expect(screen.getByRole('button', { name }).closest('[data-menus="theme"]')).not.toBeNull()
+  })
+
+  it('a list to tick stays open while two setups are ticked, says how many, and closes on Escape', () => {
+    renderBar()
+    fireEvent.click(screen.getByRole('button', { name: 'Setup' }))
+    const list = screen.getByRole('group', { name: 'Setup' })
+    // on <body>, so no edge of the page or of a card can cut it
+    expect(list.parentElement).toBe(document.body)
+    fireEvent.click(within(list).getByRole('checkbox', { name: 'VCP' }))
+    expect(screen.getByRole('button', { name: 'Setup · VCP' })).toBeInTheDocument()
+    fireEvent.click(within(list).getByRole('checkbox', { name: 'Breakout' }))
+    expect(screen.getByRole('button', { name: 'Setup · 2' })).toBeInTheDocument()
+    expect(within(list).getByRole('checkbox', { name: 'VCP' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByTestId('qs').textContent).toMatch(/sc_setup=VCP/)
+    fireEvent.keyDown(list, { key: 'Escape' })
+    expect(screen.queryByRole('group', { name: 'Setup' })).toBeNull()
+  })
+
+  it('an open list goes with its button when the page scrolls, and closes when the button is out of sight', () => {
+    const { container } = renderBar()
+    const btn = screen.getByRole('button', { name: 'Setup' })
+    let at = 100
+    btn.getBoundingClientRect = () => ({ left: 50, right: 120, top: at, bottom: at + 28 })
+    fireEvent.click(btn)
+    const list = screen.getByRole('group', { name: 'Setup' })
+    expect(list.style.top).toBe('132px')
+    fireEvent.scroll(list)
+    expect(list.style.top).toBe('132px')
+    at = 60; fireEvent.scroll(container)
+    expect(list.style.top).toBe('92px')
+    expect(within(list).getAllByRole('checkbox')[0]).toHaveFocus()
+    at = -40; fireEvent.scroll(container)
+    expect(screen.queryByRole('group', { name: 'Setup' })).toBeNull()
+  })
+
+  it('a list with nothing in it says what to do; a value that is on but gone from the settings can still be ticked off', () => {
+    mockSettings = { setups: [], mistakeTags: [], emotionTags: [] }
+    renderBar({}, { route: '/journal?sc_setup=Old&sc_v=1' })
+    fireEvent.click(screen.getByRole('button', { name: 'Tag' }))
+    expect(screen.getByRole('group', { name: 'Tag' })).toHaveTextContent('You have no tags yet. Add them in Account settings.')
+    fireEvent.click(screen.getByRole('button', { name: 'Setup · Old' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Old' }))
+    expect(screen.getByTestId('qs').textContent).not.toContain('sc_setup')
+  })
+
+  it('tags stand there as words, and the address keeps the tag itself', () => {
+    mockSettings = { setups: [], mistakeTags: ['fomo', 'early_exit'], emotionTags: ['calm'] }
+    renderBar()
+    fireEvent.click(screen.getByRole('button', { name: 'Tag' }))
+    const list = screen.getByRole('group', { name: 'Tag' })
+    expect(within(list).getAllByRole('checkbox')).toEqual(['FOMO', 'Early exit', 'Calm'].map((name) => within(list).getByRole('checkbox', { name })))
+    fireEvent.click(within(list).getByRole('checkbox', { name: 'Early exit' }))
+    expect(screen.getByRole('button', { name: 'Tag · Early exit' })).toBeInTheDocument()
+    expect(screen.getByTestId('qs').textContent).toContain('sc_tag=early_exit')
   })
 
   it('the side menu sets one side, and All sides clears it, in one write each', async () => {
@@ -130,14 +179,23 @@ describe('ScopeBar — date facet muting (Calendar)', () => {
   })
 })
 
-describe('ScopeBar — loud active state (filters only, excluding account)', () => {
+describe('ScopeBar — what the page says before its filters', () => {
+  it('the page\'s name and count stand on the same line', () => {
+    renderBar({ lead: <h2>Insights</h2> })
+    const bar = screen.getByRole('region', { name: 'Filters' })
+    expect(within(bar).getByRole('heading', { name: 'Insights' })).toBeInTheDocument()
+    expect(within(bar).getByRole('button', { name: 'Side: All sides' })).toBeInTheDocument()
+  })
+})
+
+describe('ScopeBar — while a filter is on (the account is not one)', () => {
   it('a filter facet (setup) shows Clear + "N of M trades"', () => {
     renderBar({ resultCount: 5, totalCount: 20 }, { route: '/journal?sc_setup=VCP&sc_v=1' })
     expect(screen.getByRole('button', { name: /Clear/ })).toBeInTheDocument()
     expect(screen.getByText('5 of 20 trades')).toBeInTheDocument()
   })
 
-  it('a mere account selection does NOT trigger Clear / gold / "N of M"', () => {
+  it('a mere account selection does NOT bring Clear or "N of M"', () => {
     mockAccountId = 'acc1'
     renderBar({ resultCount: 5, totalCount: 20 }, { route: '/journal' })
     expect(screen.queryByRole('button', { name: /Clear/ })).not.toBeInTheDocument()
@@ -163,22 +221,24 @@ describe('ScopeBar — loud active state (filters only, excluding account)', () 
   })
 })
 
-describe('ScopeBar — touch (mobile Sheet)', () => {
-  it('renders a chip that opens a Sheet with the facets', async () => {
+describe('ScopeBar — touch (a sheet)', () => {
+  it('one Filters button opens a sheet with the same filters, and says how many are on', async () => {
     mockIsTouch = true
     const user = userEvent.setup()
-    renderBar()
+    renderBar({}, { route: '/journal?sc_side=Long&sc_setup=VCP&sc_v=1' })
+    expect(screen.queryByLabelText('Symbol starts-with filter')).not.toBeInTheDocument()
 
-    const chip = screen.getByRole('button', { name: /scope/i })
-    expect(chip).toBeInTheDocument()
-    // Sheet is closed → facets not mounted yet
-    expect(screen.queryByLabelText('Account')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Filters · 2' }))
 
-    await user.click(chip)
-
-    // Sheet open → facets now present
-    expect(screen.getByLabelText('Account')).toBeInTheDocument()
-    expect(screen.getByLabelText('Symbol starts-with filter')).toBeInTheDocument()
+    const sheet = screen.getByRole('dialog', { name: 'Filters' })
+    expect(within(sheet).getByLabelText('Symbol starts-with filter')).toBeInTheDocument()
+    expect(within(sheet).getByRole('button', { name: 'Dates: All time' })).toBeInTheDocument()
+    expect(within(sheet).getByRole('button', { name: 'Side: Long' })).toBeInTheDocument()
+    expect(within(sheet).getByRole('checkbox', { name: 'VCP' })).toHaveAttribute('aria-checked', 'true')
+    expect(within(sheet).getByRole('checkbox', { name: 'FOMO' })).toHaveAttribute('aria-checked', 'false')
+    expect(within(sheet).queryByText('Account')).toBeNull()
+    await user.click(within(sheet).getByRole('button', { name: 'Clear filters' }))
+    expect(screen.getByTestId('qs').textContent).toBe('')
   })
 })
 
@@ -208,8 +268,8 @@ describe('ScopeBar — filtered export (A11)', () => {
       })
     renderBar({}, { route: '/journal?sc_setup=VCP&sc_v=1' })
 
-    await user.click(screen.getByRole('button', { name: /^Export/ }))
-    await user.click(screen.getByRole('button', { name: /Export CSV/i }))
+    await user.click(screen.getByRole('button', { name: 'Export these trades' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Export as CSV' }))
 
     expect(href).toContain('/api/j2/trades/export')
     expect(href).toContain('format=csv')
@@ -228,8 +288,8 @@ describe('ScopeBar — filtered export (A11)', () => {
       })
     renderBar({}, { route: '/journal?sc_setup=VCP&sc_v=1' })
 
-    await user.click(screen.getByRole('button', { name: /^Export/ }))
-    await user.click(screen.getByRole('button', { name: /Export CSV/i }))
+    await user.click(screen.getByRole('button', { name: 'Export these trades' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Export as CSV' }))
 
     // The codec ALWAYS emits limit=50&offset=0 (correct for the trades TABLE),
     // but the export is the FULL filtered set — those must NOT ride the download
@@ -252,21 +312,21 @@ describe('ScopeBar — filtered export (A11)', () => {
       })
     renderBar({}, { route: '/journal?sc_setup=VCP&sc_v=1' })
 
-    await user.click(screen.getByRole('button', { name: /^Export/ }))
-    await user.click(screen.getByRole('button', { name: /Export JSON/i }))
+    await user.click(screen.getByRole('button', { name: 'Export these trades' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Export as JSON' }))
 
     expect(href).toContain('format=json')
     expect(href).toContain('setups=VCP')
     clickSpy.mockRestore()
   })
 
-  it('mobile: export buttons live in the Sheet', async () => {
+  it('touch: the export menu stands beside the Filters button', async () => {
     mockIsTouch = true
     const user = userEvent.setup()
     renderBar()
-    await user.click(screen.getByRole('button', { name: /scope/i }))
-    expect(screen.getByRole('button', { name: /Export CSV/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Export JSON/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Export these trades' }))
+    expect(screen.getByRole('menuitem', { name: 'Export as CSV' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Export as JSON' })).toBeInTheDocument()
   })
 })
 
