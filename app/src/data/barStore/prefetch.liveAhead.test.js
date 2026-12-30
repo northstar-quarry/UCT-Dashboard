@@ -270,7 +270,7 @@ describe('the chart opens', () => {
 
   it('L23 (red first) its stream was open before the press: the chart asks a second time ~1 s later, as every chart does when its stream opens', async () => {
     /** When the chart asked (ms after it opened), its answers coming at once; `opens`: when its stream does (null: before the press). */
-    const asked = async ({ told, opens = null, closes = Infinity }) => {
+    const asked = async ({ told, opens = null, closes = Infinity, back = Infinity }) => {
       const w = boot(), A = w.nm(), key = w.pf.keyFor(A, '5', typed), at = []
       const open = () => { for (const s of w.stream.subsOf(`${A}:5`)) s.onReconnect?.(null) }
       if (told) w.pf.liveAhead(A, '5', typed)
@@ -281,6 +281,7 @@ describe('the chart opens', () => {
       for (let ms = 0; ms < 4000; ms += 10) {
         if (ms === opens) open()
         if (ms === closes) { off(); off = null }
+        if (ms === back) off = w.store.subscribe(key, () => {}, { session: 'rth' })
         await w.run(10); for (const c of w.server.open()) c.respond()
         for (; n < w.asked().length; n++) at.push(ms)
       }
@@ -293,6 +294,8 @@ describe('the chart opens', () => {
     expect([early.length, early[0] < 50, early[1] >= 1000 && early[1] <= 1100], `its stream open before the press: ${early}`).toEqual([2, true, true])
     expect((await asked({ told: true, opens: 100 })).length, 'asked early, open only after the press: twice, not three times').toBe(2)
     expect((await asked({ told: true, closes: 500 })).length, 'closed again before its second ask').toBe(1)
+    const back = await asked({ told: true, closes: 500, back: 1500 })
+    expect(back.filter((ms) => ms >= 2500 && ms <= 2600).length, `one that comes back asks twice too: ${back}`).toBe(1)
   })
 
   it('L11 the store\'s end takes its subscriptions along', () => {
