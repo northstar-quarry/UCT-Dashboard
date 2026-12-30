@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import useMobileSWR from './useMobileSWR'
+import { showXPosts } from '../lib/xPosts'
 
 const fetcher = (url) => fetch(url).then(r => (r.ok ? r.json() : null))
 
@@ -37,11 +38,15 @@ export default function useNewsCatalysts(sym, { generating = false, peek = false
       marketHoursOnly: true,
     },
   )
+  // Inside the phone apps the curated wire's rows (`breaking`: posts from X) are left out (lib/xPosts.js). The route
+  // has no way to ask for the feed without them, so they are dropped here, before any caller is handed them.
+  const posts = showXPosts()
+  const kept = useMemo(() => (posts ? null : (data?.events || []).filter((e) => e?.type !== 'breaking')), [data, posts])
   // A peek still settling has not asked yet: it is loading, never an empty answer.
   const waiting = peek && sym && !target
   return {
     status: data?.status || (isLoading || waiting ? 'loading' : 'ready'),
-    events: data?.events || [],
+    events: posts ? data?.events || [] : kept,
     generatedAt: data?.generated_at || null,
     error,
     isLoading: isLoading || waiting,

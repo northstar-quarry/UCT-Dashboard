@@ -66,18 +66,18 @@ export function MatchChartRows({ Row, styles = {} }) {
   const docked = !!useDockSlot()   // Widget settings window: the board switch lives on its Looks page
   if (typeof ws?.setMatchChart !== 'function' || !look || look.type === 'chart' || !Row) return null
   const boardOn = !!ws.matchChart?.on
-  const thisOn = boardOn && !look.ownLook
+  const thisOn = (boardOn || look.alone) && !look.ownLook
   const sw = { className: styles.toggle, checkedClassName: styles.toggleOn, knobClassName: styles.knob }
   return (
     <>
-      {!docked && <Row label="Match the chart" hint="every widget">
+      {!docked && !look.alone && <Row label="Match the chart" hint="every widget">
         <Switch checked={boardOn} onClick={() => ws.setMatchChart(!boardOn)}
           title="Every widget on this board wears the chart's background, gradient and up/down colours, and follows the chart when you change it"
           aria-label="All widgets match the chart" {...sw} />
       </Row>}
       {/* In the Widget settings window the page's own line says "Following the board" / "Back to board" (12-09). */}
-      {boardOn && !docked && (
-        <Row label="This widget" hint="matches the chart">
+      {(boardOn || look.alone) && !docked && (
+        <Row label={look.alone ? 'Match the chart' : 'This widget'} hint={look.alone ? 'the one it was opened on' : 'matches the chart'}>
           <Switch checked={thisOn} onClick={() => look.setOwnLook(thisOn)}
             title="Turn off to give this widget its own look. Changing this widget's colours turns it off for you"
             aria-label="This widget matches the chart" {...sw} />

@@ -1269,7 +1269,7 @@ const SCAN_DWELL_MS = 600
 /** The rows ahead a list's hold keeps resident (barStore prefetch NEIGHBOR_KEEP_AHEAD caps it). */
 const SCAN_KEEP_AHEAD = 30
 
-export default function Watchlists({ embedded = false, pickList = null, pickName = null, onExitPick = null, activeRef = null, widgetKey = null, listView = null, settingsOverride = null, onSettingsPersist = null, scanSymbols = null, backLabel = null, colStorageKey = null, scanEmptyText = null, defaultColCfg = null, metaOverride = null, perfOverride = null, scanFooter = null, scanCriteria = null, scanActions = null, scanColumns: scanColumnsProp = null, ephemeralCols = false, scanGroups = null, onScanVisibleSyms = null, groupExpand = 'accordion', quoteOverride = null, pickTitleSlot = null, pickTitleBefore = null, pickTitleAfter = null, pickSubHeader = null, renderGroupRow = null, groupAccent = null, openFirstGroup = false, stableGutter = false,
+export default function Watchlists({ embedded = false, pickList = null, pickName = null, onExitPick = null, activeRef = null, widgetKey = null, listView = null, settingsOverride = null, onSettingsPersist = null, scanSymbols = null, backLabel = null, colStorageKey = null, scanEmptyText = null, defaultColCfg = null, metaOverride = null, perfOverride = null, scanFooter = null, scanCountText = null, scanCriteria = null, scanActions = null, scanColumns: scanColumnsProp = null, ephemeralCols = false, scanGroups = null, onScanVisibleSyms = null, groupExpand = 'accordion', quoteOverride = null, pickTitleSlot = null, pickTitleBefore = null, pickTitleAfter = null, pickSubHeader = null, renderGroupRow = null, groupAccent = null, openFirstGroup = false, stableGutter = false,
   // RTH · EXT switch (owner 11-14, /charts board Watchlist widget): 'ext' shows pre-market /
   // after-hours numbers in Price + % Chg (and sorts by them); onSessionMode draws the switch.
   sessionMode = 'rth', onSessionMode = null }) {
@@ -4708,6 +4708,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         {/* Scanner footer (count · last updated · manual refresh) — pinned below the
             scrolling list, flex sibling of .listBody. */}
         {scanMode && scanFooter}
+        {/* A scan whose footer is only its count: the Watchlist widget's own footer line. */}
+        {scanMode && scanCountText && (
+          <div className={styles.wlCountFooter} data-chrome="footer"><span className={styles.wlCountText}>{scanCountText}</span></div>
+        )}
         {/* Watchlist widget footer — just the stock count (no refresh / last-updated). */}
         {pickList && !scanMode && (
           <div className={styles.wlCountFooter} data-chrome="footer">

@@ -25,6 +25,8 @@ import ScatterWidget from '../ScatterWidget'
 import ProfileWidget from '../ProfileWidget'
 import OptionsFlowWidget from '../OptionsFlowWidget'
 import PeriodSortWidget from '../PeriodSortWidget'
+import { WidgetDoorContext, mountedWidgetDoor } from '../../widgetDoors'
+import { sendCaptureToJournal } from '../../../journal-2-0/lib/sendToJournal'
 
 const drawn = vi.hoisted(() => [])
 vi.mock('echarts-for-react', () => ({ default: ({ option }) => { drawn.push(option); return <div data-testid="plot" /> } }))
@@ -108,8 +110,12 @@ describe.each(CASES)('%s', (id, Widget, given, words) => {
 
   it('the / insert is the node the widget sends, and the note draws it without asking for data', async () => {
     boardWith(given.opts || {})
-    host(<Widget color="A" opts={given.opts || {}} onOptsChange={() => {}} />, given.symbol)
-    fireEvent.click(await screen.findByLabelText(/^Send (?!to Journal).+ to Journal$/))
+    host(<WidgetDoorContext.Provider value="w"><Widget color="A" opts={given.opts || {}} onOptsChange={() => {}} /></WidgetDoorContext.Provider>, given.symbol)
+    if (id === 'periodsort') {   // no button on it (owner 12-29: its footer says how many, and nothing else): its door sends
+      await waitFor(() => expect(mountedWidgetDoor('w')?.capture?.()).toBeTruthy())
+      const { kind: k, capture, label } = mountedWidgetDoor('w').capture()
+      await sendCaptureToJournal(k, capture, { label })
+    } else fireEvent.click(await screen.findByLabelText(/^Send (?!to Journal).+ to Journal$/))
     await waitFor(() => expect(sent).toHaveLength(1))
     cleanup()
 

@@ -140,14 +140,16 @@ def test_one_symbol_more_and_it_is_named_never_a_value_and_never_the_nightly_che
     assert served["calls"] == 0                         # and no feed was read for a row it refuses
 
 
-def test_a_higher_timeframe_is_computed_in_a_small_table_too_and_named_in_a_larger_one(served):
+def test_a_higher_timeframe_is_computed_in_a_small_table_too_and_the_data_beside_it_named_in_a_larger_one(served):
     # (2026-12-28, second change) the last finished week's close, as the chart draws it on that bar
     pytest.importorskip("quickjs")
     c = _cells([TF_KEY], ["AAPL"])[TF_KEY]["AAPL"]
     assert c == {"state": ic.STATE_VALUE, "value": pytest.approx(LAST_WEEK_CLOSE), "t": LAST.isoformat()}
     syms = [f"S{i:02d}" for i in range(ic.DATA_READ_SYMBOLS + 1)]
     for cell in _cells([TF_KEY], syms)[TF_KEY].values():
-        assert cell["state"] == ic.STATE_REFUSED and "the W timeframe" in cell["why"]
+        # (2026-12-29) its own weeks are built from the row's bars in a table of any size, so the data it declares is
+        # what a larger table names (`tests/test_indicator_columns_own_weeks.py`)
+        assert cell["state"] == ic.STATE_REFUSED and DID in cell["why"] and "timeframe" not in cell["why"]
         assert f"a table of more than {ic.DATA_READ_SYMBOLS} symbols" in cell["why"]
 
 

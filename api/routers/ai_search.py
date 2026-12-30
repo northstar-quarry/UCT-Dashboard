@@ -25,7 +25,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -33,6 +33,7 @@ from api.middleware.auth_middleware import (
     get_current_user_with_plan, is_paid_user, require_admin,
 )
 from api.services import ai_search_personal, perplexity_search, ticker_resolver
+from api.services.x_posts import x_posts_allowed
 
 router = APIRouter(prefix="/api/ai-search", tags=["ai-search"])
 
@@ -164,12 +165,13 @@ async def _fetch_personal_draft(body, public_system: str, salt: str) -> tuple[st
     return answer, citations
 
 
-def _resolve_personal(uid, query: str):
+def _resolve_personal(uid, query: str, x_posts: bool = True):
     """Blocking: build the PUBLIC grounded system (no personal data) + resolve the
     single account. Returns (account_id, public_system, salt, meta) or None to
     decline (zero accounts → fall through to the normal public path). Runs off the
-    event loop (grounding reads + memory embedding block)."""
-    system, salt, meta = _grounded_system(query)
+    event loop (grounding reads + memory embedding block). `x_posts`: see
+    `_posts_kw` (False = the ask came from a phone app)."""
+    system, salt, meta = _grounded_system(query, **_posts_kw(x_posts))
     tickers = meta.get("query_tickers") or []
     try:
         account_id = ai_search_personal.resolve_account(uid, tickers)
@@ -725,7 +727,10 @@ def _ctx_catalyst(sym: str) -> str:
 
 def _ctx_tape(sym: str) -> str:
     """Curated-wire tweets for a ticker — the freshest data in the app
-    (2-min poll cadence premarket). Perplexity's index can't compete here."""
+    (2-min poll cadence premarket). Perplexity's index can't compete here.
+
+    ⛔ Posts from X: never called for an ask from the iPhone, iPad or Android
+    app (`_uct_context(x_posts=False)`, api/services/x_posts.py)."""
     from api.services import tweet_store
     rows = tweet_store.tweets_for_ticker(sym, hours=8)[:2]
     if not rows:
@@ -2001,7 +2006,31 @@ def _empty_meta() -> dict:
             "query_tickers": [], "grounding_gaps": []}
 
 
-def _uct_context(query: str) -> tuple[str, str, dict]:
+def _posts_kw(x_posts: bool) -> dict:
+    """What an ask carries down about posts from X (Twitter), as a plain keyword.
+
+    The two endpoints hold the request, ask `x_posts_allowed(request)` ONCE
+    (api/services/x_posts.py: False for the iPhone, iPad and Android apps, a
+    plain rule with no switch) and pass the answer down. For a browser this is
+    `{}`: every call below is then the very call it was before the rule (the
+    one-argument `_grounded_system` / `_uct_context` that about ten tests stand
+    in for). For a phone app it is `{"x_posts": False}`: no post is put into
+    the model's context."""
+    return {} if x_posts else {"x_posts": False}
+
+
+def _stale_kw(x_posts: bool) -> dict:
+    """`{}` for a browser; `{"allow_stale": False}` for a phone app, for
+    `fast_lane_answer`. The last-known-good answer served in a provider outage
+    is keyed on the question alone (perplexity_search._shadow_key), so it may
+    be an answer written for a browser with posts from X in its context. A
+    phone app is never handed that one: it goes on to the desk-only answer.
+    (The normal answer cache needs no such guard: its key holds the whole
+    system text, and a phone app's text has no tape line in it.)"""
+    return {} if x_posts else {"allow_stale": False}
+
+
+def _uct_context(query: str, x_posts: bool = True) -> tuple[str, str, dict]:
     """Returns (context_text, cache_salt, meta). ctx+salt empty when nothing useful.
 
     Always: market regime + live quote & today's catalyst thesis for tickers
@@ -2049,7 +2078,10 @@ def _uct_context(query: str) -> tuple[str, str, dict]:
             _add("catalyst", _ctx_catalyst(s))
         except Exception:
             pass
-    for s in syms[:2]:   # tape is verbose — first two symbols only
+    # ⛔ The tape is posts from X: an ask from the iPhone, iPad or Android app
+    # gets none of it (x_posts False, api/services/x_posts.py). The per-ticker
+    # news fallback below then answers "why is it moving" from the news feed.
+    for s in (syms[:2] if x_posts else ()):   # tape is verbose — first two symbols only
         try:
             _add("tape", _ctx_tape(s))
         except Exception:
@@ -2300,8 +2332,9 @@ def _restate_setup_gap(system: str, meta: dict) -> str:
     return system + "\n\n" + SETUP_RECORD_NOTE   # the desk context was clipped past the gap line
 
 
-def _grounded_system(query: str) -> tuple[str, str, dict]:
-    ctx, salt, meta = _uct_context(query)
+def _grounded_system(query: str, x_posts: bool = True) -> tuple[str, str, dict]:
+    # x_posts False = the ask came from a phone app (see _posts_kw): no post from X in the context
+    ctx, salt, meta = _uct_context(query, **_posts_kw(x_posts))
     # question_type drives the Phase-2 memory blend (and is captured in the log).
     try:
         from api.services import ai_search_log
@@ -2749,16 +2782,19 @@ def _log_answer(*, body: AiSearchIn, user_id, answer_id, endpoint, mode, result,
 
 
 @router.post("")
-def ai_search(body: AiSearchIn, user: dict = Depends(require_paid)):
+def ai_search(body: AiSearchIn, user: dict = Depends(require_paid), request: Request = None):
     user_id = user.get("id")
     if not (body.query or "").strip():
         raise HTTPException(status_code=422, detail="Empty question.")
+    # ⛔ Posts from X never reach an answer written for the iPhone, iPad or Android app
+    # (api/services/x_posts.py, a plain rule: no switch). Asked once, here, where the request is.
+    x_posts = x_posts_allowed(request)
     # ── Personal branch (dark unless AI_SEARCH_PERSONAL_ENABLED). Distinct code
     # path: no _log_answer, no shared cache, PUBLIC-only Perplexity leg. Decided
     # here from the SERVER-derived user dict, never client JSON.
     puid = _personal_uid(user)
     if _personal_enabled() and is_personal(body.query, user):
-        resolved = _resolve_personal(puid, body.query)
+        resolved = _resolve_personal(puid, body.query, **_posts_kw(x_posts))
         if resolved is not None:
             account_id, public_system, psalt, pmeta = resolved
             _record_request("personal", stream=False)
@@ -2775,14 +2811,14 @@ def ai_search(body: AiSearchIn, user: dict = Depends(require_paid)):
     # reset even when grounding raises, so a pool thread never carries it over.
     _wtok = _WISDOM_ASKER.set(str(user_id) if user_id else None)
     try:
-        system, salt, meta = _grounded_system(body.query)
+        system, salt, meta = _grounded_system(body.query, **_posts_kw(x_posts))
     finally:
         _WISDOM_ASKER.reset(_wtok)
     salt = _history_salt(_fresh_salt(body.query, salt), history)
     scan_fut = _start_scan_object(body.query, user_id)   # TERM-087; None when dark
 
     def _search(m):
-        return fast_lane_answer(body.query, system, salt, mode=m, history=history)
+        return fast_lane_answer(body.query, system, salt, mode=m, history=history, **_stale_kw(x_posts))
 
     result = _search(mode)
     effective_mode = mode
@@ -2835,7 +2871,7 @@ def ai_search(body: AiSearchIn, user: dict = Depends(require_paid)):
 
 
 async def _agent_gen(body, user_id, system, salt, meta, history, proposal, answer_id,
-                     scan_fut=None):
+                     scan_fut=None, x_posts: bool = True):
     """SSE generator for the agent lane: meta → activity* → final. The blocking
     tool loop runs in an executor; `emit` callbacks bridge onto the loop via a
     queue so the member watches the agent work. On failure the ask falls back
@@ -2913,7 +2949,7 @@ async def _agent_gen(body, user_id, system, salt, meta, history, proposal, answe
         fb = await _loop.run_in_executor(
             None,
             # FULL salt — history digest included.
-            lambda: fast_lane_answer(body.query, system, salt, history=history))
+            lambda: fast_lane_answer(body.query, system, salt, history=history, **_stale_kw(x_posts)))
         if fb.get("answer"):
             if not fb.get("cached"):
                 try:
@@ -2974,7 +3010,7 @@ async def _agent_gen(body, user_id, system, salt, meta, history, proposal, answe
 
 
 @router.post("/stream")
-async def ai_search_stream(body: AiSearchIn, user: dict = Depends(require_paid)):
+async def ai_search_stream(body: AiSearchIn, user: dict = Depends(require_paid), request: Request = None):
     """SSE twin of the endpoint above: `data: {"type":"delta","text":...}` events
     as tokens arrive, then a final `data: {"type":"final",...}` shaped like the
     single-shot response. Same auth + daily caps (429 raised BEFORE the stream
@@ -2983,13 +3019,17 @@ async def ai_search_stream(body: AiSearchIn, user: dict = Depends(require_paid))
     user_id = user.get("id")
     if not (body.query or "").strip():
         raise HTTPException(status_code=422, detail="Empty question.")
+    # ⛔ Posts from X never reach an answer written for the iPhone, iPad or Android app
+    # (api/services/x_posts.py, a plain rule: no switch). Asked once, here, where the request is.
+    x_posts = x_posts_allowed(request)
     # ── Personal branch (dark unless AI_SEARCH_PERSONAL_ENABLED). Distinct code
     # path from the public stream below: PUBLIC-only Perplexity leg (history=None),
     # per-user synth reserve, in-band fallback, and NO _log_answer anywhere.
     puid = _personal_uid(user)
     if _personal_enabled() and is_personal(body.query, user):
         loop = asyncio.get_running_loop()
-        resolved = await loop.run_in_executor(None, _resolve_personal, puid, body.query)
+        resolved = await loop.run_in_executor(
+            None, lambda: _resolve_personal(puid, body.query, **_posts_kw(x_posts)))
         if resolved is not None:
             account_id, public_system, psalt, pmeta = resolved
             _record_request("personal", stream=True)
@@ -3027,7 +3067,8 @@ async def ai_search_stream(body: AiSearchIn, user: dict = Depends(require_paid))
     # for the Wisdom block is set inside a copied context that the call runs in.
     _wctx = contextvars.copy_context()
     _wctx.run(_WISDOM_ASKER.set, str(user_id) if user_id else None)
-    system, salt, meta = await loop.run_in_executor(None, _wctx.run, _grounded_system, body.query)
+    system, salt, meta = await loop.run_in_executor(
+        None, lambda: _wctx.run(_grounded_system, body.query, **_posts_kw(x_posts)))
     salt = _history_salt(_fresh_salt(body.query, salt), history)
     # Proposal parse can hit the live quote (ambiguous verbs) — a blocking
     # Massive read that must never ride the shared event loop inside gen().
@@ -3039,7 +3080,7 @@ async def ai_search_stream(body: AiSearchIn, user: dict = Depends(require_paid))
     if mode == "agent":
         return StreamingResponse(
             _agent_gen(body, user_id, system, salt, meta, history, proposal, answer_id,
-                       scan_fut=scan_fut),
+                       scan_fut=scan_fut, **_posts_kw(x_posts)),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
@@ -3092,7 +3133,7 @@ async def ai_search_stream(body: AiSearchIn, user: dict = Depends(require_paid))
                         fb = await _fb_loop.run_in_executor(
                             None,
                             lambda: fast_lane_answer(body.query, system, salt,
-                                                     history=history))
+                                                     history=history, **_stale_kw(x_posts)))
                         if fb.get("answer"):
                             if not fb.get("cached"):
                                 _reserve(user_id, 1)
@@ -3333,13 +3374,14 @@ def ai_search_meters(user: dict = Depends(require_paid)):
 
 
 @router.post("/deep")
-def ai_search_deep_submit(body: AiDeepIn, user: dict = Depends(require_paid)):
+def ai_search_deep_submit(body: AiDeepIn, user: dict = Depends(require_paid), request: Request = None):
     from api.services import ai_search_deep
     uid = _member_uid(user)
     if not (body.query or "").strip():
         raise HTTPException(status_code=422, detail="Empty question.")
     _reserve_request(user.get("id"), ai_search_deep._QUOTA_UNITS)
-    out = ai_search_deep.submit(uid, body.query)
+    # a report asked for from the iPhone, iPad or Android app gets no post from X in its desk data (x_posts.py)
+    out = ai_search_deep.submit(uid, body.query, **_posts_kw(x_posts_allowed(request)))
     if not out.get("ok"):
         _refund(user.get("id"), ai_search_deep._QUOTA_UNITS)
         raise HTTPException(status_code=429, detail=out.get("reason") or "unavailable")

@@ -47,7 +47,7 @@
       "mutant": "the prelude's refusals of a program mistake are skipped again",
       "file": "api/services/door_self_verify.py",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_drawing_cap.py",
-      "from": "PROGRAM_GUARDS = CAP_GUARDS + (\"script:output\", \"script:object\", \"script:colour\", \"script:past-ahead\",\n                               \"script:object-future\", \"script:tf-back\")",
+      "from": "PROGRAM_GUARDS = CAP_GUARDS + (\"script:output\", \"script:object\", \"script:colour\", \"script:past-ahead\",\n                               \"script:object-future\", \"script:tf-back\", \"script:helper-value\")",
       "to": "PROGRAM_GUARDS = CAP_GUARDS"
     }
   ]

@@ -4,6 +4,7 @@ import { depthFetcher } from './depthFetch'
 import styles from './Depth.module.css'
 import { useDepthChrome, DepthLoading } from './depthChrome'
 import { exactTime } from '../../charts/widgets/newsFeedModel'
+import { showXPosts } from '../../../lib/xPosts'
 
 // Lane R — Research › Depth › News desk, over the company-news store.
 // Three annotations, each riding ONLY with its own server flag (the payload's
@@ -62,7 +63,11 @@ export default function NewsDeskPanel({ sym }) {
   else if (data.paywalled) body = <div className={styles.note}>The news desk requires a paid plan.</div>
   else {
     const ann = data.annotations || []
-    const items = data.items || []
+    // The store's `social` rows are posts from X. Inside the phone apps they are left out, and so is their name in
+    // the source line (lib/xPosts.js); the news and the filings stay.
+    const posts = showXPosts()
+    const items = posts ? data.items || [] : (data.items || []).filter((it) => it?.source_class !== 'social')
+    const source = posts ? data.source : String(data.source || '').replace(/,?\s*curated X\b/i, '')
     const unread = ann.includes('read') ? items.filter(it => !it.read_at).map(it => it.id) : []
     body = (
       <div data-testid="news-desk">
@@ -115,7 +120,7 @@ export default function NewsDeskPanel({ sym }) {
             </ul>
           </details>
         )}
-        <p className={styles.muted}>{data.source}.</p>
+        <p className={styles.muted}>{source}.</p>
       </div>
     )
   }

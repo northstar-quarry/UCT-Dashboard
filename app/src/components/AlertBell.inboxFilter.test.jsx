@@ -47,6 +47,17 @@ describe('AlertBell: the member\'s Inbox choices', () => {
     expect(await screen.findByText('Catalyst: sample')).toBeInTheDocument()
     expect(screen.getByText('Alert: SPY sample')).toBeInTheDocument()
   })
+  it('inside the phone app an alert about a post on X is neither listed nor counted (lib/xPosts)', async () => {
+    ROWS.push({ id: 3, type: 'news_match', title: 'Tweet: ZZQA', message: 'm', read: false, timestamp: now, data: { tweet_url: 'https://x.com/a/status/1' } })
+    window.uctNative = { platform: 'android', bridgeVersion: 13, capabilities: [], billingMode: 'none' }
+    try {
+      mount()
+      fireEvent.click(screen.getByRole('button', { name: 'Notifications' }))
+      expect(await screen.findByText('Alert: SPY sample')).toBeInTheDocument()
+      expect(screen.queryByText('Tweet: ZZQA')).toBeNull()
+      expect(screen.getByRole('button', { name: 'Notifications' }).textContent).toMatch(/2/)
+    } finally { ROWS.pop(); delete window.uctNative }
+  })
   it('its Filter turns a kind off, and back on', async () => {
     mount()
     fireEvent.click(screen.getByRole('button', { name: 'Notifications' }))
