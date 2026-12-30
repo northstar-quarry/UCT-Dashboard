@@ -766,6 +766,47 @@ def served_start_proven(sym: str, first_t) -> bool:
         return False
 
 
+# ⭐ (2026-12-30, FFSEED_DAILY_START; off until armed) THE START HELD AGAINST BARS-API'S OWN ANSWER. Both proofs above ask
+# this worker's store and what is known of the listing. What a device can ever be given is the daily bars-api serves and
+# the history THIS store answers (/api/bars-history); so a copy that starts on the first day of bars-api's answer, or
+# before it, has nothing older to ask for, whatever a listing date says (a SPAC's common, a reused ticker). And a copy
+# that starts later lacks days members are served, however many rows it has: 368 of the 12,816 whole copies of build
+# 20261229T0754Z (QQQ from 2006 against 1999, KO from 1976 against 1962). `ffseed_daily_start` (the worker, before the
+# packs) reads bars-api's answer for the names in question, adds the days this store lacks, and leaves its findings in
+# DAILY_START_FILE; the D build only reads that file.
+DAILY_START_ENV = "FFSEED_DAILY_START"
+DAILY_START_FILE = "ffseed_daily_start.json"
+#: findings older than this many days are none
+DAILY_START_DAYS = 10
+
+
+def daily_start_mode() -> str:
+    """"off" (the default) | "dry" | "on" | "undo". Only the exact values arm it."""
+    return {"1": "on", "dry": "dry", "undo": "undo"}.get(os.environ.get(DAILY_START_ENV, "0").strip().lower(), "off")
+
+
+def daily_starts(asof: date) -> Optional[Callable[[str, object], Optional[bool]]]:
+    """What the pass found, as `said(symbol, its copy's first bar's t)`: True, the daily bars-api answers starts no earlier
+    (the copy is the whole series); False, it starts earlier, or the name must wait for a deeper history (never whole);
+    None, nothing found (the other rules decide). None instead of a function where it is not armed or left nothing."""
+    if daily_start_mode() != "on":
+        return None
+    try:
+        with open(os.path.join(os.environ.get("DATA_DIR", "/data"), DAILY_START_FILE), encoding="utf-8") as f:
+            rec = json.load(f)
+        if not 0 <= (asof - date.fromisoformat(rec["asof"])).days <= DAILY_START_DAYS:
+            return None
+        names = {str(s): (date.fromisoformat(r["first"]), bool(r["whole"])) for s, r in rec["names"].items()
+                 if r["whole"] is not None}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+    def said(sym: str, first_t) -> Optional[bool]:
+        r, day = names.get(str(sym).upper()), _bar_day(first_t)
+        return None if r is None or day is None else r[1] and day <= r[0]
+    return said
+
+
 # ⭐ (2026-12-24) EVERY ASK IS A WARM THAT STARTED, AND THE REST WAIT THEIR TURN. `kick_history_deep_warm` returned True
 # whatever happened to the job, and the deep-fill pool holds 2 slots taken with no wait: the build's loop of 70 asks
 # started ~2 and dropped the rest silently, while the log said "asked for 70" (the whole store held 3 history proofs).
@@ -1526,6 +1567,10 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         stats["served_start_names"] = []
         stats["unproven"] = 0
         stats["unproven_names"] = []                # WHO, for the deep warm the build asks for (`ask_history`)
+    starts = daily_starts(asof) if tf == "D" and full and complete is None and read is store_read else None
+    if starts is not None:
+        stats["served_same_names"] = []              # whole because bars-api's daily starts no earlier (daily_starts)
+        stats["starts_late_names"] = []              # not whole because it does
     recent = None
     if wm:
         stats["underived"] = 0
@@ -1615,6 +1660,13 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                     continue
             elif full:
                 bars, whole = daily_full_window(sym, n, asof_ymd, read=read)
+                said = starts(sym, bars[0].get("t")) if starts is not None and whole and bars else None
+                if said is False:
+                    whole = False
+                    stats["starts_late_names"].append(str(sym).upper())
+                    if whole_proof is not None:              # (its older days are asked for: `ask_history`)
+                        stats["unproven"] += 1
+                        stats["unproven_names"].append(str(sym).upper())
                 if whole and whole_proof is not None and 0 < len(bars) <= FIRST_PAINT_READ["D"]:
                     try:
                         proven = bool(whole_proof(sym))
@@ -1631,6 +1683,9 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                             log.warning("[ffseed] %s tf=D: %d bars, the store is not known to reach the series' start, "
                                         "the served first bar %s is it (FFSEED_START_FROM_SERVED): packed WHOLE",
                                         sym, len(bars), bars[0].get("t"))
+                    if not proven and said:
+                        proven = True
+                        stats["served_same_names"].append(str(sym).upper())
                     if not proven:
                         whole = False
                         stats["unproven"] += 1
@@ -1779,6 +1834,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             stats["reach_last"] += 1
     if tf == "1" and complete_1m is not None:
         stats["proven"] = True
+    for key, how in (("served_same_names", "WHOLE, the daily bars-api answers starts no earlier"),
+                     ("starts_late_names", "PARTIAL, it starts earlier or its history is still to come")):
+        if stats.get(key):
+            log.warning("[ffseed] tf=D: %d copies packed %s (FFSEED_DAILY_START): %s", len(stats[key]), how,
+                        ",".join(sorted(stats[key])))
     stats["depth"] = n
     stats["last_bucket"] = last_bucket
     set_totals(stats, len(pb))
@@ -3379,6 +3439,7 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
         return _night_done(asof, resumed, forced)
     from api.services import split_auto
     split_auto.finish_first()          # the evening's packs are built from rows on today's scale
+    looked = datetime.now(ET)          # (the hour the passes below find: `_passes_not_run` judges by it, not by its own)
     from api.services import bars_regrain
     bars_regrain.before_build(asof)    # (BARS_REGRAIN, off) and at the store's grain: the packs carry what it re-grains
     from api.services import bars_d_basis_served
@@ -3395,7 +3456,7 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     bars_junk_remove.before_build(asof)    # (BARS_JUNK_REMOVE_WORKER, off) the fallback vendor's bars Massive never printed
     from api.services import bars_derive_backfill
     bars_derive_backfill.before_build(asof)    # (BARS_DERIVE_FROM_BASE, off) each derived bar its stored base's
-    _passes_not_run(asof)              # an armed pass the clock turned away is said, by name and hour
+    _passes_not_run(asof, now=looked)  # an armed pass the clock turned away is said, by name and hour
     # (2026-12-23, FFSEED_D_FIRST, off by default) THE SESSION'S DAILY FIRST: once bars-api's own daily of the session is
     # final, the D pack is built and published BEFORE the hours of intraday passes below, so every device's daily copy is
     # fresh from ~20:30 ET instead of from this build's publish. Never raises; on any doubt it publishes nothing.
@@ -3421,6 +3482,8 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     else:
         log.warning("[ffseed] FFSEED_INTRADAY_BACKFILL=0: nothing proves 5m/15m/30m/60m complete, "
                     "those timeframes will be refused")
+    from api.services import ffseed_daily_start
+    ffseed_daily_start.before_build(asof)    # (FFSEED_DAILY_START, off) the days before a daily's start that members are served
     from api.services import ffseed_daily_catchup
     ffseed_daily_catchup.before_build(asof)    # (FFSEED_DAILY_CATCHUP) dailies the D pack would call stale: asked once
     from api.services import ffseed_daily_quiet

@@ -195,7 +195,8 @@ def test_M4_bars_api_says_why_before_its_packs(r2, store, monkeypatch):  # noqa:
     monkeypatch.setattr(data_sync, "put_bytes", lambda k, b, t: order.append(k) or real(k, b, t))
     names = ["AAA", "GRAIN", "HOLE", "NEW", "NEWER", "UNSET"]
     st = _export(names)
-    assert order == [wm_served.LEFT_KEY, "wm-served/W.ffs", "wm-served/M.ffs"], "the reasons first"
+    apart = [wm_served.APART_KEY.format(tf=tf) for tf in TFS]  # (2026-12-30: the rows of those left out for a hole)
+    assert order == [wm_served.ENDS_KEY, wm_served.LEFT_KEY, *apart, "wm-served/W.ffs", "wm-served/M.ffs"], "the reasons first"
     said = json.loads(r2[wm_served.LEFT_KEY])
     assert said == {"asof": WED.isoformat(),
                     "W": {"GRAIN": "error-OffGrainError", "HOLE": "overlay-daily-hole", "UNSET": "ended:ended-unsettled"},
@@ -226,7 +227,7 @@ def test_M4_bars_api_says_why_before_its_packs(r2, store, monkeypatch):  # noqa:
         monkeypatch.setattr(data_sync, "put_bytes",
                             lambda k, b, t, f=fail: f(k, b, t) if k == wm_served.LEFT_KEY else real(k, b, t))
         _export(names)
-        assert set(r2) == {"wm-served/W.ffs", "wm-served/M.ffs"}
+        assert set(r2) == {wm_served.ENDS_KEY, *apart, "wm-served/W.ffs", "wm-served/M.ffs"}
         assert "AAA" in fmt.read_trailer(r2["wm-served/W.ffs"])["symbols"]
 
 
