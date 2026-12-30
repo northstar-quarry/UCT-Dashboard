@@ -807,7 +807,7 @@ def _open_positions(conn: sqlite3.Connection, user_id: str, account_id: str) -> 
     "nothing held overnight" to a member with three of them open.
 
     What a broker already held when it was connected has no known opening day (the row stores the day of the first sync): its
-    `entry_date` and its `days_held` are None.
+    `entry_date` and its `days_held` are None. `days_held` counts days of New York, as a calendar does: bought yesterday is 1.
     """
     ids = resolve_account_scope(conn, user_id, account_id)
     if not ids:
@@ -824,13 +824,14 @@ def _open_positions(conn: sqlite3.Connection, user_id: str, account_id: str) -> 
         """,
         [user_id, *ids],
     ).fetchall()
+    today = datetime.now(ET).date()
+
+    def days_since(entry_date: Any) -> int | None:
+        opened = compute_trading_day_et(entry_date)
+        return max(0, (today - date.fromisoformat(opened[:10])).days) if opened else None
+
     out: list[dict] = []
     for r in rows:
-        try:
-            entry_dt = datetime.fromisoformat(str(r["entry_date"]).replace("Z", "+00:00"))
-            days_held = (datetime.now(timezone.utc) - entry_dt).days
-        except Exception:
-            days_held = None
         out.append({
             "symbol": r["symbol"],
             "side": r["side"],
@@ -839,7 +840,7 @@ def _open_positions(conn: sqlite3.Connection, user_id: str, account_id: str) -> 
             # A position logged without a stop is stored with 0, a broker's with its entry price: neither is a stop.
             "stop_price": None if is_placeholder_stop(r["stop_price"], r["entry_price"]) else float(r["stop_price"]),
             "entry_date": r["entry_date"],
-            "days_held": days_held,
+            "days_held": days_since(r["entry_date"]),
             "unrealized_r": None,        # v2: live price integration deferred
             "current_price": None,
             "account_id": r["account_id"],
@@ -860,14 +861,13 @@ def _open_positions(conn: sqlite3.Connection, user_id: str, account_id: str) -> 
         """,
         [user_id, *ids],
     ).fetchall():
-        opened = compute_trading_day_et(s["entry_date"])
         paid, over = float(s["net_entry"] or 0), _is_over(s["last_day"])
         out.append({
             "symbol": s["underlying"], "option": option_trades.kind(s), "side": s["side"], "contracts": s["contracts"],
             **({"paid_dollar": paid} if paid >= 0 else {"received_dollar": -paid}),
             "expires": s["last_day"] if _is_over(s["first_day"]) else s["first_day"], **({"expired": True} if over else {}),
             "shares": None, "entry_price": None, "stop_price": None, "entry_date": s["entry_date"],
-            "days_held": (datetime.now(ET).date() - date.fromisoformat(opened)).days if opened else None,
+            "days_held": days_since(s["entry_date"]),
             "unrealized_r": None, "current_price": None, "account_id": s["account_id"], "account_name": s["account_name"],
         })
     return out

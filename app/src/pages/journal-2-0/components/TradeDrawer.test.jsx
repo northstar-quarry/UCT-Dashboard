@@ -91,6 +91,20 @@ describe('a closed option trade in its window', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('one that was typed in can be deleted here, and the window closes with it; a broker\'s cannot', async () => {
+    const onClose = vi.fn()
+    const { unmount } = open({ ...CALL, source: 'manual' }, { onClose })
+    fireEvent.click(screen.getByRole('button', { name: 'More for this trade' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete trade' }))
+    expect(await screen.findByRole('dialog', { name: /^Delete this NVDA Jun 18 \$550C.* trade\?$/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete trade' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(globalThis.fetch.mock.calls.filter(([, o]) => o?.method === 'DELETE').map(([u]) => u)).toEqual(['/api/j2/options/strat_7'])
+    unmount()
+    open({ ...CALL, source: 'broker' })
+    expect(screen.queryByRole('button', { name: 'More for this trade' })).toBeNull()
+  })
+
   it('a figure that is not known is a dash that says why; the option\'s own figures only when its prices are known', () => {
     const { rerender } = open({ ...CALL, rMultiple: null })
     expect(screen.getByText('An option trade has an R when you closed it in the Journal and its loss was limited.')).toHaveClass('sr-only')

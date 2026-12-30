@@ -446,6 +446,17 @@ describe('TradeDetailPage — Research (Full research / Ask the UCT Agent / Comp
   })
 })
 
+describe('TradeDetailPage — deleting the trade', () => {
+  it('leaves the page the way it was opened, and the page of a trade that is gone is not kept for the Back button', async () => {
+    renderPage()
+    more()
+    fireEvent.click(row('Delete trade'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete trade' }))
+    await waitFor(() => expect(navigateSpy).toHaveBeenCalledWith('/journal?j2tab=journal', { replace: true }))
+    expect(globalThis.fetch.mock.calls.filter(([, o]) => o?.method === 'DELETE').map(([u]) => u)).toEqual(['/api/j2/trades/t1'])
+  })
+})
+
 describe('TradeDetailPage — the picture of a trade', () => {
   it('is not in the menu when the tradePng flag is off', () => {
     mockFlags.tradePng = false

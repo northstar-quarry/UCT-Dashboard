@@ -661,6 +661,29 @@ def test_an_options_last_day_ends_after_the_close(monkeypatch, now, over):
     assert cda._is_over("2026-12-18") is over and not cda._is_over(None)
 
 
+def test_days_held_are_days_of_new_york_for_shares_and_options_alike(conn, monkeypatch):  # noqa: F811
+    """Both bought on Monday 3:30 PM: on Tuesday morning the recap said day 0 for the shares and day 1 for the option, and in the evening the
+    voice said 2 days."""
+    from api.services import voice_session_context
+
+    class Clock(datetime):
+        at = None
+
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.fromisoformat(cls.at).replace(tzinfo=cda.ET).astimezone(tz)
+    monkeypatch.setattr(cda, "datetime", Clock)
+    aid = add_account(conn, UID)
+    add_opt(conn, UID, status="open", legs=("2099-01-16",), account=aid)
+    add_position(conn, UID, symbol="AAPL", account=aid)
+    add_position(conn, UID, symbol="MSFT", account=aid)
+    conn.execute("UPDATE j2_option_strategies SET entry_date = '2026-12-28T20:30:00+00:00'")
+    conn.execute("UPDATE j2_positions SET entry_date = CASE symbol WHEN 'AAPL' THEN '2026-12-28T15:30:00-05:00' ELSE '2026-12-28T00:00:00+00:00' END")
+    conn.commit()
+    for Clock.at, days in (("2026-12-28T16:00", 0), ("2026-12-29T10:00", 1), ("2026-12-29T19:30", 1), ("2026-12-30T09:00", 2)):
+        assert {p["days_held"] for p in voice_session_context._load_positions(conn, UID, aid)} == {days}, Clock.at
+
+
 def test_nobody_is_told_how_long_a_trade_is_held_when_the_broker_never_said(conn):  # noqa: F811
     from api.services import voice_session_context
     aid = add_account(conn, UID)

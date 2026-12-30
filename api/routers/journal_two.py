@@ -4807,8 +4807,7 @@ def delete_option_strategy(
     strategy_id: str,
     user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Delete an OPEN strategy. Closed strategies are historical record
-    and cannot be deleted."""
+    """Delete a strategy, open or ended. An ended one that a broker imported is refused (400): the next sync would bring it back."""
     try:
         ok = options_service.delete_strategy(user["id"], strategy_id)
     except options_service.OptionValidationError as e:

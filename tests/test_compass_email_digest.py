@@ -58,6 +58,22 @@ def test_previous_week_monday_from_friday():
     assert ed.previous_week_monday_iso(date(2026, 5, 8)) == "2026-05-04"
 
 
+@pytest.mark.parametrize("now, monday", [
+    ("2026-05-13T12:00", "2026-05-04"), ("2026-05-15T15:59", "2026-05-04"), ("2026-05-15T16:00", "2026-05-11"),
+    ("2026-05-17T08:00", "2026-05-11"), ("2026-05-18T09:00", "2026-05-11")])
+def test_a_week_that_is_still_running_is_never_the_one_that_is_over(monkeypatch, now, monday):
+    """A week's review is written once: one written on a Wednesday stood for good without the rest of its trades."""
+    from datetime import datetime
+    from api.services.journal_two import coach_email_digest as ed
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.fromisoformat(now).replace(tzinfo=ed.ET).astimezone(tz)
+    monkeypatch.setattr(ed, "datetime", Clock)
+    assert ed.previous_week_monday_iso() == monday
+
+
 # ── HTML composition ─────────────────────────────────────────────────────────
 
 def test_compose_digest_html_includes_stats_and_focus():
@@ -259,7 +275,8 @@ def test_run_unified_skips_when_unified_compass_disabled(db_conn):
     unified_coach.get_or_create(db_conn, "u_dig")
     unified_coach.update_state(db_conn, "u_dig", compass_enabled=False)
 
-    with patch("api.services.journal_two.coach.generate_weekly_review",
+    with patch("api.services.ai_consent.has_consent", return_value=True), \
+         patch("api.services.journal_two.coach.generate_weekly_review",
                return_value={"body": "x", "metadata": {}}), \
          patch("api.services.email_service.send_email",
                return_value=True) as send_mock:
@@ -268,15 +285,18 @@ def test_run_unified_skips_when_unified_compass_disabled(db_conn):
     assert send_mock.call_count == 0
 
 
-def test_run_unified_sends_one_per_enabled_user(db_conn):
+@pytest.mark.parametrize("said_yes", [True, False])
+def test_run_unified_sends_one_per_enabled_user(db_conn, said_yes):
+    """...who said yes to AI: without it nothing of theirs is given to a model (App Store 5.1.2(i))."""
     from api.services.journal_two import coach_email_digest as ed
     _seed_user_and_account(db_conn)
 
     fake_review = {"body": "# Wk\n\nBody.", "metadata": {}}
-    with patch("api.services.journal_two.coach.generate_weekly_review",
-               return_value=fake_review), \
+    with patch("api.services.ai_consent.has_consent", side_effect=lambda uid: said_yes and uid == "u_dig"), \
+         patch("api.services.journal_two.coach.generate_weekly_review",
+               return_value=fake_review) as write_mock, \
          patch("api.services.email_service.send_email",
                return_value=True) as send_mock:
         report = ed.run_unified_for_all_users()
-    assert report["sent"] == 1
-    assert send_mock.call_count == 1
+    assert (report["sent"], report["skipped"]) == ((1, 0) if said_yes else (0, 1))
+    assert send_mock.call_count == write_mock.call_count == int(said_yes)

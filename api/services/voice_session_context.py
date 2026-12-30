@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
 from typing import Any
 
 _log = logging.getLogger(__name__)
@@ -105,18 +104,7 @@ def _resolve_account_id(conn, user_id: str) -> str | None:
 def _load_positions(conn, user_id: str, account_id: str) -> list[dict[str, Any]]:
     try:
         from api.services.journal_two import coach_data_assembler
-        rows = coach_data_assembler._open_positions(conn, user_id, account_id)
-        # Compute days_held if entry_date present
-        today = datetime.now(timezone.utc).date()
-        for r in rows:
-            ed = r.get("entry_date")
-            if isinstance(ed, str) and not r.get("option"):      # an option trade's are counted already, in New York days
-                try:
-                    edt = datetime.fromisoformat(ed.replace("Z", "+00:00")).date()
-                    r["days_held"] = max(0, (today - edt).days)
-                except Exception:
-                    r["days_held"] = None
-        return rows
+        return coach_data_assembler._open_positions(conn, user_id, account_id)
     except Exception as e:
         _log.warning("[session_context] open_positions failed: %s", e)
         return []

@@ -1,6 +1,6 @@
 /**
  * The trade page's "…": what a member does WITH a trade, as against what they read on it. Save it to the Notebook, save or
- * copy its picture, share it, and choose what the page shows. Each was a button of its own in the page's head.
+ * copy its picture, share it, choose what the page shows, and delete it. Each was a button of its own in the page's head.
  *
  * The picture holds the member's amounts, so privacy mode holds it back and the menu says why (PrivacyShareNote).
  */
@@ -13,6 +13,7 @@ import PrivacyShareNote from '../../../../components/a11y/PrivacyShareNote'
 import ContextPopover from '../../../../components/mobile/ContextPopover'
 import { FloorShareForm, useFloorChat } from '../../../../components/community/ShareToFloor'
 import CaptureMenu from '../CaptureMenu'
+import DeleteTrade, { canDelete } from '../DeleteTrade'
 import MenuButton from '../../board/MenuButton'
 import { tradeChartWindow } from './tradePageModel'
 
@@ -23,12 +24,14 @@ const under = (el) => {
 }
 
 // `onSaid(sentence)`: the page says it (its toast outlives this menu). `onCustomize`: absent where layouts are switched off.
-export default function TradeMoreMenu({ trade, tf, onSaid, onCustomize = null, buttonRef = null, className }) {
+// `onDeleted()`: the trade is gone, and its page with it.
+export default function TradeMoreMenu({ trade, tf, onSaid, onDeleted, onCustomize = null, buttonRef = null, className }) {
   const pictures = useFeatureFlag('tradePng')
   const privacy = usePrivacyOn()
   const chat = useFloorChat()
   const [capture, setCapture] = useState(null)
   const [shareAt, setShareAt] = useState(null)
+  const [deleting, setDeleting] = useState(false)
 
   const savePicture = async () => {
     try {
@@ -59,7 +62,9 @@ export default function TradeMoreMenu({ trade, tf, onSaid, onCustomize = null, b
           pictures && !privacy && { label: 'Copy picture', icon: 'copy', run: copyPicture },
           chat && { label: 'Share to the Floor', icon: 'community', run: (el) => setShareAt(under(el)) },
           onCustomize && { label: 'Customize this page', icon: 'sliders', line: true, run: onCustomize },
+          canDelete(trade) && { label: 'Delete trade', icon: 'trash', danger: true, line: true, run: () => setDeleting(true) },
         ].filter(Boolean)} />
+      {deleting && <DeleteTrade trade={trade} onGone={onDeleted} onClose={() => setDeleting(false)} />}
       <CaptureMenu
         open={!!capture}
         onClose={() => setCapture(null)}

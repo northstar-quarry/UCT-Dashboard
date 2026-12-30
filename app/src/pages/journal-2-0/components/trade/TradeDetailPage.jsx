@@ -17,6 +17,7 @@ import useTradeInk from '../../lib/useTradeInk'
 import { optionHref } from '../../lib/tradeLinks'
 import { closedLast, tradeInScope } from '../../lib/tradeLog'
 import { noteOnItsWay, saveTrade, saveTradeNote, tradeUrl, typedOn, unsentNote, withOpenChanges } from '../../lib/tradeSaves'
+import { useWayBack } from '../../lib/wayBack'
 import { SkeletonLine } from '../../../../components/Skeleton'
 import useJ2Trades from '../../hooks/useJ2Trades'
 import lazyChunk from '../../lib/lazyChunk'
@@ -265,8 +266,10 @@ function ShareTrade() {
     if (words != null) sendNote(shown, words, symbol)
   }, [shown, symbol, sendNote])
 
-  // Opened from a link, it goes back to the trade log with the filters the address carries.
-  const back = <BackLink fallback={{ to: `/journal?j2tab=journal${location.search ? `&${location.search.slice(1)}` : ''}`, label: 'Trades' }} />
+  // Opened from a link, it goes back to the trade log with the filters the address carries. A deleted trade's page is left the same way.
+  const log = { to: `/journal?j2tab=journal${location.search ? `&${location.search.slice(1)}` : ''}`, label: 'Trades' }
+  const { to: wayBack } = useWayBack(log)
+  const back = <BackLink fallback={log} />
 
   if (isLoading && !data) {
     return (
@@ -572,7 +575,7 @@ function ShareTrade() {
         <div className={p.acts}>
           <ReplayButton trade={trade} />
           <ResearchMenu symbol={trade.symbol} from="trade" fromId={trade.id} className={p.act}><span className={p.actWord}>Research</span></ResearchMenu>
-          <TradeMoreMenu trade={trade} tf={tf} onSaid={setSaid} buttonRef={moreRef} className={p.act}
+          <TradeMoreMenu trade={trade} tf={tf} onSaid={setSaid} onDeleted={() => navigate(wayBack, { replace: true })} buttonRef={moreRef} className={p.act}
             onCustomize={pageLayoutsEnabled() ? () => setCustomizing(true) : null} />
         </div>
       </header>

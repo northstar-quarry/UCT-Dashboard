@@ -378,7 +378,7 @@ def test_mark_expired_batch(db_conn):
     assert result["marked"] == 2
 
 
-def test_delete_only_open(db_conn):
+def test_an_ended_one_can_be_deleted_unless_the_broker_would_bring_it_back(db_conn):
     from api.services.journal_two.options import (
         create_strategy, delete_strategy, close_strategy, OptionValidationError,
     )
@@ -394,9 +394,30 @@ def test_delete_only_open(db_conn):
         "exitPrices": {"0": 7},
         "exitDate": "2026-04-25",
     }, conn=db_conn)
-    # Now delete should fail
-    with pytest.raises(OptionValidationError):
+    legs = lambda: db_conn.execute("SELECT COUNT(*) FROM j2_option_legs WHERE strategy_id = ?", (s["id"],)).fetchone()[0]  # noqa: E731
+    db_conn.execute("UPDATE j2_option_strategies SET source = 'broker'")
+    with pytest.raises(OptionValidationError, match="came from your broker"):
         delete_strategy("u1", s["id"], conn=db_conn)
+    assert legs() == 1
+    db_conn.execute("UPDATE j2_option_strategies SET source = 'manual'")
+    assert delete_strategy("u2", s["id"], conn=db_conn) is False                 # another member's
+    db_conn.execute("PRAGMA foreign_keys = ON")
+    assert delete_strategy("u1", s["id"], conn=db_conn) is True
+    assert legs() == 0
+
+
+def test_the_opening_day_of_what_the_broker_held_before_is_not_known(db_conn):
+    from api.services.journal_two.options import create_strategy, get_strategy
+    _add_user(db_conn, "u1", "u1@x.com")
+    s = create_strategy("u1", {
+        "underlying": "NVDA", "strategy_type": "long_call", "direction": "bullish", "entry_date": "2026-04-19",
+        "legs": [{"side": "buy", "contract_type": "call", "strike": 200, "expiration": _exp_iso(30), "qty": 1, "entry_price": 5}],
+    }, conn=db_conn)
+    assert s["entryEstimated"] is False
+    db_conn.execute("UPDATE j2_option_strategies SET external_id = 'bkopt:1'")
+    assert get_strategy("u1", s["id"], conn=db_conn)["entryEstimated"] is False
+    db_conn.execute("UPDATE j2_option_strategies SET external_id = 'bkoptpos:ba1:NVDA'")
+    assert get_strategy("u1", s["id"], conn=db_conn)["entryEstimated"] is True
 
 
 def test_update_metadata_only(db_conn):

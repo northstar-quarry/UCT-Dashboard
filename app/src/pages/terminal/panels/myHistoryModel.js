@@ -357,7 +357,7 @@ export function holdingRows({ positions = [], openStrategies = [], prices = null
       contracts: num(leg.qty),
       entry: single ? num(leg.entryPrice) : null,
       net: single || net === null ? null : { kind: classifyDebitCredit(net), amount: Math.abs(net) },
-      opened: dateKey(s.entryDate) || null,
+      opened: s.entryEstimated === true ? null : dateKey(s.entryDate) || null,
       accountId: text(s.accountId) || null,
     })
   }

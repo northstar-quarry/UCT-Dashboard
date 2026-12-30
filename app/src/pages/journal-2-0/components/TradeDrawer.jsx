@@ -19,7 +19,9 @@ import useJ2Settings from '../hooks/useJ2Settings'
 import { NO_OPTION_R } from '../lib/tradeLog'
 import { saveSetup } from '../lib/tradeSetup'
 import { useJournalToast, JournalToast } from '../lib/useJournalToast'
+import MenuButton from '../board/MenuButton'
 import CaptureMenu from './CaptureMenu'
+import DeleteTrade, { canDelete } from './DeleteTrade'
 import LinkedNotesPanel from './notebook/LinkedNotesPanel'
 import { Field, Figure, NoFigure, Signed } from './pageParts'
 import ResearchMenu from './ResearchMenu'
@@ -80,6 +82,7 @@ function OptionTrade({ trade, accountId, onClose }) {
   const isPaid = useIsPaid()
   const [setup, setSetup] = useState(trade.setup || '')      // here, because the window keeps the trade as it was when it was opened
   const [capture, setCapture] = useState(null)
+  const [deleting, setDeleting] = useState(false)
   const [said, setSaid] = useJournalToast()
   // How the option itself moved, when its own daily prices are known; the stock's say nothing about what it could be sold for.
   const { data: moves } = useMobileSWR(trade.id ? `/api/j2/strategies/${trade.id}/excursion` : null, fetcher, { revalidateOnFocus: false, refreshInterval: 0 })
@@ -106,6 +109,10 @@ function OptionTrade({ trade, accountId, onClose }) {
               <UIcon name="journal" size={14} gold={false} />Save to Notebook
             </button>
             <CompassAssistButton className={p.act} pageHint={about} ariaLabel="Talk about this trade" label={<><UIcon name="mic" size={14} gold={false} />Talk about it</>} />
+            {canDelete(trade) && (
+              <MenuButton label="More for this trade" menuLabel="This trade" title="More" testId="trade-menu" className={p.act}
+                items={[{ label: 'Delete trade', icon: 'trash', danger: true, run: () => setDeleting(true) }]} />
+            )}
           </div>
         )}
       >
@@ -155,6 +162,7 @@ function OptionTrade({ trade, accountId, onClose }) {
           )}
         </div>
       </Sheet>
+      {deleting && <DeleteTrade trade={trade} onGone={onClose} onClose={() => setDeleting(false)} />}
       <JournalToast msg={said} />
       <CaptureMenu
         open={!!capture}

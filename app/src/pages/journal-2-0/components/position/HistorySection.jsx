@@ -40,7 +40,7 @@ export default function HistorySection({ sym, trades, positions, choicesFor = nu
             <div className={styles.trade} data-open="">
               <span className={styles.tradeWhat}>{o.side} <span data-private>{fmtShares(o.shares, isFractional(o))}</span> · {/* privacy: price; the share count is marked */ money(o.entryPrice)}</span>
               <span className={styles.tradeWhen}>{o.entryEstimated ? 'Day not known' : dateWord(o.entryDate)}</span>
-              <span className={styles.open}>Open{choicesFor && <RowMenu name={`${o.side} ${sym} from ${dateWord(o.entryDate)}`} items={choicesFor(o)} rowKey={String(o.id)} />}</span>
+              <span className={styles.open}>Open{choicesFor && <RowMenu name={`${o.side} ${sym}${o.entryEstimated ? '' : ` from ${dateWord(o.entryDate)}`}`} items={choicesFor(o)} rowKey={String(o.id)} />}</span>
             </div>
           </li>
         ))}

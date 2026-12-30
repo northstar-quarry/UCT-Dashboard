@@ -372,6 +372,8 @@ def _row_to_strategy(row: sqlite3.Row, legs: list[dict[str, Any]]) -> dict[str, 
         "netEntry": float(row["net_entry"]),
         "fees": float(row["fees"]),
         "entryDate": row["entry_date"],
+        # What a broker already held when it was connected: the day above is the day of the first sync, not the day it was bought.
+        "entryEstimated": str((row["external_id"] if "external_id" in keys else None) or "").startswith("bkoptpos:"),
         "setup": row["setup"],
         "notes": row["notes"],
         "contextAtEntry": json.loads(row["context_at_entry"]),
@@ -644,33 +646,22 @@ def delete_strategy(
     strategy_id: str,
     conn: sqlite3.Connection | None = None,
 ) -> bool:
-    """Delete only when status='open'. Closed strategies are historical record.
+    """Delete one with its legs. One that a broker imported stays once it has ended: the next sync would bring it back. (Until
+    2026-12-30 nothing that had ended could be deleted: a trade typed in wrongly, or typed in and imported as well, stayed in every number.)
 
-    Atomic: conditional DELETE on status='open' prevents the read-then-delete
-    race where a concurrent close would otherwise let us delete closed rows.
+    Atomic: the condition stands in the DELETE as well, so a sync or a close between the read and the write can't slip through.
     """
     owned = conn is None
     conn = conn or get_connection()
     try:
-        # First check existence + status — we want to distinguish
-        # "not found" (404) from "exists but closed" (400).
-        row = conn.execute(
-            "SELECT status FROM j2_option_strategies "
-            "WHERE id = ? AND user_id = ?",
-            (strategy_id, user_id),
-        ).fetchone()
+        # "Not found" (404) is told apart from "stays" (400).
+        row = conn.execute("SELECT status, source FROM j2_option_strategies WHERE id = ? AND user_id = ?", (strategy_id, user_id)).fetchone()
         if row is None:
             return False
-        if row["status"] != "open":
-            raise OptionValidationError(
-                "can only delete open strategies; closed ones are historical"
-            )
-        # Conditional delete re-checks status at write time; if a concurrent
-        # close flipped it to 'closed' between our read and this write,
-        # rowcount will be 0 and we return False.
+        if row["status"] != "open" and row["source"] == "broker":
+            raise OptionValidationError("This trade came from your broker: deleted here, it would come back with the next sync.")
         cur = conn.execute(
-            "DELETE FROM j2_option_strategies "
-            "WHERE id = ? AND user_id = ? AND status = 'open'",
+            "DELETE FROM j2_option_strategies WHERE id = ? AND user_id = ? AND (status = 'open' OR source IS NOT 'broker')",
             (strategy_id, user_id),
         )
         conn.commit()

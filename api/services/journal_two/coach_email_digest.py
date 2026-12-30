@@ -24,6 +24,8 @@ import logging
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+from api.services.journal_two.timeutil import ET
+
 _log = logging.getLogger(__name__)
 
 
@@ -132,21 +134,14 @@ def _record_send(conn, *, user_id: str, account_id: str, week_start: str, ok: bo
 # ── Week computation ─────────────────────────────────────────────────────────
 
 def previous_week_monday_iso(today: date | None = None) -> str:
-    """Monday (ISO) of the just-finished trading week, given today.
+    """Monday (ISO) of the last trading week that is over, given a day that is over (`today`; without it the last one in New York, which
+    ends at 4 PM). A week is over with its Friday.
 
-    Sunday's job emails the Monday-Friday week that just closed, so the
-    Monday is `today - 6 days` when today is Sunday."""
-    d = today or date.today()
-    # Monday=0 ... Sunday=6
-    days_since_monday = d.weekday()
-    # If we're on Sunday (6), the just-finished week's Monday is 6 days back.
-    # If we run on Monday morning we still want the week that just ended
-    # (last Monday → 7 days back).
-    if days_since_monday == 0:  # Monday — want last week
-        monday = d - timedelta(days=7)
-    else:
-        monday = d - timedelta(days=days_since_monday)
-    return monday.isoformat()
+    A week's review is written once and stays. Until 2026-12-30 Tuesday to Thursday gave the running week: a recap asked for on a
+    Wednesday was written from three days, and the week never got another."""
+    d = today or (datetime.now(ET) - timedelta(hours=16)).date()
+    monday = d - timedelta(days=d.weekday())
+    return (monday if d.weekday() >= 4 else monday - timedelta(days=7)).isoformat()
 
 
 def _format_week_range(monday_iso: str) -> str:
@@ -460,8 +455,12 @@ def run_unified_for_all_users() -> dict[str, int]:
         rows = conn.execute(
             "SELECT DISTINCT user_id FROM j2_accounts WHERE compass_enabled = 1",
         ).fetchall()
+        from api.services import ai_consent as _ai_consent
         for r in rows:
             uid = r["user_id"]
+            if not _ai_consent.has_consent(uid):  # AI consent (App Store 5.1.2(i)): no yes on file -> nothing of theirs goes to a provider.
+                skipped += 1
+                continue
             try:
                 state = unified_coach.get_or_create(conn, uid)
                 if not state["compassEnabled"]:
