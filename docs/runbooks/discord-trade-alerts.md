@@ -1,11 +1,29 @@
 # Discord trade alerts: /entry, /exit, /trades
 
-Code: `api/services/trade_alerts.py` (commands), `trade_alert_store.py` (the log), `trade_alert_chart.py`
-(the picture). Tests: `tests/test_trade_alerts.py`. Runs on `web`.
+Code: `api/services/trade_alerts.py` (commands), `trade_alert_options.py` (option contracts),
+`trade_alert_store.py` (the log), `trade_alert_chart.py` (the picture). Tests: `tests/test_trade_alerts.py`,
+`tests/test_trade_alert_options.py`. Runs on `web`.
 
 - The first answer to Discord is the finished alert text. The chart is added to the same message after it, drawn
   in the web process with Pillow. `chart-renderer` (the browser behind `/chart`) is not involved.
 - If the text is not ready in `ANSWER_BUDGET_S`, the reply is deferred and turns into the alert when it is.
+
+## What a trader can say
+
+- `contract` on `/entry` makes it an option: `145c 1/15`, `Jan 15 145 calls`, `435p weekly`, `80c next week`, `500p Mar`,
+  or one picked from the list, which shows live prices. The entry, the exit and the result are the option's; the picture
+  is the stock's chart, and `stop` is a price of the stock. Bought options only: a call is a bet up, a put a bet down.
+  Spreads and sold premium are refused.
+- An option left without a `price` is posted at the middle of its bid and ask. The trader is told privately when that
+  market is wide, or when the options feed did not answer and the contract could not be checked.
+- An expired option stays in `/trades`, marked, until its trader closes it. `/exit` with `price:0` is worthless.
+- `setup` offers the trader's own labels, then the Model Book's list (`SETUPS`, held to `setupCatalog.js` by a test). Any
+  other name can be typed.
+- **Edit**, on the alert, changes the setup, size, stop and note, and draws the card again. It cannot change a price: a
+  wrong price is taken down with Undo.
+- Risk on the card is position size x distance to the stop, as a share of the account. For an option it is its size.
+
+After changing a command's options, register that command again in each server that has it.
 
 ## Settings (Railway variables on `web`; all optional)
 

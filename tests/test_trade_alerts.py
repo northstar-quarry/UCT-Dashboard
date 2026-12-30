@@ -141,7 +141,7 @@ def test_an_entry_answers_with_the_alert_itself_then_adds_the_chart(desk):
     card = reply["data"]["embeds"][0]
     assert card["title"] == "Long $NVDA" and card["description"] == "Entry @ $100.00"
     assert card["author"]["name"] == "TSDR TRADING", "the alert must say who posted it"
-    assert set(buttons(reply["data"])) == {"Trim", "Exit"}
+    assert set(buttons(reply["data"])) == {"Trim", "Exit", "Edit"}
     edit, = desk.discord.of("PATCH")
     assert edit["image"] and edit["path"].endswith("/webhooks/123/tok/messages/@original")
     assert edit["json"]["embeds"][0] == {**card, "image": {"url": "attachment://NVDA_entry.png"}}
@@ -397,7 +397,7 @@ def test_undo_puts_an_exit_back_on(desk):
     assert "All of your $NVDA position is on again" in reply["data"]["content"]
     trade, = store.open_trades(UT_GUILD)
     assert trade.remaining == 1 and trade.closed_at is None
-    assert set(buttons(desk.discord.of("PATCH", image=False)[-1]["json"])) == {"Trim", "Exit"}
+    assert set(buttons(desk.discord.of("PATCH", image=False)[-1]["json"])) == {"Trim", "Exit", "Edit"}
 
 
 def test_an_old_alert_is_taken_down_as_the_bot(desk, monkeypatch):
@@ -518,7 +518,7 @@ def test_custom_ids_fit_and_are_unique():
     trade = store.Trade(store.new_id(), "1", "2", "9" * 20, "n", "", "NVDA", "NVDA", "long", 1, 1.0, None, "", "", 0.0)
     ids = [b["custom_id"] for b in ta.entry_buttons(trade)[0]["components"]]
     ids += [ta.modal(a, trade.id, trade.user_id, "x" * 200)["data"]["custom_id"] for a in ("undoentry",)]
-    assert len(set(ids)) == 3 and max(map(len, ids)) <= 100
+    assert len(set(ids)) == 4 and max(map(len, ids)) <= 100
     form = ta.modal("trim", trade.id, trade.user_id, "x" * 200)["data"]
     assert len(form["title"]) <= 45
     for row in form["components"]:
@@ -541,9 +541,12 @@ def test_the_commands_are_registered_for_our_servers_only():
 
 # ── the picture ──────────────────────────────────────────────────────────────
 
+FACTS = (chart.Fact("ENTRY", "$100.00"), chart.Fact("SIZE", "5%", "of account"), chart.Fact("STOP", ""),
+         chart.Fact("RISK", ""))
+
+
 def spec(**kw):
-    return chart.Spec(**{"symbol": "NVDA", "headline": "Long", "bearish": False, "subtitle": "Dec 29, 2026",
-                         "corner_label": "POSITION SIZE", "corner_value": "5%", "signature": "TSDR TRADING",
+    return chart.Spec(**{"symbol": "NVDA", "headline": "Long", "signature": "TSDR TRADING", "facts": FACTS,
                          "marks": (chart.Mark("Entry", 100.0),), **kw})
 
 
@@ -553,27 +556,60 @@ def pixels(png):
     return Image.open(io.BytesIO(png)).convert("RGB")
 
 
-def _has(img, color, box):
-    return any(img.getpixel((x, y)) == color for x in range(box[0], box[2]) for y in range(box[1], box[3]))
+def changed(a, b):
+    """The box, in card pixels, that differs between two cards; None when they are the same."""
+    from PIL import ImageChops
+    return ImageChops.difference(pixels(chart.render(a, bars())), pixels(chart.render(b, bars()))).getbbox()
 
 
-def _rgb(c):
-    from PIL import ImageColor
-    return ImageColor.getrgb(c)[:3] if isinstance(c, str) else tuple(c[:3])
+def within(box, place):
+    return box is not None and box[0] >= place[0] and box[1] >= place[1] and box[2] <= place[2] and box[3] <= place[3]
 
 
-def test_the_chart_is_drawn_with_its_entry_tag():
-    x0, y0, x1, y1 = chart.PLOT
-    marked, bare = pixels(chart.render(spec(), bars())), pixels(chart.render(spec(marks=()), bars()))
-    assert marked.size == (1600, 900)
-    tags = (x1 + 5, y0, 1590, y1)
-    assert _has(marked, _rgb(chart.ACCENT), tags) and not _has(bare, _rgb(chart.ACCENT), tags)
+@pytest.mark.parametrize("change,place", [
+    ({"signature": "SOMEONE ELSE"}, (chart.W // 2, 0, chart.W, chart.BAR_H)),
+    ({"symbol": "TSLA"}, (0, chart.BAR_H, chart.W, chart.FACTS_Y)),
+    ({"headline": "$145 call · Jan 15"}, (300, chart.BAR_H, chart.W, chart.FACTS_Y)),
+    ({"facts": (chart.Fact("ENTRY", "$101.00"), *FACTS[1:])},
+     (0, chart.FACTS_Y, chart.W // 4, chart.FACTS_Y + chart.FACTS_H)),
+    ({"setup": "Launchpad"}, (chart.W // 2, chart.BAR_H, chart.W, chart.FACTS_Y)),
+    ({"facts": (*FACTS[:2], chart.Fact("STOP", "$95.00", "5.0% away"), FACTS[3])},
+     (chart.W // 2, chart.FACTS_Y, chart.W * 3 // 4, chart.FACTS_Y + chart.FACTS_H)),
+    ({"marks": (chart.Mark("Entry", 100.0), chart.Mark("Stop", 95.0, color=chart.DOWN))},
+     (0, chart.PLOT[1], chart.W, chart.H)),
+])
+def test_everything_has_its_own_place_on_the_card(change, place):
+    """The owner's rule for the card: the brand, the trader, the stock, each fact and the chart keep to
+    their own spot, so changing one moves nothing else."""
+    assert within(changed(spec(), spec(**change)), place)
+
+
+def test_the_setup_on_the_card_is_the_one_given():
+    """Its heading alone is not enough: two setups must give two pictures."""
+    assert within(changed(spec(setup="Launchpad"), spec(setup="Bull Flag")), (chart.W // 2, chart.BAR_H, chart.W, chart.FACTS_Y))
+
+
+def test_the_brand_is_on_every_card():
+    from PIL import ImageChops
+    img = pixels(chart.render(spec(signature=""), bars()))
+    assert img.size == (chart.W, chart.H)
+    corner = img.crop((0, 0, chart.W // 2, chart.BAR_H))
+    from PIL import Image
+    left, _, right, _ = ImageChops.difference(corner, Image.new("RGB", corner.size, chart.BAR_BG)).getbbox()
+    assert left < 60 and right > 400, "the compass and the name"
+
+
+def test_a_fact_nobody_gave_says_so():
+    with_nothing, blank = spec(), spec(facts=(*FACTS[:2], chart.Fact("STOP", " "), FACTS[3]))
+    assert changed(with_nothing, blank), "an empty place must be labelled Not set, not left bare"
 
 
 def test_a_price_off_the_candles_is_still_on_the_chart():
+    far, none = spec(marks=(chart.Mark("Entry", 140.0),)), spec(marks=())
+    img = pixels(chart.render(far, bars()))
     x0, y0, x1, y1 = chart.PLOT
-    img = pixels(chart.render(spec(marks=(chart.Mark("Entry", 140.0),)), bars()))
-    assert _has(img, _rgb(chart.ACCENT), (x1 + 5, y0, 1590, y1))
+    row = [y for y in range(y0 - 2, y1 + 2) if img.getpixel((x0 + 5, y)) == chart.INK]
+    assert row and changed(far, none), "the entry's level must be drawn inside the chart"
 
 
 @pytest.mark.parametrize("tf,step", [("5", 300), ("15", 900), ("60", 3600), ("D", 86400)])
@@ -590,11 +626,7 @@ def test_too_few_candles_is_an_error_not_a_blank_picture():
 def test_the_window_reaches_back_to_the_entry():
     hours = {0.5: "5", 5: "15", 30: "60", 24 * 30: "D"}
     assert {h: chart.pick_tf(NOON - h * 3600, NOON) for h in hours} == hours
-
-
-def test_sessions():
-    et = {"pre": NOON - 4 * 3600, "regular": NOON, "post": NOON + 5 * 3600}
-    assert {k: chart.session_of(t) for k, t in et.items()} == {k: k for k in et}
+    assert chart.VISIBLE * 5 / 60 > 3 and chart.VISIBLE * 15 / 60 > 9, "each window must hold the longest trade it is for"
 
 
 def test_the_log_is_backed_up_and_never_swept():

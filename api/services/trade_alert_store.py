@@ -13,6 +13,10 @@ HOW A TRADE IS MEASURED, so nobody has to infer it from the code:
   third, a third, a third is flat. Fractions are kept exact ("1/3"), so three thirds
   close the trade instead of leaving 0.0000001 of it open.
 * The overall result weighs each exit by its fraction.
+* An option (`contract` is its OCC symbol) is measured on the option's own price: `entry` and the
+  exit prices are premiums, and `sign` is +1 because every option here was bought. `side` is still
+  the idea: "long" for a call, "short" for a put. `under_entry` and `under` are where the stock was,
+  for the chart, and `stop` is a price of the stock.
 """
 from __future__ import annotations
 
@@ -47,6 +51,10 @@ CREATE TABLE IF NOT EXISTS trade_alert_exits (
 CREATE INDEX IF NOT EXISTS trade_alert_exits_trade ON trade_alert_exits (trade_id, at);
 """
 
+#: Columns newer than the first release: added to a log that was created without them.
+_ADDED = (("trade_alerts", "contract", "TEXT NOT NULL DEFAULT ''"), ("trade_alerts", "under_entry", "REAL"),
+          ("trade_alerts", "setup", "TEXT NOT NULL DEFAULT ''"), ("trade_alert_exits", "under", "REAL"))
+
 
 class TradeError(ValueError):
     """The request cannot be carried out; the text is written for the trader."""
@@ -63,6 +71,7 @@ class Fill:
     message_id: str | None = None
     app_id: str | None = None
     reply_token: str | None = None
+    under: float | None = None      # an option's stock at that moment
 
 
 @dataclass(frozen=True)
@@ -86,6 +95,9 @@ class Trade:
     message_id: str | None = None
     app_id: str | None = None
     reply_token: str | None = None
+    contract: str = ""              # the option's OCC symbol; "" for shares
+    under_entry: float | None = None
+    setup: str = ""                 # "Launchpad": the trader's label
     fills: tuple = ()
 
     @property
@@ -97,8 +109,9 @@ class Trade:
         return self.sign * (price / self.entry - 1) * 100
 
     def r_multiple(self, price: float) -> float | None:
-        """The result in units of the risk taken; None without a stop."""
-        if self.stop is None:
+        """The result in units of the risk taken; None without a stop, and for an option, whose
+        stop is a price of the stock."""
+        if self.stop is None or self.contract:
             return None
         return self.sign * (price - self.entry) / abs(self.entry - self.stop)
 
@@ -125,6 +138,9 @@ def _connect() -> sqlite3.Connection:
         c.row_factory = sqlite3.Row
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(_SCHEMA)
+        for table, column, kind in _ADDED:
+            if column not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         _conn = c
     return _conn
 
@@ -159,13 +175,18 @@ class _tx:
         return False
 
 
+def _known(row: sqlite3.Row, kind) -> dict:
+    """The columns this version knows, so a log a newer version has added to can still be read."""
+    return {k: row[k] for k in row.keys() if k in kind.__dataclass_fields__}
+
+
 def _load(c: sqlite3.Connection, rows) -> list[Trade]:
     out = []
     for r in rows:
         fills = tuple(
-            Fill(**{**dict(f), "fraction": Fraction(f["fraction"])})
+            Fill(**{**_known(f, Fill), "fraction": Fraction(f["fraction"])})
             for f in c.execute("SELECT * FROM trade_alert_exits WHERE trade_id = ? ORDER BY at, rowid", (r["id"],)))
-        out.append(Trade(**dict(r), fills=fills))
+        out.append(Trade(**_known(r, Trade), fills=fills))
     return out
 
 
@@ -198,7 +219,7 @@ def open_trades(guild_id: str, user_id: str | None = None) -> list[Trade]:
 
 
 def exit_trade(trade_id: str, user_id: str, *, price: float, fraction: Fraction | None, note: str = "",
-               at: float | None = None) -> tuple[Trade, Fill]:
+               at: float | None = None, under: float | None = None) -> tuple[Trade, Fill]:
     """Record an exit. `fraction` is a share of the original position; None, or more than is
     left, takes everything that is left. Returns the trade as it now stands, and the exit."""
     at = time.time() if at is None else at
@@ -213,12 +234,31 @@ def exit_trade(trade_id: str, user_id: str, *, price: float, fraction: Fraction 
             raise TradeError(f"Your ${trade.ticker} trade is already closed.")
         left = trade.remaining
         take = left if fraction is None or fraction >= left else fraction
-        fill = Fill(new_id(), trade_id, price, take, note, at)
-        c.execute("INSERT INTO trade_alert_exits (id, trade_id, price, fraction, note, at) VALUES (?, ?, ?, ?, ?, ?)",
-                  (fill.id, trade_id, price, str(take), note, at))
+        fill = Fill(new_id(), trade_id, price, take, note, at, under=under)
+        c.execute("INSERT INTO trade_alert_exits (id, trade_id, price, fraction, note, at, under) "
+                  "VALUES (?, ?, ?, ?, ?, ?, ?)", (fill.id, trade_id, price, str(take), note, at, under))
         if take == left:
             c.execute("UPDATE trade_alerts SET closed_at = ? WHERE id = ?", (at, trade_id))
         return _load(c, c.execute("SELECT * FROM trade_alerts WHERE id = ?", (trade_id,)).fetchall())[0], fill
+
+
+def edit_entry(trade_id: str, user_id: str, *, setup: str, size: str, stop: float | None, note: str) -> Trade:
+    """Change what a trader says ABOUT a trade. Its prices are not here on purpose: an alert people
+    acted on is taken down with Undo, never quietly rewritten."""
+    with _tx() as c:
+        c.execute("UPDATE trade_alerts SET setup = ?, size = ?, stop = ?, note = ? "
+                  "WHERE id = ? AND user_id = ? AND closed_at IS NULL", (setup, size, stop, note, trade_id, user_id))
+        if not c.execute("SELECT changes()").fetchone()[0]:
+            raise TradeError("That trade is closed, or it is not yours.")
+        return _load(c, c.execute("SELECT * FROM trade_alerts WHERE id = ?", (trade_id,)).fetchall())[0]
+
+
+def setups_used(user_id: str) -> list[str]:
+    """The setups one trader has labelled trades with, the latest first."""
+    with _lock:
+        rows = _connect().execute("SELECT setup FROM trade_alerts WHERE user_id = ? AND setup != '' "
+                                  "GROUP BY setup ORDER BY MAX(opened_at) DESC LIMIT 25", (user_id,)).fetchall()
+    return [r["setup"] for r in rows]
 
 
 def undo_entry(trade_id: str, user_id: str) -> Trade:
@@ -253,3 +293,10 @@ def set_message(kind: str, row_id: str, *, message_id: str | None, app_id: str, 
     with _tx() as c:
         c.execute(f"UPDATE {table} SET message_id = ?, app_id = ?, reply_token = ? WHERE id = ?",
                   (message_id, app_id, reply_token, row_id))
+
+
+def set_under(kind: str, row_id: str, price: float) -> None:
+    """Where the stock was for an option's entry or exit, when it was not known in time for the words."""
+    table, column = {"entry": ("trade_alerts", "under_entry"), "exit": ("trade_alert_exits", "under")}[kind]
+    with _tx() as c:
+        c.execute(f"UPDATE {table} SET {column} = ? WHERE id = ?", (price, row_id))
