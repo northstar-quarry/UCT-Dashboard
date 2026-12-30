@@ -510,6 +510,9 @@ export function deviceRefusalOf(s, { extended = false, through = null, nowMs, ki
 export const FULL_READ_FOR = Object.freeze(new Set(['history_rev', 'cache_key', 'adj_basis', 'restored_seal']))
 /** (diagnostics) how many keys' last prepare-error reasons are kept (`prepareErrorWhy`). */
 export const ERR_WHY_MAX = 300
+/** (2026-12-30, createPrefetch `typedAhead`) how many timeframes a typed text's first completions are read at, and how many names at D / W / M */
+export const TYPED_AHEAD_TFS = 3
+export const TYPED_AHEAD_DEEP_NAMES = 4
 
 /** (2026-12-30) A KEY'S CANDLES ARE COUNTED ON THE KEY'S OWN GRID (`p`: types.parseKey). The extended 1h chart's (`_60e`) are the clock's
  *  hours, with `uct.press.extHour` (chart/pressSwitch); every other's is barTime's default. */
@@ -2519,6 +2522,38 @@ export function createPrefetch(o = {}) {
     try { src = (o.deviceSource ?? deviceSource)() } catch { src = null }
     if (!src) return Promise.resolve(false)
     try { return Promise.resolve(urgent === true ? src.read(p.sym, dtf, { urgent: true, handNow: true }) : src.read(p.sym, dtf)).then((c) => !!c, () => false) } catch { return Promise.resolve(false) }
+  }
+
+  /**
+   * ⭐ (2026-12-30, deviceStore/aheadMemory) THE TYPED TEXT'S FIRST COMPLETIONS, from the second letter on: their device copies at the
+   * typing chart's timeframe (`tfs[0]`) and the linked ones' (TYPED_AHEAD_TFS in all), into the page's memory, so the letter that decides a name finds its copy
+   * there. No server is asked, no entry made, nothing named or drawn. TYPED_AHEAD_DEEP_NAMES at D / W / M: a daily copy is a whole history (up to
+   * ~590 KB, an intraday one ~60 to 140), and one letter's copies may cost the page a few ms at most.
+   */
+  function typedAhead(syms, tfs, { showExtended } = {}) {
+    if (deviceStoreKillSeen()) return
+    let src = null
+    try { src = (o.deviceSource ?? deviceSource)() } catch { src = null }
+    if (typeof src?.readAhead !== 'function') return
+    const by = new Map()
+    for (const tf of [...new Set(tfs)].slice(0, TYPED_AHEAD_TFS)) {
+      const names = /^[DWM]$/.test(String(tf)) ? syms.slice(0, TYPED_AHEAD_DEEP_NAMES) : syms
+      for (const sym of names) {
+        const key = keyFor(sym, tf, { showExtended })
+        const p = key ? parseKey(key) : null
+        const dtf = p && !p.window ? deviceTfOf(p.cacheTf, key) : null
+        if (dtf == null) continue
+        if (!by.has(dtf)) by.set(dtf, [])
+        by.get(dtf).push(p.sym)
+      }
+    }
+    if (by.size) src.readAhead([...by].map(([tf, list]) => ({ tf, syms: list })))
+  }
+  /** The typing is over (`chosen`: on a name, whose copies the switch may still ask for). */
+  function typedAheadEnd({ chosen = false } = {}) {
+    let src = null
+    try { src = (o.deviceSource ?? deviceSource)() } catch { src = null }
+    src?.endAhead?.({ chosen })
   }
 
   /**
@@ -4702,7 +4737,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, quietDailyPaints, quietSeen, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareSettledOf, olderWindowEmpty, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, deviceWhole, historyComplete, holdsWholeSeries, wholeSeriesWhy, extBandCutOf, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, deviceAhead, watch,
+    keyFor, typedAhead, typedAheadEnd, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, quietDailyPaints, quietSeen, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareSettledOf, olderWindowEmpty, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, deviceWhole, historyComplete, holdsWholeSeries, wholeSeriesWhy, extBandCutOf, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, deviceAhead, watch,
     deviceHold, savedHold, askForDisplay, noDataNow, deviceTrailOf,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -4776,6 +4811,9 @@ export function deviceVerdict(sym, tf, opts = {}) { return _f().deviceVerdict(sy
 export function deviceWarm(sym, tf, opts = {}) { return _f().deviceWarm(sym, tf, opts) }
 /** (2026-12-17) the typed text's predicted name, read into the device client's cache only (createPrefetch `deviceAhead`) */
 export function deviceAhead(sym, tf, opts = {}) { return _f().deviceAhead(sym, tf, opts) }
+/** (2026-12-30) the typed text's first completions into the page's memory, and the end of the typing (createPrefetch `typedAhead`) */
+export function typedAhead(syms, tfs, opts = {}) { return _f().typedAhead(syms, tfs, opts) }
+export function typedAheadEnd(opts = {}) { return _f().typedAheadEnd(opts) }
 /** (2026-12-14) the switch's `since=` tail of a copy behind the clock, asked ahead of the switch (createPrefetch `tailAhead`) */
 export function tailAhead(sym, tf, opts = {}) { return _f().tailAhead(sym, tf, opts) }
 /** (2026-12-14) the shown symbol's other intraday timeframes' tails, kept current once per bucket roll (createPrefetch `keepTails`) */

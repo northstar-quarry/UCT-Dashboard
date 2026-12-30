@@ -21,6 +21,7 @@ import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN
   pressSamePictureOn, PRESS_SAME_PICTURE_KEY, __setPressSamePictureForTests,
   pressQuietDaily, PRESS_QUIET_DAILY_KEY, __setPressQuietDailyForTests,
   pressDayMarkOn, PRESS_DAY_MARK_KEY, __setPressDayMarkForTests,
+  pressNameAheadOn, PRESS_NAME_AHEAD_KEY, __setPressNameAheadForTests,
   pressSamePictureWideOn, PRESS_SAME_PICTURE_WIDE_KEY, __setPressSamePictureWideForTests,
   pressOwnDrawOn, PRESS_OWN_DRAW_KEY, __setPressOwnDrawForTests } from './pressSwitch'
 
@@ -33,6 +34,7 @@ const SWITCHES = [
   ['wholeName', PRESS_WHOLE_NAME_KEY, 'uct.press.wholeName', pressWholeNameOn, __setPressWholeNameForTests, true],
   ['samePicture', PRESS_SAME_PICTURE_KEY, 'uct.press.samePicture', pressSamePictureOn, __setPressSamePictureForTests, true],
   ['quietDaily', PRESS_QUIET_DAILY_KEY, 'uct.press.quietDaily', () => pressQuietDaily() !== 'off', __setPressQuietDailyForTests, false],
+  ['nameAhead', PRESS_NAME_AHEAD_KEY, 'uct.press.nameAhead', pressNameAheadOn, __setPressNameAheadForTests, true],
   ['dayMark', PRESS_DAY_MARK_KEY, 'uct.press.dayMark', pressDayMarkOn, __setPressDayMarkForTests, true],
   ['samePictureWide', PRESS_SAME_PICTURE_WIDE_KEY, 'uct.press.samePictureWide', pressSamePictureWideOn, __setPressSamePictureWideForTests, false],
   ['ownDraw', PRESS_OWN_DRAW_KEY, 'uct.press.ownDraw', pressOwnDrawOn, __setPressOwnDrawForTests, false],

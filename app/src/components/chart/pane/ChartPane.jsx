@@ -88,7 +88,7 @@ import { prepareRatioLegs } from '../ratioSource'
 import { publishTypedNext, typedNextFor, typedNextDecided } from '../neighborFrames'
 import { createTypedLocal, publishTypedLocal, typedLikely, typedNameable, TYPED_LOCAL_SETTLE_MS, TYPED_LINKED_WAIT_MS } from '../typedLocal'
 import { typedGateMs, typedPaceStretched, msSinceTypedText } from '../typedPace'
-import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints, tailAhead as storeTailAhead, deviceAhead as storeDeviceAhead } from '../../../data/barStore/prefetch'
+import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints, tailAhead as storeTailAhead, deviceAhead as storeDeviceAhead, typedAhead as storeTypedAhead, typedAheadEnd as storeTypedAheadEnd } from '../../../data/barStore/prefetch'
 import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
 import { noteOpened, SHOWN_WEIGHT } from '../../../lib/typedHistory'
 /** (2026-11-28, plan 1.4) A text told again this soon on the same chart is the same intent (handleTypedIntent). */
@@ -1423,6 +1423,7 @@ function ChartPane({
     // switch that is under way.
     if (list == null) {
       typedLocalRef.current.end(opts?.selected ? {} : { withdraw: true, standing: typedNextFor })
+      storeTypedAheadEnd({ chosen: opts?.selected === true })
       return
     }
     let dated = null
@@ -1462,6 +1463,10 @@ function ChartPane({
       live: (top) => symRef.current === center && typedTextRef.current?.top === String(top).toUpperCase(),
       standing: typedNextFor,
     })
+    // ⭐ (2026-12-30, ../typedLocal typedMore) ...then the other names the next letter may pick, into the page's memory only; a decided
+    // text needs none, and what its older letters still had waiting is not sent
+    if (opts?.more) storeTypedAhead(opts.more, [tf, ...(typedTfsRef.current || [])], { showExtended: ext })
+    else if (decided) storeTypedAheadEnd({ chosen: true })
     // ⭐⭐ (2026-12-29) ...and the name the text is most likely on its way to asks its switch tails and goes on the live stream with
     // the key, a letter or two before Enter (../typedLocal typedLikely)
     const likely = typedLikely(list, opts, center)

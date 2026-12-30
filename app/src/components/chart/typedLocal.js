@@ -38,6 +38,7 @@ import { typedCompletion, typedCompletions } from './typedCompletion'
 import { historyScore } from '../../lib/typedHistory'
 import { typedGateMs } from './typedPace'
 import { batchDeviceReads, noteTypedNames } from '../../data/deviceStore/readSchedule'
+import { pressNameAheadOn } from './pressSwitch'
 
 /** How many completions are read from the device per text. */
 export const TYPED_LOCAL_K = 3
@@ -60,6 +61,24 @@ export function typedLocalList(query, { sym = null, breadthAll = null, k = TYPED
   if (up.length === 1) return isKnownTicker(up) === true && up !== String(sym || '').toUpperCase() ? [up] : []
   // (2026-12-23, typed T2) a unit / warrant / right / preferred typed exactly is listed too (lib/tickerUniverse rankedCompletions)
   return typedCompletions(clean, k, { score: historyScore, exclude: sym })
+}
+
+/** How many completions of an undecided text are read a letter early (typedMore). */
+export const TYPED_MORE_K = 8
+
+/**
+ * ⭐ (2026-12-30) THE NAMES THE NEXT LETTER MAY PICK: the first TYPED_MORE_K completions of an undecided text of two letters or more, for
+ * the page's memory only (prefetch `typedAhead`: device copies, no server, nothing named). One letter before the end, the ticker
+ * being typed is the first completion for about 4 in 10 tickers and among the first eight for about 9 in 10. Null: the switch is off
+ * (./pressSwitch), the member saves data, or there is no name beyond the ones the text's own reads carry (`list[0]`, `ahead`).
+ */
+export function typedMore(query, list, { sym = null, breadthAll = null, ahead = null } = {}) {
+  if (!Array.isArray(list) || list.length < 2 || !pressNameAheadOn()) return null
+  if (String(query || '').trim().length < 2) return null
+  try { if (globalThis.navigator?.connection?.saveData === true) return null } catch { /* not said */ }
+  const own = new Set([_up(list[0]), _up(ahead)])
+  const names = typedLocalList(query, { sym, breadthAll, k: TYPED_MORE_K }).filter((s) => !own.has(_up(s)))
+  return names.length ? names : null
 }
 
 /** (typedDominant) how many times busier than every longer ticker an exact ticker must be to be decided. */
@@ -182,7 +201,8 @@ export function useTypedLocalReport({ open, query, chip, sym, breadthAll, onType
     lastRef.current = sig
     topRef.current = list[0] ?? null
     if (list.length) toldRef.current = onTypedLocal
-    try { if (decided) onTypedLocal(list, { decided: true }); else if (ahead) onTypedLocal(list, { ahead }); else onTypedLocal(list) } catch { /* a warm never breaks search */ }
+    const more = decided ? null : typedMore(query, list, { sym, breadthAll, ahead })
+    try { if (decided) onTypedLocal(list, { decided: true }); else if (ahead || more) onTypedLocal(list, { ...(ahead ? { ahead } : null), ...(more ? { more } : null) }); else onTypedLocal(list) } catch { /* a warm never breaks search */ }
     return undefined
   }, [query, open, chip, onTypedLocal, breadthAll, sym, openRef])
   const end = () => {

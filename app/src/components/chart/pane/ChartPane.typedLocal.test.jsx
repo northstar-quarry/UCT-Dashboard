@@ -17,11 +17,13 @@ const poolWarm = vi.fn()
 const deepJoined = vi.fn(() => Promise.resolve(true))
 const deepPending = vi.fn(() => false)
 const deepUnavailable = vi.fn(() => false)
-vi.mock('../../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => storeWarm(...a), warmTypedCandidates: (...a) => poolWarm(...a), lakeJoined: (...a) => lakeJoined(...a), heldRows: (...a) => heldRows(...a), deepJoinedFor: (...a) => deepJoined(...a), deepPending: (...a) => deepPending(...a), deepUnavailable: (...a) => deepUnavailable(...a), deviceWarm: (...a) => deviceWarm(...a), devicePaints: (...a) => devicePaints(...a), heldPaints: (...a) => heldPaints(...a), deviceAhead: (...a) => deviceAhead(...a) }))
+vi.mock('../../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => storeWarm(...a), warmTypedCandidates: (...a) => poolWarm(...a), lakeJoined: (...a) => lakeJoined(...a), heldRows: (...a) => heldRows(...a), deepJoinedFor: (...a) => deepJoined(...a), deepPending: (...a) => deepPending(...a), deepUnavailable: (...a) => deepUnavailable(...a), typedAhead: (...a) => typedAhead(...a), typedAheadEnd: (...a) => typedAheadEnd(...a), deviceWarm: (...a) => deviceWarm(...a), devicePaints: (...a) => devicePaints(...a), heldPaints: (...a) => heldPaints(...a), deviceAhead: (...a) => deviceAhead(...a) }))
 const deviceWarm = vi.fn(() => Promise.resolve(true))
 const devicePaints = vi.fn(() => true)
 const heldPaints = vi.fn(() => false)
 const deviceAhead = vi.fn(() => Promise.resolve(true))
+const typedAhead = vi.fn()
+const typedAheadEnd = vi.fn()
 const deviceOn = vi.hoisted(() => ({ v: true }))
 vi.mock('../../../data/deviceStore/switch', async (orig) => ({ ...(await orig()), deviceStoreEnabled: () => deviceOn.v }))
 vi.mock('../../../utils/prefetchBars', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => legacyWarm(...a) }))
@@ -50,7 +52,7 @@ const chartSearch = () => [...search.props].reverse().find((p) => typeof p.onTyp
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
 beforeEach(() => {
   search.props.length = 0; published.length = 0; deviceOn.v = true; standing.v = null
-  for (const m of [storeWarm, poolWarm, legacyWarm, heldRows, deviceWarm, devicePaints, heldPaints, deviceAhead]) m.mockReset()
+  for (const m of [storeWarm, poolWarm, legacyWarm, heldRows, deviceWarm, devicePaints, heldPaints, deviceAhead, typedAhead, typedAheadEnd]) m.mockReset()
   deepPending.mockImplementation(() => false); deepUnavailable.mockImplementation(() => false)
   deviceAhead.mockImplementation(() => Promise.resolve(true))
   heldPaints.mockImplementation(() => false)
@@ -428,6 +430,32 @@ test('N1 the settled-text lane warms a one-letter ticker and never names it; CON
   chartSearch().onTypedIntent('FA')
   await flush(); await wait(SETTLE)
   expect(published, 'CONTROL').toEqual([['NVDA', 'FA']])
+})
+
+// ⭐ (2026-12-30, ../typedLocal typedMore) THE OTHER NAMES THE NEXT LETTER MAY PICK go to the store's typedAhead alone: this timeframe
+// first, then the linked ones, AFTER the top's own read; nothing of them is named, warmed or told to the host.
+test('MA1 the other names are read ahead after the top\u2019s own read, never named; the end of the typing says whether a name was chosen', async () => {
+  heldRows.mockImplementation(() => viewNeed(null, 'D'))
+  const order = []
+  deviceWarm.mockImplementation((s) => { order.push(`read ${s}`); return Promise.resolve(true) })
+  typedAhead.mockImplementation((l) => { order.push(`ahead ${l.join()}`) })
+  pane({ typedIntentTfs: ['D', '60'] })
+  chartSearch().onTypedLocal(['AMD', 'AMZN'], { more: ['AMZN', 'AMGN', 'AMAT'] })
+  expect(order).toEqual(['read AMD', 'ahead AMZN,AMGN,AMAT'])
+  expect(typedAhead.mock.calls[0].slice(0, 2)).toEqual([['AMZN', 'AMGN', 'AMAT'], ['D', 'D', '60']])
+  chartSearch().onTypedLocal(['AMD'], { decided: true })
+  expect(typedAheadEnd.mock.calls, 'a decided text drops what still waits').toEqual([[{ chosen: true }]])
+  await flush()
+  expect(published.map(([, t]) => t)).toEqual(['AMD'])
+  chartSearch().onTypedLocal(null, { selected: true })
+  chartSearch().onTypedLocal(null)
+  expect(typedAheadEnd.mock.calls.slice(1)).toEqual([[{ chosen: true }], [{ chosen: false }]])
+  cleanup(); search.props.length = 0; typedAhead.mockClear()
+  pane()                                                             // (negative) no linked chart; no names told
+  chartSearch().onTypedLocal(['AMD', 'AMZN'])
+  expect(typedAhead).not.toHaveBeenCalled()
+  chartSearch().onTypedLocal(['AMD', 'AMZN'], { more: ['AMZN'] })
+  expect(typedAhead.mock.calls[0][1]).toEqual(['D'])
 })
 
 // ⭐ (2026-12-17, ../typedLocal typedPredicted) THE GUESS THE SEARCH TELLS IS READ INTO THE DEVICE CACHE (prefetch.deviceAhead) at this

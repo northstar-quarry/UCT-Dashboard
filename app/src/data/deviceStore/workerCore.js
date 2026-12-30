@@ -1007,7 +1007,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     }
     // ⭐ (2026-11-21, the cold switch) a READ waits for its own timeframe's open, never for all six (engine.openTf)
     if (req && (req.op === 'read' || req.op === 'readMany')) {
-      _noteRead(req)                                      // (the names last read: the day snapshot's first shards)
+      // (the names last read: the day snapshot's first shards; 2026-12-30: never a typed text's completions, ./aheadMemory)
+      if (req.ahead !== true) _noteRead(req)
       if (req.op === 'read') lastReadAt = quietClock()   // a chart's own read (a switch): the page is not quiet
       // (review of #4332) a background warm (a list's neighbours) never pauses a download: only the member's own read
       if (req.op === 'read' && req.urgent === true) lastUrgentAt = lastReadAt
