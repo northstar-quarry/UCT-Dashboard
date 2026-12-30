@@ -5,6 +5,7 @@
   "alert:lane",
   "alert:not-number",
   "alert:numeric",
+  "alert:presentation",
   "bind:period-reads",
   "budget:lookback",
   "budget:nodes",
