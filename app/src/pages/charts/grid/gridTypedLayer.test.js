@@ -4,6 +4,7 @@
 //   T1 a copy on the device: named once the text holds, at once when nothing else can be meant   T2 a copy that does not paint or is short: not
 //   T3 not while another cell has the layer, nor once the chart shows something else   T4 closed: taken back; closed on a pick: it stands
 //   T5 no copy: named once the warm brought its rows   T6 a coin is asked for every hour   T7 a chart on a chosen day: nothing
+//   T8 with the early reading on (pressNameAheadOn), the name waits for the letter's own paint, as on the boards
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const P = vi.hoisted(() => ({ paints: true, rows: 9999, reads: [], names: {}, warm: [], log: [], window: null, device: true }))
@@ -24,15 +25,15 @@ vi.mock('../../../components/chart/neighborFrames', async (orig) => ({ ...(await
 import { createCellTyping, createGridLayer } from './gridTypedLayer'
 import { acquireShadow, __setDoubleBufferForTests } from '../../../components/chart/doubleBuffer'
 import { createBoardVisibility } from '../../../components/chart/boardVisibility'
-import { __setGridTypedLayerForTests } from '../../../components/chart/pressSwitch'
+import { __setGridTypedLayerForTests, __setPressNameAheadForTests } from '../../../components/chart/pressSwitch'
 
 const pass = async (ms) => { await vi.advanceTimersByTimeAsync(ms) }
 const names = () => P.log.filter((x) => x[0] === 'name')
 beforeEach(() => {
   vi.useFakeTimers(); Object.assign(P, { paints: true, rows: 9999, reads: [], names: {}, warm: [], log: [], window: null, device: true })
-  __setGridTypedLayerForTests(true); __setDoubleBufferForTests(true)
+  __setGridTypedLayerForTests(true); __setDoubleBufferForTests(true); __setPressNameAheadForTests(false)
 })
-afterEach(() => { vi.useRealTimers(); __setGridTypedLayerForTests(null); __setDoubleBufferForTests(null); delete navigator.deviceMemory })
+afterEach(() => { vi.useRealTimers(); __setGridTypedLayerForTests(null); __setDoubleBufferForTests(null); __setPressNameAheadForTests(null); delete navigator.deviceMemory })
 
 describe('the one layer', () => {
   const memory = (gb) => Object.defineProperty(navigator, 'deviceMemory', { configurable: true, value: gb })
@@ -138,5 +139,11 @@ describe('what a cell names', () => {
     P.window = '2026-01-05'
     search.onTypedLocal(['TSLA'], { decided: true }); search.onTypedCandidates(['TSLA']); await pass(300)
     expect([names(), P.reads, P.warm]).toEqual([[], [], []])
+  })
+  it('T8 the letter first', async () => {
+    __setPressNameAheadForTests(true)
+    search.onTypedLocal(['TSLA'], { decided: true })
+    await pass(0); expect([P.reads.length, names()], 'read at once, not named yet').toEqual([1, []])
+    await pass(40); expect(names()).toEqual([['name', 'NVDA', 'TSLA', 'decided']])
   })
 })
