@@ -109,6 +109,14 @@ def test_anything_else_is_a_trade_of_its_own(desk, vendor, other):              
     assert len(store.open_trades(UT_GUILD)) == 2 and not any(t.adds for t in store.open_trades(UT_GUILD))
 
 
+def test_a_form_opened_from_an_add_is_named_after_the_trade(desk):                                 # noqa: F811
+    desk.entry()
+    added = desk.entry(price="105")["data"]
+    press = {**base(), "type": 3, "message": {"id": "9", "embeds": added["embeds"]},
+             "data": {"custom_id": buttons(added)["Trim"]["custom_id"], "component_type": 2}}
+    assert desk.send(press)["data"]["title"] == "Trim Long $NVDA"
+
+
 def test_the_add_button_opens_a_form_and_posts_the_add(desk):                                      # noqa: F811
     first = desk.entry(size="4%", stop="95")["data"]
     form = desk.press(buttons(first)["Add"])["data"]

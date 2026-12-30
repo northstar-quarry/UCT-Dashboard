@@ -569,6 +569,23 @@ def test_add_posts_one_command(monkeypatch, tmp_path, capsys):
     assert seen == [] and "Nothing was changed." in capsys.readouterr().err
 
 
+def test_add_can_show_a_command_to_administrators_alone(monkeypatch, tmp_path, capsys):
+    import httpx
+
+    from api.services.discord_interactions import build_commands
+    tool, seen, transport = _tool_and_discord([])
+    assert _run_tool(tool, transport, monkeypatch, tmp_path, "add", "entry", "--guild", "8822", "--admins-only") == 0
+    entry = next(c for c in build_commands() if c["name"] == "entry")
+    assert json.loads(seen[0].content) == {**entry, "default_member_permissions": "0"}
+    assert capsys.readouterr().out.strip() == (
+        "Added /entry to server 8822, shown to administrators alone. Nothing else was changed.")
+    # Discord stored it without the limit: that is said, and it is not a success.
+    open_to_all = httpx.MockTransport(lambda r: httpx.Response(200, json={"name": "entry", "default_member_permissions": None}))
+    assert _run_tool(tool, open_to_all, monkeypatch, tmp_path, "add", "entry", "--guild", "8822", "--admins-only") == 1
+    said = capsys.readouterr()
+    assert "administrators alone" not in said.out and "everyone in the server can see it" in said.err
+
+
 def test_add_says_what_happened_when_discord_refuses_or_does_not_answer(monkeypatch, tmp_path, capsys):
     """A Discord error during "add" ends in a sentence and exit 1, never a traceback. An error answer, or a
     connection that was never made, changed nothing. No answer after the request left may have added it."""
