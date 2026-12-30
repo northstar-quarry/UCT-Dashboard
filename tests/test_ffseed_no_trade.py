@@ -118,6 +118,23 @@ def test_a_series_read_from_every_row_is_still_named_whole(listed):
     assert set(fmt.read_trailer(pack)["rth_whole"]) == {"AAA", "BBB"} and st["short"] == 2
 
 
+def test_a_first_read_full_of_listed_candles_is_followed_by_another(listed):
+    """(a76c, review of #6932) What the store gave (`raw`) says whether there is more to read, never what is left of it: a
+    read that came back as long as it was asked for is not the whole series, however many of its candles are listed."""
+    days = _trading_days(date(2026, 8, 3), 77)
+    assert days[-1] == ASOF
+    rows = [b for d in days for b in _eth_day(d, 15)]                # 77 days of 64, 26 of them in the session: 2,002
+    rth = [b["t"] for b in rows if ffseed.is_rth_bar(b["t"])]
+    first = ffseed.FIRST_PAINT_READ["15"]
+    got = [b["t"] for b in rows[-first:] if ffseed.is_rth_bar(b["t"])]
+    assert len(rows) > first and N < len(got) < 2 * N
+    gone = got[-1 - 2 * (len(got) - N + 20):-1:2]                    # every other one of the newest: 20 too few are left
+    listed({"15": {"AAA": gone}})
+    pack, st, _ = build(rows=rows, series_whole=lambda s, tf: True)
+    assert at(pack, "AAA") == [t for t in rth if t not in set(gone)][-N:] and at(pack, "BBB") == rth[-N:]
+    assert not fmt.read_trailer(pack).get("rth_whole") and st["short"] == 0
+
+
 def test_a_ticker_that_is_not_packed_is_not_counted(listed):
     listed({"15": {"AAA": GONE, "BBB": GONE}})
     pack, st, _ = build(complete=lambda s, tf: s == "BBB")
