@@ -1287,12 +1287,12 @@ def test_what_only_the_list_knows_was_bought_at_what_makes_its_average(broker):
 def test_the_sale_of_the_next_day_some_cents_dearer_is_not_the_record_of_yesterdays(broker, write):
     """Nobody had seen it, and it was booked first: yesterday's sale was gone from the results until its own record came."""
     broker.syncs(record("b", "BUY", 3, 100.02, write(9, "14:55")))
-    broker.looks(order("one", "SELL", 1, 100.11, at(3, "14:18")))
+    broker.looks(order("one", "SELL", 1, 100.11, at(2, "14:18")))      # not three days ago: from that hour on the fill is given up
     sold, = broker.shares()
     write_on(sold, setup="Flag")
-    broker.syncs(record("two", "SELL", 1, 100.14, write(2, "14:08")))
+    broker.syncs(record("two", "SELL", 1, 100.14, write(1, "14:08")))
     assert [(t["exit_price"], t["shares"], t["setup"]) for t in broker.shares()] == [(100.11, 1, "Flag"), (100.14, 1, None)]
-    broker.syncs(record("r-one", "SELL", 1, 100.11, write(3, "14:18")))
+    broker.syncs(record("r-one", "SELL", 1, 100.11, write(2, "14:18")))
     assert [(t["exit_price"], t["shares"], t["setup"]) for t in broker.shares()] == [(100.11, 1, "Flag"), (100.14, 1, None)]
     assert broker.shares()[0]["id"] == sold["id"]
 
