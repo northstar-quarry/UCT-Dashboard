@@ -91,6 +91,8 @@ describe('what a cell names', () => {
     expect(own.onTypedLocal, 'the search\'s own reads leave as before').toHaveBeenCalledTimes(2)
     search.onTypedLocal(['T', 'TSLA'], { more: ['TSM', 'TXN'] })
     expect(P.log.at(-1)).toEqual(['ahead', ['TSM', 'TXN'], ['D']])
+    search.onTypedLocal(['TSLA'], { decided: true })
+    expect(P.log, 'decided: what the letters before still had waiting is not sent').toContainEqual(['end', true])
   })
   it('T2 one that does not paint, or is short', async () => {
     P.paints = false; search.onTypedLocal(['TSLA'], { decided: true }); await pass(200)
