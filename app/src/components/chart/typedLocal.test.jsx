@@ -6,7 +6,7 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { createRef } from 'react'
 import { describe, it, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch, { TYPED_CANDIDATES_DEBOUNCE_MS, TYPED_CANDIDATES_K } from './SymbolSearch'
-import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, typedNameable, typedPredicted, typedDominant, TYPED_DOMINANT_RATIO, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS, TYPED_LINKED_WAIT_MS } from './typedLocal'
+import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, typedNameable, typedOthers, typedPredicted, typedDominant, TYPED_DOMINANT_RATIO, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS, TYPED_LINKED_WAIT_MS } from './typedLocal'
 import { setTypedPaceBusyProbe, noteTypedText, __resetTypedPaceForTests } from './typedPace'
 // (2026-12-11) every intent and candidate list carries its text's origin gate (`{ originGate }`): what was TOLD, without it
 // (2026-12-14) ...and its `exact` flag (the text IS the ticker told: the switch tails leave at once, ChartPane tailExact)
@@ -586,6 +586,15 @@ describe('TP the predicted name', () => {
     expect(typedPredicted('cr', ['CRM', 'CRWD']), 'no exact ticker').toBe(null)
     expect(typedPredicted('f', ['F', 'FA']), 'one letter').toBe(null)
     expect(typedPredicted('crwd', ['CRWD']), 'nothing longer').toBe(null)
+  })
+  it('TP4 (2026-12-30) the other tickers a told text may be: itself, when a longer ticker extends it, then the next completions', () => {
+    expect(typedOthers(['BA', 'BAC', 'BABA'], 'BAC', 'SPY')).toEqual(['BA', 'BABA'])
+    expect(typedOthers(['bac', 'BABA', 'babx', 'BABA'], 'bac')).toEqual(['BABA', 'BABX'])
+    expect(typedOthers(['BA', 'BAC', 'BABA'], 'BAC', 'ba'), 'the chart\'s own ticker').toEqual(['BABA'])
+    expect(typedOthers(['B', 'BA', 'BAC'], 'BAC'), 'one letter').toEqual(['BA'])
+    expect(typedOthers(['BAC'], 'BAC'), 'nothing else it may be').toEqual([])
+    expect(typedOthers(['BA', 'BAC'], null), 'nothing told as the likeliest').toEqual([])
+    expect(typedOthers(null, 'BAC')).toEqual([])
   })
   it('TP2 the lane reads the guess after the top one, at every linked timeframe, one guess at a time, the newest replacing a waiting one', async () => {
     const ahead = []
