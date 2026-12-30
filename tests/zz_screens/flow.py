@@ -108,7 +108,7 @@ class Walk:
 async def main():
     prepare(); members({f'{g}{W}': {} for g in GROUPS})
     async with async_playwright() as p:
-        b = await p.chromium.launch(); walks = await asyncio.gather(*(Walk(b, f'{g}{W}', pages).run() for g, pages in GROUPS.items())); await b.close()
+        b = await p.chromium.launch(**LAUNCH); walks = await asyncio.gather(*(Walk(b, f'{g}{W}', pages).run() for g, pages in GROUPS.items())); await b.close()
     print('\n==== what it comes to', W); ok = True
     for w in walks:
         print(w.who, 'walked to the end' if w.done else 'DID NOT GET TO THE END', '| pages that did not follow:', w.bad or 'none', '| never still:', w.lost or 'none', '| errors:', sorted(set(w.errs))[:8] or 'none'); ok = ok and w.done and not w.bad and not w.lost and not w.errs

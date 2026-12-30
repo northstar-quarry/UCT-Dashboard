@@ -1,8 +1,10 @@
 """Shared bits of the throw-away on-screen checks: build, boot, made-up members, a browser. Everything here is invented and lives only for one run."""
-import asyncio, concurrent.futures as cf, datetime as dt, difflib, http.cookiejar, json, os, pathlib, random, re, secrets, subprocess, sys, time, traceback, urllib.error, urllib.request
+import asyncio, concurrent.futures as cf, datetime as dt, difflib, http.cookiejar, json, os, pathlib, random, re, secrets, shutil, subprocess, sys, time, traceback, urllib.error, urllib.request
 HERE = pathlib.Path(__file__).resolve().parent; REPO = HERE.parents[1]; OUT = REPO / 'remote-out'; OUT.mkdir(exist_ok=True)
 TMP = pathlib.Path(os.environ.get('RUNNER_TEMP') or '/tmp') / 'zz-screens'; TMP.mkdir(parents=True, exist_ok=True); DATA = TMP / 'data'
 PORT = '8077'; BASE = 'http://127.0.0.1:' + PORT; PW = secrets.token_urlsafe(14) + 'aA1!'; T0 = time.time()
+CHROME = next((x for x in map(shutil.which, ('google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser')) if x), None)      # there already
+LAUNCH = {'executable_path': CHROME} if CHROME else {}
 def say(*a): print(f'{time.time() - T0:5.0f}s', *a, flush=True)
 def sh(name, cmd, cwd=REPO, env=None, limit=900):
     t = time.time(); r = subprocess.run(cmd, cwd=cwd, env={**os.environ, **(env or {})}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=limit)
@@ -10,7 +12,7 @@ def sh(name, cmd, cwd=REPO, env=None, limit=900):
 def prepare(page=True, browser=True):
     jobs = []
     with cf.ThreadPoolExecutor(2) as ex:
-        if browser: jobs.append(ex.submit(lambda: (sh('playwright', [sys.executable, '-m', 'pip', 'install', '--quiet', 'playwright==1.58.0']), sh('chromium', [sys.executable, '-m', 'playwright', 'install', '--with-deps', 'chromium']))))
+        if browser and not CHROME: jobs.append(ex.submit(sh, 'chromium', [sys.executable, '-m', 'playwright', 'install', 'chromium'], REPO, {'PLAYWRIGHT_HOST_PLATFORM_OVERRIDE': 'ubuntu24.04-x64'}))
         if page: jobs.append(ex.submit(sh, 'page build', ['npm', 'run', 'build'], REPO / 'app', {'NODE_OPTIONS': '--max-old-space-size=6144'}))
     for j in jobs: j.result()
     log = open(OUT / 'server.log', 'w'); p = subprocess.Popen([sys.executable, str(HERE / 'boot.py'), str(DATA), PORT, str(TMP)], cwd=REPO, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)      # its end sends a stop to its whole group

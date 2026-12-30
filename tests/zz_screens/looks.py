@@ -75,7 +75,7 @@ def at_the_broker():
 async def main():
     prepare(); members({'both': {}, 'options': {'trades': 0, 'options': 27, 'second': False}}); own, listed, held = at_the_broker(); lanes = asyncio.Semaphore(4)
     async with async_playwright() as p:
-        b = await p.chromium.launch(); st = {who: await sign_in(b, who) for who in LOOKS}
+        b = await p.chromium.launch(**LAUNCH); st = {who: await sign_in(b, who) for who in LOOKS}
         await asyncio.gather(*(walk(b, who, look, w, st[who], lanes) for who, looks in LOOKS.items() for look in looks for w in WIDTHS), *(windows(b, look, w, st['both'], own, listed, held, lanes) for look in ('uct', 'light|board=ember', 'uct:nord|blue-orange') for w in (1440, 390)),
                              *(printed(b, who, 'uct', st[who], lanes) for who in LOOKS), printed(b, 'both', 'light|board=ember', st['both'], lanes)); await b.close()
     print('\n==== what it comes to'); print(len(NOTED), 'views with something to look at'); print('never still:', LOST or 'none'); print('errors:', sorted(set(ERRS))[:20] or 'none'); print('wrong:', *(BAD or ['nothing']), sep='\n  ')
