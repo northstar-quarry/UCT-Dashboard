@@ -49191,6 +49191,56 @@
     "SOLV",
     "MTEX"
    ]
+  },
+  {
+   "id": "cloud/52818785703-1/COV-def-dd-arrows",
+   "at": "2026-12-30T19:00:58+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ANT",
+    "VOD",
+    "REGN",
+    "LOAN",
+    "BR",
+    "GIL",
+    "ACGLN",
+    "PHOE",
+    "HURN",
+    "U",
+    "ADBE",
+    "APEI",
+    "CRBU"
+   ],
+   "reused": [
+    "ANT",
+    "VOD",
+    "REGN",
+    "LOAN",
+    "BR",
+    "GIL",
+    "ACGLN",
+    "PHOE",
+    "HURN",
+    "U",
+    "ADBE",
+    "APEI",
+    "CRBU"
+   ]
+  },
+  {
+   "id": "cloud/52818785703-1/COV-def-tabs",
+   "at": "2026-12-30T19:00:58+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ARKO",
+    "TK",
+    "ATI"
+   ],
+   "reused": [
+    "ARKO",
+    "TK",
+    "ATI"
+   ]
   }
  ]
 }
