@@ -247,7 +247,7 @@ export function createLiveFeed({
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h),
 } = {}) {
   // key → { refs, charts (those of a chart: the others are early asks'), off: Function[], fold?, take?, and what may wait
-  //   (`_answerFirst`): strict, due, free, joined, later, timer, day }
+  //   (`_answerFirst`): strict, due, free, joined, later, timer, day, ext }
   const attached = new Map()
   // ⭐ A ROW AHEAD OF THE MEMBER (2026-11-25): its PUSH frames only, as an `ahead` pair (lib/barsStreamManager), so its copy
   // is as current as the chart on screen when the member reaches it (prefetch.createNeighborHold `live`). No tick fallback:
@@ -346,8 +346,12 @@ export function createLiveFeed({
    * (reducer liveGapStart). Complete: a closed row; a forming one written at or after its bucket's end (prefetch
    * `_devHoldsFrontier`). ⛔ Not a row a later live candle closed as it stood. ⛔ And the server's proof is read as the paint reads
    * it (reducer `provenTo`, the store's own mark of a gap too).
+   * A copy of 1m - 30m has the rows, and the proof, of both sessions. ⛔ (2026-12-30) FOR A CHART THAT DOES NOT SHOW THE HOURS BEFORE
+   * AND AFTER THE SESSION (`!ext`), WHAT IS MISSING THERE IS NOT MISSING: right after 09:30 its candle follows yesterday's last one, and
+   * waited for the server's answer behind a pre-market that is not in the picture. (An extended view asks the store's own mark,
+   * reducer `extGapFrom`.)
    */
-  function _place(key, t) {
+  function _place(key, t, ext = true) {
     const s = registry.peek(key)
     const rows = s?.bars, last = rows?.length ? rows[rows.length - 1] : null
     const d = s?.developing ?? null
@@ -355,11 +359,17 @@ export function createLiveFeed({
     const held = dev ?? last
     if (!held) return 'first'
     if (t <= held.t) return t < held.t ? 'older' : 'same'
+    const proof = { ...s, verifiedThrough: provenTo(s) }, view = Number(s.tf) < 60 && (ext || !isRthBar(t)) ? 'eth' : undefined
+    if (Number(s.tf) < 60 && !view && !isRthBar(held.t)) {
+      let i = (rows?.length ?? 0) - 1
+      while (i >= 0 && !isRthBar(rows[i].t)) i--
+      const r = rows?.[i]                                         // the session's newest: closed long ago, if the server says so
+      return r && (r.fin === true || proof.verifiedThrough >= bucketEnd(r.t, s)) && liveGapStart(proof, r.t, t) == null ? 'next' : 'later'
+    }
     const whole = dev ? finite(dev.rev) && dev.rev >= bucketEnd(dev.t, s) * 1000
       : last.fin === true || (!d && last.src !== 'push' && last.src !== 'tick')
     if (!whole) return 'later'
-    // (a copy of 1m - 30m has the rows, and the proof, of both sessions)
-    return liveGapStart({ ...s, verifiedThrough: provenTo(s) }, held.t, t, Number(s.tf) < 60 ? 'eth' : undefined) == null ? 'next' : 'later'
+    return liveGapStart(proof, held.t, t, view) == null ? 'next' : 'later'
   }
 
   /** The live-price feed's cumulative day volume for `sym` (or null). */
@@ -407,7 +417,7 @@ export function createLiveFeed({
     const off = []
     const a = { refs: 0, charts: 0, off, fold: null, arb: null, live: { massive: null, trade: null }, since: stampNow(), opened: null,
       strict: false, due: false, free: true, joined: false, later: null, timer: null, take: null,   // (`_answerFirst`)
-      day: !!p && isDateTf(p.tf),
+      day: !!p && isDateTf(p.tf), ext: false,   // `ext`: somebody shows the extended hours
       again: null }   // (attach) the second ask of a chart whose stream was asked for before it
     off.push(() => clearTimer(a.again))
     if (!p || p.window) return a   // a replay slice has no live edge
@@ -438,8 +448,9 @@ export function createLiveFeed({
       : at === 'first' ? !a.charts                     // (nobody but an early ask holds it: a candle alone is not a chart)
         : at === 'later' && !a.joined && (a.due || !a.free))
     const { day } = a
+    const place = (t) => _place(key, t, a.ext || !wholeFirstOn())   // (`uct.wholeFirst` = '0': both sessions, as before)
     a.take = (f, more = false) => {
-      const at = day ? (a.strict ? 'later' : 'same') : a.strict || !a.joined || !a.charts ? _place(key, f.t) : 'same'
+      const at = day ? (a.strict ? 'later' : 'same') : a.strict || !a.joined || !a.charts ? place(f.t) : 'same'
       if (waits(at)) { _keep(a.later ??= [], f); return }
       if ((at === 'same' || at === 'next') && !a.later && !more) a.joined = true   // (while others wait, something is still missing)
       f.land()
@@ -478,7 +489,7 @@ export function createLiveFeed({
       // nor keeps its source live — else a stream of refused prints froze the bar (#1157 review).
       const adm = tickAdmission(st, { price, ts: ms })
       if (!adm) return
-      if ((a.strict || a.due || a.later) && waits(_place(key, adm.t))) return   // (`_answerFirst`)
+      if ((a.strict || a.due || a.later) && waits(place(adm.t))) return   // (`_answerFirst`)
       if (src !== TICK_SRC.UNTIMED) a.live[src] = Math.max(finite(a.live[src]) ? a.live[src] : -Infinity, ms)
       // the period bar is RTH: an extended-hours print (it still proves its source live) never
       // claims the day (see _dispatchTick)
@@ -584,6 +595,7 @@ export function createLiveFeed({
       }
       a.refs++
       if (!early) a.charts++
+      if (session === 'eth') a.ext = true
       // ⛔ (2026-12-30, COIN on 4 of 6 boards) What waits is looked at again, by the rules that hold now: a first frame that came
       // before the browser's copy was read followed nothing then, and stayed with those that wait until the server's answer.
       // (`uct.shortProof` = '0', liveSoonSwitch: only when no answer is due, as before)
@@ -592,7 +604,9 @@ export function createLiveFeed({
       return () => {
         if (done) return
         done = true
-        if (!early && --a.charts === 0) a.free = false         // (an early ask may hold it on: not on screen any more)
+        // (an early ask may hold it on: not on screen any more. ⛔ And the wait of the chart that left is over: run out with nobody there,
+        // it counted for the next one, whose live candle stood alone until the browser's copy was read)
+        if (!early && --a.charts === 0) { a.free = false; clearTimer(a.timer); a.timer = null }
         if (--a.refs > 0) return
         for (const f of a.off) { try { f?.() } catch { /* ignore */ } }
         attached.delete(key)
