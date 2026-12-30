@@ -11,7 +11,9 @@ pod's whole desired set, and folds every `batch` into the RemoteBroadcaster.
 LEVEL-TRIGGERED, FULL REPLACE. Whenever the set changes (the broadcaster says so at
 once; bar_stream's owner holds, changed from other threads, are compared every
 POLL_S) the client sends the WHOLE `desired` again. No patches: one message type,
-nothing to get out of order, and a few KB even at a few thousand symbols.
+nothing to get out of order, and a few KB even at a few thousand symbols. A burst of
+changes makes one message per DEBOUNCE_S; on a bars-only pod (stream-edge) a key ingest
+does not hold yet, a member's switch, does not wait for it (`FeedClient.at_once`).
 
 SEQUENCING (feed_protocol.SeqTracker): a batch in order is applied; the first batch of
 a NEW epoch (ingest restarted) resets the mirror first; a gap or duplicate drops the
@@ -118,6 +120,12 @@ def feed_source() -> str:
     return "remote" if v == "remote" else "local"
 
 
+def desired_at_once_enabled() -> bool:
+    """Kill switch (default on): STREAM_DESIRED_AT_ONCE_ENABLED=0 on stream-edge makes a new key wait DEBOUNCE_S again, like
+    every other change. Read when the client is made (a variable change restarts the pod)."""
+    return (os.environ.get("STREAM_DESIRED_AT_ONCE_ENABLED", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
+
+
 def default_client_id(prefix: str = "web") -> str:
     rid = os.environ.get("RAILWAY_REPLICA_ID") or socket.gethostname() or prefix
     return f"{prefix}-{rid}"[: fp.MAX_ID_LEN]
@@ -211,8 +219,20 @@ class FeedClient:
         self._changed: Optional[asyncio.Event] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._last_sent = None
+        # ⚡ (2026-12-29, the owner: "need everything under 60 ms") A KEY INGEST DOES NOT HOLD YET LEAVES AT ONCE. Measured on
+        # production that day: a chart's new pair got its first live bar 82-93 ms (p50) after its connection opened when this
+        # pod did not hold the pair, 1 ms when it did, and DEBOUNCE_S (50 ms, from the change) was most of the difference.
+        # Now such a key goes out as soon as DEBOUNCE_S has passed since the last one that did: a member's switch after a
+        # quiet moment goes now, a burst still makes one message per DEBOUNCE_S, and nothing goes later than before. Charts
+        # that only left wait as ever, and do not take the next switch's place (`_burst`): while a member types, the last
+        # letter's connection closes as the next one opens.
+        # Only on a bars-only pod: web's build copies the whole NH/NL universe, and its charts are not served from it.
+        self.at_once = side is None and desired_at_once_enabled()
+        self._new_key: Optional[asyncio.Event] = None      # a chart subscribed a key ingest does not hold yet
+        self._new_sent_mono: Optional[float] = None        # when the last message carrying one went out (time.monotonic)
         self.counters = {"connects": 0, "disconnects": 0, "desired_sent": 0, "batches": 0,
-                         "resyncs": 0, "epoch_resets": 0, "protocol_errors": 0, "unsendable_syms": 0}
+                         "resyncs": 0, "epoch_resets": 0, "protocol_errors": 0, "unsendable_syms": 0,
+                         "desired_at_once": 0}
         self._warned_syms: set = set()
         self.last_error: Optional[str] = None
         # ⛔⛔ THE DESIRED BUILD NEVER RUNS ON THE EVENT LOOP (2026-11-27). `desired()` takes four
@@ -225,11 +245,18 @@ class FeedClient:
         self._worker = concurrent.futures.ThreadPoolExecutor(max_workers=1,
                                                              thread_name_prefix="feed-desired", initializer=_cpu_pin.to_background)
         rb.on_change = self.mark_changed
+        rb.on_new_key = self.mark_new_key
 
     # ── change signalling (any thread) ───────────────────────────────────────
 
     def mark_changed(self) -> None:
-        loop, ev = self._loop, self._changed
+        self._signal(self._changed)
+
+    def mark_new_key(self) -> None:
+        self._signal(self._new_key)
+
+    def _signal(self, ev: Optional[asyncio.Event]) -> None:
+        loop = self._loop
         if loop is None or ev is None:
             return
         try:
@@ -285,6 +312,7 @@ class FeedClient:
     async def run(self, stop: Optional[asyncio.Event] = None) -> None:
         self._loop = asyncio.get_running_loop()
         self._changed = asyncio.Event()
+        self._new_key = asyncio.Event()
         stop = stop or asyncio.Event()
         wait = RECONNECT_MIN_S
         while not stop.is_set():
@@ -391,11 +419,27 @@ class FeedClient:
         if note is not None:
             note(keys, n, gen)
 
+    async def _burst(self) -> None:
+        """The set just changed: wait for the rest of the burst (see `at_once`)."""
+        new_key = self._new_key
+        if not self.at_once or new_key is None:
+            await asyncio.sleep(DEBOUNCE_S)
+            return
+        try:
+            await asyncio.wait_for(new_key.wait(), timeout=DEBOUNCE_S)
+        except asyncio.TimeoutError:
+            return                                  # no chart waits for its first price
+        if self._new_sent_mono is not None:
+            await asyncio.sleep(min(DEBOUNCE_S, max(0.0, self._new_sent_mono + DEBOUNCE_S - time.monotonic())))
+        new_key.clear()
+        self._new_sent_mono = time.monotonic()
+        self.counters["desired_at_once"] += 1
+
     async def _desired_loop(self, ws, stop: asyncio.Event) -> None:
         while not stop.is_set():
             try:
                 await asyncio.wait_for(self._changed.wait(), timeout=POLL_S)
-                await asyncio.sleep(DEBOUNCE_S)     # coalesce a burst of chart switches
+                await self._burst()                 # coalesce a burst of chart switches
             except asyncio.TimeoutError:
                 pass
             self._changed.clear()
@@ -442,6 +486,7 @@ class FeedClient:
         return {"source": "remote", "url": self.url, "client_id": self.client_id,
                 "connected": self.connected, "gen": self.gen,
                 "secret_configured": bool(self.secret), "last_error": self.last_error,
+                "desired_at_once": self.at_once,
                 "counters": dict(self.counters),
                 "side_feeds": self.side.status() if self.side is not None else None,
                 "side_worker": self.side_worker.status() if self.side_worker is not None else None}

@@ -155,6 +155,7 @@ def test_s3_kill_switch_and_worker_only(monkeypatch):
 @pytest.fixture
 def ticking(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("SCREENER_HISTORY_BACKFILL_WORKERS", "9")            # unset: as many as the machine has cores to spare
     monkeypatch.setattr(sup, "other_backfill_running", lambda own_pid=None: False)
     monkeypatch.setattr(sup, "_repair_and_coverage", lambda: {"coverage": {}})
     monkeypatch.setattr(sup, "refresh_earnings", lambda: {"state": "fresh"})   # the real one downloads 1.6 GB from the SEC

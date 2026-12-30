@@ -205,9 +205,12 @@ def test_holding_too_many_unflushed_buckets_starts_a_new_epoch():
     assert ing.take_payload()["epoch_ms"] != e0
 
 
-def _run_one_flush(monkeypatch):
-    """Drive `_flush_loop` through exactly one flush; return (post kwargs, to_thread calls)."""
+def _run_one_flush(monkeypatch, held=None):
+    """Drive `_flush_loop` through exactly one flush; return (post kwargs, to_thread calls). `held`: gets what the loop itself
+    still names of the push while it waits for the next one."""
     import asyncio
+    import sys
+
     import httpx
     posts, threads = [], []
     turns = {"n": 0}
@@ -215,6 +218,10 @@ def _run_one_flush(monkeypatch):
     async def fake_turn(_last_end, _backoff):
         turns["n"] += 1
         if turns["n"] > 1:
+            if held is not None:
+                mine = sys._getframe(1).f_locals
+                assert mine["url"].endswith("/internal/live-bars")               # (the loop's own frame)
+                held.extend(k for k in ("payload", "body", "r", "reply") if mine.get(k) is not None)
             raise asyncio.CancelledError()      # end the loop after one flush
 
     real_to_thread = asyncio.to_thread
@@ -262,6 +269,20 @@ def test_with_1m_the_flush_body_is_encoded_off_the_event_loop(monkeypatch):
     body = json.loads(posts[0]["content"])
     assert body["m1"] and body["rows"]
     assert posts[0]["headers"]["Content-Type"] == "application/json"
+
+
+@pytest.mark.parametrize("m1", ["1", None])
+def test_nothing_of_a_push_is_held_while_the_next_one_waits(monkeypatch, m1):
+    """(2026-12-29) An httpx answer sits in a cycle with its request and so with the whole body. A pass of gc_watch taken while
+    this loop still named it would set up to ~2 MB aside every two minutes, all day long."""
+    monkeypatch.delenv("BARS_LIVE_1M_ENABLED", raising=False)
+    if m1:
+        monkeypatch.setenv("BARS_LIVE_1M_ENABLED", m1)
+    _session()
+    held = []
+    posts, _threads = _run_one_flush(monkeypatch, held)
+    assert len(posts) == 1 and ("content" in posts[0]) is bool(m1)
+    assert held == []
 
 
 def test_without_1m_the_flush_posts_exactly_as_before(monkeypatch):
