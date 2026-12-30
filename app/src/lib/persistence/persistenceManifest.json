@@ -4830,6 +4830,17 @@
       ]
     },
     {
+      "key": "uct.press.sideAfterDraw",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/sideAfterDraw.js"
+      ]
+    },
+    {
       "key": "uct.press.vouch",
       "store": "localStorage",
       "scope": "device-local",
