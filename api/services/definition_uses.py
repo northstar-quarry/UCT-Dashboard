@@ -43,6 +43,7 @@ program exactly as of a formula, and the update re-copies into ``compute.uses``.
 from __future__ import annotations
 
 import copy
+import json
 import math
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
@@ -62,6 +63,8 @@ STATE_SOURCE_UNUSABLE = "source-unusable"
 #: The wraps a member picks from when building on an output (``none`` = the output itself).
 WRAPS = ("none", "ema", "sma")
 MAX_LENGTH = 500
+#: the largest formula one copy may hold: half of what the document that takes it may be (`MAX_DEFINITION_BYTES`)
+MAX_COPY_BYTES = 32 * 1024
 
 
 class UseRefused(ValueError):
@@ -89,18 +92,19 @@ def _substitute(tree: Any, values: Mapping[str, float]) -> Any:
 def source_tree(row: Mapping[str, Any], output: str) -> dict:
     """The canonical tree that computes ``output`` of ``row`` at its defaults. RAISES ``UseRefused``."""
     from api.services import alert_user_series as aus
-    from api.services import compute_graph
     from api.services import definition_recheck as dr
     from api.services import user_definitions as svc
+    # ⭐ (2026-12-30) a large indicator is stored as one graph its outputs share (`user_definitions.materialize`): each
+    # output is still one formula, and that formula is what a copy takes. It was refused, for how it was stored.
     definition = row.get("definition") or {}
+    if not (definition.get("compute") or {}).get("trees"):
+        definition = svc.materialize(definition)
     name = _name_of(row)
     kind = dr.lane_kind(definition)
     if kind != "ast":
         raise UseRefused(f"{name} is a {kind} indicator; only a formula's output can be used inside another "
                          "indicator")
     compute = definition.get("compute") or {}
-    if compute_graph.declares_graph(compute):
-        raise UseRefused(f"{name} is stored as a shared graph, whose outputs cannot be copied into another formula")
     keys = [str(p.get("key")) for p in definition.get("plots") or [] if isinstance(p, Mapping) and p.get("key")]
     if output not in keys:
         raise UseRefused(f"{name} has no output {output!r} (its outputs: {', '.join(keys) or 'none'})")
@@ -116,6 +120,10 @@ def source_tree(row: Mapping[str, Any], output: str) -> dict:
                          "different numbers under the same name")
     out = _substitute(copy.deepcopy(tree), aus._inputs_for(definition, None))
     svc.assert_canonical(out)
+    size = len(json.dumps(out, separators=(",", ":")).encode("utf-8"))
+    if size > MAX_COPY_BYTES:
+        raise UseRefused(f"{name}'s output {output!r} is a formula of {size // 1024} KB, and a copy may hold at most "
+                         f"{MAX_COPY_BYTES // 1024} KB; use one of its smaller outputs")
     return out
 
 
