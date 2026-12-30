@@ -1473,6 +1473,16 @@ export function createPrefetch(o = {}) {
    *  copy)? (reducer `deviceRows`: set by a device copy, gone with its rows: a replacing copy, an invalidate, an
    *  eviction.) Never with the store off. */
   function _deviceRows(s) { return !!s && s.deviceRows === true && !s.restSeen }
+  /** (2026-12-29, field data only: the switch report's `ethp`, lib/switchSpeed SWITCH_ETHP) Of what are the rows an EXTENDED
+   *  chart of (sym, tf) draws now: 'copy' the device's extended-hours copy (reducer `deviceExt`) with no server answer on
+   *  it, 'joined' that copy and a server answer, 'none' neither. null: no such copy exists for it (D/W/M, no key). Reads the
+   *  held entry; asks, notes and decides nothing. */
+  function extCopyIn(sym, tf) {
+    const key = viewKeyFor(sym, tf, { showExtended: true })
+    if (!key || !isIntradayTf(parseKey(key).tf)) return null
+    const s = S().peek(key)
+    return s?.deviceRows === true && s.deviceExt === true ? (s.restSeen ? 'joined' : 'copy') : 'none'
+  }
   /** The one device refusal (`deviceRefusalOf`, module level), for this facade's view, stamps and clock. Checked at every
    *  door that commits a held copy: peekDisplayable (the switch's same-task route and its waiter), _localPaints (the
    *  intraday prepare, the warm's flip rule, the lake-alone commit), the lake-alone commit's fallback, and
@@ -4833,6 +4843,7 @@ export function createPrefetch(o = {}) {
     deviceHold, savedHold, askForDisplay, noDataNow, deviceTrailOf,
     tfsAhead,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
+    extCopyIn,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
     prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, typedBeside, createNeighborHold, abortUrgentFamily, edgeWarmList,
     releaseRefusedCopy, tailAhead, liveAhead, keepTails, tailWarmed, vouchedBy,
@@ -4915,6 +4926,7 @@ export function keepTails(sym, tfs, opts = {}) { return _f().keepTails(sym, tfs,
 export function tailWarmed(sym, tf, opts = {}) { return _f().tailWarmed(sym, tf, opts) }
 export function vouchedBy(sym, tf, opts = {}) { return _f().vouchedBy(sym, tf, opts) }
 export function deviceHold(sym, tf, opts = {}) { return _f().deviceHold(sym, tf, opts) }
+export function extCopyIn(sym, tf) { return _f().extCopyIn(sym, tf) }
 export function savedHold(sym, tf, opts = {}) { return _f().savedHold(sym, tf, opts) }
 export function heldPaints(sym, tf, opts = {}) { return _f().heldPaints(sym, tf, opts) }
 export function barsNow() { return _f().barsNow() }
