@@ -3186,7 +3186,6 @@ export function createNetwork({
           if (lakeAwaited.has(key) || !got || !Array.isArray(got.bars) || !got.bars.length) return got
           const cur = registry.peek(key)
           if (!cur || lakeCopyAddsNothing(cur, got.bars)) return got
-          if (leaves && aborted()) return got   // (given up below: no row is built for it)
           // (a turn is the next task, by `nextTask` or by a timer on the network's own clock, whichever comes first: the
           // quiet gate that follows runs on that clock too. None once a caller waits on the load)
           const turn = () => (lakeAwaited.has(key) ? null
