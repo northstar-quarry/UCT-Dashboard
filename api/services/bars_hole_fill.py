@@ -840,7 +840,9 @@ def undo(run: Optional[str], syms: Sequence[str] = ()) -> dict:
             if got is None and pss.enabled():
                 out["not_forgotten"] += 1          # the store would not rewrite: the span stands, its log row stays
                 continue
-            back.update(got or ())
+            # what was put back so far and lies in here is gone again unless this one was laid over it too: a proof a later
+            # run was laid over must not be written down once more below, its rows are taken back with it
+            back = {s for s in back if s[1] < lo or s[0] > hi} | set(got or ())
             _write(bf, lambda cx, k=(r, sym, tf, lo, hi): cx.execute(
                 "UPDATE hole_fill_spans SET undone=? WHERE run=? AND ticker=? AND tf=? AND lo=? AND hi=?",
                 (time.time(), *k)))
