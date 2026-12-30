@@ -53,14 +53,15 @@ vi.mock('../../../lib/firstChartPaint', async (orig) => ({
 import ChartWidget, { TF_DWELL_MS, TF_DEPTH_DWELL_MS, TAIL_WARM_SYMS_MAX, __resetTailWarmForTests, __fillTailWarmForTests } from './ChartWidget'
 import { __resetTfHabitForTests, habitualTfs } from '../../../components/chart/tfHabit'
 import { MAX_WAIT_MS } from '../../../utils/afterPaint'
+import { __setPressLeftWorkForTests } from '../../../components/chart/pressSwitch'
 
 const BAR = ['1', '5', '15', '45', '60', '240', 'D', 'W']
 const ctl = { setOpts: null }
-function Wrap({ initialOpts, replayCutoff = null }) {
+function Wrap({ initialOpts, replayCutoff = null, sym = 'NVDA' }) {
   const [opts, setOpts] = useState(initialOpts)
   useEffect(() => { ctl.setOpts = setOpts }, [])
   const value = {
-    groupSyms: { A: 'NVDA', B: null, C: null, D: null }, setGroupSym: () => {}, chartsTheme: 'default', replayCutoff,
+    groupSyms: { A: sym, B: null, C: null, D: null }, setGroupSym: () => {}, chartsTheme: 'default', replayCutoff,
     crosshairBus: { emit: () => {}, subscribe: () => () => {} }, aiSearchBus: { subscribe: () => () => {}, request: () => false },
     activeChartRef: { current: null }, chartApiById: { current: new Map() },
   }
@@ -213,6 +214,39 @@ test('(P2) after the dwell the habitual INTRADAY key is kept and lake-seeded (no
   expect(captured.seeds[0].o?.awaited).toBeFalsy()
   act(() => { ctl.setOpts(optsFor('W')) })                       // the member pressed on: released
   expect(captured.keeps[0].released).toBe(true)
+})
+
+test('(2026-12-30, lib/leftWork.js; red first) the kept timeframe\'s load ends a grace after the member left the ticker, never at a timeframe press', async () => {
+  const { LEFT_GRACE_MS } = await import('../../../lib/leftWork')
+  __setPressLeftWorkForTests(true)
+  try {
+    const { rerender } = render(<Wrap initialOpts={optsFor('D')} sym="NVDA" />)
+    act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+    const { o } = captured.seeds[0]
+    expect(o?.own, 'joined like a typed ticker\'s rows, not like a background load').toBe(true)
+    expect(o.signal.aborted).toBe(false)
+    act(() => { ctl.setOpts(optsFor('60')) })                    // the timeframe pressed is the one being loaded
+    act(() => { vi.advanceTimersByTime(LEFT_GRACE_MS * 3) })
+    expect(o.signal.aborted, 'a timeframe press ended the load it is about to need').toBe(false)
+    rerender(<Wrap initialOpts={optsFor('D')} sym="AMD" />)
+    act(() => { vi.advanceTimersByTime(LEFT_GRACE_MS - 5) })
+    expect(o.signal.aborted, 'ended before the grace').toBe(false)
+    act(() => { vi.advanceTimersByTime(10) })
+    expect(o.signal.aborted, 'the load of a ticker left goes on').toBe(true)
+    const later = captured.seeds.filter((x) => /AMD/.test(x.key))
+    expect(later.length, 'NON-VACUITY: the next ticker keeps its own').toBeGreaterThan(0)
+    expect(later[0].o.signal.aborted).toBe(false)
+  } finally { __setPressLeftWorkForTests(null) }
+})
+
+test('(2026-12-30) CONTROL the switch off: the load is asked without a signal, as before', () => {
+  __setPressLeftWorkForTests(false)
+  try {
+    render(<Wrap initialOpts={optsFor('D')} />)
+    act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+    expect(captured.seeds).toHaveLength(1)
+    expect(captured.seeds[0].o).toBe(undefined)
+  } finally { __setPressLeftWorkForTests(null) }
 })
 
 test('(P2) a hidden page keeps nothing: the keeps are released when the page hides', async () => {

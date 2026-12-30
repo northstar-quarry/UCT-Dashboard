@@ -12,6 +12,7 @@
 
 import { classifyIntradayTail } from './marketSession'
 import { serverNow, serverStampNow } from '../lib/serverClock'
+import { pauseOrLeft } from '../lib/leftWork'
 import { isOnSixtyMinGrid, logicTfOf, etDateLabel } from '../components/chart/barTime'
 import { mergeDelta, mergeMonotonic, _closeMismatch, seriesStartStamp, keepServerStamp } from './barsMerge'
 import {
@@ -973,8 +974,9 @@ export function _capHistoryForWrite(bars) {
   return bars.length > HISTORY_SEGMENT_MAX ? bars.slice(bars.length - HISTORY_SEGMENT_MAX) : bars
 }
 
-/** The readable `@hist` record as `{bars, meta}` (meta = its stamp, or null), or null. */
-export async function idbGetHistoryEntry(sym, tf) {
+/** The readable `@hist` record as `{bars, meta}` (meta = its stamp, or null), or null. `signal` (2026-12-30, lib/leftWork.js): the reader
+ *  has left; the read ends at once, also out of a pause, with null and none of its rows. */
+export async function idbGetHistoryEntry(sym, tf, { signal = null } = {}) {
   if (!['1','5','15','30','60'].includes(logicTfOf(String(tf)))) return null
   try {
     const db = await _open()
@@ -997,7 +999,8 @@ export async function idbGetHistoryEntry(sym, tf) {
         const rows = _chunkRows(await _getRecord(db, chunkKey(key, c.id, c.g)), c)
         if (!rows) { whole = false; break }
         parts.push(rows)
-        await _yieldToPage()
+        await pauseOrLeft(_yieldToPage(), signal)
+        if (signal?.aborted) return null
       }
       if (whole) return entryOf(_withoutChunkFields(e, [].concat(...parts)))
     }

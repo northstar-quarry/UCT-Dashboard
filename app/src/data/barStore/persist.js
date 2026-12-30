@@ -56,7 +56,7 @@ import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, savedWmBehind } from '../deviceStore/fresh'
 import { isRthBar, etDateOf, etMinuteOfDay, RTH_CLOSE_MIN } from '../../components/chart/barTime'
-import { pressDayMarkOn, pressWholeCopyOn, pressWholeNameOn } from '../../components/chart/pressSwitch'
+import { pressDayMarkOn, pressLeftWorkOn, pressWholeCopyOn, pressWholeNameOn } from '../../components/chart/pressSwitch'
 import { deviceTfOf, askerExtended } from '../deviceStore/extHours'
 import { extBandEnd, sharedSessionKey, legacyBandRow } from './extBand'
 import { deviceDiagOn } from '../deviceStore/diag'
@@ -65,8 +65,11 @@ import { serverSkewMs } from '../../lib/serverClock'
 import { registerBarHolder } from '../../lib/barBudget'
 import { lastPress, ensurePressClock, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { createQuietGate, INPUT_QUIET_MS, INPUT_QUIET_HOLD_MAX_MS } from './inputQuiet'
+import { createSaveLine, SAVE_WAIT_MAX_ROWS } from './saveLine'
 
 export const PERSIST_DEBOUNCE_MS = 1000
+/** How often a read of a saved deep history looks whether anything still wants its series (`_whileWanted`). */
+export const DEEP_READ_LOOK_MS = 3000
 /** (2026-12-23, review of #6224 F1 / #6230) a saved W / M copy is held back as older than the device pack's build only when
  *  written more than this before the build's stamp (persist `_savedBeforeBuild`). A record stamped on the server's clock
  *  (its meta's `serverStamped`, written while the page knew its skew) is held to the narrow margin: only clock error is
@@ -1087,6 +1090,10 @@ export function createPersist({
   }
   /** key → { refs, unsub, written (baseRev), timer, writing, again, changedAt } */
   const watched = new Map()
+  // ⚡ (2026-12-30, saveLine.js; pressSwitch `leftWork`) the IndexedDB halves of the saves: two at a time, the others in a bounded line.
+  // Let go first: a series the device's own copy was read for on this page. Never: one a chart is on.
+  const line = createSaveLine({ hold: (key) => gate.hold(`w:${key}`), shown: (key) => watched.has(key), spare: (key) => devThrough.has(key) })
+  registerBarHolder('saveLine', () => { const l = line.stats(); return { bars: l.rows, entries: l.waiting, budget: SAVE_WAIT_MAX_ROWS, ...l } })
   /** key → { s (the frozen snapshot, by reference), startedAt, timer }: a warm answer's write waiting (writeSoon) */
   const soon = new Map()
   /** key → savedAt of the record the last hydrate read (bounded, oldest out). */
@@ -1139,11 +1146,17 @@ export function createPersist({
       // server's clock (barsMemCache / barsIDB serverStampNow), and says so: `_savedBeforeBuild` holds it to the narrow margin
       const opts = { startedAt, meta: meta && _skewKnown() ? { ...meta, serverStamped: true } : meta }
       IO.memPutMonotonic(p.sym, p.cacheTf, rows, opts)
-      await _putDevice(key, s, p, rows, opts)
+      const stamp = _deepStampOf(s, p, rows)
+      if (sync || _pageHidden() || !pressLeftWorkOn()) await _putDevice(key, stamp, p, rows, opts)
+      else await line.put(key, rows, _deviceSave(key, stamp, p, rows, opts))   // (null: it waits its turn, and this save is over)
     } finally { ticket?.done() }
   }
-  /** The IndexedDB half of `_put`: the tail record, then the deep-history segment when it is due. */
-  async function _putDevice(key, s, p, rows, opts) {
+  /** (its own function: what the line keeps must never hold the store's snapshot, only the written rows) */
+  const _deviceSave = (key, stamp, p, rows, opts) => () => _putDevice(key, stamp, p, rows, opts)
+  /** The deep segment's stamp, for a series that has one: longer than the tail record. */
+  const _deepStampOf = (s, p, rows) => (isIntradayTf(p.tf) && rows.length > TAIL_ENTRY_MAX_BARS ? histStamp(s) : null)
+  /** The IndexedDB half of `_put`: the tail record, then the deep-history segment when it is due (`stamp`: `_deepStampOf`). */
+  async function _putDevice(key, stamp, p, rows, opts) {
     // `returnRows: false`: nothing here reads the stored series back, so a chunked write reads only what its merge needs
     await IO.idbPutMonotonic(p.sym, p.cacheTf, rows, { ...opts, returnRows: false })
     // The deep-history segment: only for a series deeper than the capped tail record, and only
@@ -1153,14 +1166,14 @@ export function createPersist({
     // bring those rows back: a page that knows the statement takes no row before it from any copy (reducer `_admitted`),
     // the server's per-symbol history term makes it another history than the tail's (refused whole, applyLocal), and it
     // ages out (barsIDB HISTORY_SEGMENT_MAX_AGE_MS). Rail: persist.seriesStart.test.js P4.
-    if (isIntradayTf(p.tf) && rows.length > TAIL_ENTRY_MAX_BARS) {
+    if (stamp) {
       const h = hist.get(key)
       // At most the newest HIST_PERSIST_MAX_BARS: deeper rows (the lake's) come back from the HTTP
       // cache, and a whole 20,000-row series is a large structured clone on every growth.
       const seg = rows.length > HIST_PERSIST_MAX_BARS ? rows.slice(-HIST_PERSIST_MAX_BARS) : rows
       if (!h || seg[0].t < h.first || historyLagsTail(h.last, rows)) {
         // (2026-11-30) `returnRows: false`: only the stored bounds come back (a chunked segment reads no stored row)
-        const out = await IO.idbPutHistory(p.sym, p.cacheTf, seg, { meta: histStamp(s), returnRows: false })
+        const out = await IO.idbPutHistory(p.sym, p.cacheTf, seg, { meta: stamp, returnRows: false })
         if (out?.length) _noteHist(key, out)
       }
     }
@@ -1409,6 +1422,43 @@ export function createPersist({
     } finally { ticket?.done() }
   }
   const _told = (fn) => { if (fn) { try { fn() } catch { /* the caller's bookkeeping */ } } }
+  /** key -> how many reads of its saved deep history are in progress (`_whileWanted`) */
+  const deepReads = new Map()
+  /**
+   * ⚡ (2026-12-30, lib/leftWork.js; pressSwitch `leftWork`) THE LIFE OF ONE READ OF THE SAVED DEEP HISTORY (up to 20,000 rows, a chunk
+   * a task, a pause between two): its `signal` aborts once nothing has wanted `key` at two looks DEEP_READ_LOOK_MS apart. Such
+   * a read is over in well under a second; on a slow PC whose member keeps clicking it stood still for minutes, holding
+   * the rows read so far (55 of them, 37 MB), for tickers long left. It ends with the tail record alone, as for a series
+   * that has no segment, and the key's next open reads both again, as every open does (index.js `_start`).
+   * WANTED: a chart is on the key, or something holds it (a list's rows ahead, a kept timeframe): a registry pin more than
+   * the reads' own (prefetch `_hydrate` pins its key once while it reads). Never ended then: a member who stops to read
+   * has those whole as before. Null with the switch off: the read runs to its end, as before.
+   */
+  function _whileWanted(key) {
+    if (!onScreen || typeof AbortController !== 'function' || !pressLeftWorkOn()) return null
+    const ctl = new AbortController()
+    deepReads.set(key, (deepReads.get(key) ?? 0) + 1)
+    let away = 0
+    let t = null
+    const wanted = () => {
+      try { return onScreen(key) === true || (registry.refs?.(key) ?? 0) > (deepReads.get(key) ?? 0) } catch { return true }
+    }
+    const look = () => {
+      away = wanted() ? 0 : away + 1
+      if (away >= 2) { t = null; ctl.abort(); return }
+      t = setTimer(look, DEEP_READ_LOOK_MS)
+    }
+    t = setTimer(look, DEEP_READ_LOOK_MS)
+    return {
+      signal: ctl.signal,
+      done() {
+        if (t != null) clearTimer(t)
+        t = null
+        const n = (deepReads.get(key) ?? 1) - 1
+        if (n > 0) deepReads.set(key, n); else deepReads.delete(key)
+      },
+    }
+  }
   /** `_hydrate`'s IndexedDB reads (skipped when `joined`), then the bounded wait for the on-device read. */
   async function _hydrateDevice(key, p, gen, m, dev, urgent, joined, ticket) {
     let e = null
@@ -1417,10 +1467,11 @@ export function createPersist({
     // hidden next chart 1,275 bars, then 10,986), and that second draw landed after the member's click.
     const histRead = !joined && isIntradayTf(p.tf)
       ? (async () => {
+          const look = _whileWanted(key)
           try {
-            return IO.idbGetHistoryEntry ? await IO.idbGetHistoryEntry(p.sym, p.cacheTf)
+            return IO.idbGetHistoryEntry ? await (look ? IO.idbGetHistoryEntry(p.sym, p.cacheTf, { signal: look.signal }) : IO.idbGetHistoryEntry(p.sym, p.cacheTf))
               : { bars: await IO.idbGetHistory?.(p.sym, p.cacheTf), meta: null }
-          } catch { return null }
+          } catch { return null } finally { look?.done() }
         })()
       : null
     if (!joined) { try { e = await IO.idbGet(p.sym, p.cacheTf) } catch { e = null } }
@@ -1506,6 +1557,8 @@ export function createPersist({
       return () => { if (done) return; done = true; detach(key) }
     },
     detach,
+    /** The saves' line (saveLine.js `stats`): what waits, what was replaced or let go. The page's account carries it too (`__uctBarBudget`). */
+    saveLine() { return line.stats() },
     /**
      * Write `key` once, now, when no subscriber's watcher owns it (an ensure / prefetch nobody
      * is subscribed to). The watcher's rule: server-backed snapshots only (restSeen, rows
@@ -1673,7 +1726,7 @@ export function createPersist({
       try { gate.wakeAll() } catch { /* nothing held */ }   // a save held for input quiet goes now: the page may not come back
       const keys = [...watched.keys()]
       for (const k of keys) { const w = watched.get(k); if (w?.timer != null) { clearTimer(w.timer); w.timer = null } }
-      await Promise.all([...keys.map((k) => _write(k, null, null, { sync: true })), ...[...soon.keys()].map((k) => _writeSoonNow(k, { sync: true }))])
+      await Promise.all([line.flush(), ...keys.map((k) => _write(k, null, null, { sync: true })), ...[...soon.keys()].map((k) => _writeSoonNow(k, { sync: true }))])
     },
     /**
      * Hydrate `key` from the caches: the mem record first (same frame), then IDB. Each hit is
