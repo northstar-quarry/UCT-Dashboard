@@ -12,12 +12,18 @@ A regular-hours chart draws only the regular-session rows of an answer, and `bar
      series whose old answer could carry the whole-series stamp (`series_from`) is asked exactly as before
   N8 one index read: the count never reads a row (review of #4438)
   N9 N is rounded up onto the ladder: widths between two rungs share one answer (and one edge copy)
+  N10 (2026-12-30) the night of a name that trades overnight is not counted in: no answer carries it
+  N11 a store that ends just behind the window is deep enough for the ask (no vendor fetch before the first paint)
+  N12 a name that trades through the night by right (crypto) is counted whole
+  N13 the count without the night is the read's own rule, row for row, and still reads no row
 """
 from datetime import date, datetime, timedelta
 
+import pytest
 from starlette.responses import JSONResponse
 
 from api.routers import bars as br
+from api.services import bars_fetch as bf
 from api.services import bars_rth_window as rw
 from api.services import bars_sqlite as bs
 from api.services.ffseed import ET, is_rth_bar, is_trading_day
@@ -33,12 +39,16 @@ def _days(n, end=date(2026, 12, 8)):
     return sorted(out)
 
 
-def _five_minute_rows(sessions):
-    """5m rows 04:00-20:00 ET for `sessions` trading days (192 a day, 78 of them regular-session)."""
+WINTER, SUMMER = date(2026, 12, 8), date(2026, 8, 14)
+
+
+def _five_minute_rows(sessions, end=WINTER, night=False):
+    """5m rows 04:00-20:00 ET for `sessions` trading days (192 a day, 78 of them regular-session). `night`: from 20:00 ET
+    of the evening before, as a name that trades overnight is stored (288 a day)."""
     rows = []
-    for d in _days(sessions):
+    for d in _days(sessions, end):
         t0 = int(datetime(d.year, d.month, d.day, 4, 0, tzinfo=ET).timestamp())
-        for i in range(192):
+        for i in range(-96 if night else 0, 192):
             rows.append({"t": t0 + i * 300, "o": 10, "h": 11, "l": 9, "c": 10.5, "v": 100})
     return rows
 
@@ -161,3 +171,63 @@ def test_N9_n_is_rounded_up_onto_the_ladder(store):
     assert at[601] == at[700] == at[800] > at[600]
     assert at[801] > at[800]
     assert rw.ladder(5000) == rw.RTH_ROWS_LADDER[-1] and rw.ladder(1) == rw.RTH_ROWS_LADDER[0]
+
+
+@pytest.mark.parametrize("end", [WINTER, SUMMER])
+def test_N10_the_night_is_not_counted_in(store, end):
+    _put("DAYS", _five_minute_rows(15, end))
+    _put("NIGHT", _five_minute_rows(15, end, night=True))
+    assert bs.count_from("NIGHT", "5", 0) == 15 * 288, "the store holds the night"
+    days = rw.first_paint_bars("DAYS", "5", 1152, 600, session="rth")
+    night = rw.first_paint_bars("NIGHT", "5", 1152, 600, session="rth")
+    # sqlite leaves out seven of a night's eight hours (`_NOT_NIGHT`); the eighth, another UTC hour in winter than in
+    # summer, is the calendar's to judge and is counted: 12 rows a night, 8 nights (9 with the half day in the window)
+    assert days < night <= days + 9 * 12
+    rows, held = bf.read_newest("NIGHT", "5", night, with_raw=True)
+    assert held == len(rows) == night
+    as_days = [r[0] for r in bf.read_newest("DAYS", "5", days)]
+    assert [r[0] for r in rows][-days:] == as_days, "the same window, and no row of the night in it"
+    assert sum(1 for r in rows if is_rth_bar(int(r[0]))) >= 600
+
+
+def test_N11_a_store_that_ends_behind_the_window_is_deep_enough(store):
+    rows = _five_minute_rows(15, night=True)
+    start = rw.window_start("5", rows[-1]["t"], 600)
+    _put("JUST", [r for r in rows if r["t"] >= start])
+    n = rw.first_paint_bars("JUST", "5", 1152, 600, session="rth")
+    _, held = bf.read_newest("JUST", "5", n, with_raw=True)
+    assert n >= bf._DEEP_REQUEST_THRESHOLD and held >= n * 0.9       # bars_fetch `is_partial` is false
+    # what it was: with the night in it the ask passed what the store can answer, and at this size that is a vendor fetch
+    # inside the request
+    assert held < bs.count_from("JUST", "5", start) * 0.9
+
+
+def test_N12_a_name_that_trades_through_the_night_is_counted_whole(store):
+    rows = _five_minute_rows(15, night=True)
+    _put("X:BTCUSD", rows)
+    start = rw.window_start("5", rows[-1]["t"], 600)
+    whole = sum(1 for r in rows if r["t"] >= start)
+    assert rw.first_paint_bars("X:BTCUSD", "5", 1152, 600, session="rth") == whole > 1152
+    assert len(bf.read_newest("X:BTCUSD", "5", whole)) == whole
+
+
+def test_N13_the_count_is_the_reads_own_and_reads_no_row(store, monkeypatch):
+    rows = _five_minute_rows(6, night=True)
+    _put("NIGHT", rows)
+    read = [r[0] for r in bs.get_bars_without_night("NIGHT", "5", 10_000)]
+    assert 6 * 192 <= len(read) < len(rows)
+    for t in (0, rows[0]["t"], rows[500]["t"], rows[501]["t"], rows[-1]["t"], rows[-1]["t"] + 1):
+        want = sum(1 for r in read if r >= t)
+        assert bs.count_from("NIGHT", "5", t, without_night=True) == want, t
+        for limit in (100, 10_000):
+            assert bs.count_from("NIGHT", "5", t, limit=limit, without_night=True) == min(limit, want), t
+        assert bs.count_from("NIGHT", "5", t) == sum(1 for r in rows if r["t"] >= t), t
+        assert bs.count_from("NIGHT", "5", t, limit=100) == min(100, sum(1 for r in rows if r["t"] >= t)), t
+    # one index range, as without it: sqlite's own plan of the two statements
+    said, c = [], bs._conn()
+    c.set_trace_callback(said.append)
+    bs.count_from("NIGHT", "5", 0)
+    bs.count_from("NIGHT", "5", 0, without_night=True)
+    c.set_trace_callback(None)
+    plain, day = [[r[-1] for r in c.execute("EXPLAIN QUERY PLAN " + q)] for q in said[-2:]]
+    assert plain == day == ["SEARCH ohlcv USING PRIMARY KEY (ticker=? AND tf=? AND ts>?)"]
