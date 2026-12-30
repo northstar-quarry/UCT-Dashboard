@@ -2,7 +2,7 @@
 // /api/hist requests in 20 clicks, the click's own /api/bars at p50 78-92 ms behind them)
 // DEPTH THE FIRST FRAME DOES NOT NEED IS NOT ASKED FOR A SYMBOL THE MEMBER PASSES THROUGH.
 //   the switch's prepare (prepareForDisplay): a view its first tail page covers with room to spare (`need` rows against
-//   the page: a 60m regular-hours view draws 600, its page holds 1,138) starts no lake load
+//   the page: an extended 5m view draws 600, its page holds 960) starts no lake load
 //     H1 (red first) N symbols switched through faster than LAKE_REST_MS: zero lake reads, each report at its answer
 //     H2 the answer is slow and the member stays: the lake load starts LAKE_REST_MS on (the lake is a contestant)
 //     H3 (red first) ...and never for a prepare left before that
@@ -16,8 +16,10 @@
 //     N2 the same rows named again (a list refresh) keep the wait already running
 //     N3 CONTROL a chart's own dwell (it carries a signal) primes at once, as before
 //   a row the pointer rests on (prefetchBarOnIntent)
-//     I1 (red first) 60m, the default view: its tail is asked, the lake is not; CONTROL 5m (its page is short of the
-//        view): primed and joined, as before
+//     I1 (red first) an extended 15m chart, the default view: its tail is asked, the lake is not; CONTROL 5m in regular hours
+//        (its page is short of the view): primed and joined, as before
+//     I2 (2026-12-30) the 1h chart in regular hours is short of its view too (its page holds whole days: 470 of 1,138 rows are
+//        drawn): the pieces its frame draws, never the whole depth
 // All prices are synthetic.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
@@ -56,7 +58,7 @@ function heldLake({ ms = null, complete = false } = {}) {
   return { olderBars, prime: vi.fn(), hasSymbol: vi.fn(async () => true), reads }
 }
 
-async function boot({ lake = null } = {}) {
+async function boot({ lake = null, extended = null } = {}) {
   vi.resetModules()
   const server = installFakeBarsServer()
   const { createBarStore } = await import('./index')
@@ -66,8 +68,8 @@ async function boot({ lake = null } = {}) {
     stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(),
     isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), history: lake,
   })
-  const pf = pfm.createPrefetch({ store, tickerMeta: () => {} })
-  return { server, store, pf, pfm, lake, k: (sym, tf) => keyOf({ sym, tf }) }
+  const pf = pfm.createPrefetch({ store, tickerMeta: () => {}, ...(extended ? { extended } : {}) })
+  return { server, store, pf, pfm, lake, bars: [], k: (sym, tf) => keyOf({ sym, tf }) }
 }
 const settled = (p) => { let v = 'PENDING'; p.then((x) => { v = x }, () => { v = 'REJECTED' }); return () => v }
 const settle = async (w) => { await w.server.flush(60); await vi.advanceTimersByTimeAsync(1); await w.server.flush(60) }
@@ -225,23 +227,23 @@ describe('a list\'s rows prime the lake only once the list rests', () => {
 })
 
 describe('a row the pointer rests on asks the lake only where the view needs it', () => {
-  const world = async () => {
-    const w = await boot()
+  const world = async (extended) => {
+    const w = await boot({ extended })
     const primed = []
-    w.store.primeLake = (k) => { primed.push(k) }
+    w.store.primeLake = (k, o) => { primed.push(k); w.bars.push(o?.bars ?? null) }
     w.store.lakeCarries = () => true
     w.store.lakeSeed = vi.fn(async () => false)
     return { ...w, primed }
   }
-  it('I1 60m, the default view: its tail is asked, the lake is not; CONTROL 5m: primed and joined', async () => {
-    const w = await world()
-    w.pf.prefetchBarOnIntent('CRM', '60')
+  it('I1 a row its page covers: its tail is asked, the lake is not; CONTROL 5m in regular hours: primed and joined', async () => {
+    const w = await world(() => true)
+    w.pf.prefetchBarOnIntent('CRM', '15')
     await vi.advanceTimersByTimeAsync(130)
     for (let i = 0; i < 10 && !origin(w).length; i++) await settle(w)
-    expect(origin(w).map((c) => `${c.q.sym} ${c.q.tf}`), 'NON-VACUITY: the row\'s own page is still asked').toEqual(['CRM 60'])
+    expect(origin(w).map((c) => `${c.q.sym} ${c.q.tf}`), 'NON-VACUITY: the row\'s own page is still asked').toEqual(['CRM 15'])
     await w.server.drain(); await settle(w)
-    expect(w.primed, 'a 60m row under the default view primed its whole depth').toEqual([])
-    expect(w.store.lakeSeed, 'a 60m row under the default view joined its whole depth').not.toHaveBeenCalled()
+    expect(w.primed, 'a row its page covers primed its whole depth').toEqual([])
+    expect(w.store.lakeSeed, 'a row its page covers joined its whole depth').not.toHaveBeenCalled()
 
     const c = await world()
     c.pf.prefetchBarOnIntent('CRM', '5')
@@ -250,5 +252,17 @@ describe('a row the pointer rests on asks the lake only where the view needs it'
     await c.server.drain(); await settle(c)
     expect(c.primed, 'CONTROL: a 5m row (its page is short of the view) lost its prime').toEqual([c.k('CRM', '5')])
     expect(c.store.lakeSeed, 'CONTROL: a 5m row lost its lake join').toHaveBeenCalled()
+  })
+  it('I2 the 1h chart in regular hours: the pieces its frame draws are primed and joined, never the whole depth', async () => {
+    const w = await world()
+    w.pf.prefetchBarOnIntent('CRM', '60')
+    await vi.advanceTimersByTimeAsync(130)
+    for (let i = 0; i < 10 && !origin(w).length; i++) await settle(w)
+    await w.server.drain(); await settle(w)
+    expect(w.primed).toEqual([w.k('CRM', '60')])
+    const joined = w.store.lakeSeed.mock.calls.map(([k, o]) => [k, o?.bars])
+    expect(joined).toEqual([[w.k('CRM', '60'), w.bars[0]]])
+    expect(w.bars[0], 'more than the 1,138 rows its page holds (whole days)').toBeGreaterThan(1200)
+    expect(w.bars[0], 'the whole depth').toBeLessThan(2500)
   })
 })

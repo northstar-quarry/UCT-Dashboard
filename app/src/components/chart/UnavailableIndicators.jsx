@@ -17,6 +17,7 @@ import { unavailableInstances, unavailableSentence, unavailableActions } from '.
 import { removeUnavailable, repairInstance } from './engine/instanceControls'
 import { useInstalledUserDefinitions } from '../../hooks/useUserDefinitions'
 import { recordIndicatorChange } from './indicatorHistoryStore'
+import { useWidgetChoice } from './widgetChoices'
 import styles from './UnavailableIndicators.module.css'
 
 // ⛔ EXACT KEY, prefix spelled literally (persistence census entry
@@ -47,7 +48,7 @@ const ACTION_LABEL = { remove: 'Remove', keep: 'Keep', repair: 'Repair', openInB
  */
 export default function UnavailableIndicators({ variant = 'chip', cs, registry, write, surfaceKey = 'global', userId = null, onOpenBuilder = null }) {
   const { isLoading, storeDefIds, generation } = useInstalledUserDefinitions()
-  const [dismissed, setDismissed] = useState(() => readDismissed(surfaceKey))
+  const [dismissed, setDismissed] = useWidgetChoice('unavailable.kept', () => readDismissed(surfaceKey))
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState(null)
   const rows = useMemo(

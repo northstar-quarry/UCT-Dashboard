@@ -51,11 +51,12 @@ export function intradayRows(tf, now, { since = null, from = OPEN } = {}) {
  *  `verified_through` = the current bucket's start + <seconds>, which may be negative: a proof stamped at a given instant
  *  around the roll, e.g. a provider heal at roll+1 s or a live watermark at the roll) | behind (legacy, 09:40) |
  *  behind-unsealed (contract, 09:40,
- *  no seal) | nodata | shed | fail
+ *  no seal) | nodata | shed | limited (429) | fail
  *  ⚠️ `lag:` modes prove only what the store holds: `verified_through` is the store's horizon (now - lag), never now. */
 export function serverAnswer(q, mode = 'ok') {
   if (mode === 'nodata') return { body: { bars: [], no_data: true } }
   if (mode === 'shed') return { body: { error: 'warming' }, status: 503, headers: { 'Retry-After': '3' } }
+  if (mode === 'limited') return { body: { detail: 'too many requests' }, status: 429, headers: { 'Retry-After': '3' } }
   if (mode === 'fail') return { body: { detail: 'boom' }, status: 500 }
   if (q.history) {
     // 'history-none': a sealed history with nothing older than the tail holds (a young listing; a monthly chart)

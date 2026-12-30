@@ -1650,6 +1650,8 @@ export function createPersist({
       _wakeRead(key)
       return _hydrateMem(key)
     },
+    /** The end of the reads of `key` something waits on now (`hydrate`), or null: none is running. */
+    reading(key) { const set = awaitedReads.get(key); return set?.size ? Promise.allSettled([...set]) : null },
     /**
      * ⚡ (2026-12-02) `warm: true`: NOTHING WAITS ON THIS READ (a list's warm, a warm from the edge). Its IndexedDB reads
      * (the tail record and the `@hist` segment: the structured clone of the stored rows, about 6 s of main-thread time

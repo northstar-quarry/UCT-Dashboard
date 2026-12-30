@@ -1,0 +1,533 @@
+"""A past day's rows have the price that was paid that day (asof_traded), and what rests on it follows.
+
+  P1 the same share keeps step with the chart on one scale; another company under its ticker does not
+  P2 a company that changed its ticker is found by its moves; a fund is not looked for
+  P3 a day's file for the whole market, in the app's spelling, and nothing left in memory
+  P4 a price put right moves the size, the P/E and the volumes, not what was filed
+  P5 where the two split lists differ by the same factor, the count was put back wrongly and the size was right
+  P6 a rebuilt day: stored rows and new ones, before the ratings; a price that is right is not touched
+  P7 without the filings' split list, or the traded closes, nothing is stored
+"""
+import datetime
+import math
+import sqlite3
+
+import numpy as np
+import pytest
+
+from api.services.screener import asof_archive as h
+from api.services.screener import asof_backfill as B
+from api.services.screener import asof_columns as AC
+from api.services.screener import asof_traded as T
+from tests.test_screener_history_every_name import NIGHT, S1, S2, S3, market  # noqa: F401 - the fixture
+
+DAYS = 21
+WALK = 50.0 * np.cumprod(1.0 + 0.04 * np.sin(np.arange(DAYS) * 1.7))
+OTHER = 30.0 * np.cumprod(1.0 + 0.015 * np.cos(np.arange(DAYS) * 2.3))
+
+
+def _cents(x):
+    return np.round(x, 2)
+
+
+def test_p1_the_same_share_keeps_step_with_the_chart():
+    paid = _cents(WALK * 1.6051)                                       # General Electric before its two spin-offs
+    assert T.paid(paid, WALK, 10) == pytest.approx(paid[10]) and T.paid(paid, WALK, 0) == paid[0] and T.paid(paid, WALK, DAYS - 1) == paid[-1]
+    assert T.paid(_cents(OTHER), WALK, 10) is None                     # COR was another company's
+    small = _cents(WALK / 48.0)                                        # a dollar's cent is one part in a hundred
+    assert T.paid(small, WALK, 10) == small[10]
+
+
+def test_p1_from_one_scale_to_the_next():
+    paid = _cents(np.where(np.arange(DAYS) < 12, WALK * 3.0, WALK))    # three for one on day 12
+    assert T.paid(paid, WALK, 11) == paid[11] and T.paid(paid, WALK, 12) == paid[12]
+    late = _cents(np.where(np.arange(DAYS) < 14, WALK * 3.0, WALK))
+    assert T.paid(late, WALK, 14) is None and T.paid(late, WALK, 13) == late[13]      # seven days are too few to tell
+    assert T.RUN == 8
+
+
+def test_p1_days_without_a_close():
+    paid = _cents(WALK * 2.0)
+    paid[[3, 9, 11]] = np.nan
+    assert T.paid(paid, WALK, 10) == paid[10] and T.paid(paid, WALK, 9) is None
+    chart = WALK.copy()
+    chart[10] = np.nan
+    assert T.paid(_cents(WALK * 2.0), chart, 10) is None
+    assert T.paid(np.full(DAYS, np.nan), WALK, 10) is None and T.paid(np.zeros(DAYS), WALK, 10) is None
+
+
+def test_p1_two_flat_prices_prove_nothing():
+    assert T.paid(np.full(DAYS, 10.0), np.full(DAYS, 25.0), 10) is None
+    cents = np.full(DAYS, 0.02)                                        # a cent is half of it: it keeps step with anything
+    assert T.paid(cents, WALK, 10) is None and T.namesake(cents[None, :], WALK, 10) is None
+    wide = 13.0 * np.cumprod(1.0 + 0.09 * np.sin(np.arange(DAYS) * 1.7))
+    assert T.paid(_cents(wide / 26.0), wide, 10) == _cents(wide / 26.0)[10]            # half a dollar, and the price moved by a sixth
+
+
+def test_p1_a_penny_stock_under_the_ticker_is_not_the_company():
+    """ASB in June 2010: another security at about 30 cents, the bank at $13.59. It kept within a cent and a bit for days."""
+    bank = np.array([13.42, 13.0, 12.9, 13.21, 13.4, 13.72, 13.2, 12.71, 13.05, 13.44, 13.59, 13.7, 13.5, 13.3, 13.6, 13.9, 13.5, 13.2, 12.9, 13.1, 13.4])
+    other = np.array([0.3, 0.3, 0.29, 0.29, 0.3, 0.3, 0.29, 0.29, 0.29, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.29, 0.29, 0.29, 0.3])
+    assert bank.max() > (1.0 + 2.0 * (T.STEADY + T.CENT / 0.3)) * bank.min(), "it had moved by twice what a cent allows"
+    assert T.paid(other, bank, 10) is None and T.paid(_cents(bank * 1.216), bank, 10) == round(13.59 * 1.216, 2)
+    few = np.vstack([_cents(WALK / 26.0), _cents(WALK * 1.5887)])
+    assert T.namesake(few[:1], WALK, 10) is None and T.namesake(few, WALK, 10) == 1                 # nor is an old ticker looked for there
+    assert T.paid(few[0], WALK, 10) == few[0][10] and T.namesake(_cents(WALK / 24.0)[None, :], WALK, 10) == 0
+
+
+def test_p2_a_company_is_found_under_its_old_ticker():
+    closes = np.vstack([_cents(OTHER), _cents(WALK * 1.01 ** np.arange(DAYS)), _cents(WALK * 1.5887), np.full(DAYS, np.nan)])
+    assert T.namesake(closes, WALK, 10) == 2 and T.namesake(closes[:2], WALK, 10) is None and T.namesake(closes[3:], WALK, 10) is None
+    assert T.namesake(closes, np.full(DAYS, 50.0), 10) is None         # a chart that does not move finds nobody
+    gone = WALK.copy()
+    gone[:7] = np.nan
+    assert T.namesake(closes, gone, 10) is None and T.namesake(closes, gone, 3) is None            # 14 days
+    beside = np.vstack([closes[2] * (1 + 0.003 * np.sin(np.arange(DAYS))), closes[2]])
+    assert T.namesake(beside, WALK, 10) == 1 == T.namesake(beside[::-1], WALK, 10) + 1             # the nearest of two
+    near = np.vstack([WALK * (1 + 0.0015 * np.sin(np.arange(DAYS))), WALK * 2.0])                  # both in step on every day
+    assert T.namesake(near, WALK, 10) == 1 == T.namesake(near[::-1], WALK, 10) + 1
+
+
+def test_p2_the_days_in_step_are_in_a_row():
+    long = 60.0 * np.cumprod(1.0 + 0.03 * np.sin(np.arange(60) * 1.7))
+    held = _cents(long * 1.3)
+    held[::3] = _cents(long[::3] * 1.5)                                # two days of three on one scale, never eight in a row
+    assert T.namesake(held[None, :], long, 31) is None and T.paid(held, long, 31) is None
+    held = _cents(long * np.where(np.arange(60) < 30, 1.3, 1.5))       # a spin-off on day 30: each side by itself
+    held[20] = np.nan
+    assert T.namesake(held[None, :], long, 5) == 0 == T.namesake(held[None, :], long, 40) and T.paid(held, long, 29) == held[29]
+    calm = 50.0 * (1.0 + 0.004 * np.sin(np.arange(60) * 1.7))
+    assert T.namesake(_cents(calm * 1.3)[None, :], calm, 31) is None
+    calm[50:] *= 1.05                                                  # weeks without a move, and one at the end of the block
+    assert T.namesake(_cents(calm * 1.3)[None, :], calm, 5) == 0
+
+
+def test_p2_its_own_ticker_first_then_the_ones_before(monkeypatch):
+    days = list(range(20120601, 20120601 + DAYS))
+    chart = {d: float(p) for d, p in zip(days, WALK)}
+    closes = np.vstack([_cents(OTHER), _cents(WALK * 1.5887)])
+    on = lambda t, fund=False, some=(days[5], days[15]): T.paid_on(list(some), days, {"RTX": 0, "UTX": 1}, closes, t, chart, fund)
+    assert on("RTX") == {days[5]: closes[1, 5], days[15]: closes[1, 15]} == on("UTX") == on("NONE")
+    assert on("RTX", fund=True) == {} and on("UTX", fund=True) == on("UTX")
+    assert on("UTX", some=()) == {} and T.paid_on([days[5]], days, {}, closes, "UTX", {}, False) == {}
+    changed = np.vstack([np.where(np.arange(DAYS) < 11, np.nan, closes[1]), np.where(np.arange(DAYS) < 11, closes[1], np.nan)])
+    monkeypatch.setattr(T, "FOUND", 10)                                # half of the days under each name
+    got = T.paid_on([days[3], days[17]], days, {"RTX": 0, "UTX": 1}, changed, "RTX", chart, False)
+    assert got == {days[3]: closes[1, 3], days[17]: closes[1, 17]}
+
+
+def test_p3_a_days_file_for_the_whole_market(tmp_path, monkeypatch):
+    from api.services import massive
+    asked, held = [], {"2012-06-14": {"GE": 19.5, "BRK.B": 80.1}, "2012-06-15": {"GE": 20.0, "FB": 30.01}}
+
+    def closes(day, adjusted=True):
+        asked.append((day, adjusted))
+        massive.cache.set(massive._day_ck("close", day, adjusted), held.get(day, {}), ttl=60)
+        return held.get(day, {})
+    monkeypatch.setattr(massive, "get_grouped_daily_closes", closes)
+    path = str(tmp_path / "traded.npz")
+    assert T.put_closes(path, [20120614, 20120615, 20120618]) == 2
+    assert asked == [("2012-06-14", False), ("2012-06-15", False), ("2012-06-18", False)]
+    assert not any(massive.cache.get(massive._day_ck("close", d, False)) for d, _ in asked)
+    days, row, got = T.closes_of(path)
+    assert days == [20120614, 20120615, 20120618] and set(row) == {"GE", "BRK-B", "FB"}
+    assert got[row["GE"]].tolist()[:2] == [19.5, 20.0] and got[row["BRK-B"]][0] == pytest.approx(80.1) and np.isnan(got[row["FB"]][[0, 2]]).all()
+    assert T.put_closes(path, []) == 0 and T.closes_of(path)[1] == {}
+
+
+ROW = {"price": 29.9, "prev_day_close": 29.0, "avg_volume_10d": 2e7, "shares_outstanding": 1.5734e9, "market_cap": 29.9 * 1.5734e9, "ps": 1.2, "pb": 2.0,
+       "fcf_yield": 15.0, "pe_ttm": 9.228, "earnings_yield": 10.84, "dividend_yield": 6.4, "eps_ttm": 3.24, "book_value_ps": 15.5, "gross_margin": 60.0,
+       "dollar_vol_30d": 6e8, "chg_pct_1d": 1.1}
+SPUN = (1.0, True)                                                     # no list knows of the spin-off
+
+
+def _twice(row, close, lists, ours):
+    """What the step makes of a row; and it is the same when a later run finds the row put right."""
+    T.put_right(row, close, lists, ours)
+    once = dict(row)
+    T.put_right(row, close, lists, ours)
+    assert row == once
+    return row
+
+
+@pytest.mark.parametrize("ours", [{}, {"shares_outstanding": 1.5734e9, "eps_ttm": 3.24, "dividend_yield": 0.064 * 29.9}])
+def test_p4_a_price_put_right_moves_what_rests_on_it(ours):
+    row = _twice(dict(ROW), 62.5, SPUN, ours)                          # Abbott on 2012-06-15
+    k = 62.5 / 29.9
+    assert row["price"] == 62.5 and row["prev_day_close"] == pytest.approx(29.0 * k) and row["avg_volume_10d"] == pytest.approx(2e7 / k)
+    assert row["market_cap"] == pytest.approx(62.5 * 1.5734e9) and (row["ps"], row["pb"], row["fcf_yield"]) == pytest.approx((1.2 * k, 2.0 * k, 15.0 / k))
+    assert (row["pe_ttm"], row["earnings_yield"], row["dividend_yield"]) == pytest.approx((62.5 / 3.24, 10.84 / k, 6.4 / k), rel=1e-3)
+    same = ("shares_outstanding", "eps_ttm", "book_value_ps", "gross_margin", "dollar_vol_30d", "chg_pct_1d")
+    assert {c: row[c] for c in same} == {c: ROW[c] for c in same}
+
+
+def test_p4_a_size_of_its_own_stays():
+    row = {**ROW, "price": 17.12, "shares_outstanding": 1.288e9, "market_cap": 52.52e9}       # eBay: the data set had its size right
+    _twice(row, 40.67, (2.376, False), {})
+    assert row["market_cap"] == 52.52e9 and row["ps"] == 1.2 and row["fcf_yield"] == 15.0
+    assert row["pe_ttm"] == pytest.approx(9.228 * 40.67 / 17.12) and row["shares_outstanding"] == 1.288e9 and row["eps_ttm"] == 3.24
+
+
+def test_p4_a_size_that_rests_on_the_charts_price_moves_with_it():
+    # Labcorp on 2016-06-15: 101.6 million shares, $126.39 for $17.55, held at $2.09 billion
+    held = {**ROW, "price": 17.55, "shares_outstanding": 101.6e6, "market_cap": 2.09e9}
+    row = _twice(dict(held), 126.39, SPUN, {"shares_outstanding": 101.6e6})
+    size = 126.39 * 101.6e6 / 2.09e9                                   # the company's own count: what it was worth
+    assert row["market_cap"] == pytest.approx(126.39 * 101.6e6) and row["pb"] == pytest.approx(2.0 * size) and row["fcf_yield"] == pytest.approx(15.0 / size)
+    assert row["eps_ttm"] == 3.24 and row["book_value_ps"] == 15.5
+    paying = _twice({**held, "eps_ttm": 3.0, "pe_ttm": 5.85, "earnings_yield": 17.1, "dividend_yield": 4.0}, 35.1, SPUN,
+                    {"eps_ttm": 6.0, "dividend_yield": 0.702})         # each filed number on its own: twice the earnings, the same dividend
+    assert (paying["pe_ttm"], paying["earnings_yield"], paying["dividend_yield"]) == pytest.approx((5.85, 17.1, 2.0))
+    k = 126.39 / 17.55                                                 # another vendor's: as many times the price
+    assert _twice(dict(held), 126.39, SPUN, {})["market_cap"] == pytest.approx(2.09e9 * k)
+    assert _twice({**held, "shares_outstanding": None}, 126.39, SPUN, {})["market_cap"] == 2.09e9          # nothing to tell it by
+    assert _twice(dict(held), None, SPUN, {"shares_outstanding": 101.6e6})["market_cap"] == 2.09e9         # the price was right
+
+
+def test_p4_a_price_that_is_right_and_a_row_without_one():
+    for close in (29.9, 30.1, 29.7, None):
+        assert _twice(dict(ROW), close, SPUN, {}) == ROW
+    assert _twice({"price": 0.35, "eps_ttm": 1.0}, 0.36, SPUN, {})["price"] == 0.35           # a cent
+    assert _twice({"market_cap": 1e9, "price": None}, 5.0, SPUN, {}) == {"market_cap": 1e9, "price": None}
+    row = _twice({"price": 5.0, "chg_pct_1d": 2.0, "market_cap": 3e9}, 10.0, (2.0, True), {})  # a size, and no count beside it
+    assert row == {"price": 10.0, "chg_pct_1d": 2.0, "market_cap": 3e9}
+
+
+def test_p5_the_number_of_shares_is_the_filings():
+    # Hilton on 2016-06-15: $65.04 for $21.68, the declared list has no merging of three shares into one, the filings' has
+    row = _twice({**ROW, "price": 65.04, "shares_outstanding": 329.9e6, "market_cap": 65.04 * 329.9e6, "eps_ttm": 4.74, "pe_ttm": 13.72}, 21.68, (1 / 3, True),
+                 {"shares_outstanding": 989.8e6, "eps_ttm": 1.58})
+    assert row["shares_outstanding"] == pytest.approx(989.8e6) and row["eps_ttm"] == pytest.approx(1.58) and row["pe_ttm"] == pytest.approx(13.72, rel=1e-3)
+    assert row["market_cap"] == pytest.approx(21.68 * 989.8e6) and row["ps"] == pytest.approx(1.2, rel=1e-3)
+    assert row["book_value_ps"] == pytest.approx(15.5 / 3, rel=1e-3) and row["earnings_yield"] == pytest.approx(10.84, rel=1e-3)
+    # FedEx, a spin-off the vendor's list was given later: the same factor, and the filings were never changed for it
+    row = _twice({**ROW, "price": 70.61, "shares_outstanding": 315.4e6, "market_cap": 70.61 * 315.4e6}, 87.63, (1.0, True), {"shares_outstanding": 315.4e6})
+    assert row["shares_outstanding"] == 315.4e6 and row["market_cap"] == pytest.approx(87.63 * 315.4e6)
+
+
+def test_p5_also_where_the_price_is_right():
+    row = {**ROW, "shares_outstanding": 1.5734e9 * 1.4}                # its size is not that count times the price
+    _twice(row, None, (1.4, False), {"shares_outstanding": 1.5734e9, "eps_ttm": 3.24 * 1.4, "dividend_yield": 0.064 * 29.9 * 1.4})
+    assert row["price"] == 29.9 and row["prev_day_close"] == 29.0 and row["avg_volume_10d"] == 2e7 and row["market_cap"] == ROW["market_cap"]
+    assert row["shares_outstanding"] == pytest.approx(1.5734e9) and row["book_value_ps"] == pytest.approx(15.5 * 1.4)
+    assert (row["eps_ttm"], row["pe_ttm"], row["earnings_yield"], row["dividend_yield"]) == pytest.approx((3.24 * 1.4, 9.228 / 1.4, 10.84 * 1.4, 6.4 * 1.4))
+    own = _twice({**ROW, "shares_outstanding": 1.5734e9 * 1.4, "market_cap": 29.9 * 1.5734e9 * 1.4}, None, (1.4, False), {"shares_outstanding": 1.5734e9})
+    assert own["market_cap"] == pytest.approx(29.9 * 1.5734e9) and own["pb"] == pytest.approx(2.0 / 1.4) and own["eps_ttm"] == 3.24
+
+
+def test_p5_a_value_of_the_other_sign_is_left():
+    row = _twice({**ROW, "eps_ttm": -0.2, "pe_ttm": None}, 62.5, SPUN, {"eps_ttm": 0.3})
+    assert row["eps_ttm"] == -0.2 and row["price"] == 62.5
+    assert "eps_ttm" not in _twice({"price": 5.0}, 62.5, SPUN, {"eps_ttm": 0.3})
+
+
+def test_p5_another_vendors_count_goes_by_whole_splits_or_by_the_size():
+    # Kodiak Sciences on 2020-06-15: $315 for $63 by a merging of five shares into one that never was
+    row = {**ROW, "price": 315.0, "shares_outstanding": 9e6, "market_cap": 315.0 * 9e6, "eps_ttm": -7.5, "pe_ttm": None}
+    _twice(row, 63.0, (0.2, True), {})
+    assert row["market_cap"] == 315.0 * 9e6 and row["shares_outstanding"] == pytest.approx(45e6) and row["eps_ttm"] == pytest.approx(-1.5)
+    assert row["ps"] == 1.2 and row["earnings_yield"] == 10.84 and row["price"] == 63.0 and row["avg_volume_10d"] == pytest.approx(1e8)
+    k = 1.6051
+    ge = {**ROW, "price": 20.0 / k, "shares_outstanding": 17.6628e9, "market_cap": 137.54e9, "eps_ttm": 0.7208, "pe_ttm": 17.286}
+    _twice(ge, 20.0, (k, False), {})                                   # the count was on the scale of the chart, the size too small
+    assert ge["shares_outstanding"] == pytest.approx(17.6628e9 / k) and ge["pe_ttm"] == 17.286 and ge["eps_ttm"] == pytest.approx(1.157, rel=1e-3)
+    assert ge["market_cap"] == pytest.approx(137.54e9 * k) and ge["pb"] == pytest.approx(2.0 * k)      # it had rested on the chart's price
+    mmm = {**ROW, "price": 73.11, "shares_outstanding": 696.8e6, "market_cap": 60.67e9}
+    _twice(mmm, 87.44, (1.196, False), {})                             # the size agrees with the count as it is
+    assert mmm["shares_outstanding"] == 696.8e6 and mmm["market_cap"] == 60.67e9
+    fdx = {**ROW, "price": 70.61, "shares_outstanding": 315.4e6, "market_cap": 70.61 * 315.4e6}
+    _twice(fdx, 87.63, (1.241, False), {})                             # no size of its own to go by
+    assert fdx["shares_outstanding"] == 315.4e6 and fdx["market_cap"] == pytest.approx(87.63 * 315.4e6)
+    trn = _twice({**ROW, "price": 28.43}, 39.49, (0.5, True), {})      # Trinity: the lists differ, but not by what the price was off
+    assert trn["shares_outstanding"] == ROW["shares_outstanding"] and trn["eps_ttm"] == 3.24
+
+
+def test_p5_what_is_between_the_two_lists():
+    ours = [("2021-08-02", 0.125), ("2000-05-08", 3.0)]
+    theirs = [("2021-08-02", 0.125), ("2023-01-04", 1.281), ("2024-04-02", 1.253)]
+    assert T.between(ours, theirs, 20120615) == (pytest.approx(1.281 * 1.253), False)
+    assert T.between(ours, theirs, 20230601) == (pytest.approx(1.253), False) and T.between(ours, theirs, 20240402) == (1.0, True)
+    assert T.between(ours, None, 20120615) == (pytest.approx(8.0), True) and T.between(None, None, 20120615) == (1.0, True)
+    assert T.between([("2019-05-09", 1 / 12)], [("2019-05-10", 0.08333), ("2024-11-11", 1 / 30)], 20120615) == (pytest.approx(1 / 30, rel=1e-3), True)
+
+
+FILED = {"market_cap": 0.0, "shares_outstanding": 1e9, "eps_ttm": 2.0, "pe_ttm": 0.0, "gross_margin": 40.0}
+
+
+def _by_the_filings(monkeypatch, series=()):
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda t, by=None: {x: dict(series).get(x) or {"x": []} for x in t})
+    monkeypatch.setattr(B, "fund_columns", lambda metrics, price, s, mcap=None: {**FILED, "market_cap": price * 1e9, "pe_ttm": price / 2.0})
+
+
+def _point(value, how, days_before=60):
+    end = datetime.date(S1 // 10000, S1 // 100 % 100, S1 % 100) - datetime.timedelta(days=days_before)
+    return [datetime.datetime.combine(end, datetime.time(21), datetime.timezone.utc).timestamp(), value, end.isoformat(), how]
+
+
+def test_p6_a_rebuilt_day_has_the_prices_paid(market, monkeypatch):  # noqa: F811
+    _by_the_filings(monkeypatch, {"OLDB": {"shares_outstanding": [_point(9e9, "instant", 150), _point(2e9, "instant")]},     # half of what the row has
+                                  "OLDA": {"shares_outstanding": [_point(7e9, "fmp")]}})
+    market.as_it_was(monkeypatch)
+    before = {s: B.rows_of(market.day(s)) for s in (S1, S2, S3)}
+    market.paid.update(OLDA=1.6, NEWC=1.25, LATE=0.1)
+    market.filings_list.update(LATE=[("2030-01-02", 0.1)], OLDB=[("2030-01-02", 4.0)])
+    rated = []
+    real = AC.rated
+    monkeypatch.setattr(AC, "rated", lambda rows, curated: rated.append({t: r.get("price") for t, r in rows.items()}) or real(rows, curated))
+    market.run()
+    for s in (S1, S2, S3):
+        rows, chart = B.rows_of(market.day(s)), {t: next(b["c"] for b in market.series[t] if b["t"] == s) for t in market.series}
+        for t, k, size in (("OLDA", 1.6, 1.6), ("NEWC", 1.25, 1.25), ("LATE", 0.1, 1.0), ("OLDB", 1.0, 0.5), ("FUND", 1.0, 1.0)):
+            r, count = rows[t], {"LATE": 10.0, "OLDB": 0.5}.get(t, 1.0) * 1e9
+            assert r["price"] == pytest.approx(chart[t] * k, rel=1e-5) and r["market_cap"] == pytest.approx(chart[t] * size * 1e9, rel=1e-5)
+            assert r["pe_ttm"] == pytest.approx(chart[t] * (1.0 if t == "OLDB" else size) / 2.0, rel=1e-5) and r["gross_margin"] == 40.0
+            assert r["shares_outstanding"] == pytest.approx(count) and r["eps_ttm"] == pytest.approx(0.2 if t == "LATE" else 2.0)
+        own = {c for c in before[s]["OLDB"] if c in rows["OLDB"] and not c.startswith(("rating", "rs_", "shares", "market_cap"))}
+        assert len(own) > 100 and {c: rows["OLDB"][c] for c in own} == {c: before[s]["OLDB"][c] for c in own}
+    assert rated and all(day["OLDA"] == pytest.approx(1.6 * next(b["c"] for b in market.series["OLDA"] if b["t"] == s), rel=1e-5)
+                         for day, s in zip(rated, sorted((S1, S2, S3)))), "the ratings came before the prices"
+
+
+def test_p6_another_company_under_the_ticker_changes_nothing(market, monkeypatch):  # noqa: F811
+    from api.services import massive
+    _by_the_filings(monkeypatch)
+    real = massive.get_grouped_daily_closes
+    monkeypatch.setattr(massive, "get_grouped_daily_closes", lambda day, adjusted=True: {
+        **real(day, adjusted=adjusted), "NEWC": 30.0 + 3.0 * math.sin(int(day[-2:]) * 1.9)})
+    market.run()
+    for s in (S1, S2, S3):
+        assert B.rows_of(market.day(s))["NEWC"]["price"] == pytest.approx(next(b["c"] for b in market.series["NEWC"] if b["t"] == s), rel=1e-5)
+
+
+@pytest.mark.parametrize("what", ["filings", "closes"])
+def test_p7_nothing_is_stored_without_them(what, market, monkeypatch, tmp_path):  # noqa: F811
+    from api.services import massive
+    from api.services.fundamentals_pit import v5_prod
+    if what == "filings":
+        monkeypatch.setattr(v5_prod, "paths", lambda r=None: {"live_db": str(tmp_path / "none.db")})
+        monkeypatch.setattr(T, "filed_lists", FILED_LISTS)
+    else:
+        monkeypatch.setattr(massive, "get_grouped_daily_closes", lambda day, adjusted=True: {})
+    with pytest.raises(h.StoreUnavailable):
+        market.run()
+    assert not [k for k in market.store.objs if k in {h.session_key(s) for s in (S1, S2, S3)}]
+
+
+def test_p7_the_splits_the_filings_were_put_back_by(monkeypatch, tmp_path):
+    from api.services.fundamentals_pit import derive, store, v5_prod
+    path = str(tmp_path / "live.db")
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE split_event (ticker TEXT, ex_date TEXT, ratio REAL, source TEXT, source_ref TEXT, first_seen_at INTEGER)")
+    con.executemany("INSERT INTO split_event VALUES (?,?,?,?,'',0)", [
+        ("BRK.B", "2010-01-21", 50.0, "massive"), ("GE", "2021-08-02", 0.125, "massive"), ("GE", "2023-01-04", 1.281, "massive"),
+        ("GE", "2024-04-02", 9.0, "guess"), ("XYZ", "2020-01-02", 2.0, "massive"), ("XYZ", "2020-01-02", 3.0, "massive")])
+    con.commit()
+    con.close()
+    monkeypatch.setattr(v5_prod, "paths", lambda r=None: {"live_db": path})
+    monkeypatch.setattr(store, "security", lambda conn, cik: {"tickers": {7: ["BRK.A", "BRK.B"], 8: ["XYZ"]}[cik]})
+    got = FILED_LISTS(["BRK-A", "BRK-B", "GE", "XYZ", "NONE"], {"BRK-A": 7, "BRK-B": 7, "XYZ": 8})
+    # both shares by the company's one list; GE has no company there: by its ticker; where the store's list contradicts itself
+    # it has put no number back, and the names stay with what the ticker says
+    assert got == {"BRK-A": [("2010-01-21", 50.0)], "BRK-B": [("2010-01-21", 50.0)], "GE": [("2021-08-02", 0.125), ("2023-01-04", 1.281)],
+                   "XYZ": [("2020-01-02", 2.0), ("2020-01-02", 3.0)]}
+    assert derive.company_ledger(sqlite3.connect(path), 8)[0] is None
+
+
+FILED_LISTS = T.filed_lists
+
+
+def test_p7_a_filed_number_is_put_back_by_them():
+    metrics = {"shares_outstanding": [_point(9e9, "instant", 150), _point(2e9, "instant")], "eps_diluted_ttm": [_point(0.5, "fmp")],
+               "dividends_per_share_ttm": [_point(0.12, "ytd_roll")]}
+    after = f"{S3 // 10000 + 1}-01-02"
+    assert T.filed(metrics, S1, [("2001-01-02", 7.0), (after, 4.0)]) == {"shares_outstanding": 5e8, "dividend_yield": 0.48}
+    assert T.filed(metrics, S1, None) == {"shares_outstanding": 2e9, "dividend_yield": 0.12}
+    assert T.filed(None, S1, None) == {} == T.filed({"shares_outstanding": [_point(2e9, "instant", 4000)]}, S1, None)      # ten years old
+
+
+def _quarters(*counts, how="fmp"):
+    """Three quarters of 2010 and what came of them, as the other vendor holds them: millions of shares."""
+    ends = ["2010-03-31", "2010-06-30", "2010-09-30", "2010-12-31"]
+    return [[datetime.datetime.fromisoformat(end + "T00:00:00+00:00").timestamp() + 40 * 86400, n * 1e6, end, how] for end, n in zip(ends, counts)]
+
+
+@pytest.mark.parametrize("counts, splits, by", [
+    ((929.0, 937.0, 945.0, 904.0), [("2010-11-04", 1.046)], 1.046),                       # IBM: taken for a split
+    ((691.0, 690.0, 689.0, 691.0), [("2010-11-04", 1.319)], 1.0),                         # Danaher: not
+    ((465.0, 540.0, 415.0, 391.0), [("2010-11-04", 1.391)], 1.0),                         # Yum bought back 6% in the one quarter
+    ((2208.0, 2210.0, 2214.0, 1726.0), [("2010-11-04", 1.281), ("2011-08-02", 0.125)], 1.281 * 0.125),       # and a split after it
+    ((691.0, 690.0, 689.0, 691.0), [("2009-01-02", 1.5), ("2010-11-04", 1.319)], 1.0),    # one before that day is in the numbers
+    ((691.0, 690.0, 689.0, 691.0), [("2010-11-04", 1.319), ("2010-11-18", 1.014)], None),    # too small to tell
+    ((691.0, 690.0, 689.0), [("2010-11-04", 1.319)], None),                               # no quarter after it
+    ((691.0, 690.0, 689.0, 691.0), [("2011-11-04", 1.319)], None),                        # ... nor near it
+    ((691.0, 690.0, 689.0, 691.0), [("2011-08-02", 0.125)], None),                        # no spin-off at all
+])
+def test_p8_a_spin_off_another_vendor_took_for_a_split(counts, splits, by):
+    metrics = {"shares_outstanding": _quarters(*counts), "eps_diluted_ttm": _quarters(12.83e-6, 12.83e-6, how="fmp")}
+    got = T.filed(metrics, 20100615, splits)
+    assert got == ({} if by is None else {"shares_outstanding": pytest.approx(counts[0] * 1e6 / by), "eps_ttm": pytest.approx(12.83 * by)})
+    if by is None:                                                     # the store's own numbers go by its own list all the same
+        own = T.filed({"shares_outstanding": _quarters(*counts, how="instant")}, 20100615, splits)
+        assert own == {"shares_outstanding": pytest.approx(counts[0] * 1e6 / math.prod(r for d, r in splits if d > "2010-06-15"))}
+
+
+def test_p8_only_that_vendors_own_step_counts():
+    """The company's own numbers around the spin-off say nothing of what another vendor did to those of before."""
+    mixed = [*_quarters(691.0, 690.0), *_quarters(691.0, 690.0, 689.0, 691.0, how="instant")[2:]]
+    assert T.filed({"shares_outstanding": mixed}, 20100615, [("2010-11-04", 1.319)]) == {}
+
+
+def test_p8_a_quarter_long_before_it_tells_nothing():
+    far = [q for q in _quarters(691.0, 690.0, 689.0, 691.0) if q[2] in ("2010-03-31", "2010-12-31")]
+    assert T.filed({"shares_outstanding": far}, 20100615, [("2010-11-04", 1.319)]) == {}
+
+
+def test_p8_ibm_in_june_2012():
+    held = {**ROW, "price": 190.34, "shares_outstanding": 1212.4e6, "market_cap": 102.2e9, "eps_ttm": 12.83, "pe_ttm": 190.34 / 12.83}
+    row = _twice(held, 199.10, (1.046, False), {"shares_outstanding": 1212.4e6 / 1.046, "eps_ttm": 12.83 * 1.046})
+    assert row["shares_outstanding"] == pytest.approx(1159.1e6, rel=1e-4) and row["market_cap"] == pytest.approx(199.10 * 1159.1e6, rel=1e-4)
+    assert row["eps_ttm"] == pytest.approx(13.42, abs=0.005) and row["pe_ttm"] == pytest.approx(199.10 / 13.42, rel=1e-3)
+
+
+# ── a price store that is off the chart ─────────────────────────
+
+SIZES = {"market_cap": 1.0, "ps": 2.0, "pb": 3.0, "p_fcf": 4.0, "p_ocf": 5.0, "fcf_yield": 6.0}
+
+
+def _off(paid, size, count, store, sure=False, worth=None, stands=False, receipt=False, close=None, lists=(1.0, True), ours=()):
+    """The size, in billions, of a row at the chart's price, `paid`, where the price store has `store` (all on the shares of the day)."""
+    row = {**SIZES, "price": paid, "market_cap": size * 1e9, "shares_outstanding": count and count * 1e6, "eps_ttm": 1.5}
+    was = dict(row)
+    T.put_right(row, close, lists, dict(ours), (store, sure, worth and worth * 1e9, stands, receipt))
+    k = row["market_cap"] / was["market_cap"]
+    assert (row["ps"], row["pb"], row["p_fcf"], row["p_ocf"], row["fcf_yield"]) == pytest.approx((2.0 * k, 3.0 * k, 4.0 * k, 5.0 * k, 6.0 / k)) and row["eps_ttm"] == 1.5
+    return row["market_cap"] / 1e9
+
+
+def test_p9_where_the_store_is_off_the_chart():
+    assert T.strayed(113.5893, 70.698) == 113.5893 and T.strayed(24.8, 39.5) == 24.8                # Unilever, Barrick
+    assert T.strayed(196.54, 196.54) is None is T.strayed(100.0, 101.5) and T.strayed(None, 5.0) is None is T.strayed(0.0, 5.0)
+
+
+def test_p9_a_companys_own_number_is_right():
+    assert _off(20.1, 5.8, 61.69, 94.19, sure=True, worth=3.96) == pytest.approx(20.1 * 0.06169)        # Coherent in 2016, held at 5.8
+    assert _off(20.1, 1.5, 61.69, 94.19, sure=True, worth=1.2) == pytest.approx(20.1 * 0.06169)         # near it, and still that
+    assert _off(20.1, 5.8, 61.69, 94.19, sure=True) == pytest.approx(20.1 * 0.06169)                    # nothing known of today
+    # Spectrum Brands in June 2018: the number of the company it merged into, before the merging of its shares
+    spb = dict(close=78.5, lists=(0.16125, False), ours={"shares_outstanding": 203.1e6})
+    assert _off(77.6543, 15.94, 32.75, 486.82, sure=True, worth=1.79, **spb) == pytest.approx(77.6543 * 0.03275)
+    assert _off(77.6543, 9.0, 32.75, 486.82, sure=True, worth=5.5, **spb) == pytest.approx(78.5 * 0.2031, rel=1e-3)      # under three times it
+    assert _off(77.6543, 15.94, 32.75, 486.82, sure=True, worth=8.0, **spb) == pytest.approx(78.5 * 0.2031, rel=1e-3)
+
+
+def test_p9_another_vendors_number_is_the_measure():
+    assert _off(20.25, 58.7, 838.6, 1.66, worth=12.0) == pytest.approx(20.25 * 0.8386)                  # Gen Digital in 2008
+    assert _off(60.03, 17.72, 330.7, 53.08) == pytest.approx(17.72 * 60.03 / 53.08)                    # Chubb: worked out with the store's close
+    assert _off(60.03, 19.0, 330.7, 53.08) == 19.0                                                     # nearer as it is
+    assert _off(10.0, 9.0, 1000.0, 80.0, close=20.0) == pytest.approx(18.0)                            # ... or with the price, twice the chart's
+    assert _off(60.03, 20.0 / 1.4, 330.7, 60.03 * 0.7, worth=20.0) == pytest.approx(20.0 / 1.4 / 0.7)
+    # ArcelorMittal in 2008: a split of 14 for 1 that never was, in the declared list; the chart's price with the number as held is today's
+    mt = dict(paid=976.0, size=8.6, count=122.8, store=853.0, close=96.6)
+    assert _off(**mt, worth=157.0, lists=(0.0238, True)) == pytest.approx(976.0 * 0.1228)
+    assert _off(**mt, lists=(0.0238, True)) == pytest.approx(96.6 * 0.1228, rel=0.4)                   # nothing known of today: the price paid
+
+
+@pytest.mark.parametrize("sure", [True, False])
+def test_p9_a_chart_that_carries_an_exchange_says_nothing_of_the_old_company(sure):
+    """Tidewater in June 2012: 51 million shares at $45.99. After its bankruptcy one new share stood for 32 old ones, on the chart too."""
+    assert _off(1482.0, 2.36, 51.3, 45.99, sure=sure, worth=73.7, close=45.99) == pytest.approx(2.36, rel=1e-3)
+    assert _off(1482.0, 0.2, 51.3, 45.99, sure=sure, worth=73.7, close=45.99) == pytest.approx(45.99 * 0.0513, rel=1e-3)
+
+
+def test_p9_a_receipts_filing_counts_the_shares_at_home():
+    ul = dict(paid=62.84, size=254.9, store=100.97, sure=True, receipt=True)
+    assert _off(count=2525.0, worth=152.2, **ul) == pytest.approx(254.9 * 62.84 / 100.97) == _off(count=None, worth=152.2, **ul)
+    assert _off(count=2525.0, worth=85.0, stands=True, **ul) == pytest.approx(254.9 * 62.84 / 100.97)               # years ago: 1.9 times today's
+    assert _off(count=2525.0, worth=75.0, stands=True, **ul) == pytest.approx(75.0)                                 # and twice that is another's
+    assert _off(62.84, 20.0, 9000.0, 100.97, receipt=True, worth=152.2, stands=True) == pytest.approx(152.2)        # BHP at a fifth
+    assert _off(62.84, 20.0, 9000.0, 100.97, receipt=True, worth=152.2) == 20.0                                     # may not stand in: as it is
+    assert _off(26.7, 1.03, 505.8, 6.1, receipt=True, worth=42.66, stands=True) == pytest.approx(26.7 * 0.5058)     # Telefonica Brasil: fewer
+    assert _off(26.7, 1.03, 300.0, 6.1, receipt=True, worth=42.66, stands=True) == pytest.approx(42.66)             # too few
+    assert _off(26.7, 1.03, 505.8, 6.1, receipt=True) == 1.03                                                       # nothing to go by
+
+
+def test_p9_a_company_without_a_filed_number():
+    assert _off(24.0, 0.26, None, 26.4, worth=2.08) == 0.26 and _off(24.0, 9.0, None, 48.0) == 9.0      # Berkshire Hills in 2008 was right
+    assert _off(24.0, 9.0, None, 48.0, worth=5.0) == pytest.approx(4.5) and _off(24.0, 0.26, None, 26.4, worth=20.8, stands=True) == pytest.approx(20.8)
+
+
+def test_p9_a_size_that_is_that_numbers_moves_only_with_the_price():
+    for receipt in (False, True):
+        row = {**SIZES, "price": 20.0, "market_cap": 2e10, "shares_outstanding": 1e9}
+        T.put_right(row, None, (1.0, True), {}, (90.0, True, 9e10, True, receipt))
+        assert row == {**SIZES, "price": 20.0, "market_cap": 2e10, "shares_outstanding": 1e9}
+    none = {"price": 20.0, "shares_outstanding": 1e9}
+    T.put_right(none, None, (1.0, True), {}, (90.0, True, 5e10, True, False))
+    assert none == {"price": 20.0, "shares_outstanding": 1e9}
+
+
+def test_p9_whose_number_it_is():
+    own, other = _point(2e9, "instant"), _point(1e9, "fmp", 150)
+    assert T.by_itself({"shares_outstanding": [other, own]}, S1) and not T.by_itself({"shares_outstanding": [_point(2e9, "instant", 150), _point(1e9, "fmp")]}, S1)
+    assert not T.by_itself({"shares_outstanding": [other, _point(2e9, "instant", -30)]}, S1)            # filed after that day
+    assert not T.by_itself(None, S1) and not T.by_itself({}, S1)
+
+
+def test_p9_when_todays_number_of_shares_stands_in():
+    from api.services.screener import asof_money
+    facts = {"count": 2e9, "size": 1e10, "security_type": "ADR"}
+    assert B._by_todays_count(20100615, facts, 20.0) == (4e10, True, True)                                       # a large company: any day
+    assert B._by_todays_count(20100615, {**facts, "size": 9.9e9, "security_type": "Stock"}, 20.0) == (4e10, False, False)       # another: lately
+    assert B._by_todays_count(asof_money.RECENT, {**facts, "size": None}, 20.0) == (4e10, True, True)
+    assert B._by_todays_count(20100615, {**facts, "count": None}, 20.0) == (None, False, True) and B._by_todays_count(20100615, facts, None)[0] is None
+
+
+def test_p9_a_rebuilt_day_looks_at_the_price_store(market, monkeypatch):  # noqa: F811
+    """OLDA (stored), NEWC (new) and LATE, a receipt, at 1.6 times the chart's in the store, and their market values with it; OLDB has as odd
+    a value, and a store that is right. The number of today is the filed one. OLDA and LATE have made two shares of one since."""
+    night = {t: {"price": 10.0, "market_cap": 1e10, "security_type": "ADR" if t == "LATE" else "Stock"} for t in ("OLDA", "OLDB", "NEWC", "LATE")}
+    h.publish(NIGHT, {**night, "FUND": {"price": 1.0, "security_type": "ETF"}}, "nightly")
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda t, by=None: {x: {"shares_outstanding": [_point(1e9, "instant" if x == "NEWC" else "fmp")]} for x in t})
+    who, real = [], B._w_chunk
+
+    def chunk(tickers, *a, **k):
+        who[:] = tickers
+        return real(tickers, *a, **k)
+    monkeypatch.setattr(B, "_w_chunk", chunk)
+    monkeypatch.setattr(B, "NAMES_AT_ONCE", 1)
+    monkeypatch.setattr(B, "fund_columns", lambda metrics, price, s, mcap=None: {
+        "market_cap": price * 1e9 * {"OLDA": 1.68, "NEWC": 1.9, "LATE": 3.6, "OLDB": 1.68}.get(who[0], 1.0), "shares_outstanding": 1e9})
+    market.prices.execute("UPDATE ohlcv SET c = c * 1.6 WHERE ticker IN ('OLDA', 'NEWC', 'LATE')")
+    halved = {t: [("2030-01-02", 2.0)] for t in ("OLDA", "LATE")}
+    monkeypatch.setattr(B, "_split_lists", lambda names: {t: halved.get(t, []) for t in names})
+    market.filings_list.update(halved)
+    market.paid.update(OLDA=2.0, LATE=2.0)
+    market.as_it_was(monkeypatch)
+    for s in (S1, S2, S3):
+        market.change(s, lambda rows: [rows[t].update(market_cap=rows[t]["price"] * n) for t, n in (("OLDA", 0.84e9), ("OLDB", 1.68e9))])
+    market.run()
+    for s in (S1, S2, S3):
+        rows = B.rows_of(market.day(s))
+        by = {t: rows[t]["market_cap"] / rows[t]["price"] / 1e9 for t in ("OLDA", "NEWC", "LATE", "OLDB")}
+        assert by == {"OLDA": pytest.approx(1.05 / 2), "NEWC": pytest.approx(1.0), "LATE": pytest.approx(1.0 / 2), "OLDB": pytest.approx(1.68)}, s
+
+
+def test_p9_a_count_as_it_was_stored_is_held_against_the_filed_one(market, monkeypatch):  # noqa: F811
+    """OLDB's row was stored with twice the shares filed and three times the size. Its price is right and the lists say the same: only the
+    price store, which has another close, tells that the row has to be looked at."""
+    h.publish(NIGHT, {"OLDB": {"price": 10.0, "market_cap": 1e10, "security_type": "Stock"}, "FUND": {"price": 1.0, "security_type": "ETF"}}, "nightly")
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda t, by=None: {x: {"shares_outstanding": [_point(1e9, "instant")]} for x in t})
+    market.prices.execute("UPDATE ohlcv SET c = c * 1.6 WHERE ticker = 'OLDB'")
+    market.as_it_was(monkeypatch)
+    for s in (S1, S2, S3):
+        market.change(s, lambda rows: rows["OLDB"].update(shares_outstanding=2e9, market_cap=rows["OLDB"]["price"] * 3e9))
+    market.run()
+    for s in (S1, S2, S3):
+        row = B.rows_of(market.day(s))["OLDB"]
+        assert (row["shares_outstanding"], row["market_cap"]) == pytest.approx((1e9, row["price"] * 1e9)), s
+
+
+def test_the_columns_a_split_moves_are_all_there():
+    """`put_right` against the list the levels are put on the shares of the day by (asof_backfill.as_traded)."""
+    from api.services.screener import asof_money
+    assert set(T.LEVELS) | set(asof_money.PER_SHARE) == set(B.PRICE_LEVEL_COLUMNS) and set(T.VOLUMES) | {T.COUNT} == set(B.SHARE_COUNT_COLUMNS)

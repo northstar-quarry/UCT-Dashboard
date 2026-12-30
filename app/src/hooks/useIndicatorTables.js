@@ -9,21 +9,26 @@ import { INDICATOR_CATALOG_URL } from './useIndicatorColumns'
 
 export const INDICATOR_TABLES_URL = '/api/user-definitions/tables'
 
-/** The SWR key: ids in order, the symbol. Null when there is nothing to ask. */
-export function indicatorTablesKey(defIds = [], sym = null) {
+/** The SWR key: ids in order, the symbol. Null when there is nothing to ask.
+ *  (2026-12-29) `params`, `{def id: the member's settings}`: a fourth part (JSON, the asked indicators' only), so a
+ *  change of settings is a new request. Without them the key is the three parts it always was. */
+export function indicatorTablesKey(defIds = [], sym = null, params = null) {
   const ids = [...new Set(defIds)]
-  return ids.length && sym ? [INDICATOR_TABLES_URL, ids.join(','), String(sym)] : null
+  if (!ids.length || !sym) return null
+  const at = Object.fromEntries(ids.filter((id) => params && params[id]).map((id) => [id, params[id]]))
+  const base = [INDICATOR_TABLES_URL, ids.join(','), String(sym)]
+  return Object.keys(at).length ? [...base, JSON.stringify(at)] : base
 }
 
 const refusal = (why) => ({ state: 'refused', word: 'Refused', why })
 
-async function one(url, defId, sym) {
+async function one(url, defId, sym, params) {
   let r
   try {
     r = await fetch(url, {
       method: 'POST', credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ def_id: defId, sym }),
+      body: JSON.stringify({ def_id: defId, sym, ...(params ? { params } : {}) }),
     })
   } catch {
     return refusal('the server could not be reached')
@@ -34,15 +39,16 @@ async function one(url, defId, sym) {
 }
 
 /** `{[defId]: answer}`: every asked indicator has an answer, a refusal by name when the server gave none. */
-export async function indicatorTablesFetcher([url, idsJoined, sym]) {
+export async function indicatorTablesFetcher([url, idsJoined, sym, paramsJson]) {
+  const at = paramsJson ? JSON.parse(paramsJson) : {}
   const ids = idsJoined ? idsJoined.split(',') : []
-  const answers = await Promise.all(ids.map((id) => one(url, id, sym)))
+  const answers = await Promise.all(ids.map((id) => one(url, id, sym, at[id])))
   return Object.fromEntries(ids.map((id, i) => [id, answers[i]]))
 }
 
 /** The answers by indicator id; null while the first is on its way. */
-export default function useIndicatorTables(defIds = [], sym = null) {
-  const { data } = useSWR(indicatorTablesKey(defIds, sym), indicatorTablesFetcher, {
+export default function useIndicatorTables(defIds = [], sym = null, params = null) {
+  const { data } = useSWR(indicatorTablesKey(defIds, sym, params), indicatorTablesFetcher, {
     refreshInterval: 10 * 60 * 1000,
     revalidateOnFocus: false,
   })

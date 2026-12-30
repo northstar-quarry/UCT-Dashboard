@@ -48,6 +48,15 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
   marks the trade from entry to exit.
 - Risk on the card is position size x distance to the stop, as a share of the account. For an option it is its size.
 
+## Members in the main chat (off until `TRADE_ALERT_MEMBER_CHANNEL_IDS` is set)
+
+- In those channels every member who can see them may use `/entry` and `/exit`. Anywhere else they are pointed there.
+- Their card says **Member trade** where a trader's has the brand, and the text says `Name · Member`. It never pings.
+- `/trades` stays the traders' board, for whoever could see it before. A member also sees their own trades there, and
+  nobody else's.
+- A member can post 10 entries (adds included) in 24 hours (`MEMBER_POSTS`). Exits and edits are never limited.
+- A UCT trader posting there is still a trader: the usual card, and their ping if they have one.
+
 ## What the bot says by itself
 
 - **A stop is reached.** Every 10 seconds in the regular session (early closes included) one vendor call prices the stocks
@@ -71,8 +80,9 @@ After changing a command's options, register that command again in each server t
 |---|---|---|
 | `TRADE_ALERT_ROLE_IDS` | ADMIN and Contributor may post | role ids, comma-separated; `*` = everyone |
 | `TRADE_ALERT_VIEW_ROLE_IDS` | VIP (and anyone who may post) may open `/trades` | role ids; `*` = everyone |
-| `TRADE_ALERT_CHANNEL_IDS` | alerts may be posted in any channel | channel ids; the first is the one people are pointed to |
-| `TRADE_ALERT_PINGS` | nobody is pinged | `traderUserId:roleId,...`: the role notified by that trader's alerts |
+| `TRADE_ALERT_CHANNEL_IDS` | traders may post in any channel | channel ids; anywhere else they are pointed to these (the dev server is exempt) |
+| `TRADE_ALERT_MEMBER_CHANNEL_IDS` | members cannot post | channel ids where every member can post their own trades |
+| `TRADE_ALERT_PINGS` | nobody is pinged | `traderUserId:roleId,...`: the role notified by that trader's alerts (never by a member's, nor on the dev server) |
 | `TRADE_ALERT_WATCH` | stops are watched and the note is sent | `off` stops both; `DISCORD_BOT_TOKEN` unset does too |
 | `TRADE_ALERTS_DB_PATH` | `/data/trade_alerts.db` | another file (tests) |
 
@@ -83,6 +93,8 @@ Server administrators, and everyone in the private dev server, may always post.
 Deploying the code shows nobody a command. A person registers each one, per server:
 
     python tools/discord_chart_commands.py add entry --guild <GUILD_ID>     (then exit, then trades)
+
+`--admins-only` shows a command to the server's administrators alone, for a first try. Add it again without that to open it.
 
 The app needs Attach Files in the channel, or alerts post without their chart. Pinging a role that is not
 mentionable needs Mention Everyone.

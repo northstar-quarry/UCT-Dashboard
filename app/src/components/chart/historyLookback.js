@@ -151,7 +151,14 @@ export const ROW_STUDY_INPUTS = Object.freeze(Object.fromEntries(Object.entries(
 
 /** The rows back of a bar that one of the studies above reads at it, or null (any other instance): `studies` below. */
 export function rowStudyBack(inst, tf = null, session = null) {
-  if (!inst || typeof inst !== 'object' || !Object.prototype.hasOwnProperty.call(ROW_STUDIES, inst.defId)) return null
+  if (!inst || typeof inst !== 'object') return null
+  // (a chart's own averages, saved before averages were studies, come out of the merge with their unset fields spelled out,
+  // `calculationTimeframe: undefined`: maAdoption `explicitReset`. A field without a value says nothing)
+  if (Object.values(inst).includes(undefined)) {
+    const set = Object.fromEntries(Object.entries(inst).filter(([, v]) => v !== undefined))
+    return _instanceLookback(set, tf, session) ?? rowStudyBack(set, tf, session)
+  }
+  if (!Object.prototype.hasOwnProperty.call(ROW_STUDIES, inst.defId)) return null
   for (const k of Object.keys(inst)) if (!INSTANCE_KEYS.has(k)) return null
   const inp = inst.inputs
   if (!inp || typeof inp !== 'object') return null

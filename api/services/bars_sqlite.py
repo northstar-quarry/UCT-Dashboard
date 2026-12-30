@@ -3216,18 +3216,21 @@ def purge_impossible_bars(tf: str | None = None, *, apply: bool = False,
 # (`get_last_ts`, `get_bars`, `get_bars_without_night`, `get_bars_since`, `get_bars_before`) answer as if they were
 # stored. Nothing is written, no other thread sees them, and they are gone with the block. What may be laid is what the
 # store would hold after the write, judged by the write's own rules (`tail_as_stored`): the answer is the same either way.
+# ⭐ AND IT SAYS HOW NEW THEY ARE (`rows_as_of`). An answer is labelled with its series' `rev`, and the page puts a server's
+# closed candle and the stream's in order by it. A laid tail is as new as the 5m it was made from, while its own series
+# still carries the `rev` of its last WRITE.
 _laid = threading.local()
 
 
 @contextmanager
 def own_tails():
     """This thread may lay tails over its reads inside the block (above). Gives {(TICKER, tf): rows}, what it laid."""
-    before, tails = getattr(_laid, "tails", None), {}
-    _laid.tails = tails
+    before, tails = (getattr(_laid, "tails", None), getattr(_laid, "as_of", None)), {}
+    _laid.tails, _laid.as_of = tails, {}
     try:
         yield tails
     finally:
-        _laid.tails = before
+        _laid.tails, _laid.as_of = before
 
 
 def own_tails_open() -> bool:
@@ -3243,7 +3246,26 @@ def no_own_tails() -> None:
     """The rest of the block reads the store, as outside of it: nothing laid, nothing to lay."""
     if _laid.tails:
         _laid.tails.clear()
+    if getattr(_laid, "as_of", None):
+        _laid.as_of.clear()
     _laid.tails = None
+
+
+def newest_rev(ticker: str, tfs) -> int:
+    """The newest `rev` of `ticker`'s stored series `tfs` (0: none was ever written)."""
+    return max(int(r or 0) for r in _series_revs(_conn(), ticker, tfs).values())
+
+
+def rows_as_of(ticker: str, tf: str, rev: int | None = None) -> None:
+    """In a block: the (ticker, tf) rows this thread reads from here on are at least as new as `rev` (None: as the series'
+    stored one is now). ⛔ Read `rev` BEFORE the rows (the contract's rule: rows are never older than their label)."""
+    if getattr(_laid, "as_of", None) is not None:
+        _laid.as_of[(ticker.upper(), str(tf))] = newest_rev(ticker, (tf,)) if rev is None else int(rev)
+
+
+def read_as_of(ticker: str, tf: str) -> int:
+    """What `rows_as_of` said of (ticker, tf) in this thread's block; 0 = nothing."""
+    return (getattr(_laid, "as_of", None) or {}).get((ticker.upper(), str(tf)), 0)
 
 
 def _own_tail(ticker: str, tf: str) -> list[tuple] | None:

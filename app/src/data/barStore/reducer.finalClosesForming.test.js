@@ -11,7 +11,7 @@
 //   N1 the answer names its forming bar: true (the precondition)
 //   N2 a FINAL of that bar closes it: false                      N3 a NON-final frame for it: still true
 //   N4 a FINAL for an EARLIER bar: still true                    N5 the forming bar held as a closed ROW: a FINAL -> false
-//   N6 a FINAL whose values lose (an older rev) still closes it: the bucket is over, whoever's values stand
+//   N6 a FINAL whose values lose (an older rev, and it counts less) still closes it: the bucket is over, whoever's values stand
 //   N7 a FINAL for a bar the flag does not name changes nothing (the same object)
 //   N8 the next answer naming a new forming bar: true for that bar
 //   N9 an UNMARKED final (the live stream's, on a chart's own key) leaves the flag exactly as it was: still forming
@@ -44,8 +44,8 @@ function answered(dev, { asRow = false } = {}) {
 }
 /** One push frame. `fed` (default: every FINAL here): the minute feed's own final, marked as minuteFeed.js marks it;
  *  `fed: false` is the live stream's final, which carries no mark. */
-const push = (s, n, { final, rev, px = 0, fed = final }, ctx = ctxAt(n + 1, 8)) => reduce(s, {
-  type: final ? ACTION.PUSH_FINAL : ACTION.PUSH_BAR, event: { sym: 'AAA', tf: '1', ...bar(n, px), rev }, ...(fed ? { fromFeed: true } : {}),
+const push = (s, n, { final, rev, px = 0, fed = final, v = 100 + n }, ctx = ctxAt(n + 1, 8)) => reduce(s, {
+  type: final ? ACTION.PUSH_FINAL : ACTION.PUSH_BAR, event: { sym: 'AAA', tf: '1', ...bar(n, px), v, rev }, ...(fed ? { fromFeed: true } : {}),
 }, ctx)
 
 describe('a FINAL closes the bar the server called forming', () => {
@@ -87,12 +87,17 @@ describe('a FINAL closes the bar the server called forming', () => {
     expect(newestBarIsFormingOf(s)).toBe(false)
   })
 
-  it('N6 a FINAL whose values lose (an older rev) still closes it: the bucket is over', () => {
+  it('N6 a FINAL whose values lose (an older rev, and it counts less) still closes it: the bucket is over', () => {
     const s0 = answered(30)
-    const s = push(s0, 30, { final: true, rev: s0.developing.rev - 1000, px: 0.25 })
+    const s = push(s0, 30, { final: true, rev: s0.developing.rev - 1000, px: 0.25, v: 6 })
     expect(s.developing).toBe(null)
     expect(s.bars[s.bars.length - 1]).toMatchObject({ t: T(30), v: 7 })   // the newer observation's values stand
     expect(newestBarIsFormingOf(s)).toBe(false)
+    // (2026-12-30, reducer `_wins`: the answer is proven to 10:00:20 only) one that counts more: its values stand, and it closes it too
+    const more = push(s0, 30, { final: true, rev: s0.developing.rev - 1000, px: 0.25 })
+    expect(more.developing).toBe(null)
+    expect(more.bars[more.bars.length - 1]).toMatchObject({ ...bar(30, 0.25), src: 'final' })
+    expect(newestBarIsFormingOf(more)).toBe(false)
   })
 
   it('N7 a FINAL for a bar the flag does not name changes nothing about it', () => {

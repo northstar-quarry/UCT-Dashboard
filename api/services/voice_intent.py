@@ -9,7 +9,7 @@ import logging
 import string
 
 from api.services.voice_openai import classify_intent
-from api.services.voice_tools import get_schema_for_context, dispatch
+from api.services.voice_tools import get_schema_for_context, dispatch, posts_kw
 
 # Make sure tool implementations register on import
 from api.services import voice_tool_impls  # noqa: F401
@@ -31,18 +31,20 @@ def _safe_format(template: str, values: dict) -> str:
         return template
 
 
-def run_oneshot(*, transcript: str, context: str, user: dict) -> dict:
+def run_oneshot(*, transcript: str, context: str, user: dict, x_posts: bool = True) -> dict:
     """
     Returns: {tool, args, narration, raw_result}
 
     `narration` is the assistant's spoken response, ready for TTS.
     `raw_result` is the dict the tool returned (or None for refusal).
+    `x_posts` False (asked from the iPhone, iPad or Android app): the tools
+    that read posts from X are not offered and not run (voice_tools).
     """
     transcript = (transcript or "").strip()
     if not transcript:
         return {"tool": None, "args": {}, "narration": "I didn't catch that. Try again?", "raw_result": None}
 
-    tools_schema = get_schema_for_context(context or "global")
+    tools_schema = get_schema_for_context(context or "global", **posts_kw(x_posts))
     classifier_out = classify_intent(transcript, tools_schema)
 
     tool_name = classifier_out.get("tool")
@@ -58,7 +60,7 @@ def run_oneshot(*, transcript: str, context: str, user: dict) -> dict:
 
     args = classifier_out.get("args") or {}
     try:
-        result = dispatch(tool_name, args, user=user)
+        result = dispatch(tool_name, args, user=user, **posts_kw(x_posts))
     except (KeyError, ValueError, TypeError) as e:
         _log.warning("voice tool %s failed: %s", tool_name, e)
         return {

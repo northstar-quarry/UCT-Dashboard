@@ -3998,6 +3998,7 @@ def _own_derived_tail(ticker_up: str, tf: str, last: int):
     last15 = last if tf == _DERIVED_BASE_TF else _sqlite.get_last_ts(ticker_up, _DERIVED_BASE_TF)
     if not last15:
         return None
+    as_of = _sqlite.newest_rev(ticker_up, (_LIVE_BASE_TF, _DERIVED_BASE_TF, tf))      # before a row of them is read
     laid = {}
     for step, step_last in {_DERIVED_BASE_TF: int(last15), tf: int(last)}.items():
         d = _local_derived_tail(ticker_up, step, step_last)
@@ -4019,6 +4020,8 @@ def _own_derived_tail(ticker_up: str, tf: str, last: int):
             held = _sqlite.get_bars_since(ticker_up, tf, b0 - 1)
             if not (built and held and _same_row(built[0], held[0])):
                 return None
+    if laid:
+        _sqlite.rows_as_of(ticker_up, tf, as_of)
     return bool(laid)
 
 
@@ -4081,6 +4084,7 @@ def _live_derive_on_read(ticker_up: str, tf: str) -> bool:
     _bounded_job(f"lderive_live_{ticker_up}_{tf}",
                  lambda: _local_tail_repair(ticker_up, tf, int(last)),
                  _LOCAL_DERIVE_DEADLINE_SECONDS)
+    _sqlite.rows_as_of(ticker_up, tf)      # bars-api: labelled as the store is after that write, whatever came of it
     return False
 
 

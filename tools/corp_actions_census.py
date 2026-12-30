@@ -293,6 +293,10 @@ REGISTER: dict[tuple, tuple] = {
     ("api/services/bars_fetch.py", VENDOR_ADJUSTED): (
         OUTSTANDING, "the main bars path asks the vendor to pre-adjust; the "
                      "served payload does not say so. CP7's label."),
+    ("api/services/screener/asof_traded.py", VENDOR_ADJUSTED): (
+        OUTSIDE, "the rebuild of past Screener days reads the vendor's UNADJUSTED whole-market closes (adjusted=False): what "
+                 "a share was traded at that day, which no later split changes. Nothing adjusted is read, and the row it goes "
+                 "into is the archive's, on the shares of its own day."),
     ("api/services/massive.py", VENDOR_ADJUSTED): (
         OUTSTANDING, "the adapter passes the flag through. CP7's label."),
     ("api/services/split_repair_sweep.py", VENDOR_ADJUSTED): (
