@@ -398,6 +398,12 @@ def _start_background_work() -> None:
     except Exception as e:  # noqa: BLE001
         _log.warning("[bars-api] the split check did not start (non-fatal): %s", e)
     try:
+        # Where a short intraday series starts, asked of the vendor in quiet hours (OFF unless BARS_FIRST_ROW_PROOF).
+        from api.services import first_row_proof
+        first_row_proof.start()
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-api] the first-row proof did not start (non-fatal): %s", e)
+    try:
         # Sessions a stored daily lacks, found and filled at night on THIS store (dry unless BARS_DAILY_HOLES=1).
         from api.services import bars_daily_holes
         bars_daily_holes.start("bars-api")

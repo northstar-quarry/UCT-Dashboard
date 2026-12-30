@@ -250,6 +250,7 @@
       "api/services/ffseed_pack_child.py",
       "api/services/ffseed_parallel.py",
       "api/services/finnhub_client.py",
+      "api/services/first_row_proof.py",
       "api/services/flow_aggregate.py",
       "api/services/flow_market_data.py",
       "api/services/fmp_client.py",

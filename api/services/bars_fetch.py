@@ -4563,9 +4563,17 @@ def series_from(ticker: str, src: str, asked: int) -> int | None:
     oldest row the server holds or would fetch for the STORED series `src` (bar_contract.source_series), for an ask
     `asked` rows deep. Stated only where a full fetch at least that deep is recorded (`_history_complete`, the cache
     gate's own marker) AND the store still starts at the first row that fetch recorded (histfull_marker.recorded_first:
-    an admin wipe elsewhere and a shallow refill never read as the whole series). None = no claim. Never raises."""
+    an admin wipe elsewhere and a shallow refill never read as the whole series). None = no claim. Never raises.
+    (2026-12-30) OR, asked first, where the vendor answered that it holds no bar before the store's first row and the
+    store still starts there (`first_row_proof`, off unless BARS_FIRST_ROW_PROOF=1; never in a seed build). Of a reused
+    symbol that is its current company's first row, where the marker's is the earlier company's."""
     try:
         tk = str(ticker).upper()
+        if _frozen_state() is None:
+            from api.services import first_row_proof
+            proved = first_row_proof.proved_first(tk, src)
+            if proved is not None:
+                return proved
         if not _history_complete(tk, src, int(asked)):
             return None
         from api.services import bars_sqlite as _bs
@@ -8585,12 +8593,26 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
         _start_key = _series_start.cut_key(ticker_up, tf)
         if _start_key is not None and to_key < _start_key:
             return _no_intraday_response(resp_ticker, tf, ticker_up, bars, "no_intraday_history")
+        # ⭐ (2026-12-30) THE SERIES' PROVED FIRST ROW (`first_row_proof`; None unless BARS_FIRST_ROW_PROOF=1). Nothing of
+        # this company stands before it: a window that ends before it settles empty, and one that reaches back to it is
+        # complete (`_from_first` below). Asked of the vendor instead, a young or reused symbol's window at its first day
+        # said `filling` (under a reused symbol for good: LEDR 15m, SONN 1m), and the page waited its 4 s out. Never of an
+        # era's other symbol (`_replay_effective_symbol`): that symbol's series now can be a later company's.
+        from api.services import first_row_proof as _first_row
+        _proved_key = _first_row.proved_first(ticker_up, tf) if ticker_up == resp_ticker else None
+        if _proved_key is not None and to_key < _proved_key:
+            return _no_intraday_response(resp_ticker, tf, ticker_up, bars, "no_intraday_history", earliest_from=_proved_key)
     _trimmed = False        # `_contiguous_tail` cut older stored rows at an unproven gap: the answer is not all there is
     try:
         # ⛔ Never an older island spliced in and counted as coverage (see `_contiguous_tail`).
         rows, _trimmed = _window_read(ticker_up, tf, bars, to_key)
     except Exception:
         rows = []
+    _from_first = False     # the window reaches back to the series' proved first row: all there is before the cutoff
+    if not date_tf and rows and _proved_key is not None:
+        _own = [r for r in rows if int(r[0]) >= _proved_key]        # (a row before it is an earlier company's)
+        if _own and int(_own[0][0]) == _proved_key and to_key - int(_own[-1][0]) <= 7 * 86400:
+            rows, _trimmed, _from_first = _own, False, True
     _date_done = False      # D/W/M: the deep fetch ANSWERED with rows and they were stored (all there is)
     _date_proof = {"ok": False}
     if not rows and date_tf:
@@ -8664,6 +8686,8 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
         m = cache.get(_win_key)
         if date_tf:
             return m
+        if _from_first:
+            return {"n": len(rows), "final": True}
         if rows and isinstance(m, dict) and m.get("none"):
             m = None        # (review of #6050, F2) this tier's own "nothing" never answers a window holding rows either
         if _to_window_final(m) or (rows and not _intraday_window_missing and len(rows) >= int(bars)):
@@ -8862,7 +8886,8 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                                       and not _intraday_window_missing and len(rows) < int(bars)))
     # A window that is STILL not covered (the fetch finished without reaching it) is
     # an honest best effort, not static history: never pin it for an hour.
-    _replay_ttl = 30 if (not date_tf and _intraday_window_missing) else 3600
+    # (2026-12-30) ...nor a series complete by its proved start whose window ends today: its rows are still coming.
+    _replay_ttl = 30 if (not date_tf and (_intraday_window_missing or (_from_first and to_key >= _time.time()))) else 3600
     return JSONResponse(content=payload, headers={"Cache-Control": f"public, max-age={_replay_ttl}"})
 
 
