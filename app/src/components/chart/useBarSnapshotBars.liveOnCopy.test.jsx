@@ -41,6 +41,7 @@ const NO_IO = {
   memPutMonotonic: () => {}, idbPutMonotonic: async () => {}, idbPutHistory: async () => {},
 }
 
+let rev = 0   // the stream's count; an answer's candle carries the newest one
 /** The server's answer for 5m at the clock: yesterday, today's closed buckets and the forming one (`dev`). */
 function answer(dev, scale = 1) {
   const now = Math.floor(Date.now() / 1000)
@@ -49,7 +50,7 @@ function answer(dev, scale = 1) {
   return {
     ticker: SYM, tf: '5', bars: [...yday(5), ...rows(5, et(9, 30), cur)].map(of), contract: 1, grid: 'eth-clock', session: 'rth',
     cache_key: `b1:${SYM}:5:eth-clock`, series_rev: now, history_rev: 1, verified_through: now - 2, complete_through: cur,
-    tail_status: 'verified', developing: { t: cur, ...of(px(cur)), ...dev, rev: now },
+    tail_status: 'verified', developing: { t: cur, ...of(px(cur)), ...dev, rev },
   }
 }
 
@@ -95,7 +96,6 @@ async function mount(vis = null) {
 }
 const K = keyOf({ sym: SYM, tf: '5' })
 const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(40) })   // one flush of the channel
-let rev = 0
 const frame = (t, b, o = {}) => ({ sym: SYM, tf: '5', t_s: t, bar: { t: t * 1000, ...b, final: o.final === true }, rev: ++rev, ...o })
 const emit = async (w, t, b, o) => { await act(async () => { w.stream.emit(SYM, '5', frame(t, b, o)) }); await flush() }
 
