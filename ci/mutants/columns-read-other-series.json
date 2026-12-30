@@ -6,8 +6,8 @@
       "id": "COR-1",
       "mutant": "a script's other symbol or week is named even where the caller asked for it",
       "file": "api/services/definition_recheck.py",
-      "from": "        named = ([] if other_reads else syms + [f\"the {t} timeframe\" for t in tfs])",
-      "to": "        named = (syms + [f\"the {t} timeframe\" for t in tfs])",
+      "from": "        named = ([] if other_reads else syms + [f\"the {t} timeframe\" for t in tfs if not (own and t in (\"W\", \"M\"))]) \\",
+      "to": "        named = (syms + [f\"the {t} timeframe\" for t in tfs if not (own and t in (\"W\", \"M\"))]) \\",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
       "expectRed": "test_a_script_that_reads_another_symbol_is_computed"
     },
@@ -15,8 +15,8 @@
       "id": "COR-2",
       "mutant": "the nightly re-check computes a script's other symbol",
       "file": "api/services/definition_recheck.py",
-      "from": "        named = ([] if other_reads else syms + [f\"the {t} timeframe\" for t in tfs])",
-      "to": "        named = ([])",
+      "from": "        named = ([] if other_reads else syms + [f\"the {t} timeframe\" for t in tfs if not (own and t in (\"W\", \"M\"))]) \\",
+      "to": "        named = ([]) \\",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
       "expectRed": "test_CONTROL_the_nightly_recheck_still_names_both"
     },
