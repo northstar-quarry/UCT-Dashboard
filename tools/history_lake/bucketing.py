@@ -138,6 +138,21 @@ def folded_under_another_rule(day: str, entry: Optional[dict]) -> bool:
     return bool(entry) and day >= OVERNIGHT_FILES_FROM and entry.get("session") != SESSION_RULE
 
 
+#: ⛔ A REPEAT IS NOT PUBLISHED IN MARKET HOURS (2026-12-30): 09:15 to 16:05 New York, every weekday. A publish replaces
+#: the current periods' packs in place and then sends the indexes that name them; until a ticker's new index is up the
+#: edge answers 409 for its current pieces (1,005 refusals in one browser, 14:59 to 15:12Z that day). A run with a new
+#: day (or a hole) is worth that at any hour; one that only folds held days again (daily.py, cloud_daily.py) waits.
+MARKET_HOURS_MIN = (9 * 60 + 15, 16 * 60 + 5)
+
+
+def in_market_hours(epoch: float, lead_s: float = 0) -> bool:
+    """Is `epoch` (UTC seconds) inside a weekday's MARKET_HOURS_MIN in New York, or less than `lead_s` before it? (A
+    holiday or an early close counts as a full day: a repeat then waits for nothing worse than the evening.)"""
+    now = datetime.fromtimestamp(epoch, ET)
+    minute = now.hour * 60 + now.minute + now.second / 60
+    return now.weekday() < 5 and MARKET_HOURS_MIN[0] - lead_s / 60 <= minute < MARKET_HOURS_MIN[1]
+
+
 def to_ymd(day: DayLike) -> int:
     """``20261113`` from ``20261113`` / ``'2026-11-13'`` / ``date(2026, 11, 13)``."""
     if isinstance(day, datetime):
