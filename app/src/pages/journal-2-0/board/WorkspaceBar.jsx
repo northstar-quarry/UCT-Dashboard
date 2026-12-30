@@ -9,7 +9,6 @@ import WorkspaceShotButton from '../../charts/WorkspaceShotButton'
 import AccountSelector from '../components/accounts/AccountSelector'
 import LogTradeButton from '../LogTradeButton'
 import { AgentDockButton } from '../../../agent/AgentProvider'
-import { useAgentApp } from '../../../agent/agentApp'
 import { MAX_BOARDS, MAX_NAME, stripMore, stripScroll } from './boardModel'
 import { RANGES } from './widgetRegistry'
 import { CLEARED, chosenFilters } from './filters'
@@ -145,10 +144,6 @@ export default function WorkspaceBar({ boards, openId, api, onPick, open, show, 
   // not push the window down under the pointer (a press on Done after typing a symbol used to land on nothing).
   const narrowing = open?.kind === 'filters' && !phone && !tablet
   const shot = useRef(null)
-  // A phone's bar has no room for the UCT Agent's button (it stood alone on a second row, 2026-12-29): it is a row of the
-  // menu there, by the button's own rule for who sees it (AgentProvider.jsx AgentDockButton).
-  const agent = useAgentApp()
-  const asks = phone && agent?.allowed && agent.page && !agent.page.owned
   const ruled = menu.items.findIndex(it => it.line), apart = ruled < 0 ? menu.items.length : ruled   // where the ruled group starts
   const icon = (name, size = 14) => <UIcon name={name} size={size} gold={false} />
   return (
@@ -162,7 +157,7 @@ export default function WorkspaceBar({ boards, openId, api, onPick, open, show, 
           {filterable && <button type="button" className={s.btn} aria-expanded={open?.kind === 'filters'} aria-pressed={chips.length > 0} onClick={e => show('filters', e)}>{icon('screener')}{chips.length ? `Filter · ${chips.length}` : 'Filter'}</button>}
         </div>
         <div className={s.right}>
-          {!phone && <AgentDockButton />}
+          <AgentDockButton />
           <span className={s.acct}><AccountSelector onNewAccount={menu.newAccount} /></span>
           {!phone && (moving
             ? <button type="button" className={s.btn} aria-pressed="true" onClick={() => api.setEdit(false)}>{icon('check')}Done moving</button>
@@ -171,7 +166,6 @@ export default function WorkspaceBar({ boards, openId, api, onPick, open, show, 
           <span className={s.moreAt}>
             <MenuButton label="More" menuLabel="More for the Journal" className={`${s.btn} ${s.more}`} testId="journal-more-menu" buttonRef={moreRef} buttonProps={{ 'data-journal-help': '' }}
               items={[...(phone ? [{ label: 'Customize', icon: 'sliders', run: el => customize({ currentTarget: el }) }] : []),
-                ...(asks ? [{ label: 'UCT Agent', icon: 'sparkle', run: () => agent.setOpen(!agent.open) }] : []),
                 ...menu.items.slice(0, apart).map((it, i) => (i === 0 && phone ? { ...it, line: true } : it)),
                 ...(onBoard && !phone ? [{ label: 'Picture of this board', icon: 'camera', run: () => shot.current?.() }] : []),
                 ...menu.items.slice(apart)]} />

@@ -650,7 +650,7 @@
   .actions { order: 3; margin-left: -9px; }
   .actions, .right > *:not(.moreAt) { margin-bottom: 5px; }
   .acct { order: 4; margin-left: auto; }
-  .right > .btn, .right :global(button[data-testid='agent-launch']) { order: 5; margin-bottom: 5px; }      /* its own margin: 0 above left it 3 px lower */
+  .right > .btn, .right :global(button[data-testid='agent-launch']) { order: 5; }
   .log { order: 6; }
 }
 /* ── A page no board stands for, or the Notebook alone on its board. ── */
