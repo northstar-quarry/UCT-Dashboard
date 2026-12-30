@@ -146,15 +146,17 @@ def live_passes() -> list[dict]:
     add("tf", "m5h1", tfs, 3, 0, "tf")
     add("tf-ext", "m5h1", [*tfs, "--ext-hours=1"], 3, 0, "tf")
     add("rest", "four", ["--pattern=typed", "--dwell=60000", *FC], 3, 1, "typed")
-    # scratch (2026-12-30): right after the open, two browsers side by side on one account, each four passes of 12 names after one another
-    for i, (board, frm) in enumerate((("m5h1", 0), ("m5h1", 12), ("m1", 0), ("m1", 12))):
-        for x, extra in (("", []), ("-ext", ["--ext-hours=1"])):
-            add(f"open{i + 1}{x}", board, [*typed, *extra, "--not-before=2026-12-30T14:31:05Z", "--not-after=2026-12-30T14:42:30Z"], 3, 12, "typed")
-            for p in out[-3:]:
-                p["from"] = frm
-    # ...and last the timeframe buttons, by hand, on two rows
-    for x, extra in (("", []), ("-ext", ["--ext-hours=1"])):
-        add(f"open5{x}", "m5h1", ["--pattern=tf", "--tf-syms=2", "--tf-seq=15,5,60,5,30,5,1,5", "--tf-back=1", "--tf-mouse=1", "--dwell=2500", *extra, "--not-before=2026-12-30T14:31:05Z", "--not-after=2026-12-30T14:42:50Z"], 3, 0, "typed")   # (kind: its place in the lane, last)
+    # scratch (2026-12-30): right after the open and in the last half hour, two browsers side by side on one account, each four typed passes
+    # of 12 names and last the timeframe buttons, by hand, on two rows. Each signs in at its hour, whatever the queue does
+    for tag, frm_, to_ in (("open", "14:31:05", "14:42:30"), ("eve", "20:33:05", "20:54:00")):
+        clock = [f"--not-before=2026-12-30T{frm_}Z", f"--not-after=2026-12-30T{to_}Z"]
+        for i, (board, frm) in enumerate((("m5h1", 0), ("m5h1", 12), ("m1", 0), ("m1", 12))):
+            for x, extra in (("", []), ("-ext", ["--ext-hours=1"])):
+                add(f"{tag}{i + 1}{x}", board, [*typed, *extra, *clock], 3, 12, "typed")
+                for p in out[-3:]:
+                    p["from"] = frm
+        for x, extra in (("", []), ("-ext", ["--ext-hours=1"])):   # (kind: its place in the lane, last)
+            add(f"{tag}5{x}", "m5h1", ["--pattern=tf", "--tf-syms=2", "--tf-seq=15,5,60,5,30,5,1,5", "--tf-back=1", "--tf-mouse=1", "--dwell=2500", *extra, *clock], 3, 0, "typed")
     files["h1m30"] = "h1m30-board"
     add("indexclose", "h1m30", ["--pattern=typed", "--dwell=8000", *FC, "--ext-hours=1", "--more-charts=SPX:60,SPX:30,AAPL:5", "--after-paint=1",
                                 "--not-before=2026-12-30T13:20:20Z", "--stand-until=2026-12-30T14:02:40Z"], 3, 1, "typed")
