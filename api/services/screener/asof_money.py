@@ -40,18 +40,21 @@ from __future__ import annotations
 
 import bisect
 import datetime
+import functools
 import json
+import logging
 import math
 import sqlite3
+from pathlib import Path
 
 import numpy as np
 
 #: The column a build stores since its rows are in dollars, and what is read of today's row to get the facts below.
 SETTLED = "reporting_currency"
-READS = (SETTLED, "market_cap", "price", "security_type")
+READS = (SETTLED, "market_cap", "price", "security_type", "industry")
 
 #: What is known of a stock today, under names that are no columns: a past day is never answered with them.
-CURRENCY, SHARES, RECEIPT, LARGE, FUND, PRICE = FACTS = ("_currency", "_shares", "_receipt", "_large", "_fund", "_price")
+CURRENCY, SHARES, RECEIPT, LARGE, FUND, PRICE, SHELL = FACTS = ("_currency", "_shares", "_receipt", "_large", "_fund", "_price", "_shell")
 
 PER_SHARE = frozenset({"eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps"})
 SIZED = ("market_cap", "ps", "pb", "p_fcf", "p_ocf", "fcf_yield")
@@ -112,18 +115,20 @@ FUNDS_FROM = 20251201
 #: Receipts whose rebuilt days count only a part of them (a class, or home shares for receipts, by the companies' own reports):
 #: {ticker: the part of today's count under which that day's is such a one}.
 PART = {**dict.fromkeys(("ASX", "BCH", "CHT", "CIG", "EH", "FMS", "GGB", "GMAB", "IBN", "ITUB", "KEP", "KT", "MUFG", "NOAH", "NWG", "PBR",
-                         "SKM", "SMFG", "TAL", "UGP", "UL", "VOD", "WDH", "XPEV"), 0.67), "BBVA": 0.6, **dict.fromkeys(("BHP", "MSC", "TCOM", "TEO"), 0.3)}
+                         "SKM", "SMFG", "TAL", "UGP", "UL", "VOD", "WDH", "XPEV"), 0.67), "BBVA": 0.6, "RIO": 0.87, **dict.fromkeys(("BHP", "MSC", "TCOM", "TEO"), 0.3)}
 #: What large companies' own reports say of times for which the dataset and the filings have nothing, half of the shares (Coca-Cola
-#: Enterprises every other half-year, TELUS and HEICO by one class of two), the shares at home (HDFC Bank, Simec) or a slip:
+#: Enterprises every other half-year, TELUS and HEICO by one class of two, Rocket by one of 7%), the shares at home (HDFC Bank, Simec) or a slip:
 #: {ticker: [(day, shares, or receipts, there were that day)]}. It goes for every day up to the last (`reported`), so the last is
 #: the end of the rebuilt days where nothing after it is right. Home shares are over what a receipt was that day. Two entries a
 #: day apart: new shares, or (Simec's receipts in May 2008) a declared split that never was, which the days before it undo.
 REPORTED = {
+    "AENT": [(20230209, 14.38e6), (20230210, 49.17e6), (20231109, 50.96e6), (20261231, 50.98e6)],
     "AKR": [(20060630, 32.32e6), (20081231, 33.9e6), (20090630, 38.59e6), (20110805, 40.33e6), (20120228, 42.76e6), (20120808, 46.1e6),
             (20121108, 50.67e6), (20130227, 53.47e6)],
     "AMC": [(20150213, 97.4e6), (20160930, 98.2e6), (20170630, 131.2e6), (20180913, 128.04e6), (20180914, 103.51e6), (20200331, 104.25e6),
             (20200930, 107.69e6), (20201231, 224.34e6), (20210311, 450.16e6), (20210531, 450.28e6), (20210603, 513.33e6), (20220804, 516.82e6),
             (20230823, 519.19e6)],
+    "APC": [(20260508, 47.6e6), (20261231, 47.57e6)],
     "ASPS": [(20120131, 23.41e6), (20130719, 22.99e6), (20140719, 21.84e6), (20150720, 18.74e6), (20170210, 18.77e6), (20180420, 17.2e6),
              (20191018, 15.69e6), (20221028, 16.12e6), (20230324, 20.81e6), (20231020, 26.49e6), (20241018, 27.17e6), (20250325, 87.58e6), (20250527, 87.9e6)],
     "BCE": [(20231231, 912.27e6), (20251231, 932.53e6), (20261231, 932.53e6)],
@@ -135,7 +140,10 @@ REPORTED = {
              (20130927, 259.64e6), (20140926, 241.73e6), (20160401, 227.94e6)],
     "CHYM": [(20260226, 384.1e6), (20260803, 378.59e6), (20261231, 378.59e6)],
     "CPOP": [(20230630, 24.05e6)],
+    "CRCL": [(20250813, 229.4e6)],
+    "CRWV": [(20250514, 479.98e6)],
     "CTOS": [(20190730, 50.31e6), (20191101, 49.03e6), (20210331, 49.16e6), (20210401, 246.96e6), (20210812, 246.96e6)],
+    "CWH": [(20190506, 87.92e6), (20220729, 83.32e6), (20241031, 84.7e6), (20241101, 101.5e6), (20261231, 103.36e6)],
     "DRIO": [(20130513, 19.24e6), (20140813, 25.5e6), (20141112, 16.23e6), (20150323, 27.92e6), (20151113, 42.99e6), (20160208, 53.5e6),
              (20160509, 5.58e6), (20170321, 7.98e6), (20180318, 16.45e6), (20181109, 25.94e6), (20190322, 36.82e6), (20191028, 43.7e6),
              (20200313, 3.1e6), (20200807, 7.35e6), (20201110, 8.11e6), (20210305, 15.27e6), (20211112, 16.58e6), (20220317, 21.81e6),
@@ -143,12 +151,16 @@ REPORTED = {
     "ERNA": [(20110805, 60.89e6), (20120326, 71e6), (20131111, 71.79e6), (20140811, 91.72e6), (20160304, 92.44e6), (20160802, 1.85e6),
              (20180802, 2.87e6), (20210325, 2.98e6), (20210326, 43e6), (20210812, 51.73e6), (20220630, 57.47e6), (20221111, 2.94e6),
              (20230320, 5.13e6), (20240809, 5.41e6), (20241108, 51.37e6), (20250310, 52.24e6), (20250812, 7.67e6), (20251107, 7.85e6)],
+    "GEF": [(20161216, 47.79e6), (20250826, 47.5e6), (20251114, 47.32e6), (20260727, 46.17e6), (20261231, 46.17e6)],
     "GPOR": [(20211029, 20.59e6)],                                                          # its old shares ended with its bankruptcy
     "HDB": [(20060331, 313.14e6 / 3), (20070331, 319.39e6 / 3), (20090331, 425.38e6 / 3), (20100331, 457.74e6 / 3), (20120331, 2346.69e6 / 3),
             (20150331, 2506.5e6 / 3), (20180331, 2595.09e6 / 3), (20200331, 5483.29e6 / 3), (20230331, 5579.74e6 / 3), (20240331, 7596.91e6 / 3),
             (20250331, 7652.22e6 / 3)],
     **dict.fromkeys(("HEI", "HEI-A"), [(20141031, 66.55e6), (20151215, 66.88e6), (20171219, 84.51e6)]),
+    "HG": [(20240331, 111e6), (20261231, 98.47e6)],
+    "HLNE": [(20190331, 50.9e6), (20220331, 53.3e6), (20250630, 55.68e6), (20261231, 55.83e6)],
     "IHG": [(20091231, 286.98e6), (20171231, 189.99e6), (20181231, 190.77e6)],
+    "INR": [(20250321, 60.88e6), (20251105, 60.88e6), (20261231, 63.42e6)],
     "IVZ": [(20081231, 385.9e6)],
     "JBS": [(20251231, 1109.06e6)],
     "LCID": [(20210722, 258.75e6), (20210723, 1618.62e6), (20210813, 1618.62e6)],           # until it merged, the shell's shares
@@ -164,17 +176,22 @@ REPORTED = {
     "NWG": [(20080606, 10019.5e6), (20080609, 16142.5e6), (20081128, 16546e6 / 20), (20081201, 39456e6 / 20), (20090413, 39456e6 / 20),
             (20090414, 56365.7e6 / 20), (20091231, 56365.7e6 / 20), (20151231, 11624.6e6 / 2), (20201231, 12129.2e6 / 2), (20211231, 11468e6 / 2),
             (20221231, 9659e6 / 2)],
+    "ODC": [(20240930, 7.29e6), (20250930, 14.64e6), (20260930, 14.48e6), (20261231, 14.42e6)],
     "PHG": [(20061231, 1106.9e6), (20071231, 1064.9e6), (20171231, 926.19e6)],
     "QXO": [(20110713, 8.05e9), (20111109, 4.79e6), (20120320, 116.41e6), (20150217, 118.65e6), (20150331, 4.33e6), (20201109, 4.5e6), (20210324, 5.06e6), (20230227, 5.26e6),
             (20240605, 5.32e6)],                                                            # SilverSun, a software dealer
     "RDDT": [(20250430, 184.52e6), (20250730, 187.16e6)],
+    "RKT": [(20200806, 1984.5e6), (20241105, 1994.71e6), (20250930, 2110.14e6), (20251001, 2815.9e6), (20260302, 2815.9e6)],     # with Mr. Cooper
+    "RUM": [(20220915, 38.2e6), (20220916, 279.13e6), (20230327, 279.13e6), (20250206, 304.9e6), (20250221, 338.22e6), (20250505, 338.63e6),
+            (20261231, 400.2e6)],
     "SAFE": [(20121102, 83.65e6), (20151030, 84.8e6), (20170621, 72.1e6), (20170622, 18.19e6), (20190424, 18.32e6), (20190725, 30.94e6), (20191023, 40.44e6), (20200212, 47.78e6),
              (20201020, 51.17e6), (20210209, 53.21e6), (20210720, 53.33e6), (20211019, 56.56e6), (20220419, 61.94e6), (20230330, 62.55e6)],
+    "SDHC": [(20240809, 51.28e6), (20261231, 50.81e6)],
     "SIM": [(20061231, 421.21e6 / 3), (20080507, 473.39e6 / 3), (20080508, 473.39e6 / 3), (20161231, 497.59e6 / 3), (20181231, 466.64e6 / 3),
-            (20201231, 463.24e6 / 3), (20221231, 462.14e6 / 3), (20241231, 461e6 / 3)],
+            (20201231, 463.24e6 / 3), (20221231, 462.14e6 / 3), (20261231, 461e6 / 3)],
     "SKYD": [(20070702, 713.8e6), (20080701, 669.8e6), (20110210, 672.4e6), (20120210, 649.08e6), (20130211, 629.16e6), (20150210, 497.27e6),
              (20160210, 459.54e6), (20170210, 409.54e6), (20191203, 375e6), (20191204, 615e6), (20201231, 617e6), (20210701, 641e6),
-             (20250806, 675e6), (20250807, 1103.17e6), (20261004, 1119.17e6)],              # CBS, then with Viacom, then Paramount
+             (20250806, 675e6), (20250807, 1103.17e6), (20261005, 1119.17e6)],              # CBS, then with Viacom, then Paramount
     "SMFG": [(20060331, 7.41787e6 * 1000), (20090331, 789.08e6 * 10), (20100331, 1414.06e6 * 10), (20110331, 1414.06e6 * 5), (20180331, 1414.44e6 * 5),
              (20240331, 1337.53e6 * 5), (20250331, 3884.45e6 / 0.6), (20260331, 3827.5e6 / 0.6)],
     "SNN": [(20171231, 890.86e6 / 2)],
@@ -190,10 +207,20 @@ REPORTED = {
              (20210628, 6.7e6), (20220315, 7.17e6), (20220810, 10.42e6), (20230316, 10.56e6), (20230807, 13.32e6), (20231107, 19.25e6),
              (20240805, 25.21e6), (20241108, 43.64e6), (20250321, 45.48e6), (20250804, 4.44e6), (20251030, 4.44e6)],
     "TU": [(20121231, 325.97e6), (20130417, 653.7e6), (20171231, 594.57e6)],
+    "VIK": [(20241118, 431.5e6)],
     "WDS": [(20061231, 666.67e6), (20071231, 688.33e6), (20140617, 824e6), (20220531, 984e6), (20220601, 1898.75e6), (20251231, 1901.1e6)],
+    "XXI": [(20251208, 12.8e6), (20251209, 346.66e6), (20261231, 346.66e6)],                # until it merged, the shell's
 }
 #: A size within this of what the reports make of it stands: a company buys back and issues between two of them.
 BY_REPORT = 1.2
+#: A shell company's founders hold a fifth to a third of it. Of 181 shells in December 2026, 66 stood at the shares the public has, 1.2 to
+#: 1.45 times under today's number, and 106 at that number itself: up to so many times under it, it is the one.
+FOUNDERS = 1.5
+#: What a company issued for a merger stands in a filing weeks later, a foreign one's a year later (Cenovus). The days between:
+#: {TICKER: [[the day it closed, the first day the new number was known, the shares there were from the closing on]]}, by the
+#: companies' notices to the SEC (8-K, item 2.01) and the covers of their next reports. Capital One had 640 million shares from
+#: 2025-05-18 on, and 380 million by its filings until 2025-08-04.
+MERGERS = Path(__file__).resolve().parents[2] / "data" / "screener_mergers.json"
 #: A split no filing had counted by the last rebuilt day, where the dataset ends before it: SanDisk's of 2026-11-20.
 UNCOUNTED = {"SNDK": 8.0}
 
@@ -230,6 +257,8 @@ def facts(row: dict) -> dict:
             out[LARGE] = 1
     if row.get("security_type") == "ADR":
         out[RECEIPT] = 1
+    if row.get("industry") == "Shell Companies":
+        out[SHELL] = 1
     return out
 
 
@@ -269,6 +298,32 @@ def reported(ticker: str, session: int, splits):
     """How many shares a company had on a `session` by its own reports (`reports`), or None after the last of them."""
     said = reports(ticker, splits)
     return count_between([(_ordinal(s), n) for s, n in said], session, {LARGE: 1}) if said and session <= said[-1][0] else None
+
+
+@functools.lru_cache(maxsize=1)
+def mergers() -> dict:
+    """What MERGERS holds; nothing where a build came without it."""
+    try:
+        return {t: windows for t, windows in json.loads(MERGERS.read_text(encoding="utf-8")).items() if t != "_about"}
+    except (OSError, ValueError):
+        logging.getLogger(__name__).exception("the mergers could not be read: a company counts its new shares from its next filing on")
+        return {}
+
+
+def just_merged(ticker: str, session: int):
+    """[the day a merger closed, the day a filing said the new number, that number] where a `session` lies between the two, or None."""
+    return next((w for w in mergers().get(ticker, ()) if w[0] <= session < w[1]), None)
+
+
+def on_record(session: int) -> set:
+    """The companies whose number of shares on a `session` their reports (REPORTED) or a merger (MERGERS) tell."""
+    return {t for t, said in REPORTED.items() if session <= said[-1][0]} | {t for t in mergers() if just_merged(t, session)}
+
+
+def recorded(ticker: str, session: int, splits):
+    """That number, as today's shares by the `splits` since; or None."""
+    merger = just_merged(ticker, session)
+    return reported(ticker, session, splits) or merger and merger[2] * math.prod(ratio for day, ratio in splits or () if day > merger[0])
 
 
 def share_counts(ticker: str, bars: list, caps, filed, known: dict, night: int, splits=None) -> list:
@@ -526,10 +581,13 @@ def settle(need, session: int, sess, statics: dict, rows: dict, closes=None) -> 
         for c in need & times.keys() if row is not None else ():
             row[c] = None if times[c] is None or row.get(c) is None else row[c] * times[c]
     if "market_cap" in need:
-        none = [t for t, row in rows.items() if row.get("market_cap") is None and stands_in(session, statics.get(t) or {})]
+        record = on_record(session)
+        none = [t for t, row in rows.items() if row.get("market_cap") is None and (t in record or stands_in(session, statics.get(t) or {}))]
+        splits = _declared([t for t in none if t in record])
         for (t, _), close in (closes(none, [session]) if none else {}).items():
-            size, known = close * statics[t][SHARES], statics[t]
-            if close < FALLEN * known[PRICE] and believable(size, sess.value("dollar_vol_30d", t), sess.value("price", t), close, known):
+            known = statics.get(t) or {}
+            size = close * (recorded(t, session, splits.get(t)) if t in record else known[SHARES] if close < FALLEN * known[PRICE] else 0.0)
+            if size and believable(size, sess.value("dollar_vol_30d", t), sess.value("price", t), close, known):
                 rows[t]["market_cap"] = size
 
 
@@ -543,10 +601,10 @@ def corrections(session: int, sess, statics: dict, closes) -> dict:
         apart = np.abs(np.log(price * count / cap))
         times = cap / price / np.array([k.get(SHARES) or np.nan for k in known])
         thousands = ps < IN_THOUSANDS if isinstance(ps, np.ndarray) else np.zeros(len(known), dtype=bool)
-    odd = {}
+    odd, record = {}, on_record(session)
     for t, k, gap, x, low, size in zip(sess.tickers, known, apart.tolist(), times.tolist(), thousands.tolist(), cap.tolist()):
         own = not gap >= 0.01                                               # also where no count was kept
-        if t in REPORTED and session <= REPORTED[t][-1][0] and size > 0:
+        if size > 0 and t in record or own and SHELL in k and 1 / FOUNDERS < x < 1 / BY_REPORT:
             odd[t] = own
         if not x > 0:
             continue
@@ -628,6 +686,8 @@ def correction(ticker: str, session: int, value, price, count, ps, close, known:
         return None
     filed, closes = price * count if count else value, on_todays(price, close, splits, session)
     own, said = _near(filed, value, 1.01), reported(ticker, session, splits)
+    if own and SHELL in known and 1.0 < known.get(SHARES, 0.0) * close / value < FOUNDERS:
+        said = said or known[SHARES]
     if said:
         times = said * closes[-1] / value                                   # at the price paid, where that is known
         if _near(times, 1.0, BY_REPORT):
@@ -635,6 +695,10 @@ def correction(ticker: str, session: int, value, price, count, ps, close, known:
         if RECEIPT in known:
             return {**dict.fromkeys(OF_THE_COUNT | FILED), "market_cap": times}
         return {**_by(size=times), **(dict.fromkeys(PER_SHARE - {"eps_ttm"}, 1.0 / times) if own else {}), **({"shares_outstanding": times} if own else {})}
+    if just_merged(ticker, session):                                        # its ratios stand: sales and shares are the old company's
+        size = recorded(ticker, session, splits) * closes[-1]
+        by = {"market_cap": size / value, "shares_outstanding": size / filed}
+        return {c: times for c, times in by.items() if not _near(times, 1.0, BY_REPORT)} or None
     if own and _near(UNCOUNTED.get(ticker, 0.0) * value, close * known[SHARES], 1.3):
         return _by(size=UNCOUNTED[ticker], shares=UNCOUNTED[ticker])
     if own or RECEIPT in known:

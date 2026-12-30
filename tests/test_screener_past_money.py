@@ -21,6 +21,8 @@
   M18 a slip in a filing is no figure of the company's: a count of one share, a profit per share or a dividend in another unit, a
       rounded zero; what a stock in distress or one that has merged its shares since truly had stays
   M20 where the dataset and the filings are wrong for years, a large company goes by what its own reports said of the time
+  M23 from the day a merger closed to the filing that says it, a company has the shares it issued for it
+  M24 a shell company's size is the public's shares and its founders'
 """
 import datetime
 import json
@@ -235,7 +237,7 @@ def test_m6_they_come_with_todays_classification(tmp_path, monkeypatch):
     assert asof_scan.static_columns(plain) == ["sector"]
     assert asof_scan.statics_for(plain) == {"TSM": {"sector": "Technology"}, "AAPL": {"sector": "Technology"}}
     value = {"filters": [{"key": "pe_ttm", "op": "lte", "max": 10}]}
-    assert asof_scan.static_columns(value) == ["_currency", "_shares", "_receipt", "_large", "_fund", "_price"]
+    assert asof_scan.static_columns(value) == ["_currency", "_shares", "_receipt", "_large", "_fund", "_price", "_shell"]
     assert asof_scan.statics_for(value) == {"TSM": {"_currency": "TWD", "_shares": 2.0, "_receipt": 1, "_price": 350.0}, "AAPL": {"_shares": 2.0, "_price": 340.0}}
     # a database from before the column holds what it held
     with sqlite3.connect(path) as c:
@@ -737,7 +739,7 @@ def test_m20_the_table_says_of_each_when_and_how_many():
         assert all(1e6 < n < 2e10 for _day, n in said) and 20051231 < days[0] and days[-1] <= 20261231, ticker
     many = {t: max(b / a for (_d, a), (_e, b) in zip(said, said[1:])) for t, said in asof_money.REPORTED.items() if len(said) > 1}
     # a split of its receipts, two rescues, and those that sold shares or merged
-    assert {t for t, most in many.items() if most > 2.1} == {"HDB", "LYG", "NWG", "ASPS", "CTOS", "DRIO", "ERNA", "LCID", "QXO", "SOFI", "SONM"}
+    assert {t for t, most in many.items() if most > 2.1} == {"HDB", "LYG", "NWG", "AENT", "ASPS", "CTOS", "DRIO", "ERNA", "LCID", "QXO", "RUM", "SOFI", "SONM", "XXI"}
     assert asof_money.REPORTED["HEI"] == asof_money.REPORTED["HEI-A"]
 
 
@@ -757,6 +759,19 @@ def test_m20_what_these_companies_were_worth(ticker, session, splits, price, wor
     for day, r in splits:
         since *= r if int(day.replace("-", "")) > session else 1.0
     assert asof_money.reported(ticker, session, splits) / since * price / 1e9 == pytest.approx(worth, rel=0.015)
+
+
+@pytest.mark.parametrize("ticker, session, splits, millions", [
+    ("RKT", 20210701, [], 1986.6), ("RKT", 20251001, [], 2815.9), ("RKT", 20260303, [], None), ("VIK", 20240916, [], 431.5), ("VIK", 20241119, [], None),
+    ("CRWV", 20250401, [], 479.98), ("CRCL", 20250613, [], 229.4), ("CRCL", 20250814, [], None), ("HG", 20231201, [], 111.0), ("HG", 20261203, [], 98.8),
+    ("RUM", 20220915, [], 38.2), ("RUM", 20220916, [], 279.13), ("RUM", 20250305, [], 338.29), ("CWH", 20241031, [], 84.7), ("CWH", 20241101, [], 101.5),
+    ("GEF", 20260915, [], 46.17), ("HLNE", 20250930, [], 55.71), ("ODC", 20150916, [("2025-01-06", 2.0)], 14.58), ("ODC", 20251001, [("2025-01-06", 2.0)], 14.64),
+    ("INR", 20250916, [], 60.88), ("SDHC", 20240809, [], 51.28), ("APC", 20260508, [], 47.6), ("AENT", 20230209, [], 14.38), ("AENT", 20230213, [], 49.19),
+    ("XXI", 20250916, [], 12.8), ("XXI", 20251209, [], 346.66), ("SIM", 20260630, [], 153.7), ("SKYD", 20261005, [], 1119.17), ("SKYD", 20261006, [], None)])
+def test_m20_a_company_of_several_classes_is_all_of_them(ticker, session, splits, millions):
+    """Rocket's filings count the 140 million shares the public has, of two billion."""
+    said = asof_money.reported(ticker, session, splits)
+    assert said is None if millions is None else said / 1e6 == pytest.approx(millions, rel=1e-3)
 
 
 def test_m21_what_goes_with_a_number_that_is_none():
@@ -820,8 +835,9 @@ def test_m20_a_day_looks_at_every_company_of_the_table():
             assert got["BCE"]["shares_outstanding"] == pytest.approx(there_were, rel=1e-3) and got["BCE"]["eps_ttm"] == pytest.approx(0.2)
             assert {t: got[t]["market_cap"] for t in ("IVZ", "SNN", "AAPL")} == {t: pytest.approx(rows[t]["market_cap"]) for t in ("IVZ", "SNN", "AAPL")}
         asked.clear()
-        nothing = {**rows, "BCE": {"price": 23.30, "eps_ttm": 0.2}}
-        assert read(nothing, with_closes=prices, statics={})["BCE"]["market_cap"] is None and not any(asked)          # nothing to put right
+        nothing = {**rows, "BCE": {"price": 23.30, "eps_ttm": 0.2}, "SNN": {"price": 35.0}}
+        got = read(nothing, with_closes=prices, statics={})                                                             # no size to put right: this is it
+        assert got["BCE"]["market_cap"] == pytest.approx(23.30 * there_were, rel=1e-3) and got["SNN"]["market_cap"] is None and asked == [{"BCE"}]
 
 
 def test_m20_until_the_last_report_no_other_number_counts():
@@ -838,13 +854,130 @@ def test_m20_until_the_last_report_no_other_number_counts():
 
 
 @pytest.mark.parametrize("ticker, part, whole", [("BHP", 0.117, 0.58), ("CHT", 0.51, 1.25), ("BCH", 0.513, 0.8), ("DEO", 0.0, 0.01),
-                                                 ("SMFG", 0.218, 0.9), ("BBVA", 0.59, 0.632), ("MUFG", 0.464, 0.93)])
+                                                 ("SMFG", 0.218, 0.9), ("BBVA", 0.59, 0.632), ("MUFG", 0.464, 0.93), ("RIO", 0.772, 0.876)])
 def test_m17_receipts_the_dataset_has_a_part_of(ticker, part, whole):
     """BHP from September 2020 to March 2022, Chunghwa until 2008, Banco de Chile until 2018; Sumitomo Mitsui's home shares, of which one
     was five receipts until 2024. BBVA had 3.39 billion shares in June 2006, and has 5.36 billion. Mitsubishi UFJ's in 2006."""
     known = {asof_money.SHARES: 1000.0, asof_money.RECEIPT: 1}
     assert asof_money.recounted(ticker, whole * 1000.0 * 30.0, (30.0,), known) is None
     assert not part or asof_money.recounted(ticker, part * 1000.0 * 30.0, (30.0,), known) == pytest.approx(30_000.0)
+
+
+def test_m23_from_the_day_a_merger_closed_a_company_has_the_shares_it_issued():
+    """Capital One with Discover from 2025-05-18 on: 640 million shares, 383 million by its filings until August 4."""
+    assert asof_money.mergers()["COF"][-1] == [20250518, 20250804, 639517306]
+    on = lambda session, count=383.1, by=None, **more: told("COF", session, 190.0 * (by or count), 190.0, count, stock(200.0, 620), **more)
+    many = pytest.approx(639.52 / 383.1, rel=1e-5)
+    # what its filings say of its sales and its equity is of before the merger as well: those ratios stand
+    assert on(20250519) == on(20250801) == {"market_cap": many, "shares_outstanding": many} and on(20250516) is None is on(20250804)
+    # a size and a number of shares of two sources: each by itself
+    assert on(20250616, by=639.0) == {"shares_outstanding": many} and on(20250616, count=639.0, by=383.1) == {"market_cap": many}
+    assert on(20250616, count=639.52 / 1.19) is None is on(20250616, count=639.52 * 1.19) and on(20250616, count=639.52 / 1.21) and on(20250616, count=639.52 * 1.21)
+    # a receipt as well; and nothing without a price
+    assert told("COF", 20250616, 190.0 * 383.1, 190.0, 383.1, stock(200.0, 620, **{asof_money.RECEIPT: 1})) == {"market_cap": many, "shares_outstanding": many}
+    assert told("COF", 20250616, 190.0 * 383.1, None, 383.1, {}) is None is told("COF", 20250616, None, 190.0, 383.1, {})
+
+
+def test_m23_the_splits_since_a_merger(monkeypatch):
+    monkeypatch.setitem(asof_money.mergers(), "X", [[20200601, 20201001, 100e6]])
+    split = [("2020-08-31", 4.0), ("2020-05-29", 7.0)]                   # the one before it is in the number
+    before, after = told("X", 20200701, 400.0 * 50, 400.0, 50, {}, [(int(d.replace("-", "")), r) for d, r in split], close=100.0), \
+        told("X", 20200915, 100.0 * 200, 100.0, 200, {}, [(int(d.replace("-", "")), r) for d, r in split])
+    assert before == after == {"market_cap": pytest.approx(2.0), "shares_outstanding": pytest.approx(2.0)}
+    # at the price paid where the chart's is off by a spin-off since
+    assert told("X", 20200701, 400.0 * 50, 400.0, 50, {}, [(20200831, 4.0)], close=80.0) == before
+
+
+def test_m23_a_company_without_a_size_has_the_one_its_merger_made(monkeypatch):
+    """Whatever its share has lost since, and the more for a stock today's row says nothing of."""
+    rows = {**REBUILT, "AAPL": {c: v for c, v in REBUILT["AAPL"].items() if c != "market_cap"}}
+    monkeypatch.setattr(asof_money, "_declared", lambda tickers: {t: [(DAY + 5, 2.0), (DAY - 5, 3.0)] for t in tickers})
+    monkeypatch.setitem(asof_money.mergers(), "AAPL", [[DAY - 1, DAY + 1, 10e9]])
+    fallen = {asof_money.SHARES: 15e9, asof_money.PRICE: 1.0}
+    for statics in ({}, {"AAPL": fallen}):
+        assert read(rows, statics=statics)["AAPL"]["market_cap"] == pytest.approx(235.0 * 20e9)
+    monkeypatch.setitem(asof_money.mergers(), "AAPL", [])
+    assert read(rows, statics={})["AAPL"]["market_cap"] is None is read(rows, statics={"AAPL": fallen})["AAPL"]["market_cap"]
+    assert asof_money.on_record(20250616) >= {"COF", "RKT", "SKYD"} and not asof_money.on_record(20250616) & {"SNN", "CVE", "BAC"}
+    assert "BCS" in asof_money.on_record(20251231) and "BCS" not in asof_money.on_record(20260102)                     # to the last day it says something of
+    assert asof_money.on_record(20261204) == {t for t, said in asof_money.REPORTED.items() if said[-1][0] == 20261231}
+
+
+def test_m23_a_day_looks_at_the_companies_that_had_just_merged(monkeypatch):
+    asked = []
+
+    def prices(tickers, sessions):
+        asked.append(set(tickers))
+        return closes(tickers, sessions)
+    monkeypatch.setattr(asof_money, "_declared", lambda tickers: dict.fromkeys(tickers, []))
+    was = read(statics={})
+    monkeypatch.setitem(asof_money.mergers(), "AAPL", [[DAY - 1, DAY, 9e9], [DAY, DAY + 1, 30.2 * B]])
+    got = read(statics={}, with_closes=prices)
+    assert set().union(*asked) == {"AAPL"} and {c for c, v in got["AAPL"].items() if v != was["AAPL"][c]} == {"market_cap", "shares_outstanding"}
+    assert got["AAPL"]["market_cap"] == pytest.approx(235.0 * 30.2 * B) and got["AAPL"]["shares_outstanding"] == pytest.approx(30.2 * B)
+    assert {t: v for t, v in got.items() if t != "AAPL"} == {t: v for t, v in was.items() if t != "AAPL"}
+    assert read(statics={}, source="nightly")["AAPL"]["market_cap"] == REBUILT["AAPL"]["market_cap"]         # a night of our own knew it
+    for not_yet in ([[DAY + 1, DAY + 2, 30e9]], [[DAY - 1, DAY, 30e9]]):
+        asked.clear()
+        monkeypatch.setitem(asof_money.mergers(), "AAPL", not_yet)
+        assert read(statics={}, with_closes=prices)["AAPL"] == was["AAPL"] and not any(asked)
+
+
+@pytest.mark.parametrize("ticker, session, millions", [
+    ("CVE", 20170405, None), ("CVE", 20170501, 1020.8), ("CVE", 20170517, 1228.8), ("CVE", 20180216, None), ("CVE", 20210701, 2017.4),
+    ("BAC", 20090302, 6400), ("BAC", 20090601, 7650), ("BAC", 20090730, 8650), ("BAC", 20090810, None), ("AER", 20211101, 244.9), ("AIG", 20110114, 1795.5),
+    ("SUPN", 20261203, 207.7), ("SUPN", 20261204, None), ("AAPL", 20210701, None)])
+def test_m23_which_of_its_mergers_a_day_is_after(ticker, session, millions):
+    window = asof_money.just_merged(ticker, session)
+    assert window is None if millions is None else window[2] == millions * 1e6
+
+
+def test_m23_the_file_says_of_each_from_when_to_when_and_how_many():
+    held = json.loads(asof_money.MERGERS.read_text(encoding="utf-8"))
+    assert held.pop("_about").startswith("Days on which a company's filings did not yet say") and held == asof_money.mergers() and len(held) > 450
+    date = lambda d: datetime.date(d // 10000, d // 100 % 100, d % 100)
+    for ticker, windows in held.items():
+        assert ticker == ticker.upper() and windows, ticker
+        assert all(len(w) == 3 and 20060101 < w[0] < w[1] <= 20261204 and 1e6 < w[2] < 2e10 for w in windows), ticker      # from then on our own nights
+        assert all(0 < (date(b) - date(a)).days < 450 for a, b, _n in windows), ticker
+        assert all(b <= c for (_a, b, _n), (c, _d, _m) in zip(windows, windows[1:])), ticker
+
+
+def test_m23_a_build_without_the_file_answers_as_before(tmp_path, monkeypatch):
+    broken = tmp_path / "broken.json"
+    broken.write_text("{", encoding="utf-8")
+    for path in (tmp_path / "none.json", broken):
+        asof_money.mergers.cache_clear()
+        with monkeypatch.context() as m:
+            m.setattr(asof_money, "MERGERS", path)
+            assert asof_money.mergers() == {} and asof_money.just_merged("COF", 20250616) is None and read(statics={})["AAPL"]["market_cap"]
+        asof_money.mergers.cache_clear()
+    assert asof_money.just_merged("COF", 20250616)
+
+
+def test_m24_a_shells_founders_hold_a_part_of_it():
+    """30 million shares for the public and 7.5 million for those who founded it, which its filings name apart."""
+    known = stock(10.2, 37.5, **{asof_money.SHELL: 1})
+    on = lambda count, by=None, known=known: told("GPAC", 20250916, 10.1 * (by or count), 10.1, count, known)
+    got = on(30)
+    assert all(got[c] == pytest.approx(1.25) for c in SIZED | {"shares_outstanding"}) and got["fcf_yield"] == got["book_value_ps"] == pytest.approx(0.8)
+    assert {got[c] for c in ("eps_ttm", "pe_ttm", "dividend_yield")} == {1.0}
+    assert on(37.5) is None is on(32) and on(60) is None                  # whole; as good as whole; before some gave theirs back
+    assert on(25.1)["market_cap"] == pytest.approx(37.5 / 25.1) and on(24.9) is None      # it has sold others since
+    assert on(30, known=stock(10.2, 37.5)) is None and on(30, by=31) is None              # no shell; a size of another source
+    # Twenty One's shell, by the table, whether or not today's row says how many there are
+    assert told("XXI", 20250916, 20.0 * 562, 20.0, 562, {asof_money.SHELL: 1})["market_cap"] == pytest.approx(12.8 / 562)
+
+
+def test_m24_a_shell_by_todays_row(monkeypatch):
+    row = {"security_type": "Stock", "price": 10.2, "market_cap": 10.2 * 37.5e6}
+    assert asof_money.facts({**row, "industry": "Shell Companies"})[asof_money.SHELL] == 1 and asof_money.SHELL not in asof_money.facts({**row, "industry": "Banks"})
+    assert {"industry"} < set(asof_money.READS)
+    monkeypatch.setattr(asof_money, "_declared", lambda tickers: dict.fromkeys(tickers, []))
+    for shell, millions in (({asof_money.SHELL: 1}, 250), ({}, 200)):
+        asked = []
+        got = read(statics={"NEW": {asof_money.SHARES: 250e6, **shell}}, with_closes=lambda tickers, sessions: asked.extend(tickers) or closes(tickers, sessions))
+        assert got["NEW"]["shares_outstanding"] == pytest.approx(millions * 1e6) and asked == ["NEW"] * bool(shell)      # another is not looked at
 
 
 def test_m17_between_the_numbers_before_and_after():
