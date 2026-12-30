@@ -50,6 +50,22 @@ describe('x[1] is the value a bar ago', () => {
     expect(sited(untouched)).toBe(untouched)
   })
 
+  it('⛔ CONTROL: a series with a gap is a series, before and after it, and a helper handed a list still answers a number', () => {
+    same("const gap = bar.index % 7 === 3 ? null : bar.close; return { v: gap[1] }", "return { v: bar.index % 7 === 4 ? null : bar.past('close', 1) }")
+    same("function most(xs) { return Math.max(...xs) } const m = most([bar.open, bar.close]); return { v: m[1] }",
+      "const a = bar.past('open', 1), b = bar.past('close', 1); return { v: a === null ? null : Math.max(a, b) }")
+  })
+
+  it('⛔ a list that is null on some bars still stops the program there, never answers nothing', () => {
+    const cut = [...BARS].map((b) => b.c).sort((p, q) => p - q)[5]
+    expect(() => run(`const k = bar.close <= ${cut} ? null : [2]; return { v: bar.close * k[0] }`)).toThrow(/null/)
+    expect(() => run('const k = bar.close > 0 ? null : [2]; return { v: bar.close * k[0] }')).toThrow(/null/)   // the list never comes
+    const picked = (first) => `function pick(b) { return ${first} ? null : [2] } const k = pick(bar); return { v: bar.close * k[0] }`
+    expect(() => run(picked('bar.index < 5'))).toThrow(/k\[0\] was read on a bar where k was null/)
+    expect(() => run(picked('bar.index > 5'))).toThrow(/null/)
+    same("function pick(b) { return b.index < 5 ? null : b.close } const k = pick(bar); return { v: k[1] }", "return { v: bar.index < 6 ? null : bar.past('close', 1) }")
+  })
+
   it('⛔ a count ahead is refused by name, as bar.past refuses it', () => {
     expect(() => run('return { v: bar.close[-1] }')).toThrow(/bar\.close\[-1\] counts 1 bars AHEAD/)
   })

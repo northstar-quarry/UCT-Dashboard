@@ -51,8 +51,8 @@
       "id": "WFM-6",
       "mutant": "a list is kept as a history",
       "file": "app/src/components/chart/engine/jsLane/prelude.js",
-      "from": "  if (!(v === null || typeof v === \"number\" || typeof v === \"boolean\") || typeof k !== \"number\" || !isFinite(k)) return v[k];",
-      "to": "  if (typeof k !== \"number\" || !isFinite(k)) return v[k];",
+      "from": "  if (!(v === null || typeof v === \"number\" || typeof v === \"boolean\")) {\n    if (__listed",
+      "to": "  if (false) {\n    if (__listed",
       "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
       "expectRed": "indexed as JavaScript does"
     },
@@ -172,6 +172,42 @@
       "to": "if (false)",
       "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
       "expectRed": "keeps its own history"
+    },
+    {
+      "id": "WFM-20",
+      "mutant": "a list written in a choice is kept as a history",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "!/(?:^|[?:|&])\\s*[\\[{]|=>",
+      "to": "!/^\\s*[\\[{]|=>",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "a list that is null on some bars"
+    },
+    {
+      "id": "WFM-21",
+      "mutant": "a list that was null before is read as if it never was",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    if (__listed[id] === 0) throw",
+      "to": "    if (false) throw",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "a list that is null on some bars"
+    },
+    {
+      "id": "WFM-22",
+      "mutant": "a list that is null later answers nothing",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": " || (v === null && __listed[id] === 1)) return v[k];",
+      "to": ") return v[k];",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "a list that is null on some bars"
+    },
+    {
+      "id": "WFM-23",
+      "mutant": "a series with a gap is taken for a list",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "__listed[id] === 1)) return v[k];",
+      "to": "__listed[id])) return v[k];",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "a series with a gap"
     }
   ]
 }

@@ -1562,8 +1562,16 @@ function __back(on, field, k) {
   if (!on || on !== __handedBar || typeof k !== "number" || !isFinite(k)) return on[field][k];
   return __at(field, __i - __ahead("bar." + field, k));
 }
+var __listed = {};
 function __was(id, name, v, k) {
-  if (!(v === null || typeof v === "number" || typeof v === "boolean") || typeof k !== "number" || !isFinite(k)) return v[k];
+  // a variable that turned out to hold a list or a text: a bar where it is null stops the program, as JavaScript does
+  if (!(v === null || typeof v === "number" || typeof v === "boolean")) {
+    if (__listed[id] === 0) throw new TypeError(name + "[" + k + "] was read on a bar where " + name + " was null");
+    __listed[id] = 1; return v[k];
+  }
+  if (typeof k !== "number" || !isFinite(k) || (v === null && __listed[id] === 1)) return v[k];
+  if (v === null && __listed[id] === undefined) __listed[id] = 0;
+  if (v !== null) __listed[id] = 2;
   var key = "__w|" + id + "|" + __runOf(id, name);
   (__S[key] || (__S[key] = []))[__i] = typeof v === "boolean" ? (v ? 1 : 0) : __num(v);
   return __at(key, __i - __ahead(name, k));
@@ -1682,7 +1690,7 @@ function __sited(src) {
   var plainly = function (name) {
     if (plain[name] === undefined) {
       var m = new RegExp("\\b(?:const|let|var)\\s(?:[^;\\n]*,)?\\s*" + name.replace(/\$/g, "\\$") + "\\s*=\\s*([^;\\n]*)").exec(src);
-      plain[name] = !!m && m[1].trim() !== "" && !/^\s*[\[{]|=>|^\s*(new|function)\b/.test(m[1]);
+      plain[name] = !!m && m[1].trim() !== "" && !/(?:^|[?:|&])\s*[\[{]|=>|^\s*(new|function)\b/.test(m[1]);
       // const { close, high } = bar
       if (!m && it) plain[name] = new RegExp("\\{[^{}]*\\b" + name.replace(/\$/g, "\\$") + "\\b[^{}]*\\}\\s*=\\s*" + it.replace(/\$/g, "\\$") + "\\s*(?:[,;\\n]|$)").test(src);
     }
