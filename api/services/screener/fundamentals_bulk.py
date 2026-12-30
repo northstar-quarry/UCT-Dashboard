@@ -1095,9 +1095,10 @@ def fetch_bulk(wanted, failures: dict | None = None, force: bool = False) -> dic
     _ask_by_name(held, failures)
     if out:
         currencies, rates = _reporting_currencies(wanted, failures), _dollar_rates(failures)
-        one_time = _one_time_payouts(failures)
+        one_time, company = _one_time_payouts(failures), listed_share.worth(held)
         for sym, row in out.items():
-            row[listed_share.CARRIER] = listed_share.carried(sym, held, currencies.get(sym), rates, one_time.get(sym, ()))
+            row[listed_share.CARRIER] = listed_share.carried(sym, held, currencies.get(sym), rates, one_time.get(sym, ()),
+                                                             company.get(sym))
         out = {t: out[t.replace(".", "-")] for t in ours if t.replace(".", "-") in out}
 
     log.info("[screener] fmp bulk fundamentals: %s/%s universe symbols answered",

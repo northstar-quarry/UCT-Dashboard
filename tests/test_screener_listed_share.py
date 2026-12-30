@@ -46,8 +46,9 @@ def night(companies: dict, currencies: dict, rates=RATES) -> dict:
              (fb.PROFILE_SPECS, fb.PROFILE_TEXT, ls.PROFILE_FIELDS, 1))
     for specs, text, fields, part in files:
         fb._absorb([{"symbol": t, **rows[part]} for t, rows in companies.items()], specs, wanted, out, text, (fields, held))
+    company = ls.worth(held)
     for t, row in out.items():
-        row[ls.CARRIER] = ls.carried(t, held, currencies.get(t), rates)
+        row[ls.CARRIER] = ls.carried(t, held, currencies.get(t), rates, (), company.get(t))
     return out
 
 
@@ -327,7 +328,50 @@ def test_a_preferred_share_does_not_carry_the_common_shares_earnings():
 
 def test_a_common_class_with_such_a_letter_keeps_its_figures():
     rows = night({"GOOGL": vendor(**APPLE), "GOOG": vendor(**{**APPLE, "price": 340.0})}, {"GOOGL": "USD", "GOOG": "USD"})
-    fits(ls.settle("GOOGL", rows["GOOGL"]), 344.0)
+    fits(ls.settle("GOOGL", rows["GOOGL"], 344.0 * 14_700), 344.0)
+    fits(ls.settle("GOOGL", rows["GOOGL"]), 344.0)                     # also on a night without market values
+
+
+ALL_OF_A_SHARE = ls.PER_SHARE + ls.OF_EARNINGS + ls.OF_CAP + ls.YIELDS + ("pb",)
+
+
+@pytest.mark.parametrize("sym, price, cap", [
+    ("STRC", 21.3, None),              # 1.58 times the common share, where another class might trade
+    ("PPLC", 14.2, None), ("ONBPO", 14.2, 110.0),                      # 5% above it, as if the price had moved
+    ("JSM", 13.5, 0.19 * 13.5 * 1_500)])                               # at its very price
+def test_a_paper_without_a_telling_letter_is_told_by_its_market_value(sym, price, cap):
+    """Strategy's preferred share, $249 million a day, showed the company's -60.50 a share as its own."""
+    row = ls.settle(sym, night({sym: note(price), "HBAN": vendor(**BANK)}, {sym: "USD", "HBAN": "USD"})[sym], cap)
+    assert not set(ALL_OF_A_SHARE) & set(row) and row["enterprise_value"] == pytest.approx(13.5 * 1_500 + 27_000)
+
+
+@pytest.mark.parametrize("cap, price", [(0.21 * 13.5 * 1_500, 13.5), (13.5 * 1_500, 13.5), (9.0 * 1_500, 9.0), (None, 13.5)])
+def test_a_common_class_and_the_common_share_itself_are_no_such_paper(cap, price):
+    """TPG shows 0.45 of the company, Heico's second class trades at 0.74 of the first."""
+    rows = night({"TPG": note(price), "HBAN": vendor(**BANK), "HBANL": note(24.9)}, dict.fromkeys(("TPG", "HBAN", "HBANL"), "USD"))
+    assert ls.settle("TPG", rows["TPG"], cap)["eps_ttm"] == pytest.approx(1_860 / 1_500)
+
+
+def test_the_companys_value_is_that_of_the_share_its_rows_were_worked_out_at():
+    held = {}
+    others = {"AAPL": vendor(**APPLE), "TSM": vendor(**TSMC), "TSMB": vendor(**TSMC)}         # one symbol; nothing at its price
+    fb._absorb([{"symbol": t, **r[0], **r[1]} for t, r in {"STRC": note(21.3), "HBAN": vendor(**BANK), "HBANL": note(24.9), **others}.items()],
+               {}, {"STRC", "HBAN", "HBANL", *others}, {}, None, ({**ls.PROFILE_FIELDS, **ls.RATIO_FIELDS}, held))
+    held["STRC"]["listed_cap"], held["NONE"] = 1e9, {"price": 5.0}
+    assert ls.worth(held) == pytest.approx(dict.fromkeys(("STRC", "HBAN", "HBANL"), 13.5 * 1_500))
+
+
+def test_a_paper_of_a_company_asked_for_by_name_is_one_too():
+    """Dillard's capital securities, $26.38: FMP divides that by the company's $43.72 a share, for a P/E of 0.6."""
+    common, paper = by_name(BANK, now=13.5), by_name(BANK, now=2.7)
+    late = {"DDS": common[0][ls.CARRIER][ls.LATE], "DDT": {**paper[0][ls.CARRIER][ls.LATE], "price": 2.6, "listed_cap": 2.6 * 1_500}}
+    late["DDT"]["pb"], late["DDT"]["ps"] = (late["DDS"][k] * 2.6 / 13.5 for k in ("pb", "ps"))         # at its own price
+    company = ls.worth({sym: {ls.LATE: fields} for sym, fields in late.items()})
+    assert company == pytest.approx({"DDS": 13.5 * 1_500, "DDT": 13.5 * 1_500})
+    rows = {sym: {**common[0], ls.CARRIER: {**common[0][ls.CARRIER], ls.LATE: late[sym], "company": company[sym]}} for sym in late}
+    bars = {"DDS": common[1], "DDT": [{**b, "c": b["c"] * 2.6 / 13.5} for b in common[1]]}
+    assert ls.settle("DDS", rows["DDS"], None, bars["DDS"])["eps_ttm"] == pytest.approx(1_860 / 1_500)
+    assert not set(ALL_OF_A_SHARE) & set(ls.settle("DDT", rows["DDT"], None, bars["DDT"]))
 
 
 def test_a_second_common_class_is_worked_out_at_its_own_price():
@@ -652,6 +696,13 @@ def test_only_a_stopped_company_without_a_row_is_asked_for_by_name(monkeypatch):
     bars = by_name(APPLE, now=275.2)[1]
     assert ls.settle("ET", rows["ET"], None, bars) == pytest.approx(settled("ET", **{**APPLE, "price": 275.2, "moved": 0.8}))
     assert ls.settle("AAPL", rows["AAPL"], None, bars) == settled("AAPL", **APPLE)     # a row of tonight's file is as it was
+
+
+def test_the_nights_files_say_which_symbols_are_one_company(monkeypatch):
+    listed = {"HBAN": (vendor(**BANK), True, "true"), "STRC": (note(21.3), True, "true"), "AAPL": (vendor(**APPLE), True, "true")}
+    rows, _, _, _ = _by_name(monkeypatch, listed, _answers)
+    assert "eps_ttm" not in ls.settle("STRC", rows["STRC"]) and ls.settle("STRC", rows["STRC"], 21.3 * 1_500)["eps_ttm"]
+    assert ls.settle("HBAN", rows["HBAN"])["eps_ttm"] and ls.settle("AAPL", rows["AAPL"])["eps_ttm"]
 
 
 def test_an_empty_budget_is_waited_for_and_no_other_refusal_is(monkeypatch):
