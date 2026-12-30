@@ -563,9 +563,13 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
 
             # Provisional intraday fills (Recent Orders poll) whose real
             # transaction just landed — or that aged out — are replaced here so
-            # the FIFO never double-counts a fill. Best-effort.
+            # the FIFO never double-counts a fill. Best-effort, except for a busy
+            # database: then sync_account does it all again. (Passed over until
+            # 2026-12-30: every trade of that day counted twice to the next night.)
             try:
                 activities_store.prune_provisional(user_id, broker_account_id, raw)
+            except sqlite3.OperationalError:
+                raise
             except Exception:
                 pass
 
@@ -669,8 +673,12 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
                                                     if tx.get("first_transaction_date") else None),
                             is_paper=(bool(paper) if paper is not None else None),
                         )
+                    except sqlite3.OperationalError:
+                        raise
                     except Exception:
                         pass
+            except sqlite3.OperationalError:      # busy: once more (sync_account), or the options below are held against the date of the list before
+                raise
             except Exception:
                 broker_total = None
             with activities_store.while_linked(user_id, broker_account_id) as linked:      # and once more
@@ -686,6 +694,8 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
                 try:
                     from api.services.journal_two.broker import option_reconstruct as _optr
                     _optr.reconcile_option_holdings(user_id, ba, raw_option_holdings)
+                except sqlite3.OperationalError:      # busy: once more (sync_account), or an option sold by now stands open to the next night
+                    raise
                 except Exception:  # best-effort; never break the core sync. Said, because the account's open options stand still until it is cured
                     logging.getLogger("broker_sync").exception("the open options of %s were not brought up to date", broker_account_id)
             # Mirror-drift sentinel: prove the journal now equals the broker

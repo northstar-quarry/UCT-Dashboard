@@ -6,13 +6,15 @@ history new numbers. All of it is made up."""
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 import threading
 import time
 
 import pytest
 
-from api.services.journal_two.broker import sync
-from tests.test_broker_hand_over import _trip, broker, empty_file, record, run  # noqa: F401
+from api.services.journal_two.broker import activities_store, connections, option_reconstruct, sync
+from api.services.journal_two.broker import snaptrade_client as snap
+from tests.test_broker_hand_over import CALL, _held, _holding, _trip, at, broker, day, empty_file, order, record, run  # noqa: F401
 
 
 # ── one sync of an account at a time, from whichever loop ─────────────────────
@@ -131,3 +133,63 @@ def test_a_sync_that_is_called_off_lets_the_account_go(work, site, off_loop):
     work.go_on.set()
     assert second.result(5) == {}
     assert (work.most, work.done) == (1, 2 if off_loop else 1)
+
+
+# ── a database that somebody else is writing to ───────────────────────────────
+
+def _busy_once(monkeypatch, module, name):
+    """Somebody has been saving for three seconds when this is asked for the first time: SQLite refuses it."""
+    real, asked = getattr(module, name), []
+
+    def refused(*args, **kw):
+        asked.append(name)
+        if len(asked) == 1:
+            raise sqlite3.OperationalError("database is locked")
+        return real(*args, **kw)
+    monkeypatch.setattr(module, name, refused)
+    monkeypatch.setattr(sync, "_LOCKED_RETRY_DELAYS", (0.0, 0.0, 0.0))
+
+
+def _list_says(monkeypatch, made, *holdings):
+    """The broker's list of options, and when it was made."""
+    async def holds(*_a):
+        return list(holdings)
+
+    async def accounts(*_a):
+        return [{"id": "S1", "sync_status": {"holdings": {"last_successful_sync": made}}}]
+    monkeypatch.setattr(snap, "get_option_holdings", holds)
+    monkeypatch.setattr(snap, "list_accounts", accounts)
+
+
+@pytest.mark.parametrize("option", (True, False))
+@pytest.mark.parametrize("when", (at, day))
+def test_busy_as_the_fills_make_room_for_their_records_no_trade_counts_twice(broker, monkeypatch, option, when):  # noqa: F811
+    """The night's records were stored, and the day's fills stood beside them until the next night."""
+    rows = broker.options if option else broker.shares
+    broker.looks(*_trip("one", 1, option=option))
+    was, = rows()
+    _busy_once(monkeypatch, activities_store, "prune_provisional")
+    broker.syncs(*_trip("r", 1, option=option, what=record, when=when))
+    assert [(t["id"], t["pnl_dollar"]) for t in rows()] == [(was["id"], was["pnl_dollar"])]
+
+
+def test_busy_as_the_open_options_follow_the_brokers_list(broker, monkeypatch):  # noqa: F811
+    """One was sold, its record is on its way; another was bought. The sold one stood open for a day more, and the new one was missing."""
+    _held(broker, CALL)
+    bought = {**CALL, "strike_price": 210.0}
+    _list_says(monkeypatch, at(1, "20:00"), _holding(bought))
+    _busy_once(monkeypatch, option_reconstruct, "reconcile_option_holdings")
+    broker.syncs()
+    assert [(o["strike"], o["status"]) for o in broker.options()] == [(210.0, "open")]
+
+
+def test_busy_as_the_date_of_the_brokers_list_is_written_down(broker, monkeypatch):  # noqa: F811
+    """Bought yesterday morning and sold that day, before the broker made its list; the record of the sale is on its way. Held against the date
+    of the list before, it was one that the broker cannot know yet, and stood open for a day more."""
+    _list_says(monkeypatch, at(2, "20:00"))
+    broker.syncs(record("r", "OPEN", 2, 3.0, at(1)))
+    assert [o["status"] for o in broker.options()] == ["open"]
+    _list_says(monkeypatch, at(1, "20:00"))
+    _busy_once(monkeypatch, connections, "record_holdings_meta")
+    broker.syncs()
+    assert broker.options() == []
