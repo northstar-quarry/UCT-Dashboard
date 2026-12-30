@@ -8,7 +8,7 @@ closeness as a percent, its breadth measures then, and the S&P 500's return 5, 1
 (The brief named `/api/analogs`: that route is the brain's setup analogs, a different answer; ANLG reads this one.)
 
 ⛔ ONLY THE ANSWER THE SERVICE ALREADY HOLDS, NEVER A SEARCH (MD-1 §5). The route works the answer out on the request when
-nothing is held for its `top_n` or the held entry is past its six hours (a read of 500 sessions of breadth history and a
+nothing is held for its `top_n` or the held entry is past its six hours (a read of the breadth history and a
 similarity pass). This adapter reads `breadth_analogues_held.held_analogues()` instead: the entry with the most matches the
 module holds, its first `rows` matches (the search is the same up to the final cut), with the time it was worked out.
 provider_calls is always 0. A rail shows the route working it out in the same state.
@@ -52,8 +52,8 @@ MEASURES = ("breadth_score", "uct_exposure", "pct_above_50sma", "pct_above_200sm
             "new_52w_highs", "new_52w_lows", "cnn_fear_greed", "aaii_spread", "sp500_close")   # _build_metrics_summary
 
 NOTE_RECORD = "A record of what followed similar days, not a forecast."
-NOTE_WHAT = ("the past sessions whose breadth looked most like {day} in UCT's breadth history (16 weighted breadth measures "
-             "over the last 500 sessions), as UCT holds them for the ANLG panel, each with what the S&P 500 did 5, 10, 20 "
+NOTE_WHAT = ("the past sessions whose breadth looked most like {day} in UCT's breadth history (weighted breadth measures, "
+             "every session since 2008), as UCT holds them for the ANLG panel, each with what the S&P 500 did 5, 10, 20 "
              "and 60 trading days later. Not advice")
 NOTE_AS_OF = ("`as_of` is the close of the reference session ({day}); it is never the time of the read, and this read never "
               "searches. UCT worked it out at {at} (UCT's own time)")
