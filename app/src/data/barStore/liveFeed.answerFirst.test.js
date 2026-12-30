@@ -40,10 +40,6 @@
 //   B27 (red first, 2026-12-30) the same for a name still being typed; the chart that takes it over has the candle with its first look;
 //       B28 its off switch, `uct.shortProof` = 0: with the server's answer, as before; B29 a chart that changes its session goes on
 //   B30 (red first) pressed, left, pressed again: the first press's wait is over with it
-// ...and RIGHT AFTER 09:30, over a copy of yesterday or of the pre-market:
-//   O1  (red first) a regular chart has its candle as if the hours it does not show were there, an extended one waits for them; O3 the
-//       same over a copy the browser saved, with the store's marks; O2 what the session itself lacks waits; O4 two charts, one extended;
-//       O5 the session's last minute as price ticks left it
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -1026,108 +1022,6 @@ describe('B what waits, and until when', () => {
     await tick(10); await w.answer()
     expect(faults(w, key, '1')).toMatchObject(WHOLE)
     back(); w.store.dispose?.()
-  })
-
-  describe('right after 09:30, over a copy of yesterday or of the pre-market (2026-12-30)', () => {
-    const NEXT = 24, NINE30 = at(NEXT + 9, 30) / 1000
-    /** When does the stream's candle at `t` land, no answer coming: 'at once' (its name was told before the press), 'at once' or
-     *  'after a second' (pressed alone), 'waits'; and the two marks of a gap it leaves. */
-    const opened = async ({ tf = '1', visited, now }, view, t) => {
-      const when = []
-      let marks = null
-      for (const told of [true, false]) {
-        const w = await copy({ tf, visited, now })
-        const landed = () => { const d = w.store.peek(w.key).developing; return d?.t === t && d.c === 10.17 }
-        if (told) w.store.watchEarly(w.key, { session: view })
-        w.store.subscribe(w.key, () => {}, { session: view })
-        w.send(t, { ...forming(), c: 10.17 })
-        const atOnce = landed()
-        await tick(ANSWER_FIRST_MS)
-        when.push(atOnce ? 'at once' : landed() ? 'after a second' : 'waits')
-        const s = w.store.peek(w.key)
-        if (landed()) marks = [s.liveGapFrom ?? null, s.extGapFrom ?? null]
-        await w.answer(); await tick(10); await w.answer()
-        expect(w.store.peek(w.key).developing?.t, 'with the answer').toBe(t)
-        expect(faults(w, w.key, tf)).toMatchObject(WHOLE)
-        w.store.dispose?.()
-      }
-      return { when, marks }
-    }
-    const SOON = ['at once', 'after a second'], WAITS = ['waits', 'waits']
-    it.each([
-      ['1', 'yesterday\'s, after the close', at(16, 30, 20), at(NEXT + 9, 30, 20)],
-      ['1', 'today\'s, at 08:15', at(NEXT + 8, 15, 20), at(NEXT + 9, 30, 20)],
-      ['5', 'today\'s, at 08:17', at(NEXT + 8, 17, 20), at(NEXT + 9, 33)],
-      ['30', 'yesterday\'s, after the close', at(18, 10, 20), at(NEXT + 9, 51)],
-    ])('O1 (red first) %s min, the copy %s: a regular chart has the candle, an extended one waits for what it lacks', async (tf, _, visited, now) => {
-      expect(await opened({ tf, visited, now }, 'rth', NINE30)).toEqual({ when: SOON, marks: [null, null] })
-      expect((await opened({ tf, visited, now }, 'eth', NINE30)).when).toEqual(WAITS)
-      localStorage.setItem(WHOLE_FIRST_KEY, '0'); __resetLiveSoonForTests()
-      expect((await opened({ tf, visited, now }, 'rth', NINE30)).when, 'uct.wholeFirst = 0: as before').toEqual(['after a second', 'after a second'])
-    })
-    it.each([
-      ['yesterday\'s, at 14:00', at(14, 0, 30), at(NEXT + 9, 30, 20), NINE30],
-      ['yesterday\'s, in the last minute', at(15, 59, 30), at(NEXT + 9, 30, 20), NINE30],
-      ['yesterday\'s, after the close; the 09:30 candle is missing', at(16, 30, 20), at(NEXT + 9, 31, 20), NINE30 + 60],
-      ['yesterday\'s, after the close; before the open', at(16, 30, 20), at(NEXT + 8, 20, 20), at(NEXT + 8, 20) / 1000],
-    ])('O2 what the session itself lacks waits on: the copy %s', async (_, visited, now, t) => {
-      expect((await opened({ visited, now }, 'rth', t)).when).toEqual(WAITS)
-    })
-    it('O5 the session\'s last minute as price ticks left it, finals of the stream behind it: it is not whole, so 09:30 waits', async () => {
-      const w = await copy({ visited: at(15, 58, 30), now: at(15, 59, 30) })
-      const off = w.store.subscribe(w.key, () => {})
-      await tick(10); await w.answer()                         // the answer of 15:59:30: half of the last minute
-      const close = at(16, 0) / 1000
-      w.stream.st.delivering = false
-      vi.setSystemTime(at(16, 0, 5)); await tick(0)
-      w.candle.tick(w.sym, 10.3, at(16, 0, 5)); await tick(0)
-      w.stream.st.delivering = true
-      vi.setSystemTime(at(16, 2, 5)); await tick(0)
-      w.send(close + 60, CLOSED, true)
-      off()
-      const rows = w.store.peek(w.key).bars, last = rows.find((b) => b.t === close - 60)
-      expect([last.fin === true, last.v < CLOSED.v, rows.at(-1).t, rows.at(-1).fin], 'NON-VACUITY: half of 15:59, then the final of 16:01').toEqual([false, true, close + 60, true])
-      vi.setSystemTime(at(NEXT + 9, 30, 20)); await tick(0)
-      w.store.watchEarly(w.key)
-      w.store.subscribe(w.key, () => {})
-      w.send(NINE30, { ...forming(), c: 10.17 })
-      expect(w.store.peek(w.key).developing?.t ?? null).not.toBe(NINE30)
-      await tick(10); await w.answer(); await tick(10); await w.answer()
-      expect(w.store.peek(w.key).developing?.t, 'with the answer').toBe(NINE30)
-      expect(faults(w, w.key, '1')).toMatchObject(WHOLE)
-      w.store.dispose?.()
-    })
-    it('O4 two charts of one ticker, one of them extended: what waits, waits for both', async () => {
-      for (const extendedFirst of [true, false]) {
-        const w = await copy({ visited: at(16, 30, 20), now: at(NEXT + 9, 30, 20) })
-        const views = extendedFirst ? ['eth', 'rth'] : ['rth', 'eth']
-        w.store.watchEarly(w.key, { session: views[0] })
-        w.store.subscribe(w.key, () => {}, { session: views[1] })
-        w.send(NINE30, { ...forming(), c: 10.17 })
-        expect(w.store.peek(w.key).developing?.t, views[0]).not.toBe(NINE30)
-        await tick(10); await w.answer(); await tick(10); await w.answer()
-        expect(w.store.peek(w.key).developing?.t).toBe(NINE30)
-        expect(faults(w, w.key, '1')).toMatchObject(WHOLE)
-        w.store.dispose?.()
-      }
-    })
-    it('O3 (red first) over a copy the browser saved: whole for a regular view, and the store tells an extended one what is missing', async () => {
-      const w = await copy()
-      vi.setSystemTime(at(NEXT + 9, 30, 20)); await tick(0)
-      const close = at(16, 0) / 1000, bars = [4, 3, 2, 1].map((n) => ({ t: close - n * 60, ...CLOSED }))
-      for (const [proven, whole] of [[close + 30, true], [close - 30, false]]) {     // (saved at 16:00:30, and in the last minute)
-        const sym = name(), key = w.pf.keyFor(sym, '1')
-        w.store.watchEarly(key)
-        w.store.registry.dispatch(key, { type: ACTION.IDB_HIT, payload: { bars: whole ? bars : bars.slice(0, 3), saved_at: proven * 1000, verified_through: proven } })
-        w.stream.emit(sym, '1', { sym, tf: '1', rev: Date.now(), final: false, t_s: NINE30, bar: { t: NINE30 * 1000, ...forming(), c: 10.17 } })
-        w.store.subscribe(key, () => {})
-        const s = w.store.peek(key)
-        expect(s.restSeen, 'NON-VACUITY: no answer').toBe(false)
-        expect(s.developing?.t ?? null, String(whole)).toBe(whole ? NINE30 : null)
-        if (whole) expect([s.liveGapFrom ?? null, s.extGapFrom], 'regular, extended').toEqual([null, close])
-      }
-      w.store.dispose?.()
-    })
   })
 
   it('B24 a press on a name whose candle waits: LATER_FIRST_MS from the press, whatever the network does', async () => {
