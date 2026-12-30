@@ -41,6 +41,7 @@ EXPECTED = {
     "darkpool-db-seed", "prebuilt-watchlists-seed", "cot-seed", "cot-catchup",
     "study-weekly-close-catchup", "study-hard-pool-warm", "apscheduler-jobs",
     "massive-ws-consumer", "gap-fill-startup-check", "flow-integrity-probe", "support-digest",
+    "trade-alert-watch",
 }
 
 

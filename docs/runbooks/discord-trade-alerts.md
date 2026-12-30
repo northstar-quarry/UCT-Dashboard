@@ -1,11 +1,69 @@
 # Discord trade alerts: /entry, /exit, /trades
 
-Code: `api/services/trade_alerts.py` (commands), `trade_alert_store.py` (the log), `trade_alert_chart.py`
-(the picture). Tests: `tests/test_trade_alerts.py`. Runs on `web`.
+Code: `api/services/trade_alerts.py` (commands), `trade_alert_line.py` (a trade typed on one line),
+`trade_alert_options.py` (option contracts),
+`trade_alert_store.py` (the log), `trade_alert_chart.py` (the picture), `trade_alert_watch.py` (stops and the
+after-the-close note). Tests: `tests/test_trade_alert*.py`. The commands run on `web`; the watch runs in web's jobs
+process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
 
 - The first answer to Discord is the finished alert text. The chart is added to the same message after it, drawn
   in the web process with Pillow. `chart-renderer` (the browser behind `/chart`) is not involved.
 - If the text is not ready in `ANSWER_BUDGET_S`, the reply is deferred and turns into the alert when it is.
+
+## What a trader can say
+
+- **One line.** `/entry` has one box to fill, `trade`: the ticker alone, or all of it in any order, the way it is said in
+  chat: `nvda 145c 1/15 stop 138 5% launchpad`, `bought 10% smh 245.30 with lod stop`. The picker reads it back with the
+  live price, and its choice posts exactly what it shows. Without a date it lists the real contracts: a full date
+  counts anywhere in the line, a loose one (`weekly`, `today`, `march`) only beside the strike. Words nothing else
+  took become the note; `note` puts the rest of the line there. The other boxes still work, and a filled box wins.
+- A number that belongs to nothing is refused, with the words it was in, and nothing is posted (`nvda stpo 138`). So are
+  two stops, two contracts, a sold option, and a stop given as a place the bot cannot price (`stop 200 sma`).
+- `/exit` takes a line too: `nvda half 3.10`, `nvda 145c 1/3 into strength`.
+- **A stop** is a price, `LOD` or `HOD` (the regular session's low or high at that moment, on an option its stock's), or on
+  shares a distance (`3%`). That holds wherever a stop is typed. Before the open there is no low of the day, and it says so.
+- **Post first, finish after.** The private receipt of an entry offers what the alert does not say yet: a setup and a size
+  to pick, the trader's own first, and Set a stop. Each pick redraws the alert. Redraws of one alert run one at a time from
+  the log, so two quick picks end with both on the picture.
+- `contract` on `/entry` makes it an option: `145c 1/15`, `Jan 15 145 calls`, `435p weekly`, `80c next week`, `500p Mar`,
+  or one picked from the list, which shows live prices. The entry, the exit and the result are the option's; the picture
+  is the stock's chart, and `stop` is a price of the stock. Bought options only: a call is a bet up, a put a bet down.
+  Spreads and sold premium are refused.
+- An option left without a `price` is posted at the middle of its bid and ask. The trader is told privately when that
+  market is wide, or when the options feed did not answer and the contract could not be checked.
+- An expired option stays in `/trades`, marked, until its trader closes it. `/exit` with `price:0` is worthless.
+- `setup` offers the trader's own labels, then the Model Book's list (`SETUPS`, held to `setupCatalog.js` by a test). Any
+  other name can be typed.
+- **Edit**, on the alert, changes the setup, size, stop and note, and draws the card again. It cannot change a price: a
+  wrong price is taken down with Undo. A stop may be moved into profit: it is checked against the price now.
+- **Add**: a second `/entry` in something the trader already holds (same stock or contract, same side), or the Add button,
+  joins that trade. The card shows the new average. 2% added to 5% is 2/5 of the money, so the shares depend on the
+  price; when a size is missing or in words, each buy counts as the same number of shares and the card says "if equal
+  shares". An exit already posted keeps its result. R stays measured in the first stop, not a raised one.
+- The card, top to bottom: brand and trader (with their Discord picture, or their initial when it cannot be loaded);
+  stock, side and one big number (the price paid, or the result on an exit); the chart with volume and price tags; then
+  six labels as a list. An entry lists entry, size, stop, risk, setup and time; an exit lists entry, exit, held, size,
+  setup and time, with the R multiple beside the number when there was a stop. On an option's chart the price tags carry
+  the ticker, because the prices on it are the stock's. The list is shaded green for a long or a gain and red for a short or a loss. On an exit, a faint box
+  marks the trade from entry to exit.
+- Risk on the card is position size x distance to the stop, as a share of the account. For an option it is its size.
+
+## What the bot says by itself
+
+- **A stop is reached.** Every 10 seconds in the regular session (early closes included) one vendor call prices the stocks
+  that have a stop. The trader gets one private message per stop, with Exit now, Exit at my price, Move my stop and Still
+  in. Nothing is posted or closed until they press. An option's stop is watched on its stock. A stop reached before the open
+  or after the close is told at the next open, if the price is still there.
+- **After the close.** Five minutes after the bell, one private message to each trader with something still on: expired
+  options first, then the rest with their prices, and a list to post an exit from.
+- A trader who does not take direct messages gets the stop alert in the trade's channel instead, naming only the ticker.
+  The after-the-close note is never posted in a channel.
+- Those buttons are the only thing this app answers outside our servers (`from_our_dm`), and each acts only on the
+  presser's own trade.
+- A stock split is not adjusted for: the trader has to move the stop, or it will look reached.
+
+After changing a command's options, register that command again in each server that has it. `/entry`'s first box was called
+`ticker` until 2026-12-29; a server still registered with that name keeps working.
 
 ## Settings (Railway variables on `web`; all optional)
 
@@ -15,6 +73,7 @@ Code: `api/services/trade_alerts.py` (commands), `trade_alert_store.py` (the log
 | `TRADE_ALERT_VIEW_ROLE_IDS` | VIP (and anyone who may post) may open `/trades` | role ids; `*` = everyone |
 | `TRADE_ALERT_CHANNEL_IDS` | alerts may be posted in any channel | channel ids; the first is the one people are pointed to |
 | `TRADE_ALERT_PINGS` | nobody is pinged | `traderUserId:roleId,...`: the role notified by that trader's alerts |
+| `TRADE_ALERT_WATCH` | stops are watched and the note is sent | `off` stops both; `DISCORD_BOT_TOKEN` unset does too |
 | `TRADE_ALERTS_DB_PATH` | `/data/trade_alerts.db` | another file (tests) |
 
 Server administrators, and everyone in the private dev server, may always post.
@@ -37,3 +96,4 @@ is kept.
 
 `[trade-alert] answered in N ms` is the text; `[trade-alert] entry NVDA chart=True in N ms` is the chart after it.
 `answer took over 1.6s, deferring` means the price vendor was slow and that trader saw "thinking..." first.
+`stop reached on NVDA: told=True` and `day notes: 3 of 3 traders` are the watch, in the jobs process's log lines.
