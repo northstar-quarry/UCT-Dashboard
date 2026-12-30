@@ -96,7 +96,7 @@ export function readPress(p, chart, tf, log) {
     reconnects: log.filter((r) => r[2] === 'new' && r[0] >= p.key && r[0] <= p.key + 2000).length }
 }
 
-const TFS = { m5h1: ['5', '60'], m1: ['1', '15'], four: ['1', '15'] }
+export const TFS = { m5h1: ['5', '60'], m1: ['1', '15'], four: ['1', '15'] }
 export function readRun(presses, tfs) {
   const rows = []; const log = []
   for (const p of presses) {

@@ -32,6 +32,7 @@ import os from 'node:os'
 import { startApp, sleep, BASE, browserVersion } from './launch.mjs'
 import { ACT_KINDS, runActs, OPEN_PROBE_JS, LIVE_HOOK_JS, PAINT_ALL_JS } from './interactions.mjs'
 import { STREAM_LOG_JS } from './live_after_switch.mjs'
+import { PAGE_COUNT_JS, PAGE_COUNT_READ } from './page_count.mjs'
 import { AFTER_ARM_JS, AFTER_TAKE_JS, readAfter } from './after_paint.mjs'
 import { settleAfterSamplerStart } from './samplerSettle.mjs'
 
@@ -1070,6 +1071,8 @@ try {
   // --stream-log=1 (2026-12-29, a member: the current candle and price come a moment late after every switch): the live bar
   // stream around each press. When the page opened and closed each connection, the pairs it asked for, every bar it was sent.
   if (STREAM_LOG) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: STREAM_LOG_JS })
+  // (2026-12-30) ...and the page's own count of its switches (page_count.mjs reads it beside the stopwatch)
+  if (STREAM_LOG) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: PAGE_COUNT_JS })
   // THE PRESENTATION STAMP: every chart paint (lightweight-charts' rAF draw) and when its frame was presented
   if (PIXELS) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(new URL('./paint-probe.js', import.meta.url), 'utf8') })
   await c.send('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(new URL('./phase-hooks.js', import.meta.url), 'utf8') })   // (cold-arch) per-request phases
@@ -1852,6 +1855,7 @@ try {
   }
   if (MEM_PROBE) { out.memEnd = await memNow(); console.log(`memory at the end: ${JSON.stringify(out.memEnd)}`); save() }
   if (replay) { out.replay = await replay.finalReport(); save() }
+  if (STREAM_LOG) { try { out.pageCount = await run(PAGE_COUNT_READ) } catch (e) { out.pageCount = null }; save() }
   try { out.pageClockEnd = await run('({timeOrigin:performance.timeOrigin,dateNow:Date.now(),perfNow:performance.now()})') } catch (e) { /* none */ }
   // --ladder-trace=1: the page's one-row header ladder log (the product's opt-in diagnostic, #3332), last document
   if (arg('ladder-trace', '') === '1') {
