@@ -558,7 +558,9 @@ export function createLiveFeed({
         else if (!a.free) { a.due = true; a.strict = !registry.peek(key)?.bars?.length }
         a.opened?.()
         // (every other chart asks again when its stream opens: the closed candle may lack its last minute for seconds after a roll)
-        try { onReconnect?.(key, null) } catch { /* ignore */ }
+        // (a second later: at this moment the key's request has no chart yet, and its landing sets the next poll)
+        const again = setTimer(() => { if (a.charts) { try { onReconnect?.(key, null) } catch { /* ignore */ } } }, ANSWER_FIRST_MS)
+        a.off.push(() => clearTimer(again))
       }
       a.refs++
       if (!early) a.charts++
