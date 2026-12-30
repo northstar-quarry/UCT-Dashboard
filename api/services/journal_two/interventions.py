@@ -130,7 +130,9 @@ def _closed_today(conn, user_id: str, account_ids: list[str]) -> list[dict]:
     """What was closed today in these accounts, the newest first."""
     today = et_today()
     rows = [r for a in account_ids for r in closed_results(conn, user_id, a, since=today, money=True) if r["day"] == today]
-    return sorted(rows, key=lambda r: r["closed_at"] or "", reverse=True)
+    # In the one order, never by the text of the time: brokers write one moment in several ways, and one sale can close four purchases
+    # at one moment. "3 consecutive losses today" was said to a member whose newest trade had won (2026-12-30).
+    return sorted(rows, key=lambda r: r["place"], reverse=True)
 
 
 def _check_daily_loss_approach(conn, *, user_id, account_id) -> dict | None:

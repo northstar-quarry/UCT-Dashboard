@@ -312,6 +312,8 @@ _TRADES_STAMP = (
     " FROM j2_trades WHERE user_id = ?")
 _EXCURSIONS_STAMP = "SELECT MAX(computed_at) FROM j2_trade_excursions WHERE user_id = ?"
 _ADHERENCE_STAMP = "SELECT MAX(updated_at) FROM j2_trade_adherence WHERE user_id = ?"
+# 2026-12-30: which trades are linked to a plan. A trade just linked stood as not linked on the cards for up to five minutes.
+_PLAN_LINKS_STAMP = "SELECT trade_ref FROM j2_trade_plan_links WHERE user_id = ? ORDER BY trade_ref"
 _ACCOUNTS_STAMP = "SELECT COUNT(*), MAX(updated_at) FROM j2_accounts WHERE user_id = ?"
 _POSITIONS_STAMP = (
     "SELECT COUNT(*), MAX(updated_at), COUNT(closed_at), TOTAL(COALESCE(broker_price, 0)), "
@@ -336,7 +338,7 @@ def _words_stamp(table: str, columns: str, more: str = "") -> str:
 
 # 2026-12-30: the words on each trade beside its row, read as a digest. The sums above know only how LONG the words are: a setup changed
 # from "VCP" to "HTF", or a trade moved to another account, stood on the cards the old way for up to five minutes.
-_TRADE_WORDS_STAMP = _words_stamp("j2_trades", "rowid account_id symbol side setup result regime mistake_tags emotion_tags")
+_TRADE_WORDS_STAMP = _words_stamp("j2_trades", "rowid account_id symbol side setup result regime mistake_tags emotion_tags analytics_excluded")
 _OPTION_WORDS_STAMP = _words_stamp("j2_option_strategies", "rowid account_id underlying strategy_type setup result",
                                    " AND status != 'open'")
 _CHECKINS_STAMP = "SELECT COUNT(*), MAX(created_at) FROM j2_note_checkins WHERE user_id = ?"
@@ -359,7 +361,7 @@ _NOTE_KINDS_STAMP = "SELECT id, name FROM j2_note_kinds WHERE user_id = ? ORDER 
 _NOTE_PROPERTIES_STAMP = ("SELECT COUNT(*), MAX(updated_at), COUNT(deleted_at), MAX(deleted_at)"
                           " FROM j2_note_properties WHERE user_id = ?")
 #: The stamps read as a digest of their rows (the others read one row of aggregates).
-_DIGEST_STAMPS = frozenset({_NOTE_FOLDERS_STAMP, _NOTE_KINDS_STAMP, _TRADE_WORDS_STAMP, _OPTION_WORDS_STAMP})
+_DIGEST_STAMPS = frozenset({_NOTE_FOLDERS_STAMP, _NOTE_KINDS_STAMP, _TRADE_WORDS_STAMP, _OPTION_WORDS_STAMP, _PLAN_LINKS_STAMP})
 _NOTE_STAMPS = (_NOTES_STAMP, _NOTE_FOLDERS_STAMP, _NOTE_KINDS_STAMP, _NOTE_PROPERTIES_STAMP)
 
 
@@ -402,8 +404,8 @@ def data_stamp(conn: sqlite3.Connection, user_id: str, source_key: str,
     the count, the newest rowid, the P&L, fee and flagged totals, the summed lengths of setup /
     mistake / emotion tags, and (beyond the brief) the stop, R and symbol / result / account totals,
     the summed entry and exit julian days and the count of long trades; and every trade's words
-    (setup, tags, symbol, account) as a digest, so that a setup changed for one of the same length moves it;
-    plus the newest excursion `computed_at`, the newest adherence `updated_at`, the member's
+    (setup, tags, symbol, account, whether it is left out) as a digest, so that a setup changed for one of the same length moves it;
+    plus the newest excursion `computed_at`, the newest adherence `updated_at`, the trades linked to a plan, the member's
     accounts (count, newest `updated_at`), and the same kind of fingerprint of their finished option trades.
     Open positions use the positions' count and newest
     `updated_at` (and their closes, marks, stops and setups). Trading days use the trades stamp plus
@@ -437,10 +439,10 @@ def data_stamp(conn: sqlite3.Connection, user_id: str, source_key: str,
         return "o|" + many((_STRATEGIES_STAMP, _ACCOUNTS_STAMP))
     if source_key == "notes":
         return "n|" + many(_NOTE_STAMPS)
-    trades = many((_TRADES_STAMP, _TRADE_WORDS_STAMP, _EXCURSIONS_STAMP, _ADHERENCE_STAMP, _ACCOUNTS_STAMP,
-                   _CLOSED_OPTIONS_STAMP, _OPTION_WORDS_STAMP))
     if source_key == "open_positions":
         return "p|" + _one(conn, _POSITIONS_STAMP, user_id) + "|" + _one(conn, _ACCOUNTS_STAMP, user_id)
+    trades = many((_TRADES_STAMP, _TRADE_WORDS_STAMP, _EXCURSIONS_STAMP, _ADHERENCE_STAMP, _PLAN_LINKS_STAMP, _ACCOUNTS_STAMP,
+                   _CLOSED_OPTIONS_STAMP, _OPTION_WORDS_STAMP))
     if source_key == "trading_days":
         days = trades + "|d|" + many((_STRATEGIES_STAMP, _CHECKINS_STAMP, _DAY_NOTES_STAMP))
         if wplan.uses_tools(plan):

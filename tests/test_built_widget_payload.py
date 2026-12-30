@@ -297,6 +297,14 @@ def test_last_n_trades_label_when_fewer(conn):
     assert out["rangeLabel"] == "Last 100 trades (you have 12)"
 
 
+def test_a_card_of_trading_days_never_counts_days_as_trades(conn):
+    """60 trades on 10 days: "Last 20 trades (you have 10)" stood on it."""
+    for i in range(60):
+        add_trade(conn, UID, day=f"2026-10-{(5, 6, 7, 8, 9, 12, 13, 14, 15, 16)[i % 10]:02d}")
+    out = run_real(conn, raw_plan(source="trading_days", measures=("avg_day_pnl",), range={"token": "last_20_trades"}))
+    assert out["count"] < 20 and out["rangeLabel"] == "Last 20 trades"
+
+
 def test_last_n_trades_label_when_enough():
     p = vplan(raw_plan(range={"token": "last_20_trades"}))
     out = build(p, result_of(count=20), scan_of(count=20))

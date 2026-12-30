@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -464,6 +465,91 @@ def test_what_a_broker_closes_with_one_order_is_one_closing(conn):  # noqa: F811
     add_opt(conn, UID, closed_at=at, pnl=10.0, source="broker", account=second)
     assert "closed 4 trades in the last hour" in interventions._check_rapid_fire(conn, **asked)["message"]
     assert account_results.closed_in_the_last_hour(conn, UID, [aid, second]) == 5
+
+
+def test_of_a_broker_that_sends_the_day_alone_every_option_trade_is_a_closing(conn):  # noqa: F811
+    """Nothing says that two of them were closed with one order. A winner and a loser of one day were one win: "5 wins in a row. Keep your
+    size where it is.", over five days with a loss each."""
+    mixed, won, lost = (add_account(conn, UID, name=n) for n in ("Mixed", "Won", "Lost"))
+    for day in ("2026-10-15", "2026-10-16", "2026-10-19", "2026-10-20", "2026-10-21"):
+        for pnl in (300.0, -100.0):
+            add_opt(conn, UID, entry=f"{day}T00:00:00Z", closed_at=f"{day}T00:00:00Z", pnl=pnl, source="broker", account=mixed)
+    for n in range(5):
+        add_opt(conn, UID, entry="2026-10-21T00:00:00Z", closed_at="2026-10-21T00:00:00Z", pnl=50.0 + n, source="broker", account=won)
+        add_opt(conn, UID, entry="2026-10-21T00:00:00Z", closed_at="2026-10-21T00:00:00Z", pnl=-50.0 - n, source="broker", account=lost)
+
+    def in_a_row(account):
+        rows = account_results.closed_results(conn, UID, account)[::-1]
+        return account_results.wins_in_a_row(rows), account_results.losses_in_a_row(rows)
+    assert (in_a_row(mixed), in_a_row(won), in_a_row(lost)) == ((0, 0), (5, 0), (0, 5))
+
+
+def test_legs_closed_together_are_graded_as_one_trade_is(conn):  # noqa: F811
+    """By the member's breakeven range, of what was paid for all of them, and a cent of nothing is neither a win nor a loss."""
+    def in_a_row(nets, near=None, net_entry=100.0):
+        aid = add_account(conn, UID, name=f"{nets} {near}")
+        if near:
+            conn.execute("UPDATE j2_accounts SET breakeven_range = ? WHERE id = ?", (json.dumps({"enabled": True, **near}), aid))
+        for net in nets:
+            sid = add_opt(conn, UID, closed_at="2026-10-20T18:00:00Z", pnl=net, source="broker", account=aid)
+            paid(conn, sid, net_entry=net_entry)
+        rows = account_results.closed_results(conn, UID, aid)[::-1]
+        return account_results.wins_in_a_row(rows), account_results.losses_in_a_row(rows)
+    fifty, tenth = {"unit": "$", "value": 50}, {"unit": "%", "value": 10}
+    assert in_a_row((40.0, -35.0)) == (1, 0) and in_a_row((-40.0, 35.0)) == (0, 1)
+    assert in_a_row((0.1, 0.2, -0.3)) == (0, 0)                                     # 5.5e-17, by the computer
+    assert in_a_row((40.0, -35.0), fifty) == (0, 0) and in_a_row((30.0, 30.0), fifty) == (1, 0)
+    assert in_a_row((40.0, -25.0), tenth) == (0, 0) and in_a_row((40.0, -15.0), tenth) == (1, 0)      # 10% of $200
+
+
+def _today_at(clock, own):
+    """A moment of today in New York: as a broker writes it with its own offset (`own`), or in UTC."""
+    at = datetime.fromisoformat(f"{calendar.et_today()}T{clock}:00").replace(tzinfo=ZoneInfo("America/New_York"))
+    return at.isoformat() if own else at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+@pytest.mark.parametrize("closed, losses", [
+    ((("12:00", False, -50), ("12:30", False, -50), ("13:00", False, -50), ("15:30", True, 80)), 0),     # by the text the win came first
+    ((("10:00", False, 80), ("11:00", True, -50), ("11:30", True, -50), ("12:00", True, -50)), 3),       # and here it came last
+])
+def test_compass_counts_the_losses_in_a_row_as_the_line_above_the_journal_does(conn, closed, losses):  # noqa: F811
+    aid = add_account(conn, UID)
+    for clock, own, pnl in closed:
+        add_trade(conn, UID, day=calendar.et_today(), exit_iso=_today_at(clock, own), entry_iso="2026-10-01", pnl=float(pnl), account=aid)
+    said = interventions._check_loss_streak(conn, user_id=UID, account_id=aid)
+    assert account_results.losses_in_a_row(account_results.closed_results(conn, UID, aid)[::-1]) == losses
+    assert (said or {}).get("message", "").startswith(f"{losses} consecutive losses today") if losses else said is None
+
+
+def test_one_sale_of_four_purchases_ends_a_streak_with_its_newest_purchase(conn):  # noqa: F811
+    """Three of them at a loss and the last at a gain, all closed in one second: the trade that stands last won."""
+    aid, other = add_account(conn, UID), add_account(conn, UID, name="Other")
+    for account, last in ((aid, 80.0), (other, -50.0)):
+        for day, pnl in (("2026-10-01", -50.0), ("2026-10-02", -50.0), ("2026-10-05", -50.0), ("2026-10-06", last)):
+            add_trade(conn, UID, day=calendar.et_today(), exit_iso=_today_at("12:00" if account == aid else "11:00", False),
+                      entry_iso=f"{day}T14:00:00Z", pnl=pnl, account=account)
+    assert interventions._check_loss_streak(conn, user_id=UID, account_id=aid) is None
+    assert interventions._check_loss_streak(conn, user_id=UID, account_id=other)["message"].startswith("4 consecutive losses today")
+    # both accounts together: the newest of all is the win
+    assert interventions._check_portfolio_loss_streak(conn, user_id=UID, account_id=ALL) is None
+
+
+def test_the_accounts_page_has_the_profit_factor_of_every_other_page(conn):  # noqa: F811
+    """A trade of +$5 before its $30 fee is kept as a win. Its loss was taken off what was won: 1.50 on Accounts and 2.00 on Insights."""
+    aid = add_account(conn, UID)
+    for pnl, fees in ((100.0, 0.0), (5.0, 30.0), (-50.0, 0.0)):
+        add_trade(conn, UID, day="2026-10-20", pnl=pnl, fees=fees, account=aid, setup="Flag")
+    [mine] = metrics_registry.compute_metrics(UID, [], kpis=[("pf", "profit_factor")], account_id=aid, conn=conn)["custom"]
+    [card] = playbook_stats.get_playbook_stats(UID, account_id=aid, conn=conn)
+    assert accounts._account_metrics(UID, aid, 10_000.0, conn)["profitFactor"] == mine["value"] == card["profitFactor"] == 2.0
+    assert value(conn, raw(("profit_factor",))) == 2.0
+
+
+def test_the_newest_loss_of_two_option_trades_is_the_newest_moment(conn):  # noqa: F811
+    aid = add_account(conn, UID)
+    for at in ("2026-10-20T15:30:00-04:00", "2026-10-20T18:00:00Z"):              # 3:30 PM and 2 PM in New York
+        add_opt(conn, UID, closed_at=at, pnl=-50.0, source="broker", account=aid)
+    assert account_results.newest_loss_at(conn, UID, aid) == "2026-10-20T15:30:00-04:00"
 
 
 def test_today_in_the_chat_holds_no_trade_of_yesterday(conn, monkeypatch):  # noqa: F811

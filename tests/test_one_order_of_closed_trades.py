@@ -13,12 +13,12 @@ from datetime import date, timedelta
 
 import pytest
 
-from api.services.journal_two import account_results, accounts, analytics, metrics_registry, option_trades, playbook_stats, trade_log
+from api.services.journal_two import account_results, accounts, analytics, metrics_registry, option_trades, playbook_stats, setup_stats, trade_log
 from api.services.journal_two.filters import FilterSpec, close_order
 from api.services.journal_two.widget_engine import plan, sources
 from tests.test_closed_trades_count_options import RUN_NOW, _fresh_state, drill, raw  # noqa: F401 -- `_fresh_state` runs by itself
 from tests.test_widget_options_source import add_opt
-from tests.test_widget_sources import TODAY, UID, add_account, add_trade, conn  # noqa: F401 -- `conn` is a fixture used by name
+from tests.test_widget_sources import NOW, TODAY, UID, add_account, add_trade, conn  # noqa: F401 -- `conn` is a fixture used by name
 
 
 def _weekdays(first: date, n: int) -> list[str]:
@@ -77,6 +77,29 @@ def test_sql_python_and_the_page_put_the_same_six_trades_in_one_order(conn):  # 
         assert len(account_results.closed_results(conn, UID, aid, spec=few)) == n
     [card] = playbook_stats.get_playbook_stats(UID, account_id=aid, conn=conn)
     assert card["tradeCount"] == 6
+
+
+def test_a_member_without_option_trades_reads_the_one_order_from_sql(conn):  # noqa: F811
+    """Three brokers write one afternoon in three ways, and one sale closes two purchases, whose entries are written in two ways and whose
+    ids say the opposite. By the text of a time, or by the id, the last five are others and so is the streak."""
+    aid = add_account(conn, UID)
+    book = (("t1", "2026-10-20T14:00:00Z", "2026-10-12", 100.0),                     # 10:00 in New York
+            ("t2", "2026-10-20T10:30:00-04:00", "2026-10-12", -50.0),
+            ("t3", "2026-10-20T08:00:00-07:00", "2026-10-12", -50.0),                # 11:00 in New York
+            ("z", "2026-10-20T19:00:00Z", "2026-10-12T19:00:00Z", 100.0),            # opened at 3 PM ...
+            ("a", "2026-10-20T19:00:00Z", "2026-10-12T16:00:00-04:00", -50.0))       # ... and at 4 PM
+    for name, closed, opened, pnl in book:
+        _rename(conn, "j2_trades", add_trade(conn, UID, day="2026-10-20", entry_iso=opened, exit_iso=closed, pnl=pnl, account=aid, setup="Flag"), name)
+    want = [name for name, *_ in book]
+    spec = FilterSpec()
+    for rows in (metrics_registry._fetch_rows(conn, UID, account_id=aid, spec=spec), analytics._fetch_trades(conn, UID, account_id=aid, spec=spec)):
+        assert [r["id"] for r in rows] == want
+    assert [r["net"] for r in account_results.closed_results(conn, UID, aid)] == [pnl for *_, pnl in book]
+    [card] = playbook_stats.get_playbook_stats(UID, account_id=aid, conn=conn)
+    assert card["lastFive"] == setup_stats.get_setup_stats(UID, aid, "Flag", conn=conn)["lastFive"] == ["W", "L", "L", "W", "L"]
+    assert _board(("current_streak", "max_win_streak", "max_loss_streak")) == [-1, 1, 2]
+    said = analytics.get_analytics(UID, account_id=aid, conn=conn)["risk"]["streaks"]
+    assert (said["current"], said["longestWin"], said["longestLoss"]) == ({"type": "loss", "length": 1}, 1, 2)
 
 
 def test_the_last_twenty_and_the_streak_are_one_answer_for_a_broker_that_sends_days(conn):  # noqa: F811
@@ -146,9 +169,24 @@ def test_the_last_twenty_read_no_more_option_trades_than_they_can_hold(conn):  #
                                    (20, "list", None, whole), (20, "list", flags, tagged)):
         asked = raw(range={"token": f"last_{n}_trades"}, view={"type": view}, **({"filters": filters} if filters else {}))
         assert [r["_tid"] for r in _scan(conn, asked)] == want[:n], (n, view, bool(filters))
+    # a filter that no option trade's row can answer in SQL: the newest twenty Mondays go back a hundred trades, not twenty
+    mondays = [{"field": "weekday", "op": "in", "values": ["Monday"]}]
+    all_mondays = [r["_tid"] for r in _scan(conn, raw(view={"type": "table"}, filters=mondays))]
+    few = [r["_tid"] for r in _scan(conn, raw(range={"token": "last_20_trades"}, view={"type": "table"}, filters=mondays))]
+    assert len(all_mondays) > 20 and few == all_mondays[:20]
     p = plan.validate_plan(raw(range={"token": "last_20_trades"}), sources.CATALOG)
     sql, params = wcompile.compile_closed_options(sources.CLOSED_OPTIONS, p, {}, plan.resolve_range(p["range"], TODAY), UID)
     assert 20 <= len(conn.execute(sql, params).fetchall()) <= 24
+
+
+def test_the_last_twenty_hold_twenty_when_the_trades_are_a_week_apart(conn):  # noqa: F811
+    """The days before the twentieth are not read. One counted too few, or a trade dated tomorrow counted with them, and the oldest of the
+    twenty is missing: with a trade every weekday the two days of slack hide that."""
+    aid = add_account(conn, UID)
+    ids = [add_opt(conn, UID, closed_at=f"{TODAY - timedelta(days=4 + 7 * n)}T18:00:00Z", pnl=float(n + 1), account=aid) for n in range(30)]
+    for ahead in (1, 2):
+        add_opt(conn, UID, closed_at=f"{TODAY + timedelta(days=ahead)}T18:00:00Z", pnl=9.0, account=aid)
+    assert [r["_tid"] for r in _scan(conn, raw(range={"token": "last_20_trades"}, view={"type": "table"}))] == ids[:20]
 
 
 # -- the other findings of that review --------------------------------------------------------------------------------------------------
@@ -191,12 +229,29 @@ def test_a_members_breakeven_range_is_for_option_trades_too(conn):  # noqa: F811
         option_reconstruct._insert_strategy(conn, UID, aid, s, f"x{random.random()}")
         return conn.execute("SELECT result FROM j2_option_strategies ORDER BY rowid DESC LIMIT 1").fetchone()[0]
 
-    for text, want in (('{"enabled": false, "unit": "$", "value": 0}', ["Win", "Loss", "BE", "Win"]),
-                       ('{"enabled": true, "unit": "$", "value": 50}', ["BE", "BE", "BE", "Win"]),
-                       ('{"enabled": true, "unit": "%", "value": 10}', ["Win", "Loss", "BE", "Win"])):      # 10% of the $200 paid
+    for text, want in (('{"enabled": false, "unit": "$", "value": 0}', ["Win", "Loss", "BE", "Win", "Win"]),
+                       ('{"enabled": true, "unit": "$", "value": 50}', ["BE", "BE", "BE", "Win", "BE"]),
+                       ('{"enabled": true, "unit": "%", "value": 10}', ["Win", "Loss", "BE", "Win", "BE"])):      # 10% of the $200 paid
         ranged(text)
         for grade in (closed_by_hand, imported):
-            assert [grade(p) for p in (2.30, 1.70, 2.00, 3.00)] == want, (text, grade.__name__)
+            assert [grade(p) for p in (2.30, 1.70, 2.00, 3.00, 2.10)] == want, (text, grade.__name__)
+
+
+def test_a_trade_linked_to_its_plan_or_left_out_is_so_on_the_cards_at_once(conn):  # noqa: F811
+    """The answer of a card is kept until something it shows has changed. A link to a plan was not among what it looked at, and of the trades
+    left out it knew only how many there are."""
+    from api.services.journal_two.widget_engine import run as wrun
+    one, two = add_trade(conn, UID, day="2026-10-20"), add_trade(conn, UID, day="2026-10-20", excluded=1)
+    seen = [wrun.data_stamp(conn, UID, "closed_trades")]
+    for sql, args in (("INSERT INTO j2_trade_plan_links (user_id, trade_ref, symbol, source_kind, match_tier, plan_json, matched_at)"
+                       " VALUES (?, ?, 'NVDA', 'note', 'exact', '{}', ?)", (UID, f"id:{one}", NOW)),
+                      ("UPDATE j2_trade_plan_links SET trade_ref = ? WHERE user_id = ?", (f"id:{two}", UID)),
+                      ("UPDATE j2_trades SET analytics_excluded = 1 - analytics_excluded WHERE user_id = ?", (UID,)),
+                      ("DELETE FROM j2_trade_plan_links WHERE user_id = ?", (UID,))):
+        conn.execute(sql, args)
+        conn.commit()
+        seen.append(wrun.data_stamp(conn, UID, "closed_trades"))
+    assert len(set(seen)) == len(seen)
 
 
 def test_a_stocks_research_page_counts_the_option_trades_the_log_lists(conn):  # noqa: F811

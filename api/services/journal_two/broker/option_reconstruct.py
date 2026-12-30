@@ -392,7 +392,7 @@ def _insert_strategy(conn, user_id, account_id, s, external_id, *,
         exit_fee = round(s.get("exit_fee", 0.0), 2)
         pnl = opt.compute_pnl(net_entry, net_exit or 0.0, entry_fee, exit_fee)
         pnl_pct = round(pnl / abs(net_entry), 4) if net_entry else None
-        result = opt.result_of(conn, user_id, account_id, pnl, net_entry)
+        result = opt.result_of(opt.breakeven_range(conn, user_id, account_id), pnl, net_entry)
         # DAY SPINE (2026-08-27 books-audit finding): broker strategies never
         # stamped trading_day_et, so every calendar surface fell back to
         # tz-converting closed_at — and Schwab stamps activities at MIDNIGHT

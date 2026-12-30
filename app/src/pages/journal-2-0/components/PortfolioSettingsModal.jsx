@@ -155,6 +155,8 @@ function Basics({ of, settings }) {
   const size = kept != null && /* privacy: drawn in data-private (privately) */ usd(kept)
   const sizeHint = form.accountSize.trim() ? null : settings?.accountSizeIsDefault === true ? `Not set: ${size} is used until you fill it in.` : size && `Left empty, it stays ${size}.`
   const breakeven = Number(form.breakevenValue)
+  const wasNear = settings?.breakevenRange
+  const nearChanged = breakeven !== Number(wasNear?.value ?? 0) || (breakeven > 0 && form.breakevenUnit !== (wasNear?.unit ?? '$'))
   const near = form.breakevenUnit === '$' ? `$${/* privacy: a setting, not a result */ form.breakevenValue}` : `${form.breakevenValue}%`
   return (
     <>
@@ -181,7 +183,7 @@ function Basics({ of, settings }) {
         <FormRow long>
           <ChoiceField label="A sale closes" value={form.positionClosing} options={CLOSINGS} onChange={(v) => set({ positionClosing: v })} hint="If you bought one symbol more than once." />
           <NumberWithUnit of={of} name="breakevenValue" unit="breakevenUnit" label="Counts as breakeven"
-            hint={breakeven > 0 ? `Within ${near} either way: neither a win nor a loss.` : 'Off: every trade is a win or a loss.'} />
+            hint={(breakeven > 0 ? `Within ${near} either way: neither a win nor a loss.` : 'Off: every trade is a win or a loss.') + (nearChanged ? ' Trades already closed keep their result.' : '')} />
         </FormRow>
       </Part>
       <Part title="Coach and community">

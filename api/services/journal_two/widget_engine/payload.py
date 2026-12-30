@@ -365,7 +365,8 @@ def _range_label(plan: dict, rng: Any, scan: Any, source_key: str, count: int) -
             return S_CAPPED_RANGE.format(day=day, n=n, unit=unit)
         return S_CAPPED_RANGE_NO_DAY.format(n=n, unit=unit)
     label = _upper_first(base)
-    if rng.last_n is not None and count < rng.last_n:
+    # `count` is of the source's own rows: a card of trading days has 10 days in 60 trades, and said "you have 10" of the last 20 trades
+    if rng.last_n is not None and source_key != "trading_days" and count < rng.last_n:
         return S_YOU_HAVE.format(label=label, n=count)
     return label
 

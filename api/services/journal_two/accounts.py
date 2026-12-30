@@ -1089,12 +1089,11 @@ def _account_metrics(
     avg_win = sum(wins) / len(wins) if wins else None
     avg_loss = sum(losses) / len(losses) if losses else None
 
-    sum_wins = sum(wins)
-    sum_losses = abs(sum(losses)) if losses else 0
-    if sum_losses == 0:
-        profit_factor = None if sum_wins == 0 else None  # ∞ → null
-    else:
-        profit_factor = sum_wins / sum_losses
+    # The one profit factor (journal_two.measures._profit_factor): a win that its fees ate up adds nothing to what was won. Here it took
+    # its loss off, and the same trades read 1.50 on Accounts and 2.00 on Insights (2026-12-30).
+    sum_wins = sum(p for p in wins if p > 0)
+    sum_losses = abs(sum(p for p in losses if p < 0))
+    profit_factor = sum_wins / sum_losses if sum_losses > 1e-9 else None        # none lost: no end to it, said as None
 
     expectancy = total_pnl / len(pnls) if pnls else None
 
