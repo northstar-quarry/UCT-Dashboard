@@ -53,6 +53,7 @@ import { inExtendedSession, sessionClampApplies } from './extendedSession'
 import { RTH_VISIBLE_FRACTION } from '../../utils/barsBackfill'
 // THE /api/bars URL and count: the one builder, a leaf the page's boot imports too (./barsUrl.js)
 import { barsCountOf, barsUrlOf } from './barsUrl'
+import { rthRowsOf } from './drawnRows'
 import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, dateLabelToUnix, isBreadthSymbol } from './types'
 import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHistorySplit'
 import { nextTask } from '../historyLake/source'
@@ -260,13 +261,16 @@ export function deltaWithinBudget(tf, deltaFrom, nowMs, bars) {
   return (nowMs / 1000 - deltaFrom) / period <= bars
 }
 
-/** THE BarStore /api/bars URL. `session` applies to intraday; a 60m key carries its own. */
-export function barsUrl(key, { bars, since = null, to = null, session = 'rth' } = {}) {
+/** THE BarStore /api/bars URL. `session` applies to intraday; a 60m key carries its own. `need` (2026-12-30): the drawn rows a view
+ *  of the key needs, asked by a first read in regular hours (drawnRows.js); every other URL is spelled as without it. */
+export function barsUrl(key, { bars, since = null, to = null, session = 'rth', need = 0 } = {}) {
   const p = parseKey(key)
   if (!p) return null
   const eth = p.session ? p.session === 'eth' : session === 'eth'
   const toDate = to ?? (p.window ? etDateOf(p.window.to) : null)
-  return barsUrlOf({ sym: p.sym, tf: p.tf, intraday: isIntradayTf(p.tf), eth, bars: bars ?? barsCountFor(key, { session }), since, toDate })
+  const n = bars ?? barsCountFor(key, { session })
+  const rows = rthRowsOf({ tf: p.tf, eth, bars: n, since, toDate, need })
+  return barsUrlOf({ sym: p.sym, tf: p.tf, intraday: isIntradayTf(p.tf), eth, bars: n, since, toDate }) + (rows ? `&rth_rows=${rows}` : '')
 }
 
 /**
@@ -853,7 +857,7 @@ export function createNetwork({
     // the read-ahead left 181-201 ms before Enter and landed 75-149 ms after it. The read stays a warm in every other way
     // (its rank, the race, its lake pieces' lane); only the server is asked as a chart would ask. One read per date typed
     // whole, the one Go makes anyway (it joins it); the rows beside the front keep `&warm=1`.
-    const url = barsUrl(r.key, { bars, since: delta ? from - 1 : null, session }) + (warm && !r.wantedWarm ? '&warm=1' : '')
+    const url = barsUrl(r.key, { bars, since: delta ? from - 1 : null, session, need: r.need }) + (warm && !r.wantedWarm ? '&warm=1' : '')
     const viaLake = _windowFromLake(r, p) ? { fetch: (signal, rec) => _windowRead(r, url, bars, priority, signal, { warm, front, rec }), viaLake: true } : null
     // (FIX F diagnostics) a date window read with no lake path (no lake, or this record's lake read fell back): the origin
     // answers, and the held rows are not looked at either
@@ -3656,9 +3660,10 @@ export function createNetwork({
     // whole answer lands. Sticks to the record (a later chart's read of the key races anyway).
     // `wanted` (2026-12-22, the date box's read-ahead of the FRONT chart's own window): the lake pieces of this warm are asked
     // as a waiting chart's (`_windowReadOne`: at once, never among the background places). Sticks to the record too.
-    fetchOnce(key, { priority = 'urgent', depth = 0, session = 'rth', signal = null, warm = false, front = false, full = false, cover = 0, newest = false, beside = false, race = false, wanted = false, drawn = 0 } = {}) {
+    fetchOnce(key, { priority = 'urgent', depth = 0, session = 'rth', signal = null, warm = false, front = false, full = false, cover = 0, newest = false, beside = false, race = false, wanted = false, drawn = 0, need = 0 } = {}) {
       if (signal?.aborted) return Promise.resolve({ aborted: true })
       const r = _rec(key)
+      if (need > 0) r.need = Math.max(r.need || 0, Math.ceil(need))   // (the widest view's of the key, kept as `depth` is)
       if (race) r.raceWarm = true
       if (wanted) r.wantedWarm = true
       r.depth = Math.max(r.depth, depth || 0)
