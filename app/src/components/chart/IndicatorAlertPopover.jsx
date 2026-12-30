@@ -35,8 +35,9 @@ import {
 } from '../../hooks/useIndicatorAlerts'
 import { formatET } from '../../utils/timeAgo'
 import AlertStateLine from './alertState'
-import { instancesForAddress } from './engine/alertSets'
+import { instancesForAddress, isMemberMade, chartSettingsForAlert, pricesNotSet, choicesOf } from './engine/alertSets'
 import { getDefinition } from './engine/nativeRegistry'
+import { calcTimeframeOf } from './engine/instanceTimeframe'
 import {
   POLICY_OPTIONS, DEFAULT_POLICY, compileTriggerPolicy, policyOf, policyLabel,
   takesTriggerPolicy, signalAlertGate, outputTypeForAddress,
@@ -243,6 +244,16 @@ export default function IndicatorAlertPopover({
     })
   }, [addressInstances])
 
+  // ⭐⭐ (2026-12-30) A MEMBER'S OWN INDICATOR IS WATCHED AT THE SETTINGS THIS CHART DRAWS IT WITH (`chartSettingsForAlert`):
+  // the boxes start at them, and the ones with no box (a date, a symbol, a choice, a placed price) go with the alert
+  const chosen = addressInstances.find((i) => i.instanceId === instanceId) || null
+  const chosenDef = chosen ? getDefinition(chosen.defId) : null
+  const chartSettings = useMemo(() => chartSettingsForAlert(chosenDef, chosen), [chosenDef, chosen])
+
+  // …and on the bars it is calculated on: a weekly average drawn on a daily chart is judged on weekly bars, not on another line
+  const calcTf = calcTimeframeOf(chosen)
+  useEffect(() => { if (calcTf) setTf(calcTf) }, [calcTf, instanceId])
+
   const entry = byIndicator.get(indicator) || null
   const plotOptions = useMemo(() => plotsOf(entry), [entry])
   const plotEntry = plotOptions.find((p) => p.value === plot) || null
@@ -355,11 +366,28 @@ export default function IndicatorAlertPopover({
     () => Object.keys(plotEntry?.inputs || {}),
     [plotEntry],
   )
+  const fromChart = isMemberMade(chosenDef)
+  const specOf = (key) => (fromChart ? (chosenDef.inputs || []).find((s) => s && s.key === key) : null)
+  const seedKey = `${plot}|${fromChart ? chosen.instanceId : ''}`
+  useEffect(() => {
+    if (!fromChart || !plotEntry) return
+    setParams(Object.fromEntries(Object.entries(plotEntry.inputs || {}).map(([k, v]) => {
+      const spec = specOf(k)
+      // a choice is served as its place in the list; the row keeps the words
+      return [k, chartSettings[k] ?? (choicesOf(spec) ? spec.default : v)]
+    })))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each plot and copy: a box the member changed is theirs
+  }, [seedKey, plotEntry])
+  const sent = useMemo(() => ({ ...chartSettings, ...params }), [chartSettings, params])
+  const unshown = fromChart ? (chosenDef.inputs || [])
+    .filter((s) => s && s.key in chartSettings && !inputKeys.includes(s.key) && s.type !== 'color')
+    .map((s) => `${s.label || s.key}: ${typeof chartSettings[s.key] === 'boolean' ? (chartSettings[s.key] ? 'on' : 'off') : chartSettings[s.key]}`) : []
+  const notSet = fromChart ? pricesNotSet(chosenDef, chosen) : []
   // ⭐ 2026-10-01 — opened from a legend chip / pane menu: did that instance have
   // an alert address at all, and if it did, does this form carry parameters?
   const unsupportedInitial = !!(initial && initial.instanceId) && catalogReady && !initialAddress
   const fromInstance = !!(initial && initial.instanceId) && !!initialAddress
-    && plot === initialAddress && inputKeys.length > 0
+    && plot === initialAddress && inputKeys.length > 0 && !fromChart
 
   // ⭐ (2026-12-29) WHAT THE SERVER SAID WHEN IT WAS ASKED FOR THIS PLOT'S NUMBER AND REFUSED. The picker offers every
   // indicator that passes the catalog's four gates; building the plot's value can still refuse (a JavaScript program
@@ -367,7 +395,7 @@ export default function IndicatorAlertPopover({
   // level box and a button that could not be pressed, and said nothing; the sentence arrived only after the member
   // typed a level and pressed. It is the create path's own refusal, so the button stays off while it stands.
   // ⛔ Shown only for the ask it answers: another indicator, timeframe, symbol or setting is another question.
-  const askKey = `${ownSym}|${tf}|${plot}|${JSON.stringify(params || {})}`
+  const askKey = `${ownSym}|${tf}|${plot}|${JSON.stringify(sent)}`
   const [askRefusal, setAskRefusal] = useState(null)
   const askRefused = askRefusal && askRefusal.key === askKey ? askRefusal.said : null
 
@@ -389,7 +417,7 @@ export default function IndicatorAlertPopover({
     if (plotEntry?.default_threshold !== null
         && plotEntry?.default_threshold !== undefined) return
     let live = true
-    fetchCurrentValue({ sym: ownSym, tf, indicator: plot, params }, {
+    fetchCurrentValue({ sym: ownSym, tf, indicator: plot, params: sent }, {
       // ⭐ (2026-12-29) the server refused the ask: the sentence the create path would answer, kept with the ask it is
       // about (`askKey`), so a refusal of one indicator is never shown under another
       onRefused: (said) => { if (live) setAskRefusal({ key: askKey, said }) },
@@ -400,7 +428,7 @@ export default function IndicatorAlertPopover({
         : current))
     })
     return () => { live = false }
-  }, [plot, plotEntry, ownSym, tf, needsThreshold, params, askKey])
+  }, [plot, plotEntry, ownSym, tf, needsThreshold, sent, askKey])
 
   /** A stored alert's display label, from the served catalog. An alert naming
    *  something the evaluator cannot evaluate gets its raw id back AND is flagged
@@ -439,7 +467,7 @@ export default function IndicatorAlertPopover({
     // The INSTANCE this alert names. Sent verbatim so the stored row records
     // which one it was armed on, rather than inheriting whatever the compute
     // default happens to be on the day it fires.
-    if (inputKeys.length) payload.params = params
+    if (inputKeys.length || Object.keys(sent).length) payload.params = sent
     // ⭐ (2026-12-12) the numbers this chart changed inside the formula: the alert is judged on the line the chart draws
     const changed = (addressInstances.find((i) => i.instanceId === instanceId) || {}).numbers
     if (changed && Object.keys(changed).length) payload.params = { ...(payload.params || {}), ...changed }
@@ -581,7 +609,7 @@ export default function IndicatorAlertPopover({
                 vocabulary for (`input_options`, e.g. `ma_cross`'s ma_type:
                 ema | sma) is a choice, not a free-text box. Absent everywhere
                 else, so every existing knob renders exactly as before. */}
-            {Array.isArray(plotEntry.input_options?.[key]) ? (
+            {Array.isArray(plotEntry.input_options?.[key]) || choicesOf(specOf(key)) ? (
               <select
                 className={styles.select}
                 aria-label={`${said} input`}
@@ -592,8 +620,8 @@ export default function IndicatorAlertPopover({
                   setParams((prev) => ({ ...prev, [key]: raw }))
                 }}
               >
-                {plotEntry.input_options[key].map((opt) => (
-                  <option key={opt} value={opt}>{String(opt).toUpperCase()}</option>
+                {(plotEntry.input_options?.[key] || choicesOf(specOf(key))).map((opt) => (
+                  <option key={opt} value={opt}>{fromChart ? String(opt) : String(opt).toUpperCase()}</option>
                 ))}
               </select>
             ) : (
@@ -627,6 +655,17 @@ export default function IndicatorAlertPopover({
         {fromInstance && (
           <div className={styles.note} role="note" data-testid="alert-params-separate">
             These alert settings are separate from the chart indicator's settings.
+          </div>
+        )}
+
+        {fromChart && (inputKeys.length > 0 || unshown.length > 0) && (
+          <div className={styles.note} role="note" data-testid="alert-params-from-chart">
+            {`Starts from this chart's settings${unshown.length ? `, with ${unshown.join(', ')}` : ''}. Changing them on the chart later does not change this alert.`}
+          </div>
+        )}
+        {notSet.length > 0 && (
+          <div className={styles.note} role="note" data-testid="alert-price-not-set">
+            {`${notSet.join(', ')} ${notSet.length === 1 ? 'is' : 'are'} not set on this chart. This alert will run without ${notSet.length === 1 ? 'it' : 'them'}: set ${notSet.length === 1 ? 'it' : 'them'} first, then add the alert.`}
           </div>
         )}
 
@@ -751,7 +790,12 @@ export default function IndicatorAlertPopover({
             ))}
           </select>
         </div>
-        {chartTfNote(chartTf, isNativeTf, tfLabel) && (
+        {calcTf ? (
+          <p className={styles.runsNote} data-testid="alert-calc-tf-note">
+            {tf === calcTf ? `This indicator is calculated on ${tfLabel(calcTf)} bars here, so the alert is too.`
+              : `This indicator is calculated on ${tfLabel(calcTf)} bars here: on ${tfLabel(tf)} the alert watches a different line.`}
+          </p>
+        ) : chartTfNote(chartTf, isNativeTf, tfLabel) && (
           <p className={styles.runsNote} data-testid="alert-chart-tf-note">{chartTfNote(chartTf, isNativeTf, tfLabel)}</p>
         )}
 
