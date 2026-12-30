@@ -393,3 +393,20 @@ export function gridAxisKeepOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setGridAxisKeepForTests(v) { _gridAxisKeep = v === null || v === undefined ? null : !!v }
+
+export const GRID_TYPED_LAYER_KEY = 'uct.grid.typedLayer'
+
+function _storedGridTypedLayer() {
+  try { return globalThis.localStorage?.getItem(GRID_TYPED_LAYER_KEY) ?? null } catch { return null }
+}
+
+let _gridTypedLayer = null
+/** Does the Multi Chart cell being typed into draw the typed ticker in a hidden chart before Enter (charts/grid/gridTypedLayer)? Only in
+ *  a browser that says '1', until it is timed; never under the server's kill, as above. */
+export function gridTypedLayerOn() {
+  if (chartSpeedKilled()) return false
+  if (_gridTypedLayer === null) _gridTypedLayer = resolvePressSwitch({ stored: _storedGridTypedLayer() })
+  return _gridTypedLayer
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setGridTypedLayerForTests(v) { _gridTypedLayer = v === null || v === undefined ? null : !!v }

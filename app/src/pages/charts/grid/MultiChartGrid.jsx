@@ -32,6 +32,7 @@ import { anyLabelFor } from '../../../components/chart/indicatorCatalog'
 import useHistoryUserId from '../../../components/chart/useHistoryUserId'
 import useSavedColors from '../../../hooks/useSavedColors'
 import GridChartCell from './GridChartCell'
+import { createGridLayer } from './gridTypedLayer'
 import useStaggeredMount from './useStaggeredMount'
 import useDeviceAdmission, { devicePaintsWhole } from './useDeviceAdmission'
 import { parseLayoutId, LAYOUTS } from './gridLayouts'
@@ -105,7 +106,10 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   // (and grid size), so the widest axis of THIS page sets the column, and a page of cheaper stocks can shrink back.
   // ⚡ (2026-12-30) ...or one share for the grid's size, that each chart tells of its own new ticker (createKeptAxisShare): a new one is
   // a new context value, so all eight charts rendered and redrew for one ticker typed into one of them.
-  const [axisKept] = useState(gridAxisKeepOn)
+  // ⚡ (2026-12-30) the grid's ONE hidden chart, lent to the cell the keyboard is in (gridTypedLayer; null: its switch is off, or not on this
+  // device). A flip that made a new share would render every chart, so it brings the lasting one with it.
+  const [typedLayer] = useState(() => (spikeActive ? null : createGridLayer(layerVis)))
+  const [axisKept] = useState(() => gridAxisKeepOn() || typedLayer !== null)
   const axisSig = axisKept ? state.layout : `${state.layout}|${cells.map(c => c.sym || '').join(',')}`
   const axisShare = useMemo(() => (axisKept ? createKeptAxisShare() : createAxisShare()), [axisSig])   // eslint-disable-line react-hooks/exhaustive-deps
   const pinSet = useMemo(() => new Set(pagingOn ? pager.pins : []), [pagingOn, pager.pins])
@@ -675,6 +679,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
                 onAgentChange={onAgentChangeFns[i]}
                 groupsActive={groupsActive}
                 viewExtRef={viewExtRef}
+                typedLayer={typedLayer}
                 deepWarm={gridWarmEnabled && maxId === cell.id}
                 pageTag={pagingOn ? pager.cellTags[i] || null : null}
                 pinned={pinSet.has(i)}
