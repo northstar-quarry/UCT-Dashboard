@@ -17,13 +17,34 @@
 //     '0' in the browser's key turns it off there; VITE_PRESS_EARLY_FIT=0 turns it off for every browser that has not
 //     set the key; and THE SERVER'S KILL turns it off everywhere, over a member's own '1': CHART_SPEED_ENABLED=0
 //     (lib/chartSpeed.js, the cookie `uct_chart_speed=0`), from the next page load, with no deploy.
+//   THE EXTENDED 1h CHART'S HOURS ARE COUNTED   localStorage 'uct.press.extHour'   build VITE_PRESS_EXT_HOUR
+//     (2026-12-30) That chart's candles are the clock's hours (04:00 ... 19:00 ET). Every other intraday chart's copy is counted
+//     against the clock before a switch shows it; this one's was not, so a copy the page had read three hours earlier was
+//     shown with three closed candles missing (utils/marketSession, data/barStore/prefetch `_bucketsBehind`).
+//     ⭐ ON FOR EVERYONE, with the same ways back as the header's fit: '0' in the key, VITE_PRESS_EXT_HOUR=0, the server's kill.
+//     'all' (the key or the build; off): a hidden chart's copy of today is asked the clock at every intraday timeframe, not at
+//     that one alone (prefetch `savedHold`).
 //   THE DEVICE'S WHOLE COPY ENDS THE DAILY HOLD   localStorage 'uct.press.wholeCopy'   build VITE_PRESS_WHOLE_COPY
 //     (the dates lane) A D / W / M switch held for its bars is shown when a device copy lands that says it is the ticker's
 //     WHOLE series, however short of the view, instead of at the hold's 400 ms timer (hooks/useSymbolHandoff `ready`; the
 //     mark is readable in the landing's own wake: data/barStore/persist `_deviceHit`).
+//   A COPY THAT REACHES BACK TO THE LISTING IS WHOLE   localStorage 'uct.press.wholeName'   build VITE_PRESS_WHOLE_NAME
+//     A 5m to 1h copy whose first regular-session bar is the one the device's pack names, of a symbol listed that day, paints
+//     at once however few rows it holds, also when its rows are the server's (data/barStore/persist heldFromListing).
+//     ⭐ ON FOR EVERYONE since 2026-12-30, under the server's kill, as the early fit.
 //   THE SAME PICTURE FROM OTHER ROWS   localStorage 'uct.press.samePicture'   build VITE_PRESS_SAME_PICTURE
 //     A hidden layer whose rows differ from the store's only in rows its regular-hours view never draws swaps
-//     (chart/samePicture, asked by doubleBuffer flipDecision). Under the server's chart-speed kill (lib/chartSpeed).
+//     (chart/samePicture, asked by doubleBuffer flipDecision). ⭐ ON FOR EVERYONE since 2026-12-30, with the early fit's ways back:
+//     a stored '0' for one browser, VITE_PRESS_SAME_PICTURE=0 for every browser that has stored nothing, and the server's
+//     kill (lib/chartSpeed) for all, over a member's own '1'.
+//   A DAILY CHART OF A TICKER THAT HAS NOT TRADED TODAY   localStorage 'uct.press.quietDaily'   build VITE_PRESS_QUIET_DAILY
+//     (the dates lane) The device's daily copy is shown at the press, without a candle of today, when the device says the server
+//     holds none and a second witness agrees (data/barStore/quietDaily.js). '1' = that rule; 'word' = the device's word alone.
+//   THE BUILD'S MARK ON A DAILY COPY   localStorage 'uct.press.dayMark'   ON for everyone: '0' turns it off in this browser
+//     (the dates lane, 2026-12-29) A device's daily copy that ends before the last session paints at once when the nightly build named
+//     it the server's whole daily (data/barStore/status.deviceDayProvenOf). No build variable. Its way
+//     back for everyone is the server's chart-speed kill (lib/chartSpeed, CHART_SPEED_ENABLED=0), an open page's too; the key lets
+//     one browser be compared with the others.
 //   THE SAME, FOR EXTENDED HOURS AND D / W / M   localStorage 'uct.press.samePictureWide'   build VITE_PRESS_SAME_PICTURE_WIDE
 //     (chart/samePicture). Under the same kill.
 //   A HOVER'S OWN DRAWING IS NOT A BUSY PAGE   localStorage 'uct.press.ownDraw'   build VITE_PRESS_OWN_DRAW
@@ -31,14 +52,14 @@
 //     server's answer for them back past the click (chart/pressBoard `noteRowDrawn`). Under the same kill.
 //   (The swap's catch-up after the paint, `uct.press.lateCatchUp`, was deleted on 2026-12-29: it moved 5 swaps of 783.)
 //
-// ⛔ OFF UNLESS ASKED FOR, every switch here but the one marked ON: no member gets a change until its count test and the
+// ⛔ OFF UNLESS ASKED FOR, every switch here but the ones marked ON: no member gets a change until its count test and the
 // scoreboard say so. Per browser: localStorage '<key>' = '1' turns it on, '0' turns it off, and either wins over the
 // build. Build time: VITE_... = '1' turns it on for every browser that has not set the key. Anything else: off. Read
 // once a page.
 // (Each key is read by NAME, never through a parameter: the settings census resolves a storage key from the call that
 // names it. lib/persistence/persistenceManifest.test.js; the same shape as conflationSwitch.js.)
 
-import { chartSpeedKilled } from '../../lib/chartSpeed'
+import { chartSpeedKilled, deviceStoreKillSeen } from '../../lib/chartSpeed'
 
 export const PRESS_FRESHEN_KEY = 'uct.press.freshen'
 
@@ -96,6 +117,34 @@ export function pressEarlyFitOn() {
 /** Tests: force the switch (null re-reads it). */
 export function __setPressEarlyFitForTests(v) { _earlyFit = v === null || v === undefined ? null : !!v }
 
+export const PRESS_EXT_HOUR_KEY = 'uct.press.extHour'
+
+let _buildExtHour
+try { _buildExtHour = import.meta.env.VITE_PRESS_EXT_HOUR } catch { _buildExtHour = undefined }
+
+function _storedExtHour() {
+  try { return globalThis.localStorage?.getItem(PRESS_EXT_HOUR_KEY) ?? null } catch { return null }
+}
+
+/** Pure: '1' (on, the default) | 'all' | null (off), from the browser's stored value and the build's constant. */
+export function resolvePressExtHour({ stored = null, buildConst } = {}) {
+  if (stored === '1' || stored === 'all') return stored
+  if (!resolvePressSwitchOn({ stored, buildConst })) return null
+  return buildConst === 'all' ? 'all' : '1'
+}
+
+let _extHour
+/** This page's value: '1' | 'all', or null: off (the browser, the build, or the server's kill, which wins over both). */
+export function pressExtHourMode() {
+  if (chartSpeedKilled()) return null
+  if (_extHour === undefined) _extHour = resolvePressExtHour({ stored: _storedExtHour(), buildConst: _buildExtHour })
+  return _extHour
+}
+/** Are the closed candles a held copy lacks counted on the clock's hours for the extended 1h chart? */
+export function pressExtHourOn() { return pressExtHourMode() !== null }
+/** Tests: force the key's value ('0' | '1' | 'all'; null reads it again); the kill still wins. */
+export function __setPressExtHourForTests(v) { _extHour = v === null || v === undefined ? undefined : resolvePressExtHour({ stored: v }) }
+
 export const PRESS_WHOLE_COPY_KEY = 'uct.press.wholeCopy'
 
 let _buildWholeCopy
@@ -114,6 +163,26 @@ export function pressWholeCopyOn() {
 /** Tests: force the switch (null re-reads it). */
 export function __setPressWholeCopyForTests(v) { _wholeCopy = v === null || v === undefined ? null : !!v }
 
+export const PRESS_WHOLE_NAME_KEY = 'uct.press.wholeName'
+
+let _buildWholeName
+try { _buildWholeName = import.meta.env.VITE_PRESS_WHOLE_NAME } catch { _buildWholeName = undefined }
+
+function _storedWholeName() {
+  try { return globalThis.localStorage?.getItem(PRESS_WHOLE_NAME_KEY) ?? null } catch { return null }
+}
+
+let _wholeName = null
+/** Is a held copy that reaches back to the symbol's listing whole, whoever's rows it holds (data/barStore/persist
+ *  heldFromListing)? On unless the browser or the build turned it off; never under the server's kill (chartSpeedKilled). */
+export function pressWholeNameOn() {
+  if (chartSpeedKilled()) return false
+  if (_wholeName === null) _wholeName = resolvePressSwitchOn({ stored: _storedWholeName(), buildConst: _buildWholeName })
+  return _wholeName
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressWholeNameForTests(v) { _wholeName = v === null || v === undefined ? null : !!v }
+
 export const PRESS_SAME_PICTURE_KEY = 'uct.press.samePicture'
 
 let _buildSamePicture
@@ -128,11 +197,49 @@ let _samePicture = null
  *  the server's kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1' and the build's. */
 export function pressSamePictureOn() {
   if (chartSpeedKilled()) return false
-  if (_samePicture === null) _samePicture = resolvePressSwitch({ stored: _storedSamePicture(), buildConst: _buildSamePicture })
+  if (_samePicture === null) _samePicture = resolvePressSwitchOn({ stored: _storedSamePicture(), buildConst: _buildSamePicture })
   return _samePicture
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressSamePictureForTests(v) { _samePicture = v === null || v === undefined ? null : !!v }
+
+export const PRESS_QUIET_DAILY_KEY = 'uct.press.quietDaily'
+
+let _buildQuietDaily
+try { _buildQuietDaily = import.meta.env.VITE_PRESS_QUIET_DAILY } catch { _buildQuietDaily = undefined }
+
+function _storedQuietDaily() {
+  try { return globalThis.localStorage?.getItem(PRESS_QUIET_DAILY_KEY) ?? null } catch { return null }
+}
+
+let _quietDaily = null
+/** Which rule shows a daily chart of a ticker that has not traded today at the press: 'off' (none), 'two' (the device's word and a
+ *  second witness) or 'word' (the word alone: this browser only, never the build). */
+export function pressQuietDaily() {
+  if (_quietDaily === null) {
+    const stored = _storedQuietDaily()
+    _quietDaily = stored === 'word' ? 'word' : resolvePressSwitch({ stored, buildConst: _buildQuietDaily }) ? 'two' : 'off'
+  }
+  return _quietDaily
+}
+/** Tests: force the switch ('off' | 'two' | 'word'; null re-reads it). */
+export function __setPressQuietDailyForTests(v) { _quietDaily = v ?? null }
+
+export const PRESS_DAY_MARK_KEY = 'uct.press.dayMark'
+
+function _storedDayMark() {
+  try { return globalThis.localStorage?.getItem(PRESS_DAY_MARK_KEY) ?? null } catch { return null }
+}
+
+let _dayMark = null
+/** Is the build's mark on a device's daily copy believed? Yes, unless this browser says '0', the server's chart-speed kill was in
+ *  the cookies at the page's load (both read once a page), or a kill has been seen since (a plain boolean: lib/chartSpeed). */
+export function pressDayMarkOn() {
+  if (_dayMark === null) _dayMark = resolvePressSwitchOn({ stored: _storedDayMark() }) && !chartSpeedKilled()
+  return _dayMark && !deviceStoreKillSeen()
+}
+/** Tests: force the switch (null re-reads it). */
+export function __setPressDayMarkForTests(v) { _dayMark = v === null || v === undefined ? null : !!v }
 
 export const PRESS_SAME_PICTURE_WIDE_KEY = 'uct.press.samePictureWide'
 

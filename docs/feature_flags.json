@@ -4248,6 +4248,19 @@
       "last_changed": "2026-11-17T00:00:00Z",
       "note": "2026-11-17 ARMING: Dockerfile.web declares ARG VITE_PINE_STRATEGY_BROKER_ENABLED=1, so a production build bakes the gate ON while the Railway variable is unset; the override is the variable on EACH service that builds the bundle: web-front (the bundle members load, front/README.md) and web (its own copy); set it to 0 on both to hold the gate off (a build constant, so setting it rebuilds). Rails: tests/test_strategy_serve_arming.py (the default, the override, only this ARG has a default, this row) and app/src/components/chart/engine/runtime/__tests__/strategyServeCensus.test.js (gate on: served or refused by name, nothing else). REACH IS NOT THE GATE'S: the broker runs only on the per-bar runtime lane, so a member sees a report only where PINE_RUNTIME_STAGE admits them (admins today) AND the lane's admission admits the script; today capability admission admits NO strategy (strategy-decl has no row in api/data/pine_runtime_allowlist.json), so every strategy is drawn as before with its backtest refused by name, and 0 of 70 sampled strategies are served. With admission granted, 7 of 70 are served (the armed census). Readiness audit: docs/pine/evidence/2026-11-17-serve-witnessed-strategies/EVIDENCE.md. S1 (2026-10-05): TradingView's strategy BROKER emulator (app/src/components/chart/engine/runtime/broker.js) so a strategy whose plots read broker values (strategy.position_size, position_avg_price, netprofit, equity, opentrades ...) is drawn on the runtime lane. Read in ONE place, app/src/components/chart/engine/strategyBrokerGate.js::strategyBrokerEnabled, as === '1'; a build with no import.meta.env fails CLOSED. OFF: buildRuntimeIr never retries a pine:strategy-call refusal, so every strategy builds and refuses byte-for-byte as before (rail: runtime/__tests__/s1StrategyBroker.test.js 'flag OFF'). ON: only scripts that refused pine:strategy-call are rebuilt with the broker; only rules docs/pine/strategy-broker-spec.md settles are served, the rest stop by name (runtime:strategy-option / -value / -unsettled). No broker value is vendor-graded yet (Q-S1-core, docs/pine/capture-queue-2026-10-05-s1.md) - do not turn on before that capture MATCHes. It also sits behind VITE_PINE_RUNTIME_PANE_ENABLED and the GT allowlist: a script still needs a MATCH capture before a member sees it. Production builds receive it as a Railway build arg on web: Dockerfile.web declares ARG VITE_PINE_STRATEGY_BROKER_ENABLED. W9-T13b (2026-11-08): the same reader also gates the strategy REPORT PANEL (app/src/components/chart/pane/AttachedStrategyReports.jsx, mounted in ChartPane.jsx under the disclosure strip): OFF it returns null before reading anything (rail: pane/strategyReportPanel.test.jsx 'gate off'). No new flag; arming stays the owner's act per W2 stage (ruling D6). Note: the chart lane hands no history window today, so even ON a chart strategy refuses runtime:strategy-start and no report is shown (w9T13bReportWire.test.jsx)."
     },
+    "VITE_PRESS_EXT_HOUR": {
+      "status": "armed",
+      "where": [
+        "web",
+        "web-front"
+      ],
+      "owner": "owner",
+      "railway_value": "UNSET on every service (recorded, not read live). Unset is ON: the code's default since 2026-12-30. Only '0' turns it off.",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web); the code reads empty as ON",
+      "baked_measured_on": "not measured (declared 2026-12-30 with the read, the chart-speed sprint)",
+      "last_changed": "never set",
+      "note": "ON BY DEFAULT IN CODE since 2026-12-30 (the chart-speed sprint; a wrong picture, not a speed setting): unset or empty means ON; '0' turns it off for every browser that has not set localStorage `uct.press.extHour`, which wins ('1' on, 'all' on for every intraday timeframe's hidden chart, '0' off). THE SERVER'S KILL WINS OVER ALL OF THEM: CHART_SPEED_ENABLED=0 on web (the cookie `uct_chart_speed=0`) turns it off in every browser from the next page load, with no deploy. Read once a page in app/src/components/chart/pressSwitch.js::pressExtHourMode. ON: the 1-hour chart with extended hours counts the closed candles a held copy lacks on the hours it draws (04:00 to 19:00 ET), as every other intraday chart does on its own grid, so a copy read hours earlier the same day is held for the server's answer instead of being shown with those candles missing (app/src/utils/marketSession.js, app/src/data/barStore/prefetch.js `_bucketsBehind` and, for a swap to a hidden chart, `savedHold`). OFF: as before 2026-12-30. 'all': the swap's rule at every intraday timeframe; not for members before its waits are counted."
+    },
     "VITE_PRESS_FRESHEN": {
       "status": "dark",
       "where": [],
@@ -4281,15 +4294,28 @@
       "last_changed": "never set",
       "note": "OFF BY DEFAULT IN CODE: unset means off; '1' turns it on for every browser that has not set localStorage `uct.press.ownDraw`, which wins ('1' on, '0' off). Read once a page in app/src/components/chart/pressSwitch.js::pressOwnDrawOn; the server's CHART_SPEED_ENABLED=0 wins over both. ON: on a board of up to three linked charts, the long frame that drew a hovered row's hidden charts no longer counts as a late page for the server's answer to those charts, so the answer is drawn before the click instead of after it (app/src/components/chart/pressBoard.js, `noteRowDrawn`). A long frame of any other work still counts, as does every one on a measured slow device. Counters: window.__uctDoubleBuffer.ownDraw. VITE_ is build-time: it needs the ENV mirror in Dockerfile.web and a new bundle, not a restart."
     },
-    "VITE_PRESS_SAME_PICTURE": {
+    "VITE_PRESS_QUIET_DAILY": {
       "status": "dark",
       "where": [],
       "owner": "owner",
       "railway_value": "UNSET",
       "baked_value": "'' (empty - the ENV mirror in Dockerfile.web)",
-      "baked_measured_on": "not measured (declared 2026-12-29 with the read, the chart-speed sprint's press lane)",
+      "baked_measured_on": "not measured (declared 2026-12-30 with the read, the chart-speed sprint's dates lane)",
       "last_changed": "never set",
-      "note": "OFF BY DEFAULT IN CODE: unset means off; '1' turns it on for every browser that has not set localStorage `uct.press.samePicture`, which wins ('1' on, '0' off). Read once a page in app/src/components/chart/pressSwitch.js::pressSamePictureOn; the server's CHART_SPEED_ENABLED=0 wins over both. ON: a press whose hidden chart the whole-array rules call 'stale' still swaps when every bar that chart DRAWS in regular hours is the bar the store holds now (app/src/components/chart/samePicture.js), the rows differing only before the open, after the close or left of the view; its waiting re-render runs after the paint. Only on 1m to 60m regular-hours charts whose studies read nothing but their own rows (the chart says so in its report). In 86 of 109 refused charts of 2026-12-28 every drawn bar was equal. OFF: every press is exactly as before. Undo: unset the variable (a build constant, so a rebuild), set the browser's key to '0', or CHART_SPEED_ENABLED=0 on web."
+      "note": "OFF BY DEFAULT IN CODE: unset means off; '1' turns it on for every browser that has not set localStorage `uct.press.quietDaily`, which wins ('1' on; 'word' on the device's word alone, for measuring in one browser only, never from the build; '0' off). Read once a page in app/src/components/chart/pressSwitch.js::pressQuietDaily. Under CHART_SPEED_ENABLED=0 the device store is off, so there is no copy to show. ON: during the session, the daily chart of a ticker that has not traded today is shown at once from the device's copy (its word `noDayRow`, under 2 minutes old) when a second witness on the page agrees: today's pack of the whole market lacks the ticker, or its price row under 2 minutes old states no open (app/src/data/barStore/quietDaily.js). No request is added and no candle is added or changed; the server's answer replaces the copy as before. OFF: the chart waits for the server's answer, and a tester's page counts what the rule would have done (the switch record's `quiet`). It stays off until those counts are read."
+    },
+    "VITE_PRESS_SAME_PICTURE": {
+      "status": "armed",
+      "where": [
+        "web",
+        "web-front"
+      ],
+      "owner": "owner",
+      "railway_value": "UNSET on every service (recorded, not read live). Unset is ON: the code's default since 2026-12-30. Only '0' turns it off.",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web); the code reads empty as ON",
+      "baked_measured_on": "not measured (the default changed 2026-12-30, the chart-speed sprint's press lane)",
+      "last_changed": "never set (the code's default changed 2026-12-30)",
+      "note": "ON BY DEFAULT IN CODE since 2026-12-30: unset or empty means ON; '0' turns it off for every browser that has not set localStorage `uct.press.samePicture`, which wins ('1' on, '0' off). THE SERVER'S KILL WINS OVER ALL OF THEM: CHART_SPEED_ENABLED=0 on web (the cookie `uct_chart_speed=0`) turns it off in every browser from the next page load, with no deploy. Read once a page in app/src/components/chart/pressSwitch.js::pressSamePictureOn. ON: a press whose hidden chart the whole-array rules call 'stale' still swaps when every bar that chart DRAWS in regular hours is the bar the store holds now (app/src/components/chart/samePicture.js), the rows differing only before the open, after the close or left of the view; its waiting re-render runs after the paint. Only on 1m to 60m regular-hours charts whose studies read nothing but their own rows (the chart says so in its report). In 86 of 109 refused charts of 2026-12-28 every drawn bar was equal. OFF: every press is exactly as before. Undo: set the variable to 0 (a build constant: a redeploy is needed), or CHART_SPEED_ENABLED=0 for no deploy (it turns off every change under that kill, the early fit among them)."
     },
     "VITE_PRESS_SAME_PICTURE_WIDE": {
       "status": "dark",
@@ -4320,6 +4346,19 @@
       "baked_measured_on": "not measured (declared 2026-12-28 with the read, the chart-speed sprint's dates lane)",
       "last_changed": "never set",
       "note": "OFF BY DEFAULT IN CODE: unset means off; '1' turns it on for every browser that has not set localStorage `uct.press.wholeCopy`, which wins ('1' on, '0' off). Read once a page in app/src/components/chart/pressSwitch.js::pressWholeCopyOn. ON: a symbol switch on a D / W / M chart that is held for its bars (route `daily-hold`) is shown when a device copy lands that its pack names the ticker's WHOLE series, however few bars it holds, instead of at the hold's 400 ms timer (app/src/hooks/useSymbolHandoff.js `ready`, prefetch.deviceWhole; the mark is written before the landing's own wake in data/barStore/persist.js `_deviceHit`). It is the copy that timer shows today; the paint and freshness rules are unchanged. Stored PC rows of 12-23 to 12-28: 34 of 61 held switches on the slow device, 8 of 653 on the normal one. OFF: every switch is exactly as before. Undo: unset the variable (a build constant, so a rebuild), or set the browser's key to '0'."
+    },
+    "VITE_PRESS_WHOLE_NAME": {
+      "status": "armed",
+      "where": [
+        "web",
+        "web-front"
+      ],
+      "owner": "owner",
+      "railway_value": "UNSET on every service (recorded, not read live). Unset is ON: the code's default since 2026-12-30. Only '0' turns it off.",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web); the code reads empty as ON",
+      "baked_measured_on": "not measured (declared 2026-12-30 with the read, the chart-speed sprint)",
+      "last_changed": "never set",
+      "note": "ON BY DEFAULT IN CODE since 2026-12-30 (the chart-speed sprint): unset or empty means ON; '0' turns it off for every browser that has not set localStorage `uct.press.wholeName`, which wins ('1' on, '0' off). THE SERVER'S KILL WINS OVER ALL OF THEM: CHART_SPEED_ENABLED=0 on web (the cookie `uct_chart_speed=0`) turns it off in every browser from the next page load, with no deploy; a page that has seen the device store's kill does not use it either. Read once a page in app/src/components/chart/pressSwitch.js::pressWholeNameOn. ON: a held 5m, 15m, 30m or 1h copy with fewer rows than the view asks (600) is painted at once when its first regular-session bar is exactly the one the device's pack names as the first of the series and the symbol's whole daily series begins on that bar's day, so the symbol was listed that day and nothing older exists (deviceStore/engine.js `rthListed`, barStore/persist.js heldFromListing, prefetch.js `_viewRows`), whoever's rows the copy holds. OFF: only a copy whose rows are the device's own is painted so (deviceRthWhole, unchanged), and the switch waits for the history lake to say there is nothing older (90 to 490 ms). MEASURED on the four goal runs of 2026-12-28 and 29: 64 charts of late presses were short copies of a named series; 47 of them pass this rule. NOT COVERED, on purpose: an answer cut short, a named bar that is out of date, extended-hours views, and a named symbol listed earlier (the name says what the server can serve, about 13 months at 5m; the lake may hold older bars, 1,124 of 2,583 names). Undo: set the variable to 0 on web and web-front (a build constant), or CHART_SPEED_ENABLED=0 on web."
     },
     "VITE_VOLUME_NUMERIC_PANE_ENABLED": {
       "status": "dark",

@@ -119,6 +119,9 @@ const _hit = (cols, eth = false) => {
     // `rthWholeFrom` (2026-12-07): the copy is every regular-session bar the server can serve of the symbol (engine.js
     // `rthWhole`), and this is its first bar's time: a regular-hours view paints it at once however short. null: not known.
     rthWholeFrom: cols.rthWhole === true ? cols.t[0] : null,
+    // `rthListed` (2026-12-30): ...and the symbol was listed on that very day (engine.js): nothing older exists, so the bar speaks
+    // for ANY copy held that starts there, not only for the device's own (persist.heldFromListing).
+    rthListed: cols.rthWhole === true && cols.rthListed === true,
     // `seriesFrom` (2026-12-09): the server's stated oldest row of the series (the pack trailer's `series_from`, the same
     // statement as an /api/bars full answer's): the bar store holds the whole series while its rows reach back to it
     // (reducer `wholeFrom`, persist._deviceHit). null: no claim.
@@ -129,6 +132,8 @@ const _hit = (cols, eth = false) => {
     // `historyRev` (2026-12-10): the server's history_rev a W / M copy's bars were proven at (resample.composeServed), or null:
     // the bar store's entry then holds it, and an answer of another history replaces the copy (reducer histRose).
     historyRev: Number.isSafeInteger(cols.historyRev) ? cols.historyRev : null,
+    // `noDayRow` (2026-12-29): the day the server's daily set holds no row of for this ticker (live.js), or null (barStore/quietDaily)
+    noDayRow: typeof cols.noDayRow === 'string' ? cols.noDayRow : null,
     n, through, savedAt: through != null ? through * 1000 : buildTimeMs(cols.build), formingT, lastT: cols.t[n - 1],
     // `builtAt` (2026-12-13): when the copy's pack was built (epoch ms), or null: a saved copy of an older history than this
     // gives the device copy the bars the two share (barStore reducer `deviceBuiltSince`)
