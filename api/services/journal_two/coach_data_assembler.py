@@ -38,10 +38,10 @@ from typing import Any, Callable
 from api.services.auth_db import get_connection
 from api.services.placeholder_stop import is_placeholder_stop
 from api.services.journal_two import accounts as accounts_service, coach_words, option_trades, regime as regime_service
-from api.services.journal_two.account_results import closed_results, closings
+from api.services.journal_two.account_results import closed_results, closings, starts_pause
 from api.services.journal_two.coach_scope import filed_under, is_unified, resolve_account_scope
 from api.services.journal_two.filters import OPTION_SIDE_SQL, close_order
-from api.services.journal_two.timeutil import ET, compute_hour_et, compute_trading_day_et, instant
+from api.services.journal_two.timeutil import ET, compute_hour_et, compute_trading_day_et, instant, is_over
 from api.services.journal_two.trade_refs import trade_ref_for_row
 
 
@@ -497,11 +497,10 @@ def _discipline_events(conn, user_id, account_id, start, end) -> dict:
 
     # The days at the limit and the pauses, as the account itself was locked (account_results.day_net, newest_loss_at): after fees, and with
     # the trades the member left out of the statistics by hand, which does not bring the money back. (Until 2026-12-30 the review of a week
-    # with a locked day could say "0 days at the limit".) A trade closed by its date alone names no moment and starts no pause, and legs
-    # closed with one order took one loss together, or none.
+    # with a locked day could say "0 days at the limit".) Legs closed with one order took one loss together, or none.
     first, last = (d.astimezone(ET).date().isoformat() for d in (start, end - timedelta(microseconds=1)))
     closed = [t for t in closed_results(conn, user_id, account_id, since=first, money=True) if t["day"] <= last]
-    cooling_off_fires = 0 if cooling_off_min is None else sum(t["timed"] and t["result"] == "Loss" for t in closings(closed))
+    cooling_off_fires = 0 if cooling_off_min is None else sum(starts_pause(t, cooling_off_min) for t in closings(closed))
     # Day → cumulative pnl
     daily_pnl: dict[str, float] = {}
     for t in closed:
@@ -780,17 +779,6 @@ def _last_weekly_summary_and_focus(
     }
 
 
-#: From then on an option's last day is over (New York; options on SPY and the indexes trade until 4:15 PM).
-_OPTIONS_SHUT = time(16, 15)
-
-
-def _is_over(last_day: Any) -> bool:
-    """Is an option's last day over? Its trade stays 'open' until the member closes it as expired, or the broker's record does."""
-    now, day = datetime.now(ET), str(last_day or "")[:10]
-    today = now.date().isoformat()
-    return bool(day) and (day < today or (day == today and now.time() >= _OPTIONS_SHUT))
-
-
 def _open_positions(conn: sqlite3.Connection, user_id: str, account_id: str) -> list[dict]:
     """Open positions (closed_at IS NULL) for this account, then its open option trades, each oldest first.
 
@@ -858,11 +846,11 @@ def _open_positions(conn: sqlite3.Connection, user_id: str, account_id: str) -> 
         """,
         [user_id, *ids],
     ).fetchall():
-        paid, over = float(s["net_entry"] or 0), _is_over(s["last_day"])
+        paid, over = float(s["net_entry"] or 0), is_over(s["last_day"])
         out.append({
             "symbol": s["underlying"], "option": option_trades.kind(s), "side": s["side"], "contracts": s["contracts"],
             **({"paid_dollar": paid} if paid >= 0 else {"received_dollar": -paid}),
-            "expires": s["last_day"] if _is_over(s["first_day"]) else s["first_day"], **({"expired": True} if over else {}),
+            "expires": s["last_day"] if is_over(s["first_day"]) else s["first_day"], **({"expired": True} if over else {}),
             "shares": None, "entry_price": None, "stop_price": None, "entry_date": s["entry_date"],
             "days_held": days_since(s["entry_date"]),
             "unrealized_r": None, "current_price": None, "account_id": s["account_id"], "account_name": s["account_name"],

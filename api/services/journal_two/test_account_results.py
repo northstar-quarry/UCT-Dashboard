@@ -238,7 +238,7 @@ def test_the_pause_after_a_loss_sees_an_option_trade(db_conn, acc):
     assert newest_loss_at(db_conn, "u_res", acc) is None
     _share(db_conn, acc, date(2026, 11, 4), -10, at="2026-11-04T19:00:00Z")
     sid = _option(db_conn, acc, date(2026, 11, 5), 1.0)
-    assert newest_loss_at(db_conn, "u_res", acc)[:10] == "2026-11-04", "closed by hand: stored at noon, which is not when it was"
+    assert newest_loss_at(db_conn, "u_res", acc) == "2026-11-05T00:00:00-05:00", "closed by hand: stored at noon, which is not when it was"
     moment = datetime.now(timezone.utc).isoformat()
     db_conn.execute("UPDATE j2_option_strategies SET closed_at = ?, trading_day_et = ? WHERE id = ?", (moment, compute_trading_day_et(moment), sid))
     db_conn.commit()
