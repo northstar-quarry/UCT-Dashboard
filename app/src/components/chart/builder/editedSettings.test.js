@@ -6,6 +6,7 @@ import '../engine/jsLane/install.js'
 import * as registry from '../engine/nativeRegistry'
 import { addInstance, refitInstances } from '../engine/instanceControls'
 import { normalizeInstances } from '../engine/instances'
+import { unavailableInstances } from '../engine/unavailableInstances'
 import { attachConversation } from './conversationSave'
 import { definitionFromScript } from './authoring/jsScriptAnswer'
 import { STUDIO_PREVIEW_DEF_ID } from './studio/chartPreview'
@@ -43,7 +44,7 @@ describe('saving an edit over an indicator that is on the chart', () => {
   })
   it('ES2 every copy on the chart is fitted, not only the first', () => {
     const out = save(chart(2), { mult: MULT })
-    expect(mine(out.settings)).toHaveLength(2)
+    expect(mine(out.settings).map((i) => i.inputs)).toEqual([{ mult: 3 }, { mult: 3 }])
     expect(drawn(out.settings)).toBe(2)
   })
   it('ES3 a value the new version refuses goes back to its default, and it is said', () => {
@@ -88,5 +89,32 @@ describe('saving an edit over an indicator that is on the chart', () => {
     installPreview({ definition: program({ mult: MULT }, STUDIO_PREVIEW_DEF_ID), edit: { defId: ID }, settings, registry, onPreview: (i) => { shown = i } })
     expect(shown.inputs).toEqual({ mult: 3 })
     expect(normalizeInstances([shown], registry).kept).toHaveLength(1)
+  })
+})
+
+describe('another chart, a saved layout, a restored version: copies no save has fitted', () => {
+  const edit = (inputs) => install(program(inputs))
+  const read = (cs) => normalizeInstances(cs.indicatorInstances, registry)
+  it('ES9 a value for a setting that is gone is left out of what is drawn, never out of what is stored', () => {
+    const cs = chart(), stored = structuredClone(cs)
+    edit({ mult: MULT })
+    expect(read(cs).kept.map((i) => i.inputs)).toEqual([{ mult: 3 }])
+    expect(cs, 'nothing is written').toEqual(stored)
+    expect(unavailableInstances(cs, registry)).toEqual([])
+    expect(read(cs).kept[0], 'the same object on every read').toBe(read(cs).kept[0])
+    edit({ length: LENGTH, mult: MULT })
+    expect(read(cs).kept[0].inputs, 'and it is back with the setting').toEqual({ length: 50, mult: 3 })
+  })
+  it('ES10 ⛔ a value that no longer fits is still reported, never drawn as the default', () => {
+    const cs = chart()
+    edit({ length: { ...LENGTH, max: 30 } })
+    expect(read(cs).kept).toEqual([])
+    expect(unavailableInstances(cs, registry).map((r) => [r.reason, r.keys])).toEqual([['input-invalid', ['length']]])
+  })
+  it("ES11 ⛔ a built-in's unknown setting is still reported", () => {
+    const rsi = { ...addInstance({ indicators: {}, indicatorInstances: [] }, 'rsi', registry) }
+    const cs = { ...rsi, indicatorInstances: rsi.indicatorInstances.map((i) => ({ ...i, inputs: { ...i.inputs, gone: 1 } })) }
+    expect(read(cs).kept).toEqual([])
+    expect(unavailableInstances(cs, registry)[0]).toMatchObject({ defId: 'rsi', reason: 'input-removed', keys: ['gone'] })
   })
 })
