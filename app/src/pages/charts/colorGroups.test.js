@@ -69,7 +69,7 @@ const LITERAL_CYCLE = /\[\s*['"]A['"]\s*,\s*['"]B['"]\s*,\s*['"]C['"]\s*,\s*['"]
 const codeOnly = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 
 describe('no second authority: the /charts consumers do not retype the groups', () => {
-  test.each(['WidgetHeader.jsx', 'PeriodSortPanel.jsx'])('%s carries no literal group list or group hex', (file) => {
+  test.each(['WidgetHeader.jsx', 'PeriodSortPanel.jsx', 'FloatingListWindow.jsx'])('%s carries no literal group list or group hex', (file) => {
     const src = codeOnly(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), file), 'utf8'))
     expect(src).not.toMatch(LITERAL_CYCLE)
     for (const hex of Object.values(GROUP_HEX)) {

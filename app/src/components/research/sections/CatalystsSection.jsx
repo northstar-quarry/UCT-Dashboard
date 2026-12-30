@@ -19,6 +19,7 @@ import { FETCH_FAILED, GENERATING_POLL_MS, paidFetcher } from './paidFetcher'
 import SectionLead from '../SectionLead'
 import TraderArchiveBlock from './TraderArchiveBlock'
 import { catalystsLead } from '../sectionLeads'
+import { showXPosts } from '../../../lib/xPosts'
 import styles from './CatalystsSection.module.css'
 
 const SOURCE_ICON = { catalyst: 'bolt', earnings: 'calendar', breaking: 'bell' }
@@ -40,7 +41,13 @@ export default function CatalystsSection({ sym }) {
   )
   const isGenerating = data?.status === 'generating'
   useEffect(() => { setPolling(isGenerating) }, [isGenerating])
-  const events = useMemo(() => (Array.isArray(data?.events) ? data.events : []), [data])
+  // The curated wire's rows (`breaking`) are posts from X. Inside the phone apps they are left out and the rest of
+  // the feed stays: the generated catalysts and the earnings reactions (lib/xPosts.js).
+  const wire = showXPosts()
+  const events = useMemo(() => {
+    const all = Array.isArray(data?.events) ? data.events : []
+    return wire ? all : all.filter((e) => e?.type !== 'breaking')
+  }, [data, wire])
   const shown = useMemo(
     () => (filter === 'all' ? events : events.filter((e) => e.direction === filter)),
     [events, filter],
@@ -139,7 +146,7 @@ export default function CatalystsSection({ sym }) {
 
       {events.length > 0 && (
         <div className={styles.provenance} data-testid="catalysts-provenance">
-          AI · generated catalysts, earnings reactions and the curated wire
+          {wire ? 'AI · generated catalysts, earnings reactions and the curated wire' : 'AI · generated catalysts and earnings reactions'}
         </div>
       )}
 

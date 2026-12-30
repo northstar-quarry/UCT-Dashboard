@@ -82,8 +82,10 @@ def test_render_options_hide_mas_and_volume_via_positional_overlays():
 def test_build_commands_has_chart_alias_and_settings_subcommands():
     from api.services.discord_interactions import build_commands, build_chart_command, GUILD_ONLY
     cmds = {c["name"]: c for c in build_commands()}
-    # ten doors: /cot (fb7bb57b77), /study (cfd975a9e7), /news (5a53994bba) and /report (7d96876869) joined after /lesson
-    assert set(cmds) == {"chart", "c", "chartsettings", "buzz", "flow", "lesson", "cot", "study", "news", "report"}
+    # thirteen doors: /cot (fb7bb57b77), /study (cfd975a9e7), /news (5a53994bba), /report (7d96876869) and the trade
+    # alerts (/entry, /exit, /trades: api/services/trade_alerts.py) joined after /lesson
+    assert set(cmds) == {"chart", "c", "chartsettings", "buzz", "flow", "lesson", "cot", "study", "news", "entry",
+                         "exit", "trades", "report"}
     assert cmds["chart"] == dict(build_chart_command(), **GUILD_ONLY)
     # every registered command is GUILD_INSTALL-only and usable only inside a guild —
     # never a user install that could carry /chart into any server or DM

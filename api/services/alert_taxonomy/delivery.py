@@ -27,6 +27,7 @@ def deliver(
     source: str,
     extra_data: Optional[dict[str, Any]] = None,
     severity: str = "info",
+    outside_message: Optional[str] = None,
 ) -> dict[str, Any]:
     """Claim this fire's delivery lease, deliver via the existing multi-
     channel function, and record the outcome on the fire's own row.
@@ -37,6 +38,10 @@ def deliver(
     re-delivered. This mirrors watchlist_alert_service.deliver_alert_payload
     's own fire-once gate for indicator alerts, applied to this table
     instead of that one.
+
+    `outside_message`: what the channels that LEAVE UCT (email, push, the
+    member's own webhooks) say instead of `message`, which then stays in the
+    in-app bell. None (every other type) = `message` everywhere.
 
     ⛔ DELIBERATELY NEVER AUTO-RETRIED ON PARTIAL/FULL CHANNEL FAILURE,
     matching watchlist_alert_service._deliver_alert's own established
@@ -84,6 +89,7 @@ def deliver(
         extra_data=extra_data,
         severity=severity,
         **({"channels_allowed": rule.channels_allowed()} if rule is not None else {}),
+        **({"outside_message": outside_message} if outside_message is not None else {}),
     )
     # FT-033: queue (never send) the member's webhooks. Sending is the drain
     # job's, off this sweep's path; enqueue never raises.
@@ -91,7 +97,7 @@ def deliver(
         from api.services.alert_taxonomy import outbound_webhooks as _webhooks
         queued = _webhooks.enqueue_fire(user_id, {
             "fire_id": fire_id, "trigger_type": source, "entity": sym,
-            "title": title, "message": message,
+            "title": title, "message": message if outside_message is None else outside_message,
             "research_url": (extra_data or {}).get("research_url"),
         })
         if queued:

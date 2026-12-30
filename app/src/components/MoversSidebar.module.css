@@ -267,6 +267,14 @@
   .row { min-height: var(--tap-min); }
 }
 
+/* Phone UX audit #16 (2026-12-29): on touch the two lists sit side by side at their own height, and the grid makes
+   the shorter one as tall as the longer. `space-between` then spread its rows down that height: two rippers beside
+   five drillers were one row at the top and one four rows lower, a hole in the middle of the list. The rows start at
+   the top. Touch only: nothing changes above 1024px. */
+@media (max-width: 1024px) {
+  .rows { justify-content: flex-start; }
+}
+
 /* TOUCH TIER (<=1024px) -- generated ------------------------------------------
    These selectors are declared finger targets by the PHONE block(s)
    in this file and nowhere else, so the TABLET tier (641-1024) -- which

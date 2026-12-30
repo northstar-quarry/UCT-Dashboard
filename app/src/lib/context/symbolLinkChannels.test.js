@@ -176,6 +176,10 @@ const HAND_TYPED_BASELINE = [
   // shape: `?sym=` picks which LOCAL fixture the real ChartWidget mounts. Not a member
   // deep link, and it cannot ship — railed by testing/marketcap/marketCapHarnessAbsent.test.js.
   'testing/marketcap/marketCapHarness.jsx',
+  // The range press timing page (`rangepress-harness.html`, tools/range_press_timing.py), the same shape: `?tf=&days=`
+  // choose the synthetic bars it draws, in page state only. Not a member deep link, and it cannot ship: railed by
+  // testing/rangePress/rangePressHarnessAbsent.test.js.
+  'testing/rangePress/rangePressHarness.jsx',
   // The UCT Terminal's `SYM DP` function opens Dark Pool at `/dark-pool?ticker=SYM`
   // (`linkTickerFrom`), the same class as the GEX door in App.jsx above: Dark Pool's own
   // initial search query, validated against a ticker pattern and dropped otherwise,

@@ -15,12 +15,18 @@
 
 import { registerCapability } from '../capabilities'
 import { kindServed, answerNewsServed } from './marketDataFacts'
+import { showXPosts } from '../../lib/xPosts'
 
 const TICKER = /^[A-Z][A-Z0-9.-]{0,9}$/
 const upper = (s) => String(s || '').trim().toUpperCase().replace(/^\$/, '')
 const SHOW_DEFAULT = 8
 const SHOW_MAX = 15
 const STALE_DAYS = 3
+// Inside the phone apps a post from X never reaches an answer (lib/xPosts.js). The news store's `social` rows are
+// those posts, so there the read names every other class through the route's own `source_class` filter and the
+// server sends none. The same list as pages/charts/widgets/dockPrefetch.js NEWS_CLASSES_NO_POSTS (a test holds the
+// two equal; that module is not imported here, it would bring the chart dock's code into the Agent).
+export const NEWS_CLASSES_NO_POSTS = 'primary,wire,journalism'
 
 async function get(u) {
   const r = await fetch(u, { credentials: 'include', cache: 'no-store' })
@@ -51,11 +57,14 @@ export async function answerLatest({ symbol, limit }) {
   if (!TICKER.test(sym)) return `“${symbol}” doesn't look like a ticker.`
   // W1-C C-02 (builder-c): the gateway serves `news.company` → UCT's news store through the MD-1 door with its
   // ingest-health freshness; the legacy route below only while the gateway says the kind is off.
-  if (kindServed('news.company')) return answerNewsServed(sym, limit)
+  // ⛔ Inside the phone apps the answer never comes through the gateway: its `news.company` read has no class filter,
+  // so it would hand over the X rows too. There the route below is asked, without them.
+  const posts = showXPosts()
+  if (posts && kindServed('news.company')) return answerNewsServed(sym, limit)
   const n = Math.min(Math.max(Number(limit) || SHOW_DEFAULT, 1), SHOW_MAX)
   let body
-  try { body = await get(`/api/company-news/${encodeURIComponent(sym)}?limit=${n}`) } catch (e) { return fail(sym, e) }
-  const items = (body?.items || []).filter(i => i && i.headline)
+  try { body = await get(`/api/company-news/${encodeURIComponent(sym)}?limit=${n}${posts ? '' : `&source_class=${NEWS_CLASSES_NO_POSTS}`}`) } catch (e) { return fail(sym, e) }
+  const items = (body?.items || []).filter(i => i && i.headline && (posts || i.source_class !== 'social'))
   if (!items.length) return { text: `UCT has no stored news for ${sym}.`, link: { href: `/research/${sym}`, label: `Open ${sym} in Research` } }
   const newest = items[0].published_at
   const stale = newest && ageDays(newest) > STALE_DAYS

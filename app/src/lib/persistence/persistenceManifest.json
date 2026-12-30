@@ -4654,6 +4654,83 @@
       ]
     },
     {
+      "key": "uct.chart.originPlace",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.chart.originWait",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.chart.rangeAsked",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.chart.rangeReadAhead",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.chart.rangeReads",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.chart.rangeWait",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.barStore.windowOnce",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart date jump rollout switch",
+      "files": [
+        "app/src/data/barStore/network.js"
+      ]
+    },
+    {
       "key": "uct.press.wholeCopy",
       "store": "localStorage",
       "scope": "device-local",

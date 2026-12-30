@@ -35,6 +35,8 @@ import signal
 import sys
 
 from api.services import feed_protocol as fp
+from api.services import gc_watch
+from api.services import gil_tuning
 from api.services import ingest_feed_server as ifs
 from api.services import ingest_runtime
 
@@ -165,6 +167,18 @@ def main(argv=None) -> int:
     # never loaded the live table. One background GET; the recorded table until it lands.
     from api.services import trade_conditions
     trade_conditions.start_background_load()
+    # ⛔ (2026-12-29) PYTHON'S OWN FULL COLLECTIONS STOPPED EVERY LIVE PRICE, for up to half a second each (gc_watch; the
+    # website had the same until 12-23). This process keeps three hours of minutes for every name it follows, and the work
+    # after a minute (the whole market's bars, the push, the minute file) makes enough new objects to set passes off: from
+    # outside, 20:49-20:57Z that day, every symbol of a stream stood still for 0.7 to 2.6 s within the first 8 s of every
+    # minute. On a bench with 190,000 objects, 3 minutes: 13 passes of 54-63 ms and 9 silences over 110 ms before, none of
+    # either after. Off: GC_RELIEF=0.
+    gc_watch.start(deep_ok=gc_watch.session_over)
+    # ...and the threads beside this loop (the minute file, the day snapshot, the push's encode: pure Python) made it wait
+    # up to 5 ms for the GIL each time it woke. 0.5 ms, as on web, bars-api and the worker. Off: PY_SWITCH_INTERVAL_MS=5.
+    g = gil_tuning.apply()
+    log.info("[stream-ingest] thread switch interval %.2f ms (was %.2f ms; %s=%r; %s)", g["ms"], g["was_ms"],
+             gil_tuning.ENV, g["raw"], "applied" if g["applied"] else "REFUSED, left as it was")
 
     async def run():
         stop = asyncio.Event()

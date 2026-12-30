@@ -7,20 +7,20 @@
 // meta-batch layer — that path caps at 100 alphabetically-sorted symbols and would
 // leave most of a >100-holding ETF blank); price/% chg still come from the
 // watchlist's own live layer.
-import { useMemo, useId, useRef, useEffect } from 'react'
+import { useMemo, useId, useRef, useEffect, useState } from 'react'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import Watchlists from '../../Watchlists'
-import UIcon from '../../../components/ui/UIcon'
 import { ChartsSymContext } from '../ChartsSymContext'
 import { useWorkspace } from '../WorkspaceContext'
 import { useListSymContext } from '../listSymTracker'
 import { prefetchListDeep } from '../../../utils/barsWarm'
-import styles from './ScannerResults.module.css'
+import { useUctControlsSlot } from '../uctHeaderSlot'
 import { sectionFetcher } from '../../../components/research/sections/sectionFetch'
 
 // TERM-033: a failed read THROWS (sectionFetcher). It used to resolve to `null`, and the table
 // read `!data` as "Loading…", so a failed holdings read was a load that never finished. The
-// failure now says so and points at the footer's Refresh. A 402 stays an absent answer.
+// failure now says so while the read is asked again (RETRY_MS). A 402 stays an absent answer.
+const RETRY_MS = 5_000
 const fetcher = (url) => sectionFetcher(url).then((d) => (d?.paywalled ? null : d))
 
 // ETF: Flag · Symbol · % Change (live) · Weight % · Industry, sorted by weight desc
@@ -33,6 +33,9 @@ export default function EtfHoldingsResults({ sym, color, settingsOverride = null
   const ws = useWorkspace() || {}
   const { setGroupSym, groupTfs, activeWatchlistRef } = ws
   const widgetId = useId()
+  // RTH · EXT, as on every Watchlist widget in the board's frame
+  const uctFrame = useUctControlsSlot() != null
+  const [session, setSession] = useState('rth')
   // ⭐ (2026-12-26, listSymTracker.useListSymContext) the list follows its colour's symbol through a store: this widget
   // never renders for a switch, its own row's publish reaches the list at once and any other switch after the charts' paint
   const scopedSymContext = useListSymContext(ws, color, setGroupSym, color ? groupTfs?.[color] : undefined)
@@ -46,9 +49,9 @@ export default function EtfHoldingsResults({ sym, color, settingsOverride = null
   const url = isIdx
     ? `/api/theme-index/${encodeURIComponent(idxSlug)}/holdings`
     : (etf ? `/api/etf/holdings/${encodeURIComponent(etf)}` : null)
-  const { data, error, mutate, isValidating } = useMobileSWR(
+  const { data, error } = useMobileSWR(
     url, fetcher,
-    { revalidateOnFocus: false, dedupingInterval: 60_000 },
+    { revalidateOnFocus: false, dedupingInterval: 4_000, revalidateIfStale: false, refreshInterval: (d) => (d === undefined ? RETRY_MS : 0) },
   )
   const holdings = data?.holdings || null
 
@@ -81,17 +84,10 @@ export default function EtfHoldingsResults({ sym, color, settingsOverride = null
   ), [isIdx, data?.name, etf])
   const scanEmptyText = !data
     ? (error
-      ? `Could not load the holdings for ${isIdx ? 'this index' : etf}. Use Refresh below to try again.`
+      ? `Could not load the holdings for ${isIdx ? 'this index' : etf}. Trying again…`
       : 'Loading…')
     : (isIdx ? 'No holdings found for this index.' : 'No holdings found for this ETF.')
-  const scanFooter = (
-    <div className={styles.scanFooter}>
-      <span className={styles.scanCount}>{symbols.length.toLocaleString()} {symbols.length === 1 ? 'holding' : 'holdings'}</span>
-      <button type="button" className={styles.scanRefresh} onClick={() => mutate()} title="Refresh" aria-label="Refresh">
-        <UIcon name="refresh" size={12} gold={false} className={isValidating ? styles.scanRefreshSpin : undefined} />
-      </button>
-    </div>
-  )
+  const countText = symbols.length > 0 ? `${symbols.length.toLocaleString()} ${symbols.length === 1 ? 'holding' : 'holdings'}` : null
 
   return (
     <ChartsSymContext.Provider value={scopedSymContext}>
@@ -115,7 +111,9 @@ export default function EtfHoldingsResults({ sym, color, settingsOverride = null
         scanEmptyText={scanEmptyText}
         defaultColCfg={isIdx ? DEFAULT_COLS_IDX : DEFAULT_COLS}
         metaOverride={metaOverride}
-        scanFooter={scanFooter}
+        scanCountText={countText}
+        sessionMode={session}
+        onSessionMode={uctFrame ? setSession : null}
         scanCriteria={scanCriteria}
       />
     </ChartsSymContext.Provider>

@@ -1,5 +1,6 @@
 // app/src/components/tiles/TapeFeed.jsx
 import useTweetFeed from '../../hooks/useTweetFeed'
+import { showXPosts } from '../../lib/xPosts'
 import TileCard from '../TileCard'
 import NewsFeed from './NewsFeed'
 import UIcon from '../ui/UIcon'
@@ -32,8 +33,9 @@ function renderTweetText(text) {
 export default function TapeFeed({ data: propData }) {
   const { data: fetched, error: fetchError } = useTweetFeed({ hours: 12, limit: 50 })
 
-  // Twitter UI disabled → preserve the original headline news feed.
-  if (!UI_ENABLED) return <NewsFeed />
+  // Twitter UI disabled → preserve the original headline news feed. The phone apps get the same
+  // headline feed: posts from X are not shown there (lib/xPosts.js).
+  if (!UI_ENABLED || !showXPosts()) return <NewsFeed />
 
   const tweets = propData !== undefined ? propData : fetched
 

@@ -1,5 +1,5 @@
 import { WidgetDockContext } from '../density/widgetDock'
-import { useCallback, useContext, useEffect, useId, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useContext, useEffect, useId, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BoardVisibilityContext, boardHiddenNow, useLayerBoard, whileBoardShown } from '../../../components/chart/boardVisibility'
 import { useNavigate } from 'react-router-dom'
 import { isHiddenDeskKey } from '../deskKeyGate'
@@ -18,6 +18,8 @@ import UIcon from '../../../components/ui/UIcon'
 import { useWidgetLook } from '../density/WidgetSettingsSection'
 import LeverageInverseControl from './LeverageInverseControl'
 import ViewHoldingsControl from './ViewHoldingsControl'
+import { chartLookTheme } from '../matchChartLook'
+import { publishChartLink } from '../chartLink'
 import ChartDateNav from './ChartDateNav'
 import { WidgetChromeContext } from '../widgetChromeContext'
 import { useChartSingleStockEtfs as useSingleStockEtfs } from '../../../components/chart/restedReaders'
@@ -49,6 +51,8 @@ import { isAppVisible, onDeskHiddenChange } from '../../../lib/deskVisibility'
 /** (P2) the native intraday keys a habitual timeframe's keep may hold (D / W / M are not lake-joined here) */
 const KEEP_INTRADAY = new Set(['1', '5', '15', '30', '60'])
 import useSymbolHandoff from '../../../hooks/useSymbolHandoff'
+// lazy: the window is a WidgetHost, which imports this file
+const EtfHoldingsPanel = lazy(() => import('./EtfHoldingsPanel'))
 import PendingSwitchCue, { usePendingCue } from '../../../components/chart/PendingSwitchCue'
 import { chartGroupKey } from '../../../hooks/handoffGroups'
 import { PaintMemberContext, rowsLeftOfDate } from '../../../components/chart/paintLog'
@@ -1081,14 +1085,34 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     pane: paneRef.current, symbol: symRef.current, tf: tfRef.current, settings: chartCsRef.current,
   }), [])
 
-  // the View Holdings button (an ETF or a UCT index): its toggle, read back from whether its panel is open. Each layer has
-  // its own control (and door): the Agent's is the FRONT layer's (`holdingsAtRef`, set below the double buffer)
-  const [layerHoldingsRefs] = useState(() => DB_SLOTS.map(() => ({ current: null })))
-  const holdingsAtRef = useRef(0)
+  // ── View holdings ──────────────────────────────────────────────────────────
+  // The WIDGET owns the window (never a layer's menu, which unmounts when the chart moves to a stock): it stays up while
+  // the member walks the chart through the holdings, follows the chart to another fund or index, and only its × (or the
+  // button) closes it. `holdings`: the fund it lists, or null.
+  const [holdings, setHoldings] = useState(null)
+  const isFund = (s) => typeof s === 'string' && (s.startsWith('$IDX:') || isEtf(s))
+  const symIsFund = isFund(sym)
+  const [holdingsSym, setHoldingsSym] = useState(sym)
+  if (holdingsSym !== sym) {   // state adjusted in render: the list and the chart change together
+    setHoldingsSym(sym)
+    if (holdings && symIsFund) setHoldings(sym)
+  }
+  const [toggleHoldings] = useState(() => (s) => setHoldings((h) => (h ? null : s)))
+  const [closeHoldings] = useState(() => () => setHoldings(null))
+  // a board that goes behind another board closes its window (the whole workspace behind another page keeps it)
+  const holdingsUp = !!holdings   // subscribed only while a window is open: a board switch renders nothing here otherwise
+  useEffect(() => (holdingsUp ? layerBoard?.subscribe?.(() => { if (layerBoard.state !== 'visible' && !layerBoard.away) setHoldings(null) }) : undefined), [layerBoard, holdingsUp])
+  // what a list window opened on this chart follows (chartLink.js): its group, its look, its place
+  const boxRef = useRef(null)
+  const lookKey = useMemo(() => JSON.stringify(chartLookTheme(chartCs)), [chartCs])
+  const chartLink = useMemo(() => ({
+    group: activeColor, look: JSON.parse(lookKey), rect: () => boxRef.current?.parentElement?.getBoundingClientRect() || null,
+  }), [activeColor, lookKey])
+  useEffect(() => publishChartLink(widgetIdRef.current, chartLink), [chartLink])
   useWidgetDoor(() => ({
     capture: () => ({ kind: 'chart', capture: buildJournalCapture() }),
-    read: () => { const h = layerHoldingsRefs[holdingsAtRef.current]?.current; return h && (h.holdable || h.open) ? { holdingsOpen: !!h.open } : {} },
-    write: (key, v) => { if (key === 'holdingsOpen') layerHoldingsRefs[holdingsAtRef.current]?.current?.set?.(v) },
+    read: () => (symIsFund || holdings ? { holdingsOpen: !!holdings } : {}),
+    write: (key, v) => { if (key === 'holdingsOpen') { if (!v) setHoldings(null); else if (symIsFund) setHoldings(sym) } },
   }))
 
   const handleSendToJournal = useCallback(async () => {
@@ -1190,7 +1214,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
         the fund/index constituents (a thematic index lists the theme's merged
         basket, which tracks the Theme Tracker). ViewHoldingsControl decides
         whether to render based on the symbol. */}
-    <ViewHoldingsControl sym={layerActions[ai].sym} doorRef={layerHoldingsRefs[ai]} candleColors={{ up: chartCs.candles?.upColor, down: chartCs.candles?.downColor }} />
+    <ViewHoldingsControl sym={layerActions[ai].sym} open={!!holdings} onToggle={toggleHoldings} />
     </>
   )
 
@@ -1204,11 +1228,11 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const layerInstRef = useRef(DB_SLOTS.map(() => null))
   const layerElRef = useRef(DB_SLOTS.map(() => null))
   // ⚡⚡ (2026-12-19, useDoubleBuffer's imperative swap) what this widget shows OUTSIDE its layers for its symbol, which a swap
-  // would leave on the old symbol until React's catch-up: the company dock or earnings strip (`sym`), an open holdings panel
-  // (portaled to <body>), the chart menu; and a replay (its controls are the front layer's alone). With any of them the
+  // would leave on the old symbol until React's catch-up: the company dock or earnings strip (`sym`), the chart
+  // menu; and a replay (its controls are the front layer's alone). With any of them the
   // widget is never swapped (its group takes the React flip).
   const swapOkRef = useRef(null)
-  swapOkRef.current = () => !replayCutoff && !dock.company && !dock.strip && !ctxMenu && !layerHoldingsRefs.some((r) => r.current?.open)
+  swapOkRef.current = () => !replayCutoff && !dock.company && !dock.strip && !ctxMenu
   // what the member set on this chart is the widget's: both layers read it here (components/chart/widgetChoices.js)
   const [choices] = useState(() => createWidgetChoices(DB_SLOTS.length))
   const db = useDoubleBuffer({
@@ -1265,7 +1289,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // v2p-20261214T0333Z: ChartPane 5.0 ms of the arrow flip's key task at ~4x CPU, four of its five switches funds).
   // A layer's actions now follow its own symbol: made when the layer takes its row (in idle time, for the hidden one) and
   // untouched by a flip, whose layers keep their symbols. What stays the FRONT's: the leverage pick (paneRef), the Agent's
-  // holdings door (`holdingsAtRef`), and an open holdings panel (closed on the layer a flip hides, as its unmount did).
+  // holdings door and the holdings window, which are the widget's.
   const actionSyms = db.on ? DB_SLOTS.map((i) => db.syms[i] || null) : [sym, null]
   const famKey = (s) => (widgetChrome && s && !String(s).startsWith('$IDX:') ? s : null)
   const actionLev = [useSingleStockEtfs(famKey(actionSyms[0])).hasFamily, useSingleStockEtfs(famKey(actionSyms[1])).hasFamily]
@@ -1274,15 +1298,6 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     const idx = typeof s === 'string' && s.startsWith('$IDX:')
     return { sym: s, idx, lev: !!actionLev[i] && !idx, fund: !!s && (idx || isEtf(s)) }
   })
-  holdingsAtRef.current = db.on ? db.front : 0
-  useLayoutEffect(() => {
-    if (!db.on) return
-    for (const i of DB_SLOTS) {
-      if (i === db.front) continue
-      const h = layerHoldingsRefs[i].current
-      if (h?.open) { try { h.set(false) } catch { /* a control mid-unmount */ } }
-    }
-  }, [db.on, db.front, layerHoldingsRefs])
   // each layer's crosshair: the board's rule (skip our own, nothing while hidden, clear at a hide) on the LAYER's handle,
   // re-made only when that layer's symbol changes (a flip changes neither layer's symbol: no chart re-subscribes)
   const layerSubscribeCrosshair = [
@@ -1401,7 +1416,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             // tagged with THIS chart's symbol for the config popover's % readout.
             periodSelect: !!periodSortMode,
             onPeriodSelected: periodSortMode
-              ? (start, end, pct) => wsOnPeriodSelected?.(sym, start, end, pct)
+              ? (start, end, pct) => wsOnPeriodSelected?.(sym, start, end, pct, widgetIdRef.current)
               : undefined,
             onPeriodCancel: periodSortMode ? wsOnPeriodCancel : undefined,
             // Replay Mode "Pick on chart": click/drag to choose the cutoff. Only the active
@@ -1467,7 +1482,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                 {acts.fund && (
                   <div className={styles.symActRow}>
                     <span className={styles.symActLabel}>Top holdings</span>
-                    <ViewHoldingsControl sym={acts.sym} doorRef={layerHoldingsRefs[ai]} candleColors={{ up: chartCs.candles?.upColor, down: chartCs.candles?.downColor }} />
+                    <ViewHoldingsControl row sym={acts.sym} open={!!holdings} onToggle={toggleHoldings} />
                   </div>
                 )}
               </>
@@ -1588,6 +1603,12 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
         </div>
       ) : renderPane(sym, paneRef, subscribeCrosshair)}
       </ChartDetailDock>
+      <span ref={boxRef} hidden />
+      {holdings && (
+        <Suspense fallback={null}>
+          <EtfHoldingsPanel sym={holdings} link={chartLink} host={boxRef.current?.closest('[data-charts-theme]') || null} onClose={closeHoldings} />
+        </Suspense>
+      )}
       {/* ── Chart right-click menu ── */}
       {ctxMenu && (
         <>

@@ -11,6 +11,7 @@ import { alertRefusal } from '../../lib/priceAlert'
 import { takeHubAlert } from '../../lib/hubLink'
 import useFilingWatch from '../../hooks/useFilingWatch'
 import useTickerTweets from '../../hooks/useTickerTweets'
+import { showXPosts } from '../../lib/xPosts'
 import CompassAssistButton from '../voice/CompassAssistButton'
 import UIcon from '../ui/UIcon'
 import haptics from './haptics'
@@ -190,7 +191,8 @@ function TickerHubBody({ sym, onClose }) {
     setAlertOpen(false)
   }
 
-  const topTweets = Array.isArray(tweets) ? tweets.slice(0, 2) : []
+  // inside the phone apps the block is not drawn and nothing is asked for (lib/xPosts.js)
+  const topTweets = showXPosts() && Array.isArray(tweets) ? tweets.slice(0, 2) : []
 
   return (
     // `labelledByTitle`: the dialog is NAMED by its visible ticker heading (axe

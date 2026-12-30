@@ -161,7 +161,7 @@ def suspend_rating_change_alert(predicate_id: str, user: dict = Depends(get_curr
     return {"predicate_id": predicate_id, "suspended": True}
 
 
-# ── Trade Exchange News: news-match (dark: ALERT_NEWS_MATCH_ENABLED) ─────────
+# ── Trade Exchange News: news-match (switch: ALERT_NEWS_MATCH_ENABLED) ───────
 
 def _news_match_armed() -> None:
     from api.services.alert_taxonomy import news_match as _nm
@@ -177,9 +177,9 @@ class NewsMatchCreate(BaseModel):
 
 
 @router.post("/api/alerts/taxonomy/news-match", dependencies=[Depends(_news_match_armed)])
-def create_news_match_alert(body: NewsMatchCreate, user: dict = Depends(require_admin)):
+def create_news_match_alert(body: NewsMatchCreate, user: dict = Depends(get_current_user)):
     """Be told when a Trade Exchange headline names these tickers / keywords.
-    ⛔ ADMIN-ONLY while the News widget is dark (same audience as its stream)."""
+    Any signed-in member, the same audience as the wire itself."""
     from api.services.alert_taxonomy import news_match as _nm
     _nm.register()
     try:
@@ -192,15 +192,22 @@ def create_news_match_alert(body: NewsMatchCreate, user: dict = Depends(require_
 
 
 @router.get("/api/alerts/taxonomy/news-match", dependencies=[Depends(_news_match_armed)])
-def list_news_match_alerts(active_only: bool = True, user: dict = Depends(require_admin)):
+def list_news_match_alerts(active_only: bool = True, user: dict = Depends(get_current_user)):
+    """The caller's own news alerts, with the limits the server applies, so the
+    screen states them from here and never from a copy."""
     from api.services.alert_taxonomy import news_match as _nm
+    from api.services.alert_taxonomy import queue_caps as _caps
     return {"predicates": _predicates.list_predicates(type_id=_nm.TYPE_ID, user_id=user["id"],
-                                                      active_only=active_only)}
+                                                      active_only=active_only),
+            "limits": {"rules": _nm.MAX_RULES_PER_USER, "tickers": _nm.MAX_TICKERS,
+                       "keywords": _nm.MAX_KEYWORDS,
+                       "per_hour": _caps.cap_for(_nm.TYPE_ID) if _caps.is_enabled() else None},
+            "cooldown": _cooldowns.published_cooldown(_nm.TYPE_ID)}
 
 
 @router.delete("/api/alerts/taxonomy/news-match/{predicate_id}",
                dependencies=[Depends(_news_match_armed)])
-def suspend_news_match_alert(predicate_id: str, user: dict = Depends(require_admin)):
+def suspend_news_match_alert(predicate_id: str, user: dict = Depends(get_current_user)):
     """Suspend, never delete: the predicate and its fires stay."""
     if not _predicates.suspend_predicate(predicate_id, user["id"]):
         raise HTTPException(status_code=404, detail="Alert not found")

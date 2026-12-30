@@ -4908,22 +4908,25 @@ def shares_source(definition: Any) -> bool:
     (`SharePanel.jsx` ``SHARE_SOURCE_SENTENCE``). An ``ast`` document never carries its script
     (`resolve_share` strips the run-read parts), so it answers False. ONE AUTHORITY: whether a
     share carries the script is `runtime_definitions.is_runtime`, the test the preview's stamp
-    asks too."""
-    from api.services import runtime_definitions  # noqa: PLC0415
-    return bool(runtime_definitions.is_runtime(definition))
+    asks too -- and (2026-12-29) `script_definitions.is_script`: a JavaScript indicator's document
+    IS its source, so a link hands it over the same way. ⚰️ It answered False for one, so its
+    author was never told."""
+    from api.services import runtime_definitions, script_definitions  # noqa: PLC0415
+    return bool(runtime_definitions.is_runtime(definition) or script_definitions.is_script(definition))
 
 
 def pinned_shares_source(share_row: Any) -> bool:
     """Does the version a share link PINS carry its script? (review of #1227: the link serves the
     version pinned at mint, `resolve_share` reads `row["version"]`, so the disclosure is decided by
     that version, never by whatever was saved since.) The pinned row's `ast_hash` names its lane:
-    a runtime document's is `runtime_definitions.handle`, which opens with `HASH_PREFIX`."""
-    from api.services import runtime_definitions  # noqa: PLC0415
+    a runtime document's is `runtime_definitions.handle`, a JavaScript indicator's
+    `script_definitions.handle`, and each opens with its module's `HASH_PREFIX`."""
+    from api.services import runtime_definitions, script_definitions  # noqa: PLC0415
     try:
         h = share_row["ast_hash"]
     except (KeyError, IndexError, TypeError):
         return False
-    return isinstance(h, str) and h.startswith(runtime_definitions.HASH_PREFIX)
+    return isinstance(h, str) and h.startswith((runtime_definitions.HASH_PREFIX, script_definitions.HASH_PREFIX))
 
 
 def includes_source(user_id: Any, def_id: str) -> bool:
