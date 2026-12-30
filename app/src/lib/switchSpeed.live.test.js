@@ -7,7 +7,7 @@ import {
   SWITCH_LIVE, SWITCH_TRIGGER, LIVE_STATE, LIVE_OPEN_MS, LIVE_WAIT_MS, LIVE_REST_MS, switchObserver, chartPainted, chartPress, viewMoved, setSwitchEnv,
   takeSwitchCounts, peekSwitchCounts, __resetSwitchSpeedForTests, __setSwitchClockForTests,
 } from './switchSpeed'
-import { switchesField } from './perfBeacon'
+import { switchesField, startPerfBeacon, SWITCH_SPEED_GLOBAL, MAX_BODY_BYTES } from './perfBeacon'
 
 const { NOBODY, ASKED, OPEN, THERE, AFTER } = LIVE_STATE
 const G = 'charts:A'
@@ -217,11 +217,27 @@ describe('the picture and its current candle', () => {
 
   it('two groups wait each for its own', async () => {
     at = { a: ASKED, b: ASKED }
-    const t0 = await drawn('AAA', 10, [chart('a')], 'g1')
-    const t1 = await drawn('BBB', 10, [chart('b')], 'g2')
-    at.b = THERE; await frame(t1 + 45)
-    expect(takeSwitchCounts().live).toEqual([row('picture', 0), row('candle', 4), row('left', 0)])
-    expect(t0).toBeLessThanOrEqual(t1)
+    await drawn('AAA', 10, [chart('a')], 'g1', 1000)
+    await drawn('BBB', 10, [chart('b')], 'g2', 1015)
+    at.b = THERE; await frame(1060)
+    at.a = THERE; await frame(1120)
+    const candles = row('candle', 4); candles[3 + 7] = 1
+    expect(takeSwitchCounts().live).toEqual([row('picture', 0, { n: 2 }), candles])
+  })
+
+  it('a range press is in no row, and leaves a press that waits alone', async () => {
+    const a = chart('a')
+    at = { a: ASKED }
+    await drawn('AAA', 10, [a], G, 1000)
+    clicking(() => chartPress('range', a.key, '5'), 1020)
+    viewMoved(a.key); await frame(1035)
+    expect(takeSwitchCounts().live).toEqual([row('left', 0)])
+    // and on a chart that has its candle: its cell alone
+    at.a = THERE
+    clicking(() => chartPress('range', a.key, '5'), 1100)
+    viewMoved(a.key); await frame(1120)
+    const got = takeSwitchCounts()
+    expect([got.cells.length, 'live' in got]).toEqual([1, false])
   })
 
   it('a timeframe press: its own chart, the timeframe pressed and the ticker it drew', async () => {
@@ -275,5 +291,29 @@ describe('the beacon carries them', () => {
     for (const bad of ['NVDA', [one, 'NVDA'], [[...one.slice(0, -1), 0.5]], [[...one.slice(0, -1), 'NVDA']], [[...one.slice(0, -1), -1]], [...all, one], null]) {
       expect(switchesField(raw(bad)), JSON.stringify(bad)).toBeUndefined()
     }
+  })
+
+  it('the last of the splits to give way under the body cap of the server, before any cell', async () => {
+    const wide = (n, head) => Array.from({ length: n }, (_, i) => [...head(i), ...Array(11).fill(100000)])
+    const splits = { ds: wide(30, (i) => [i % 3, i % 20]), scr: wide(11, (i) => [i]), rest: wide(4, (i) => [i]), ethp: wide(6, (i) => [i >> 1, i & 1]), live: wide(48, (i) => all[i].slice(0, 3)) }
+    const sentBy = async (cells) => {
+      const sent = [], listeners = {}
+      const counts = { ...raw(undefined), ...splits, cells: wide(cells, (i) => [i % 3, 1, i % 6, i % 6, 1]) }
+      const win = {
+        location: { pathname: '/charts', origin: 'https://uctintelligence.com' }, navigator: { sendBeacon: (url, blob) => { sent.push(blob); return true } },
+        PerformanceObserver: class { observe() {} disconnect() {} }, setTimeout: () => 0, clearTimeout: () => {},
+        addEventListener: (t, fn) => { listeners[t] = fn }, removeEventListener: () => {}, [SWITCH_SPEED_GLOBAL]: { peek: () => counts, take: () => counts },
+      }
+      startPerfBeacon({ win, doc: { visibilityState: 'hidden', addEventListener: () => {}, removeEventListener: () => {} }, perf: { now: () => 1000, getEntriesByType: () => [] }, desktop: false })
+      listeners.pagehide()
+      const text = (await Promise.all(sent.map((blob) => blob.text()))).find((t) => t.includes('"kind":"switches"'))
+      expect(text.length).toBeLessThanOrEqual(MAX_BODY_BYTES)
+      const sw = JSON.parse(text).switches
+      expect(sw.cells).toHaveLength(cells)
+      return Object.keys(splits).filter((k) => k in sw).join()
+    }
+    const kept = []
+    for (let cells = 1; cells <= 64; cells++) kept.push(await sentBy(cells))
+    expect(kept.filter((k, i) => k !== kept[i - 1])).toEqual(['scr,rest,ethp,live', 'rest,ethp,live', 'ethp,live', 'live', ''])
   })
 })

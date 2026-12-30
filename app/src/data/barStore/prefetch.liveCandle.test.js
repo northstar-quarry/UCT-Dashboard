@@ -45,8 +45,10 @@ beforeEach(() => {
 afterEach(async () => { await server.drain(); stream._resetForTests(); globalThis.EventSource = real; vi.useRealTimers(); localStorage.removeItem('uct.barsHistory.enabled') })
 
 let nth = 0
+/** what the pool was told with each question of a status: `look` */
+const questions = []
 function page({ ext = false, push = true, sym = null } = {}) {
-  const store = createBarStore({ stream, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => push, history: null, device: null, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn() })
+  const store = createBarStore({ stream: { ...stream, getStatus: (...a) => { questions.push(a[3]); return stream.getStatus(...a) } }, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => push, history: null, device: null, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn() })
   const pf = createPrefetch({ store, tickerMeta: () => {}, quoteAhead: () => {}, extended: () => ext, visible: () => true })
   if (!sym) sym = `LC${String.fromCharCode(65 + nth++)}`
   return {
@@ -85,6 +87,16 @@ describe('where a chart stands with its running candle', () => {
     off()
   })
 
+  it('the candle came before the chart\'s bars: it waits for them, and is not there until they are', async () => {
+    const p = page(), off = p.show()
+    await p.run(400)
+    expect(es[0].closed).toBe(false)
+    expect(p.at(), 'on its connection, held back').toBe(OPENED)
+    await server.drain(); await p.run(20)
+    expect(p.at()).toBe(THERE)
+    off()
+  })
+
   it('CONTROL none to wait for: a daily chart, a past date, no session running for its hours, the push feed off', async () => {
     const p = page(), offs = [p.show(), p.show('D')]
     await p.run(20); await server.drain(); await p.run(400)
@@ -112,7 +124,9 @@ describe('where a chart stands with its running candle', () => {
   it('it leaves nothing behind: no chart\'s session is noted, the store and the stream are asked for nothing', async () => {
     const p = page({ ext: true }), off = p.show('60')
     await p.run(20); await server.drain(); await p.run(400)
-    noted.length = 0
+    noted.length = 0; questions.length = 0
+    expect(p.at('60')).toBe(THERE)
+    expect([...new Set(questions)], 'the pool keeps nothing of these').toEqual([true])
     const before = [es.length, server.calls?.length]
     for (const tf of ['1', '5', '60', 'D']) for (const showExtended of [true, false]) p.at(tf, { showExtended })
     await p.run(1500)

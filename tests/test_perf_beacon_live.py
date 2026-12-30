@@ -64,8 +64,8 @@ def _row(trig, what, session, **at):
 #: 10 typed and 4 arrow presses in regular hours, 5 typed in the extended session, and one on a daily chart
 CELLS = [_cell("typed", RTH, b0=8, b10=2), _cell("list-key", RTH, "intraday-1m", b0=4), _cell("typed", EXT, b1=5),
          _cell("typed", RTH, "daily-plus", b2=1)]
-#: 7 typed pictures at once, whose candles came 5 with them, 1 in 60 to 100 ms, 1 in 250 to 500 ms
-LIVE = [_row("typed", "picture", RTH, b0=7), _row("typed", "candle", RTH, b0=5, b6=1, b9=1), _row("typed", "quiet", RTH, b10=1),
+#: 7 typed pictures at once, whose candles came 4 with them, 1 in 60 to 100 ms, 1 in 150 to 250 ms, 1 in 250 to 500 ms
+LIVE = [_row("typed", "picture", RTH, b0=7), _row("typed", "candle", RTH, b0=4, b6=1, b8=1, b9=1), _row("typed", "quiet", RTH, b10=1),
         _row("typed", "left", RTH, b0=1), _row("list-key", "picture", RTH, b0=4), _row("list-key", "candle", RTH, b0=4),
         _row("typed", "picture", EXT, b1=2), _row("typed", "candle", EXT, b10=2), _row("typed", "quiet", EXT, b1=3)]
 
@@ -112,7 +112,7 @@ def test_L2_rows_are_filed_by_press_what_and_session(store):
     assert _send(_report(LIVE)) == OK
     assert _send(_report([_row("typed", "left", RTH, b0=2)])) == OK                         # another report: summed
     want = {
-        "live:typed:picture:rth:b0": 7, "live:typed:candle:rth:b0": 5, "live:typed:candle:rth:b6": 1, "live:typed:candle:rth:b9": 1,
+        "live:typed:picture:rth:b0": 7, "live:typed:candle:rth:b0": 4, "live:typed:candle:rth:b6": 1, "live:typed:candle:rth:b8": 1, "live:typed:candle:rth:b9": 1,
         "live:typed:quiet:rth:b10": 1, "live:typed:left:rth:b0": 3, "live:list-key:picture:rth:b0": 4, "live:list-key:candle:rth:b0": 4,
         "live:typed:picture:ext:b1": 2, "live:typed:candle:ext:b10": 2, "live:typed:quiet:ext:b1": 3}
     assert _names(store) == want
@@ -125,13 +125,13 @@ def test_L3_the_digest_and_its_lines(store):
     dg = fd.build_day(_DAY)
     assert set(dg["live"]) == {"rth", "ext"} and set(dg["live"]["rth"]) == {"all", "typed", "list-key"}
     assert dg["live"]["rth"]["typed"] == {
-        "candle": {"presses": 7, "under_60_pct": 71.4, "under_250_pct": 85.7, "middle_under_ms": 16, "nine_in_ten_under_ms": 500},
+        "candle": {"presses": 7, "under_60_pct": 57.1, "under_250_pct": 85.7, "middle_under_ms": 16, "nine_in_ten_under_ms": 500},
         "picture": {"presses": 7, "under_60_pct": 100.0, "under_250_pct": 100.0, "middle_under_ms": 16, "nine_in_ten_under_ms": 16},
         "quiet": 1, "left": 1}
     assert _live_said(dg) == [
-        "2026-12-30 press to picture AND current candle, regular hours: 81.8% under 60 ms, 90.9% under 250 ms, middle under 16 ms,"
-        " 9 in 10 under 100 ms (11); those pictures alone: 100.0% under 60 ms, 100.0% under 250 ms, middle under 16 ms, 9 in 10 under"
-        " 16 ms (11); nothing traded 1, left before it 1; by press: typed 71.4% under 60 ms, 85.7% under 250 ms, middle under 16 ms,"
+        "2026-12-30 press to picture AND current candle, regular hours: 72.7% under 60 ms, 90.9% under 250 ms, middle under 16 ms,"
+        " 9 in 10 under 250 ms (11); those pictures alone: 100.0% under 60 ms, 100.0% under 250 ms, middle under 16 ms, 9 in 10 under"
+        " 16 ms (11); nothing traded 1, left before it 1; by press: typed 57.1% under 60 ms, 85.7% under 250 ms, middle under 16 ms,"
         " 9 in 10 under 500 ms (7) | list-key 100.0% under 60 ms, 100.0% under 250 ms, middle under 16 ms, 9 in 10 under 16 ms (4)",
         "2026-12-30 press to picture AND current candle, extended hours: 0.0% under 60 ms, 0.0% under 250 ms, middle 500 ms or more,"
         " 9 in 10 500 ms or more (2); those pictures alone: 100.0% under 60 ms, 100.0% under 250 ms, middle under 25 ms, 9 in 10 under"
@@ -144,6 +144,16 @@ def test_L3_the_digest_and_its_lines(store):
     # a name outside the lists is not read
     stray = {"live:typed:candle:rth:b0": 3, "live:typed:gone:rth:b0": 9, "live:swipe:candle:rth:b0": 9, "live:typed:candle:pre:b0": 9, "live:typed:candle:rth:b99": 9}
     assert pb.named_counts(stray, pb.SWITCH_LIVE_PREFIX, pb.SWITCH_LIVE_KEYS) == {"typed:candle:rth": [3, *[0] * (_NB - 1)]}
+
+
+def test_L3_shares_the_middle_and_nine_in_ten():
+    of = lambda **at: tuple(fd._live_time(_counts(**at)).values())      # noqa: E731
+    assert of() == (0, None, None, None, None)
+    assert of(b0=9, b9=1) == (10, 90.0, 90.0, 16, 16)                    # nine of ten are nine in ten
+    assert of(b0=8, b9=2) == (10, 80.0, 80.0, 16, 500)
+    assert of(b5=1, b6=1) == (2, 50.0, 100.0, 60, 100)                   # 50 to 60 ms is within 60, 60 to 100 is not
+    assert of(b8=1, b9=1) == (2, 0.0, 50.0, 250, 500)                    # 150 to 250 ms is within 250
+    assert of(b10=3) == (3, 0.0, 0.0, None, None)
 
 
 def test_L3_presses_that_all_had_none_to_wait_for_or_were_left(store):
@@ -227,6 +237,7 @@ def test_L7_never_more_than_the_cells_and_every_candle_after_its_picture(store):
             "a picture without its candle": [_row("typed", "picture", RTH, b0=1)],
             "one more candle than pictures": pair("typed", RTH, {"b0": 2}, {"b0": 2, "b9": 1}),
             "a candle before its picture": pair("typed", RTH, {"b10": 1}, {"b0": 1}),
+            "the slower of two before its picture": pair("typed", RTH, {"b0": 1, "b10": 1}, {"b0": 1, "b5": 1}),
             "one of two before its picture": pair("typed", RTH, {"b0": 1, "b10": 1}, {"b0": 2})}.items():
         assert _send(_report(over))["invalid"] == 1, why
 
