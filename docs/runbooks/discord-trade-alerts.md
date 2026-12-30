@@ -21,6 +21,8 @@ Code: `api/services/trade_alerts.py` (commands), `trade_alert_options.py` (optio
   other name can be typed.
 - **Edit**, on the alert, changes the setup, size, stop and note, and draws the card again. It cannot change a price: a
   wrong price is taken down with Undo.
+- The card, top to bottom: brand and trader (with their Discord picture, or their initial when it cannot be loaded),
+  stock, side and setup, the chart, then the four labels. On an exit, a faint box marks the trade from entry to exit.
 - Risk on the card is position size x distance to the stop, as a share of the account. For an option it is its size.
 
 After changing a command's options, register that command again in each server that has it.

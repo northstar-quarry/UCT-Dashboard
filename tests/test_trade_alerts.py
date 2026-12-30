@@ -106,8 +106,18 @@ def desk(tmp_path, monkeypatch):
     d.fetch_bars = fetch_bars
     monkeypatch.setattr(router, "fetch_bars", lambda *a: d.fetch_bars(*a))
     monkeypatch.setattr(ta, "fetch_price", lambda s: fetch_price(s))
+    d.faces = []
+    monkeypatch.setattr(ta, "fetch_face", lambda url: d.faces.append(url) or face_png())
     yield d
     store.reset_for_tests()
+
+
+def face_png(color=(90, 120, 250), size=128):
+    import io
+    from PIL import Image
+    out = io.BytesIO()
+    Image.new("RGB", (size, size), color).save(out, "PNG")
+    return out.getvalue()
 
 
 def base(uid="1", roles=(CONTRIBUTOR,), guild=UT_GUILD, channel="555"):
@@ -576,7 +586,8 @@ def within(box, place):
     ({"facts": (*FACTS[:2], chart.Fact("STOP", "$95.00", "5.0% away"), FACTS[3])},
      (chart.W // 2, chart.FACTS_Y, chart.W * 3 // 4, chart.FACTS_Y + chart.FACTS_H)),
     ({"marks": (chart.Mark("Entry", 100.0), chart.Mark("Stop", 95.0, color=chart.DOWN))},
-     (0, chart.PLOT[1], chart.W, chart.H)),
+     (0, chart.PLOT[1], chart.W, chart.FACTS_Y)),
+    ({"face": face_png()}, (chart.W - chart.M - chart.FACE, 0, chart.W - chart.M, chart.BAR_H)),
 ])
 def test_everything_has_its_own_place_on_the_card(change, place):
     """The owner's rule for the card: the brand, the trader, the stock, each fact and the chart keep to
@@ -587,6 +598,85 @@ def test_everything_has_its_own_place_on_the_card(change, place):
 def test_the_setup_on_the_card_is_the_one_given():
     """Its heading alone is not enough: two setups must give two pictures."""
     assert within(changed(spec(setup="Launchpad"), spec(setup="Bull Flag")), (chart.W // 2, chart.BAR_H, chart.W, chart.FACTS_Y))
+
+
+def test_the_chart_is_above_the_labels():
+    """The owner's order: the chart on top, the labels along the bottom."""
+    assert chart.BAR_H < chart.NAME_Y < chart.PLOT[1] < chart.PLOT[3] < chart.FACTS_Y < chart.H
+
+
+@pytest.mark.parametrize("junk", [b"", b"not a picture", face_png()[:60], face_png(size=1100)],
+                         ids=["none", "junk", "cut short", "huge"])
+def test_a_picture_that_cannot_be_used_leaves_the_traders_initial(junk):
+    assert changed(spec(face=junk), spec()) is None
+    other = changed(spec(face=junk), spec(signature="ZSDR TRADING"))
+    assert other[2] > chart.W - chart.M - chart.FACE, "the initial is the trader's own"
+
+
+def test_the_picture_is_cut_to_a_circle():
+    img = pixels(chart.render(spec(face=face_png()), bars()))
+    left, top = chart.W - chart.M - chart.FACE, (chart.BAR_H - chart.FACE) // 2
+    assert img.getpixel((left + chart.FACE // 2, top + chart.FACE // 2)) == (90, 120, 250)
+    assert img.getpixel((left + 2, top + 2)) == chart.BAR_BG
+
+
+def test_an_exit_boxes_the_trade_from_entry_to_exit():
+    b = bars()
+    marks = (chart.Mark("Entry", 100.0, b[-20]["t"]), chart.Mark("Exit", 101.0, b[-3]["t"], chart.UP, line=False))
+    box = changed(spec(marks=marks), spec(marks=marks, zone=chart.UP))
+    assert within(box, (chart.W // 4, chart.PLOT[1], chart.W * 9 // 10, chart.PLOT[3]))
+
+
+def test_the_traders_own_picture_is_on_the_entry_and_the_exit(desk, monkeypatch):
+    drawn, real = [], chart.render
+    monkeypatch.setattr(chart, "render", lambda s, b: drawn.append(s) or real(s, b))
+    desk.entry()
+    desk.exit()
+    assert [s.face for s in drawn] == [face_png(), face_png()]
+    assert set(desk.faces) == {ta.trader(base())[2]}
+    assert drawn[0].zone is None, "an entry has no result to colour"
+
+
+def test_a_trim_is_labelled_a_trim_in_both_places(desk, monkeypatch):
+    drawn, real = [], chart.render
+    monkeypatch.setattr(chart, "render", lambda s, b: drawn.append(s) or real(s, b))
+    desk.entry()
+    desk.exit(amount="1/2")
+    desk.exit()
+    assert [(s.facts[1].label, s.marks[1].label) for s in drawn[1:]] == [("TRIM", "Trim"), ("EXIT", "Exit")]
+
+
+def test_an_exit_uses_the_picture_the_trader_has_now(desk):
+    desk.entry()
+    later = command("exit", trade="NVDA")
+    later["member"]["avatar"] = "newer"
+    reply = desk.send(later)
+    now = f"https://cdn.discordapp.com/guilds/{UT_GUILD}/users/1/avatars/newer.png?size=64"
+    assert reply["data"]["embeds"][0]["author"]["icon_url"] == now and desk.faces[-1] == now
+
+
+def test_a_picture_that_is_slow_or_fails_never_costs_the_chart(desk, monkeypatch):
+    monkeypatch.setattr(ta, "FACE_WAIT_S", 0.05)
+    monkeypatch.setattr(ta, "fetch_face", lambda url: time.sleep(1))
+    t0 = time.monotonic()
+    desk.entry()
+    assert time.monotonic() - t0 < 0.9 and desk.discord.of("PATCH", image=True)
+    ta._warm.clear()
+    monkeypatch.setattr(ta, "fetch_face", lambda url: 1 / 0)
+    desk.exit()
+    assert len(desk.discord.of("PATCH", image=True)) == 2
+
+
+def test_pictures_come_only_from_discords_own_host(monkeypatch):
+    asked, answer = [], [httpx.Response(200, content=b"png")]
+    monkeypatch.setattr(httpx, "get", lambda url, **kw: asked.append(url) or answer[0])
+    for url in ("", "http://cdn.discordapp.com/a.png", "https://cdn.discordapp.com.evil.test/a.png", "http://127.0.0.1/a"):
+        assert ta.fetch_face(url) is None
+    assert not asked
+    assert ta.fetch_face("https://cdn.discordapp.com/avatars/1/a.png?size=64") == b"png"
+    assert asked == ["https://cdn.discordapp.com/avatars/1/a.png?size=128"], "sharp enough for the card"
+    for answer[0] in (httpx.Response(404), httpx.Response(200, content=b"x" * (ta.FACE_MAX_BYTES + 1))):
+        assert ta.fetch_face("https://cdn.discordapp.com/avatars/1/a.png?size=64") is None
 
 
 def test_the_brand_is_on_every_card():

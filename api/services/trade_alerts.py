@@ -64,6 +64,9 @@ FAR_FROM_MARKET = 0.25              # a typed price this far from the live one i
 WIDE_MARKET = 0.20                  # an option whose bid and ask are this far apart has no one price
 STOCK_WAIT_S = 0.4                  # an option alert waits this long for its stock's price, no longer
 CHECK_WAIT_S = 0.8                  # and, when the trader typed the price, this long to check the contract
+DISCORD_CDN = "https://cdn.discordapp.com"
+FACE_TTL_S, FACE_WAIT_S = 60, 0.5   # a trader's picture: shared this long; a card with its candles waits this long more
+FACE_MAX_BYTES = 512 * 1024
 NOTE_MAX, SIZE_MAX, SETUP_MAX = 300, 16, 40
 BOARD_MAX = 40
 
@@ -89,6 +92,7 @@ GREEN, RED, GREY = 0x2EC486, 0xF05268, 0x8E96A3
 _IO = ThreadPoolExecutor(4, thread_name_prefix="trade-io")          # vendor and bars reads
 _ANSWER = ThreadPoolExecutor(4, thread_name_prefix="trade-answer")  # what the first reply waits on
 _AFTER = ThreadPoolExecutor(3, thread_name_prefix="trade-after")    # charts, receipts, clean-up
+_FACES = ThreadPoolExecutor(2, thread_name_prefix="trade-face")     # its own, so a picture never holds up a price
 
 
 # ── who and where ────────────────────────────────────────────────────────────
@@ -135,7 +139,7 @@ def trader(interaction: dict) -> tuple[str, str, str]:
     user = member.get("user") or interaction.get("user") or {}
     uid = str(user.get("id") or "")
     name = str(member.get("nick") or user.get("global_name") or user.get("username") or "A trader")[:80]
-    cdn, gid = "https://cdn.discordapp.com", interaction.get("guild_id")
+    cdn, gid = DISCORD_CDN, interaction.get("guild_id")
     if member.get("avatar"):
         avatar = f"{cdn}/guilds/{gid}/users/{uid}/avatars/{member['avatar']}.png?size=64"
     elif user.get("avatar"):
@@ -249,7 +253,7 @@ _warm: dict = {}                    # key -> (started, Future)
 _warm_lock = threading.Lock()
 
 
-def _shared(key: tuple, ttl: float, fn: Callable) -> Future:
+def _shared(key: tuple, ttl: float, fn: Callable, pool: ThreadPoolExecutor = _IO) -> Future:
     """The result of `fn`, started now or shared with whoever started it under `ttl` ago."""
     now = time.monotonic()
     with _warm_lock:
@@ -258,7 +262,7 @@ def _shared(key: tuple, ttl: float, fn: Callable) -> Future:
             return hit[1]
         for k in [k for k, (t, _) in _warm.items() if now - t > 60]:
             del _warm[k]
-        future = _IO.submit(fn)
+        future = pool.submit(fn)
         _warm[key] = (now, future)
         return future
 
@@ -294,6 +298,19 @@ def fetch_prices(symbols: list[str]) -> dict[str, float]:
     return {s: p for s, p in ((s, latest_trade(row)) for s, row in rows.items()) if p}
 
 
+def fetch_face(url: str) -> bytes | None:
+    """A trader's Discord picture. Only ever read from Discord's own picture host."""
+    if not url.startswith(DISCORD_CDN + "/"):
+        return None
+    import httpx
+    r = httpx.get(url.replace("?size=64", "?size=128"), timeout=2.0)
+    return r.content if r.is_success and len(r.content) <= FACE_MAX_BYTES else None
+
+
+def face(url: str) -> Future:
+    return _shared(("face", url), FACE_TTL_S, lambda: fetch_face(url), _FACES)
+
+
 def quote(symbol: str) -> Future:
     return _shared(("quote", symbol), QUOTE_TTL_S, lambda: fetch_price(symbol))
 
@@ -324,7 +341,7 @@ def contract_now(trade: Trade) -> opt.Contract | None:
     return next((c for c in listed or [] if c.occ == trade.contract), None)
 
 
-def _soon(future: Future, wait: float) -> float | None:
+def _soon(future: Future, wait: float):
     try:
         return future.result(timeout=wait)
     except Exception:  # noqa: BLE001 — late or failed: the caller has another way
@@ -476,7 +493,8 @@ def exit_chart(trade: Trade, fill: Fill, tf: str) -> chart.Spec:
              chart.Mark(verb.split()[0], end or 0, fill.at, tone, line=False))
     return chart.Spec(
         symbol=trade.instrument, headline=f"{verb} {word}", signature=trade.user_name, tf=tf, setup=_setup_words(trade),
-        facts=(chart.Fact("ENTRY", money(trade, trade.entry)), chart.Fact("EXIT", money(trade, fill.price)),
+        zone=tone if good or bad else None,
+        facts=(chart.Fact("ENTRY", money(trade, trade.entry)), chart.Fact(verb.split()[0].upper(), money(trade, fill.price)),
                chart.Fact("HELD", fmt_held(fill.at - trade.opened_at)),
                chart.Fact("RESULT", fmt_pct(pct), f"{r:+.1f}R" if r is not None else "",
                           chart.UP if good else chart.RED_INK if bad else chart.INK)),
@@ -628,9 +646,11 @@ def _attach_chart(app_id: str, token: str, *, data: dict, png: bytes | None, fil
     return None
 
 
-def _picture(spec: chart.Spec, bars_fn: Callable) -> bytes | None:
+def _picture(spec: chart.Spec, bars_fn: Callable, avatar_url: str) -> bytes | None:
+    who = face(avatar_url)              # loads while the candles do
     try:
-        return chart.render(spec, candles(spec.symbol, spec.tf, bars_fn).result(timeout=BARS_WAIT_S))
+        bars = candles(spec.symbol, spec.tf, bars_fn).result(timeout=BARS_WAIT_S)
+        return chart.render(replace(spec, face=_soon(who, FACE_WAIT_S) or b""), bars)
     except Exception as e:  # noqa: BLE001 — the words are already out; an alert without a picture still stands
         log.warning("[trade-alert] no chart for %s %s: %s", spec.symbol, spec.tf, e or type(e).__name__)
         return None
@@ -773,7 +793,7 @@ def make_entry(interaction: dict, bars_fn: Callable, now: float) -> Answer:
         if trade.contract and not trade.under_entry and (stock := _stock_price(trade, bars_fn)):
             store.set_under("entry", trade.id, stock)
             posted = replace(posted, under_entry=stock)
-        png = _picture(entry_chart(posted), bars_fn)
+        png = _picture(entry_chart(posted), bars_fn, posted.avatar_url)
         mid = _attach_chart(app_id, token, data={**data, "embeds": [entry_embed(posted)]}, png=png,
                             filename=f"{trade.instrument}_entry.png")
         log.info("[trade-alert] entry %s%s chart=%s in %.0f ms", trade.instrument, " option" if trade.contract else "",
@@ -809,7 +829,7 @@ def make_edit(trade_id: str, uid: str, v: dict, bars_fn: Callable, now: float) -
 
     def after(app_id: str, token: str) -> None:
         data = _entry_message(trade)
-        png = _picture(entry_chart(trade, tf, trade.opened_at), bars_fn)
+        png = _picture(entry_chart(trade, tf, trade.opened_at), bars_fn, trade.avatar_url)
         if png:
             _attach_chart(app_id, token, data=data, png=png, filename=f"{trade.instrument}_entry.png")
         else:
@@ -855,7 +875,7 @@ def pick_trade(raw, mine: list[Trade]) -> Trade:
 
 
 def make_exit(interaction: dict, bars_fn: Callable, now: float, *, trade_ref, price, fraction, note) -> Answer:
-    uid, _, _ = trader(interaction)
+    uid, _, avatar = trader(interaction)
     share, words = parse_fraction(fraction), parse_note(note)
     trade = pick_trade(trade_ref, store.open_trades(str(interaction.get("guild_id") or ""), uid))
     typed = parse_price(price, zero=bool(trade.contract))
@@ -876,6 +896,7 @@ def make_exit(interaction: dict, bars_fn: Callable, now: float, *, trade_ref, pr
             raise TradeError(f"I could not get a live price for ${trade.instrument}. Run it again with a price.")
         double_check = functools.partial(typo_check, typed, live)
     trade, fill = store.exit_trade(trade.id, uid, price=at, fraction=share, note=words, at=now, under=stock)
+    trade = replace(trade, avatar_url=avatar)       # today's: the one from the entry may be gone by now
     embed = exit_embed(trade, fill)
     data = _publish(embed, f"{embed['title']} @ {money(trade, at)}, {fmt_pct(trade.pct(at))}", uid, None)
 
@@ -885,7 +906,7 @@ def make_exit(interaction: dict, bars_fn: Callable, now: float, *, trade_ref, pr
         if trade.contract and not fill.under and (late := _stock_price(trade, bars_fn)):
             store.set_under("exit", fill.id, late)
             sold = replace(fill, under=late)
-        png = _picture(exit_chart(trade, sold, tf), bars_fn)
+        png = _picture(exit_chart(trade, sold, tf), bars_fn, trade.avatar_url)
         mid = _attach_chart(app_id, token, data={**data, "embeds": [exit_embed(trade, sold)]}, png=png,
                             filename=f"{trade.instrument}_exit.png")
         log.info("[trade-alert] exit %s%s chart=%s in %.0f ms", trade.instrument, " option" if trade.contract else "",
@@ -1048,6 +1069,7 @@ def suggest(interaction: dict, bars_fn: Callable) -> list[dict]:
     option, typed = di.focused_option(interaction)
     if not can_post(interaction):
         return []
+    face(trader(interaction)[2])
     if name == ENTRY and option in ("ticker", "via"):
         choices = ticker_choices(typed)
         want = str(typed or "").strip().upper().lstrip("$")

@@ -7,10 +7,12 @@ averages and the trader's prices, so it is drawn directly: no browser, no second
 no network. It takes bars exactly as /api/bars serves them and returns PNG bytes.
 
 THE LAYOUT (owner, 2026-12-29: simple, not flashy, "a clear spot for the chart, for the brand,
-for the stock, size, stop, risk", and one for the setup). Every card has the same places, top to
-bottom: the brand and the trader; the stock, the side and the setup; four labelled facts; the
-chart. A fact nobody gave says "Not set" and keeps its place. Discord shows a card's picture about 400 px wide, so nothing here is drawn
-smaller than about 30 px on the 1500 px canvas. Colours are the house chart's.
+for the stock, size, stop, risk", and one for the setup; then "the chart on top and the labels on
+bottom", with the trader's Discord picture by their name). Every card has the same places, top to
+bottom: the brand and the trader; the stock, the side and the setup; the chart; four labelled
+facts. A fact nobody gave says "Not set" and keeps its place. Discord shows a card's picture about
+400 px wide, so nothing here is drawn smaller than about 30 px on the 1500 px canvas. Colours are
+the house chart's.
 
 Pure: no env, no clock, no I/O beyond the bundled fonts. The same input always draws the
 same pixels, so everything about it can be tested offline.
@@ -30,14 +32,16 @@ _ASSETS = os.path.join(os.path.dirname(__file__), "desk_assets")
 
 W, H = 1500, 1120
 M = 40                       # the outer margin
-BAR_H = 96                   # the brand and trader strip
-FACTS_Y, FACTS_H = 244, 148
+BAR_H = 112                  # the brand and trader strip
+NAME_Y = 232                 # the baseline of the stock, the side and the setup
+FACTS_Y, FACTS_H = 936, 184  # the strip along the bottom
+FACE = 80                    # the trader's picture, a circle this wide
 # The plot: x0..x1 is candles and the trader's price labels, y1 the last pixel above the times.
-PLOT = (M, 424, W - M, 1044)
+PLOT = (M, 280, W - M, 850)
 VISIBLE = 44                 # candles drawn; the averages are led in by all the older ones given
 MIN_BARS = 3
 
-BG, BAR_BG, TILE_BG = (15, 15, 15), (24, 25, 28), (27, 28, 32)
+BG, BAR_BG, RULE = (15, 15, 15), (24, 25, 28), (48, 49, 55)
 INK, MUTED, FAINT = (248, 247, 243), (169, 165, 155), (112, 112, 118)
 UP, DOWN = (24, 214, 44), (214, 40, 50)
 RED_INK = (240, 72, 82)      # DOWN as text: the candle red is too dark to read on black
@@ -77,6 +81,8 @@ class Spec:
     tone: tuple = INK            # the headline's colour
     setup: str = ""              # "Launchpad"; "" leaves its place empty
     tf: str = "5"
+    zone: tuple | None = None    # a faint box from the first mark to the second: the trade, on an exit
+    face: bytes = b""            # the trader's Discord picture; without one, their initial
     marks: tuple = field(default_factory=tuple)
 
 
@@ -122,6 +128,26 @@ def _compass(size: int):
     shape([(42.9, 33.5), (57.1, 33.5), (42.9, 67.7)], green)
     shape([(57.1, 33.5), (57.1, 67.7), (42.9, 67.7)], red)
     return img.resize((size, size), Image.LANCZOS)
+
+
+@functools.lru_cache(maxsize=32)
+def _face(data: bytes, initial: str):
+    """The trader's picture cut to a circle. Their initial when there is no picture or it cannot be read."""
+    from PIL import Image, ImageDraw
+    big = FACE * 4
+    img = Image.new("RGB", (big, big), RULE)
+    try:
+        with Image.open(io.BytesIO(data), formats=("PNG",)) as picture:
+            if max(picture.size) > 1024:
+                raise ValueError("too large")
+            picture = picture.convert("RGBA").resize((big, big), Image.LANCZOS)
+        img.paste(picture, (0, 0), picture)
+    except Exception:  # noqa: BLE001 — bytes from outside; the card is worth more than the picture on it
+        ImageDraw.Draw(img).text((big / 2, big / 2), initial, font=_font("Bold", big // 2), fill=INK, anchor="mm")
+    round_ = Image.new("L", (big, big), 0)
+    ImageDraw.Draw(round_).ellipse([0, 0, big - 1, big - 1], fill=255)
+    img.putalpha(round_)
+    return img.resize((FACE, FACE), Image.LANCZOS)
 
 
 def drawable(text: str) -> str:
@@ -223,27 +249,29 @@ def render(spec: Spec, bars) -> bytes:
 
     # The brand's place, and the trader's.
     d.rectangle([0, 0, W, BAR_H], fill=BAR_BG)
-    mark, mid = _compass(60), BAR_H // 2
-    img.paste(mark, (M, mid - 30), mark)
-    d.text((M + 72, mid), BRAND, font=_font("SemiBold", 42), fill=INK, anchor="lm")
+    mark, mid = _compass(72), BAR_H // 2
+    img.paste(mark, (M - 4, mid - 36), mark)
+    d.text((M + 80, mid), BRAND, font=_font("SemiBold", 44), fill=INK, anchor="lm")
     who = drawable(spec.signature)
-    if who:
-        d.text((W - M, mid), who, font=_fit(d, who, "SemiBold", 42, 800), fill=INK, anchor="rm")
+    if who or spec.face:
+        face = _face(spec.face, who[:1].upper())
+        img.paste(face, (W - M - FACE, mid - FACE // 2), face)
+        d.text((W - M - FACE - 20, mid), who, font=_fit(d, who, "SemiBold", 44, 720), fill=INK, anchor="rm")
 
     # The stock, which way, and the setup.
     title, right, setup = _font("Bold", 104), W - M, drawable(spec.setup)
     if setup:
         font = _fit(d, setup, "SemiBold", 54, 420, 28)
-        d.text((right, 148), "SETUP", font=_font("SemiBold", 32), fill=MUTED, anchor="rs")
-        d.text((right, 212), setup, font=font, fill=INK, anchor="rs")
+        d.text((right, NAME_Y - 64), "SETUP", font=_font("SemiBold", 32), fill=MUTED, anchor="rs")
+        d.text((right, NAME_Y), setup, font=font, fill=INK, anchor="rs")
         right -= max(d.textlength(setup, font=font), 110) + 30
-    d.text((M, 212), spec.symbol, font=title, fill=INK, anchor="ls")
+    d.text((M, NAME_Y), spec.symbol, font=title, fill=INK, anchor="ls")
     x = M + d.textlength(spec.symbol, font=title) + 30
-    d.text((x, 212), spec.headline, font=_fit(d, spec.headline, "SemiBold", 66, right - x, 26), fill=spec.tone,
+    d.text((x, NAME_Y), spec.headline, font=_fit(d, spec.headline, "SemiBold", 66, right - x, 26), fill=spec.tone,
            anchor="ls")
 
-    _draw_facts(d, spec.facts)
     _draw_chart(img, d, spec, clean)
+    _draw_facts(d, spec.facts)
 
     buf = io.BytesIO()
     img.save(buf, "PNG", compress_level=3)
@@ -251,21 +279,22 @@ def render(spec: Spec, bars) -> bytes:
 
 
 def _draw_facts(d, facts) -> None:
-    gap = 16
-    w = (W - 2 * M - 3 * gap) / 4
-    name = _font("SemiBold", 32)
+    """The strip along the bottom, in the same shade as the one on top: four equal places."""
+    d.rectangle([0, FACTS_Y, W, H], fill=BAR_BG)
+    w, name = W // 4, _font("SemiBold", 32)
     for i, f in enumerate(facts):
-        x = M + i * (w + gap)
-        d.rounded_rectangle([x, FACTS_Y, x + w, FACTS_Y + FACTS_H], radius=12, fill=TILE_BG)
-        d.text((x + 22, FACTS_Y + 44), f.label, font=name, fill=MUTED, anchor="ls")
+        x, end = i * w + (M if i == 0 else 30), (i + 1) * w - (M if i == 3 else 24)
+        if i:
+            d.line([(i * w, FACTS_Y + 36), (i * w, H - 36)], fill=RULE, width=2)
+        d.text((x, FACTS_Y + 66), f.label, font=name, fill=MUTED, anchor="ls")
         if not f.value:
-            d.text((x + 22, FACTS_Y + 116), NOT_SET, font=_font("Medium", 46), fill=FAINT, anchor="ls")
+            d.text((x, FACTS_Y + 138), NOT_SET, font=_font("Medium", 46), fill=FAINT, anchor="ls")
             continue
         if f.hint:
-            room = w - 54 - d.textlength(f.label, font=name)
-            d.text((x + w - 20, FACTS_Y + 44), f.hint, font=_fit(d, f.hint, "Medium", 30, room), fill=MUTED, anchor="rs")
+            room = end - x - 16 - d.textlength(f.label, font=name)
+            d.text((end, FACTS_Y + 66), f.hint, font=_fit(d, f.hint, "Medium", 30, room), fill=MUTED, anchor="rs")
         value = drawable(f.value)
-        d.text((x + 22, FACTS_Y + 118), value, font=_fit(d, value, "Bold", 62, w - 44, 26), fill=f.color, anchor="ls")
+        d.text((x, FACTS_Y + 140), value, font=_fit(d, value, "Bold", 68, end - x, 26), fill=f.color, anchor="ls")
 
 
 def _draw_chart(img, d, spec: Spec, clean: list[dict]) -> None:
@@ -298,6 +327,18 @@ def _draw_chart(img, d, spec: Spec, clean: list[dict]) -> None:
     def py(p: float) -> float:
         return y1 - (min(max(p, lo), hi) - lo) / (hi - lo) * (y1 - y0)
 
+    # The candle each fill happened in: the last one that had started by then. A trade older than
+    # the window has no candle here, so its level runs the whole width and it gets no dot.
+    placed = []
+    for m in spec.marks:
+        started = [i for i, b in enumerate(view) if m.at is not None and b["t"] <= m.at]
+        placed.append((m, started[-1] if started else None))
+    if spec.zone and len(placed) > 1:
+        (a, i), (b, j) = placed[:2]
+        box = [x0 if i is None else px(i), *sorted((py(a.price), py(b.price))), x1 if j is None else px(j)]
+        tint = tuple(round(back + (front - back) * 0.13) for back, front in zip(BG, spec.zone))
+        d.rectangle([box[0], box[1], max(box[3], box[0]), box[2]], fill=tint)
+
     # The averages are the only slanted lines, so they alone are drawn oversized and shrunk: smooth
     # edges for the cost of a small layer instead of a whole oversized canvas.
     ss, size = 2, (int(x1) - x0, y1 - y0)
@@ -307,12 +348,6 @@ def _draw_chart(img, d, spec: Spec, clean: list[dict]) -> None:
         ImageDraw.Draw(layer).line(points, fill=210, width=3 * ss, joint="curve")
         img.paste(color, (x0, y0, x0 + size[0], y1), layer.resize(size, Image.BILINEAR))
 
-    # The candle each fill happened in: the last one that had started by then. A trade older than
-    # the window has no candle here, so its level runs the whole width and it gets no dot.
-    placed = []
-    for m in spec.marks:
-        started = [i for i, b in enumerate(view) if m.at is not None and b["t"] <= m.at]
-        placed.append((m, started[-1] if started else None))
     for m, i in placed:
         if m.line:
             d.line([(x0 if i is None else px(i), py(m.price)), (x1, py(m.price))], fill=m.color, width=3)
