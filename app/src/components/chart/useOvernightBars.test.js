@@ -73,11 +73,11 @@ describe('the trading day rolls at 20:00 in the 24-hour view', () => {
     expect(sessionBreakTimes(bars)).toEqual([ct(1, 3, 55)])
   })
   it('previous-day levels leave the overnight bars out and close on the last bar before 20:00', () => {
-    const lv = computePrevDayLevels(bars, TRADING_DAY_SHIFT_SEC)
+    const lv = computePrevDayLevels(bars, TRADING_DAY_SHIFT_SEC, 240)
     expect(lv.high.price).toBe(21)            // the 10:00 bar's high, not the overnight 31 / 32
     expect(lv.close).toEqual({ price: 15, startTime: ct(0, 19, 55) })
     // without the shift the overnight 21:00 bar is the previous calendar day's last: the defect the shift removes
-    expect(computePrevDayLevels(bars).close.price).toBe(30)
+    expect(computePrevDayLevels(bars, 0, 240).close.price).toBe(30)
   })
   it('pre-market range reads the current trading day in both keys', () => {
     expect(preMarketRange(bars, TRADING_DAY_SHIFT_SEC)).toEqual(preMarketRange(bars))
@@ -86,7 +86,8 @@ describe('the trading day rolls at 20:00 in the 24-hour view', () => {
   it('with no overnight bars the shift changes nothing', () => {
     const day = bars.filter((x) => { const h = Math.floor(((x.time - D) % 86400) / 3600); return h >= 4 && h < 20 })
     expect(sessionBreakTimes(day, TRADING_DAY_SHIFT_SEC)).toEqual(sessionBreakTimes(day))
-    expect(computePrevDayLevels(day, TRADING_DAY_SHIFT_SEC)).toEqual(computePrevDayLevels(day))
+    expect(computePrevDayLevels(day, TRADING_DAY_SHIFT_SEC, 240)).toEqual(computePrevDayLevels(day, 0, 240))
+    expect(computePrevDayLevels(day, 0, 240), 'NON-VACUITY').not.toBe(null)
   })
 })
 
