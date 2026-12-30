@@ -2656,6 +2656,21 @@ def only_closed_groups(env: Any, unselected_ids: set[str] | None) -> tuple[Any, 
     return {**env, "need_groups": closed or None}, [g for g in named if g not in closed]
 
 
+def group_named_as_action(env: Any, cap_names: set[str], unselected_ids: set[str] | None) -> tuple[Any, list[str]]:
+    """A plan with an op whose action was not given, but whose first part is the id of a group this request was NOT given, is
+    that group's request: `need_groups` names it and the plan is dropped. The planner sees closed groups by id only, and made
+    an action of one ("indicatorSetup.setColor") instead of asking for it; the whole plan was refused as unreadable (live
+    2026-12-29, "change the 9EMA to a darker green"). Read from the ids UCT wrote, never from the member's words."""
+    if not isinstance(env, dict) or not unselected_ids:
+        return env, []
+    names = [str(o.get("action") or "") for o in env.get("ops") or [] if isinstance(o, dict)]
+    groups = list(dict.fromkeys(n.split(".", 1)[0] for n in names if n not in cap_names and n.split(".", 1)[0] in unselected_ids))
+    if not groups:
+        return env, []
+    asked = [g for g in env.get("need_groups") or [] if isinstance(g, str)]
+    return {**env, "ops": [], "need_groups": list(dict.fromkeys([*asked, *groups]))}, groups
+
+
 def read_nothing(env: Any) -> bool:
     """Words or a question back, with nothing planned, asked for or researched, and no settled refusal."""
     if not isinstance(env, dict) or env.get("disposition") not in ("answer", "unsupported", "clarify") or env.get("ops") \
@@ -3543,11 +3558,17 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         if nl1:
             env = nl1_coerce_ops(env, caps)
         env, had_groups = only_closed_groups(env, unselected_ids)
+        env, as_action = group_named_as_action(env, cap_names, unselected_ids)
+        if as_action:
+            usage["group_as_action"] = as_action
+            log.info("uct_agent a closed group was named as an action, so it is asked for: %s", as_action)
+            if streaming and rs is not None and rs.streamed:
+                on_event({"t": "retract"})
         # a request for more action groups plans nothing (sanitize_envelope drops its ops): the browser's reroute
         # takes this request's second call, so it is never repaired first
         asks_groups = bool(unselected_ids and isinstance(env, dict) and isinstance(env.get("need_groups"), list)
                            and any(g in unselected_ids for g in env["need_groups"]))
-        if pick is not None and round_ == 0 and isinstance(env, dict) and not group_pick.is_command(env):
+        if pick is not None and round_ == 0 and isinstance(env, dict) and not as_action and not group_pick.is_command(env):
             named = pick.take()
             usage["group_pick"] = "late" if named is None else ",".join(named) or "none"
             usage["cost_usd"] += pick.cost_usd
