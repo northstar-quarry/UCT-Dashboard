@@ -152,6 +152,11 @@ export const EARLY_LIVE_MAX_KEYS = 4
 export const EARLY_PASSING_MS = 160
 /** (2026-12-30) ...and at most this many other tickers the text may be share the connection of its likeliest one (`typedBeside`). */
 export const EARLY_BESIDE_MAX = 2
+/** (2026-12-30) `tfsAhead`: the ticker on show leaves the live stream at its other timeframes this long after the mouse was last on their
+ *  buttons... */
+export const TFS_LIVE_MS = 15_000
+/** ...and these are all there are: 1, 5, 15, 30 and 60 minutes (a custom timeframe is drawn from one of them). */
+export const TFS_LIVE_MAX_KEYS = 5
 /** (2026-12-14) The keys one `keepTails` call keeps warm: the shown symbol's other intraday timeframes (1, 5, 15, 30, 60). */
 export const KEEP_TAILS_MAX = 5
 /** (2026-12-14) `keepTails` asks a key's tail this long after its bucket rolled at the earliest (jittered up to
@@ -2792,6 +2797,7 @@ export function createPrefetch(o = {}) {
     const T = String(sym || '').trim().toUpperCase()
     if (!T || !tf) return
     const guess = lane === 'guess'
+    if (lane !== TFS_LANE) _endEarly(TFS_LANE)                  // (`tfsAhead`: the member is on another ticker now, the room is its)
     const others = guess && beside?.of === T ? beside.names : []
     const passed = () => { for (const e of _textNames()) if (e.sym !== T && !others.includes(e.sym)) _endEarly(TEXT_LANE + e.sym) }
     if (guess) _endPassing()                                    // (told with every text: the older one's ticker is passed)
@@ -2825,8 +2831,25 @@ export function createPrefetch(o = {}) {
       passing.asks.set(key, showExtended)
       return
     }
+    if (lane === TFS_LANE) _endEarly('hover')                   // (the pointer has left the list)
     _goEarly(T, key, showExtended, lane)
   }
+  /**
+   * ⭐⭐ (2026-12-30, production, a hand's mouse on the timeframe buttons, 24 presses: the picture 24-63 ms after the click on most, its
+   * current candle 84-879 ms behind it) THE MOUSE IS ON A CHART'S TIMEFRAME BUTTONS (ChartTfBar `onTfsNear`): the ticker on show goes on
+   * the live stream at every intraday timeframe of the row NOW. A timeframe's pair left 48-250 ms after its press, and a connection and its
+   * first candle take 50-640 more; the way to the button is as long.
+   *   * ONE LANE FOR THE PAGE, however many charts it has: one ticker, 5 pairs at most, in one connection (a second one for the 1h candle
+   *     of an extended-hours chart). The timeframe on show is on the stream as it is: nothing is asked for it, and it stays there when
+   *     the chart leaves it (5m, 1h, and back).
+   *   * Told again while they are on, it asks nothing: they go TFS_LIVE_MS after the last time.
+   *   * ⛔ Another ticker chosen (`_pressedText`), typed, or its row under the pointer (`liveAhead`): they go at once.
+   * ⛔ IT PAINTS NOTHING AND ASKS NO BARS, by `liveAhead`'s rules and its switch.
+   */
+  function tfsAhead(sym, tfs, { showExtended } = {}) {
+    for (const tf of tfs || []) liveAhead(sym, tf, { showExtended, lane: TFS_LANE })
+  }
+  const TFS_LANE = 'tfs'
   /** `earlyLive`'s lanes of the names the typed text may be: one each */
   const TEXT_LANE = 'text:'
   const _textNames = () => [...earlyLive].filter(([l]) => l.startsWith(TEXT_LANE)).map(([, e]) => e)
@@ -2840,6 +2863,7 @@ export function createPrefetch(o = {}) {
    *  rows, and T, if it was still waiting for the text to hold, goes on the stream now (a chart that paints at once asks by itself, never
    *  in front of its own paint). (Another symbol prepared meanwhile, a ratio's leg, is not the text's press.) */
   function _pressedText(T, waits = false) {
+    if (earlyLive.has(TFS_LANE) && earlyLive.get(TFS_LANE).sym !== T) _endEarly(TFS_LANE)   // (`tfsAhead`: another ticker is chosen)
     if (!earlyLive.has(TEXT_LANE + T) && earlyLive.get('typed')?.sym !== T && passing?.sym !== T) return
     for (const e of _textNames()) if (e.sym !== T) _endEarly(TEXT_LANE + e.sym)
     if (!waits || passing?.sym !== T) return
@@ -2855,10 +2879,11 @@ export function createPrefetch(o = {}) {
   }
   function _goEarly(T, key, showExtended, lane) {
     let e = earlyLive.get(lane)
+    const [most, ms] = lane === TFS_LANE ? [TFS_LIVE_MAX_KEYS, TFS_LIVE_MS] : [EARLY_LIVE_MAX_KEYS, EARLY_LIVE_MS]
     if (!e) { e = { sym: T, offs: new Map(), timer: null }; earlyLive.set(lane, e) }
-    if (!e.offs.has(key) && e.offs.size < EARLY_LIVE_MAX_KEYS) e.offs.set(key, S().watchEarly?.(key, { session: session(showExtended) }))
+    if (!e.offs.has(key) && e.offs.size < most) e.offs.set(key, S().watchEarly?.(key, { session: session(showExtended) }))
     if (e.timer != null) clearTimer(e.timer)
-    e.timer = setTimer(() => _endEarly(lane), EARLY_LIVE_MS)
+    e.timer = setTimer(() => _endEarly(lane), ms)
   }
   /** `key`'s entry once it holds rows (any change of it: a read landing), at most `ms`, or until `signal`: as it stands then. */
   function _untilRows(key, ms, signal) {
@@ -4895,6 +4920,7 @@ export function createPrefetch(o = {}) {
   return {
     keyFor, typedAhead, typedAheadEnd, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, dayAnswerBehind, quietDailyPaints, quietSeen, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareSettledOf, olderWindowEmpty, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, deviceWhole, historyComplete, holdsWholeSeries, wholeSeriesWhy, extBandCutOf, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, deviceAhead, watch,
     deviceHold, savedHold, askForDisplay, noDataNow, deviceTrailOf,
+    tfsAhead,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     extCopyIn,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -5010,6 +5036,8 @@ export function warmTypedSymbol(sym, tf = 'D', opts = {}) { return _f().warmType
 export function warmTypedCandidates(syms, tf = 'D', opts = {}) { return _f().warmTypedCandidates(syms, tf, opts) }
 /** (2026-12-09) the D/W/M prepare for a typed text's top name, ahead of Enter, one per symbol (createPrefetch `prepareTypedDaily`) */
 export function prepareTypedDaily(sym, tf = 'D', opts = {}) { return _f().prepareTypedDaily(sym, tf, opts) }
+/** (2026-12-30) the mouse is on a chart's timeframe buttons: its ticker's running candles at all of them (createPrefetch `tfsAhead`) */
+export function tfsAhead(sym, tfs, opts = {}) { _f().tfsAhead(sym, tfs, opts) }
 export function createNeighborHold() { return _f().createNeighborHold() }
 export function abortUrgentFamily(tf, viewWindow, owner) { return _f().abortUrgentFamily(tf, viewWindow, owner) }
 export function edgeWarmList(tickers, opts = {}) { return _f().edgeWarmList(tickers, opts) }

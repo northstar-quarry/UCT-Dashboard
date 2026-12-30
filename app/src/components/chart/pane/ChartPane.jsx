@@ -95,6 +95,8 @@ import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
 import { noteOpened, SHOWN_WEIGHT } from '../../../lib/typedHistory'
 import { typedOthers } from '../typedLocal'
 import { typedBeside as storeTypedBeside } from '../../../data/barStore/prefetch'
+import { tfsAhead as storeTfsAhead } from '../../../data/barStore/prefetch'
+import { isPairShaped } from '../../../lib/cryptoPairs'
 /** (2026-11-28, plan 1.4) A text told again this soon on the same chart is the same intent (handleTypedIntent). */
 const TYPED_INTENT_SAME_MS = 10_000
 // Phase-A carried debt (see the design doc): the pane still reads the charts
@@ -1475,6 +1477,20 @@ function ChartPane({
     try { hostTypedTailRef.current?.(s, guess) } catch { /* a warm never breaks search */ }
   }, [])
   tailExactRef.current = tailExact
+  // ⚡⚡ (2026-12-30, a member: "every time i switch to new chart on intraday timeframe there is a little lag in loading the current
+  // price") THE MOUSE IS ON THE TIMEFRAME BUTTONS (ChartTfBar `onTfsNear`): the ticker on show goes on the live stream at each of them,
+  // so the one pressed opens with its current candle (prefetch tfsAhead). Nothing in a replay, at a past date, or for what has no live
+  // stream of its own (a ratio, a theme index, breadth and economic series).
+  const nearRef = useRef(null)
+  nearRef.current = (isRatio || synthDailyOnly || stockChartProps?.replayCutoff) ? null
+    : { sym, ext: isPairShaped(sym) || stockChartProps?.forceExtendedHours === true || !!extHoursOn }   // (as StockChart draws it)
+  const tfsNear = useCallback((codes) => {
+    const on = nearRef.current
+    if (!BARSTORE || !on?.sym) return
+    try {
+      storeTfsAhead(on.sym, codes.filter((c) => !_typedViewWindow(paintMemberRef.current, c)), { showExtended: on.ext })
+    } catch { /* a warm never breaks the chart */ }
+  }, [])
   const handleTypedExact = useCallback((s) => { tellHost(s); tailExact(s) }, [tellHost, tailExact])
   // `meta.originGate` (2026-12-11, SymbolSearch): the text having held; the warm's origin asks wait for it (prefetch warmTypedSymbol)
   // `meta.exact` (2026-12-14, SymbolSearch): the text IS this ticker (not a completion): its switch tails leave now (tailExact)
@@ -1846,6 +1862,7 @@ function ChartPane({
       visibleTfs={responsiveTfs}
       onTf={handleTf}
       onTfIntent={onTfChange ? onTfIntent : null}
+      onTfsNear={onTfChange ? tfsNear : null}
       pending={tfPending}
       /* An explicit tfCodes set is a LOCK, so the overflow menu goes away
          with it — otherwise the host restricts the row and the user reaches
