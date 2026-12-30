@@ -360,7 +360,7 @@ def _settle(column: str, days: List[int], lines: Dict[str, np.ndarray], since: i
     sized = lines if column == "market_cap" or not others else _on(days, others, *_read("market_cap", since))
     closes, recounted = asof_scan._closes(others, days), False
     paid = _paid_over(days, rebuilt, [t for t in others if asof_money.RECEIPT in known[t]])
-    record = [t for t in others if t in asof_money.REPORTED or t in asof_money.mergers()]
+    record = [t for t in others if t in asof_money.REPORTED or t in asof_money.held() or t in asof_money.mergers()]
     worth, held = _on_record(days, rebuilt, record, closes, known), {t: (lines[t].copy(), sized[t].copy()) for t in record}
     for t, by in _through(column, days, rebuilt, [t for t in ours if asof_money.RECEIPT not in known[t]], sized, closes).items():
         lines[t] = lines[t] * by
@@ -373,8 +373,8 @@ def _settle(column: str, days: List[int], lines: Dict[str, np.ndarray], since: i
     for t, right in worth.items():                                        # by the day, as the scan's: a merger is no half-year's matter
         (was, size), receipt = held[t], asof_money.RECEIPT in known[t]
         for i in np.flatnonzero(np.isfinite(right)):
-            if asof_money._near(right[i], size[i], asof_money.BY_REPORT) or column != "market_cap" and asof_money.just_merged(t, days[i]) \
-                    and not (t in asof_money.REPORTED and days[i] <= asof_money.REPORTED[t][-1][0]):
+            if asof_money._near(right[i], size[i], asof_money.within(t, days[i])) or column != "market_cap" and asof_money.just_merged(t, days[i]) \
+                    and not asof_money.reported(t, days[i], ()):
                 lines[t][i] = was[i]
             elif column == "market_cap":
                 lines[t][i], recounted = right[i], True
