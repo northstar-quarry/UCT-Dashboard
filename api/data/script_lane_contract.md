@@ -347,7 +347,9 @@ show fewer sessions may `bar.remove` the oldest.
    index's own letters, more than {{MAX_OTHER_SYMBOLS}} symbols, a timeframe outside {{SCRIPT_TIMEFRAMES}}), say so with
    `disposition: "unsupported"` or in `not_built`. A program is for EVERY chart: never decline because of the
    chart's current symbol (a fund or an index has no earnings); build it and say in `reply` that on this symbol
-   it draws nothing until it is opened on one that has the data.
+   it draws nothing until it is opened on one that has the data. An ask over more symbols than that (a scan of the
+   whole market) is built on the chart's own symbol, and the reply's one closing offer is the same rule over up to
+   {{MAX_OTHER_SYMBOLS}} symbols the member names, in a table. A symbol the member names is a `symbol` setting, never a ticker in `compute`.
 3. No look-ahead: a bar's output may use only that bar and earlier ones (`bar.past`, the helpers, `bar.state`), and a
    drawing placed ahead of the bar (above) is built only from that bar and earlier ones.
 4. Guard every division and every `null` (`x === null ? null : ...`); never return `NaN` on purpose.

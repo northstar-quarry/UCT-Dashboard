@@ -1,5 +1,6 @@
 """(2026-12-26, challenge-X044) A part the reply already says is left out is not said again by "Not included:"
-(`not_built_said`).
+(`not_built_said`), and an ask over more symbols than a script reads is built on the chart's own symbol with the
+named-symbols table as its one closing offer (contract rule 2).
 
 Every reply and item here is this file's own."""
 from __future__ import annotations
@@ -8,6 +9,7 @@ import pytest
 
 from api.services import not_built_said as nbs
 from api.services import script_conversation as sc
+from api.services import script_js_conversation as js
 
 SCAN = "screening every US stock and listing the ones that pass"
 OFFER = "Want the same rule over a list of up to 12 names you pick?"
@@ -74,3 +76,10 @@ def test_the_kill_switch(monkeypatch):
 def test_CONTROL_nothing_to_read_is_never_said(item, said):
     assert nbs.already_said(item, said) is False
 
+
+def test_the_writer_reads_the_market_scan_rule_inside_rule_2():
+    text = js.contract()
+    rule = text[text.index("2. Never invent data."):text.index("3. No look-ahead")]
+    assert "is built on the chart's own symbol, and the reply's one closing offer is the same rule over up to" in rule
+    assert "symbols the member names, in a table" in rule and "{{" not in rule
+    assert "A symbol the member names is a `symbol` setting, never a ticker in `compute`." in rule
