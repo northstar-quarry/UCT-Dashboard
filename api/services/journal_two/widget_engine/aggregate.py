@@ -39,8 +39,6 @@ S_HOLD_MINUTES_NO_TIMES = ("Hold time in minutes needs entry and exit times; you
                            "dates only")
 S_HOLD_MINUTES_SOME = "{n} {trades} {have} dates only and {are} not in the hold-time filter."
 S_SPLIT_MISSING = "{n} {rows} {have} {missing} and {are} not in this split."
-#: 2026-12-30: an option trade has no stop, no mistake tag... (`Field.option_lacks`): it is not "No stop set", it is not in the split.
-S_SPLIT_OPTIONS = "{n} option {rows} {have} {missing} and {are} not in this split."
 #: The same fact for a filter: rows with no value for the field cannot pass it (fix round 1).
 S_FILTER_MISSING = "{n} {rows} {have} {missing} and {are} left out."
 #: What a row with no value for a formula filter or split lacks (the synthetic field's `missing`),
@@ -52,6 +50,8 @@ FORMULA_MISSING = "no {name} value"
 #: mechanism for every split field, a formula's or the source's.
 S_SPLIT_NONE = "None of these {rows} have a value for {label} yet."
 S_SPLIT_NONE_ONE = "This {row} has no value for {label} yet."
+#: 2026-12-30: an option trade has no stop, no mistake tag... (`Field.option_lacks`): it is not "No stop set", it is not in the split.
+S_SPLIT_OPTIONS = "{n} option {rows} {have} {missing} and {are} not in this split."
 #: The views a max drawdown number carries its days on (spec 8 #9, W10-R11).
 DRAWDOWN_VIEWS = frozenset({"number", "compare"})
 
