@@ -31,6 +31,8 @@ for n in NAMES:
     q = bf._resample_derived("15", hist); bs.put_bars(n, "15", q)
     for tf in ("30", "60"): bs.put_bars(n, tf, bf._resample_derived(tf, q))
     truth[n] = {b["t"]: b for b in today}
+# (the start throws a store of fewer than 2,000 names away as half installed)
+with bs._WRITE_LOCK: bs._conn().executemany("INSERT INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,'D',20261229,1,1,1,1,1)", [("Q%04d" % i,) for i in range(2100)]); bs._conn().commit()
 bs._conn().execute("PRAGMA wal_checkpoint(TRUNCATE)"); bs._conn().close(); bs.bump_db_epoch()
 bad_env = ("MASSIVE", "POLYGON", "R2_", "AWS_", "S3_", "FMP", "FINNHUB", "OPENAI", "ANTHROPIC", "PUSH_SECRET", "DATABASE_URL", "DATA_SYNC", "RAILWAY", "DISCORD", "SMOKE", "BENCH", "TOKEN", "SECRET", "API_KEY", "PASSWORD", "PYTEST")
 env = {k: v for k, v in os.environ.items() if not any(t in k.upper() for t in bad_env)}
