@@ -1,0 +1,96 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) A member's own usual colours, risk, average and higher timeframe, read from what they saved.",
+  "mutants": [
+    {
+      "id": "MY-1",
+      "mutant": "two indicators are a habit",
+      "file": "api/services/member_style.py",
+      "from": "    if n < MIN_INDICATORS or n <=",
+      "to": "    if n < 2 or n <=",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_style.py",
+      "expectRed": "MS1"
+    },
+    {
+      "id": "MY-2",
+      "mutant": "a part switched off is used",
+      "file": "api/services/member_style.py",
+      "from": "if p in mine and not _off(memory, p)]",
+      "to": "if p in mine]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_style.py",
+      "expectRed": "MS6"
+    },
+    {
+      "id": "MY-3",
+      "mutant": "a colour the request names is overridden",
+      "file": "api/services/member_style.py",
+      "from": " and not _COLOR_WORD.search(words) else []",
+      "to": " else []",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_style.py",
+      "expectRed": "MS4"
+    },
+    {
+      "id": "MY-4",
+      "mutant": "UCT's own pair is told as theirs",
+      "file": "api/services/member_style.py",
+      "from": "if colors and colors[\"value\"] != HOUSE_COLORS:",
+      "to": "if colors:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_style.py",
+      "expectRed": "MS1"
+    },
+    {
+      "id": "MY-5",
+      "mutant": "an answered question loses to a count",
+      "file": "api/services/member_style.py",
+      "from": "            use.remove(\"average\")",
+      "to": "            pass",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_style.py",
+      "expectRed": "MS5"
+    },
+    {
+      "id": "MY-6",
+      "mutant": "forgetting everything switches a part back on",
+      "file": "api/services/member_style.py",
+      "from": "    for question_id in off:\n",
+      "to": "    for question_id in ():\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_style.py",
+      "expectRed": "MS6"
+    },
+    {
+      "id": "MY-7",
+      "mutant": "a commented-out average counts",
+      "file": "api/services/indicator_habits.py",
+      "from": "_NOT_CODE.sub(\" \", source[:MAX_SOURCE_CHARS])",
+      "to": "source[:MAX_SOURCE_CHARS]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_style.py",
+      "expectRed": "MS3"
+    },
+    {
+      "id": "MY-8",
+      "mutant": "a length that is a setting is not read",
+      "file": "api/services/indicator_habits.py",
+      "from": "kept.get(last.rsplit(\".\", 1)[-1]) if \".\" in last else None",
+      "to": "None",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_style.py",
+      "expectRed": "MS3"
+    },
+    {
+      "id": "MY-9",
+      "mutant": "an edit is recoloured",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    if not prior:                          # (2026-12-30)",
+      "to": "    if True:                          # (2026-12-30)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_style.py",
+      "expectRed": "MS7"
+    },
+    {
+      "id": "MY-10",
+      "mutant": "Settings forgets the switch with the rest",
+      "file": "api/services/definition_conversation.py",
+      "from": "else member_style.forget_everything(memory)",
+      "to": "else memory.forget(None)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_style.py",
+      "expectRed": "MS6"
+    }
+  ]
+}
