@@ -1,0 +1,33 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) A repaired answer's picture reads are carried part by part (picture_reads.merged): each part the later answer says wins, every part it left out (the candle count above all) is kept from the turn's first answer; picture_facts stay as the repaired answer gives them.",
+ "mutants": [
+  {
+   "id": "PR-1",
+   "mutant": "a repaired answer's reads are taken whole again: a part it left out is lost",
+   "file": "api/services/picture_reads.py",
+   "from": "    return {**earlier, **{k: v for k, v in later.items() if v is not None}}",
+   "to": "    return later",
+   "rail": "python -m pytest tests/test_picture_reads_part_by_part.py -q -p no:cacheprovider -W ignore -k test_THE_FIX_a_repaired_answer_that_drops_the_candle_count_keeps_the_first_ones",
+   "expectRed": "test_THE_FIX_a_repaired_answer_that_drops_the_candle_count_keeps_the_first_ones"
+  },
+  {
+   "id": "PR-2",
+   "mutant": "a part the later answer gives as null erases the first answer's",
+   "file": "api/services/picture_reads.py",
+   "from": "    return {**earlier, **{k: v for k, v in later.items() if v is not None}}",
+   "to": "    return {**earlier, **later}",
+   "rail": "python -m pytest tests/test_picture_reads_part_by_part.py -q -p no:cacheprovider -W ignore -k test_CONTROL_what_the_later_answer_says_wins_part_by_part",
+   "expectRed": "test_CONTROL_what_the_later_answer_says_wins_part_by_part"
+  },
+  {
+   "id": "PR-3",
+   "mutant": "the facts' frame is read off the answer before its reads are filled in: a repaired answer's candle count is not carried to the facts",
+   "file": "api/services/door_picture_facts.py",
+   "from": "    reads = pr.carried(answer, was.get(pr.KEY))",
+   "to": "    reads = (answer.get(pr.KEY) if isinstance(answer, dict) else None) or was.get(pr.KEY)",
+   "rail": "python -m pytest tests/test_picture_reads_part_by_part.py -q -p no:cacheprovider -W ignore -k test_CONTROL_the_facts_a_repaired_answer_gives_stand_as_they_are_and_its_reads_keep_the_count",
+   "expectRed": "test_CONTROL_the_facts_a_repaired_answer_gives_stand_as_they_are_and_its_reads_keep_the_count"
+  }
+ ]
+}
