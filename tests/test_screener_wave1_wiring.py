@@ -64,10 +64,12 @@ def test_run_build_passes_context_through(monkeypatch, tmp_path):
     assert snapshot_db.get_row("AAA")["stage2"] == 1
 
 
-def _one_way(step, n=300):
-    """`n` sessions of a price that goes `step` a day the same way, with a record volume on the last."""
-    return [{"t": 20250101 + i, "o": p, "h": p * 1.002, "l": p * 0.998, "c": p, "v": 9e6 if i == n - 1 else 1e6}
-            for i, p in ((i, 100.0 * step ** i) for i in range(n))]
+def _one_way(step, n=300, ago=0):
+    """`n` sessions of a price that goes `step` a day the same way, a record volume on the last, which was `ago` days ago."""
+    import datetime
+    last = datetime.date.today() - datetime.timedelta(days=ago)
+    return [{"t": int((last - datetime.timedelta(days=n - 1 - i)).strftime("%Y%m%d")), "o": p, "h": p * 1.002, "l": p * 0.998, "c": p,
+             "v": 9e6 if i == n - 1 else 1e6} for i, p in ((i, 100.0 * step ** i) for i in range(n))]
 
 
 def test_a_name_the_breadth_page_does_not_look_at_has_its_stage_from_its_own_bars():
@@ -82,6 +84,9 @@ def test_a_name_the_breadth_page_does_not_look_at_has_its_stage_from_its_own_bar
     assert flags(_one_way(0.997)) == (0, 1, 0)
     # what the breadth page says of a name it looked at stands (its prices are adjusted for dividends)
     assert flags(_one_way(1.003), {"stage2": False, "stage4": False, "hvc_52w": False}) == (0, 0, 0)
+    assert flags(_one_way(1.003), {"stage2": False}) == (0, 0, 1)
+    # the flags say the list's date: a stock that has not traded for two months has none
+    assert flags(_one_way(1.003, ago=60)) == (None, None, None)
     # fewer bars than the rule needs: no answer, never a "no"
     assert flags(_one_way(1.003, 150))[:2] == (None, None)
 
