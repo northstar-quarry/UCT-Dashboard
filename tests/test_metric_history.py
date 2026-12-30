@@ -349,6 +349,7 @@ def test_a_receipt_is_set_against_the_price_that_was_paid(store, monkeypatch):
     _update(list(rows), rows, columns=("market_cap",))
     assert _drawn("market_cap", "SAN") == pytest.approx([p * 17.3e9 for p in paid.values()], rel=1e-4)
     assert _drawn("market_cap", "DEO") == pytest.approx([5.8e10] * 5)
+    monkeypatch.setattr(mh, "_factors", lambda sessions: pytest.fail("read a day for nothing"))
     assert mh._paid_over([20200630], np.ones(1, dtype=bool), []) == {}
 
 

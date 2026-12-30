@@ -515,6 +515,18 @@ def test_m16_the_receipts_whose_price_was_another():
         assert asof_money.paid_over(20200615, sess, {}, lambda ts, days: pytest.fail("asked for a price")) == {}
 
 
+def test_m16_a_days_receipts_are_asked_for_their_splits():
+    # the same day as a scan reads it: Santander's count was right, Diageo's counts four shares to a receipt
+    rows = {"SAN": {"price": 2.44, "shares_outstanding": 17.3e9, "market_cap": 2.44 * 17.3e9, "ps": 1.0},
+            "DEO": {"price": 100.0, "shares_outstanding": 2.4e9, "market_cap": 2.4e11, "ps": 12.0}}
+    sess = asof_archive.Session(asof_archive.encode_session(20200615, rows, "backfill"))
+    known = {"SAN": stock(11.0, 14_600, **{asof_money.RECEIPT: 1}), "DEO": stock(100.0, 580, **{asof_money.RECEIPT: 1})}
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(asof_money, "_declared", lambda ts: {t: [(20201112, 1.043)] if t == "SAN" else [] for t in ts})
+        got = asof_money.corrections(20200615, sess, known, lambda ts, days: {(t, s): {"SAN": 1.15, "DEO": 100.0}[t] for t in ts for s in days})
+    assert got.keys() == {"DEO"} and got["DEO"]["market_cap"] == pytest.approx(580 / 2400, rel=1e-4)
+
+
 def test_m11_sandisk_after_the_dataset_ends():
     got = told("SNDK", 20261020, 24_990, 1365.6, 18.3, stock(88, 1138), [], close=170.7)
     assert got["market_cap"] == got["pe_ttm"] == got["shares_outstanding"] == 8.0 and got["eps_ttm"] == 1 / 8 and got["fcf_yield"] == 1 / 8

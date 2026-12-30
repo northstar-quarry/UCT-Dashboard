@@ -342,7 +342,7 @@ def _quarters(*counts, how="fmp"):
 @pytest.mark.parametrize("counts, splits, by", [
     ((929.0, 937.0, 945.0, 904.0), [("2010-11-04", 1.046)], 1.046),                       # IBM: taken for a split
     ((691.0, 690.0, 689.0, 691.0), [("2010-11-04", 1.319)], 1.0),                         # Danaher: not
-    ((465.0, 430.0, 415.0, 391.0), [("2010-11-04", 1.391)], 1.0),                         # Yum bought back 6% in one quarter
+    ((465.0, 540.0, 415.0, 391.0), [("2010-11-04", 1.391)], 1.0),                         # Yum bought back 6% in the one quarter
     ((2208.0, 2210.0, 2214.0, 1726.0), [("2010-11-04", 1.281), ("2011-08-02", 0.125)], 1.281 * 0.125),       # and a split after it
     ((691.0, 690.0, 689.0, 691.0), [("2009-01-02", 1.5), ("2010-11-04", 1.319)], 1.0),    # one before that day is in the numbers
     ((691.0, 690.0, 689.0, 691.0), [("2010-11-04", 1.319), ("2010-11-18", 1.014)], None),    # too small to tell
@@ -357,6 +357,12 @@ def test_p8_a_spin_off_another_vendor_took_for_a_split(counts, splits, by):
     if by is None:                                                     # the store's own numbers go by its own list all the same
         own = T.filed({"shares_outstanding": _quarters(*counts, how="instant")}, 20100615, splits)
         assert own == {"shares_outstanding": pytest.approx(counts[0] * 1e6 / math.prod(r for d, r in splits if d > "2010-06-15"))}
+
+
+def test_p8_only_that_vendors_own_step_counts():
+    """The company's own numbers around the spin-off say nothing of what another vendor did to those of before."""
+    mixed = [*_quarters(691.0, 690.0), *_quarters(691.0, 690.0, 689.0, 691.0, how="instant")[2:]]
+    assert T.filed({"shares_outstanding": mixed}, 20100615, [("2010-11-04", 1.319)]) == {}
 
 
 def test_p8_ibm_in_june_2012():
