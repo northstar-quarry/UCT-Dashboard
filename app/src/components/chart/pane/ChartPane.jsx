@@ -87,6 +87,8 @@ import { BARSTORE } from '../barStoreSwitch'
 import { prepareRatioLegs } from '../ratioSource'
 import { publishTypedNext, typedNextFor, typedNextDecided } from '../neighborFrames'
 import { createTypedLocal, publishTypedLocal, typedLikely, typedNameable, TYPED_LOCAL_SETTLE_MS, TYPED_LINKED_WAIT_MS } from '../typedLocal'
+import { pressNameAheadOn } from '../pressSwitch'
+import { afterPaint } from '../../../utils/afterPaint'
 import { typedGateMs, typedPaceStretched, msSinceTypedText } from '../typedPace'
 import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints, tailAhead as storeTailAhead, deviceAhead as storeDeviceAhead, typedAhead as storeTypedAhead, typedAheadEnd as storeTypedAheadEnd } from '../../../data/barStore/prefetch'
 import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
@@ -1409,6 +1411,8 @@ function ChartPane({
       publish: (c, typed, o) => publishTypedLocal(c, typed, { publish: publishTypedNext, topOf: typedNextFor, decided: o?.decided === true, decidedOf: (x) => typedNextDecided(x) }),
       // (2026-12-17, ../typedLocal typedPredicted) the name the member is most likely still typing: the device client's cache only
       deviceAhead: storeDeviceAhead,
+      // (2026-12-30) the last letter's own paint before the hidden charts draw the name it decides (off with typedMore's switch)
+      letterFirst: (fn) => { if (pressNameAheadOn()) afterPaint(fn); else fn() },
     })
   }
   const tellHostRef = useRef(null)     // (tellHost, below) the decided device-lane name's linked reads

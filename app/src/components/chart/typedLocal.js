@@ -268,7 +268,7 @@ function _clock(sym, lane, readAt = null, landAt = null) {
  * @param {{set: Function, clear: Function}} [o.timers]
  */
 export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devicePaints, heldPaints = null, publish, k = TYPED_LOCAL_K,
-  settleMs = null, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t) }, deviceAhead = null } = {}) {
+  settleMs = null, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t) }, deviceAhead = null, letterFirst = null } = {}) {
   // ⭐ (2026-12-14, ./typedPace) THE HOLD IS THE TYPIST'S OWN ON A BUSY PAGE: at ~4x the keys came 97-105 ms apart, past the
   // 80 ms hold, so every prefix (G, GL on the way to GLD) was named (a hidden draw per linked chart in front of the next key)
   // and had its second and third completions read. A caller's fixed `settleMs` stays fixed.
@@ -352,8 +352,13 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
       // the device rule paints its copy, or (2026-12-11) the switch paints the copy the store holds (`heldPaints`)
       const paints = () => devicePaints(top, tf, opts) === true || (typeof heldPaints === 'function' && heldPaints(top, tf, opts) === true)
       const ready = () => { try { return paints() && covers(top) === true } catch { return false } }
+      // ⭐ (2026-12-30) THE LETTER IS DRAWN BEFORE THE CHARTS IT DECIDES (`letterFirst`: the host's "after the next paint"). A decided name
+      // whose copy the page already holds was told in the letter's own task, and every hidden chart drew it there: on a slow PC the
+      // letter then appeared after 224 ms (25 typed presses at 3x) instead of 64 (170 whose copy came later). Reading the completions
+      // a letter early (typedMore) makes that the usual case. The reads leave with the key as before; only the name waits.
+      let drawn = true
       const maybeName = () => {
-        if (cur !== mine || !landed || !held) return
+        if (cur !== mine || !landed || !held || !drawn) return
         let on = false
         try { on = live(top) !== false } catch { on = false }
         if (!on || !ready() || !typedNameable(top, decided)) return
@@ -363,6 +368,7 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
         _clock(top, decided ? 'device-decided' : 'device', readAt, landAt)
         try { if ((decided ? publish(c, top, { decided: true }) : publish(c, top)) !== false) named = { center: c, sym: top } } catch { /* the name is a hint */ }
       }
+      if (decided && typeof letterFirst === 'function') { drawn = false; letterFirst(() => { drawn = true; maybeName() }) }
       const tfsAll = [...new Set([tf, ...(Array.isArray(alsoTfs) ? alsoTfs : [])].filter(Boolean).map(String))]
       const readAt = _perfNow()
       let landAt = null

@@ -47,11 +47,13 @@ vi.mock('../../../utils/extSession', () => ({ getExtSessionCached: () => ({ sess
 
 import ChartPane from './ChartPane'
 import { viewNeed } from '../paintLog'
+import { __setPressNameAheadForTests } from '../pressSwitch'
 
 const chartSearch = () => [...search.props].reverse().find((p) => typeof p.onTypedCandidates === 'function')
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
 beforeEach(() => {
   search.props.length = 0; published.length = 0; deviceOn.v = true; standing.v = null
+  __setPressNameAheadForTests(false)   // (2026-12-30: a decided name told in the key's own task, as before; MA1 and MA2 turn it on)
   for (const m of [storeWarm, poolWarm, legacyWarm, heldRows, deviceWarm, devicePaints, heldPaints, deviceAhead, typedAhead, typedAheadEnd]) m.mockReset()
   deepPending.mockImplementation(() => false); deepUnavailable.mockImplementation(() => false)
   deviceAhead.mockImplementation(() => Promise.resolve(true))
@@ -435,6 +437,7 @@ test('N1 the settled-text lane warms a one-letter ticker and never names it; CON
 // ⭐ (2026-12-30, ../typedLocal typedMore) THE OTHER NAMES THE NEXT LETTER MAY PICK go to the store's typedAhead alone: this timeframe
 // first, then the linked ones, AFTER the top's own read; nothing of them is named, warmed or told to the host.
 test('MA1 the other names are read ahead after the top\u2019s own read, never named; the end of the typing says whether a name was chosen', async () => {
+  __setPressNameAheadForTests(true)
   heldRows.mockImplementation(() => viewNeed(null, 'D'))
   const order = []
   deviceWarm.mockImplementation((s) => { order.push(`read ${s}`); return Promise.resolve(true) })
@@ -445,7 +448,7 @@ test('MA1 the other names are read ahead after the top\u2019s own read, never na
   expect(typedAhead.mock.calls[0].slice(0, 2)).toEqual([['AMZN', 'AMGN', 'AMAT'], ['D', 'D', '60']])
   chartSearch().onTypedLocal(['AMD'], { decided: true })
   expect(typedAheadEnd.mock.calls, 'a decided text drops what still waits').toEqual([[{ chosen: true }]])
-  await flush()
+  await wait(60)
   expect(published.map(([, t]) => t)).toEqual(['AMD'])
   chartSearch().onTypedLocal(null, { selected: true })
   chartSearch().onTypedLocal(null)
@@ -456,6 +459,30 @@ test('MA1 the other names are read ahead after the top\u2019s own read, never na
   expect(typedAhead).not.toHaveBeenCalled()
   chartSearch().onTypedLocal(['AMD', 'AMZN'], { more: ['AMZN'] })
   expect(typedAhead.mock.calls[0][1]).toEqual(['D'])
+})
+
+// ⭐ (2026-12-30, ../typedLocal letterFirst) A decided name whose copy is there at once is told after the frame that draws the letter.
+test('MA2 the letter\u2019s own frame first, then the name; (negative) switched off: in the key\u2019s own task, as before', async () => {
+  heldRows.mockImplementation(() => viewNeed(null, 'D'))
+  const frames = []
+  const raf = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((fn) => frames.push(fn))
+  try {
+    __setPressNameAheadForTests(true)
+    pane()
+    chartSearch().onTypedLocal(['AMD'], { decided: true })
+    await flush()
+    expect(deviceWarm.mock.calls.map((c) => c[0]), 'its read left with the key').toEqual(['AMD'])
+    expect(published, 'named before the letter was drawn').toEqual([])
+    for (const f of frames.splice(0)) f(0)
+    await wait(10)
+    expect(published).toEqual([['NVDA', 'AMD']])
+    cleanup(); search.props.length = 0; published.length = 0; standing.v = null
+    __setPressNameAheadForTests(false)
+    pane()
+    chartSearch().onTypedLocal(['AMD'], { decided: true })
+    await flush()
+    expect(published).toEqual([['NVDA', 'AMD']])
+  } finally { raf.mockRestore() }
 })
 
 // ⭐ (2026-12-17, ../typedLocal typedPredicted) THE GUESS THE SEARCH TELLS IS READ INTO THE DEVICE CACHE (prefetch.deviceAhead) at this
