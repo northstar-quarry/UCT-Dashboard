@@ -792,8 +792,8 @@ def test_the_order_of_a_day_is_the_order_of_its_moments(conn):  # noqa: F811
     from api.services import voice_briefings, voice_deep_data_tools, voice_self_qa
     from api.services.journal_two.accounts import get_or_migrate_default_account
     aid = get_or_migrate_default_account(UID)["id"]
-    add_trade(conn, UID, day="2026-12-14", exit_iso=LOSS_AT_HALF_PAST_THREE, pnl=-100.0, shares=10, symbol="AMD", account=aid)
-    add_trade(conn, UID, day="2026-12-14", exit_iso=WIN_AT_TWO, pnl=500.0, shares=100, symbol="AMD", setup="First", account=aid)
+    add_trade(conn, UID, day="2026-12-14", exit_iso=LOSS_AT_HALF_PAST_THREE, pnl=-100.0, shares=10, r=-1.0, symbol="AMD", account=aid)
+    add_trade(conn, UID, day="2026-12-14", exit_iso=WIN_AT_TWO, pnl=500.0, shares=100, r=1.0, symbol="AMD", setup="First", account=aid)
     trades = review_drafts._enrich_trades(conn, UID, review_drafts._fetch_days_trades(conn, UID, aid, "2026-12-14", "2026-12-14"))
     found = leak_finder.find_leaks(trades, baseline=leak_finder.baseline_stats(trades))
     assert [t["result"] for t in trades] == ["Win", "Loss"] and "size_up_after_loss" not in [f["kind"] for f in found]

@@ -325,6 +325,45 @@ def test_two_option_trades_of_one_contract_and_day_each_keep_their_own_setup(env
     assert [(r["id"], r["setup"], r["exit_price"]) for r in _options()] == [(first["id"], "Early", 4.0), (second["id"], "Late", 5.0)]
 
 
+def test_of_two_alike_the_price_says_which_is_which_before_the_time_does(env):
+    def day(early, late, cent=0.0):          # the buy and the sale of each, by the hour
+        return [_opt(f"e{cent}1", "BUY_TO_OPEN", 1, 3.0, f"2026-04-10T{early}:00:00Z"), _opt(f"e{cent}2", "SELL_TO_CLOSE", 1, 4.0 + cent, f"2026-04-10T{early + 1}:00:00Z"),
+                _opt(f"l{cent}1", "BUY_TO_OPEN", 1, 3.5, f"2026-04-10T{late}:00:00Z"), _opt(f"l{cent}2", "SELL_TO_CLOSE", 1, 5.0 + cent, f"2026-04-10T{late + 1}:00:00Z")]
+    _run(env, day(14, 16, 0.004))
+    cheap, dear = _options()
+    _exec("UPDATE j2_option_strategies SET setup='Cheap' WHERE id=?", (cheap["id"],))
+    _exec("UPDATE j2_option_strategies SET setup='Dear' WHERE id=?", (dear["id"],))
+    _run(env, day(16, 14))                   # the broker's record books them the other way round
+    assert [(r["id"], r["setup"], r["exit_price"]) for r in _options()] == [(cheap["id"], "Cheap", 4.0), (dear["id"], "Dear", 5.0)]
+
+
+@pytest.mark.parametrize("voided", (0, 1))
+def test_one_official_trade_is_the_heir_of_one(env, voided):
+    trips = [[_opt("i1", "BUY_TO_OPEN", 1, 3.0, "2026-04-10T14:00:00Z"), _opt("i2", "SELL_TO_CLOSE", 1, 4.004, "2026-04-10T15:00:00Z")],
+             [_opt("i3", "BUY_TO_OPEN", 1, 3.5, "2026-04-10T16:00:00Z"), _opt("i4", "SELL_TO_CLOSE", 1, 5.004, "2026-04-10T17:00:00Z")]]
+    _run(env, trips[0] + trips[1])
+    was = _options()
+    for trade, setup in zip(was, ("First", "Second")):
+        _exec("UPDATE j2_option_strategies SET setup=? WHERE id=?", (setup, trade["id"]))
+    bought, sold = trips[1 - voided]
+    _run(env, [bought, {**sold, "id": "a2", "price": round(sold["price"], 2)}])
+    now, = _options()
+    assert (now["id"], now["setup"]) == (was[1 - voided]["id"], ("First", "Second")[1 - voided])
+
+
+@pytest.mark.parametrize("other", ({"strike_price": 210}, {"expiration_date": "2026-07-17"}, {"option_type": "PUT"}, {"units": 1}))
+def test_a_trade_of_another_contract_or_number_is_never_the_heir(env, other):
+    def trip(ids, units, **contract):
+        acts = [_opt(ids + "1", "BUY_TO_OPEN", units, 3.0, "2026-04-10T14:00:00Z"), _opt(ids + "2", "SELL_TO_CLOSE", units, 4.0, "2026-04-10T15:00:00Z")]
+        return [{**a, "option_symbol": {**a["option_symbol"], **contract}} for a in acts]
+    _run(env, trip("i", 2))
+    was, = _options()
+    _exec("UPDATE j2_option_strategies SET setup='Mine' WHERE id=?", (was["id"],))
+    _run(env, trip("a", other.get("units", 2), **{k: v for k, v in other.items() if k != "units"}))
+    now, = _options()
+    assert now["id"] != was["id"] and now["setup"] is None
+
+
 def test_a_voided_option_fill_hands_its_setup_to_nobody(env):
     kept = [_opt("k1", "BUY_TO_OPEN", 1, 3.0, "2026-04-10T14:00:00Z"), _opt("k2", "SELL_TO_CLOSE", 1, 4.0, "2026-04-10T15:00:00Z")]
     gone = [_opt("g1", "BUY_TO_OPEN", 1, 3.5, "2026-04-10T16:00:00Z"), _opt("g2", "SELL_TO_CLOSE", 1, 5.0, "2026-04-10T17:00:00Z")]
