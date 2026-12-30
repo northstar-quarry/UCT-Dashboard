@@ -13,9 +13,12 @@
  *   G9 another timeframe: the hidden chart follows it, and the next Enter flips on it
  *   G10 what the cell and the grid reach the chart by (the date, the toolbar's doors) is the front one's after a flip
  *   G11 a hidden chart that broke: the cell keeps its chart, and Enter is an ordinary switch
- *   G12 switch off, double buffer off, a touch screen's tier or little memory: one chart a cell, and Enter is an ordinary switch
+ *   G12 a setting or a timeframe changed: what the hidden chart said before it, or while it still draws the one before, is no reason to flip
+ *   G13 each chart has its own ticker's next earnings date, and the cell's header stats are the front chart's
+ *   G14 switch off, double buffer off, a touch screen's tier or little memory: one chart a cell, and Enter is an ordinary switch
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -24,7 +27,7 @@ import { pricesIn } from '../../../testing/chartLibrary'
 import { loadWithBarStore } from '../../../testing/barStoreModes'
 
 const lib = vi.hoisted(() => ({ charts: [] }))
-const H = vi.hoisted(() => ({ prefs: {}, writes: [], given: new Map(), cell: {}, share: new Map(), went: [], renders: [], broken: null, registry: { current: new Map() } }))
+const H = vi.hoisted(() => ({ prefs: {}, writes: [], given: new Map(), cell: {}, share: new Map(), went: [], renders: [], broken: null, mute: false, said: new Map(), tell: new Map(), atTf: null, stats: [], moved: [], wide: new Map(), axis: new Map(), registry: { current: new Map() } }))
 vi.mock('lightweight-charts', async orig => (await import('../../../testing/chartLibrary')).chartLibrary(await orig(), lib))
 vi.mock('../../../lib/realtimeBarsGate', () => ({ realtimeBarsEnabled: () => false }))
 const NO_PRICES = vi.hoisted(() => ({ prices: {}, staleSymbols: new Set(), connected: false }))
@@ -51,22 +54,38 @@ vi.mock('../../../components/chart/useNeighborFrames', async (orig) => {
 // what the grid's cell would hand its one chart
 vi.mock('./CellChartLayers', async (orig) => {
   const Real = (await orig()).default
-  return { default: (p) => { H.cell[p.cellId] = p.children.props; return <Real {...p} /> } }
+  const { cloneElement } = await import('react')
+  const onHeaderCustomStats = (r) => { H.stats.push(r) }
+  return { default: (p) => { H.cell[p.cellId] = p.children.props; return <Real {...p}>{cloneElement(p.children, { onHeaderCustomStats })}</Real> } }
+})
+// a view another cell sent, once a layer has followed it: the double buffer is told
+vi.mock('../../../components/chart/useSoloLayers', async (orig) => {
+  const real = await orig()
+  return { ...real, useSoloLayers: (o) => { const l = real.useSoloLayers(o); return { ...l, db: { ...l.db, viewChanged: (i) => { H.moved.push(i); l.db.viewChanged(i) } } } } }
 })
 // what each layer's chart is given: `c0|1` is the second layer of the first cell
 vi.mock('../../../components/chart/pane/StableStockChart', async (orig) => {
-  const { useContext, useMemo, useRef } = await import('react')
+  const { useContext, useLayoutEffect, useMemo, useRef } = await import('react')
+  const { LayerPaintContext } = await import('../../../components/chart/layerPaint')
   const { AxisShareContext } = await import('../../../components/chart/axisFitContext')
   const Real = (await orig()).default
   return { default: (p) => {
     const k = `${p.chartId}|${String(p.noticeScope).split('|')[1]}`
     H.given.set(k, p)
-    H.share.set(k, useContext(AxisShareContext))
+    // the shared price axis as this chart has it; `wide`: the width its labels need, over what the stand-in library says
+    const share = useContext(AxisShareContext)
+    const shares = useMemo(() => share && { ...share, report: (id, w) => { H.axis.set(k, x => share.report(id, x)); share.report(id, H.wide.get(k) ?? w) } }, [share])
+    H.share.set(k, share)
     if (H.broken && H.broken === p.sym) throw new Error('a broken chart')
+    // what this layer's chart reports as drawn (`mute`: kept back, as one that has not drawn yet)
+    const report = useContext(LayerPaintContext)
+    const heard = useMemo(() => (r) => { if (H.mute) return; H.said.set(k, r); report(r) }, [report])
+    useLayoutEffect(() => { H.tell.set(k, report) })
+    useLayoutEffect(() => { H.atTf?.(k, p.tf) }, [p.tf])
     const tell = useRef(null)
     tell.current = p.onDateNavApi
     const onDateNavApi = useMemo(() => (api) => tell.current(api && { ...api, goToDate: () => { H.went.push(k) } }), [])
-    return <><i hidden data-given={k} /><Real {...p} onDateNavApi={onDateNavApi} /></>
+    return <><i hidden data-given={k} /><AxisShareContext.Provider value={shares}><LayerPaintContext.Provider value={heard}><Real {...p} onDateNavApi={onDateNavApi} /></LayerPaintContext.Provider></AxisShareContext.Provider></>
   } }
 })
 
@@ -96,7 +115,7 @@ const own = Object.fromEntries(Object.keys(box).map(k => [k, Object.getOwnProper
 beforeEach(() => {
   expect(M.__barStore, 'the charts read the bar store').toBe(true)
   localStorage.clear(); lib.charts.length = 0
-  Object.assign(H, { prefs: {}, writes: [], cell: {}, went: [], renders: [], broken: null }); H.given.clear(); H.share.clear(); H.registry.current.clear()
+  Object.assign(H, { prefs: {}, writes: [], cell: {}, went: [], renders: [], broken: null, mute: false, atTf: null, stats: [], moved: [] }); H.given.clear(); H.said.clear(); H.tell.clear(); H.wide.clear(); H.axis.clear(); H.share.clear(); H.registry.current.clear()
   M.nf.__resetScanForTests(); M.nf.__setNeighborFramesForTests(true); M.dbm.__setDoubleBufferForTests(true); M.dbm.__resetDoubleBufferStatsForTests()
   M.pb.__resetPressBoardForTests(); M.sw.__setGridTypedLayerForTests(true); M.uni.__resetTickerUniverseForTests()
   for (const [k, value] of Object.entries(box)) Object.defineProperty(at(k), k, { configurable: true, get: () => value })
@@ -127,7 +146,8 @@ const input = () => screen.getByRole('textbox', { name: 'Search symbol or compan
 const IDS = ['c0', 'c1', 'c2', 'c3']
 const writeMain = vi.fn()
 
-function Host() { mc = M.useState(); return <M.Grid mc={mc} writeMainChart={writeMain} mainChartSource={null} /> }
+let setLook
+function Host() { mc = M.useState(); const [look, set] = useState(null); setLook = set; return <M.Grid mc={mc} writeMainChart={writeMain} mainChartSource={look} /> }
 const open = async (syms = ['NVDA', 'AMD', 'ARM', 'AVGO'], more = {}) => {
   writeMain.mockClear()
   H.prefs = { multichart_state: JSON.stringify({ mode: 'grid', layout: '2x2', cells: syms.map((sym, i) => ({ id: IDS[i], sym, tf: 'D' })), ...more }) }
@@ -135,9 +155,12 @@ const open = async (syms = ['NVDA', 'AMD', 'ARM', 'AVGO'], more = {}) => {
   for (const [i, s] of syms.entries()) await waitFor(() => expect(pricesOf(layer(IDS[i], 'front') || cellEl(IDS[i])), `cell ${i}`).toEqual([PRICE[s]]), { timeout: 20000 })
   await wait(500)
 }
-/** The keyboard into a cell, as a click on its chart leaves it; then its hidden chart is built. */
+/** The keyboard into a cell, as a click on its chart leaves it. */
 const focus = async (id) => {
-  act(() => { cellEl(id).querySelector('[tabindex="0"][class*="cellChart"]').focus() })
+  const el = cellEl(id).querySelector('[tabindex="0"][class*="cellChart"]')
+  fireEvent.pointerDown(el); fireEvent.mouseDown(el)
+  act(() => { el.focus() })
+  fireEvent.pointerUp(el); fireEvent.mouseUp(el); fireEvent.click(el)
   await wait(50)
 }
 const built = id => waitFor(() => expect(pricesOf(layer(id, 'shadow')).length, `a hidden chart in ${id}`).toBe(1), { timeout: 15000 })
@@ -231,8 +254,15 @@ describe('a ticker typed into a cell of the grid', () => {
     }
     await check('before')
     const was = keyOf(layer('c0', 'front'))
-    expect((await typed('c0', 'TSLA')).front, why()).toBe(true)
+    H.moved = []
+    await round(() => spoken(frontOf('c1')))
+    expect(H.moved, 'the hidden one is kept at the view the front followed to').toEqual([Number(was.at(-1))])
+    await type('c0', 'TSLA'); await drawn('c0', 'TSLA'); await wait(400)
+    act(() => { frontOf('c0').onCrosshairMove({ time: '2026-11-09' }) })
+    const c1 = hear('c1', keyOf(layer('c1', 'front')).at(-1))
+    expect(enter('c0').front, why()).toBe(true)
     expect(keyOf(layer('c0', 'front')), 'NON-VACUITY: the other layer').not.toBe(was)
+    expect(c1.cross, 'the line of the chart that went is taken off').toEqual([null])
     await wait(600)
     await check('after')
   }, 300_000)
@@ -247,7 +277,8 @@ describe('a ticker typed into a cell of the grid', () => {
     await wait(1500)
     expect(writeMain).not.toHaveBeenCalled()
     expect([...new Set(H.writes.map(w => w[0]))]).toEqual(['multichart_state'])
-    expect(JSON.parse(H.writes.at(-1)[1]).cells[0]).toEqual({ id: 'c0', sym: 'TSLA', tf: 'D' })
+    const kept = [H.writes.at(-1)[1]].map(v => (typeof v === 'string' ? JSON.parse(v) : v).cells[0])[0]
+    expect([kept.sym, kept.tf, kept.settings ?? null, kept.chartType ?? null]).toEqual(['TSLA', 'D', null, null])
     act(() => { frontOf('c0').onSettingsPersist({ from: 'the front' }) })
     expect(writeMain, 'CONTROL: an edit on the chart in front is the main chart\'s').toHaveBeenCalledWith({ from: 'the front' })
   }, 300_000)
@@ -264,17 +295,19 @@ describe('a ticker typed into a cell of the grid', () => {
     await open()
     await focus('c0'); await built('c0')
     await type('c0', 'TSLA'); await drawn('c0', 'TSLA'); await wait(400)
-    const told = [], hid = keyOf(layer('c0', 'shadow')), id = {}
-    H.share.get(keyOf(layer('c1', 'front'))).subscribe(w => told.push(w))
-    H.share.get(hid).report(id, 540)
+    const told = [], hid = keyOf(layer('c0', 'shadow')), c1 = H.share.get(keyOf(layer('c1', 'front')))
+    const needs = (k, w) => { H.wide.set(k, w); H.axis.get(k)(w) }
+    c1.subscribe(w => told.push(w))
+    needs(hid, 540)
     expect(told, 'hidden: it asks for nothing').toEqual([])
     expect(enter('c0'), why()).toEqual(FLIP('TSLA'))
-    expect(told[0], 'the front: the column is as wide as it needs').toBe(540)
+    expect([told[0], c1.get()], 'the front: the column is as wide as it needs').toEqual([540, 540])
     // ...and the chart it replaced no longer sets the column
-    const front = H.share.get(keyOf(layer('c0', 'front'))), back = {}
-    front.report(back, 900)
+    needs(hid, 900)
+    expect(c1.get()).toBe(900)
     expect((await typed('c0', 'META')).front, why()).toBe(true)
-    expect(H.share.get(keyOf(layer('c1', 'front'))).get()).toBeLessThan(900)
+    await wait(300)
+    expect(c1.get()).toBe(60)
   }, 300_000)
 
   it('G9 another timeframe with a ticker standing ready', async () => {
@@ -283,7 +316,10 @@ describe('a ticker typed into a cell of the grid', () => {
     await type('c0', 'TSLA'); await drawn('c0', 'TSLA')
     const bars = role => chartIn(layer('c0', role)).series.filter(s => s.kind === 'candle').at(-1).points.length
     const daily = bars('shadow')
+    let late = null
+    H.atTf = (k, tf) => { if (tf === 'W' && k === keyOf(layer('c0', 'front'))) late = hiddenOf('c0').tf }
     act(() => { mc.updateCellAt(0, { ...mc.state.cells[0], tf: 'W' }) })
+    expect(late, 'the chart on screen is drawn at it first').toBe('D')
     await waitFor(() => { expect(bars('front')).toBeLessThan(daily); expect(bars('shadow'), why()).toBeLessThan(daily) }, { timeout: 15000 })
     await wait(500)
     expect(enter('c0'), why()).toEqual(FLIP('TSLA'))
@@ -311,7 +347,7 @@ describe('a ticker typed into a cell of the grid', () => {
     await focus('c0'); await built('c0')
     await type('c0', 'TSLA'); await drawn('c0', 'TSLA'); await wait(400)
     H.broken = 'TSLA'
-    act(() => { mc.updateCellAt(0, { ...mc.state.cells[0], tf: 'W' }) })   // (any render of it)
+    act(() => { mc.setSyncCrosshair(!mc.state.syncCrosshair) })   // (any render of the cell; how its charts look is the same)
     await waitFor(() => expect(layer('c0', 'shadow').querySelector('[role="alert"]')).toBeTruthy(), { timeout: 5000 })
     expect(layer('c0', 'front').querySelector('[role="alert"]')).toBe(null)
     expect(pricesOf(layer('c0', 'front'))).toEqual([PRICE.NVDA])
@@ -322,10 +358,47 @@ describe('a ticker typed into a cell of the grid', () => {
   }, 300_000)
 
   it.each([
+    ['a setting', () => setLook({ candleStyle: 'x' }), () => {}],
+    // (a live price's pass of the timeframe before, between the two)
+    ['a timeframe', () => mc.updateCellAt(0, { ...mc.state.cells[0], tf: 'W' }), (k, tf) => { const h = keyOf(layer('c0', 'shadow')); if (tf === 'W' && k !== h && k.startsWith('c0')) H.tell.get(h)(H.said.get(h)) }],
+  ])('G12 %s changed, and the hidden chart has not drawn it', async (_, change, between) => {
+    await open()
+    await focus('c0'); await built('c0')
+    await type('c0', 'TSLA'); await drawn('c0', 'TSLA'); await wait(400)
+    H.mute = true; H.atTf = between
+    act(change)
+    await wait(100)
+    expect(enter('c0').front, why()).toBe(false)
+    H.mute = false; H.atTf = null
+    await waitFor(() => expect(pricesOf(layer('c0', 'front'))).toEqual([PRICE.TSLA]), { timeout: 5000 })
+  }, 300_000)
+
+  it('G13 each chart its own earnings date, the header the front chart\'s stats', async () => {
+    const DATES = { NVDA: '2026-11-19', TSLA: '2026-12-02' }
+    const plain = globalThis.fetch
+    globalThis.fetch = vi.fn(async (u, o) => {
+      const t = /\/(NVDA|TSLA)\b/.exec(String(u))?.[1], r = await plain(u, o)
+      return t && !/\/api\/bars/.test(String(u)) ? { ...r, json: async () => ({ next_earnings: DATES[t] }) } : r
+    })
+    await open()
+    await focus('c0'); await built('c0')
+    await type('c0', 'TSLA'); await drawn('c0', 'TSLA')
+    await waitFor(() => expect([frontOf('c0'), hiddenOf('c0')].map(p => p.nextEarningsHint)).toEqual([DATES.NVDA, DATES.TSLA]), { timeout: 5000 })
+    await wait(400)
+    H.stats = []
+    act(() => { hiddenOf('c0').onHeaderCustomStats({ of: 'TSLA' }) })
+    expect(H.stats, 'hidden').toEqual([])
+    expect(enter('c0'), why()).toEqual(FLIP('TSLA'))
+    expect(H.stats, 'shown').toEqual([{ of: 'TSLA' }])
+    act(() => { frontOf('c0').onHeaderCustomStats({ of: 'TSLA', now: 2 }) })
+    expect(H.stats.length, 'and what it says from then on').toBe(2)
+  }, 300_000)
+
+  it.each([
     ['its switch off', () => M.sw.__setGridTypedLayerForTests(false)],
     ['the double buffer off, or a touch screen', () => M.dbm.__setDoubleBufferForTests(false)],
     ['4 GB of memory', () => { Object.defineProperty(navigator, 'deviceMemory', { configurable: true, value: 4 }) }],
-  ])('G12 one chart a cell with %s', async (_, set) => {
+  ])('G14 one chart a cell with %s', async (_, set) => {
     set()
     await open()
     await focus('c0')

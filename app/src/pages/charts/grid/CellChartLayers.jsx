@@ -111,12 +111,13 @@ export default function CellChartLayers({
   const [moved] = useState(() => (i) => live.current.viewChanged?.(i))
   // each layer's own: what it said last, kept for the flip that shows it, and the callbacks it is given (the same ones for its life)
   const [own] = useState(() => SLOTS.map((i) => {
-    const o = { api: null, tools: null, ready: false, stats: null, pointed: false, axis: null, flush: null }
+    const o = { api: null, tools: null, stats: null, pointed: false, axis: null, flush: null }
     o.toolbar = {
       get current() { return o.tools },
       set current(v) { o.tools = v; const ref = live.current.chart.toolbarApiRef; if (ref && isFront(i)) ref.current = v },
     }
-    o.onBarsReady = () => { o.ready = true; if (isFront(i)) live.current.chart.onBarsReady?.() }
+    // (once a mount, and a flip needs a front that drew its bars: that one has told)
+    o.onBarsReady = () => { if (isFront(i)) live.current.chart.onBarsReady?.() }
     o.onStats = (r) => { o.stats = r; if (isFront(i)) live.current.chart.onHeaderCustomStats?.(r) }
     // (a layer hidden with the pointer still on it takes its line off the other cells)
     o.onCrosshair = (p) => { if (p == null ? !o.pointed : !isFront(i)) return; o.pointed = p != null; live.current.chart.onCrosshairMove?.(p) }
@@ -141,7 +142,6 @@ export default function CellChartLayers({
     if (is.axis) share?.report(is.axis.id, is.axis.w)
     if (was.axis) share?.drop(was.axis.id)   // (last: when it set the column, every chart on screen says anew what it needs)
     cell.onDateNavApi?.(is.api)
-    if (is.ready) cell.onBarsReady?.()
     if (is.stats) cell.onHeaderCustomStats?.(is.stats)
   }, [front, own, share])
   useLayoutEffect(() => {
