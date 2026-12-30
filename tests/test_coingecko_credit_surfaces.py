@@ -67,6 +67,10 @@ EXEMPT: dict[str, str] = {
     "app/src/components/terminal/SecurityHeadline.jsx":
         "this is the stock line: a coin the server admits is handed to PairHeadline.jsx, which names a CoinGecko "
         "price in CoinGecko's own words",
+    **{path: "the Lock Screen watch is for a plain stock or fund: lib/lockScreenWatch.js canWatchSymbol refuses a coin "
+             "pair (and so does the server, app_live_activity.watchable), so no coin's price reaches the Lock Screen"
+       for path in ("app/src/components/mobile/LockScreenWatchHost.jsx",
+                    "app/src/pages/charts/mobile/LockScreenWatchRow.jsx")},
     **{path: _PAIR_AWARE for path in (
         "app/src/pages/terminal/panels/CheckPanel.jsx", "app/src/pages/terminal/panels/LevelsPanel.jsx",
         "app/src/pages/terminal/panels/MyHistoryPanel.jsx", "app/src/pages/terminal/panels/PlanPanel.jsx",
@@ -105,10 +109,6 @@ STILL_OPEN: dict[str, str] = {
     "app/src/components/TickerPopup.jsx":
         "the mouse-only chart popup's price line (on a touch screen a tap opens the hub sheet instead, which carries "
         "the credit): a visible credit there is still owed",
-    **{path: "the Lock Screen watch: the price is drawn by the phone shell (an iOS Live Activity), which has no credit "
-             "line yet; it needs a shell change in uct-ios, then a `source` in what this file sends"
-       for path in ("app/src/components/mobile/LockScreenWatchHost.jsx",
-                    "app/src/pages/charts/mobile/LockScreenWatchRow.jsx")},
 }
 
 _UNCHECKED = "not checked in the 2026-12-30 pass: "
