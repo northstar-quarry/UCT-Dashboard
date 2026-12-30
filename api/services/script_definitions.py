@@ -45,7 +45,7 @@ def handle(definition: dict) -> str:
     hashes its source alone, byte for byte as before."""
     from api.services import definition_uses
     text = source_of(definition)
-    pins = [f"{u.get('alias')}={u.get('tree_hash')}" for u in definition_uses.script_uses_of(definition)]
+    pins = [f"{u.get('alias')}={definition_uses.mark_of(u)}" for u in definition_uses.script_uses_of(definition)]
     if pins:
         text += "\n//uses:" + ";".join(pins)
     return HASH_PREFIX + hashlib.sha256(text.encode("utf-8")).hexdigest()

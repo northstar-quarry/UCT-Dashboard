@@ -75,7 +75,7 @@ def handle(definition: Mapping[str, Any], plot: str) -> str:
     # copy's hash is part of the handle, as it is of the store's (`script_definitions.handle`). ⚰️ Two programs with one
     # text and different copies shared one handle, and so one night's hits. A program that uses none hashes as before.
     from api.services import definition_uses
-    pins = [f"{u.get('alias')}={u.get('tree_hash')}" for u in definition_uses.script_uses_of(definition)]
+    pins = [f"{u.get('alias')}={definition_uses.mark_of(u)}" for u in definition_uses.script_uses_of(definition)]
     if pins:
         body["uses"] = pins
     text = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)

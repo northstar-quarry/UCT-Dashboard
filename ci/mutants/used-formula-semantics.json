@@ -6,8 +6,8 @@
       "id": "UCS-1",
       "mutant": "every copy says rule 2, whatever its source is computed under",
       "file": "api/services/definition_uses.py",
-      "from": "COPY_SEMANTICS: ast_interpret.semantics_for(row.get(\"definition\") or {})}",
-      "to": "COPY_SEMANTICS: 2}",
+      "from": "COPY_SEMANTICS: ast_interpret.semantics_for(row.get(\"definition\") or {}),",
+      "to": "COPY_SEMANTICS: 2,",
       "rail": "tests/test_script_uses.py",
       "expectRed": "says_which_comparison_rule"
     },
@@ -15,8 +15,8 @@
       "id": "UCS-2",
       "mutant": "the server computes every copy under rule 2 (as it did)",
       "file": "api/services/alert_user_series.py",
-      "from": "\"meta\": {\"semantics\": definition_uses.semantics_of_copy(use)},",
-      "to": "\"meta\": {\"semantics\": 2},",
+      "from": "\"meta\": {\"semantics\": definition_uses.semantics_of_copy(use), **(",
+      "to": "\"meta\": {\"semantics\": 2, **(",
       "rail": "tests/test_script_uses.py",
       "expectRed": "compares_a_bar_with_no_value"
     },

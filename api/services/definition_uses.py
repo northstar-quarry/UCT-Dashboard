@@ -110,6 +110,10 @@ def source_tree(row: Mapping[str, Any], output: str) -> dict:
         tree = compute.get("ast")
     if not isinstance(tree, dict):
         raise UseRefused(f"{name}'s output {output!r} has no formula tree")
+    held_back = _not_carried(row, output)
+    if held_back:
+        raise UseRefused(f"{name} {held_back}, which a copy of its formula does not keep, so its values here would be "
+                         "different numbers under the same name")
     out = _substitute(copy.deepcopy(tree), aus._inputs_for(definition, None))
     svc.assert_canonical(out)
     return out
@@ -134,6 +138,43 @@ def wrap(tree: dict, how: str, length: Optional[int]) -> dict:
 _WRAP_WORDS = {"none": "", "ema": "EMA", "sma": "SMA"}
 
 
+def _nodes_in(tree: Any):
+    stack = [tree]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, Mapping):
+            yield n
+            stack.extend(n.values())
+        elif isinstance(n, list):
+            stack.extend(n)
+
+
+def _symbols_in(tree: Any) -> set:
+    return {str(n.get("value")).strip().upper() for n in _nodes_in(tree) if n.get("type") == "sym"}
+
+
+def _reads_lower(tree: Any) -> bool:
+    return any(n.get("type") == "ltf" for n in _nodes_in(tree))
+
+
+def _keep_pine(doc: dict, src: Mapping[str, Any], tree: Mapping[str, Any]) -> None:
+    """⭐⭐ (2026-12-30) A formula that IS a copy of one saved formula, or its average, is computed as that one is: it says
+    its Pine origin as the source does (``pine_facts``), or not at all. One written around the copy is left as it is."""
+    body = (doc.get("compute") or {}).get("ast")
+    if body != tree and not (isinstance(body, Mapping) and body.get("name") in WRAPS and (body.get("args") or [None])[0] == tree):
+        return
+    held = {*(pine_facts(doc) or ()), "otherSymbols", "lowerTf"}
+    facts = pine_facts(src.get("definition") or {}) or {}
+    if "recurrenceOrigin" in facts:
+        # what it reads is decided as its source's is: how the script spelled each symbol, and its lower timeframes
+        said, names, lower = src["definition"]["meta"], _symbols_in(tree), _reads_lower(tree)
+        rows = [r for r in said.get("otherSymbols") or [] if isinstance(r, Mapping)
+                and str(r.get("ticker")).strip().upper() in names]
+        facts = {**facts, **({"otherSymbols": copy.deepcopy(rows)} if rows else {}),
+                 **({"lowerTf": copy.deepcopy(said["lowerTf"])} if lower and said.get("lowerTf") else {})}
+    doc["meta"] = {**{k: v for k, v in (doc.get("meta") or {}).items() if k not in held}, **facts}
+
+
 def compose(user_id: Any, source_def_id: str, output: str, how: str = "none", length: Optional[int] = None, *,
             load: Optional[Callable] = None, save: Optional[Callable] = None) -> dict:
     """Save a NEW indicator computing ``how(source.output, length)``, pinned to the source's newest version."""
@@ -153,6 +194,7 @@ def compose(user_id: Any, source_def_id: str, output: str, how: str = "none", le
            "meta": {"name": name[:80], "shortName": name[:24], USES_KEY: [pin]},
            "compute": {"kind": "ast", "ast": body}, "placement": copy.deepcopy(placement),
            "plots": [{"key": "value", "style": "line", "role": "primary"}], "inputs": []}
+    _keep_pine(doc, src, tree)
     def_id = svc.new_def_id()
     doc["id"] = def_id
     save(user_id, def_id, doc)
@@ -191,7 +233,58 @@ COPY_USES = "uses"
 #: the program 0 and an alert handed it nothing. A copy stored before this carries none and is computed under 2 by
 #: both (what the server always did, and what a formula saved from the builder is).
 COPY_SEMANTICS = "semantics"
-_COPY_KEYS = (COPY_TREE, COPY_SOURCE, COPY_SETTINGS, COPY_READS, COPY_USES, COPY_SEMANTICS)
+#: ⭐⭐ (2026-12-30) and, on the copy of a formula that came from a Pine script, what its document says about that
+#: (``pine``): the facts of ``meta`` its values are computed under. Its `bar_index` counts from the symbol's first bar and
+#: its `var` began there, so a value that depends on bars nobody loaded is withheld, on the chart and here alike.
+#: ⚰️ Without it a copy was computed as a formula typed here: `bar_index` through a program read 55 on 56 bars and 35 on
+#: 36, and armed an alert, where an alert on the saved formula itself is refused.
+COPY_PINE = "pine"
+_COPY_KEYS = (COPY_TREE, COPY_SOURCE, COPY_SETTINGS, COPY_READS, COPY_USES, COPY_SEMANTICS, COPY_PINE)
+
+
+def pine_facts(definition: Any) -> Optional[dict]:
+    """What a copy carries of its source's Pine origin, or None for a formula written here. The facts the evaluators
+    read (`ast_interpret.lane_opts_for`; the chart's `astColumns.listingOptsFor`), and nothing else of ``meta``."""
+    from api.services import ast_interpret
+    from api.services import user_definitions as svc
+    if not svc.is_pine_import(definition):
+        return None
+    if ast_interpret.semantics_for(definition) != ast_interpret.LEGACY_SEMANTICS:
+        return None    # its maths were rewritten here since: it compares as a formula written here does
+    if not ast_interpret.is_pine_origin(definition):
+        return {"importedFrom": {"dialect": svc.PINE_IMPORT_DIALECT}}
+    meta = definition["meta"]
+    whole = lambda v: isinstance(v, int) and not isinstance(v, bool)  # noqa: E731
+    return {"recurrenceOrigin": ast_interpret.PINE_RECURRENCE_ORIGIN,
+            **({"pineVersion": meta["pineVersion"]} if "pineVersion" in meta
+               and (meta["pineVersion"] is None or whole(meta["pineVersion"])) else {}),
+            **({"doorVersion": meta["doorVersion"]} if whole(meta.get("doorVersion")) else {}),
+            **({"naConditionFalse": True} if meta.get("naConditionFalse") is True else {})}
+
+
+def mark_of(use: Mapping[str, Any]) -> str:
+    """What one copy COMPUTES, as the handles of the program that holds it say it: its hash and, for a formula that came
+    from a Pine script, the facts it is computed under. ⛔ The hash alone is the tree's: a copy updated to keep its Pine
+    facts would find the results filed for the copy that had none."""
+    import json
+    pine = use.get(COPY_PINE)
+    return str(use.get("tree_hash")) + (f"~{json.dumps(pine, sort_keys=True)}" if pine else "")
+
+
+def _pine_ok(facts: Any) -> bool:
+    """Is this a set of Pine facts a copy can hold (exactly what ``pine_facts`` answers for a document saying them)?"""
+    return isinstance(facts, Mapping) and pine_facts({"meta": facts}) == facts
+
+
+def _not_carried(row: Mapping[str, Any], output: str) -> Optional[str]:
+    """What a Pine formula's own document holds back that a copy of its tree could not, or None."""
+    from api.services import block_runs
+    definition = row.get("definition") or {}
+    if "calcBarsCount" in (definition.get("meta") or {}):
+        return "is a Pine script computed on the chart's last bars only (`calc_bars_count`)"
+    if block_runs.block_runs_for(definition, output):
+        return f"has code behind its output {output!r} that runs only on some bars"
+    return None
 
 
 def semantics_of_copy(use: Mapping[str, Any]) -> int:
@@ -247,7 +340,7 @@ def program_copy_hash(source: str, output: str, settings: Mapping[str, Any],
     if reads:
         parts.append({k: list(v) for k, v in dict(reads).items()})
     if uses:
-        parts.append({COPY_USES: [[str(u.get("alias")), str(u.get("output")), str(u.get("tree_hash"))]
+        parts.append({COPY_USES: [[str(u.get("alias")), str(u.get("output")), mark_of(u)]
                                   for u in uses if isinstance(u, Mapping)]})
     said = json.dumps(parts, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return script_definitions.HASH_PREFIX + hashlib.sha256(said.encode("utf-8")).hexdigest()
@@ -384,8 +477,10 @@ def copy_for_script(row: Mapping[str, Any], output: Optional[str]) -> dict:
     # (`check_script_uses`), so the chart and the server fetch it as they fetch the program's own
     reads = tree_reads(tree)
     from api.services import ast_interpret
+    pine = pine_facts(row.get("definition") or {})
     return {**pin_of(row, out_key, tree), COPY_TREE: tree, **({COPY_READS: reads} if reads else {}),
-            COPY_SEMANTICS: ast_interpret.semantics_for(row.get("definition") or {})}
+            COPY_SEMANTICS: ast_interpret.semantics_for(row.get("definition") or {}),
+            **({COPY_PINE: pine} if pine else {})}
 
 
 def _primary_output(row: Mapping[str, Any]) -> Optional[str]:
@@ -653,6 +748,9 @@ def _check_copies(uses: Any, holder: Mapping[str, Any], depth: int, inside: str)
         if COPY_SEMANTICS in u and (COPY_SOURCE in u or isinstance(u[COPY_SEMANTICS], bool) or u[COPY_SEMANTICS] not in (1, 2)):
             raise ValueError(f"compute.uses: {alias!r} carries a comparison rule a copy cannot hold (a formula's copy "
                              "says 1 or 2); check the program again so its saved indicators are copied afresh")
+        if COPY_PINE in u and (COPY_SOURCE in u or not _pine_ok(u[COPY_PINE]) or u.get(COPY_SEMANTICS) != 1):
+            raise ValueError(f"compute.uses: {alias!r} carries Pine facts a copy cannot hold; check the program again "
+                             "so its saved indicators are copied afresh")
         if COPY_SOURCE in u:
             # a PROGRAM's copy: its text, within a program's own size, hashed with the output read from it
             from api.services import script_definitions
@@ -734,6 +832,14 @@ def status_for(user_id: Any, row: Mapping[str, Any], *, load: Optional[Callable]
                                      f"version {pin.get('version')}."))
             continue
         entry["latest"] = src.get("version")
+        copied = next((u for u in script_uses_of(row.get("definition") or {}) if u.get("def_id") == pin.get("def_id")
+                       and u.get("alias") == pin.get("alias")), None)
+        if copied is not None and COPY_TREE in copied and COPY_PINE not in copied and pine_facts(src.get("definition")):
+            out.append(dict(entry, state=STATE_CHANGED, offer_update=True,
+                            sentence=f"{name} came from a Pine script, and this copy of it was taken before copies "
+                                     "kept that: a value that counts bars from the symbol's first one can be wrong "
+                                     "here. Update to copy it again."))
+            continue
         if src.get("version") == pin.get("version"):
             out.append(dict(entry, state=STATE_CURRENT,
                             sentence=f"Uses {name} version {pin.get('version')}, its newest."))
@@ -831,6 +937,7 @@ def update(user_id: Any, def_id: str, source_def_id: Optional[str] = None, *,
         if not hits:
             raise UseRefused(f"the pinned copy of {pin.get('name') or pin['def_id']} is no longer in this formula "
                              "(it was edited), so nothing was changed")
+        _keep_pine(doc, src, tree)
         new_pins.append(pin_of(src, str(pin["output"]), tree))
     # ⛔ the stored formula TEXT spells the old copy; kept, the Builder would reopen the old maths and a re-save would
     # silently undo the update. Dropped, the Builder prints the tree that is stored.
