@@ -16,9 +16,12 @@
  *   J11 the symbol's link, the setup and the menu in a row name nothing
  *   J12 a finger names nothing and asks for nothing; no row says both what it opens and what it picks, so bars are asked for once
  *   J13 a phone's chart hears nothing
+ *   J14 a journal sorted by symbol: rows of the stock drawn ahead that the mouse only crosses draw nothing; the one it stays on does, once, and one clicked
+ *      before the rest is on the chart with its own lines from the first
+ *   J15 a ticker typed into the chart after its row was under the mouse is drawn ahead without that trade's lines
  * Mutation proof: the ears not on the board, the lane not there -> J1 red; offer dropped -> J1, J10 red; the row's own words read off its name -> J8 red;
  * `own` in pickUnder dropped -> J11 red; the mouse not asked for -> J12 red; follow dropped (the effect alone) -> J4 red; the switch taken as on -> J7 red;
- * pinned or phone not looked at -> J6, J13 red; speaks always true -> J6 red; the last pick as the centre -> J9 red; `toChart` not asked in a list -> J5 red.
+ * a layer told at the row, not at the rest -> J14 red; a typed ticker not told -> J15 red; pinned or phone not looked at -> J6, J13 red; speaks always true -> J6 red; the last pick as the centre -> J9 red; `toChart` not asked in a list -> J5 red.
  */
 import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -63,7 +66,7 @@ import { positionChoices } from '../lib/positionChoices'
 import { POSITIONS_COLUMNS } from '../lib/positionColumns'
 import { TRADE_COLUMNS } from '../lib/tradeLog'
 import { __setListPressForTests } from '../../../components/chart/listPressSwitch'
-import { __resetScanForTests, __setNeighborFramesForTests, typedNextFor } from '../../../components/chart/neighborFrames'
+import { __resetScanForTests, __setNeighborFramesForTests, publishTypedNext, typedNextFor } from '../../../components/chart/neighborFrames'
 import { __resetPressBoardForTests } from '../../../components/chart/pressBoard'
 import { __resetPressRenderForTests } from '../../../components/chart/boardVisibility'
 import { __resetPressClockForTests } from '../../../lib/pressClock'
@@ -258,6 +261,38 @@ describe('a row of a list beside the chart', () => {
     await screen.findByText('the phone chart')
     await rest(spot(row('t1')))
     expect([typedNextFor('NVDA'), st.asked]).toEqual([null, []])
+  })
+
+  it('J14 rows of the stock drawn ahead that the mouse only crosses draw nothing', async () => {
+    const many = Array.from({ length: 16 }, (_, i) => T(`m${i}`, 'AMD', `2026-10-${10 + i}`, 80 + i, 95))
+    await board(<Trades trades={many} />)
+    const said = i => ['AMD', `In ${80 + i}, Out 95`, `2026-10-${10 + i}`]
+    await rest(spot(row('m0')))
+    expect(chart().ahead).toEqual(said(0))
+    await wait(100); st.log.length = 0
+    for (let i = 1; i < 16; i++) { pointer('pointerOver', spot(row(`m${i}`)), { clientY: 40 + 20 * i }); if (i < 15) await wait(20) }
+    expect([st.log, chart().ahead], 'fifteen crossed').toEqual([[], said(0)])
+    const all = document.querySelector('[data-jboard]')
+    act(() => { fireEvent(all, createEvent.pointerLeave(all)) })
+    await wait(ROW_HOVER_WARM_MS + 60)
+    expect(st.log, 'the mouse left the board before the rest').toEqual([])
+    pointer('pointerOver', spot(row('m15')), { clientY: 340 })
+    await wait(ROW_HOVER_WARM_MS + 60)
+    expect([st.log.length, chart().ahead], 'the last one stayed on').toEqual([1, said(15)])
+    pointer('pointerOver', spot(row('m7')), { clientY: 90 })
+    fireEvent.click(spot(row('m7')))
+    expect(chart().front).toEqual(said(7))
+    expect(new Set(st.log.filter(x => x.startsWith('draw AMD'))), 'clicked before the rest: its own lines from the first').toEqual(new Set([`draw ${said(7).join(' | ')}`]))
+  })
+
+  it('J15 a ticker typed into the chart is not the trade the mouse was on', async () => {
+    await board()
+    await rest(spot(row('t1')))
+    expect(chart().ahead).toEqual(['AMD', 'In 88, Out 95', '2026-10-20'])
+    act(() => { publishTypedNext('NVDA', 'AMD') })      // (the chart's own search)
+    expect(chart().ahead).toEqual(['AMD', '', null])
+    act(() => { chart().ws.setGroupSym('A', 'AMD') })
+    expect(chart().front).toEqual(['AMD', '', null])
   })
 })
 /** (J7) as it was before any of this: the card is drawn for the pick with the old stock in it, then the effect switches it. */

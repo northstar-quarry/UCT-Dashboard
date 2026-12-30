@@ -10,6 +10,10 @@
 // the lines a frame later: two pictures for one click. So the hidden chart of a ticker draws what the row under the mouse would hand it, and the click,
 // which hands the same, changes nothing on it.
 // ⛔ A ROW UNDER THE MOUSE IS NEVER PICKED (the store's `pick`): a pick lights the row and takes the chart.
+// ⛔ A ROW THE MOUSE ONLY CROSSES DRAWS NOTHING. In a list sorted by symbol the next rows are often the stock a hidden chart is on, each with other lines:
+// told of every one, that chart was drawn once a row crossed, in the pointer's own task. It is told once the mouse has stayed, as a row of another stock is
+// named (ROW_HOVER_REST_MS). A click that comes sooner tells it itself.
+import { ROW_HOVER_REST_MS } from './useRowPress'
 
 /** How many tickers' marks are kept: a board's layers read theirs, and the rows a mouse crosses pass through. */
 export const MARKS_KEPT = 8
@@ -22,14 +26,15 @@ export function createBoardRows() {
   const subs = new Set()
   let n = 0
   const cap = (m) => { if (m.size > MARKS_KEPT) m.delete(m.keys().next().value) }
-  const keep = (sym, pick) => {
-    marks.delete(sym)
-    if (pick) { marks.set(sym, pick); cap(marks) }
-    if (!drawn.has(sym) || drawn.get(sym) === words(pick)) return
+  const put = (sym, pick) => { marks.delete(sym); if (pick) { marks.set(sym, pick); cap(marks) } }
+  const tell = (sym) => {
+    if (!drawn.has(sym) || drawn.get(sym) === words(marks.get(sym))) return
     // a layer is on this ticker with another row's lines (two trades in one stock): it draws again
     drawn.delete(sym); n += 1
     for (const fn of [...subs]) fn()
   }
+  const keep = (sym, pick) => { put(sym, pick); tell(sym) }
+  let over = null, waits = '', due = 0   // the pick under the mouse; the one whose stay is counted, in words; its timer
   const on = (sym) => (sym ? [...lanes].filter((l) => l.asked() === sym) : [])
   return {
     register: (lane) => { lanes.add(lane); return () => { lanes.delete(lane) } },
@@ -37,8 +42,18 @@ export function createBoardRows() {
     speaks: (lane) => on(lane.asked())[0] === lane,
     /** The timeframes of the charts on `sym`: each needs a row's bars before it can hold the row. */
     tfs: (sym) => [...new Set(on(sym).map((l) => l.tf()).filter(Boolean))],
-    /** The mouse is on a row that hands the chart `pick` ({ sym, day, lines }). Its ticker back. */
-    offer: (pick) => { keep(pick.sym, pick); return pick.sym },
+    /** The mouse is on a row that hands the chart `pick` ({ sym, day, lines }), or on none (null). Its ticker back. */
+    offer: (pick) => { over = pick; if (pick) put(pick.sym, pick); return pick?.sym || null },
+    /** Asked after each `offer`, once the row's own path has started its wait: the row is named first, and both are one drawing. */
+    rest: () => {
+      const now = over ? `${over.sym} ${words(over)}` : ''
+      if (now === waits) return
+      clearTimeout(due); waits = now
+      const sym = over?.sym
+      if (sym) due = setTimeout(() => tell(sym), ROW_HOVER_REST_MS)
+    },
+    /** A ticker was typed into a chart: it is not the trade the mouse was on, and is drawn without that trade's lines. */
+    typed: (sym) => { if (sym) keep(sym, null) },
     /** What a hidden layer on `sym` draws over its candles, or null. Asked while the chart renders. */
     marksOf: (sym) => {
       const pick = marks.get(sym) || null

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { subscribeScanNeighbors, typedNextFor, typedNextFromRow } from './neighborFrames'
 import { fetchTf } from './timeframes'
 import { useListPointer, useRowPress } from './useRowPress'
 
@@ -27,17 +28,22 @@ export default function BoardRowsLane({ rows, workspace: { groupSymsStore, group
   const [lane] = useState(() => ({ asked: center, tf: () => fetchTf(groupTfStore.get().tfs[group] || 'D'), path }))
   useEffect(() => rows.register(lane), [rows, lane])
   const heard = useListPointer(path, (el) => {
-    const pick = pickUnder(el, read)
-    const sym = pick && rows.offer(pick)
+    const sym = rows.offer(pickUnder(el, read))
     return sym && rows.speaks(lane) ? sym : null
   })
   const at = useRef(null)
   useEffect(() => {
     const board = at.current?.closest('[data-jboard]')
     if (!board) return undefined
-    const ears = EARS.map(([type, on]) => [type, (e) => { if (e.pointerType === 'mouse' || type === 'pointerleave') heard[on](e) }])
+    const ears = EARS.map(([type, on]) => [type, (e) => {
+      if (e.pointerType !== 'mouse' && type !== 'pointerleave') return
+      if (type === 'pointerleave') rows.offer(null)
+      heard[on](e)
+      if (type !== 'pointermove') rows.rest()
+    }])
     for (const [type, fn] of ears) board.addEventListener(type, fn, { passive: true })
     return () => { for (const [type, fn] of ears) board.removeEventListener(type, fn) }
-  }, [heard])
+  }, [heard, rows])
+  useEffect(() => subscribeScanNeighbors((c) => { if (c === center() && !typedNextFromRow(c)) rows.typed(typedNextFor(c)) }), [rows, center])
   return <span ref={at} hidden />
 }

@@ -7,6 +7,7 @@
  *      and Stop of the position that is open in the same stock, and its day marked. The hidden chart had all of it before the click; nothing is drawn after it
  *   R2 of two trades in one stock, the mouse on one and then on the other: the click shows the second, the same way; and the first one's row, clicked while its
  *      stock is on screen, changes the lines and the day of the chart that is there
+ *   R3 the second of them clicked before the mouse has rested on it: the chart never shows its stock with the first one's lines, and ends at its own picture
  *   CONTROL with the switch off the same click is no flip, and ends at the same picture
  * Mutation proof: `offer` dropped (the lines and the day only after the click) -> R1, R2 red; markDayFor not read by ChartWidget -> R1 red; the lane not
  * there -> R1 red; a layer not told of another trade of its stock -> R2 red.
@@ -144,6 +145,19 @@ describe("a Journal board's trades with their real chart", () => {
     expect([layer('front') === shown, picture(shown)]).toEqual([true, TRADE.t1])
     await wait(1000)
     expect([picture(layer('front')), stats().flips - was]).toEqual([TRADE.t1, 0])
+  }, 90000)
+
+  test('R3 a trade clicked before the mouse has rested on it never shows the other one of its stock', async () => {
+    await open()
+    await ahead('t1')
+    rest('t2')
+    fireEvent.click(spot('t2'))
+    const seen = []
+    const look = () => { const p = picture(layer('front')); if (p.candles.includes(90) && JSON.stringify(p) !== JSON.stringify(seen.at(-1))) seen.push(p) }
+    look()
+    const first = seen.length
+    for (let i = 0; i < 60; i++) { await wait(25); look() }
+    expect([first, seen], 'in the click, whole, and as it stays').toEqual([1, [TRADE.t2]])
   }, 90000)
 
   test('CONTROL with its switch off the same click draws the chart it lands on', async () => {
