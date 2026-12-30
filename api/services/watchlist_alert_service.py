@@ -7,7 +7,7 @@ import uuid
 import time
 import logging
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from api.services.auth_db import get_connection
@@ -17,7 +17,7 @@ from api.services.alerts import (
     CHANNEL_IN_APP, CHANNEL_DISCORD, CHANNEL_EMAIL,
 )
 from api.services.email_service import send_email, _wrap_html
-from api.services import view_urls
+from api.services import candle_count, view_urls
 
 _logger = logging.getLogger(__name__)
 _check_lock = threading.Lock()
@@ -151,8 +151,12 @@ def utc_iso(value) -> str | None:
 def create_alert(user_id: str, sym: str, target_price: float, direction: str,
                  alert_type: str = "price", anchors: tuple | None = None,
                  drawing_id: str | None = None, *, expires_at: str | None = None,
-                 repeat: bool = False, note: str | None = None, template_id: str | None = None) -> dict:
+                 repeat: bool = False, note: str | None = None, template_id: str | None = None,
+                 candle_mark: str | None = None) -> dict:
     """Create a price/line/trendline alert.
+
+    `candle_mark` (trendline only): where the line stands on the chart it was drawn on (`candle_count`); None for a
+    page that does not say.
 
     anchors (trendline only) = (t1, p1, t2, p2) — two chart-line anchor points as
     (unix-seconds, price). The server-side checker interpolates the line's level at
@@ -176,6 +180,8 @@ def create_alert(user_id: str, sym: str, target_price: float, direction: str,
     at1 = ap1 = at2 = ap2 = None
     if alert_type == "trendline" and anchors and len(anchors) == 4:
         at1, ap1, at2, ap2 = anchors
+    mark = _mark(sym, candle_mark) if at1 is not None else None
+    rule = _level_rule({"alert_type": alert_type, "candle_mark": mark})
     conn = get_connection()
     try:
         alert_id = str(uuid.uuid4())[:12]
@@ -183,11 +189,11 @@ def create_alert(user_id: str, sym: str, target_price: float, direction: str,
         conn.execute(
             "INSERT INTO watchlist_alerts (id, user_id, sym, target_price, direction, is_active, created_at, "
             "alert_type, anchor_t1, anchor_p1, anchor_t2, anchor_p2, drawing_id, expires_at, repeat, wait_reset, "
-            "note, template_id, paused) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,0)",
+            "note, template_id, paused, candle_mark, level_rule) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,0,?,?)",
             (alert_id, user_id, sym.upper(), target_price, direction, 1, now,
              alert_type, at1, ap1, at2, ap2, drawing_id or None, expires_at, 1 if repeat else 0,
-             note or None, template_id or None),
+             note or None, template_id or None, mark, rule),
         )
         conn.commit()
         return {"id": alert_id, "user_id": user_id, "sym": sym.upper(),
@@ -196,7 +202,8 @@ def create_alert(user_id: str, sym: str, target_price: float, direction: str,
                 "anchor_t1": at1, "anchor_p1": ap1, "anchor_t2": at2, "anchor_p2": ap2,
                 "drawing_id": drawing_id or None, "expires_at": expires_at,
                 "repeat": 1 if repeat else 0, "wait_reset": 0,
-                "note": note or None, "template_id": template_id or None, "paused": 0}
+                "note": note or None, "template_id": template_id or None, "paused": 0,
+                "candle_mark": mark}
     finally:
         conn.close()
 
@@ -214,15 +221,152 @@ def _move_level(alert: dict, prev_close) -> float | None:
     return pc * (1 + pct / 100.0) if alert.get("direction") == "above" else pc * (1 - pct / 100.0)
 
 
-def _alert_level_now(alert: dict, now_sec: float) -> float:
-    """The alert's level at `now_sec`. For a trendline, linearly interpolate/extrapolate
-    from the two anchors; otherwise the fixed target_price. (A % move alert's level is `_move_level`.)"""
+def _mark(sym: str, raw) -> str | None:
+    """What a page says of the line on its chart, checked, or None. Round the clock is a coin's; anything else drawn at
+    night (futures, the overnight view) keeps the plain rule."""
+    mark = candle_count.parse(raw)
+    if mark is None:
+        return None
+    from api.services import crypto_rows
+    return raw if (mark.hours == "all") == bool(crypto_rows.round_the_clock(sym)) else None
+
+
+def _level_rule(alert: dict) -> int:
+    """How this alert's level is worked out today: 1 = by the candles its chart draws, 0 = in plain clock time."""
+    return int(alert.get("alert_type") == "trendline" and candle_count.on()
+               and candle_count.parse(alert.get("candle_mark")) is not None)
+
+
+def _alert_level_now(alert: dict, now_sec: float, rule: int | None = None) -> float:
+    """The alert's level at `now_sec`. For a trendline, interpolate/extrapolate from the two anchors, by candles or in
+    clock time (`_level_rule`, or the `rule` asked for); otherwise the fixed target_price. (A % move alert's level is
+    `_move_level`.)"""
     if (alert.get("alert_type") == "trendline"):
         t1, p1 = alert.get("anchor_t1"), alert.get("anchor_p1")
         t2, p2 = alert.get("anchor_t2"), alert.get("anchor_p2")
         if None not in (t1, p1, t2, p2) and t2 != t1:
-            return p1 + (p2 - p1) * ((now_sec - t1) / (t2 - t1))
+            by_candles = _level_rule(alert) if rule is None else rule
+            return candle_count.level(t1, p1, t2, p2, now_sec, alert.get("candle_mark") if by_candles else None)
     return alert["target_price"]
+
+
+def _is_past(direction: str, price: float, level: float) -> bool:
+    return price >= level if direction == "above" else direction == "below" and price <= level
+
+
+def _is_back(direction: str, price: float, level: float) -> bool:
+    """Back across the level, by the band an alert that waits asks for."""
+    return price <= level * (1 - RESET_BAND) if direction == "above" else price >= level * (1 + RESET_BAND)
+
+
+def _candle_due(alert: dict, price: float, now_sec: float) -> int | None:
+    """While the switch is off: where this alert would be if its level were counted in candles, for the daily count
+    (`log_candle_count`). ⛔ A note beside the alert (`candle_due`); nothing is decided or sent by it.
+
+        None  not looked at yet      0  waits for its level
+        -1    past that level when first looked at, not past today's: the switch would let it wait for the price to come back
+        > 0   the time it would have gone off"""
+    due = alert.get("candle_due")
+    if (due or 0) > 0:
+        return due
+    level = _alert_level_now(alert, now_sec, 1)
+    if due == -1:
+        return 0 if _is_back(alert["direction"], price, level) else -1
+    if not _is_past(alert["direction"], price, level):
+        return 0
+    if due is None and (alert.get("wait_reset") or not _is_past(alert["direction"], price, _alert_level_now(alert, now_sec, 0))):
+        return -1
+    return int(now_sec)
+
+
+def _note_candle_due(notes: list[tuple]) -> None:
+    """`notes`: (what, alert id, its mark). A line moved meanwhile has another mark, and its old answer is not kept."""
+    conn = get_connection()
+    try:
+        conn.executemany("UPDATE watchlist_alerts SET candle_due = ? WHERE id = ? AND candle_mark = ? "
+                         "AND COALESCE(candle_due, 0) <= 0", notes)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _set_level_rule(alert_id: str, rule: int, wait: bool) -> None:
+    conn = get_connection()
+    try:
+        conn.execute("UPDATE watchlist_alerts SET level_rule = ?, wait_reset = MAX(COALESCE(wait_reset, 0), ?) "
+                     "WHERE id = ? AND is_active = 1", (rule, int(wait), alert_id))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+_counted_on: str | None = None
+
+
+#: Two fires this close are one: the checkers look at an alert once a minute.
+_SAME_TIME = 300
+
+
+def _candle_fires(rows: list[dict], since: float) -> tuple[int, int, int, int]:
+    """Of `rows`, the alerts that went off since `since` or would have by candles: (went off, at the same time by both, by candles
+    earlier or while they have not gone off yet, by candles not yet when they went off)."""
+    went = same = early = late = 0
+    for r in rows:
+        due = r["candle_due"] if (r["candle_due"] or 0) > 0 else None
+        fired = datetime.fromisoformat(r["triggered_at"]).timestamp() if r["triggered_at"] and not r["is_active"] else None
+        went += (fired or 0) >= since
+        if due is None:
+            late += 1
+        elif fired is not None and abs(fired - due) <= _SAME_TIME:
+            same += 1
+        else:
+            early += 1
+    return went, same, early, late
+
+
+def _session_before(now_sec: float) -> float:
+    """This time of day on the last trading day before today: "the last day" of a Monday begins on Friday."""
+    from api.services.session_calendar import is_trading_day
+    t = datetime.fromtimestamp(now_sec, _ET) - timedelta(days=1)
+    while not is_trading_day(t.date()):
+        t -= timedelta(days=1)
+    return t.timestamp()
+
+
+def log_candle_count(price_data: dict, now_sec: float) -> None:
+    """While the switch is off: once a day, how many sloped alerts would stand elsewhere if their level were counted in
+    candles, how far, and how many of them would have gone off at another time since the session before (`_candle_due`).
+    The owner decides by it. Numbers only: no member, no ticker. Changes nothing."""
+    global _counted_on
+    day = datetime.fromtimestamp(now_sec, _ET).date().isoformat()
+    if candle_count.on() or _counted_on == day:
+        return
+    _counted_on = day
+    conn = get_connection()
+    try:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM watchlist_alerts WHERE is_active = 1 AND alert_type = 'trendline'")]
+        since = _session_before(now_sec)
+        looked_at = [dict(r) for r in conn.execute(
+            "SELECT is_active, triggered_at, candle_due FROM watchlist_alerts WHERE candle_due IS NOT NULL "
+            "AND (candle_due >= ? OR triggered_at >= ?)", (since, datetime.fromtimestamp(since, timezone.utc).isoformat()))]
+    finally:
+        conn.close()
+    known = [r for r in rows if candle_count.parse(r.get("candle_mark"))]
+    moves, past = [], 0
+    for r in known:
+        old, new = _alert_level_now(r, now_sec, 0), _alert_level_now(r, now_sec, 1)
+        if old:
+            moves.append(abs(new / old - 1) * 100)
+        price = price_data.get(r["sym"])
+        past += price is not None and _is_past(r["direction"], price, new) and not _is_past(r["direction"], price, old)
+    moves.sort()
+    _logger.info("[alert-candles] off: %d sloped alert(s), %d say where their line stands; counted in candles the level "
+                 "would move by %.2f%% (middle), %.2f%% (most); %d are past that level now and would wait",
+                 len(rows), len(known), moves[len(moves) // 2] if moves else 0, moves[-1] if moves else 0, past)
+    went, same, early, late = _candle_fires(looked_at, since)
+    _logger.info("[alert-candles] off: since %s ET %d of those went off; counted in candles %d at the same time, %d at another "
+                 "time (%d earlier, or have not gone off yet; %d not yet when they went off)",
+                 datetime.fromtimestamp(since, _ET).strftime("%m-%d %H:%M"), went, same, early + late, early, late)
 
 
 def list_user_alerts(user_id: str, active_only: bool = True, *, include_moves: bool = False) -> list[dict]:
@@ -240,7 +384,11 @@ def list_user_alerts(user_id: str, active_only: bool = True, *, include_moves: b
             q += " AND is_active = 1 AND (expires_at IS NULL OR expires_at > ?)"
             params.append(datetime.now(timezone.utc).isoformat())
         q += " ORDER BY created_at DESC"
-        return [dict(r) for r in conn.execute(q, params).fetchall()]
+        rows, now = [dict(r) for r in conn.execute(q, params).fetchall()], time.time()
+        for r in rows:
+            if _level_rule(r):
+                r["level_now"] = _alert_level_now(r, now)     # (so no page works the candles out a second time)
+        return rows
     finally:
         conn.close()
 
@@ -322,7 +470,8 @@ def edit_alert(user_id: str, alert_id: str, *, target_price: float, direction: s
 
 
 def resync_bound_alerts(user_id: str, drawing_id: str, *, target_price: float,
-                        alert_type: str = "trendline", anchors: tuple | None = None) -> int:
+                        alert_type: str = "trendline", anchors: tuple | None = None,
+                        candle_mark: str | None = None) -> int:
     """Re-point every ACTIVE alert bound to `drawing_id` at the line's new geometry.
 
     ⛔ ACTIVE ROWS ONLY, and that is the whole safety property. A TRIGGERED alert
@@ -338,11 +487,40 @@ def resync_bound_alerts(user_id: str, drawing_id: str, *, target_price: float,
         at1, ap1, at2, ap2 = anchors
     conn = get_connection()
     try:
+        row = conn.execute("SELECT sym FROM watchlist_alerts WHERE user_id = ? AND drawing_id = ? AND is_active = 1 LIMIT 1",
+                           (user_id, drawing_id)).fetchone()
+        mark = _mark(row["sym"], candle_mark) if row and at1 is not None else None
+        # (a moved line is a new question: its next check may set it off, by whichever rule holds now)
         cur = conn.execute(
             "UPDATE watchlist_alerts SET target_price = ?, alert_type = ?, "
             "anchor_t1 = ?, anchor_p1 = ?, anchor_t2 = ?, anchor_p2 = ? "
             "WHERE user_id = ? AND drawing_id = ? AND is_active = 1",
             (target_price, alert_type, at1, ap1, at2, ap2, user_id, drawing_id),
+        )
+        # (after the ends: the database drops the mark of a line whose ends move, see `auth_db`)
+        conn.execute("UPDATE watchlist_alerts SET candle_mark = ?, level_rule = ?, candle_due = NULL "
+                     "WHERE user_id = ? AND drawing_id = ? AND is_active = 1",
+                     (mark, _level_rule({"alert_type": alert_type, "candle_mark": mark}), user_id, drawing_id))
+        conn.commit()
+        return cur.rowcount
+    finally:
+        conn.close()
+
+
+def mark_bound_alerts(user_id: str, drawing_id: str, candle_mark: str) -> int:
+    """Nobody moved the line; a chart that shows it says where it stands there (`candle_count`). Written once, on armed rows
+    that do not know it, and nothing else of the row changes: ⛔ never its price or its ends."""
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT sym FROM watchlist_alerts WHERE user_id = ? AND drawing_id = ? AND is_active = 1 LIMIT 1",
+                           (user_id, drawing_id)).fetchone()
+        mark = _mark(row["sym"], candle_mark) if row else None
+        if mark is None:
+            return 0
+        cur = conn.execute(
+            "UPDATE watchlist_alerts SET candle_mark = ? WHERE user_id = ? AND drawing_id = ? "
+            "AND is_active = 1 AND alert_type = 'trendline' AND candle_mark IS NULL",
+            (mark, user_id, drawing_id),
         )
         conn.commit()
         return cur.rowcount
@@ -396,12 +574,12 @@ def _trigger_alert(alert_id: str) -> dict | None:
             conn.execute(
                 "INSERT INTO watchlist_alerts (id, user_id, sym, target_price, direction, is_active, created_at, "
                 "alert_type, anchor_t1, anchor_p1, anchor_t2, anchor_p2, drawing_id, expires_at, repeat, wait_reset, "
-                "note, template_id, paused) "
-                "VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?,?,1,1,?,?,0)",
+                "note, template_id, paused, candle_mark, level_rule) "
+                "VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?,?,1,1,?,?,0,?,?)",
                 (nxt, row["user_id"], row["sym"], row["target_price"], row["direction"], now,
                  row.get("alert_type") or "price", row.get("anchor_t1"), row.get("anchor_p1"),
                  row.get("anchor_t2"), row.get("anchor_p2"), row.get("drawing_id"), row.get("expires_at"),
-                 row.get("note"), row.get("template_id")),
+                 row.get("note"), row.get("template_id"), row.get("candle_mark"), row.get("level_rule")),
             )
             row["next_id"] = nxt
         conn.commit()
@@ -610,6 +788,10 @@ def check_alerts_against_prices(price_data: dict,
     now_sec = time.time()
     triggered = []
     earlier: dict[str, list] = {}                    # member -> [(alert, price now, level)]
+    jumps: list[float] = []                          # how far a level moved because the RULE changed, in percent
+    rebased = 0
+    notes: list[tuple] = []                          # (switch off) what the count in candles would have done
+    counting = not candle_count.on()
     # TERM-048: read ONCE per cycle so every fire in one cycle takes the same
     # route. Off (the default) never imports the S7 bridge at all.
     via_s7 = _s7_route_enabled()
@@ -628,11 +810,32 @@ def check_alerts_against_prices(price_data: dict,
         else:
             target = _alert_level_now(alert, now_sec)
         direction = alert["direction"]
+        if counting and alert.get("alert_type") == "trendline" and candle_count.parse(alert.get("candle_mark")):
+            try:
+                due = _candle_due(alert, current_price, now_sec)
+                if due != alert.get("candle_due"):
+                    notes.append((due, alert["id"], alert["candle_mark"]))
+            except Exception as e:  # noqa: BLE001 - a count never costs the check
+                _logger.warning("[alert-candles] note failed: %s", type(e).__name__)
+        # ⛔ A CHANGED RULE NEVER SETS AN ALERT OFF (2026-12-29). The switch, or a page naming the line's chart, moves the
+        # level of every such alert at once: one that is past its level only because of that waits, like an "every
+        # time" alert, until the price has been back on the other side.
+        rule, was = _level_rule(alert), int(alert.get("level_rule") or 0)
+        if rule != was:
+            before = _alert_level_now(alert, now_sec, was)
+            try:
+                wait = _is_past(direction, current_price, target) and not _is_past(direction, current_price, before)
+                jumps.append(abs(target / before - 1) * 100)
+            except (TypeError, ZeroDivisionError):
+                wait = False
+            _set_level_rule(alert["id"], rule, wait)
+            if wait:
+                rebased += 1
+                continue
         if alert.get("wait_reset"):
             # An "every time" alert that just went off: armed again only once the price is back across the level.
             try:
-                back = (current_price <= target * (1 - RESET_BAND) if direction == "above"
-                        else current_price >= target * (1 + RESET_BAND))
+                back = _is_back(direction, current_price, target)
             except TypeError:
                 back = False
             if back:
@@ -668,6 +871,16 @@ def check_alerts_against_prices(price_data: dict,
                                             prev_close=(prev_closes or {}).get(sym))
                 if reports is not None:
                     reports.append(report)
+
+    if notes:
+        try:
+            _note_candle_due(notes)
+        except Exception as e:  # noqa: BLE001 - (as above; the next check writes it)
+            _logger.warning("[alert-candles] note failed: %s", type(e).__name__)
+    if jumps:                                        # (numbers only: no member, no ticker)
+        jumps.sort()
+        _logger.info("[alert-candles] the rule changed for %d alert(s): level moved by %.2f%% (middle), %.2f%% (most); "
+                     "%d would have gone off and wait instead", len(jumps), jumps[len(jumps) // 2], jumps[-1], rebased)
 
     for user_id, items in earlier.items():
         try:

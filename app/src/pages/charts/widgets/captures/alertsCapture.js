@@ -13,9 +13,11 @@ import { getJson, isOffline, captureFailure, readPreferences, readLivePrices } f
  *  Notebook's insert imports nothing more. */
 export const ALERTS_URL = '/api/watchlist-alerts?active_only=false&include_moves=true'
 
-/** The alert's level right now. A trendline's level is interpolated/extrapolated from its two anchors
- *  (matches the server-side checker); everything else is the fixed target_price. */
+/** The alert's level right now. A trendline's level is the server's own, when it sends one (`level_now`: counted in the
+ *  chart's candles), else interpolated/extrapolated from its two anchors (matches the server-side checker); everything
+ *  else is the fixed target_price. */
 export function levelNow(a) {
+  if (Number.isFinite(a.level_now)) return a.level_now
   if (a.alert_type === 'trendline') {
     const { anchor_t1: t1, anchor_p1: p1, anchor_t2: t2, anchor_p2: p2 } = a
     if ([t1, p1, t2, p2].every(v => v != null) && t2 !== t1) {

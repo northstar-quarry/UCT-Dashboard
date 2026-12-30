@@ -141,12 +141,18 @@ export function futureSlot(p, rows, indexOf, tf = null) {
 
 const HOLIDAYS = HOLIDAY_ROWS.map((r) => r.date).sort()
 const HALF_DAYS = EARLY_CLOSE_ROWS.map((r) => [r.date, r.close.split(':').reduce((h, m) => h * 60 + +m, 0)])
+const closeOf = (day) => HALF_DAYS.find(([d]) => d === day)?.[1] ?? 960
 const before = (days, day) => { let n = 0; while (n < days.length && days[n] < day) n += 1; return n }
 /** Days since Monday 1970-01-05. */
 const dayNumber = (day) => Date.parse(`${day.slice(0, 10)}T00:00:00Z`) / 86400000 - 4
 const tradingDaysBefore = (day) => {
   const n = dayNumber(day), w = ((n % 7) + 7) % 7
   return ((n - w) / 7) * 5 + Math.min(w, 5) - before(HOLIDAYS, day)
+}
+/** Does this ticker trade seven days a week (coins)? Read off its own candles of `count` days: seven of them make so many weeks. */
+export const everyDay = (rows, count = 1) => {
+  const a = rows[rows.length - 8]?.t, b = rows[rows.length - 1]?.t
+  return typeof a === 'string' && typeof b === 'string' && dayNumber(b) - dayNumber(a) === 7 * count
 }
 /** The hours a chart draws, read off its own rows: [first minute, last minute], or null: round the clock (coins, overnight). */
 const _hours = new WeakMap()
@@ -164,6 +170,17 @@ function hoursOf(rows) {
   }
   return h
 }
+/** The candles there could be up to time `t`: [the regular session's, the others']. Only a difference means something. */
+function slots(t, min, [lo, hi]) {
+  const day = etDateOf(t), first = Math.floor((570 - lo) / min)
+  const inDay = (close, minute) => {
+    const begun = Math.max(0, Math.min(Math.ceil(((lo === 570 ? close : hi) - lo) / min), Math.floor((minute - lo) / min) + 1))
+    const regular = Math.max(0, Math.min(Math.ceil((close - lo) / min), begun) - first)
+    return [regular, begun - regular]
+  }
+  const full = inDay(960, 1440), days = tradingDaysBefore(day), now = inDay(closeOf(day), etMinuteOfDay(t))
+  return full.map((n, i) => HALF_DAYS.reduce((sum, [d, close]) => (d < day ? sum + inDay(close, 1440)[i] - n : sum), n * days) + now[i])
+}
 /** The number of a chart's candle at time `t`; only a difference between two means something. NaN: not to be counted.
  *  (Several days, weeks or months in one candle: the windows of utils/resampleBars.js.) */
 function candleNumber(t, tf, rows) {
@@ -173,15 +190,34 @@ function candleNumber(t, tf, rows) {
     if (unit === 'weeks') return Math.floor((Math.floor(day / 7) + 1) / count)
     if (unit === 'months') return Math.floor((+t.slice(0, 4) * 12 + +t.slice(5, 7) - 1) / count)
     if (count > 1) return Math.floor((day + 4) / count)
-    const [a, b] = [rows[rows.length - 8]?.t, rows[rows.length - 1]?.t]
-    return a && dayNumber(b) - dayNumber(a) === 7 ? dayNumber(t) : tradingDaysBefore(t)   // (seven rows a week: a coin)
+    return everyDay(rows) ? dayNumber(t) : tradingDaysBefore(t)
   }
   const hours = hoursOf(rows)
   if (!hours) return Math.floor(t / 60 / min)
-  const [lo, hi] = hours, day = etDateOf(t), rth = lo === 570, a = Math.ceil((hi - lo) / min)
-  let n = tradingDaysBefore(day) * a
-  if (rth) for (const [d, close] of HALF_DAYS) if (d < day) n -= a - Math.ceil((close - lo) / min)
-  return n + Math.min(a - 1, Math.max(-1, Math.floor((etMinuteOfDay(t) - lo) / min)))
+  return slots(t, min, hours).reduce((a, b) => a + b)
+}
+
+/** The chart that draws `rows`, in the server's words (api/services/candle_count.py): "5:ext 97 31" is five minutes in extended
+ *  hours, 97% of the regular session's possible candles drawn and 31% of the others' (nobody trades every five minutes at 5 AM).
+ *  Null: no such chart, or an intraday one without rows. */
+export function chartOf(rows, tf) {
+  const { intraday, size } = spanOf(tf)
+  if (!(size > 0)) return null
+  if (!intraday) return `${tf}:${/D$/.test(tf) && everyDay(rows, parseTf(tf).count) ? 'all' : 'rth'} 100 100`
+  const hours = rows.length ? hoursOf(rows) : undefined
+  if (!hours) return hours === null ? `${tf}:all 100 100` : null
+  const recent = rows.slice(-1200), from = slots(recent[0].t, size, hours), drawn = [0, 0]
+  let day, close
+  for (let i = 1; i < recent.length; i++) {
+    const t = recent[i].t, wall = toChartTime(t), d = Math.floor(wall / 86400), min = Math.floor((wall - d * 86400) / 60)
+    if (d !== day) { day = d; close = closeOf(etDateOf(t)) }
+    drawn[Math.floor((min - hours[0]) / size) >= Math.floor((570 - hours[0]) / size) && min < close ? 0 : 1] += 1
+  }
+  const share = slots(recent[recent.length - 1].t, size, hours).map((n, i) => {
+    const could = n - from[i]
+    return could > 0 ? Math.max(1, Math.min(100, Math.round((100 * drawn[i]) / could))) : 100
+  })
+  return `${tf}:${hours[0] === 570 ? 'rth' : 'ext'} ${share.join(' ')}`
 }
 
 /** The place of a time among `rows`: `indexOf`'s row, or how far left of the first one when it is older than all of them.
