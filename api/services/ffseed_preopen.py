@@ -46,12 +46,11 @@ of the key, `ffseed_onemin.eth_per_min`). The main universe costs 2 x ~3,600 = ~
 whole-market daily), plus one per symbol whose 5m changed and whose 1m fell short, plus one per symbol whose daily
 differs. The main publish was measured on build 20261212T2131Z (as-of 12-11, the full rebuild of a published session):
 21:31:46 -> 21:57:00 ET, 25.2 min for every main and ext pack, of which the uploads with their deltas ("handed over
-(upload, delta)") took 1m 26.8 s, 5m 21.7 s, 15m 24.3 s, 30m 22.1 s, 60m 21.9 s, D 66.9 s: reserved `MAIN_PUBLISH_S`
-(30 min). The extended publish is bounded by its own read deadline (270 s), child grace (45 s) and delta window
-(330 s): reserved `ETH_PUBLISH_S` (8 min). With `OPEN_MARGIN_S` (12 min) the reads stop at 03:10 ET. Begun at 01:30 to
-02:00 ET (the loop's turn) they have 70 to 100 min: 10,500 to 15,000 reads, the whole main universe plus up to 3,300
-1m and daily re-reads (weekends and holidays: hours to spare). Begun as late as `due` allows (03:00 ET) they have 10
-min: 1,500 reads, the most traded ~700 symbols.
+(upload, delta)") took 1m 26.8 s, 5m 21.7 s, 15m 24.3 s, 30m 22.1 s, 60m 21.9 s, D 66.9 s; on the mornings since:
+THE PUBLISHES' CLOCK (above `publish_s`), which holds for each publish what it took the last time and 15%. Held for the
+main build 39 min (34.3 on 12-29), for its W / M 17, for the extended packs 14 to 20, with `OPEN_MARGIN_S` (12 min): the
+reads stop between 02:31 and 02:37 ET. Begun at 01:30 they have 61 to 67 min: 9,200 to 10,000 reads, the main universe
+with its 1m and daily re-reads (~9,000); weekends and holidays have hours to spare.
 COST per as-of session: ~7,200 reads + 1 + the 1m and daily re-reads; nothing more on the nights between (weekends and
 holidays: the one as-of session's pass runs once, the night after it, and never again: <DATA_DIR>/ffseed_preopen.json).
 A pass whose publish failed is tried again (at most `MAX_TRIES` turns a session) WITHOUT reading the vendor again, and
@@ -68,12 +67,13 @@ and published the ext packs CARRIED; the late-report re-read (`ffseed_eth.reread
 the y packs and the one-writer rows until Monday night. Now the ext universe is read too, AFTER the main and extended
 ones (each part most traded first, `ordered`: a window too short for all of them cuts ext symbols, never a symbol this
 pass read before), on the same pacer and chunks; an ext row that changed builds the ext packs again with the extended
-publish (`ffseed_eth.publish(ext="build")`, reserved `eth_publish_s`: `ETH_PUBLISH_S` plus `ffseed_eth.ext_room_s`), and
+publish (`ffseed_eth.publish(ext="build")`), and
 a regular-hours ext row that changed publishes the main build again (its x packs hold those symbols' regular session).
 COST: 2 reads an ext symbol (plus the 1m where the 5m changed and the 1m falls short), at the same 150/min, inside the
-same window; weekday nights read the most traded ext symbols the window has room for (about 2,700 begun at 01:30 ET:
-the reserve grows by `ext_room_s`, ~16 min), weekends and holidays all of them; the rest wait for the next night's
-re-read, as before.
+same window; weekday nights read the most traded ext symbols the window has room for, weekends and holidays all of them;
+the rest wait for the next night's re-read, as before. (2026-12-29) The ext packs are built again only where there is
+room for them beside everything else (weekends, holidays); on a weekday they are carried: held for, their ~20 min would
+come out of the main symbols' reads, or out of the W / M of the new main build.
 
 THE DAILY BARS BEHIND THE SESSION (2026-12-19, `d_back`; off: `FFSEED_PREOPEN_D_BACK=0`). The device packs of build
 20261219T0241Z held daily volumes bars-api had served final for days: HYG D 11-25 53,403,693 where `/api/bars` served
@@ -118,10 +118,19 @@ _STATE_FILE = "ffseed_preopen.json"
 MAX_TRIES = 2
 #: the publishes end at least this long before the next session's 04:00 ET open
 OPEN_MARGIN_S = 12 * 60
-#: the main build and publish (measured 25.2 min on 20261212T2131Z, see THE BUDGET)
-MAIN_PUBLISH_S = 30 * 60
-#: the extended build and publish (its 270 s read, 45 s grace, the 330 s delta window)
-ETH_PUBLISH_S = 8 * 60
+#: held for the main build and publish while none was measured on this worker (`publish_s`, THE PUBLISHES' CLOCK)
+MAIN_PUBLISH_S = 45 * 60
+#: the same for the extended build and publish of the main symbols
+ETH_PUBLISH_S = 14 * 60
+#: over the last measured one
+PUBLISH_OVER = 0.15
+#: and never under nor over this, whatever was measured: {publish: (least, most) seconds}
+PUBLISH_BOUNDS = {"main": (30 * 60, 50 * 60), "eth": (8 * 60, 25 * 60), "ext": (10 * 60, 25 * 60)}
+#: ...and what is held for the W / M of its main build (`wm_s`), least and most. They took 1,124 to 1,452 s on four of the
+#: log's five mornings and 631 on one, which alone would have held 15 minutes for the next one's 23. The most: with every
+#: publish at its own most, the reads still have half an hour, 20 minutes beside the served rows' step (`due` begins no
+#: pass with less than MIN_READ_S)
+WM_BOUNDS = (25 * 60, 45 * 60)
 #: never begun with less than this much reading left
 MIN_READ_S = 10 * 60
 #: symbols read whole (5m, 15m, 30m / 60m, 1m, D) before the next ones begin
@@ -150,18 +159,83 @@ def ext_enabled() -> bool:
     return ffseed_eth.ext_enabled() and os.environ.get("FFSEED_PREOPEN_EXT", "1").strip() != "0"
 
 
-def eth_publish_s() -> int:
-    """What the extended publish needs: its own (`eth_own_s`), plus building the ext packs again
-    (`ffseed_eth.ext_room_s`) when on."""
-    return eth_own_s() + (ffseed_eth.ext_room_s() if ext_enabled() else 0)
+# ---- THE PUBLISHES' CLOCK (2026-12-29) -----------------------------------------------------------------------------------
+# WHY. What the reads leave free before the open was three constants: 30 min for the main build (25.2 measured on 12-12),
+# 8 for the extended one, `ffseed_eth.ext_room_s` for the ext ones. By the worker's log the pre-open main build took 24.6
+# min on 12-18, 25.9 on 12-22, 28.6 on 12-23, 32.2 on 12-24 and 34.3 on 12-29, and on the last two mornings the extended
+# packs were NOT published again ("too near the open"): without the night's late prints, beside main packs that have them.
+# On 12-23 they were, and the main build's W / M (`wm_now`, after them) came out at 09:02Z, past the open.
+# So each publish is measured (`note_publish`) and the next pass holds that and PUBLISH_OVER, inside PUBLISH_BOUNDS, and
+# what the W / M need (`wm_s`):
+#   * main: this pass's own main builds only (the night's shares the worker with other work). Its waits are no part of its
+#     length: the W / M exceptions a weekend's manifest waits for, the served rows' step, which has a reserve of its own
+#     (`served_s`), and the left-out names' reads, which get what is left (`_publish_main`): counted in, it would grow by
+#     what they were given.
+#   * eth and ext: every extended publish, the night's too: a pass that came too late for its own would never measure one.
+# THE WAY BACK, with the worker's restart alone: FFSEED_PREOPEN_CLOCK=0 (`clock_on`).
+_SECS_FILE = "ffseed_preopen_secs.json"
+
+
+def clock_on() -> bool:
+    """THE PUBLISHES' CLOCK, unless FFSEED_PREOPEN_CLOCK=0: then the reads stop where they did before 2026-12-29 (30 min
+    held for the main build, 8 for the extended one, the ext packs' room on every night, nothing for the W / M)."""
+    return os.environ.get("FFSEED_PREOPEN_CLOCK", "1").strip() != "0"
+
+
+def _secs_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), _SECS_FILE)
+
+
+def load_secs() -> Dict[str, dict]:
+    """{publish: {"secs", "build", "at"}}, the last one measured of each, or {}."""
+    try:
+        with open(_secs_path(), encoding="ascii") as f:
+            got = json.load(f)
+        return got if isinstance(got, dict) else {}
+    except Exception:  # noqa: BLE001 - none measured yet
+        return {}
+
+
+def note_publish(part: str, secs: float, build: Optional[str] = None) -> None:
+    """The publish `part` ("main", "eth", "ext") took `secs` of its own. Never raises (the last measure stays)."""
+    try:
+        got = {**load_secs(), part: {"secs": round(float(secs), 1), "build": build, "at": round(time.time(), 1)}}
+        with open(_secs_path() + ".tmp", "w", encoding="ascii") as f:
+            json.dump(got, f, sort_keys=True)
+        os.replace(_secs_path() + ".tmp", _secs_path())
+    except Exception:  # noqa: BLE001
+        log.warning("[ffseed-preopen] could not record how long the %s publish took", part)
+
+
+def publish_s(part: str) -> int:
+    """The seconds held for the publish `part`: the last one measured and PUBLISH_OVER, inside PUBLISH_BOUNDS; while none
+    was measured, its constant. Off (`clock_on`): the constants of before."""
+    least, most = PUBLISH_BOUNDS[part]
+    if not clock_on():
+        return ffseed_eth.ext_room_s() if part == "ext" else least
+    try:
+        secs = float(load_secs()[part]["secs"])
+    except Exception:  # noqa: BLE001 - none measured
+        return {"main": MAIN_PUBLISH_S, "eth": ETH_PUBLISH_S, "ext": ffseed_eth.ext_room_s()}[part]
+    return round(min(most, max(least, secs * (1 + PUBLISH_OVER))))
+
+
+def wm_s() -> int:
+    """What the W / M of this pass's main build need (`ffseed.wm_need_s`, inside WM_BOUNDS) beyond OPEN_MARGIN_S. They
+    are the pass's last work (`wm_now`, after the extended packs) and devices take the new main build only with them
+    (ffseed `hold_due`)."""
+    if not (clock_on() and main_enabled() and ffseed.wm_exceptions_enabled()):
+        return 0
+    least, most = WM_BOUNDS
+    return min(most, max(least, round(ffseed.wm_need_s()))) - OPEN_MARGIN_S
 
 
 def eth_own_s() -> int:
-    """What the extended publish of the main symbols' packs needs: ETH_PUBLISH_S, and (ONE SOURCE) what the served
+    """What the extended publish of the main symbols' packs needs: `publish_s`, and (ONE SOURCE) what the served
     rows' step holds for them (`ffseed_served.preopen_reserve_s(eth=True)`: 0 unless that switch is on and names an
     `e` pack), so the step has room before the open and the publish never loses its own to it."""
     from api.services import ffseed_served
-    return ETH_PUBLISH_S + ffseed_served.preopen_reserve_s(eth=True)
+    return publish_s("eth") + ffseed_served.preopen_reserve_s(eth=True)
 
 
 def served_eth_follows(changed: dict) -> bool:
@@ -193,9 +267,11 @@ def served_s() -> int:
 
 def reserve_s() -> int:
     """What the publishes need before the open: the margin, the main build's (and the served rows' step, when that is
-    on: `served_s`), the extended build's (when on)."""
-    return (OPEN_MARGIN_S + (MAIN_PUBLISH_S + served_s() if main_enabled() else 0)
-            + (eth_publish_s() if ffseed_eth.enabled() else 0))
+    on: `served_s`) and its W / M's, the extended build's own (when on). Not the ext packs' (`_run`: they are built
+    again where there is room, else carried), but for `clock_on` off."""
+    ext = publish_s("ext") if ext_enabled() and not clock_on() else 0
+    return (OPEN_MARGIN_S + (publish_s("main") + served_s() + wm_s() if main_enabled() else 0)
+            + (eth_own_s() + ext if ffseed_eth.enabled() else 0))
 
 
 def start_ts(asof: date) -> int:
@@ -659,23 +735,32 @@ def _publish_main(asof: date, wm_reserve_s: float = 0.0) -> dict:
     """The main build again, as a gated retry rebuilds a published session (`ffseed.retry_gated`). `wm_reserve_s`: what
     this turn still has to publish after it (the extended packs). The build names its W / M exceptions in its first
     manifest only where the night has the room for them beside that (`ffseed.wm_first_budget`, from the LAST MEASURED
-    W / M step: not part of this pass's reserve); otherwise as before, W / M after both publishes (`wm_now`)."""
-    from api.services import ffseed_parallel, ffseed_served
+    W / M step); otherwise as before, W / M after both publishes (`wm_now`), in the time `reserve_s` held for them."""
+    from api.services import ffseed_left_out, ffseed_parallel, ffseed_served
     # (ONE SOURCE, review H2 of #6670) THE SERVED ROWS' STEP GETS A DEADLINE. The seconds it may ADD to this build: what
     # is left before the next session's open beyond the margin, what this turn still owes (`wm_reserve_s`: the
-    # extended packs) and this publish's own reserve. `reserve_s` held `served_s()` of it; a pass that read quickly, a
-    # weekend, a holiday leave more. The step counts every second it spends on the build's thread against it and
-    # leaves a pack the worker's rather than pass it, so the extended packs never lose their publish to it.
+    # extended packs; `wm_s`: this build's W / M) and this publish's own reserve. `reserve_s` held `served_s()` of it; a
+    # pass that read quickly, a weekend, a holiday leave more. The step counts every second it spends on the build's
+    # thread against it and leaves a pack the worker's rather than pass it, so the extended packs never lose their
+    # publish to it.
     more = {}
+    room = max(0.0, intraday.gap_end(asof) - time.time() - OPEN_MARGIN_S - float(wm_reserve_s or 0)
+               - publish_s("main") - wm_s())
+    if ffseed_left_out.mode() != "off":
+        # (2026-12-30, review R1 of #6858) THE LEFT-OUT NAMES' READS. `reserve_s` holds nothing for them: they get, up to
+        # their own budget, what is left beside what it held for the served rows' step, and that step gets the rest. A name
+        # they do not reach keeps the night's record.
+        more["left_out_room_s"] = min(ffseed_left_out.budget_s(), max(0.0, room - served_s()))
     if ffseed_served.mode() != "off":
-        more["served_room_s"] = max(0.0, intraday.gap_end(asof) - time.time() - OPEN_MARGIN_S - float(wm_reserve_s or 0)
-                                    - MAIN_PUBLISH_S)
+        more["served_room_s"] = room - more.get("left_out_room_s", 0.0)
+    t0, waits = time.time(), {}
     ffseed._building.set()             # (the history pre-warm waits for a build: ffseed.building)
     try:
         with ffseed_parallel.nightly_packs():
-            m = ffseed.build_and_publish(asof=asof, wm_reserve_s=wm_reserve_s, **more)
+            m = ffseed.build_and_publish(asof=asof, wm_reserve_s=wm_reserve_s, waits=waits, **more)
     finally:
         ffseed._building.clear()
+    note_publish("main", time.time() - t0 - sum(waits.values()), m.get("held_build") or m.get("build"))
     # (2026-12-25) a HELD rebuild (`m["held_build"]`): `m` is the build devices keep and this records its refusals; the
     # held build's publish records its own (ffseed `_publish_held`)
     ffseed.note_refused(asof, m)
@@ -708,9 +793,10 @@ def run(asof: date, *, symbols: Optional[Iterable[str]] = None) -> dict:
     a crash or a failed write never makes it unbounded."""
     from api.services import ffseed_served
     if main_enabled():
-        # (ONE SOURCE, review H2 of #6670) the records the night's packs took from the server are CONFIRMED from now on,
-        # beside this pass's own reads, so the main build this pass may publish keeps them (`ffseed_served.begin` takes
-        # the reads over). Nothing with the switch off or nothing to keep; never raises.
+        # (ONE SOURCE, review H2 of #6670) the records the night's packs took from the server are CONFIRMED beside this
+        # pass's own reads, so the main build this pass may publish keeps them (`ffseed_served.begin` takes the reads
+        # over): since their own hour, ahead of this one (`ffseed_served.confirm_tick`), else from now on. Nothing with
+        # the switch off or nothing to keep; never raises.
         ffseed_served.confirm_begin(asof)
     try:
         return _run(asof, symbols)
@@ -736,36 +822,50 @@ def _run(asof: date, symbols: Optional[Iterable[str]] = None) -> dict:
         save_state(st)
     pub = st.setdefault("published", {})
     gap_end = intraday.gap_end(asof)
-    # THE EXT PACKS' SYMBOLS TOO: the ext packs are built again when a row of theirs changed, else CARRIED (unmoved)
-    ext_built = bool(st["changed"].get("ext"))
+    # THE EXT PACKS' SYMBOLS TOO: the ext packs are built again when a row of theirs changed and there is room for them
+    # beside every publish still owed (weekends, holidays), else CARRIED
+    main_owed = publish_s("main") + wm_s() if main_enabled() and st["changed"].get("main") and not pub.get("main") else 0
+    ext_built = bool(st["changed"].get("ext")) and (
+        gap_end - time.time() - OPEN_MARGIN_S - main_owed - eth_own_s() >= publish_s("ext"))
     # (2026-12-22) D AND ITS W / M IN ONE MANIFEST, where the night has the room for it beside every publish still owed
     # (weekends, holidays, a weekday pass that read quickly: `_publish_main`); else as before (`wm_now`)
     follows = served_eth_follows(st["changed"])        # (ONE SOURCE) the `e` packs follow the main republish, this turn
-    eth_owed = (eth_publish_s() if ext_built else eth_own_s()) if (
+    wm_owed = 0                                        # (the W / M of a main build this turn published: `wm_now`, last)
+    eth_need = eth_own_s() + (publish_s("ext") if ext_built else 0)
+    eth_owed = eth_need if (
         ffseed_eth.enabled() and (st["changed"].get("eth") or ext_built or follows) and not pub.get("eth")) else 0
     for part, need, publish in (
-            ("main", MAIN_PUBLISH_S, lambda: _publish_main(asof, eth_owed)),
-            ("eth", eth_publish_s() if ext_built else eth_own_s(),
-             lambda: ffseed_eth.publish(asof, ffseed._read_published_manifest() or {},
-                                        ext="build" if ext_built else "carry"))):
+            ("main", publish_s("main"), lambda: _publish_main(asof, eth_owed)),
+            ("eth", eth_need, lambda: ffseed_eth.publish(asof, ffseed._read_published_manifest() or {},
+                                                         ext="build" if ext_built else "carry", owed_s=wm_owed))):
         moved = st["changed"].get(part) or (part == "eth" and (
             ext_built or (follows and str(pub.get("main") or "too-late") != "too-late")))
         if not (moved and not pub.get(part)):
             continue
         if (part == "eth" and not ffseed_eth.enabled()) or (part == "main" and not main_enabled()):
             continue
-        if gap_end - time.time() < need + OPEN_MARGIN_S:
+        t0 = time.time()
+        left = gap_end - t0 - OPEN_MARGIN_S - wm_owed
+        if part == "eth" and ext_built and left < need:
+            ext_built, need = False, eth_own_s()        # its own packs still go out, the ext ones stay the night's
+        clock = out.setdefault("clock", {})[part] = {"held_s": need, "left_s": round(left)}
+        if left < need:
             log.warning("[ffseed-preopen] %s: too near the open to publish the %s packs again (the next night's "
-                        "late-report re-read carries the rows)", iso, part)
+                        "late-report re-read carries the rows): %.0f s left for them, %.0f needed", iso, part, left, need)
             pub[part] = "too-late"
             save_state(st)
             continue
         m = publish()
+        clock["took_s"] = round(time.time() - t0)
+        if part == "main":
+            clock["own_s"] = (load_secs().get("main") or {}).get("secs")      # (without what it waited for)
+            wm_owed = wm_s() if m.get("held_build") or not ffseed._wm_out(m) else 0       # (named already: none owed)
         pub[part] = m["build"]
         out.setdefault("published", {})[part] = m["build"]
         save_state(st)
     if out.get("published", {}).get("main"):
         out["wm"] = wm_now()
+    out["left_s"] = round(gap_end - time.time())         # before the open, all of it out
     st["done"] = True
     save_state(st)
     log.info("[ffseed-preopen] %s", out)
