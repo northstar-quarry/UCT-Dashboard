@@ -45,7 +45,8 @@ import GroupChip from './GroupChip'
 import PageBar from './PageBar'
 import usePager from './usePager'
 import { useLayerBoard } from '../../../components/chart/boardVisibility'
-import { AxisShareContext, createAxisShare } from '../../../components/chart/axisFitContext'
+import { AxisShareContext, createAxisShare, createKeptAxisShare } from '../../../components/chart/axisFitContext'
+import { gridAxisKeepOn } from '../../../components/chart/pressSwitch'
 import { humanizeGroupId } from './groupLabel'
 import { GRID_BOARD_KEY } from './gridAgentAdapter'
 import { createRangeSyncBus } from './rangeSyncBus'
@@ -98,8 +99,11 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   const pagingOn = pager.on && !spikeActive
   // ONE price-axis width across the grid (owner 2026-12-23, crosshair sync): a new share for each set of tickers on screen
   // (and grid size), so the widest axis of THIS page sets the column, and a page of cheaper stocks can shrink back.
-  const axisSig = `${state.layout}|${cells.map(c => c.sym || '').join(',')}`
-  const axisShare = useMemo(() => createAxisShare(), [axisSig])   // eslint-disable-line react-hooks/exhaustive-deps
+  // ⚡ (2026-12-30) ...or one share for the grid's size, that each chart tells of its own new ticker (createKeptAxisShare): a new one is
+  // a new context value, so all eight charts rendered and redrew for one ticker typed into one of them.
+  const [axisKept] = useState(gridAxisKeepOn)
+  const axisSig = axisKept ? state.layout : `${state.layout}|${cells.map(c => c.sym || '').join(',')}`
+  const axisShare = useMemo(() => (axisKept ? createKeptAxisShare() : createAxisShare()), [axisSig])   // eslint-disable-line react-hooks/exhaustive-deps
   const pinSet = useMemo(() => new Set(pagingOn ? pager.pins : []), [pagingOn, pager.pins])
   const onTogglePinFns = useMemo(
     () => cells.map((_, i) => () => mc.togglePin(i)),

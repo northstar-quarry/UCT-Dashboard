@@ -34,3 +34,30 @@ export function createAxisShare() {
     subscribe(f) { subs.add(f); return () => { subs.delete(f) } },
   }
 }
+
+/**
+ * ⚡ (2026-12-30) THE SAME ONE WIDTH FROM A SHARE THAT LASTS (pressSwitch `uct.grid.axisKeep`). A new share for a new ticker is a new
+ * context value, so every chart of the grid rendered again and set its column to nothing and back, in the press that changed one
+ * of them. This one stays: only the chart whose ticker changed measures again, and the others hear of it when the column moves.
+ *
+ * The column is as wide as the widest chart asked for. A chart no wider than the column is drawn at the column's width, so it can
+ * only say when it needs MORE. So the column shrinks as it always did, by asking everybody afresh, and that is needed only when
+ * the chart that set the width shows another ticker or is gone.
+ */
+export function createKeptAxisShare() {
+  const subs = new Set()
+  let max = 0
+  let widest = null   // the chart that set `max`
+  const tell = (again) => { for (const f of [...subs]) { try { f(max, again) } catch { /* one chart's failure never stops the rest */ } } }
+  const left = (id) => { if (id === widest) { max = 0; widest = null; tell(true) } }
+  return {
+    // (the library lays a column out at the next even width: that much wider is no demand)
+    report(id, w) { if (Number.isFinite(w) && w > max + (max % 2)) { max = Math.ceil(w); widest = id; tell(false) } },
+    /** The chart shows another ticker: what it asked for before no longer counts. */
+    changed: left,
+    drop: left,
+    get: () => max,
+    /** `f(width, again)`: draw at `width`; `again`: and say anew what your own labels need. */
+    subscribe(f) { subs.add(f); return () => { subs.delete(f) } },
+  }
+}
