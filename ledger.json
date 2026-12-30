@@ -47751,6 +47751,17 @@
     "MA",
     "BA"
    ]
+  },
+  {
+   "id": "cloud/52756946237-1/LIVE-h1m30-indexclose",
+   "at": "2026-12-30T13:11:15+00:00",
+   "source": "cloud",
+   "tickers": [
+    "VIX"
+   ],
+   "reused": [
+    "VIX"
+   ]
   }
  ]
 }
