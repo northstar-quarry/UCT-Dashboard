@@ -92,8 +92,9 @@ class Server(Door):
             said = self.first_read[sym]
             rows = said.pop(0) if len(said) > 1 else said[0]
         self.rows = {} if not rows else {(sym, "D"): rows[-int(q["bars"]):]}
-        if "to" in q and self.script.get((sym, "D")):          # (a script here is this rule's reads in turn, dated or not)
-            self.script[(sym, "D", q["to"])] = [self.script[(sym, "D")].pop(0)]
+        if "to" in q:                                          # (the cut is made above: an index's days are numbers)
+            todo = self.script.get((sym, "D"))                 # a script here is this rule's reads in turn, dated or not
+            self.script[(sym, "D", q["to"])] = [todo.pop(0)] if todo else [_ok(self.rows[(sym, "D")])] if rows else []
         return super().fetch(path)
 
     def names(self):
