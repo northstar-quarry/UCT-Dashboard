@@ -1,0 +1,618 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  0%]
+........................................................................ [  1%]
+........................................................................ [  2%]
+........................................................................ [  3%]
+........................................................................ [  4%]
+........................................................................ [  4%]
+........................................................................ [  5%]
+........................................................................ [  6%]
+........................................................................ [  7%]
+........................................................................ [  8%]
+........................................................................ [  9%]
+........................................................................ [  9%]
+........................................................................ [ 10%]
+........................................................................ [ 11%]
+........................................................................ [ 12%]
+........................................................................ [ 13%]
+........................................................................ [ 14%]
+........................................................................ [ 14%]
+........................................................................ [ 15%]
+........................................................................ [ 16%]
+........................................................................ [ 17%]
+........................................................................ [ 18%]
+........................................................................ [ 18%]
+........................................................................ [ 19%]
+........................................................................ [ 20%]
+........................................................................ [ 21%]
+........................................................................ [ 22%]
+........................................................................ [ 23%]
+........................................................................ [ 23%]
+........................................................................ [ 24%]
+........................................................................ [ 25%]
+........................................................................ [ 26%]
+........................................................................ [ 27%]
+........................................................................ [ 28%]
+........................................................................ [ 28%]
+........................................................................ [ 29%]
+........................................................................ [ 30%]
+........................................................................ [ 31%]
+........................................................................ [ 32%]
+........................................................................ [ 32%]
+........................................................................ [ 33%]
+........................................................................ [ 34%]
+........................................................................ [ 35%]
+........................................................................ [ 36%]
+........................................................................ [ 37%]
+........................................................................ [ 37%]
+........................................................................ [ 38%]
+........................................................................ [ 39%]
+........................................................................ [ 40%]
+........................................................................ [ 41%]
+........................................................................ [ 42%]
+........................................................................ [ 42%]
+........................................................................ [ 43%]
+........................................................................ [ 44%]
+........................................................................ [ 45%]
+........................................................................ [ 46%]
+........................................................................ [ 46%]
+........................................................................ [ 47%]
+........................................................................ [ 48%]
+........................................................................ [ 49%]
+........................................................................ [ 50%]
+........................................................................ [ 51%]
+........................................................................ [ 51%]
+.......................ssssssssssssssssssss............................. [ 52%]
+........................................................................ [ 53%]
+........................................................................ [ 54%]
+........................................................................ [ 55%]
+........................................................................ [ 56%]
+........................................................................ [ 56%]
+........................................................................ [ 57%]
+........................................................................ [ 58%]
+........................................................................ [ 59%]
+........................................................................ [ 60%]
+........................................................................ [ 61%]
+........................................................................ [ 61%]
+........................................................................ [ 62%]
+........................................................................ [ 63%]
+........................................................................ [ 64%]
+........................................................................ [ 65%]
+........................................................................ [ 65%]
+........................................................................ [ 66%]
+........................................................................ [ 67%]
+........................................................................ [ 68%]
+........................................................................ [ 69%]
+........................................................................ [ 70%]
+........................................................................ [ 70%]
+........................................................................ [ 71%]
+........................................................................ [ 72%]
+........................................................................ [ 73%]
+........................................................................ [ 74%]
+........................................................................ [ 75%]
+........................................................................ [ 75%]
+........................................................................ [ 76%]
+........................................................................ [ 77%]
+........................................................................ [ 78%]
+........................................................................ [ 79%]
+........................................................................ [ 79%]
+........................................................................ [ 80%]
+........................................................................ [ 81%]
+........................................................................ [ 82%]
+........................................................................ [ 83%]
+........................................................................ [ 84%]
+........................................................................ [ 84%]
+........................................................................ [ 85%]
+........................................................................ [ 86%]
+........................................................................ [ 87%]
+........................................................................ [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 89%]
+........................................................................ [ 90%]
+........................................................................ [ 91%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 93%]
+........................................................................ [ 94%]
+...........................FFF.F.....FF................................. [ 95%]
+......FFFF.F.....FFFF.FF..................F............................. [ 96%]
+........................................................................ [ 97%]
+........................................................................ [ 98%]
+........................................................................ [ 98%]
+............
+[evst] heavy study: 6662 sessions, 6661 episodes, 4 windows: 0.24s wall, 0.24s CPU (this process)
+............................................................ [ 99%]
+......................                                                   [100%]
+=================================== FAILURES ===================================
+_____ TestStatusShape.test_counts_and_figi_coverage_are_read_off_the_rows ______
+
+self = <tests.test_entity_master_admin.TestStatusShape object at 0x7f9533fe95e0>
+client = <starlette.testclient.TestClient object at 0x7f95202c5340>
+
+    def test_counts_and_figi_coverage_are_read_off_the_rows(self, client):
+        _seed("AAPL", composite_figi="BBG000B9XRY4")
+        _seed("MSFT", composite_figi="BBG000BPH459")
+        _seed("NOFIGI")
+        with signed_in_as(ADMIN):
+            body = client.get(STATUS).json()
+>       assert body["entities"] == 3
+E       assert 0 == 3
+
+tests/test_entity_master_admin.py:321: AssertionError
+________ TestStatusShape.test_a_delisted_entity_is_counted_as_delisted _________
+
+self = <tests.test_entity_master_admin.TestStatusShape object at 0x7f9533fea090>
+client = <starlette.testclient.TestClient object at 0x7f9526de1490>
+
+    def test_a_delisted_entity_is_counted_as_delisted(self, client):
+        eid = _seed("BSC-OLD")
+        assert em_api.apply_event(
+            "delisted", {"entity_id": eid, "lifecycle_since": "2008-05-30"},
+            dedup_key="test:delist:BSC-OLD", source="admin_manual").accepted
+        with signed_in_as(ADMIN):
+            body = client.get(STATUS).json()
+>       assert body["delisted"] == 1
+E       assert 0 == 1
+
+tests/test_entity_master_admin.py:336: AssertionError
+____ TestStatusShape.test_a_genuine_alias_COLLISION_is_reported_not_hidden _____
+
+self = <tests.test_entity_master_admin.TestStatusShape object at 0x7f9533feabd0>
+client = <starlette.testclient.TestClient object at 0x7f9522f6c1d0>
+
+    def test_a_genuine_alias_COLLISION_is_reported_not_hidden(self, client):
+        """PRD §17 AC-6's construction: seed the collision directly at the
+        SQLite layer, BELOW `apply_event`'s write-time guard, because the guard
+        is what makes it unreachable from application code. `ambiguous_count`
+        counts ALIASES, so two entities colliding on one alias is ONE."""
+        a = _seed("DUPE")
+        b = _seed("OTHER")
+        conn = em_store._conn()
+        conn.execute(
+            "INSERT INTO entity_aliases(entity_id, alias, valid_from, valid_to, source, created_at) "
+            "VALUES (?,?,?,NULL,?,?)",
+            (b, "DUPE", "2021-01-01", "test:direct", "2021-01-01T00:00:00Z"),
+        )
+        conn.commit()
+        em_store.rebuild_cache()
+        assert em_api.resolve("DUPE").status == "ambiguous"  # control
+        assert a != b
+    
+        with signed_in_as(ADMIN):
+            body = client.get(STATUS).json()
+>       assert body["ambiguous_count"] == 1, (
+            "a collision the store itself reports as ambiguous must be visible "
+            "on the ops surface — that is PRD §13.1's defect signal")
+E       AssertionError: a collision the store itself reports as ambiguous must be visible on the ops surface — that is PRD §13.1's defect signal
+E       assert 0 == 1
+
+tests/test_entity_master_admin.py:359: AssertionError
+_ TestStatusShape.test_last_seed_and_last_reconcile_come_from_the_EVENT_TRAIL __
+
+self = <tests.test_entity_master_admin.TestStatusShape object at 0x7f95341e80b0>
+client = <starlette.testclient.TestClient object at 0x7f95202784d0>
+
+    def test_last_seed_and_last_reconcile_come_from_the_EVENT_TRAIL(self, client):
+        """Derived from the rows, by `source`, never from a counter kept beside
+        them (`lesson_health_check_reads_a_proxy_not_the_artifact`)."""
+        _seed("AAPL", source="admin_manual")
+        with signed_in_as(ADMIN):
+            body = client.get(STATUS).json()
+>       assert body["last_seed_at"] is not None
+E       assert None is not None
+
+tests/test_entity_master_admin.py:378: AssertionError
+______ TestReconcileWrites.test_a_REAL_run_needs_dry_run_false_EXPLICITLY ______
+
+self = <tests.test_entity_master_admin.TestReconcileWrites object at 0x7f95341eb7d0>
+client = <starlette.testclient.TestClient object at 0x7f9522f6e570>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f952028b8c0>
+
+    def test_a_REAL_run_needs_dry_run_false_EXPLICITLY(self, client, monkeypatch):
+        _use_real_reconciliation(monkeypatch)
+        with signed_in_as(ADMIN):
+            r = client.post(RECONCILE, params={"dry_run": "false"})
+            assert r.status_code == 200
+            assert r.json()["dry_run"] is False
+            assert _wait_until_idle()
+            body = client.get(STATUS).json()
+    
+>       assert body["entities"] == 3
+E       assert 0 == 3
+
+tests/test_entity_master_admin.py:538: AssertionError
+_________ TestReconcileWrites.test_a_REAL_run_REPEATED_changes_nothing _________
+
+self = <tests.test_entity_master_admin.TestReconcileWrites object at 0x7f95341d41a0>
+client = <starlette.testclient.TestClient object at 0x7f9522f6d820>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f952028bfb0>
+
+    def test_a_REAL_run_REPEATED_changes_nothing(self, client, monkeypatch):
+        """🔴 IDEMPOTENCE, DRIVEN THROUGH THE ROUTE, NOT ASSERTED FROM THE
+        SERVICE'S DOCSTRING. Two full runs, same store; the second must create
+        nothing and leave every count identical."""
+        _use_real_reconciliation(monkeypatch)
+        with signed_in_as(ADMIN):
+            assert client.post(RECONCILE, params={"dry_run": "false"}).status_code == 200
+            assert _wait_until_idle()
+            first = client.get(STATUS).json()
+    
+            assert client.post(RECONCILE, params={"dry_run": "false"}).status_code == 200
+            assert _wait_until_idle()
+            second = client.get(STATUS).json()
+    
+>       assert first["entities"] == 3  # control: the first run really did write
+E       assert 0 == 3
+
+tests/test_entity_master_admin.py:557: AssertionError
+_ test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2005-03-01-old] _
+
+client = <starlette.testclient.TestClient object at 0x7f952027bf50>
+armed = None
+gm = {'gap': 'ent_01MB4CWXQM04DFQQGPGA3W7PDN', 'new': 'ent_01MB4CWXQMTH0C9CECJVZAV9FD', 'old': 'ent_01MB4CWXQKVPVVF6F24BERS4ZX', 'rs': 'ent_01MB4CWXQMEEVJVMW9DAZTHGQ4'}
+as_of = '2005-03-01', who = 'old'
+
+    @pytest.mark.parametrize("as_of, who", [
+        ("2005-03-01", "old"),     # inside old GM's window
+        ("2009-05-29", "old"),     # its last trading day
+        ("2015-01-02", "new"),     # new GM
+        ("2010-11-18", "new"),     # new GM's first day
+    ])
+    def test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE(client, armed, gm, as_of, who):
+        with signed_in_as(PAID_MEMBER):
+            body = client.get(RESOLVE, params={"q": "gm", "as_of": as_of}).json()
+>       assert body["status"] == "resolved", body
+E       AssertionError: {'aliases': [], 'asOf': '2005-03-01', 'candidates': [], 'entity': None, ...}
+E       assert 'not_found' == 'resolved'
+E         
+E         - resolved
+E         + not_found
+
+tests/test_entity_master_member_path.py:197: AssertionError
+_ test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2009-05-29-old] _
+
+client = <starlette.testclient.TestClient object at 0x7f952027b920>
+armed = None
+gm = {'gap': 'ent_01MB4CWXRRGGBPF64HRS59HMPK', 'new': 'ent_01MB4CWXRRJYSP8A9Y3CYQZ3N0', 'old': 'ent_01MB4CWXRQE92EKGVJJMYTPH84', 'rs': 'ent_01MB4CWXRRE3RS41NPBQ6M82RM'}
+as_of = '2009-05-29', who = 'old'
+
+    @pytest.mark.parametrize("as_of, who", [
+        ("2005-03-01", "old"),     # inside old GM's window
+        ("2009-05-29", "old"),     # its last trading day
+        ("2015-01-02", "new"),     # new GM
+        ("2010-11-18", "new"),     # new GM's first day
+    ])
+    def test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE(client, armed, gm, as_of, who):
+        with signed_in_as(PAID_MEMBER):
+            body = client.get(RESOLVE, params={"q": "gm", "as_of": as_of}).json()
+>       assert body["status"] == "resolved", body
+E       AssertionError: {'aliases': [], 'asOf': '2009-05-29', 'candidates': [], 'entity': None, ...}
+E       assert 'not_found' == 'resolved'
+E         
+E         - resolved
+E         + not_found
+
+tests/test_entity_master_member_path.py:197: AssertionError
+_ test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2015-01-02-new] _
+
+client = <starlette.testclient.TestClient object at 0x7f9520278080>
+armed = None
+gm = {'gap': 'ent_01MB4CWXT563A2ZSW5A5VKYVJ1', 'new': 'ent_01MB4CWXT5434J2HZA9QXSKJC4', 'old': 'ent_01MB4CWXT4ZERDV9F9ECWX0YCD', 'rs': 'ent_01MB4CWXT5MP9Z8F86870P41GM'}
+as_of = '2015-01-02', who = 'new'
+
+    @pytest.mark.parametrize("as_of, who", [
+        ("2005-03-01", "old"),     # inside old GM's window
+        ("2009-05-29", "old"),     # its last trading day
+        ("2015-01-02", "new"),     # new GM
+        ("2010-11-18", "new"),     # new GM's first day
+    ])
+    def test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE(client, armed, gm, as_of, who):
+        with signed_in_as(PAID_MEMBER):
+            body = client.get(RESOLVE, params={"q": "gm", "as_of": as_of}).json()
+>       assert body["status"] == "resolved", body
+E       AssertionError: {'aliases': [], 'asOf': '2015-01-02', 'candidates': [], 'entity': None, ...}
+E       assert 'not_found' == 'resolved'
+E         
+E         - resolved
+E         + not_found
+
+tests/test_entity_master_member_path.py:197: AssertionError
+_ test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2010-11-18-new] _
+
+client = <starlette.testclient.TestClient object at 0x7f9522f62120>
+armed = None
+gm = {'gap': 'ent_01MB4CWXV94A5P4G97902VYWYD', 'new': 'ent_01MB4CWXV982DY35Q9XVXKPYGT', 'old': 'ent_01MB4CWXV8NT404NSWN847W4E7', 'rs': 'ent_01MB4CWXV9V6PJX5CKQW3M1YG5'}
+as_of = '2010-11-18', who = 'new'
+
+    @pytest.mark.parametrize("as_of, who", [
+        ("2005-03-01", "old"),     # inside old GM's window
+        ("2009-05-29", "old"),     # its last trading day
+        ("2015-01-02", "new"),     # new GM
+        ("2010-11-18", "new"),     # new GM's first day
+    ])
+    def test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE(client, armed, gm, as_of, who):
+        with signed_in_as(PAID_MEMBER):
+            body = client.get(RESOLVE, params={"q": "gm", "as_of": as_of}).json()
+>       assert body["status"] == "resolved", body
+E       AssertionError: {'aliases': [], 'asOf': '2010-11-18', 'candidates': [], 'entity': None, ...}
+E       assert 'not_found' == 'resolved'
+E         
+E         - resolved
+E         + not_found
+
+tests/test_entity_master_member_path.py:197: AssertionError
+____ test_b_no_as_of_means_NOW_and_the_dated_history_rides_with_the_entity _____
+
+client = <starlette.testclient.TestClient object at 0x7f952022af00>
+armed = None
+gm = {'gap': 'ent_01MB4CWXX8MV83KM1ZVW833CY8', 'new': 'ent_01MB4CWXX7RKK2P1SA1YHZ1GV3', 'old': 'ent_01MB4CWXX748QPXQM02RC5NH3C', 'rs': 'ent_01MB4CWXX8H5EPZDWH05N7ZMQ2'}
+
+    def test_b_no_as_of_means_NOW_and_the_dated_history_rides_with_the_entity(client, armed, gm):
+        with signed_in_as(PAID_MEMBER):
+            now = client.get(RESOLVE, params={"q": "GM"}).json()
+            then = client.get(RESOLVE, params={"q": "GM", "as_of": "2001-01-02"}).json()
+>       assert now["entityId"] == gm["new"] and now["asOf"] is None
+E       AssertionError: assert (None == 'ent_01MB4CWXX7RKK2P1SA1YHZ1GV3')
+
+tests/test_entity_master_member_path.py:214: AssertionError
+____________ test_real_tickers_that_are_ENGLISH_WORDS_resolve[GAP] _____________
+
+client = <starlette.testclient.TestClient object at 0x7f95202744d0>
+armed = None
+gm = {'gap': 'ent_01MB4CWY4DG8WVSY6V13VWADW2', 'new': 'ent_01MB4CWY4D26KRZ0A6ZCGQCMKR', 'old': 'ent_01MB4CWY4CKKK1JD85YZEJSN8H', 'rs': 'ent_01MB4CWY4DNVMBRQJY2914VNY4'}
+word = 'GAP'
+
+    @pytest.mark.parametrize("word", ["GAP", "RS", "gap", " rs "])
+    def test_real_tickers_that_are_ENGLISH_WORDS_resolve(client, armed, gm, word):
+        with signed_in_as(PAID_MEMBER):
+            body = client.get(RESOLVE, params={"q": word}).json()
+>       assert body["status"] == "resolved"
+E       AssertionError: assert 'not_found' == 'resolved'
+E         
+E         - resolved
+E         + not_found
+
+tests/test_entity_master_member_path.py:248: AssertionError
+_____________ test_real_tickers_that_are_ENGLISH_WORDS_resolve[RS] _____________
+
+client = <starlette.testclient.TestClient object at 0x7f95202774a0>
+armed = None
+gm = {'gap': 'ent_01MB4CWY5G261BSKAGXWN48DGS', 'new': 'ent_01MB4CWY5GANG7J8W8NQNEK6PA', 'old': 'ent_01MB4CWY5FC058MXK8JBBXDZBT', 'rs': 'ent_01MB4CWY5G39Y3YB7TG7C1DGAH'}
+word = 'RS'
+
+    @pytest.mark.parametrize("word", ["GAP", "RS", "gap", " rs "])
+    def test_real_tickers_that_are_ENGLISH_WORDS_resolve(client, armed, gm, word):
+        with signed_in_as(PAID_MEMBER):
+            body = client.get(RESOLVE, params={"q": word}).json()
+>       assert body["status"] == "resolved"
+E       AssertionError: assert 'not_found' == 'resolved'
+E         
+E         - resolved
+E         + not_found
+
+tests/test_entity_master_member_path.py:248: AssertionError
+____________ test_real_tickers_that_are_ENGLISH_WORDS_resolve[gap] _____________
+
+client = <starlette.testclient.TestClient object at 0x7f952029c5f0>
+armed = None
+gm = {'gap': 'ent_01MB4CWY6KKKPCZW1N738G0AH6', 'new': 'ent_01MB4CWY6KSXTV86X71B529ZET', 'old': 'ent_01MB4CWY6J460FK8GQQ3XEP12V', 'rs': 'ent_01MB4CWY6MY3XF2Q4S4D1NYM2Q'}
+word = 'gap'
+
+    @pytest.mark.parametrize("word", ["GAP", "RS", "gap", " rs "])
+    def test_real_tickers_that_are_ENGLISH_WORDS_resolve(client, armed, gm, word):
+        with signed_in_as(PAID_MEMBER):
+            body = client.get(RESOLVE, params={"q": word}).json()
+>       assert body["status"] == "resolved"
+E       AssertionError: assert 'not_found' == 'resolved'
+E         
+E         - resolved
+E         + not_found
+
+tests/test_entity_master_member_path.py:248: AssertionError
+____________ test_real_tickers_that_are_ENGLISH_WORDS_resolve[ rs ] ____________
+
+client = <starlette.testclient.TestClient object at 0x7f9520279820>
+armed = None
+gm = {'gap': 'ent_01MB4CWY7PTVC1SQE1Q8YCJK39', 'new': 'ent_01MB4CWY7NYKV90TS26Y455164', 'old': 'ent_01MB4CWY7N7F7KZ4QNSB8BKXRM', 'rs': 'ent_01MB4CWY7PBQEDP3YAF8YD4J2C'}
+word = ' rs '
+
+    @pytest.mark.parametrize("word", ["GAP", "RS", "gap", " rs "])
+    def test_real_tickers_that_are_ENGLISH_WORDS_resolve(client, armed, gm, word):
+        with signed_in_as(PAID_MEMBER):
+            body = client.get(RESOLVE, params={"q": word}).json()
+>       assert body["status"] == "resolved"
+E       AssertionError: assert 'not_found' == 'resolved'
+E         
+E         - resolved
+E         + not_found
+
+tests/test_entity_master_member_path.py:248: AssertionError
+_ test_c_ARMED_ticker_search_rows_are_keyed_by_entity_including_the_DELISTED_one _
+
+client = <starlette.testclient.TestClient object at 0x7f952029e120>
+armed = None
+search_fixture = {'gap': 'ent_01MB4CWY9CPM1VZ75KRJ7TFKDJ', 'new': 'ent_01MB4CWY9C1CPH7QHQZG1WVJXT', 'old': 'ent_01MB4CWY9BEK2TBW8KJQD8TT92', 'rs': 'ent_01MB4CWY9D7K3MV16JR6RF2A46'}
+
+    def test_c_ARMED_ticker_search_rows_are_keyed_by_entity_including_the_DELISTED_one(client, armed, search_fixture):
+        body = client.get(SEARCH, params={"q": "GM"}).json()
+        rows = body["results"]
+        assert {r["ticker"] for r in rows} >= {"GM", "GME", "GM-OLD"}
+>       assert bare_ticker_rows(rows) == []
+E       AssertionError: assert ['GM', 'GM-OLD'] == []
+E         
+E         Left contains 2 more items, first extra item: 'GM'
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     'GM',
+E         +     'GM-OLD',
+E         + ]
+
+tests/test_entity_master_member_path.py:315: AssertionError
+_ test_c_ARMED_resolve_route_is_keyed_by_entity_for_every_ticker_the_store_holds _
+
+client = <starlette.testclient.TestClient object at 0x7f9520289ac0>
+armed = None
+gm = {'gap': 'ent_01MB4CWYAK2KNP2YQWWRZDKDRQ', 'new': 'ent_01MB4CWYAK9TD91ZX5WP0JXMEF', 'old': 'ent_01MB4CWYAJ43KT4RHAVQP1F732', 'rs': 'ent_01MB4CWYAK86CCR6GNWJBSTFFN'}
+
+    def test_c_ARMED_resolve_route_is_keyed_by_entity_for_every_ticker_the_store_holds(client, armed, gm):
+        rows = []
+        with signed_in_as(PAID_MEMBER):
+            for q in ("GM", "GAP", "RS", "ZZZZ"):
+                b = client.get(RESOLVE, params={"q": q}).json()
+                rows.append({"ticker": q, "entity_id": b["entityId"]})
+>       assert bare_ticker_rows(rows) == []
+E       AssertionError: assert ['GM', 'GAP', 'RS'] == []
+E         
+E         Left contains 3 more items, first extra item: 'GM'
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     'GM',
+E         +     'GAP',
+E         +     'RS',
+E         + ]
+
+tests/test_entity_master_member_path.py:329: AssertionError
+_____ test_obs_admin_status_publishes_DENOMINATORS_and_member_path_counts ______
+
+client = <starlette.testclient.TestClient object at 0x7f9522f60f20>
+armed = None
+gm = {'gap': 'ent_01MB4CWYS2X2D07DGGGA08FYXR', 'new': 'ent_01MB4CWYS2HPJ8V24GSJRM2WPP', 'old': 'ent_01MB4CWYS1N97JS43D3ECHEZES', 'rs': 'ent_01MB4CWYS2V3D5462MWZ9MEMMT'}
+
+    def test_obs_admin_status_publishes_DENOMINATORS_and_member_path_counts(client, armed, gm):
+        with signed_in_as(PAID_MEMBER):
+            client.get(RESOLVE, params={"q": "GM"})
+            client.get(RESOLVE, params={"q": "ZZZZ"})
+        with signed_in_as(ADMIN):
+            body = client.get("/api/admin/entity-master/status").json()
+>       assert body["figi_coverage_denominator"] == body["entities"] == 4
+E       assert 0 == 4
+
+tests/test_entity_master_member_path.py:403: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_door_verify_bundle.py::test_THE_BUDGET_p95_of_a_whole_check_is_within_1_5_s
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_door_verify_bundle.py:235: UserWarning: door-verify p95 seconds: {'pine': 0.3948497149999639, 'formula': 0.360372143999939}
+    warnings.warn(f"door-verify p95 seconds: {p95}")                         # in the run's summary, pass or fail
+
+tests/test_earnings_warm_row_adapter.py::test_run_submits_stale_names_and_reports_what_topn_dropped
+tests/test_earnings_warm_row_adapter.py::test_companions_are_submitted_for_a_name_the_preview_filter_drops
+tests/test_earnings_warm_row_adapter.py::test_companions_off_leaves_the_brief_budget_exactly_as_it_was
+tests/test_earnings_warm_row_adapter.py::test_a_brief_still_rides_its_own_row_not_a_board_row
+tests/test_earnings_warm_row_adapter.py::test_companions_look_further_ahead_than_the_briefs
+tests/test_earnings_warm_row_adapter.py::test_the_census_counts_coverage_from_artifacts_not_from_its_own_queue
+tests/test_earnings_warm_row_adapter.py::test_a_broken_warm_says_so_at_warning
+tests/test_earnings_warm_row_adapter.py::test_a_fully_covered_board_stays_silent
+tests/test_earnings_warm_row_adapter.py::test_coverage_does_not_demand_a_brief_the_pass_never_promised
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread earn-warm-batch-preview
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/earnings_preview_warm.py", line 540, in _close_after
+      wait(futures, timeout=6 * 3600)
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/_base.py", line 289, in wait
+      with _AcquireFutures(fs):
+           ^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/_base.py", line 149, in __enter__
+      future._condition.acquire()
+      ^^^^^^^^^^^^^^^^^
+  AttributeError: 'NoneType' object has no attribute '_condition'
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_econ_search.py: 91 warnings
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+tests/test_entitlements.py::test_NOTHING_under_api_SLICES_A_SERIES_BY_A_TOOLKIT_NUMBER__BY_AST
+tests/test_entitlements.py::test_the_NUMBERS_live_in_exactly_ONE_place
+tests/test_entitlements_manifest.py::test_no_python_product_path_reads_the_manifest
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [20] tests/test_door_table_blanks.py:228: self-verify cannot run here (no bars or no engine bundle)
+FAILED tests/test_entity_master_admin.py::TestStatusShape::test_counts_and_figi_coverage_are_read_off_the_rows - assert 0 == 3
+FAILED tests/test_entity_master_admin.py::TestStatusShape::test_a_delisted_entity_is_counted_as_delisted - assert 0 == 1
+FAILED tests/test_entity_master_admin.py::TestStatusShape::test_a_genuine_alias_COLLISION_is_reported_not_hidden - AssertionError: a collision the store itself reports as ambiguous must be visible on the ops surface — that is PRD §13.1's defect signal
+assert 0 == 1
+FAILED tests/test_entity_master_admin.py::TestStatusShape::test_last_seed_and_last_reconcile_come_from_the_EVENT_TRAIL - assert None is not None
+FAILED tests/test_entity_master_admin.py::TestReconcileWrites::test_a_REAL_run_needs_dry_run_false_EXPLICITLY - assert 0 == 3
+FAILED tests/test_entity_master_admin.py::TestReconcileWrites::test_a_REAL_run_REPEATED_changes_nothing - assert 0 == 3
+FAILED tests/test_entity_master_member_path.py::test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2005-03-01-old] - AssertionError: {'aliases': [], 'asOf': '2005-03-01', 'candidates': [], 'entity': None, ...}
+assert 'not_found' == 'resolved'
+  
+  - resolved
+  + not_found
+FAILED tests/test_entity_master_member_path.py::test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2009-05-29-old] - AssertionError: {'aliases': [], 'asOf': '2009-05-29', 'candidates': [], 'entity': None, ...}
+assert 'not_found' == 'resolved'
+  
+  - resolved
+  + not_found
+FAILED tests/test_entity_master_member_path.py::test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2015-01-02-new] - AssertionError: {'aliases': [], 'asOf': '2015-01-02', 'candidates': [], 'entity': None, ...}
+assert 'not_found' == 'resolved'
+  
+  - resolved
+  + not_found
+FAILED tests/test_entity_master_member_path.py::test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2010-11-18-new] - AssertionError: {'aliases': [], 'asOf': '2010-11-18', 'candidates': [], 'entity': None, ...}
+assert 'not_found' == 'resolved'
+  
+  - resolved
+  + not_found
+FAILED tests/test_entity_master_member_path.py::test_b_no_as_of_means_NOW_and_the_dated_history_rides_with_the_entity - AssertionError: assert (None == 'ent_01MB4CWXX7RKK2P1SA1YHZ1GV3')
+FAILED tests/test_entity_master_member_path.py::test_real_tickers_that_are_ENGLISH_WORDS_resolve[GAP] - AssertionError: assert 'not_found' == 'resolved'
+  
+  - resolved
+  + not_found
+FAILED tests/test_entity_master_member_path.py::test_real_tickers_that_are_ENGLISH_WORDS_resolve[RS] - AssertionError: assert 'not_found' == 'resolved'
+  
+  - resolved
+  + not_found
+FAILED tests/test_entity_master_member_path.py::test_real_tickers_that_are_ENGLISH_WORDS_resolve[gap] - AssertionError: assert 'not_found' == 'resolved'
+  
+  - resolved
+  + not_found
+FAILED tests/test_entity_master_member_path.py::test_real_tickers_that_are_ENGLISH_WORDS_resolve[ rs ] - AssertionError: assert 'not_found' == 'resolved'
+  
+  - resolved
+  + not_found
+FAILED tests/test_entity_master_member_path.py::test_c_ARMED_ticker_search_rows_are_keyed_by_entity_including_the_DELISTED_one - AssertionError: assert ['GM', 'GM-OLD'] == []
+  
+  Left contains 2 more items, first extra item: 'GM'
+  
+  Full diff:
+  - []
+  + [
+  +     'GM',
+  +     'GM-OLD',
+  + ]
+FAILED tests/test_entity_master_member_path.py::test_c_ARMED_resolve_route_is_keyed_by_entity_for_every_ticker_the_store_holds - AssertionError: assert ['GM', 'GAP', 'RS'] == []
+  
+  Left contains 3 more items, first extra item: 'GM'
+  
+  Full diff:
+  - []
+  + [
+  +     'GM',
+  +     'GAP',
+  +     'RS',
+  + ]
+FAILED tests/test_entity_master_member_path.py::test_obs_admin_status_publishes_DENOMINATORS_and_member_path_counts - assert 0 == 4
+18 failed, 8696 passed, 20 skipped, 106 warnings in 1038.41s (0:17:18)

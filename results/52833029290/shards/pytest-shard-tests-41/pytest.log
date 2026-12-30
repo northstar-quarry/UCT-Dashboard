@@ -1,0 +1,230 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  3%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [  9%]
+........................................................................ [ 11%]
+........................................................................ [ 13%]
+........................................................................ [ 14%]
+...s.................................................................... [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+.....................................................................s.. [ 23%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 29%]
+.........................................................s.............. [ 31%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 36%]
+........................................................................ [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 42%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+........................................................................ [ 52%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 57%]
+..................................s..................................... [ 59%]
+sss.......................................................s............. [ 61%]
+...........................................s............................ [ 62%]
+........................................................................ [ 64%]
+......................s............................................s.... [ 65%]
+........................................................................ [ 67%]
+..............................s......................................... [ 69%]
+........................................................................ [ 70%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 80%]
+..............................................s......................... [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 85%]
+......................F................................................. [ 87%]
+........................................................................ [ 89%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 94%]
+........................................................................ [ 95%]
+........................................................................ [ 97%]
+........................................................................ [ 98%]
+............................................                             [100%]
+=================================== FAILURES ===================================
+__________ test_one_owner_per_period_and_a_second_read_writes_nothing __________
+
+store = None
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f9578415be0>
+clock = <function clock.<locals>.pin at 0x7f956775bd80>, sync_jobs = None
+
+    def test_one_owner_per_period_and_a_second_read_writes_nothing(store, monkeypatch, clock, sync_jobs):
+        """(review of #6304, M2) The overlay's span stays `_wm_completed_only`'s; this module takes only what is before it,
+        and two W reads in a row: the first writes, the second writes nothing (no history_rev churn)."""
+        want = _seed(monkeypatch, clock)
+        recent = _row("AAA", "W", RECENT)
+        _raw_set("AAA", "W", OLD, c=want[4] - 0.25)
+        _raw_set("AAA", "W", RECENT, c=recent[4] - 0.25)
+        monkeypatch.setenv("BARS_WM_SOURCE", "d")
+        rows, d_last = _read()
+        got = wm_source.plan("AAA", "W", rows, int(d_last))
+        assert OLD in got and RECENT not in got and wm_source.owned_from("W", int(d_last)) <= RECENT
+        for _ in range(2):
+            bars_fetch.cache.delete_prefix("bars_AAA_")
+            bars_fetch._get_bars_body("AAA", "W", 400)
+        n = _writes()
+        assert _row("AAA", "W", OLD) == want and _row("AAA", "W", RECENT) == recent and n >= 2
+        for _ in range(2):
+            bars_fetch.cache.delete_prefix("bars_AAA_")
+            bars_fetch._get_bars_body("AAA", "W", 400)
+        assert _writes() == n                                                           # converged: nothing written again
+        rows2, _ = _read()
+        left = {k: c for k, (c, _h, _p) in wm_source.plan("AAA", "W", rows2, int(d_last)).items() if c != "same"}
+        assert "derive" not in left.values(), left                                     # nothing left to derive
+>       assert left.get(OLD) is None, left
+E       AssertionError: {19700102: 'incomplete', 20250502: 'incomplete', 20250509: 'incomplete', 20250516: 'incomplete', ...}
+E       assert 'basis' is None
+E        +  where 'basis' = <built-in method get of dict object at 0x7f9567459880>(20260918)
+E        +    where <built-in method get of dict object at 0x7f9567459880> = {19700102: 'incomplete', 20250502: 'incomplete', 20250509: 'incomplete', 20250516: 'incomplete', ...}.get
+
+tests/test_wm_source.py:263: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stderr call -----------------------------
+2026-12-30 22:17:10,366 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=bars_fetch._wm_write:3851 first 10: AAA/W(70d)
+2026-12-30 22:17:10,372 INFO api.services.daily_tail_proof: [yf-tail] grouped 20261119 not read: RuntimeError
+2026-12-30 22:17:10,372 INFO api.services.daily_tail_proof: [yf-tail] grouped 20261120 not read: RuntimeError
+2026-12-30 22:17:10,372 INFO api.services.daily_tail_proof: [yf-tail] grouped 20261123 not read: RuntimeError
+2026-12-30 22:17:10,372 INFO api.services.daily_tail_proof: [yf-tail] grouped 20261124 not read: RuntimeError
+2026-12-30 22:17:10,372 INFO api.services.daily_tail_proof: [yf-tail] grouped 20261125 not read: RuntimeError
+2026-12-30 22:17:10,373 INFO api.services.daily_tail_proof: [yf-tail] grouped 20261127 not read: RuntimeError
+2026-12-30 22:17:10,502 INFO api.services.daily_tail_proof: [yf-tail] reference of AAA not read: RuntimeError
+2026-12-30 22:17:10,509 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=bars_fetch._put_bars_bounded_now:5994 first 10: AAA/W(182d)
+2026-12-30 22:17:10,514 INFO api.services.bars_sqlite: [bars] one-step reads ON: sqlite 3.46.1 reproduced the proof set bit for bit
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.bars_sqlite:bars_sqlite.py:934 [bars-history-bump] 1 deep bumps caller=bars_fetch._wm_write:3851 first 10: AAA/W(70d)
+INFO     api.services.daily_tail_proof:daily_tail_proof.py:150 [yf-tail] grouped 20261119 not read: RuntimeError
+INFO     api.services.daily_tail_proof:daily_tail_proof.py:150 [yf-tail] grouped 20261120 not read: RuntimeError
+INFO     api.services.daily_tail_proof:daily_tail_proof.py:150 [yf-tail] grouped 20261123 not read: RuntimeError
+INFO     api.services.daily_tail_proof:daily_tail_proof.py:150 [yf-tail] grouped 20261124 not read: RuntimeError
+INFO     api.services.daily_tail_proof:daily_tail_proof.py:150 [yf-tail] grouped 20261125 not read: RuntimeError
+INFO     api.services.daily_tail_proof:daily_tail_proof.py:150 [yf-tail] grouped 20261127 not read: RuntimeError
+INFO     api.services.daily_tail_proof:daily_tail_proof.py:226 [yf-tail] reference of AAA not read: RuntimeError
+WARNING  api.services.bars_sqlite:bars_sqlite.py:934 [bars-history-bump] 1 deep bumps caller=bars_fetch._put_bars_bounded_now:5994 first 10: AAA/W(182d)
+INFO     api.services.bars_sqlite:bars_sqlite.py:3628 [bars] one-step reads ON: sqlite 3.46.1 reproduced the proof set bit for bit
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_wisdom_bans.py:627
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_wisdom_bans.py:627: SyntaxWarning: invalid escape sequence '\w'
+    `\w*journal`) would silently exempt every real reference that shares a line with a
+
+tests/test_wisdom_bans.py::test_the_rails_import_only_the_standard_library[tests/test_wisdom_bans.py]
+  <unknown>:627: SyntaxWarning: invalid escape sequence '\w'
+
+tests/test_wisdom_type_gating_audit.py::test_every_door_into_the_wisdom_package_from_outside_it_is_declared
+tests/test_wisdom_type_gating_audit.py::test_the_door_census_can_actually_see_a_door
+tests/test_wisdom_type_gating_audit.py::test_every_declared_sub_door_is_real_and_names_a_member_visible_gate
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_wm_source.py::test_read_path_calls_the_one_hook
+tests/test_wm_source.py::test_one_owner_per_period_and_a_second_read_writes_nothing
+tests/test_wm_source.py::test_one_owner_per_period_and_a_second_read_writes_nothing
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6413: DeprecationWarning: datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).
+    dt = datetime.utcfromtimestamp(bar["t"] / 1000)
+
+tests/test_worker_uploader_independent.py::test_deltas_ship_while_the_base_is_still_building
+tests/test_worker_uploader_independent.py::test_a_failed_base_retries_and_never_stops_deltas[result2]
+tests/test_worker_uploader_independent.py::test_the_delta_outcome_is_not_overwritten_by_the_base
+tests/test_worker_uploader_independent.py::test_without_delta_mode_there_is_one_loop_and_no_forced_base
+tests/test_worker_uploader_independent.py::test_the_base_waits_for_the_first_delta_of_the_boot
+tests/test_worker_uploader_independent.py::test_a_failed_first_delta_still_lets_the_base_run
+tests/test_worker_uploader_independent.py::test_a_stuck_first_delta_cannot_block_the_base_forever
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread s3_upload
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/worker_main.py", line 189, in loop
+      if not data_sync.credentials_ok():
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_worker_uploader_independent.py", line 49, in credentials_ok
+      raise SystemExit
+  SystemExit
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_worker_uploader_independent.py::test_a_finished_base_is_marked_and_not_rebuilt_that_day
+tests/test_worker_uploader_independent.py::test_a_failed_base_retries_and_never_stops_deltas[None]
+tests/test_worker_uploader_independent.py::test_a_failed_base_retries_and_never_stops_deltas[unchanged]
+tests/test_worker_uploader_independent.py::test_a_base_already_shipped_today_is_not_rebuilt
+tests/test_worker_uploader_independent.py::test_uploads_stand_aside_while_the_clustered_adoption_runs
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread s3_base_upload
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/worker_main.py", line 238, in base_loop
+      if not data_sync.credentials_ok():
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_worker_uploader_independent.py", line 49, in credentials_ok
+      raise SystemExit
+  SystemExit
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_yf_guard_binds.py::test_every_yfinance_module_has_a_binding_proof_or_a_named_reason
+  api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_yf_tail_timeout_cap.py::test_nightly_deep_warm_keeps_the_20s_default
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7379: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_yf_tail_timeout_cap.py::test_nightly_deep_warm_keeps_the_20s_default
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7382: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_widget_latency.py:123: seeding 50,000 trades is slow; set UCT_WIDGET_50K=1 to measure
+SKIPPED [1] tests/test_widget_run.py:579: seeding 50,000 trades is slow; set UCT_WIDGET_50K=1 to measure
+SKIPPED [1] tests/test_widget_tool_sources.py:824: seeding 10 years x 60 routines is slow; set UCT_WIDGET_W9_10Y=1
+SKIPPED [1] tests/test_wisdom_extract_catalog_categories.py:189: gitignored artifact absent: /home/runner/work/UCT-Dashboard/UCT-Dashboard/data/wisdom/extract/catalog-estimate-defaults.json
+SKIPPED [3] tests/test_wisdom_extract_golden_gate_cli.py:44: needs the real golden-v1.1.jsonl (gitignored)
+SKIPPED [1] tests/test_wisdom_extract_prompt.py:178: golden labels are gitignored and not present here
+SKIPPED [1] tests/test_wisdom_extract_segmenter.py:288: golden set / samples are gitignored and not present on this checkout
+SKIPPED [1] tests/test_wisdom_golden_freeze.py:154: golden set not on this box (gitignored)
+SKIPPED [1] tests/test_wisdom_identity_study.py:258: needs the 3 persisted PAID gate runs (gitignored); found 0 of 0 total under /home/runner/work/UCT-Dashboard/UCT-Dashboard/data/wisdom/gate-runs
+SKIPPED [1] tests/test_wisdom_ledger_tokens.py:257: no persisted ledger in this checkout (gitignored tree)
+SKIPPED [1] tests/test_wisdom_vocab_authority.py:308: set WISDOM_ENGINE_DB to uct_intelligence.db to re-measure (tools/wisdom/core_vocab_engine_check.py)
+FAILED tests/test_wm_source.py::test_one_owner_per_period_and_a_second_read_writes_nothing - AssertionError: {19700102: 'incomplete', 20250502: 'incomplete', 20250509: 'incomplete', 20250516: 'incomplete', ...}
+assert 'basis' is None
+ +  where 'basis' = <built-in method get of dict object at 0x7f9567459880>(20260918)
+ +    where <built-in method get of dict object at 0x7f9567459880> = {19700102: 'incomplete', 20250502: 'incomplete', 20250509: 'incomplete', 20250516: 'incomplete', ...}.get
+1 failed, 4350 passed, 13 skipped, 25 warnings in 836.83s (0:13:56)

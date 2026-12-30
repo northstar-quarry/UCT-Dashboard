@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2507,
+  "passed": 2450,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 55,
+  "wall_s": 647.08,
+  "failed_files": [
+    "tests/test_gitattributes_eol.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 2450 passed, 55 skipped, 43 warnings in 647.08s (0:10:47)",
+  "ok": true
+}

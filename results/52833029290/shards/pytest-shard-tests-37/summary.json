@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2634,
+  "passed": 2633,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 387.25,
+  "failed_files": [
+    "tests/test_token_slots.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 2633 passed, 12 warnings in 387.25s (0:06:27)",
+  "ok": true
+}

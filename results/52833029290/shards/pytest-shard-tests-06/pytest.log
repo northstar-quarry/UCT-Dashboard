@@ -1,0 +1,184 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  9%]
+........................................................................ [ 11%]
+........................................................................ [ 13%]
+................F....................................................... [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+........................................................................ [ 25%]
+........................................................................ [ 27%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 46%]
+.............sssss...................................................... [ 48%]
+........................................................................ [ 50%]
+..............................................................[pine-seeds] refresh: ingested={'SEED_FRED6725_RS_RATING:RSRATING': 832} errors={}
+.......... [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+.....................ssssssssssss....................................... [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+........................................................................ [ 69%]
+........................................................................ [ 71%]
+........................................................................ [ 74%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 83%]
+..............................[breadth-heal] boot pass: 0 healed of last 10
+.......................................... [ 85%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 94%]
+........................................................................ [ 97%]
+........................................................................ [ 99%]
+.................                                                        [100%]
+=================================== FAILURES ===================================
+___ test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing ____
+
+conv = <module 'api.services.definition_conversation' from '/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/definition_conversation.py'>
+clean_env = None, model = <function model.<locals>.arm at 0x7f32e8aed440>
+lane = None
+
+    def test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing(conv, clean_env, model, lane):
+        client = model([emits(env(0, [], disposition="unsupported", reply="A formula cannot hold that.")),
+                        prose("I am not sure."), prose("Still not sure.")])
+        r = ask(conv, THE_REQUEST)
+        assert len(client.calls) >= 2
+>       assert r.get("gate") != sc.DECLINED_GATE and r.get("reply") == "A formula cannot hold that."
+E       AssertionError: assert ('script:shape' != 'script:unsupported' and None == 'A formula cannot hold that.')
+E        +  where 'script:shape' = <built-in method get of dict object at 0x7f3309880c40>('gate')
+E        +    where <built-in method get of dict object at 0x7f3309880c40> = {'allowance_left': 1.0, 'attempts': 2, 'cost_usd': 0.005, 'gate': 'script:shape', ...}.get
+E        +  and   'script:unsupported' = sc.DECLINED_GATE
+E        +  and   None = <built-in method get of dict object at 0x7f3309880c40>('reply')
+E        +    where <built-in method get of dict object at 0x7f3309880c40> = {'allowance_left': 1.0, 'attempts': 2, 'cost_usd': 0.005, 'gate': 'script:shape', ...}.get
+
+tests/test_both_declined_says_the_script_reason.py:42: AssertionError
+----------------------------- Captured stderr call -----------------------------
+2026-12-30 20:45:43,373 INFO api.services.door_self_verify: [self-verify] not run: reason=no-change ms=0
+2026-12-30 20:45:43,373 INFO api.services.door_self_verify: [self-verify] not run: reason=no-change ms=0
+2026-12-30 20:45:43,374 INFO api.services.door_self_verify: [self-verify] not run: reason=no-change ms=0
+2026-12-30 20:45:43,386 INFO api.services.door_repair_log: [converse:script] a script answer was refused: empty | came back nothing | left out disposition,reply,name,pine,estimates,not_built,use_built_in | unknown keys 0 | no tool answer
+2026-12-30 20:45:43,387 INFO api.services.door_repair_log: [converse:script] repair call 2: untagged shape
+2026-12-30 20:45:43,393 INFO api.services.door_repair_log: [converse:script] a script answer was refused: empty | came back nothing | left out disposition,reply,name,pine,estimates,not_built,use_built_in | unknown keys 0 | no tool answer
+2026-12-30 20:45:43,393 WARNING api.services.script_conversation: [converse:script] script:shape refused: no script was written
+2026-12-30 20:45:43,393 INFO api.services.door_repair_log: [converse:script] script refused for good: script:shape empty -
+2026-12-30 20:45:43,394 INFO api.services.definition_conversation: [converse] usage {"admin": true, "browser_codes": null, "call_times": [{"cache_new": 0, "cache_read": 0, "cut": false, "end": "tool_use", "first_s": null, "out": 120, "s": 0.0, "speed": null, "tool": "emit_patch"}, {"cache_new": 0, "cache_read": 0, "cut": false, "end": "end_turn", "first_s": null, "out": 60, "s": 0.0, "speed": null, "tool": "emit_script"}, {"cache_new": 0, "cache_read": 0, "cut": false, "end": "end_turn", "first_s": null, "out": 60, "s": 0.0, "speed": null, "tool": "emit_script"}], "calls": 3, "cap_usd": 10.0, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 700, "input_wrapper": null, "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "script:shape", "output_tokens": 240, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 300, "output_tokens": 120, "usd": 0.0045}, {"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 200, "output_tokens": 60, "script": true, "usd": 0.0025}, {"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 200, "output_tokens": 60, "script": true, "usd": 0.0025}], "pod_up_s": 63, "repair_gate": null, "routes": "handed_off", "turn_s": 0.1, "usd": 0.0095, "user": "u1"}
+------------------------------ Captured log call -------------------------------
+INFO     api.services.door_self_verify:door_self_verify.py:327 [self-verify] not run: reason=no-change ms=0
+INFO     api.services.door_self_verify:door_self_verify.py:327 [self-verify] not run: reason=no-change ms=0
+INFO     api.services.door_self_verify:door_self_verify.py:327 [self-verify] not run: reason=no-change ms=0
+INFO     api.services.door_repair_log:door_repair_log.py:91 [converse:script] a script answer was refused: empty | came back nothing | left out disposition,reply,name,pine,estimates,not_built,use_built_in | unknown keys 0 | no tool answer
+INFO     api.services.door_repair_log:door_repair_log.py:50 [converse:script] repair call 2: untagged shape
+INFO     api.services.door_repair_log:door_repair_log.py:91 [converse:script] a script answer was refused: empty | came back nothing | left out disposition,reply,name,pine,estimates,not_built,use_built_in | unknown keys 0 | no tool answer
+WARNING  api.services.script_conversation:script_conversation.py:1696 [converse:script] script:shape refused: no script was written
+INFO     api.services.door_repair_log:door_repair_log.py:107 [converse:script] script refused for good: script:shape empty -
+INFO     api.services.definition_conversation:definition_conversation.py:16721 [converse] usage {"admin": true, "browser_codes": null, "call_times": [{"cache_new": 0, "cache_read": 0, "cut": false, "end": "tool_use", "first_s": null, "out": 120, "s": 0.0, "speed": null, "tool": "emit_patch"}, {"cache_new": 0, "cache_read": 0, "cut": false, "end": "end_turn", "first_s": null, "out": 60, "s": 0.0, "speed": null, "tool": "emit_script"}, {"cache_new": 0, "cache_read": 0, "cut": false, "end": "end_turn", "first_s": null, "out": 60, "s": 0.0, "speed": null, "tool": "emit_script"}], "calls": 3, "cap_usd": 10.0, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 700, "input_wrapper": null, "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "script:shape", "output_tokens": 240, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 300, "output_tokens": 120, "usd": 0.0045}, {"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 200, "output_tokens": 60, "script": true, "usd": 0.0025}, {"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 200, "output_tokens": 60, "script": true, "usd": 0.0025}], "pod_up_s": 63, "repair_gate": null, "routes": "handed_off", "turn_s": 0.1, "usd": 0.0095, "user": "u1"}
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_base_fold_room.py: 37 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/data_sync.py:367: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.
+    tar.extractall(dest, members=None if keep_free is None else _that_fit(tar, dest, keep_free))
+
+tests/test_base_fold_room.py::test_a_store_without_bars_is_installed_whatever_is_free
+tests/test_base_fold_room.py::test_a_new_store_still_installs_the_base
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/data_sync.py:1436: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.
+    tar.extractall(tmpdir)
+
+tests/test_block_runs_server_lanes.py::test_the_backtest_route_replays_a_stored_definition_WITH_its_gates
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'alias' attribute with value 'from' was provided to the `Field()` function, which has no effect in the context it was used. 'alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+tests/test_boot_does_not_wait_on_bars_db.py::test_lifespan_reaches_yield_while_a_writer_holds_bars_db
+tests/test_boot_does_not_wait_on_bars_db.py::test_lifespan_reaches_yield_while_a_writer_holds_bars_db
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_boot_does_not_wait_on_bars_db.py::test_lifespan_reaches_yield_while_a_writer_holds_bars_db
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:491: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["started_at"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_boot_heavy_scans.py::test_bars_scan_never_reads_in_members_hours_and_leaves_it_due[after-close]
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread cold-preload-pacer
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/discord_render/cold_start_guard.py", line 154, in _paced_preload
+      fut = _ensure_submitted(name)
+            ^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/discord_render/cold_start_guard.py", line 98, in _ensure_submitted
+      fut = _executor.submit(_run_one, name, loader)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/thread.py", line 171, in submit
+      raise RuntimeError('cannot schedule new futures after shutdown')
+  RuntimeError: cannot schedule new futures after shutdown
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_breadth_chunk_invariance.py: 40 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7379: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_breadth_chunk_invariance.py: 40 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7382: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_breadth_library_serve.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:268: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_breadth_library_serve.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:269: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=200)).strftime("%Y-%m-%d")
+
+tests/test_breadth_library_serve.py::test_the_warm_loop_is_INERT_while_the_library_is_dark
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:460: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["last_cycle_at"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_breadth_pagecache_flag.py::test_the_scan_can_see_this_flag_at_all
+tests/test_breadth_pagecache_flag.py::test_the_old_flag_name_is_read_nowhere
+tests/test_breadth_pagecache_flag.py::test_the_code_default_is_still_OFF_after_the_rename
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_breadth_pagecache_flag.py::test_the_scan_can_see_this_flag_at_all
+tests/test_breadth_pagecache_flag.py::test_the_old_flag_name_is_read_nowhere
+tests/test_breadth_pagecache_flag.py::test_the_code_default_is_still_OFF_after_the_rename
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:80: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:91: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:120: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:137: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:163: durable grouped-daily frame cache not present on this machine
+SKIPPED [12] tests/test_breadth_live.py:1035: breadth_collector.py not on this machine
+FAILED tests/test_both_declined_says_the_script_reason.py::test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing - AssertionError: assert ('script:shape' != 'script:unsupported' and None == 'A formula cannot hold that.')
+ +  where 'script:shape' = <built-in method get of dict object at 0x7f3309880c40>('gate')
+ +    where <built-in method get of dict object at 0x7f3309880c40> = {'allowance_left': 1.0, 'attempts': 2, 'cost_usd': 0.005, 'gate': 'script:shape', ...}.get
+ +  and   'script:unsupported' = sc.DECLINED_GATE
+ +  and   None = <built-in method get of dict object at 0x7f3309880c40>('reply')
+ +    where <built-in method get of dict object at 0x7f3309880c40> = {'allowance_left': 1.0, 'attempts': 2, 'cost_usd': 0.005, 'gate': 'script:shape', ...}.get
+1 failed, 3095 passed, 17 skipped, 7410 warnings in 437.77s (0:07:17)
