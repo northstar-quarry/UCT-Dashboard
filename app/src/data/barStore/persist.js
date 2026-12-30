@@ -1633,6 +1633,8 @@ export function createPersist({
     wmHere(key) { return _wmHere(parseKey(key)) },
     /** (2026-12-12) Must a saved daily copy of `key` wait for the device's answer before it is painted (`_dWaits`)? */
     dWaits(key) { try { return _dWaits(key) } catch { return false } },
+    /** Did a wait for a better copy of the D / W / M `key` run out just now (`releaseWm`)? What is held is shown until then. */
+    releasedNow(key) { const at = _wmReleased.get(key); return at != null && now() - at < WM_RELEASE_MS },
     /** ⛔ NO ANSWER NEVER MEANS NO CHART: the wait for a better W / M copy of `key` ran to its bound, so the saved one is shown
      *  (for WM_RELEASE_MS; a chart that has painted it keeps it). Any other key: nothing. */
     releaseWm(key) {

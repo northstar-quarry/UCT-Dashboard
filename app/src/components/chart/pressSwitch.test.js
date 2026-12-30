@@ -18,6 +18,7 @@ import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN
   pressExtHourOn, pressExtHourMode, resolvePressExtHour, PRESS_EXT_HOUR_KEY, __setPressExtHourForTests,
   pressWholeCopyOn, PRESS_WHOLE_COPY_KEY, __setPressWholeCopyForTests,
   pressWholeNameOn, PRESS_WHOLE_NAME_KEY, __setPressWholeNameForTests,
+  pressDayReturnOn, PRESS_DAY_RETURN_KEY, __setPressDayReturnForTests,
   pressSamePictureOn, PRESS_SAME_PICTURE_KEY, __setPressSamePictureForTests,
   pressQuietDaily, PRESS_QUIET_DAILY_KEY, __setPressQuietDailyForTests,
   pressDayMarkOn, PRESS_DAY_MARK_KEY, __setPressDayMarkForTests,
@@ -30,6 +31,7 @@ const SWITCHES = [
   ['freshen', PRESS_FRESHEN_KEY, 'uct.press.freshen', pressFreshenOn, __setPressFreshenForTests, false],
   ['earlyFit', PRESS_EARLY_FIT_KEY, 'uct.press.earlyFit', pressEarlyFitOn, __setPressEarlyFitForTests, true],
   ['extHour', PRESS_EXT_HOUR_KEY, 'uct.press.extHour', pressExtHourOn, __setPressExtHourForTests, true],
+  ['dayReturn', PRESS_DAY_RETURN_KEY, 'uct.press.dayReturn', pressDayReturnOn, __setPressDayReturnForTests, true],
   ['wholeCopy', PRESS_WHOLE_COPY_KEY, 'uct.press.wholeCopy', pressWholeCopyOn, __setPressWholeCopyForTests, false],
   ['wholeName', PRESS_WHOLE_NAME_KEY, 'uct.press.wholeName', pressWholeNameOn, __setPressWholeNameForTests, true],
   ['samePicture', PRESS_SAME_PICTURE_KEY, 'uct.press.samePicture', pressSamePictureOn, __setPressSamePictureForTests, true],
@@ -190,6 +192,7 @@ describe('the press switches', () => {
     ['a hover\'s own drawing', PRESS_OWN_DRAW_KEY, pressOwnDrawOn, __setPressOwnDrawForTests],
     ['wholeName', PRESS_WHOLE_NAME_KEY, pressWholeNameOn, __setPressWholeNameForTests],
     ['work for tickers left', PRESS_LEFT_WORK_KEY, pressLeftWorkOn, __setPressLeftWorkForTests],
+    ['dayReturn', PRESS_DAY_RETURN_KEY, pressDayReturnOn, __setPressDayReturnForTests],
   ])('S8 the server\'s kill turns a switch off over the browser\'s own 1: %s', (_, key, on, reset) => {
     const page = () => { __resetChartSpeedForTests(); reset(null) }
     localStorage.setItem(key, '1')
