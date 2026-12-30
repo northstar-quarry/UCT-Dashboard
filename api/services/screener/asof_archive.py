@@ -87,8 +87,8 @@ def _encode_col(col: str, values: list):
                                             for v in values]).encode(), 6)
 
 
-def encode_session(session: int, rows: dict, source: str) -> bytes:
-    """{TICKER: {column: value}} → the session file's bytes."""
+def encode_session(session: int, rows: dict, source: str, version: int = 0) -> bytes:
+    """{TICKER: {column: value}} → the session file's bytes. `version`: the rebuild's (`asof_columns.ROW_VERSION`)."""
     tickers = sorted(str(t).upper() for t in rows)
     by_t = {str(t).upper(): r for t, r in rows.items()}
     cols = sorted({k for r in rows.values() for k, v in r.items() if v is not None and k not in SKIP_COLUMNS})
@@ -98,7 +98,7 @@ def encode_session(session: int, rows: dict, source: str) -> bytes:
         kind, blob = _encode_col(col, [by_t[t].get(col) for t in tickers])
         index[col] = [kind, len(body), len(blob)]
         body += blob
-    header = json.dumps({"session": int(session), "source": source, "built_at": time.time(),
+    header = json.dumps({"session": int(session), "source": source, "built_at": time.time(), "v": int(version),
                          "tickers": tickers, "cols": index}).encode()
     return FORMAT + struct.pack(">I", len(header)) + header + bytes(body)
 
@@ -119,11 +119,13 @@ class Session:
         self.session = int(head["session"])
         self.source = head.get("source")
         self.built_at = head.get("built_at")
+        self.version = int(head.get("v") or 0)          # 0: a night, or a rebuild from before 12-29
         self.tickers = head["tickers"]
         self.columns = set(head["cols"])
         self._index = head["cols"]
         self._cache = {}
         self._pos = None
+        self.size = len(data)
 
     def col(self, name: str):
         """np.ndarray (numbers, NaN = missing) or list (text, None = missing); None when the session lacks it."""
@@ -329,6 +331,8 @@ def _note_local_save() -> None:
 
 _LOADED: dict = {}          # session → Session (a small LRU: the sessions a scan and its forward returns read)
 _LOADED_MAX = 48
+#: ... and no more than this much of them: a day holds up to 5 MB since every past day has every name (12-29), 1.4 MB before.
+_LOADED_MAX_BYTES = 96 * 1024 * 1024
 _LOAD_LOCK = threading.Lock()
 #: A newer copy that could not be read is asked for again this much later.
 _NEWER_RETRY_S = 60.0
@@ -379,7 +383,7 @@ def load(session: int):
     sess.copy_of, sess.asked_for, sess.read_at = published if newest else 0.0, published, time.monotonic()
     with _LOAD_LOCK:
         _LOADED[s] = sess
-        while len(_LOADED) > _LOADED_MAX:
+        while len(_LOADED) > 1 and (len(_LOADED) > _LOADED_MAX or sum(x.size for x in _LOADED.values()) > _LOADED_MAX_BYTES):
             _LOADED.pop(next(iter(_LOADED)))
     return sess
 
@@ -431,13 +435,13 @@ def forget(session: int) -> None:
         pass
 
 
-def publish(session: int, rows: dict, source: str, *, upload: bool = True, keep_local: bool = True) -> dict:
+def publish(session: int, rows: dict, source: str, *, upload: bool = True, keep_local: bool = True, version: int = 0) -> dict:
     """Write one session (locally, and to R2 unless `upload=False`). Returns {cols, n, bytes, uploaded}.
 
     `uploaded` is the truth a caller indexes on: with `upload=True` a session whose upload failed (after
     PUT_ATTEMPTS) must NOT be indexed (the next pass rebuilds it). `keep_local=False` (the worker's backfill)
     drops the local copy once R2 holds it, so 20 years of history never settle on the worker's disk."""
-    data = encode_session(session, rows, source)
+    data = encode_session(session, rows, source, version)
     path = os.path.join(cache_dir(), f"{int(session)}.bin")
     with _LOAD_LOCK:
         _LOADED.pop(int(session), None)

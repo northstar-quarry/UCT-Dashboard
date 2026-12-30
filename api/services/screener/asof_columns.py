@@ -37,7 +37,16 @@ log = logging.getLogger(__name__)
 #: v1: the bar row + PIT fundamentals + RS ratings (2026-11-29). v2: this module's columns.
 #: v3 (12-03): price levels and share counts converted to as-traded with the split ratio the right way up
 #: (asof_backfill.split_factor); v2 rows of every ticker that split later were off by the factor squared.
-ROW_VERSION = 3
+#: v4 (12-29): every name the Screener lists. Until then a rebuilt day held the 3,639 names of `cap_universe.json` (the worker
+#: has no copy of the Screener's list): no SpaceX, one small company in ten, 222 funds. And the columns of the weekly chart
+#: and the distance to the pivot (`added`), which a past day refused.
+#: ⭐ A row of `KEEPS` or later STAYS, with `added` put to it and what is ranked across the day worked out again (`unrank`):
+#: 147 stored rows of 2009 and 2019 said to the last digit what a new build says. Not so a day built within `SETTLED_S` of
+#: itself: on 2026-11-25 one company in three still had the quarter before (its filing was not in the store yet), and the next
+#: report, up to 100 days off, had not come.
+ROW_VERSION = 4
+KEEPS = 3
+SETTLED_S = 100 * 86400.0
 
 #: The helper a session pass ranks and then drops (not a screener column).
 ACCDIS_RATIO = "_accdis_ratio"
@@ -159,6 +168,38 @@ def ticker_columns(deep_bars: list, ticker: str, security_type, rc_ctx, vv_ctx=N
     return out
 
 
+#: What a stored row of `KEEPS` lacks and `added` / `pivot_distance` give it.
+ADDED = ("base_pivot_dist_pct", "pct_vs_10wk", "pct_vs_30wk", "pct_vs_40wk", "rsi14_weekly", "weeks_up", "weekly_tight_pct",
+         "weekly_close_pos", "weekly_vol_ratio")
+
+
+def added(bars: list) -> dict:
+    """What a stored row lacks, for the last of `bars` (its builder window): the weekly chart's columns as the builder makes
+    them (`snapshot_builder.build_row`'s `bars_weekly_chart`), and the ratio the ratings rank, which no file keeps."""
+    from api.services.research import ratings
+    from . import technicals, weekly_chart
+    out = {}
+    try:
+        torn = technicals.seam_withheld_columns(technicals.usable_bars(bars[-400:]))
+        out = {c: v for c, v in weekly_chart.weekly_fields([] if torn else technicals.usable_bars(bars)).items() if v is not None}
+    except Exception:                                                  # noqa: BLE001
+        log.debug("[asof-columns] weekly columns failed", exc_info=True)
+    try:
+        r = ratings._accdis_ratio([b["c"] for b in bars[-300:]], [b.get("v") for b in bars[-300:]])
+        if r is not None:
+            out[ACCDIS_RATIO] = float(r)
+    except Exception:                                                  # noqa: BLE001
+        pass
+    return out
+
+
+def pivot_distance(row: dict) -> None:
+    """How far the price is from the head base's pivot, of a stored row (`snapshot_builder.build_row`'s rule)."""
+    price, pivot = row.get("price"), row.get("base_pivot_px")
+    if price and pivot and price > 0 and pivot > 0:
+        row["base_pivot_dist_pct"] = round((price / pivot - 1) * 100, 2)
+
+
 # ── per session (main process) ──────────────────────────────────────────────────
 
 def _dists(rows: dict, keys) -> dict:
@@ -177,9 +218,28 @@ _RATING_INPUTS = {"earnings_growth": "eps_growth", "rev_growth": "rev_growth", "
 _RATING_KEEP = ("rating_eps", "rating_growth", "rating_smr", "accdis", "blended_growth", "uct_composite")
 
 
-def session_pass(session: int, rows: dict, ratings: dict) -> None:
+def unrank(row: dict) -> None:
+    """Take out of a stored row what is worked out across the whole day: it held a third of the names then."""
+    from . import rs_post_pass as RP
+    from .asof_backfill import RS_CHG, RS_COLUMNS
+    for c in (*_RATING_KEEP, *RS_COLUMNS.values(), *(c for c, _ in RS_CHG), *(c for c, _ in RP.PERIOD_PLACES), "rs_rank",
+              "rs_rating_pos", "rs_rating_pos_n", "rs_rating_prev20", "rs_rating_session"):
+        row.pop(c, None)
+
+
+def rated(rows: dict, curated) -> set:
+    """Whom the UCT ratings rank on a day, as the nightly has it (`ratings_universe._load_universe`): the curated list and
+    every other company worth `listed_companies.MIN_CAP` or more, that day. A fund or a small company is in the Screener
+    without a rating, and must not move the others'."""
+    from . import listed_companies
+    return {t for t, r in rows.items() if t in curated or (r.get("security_type") in ("Stock", "ADR") and
+                                                           (r.get("market_cap") or 0) >= listed_companies.MIN_CAP)}
+
+
+def session_pass(session: int, rows: dict, ratings: dict, curated=None) -> None:
     """Add the cross-sectional columns to one session's rows, in place. `ratings` is `compute_ratings`' answer
-    for THIS session ({TICKER: {ibd, score, v1..v12, …}}); rows carry the RS columns and as-traded prices."""
+    for THIS session ({TICKER: {ibd, score, v1..v12, …}}); rows carry the RS columns and as-traded prices.
+    `curated`: the names rated whatever their size (`rated`); None rates every row."""
     from api.services.research import ratings as R
     from api.services.screener import enrich
     from . import rs_post_pass as RP
@@ -212,15 +272,19 @@ def session_pass(session: int, rows: dict, ratings: dict) -> None:
                 r[col] = period[col][t]
     # the UCT ratings, ranked over this session's rows
     metrics = {}
+    ranked = set(rows) if curated is None else rated(rows, curated)
     for t, r in rows.items():
+        if t not in ranked:
+            r.pop(ACCDIS_RATIO, None)
+            continue
         m = {name: r.get(col) for name, col in _RATING_INPUTS.items()}
         m["blended_growth"] = R._blend_growth(m["rev_growth"], m["earnings_growth"])
         m["sector"] = m["peg"] = m["pe_fwd"] = m["inst_pct"] = None
         metrics[t] = m
     dists = _dists(metrics, ("earnings_growth", "rev_growth", "blended_growth", "rs_return", "op_margin",
                              "roe", "accdis_ratio"))
-    for t, r in rows.items():
-        m = metrics[t]
+    for t, m in metrics.items():
+        r = rows[t]
         if all(m.get(k) is None for k in _RATING_INPUTS):
             r.pop(ACCDIS_RATIO, None)
             continue
