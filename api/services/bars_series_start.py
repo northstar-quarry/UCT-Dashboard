@@ -526,6 +526,17 @@ def cut_day(ticker: str, tf: str) -> Optional[str]:
     return hit[0] if hit else None
 
 
+def unjudged_from(ticker: str, days) -> Optional[_dt.date]:
+    """The first of `days` (the days of a served daily, oldest first) after the NEWEST silent stretch that nothing has
+    judged since it ended (`judged_by`), or None: there is none. The rows before it may be another company's."""
+    ends = [b for a, b in zip(days, days[1:]) if (b - a).days >= SILENT_DAYS]
+    if not ends:
+        return None
+    by = judged_by(ticker)
+    late = [b for b in ends if by is None or b > by]
+    return late[-1] if late else None
+
+
 def stated_first(ticker: str, tf: str, first_served):
     """The key the server STATES as the series' first (`held_from`, `series_from`), given the first row the door
     serves. A symbol the lake stitches a predecessor into states the day the stitched series begins (never later

@@ -46,6 +46,8 @@ import { viewCacheTf, resolveShowExtended } from '../../../utils/viewSession'
 import { fetchTf } from '../../../components/chart/timeframes'
 import { getBarStore } from '../../../data/barStore/index'
 import { chartKeyFor } from '../../../components/chart/useBarSnapshotBars'
+import { pressLeftWorkOn } from '../../../components/chart/pressSwitch'
+import { stayOn } from '../../../lib/leftWork'
 import { BARSTORE } from '../../../components/chart/barStoreSwitch'
 import { isAppVisible, onDeskHiddenChange } from '../../../lib/deskVisibility'
 /** (P2) the native intraday keys a habitual timeframe's keep may hold (D / W / M are not lake-joined here) */
@@ -662,6 +664,10 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // piece per task (not awaited: it yields to frames). The press finds the whole depth (lakePending false); a kept copy
   // whose tail aged still holds for its own answer (store.keepKey). Never at a date, never in replay, never on a hidden
   // page; the session toggle (`paneExt`) keeps the other session's keys.
+  // (2026-12-30, lib/leftWork.js) ...and their loads end 5 s after the last chart has left the TICKER, never at a timeframe press: the
+  // load of the timeframe just pressed is the one the chart is about to need.
+  const stayRef = useRef(null)
+  useEffect(() => () => { stayRef.current?.leave(); stayRef.current = null }, [sym])
   useEffect(() => {
     if (!sym || replayLoad || dated || !BARSTORE) return undefined
     let alive = true
@@ -683,7 +689,9 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             keeps.push(off)
             // (review of #3063) a refused keep pins nothing: its join would be read into a key the LRU may drop
             if (off.refused) continue
-            try { store.lakeSeed?.(key) } catch { /* a warm never breaks the chart */ }
+            if (pressLeftWorkOn() && !stayRef.current) stayRef.current = stayOn(sym)
+            const signal = stayRef.current?.signal
+            try { if (signal) store.lakeSeed?.(key, { signal, own: true }); else store.lakeSeed?.(key) } catch { /* a warm never breaks the chart */ }
           }
         } catch { /* a keep never breaks the chart */ }
       }
@@ -1356,6 +1364,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   useEffect(() => () => {
     if (replayPlayIdRef.current != null && replayPlayIdRef.current === widgetIdRef.current) setReplayPlayId?.(null)
   }, [setReplayPlayId])
+  const markDayOf = (s) => (hostOverlay?.markDayFor ? hostOverlay.markDayFor(s) : markDay)   // (F4) this pane's symbol's
   const renderPane = (paneSym, paneRefArg, paneSubscribeCrosshair, layerIdx = null, ai = layerIdx ?? 0, acts = layerActions[ai]) => (
         <ChartPane
           ref={paneRefArg}
@@ -1454,8 +1463,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             startMarker: startMarker && startMarkerStyle === 'line' ? startMarker : null,
             // …else the breadth drill's "Mark day" (workspace `markDay`): the scan day's candle
             // (or session, intraday) in one high-contrast color, body + border + wick.
-            highlightBarTime: startMarker && startMarkerStyle === 'candle' ? startMarker : (markDay || undefined),
-            highlightColor: startMarker && startMarkerStyle === 'candle' ? resolveThemeColor('--ut-gold', '#c9a84c') : (markDay ? markDayColor : undefined),
+            highlightBarTime: startMarker && startMarkerStyle === 'candle' ? startMarker : (markDayOf(paneSym) || undefined),
+            highlightColor: startMarker && startMarkerStyle === 'candle' ? resolveThemeColor('--ut-gold', '#c9a84c') : (markDayOf(paneSym) ? markDayColor : undefined),
             // Gold BODY only — keep the chart's own border + wick colors on the marker candle.
             highlightBodyOnly: startMarker && startMarkerStyle === 'candle' ? true : undefined,
           }}

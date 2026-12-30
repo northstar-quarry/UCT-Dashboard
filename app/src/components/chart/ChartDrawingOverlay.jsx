@@ -35,7 +35,7 @@ import {
   resolveLevels, withBand, withLevel,
 } from './drawingFib'
 import { parseBoundId, POSITION_LEVELS, positionLevelDirection, positionSide } from './drawingAlertAnchors'
-import { toRawUnixView, stampTimeBase, pointChartTime } from './drawingTimeBase'
+import { toRawUnixView, stampTimeBase, pointChartTime, futureFields, futureSlot, placeOf, withoutFuture } from './drawingTimeBase'
 import { lazyTimeIndex } from './lazyTimeIndex'
 import { sectionsFor, newDrawingProps, isRetired } from './drawingSettingsSchema'
 import { saveDefaultsPayloadFor } from './drawingSaveDefaults'
@@ -144,6 +144,28 @@ const DRAG_HUD_LABELS = {
 function drawingMenuName(d) {
   const n = (d && DRAG_HUD_LABELS[d.type]) || 'drawing'
   return n.charAt(0).toUpperCase() + n.slice(1)
+}
+/** The pixel of a slot on the time axis, off the loaded bars too (right of the last one, left of the first one). */
+function xOfSlot(chart, slot) {
+  let x = null
+  try { x = chart.timeScale().logicalToCoordinate(slot) } catch { /* mid-dispose */ }
+  // Robust fallback: logicalToCoordinate returns null for a logical index beyond
+  // the extrapolatable right-pad (seen on INTRADAY), which then fell through to the
+  // last bar's time — snapping a future endpoint back onto the last candle
+  // (or to a null x → off-screen). Project the pixel from the visible range's
+  // px-per-bar instead, so the endpoint stays exactly where it was drawn.
+  if (x == null) {
+    try {
+      const range = chart.timeScale().getVisibleLogicalRange()
+      if (range) {
+        const lo = Math.ceil(range.from), hi = Math.floor(range.to)
+        const xa = chart.timeScale().logicalToCoordinate(lo)
+        const xb = chart.timeScale().logicalToCoordinate(hi)
+        if (xa != null && xb != null && hi !== lo) x = xa + (slot - lo) * ((xb - xa) / (hi - lo))
+      }
+    } catch { /* the caller's own fallback */ }
+  }
+  return x
 }
 /** A bar time (ISO day string or unix seconds) as short readout text; '' when unknown. */
 function fmtHudTime(t, futureBars) {
@@ -427,6 +449,7 @@ export default function ChartDrawingOverlay({
   // ...but the SELECTION is reset only when `selectionKey` (the symbol) moves: a timeframe press shows the same drawings,
   // so the drawing selected is the same object (null: follow gestureKey)
   selectionKey = null,
+  tf = null,                 // the timeframe of `bars`: a point past the last candle is stored with it (drawingTimeBase)
 }) {
   // ⛔⛔ (2026-12-02, master red since #3517: StockChart.closureChains STRICT "AAA: legacy bars") THE HEAVY LOCALS ARE READ
   // THROUGH `__heavy`, NEVER CAPTURED. Since #3517 this overlay stays MOUNTED across a flip, so a closure kept across renders
@@ -583,6 +606,11 @@ export default function ChartDrawingOverlay({
     }
     return res < 0 ? 0 : res   // before the first bar → first bar
   }, [bars, timeToIndex])  // eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps are the values
+
+  // ...and where that time STANDS: a time older than every row loaded is left of the first one (drawingTimeBase.placeOf).
+  // Only for a place on the picture: it can be negative, so it is never an index into `bars`.
+  const slotOf = useCallback((time) => (__heavy.bars?.length ? placeOf(time, __heavy.bars, nearestIndex, tf) : null),
+    [nearestIndex, tf])  // eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; nearestIndex moves with the bars
 
   // Bottom edge (CSS px) of the price pane = pane-0 height. Kept because the
   // instant-snap transient in `toPixel` needs the pane height directly.
@@ -801,38 +829,20 @@ export default function ChartDrawingOverlay({
 
   // ── Coordinate conversion: chart → pixel ──
   // Uses refs at call-time so always gets latest chart/series
-  const toPixel = useCallback((time, price, futureBars = null) => {
+  const toPixel = useCallback((time, price, futureBars = null, futureTf = null) => {
     const chart = chartRef?.current
     const series = seriesRef?.current
     if (!chart || !series) return null
     let x = null
     // FUTURE point: drawn/dragged into the empty right-pad PAST the last candle
-    // (e.g. extending a trendline forward). It's anchored to the last bar's time +
-    // a whole-bar offset; LWC maps logical indices beyond the data onto the
+    // (e.g. extending a trendline forward). It's anchored to the bar that was last
+    // THEN + a whole-bar offset (drawingTimeBase futureSlot), so it stands still while
+    // candles arrive; LWC maps logical indices beyond the data onto the
     // right-pad, so extrapolate there. Gated on `futureBars` so every in-data point
     // takes the byte-identical original path below — no regression to existing
     // drawings. Falls through to the normal mapping if extrapolation fails.
     if (Number.isFinite(futureBars) && futureBars > 0 && __heavy.bars?.length) {
-      const targetLogical = (__heavy.bars.length - 1) + futureBars
-      try { x = chart.timeScale().logicalToCoordinate(targetLogical) } catch {}
-      // Robust fallback: logicalToCoordinate returns null for a logical index beyond
-      // the extrapolatable right-pad (seen on INTRADAY), which then fell through to the
-      // last bar's time below — snapping a future endpoint back onto the last candle
-      // (or to a null x → off-screen). Project the pixel from the visible range's
-      // px-per-bar instead, so the endpoint stays exactly where it was drawn.
-      if (x == null) {
-        try {
-          const range = chart.timeScale().getVisibleLogicalRange()
-          if (range) {
-            const lo = Math.ceil(range.from), hi = Math.floor(range.to)
-            const xa = chart.timeScale().logicalToCoordinate(lo)
-            const xb = chart.timeScale().logicalToCoordinate(hi)
-            if (xa != null && xb != null && hi !== lo) {
-              x = xa + (targetLogical - lo) * ((xb - xa) / (hi - lo))
-            }
-          }
-        } catch { /* fall through to the time-based mapping below */ }
-      }
+      x = xOfSlot(chart, futureSlot({ time, futureBars, futureTf }, __heavy.bars, slotOf, tf))
     }
     if (x == null && time != null) {
       // the series is keyed by CHART time; stored points are raw unix (drawingTimeBase.js)
@@ -841,10 +851,8 @@ export default function ChartDrawingOverlay({
       // daily-anchored drawing maps onto the right weekly/monthly bar (and vice
       // versa) instead of disappearing when the exact date isn't a bar.
       if (x == null && __heavy.bars?.length) {
-        const idx = nearestIndex(time)
-        if (idx != null) {
-          try { x = chart.timeScale().logicalToCoordinate(idx) } catch {}
-        }
+        const idx = slotOf(time)
+        if (idx != null) x = xOfSlot(chart, idx)
       }
     }
     let y = null
@@ -879,7 +887,7 @@ export default function ChartDrawingOverlay({
       if (y != null) y += priceZoneTop()
     }
     return { x, y }
-  }, [chartRef, seriesRef, bars, nearestIndex, pricePaneBottomPx, priceZoneTop])  // eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps are the values
+  }, [chartRef, seriesRef, bars, slotOf, pricePaneBottomPx, priceZoneTop, tf])  // eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps are the values
 
   /**
    * Stored anchors -> pixels, ONE OUTPUT SLOT PER INPUT ANCHOR.
@@ -912,7 +920,7 @@ export default function ChartDrawingOverlay({
   const resolvePixels = useCallback((points, paneRect = null) => {
     const H = sizeRef.current.h || 0
     return (points || []).map((p) => {
-      const px = toPixel(p.time, p.price, p.futureBars)
+      const px = toPixel(p.time, p.price, p.futureBars, p.futureTf)
       let y = px?.y
       if (p.paneY != null && paneRect) y = fromPaneFraction(paneRect, p.paneY)
       else if (p.paneRelY != null && H) y = p.paneRelY * H
@@ -924,7 +932,7 @@ export default function ChartDrawingOverlay({
       const hasY = Number.isFinite(y)
       return {
         x, y, hasX, hasY, valid: hasX && hasY,
-        rawPrice: p.price, price: p.price, time: p.time, futureBars: p.futureBars,
+        rawPrice: p.price, price: p.price, time: p.time, futureBars: p.futureBars, futureTf: p.futureTf,
       }
     })
   }, [toPixel])
@@ -1050,11 +1058,11 @@ export default function ChartDrawingOverlay({
 
     // Allow partial coords: horizontal only needs price, vertical only needs time
     if (!time && price == null && paneY == null) return null
-    const fb = futureBars ? { futureBars } : null
+    const fb = futureBars ? futureFields(futureBars, tf) : null
     return paneY != null
       ? { time, price, paneY, pane: paneKey, ...fb }
       : { time, price, pane: paneKey, ...fb }
-  }, [chartRef, seriesRef, bars, paneGeom])  // eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps are the values
+  }, [chartRef, seriesRef, bars, paneGeom, tf])  // eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps are the values
 
   // Line mode (index pane): time → line value, for magnet-snap-to-line + advance %.
   const timeToLineValue = useMemo(() => {
@@ -1093,24 +1101,21 @@ export default function ChartDrawingOverlay({
   const snapLine = useCallback((anchor, coords) => {
     if (!anchor || !coords || anchor.price == null || coords.price == null) return coords
     if (anchor.paneY != null || coords.paneY != null) return coords
-    const a = toPixel(anchor.time, anchor.price, anchor.futureBars)
-    const b = toPixel(coords.time, coords.price, coords.futureBars)
+    const a = toPixel(anchor.time, anchor.price, anchor.futureBars, anchor.futureTf)
+    const b = toPixel(coords.time, coords.price, coords.futureBars, coords.futureTf)
     if (!a || !b || a.x == null || a.y == null || b.x == null || b.y == null) return coords
     const sn = snapAngle45(a.x, a.y, b.x, b.y)
     if (sn.dir % 4 === 0) return { ...coords, price: anchor.price }
     if (sn.dir % 4 === 2) {
-      const v = { ...coords, time: anchor.time }
-      if (Number.isFinite(anchor.futureBars) && anchor.futureBars > 0) v.futureBars = anchor.futureBars
-      else delete v.futureBars
-      return v
+      return { ...withoutFuture(coords), time: anchor.time, ...(anchor.futureBars > 0 ? futureFields(anchor.futureBars, anchor.futureTf) : null) }
     }
     const c = toChart(sn.x, sn.y)
     if (!c) return coords
-    const q = toPixel(c.time, anchor.price, c.futureBars)
+    const q = toPixel(c.time, anchor.price, c.futureBars, c.futureTf)
     if (!q || q.x == null) return { ...coords, ...c }
     const y = a.y + (Math.sign(sn.y - a.y) || 1) * Math.abs(q.x - a.x)
     const c2 = toChart(q.x, y)
-    return c2 ? { ...coords, ...c2, time: c.time, futureBars: c.futureBars } : { ...coords, ...c }
+    return c2 ? { ...coords, ...c2, time: c.time, futureBars: c.futureBars, futureTf: c.futureTf } : { ...coords, ...c }
   }, [toPixel, toChart])
 
   // ── Canvas setup & resize ──
@@ -1292,7 +1297,7 @@ export default function ChartDrawingOverlay({
       try { vRange = chartRef?.current?.timeScale?.()?.getVisibleLogicalRange?.() } catch { /* none */ }
       const asPoint = (p) => p && ({
         time: p.time, price: p.price,
-        ...(p.futureBars != null ? { futureBars: p.futureBars } : {}),
+        ...(p.futureBars != null ? futureFields(p.futureBars, p.futureTf) : {}),
         ...(p.paneY != null ? { paneY: p.paneY } : {}),
       })
       for (const d of drawings) {
@@ -1543,7 +1548,7 @@ export default function ChartDrawingOverlay({
         // any of the sixteen combinations instead of the one its type implied.
         case 'measure':
         case 'priceRange': {
-          const m = measurementFor(d.points, pts, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds: barSecondsNow() })
+          const m = measurementFor(d.points, pts, { bars: __heavy.committed.bars, indexOf: slotOf, tf, barSeconds: barSecondsNow() })
           // Model Book's index pane asks for the percentage alone — a SURFACE
           // override, so it wins over whatever the drawing itself says.
           const shown = measurePctOnly
@@ -1553,7 +1558,7 @@ export default function ChartDrawingOverlay({
           break
         }
         case 'dateRange': {
-          const m = measurementFor(d.points, pts, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds: barSecondsNow() })
+          const m = measurementFor(d.points, pts, { bars: __heavy.committed.bars, indexOf: slotOf, tf, barSeconds: barSecondsNow() })
           renderBarsTime(ctx, pts, d, { lines: measureLines(d, m, priceText), bounds: rect })
           break
         }
@@ -1717,7 +1722,7 @@ export default function ChartDrawingOverlay({
             const shown = measurePctOnly
               ? { ...proto, showDollar: false, showPercent: true, showBars: false, showTime: false }
               : proto
-            const m = measurementFor([...pendingPoints, mouseCoords], previewPts, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds: barSecondsNow() })
+            const m = measurementFor([...pendingPoints, mouseCoords], previewPts, { bars: __heavy.committed.bars, indexOf: slotOf, tf, barSeconds: barSecondsNow() })
             renderMeasure(ctx, previewPts, proto, { lines: measureLines(shown, m, priceText), bounds: previewRect })
             break
           }
@@ -1725,7 +1730,7 @@ export default function ChartDrawingOverlay({
             const proto = { type: 'dateRange', ...(newDrawingProps('dateRange', toolDefaults) || {}) }
             const flat = constrainPoints('dateRange', [...pendingPoints, mouseCoords])
             const flatPx = resolvePixels(flat, previewRect)
-            const m = measurementFor(flat, flatPx, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds: barSecondsNow() })
+            const m = measurementFor(flat, flatPx, { bars: __heavy.committed.bars, indexOf: slotOf, tf, barSeconds: barSecondsNow() })
             renderBarsTime(ctx, flatPx, proto, { lines: measureLines(proto, m, priceText), bounds: previewRect })
             break
           }
@@ -1773,7 +1778,7 @@ export default function ChartDrawingOverlay({
       }
     }
     ctx.restore()   // end plot-area clip
-  }, [drawings, visibleDrawings, pendingPoints, mouseCoords, activeTool, color, lineWidth, fontSize, selectedId, toPixel, resolvePixels, timeToIndex, nearestIndex, textInput?.editId, measurePanes, rectForDrawing, coarsePointer, hidePriceLabels, toolDefaults, seriesRef, adjustingId])
+  }, [drawings, visibleDrawings, pendingPoints, mouseCoords, activeTool, color, lineWidth, fontSize, selectedId, toPixel, resolvePixels, timeToIndex, nearestIndex, slotOf, textInput?.editId, measurePanes, rectForDrawing, coarsePointer, hidePriceLabels, toolDefaults, seriesRef, adjustingId, tf])
 
   // Keep redrawRef in sync — always points to latest redraw
   redrawRef.current = redraw
@@ -1910,7 +1915,7 @@ export default function ChartDrawingOverlay({
   const labelStartFrom = useCallback((box) => {
     if (!box) return null
     const c = toChart(box.cx, box.cy)
-    return c ? { time: c.time, price: c.price, ...(c.paneY != null ? { paneY: c.paneY } : {}), ...(c.futureBars ? { futureBars: c.futureBars } : {}) } : null
+    return c ? { time: c.time, price: c.price, ...(c.paneY != null ? { paneY: c.paneY } : {}), ...(c.futureBars ? futureFields(c.futureBars, c.futureTf) : {}) } : null
   }, [toChart])
 
   // ── Hit test all drawings ──
@@ -2414,7 +2419,7 @@ export default function ChartDrawingOverlay({
       }
 
       // Move a point by `timeDelta` bars along X, honoring FUTURE points (past the
-      // last candle): a future point's origin index is lastIdx + its futureBars, and
+      // last candle): a future point's origin index is its slot (futureSlot), and
       // dragging it further right keeps it in the right-pad; dragging it back into
       // the data drops futureBars (returns to a real bar time). In-data points behave
       // exactly as before.
@@ -2435,20 +2440,17 @@ export default function ChartDrawingOverlay({
         // Time is data. It changes when the user drags along the time axis, and at
         // no other moment.
         if (timeDelta === 0) return { ...p, ...moveY(p) }
-        const origIdx = (Number.isFinite(p.futureBars) && p.futureBars > 0)
-          ? _lastIdx + p.futureBars
-          : (nearestIndex(p.time) ?? 0)   // nearest, not exact - see effLogical note
+        const origIdx = futureSlot(p, __heavy.committed.bars, slotOf, tf)
+          ?? nearestIndex(p.time) ?? 0   // nearest, not exact - see effLogical note
         const rawIdx = origIdx + timeDelta
         if (rawIdx > _lastIdx) {
-          return { ...p, time: __heavy.committed.bars[_lastIdx].t, futureBars: Math.min(FUTURE_BARS_CAP, rawIdx - _lastIdx), ...moveY(p) }
+          return { ...p, time: __heavy.committed.bars[_lastIdx].t, ...futureFields(Math.min(FUTURE_BARS_CAP, rawIdx - _lastIdx), tf), ...moveY(p) }
         }
         // `...p` FIRST so fields this function does not know about survive a drag.
         // The old version built a fresh {time, ...moveY(p)} object, so anything
         // else on a point was dropped by the first person who moved the drawing -
         // which is exactly how a new per-point property gets silently lost.
-        const next = { ...p, time: __heavy.committed.bars[Math.max(0, rawIdx)]?.t || p.time, ...moveY(p) }
-        if (!(Number.isFinite(p.futureBars) && p.futureBars > 0)) delete next.futureBars
-        return next
+        return { ...withoutFuture(p), time: __heavy.committed.bars[Math.max(0, rawIdx)]?.t || p.time, ...moveY(p) }
       }
       // ⛔ DRAGGING A PRICE MOVE MOVES ITS LABEL, NOT ITS MEASUREMENT.
       //
@@ -2521,7 +2523,7 @@ export default function ChartDrawingOverlay({
     setMouseCoords((pendingPoints.length === 1 && ANGLE_SNAP_TOOLS.has(activeTool) && (angleSnap || e.shiftKey))
       ? snapLine(pendingPoints[0], previewAt) : previewAt)
     requestRedraw()
-  }, [activeTool, toChart, snap, requestRedraw, drawings, timeToIndex, nearestIndex, bars, updateDrawing, snapshotHistory, hitTestAll, hitTestHandle, rectForDrawing, pendingPoints, angleSnap, snapLine])
+  }, [activeTool, toChart, snap, requestRedraw, drawings, timeToIndex, nearestIndex, bars, updateDrawing, snapshotHistory, hitTestAll, hitTestHandle, rectForDrawing, pendingPoints, angleSnap, snapLine, tf])
 
   const handlePointerUp = useCallback((e) => {
     if (e?.pointerId != null) activePointersRef.current.delete(e.pointerId)
@@ -2783,17 +2785,16 @@ export default function ChartDrawingOverlay({
         // Mirror the drag's moveX: honor FUTURE points (past the last candle) so a
         // nudge can push an endpoint into the right-pad instead of clamping at it.
         const _lastIdx = __heavy.committed.bars.length - 1
-        const origIdx = (Number.isFinite(p.futureBars) && p.futureBars > 0)
-          ? _lastIdx + p.futureBars
-          : nearestIndex(p.time)   // nearest, not exact — mirrors the drag's moveX
+        const origIdx = futureSlot(p, __heavy.committed.bars, slotOf, tf)
+          ?? nearestIndex(p.time)   // nearest, not exact — mirrors the drag's moveX
         if (origIdx != null) {
           const rawIdx = origIdx + dBars
           if (rawIdx > _lastIdx) {
             np.time = __heavy.committed.bars[_lastIdx].t
-            np.futureBars = Math.min(FUTURE_BARS_CAP, rawIdx - _lastIdx)
+            Object.assign(np, futureFields(Math.min(FUTURE_BARS_CAP, rawIdx - _lastIdx), tf))
           } else {
             np.time = __heavy.committed.bars[Math.max(0, rawIdx)]?.t ?? p.time
-            delete np.futureBars
+            delete np.futureBars; delete np.futureTf
           }
         }
       }
@@ -3247,14 +3248,9 @@ export default function ChartDrawingOverlay({
       {ctxMenu && (() => {
         const d = drawings.find(dd => dd.id === ctxMenu.drawingId)
         if (!d) return null
-        // On-screen x of a point (later bar index = further right); futureBars
-        // pushes a point into the empty right-pad, so it counts toward x.
-        const effIdx = (p) => {
-          let idx = __heavy.timeToIndex.get(p.time)
-          if (idx == null) idx = nearestIndex(p.time)
-          if (idx == null) idx = 0
-          return idx + (Number.isFinite(p.futureBars) ? p.futureBars : 0)
-        }
+        // On-screen x of a point (later bar index = further right); a point past
+        // the last candle stands in the empty right-pad, so that counts toward x.
+        const effIdx = (p) => futureSlot(p, __heavy.bars, slotOf, tf) ?? slotOf(p.time) ?? 0
         // Index of the left-most (starting) point — the anchor both "Make
         // horizontal" and the "Set level" prefill reference.
         const leftIndexOf = (pts) => {

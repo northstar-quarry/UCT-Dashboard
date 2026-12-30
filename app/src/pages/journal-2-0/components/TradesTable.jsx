@@ -130,7 +130,7 @@ export default function TradesTable({ trades, accountNames = null, columns, revi
   return (
     <BookTable
       label="Trades" list={list} columns={columns} cell={cell} masked={PRIVATE_TRADE_COLUMNS} boxRef={boxRef} landing ahead={rowsAhead()}
-      rowProps={({ of: x }) => ({ 'data-on-chart': toChart && onChart === String(x.id) ? '' : undefined, 'data-opens-chart': toChart || x.isOption ? undefined : x.symbol })}
+      rowProps={({ of: x }) => ({ 'data-on-chart': toChart && onChart === String(x.id) ? '' : undefined, 'data-opens-chart': toChart || x.isOption ? undefined : x.symbol, 'data-picks-chart': toChart ? JSON.stringify(pickOfTrade(x)) : undefined })}
       onRow={({ of: x }) => press(x)}
     />
   )

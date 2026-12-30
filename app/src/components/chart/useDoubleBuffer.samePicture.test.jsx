@@ -17,6 +17,7 @@
 //   H11 CONTROL nothing waits, or the switch off: `true`, as before, and nothing walked
 //   H12 the rule says no (what the chart reads is not known; a drawing starts before the drawn rows; the gold volume bar stands
 //       in the older rows): `true`, as before
+//   H13 a chart shown without its previous day's lines (a piece of a session held): `lines` in the press's record
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, act } from '@testing-library/react'
@@ -59,7 +60,7 @@ function Widget(props) {
   React.useLayoutEffect(() => { last = v })
   return <>{v.syms.map((s, i) => <Layer key={i} i={i} sym={s} />)}</>
 }
-const report = (i, sym, bars, x = {}) => act(() => { last.reporters[i]({ sym, tf: '5', ext: false, bars, cutoff: null, rowsBack: 200, drawingsFrom: () => Infinity, labelRows: () => 12, heldRows: () => Infinity, panesStand: () => true, ...x }) })
+const report = (i, sym, bars, x = {}) => act(() => { last.reporters[i]({ sym, tf: '5', ext: false, bars, cutoff: null, rowsBack: 200, drawingsFrom: () => Infinity, labelRows: () => 12, heldRows: () => Infinity, panesStand: () => true, prevDayStands: () => true, ...x }) })
 const flushFrames = () => act(() => { for (const f of frames.splice(0)) f() })
 const set = (rows) => { store.BBB = Object.freeze([...rows]); rev += 1 }
 
@@ -215,6 +216,24 @@ describe.each([['React commits the swap', false], ['the direct swap', true]])('t
     __setPressSamePictureForTests(false)
     expect(seenAt()).toBe(true)
     expect(samePictureStats().walks).toBe(0)
+  })
+  it('H13 a chart shown without its previous day\'s lines is named in the press\'s record, and when they came', () => {
+    let came = null
+    seenAt({ prevDayStands: () => false, prevDayLate: (cb) => { came = cb; return true } })
+    const S = db.doubleBufferStats(), entry = S.log.at(-1), rec = S.retargetLog.findLast((r) => r.sym === 'BBB' && r.tf === '5')
+    expect(entry).toMatchObject({ sym: 'BBB', why: 'flip', lines: 'missing' })
+    expect(rec, 'the record the rig keeps whole').toMatchObject({ lines: 'missing' })
+    expect(S.lines).toEqual({ missing: 1, late: 0 })
+    came()
+    for (const e of [entry, rec]) { expect(e.lines).toBe('late'); expect(e.linesMs).toBeGreaterThanOrEqual(0) }
+    expect(S.lines).toEqual({ missing: 1, late: 1 })
+  })
+  it.each([['has them', { prevDayLate: () => false }], ['does not say', {}], ['throws', { prevDayLate: () => { throw new Error('gone') } }]])('H13 CONTROL a chart that %s: no word', (_, x) => {
+    seenAt(x)
+    const S = db.doubleBufferStats()
+    expect(S.log.at(-1)).not.toHaveProperty('lines')
+    expect(S.retargetLog.some((r) => 'lines' in r)).toBe(false)
+    expect(S.lines).toEqual({ missing: 0, late: 0 })
   })
   it('H12 what it reads is not known: as before', () => { expect(seenAt({ rowsBack: null })).toBe(true) })
   it('H12 a drawing starts before the drawn rows: as before', () => { expect(seenAt({ drawingsFrom: () => DRAWN[0].t - 300 })).toBe(true) })

@@ -16,9 +16,9 @@
 //   O7 (review of build 2) the way back by "Back to latest bar" (scrollToRealTime), then the candles set in full again: older rows
 //      joining (a), a settings change (b). The library keeps the newest bar and the view stays at the present
 //   O5 3M and 1Y from the present widen the window as before: the same rows, call for call, with the switch on and off
-//   O8 (2026-12-29) AS IT SHIPS, the browser saying nothing: the placement is OFF, and older rows that join behind Origin's bar after
-//      the press change nothing in the view, read between tasks as the speed rig reads it (rangeSwitches.js says why it is off)
-// O1 to O7 are about the placement, so they ask for it (PLACED).
+//   O8 (2026-12-29, the slow pair's SMH, XLK, ARKK, TSLA; from the review of #6667) older rows that join behind Origin's bar after the
+//      press: no PAINT shows another view (read inside the library's own paint), no reading between draws does either, and the
+//      library is handed no more than a part of the rows. At the ordinary zoom and zoomed out; CONTROL the switch off
 // O1 and O6 are red on build 2 before this change; O7b is red on c856d3f135 (O7a is not: rows were read
 // behind Origin's bar, so its window named a start; the older rows joining a window at bar 0 are jump.test J13).
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
@@ -95,9 +95,7 @@ async function pressRaw(label) {
 
 /** A 5m chart at the present, its rows from `from` on held and drawn; whole when that is all of them and the server says where the series
  *  starts. `flags`: this browser's switches. `older`: rows a window of the server holds; under 9,000, it answers one and no more. */
-const PLACED = { 'uct.chart.originPlace': '1' }
 async function chart(flags = {}, from = 0, older = 9000) {
-  flags = flags === SHIPS ? {} : { ...PLACED, ...flags }
   cleanup()
   Object.assign(S, { calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [] })
   localStorage.clear()
@@ -111,7 +109,7 @@ async function chart(flags = {}, from = 0, older = 9000) {
     if (!/\/api\/bars\/RB\?tf=5(&|$)/.test(u)) return Promise.resolve(json({}))
     const to = /[?&]to=([^&]+)/.exec(u)?.[1]
     if (to && older < 9000 && ++windows > 1) return new Promise(() => {})   // (the chart's own scroll-ahead would bring the rest)
-    return Promise.resolve(json({ ticker: 'RB', tf: '5', bars: to ? ALL.filter((b) => b.t < etUnix(to, 960)).slice(-older) : ALL.slice(-HELD), newest_bar_is_forming: false,
+    return (to && S.holdBack ? S.holdBack : Promise.resolve()).then(() => json({ ticker: 'RB', tf: '5', bars: to ? ALL.filter((b) => b.t < etUnix(to, 960)).slice(-older) : ALL.slice(-HELD), newest_bar_is_forming: false,
       ...(from ? {} : { series_from: ALL[0].t }) }))   // (the server says where the series starts: with every row held, the history is proved whole)
   }))
   M = await loadWithBarStore(true, async () => ({ StockChart: (await import('./StockChart')).default, store: (await import('../data/barStore')).getBarStore() }))
@@ -126,8 +124,6 @@ async function chart(flags = {}, from = 0, older = 9000) {
   await wait(700)
   expect(M.store.peek(KEY).bars.length, 'NON-VACUITY: the rows are held').toBe(ALL.length - from)
 }
-/** The browser says nothing at all: what a member has. */
-const SHIPS = Object.freeze({})
 /** ...and Origin pressed on it, the pointer rested on the button first. */
 async function origin(flags, from = 0, older = 9000) {
   await chart(flags, from, older)
@@ -302,46 +298,75 @@ describe('Origin moves the render window to the first bar', () => {
     expect(plain(on.after), 'the same bars and values, in the new colours').toEqual(plain(on.before))
   }, 180_000)
 
-  it('O8 as it ships: older rows that join behind Origin after the press change nothing on screen', async () => {
-    const FROM = 4000
-    // every row the chart itself holds for its candles, whatever part of them the library has: { oldest, count }
-    const rows = () => window.__uctChartDebug?.main?.history?.() ?? {}
-    const centre = () => { const v = raw().getVisibleLogicalRange(); return candles().data()[Math.round((v.from + v.to) / 2)]?.time }
-    // ⛔ each step waits for the thing itself; a fixed wait below only gives a second view time to show. (The server here answers ONE older
-    // window. A wide view, after 3M, takes it before the press; Origin then waits, rightly, for one that never comes.)
-    const run = async (flags) => {
-      await chart(flags, FROM, 1500)
-      expect(await until(() => rows().count === ALL.length - FROM, 10_000), 'the held rows are drawn').toBe(true)
-      const first = rows().oldest, newest = candles().data().at(-1).time
-      await pressRaw('Origin')
-      expect(await until(() => centre() === first, 14_000), 'NON-VACUITY: Origin: the first bar held at the press is at the centre').toBe(true)
-      const n = rows().count
-      expect(n, 'NON-VACUITY: the older window it asked for is behind it').toBeGreaterThan(ALL.length - FROM)
-      expect(n, 'NON-VACUITY: rows are left to join').toBeLessThan(ALL.length)
-      await wait(900)
-      // the dates at both edges of the view, read between tasks
-      const seen = []
-      const look = () => { const s = screenRows(); const k = `${s.t0} ${s.t1} ${s.blankLeft}`; if (seen.at(-1) !== k) seen.push(k) }
-      look()
-      const every = setInterval(look, 0)
-      const holdsNewest = candles().data().at(-1).time === newest
-      await act(async () => { M.store.registry.dispatch(KEY, { type: 'scroll-back', key: KEY, gen: M.store.registry.getSnapshot(KEY).gen, server: true,
-        payload: { ticker: 'RB', tf: '5', bars: ALL.slice(0, ALL.length - n) } }) })
-      const joined = await until(() => rows().count === ALL.length, 10_000)
-      await wait(900)
-      clearInterval(every)
-      look()
-      expect(joined, 'NON-VACUITY: the chart holds the older rows').toBe(true)
-      return { seen, holdsNewest, centred: centre() === first }
-    }
-    const ships = await run(SHIPS)
-    expect(ships.seen, 'a second view after Origin').toHaveLength(1)
-    expect(ships.centred, 'the bar at the centre').toBe(true)
-    expect(ships.holdsNewest, 'the window was moved, not widened').toBe(true)
-    // (what the placement does to this reading depends on which timer runs first, so it is not asserted here)
-    const placed = await run(PLACED)
-    expect(placed.holdsNewest, 'CONTROL: the placement cuts the window on the right').toBe(false)
-  }, 180_000)
+  /** Every paint of the candles' pane (the dates the library draws, read by a primitive inside its paint) and, a frame ahead of it, what a
+   *  reader between two draws is told (the speed rig's probe). */
+  const watch = () => {
+    const w = { paints: [], reads: [], on: true, dates: () => { const r = raw().getVisibleRange(); return r ? `${r.from} ${r.to}` : 'nothing' } }
+    const eye = { updateAllViews() {}, paneViews: () => [{ renderer: () => ({ draw: () => { if (w.on) w.paints.push(w.dates()) } }) }] }
+    candles().attachPrimitive(eye)
+    const tick = () => { if (!w.on) return; w.reads.push(w.dates()); requestAnimationFrame(tick) }
+    requestAnimationFrame(tick)
+    w.stop = () => { w.on = false; try { candles().detachPrimitive(eye) } catch { /* torn down */ } }
+    return w
+  }
+  // every row the chart itself holds for its candles, whatever part of them the library has: { oldest, count }
+  const rows = () => window.__uctChartDebug?.main?.history?.() ?? {}
+  const centre = () => { const v = raw().getVisibleLogicalRange(); return candles().data()[Math.round((v.from + v.to) / 2)]?.time }
+  for (const wide of [false, true]) {
+    it(`O8 older rows that join behind Origin after the press, ${wide ? 'zoomed out' : 'at the ordinary zoom'}: one view, in every paint and every reading`, async () => {
+      // ⛔ each step waits for the thing itself; a fixed wait only gives a second view time to show. The server answers ONE older window: it is
+      // held back until Origin is pressed, so that nothing else takes it. (Zoomed out by hand, 1,700 bars: a cut needs more than two and
+      // a half views of bars right of Origin's, and after 3M this history has not that many. Production's charts do: 44,141 rows.)
+      const [FROM, OLDER, ACROSS] = wide ? [5000, 1500, 1700] : [4000, 1500, 0]
+      const run = async (flags) => {
+        let release
+        S.holdBack = new Promise((r) => { release = r })
+        try {
+          await chart(flags, FROM, OLDER)
+          expect(await until(() => rows().count === ALL.length - FROM, 10_000), 'the held rows are drawn').toBe(true)
+          const first = rows().oldest, newest = candles().data().at(-1).time
+          if (wide) {
+            const n = candles().data().length
+            await act(async () => { S.chart.timeScale().setVisibleLogicalRange({ from: n - ACROSS, to: n + 5 }) })
+            expect(await until(() => screenRows().across >= ACROSS, 10_000), 'NON-VACUITY: a wide view').toBe(true)
+          }
+          await pressRaw('Origin')
+          release()
+          expect(await until(() => centre() === first, 14_000), 'NON-VACUITY: Origin: the first bar held at the press is at the centre').toBe(true)
+          const n = rows().count
+          expect(n, 'NON-VACUITY: the older window it asked for is behind it').toBeGreaterThan(ALL.length - FROM)
+          expect(n, 'NON-VACUITY: rows are left to join').toBeLessThan(ALL.length)
+          await wait(900)
+          const holdsNewest = candles().data().at(-1).time === newest
+          const w = watch(), at = w.dates(), mark = S.calls.length
+          await act(async () => { M.store.registry.dispatch(KEY, { type: 'scroll-back', key: KEY, gen: M.store.registry.getSnapshot(KEY).gen, server: true,
+            payload: { ticker: 'RB', tf: '5', bars: ALL.slice(0, ALL.length - n) } }) })
+          const joined = await until(() => rows().count === ALL.length, 10_000)
+          await wait(900)
+          const paints = w.paints.length
+          await act(async () => { S.chart.applyOptions({ layout: { fontSize: 13 } }) })   // (a paint after the join for certain)
+          const drawn = await until(() => w.paints.length > paints, 5000)
+          w.stop()
+          expect(joined, 'NON-VACUITY: the chart holds the older rows').toBe(true)
+          expect(drawn, 'NON-VACUITY: the chart painted').toBe(true)
+          return { at, holdsNewest, centred: centre() === first, screen: screenRows(), handed: handedSince(mark).most, library: candles().data().length, paints: [...new Set(w.paints)], reads: [...new Set(w.reads)] }
+        } finally { S.holdBack = null }
+      }
+      const on = await run({})
+      expect(on.holdsNewest, 'NON-VACUITY: Origin moved the window').toBe(false)
+      expect(on.paints, 'a paint showed another view').toEqual([on.at])
+      expect(on.reads, 'a reading between draws told another view').toEqual([on.at])
+      expect(on.centred, 'the bar at the centre').toBe(true)
+      expect(on.library, 'the library got the whole history').toBeLessThan(ALL.length * 0.7)
+      expect(on.handed, 'the join handed rows').toBeLessThanOrEqual(wide ? 3 * ACROSS : WINDOW)
+      const off = await run({ 'uct.chart.originPlace': '0' })
+      expect(off.holdsNewest, 'CONTROL the switch off: widened to the newest bar').toBe(true)
+      expect([off.paints, off.reads]).toEqual([[off.at], [off.at]])
+      expect(on.at, 'the same dates with the switch on and off').toBe(off.at)
+      expect(on.screen.series.length, 'NON-VACUITY: candles, volume and averages').toBeGreaterThan(3)
+      expect(on.screen, 'the same bars and values on screen with the switch on and off').toEqual(off.screen)
+    }, 180_000)
+  }
 
   it('O5 3M and 1Y from the present widen the window as before, call for call', async () => {
     const run = async (flags) => {

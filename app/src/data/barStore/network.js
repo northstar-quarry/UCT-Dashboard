@@ -56,6 +56,8 @@ import { barsCountOf, barsUrlOf } from './barsUrl'
 import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, dateLabelToUnix, isBreadthSymbol } from './types'
 import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHistorySplit'
 import { nextTask } from '../historyLake/source'
+import { pauseOrLeft } from '../../lib/leftWork'
+import { pressLeftWorkOn } from '../../components/chart/pressSwitch'
 import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerRefusal, answerOldestT, riseKeepFloor, BASIS_EPS, besideDeltaFits } from './reducer'
 import { notePressure } from './serverPressure'
 import { pairCandidate } from '../../lib/cryptoPairs'
@@ -139,6 +141,10 @@ export const OLDER_DONE_MAX = 500
 /** A window answered `filling` with nothing added this many times running at one oldest bar is taken as nothing older
  *  (2026-12-06, production: the 5m window at a ticker's first-ever session answered `filling` every time, for good). */
 export const OLDER_FILLING_TRIES = 3
+/** ⚡ (2026-12-30, the range board: VBIL 15m Origin 1,305 ms after the press) THE FIRST SUCH ANSWER IS ASKED AGAIN THIS SOON, for a chart
+ *  on screen inside the same read. The server's 3 s is what a long fill may take; the window at a young ticker's first days is ready
+ *  almost at once (six of six said `filling`, and were whole when asked again 0.45 to 0.51 s later), and a press waited out the 3 s. */
+export const OLDER_FILL_SOON_MS = 400
 /** A terminal `no_data` key is re-asked this rarely (a listing can start trading). */
 export const NO_DATA_POLL_MS = 300_000
 /**
@@ -2265,11 +2271,12 @@ export function createNetwork({
     // poll, its oldest bar alternating between two sessions, and asked 60 windows over 100 switches)
     const noteKey = `${r.key}@${oldest}`
     const same = olderDone.get(noteKey) || null
-    if (same && steady() < same.until) {
+    // (`early`: said `filling` once, and its one early second ask, OLDER_FILL_SOON_MS, is still to come)
+    if (same && !(opts.soon && same.early) && steady() < same.until) {
       return Promise.resolve(same.final ? { ok: true, added: 0, refused: true }
         : { ok: true, added: 0, filling: true, retryAfterMs: Math.max(1, same.until - steady()) })
     }
-    return _send(r, 'scroll', url, opts.priority || 'urgent', async (json) => {
+    const out = _send(r, 'scroll', url, opts.priority || 'urgent', async (json) => {
       if (!json || !Array.isArray(json.bars)) return { error: true }
       const res = await _landBackground(r, opts.priority || 'urgent', () => _joinServerWindow(r, gen, json, oldest))
       // ⭐ (2026-12-10) BOTH SIDES SAID SO: the lake had nothing older than this bar (`lakeDoneAt`: or than a newer one), and the
@@ -2285,14 +2292,32 @@ export function createNetwork({
       else if (res?.ok && (res.refused || res.filling)) {
         // a window still filling that added nothing is not asked again before its Retry-After, and after
         // OLDER_FILLING_TRIES such answers at one oldest bar it is taken as nothing older (for OLDER_DONE_MS)
-        const fills = res.filling ? (same?.fills || 0) + 1 : 0
+        // (the early second ask is the same try as the first, so the tries still span the time they did)
+        const fills = res.filling ? (same?.fills || 0) + (same?.early ? 0 : 1) : 0
+        const early = !same && !!res.filling
         const final = !res.filling || fills >= OLDER_FILLING_TRIES
         olderDone.delete(noteKey)
-        olderDone.set(noteKey, { fills, final, until: steady() + (final ? OLDER_DONE_MS : (res.retryAfterMs || 3000)) })
+        olderDone.set(noteKey, { fills, final, early, until: steady() + (final ? OLDER_DONE_MS : early ? OLDER_FILL_SOON_MS : (res.retryAfterMs || 3000)) })
         if (olderDone.size > OLDER_DONE_MAX) olderDone.delete(olderDone.keys().next().value)
       }
       return res
     })
+    // ⛔ Only for a chart on screen: 'urgent' (its reader, a press) and its own backfill, 'grid', whose window a press takes over. A list's
+    // rows are read ahead at 'grid' too (prefetch `deepen`, one row after the other): one of those, like a prepare (_olderForView) and a
+    // warm, reports on this answer. The next asker is told the short wait.
+    if (same) return out
+    return out.then((res) => (res?.filling && !(res.added > 0) && _fillSoonFor(r, opts) ? _askFillSoon(r, opts, res) : res))
+  }
+
+  /** Does a chart on screen wait on this window? (Asked at each of the two asks: the member may have moved on between them.) */
+  const _fillSoonFor = (r, opts) => opts.priority === 'urgent' || (opts.priority === 'grid' && _onScreen(r.key))
+  /** The early second ask of a window that said it is still filling: its answer, or the first one when nobody waits any more or it failed. */
+  async function _askFillSoon(r, opts, first) {
+    await new Promise((resolve) => { setTimer(resolve, OLDER_FILL_SOON_MS) })
+    if (keys.get(r.key) !== r || !_fillSoonFor(r, opts)) return first
+    const run = () => _serverScrollJob(r, { ...opts, soon: true })
+    const res = await (r.inflight || r.back ? new Promise((resolve) => { r.queue.push({ run, resolve }) }) : run())
+    return !res || res.error ? first : res
   }
 
   /** A server window's join (the store's SCROLL_BACK), read against the entry as it is when it lands. */
@@ -2872,6 +2897,19 @@ export function createNetwork({
     r.quietDepth = () => { if (h != null) clearTimer(h); h = null; if (cancelIdle) cancelIdle(); cancelIdle = null }
   }
 
+  /** (lib/leftWork.js) `signal` is one of the callers `load` (lakeSeed's `typedLoad`) runs for: it is given up when the last of them has
+   *  left, never while a caller that must not lose it has joined (`strong`). Before, the first caller to leave ended it for all. */
+  function _alsoAsks(load, signal) {
+    if (load.askers.has(signal)) return
+    load.askers.add(signal)
+    signal.addEventListener?.('abort', () => {
+      load.askers.delete(signal)
+      if (load.strong || load.askers.size) return
+      load.ctl.abort()
+      try { load.wake?.() } catch { /* the gate's own timer still runs */ }
+    }, { once: true })
+  }
+
   const api = {
     /** (review of #2938, T1) the slow history answers of this page (diagnostics; the rig reads it). */
     slowHistory: () => slowHistory.slice(),
@@ -3108,6 +3146,7 @@ export function createNetwork({
         // (review of #3254, F1) a joiner that waits on it, or carries no signal of its own, keeps the typed load alive
         const t = lakeTyped.get(key)
         if (t && (awaited || !signal)) t.strong = true
+        else if (t && t.askers) _alsoAsks(t, signal)
         if (t && awaited) { try { t.wake?.() } catch { /* the gate's own timer still runs */ } }   // no quiet wait for a press
         else if (awaited) { try { lakeWake.get(key)?.() } catch { /* the gate's own timer still runs */ } }
         return running
@@ -3115,10 +3154,14 @@ export function createNetwork({
       // the typed warm's load: its own controller, aborted by the typed signal only while no strong caller joined
       let typedLoad = null
       lakeWake.delete(key)   // (review of #3710) a new load: the wake of one it replaces (an aborted typed load) is not this one's
+      // (`leaves`, 2026-12-30: pressSwitch `leftWork`) a load with a signal ends when EVERY caller that gave one has left, and then
+      // out of whatever pause it stands in
+      const leaves = !!signal && pressLeftWorkOn()
       if (signal) {
-        typedLoad = { strong: false, ctl: new AbortController(), wake: null }
+        typedLoad = { strong: false, ctl: new AbortController(), wake: null, askers: leaves ? new Set() : null }
         lakeTyped.set(key, typedLoad)
-        signal.addEventListener?.('abort', () => { if (!typedLoad.strong) { typedLoad.ctl.abort(); try { typedLoad.wake?.() } catch { /* */ } } }, { once: true })
+        if (leaves) _alsoAsks(typedLoad, signal)
+        else signal.addEventListener?.('abort', () => { if (!typedLoad.strong) { typedLoad.ctl.abort(); try { typedLoad.wake?.() } catch { /* */ } } }, { once: true })
       }
       const loadSignal = typedLoad ? typedLoad.ctl.signal : null
       const aborted = () => !!loadSignal?.aborted
@@ -3149,7 +3192,8 @@ export function createNetwork({
         check()
       })
       const pressOrInput = () => Math.max(lastPress(), lastInput())
-      const yieldTask = () => (lakeAwaited.has(key) ? null : nextTask())
+      const freeMoment = () => pauseOrLeft(nextTask(), leaves ? loadSignal : null)
+      const yieldTask = () => (lakeAwaited.has(key) ? null : freeMoment())
       // (a piece already waiting in the lake decoder's queue when the load becomes awaited goes to the worker first)
       yieldTask.urgentNow = () => lakeAwaited.has(key)
       let failed = false
@@ -3168,6 +3212,7 @@ export function createNetwork({
           // (a turn is the next task, by `nextTask` or by a timer on the network's own clock, whichever comes first: the
           // quiet gate that follows runs on that clock too. None once a caller waits on the load)
           const turn = () => (lakeAwaited.has(key) ? null
+            : leaves && aborted() ? Promise.reject(new Error('left'))
             : Promise.race([nextTask(), new Promise((resolve) => { setTimer(resolve, 0) })]))
           try { await turn(); await preIngestLocal(got.bars, cur, turn, null, 'lake') } catch { /* built in the dispatch instead */ }
           return got
@@ -3179,7 +3224,7 @@ export function createNetwork({
         // Enter. No chart redraws for it, and the merge is 1 ms (5m, 12,000 rows; 3 at most), not the whole depth's 21 - 29.
         .then((got) => (bounded && !(keys.get(key)?.refs > 0) ? got
           : typedLoad && !own ? quiet().then(() => got)
-            : lakeAwaited.has(key) ? got : nextTask().then(() => quiet(pressOrInput)).then(() => got)))
+            : lakeAwaited.has(key) ? got : freeMoment().then(() => quiet(pressOrInput)).then(() => got)))
         .then((got) => { if (aborted()) throw new Error('aborted'); return got })
         .then((got) => {
           complete = got?.complete === true

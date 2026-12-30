@@ -234,7 +234,8 @@ def compute(ticker: str, tf: str, session, rows: list, *, delta: bool = False,
     tkr = str(ticker).upper()
     if meta is None:
         meta = _bs.series_meta(tkr, src)
-    rev = int(meta.get("rev") or 0)
+    # (`read_as_of`, 2026-12-30: rows this read derived itself are as new as the 5m they were made from)
+    rev = max(int(meta.get("rev") or 0), _bs.read_as_of(tkr, src))
     out["series_rev"] = rev
     # + the identity epoch of a corrected D/W/M series (bars_identity): a client holding a copy from
     # before the correction sees a newer history and replaces it whole.

@@ -312,6 +312,8 @@ def test_r2c_the_step_writes_its_journal_and_resumes_it(r2, monkeypatch, tmp_pat
     real, n = bars_sqlite.get_first_ts, []                       # (read once per ticker and timeframe, in `older_rows`)
 
     def killed(sym, tf):
+        if tf == "D":                                            # (its daily's first day, beside it)
+            return real(sym, tf)
         if len(n) >= 3:
             raise SystemExit("redeploy")
         n.append(sym)
@@ -321,7 +323,7 @@ def test_r2c_the_step_writes_its_journal_and_resumes_it(r2, monkeypatch, tmp_pat
         wx.after_publish(m, lambda: iter([dpack]))
     assert os.listdir(tmp_path / wx.JOURNAL_DIR), "the step's journal is on disk"
     seen = []
-    monkeypatch.setattr(bars_sqlite, "get_first_ts", lambda sym, tf: seen.append(sym) or real(sym, tf))
+    monkeypatch.setattr(bars_sqlite, "get_first_ts", lambda sym, tf: tf != "D" and seen.append(sym) or real(sym, tf))
     out = wx.after_publish(m, lambda: iter([dpack]))
     assert set(out["tfs"]) == {"D", "W", "M"}
     # the pass the kill cut (the version 1 one when both are built) resumes at BBB; AAA is read again only by a pass
@@ -606,6 +608,8 @@ def test_r3_a_resumed_step_is_timed_as_its_attempts_together(r2, monkeypatch, tm
     real, n = bars_sqlite.get_first_ts, []
 
     def killed(sym, tf):
+        if tf == "D":                                            # (its daily's first day, beside it)
+            return real(sym, tf)
         if len(n) >= 3:
             raise SystemExit("redeploy")
         n.append(sym)

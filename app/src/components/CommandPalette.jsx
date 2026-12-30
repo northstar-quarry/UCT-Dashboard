@@ -1023,6 +1023,8 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
           {savedError && !isHelp && <div className={styles.resultError} data-testid="palette-saved-error">Saved layouts and watchlists are briefly unavailable — they are still there.</div>}
           {notesError && !isHelp && <div className={styles.resultError}>Note search is briefly unavailable — your notes are safe; try again in a moment.</div>}
         </div>
+        {/* CoinGecko's credit, on the page while a result row shows its price (a finger has no hover for a title). */}
+        {kit && <kit.CoinGeckoCredit source={kit.listCreditSource(quoteTickers, quoteOf)} className={styles.resultCredit} />}
 
         <div className={styles.dialogFoot}>
           <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>

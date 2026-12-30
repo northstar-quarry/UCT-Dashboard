@@ -178,7 +178,7 @@ function WidgetFrame({ w, card, failure = null, hush = false, view, edit, movabl
           : def?.part
           ? <PartWidget part={def.part} id={w.id} chrome={chartChrome} phone={isChart ? byFinger : phone} filters={partFilters} opts={w.opts || null} onOptsChange={keepOpts} />
           : def?.strip
-          ? <ResultsStrip widget={w} card={card} failure={failure} hush={hush} asked={view.scope || null} drillable={!edit && drill && w.opts?.drill !== false} />
+          ? <ResultsStrip widget={w} card={card} grows={phone} failure={failure} hush={hush} asked={view.scope || null} drillable={!edit && drill && w.opts?.drill !== false} />
           : def
           ? <EngineWidget card={card} hush={hush} asked={def.ownRange && !view.scope ? null : view.scope} asTable={w.opts?.table === true} drillable={!edit && drill && w.opts?.drill !== false} look={def.look} keep={def.keep || null} rowName={rowNameOf(def)} symbols={def.plan?.split?.by === 'symbol' || def.plan?.view?.type === 'list'} title={title} opts={w.opts} waits={def.look ? 'chart' : def.plan?.view?.type || 'number'} />
           : <p className={s.wNote}>{UNKNOWN_SENTENCE}</p>}

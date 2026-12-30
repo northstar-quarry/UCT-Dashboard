@@ -142,7 +142,7 @@ function Row({ of: p, rowKey, chip = null, held, spark = null, made, madePct, dp
     <BookRow
       sym={p.underlying || p.symbol} find={p.symbol} lit={toChart != null && lit} chip={chip} under={held} opens={p.isOption || toChart || here ? null : p.symbol}
       cover={here ? null : toChart
-        ? <button type="button" className={l.cover} aria-label={`Show ${p.symbol} on the chart`} title="Show on the chart" data-hub-pos={rowKey ?? undefined} onClick={() => toChart(pickOfPosition(p))} />
+        ? <button type="button" className={l.cover} aria-label={`Show ${p.symbol} on the chart`} title="Show on the chart" data-hub-pos={rowKey ?? undefined} data-picks-chart={JSON.stringify(pickOfPosition(p))} onClick={() => toChart(pickOfPosition(p))} />
         : <Link className={l.cover} to={to} aria-label={`${p.symbol} position detail`} data-hub-pos={rowKey ?? undefined} data-row-key={String(p.id)} />}
       name={toChart && !here ? <Link className={l.open} to={to} title="Open the position" data-row-key={String(p.id)}>{p.symbol}</Link> : p.symbol}
       middle={<Sparkline values={spark} width={96} height={28} />}
