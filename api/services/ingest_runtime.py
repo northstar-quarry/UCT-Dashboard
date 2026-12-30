@@ -545,12 +545,13 @@ class IngestRuntime:
         def run():
             try:
                 top = most_traded(self._day_fetcher(day) or {}, HOLD_TOP)
-                if top:
+                if top and 2 * len(top) >= HOLD_TOP:             # (a list half its size is not the day's yet)
                     self._hold_day, self._hold = day, dict.fromkeys(top, bar_stream.CHANNELS_FULL)
                     self.counters["hold_loads"] += 1
                     log.info("[stream-ingest] the %d most traded tickers of %s are held (last one: %s)", len(top), day, top[-1])
                 else:
                     self.counters["hold_empty"] += 1
+                    log.warning("[stream-ingest] day list of %s has %d of %d tickers: what is held stays", day, len(top), HOLD_TOP)
             except Exception as e:  # noqa: BLE001 - no list: what is held stays, and it is asked for again
                 self.counters["hold_errors"] += 1
                 log.warning("[stream-ingest] day list of %s failed: %s", day, type(e).__name__)
@@ -1209,11 +1210,12 @@ class IngestRuntime:
         seed that landed before it (during the deploy-handoff grace, or before a
         reconnect) cannot contain the trades the socket was not there to see.
         (2026-12-30) A name on the tape without a chart (a watchlist's) missed them too, and its first chart no longer waits
-        for the seed to be sent its running minute: that name's coverage starts over here as well (`first_candle_at_once`)."""
+        for the seed to be sent its running minute: that name's coverage starts over here as well (`first_candle_at_once`).
+        ⛔ With that switch off the names this process itself holds without a chart (CHART_KEEP_S, HOLD_TOP) still do: nothing else
+        starts them over, and every later candle of the running bucket would lack the trades of the break."""
         syms = sorted({s for s, _ in self._keys})
-        if first_candle_at_once():
-            for sym in sorted(self._interest.difference(syms)):
-                self._restart_coverage(sym, forget_failure=True)
+        for sym in sorted((self._interest if first_candle_at_once() else self._kept.keys() | self._hold.keys()) - set(syms)):
+            self._restart_coverage(sym, forget_failure=True)
         if not syms:
             return
         self.counters["reseeds"] += 1

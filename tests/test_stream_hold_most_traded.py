@@ -164,6 +164,53 @@ def test_without_a_list_what_is_held_stays_and_it_is_asked_for_again():
     asyncio.run(go())
 
 
+def test_a_list_less_than_half_its_size_is_not_taken(monkeypatch):
+    """The vendor's day list while it is still being written: taken, it would let go of most of what is held until the next evening."""
+    monkeypatch.setattr(ir, "HOLD_TOP", 4)
+    whole = {s: _row(d) for s, d in (("ZZA", 9e6), ("ZZB", 8e6), ("ZZC", 7e6), ("ZZD", 6e6))}
+    days = Days(d2026_11_11=whole, d2026_11_12={"ZZE": _row(9e6)})
+    rig = _rig(days)
+
+    async def go():
+        c, t = await _start(rig)
+        await _round(rig)
+        assert _tape() == set(whole)
+        await _round(rig, EVENING)
+        assert days.asked == [WED, THU] and _tape() == set(whole) and rig.rt.counters["hold_empty"] == 1
+        assert rig.rt.status()["held"]["most_traded_day"] == WED
+        days.days[THU] = {"ZZE": _row(9e6), "ZZF": _row(8e6)}  # half of it is enough (a short day, a small market)
+        await _round(rig, rig.now[0] + int(ir.HOLD_RETRY_S * 1000))
+        assert days.asked == [WED, THU, THU] and _tape() == {"ZZE", "ZZF"}
+        await _end(c, t)
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("at_once", ["1", "0"])
+def test_after_a_break_of_the_feed_what_is_held_without_a_chart_starts_over_whatever_the_switch(monkeypatch, at_once):
+    """INGEST_FIRST_CANDLE_AT_ONCE_ENABLED=0 leaves a listed name as it was before that switch; the names this process holds on its own
+    did not exist then, and nothing else starts them over."""
+    monkeypatch.setenv("INGEST_FIRST_CANDLE_AT_ONCE_ENABLED", at_once)
+    monkeypatch.setattr(ir, "CHART_KEEP_S", 1e9)
+    rig = _rig(Days(d2026_11_11={"ZZA": _row(9e6)}))
+
+    async def go():
+        c, t = await _start(rig, {"bars": {"ZZB": FULL}, "massive_price_feed": {"ZZC": FULL}}, frozenset({("ZZB", "1")}))
+        await _round(rig)
+        c.inbox.put_nowait(enc(fp.Patch(gen=1, seq=1, owners={"bars": {"ZZB": frozenset()}}, keys_remove=frozenset({("ZZB", "1")}))))
+        await until(lambda: ("ZZB", "1") not in rig.rt._key_routes)
+        await _round(rig)
+        assert _tape() == {"ZZA", "ZZB", "ZZC"}                # the list's, a chart's of a while ago, a member's list
+        for s in _tape():
+            rig.trade(s, rig.now[0], 10.0, 10)
+        before = {s: rig.rt.bc.gap_window(s) for s in _tape()}
+        rig.now[0] += 8_000
+        rig.rt._on_vendor_connected(2)
+        over = {s for s in _tape() if rig.rt.bc.gap_window(s) != before[s]}
+        assert over == ({"ZZA", "ZZB", "ZZC"} if at_once == "1" else {"ZZA", "ZZB"})
+        await _end(c, t)
+    asyncio.run(go())
+
+
 @pytest.mark.parametrize("why", ["INGEST_HOLD_TOP=0", "no vendor socket here"])
 def test_nothing_is_held_and_nothing_asked(monkeypatch, why):
     if why == "INGEST_HOLD_TOP=0":
