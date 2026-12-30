@@ -181,3 +181,25 @@ def test_the_manifest_carries_the_list_or_omits_it(monkeypatch):
     built = ffseed.build(tfs=["D"], symbols=["AAA"], asof=asof, read=read, min_symbols=1)
     assert "splits" not in built["manifest"]                  # the guard stays closed ...
     assert built["packs"]["D"]                                 # ... and the build still publishes
+
+
+def test_the_list_names_the_wider_packs_tickers_too(monkeypatch):
+    """(2026-12-30) A device judges EVERY pack by this one list (engine.js `_serve`). It was asked for the main packs'
+    tickers alone: on a day five of the wider packs' split it was empty, and ONCY's daily copy (1 for 40) stood 40 times
+    below the server's answer with nothing to refuse it."""
+    asof = date(2026, 11, 18)
+    day = {"t": asof.isoformat(), "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1}
+    held = {"AAA", "WIDE", "WIDE-B", "WIDEF", "CALM"}
+
+    def read(sym, tf, count):
+        return ([day], 1) if sym in held else ([], 0)
+
+    monkeypatch.setattr(ffseed, "_massive_split_rows",
+                        lambda s: _rows(("WIDE", s, 40, 1), ("WIDE.B", s, 1, 2), ("NOBODY", s, 1, 3)))
+    monkeypatch.setattr(ffseed, "_fmp_cached_splits", lambda sym: [("2026-11-19", 3.0)] if sym == "WIDEF" else [])
+    kw = dict(tfs=["D"], symbols=["AAA"], asof=asof, read=read, min_symbols=1)
+    m = ffseed.build(ext_symbols=["WIDE", "WIDE-B", "WIDEF", "CALM"], **kw)["manifest"]
+    assert (m["tfs"]["D"]["symbols"], m["ext"]["D"]["symbols"]) == (1, 4), "NON-VACUITY: the wider pack holds them"
+    assert m["splits"] == {"session": "2026-11-19", "symbols": {"WIDE": 0.025, "WIDE-B": 2.0, "WIDEF": 3.0}}
+    m = ffseed.build(ext_symbols=[], **kw)["manifest"]
+    assert m["splits"] == {"session": "2026-11-19", "symbols": {}}, "a build of the main packs alone names its own"
