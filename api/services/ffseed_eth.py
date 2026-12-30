@@ -24,6 +24,9 @@ below). Anything else is left out: a device that does not hold a symbol waits fo
 ⭐ EVERY OTHER SYMBOL TOO (2026-12-13, `FFSEED_ETH_EXT=1`): the EXT packs of these (`ext/<tf>.ffs`, the manifest's `ext`),
 the extended-hours rows of the ext universe (`ffseed.ext_universe`: the device's x-slot packs), as the main build's ext packs
 mirror its main ones. See THE EXT PACKS below.
+
+⭐ THE OLDER ROWS ARE THE SERVER'S OWN PAGE (2026-12-30, `FFSEED_ETH_OLDER`, off by default): `ffseed_eth_older`, asked for
+each symbol by `read_part`.
 """
 from __future__ import annotations
 
@@ -191,6 +194,8 @@ def reread_symbols(asof: date) -> frozenset:
 #   * `FFSEED_ETH_FLOOR` (read per build, in each child too): an ISO date; "0" / "off" / "" = no floor (once the worker's
 #     junk remover has run over the packs' universe). Malformed: the default (never no floor by accident). The manifest
 #     names it (`junk_floor`) and counts the symbol-timeframes it made shallower than the depth (`counts.floored`).
+#   * (2026-12-30) It is about THIS WORKER'S rows. A copy made with a kept page of the server's (`ffseed_eth_older`; the
+#     entry's `older` says how many) begins where that page begins.
 ETH_FLOOR_DEFAULT = "2026-12-11"
 _ENV = object()
 
@@ -332,12 +337,13 @@ def minutes_proven(ones: List[dict], fives: List[dict]) -> List[dict]:
 
 def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[str, str], bool],
                 quiet: Optional[Callable[[str], Optional[date]]] = None, thin: Optional[Callable[[str], bool]] = None,
-                floor_ymd: Optional[int] = None, floored: Optional[set] = None, said: Optional[set] = None
-                ) -> Dict[str, Tuple[List[dict], bool]]:
+                floor_ymd: Optional[int] = None, floored: Optional[set] = None, said: Optional[set] = None,
+                reach: Optional[set] = None) -> Dict[str, Tuple[List[dict], bool]]:
     """{timeframe: (rows, are they every stored row?)} of the timeframes proven complete for the as-of session.
     `quiet` / `thin`: the main build's proofs that the symbol did not trade that session (QUIET, above). `floor_ymd`
     (THE JUNK FLOOR): no row of an earlier session; a timeframe it cut is never "every stored row" (and is added to
-    `floored`). `said` (a set, when given) gets what the counts say of the 1m (THE 1m, above)."""
+    `floored`). `said` (a set, when given) gets what the counts say of the 1m (THE 1m, above); `reach` the timeframes whose
+    rows are every one the store holds since the floor (it holds older ones, which the floor dropped)."""
     out: Dict[str, Tuple[List[dict], bool]] = {}
     ended = _ended(sym, asof_ymd, quiet, thin) if quiet is not None or thin is not None else None
 
@@ -347,6 +353,8 @@ def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[st
         rows = ffseed_known_wrong.checked(sym, tf, rows) if rows else rows
         if rows:
             out[tf] = (rows, every and not cut)
+            if cut and reach is not None:
+                reach.add(tf)
             if cut and len(rows) < n and floored is not None:
                 floored.add(tf)             # the floor made this copy shallower than the depth (counts.floored)
 
@@ -382,6 +390,8 @@ def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[st
             kept = []                       # (cut inside the as-of session: THE 1m, above)
         if kept:
             out["1"] = (kept, raw < n and not cut and len(kept) == len(rows))
+            if cut and len(kept) == len(rows) and reach is not None:
+                reach.add("1")
             if cut and len(kept) < n and floored is not None:
                 floored.add("1")
         if served and said is not None:
@@ -406,35 +416,57 @@ def series_start(sym: str, tf: str, n: int, series_from: Callable[[str, str, int
 def read_part(asof: date, symbols: Iterable[str], n: int, limit: float, *, read=ffseed.store_read,
               complete: Optional[Callable[[str, str], bool]] = None, series_from=None,
               quiet: Optional[Callable[[str], Optional[date]]] = None, thin: Optional[Callable[[str], bool]] = None,
-              clock: Callable[[], float] = time.monotonic, junk_floor_at=_ENV) -> dict:
+              clock: Callable[[], float] = time.monotonic, junk_floor_at=_ENV, kept=_ENV) -> dict:
     """{"tfs": {timeframe: {symbol: (record, its trailer facts, series_from or None)}}, "count": {...}} of `symbols`,
     stopped after `limit` seconds. `quiet` / `thin` (QUIET): the pass's own with the default `complete`.
-    `junk_floor_at` (a date or None; default `junk_floor()`, read here, so in each child too): THE JUNK FLOOR."""
-    from api.services import bars_fetch, ffseed_intraday
+    `junk_floor_at` (a date or None; default `junk_floor()`, read here, so in each child too): THE JUNK FLOOR.
+    `kept` (`ffseed_eth_older.Kept` or None; default this worker's own, `for_build`, read here too): the server's pages the
+    records are made with; the answer then has `older`: {timeframe: {a page's session: [the symbols made with one]}}.
+    ⛔ A record of the worker's rows that show a declared split unapplied is in no pack (`ffseed.unapplied_splits`, the main
+    build's own guard since 2026-12-13; these packs had none until 2026-12-30): counted as `basis`."""
+    from api.services import bars_fetch, ffseed_eth_older, ffseed_intraday
     if complete is None:
         complete = ffseed_intraday.known_complete(asof)
         quiet = quiet or ffseed_intraday.quiet_day(asof, complete=complete)
         thin = thin or ffseed_intraday.thin_day(asof)
     series_from = series_from or bars_fetch.series_from
     t0, asof_ymd = clock(), int(asof.strftime("%Y%m%d"))
-    floor_ymd = _ymd(junk_floor() if junk_floor_at is _ENV else junk_floor_at)
+    floor = junk_floor() if junk_floor_at is _ENV else junk_floor_at
+    floor_ymd = _ymd(floor)
+    own = kept is _ENV
+    kept = ffseed_eth_older.for_build(asof, n, floor) if own else kept
     pbs = {tf: fmt.PackBuilder(tf, asof=asof.isoformat(), build="", depth=n) for tf in ETH_TFS}
     out: dict = {"tfs": {tf: {} for tf in ETH_TFS}, "count": {"not_reached": 0, "error": 0, "inexact": 0, "floored": 0,
                                                               "1m_quiet": 0, "1m_cut": 0, "1m_short": 0}}
+    if kept is not None:
+        out["older"] = {tf: {} for tf in ETH_TFS}
     for sym in symbols:
         if clock() - t0 > limit:
             out["count"]["not_reached"] += 1
             continue
         cut: set = set()
         said: set = set()
+        reach: set = set()
         try:
-            got = symbol_rows(sym, asof_ymd, n, read=read, complete=complete, quiet=quiet, thin=thin,
-                              floor_ymd=floor_ymd, floored=cut, said=said)
+            pages = kept.pages(sym) if kept is not None else {}
+            got = {} if pages and kept.all_alone(pages) else symbol_rows(
+                sym, asof_ymd, n, read=read, complete=complete, quiet=quiet, thin=thin, floor_ymd=floor_ymd, floored=cut,
+                said=said, reach=reach)
+            for tf, page in pages.items():
+                made = kept.record(sym, page, got[tf][0] if tf in got else None, tf in reach, n, complete=complete,
+                                   quiet=quiet, count=out["count"])
+                if made is not None:
+                    got.pop(tf, None)
+                    out["tfs"][tf][sym] = made
+                    out["older"][tf].setdefault(page.session.isoformat(), []).append(sym)
         except Exception:  # noqa: BLE001 - one bad series never sinks the build
             log.exception("[ffseed-eth] read failed %s", sym)
             out["count"]["error"] += 1
             continue
         for tf, (rows, every) in got.items():
+            if ffseed.unapplied_splits(sym, rows):
+                out["count"]["basis"] = out["count"].get("basis", 0) + 1
+                continue
             try:
                 pbs[tf].add_served(sym, rows)
             except fmt.SeedError:
@@ -445,6 +477,8 @@ def read_part(asof: date, symbols: Iterable[str], n: int, limit: float, *, read=
             out["count"]["floored"] += tf in cut
         for word in said:
             out["count"][word] += 1
+    if own and kept is not None:
+        kept.close()
     return out
 
 
@@ -525,9 +559,13 @@ def build(asof: date, *, symbols: Optional[Iterable[str]] = None, now: Optional[
     pbs = {tf: fmt.PackBuilder(tf, asof=asof.isoformat(), build=bid, depth=n) for tf in ETH_TFS}
     stats = {tf: {"bars": 0, "short": 0} for tf in ETH_TFS}
     count = {"not_reached": 0, "error": 0, "inexact": 0, "floored": 0}
+    older: Dict[str, Dict[str, int]] = {tf: {} for tf in ETH_TFS}       # records made with a kept page, by its session
     for part in parts:
         for name, x in part["count"].items():
             count[name] = count.get(name, 0) + x
+        for tf, by_session in (part.get("older") or {}).items():
+            for session, names in by_session.items():
+                older[tf][session] = older[tf].get(session, 0) + len(names)
         for tf, items in part["tfs"].items():
             for sym, (blob, facts, first) in items.items():
                 pbs[tf]._items[sym] = (blob, facts)
@@ -544,23 +582,33 @@ def build(asof: date, *, symbols: Optional[Iterable[str]] = None, now: Optional[
     if jf is not None:
         manifest["junk_floor"] = jf.isoformat()       # THE JUNK FLOOR: no row of an earlier session in these packs
     packs: Dict[str, bytes] = {}
+    packed = {s for pb in pbs.values() for s in pb._items}
     for tf in ETH_TFS:
-        if len(pbs[tf]) < floor(tf):
-            log.warning("[ffseed-eth] tf=%s REFUSED: %d symbols, floor %d", tf, len(pbs[tf]), floor(tf))
+        pb = pbs.pop(tf)                    # (its records go once its pack is made: never two copies of all of them)
+        if len(pb) < floor(tf):
+            log.warning("[ffseed-eth] tf=%s REFUSED: %d symbols, floor %d", tf, len(pb), floor(tf))
             continue
-        data = packs[tf] = pbs[tf].finish()
+        data = packs[tf] = pb.finish()
         path = f"{DIR}/{bid}/{section + '/' if section else ''}{tf}.ffs"
         manifest["tfs"][tf] = {
             "key": f"{ffseed.PREFIX}/{path}", "url": f"{ffseed.EDGE_PATH}/{path}", "bytes": len(data),
-            "sha256": hashlib.sha256(data).hexdigest(), "symbols": len(pbs[tf]), "bars": stats[tf]["bars"],
+            "sha256": hashlib.sha256(data).hexdigest(), "symbols": len(pb), "bars": stats[tf]["bars"],
             "short": stats[tf]["short"], "depth": n, "tunit": fmt.T_UNIT[tf], "complete": {"proven": True}}
+        if older[tf]:
+            # (`ffseed_eth_older`) how many records were made with a kept page of the server's, by the session it ends on
+            manifest["tfs"][tf]["older"] = dict(sorted(older[tf].items()))
+            alone = older[tf].get(asof.isoformat(), 0)
+            if 2 * alone >= len(pb):
+                # A PACK THAT IS MOSTLY THE SERVER'S OWN ROWS OF ITS SESSION SAYS SO, as ONE SOURCE's packs do: the one
+                # writer publishes none of the worker's rows of that session for its symbols (`one_writer.stood_down`)
+                manifest["tfs"][tf]["served"] = {"records": alone, "replaced": alone, "of": len(pb), "older": True}
     log.info("[ffseed-eth] built %s%s as-of %s in %.0f s: %s %s skipped %s", bid, f" {section}" if section else "",
              asof, time.monotonic() - t0, {tf: (e["symbols"], e["bytes"]) for tf, e in manifest["tfs"].items()}, count,
              manifest["skipped"])
     left = count["not_reached"] + count["error"]       # (a read that failed leaves its ticker out as the deadline does)
     if left > CUT_SHARE * len(syms):
         manifest["cut"] = {"not_read": left, "of": len(syms)}
-        without = [s for s in syms if not any(s in pbs[tf]._items for tf in ETH_TFS)]
+        without = [s for s in syms if s not in packed]
         log.warning("ETH-PACKS-CUT %s%s as-of %s: %d of %d tickers (%.1f%%) were not read (%d not reached in %.0f s, %d "
                     "failed); the most traded in no pack of this build (not read, or read and unproven): %s", bid,
                     f" {section}" if section else "", asof, left, len(syms), 100.0 * left / len(syms),
