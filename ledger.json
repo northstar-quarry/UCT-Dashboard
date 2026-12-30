@@ -48798,6 +48798,56 @@
     "TSLA",
     "TQQQ"
    ]
+  },
+  {
+   "id": "cloud/52793160861-1/COV-def-dd-arrows",
+   "at": "2026-12-30T16:36:12+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DXLG",
+    "VNRX",
+    "MAMO",
+    "KR",
+    "ANNA",
+    "EEFT",
+    "RUSHA",
+    "FACT",
+    "SIMO",
+    "INTR",
+    "PXLW",
+    "CARG",
+    "NYT"
+   ],
+   "reused": [
+    "DXLG",
+    "VNRX",
+    "MAMO",
+    "KR",
+    "ANNA",
+    "EEFT",
+    "RUSHA",
+    "FACT",
+    "SIMO",
+    "INTR",
+    "PXLW",
+    "CARG",
+    "NYT"
+   ]
+  },
+  {
+   "id": "cloud/52793160861-1/COV-def-tabs",
+   "at": "2026-12-30T16:36:12+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AER",
+    "SFWL",
+    "SNPS"
+   ],
+   "reused": [
+    "AER",
+    "SFWL",
+    "SNPS"
+   ]
   }
  ]
 }
