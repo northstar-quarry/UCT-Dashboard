@@ -24,7 +24,8 @@ import uuid
 from dataclasses import dataclass
 from fractions import Fraction
 
-_DB_PATH = "/data/trade_alerts.db"
+# the override beside its default: a local backend redirects every such path it can read (`tools/audit_sandbox_env.py`)
+_DB_PATH = os.environ.get("TRADE_ALERTS_DB_PATH", "/data/trade_alerts.db")
 
 _lock = threading.RLock()
 _conn: sqlite3.Connection | None = None
