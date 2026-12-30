@@ -18,11 +18,14 @@ const old = (base) => DAYS.map((t, k) => { const o = base + Math.sin(k / 11), c 
 const OLD = { AAA: old(10), QQ: old(110) }   // (AAA about 10, whose day never moves; every other name about 110)
 const olds = (sym) => (sym === 'AAA' ? OLD.AAA : OLD.QQ)
 
+/** An index's day is corrected once more half an hour after the close, when the server takes its source's own row (production, 2026-12-30: SPX 7331.52, then 7334.10). */
+const CORRECTED = 1.25
 /** The candle of `day` (the newest one) as of `at` (unix s), or null before its first trade ended. */
 export function dayAt(sym, at, day = newest(at)) {
   if (sym === 'AAA') return newest(at) < day ? null : { t: day, o: 10, h: 10.5, l: 9.5, c: 10.2, v: 1e6 }
   const p = TRADES[day].filter(([t]) => t + 60 <= at).map(([, x]) => x)
-  return p.length ? { t: day, o: p[0], h: Math.max(...p), l: Math.min(...p), c: p[p.length - 1], v: 1000 * p.length } : null
+  const c = p[p.length - 1] + (sym === 'SPX' && at >= et(day, 16, 31) ? CORRECTED : 0)
+  return p.length ? { t: day, o: p[0], h: Math.max(...p, c), l: Math.min(...p), c, v: 1000 * p.length } : null
 }
 const PERIOD = { D: (d) => d, W: (d) => shift(d, 5 - weekday(d)), M: (d) => `${d.slice(0, 7)}-01` }
 /** The rows of `sym`'s D / W / M chart as of `at`, oldest first (a stock's dates). */

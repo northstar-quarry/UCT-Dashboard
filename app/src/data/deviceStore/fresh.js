@@ -56,8 +56,9 @@ export function inRegularSession(nowMs) {
  *     close may still change). ⛔ NEVER deviceCopyFresh's "the whole day" (midnight UTC): nothing saved between the close and
  *     19:00 ET passed, and Friday's 17:00 copy was refused all weekend.
  * A copy with no saved time, or no clock: too old (the server's answer is waited for).
+ * `settleMs`: how long after a close the day may still change, where that is not the daily's own (answeredDayBehind, an index).
  */
-export function savedWmBehind(savedAtMs, nowMs) {
+export function savedWmBehind(savedAtMs, nowMs, settleMs = DAILY_CLOSE_SETTLE_MS) {
   if (typeof savedAtMs !== 'number' || !Number.isFinite(savedAtMs)) return true
   if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return true
   if (inRegularSession(nowMs)) return nowMs - savedAtMs > DAILY_TODAY_MAX_AGE_MS
@@ -65,7 +66,7 @@ export function savedWmBehind(savedAtMs, nowMs) {
   const today = etDateLabel(nowSec)
   const last = sessionISO(today) && etMinuteOfDay(nowSec) >= closeMinuteOf(today) ? today : prevSessionISO(today)
   if (!last) return true
-  return savedAtMs < fromChartTime(dayUnix(last) + closeMinuteOf(last) * 60) * 1000 + DAILY_CLOSE_SETTLE_MS
+  return savedAtMs < fromChartTime(dayUnix(last) + closeMinuteOf(last) * 60) * 1000 + settleMs
 }
 
 /**
@@ -78,14 +79,16 @@ export function savedWmBehind(savedAtMs, nowMs) {
  *   * in the first DAILY_CLOSE_SETTLE_MS after the close, where the close may still move, an answer is good for
  *     DAILY_TODAY_MAX_AGE_MS: a member who arrows back and forth asks once in that time, not at every press. `ahead` (a warm): not
  *     then, the switch itself asks; its one ask is the settled close.
+ * `settleMs`: an index's day is corrected once more half an hour after the close, so its five minutes are 45 (barStore/indexFeed
+ * daySettleMs). In a time that long a warm asks as the switch does, or every press in it on a name the page expected would wait.
  */
-export function answeredDayBehind(answeredAtMs, nowMs, { ahead = false } = {}) {
+export function answeredDayBehind(answeredAtMs, nowMs, { ahead = false, settleMs = DAILY_CLOSE_SETTLE_MS } = {}) {
   if (!Number.isFinite(answeredAtMs) || !Number.isFinite(nowMs)) return false
   // (as of the minute before today's open: savedWmBehind names the session before it there)
-  if (inRegularSession(nowMs)) return savedWmBehind(answeredAtMs, nowMs - (etMinuteOfDay(Math.floor(nowMs / 1000)) - RTH_OPEN_MIN + 1) * 60_000)
-  if (!savedWmBehind(answeredAtMs, nowMs)) return false
-  if (!savedWmBehind(nowMs, nowMs)) return true
-  return !ahead && nowMs - answeredAtMs > DAILY_TODAY_MAX_AGE_MS
+  if (inRegularSession(nowMs)) return savedWmBehind(answeredAtMs, nowMs - (etMinuteOfDay(Math.floor(nowMs / 1000)) - RTH_OPEN_MIN + 1) * 60_000, settleMs)
+  if (!savedWmBehind(answeredAtMs, nowMs, settleMs)) return false
+  if (!savedWmBehind(nowMs, nowMs, settleMs)) return true
+  return (!ahead || settleMs > DAILY_CLOSE_SETTLE_MS) && nowMs - answeredAtMs > DAILY_TODAY_MAX_AGE_MS
 }
 
 /**

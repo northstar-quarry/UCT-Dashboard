@@ -8,7 +8,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { createIndexFeed, INDEX_KEPT_S, INDEX_LATE_S } from './indexFeed'
+import { createIndexFeed, daySettleMs, INDEX_KEPT_S, INDEX_LATE_S, INDEX_NAMES } from './indexFeed'
 import { parseKey, keyOf } from './types'
 import { bucketStartUnix, isRthBar } from '../../components/chart/barTime'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
@@ -75,6 +75,18 @@ it('IF1 the server answers from the copy it holds as long as this says (api/inde
   const py = readFileSync(path.resolve(process.cwd(), '../api/index_bars.py'), 'utf8')
   const said = /^_TTL = \{([\s\S]*?)\}/m.exec(py)[1]
   for (const [tf, s] of Object.entries(INDEX_KEPT_S)) expect([tf, Number(new RegExp(`"${tf}":\\s*(\\d+)`).exec(said)[1])]).toEqual([tf, s])
+})
+
+it('IF1b a day is final 45 minutes after the close for the names the server serves as an index, later than its own last correction; 5 for any other', () => {
+  const py = readFileSync(path.resolve(process.cwd(), '../api/index_bars.py'), 'utf8')
+  const names = [.../^INDEX_MAP = \{([\s\S]*?)^\}/m.exec(py)[1].matchAll(/^\s+"([A-Z]+)":/gm)].map((m) => m[1])
+  expect([...(INDEX_NAMES ?? [])].sort()).toEqual(names.sort())
+  expect(names.map(daySettleMs)).toEqual(names.map(() => 45 * 60_000))
+  expect(['SPY', 'AAPL', 'VIXY', 'BRK.B'].map(daySettleMs)).toEqual([1, 1, 1, 1].map(() => 5 * 60_000))
+  const again = Number(/^SETTLED_AFTER_CLOSE_S = (\d+) \* 60\b/m.exec(py)[1])
+  expect(daySettleMs('SPX') / 60_000 - again, 'minutes left for the server to have read its source').toBeGreaterThanOrEqual(10)
+  __setPressIndexClockForTests(false)
+  expect(daySettleMs('SPX'), 'the index clock off').toBe(5 * 60_000)
 })
 
 describe.each(Object.keys(NAMES))('%s', (sym) => {
