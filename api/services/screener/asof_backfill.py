@@ -355,7 +355,8 @@ def _came_later(stored: dict, new: dict) -> set:
 
 def _w_day(session: int, folder: str, held: bool, upload: bool, keep_local: bool) -> dict:
     """One session put together: the rows it held, the ones built for it, what is ranked across all of them, and stored.
-    {n, cols, uploaded} | {night: header} (⛔ a night's own rows are never replaced, whatever its index says)."""
+    {n, cols, uploaded} | {night: header} (⛔ a night's own rows are never replaced, whatever its index says).
+    ⛔ A name the day has does not go because it left the lists since (GETY and VAL on 2026-12-01): its row stays."""
     if _FACTS.get("of") != folder:
         _FACTS.clear()
         _FACTS.update(_load(os.path.join(folder, "facts")), of=folder)
@@ -365,7 +366,7 @@ def _w_day(session: int, folder: str, held: bool, upload: bool, keep_local: bool
         return {"night": {"cols": len(was.columns), "n": len(was.tickers)}}
     if held and was is None:
         raise asof_archive.StoreUnavailable(f"{session} was stored and is not there now")
-    rows, new = rows_of(was) if held else {}, {}
+    rows, new = rows_of(was) if was is not None else {}, {}
     for r in rows.values():
         asof_columns.unrank(r)
         asof_columns.pivot_distance(r)

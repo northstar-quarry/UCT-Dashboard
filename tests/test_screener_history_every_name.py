@@ -245,6 +245,18 @@ def test_a_day_built_soon_after_itself_is_built_anew(market, monkeypatch):
     assert B.rows_of(market.day(S2))["OLDA"]["rsi14"] == pytest.approx(12.5)
 
 
+def test_a_company_that_left_the_lists_since_keeps_its_days(market, monkeypatch):
+    market.as_it_was(monkeypatch)
+    for s in (S1, S2):
+        market.change(s, lambda rows: rows.update(GONE={**rows["OLDA"], "price": 7.0, "rating_eps": 99.0}))
+    market.set_index("backfill", S1, at=B._noon(S1) + 5 * 86400.0)          # this day is built anew, the other one is not
+    market.run()
+    for s in (S1, S2):
+        rows = B.rows_of(market.day(s))
+        assert set(rows) == {*ALL, "GONE"} and rows["GONE"]["price"] == 7.0 and market.index()[str(s)]["n"] == 6
+        assert "rating_eps" not in rows["GONE"]                              # a place among the names of that build
+
+
 def test_a_day_of_an_older_build_is_built_anew(market, monkeypatch):
     market.as_it_was(monkeypatch)
     market.change(S1, lambda rows: rows["OLDA"].update(rsi14=12.5))
@@ -648,9 +660,12 @@ def test_a_pause_ends_the_processes_and_loses_nothing(paced):
     out = [pool.submit(lambda x: x, i) for i in range(6)]
     _until(lambda: opened and opened[0].open() == 3)
     allowed["n"] = 0
-    time.sleep(0.05)
-    assert not opened[0].closed                                            # pieces in progress end first
-    opened[0].finish(3)
+    for left in (2, 1, 0):
+        time.sleep(0.05)
+        assert not opened[0].closed                                        # pieces in progress end first ...
+        opened[0].finish()
+        time.sleep(0.05)
+        assert opened[0].open() == left                                    # ... and no other takes their place
     _until(lambda: opened[0].closed)
     time.sleep(0.05)
     assert len(opened) == 1 and not any(f.done() for f in out[3:])        # nothing runs, and no process is there
