@@ -28,6 +28,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, use
 import { useBarSnapshot, sameNonBarFields } from '../../data/barStore/useBarSnapshot'
 import { barsContentEqual } from './doubleBuffer'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
+import { liveOnCopy } from './liveOnCopy'
 import { windowReadRows, windowDrawnRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
 import { drawnWithLookback, NO_TRIM } from '../../data/barStore/windowLookback'
 import { windowHeldPastEnd } from '../../data/barStore/historyFeed'
@@ -191,7 +192,8 @@ export { viewWindowOfDate } from './viewWindow'
 
 /**
  * THE developing bar a view paints (P3-S2): snapshot.developing in the legacy shape `{t,o,h,l,c,v}`
- * plus its `devRev`, or null (no server answer yet / nothing forming / the view is frozen).
+ * plus its `devRev`, or null (no server answer yet, but for the stream's own candle: ./liveOnCopy /
+ * nothing forming / the view is frozen).
  * A CUSTOM timeframe gets its own forming bucket: the native developing bar folded with the
  * native rows of the same custom bucket (`resampleForSpec`, the base path's own resampler; its
  * bucket key is ≤ every member's `t`, so the members are the base's tail from that key on).
@@ -200,7 +202,7 @@ export { viewWindowOfDate } from './viewWindow'
  * @param {{frozen?: boolean, spec?: object|null}} [view]
  */
 export function viewDevelopingOf(s, base, view = {}) {
-  if (!s?.restSeen || view?.frozen) return null
+  if (!(s?.restSeen || liveOnCopy(s)) || view?.frozen) return null
   const d = legacyDevelopingOf(s)
   if (!d) return null
   if (!view?.spec) return { ...d, devRev: s.devRev }
@@ -242,7 +244,7 @@ export function drawsSameBase(base, nb) {
  *  or the store's current base, when `s` belongs to it and it draws the same (drawsSameBase). Anything else is left to
  *  the render that brings its base. */
 export function devFlushTakes(base, s, key, store) {
-  if (!base || !s || base.key !== key || s.key !== key || !s.restSeen) return false
+  if (!base || !s || base.key !== key || s.key !== key || !(s.restSeen || liveOnCopy(s))) return false
   if (s.baseRev === base.baseRev) return true
   const nb = store?.getBaseSnapshot?.(key)
   return !!nb && nb.baseRev === s.baseRev && drawsSameBase(base, nb)

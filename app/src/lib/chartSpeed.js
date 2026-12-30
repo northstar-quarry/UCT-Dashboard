@@ -4,6 +4,12 @@
 // chart speed switches off in every browser, over a member's own local '1':
 //   • `uct.liveSoon`       (data/barStore/liveSoonSwitch.js, ON by default, 2026-12-29: a chart's own live connection right
 //                          after a switch; a page left open reads the cookie again once a minute)
+//   • `uct.liveOnCopy`     (components/chart/liveOnCopy.js, ON by default, 2026-12-30: the stream's candle on a chart drawn from a
+//                          saved copy, before the server has answered; it rides on `uct.liveSoon`)
+//   • `uct.wholeFirst`     (data/barStore/liveSoonSwitch.js, ON by default, 2026-12-30: a live candle that does not follow a chart's
+//                          copy waits for the server's answer, 4 s at most, not 1 s; it rides on `uct.liveSoon`)
+//   • `uct.shortProof`     (the same file and day, ON by default: until the server has answered, a kept copy's proof is read as short
+//                          as it is, so a closed candle it lacks is never drawn over; it rides on `uct.liveSoon`)
 //   • `uct.drawnRows`      (data/barStore/drawnRows.js, 2026-12-30: a regular-hours chart's first read names the rows its view
 //                          draws; off by default)
 //   • `uct.neighborframes` (components/chart/neighborFrames.js, ON by default since #2202)
