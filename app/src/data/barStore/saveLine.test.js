@@ -8,6 +8,7 @@
 //   S7 the wait of the quiet gate is asked before each start from the line, its ticket given back at the end, a held one keeps its place
 //   S8 flush starts everything and resolves when it has ended
 //   S9 the numbers add up
+//   S10 (red first) a series the device has no copy of goes first
 import { describe, it, expect } from 'vitest'
 import { createSaveLine, SAVE_RUN_MAX, SAVE_WAIT_MAX_ROWS } from './saveLine'
 
@@ -138,12 +139,18 @@ describe('the line of saves', () => {
     await r.end('D')
     expect(over).toBe(true)
   })
-  it('S9 the bound is one of rows, about 40 ordinary series', () => {
-    expect(SAVE_WAIT_MAX_ROWS).toBe(100_000)
+  it('S10 (red first) a series the device has no copy of is saved before the ones it has', async () => {
+    const r = rig({ runMax: 1, spare: (k) => k.startsWith('D') })
+    for (const k of ['X', 'D1', 'A', 'D2', 'B']) r.put(k)
+    for (const k of ['X', 'A', 'B', 'D1', 'D2']) await r.end(k)
+    expect(r.started).toEqual(['X', 'A', 'B', 'D1', 'D2'])
+  })
+  it('S9 the bound is one of rows, about 20 whole histories', () => {
+    expect(SAVE_WAIT_MAX_ROWS).toBe(200_000)
     const r = rig()
-    for (let i = 0; i < 100; i++) r.put(`K${i}`, 3000)
+    for (let i = 0; i < 100; i++) r.put(`K${i}`, 10_000)
     const s = r.line.stats()
     expect(s.rows).toBeLessThanOrEqual(SAVE_WAIT_MAX_ROWS)
-    expect(s).toMatchObject({ running: 2, waiting: 33, letGo: 65, waited: 98 })
+    expect(s).toMatchObject({ running: 2, waiting: 20, letGo: 78, waited: 98 })
   })
 })

@@ -1091,7 +1091,7 @@ export function createPersist({
   /** key → { refs, unsub, written (baseRev), timer, writing, again, changedAt } */
   const watched = new Map()
   // ⚡ (2026-12-30, saveLine.js; pressSwitch `leftWork`) the IndexedDB halves of the saves: two at a time, the others in a bounded line.
-  // Let go first: a series the device's own copy was read for on this page. Never: one a chart is on.
+  // Last, and let go first: a series the device's own copy was read for on this page. Never let go: one a chart is on.
   const line = createSaveLine({ hold: (key) => gate.hold(`w:${key}`), shown: (key) => watched.has(key), spare: (key) => devThrough.has(key) })
   registerBarHolder('saveLine', () => { const l = line.stats(); return { bars: l.rows, entries: l.waiting, budget: SAVE_WAIT_MAX_ROWS, ...l } })
   /** key → { s (the frozen snapshot, by reference), startedAt, timer }: a warm answer's write waiting (writeSoon) */
