@@ -3627,6 +3627,17 @@
       ]
     },
     {
+      "key": "uct.drawnRows",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "First read of a regular-hours chart in the rows it draws, switch",
+      "files": [
+        "app/src/data/barStore/drawnRows.js"
+      ]
+    },
+    {
       "key": "uct.earnings.columns",
       "store": "localStorage",
       "scope": "device-local",

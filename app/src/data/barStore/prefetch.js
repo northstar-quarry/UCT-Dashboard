@@ -60,6 +60,7 @@
 
 import { getBarStore } from './index'
 import { COVER_ROWS, windowReadRows, windowDrawnRows } from './coverRows'
+import { drawnRowsOn } from './drawnRows'
 import { drawnWithLookback, pageWindowLookback } from './windowLookback'
 import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, isBreadthSymbol, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
 import { bucketOf } from './reducer'
@@ -804,7 +805,7 @@ export function createPrefetch(o = {}) {
   async function ensure(key, {
     until = PREPARED, depth = 0, priority = 'urgent', signal = null, session: sess = session(),
     warm = false, front = false, local = true, _s0 = null, own = false, full = false, _trace = 0, cover = 0, beside = false,
-    drawn = 0,
+    drawn = 0, need = 0,
   } = {}) {
     const s0 = _s0 ?? await _hydrate(key)   // a caller that already hydrated passes its snapshot
     if (_satisfied(s0, until, depth) && (local || s0.restSeen)) {
@@ -824,7 +825,8 @@ export function createPrefetch(o = {}) {
     // `beside` (2026-12-14): a `since=` ask that goes out beside a full read in flight rather than ride it (network
     // `_besideDelta`); the full re-ask below never names it
     // (`drawn`, 2026-12-26: a dated window's view, the drawn rows it needs: network `_trimWindow`)
-    const dr = drawn > 0 ? { drawn } : {}
+    // (`need`, 2026-12-30: the rows a chart the member sees, or is about to, will draw: a regular-hours read asks for them, drawnRows.js)
+    const dr = { ...(drawn > 0 ? { drawn } : {}), ...(need > 0 && drawnRowsOn() ? { need } : {}) }
     let s = await S().ensure(key, { until, depth, priority, signal, session: sess, hydrated: true, warm, front, full, cover, beside, ...dr })
     // ⭐ (2026-11-25) A DELTA REFUSED FOR A NEW HISTORY IS READ IN FULL, NOW, ONCE (live session-open test: the biggest wait
     // class, 12 presses, was a FULL ask at the press on rows warmed 5 s before). The warm's own since= answer carried a
@@ -866,17 +868,18 @@ export function createPrefetch(o = {}) {
   // answer, so it goes first out of the registry once no chart shows its symbol; any other warm of the key makes it
   // ordinary.
   // `session` ('rth' | 'eth'; default: the global session): the warm's own, where a pane's differs (review of #3004, LOW)
-  function prefetch(keys, { priority = 'background', depth = 0, signal = null, warm = false, front = false, dwell = false, _trace = 0, session: sessOpt = undefined } = {}) {
+  // `need`: the rows the chart about to show it draws (`ensure`); a list's warm names none
+  function prefetch(keys, { priority = 'background', depth = 0, signal = null, warm = false, front = false, dwell = false, _trace = 0, session: sessOpt = undefined, need = 0 } = {}) {
     return Promise.all((keys || []).filter(Boolean).map(async (key) => {
       const R = S().registry
       const made = !!dwell && !R?.has?.(key)
       if (!dwell) R?.setDwell?.(key, false)
-      const s = await _warmOne(key, { priority, depth, signal, warm, front, _trace, session: sessOpt })
+      const s = await _warmOne(key, { priority, depth, signal, warm, front, _trace, session: sessOpt, need })
       if (made) R?.setDwell?.(key, true)
       return s
     }))
   }
-  async function _warmOne(key, { priority, depth, signal, warm, front, _trace = 0, session: sessOpt = undefined }) {
+  async function _warmOne(key, { priority, depth, signal, warm, front, _trace = 0, session: sessOpt = undefined, need = 0 }) {
     const s0 = await _hydrate(key, priority === 'background' ? WARM : undefined)
     const full = _shortWant(key, s0)            // a short series is not warm (see SHORT_FULL_TTL_MS)
     const flip = _flipPaints(key, s0)
@@ -891,7 +894,7 @@ export function createPrefetch(o = {}) {
     decide?.('ensure')
     // A local copy the flip would refuse never satisfies the warm: only a server answer does
     // (`local: false`, exactly as prepareForDisplay asks).
-    return ensure(key, { until: DISPLAYABLE, depth: Math.max(depth, full), priority, signal, warm, front, local: flip, _s0: s0, _trace, ...(sessOpt ? { session: sessOpt } : {}) })
+    return ensure(key, { until: DISPLAYABLE, depth: Math.max(depth, full), priority, signal, warm, front, local: flip, _s0: s0, _trace, ...(sessOpt ? { session: sessOpt } : {}), ...(need > 0 ? { need } : {}) })
   }
 
   /** Queue warms for the next microtask: one ensure per key; the best priority / depth, front
@@ -1278,15 +1281,15 @@ export function createPrefetch(o = {}) {
    * grace says the name is not printing (live session 2026-11-24, RDDT: the since= answer came back three minutes short,
    * racing the server's heal; the full read 130 ms later was current). Resolves with the last answer.
    */
-  function _askOwn(key, { signal = null, s0 = null, showExtended, until = ASK_AGAIN } = {}) {
+  function _askOwn(key, { signal = null, s0 = null, showExtended, until = ASK_AGAIN, need = 0 } = {}) {
     const sess = session(showExtended)
-    return ensure(key, { until, priority: 'visible', signal, warm: false, local: false, _s0: s0 || S().peek(key) || {}, session: sess, own: true, beside: true })
-      .then((s1) => (_reaskWhole(key, s1, { signal, showExtended }) ?? s1))
+    return ensure(key, { until, priority: 'visible', signal, warm: false, local: false, _s0: s0 || S().peek(key) || {}, session: sess, own: true, beside: true, need })
+      .then((s1) => (_reaskWhole(key, s1, { signal, showExtended, need }) ?? s1))
   }
   /** The switch's own answer `s` (no copy painted meanwhile): still behind with no grace, it is asked once more in full,
    *  inside the roll hold (_untilClosed). */
-  async function _wholeUntilClosed(key, s, { signal = null, showExtended } = {}) {
-    const again = _reaskWhole(key, s, { signal, showExtended })
+  async function _wholeUntilClosed(key, s, { signal = null, showExtended, need = 0 } = {}) {
+    const again = _reaskWhole(key, s, { signal, showExtended, need })
     const first = again ? again.then((s2) => s2 || S().peek(key) || s) : Promise.resolve(s)
     return _untilClosed(key, first, { signal, showExtended })
   }
@@ -1378,12 +1381,12 @@ export function createPrefetch(o = {}) {
     return !!cur && !_behindClock(key, cur, showExtended) && !_deviceRefusal(cur, showExtended)
   }
   /** The one full re-ask (see _askOwn), or null when the answer `s1` needs none. */
-  function _reaskWhole(key, s1, { signal = null, showExtended } = {}) {
+  function _reaskWhole(key, s1, { signal = null, showExtended, need = 0 } = {}) {
     const cur = S().peek(key)
     if (signal?.aborted || !s1 || !cur || s1.error || !_behindClock(key, cur, showExtended)) return null
     // only after a `since=` delta: a full read would meet the same serve path again (review of #2708, LOW a)
     if (S().network?.askedDelta?.(key) === false) return null
-    return ensure(key, { until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: cur, session: session(showExtended), own: true, full: true })
+    return ensure(key, { until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: cur, session: session(showExtended), own: true, full: true, need })
   }
 
   /** The key's last answer (ANY ask's) landed less than BEHIND_RECHECK_MS ago: a warm asking again now would most likely
@@ -1750,7 +1753,7 @@ export function createPrefetch(o = {}) {
       const answered = await _on(key, 'race', _orCovered(key, req, showExtended, need))
       _noteSettle(key, answered, raceAt)
       if (answered === HELD_COVERS) return 'current'
-      return _outcome(await _on(key, 'roll', _wholeUntilClosed(key, answered, { signal, showExtended })), { aborted: !!signal?.aborted })
+      return _outcome(await _on(key, 'roll', _wholeUntilClosed(key, answered, { signal, showExtended, need })), { aborted: !!signal?.aborted })
     }
     return _paintedOutcome(key)
   }
@@ -2054,7 +2057,7 @@ export function createPrefetch(o = {}) {
       // raised by the page's charts' studies' lookback (review of #6571 F1: windowLookback; no chart mounted, or a study it
       // cannot bound: whole)
       const drawn = viewWindow && !date ? drawnWithLookback(windowDrawnRows(need, extOf(showExtended)), pageWindowLookback(tf, extOf(showExtended))) : 0
-      const dr = drawn > 0 ? { drawn } : {}
+      const dr = { ...(drawn > 0 ? { drawn } : {}), ...(need > 0 && !date ? { need } : {}) }
       const shortAsk = (from) => (stillShort()
         ? ensure(key, { depth, ...dr, until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: from, session: session(showExtended), own: true, full: true })
         : null)
@@ -2095,7 +2098,7 @@ export function createPrefetch(o = {}) {
         if (won === LOCAL_PAINTS) { _markShort(key, showExtended); await _on(key, 'join', _joined(join(), key)); return _paintedOutcome(key) }
         if (won === DEVICE_WON) return _deviceWon(key, showExtended, join, stillShort, req, signal, need)
         if (won === LAKE_PAINTS) return 'lake'
-        if (!date) won = await _on(key, 'roll', _wholeUntilClosed(key, won, { signal, showExtended }))
+        if (!date) won = await _on(key, 'roll', _wholeUntilClosed(key, won, { signal, showExtended, need }))
         return _on(key, 'join', _whole(_outcome(won, { aborted: !!signal?.aborted, date }), join, key))
       }
       // A SERVER answer is already held and the chart paints it (see HANDOFF_PAINTS): commit,
@@ -2103,19 +2106,22 @@ export function createPrefetch(o = {}) {
       // paint rule on the next line, never by this one (#2c).
       const heldPaints = !!s0 && !date && s0.restSeen && HANDOFF_PAINTS.includes(s0.status)
       const localPaints = !heldPaints && _localPaints(s0, fetchTf(String(tf)), showExtended)
+      // (2026-12-30) ...and no longer than until the answer asked beside it covers the view: with `need` named it brings those rows
+      // itself. An answered copy only: a device's or a saved one's first picture is made as before
+      const joinHeld = () => (heldPaints && need > 0 && drawnRowsOn() ? _orCovered(key, _joined(join(), key), showExtended, need) : _joined(join(), key))
       if ((heldPaints || localPaints) && !date && _behindClock(key, s0, showExtended)) {
         // A paintable copy behind the clock: ask for the tail first (one request, ~50-110 ms) and paint the
         // answer (its answer still behind with no grace: one more ask, in full: _askOwn); the roll hold (_untilClosed) is at
         // most ROLL_HOLD_MAX_MS, its push stream racing the ask, and what paints after it says UPDATING while it lacks a bar.
-        await _on(key, 'roll', _untilClosed(key, _askOwn(key, { signal, s0, showExtended }), { signal, showExtended }))
+        await _on(key, 'roll', _untilClosed(key, _askOwn(key, { signal, s0, showExtended, need }), { signal, showExtended }))
         const ask = shortAsk(S().peek(key))
-        await _on(key, 'join', _joined(join(), key))
+        await _on(key, 'join', joinHeld())
         if (ask && stillShort()) await _on(key, 'full-ask', _orCovered(key, ask, showExtended, need))
         return _paintedOutcome(key)
       }
       if (heldPaints) {
         const ask = shortAsk(s0)
-        await _on(key, 'join', _joined(join(), key))
+        await _on(key, 'join', joinHeld())
         if (ask && stillShort()) return _fullAskOutcome(await _on(key, 'full-ask', _orCovered(key, ask, showExtended, need)), signal)
         return 'current'
       }
@@ -2150,7 +2156,7 @@ export function createPrefetch(o = {}) {
       if (s === HELD_COVERS) return _on(key, 'join', _whole('current', join, key))
       if (s === DEVICE_WON) return _deviceWon(key, showExtended, join, stillShort, req, signal, need)
       if (s === LAKE_PAINTS) return 'lake'
-      if (!date) s = await _on(key, 'roll', _wholeUntilClosed(key, s, { signal, showExtended }))
+      if (!date) s = await _on(key, 'roll', _wholeUntilClosed(key, s, { signal, showExtended, need }))
       return _on(key, 'join', _whole(_outcome(s, { aborted: !!signal?.aborted, date }), join, key))
     } catch (e) {
       _noteErrWhy(key, `threw:${e?.name || 'error'}`)
@@ -2631,7 +2637,7 @@ export function createPrefetch(o = {}) {
       if (!_behindClock(key, s, showExtended) && !(press && _pressHolds(key, s, showExtended))) return false
       if (once && !_claimBucket(once, key, p)) return false
       if (guess && !_guessMay()) return false
-      return (guess ? _guessAsk : ensure)(key, { until: ASK_AGAIN, priority, warm: false, local: false, signal: ctl.signal, _s0: s, session: session(showExtended), beside: true })
+      return (guess ? _guessAsk : ensure)(key, { until: ASK_AGAIN, priority, warm: false, local: false, signal: ctl.signal, _s0: s, session: session(showExtended), beside: true, need: _linkedNeed(T, key, [tf], showExtended) })
         .then((s1) => !ctl.signal.aborted && !!s1?.restSeen && !s1.error)
     }).catch(() => false).finally(() => { if (aheadTails.get(key) === mine) aheadTails.delete(key) })
   }
@@ -2651,7 +2657,7 @@ export function createPrefetch(o = {}) {
     if (paints || isKnownTicker(T) !== true || _justAnswered(key) || !_guessMay()) return false
     const frame = _linkedFrame(T, key, [tf], showExtended)
     _primeFrame(key, frame, signal)
-    return _guessAsk(key, { until: DISPLAYABLE, priority, local: false, signal, _s0: s || {}, session: session(showExtended) }).then((s1) => {
+    return _guessAsk(key, { until: DISPLAYABLE, priority, local: false, signal, _s0: s || {}, session: session(showExtended), need: _linkedNeed(T, key, [tf], showExtended) }).then((s1) => {
       if (!s1?.restSeen || s1.error) return false
       if (S().lakePending?.(key)) _joinLake(key, signal, frame)
       return true
@@ -4327,7 +4333,7 @@ export function createPrefetch(o = {}) {
       // D/W/M: its deep sealed history joins now too (2026-11-19: a click onto a daily row not opened
       // before waited for it, ~100 ms, or painted the pack's rows first when the tail stalled)
       if (isDateTf(parseKey(key)?.tf) && S().deepPending?.(key)) { _joinDeepDate(key, { priority: 'urgent' }).catch(() => {}); return }
-      const warm = Promise.resolve(held ? null : prefetch([key], { priority: 'urgent' })).catch(() => {})
+      const warm = Promise.resolve(held ? null : prefetch([key], { priority: 'urgent', need: _linkedNeed(T, key, [tf]) })).catch(() => {})
       warm.then(() => _joinLake(key, null, frame))
       tailAfter(warm)
     }, ms)
@@ -4380,8 +4386,9 @@ export function createPrefetch(o = {}) {
   // key), and the rest of the depth is scroll-back the shown chart reads once the member stays (network `_payShown`).
   // ⛔ SIZED BY THE CHARTS' OWN TIMEFRAMES (`tfs`), never the key's: a custom one (2h, 4h, 10m) reads its base's key and needs
   // several of its rows a bar (the switch's own count: useSymbolHandoff routeView). Two charts on one key: the larger.
-  const _linkedFrame = (T, k, tfs, showExtended = undefined) => Math.max(0, ...tfs.filter((t) => t && keyFor(T, t, { showExtended }) === k)
-    .map((t) => _frameBars(k, showExtended, baseBarsFor(String(t), pageViewNeed(t)))))
+  const _linkedNeed = (T, k, tfs, showExtended = undefined) => Math.max(0, ...tfs.filter((t) => t && keyFor(T, t, { showExtended }) === k)
+    .map((t) => baseBarsFor(String(t), pageViewNeed(t))))
+  const _linkedFrame = (T, k, tfs, showExtended = undefined) => _frameBars(k, showExtended, _linkedNeed(T, k, tfs, showExtended))
   /** The lake's pieces for that frame, into the browser (the index, then the newest pieces). */
   const _primeFrame = (k, frame, signal) => { try { if (frame > 0) S().primeLake?.(k, { bars: frame, pieces: 1, signal }); else S().primeLake?.(k, { signal }) } catch { /* a warm only */ } }
   function _joinLinked(T, tf, alsoTfs) {
@@ -4459,7 +4466,7 @@ export function createPrefetch(o = {}) {
         // (2026-12-11) the origin's rows once the text held (`originGate`); the edge's pieces above go at once
         if (originGate && (await originGate) !== true) return
         if (signal?.aborted) return
-        const s = await ensure(k, { until: DISPLAYABLE, priority: 'visible', signal, local: false, _s0: S().peek(k) || {} })
+        const s = await ensure(k, { until: DISPLAYABLE, priority: 'visible', signal, local: false, _s0: S().peek(k) || {}, need: _linkedNeed(T, k, [tf, ...alsoTfs]) })
         if (!signal?.aborted && s?.restSeen && !s.error) joinDepth(k)
       }).catch(() => {})
     }
@@ -4573,7 +4580,7 @@ export function createPrefetch(o = {}) {
       // for a second time (still in flight, this ask joins it: network fetchOnce)
       const cur = S().peek(key)
       const answered = behind && !!cur?.restSeen && DISPLAYABLE.includes(cur.status) && !cur.error && !closedBehind(cur)
-      const s = await ensure(key, { until: behind && !answered ? ASK_AGAIN : DISPLAYABLE, priority: 'urgent', signal: ctl.signal, local: false, _s0: (answered ? cur : s0) || {} })
+      const s = await ensure(key, { until: behind && !answered ? ASK_AGAIN : DISPLAYABLE, priority: 'urgent', signal: ctl.signal, local: false, _s0: (answered ? cur : s0) || {}, need: _linkedNeed(T, key, [tf, ...(Array.isArray(alsoTfs) ? alsoTfs : [])]) })
       if (ctl.signal.aborted && !mine.kept) return false
       // ⭐ AND ITS FRAME'S DEPTH BEFORE ENTER (2026-11-17; the whole of it until 2026-12-10): the handoff paints a held key at once, so a
       // key held with only the answer's ~1,150 bars painted shallow and the depth joined a blink later
