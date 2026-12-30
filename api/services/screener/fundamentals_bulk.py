@@ -330,8 +330,9 @@ _TIMEOUT = 300
 _GAP_SECONDS = 1.5
 _RETRY_429 = 2
 
-# Companies asked for one by one (`_ask_by_name`): 34 of ours on 2026-12-29. A file that calls the whole market stopped
-# must not cost the night's requests.
+# Companies asked for one by one (`_ask_by_name`): some thirty that an exchange lists, and since the list of names is renewed
+# every night 400 more that left theirs, whose rows nobody sees. A file that calls the whole market stopped must not cost the
+# night's requests.
 _BY_NAME_MAX = 150
 _BY_NAME_S = 240
 _BY_NAME_TIMEOUT = 30
@@ -994,11 +995,17 @@ def _ask_by_name(held: dict, failures: dict) -> None:
     that is): put under `listed_share.LATE` beside what the profile says, never into a column, until our price vouches.
 
     Three requests each for some thirty companies, through the shared client. While its budget of requests is empty (the
-    analyst pass may still be spending it) this waits; at most `_BY_NAME_S` in all."""
+    analyst pass may still be spending it) this waits; at most `_BY_NAME_S` in all.
+
+    ⛔ Who is still listed comes first. In the build of 2026-12-30 it went by the alphabet, 421 of the 442 names had left
+    their exchange, and the limit cut Sunoco, USA Compression and International Bancshares off."""
     from api.services import fmp_client, provider_errors
+    from . import screener_universe
 
     names = sorted(sym for sym, kept in held.items() if kept.get("stopped") and "equity" not in kept
                    and not (len(sym) == 5 and sym[4] in listed_share.PAPER))            # a note's P/E is no answer
+    gone = set(screener_universe.left(names))
+    names.sort(key=gone.__contains__)
     until = time.monotonic() + _BY_NAME_S
     answered = 0
 
@@ -1026,7 +1033,8 @@ def _ask_by_name(held: dict, failures: dict) -> None:
             continue
         held[sym][listed_share.LATE] = {**fields.get(sym, {}), listed_share.COLUMNS: columns.get(sym, {})}
         answered += 1
-    log.info("[screener] fmp companies asked by name: %s of %s answered", answered, len(names))
+    log.info("[screener] fmp companies asked by name: %s of %s answered, %s of them still listed", answered, len(names),
+             len(names) - len(gone))
 
 
 # ── the entry point ──────────────────────────────────────────────────────────

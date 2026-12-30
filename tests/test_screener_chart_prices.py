@@ -836,12 +836,28 @@ def test_c10_a_chart_that_is_not_believed_begins_nothing(pod):
     got = beside([(d, c, c) for d, c in zip(D[20:], CALM[20:])], [(d, c * 6 if d < D[60] else c) for d, c in zip(D, CALM)])
     assert got.since == 0 and [d[1] for d in got.days] == [c * 6 for c in CALM[20:60]]
     # five days apart are a long weekend, six are not
-    assert cp._begins(whole([(20261120, 60.0, 60.0)]), {20261115: (60.0, 1.0)}) == 0
-    assert cp._begins(whole([(20261120, 60.0, 60.0)]), {20261114: (60.0, 1.0), 20261002: (60.0, 1.0)}) == 20261120
+    months = dict.fromkeys(weekdays(20, date(2026, 10, 2)), (60.0, 1.0))
+    assert cp._begins(whole([(20261120, 60.0, 60.0)]), {**months, 20261115: (60.0, 1.0)}) is None
+    assert cp._begins(whole([(20261120, 60.0, 60.0)]), {**months, 20261114: (60.0, 1.0)}) == 20261120
     # a first day that is not in the store is judged by the chart's own price
-    assert cp._begins(whole([(D[-20], 60.0, 60.0)]), {D[-21]: (60.0, 1.0)}) == 0
-    assert cp._begins(whole([(D[-20], 60.0, 60.0)]), {D[-21]: (600.0, 1.0)}) == D[-20]
+    months = dict.fromkeys(D[-40:-20], (60.0, 1.0))
+    assert cp._begins(whole([(D[-20], 60.0, 60.0)]), months) is None
+    assert cp._begins(whole([(D[-20], 60.0, 60.0)]), {**months, D[-21]: (600.0, 1.0)}) == D[-20]
     assert cp._begins(whole([(D[-20], 60.0, 60.0)]), {D[-19]: (600.0, 1.0)}) == 0
+
+
+@pytest.mark.parametrize("n, new", [(6, True), (15, True), (16, False), (30, False)])
+def test_c10_the_days_before_a_listing_and_the_years_the_chart_lacks(pod, monkeypatch, n, new):
+    """Torex: six days "when issued", higher than ever since, are not on the chart, and the year's high was above the highest
+    price of all. Versa Bancorp: 29 days on the chart, five years in the store. The build withheld both columns of either."""
+    from api.services.screener import snapshot_builder as b
+    before = [(s, 110.0, 140.0, 99.0, 101.0, 10.0) for s in weekdays(n, date(2026, 11, 19))]
+    out, _ = go(pair(pod, monkeypatch, "ANT", ANT, before + ANT))
+    bars = b._read_daily_bars("ANT")
+    assert [x["t"] for x in bars] == [x[0] for x in (ANT if new else before + ANT)] and out["begin"] == new
+    assert cp.high("ANT", bars) == (130.0 if new else None)
+    row = {**technicals.compute_technicals(bars, ipo_date="2026-11-20"), **technicals.ath_fields(bars, "2026-11-20", cp.high("ANT", bars))}
+    assert row["dist_52w_high_pct"] == row["dist_ath_pct"] == pytest.approx((127.0 / (130.0 if new else 140.0) - 1) * 100, abs=0.01)
 
 
 def test_c10_a_stock_that_was_renamed_this_month_has_its_year(pod, monkeypatch):

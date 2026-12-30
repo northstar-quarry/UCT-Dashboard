@@ -13,7 +13,8 @@ this copy has had neither, and two kinds of days are wrong in it:
 
 A stock that is new in the Screener has two more. Its symbol may have been another company's, whose days the store still
 holds in front of its own (Anthropic's first day follows a close of $55.48), or it traded under another symbol until this
-month, and the store holds two weeks of it where the chart holds seven years.
+month, and the store holds two weeks of it where the chart holds seven years. (Or the other way round: 29 days of Versa
+Bancorp on the chart, five years in the store. Then the store has the last word on its highest price.)
 
 The night after every session web's jobs process asks the chart's server for each stock's whole daily series, sets it beside
 the stored bars, and keeps the days that differ, those of the last year that the store lacks, the day it begins on where
@@ -69,6 +70,8 @@ YEAR, OFF_VOLUME = 400, 0.02
 LACKS, BEGINS = 0.0, -1.0
 #: Two companies under one symbol stand further apart than this (days), or the price jumps between them.
 APART = 5
+#: A new share is traded for no more than so many sessions before its listing ("when issued"), and the chart leaves them out.
+WHEN_ISSUED = 15
 #: The highs of the last days are the build's own bars, which it reads after this.
 OWN_DAYS = 7
 #: With more days than this (200 MB) something else is wrong, and the pass ends.
@@ -274,16 +277,18 @@ def _since(day: np.ndarray, held: np.ndarray, close: np.ndarray, today: int) -> 
     return 0
 
 
-def _begins(chart: list, stored: dict) -> int:
-    """The chart's first session where the store goes on before it with another company's days: they stand apart, or the
-    price jumps. 0 where it does not: a chart that only goes less far back than the store goes on from it."""
+def _begins(chart: list, stored: dict) -> Optional[int]:
+    """The chart's first session where the store's days before it do not count: another company's (they stand apart, or the
+    price jumps), or the few on which the share was traded before its listing. 0: the store has none before it. None: the
+    chart only goes less far back, and goes on from them."""
     first = chart[0][0]
-    before = max((d for d in stored if d < first), default=None)
-    if before is None:
+    before = [d for d in stored if d < first]
+    if not before:
         return 0
-    close = stored.get(first, (chart[0][4],))[0]
-    apart = (datetime.strptime(str(first), "%Y%m%d") - datetime.strptime(str(before), "%Y%m%d")).days
-    return first if apart > APART or abs(math.log(close / stored[before][0])) > JUMP else 0
+    last, close = max(before), stored.get(first, (chart[0][4],))[0]
+    apart = (datetime.strptime(str(first), "%Y%m%d") - datetime.strptime(str(last), "%Y%m%d")).days
+    another = apart > APART or abs(math.log(close / stored[last][0])) > JUMP
+    return first if another or len(before) <= WHEN_ISSUED else None
 
 
 def _beside(chart: list, stored: dict, today) -> Kept:
@@ -303,7 +308,7 @@ def _beside(chart: list, stored: dict, today) -> Kept:
     if first:
         days[first] = (first, BEGINS, *chart[0][1:])
     days = tuple(days.values())
-    if since or not old:
+    if since or not old or first is None:          # (None: its highest price may be from before the chart begins)
         return Kept(since=since, days=days)
     return Kept(max(b[2] for b in old), old[-1][0], old[-1][4], days=days)
 

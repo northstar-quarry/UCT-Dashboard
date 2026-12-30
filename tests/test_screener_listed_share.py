@@ -598,11 +598,12 @@ def test_a_refusal_is_asked_again_and_counted_when_it_stays(monkeypatch):
     assert rows["AAPL"] == settled("AAPL", **APPLE)
 
 
-def _by_name(monkeypatch, listed, read, wanted=None):
+def _by_name(monkeypatch, listed, read, wanted=None, gone=()):
     """`fetch_bulk` over a night whose files hold `listed` = {FMP's symbol: (its rows, in the ratio files?, trading?)}, with
-    `read(what, symbol)` answering for the companies asked by name."""
+    `read(what, symbol)` answering for the companies asked by name. No exchange lists `gone` any more."""
     import contextlib
     from api.services import fmp_client
+    from api.services.screener import screener_universe
 
     @contextlib.contextmanager
     def _open(path, params, timeout=None):
@@ -615,6 +616,7 @@ def _by_name(monkeypatch, listed, read, wanted=None):
     asked, waited = [], []
     _payouts(monkeypatch)
     monkeypatch.setenv("FMP_API_KEY", "x")
+    monkeypatch.setattr(screener_universe, "left", lambda names: [n for n in names if n in gone])
     monkeypatch.setattr(fb, "_open_bulk_csv", _open)
     monkeypatch.setattr(fb.time, "sleep", waited.append)
     monkeypatch.setattr(fmp_client, "get_statement_symbols", lambda *, timeout=None: _Answer(
@@ -694,6 +696,17 @@ def test_a_file_that_calls_the_whole_market_stopped_does_not_cost_the_budget(mon
     listed = {f"S{n:03}": (vendor(**APPLE), False, "false") for n in range(fb._BY_NAME_MAX + 40)}
     _, _, asked, _ = _by_name(monkeypatch, listed, _answers)
     assert len({symbol for _, symbol in asked}) == fb._BY_NAME_MAX
+
+
+def test_who_is_still_listed_is_asked_for_first(monkeypatch, caplog):
+    """The build of 2026-12-30 went by the alphabet, 421 of 442 names had left their exchange, and it never came to SUN."""
+    caplog.set_level("INFO", logger=fb.log.name)
+    gone = {f"A{n:03}" for n in range(fb._BY_NAME_MAX + 40)}
+    listed = {s: (vendor(**APPLE), False, "false") for s in ("SUN", *gone, "USAC", "BH-A")}
+    rows, _, asked, _ = _by_name(monkeypatch, listed, _answers, gone=gone)
+    names = list(dict.fromkeys(symbol for _, symbol in asked))
+    assert names == ["BH-A", "SUN", "USAC", *sorted(gone)[:fb._BY_NAME_MAX - 3]] and ls.LATE in rows["USAC"][ls.CARRIER]
+    assert f"{fb._BY_NAME_MAX} of {len(gone) + 3} answered, 3 of them still listed" in caplog.text
 
 
 def test_a_share_class_is_looked_up_the_way_fmp_writes_it(monkeypatch):
