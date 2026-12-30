@@ -88,7 +88,7 @@ export class Stream {
  * proof reaches min(the market's newest stored minute, max(the end of the name's own newest row, now - 30 s)); a tail one bucket short
  * without that proof is `unverified`; the running candle comes from the live stream where that process has it (`Real.dev`).
  */
-export const Real = { lag: 900, market: 300, dev: true, lagOf: null, quiet: null, from: OPEN, rev: 'store' }
+export const Real = { lag: 900, market: 300, dev: true, lagOf: null, quiet: null, from: OPEN, rev: 'store', seal: 2700 }
 export function realBody(q, ms = Date.now()) {
   const tf = Number(q.tf), sec = ms / 1000, grid = {}
   const lag = (Real.lagOf ? Real.lagOf(q.sym) : Real.lag) / 1000
@@ -109,7 +109,8 @@ export function realBody(q, ms = Date.now()) {
   const F = bucketStartUnix(cur - 1, String(q.tf), grid), proven = vt >= cur
   const near = tail != null && tail >= F - tf * 60
   const status = near ? (tail < F && !proven ? 'unverified' : 'current') : proven ? 'verified' : 'unverified'
-  const sealed = all.filter((b) => b.t + tf * 60 <= sec - 45).at(-1)
+  // (a covered name's rows are sealed by a provider answer, not by the minute: bar_contract `complete_through`, so today's newest rows are read again by every ask)
+  const sealed = all.filter((b) => b.t + tf * 60 <= sec - Real.seal).at(-1)
   let wrote = mine; for (let i = 0; i < 240 && Real.quiet?.(q.sym, wrote - 60); i++) wrote -= 60
   const rev = Real.rev === 'now' ? Math.round(ms) : Math.round((wrote + lag) * 1000)
   const traded = ms >= cur * 1000 + (Stream.lagOf ? Stream.lagOf(q.sym, cur) : Stream.lag) && !Real.quiet?.(q.sym, cur)

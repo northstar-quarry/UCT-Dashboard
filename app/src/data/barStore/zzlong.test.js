@@ -21,7 +21,7 @@ describe('how long', () => {
     it(`${v}: ${n}`, async () => {
       Object.assign(Real, { lag: c.lag, market: Math.min(c.lag, 1000), dev: c.dev })
       if (c.lag === 1500) Real.market = 300
-      const g = await press({ ...V[v], real: true }, { ...c.o, watch: 100_000 })
+      const g = await press({ ...V[v], real: true }, { ...c.o, watch: 45_000 })
       out[`${n} ${v}`] = g; save('long', out)
       expect(g.painted).toBeTruthy()
     }, 300_000)
