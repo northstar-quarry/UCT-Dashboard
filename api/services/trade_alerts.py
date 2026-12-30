@@ -1010,8 +1010,8 @@ def _held(gid: str, uid: str, fields: dict) -> Trade | None:
     return next((t for t in store.open_trades(gid, uid) if [t.instrument, t.contract, t.side, t.sign] == what), None)
 
 
-def _setup_names(uid: str) -> list[str]:
-    return list(dict.fromkeys([*store.setups_used(uid), *SETUPS]))
+def _setup_names(gid: str, uid: str) -> list[str]:
+    return list(dict.fromkeys([*store.setups_used(gid, uid), *SETUPS]))
 
 
 def _just_ticker(raw) -> str | None:
@@ -1026,13 +1026,13 @@ def _just_ticker(raw) -> str | None:
     return ticker
 
 
-def read_line(o: dict, uid: str, now: float) -> dict:
+def read_line(o: dict, gid: str, uid: str, now: float) -> dict:
     """`/entry`'s boxes, with the one line taken apart into the ones left empty. A filled box wins."""
     raw = o.get("trade") or o.get("ticker")         # `ticker` is what the box was called at first
     boxes = {k: v for k, v in o.items() if k not in ("trade", "ticker") and str(v or "").strip()}
     if ticker := _just_ticker(raw):
         return {**boxes, "ticker": ticker}
-    said = line.read_entry(raw, now, _setup_names(uid))
+    said = line.read_entry(raw, now, _setup_names(gid, uid))
     if said.problem and not (said.needs == "contract" and boxes.get("contract")):
         raise TradeError(f"{said.problem} Nothing was posted.")
     note = " ".join(str(x) for x in (said.fields.get("note"), boxes.get("note")) if x)
@@ -1041,12 +1041,12 @@ def read_line(o: dict, uid: str, now: float) -> dict:
 
 def make_entry(interaction: dict, bars_fn: Callable, now: float) -> Answer:
     _member_limit(interaction, now)
-    o = read_line(_options(interaction), trader(interaction)[0], now)
+    gid = str(interaction.get("guild_id") or "")
+    o = read_line(_options(interaction), gid, trader(interaction)[0], now)
     ticker = o["ticker"]
     fields, double_check = (_option_entry(o, ticker, bars_fn, now) if str(o.get("contract") or "").strip()
                             else _share_entry(o, ticker, bars_fn))
     uid, name, avatar = trader(interaction)
-    gid = str(interaction.get("guild_id") or "")
     if held := _held(gid, uid, fields):
         return _add_answer(held, uid, bars_fn, now, price=fields["entry"], size=parse_size(o.get("size")),
                            note=parse_note(o.get("note")), stop=fields["stop"], setup=parse_setup(o.get("setup")),
@@ -1090,9 +1090,9 @@ def finish_rows(trade: Trade, asked: list[str]) -> list:
                                             "placeholder": hint, "options": [*picks, {"label": last, "value": OTHER}]}]}]
     rows = []
     if "setup" in asked:
-        rows += menu("setup", "Setup", _setup_names(trade.user_id), "Type another setup")
+        rows += menu("setup", "Setup", _setup_names(trade.guild_id, trade.user_id), "Type another setup")
     if "size" in asked:
-        rows += menu("size", "Size", [*store.sizes_used(trade.user_id), *SIZES], "Type another size")
+        rows += menu("size", "Size", [*store.sizes_used(trade.guild_id, trade.user_id), *SIZES], "Type another size")
     stop = [_button("Move the stop" if trade.stop else "Set a stop", "tagstop", trade.id, trade.user_id)]
     return rows + _row(*(stop if "stop" in asked else []), _button("Undo", "undoentry", trade.id, trade.user_id, 4))
 
@@ -1600,7 +1600,7 @@ def line_choices(interaction: dict, typed: str, bars_fn: Callable, now: float) -
     if not re.search(r"\d", typed) and (named := ticker_choices(typed)):
         return named                        # "advanced micro": still looking for the ticker
     uid = trader(interaction)[0]
-    said = line.read_entry(typed, now, _setup_names(uid))
+    said = line.read_entry(typed, now, _setup_names(str(interaction.get("guild_id") or ""), uid))
     f = said.fields
     try:
         ticker, via = parse_ticker(f.get("ticker")), parse_ticker(f.get("via"))
@@ -1663,10 +1663,10 @@ def read_back(f: dict, c: opt.Contract | None, symbol: str, gid: str, uid: str, 
     return " · ".join([head, *(x for x in rest if x)])
 
 
-def setup_choices(uid: str, typed: str) -> list[dict]:
+def setup_choices(gid: str, uid: str, typed: str) -> list[dict]:
     """The trader's own labels first, then the library's. What they are typing is always offered."""
     key = _setup_key(str(typed or "")).replace(" ", "")
-    names = [s for s in _setup_names(uid) if key in _setup_key(s).replace(" ", "")]
+    names = [s for s in _setup_names(gid, uid) if key in _setup_key(s).replace(" ", "")]
     own = parse_setup(typed)
     if own and own not in names:
         names.append(own)
@@ -1692,7 +1692,7 @@ def suggest(interaction: dict, bars_fn: Callable) -> list[dict]:
             candles(want, "5", bars_fn)
         return choices
     if name == ENTRY and option == "setup":
-        return setup_choices(trader(interaction)[0], typed)
+        return setup_choices(str(interaction.get("guild_id") or ""), trader(interaction)[0], typed)
     if name == ENTRY and option == "contract":
         o = _options(interaction)
         said = o.get("trade") or o.get("ticker")
@@ -1821,7 +1821,7 @@ async def handle(interaction: dict, bars_fn: Callable) -> tuple[dict, Callable |
         return modal(action, row_id, uid, headline(trade), trade), None
     if itype == 3 and action in ("trim", "exit"):
         embeds = (interaction.get("message") or {}).get("embeds") or [{}]
-        return modal(action, row_id, uid, str(embeds[0].get("title") or "")), None
+        return modal(action, row_id, uid, str(embeds[0].get("title") or "").removeprefix("Add · ")), None
     if itype == 3 and action == "keep":
         text = "Okay, still in. I will stay quiet about this stop. To hear about a new one, move it with Edit on the alert."
         if by_message:

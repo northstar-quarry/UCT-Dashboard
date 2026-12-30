@@ -407,21 +407,22 @@ def edit_entry(trade_id: str, user_id: str, at: float | None = None, **changes) 
         return _one(c, trade_id)
 
 
-def _used(column: str, user_id: str, most: int) -> list[str]:
+def _used(column: str, guild_id: str, user_id: str, most: int) -> list[str]:
     with _lock:
-        rows = _connect().execute(f"SELECT {column} FROM trade_alerts WHERE user_id = ? AND {column} != '' "
-                                  f"GROUP BY {column} ORDER BY MAX(opened_at) DESC LIMIT ?", (user_id, most)).fetchall()
+        rows = _connect().execute(f"SELECT {column} FROM trade_alerts WHERE guild_id = ? AND user_id = ? AND {column} != '' "
+                                  f"GROUP BY {column} ORDER BY MAX(opened_at) DESC LIMIT ?",
+                                  (guild_id, user_id, most)).fetchall()
     return [r[0] for r in rows]
 
 
-def sizes_used(user_id: str) -> list[str]:
-    """The sizes one trader has posted, the latest first."""
-    return _used("size", user_id, 10)
+def sizes_used(guild_id: str, user_id: str) -> list[str]:
+    """The sizes one trader has posted in this server, the latest first. Tests on another one stay there."""
+    return _used("size", guild_id, user_id, 10)
 
 
-def setups_used(user_id: str) -> list[str]:
+def setups_used(guild_id: str, user_id: str) -> list[str]:
     """The setups one trader has labelled trades with, the latest first."""
-    return _used("setup", user_id, 25)
+    return _used("setup", guild_id, user_id, 25)
 
 
 def undo_entry(trade_id: str, user_id: str) -> Trade:
