@@ -449,6 +449,24 @@ def test_a_label_is_never_newer_than_the_candles_under_it(live, monkeypatch, tf,
     assert own and _split(got)[1] == base + 9
 
 
+@pytest.mark.parametrize("tf,session", VIEWS)
+def test_a_write_of_the_asked_series_between_the_marks_and_the_tail(live, monkeypatch, tf, session):
+    """The route reads the asked series' number before the tail is made. A write in between (the leader's, of an answer a
+    moment ago) is in the candles this answer reads: the label names it."""
+    _seed(live.sq, live.proof)
+    base = 1_700_000_000_000 + 10 ** 11
+    _revs(live, tf5=base, tf15=base, tf30=base, tf60=base)
+    real, once = bars_fetch._own_derived_tail, []
+
+    def tail(*a):
+        if not once:
+            once.append(_revs(live, **{"tf" + _source(tf, session): base + 777}))
+        return real(*a)
+    monkeypatch.setattr(bars_fetch, "_own_derived_tail", tail)
+    got, own = _own(tf, session)
+    assert once and own and _split(got)[1] == base + 777
+
+
 @pytest.mark.parametrize("writes", (True, False))
 def test_the_label_of_an_answer_that_waited_for_its_write(live, monkeypatch, writes):
     """The old way in the leader: labelled as the store is once the wait is over, so an answer after one with a tail of its
