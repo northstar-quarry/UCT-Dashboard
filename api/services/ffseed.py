@@ -2097,8 +2097,9 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     }
     packs: Dict[str, bytes] = {}
     # The next session's splits (see next_session_splits): read before any pack, so a build whose list
-    # failed still publishes, only without the field.
-    sp = (splits or next_session_splits)(asof, symbols)
+    # failed still publishes, only without the field. (2026-12-30) The wider packs' tickers are asked for too: a device
+    # judges EVERY pack by this one list, and it was empty on a day five of their tickers split.
+    sp = (splits or next_session_splits)(asof, [*symbols, *ext_syms])
     if sp is not None:
         manifest["splits"] = sp
     # the 1m proof (ffseed_onemin THE PROOF): with the default proofs only, as `quiet` in build_tf
