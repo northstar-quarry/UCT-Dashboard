@@ -26,6 +26,7 @@ import { useWorkspace } from '../WorkspaceContext'
 import useChartSurfaceSettings from '../../../components/chart/pane/useChartSurfaceSettings'
 import { mergeChartSettings } from '../../../components/chart/chartDefaults'
 import ChartSettingsModal from '../../../components/chart/ChartSettingsModal'
+import { makeIndicatorDoors } from '../../../components/chart/pane/indicatorDoors'
 import GridChartCell from './GridChartCell'
 import useStaggeredMount from './useStaggeredMount'
 import useDeviceAdmission, { devicePaintsWhole } from './useDeviceAdmission'
@@ -425,6 +426,19 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
     const worked = list.find(c => c.id === clickedIdRef.current) || list[activeCellRef.current]
     if (worked?.settings) writeMainChart(worked.settings)
   }, [state.syncSettings, writeMainChart])
+  // ⭐ (2026-12-30) THE WINDOW'S DOORS ONTO A CHART (create an indicator; edit, alert on, copy one of the member's own):
+  // the builder, the studio and the alert form live in each chart's own toolbar, so the grid keeps each cell's toolbar
+  // API and a door asks the chart the window was opened from, else the active one, else the first that is drawn.
+  const cellApisRef = useRef([])
+  const toolbarApiRefs = useMemo(() => cells.map((_, i) => ({
+    get current() { return cellApisRef.current[i] || null },
+    set current(v) { cellApisRef.current[i] = v },
+  })), [cells.length])   // eslint-disable-line react-hooks/exhaustive-deps
+  const indicatorDoors = useMemo(() => makeIndicatorDoors(() => {
+    const apis = cellApisRef.current
+    const pressed = cellsRef.current.findIndex((c) => c.id === clickedIdRef.current)
+    return apis[pressed] || apis[activeCellRef.current] || apis.find(Boolean) || null
+  }, () => mc.setSettingsOpen(false)), [mc.setSettingsOpen])   // eslint-disable-line react-hooks/exhaustive-deps
   const cellOpenSettings = writeMainChart ? openSettings : null   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Heat header (Groups mode): reads the SAME shared live-price pool the
@@ -642,6 +656,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
                 dailyDefaultBars={maxId === cell.id ? 126 : dailyDefaultBars}
                 canvasTheme={canvasTheme}
                 onOpenSettings={cellOpenSettings}
+                toolbarApiRef={writeMainChart ? toolbarApiRefs[i] : null}
                 onBarsReady={onBarsReadyFns[i]}
                 isMaximized={maxId === cell.id}
                 hiddenBehindMax={!!maxId && maxId !== cell.id}
@@ -687,6 +702,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
           onChange={dialogWrite}
           savedColors={savedColors}
           onSaveColor={saveColor}
+          {...indicatorDoors}
           /* ⚰️ THE SAME VOLUME TRUTH THE CELLS GET. Cells now draw ChartPane's look (paneLookProps:
              volume in its own pane BY DEFAULT, the member may overlay it), so this asks ChartPane's
              exact question. A dialog that answered differently from the canvas wrote a `paneOrder`

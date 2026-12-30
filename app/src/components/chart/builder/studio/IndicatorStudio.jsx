@@ -73,6 +73,7 @@ import { subscribeTableReads, tableReadOf } from '../../engine/tableReads.js'
 import { countFires, signalKeys, firedWords, lastWords } from './fireCount'
 import { ruleChips, formulaLines } from './ruleChips'
 import { readingsOf } from '../authoring/readings'
+import { editorBox } from '../../smallChartPlaces'
 import { sparkPath } from '../authoring/assumptionFlips'
 import { logStudioAction } from '../authoring/studioTelemetry'
 
@@ -120,24 +121,17 @@ export const STUDIO_HINT = Object.freeze({
   working: 'Change it, e.g. "only on big volume"',
   edit: 'Describe a change, e.g. "make it 21"',
 })
-const COLUMN_W = 360
-const INSET = 8
 /** The phone sheet's share of the pane (the chart keeps the rest, above it). */
 export const SHEET_SHARE = 0.46
 const isEditable = (el) => !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
 const keepKeysInPanel = (e) => e.stopPropagation()
 const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase()
 
-/** Floating geometry, for a chart with no pane to dock in (left edge of the chart, full height). */
+/** Floating geometry, for a chart with no pane to dock in (`smallChartPlaces.editorBox`). */
 function measureFloat(anchorRef) {
-  if (typeof window === 'undefined') return { top: INSET, left: INSET, height: 600 }
+  if (typeof window === 'undefined') return { top: 8, left: 8, height: 600 }
   const el = anchorRef && anchorRef.current
-  const vh = window.innerHeight
-  if (!el) return { top: INSET, left: INSET, height: vh - 2 * INSET }
-  const r = el.getBoundingClientRect()
-  const top = Math.max(INSET, r.top + INSET)
-  const bottom = Math.min(vh - INSET, r.bottom - INSET)
-  return { top, left: Math.max(INSET, Math.min(r.left + INSET, window.innerWidth - COLUMN_W - INSET)), height: Math.max(360, bottom - top) }
+  return editorBox(el ? el.getBoundingClientRect() : null, window.innerWidth, window.innerHeight)
 }
 function useFloatRect(anchorRef, active) {
   const [rect, setRect] = useState(() => measureFloat(null))

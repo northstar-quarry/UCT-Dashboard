@@ -14,7 +14,7 @@ import { SCREENER_COLUMN_LABEL as RECEIPT_COLUMN_LABEL } from './builder/studio/
 import { SET_ALERT_LABEL, ALERT_NEEDS_CHART, alertTargetOf, receiptAlertTarget } from './builder/studio/receiptAlert'
 import { screenerColumnHref } from '../../pages/watchlist/indicatorColumns'
 import TOOLBAR_SRC from './ChartToolbar.jsx?raw'
-import PANE_SRC from './pane/ChartPane.jsx?raw'
+import DOORS_SRC from './pane/indicatorDoors.js?raw'
 import STOCKCHART_SRC from '../StockChart.jsx?raw'
 
 // (2026-12-28) which indicators can draw a table: the server's list, stood in for (`hooks/useIndicatorTables`)
@@ -439,8 +439,8 @@ describe('which alert form a saved indicator opens', () => {
     // of doors; a door the toolbar has and that list lacks answers `undefined` to every press. (Found in a real
     // browser: the first build had the toolbar's half and the pane's half, both tested, and this one missing.)
     expect(code(STOCKCHART_SRC)).toMatch(/openAlertsOnDefinition: \(defId\) => \{\s+try \{ return toolbarRef\.current\?\.openAlertsOnDefinition\?\.\(defId\) \?\? false \} catch \{ return false \}\s+\}/)
-    const p = code(PANE_SRC)
-    expect(p).toMatch(/setAlert: \(defId\) => \{\s+let opened = false\s+try \{ opened = !!paneToolbarApi\.current\?\.openAlertsOnDefinition\?\.\(defId\) \} catch \{ opened = false \}\s+if \(opened\) setSettingsOpen\(false\)\s+return opened\s+\}/)
+    const p = code(DOORS_SRC)
+    expect(p).toMatch(/setAlert: \(defId\) => \{\s+let opened = false\s+try \{ opened = !!api\(\)\?\.openAlertsOnDefinition\?\.\(defId\) \} catch \{ opened = false \}\s+if \(opened\) closeSettings\(\)\s+return opened\s+\}/)
   })
 })
 
