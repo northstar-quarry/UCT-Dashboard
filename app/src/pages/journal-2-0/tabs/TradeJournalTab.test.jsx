@@ -8,14 +8,21 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const world = vi.hoisted(() => ({ phone: false, accountId: null, all: false, exported: [], modes: [] }))
+const world = vi.hoisted(() => ({ phone: false, accountId: null, all: false, exported: [], modes: [], opened: [] }))
 vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: world.accountId, account: null, accounts: (world.all ? BOTH : BOTH.slice(0, 1)).map((a, i) => ({ ...a, tradingMode: world.modes[i] })), isAllAccounts: world.all, setAccount: vi.fn(), isLoading: false }) }))
 vi.mock('../hooks/useReviewedTradeIds', () => ({ default: () => ({ reviewedIds: new Set() }) }))
 vi.mock('../hooks/useBrokerWarming', () => ({ default: () => ({ warming: false, broker: null }) }))
 vi.mock('../../../hooks/useBreakpoint', async (real) => ({ ...(await real()), useIsPhone: () => world.phone }))
 vi.mock('../lib/exportTrades', () => ({ triggerExport: (...args) => world.exported.push(args) }))
 vi.mock('../components/scope/ScopeBar', () => ({ default: () => <div data-testid="filter-bar" /> }))
-vi.mock('../components/TradeDrawer', () => ({ default: ({ trade, onClose }) => (trade ? <div role="dialog" aria-label="option trade" data-option={String(trade.isOption)}>{trade.symbol}<button type="button" onClick={onClose}>Close</button></div> : null) }))
+vi.mock('../components/TradeDrawer', async () => {
+  const { useEffect } = await import('react')
+  return { default: function TradeDrawer({ trade, onClose }) {
+    const id = trade?.id
+    useEffect(() => { if (id) world.opened.push(document.querySelector('[data-testid="where"]').textContent) }, [id])
+    return trade ? <div role="dialog" aria-label="option trade" data-option={String(trade.isOption)}>{trade.symbol}<button type="button" onClick={onClose}>Close</button></div> : null
+  } }
+})
 
 import TradeJournalTab from './TradeJournalTab'
 import MenuButton from '../board/MenuButton'
@@ -33,7 +40,7 @@ const no = (status) => ({ ok: false, status, json: async () => ({ detail: 'boom'
 
 let trades, strategies, days, asked, sent, answer
 beforeEach(() => {
-  Object.assign(world, { phone: false, accountId: null, all: false, exported: [], modes: [] })
+  Object.assign(world, { phone: false, accountId: null, all: false, exported: [], modes: [], opened: [] })
   localStorage.clear()
   trades = [share('t1', 'AAPL'), share('t2', 'NVDA')]
   strategies = []
@@ -294,6 +301,14 @@ describe('an option trade named in the address', () => {
     await waitFor(() => expect(at()).toBe('/journal/trades?seg=closed'))      // and the page stays on the log
     fireEvent.click(within(box).getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+  // The window puts a step of its own into the history as it opens. Tidying the address after that wrote over it.
+  it.each([['in the list', []], ['of another account', [404]]])('the window opens on an address that no longer names it (%s)', async (_which, far) => {
+    if (far.length) answer.one = () => ok(option('123', 'TSLA', '2026-06-03'))
+    else strategies = [option('123', 'TSLA', '2026-06-03')]
+    log({ route: '/journal/trades?openTrade=123' })
+    await screen.findByRole('dialog', { name: 'option trade' })
+    expect(world.opened).toEqual(['/journal/trades?seg=closed'])
   })
   it('on a board, whatever the board is filtered to, and the address keeps nothing of it', async () => {
     strategies = [option('o9', 'TSLA', '2020-06-03')]

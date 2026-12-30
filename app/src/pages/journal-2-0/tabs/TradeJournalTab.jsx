@@ -108,8 +108,10 @@ export default function TradeJournalTab({ settings }) {
   const { strategy: other, gone, error: otherError, retry: readOther } = useJ2OptionStrategy(asked && !listed && !optionsLoading ? asked : null)
   const unlisted = useMemo(() => (other && other.status !== 'open' ? optionClosedToRow(other) : null), [other])
   const named = listed || unlisted
-  // Out of the address as soon as it is found, before the window puts its own step into the history: closing it goes one step back,
-  // and that step must not ask for it again. One that is gone is not asked for again either.
+  // Out of the address as soon as it is found, and only then the window opens: it puts a step of its own into the history, closing it goes
+  // one step back, and that step must not ask for it again. One that is gone is not asked for again either.
+  // ⚰️ Until 2026-12-30 the window opened first, and tidying the address wrote over its step: "Cancel" in a question over it ("Delete this
+  // trade?") closed the trade as well, and Back opened it once more.
   const answered = Boolean(inAddress && (named || gone))
   useEffect(() => {
     if (!answered) return
@@ -188,7 +190,7 @@ export default function TradeJournalTab({ settings }) {
       )}
       <OutOfCard>
         {deleting && <DeleteEverything optionsStay={options.length > 0} onConfirm={deleteAll} onClose={() => setDeleting(false)} />}
-        <TradeDrawer trade={opened || named} accountId={accountId} onClose={() => { setOpened(null); setAsked(null) }} />
+        <TradeDrawer trade={opened || (inAddress ? null : named)} accountId={accountId} onClose={() => { setOpened(null); setAsked(null) }} />
         <Toast message={toast?.message ?? (gone ? 'That option trade is no longer in your Journal.' : null)} tone={toast?.tone} onDismiss={() => { setToast(null); if (gone) setAsked(null) }} />
       </OutOfCard>
     </div>

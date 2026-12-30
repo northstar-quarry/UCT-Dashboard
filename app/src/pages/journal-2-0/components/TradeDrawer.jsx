@@ -103,7 +103,7 @@ function OptionTrade({ trade, accountId, onClose }) {
         open onClose={onClose} maxWidth={560} labelledByTitle
         title={<div className={f.head}><h2>{trade.symbol}</h2><span className={f.headNote}>{[trade.side, trade.result].filter(Boolean).join(' · ')}</span></div>}
         footer={(
-          <div className={s.acts}>
+          <div className={s.acts} data-more={canDelete ? '' : undefined}>
             <ResearchMenu symbol={stock} from="option" fromId={trade.id} className={p.act}>Research</ResearchMenu>
             <button type="button" className={p.act} onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect()
