@@ -55,11 +55,36 @@ ONE WEB PROCESS SAYS EACH: web runs several processes, each with this beat, so "
 create of a small mark file beside the store (`_claim`; one file per kind, the older one removed). Built only from what a
 digest holds: names from perf_beacon's fixed lists and whole numbers. No ticker, no id, nothing per member exists there
 to print. A failure here is printed and never reaches the digest (`_say_more`).
+
+THE PRESSES BY DEVICE (2026-12-30; the same flag, PRINTING ONLY, `_say_presses`). Is there a member on a slow computer,
+and what does a press feel like there? perf_beacon has kept the answer since 2026-12-01 (`perf_interaction_days`: the
+page's class of processor cores and of memory beside every press); only an admin read showed it. Once the newest trading
+day is over (ET), the first beat that finds it unsaid prints, by cores and by memory: the share of presses within 60 ms,
+the count and the bucket the median press is in, for that day and for the PRESS_SPAN calendar days up to it, and for that
+span also by cores and kind of press.
+  * A PRESS is a list key, a click on a row, a typed ticker or a timeframe (PRESSES). Both measures are said:
+    `content` = press to every chart of the group drawn with bars, the one that means "until the new chart is there";
+    `input` = the browser's own Event Timing, press to the next paint, only where the browser has it. A key typed into
+    ANY text field is `typed` there, so `input` is said without that kind.
+  * WITHIN 60 ms, 60 itself included: this table files a sample AT an edge in the bucket below it (the switches above
+    file it in the one above).
+  * COMPUTERS ONLY. A phone says 4 to 8 cores and little or no memory, just as a small laptop does, so phones and tablets
+    have a line of their own: the ios and android apps, and any browser window up to 1024 px wide (a narrow window on a
+    computer goes with them, a tablet wider than that does not: the page says no more). A window of the desktop app is a
+    computer's whatever its width.
+  * AUTOMATED BROWSERS (the cohort's `rig` bit) are in none of these numbers either and have a line of their own.
+  * PRESSES, NOT MEMBERS: no report carries a member or a device id, so one busy member can be a whole class; `on N days`
+    says on how many days of the span a class was seen. The classes are what the browser says: some say nothing
+    (`unknown`), some round or cap the number (memory is never said to be over 8 GB).
+  * BOUNDED: one grouped read of the span through the table's key (it begins with the day; the table holds at most
+    MAX_INTERACTION_ROWS), on a connection that cannot write, given up after PRESS_READ_MAX_S. A day is asked for once: a
+    read that failed is printed as such and the next trading day's lines cover the span again.
 """
 from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import threading
 import time
 from datetime import date, datetime, timedelta
@@ -86,6 +111,10 @@ PRINT_DAYS = 7
 PREFIX = "[field-digest] "
 MARK_SUFFIX = ".said"
 AFTER_CLOSE_MIN = 60
+#: the presses by device (module doc): the kinds that ask for a chart, the days said together, the read's time limit
+PRESSES = ("flip-key", "flip-click", "typed", "tf")
+PRESS_SPAN = 14
+PRESS_READ_MAX_S = 5.0
 
 _NB = len(pb.SWITCH_BUCKET_EDGES_MS) + 1
 _GOAL = pb.SWITCH_BUCKET_EDGES_MS.index(pb.GOAL_MS) + 1
@@ -313,6 +342,7 @@ def step(now: Optional[float] = None) -> List[str]:
             print(f"[field-digest] {d}: {days[d]['under_60_pct']}% of {days[d]['switches']} under {pb.GOAL_MS} ms"
                   f"{' UNDER TARGET (alert raised)' if a else ''}")
         _say_more(days, todo, now)
+        _say_presses(now)
         return todo
     except Exception as e:  # noqa: BLE001 - a measurement's digest never takes the housekeeping thread down
         print(f"[field-digest] step failed (non-fatal): {type(e).__name__}")
@@ -510,6 +540,120 @@ def _say_more(days: Dict[str, dict], todo: List[str], now: float) -> None:
             _say([today_line(dg, now), today_rest_line(dg, now)])
     except Exception as e:  # noqa: BLE001 - a log line never costs the digest
         print(f"[field-digest] breakdown lines failed (non-fatal): {type(e).__name__}")
+
+
+# -- the presses by device (module doc "THE PRESSES BY DEVICE"): printing only ----------------------------------------
+
+_PRESS_TYPES = tuple(pb.RUM_TYPES.index(p) for p in PRESSES)
+_NRB = len(pb.RUM_BUCKET_EDGES_MS) + 1
+_WITHIN = pb.RUM_BUCKET_EDGES_MS.index(pb.GOAL_MS) + 1      # the buckets a sample of 60 ms or less is in
+#: (measure, its words, the kinds of press it is said for)
+_PRESS_MEASURES = (
+    (pb.RUM_MEASURES.index("content"), "press to chart drawn (content)", _PRESS_TYPES),
+    (pb.RUM_MEASURES.index("input"), "press to next paint (input, without typed)",
+     tuple(t for t in _PRESS_TYPES if pb.RUM_TYPES[t] != "typed")),
+)
+#: left out of the classes, each with a line of its own (0: a member's computer)
+_RIG, _SMALL = 1, 2
+_SMALL_VW = ", ".join(str(pb.RUM_VW.index(w)) for w in ("<=640", "<=1024"))
+_PRESS_SQL = (f"SELECT day, measure, itype, cores, mem, CASE WHEN (cohort & {pb._RIG_BIT}) != 0 THEN {_RIG}"
+              f" WHEN client IN ('ios', 'android') OR (client != 'desktop' AND vw IN ({_SMALL_VW})) THEN {_SMALL} ELSE 0 END AS apart,"
+              f" {', '.join(f'SUM(b{i})' for i in range(_NRB))} FROM perf_interaction_days WHERE day >= ? AND day <= ?"
+              f" AND itype IN ({', '.join(str(t) for t in _PRESS_TYPES)}) GROUP BY day, measure, itype, cores, mem, apart")
+
+
+def press_rows(first: str, last: str) -> tuple:
+    """(the presses of ET days `first` to `last`, one row per (day, measure, type, cores, memory, apart) and its
+    counts per bucket; how many rows the table holds). READ ONLY; raises when it takes longer than PRESS_READ_MAX_S."""
+    conn = pb._connect()
+    try:
+        conn.execute("PRAGMA query_only=ON")
+        stop = time.monotonic() + PRESS_READ_MAX_S
+        conn.set_progress_handler(lambda: time.monotonic() >= stop, 10_000)
+        return (conn.execute(_PRESS_SQL, (first, last)).fetchall(),
+                conn.execute("SELECT COUNT(*) FROM perf_interaction_days").fetchone()[0])
+    finally:
+        conn.close()
+
+
+def _press_part(rows: List[tuple], span: bool) -> str:
+    """One class's presses: the share within GOAL_MS, the count, the bucket of the median press (of an even number the
+    lower one of the middle two)."""
+    counts = [sum(int(r[6 + i]) for r in rows) for i in range(_NRB)]
+    n = sum(counts)
+    if not n:
+        return "none"
+    i, seen = 0, counts[0]
+    while seen < (n + 1) // 2:
+        i += 1
+        seen += counts[i]
+    edges = pb.RUM_BUCKET_EDGES_MS
+    median = f"to {edges[0]}" if i == 0 else f"over {edges[-1]}" if i == len(edges) else f"{edges[i - 1]}-{edges[i]}"
+    days = len({r[0] for r in rows if any(r[6:])})
+    good = sum(counts[:_WITHIN])
+    return (f"{round(100 * good / n, 1)}% of {n}" + (f" on {days} day{'' if days == 1 else 's'}" if span else "")
+            + f" ({n - good} over, median {median} ms)")
+
+
+def _packed(head: str, parts: List[str]) -> List[str]:
+    """`head` and as many whole parts as a line holds, then `head` again with the next ones: nothing is cut."""
+    out: List[str] = []
+    for p in parts:
+        if out and len(out[-1]) + 3 + len(p) <= MAX_LINE - len(PREFIX):
+            out[-1] += f" | {p}"
+        else:
+            out.append(head + p)
+    return out
+
+
+def press_lines(rows: List[tuple], held: int, first: str, day: str) -> List[str]:
+    """`press_rows` of the span `first` to `day` as log lines without the prefix: `day` alone, then the span. Pure."""
+    if not rows:
+        return [f"{first} to {day} presses by cores and memory: none recorded"]
+    out: List[str] = []
+    core_order = [*range(1, len(pb.RUM_CORES)), 0]                           # (`unknown` is the first name: said last)
+    for name, got, span in ((day, [r for r in rows if r[0] == day], False), (f"{first} to {day}", rows, True)):
+        if not got:
+            out.append(f"{name} presses by cores and memory: none recorded")
+            continue
+        for dim, at, names in (("cores", 3, pb.RUM_CORES), ("memory in GB", 4, pb.RUM_MEM)):
+            for measure, words, types in _PRESS_MEASURES:
+                mine = [r for r in got if r[1] == measure and r[2] in types and not r[5]]
+                out += _packed(f"{name} by {dim}, within {pb.GOAL_MS} ms from {words}: ",
+                               [f"{names[k]} {_press_part([r for r in mine if r[at] == k], span)}"
+                                for k in [*range(1, len(names)), 0]])
+        if span:
+            measure, words, types = _PRESS_MEASURES[0]
+            parts = []
+            for k in core_order:
+                kinds = [(pb.RUM_TYPES[t], [r for r in got if r[1] == measure and r[2] == t and r[3] == k and not r[5]])
+                         for t in types]
+                said = ", ".join(f"{kind} {_press_part(rs, False)}" for kind, rs in kinds if any(any(r[6:]) for r in rs))
+                parts.append(f"{pb.RUM_CORES[k]} {said or 'none'}")
+            out += _packed(f"{name} by cores and press, within {pb.GOAL_MS} ms from {words}: ", parts)
+        def left_out(which: int) -> List[List[tuple]]:
+            return [[r for r in got if r[1] == m and r[2] in types and r[5] == which] for m, _, types in _PRESS_MEASURES]
+        small, rig = left_out(_SMALL), [sum(sum(r[6:]) for r in rs) for rs in left_out(_RIG)]
+        out.append(f"{name} phones, tablets and browser windows up to 1024 px, left out above, within {pb.GOAL_MS} ms:"
+                   f" content {_press_part(small[0], span)} | input {_press_part(small[1], span)}")
+        out.append(f"{name} automated browsers, left out above: {rig[0]} presses (content), {rig[1]} (input)"
+                   # (at its ceiling the store drops new reports, and the counts above are then too small)
+                   + (f"; the table holds {held} of at most {pb.MAX_INTERACTION_ROWS} rows" if span else ""))
+    return out
+
+
+def _say_presses(now: float) -> None:
+    """The newest trading day that is over and the span up to it, once per such day by one web process. Never raises."""
+    try:
+        due = _due_days(now)
+        # (while the store's one-time rebuild runs the day is left unclaimed and the next beat says it, as in _say_more)
+        if not due or pb._migrating.is_set() or not _claim("presses", due[-1]):
+            return
+        first = (date.fromisoformat(due[-1]) - timedelta(days=PRESS_SPAN - 1)).isoformat()
+        _say(press_lines(*press_rows(first, due[-1]), first, due[-1]))
+    except Exception as e:  # noqa: BLE001 - a log line never costs the digest or the beat
+        print(f"[field-digest] press lines failed (non-fatal): {type(e).__name__}"
+              + (f" ({e})" if isinstance(e, sqlite3.Error) else ""))      # ("interrupted" = PRESS_READ_MAX_S was over)
 
 
 def read(days: int = 14, now: Optional[float] = None) -> Dict[str, Any]:
