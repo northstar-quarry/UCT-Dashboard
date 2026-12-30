@@ -574,11 +574,11 @@ def _night():
 NIGHTS = ("MUTE", "OLDQ", "QUIET", "THIN", "UNSET")
 
 
-def _rebuild(door, lake, side, how="lake", later=0.0, asof=ASOF, depth=1000):
+def _rebuild(door, lake, side, how="lake", later=0.0, asof=ASOF, depth=1000, names=NIGHTS):
     """One build's step on the 5m pack, `later` seconds after the door's time: (its pack, its line, the names it asked)."""
     door.sleep(later)
     done = len(door.calls)
-    run = _factory(door, lake, how, side=str(side))(asof, "B", {"5": list(NIGHTS)})
+    run = _factory(door, lake, how, side=str(side))(asof, "B", {"5": list(names)})
     data, _st, _names = run.fill("5", *_pack({"AAA": _five()}, depth=depth))
     return data, run.report["5"], list(dict.fromkeys(c[1] for c in door.calls[done:]))
 
@@ -691,15 +691,15 @@ def test_K7_never_against_an_answer_and_never_a_record_that_would_not_be_taken_n
 
 
 def test_K8_carrying_a_record_does_not_make_it_younger(tmp_path, monkeypatch):
-    door, lake = _night()
-    door.rows = {("THIN", "5"): door.rows[("THIN", "5")]}
+    door, lake = _night()                                       # (THIN alone: nothing else is kept that has an age)
     side = tmp_path / "s"
-    _rebuild(door, lake, side)
+    _rebuild(door, lake, side, names=("THIN",))
     monkeypatch.setitem(door.say, ("THIN", "5"), {"tail_status": "unverified"})
     at = json.loads((side / "5.json").read_text())["at"]
-    assert _rebuild(door, lake, side, later=5 * 3600)[1]["carried"] == {"unverified": 1}
+    rep = _rebuild(door, lake, side, later=5 * 3600, names=("THIN",))[1]
+    assert rep["carried"] == {"unverified": 1} and rep["kept"] == 0
     assert json.loads((side / "5.json").read_text())["at"] == at
-    data, rep, _asked = _rebuild(door, lake, side, later=5 * 3600)              # ten hours after it was read
+    data, rep, _asked = _rebuild(door, lake, side, later=5 * 3600, names=("THIN",))         # ten hours after it was read
     assert "carried" not in rep and sorted(fmt.read_trailer(data)["symbols"]) == ["AAA"]
 
 
