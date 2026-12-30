@@ -4205,6 +4205,38 @@ def register_panel_prewarm_job(scheduler):
     return True
 
 
+def _keep_analogues_held() -> bool:
+    """Work "days like today" out again when nothing fresh is held. True when it was worked out.
+
+    The answer is dropped by every evening's breadth push and is six hours old by mid-session, and only a member opening
+    ANLG (or a restart) filled it again; the UCT Agent's `market.analogs` reads the held copy and never searches, so
+    with nobody on the page it had nothing to say. One read of the breadth history and one pass over it, about 1.5 s
+    (measured on the web service 2026-12-29), at most once an hour and only when it is missing."""
+    from api.services import breadth_analogues, breadth_analogues_held
+    if breadth_analogues_held.held_analogues()[2] == "held":
+        return False
+    breadth_analogues.find_deep_analogues(top_n=10)      # the most the route gives: the reader cuts it to what was asked
+    return True
+
+
+def register_analogues_keep_job(scheduler):
+    """Hourly: keep the "days like today" answer held (`_keep_analogues_held`)."""
+    from datetime import timedelta
+
+    from apscheduler.triggers.interval import IntervalTrigger
+
+    def _run():
+        try:
+            if _keep_analogues_held():
+                logging.getLogger(__name__).info("[analogues-keep] worked out again")
+        except Exception:
+            logging.getLogger(__name__).exception("[analogues-keep] failed")
+
+    scheduler.add_job(_run, trigger=IntervalTrigger(hours=1), id="analogues_keep", max_instances=1, replace_existing=True,
+                      coalesce=True, next_run_time=datetime.now(_ET) + timedelta(minutes=15))
+    return True
+
+
 def register_signature_sweep_job(scheduler):
     """Register the nightly closed-bar UCT Signature sweep (20:05 ET weekdays).
 
@@ -9624,6 +9656,7 @@ async def lifespan(app: FastAPI):
         try:
             if register_company_news_jobs(_scheduler):
                 print("[startup] company news ingestion scheduled")
+            register_analogues_keep_job(_scheduler)
             if register_panel_prewarm_job(_scheduler):
                 print("[startup] company panel prewarm scheduled")
         except Exception as e:

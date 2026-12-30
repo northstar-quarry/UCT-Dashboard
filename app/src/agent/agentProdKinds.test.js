@@ -1,7 +1,7 @@
 // PRODUCTION'S EXACT UCT_AGENT_DATA_KINDS (web), as armed on 2026-11-24 by the integrator under the owner's delegation of
 // 2026-11-24 ("you decide it all and get it all done"): the 11 kinds production served since 2026-11-03, plus
 // cot.positioning and history.eventStudy (not model-isolated), plus every model-isolated kind of terminal data waves
-// 1-13 except the excluded ones and (owner temporary disable 2026-11-28, until the #3066 follow-up GO) the owner-disabled ones; each isolated one is ALSO named in UCT_AGENT_ISOLATED_KINDS (D9: one entry per kind;
+// 1-14 except the excluded ones; each isolated one is ALSO named in UCT_AGENT_ISOLATED_KINDS (D9: one entry per kind;
 // ADR-005 strict isolation unchanged). Generated from the code (kinds.py's isolated set minus the exclusions), never by
 // hand. Railway values: docs/agent/program/RESUME.md. The server half: tests/test_uct_agent_data_kinds_allowlist.py.
 // Pins which server-gated capabilities register with it: history.afterEvent YES (history.eventStudy is listed); research.ask
@@ -30,16 +30,15 @@ export const PROD_KINDS = ['instrument.resolve', 'quote', 'quotes', 'bars.daily'
   'rates.realYields', 'stock.stats', 'stock.volumeFootprint', 'stock.factorExposure', 'stock.setupHistory',
   'company.publicRecords', 'ownership.funds', 'groups.rank', 'groups.crowding', 'earnings.seasonBySector',
   'estimates.revisionBreadth', 'options.ivRankLeaders', 'ipo.lockups', 'cot.byTrader', 'estimates.history',
-  'analyst.ratings', 'company.segments', 'stock.failsToDeliver', 'company.deals']
+  'analyst.ratings', 'company.segments', 'stock.failsToDeliver', 'company.deals',
+  'insider.market', 'market.history', 'econ.latest', 'market.liquidity', 'market.oil', 'market.analogs',
+  'options.straddleHistory', 'options.positioning', 'filings.feed', 'market.deals', 'market.setupStudy', 'market.periodChange']
 
-// ⛔ owner temporary disable 2026-11-28, until the #3066 follow-up GO: the six kinds of terminal data wave 13 and the six of wave 14
-// below are OFF in production (Railway UCT_AGENT_DATA_KINDS / UCT_AGENT_ISOLATED_KINDS). They go back into PROD_KINDS
-// in the PR that AUDIT's GO re-arms them in; kinds.py's arming logic is unchanged.
-export const OWNER_DISABLED = ['insider.market', 'market.history', 'econ.latest', 'market.liquidity', 'market.oil', 'market.analogs', 'options.straddleHistory', 'options.positioning', 'filings.feed', 'market.deals', 'market.setupStudy', 'market.periodChange']
-// what only the owner-disabled kinds register (stays unregistered with PROD_KINDS)
-const OWNER_DISABLED_ONLY = ['stock.insiderBuying', 'stock.marketHistory', 'stock.economyBoard', 'stock.liquidityBoard', 'stock.oilReport',
-  'stock.daysLikeToday', 'stock.straddleHistory', 'stock.optionsPositioning', 'stock.edgarFeed', 'stock.dealsMarket', 'stock.setupStudy',
-  'stock.periodChange']
+// The twelve kinds of terminal data waves 13 and 14: switched back on 2026-12-29 by the owner ("I want anything and everything live for everyone"); off 2026-11-28 to 2026-12-29, until #3157 fixed wave 14's routing.
+export const WAVES_13_14 = ['insider.market', 'market.history', 'econ.latest', 'market.liquidity', 'market.oil', 'market.analogs',
+  'options.straddleHistory', 'options.positioning', 'filings.feed', 'market.deals', 'market.setupStudy', 'market.periodChange']
+const WAVES_13_14_CAPS = ['stock.insiderBuying', 'stock.marketHistory', 'stock.economyBoard', 'stock.liquidityBoard', 'stock.oilReport', 'stock.daysLikeToday',
+  'stock.straddleHistory', 'stock.optionsPositioning', 'stock.edgarFeed', 'stock.dealsMarket', 'stock.setupStudy', 'stock.periodChange']
 
 // kept dark (never in PROD_KINDS); reasons: docs/feature_flags.json knobs.UCT_AGENT_ISOLATED_KINDS
 const EXCLUDED = ['earnings.callSearch', 'earnings.callThemes', 'fed.watch', 'catalysts.board', 'sectors.performance', 'index.quote',
@@ -48,7 +47,7 @@ const EXCLUDED = ['earnings.callSearch', 'earnings.callThemes', 'fed.watch', 'ca
 // what only the excluded kinds register (stays unregistered with PROD_KINDS)
 const DARK_ONLY = ['news.movers', 'playbook.explain', 'playbook.record', 'playbook.setup', 'research.ask', 'stock.callSearch',
   'stock.callThemes', 'stock.fomcWatch', 'stock.longRunLeaders', 'stock.sectorPerformance']
-const ISOLATED_SERVED = 52   // 58 armed 2026-11-24, less wave 13's six (owner temporary disable 2026-11-28, until the #3066 follow-up GO)
+const ISOLATED_SERVED = 64   // 52, and the twelve of waves 13 and 14 since 2026-12-29
 
 registerBuiltins()
 const UNGATED = new Set(allCapabilityNames())
@@ -73,7 +72,7 @@ describe("production's data kinds (armed 2026-11-24)", () => {
     expect(gated).toContain('history.afterEvent')
     expect(gated).toContain('cot.positioning')
     for (const n of DARK_ONLY) expect(gated, n).not.toContain(n)
-    for (const n of OWNER_DISABLED_ONLY) expect(gated, n).not.toContain(n)   // owner temporary disable 2026-11-28, until the #3066 follow-up GO
+    for (const n of WAVES_13_14_CAPS) expect(gated, n).toContain(n)
     expect(describeMatch('describe this setup')).not.toBeNull()
     expect(afterEventMatch('how has NVDA behaved after 5%+ gaps?')).not.toBeNull()
     expect(researchMatch('why is NVDA down today')).toBeNull()
@@ -95,12 +94,11 @@ describe("production's data kinds (armed 2026-11-24)", () => {
     }
   })
 
-  it('the 12 owner-disabled kinds (owner temporary disable 2026-11-28, until the #3066 follow-up GO) are dark: none is served, each is a real isolated kind', () => {
-    expect(OWNER_DISABLED).toHaveLength(12)
-    expect(new Set(OWNER_DISABLED).size).toBe(12)
-    for (const k of OWNER_DISABLED) {
-      expect(PROD_KINDS, k).not.toContain(k)
-      expect(handshake.isolated_kinds, k).toContain(k)   // a typo here would make "dark" vacuous
+  it('the twelve kinds of waves 13 and 14 are served, each a real isolated kind (switched back on 2026-12-29)', () => {
+    expect(new Set(WAVES_13_14).size).toBe(12)
+    for (const k of WAVES_13_14) {
+      expect(PROD_KINDS, k).toContain(k)
+      expect(handshake.isolated_kinds, k).toContain(k)
     }
     expect(PROD_KINDS.length - PROD_KINDS.filter(k => handshake.isolated_kinds.includes(k)).length).toBe(13)   // the model-visible 13
   })
@@ -112,17 +110,19 @@ describe("production's data kinds (armed 2026-11-24)", () => {
   })
 })
 
-const GATED_EXPECTED = ['chart.describeSetup', 'cot.positioning', 'history.afterEvent', 'rs.compare',
-  'stock.analystActions', 'stock.auctionCalendar', 'stock.companyDeals', 'stock.companyRecord',
-  'stock.confluenceBoard', 'stock.consensusRating', 'stock.dailyBars', 'stock.darkPoolLevels',
-  'stock.dilutionWatch', 'stock.dividendsCalendar', 'stock.earningsReactions', 'stock.earningsSeason',
-  'stock.estimatesBreadth', 'stock.estimatesHistory', 'stock.eventsTimeline',
-  'stock.expectedMove', 'stock.factorExposure', 'stock.failsToDeliver', 'stock.flowRecord', 'stock.gammaLevels',
-  'stock.groupDrill', 'stock.groupOwnership', 'stock.groupRank', 'stock.ipoCalendar',
-  'stock.ipoUnlock', 'stock.ivHistory', 'stock.ivRankLeaders',
-  'stock.marketRegime', 'stock.oiChange', 'stock.ownershipReport', 'stock.positionTypes',
-  'stock.quote', 'stock.realCurve', 'stock.revenueSplit', 'stock.riskProfile', 'stock.seasonality',
-  'stock.seasonalityBoard', 'stock.sectorEarnings', 'stock.sessionHighsLows', 'stock.setupHistory', 'stock.setups',
-  'stock.shortInterest', 'stock.shortList', 'stock.splitsDividends', 'stock.themeRotation', 'stock.themes',
-  'stock.tideHistory', 'stock.topFlowPicks', 'stock.treasuryYields', 'stock.uct20List', 'stock.uctRating',
-  'stock.volumeFootprint', 'stock.yearlyHighsLows']
+const GATED_EXPECTED = ['chart.describeSetup', 'cot.positioning', 'history.afterEvent', 'rs.compare', 'stock.analystActions',
+  'stock.auctionCalendar', 'stock.companyDeals', 'stock.companyRecord', 'stock.confluenceBoard',
+  'stock.consensusRating', 'stock.dailyBars', 'stock.darkPoolLevels', 'stock.daysLikeToday',
+  'stock.dealsMarket', 'stock.dilutionWatch', 'stock.dividendsCalendar', 'stock.earningsReactions',
+  'stock.earningsSeason', 'stock.economyBoard', 'stock.edgarFeed', 'stock.estimatesBreadth',
+  'stock.estimatesHistory', 'stock.eventsTimeline', 'stock.expectedMove', 'stock.factorExposure',
+  'stock.failsToDeliver', 'stock.flowRecord', 'stock.gammaLevels', 'stock.groupDrill',
+  'stock.groupOwnership', 'stock.groupRank', 'stock.insiderBuying', 'stock.ipoCalendar', 'stock.ipoUnlock',
+  'stock.ivHistory', 'stock.ivRankLeaders', 'stock.liquidityBoard', 'stock.marketHistory',
+  'stock.marketRegime', 'stock.oiChange', 'stock.oilReport', 'stock.optionsPositioning',
+  'stock.ownershipReport', 'stock.periodChange', 'stock.positionTypes', 'stock.quote', 'stock.realCurve',
+  'stock.revenueSplit', 'stock.riskProfile', 'stock.seasonality', 'stock.seasonalityBoard',
+  'stock.sectorEarnings', 'stock.sessionHighsLows', 'stock.setupHistory', 'stock.setupStudy', 'stock.setups',
+  'stock.shortInterest', 'stock.shortList', 'stock.splitsDividends', 'stock.straddleHistory',
+  'stock.themeRotation', 'stock.themes', 'stock.tideHistory', 'stock.topFlowPicks', 'stock.treasuryYields',
+  'stock.uct20List', 'stock.uctRating', 'stock.volumeFootprint', 'stock.yearlyHighsLows']

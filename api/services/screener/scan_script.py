@@ -192,10 +192,20 @@ def script_scan_spec(definition: Any) -> dict:
             "this JavaScript indicator reads %s, which only a chart below a day holds. A saved scan is run on daily bars, "
             "so it would answer nothing for every symbol. On a daily scan read the bar itself (`bar.close`); the same "
             "indicator works on an intraday chart." % " and ".join("`bar.tf('%s')`" % t for t in below))
+    # ⭐⭐ (2026-12-29) A SCAN MAY READ A DECLARED BENCHMARK, as a formula's scan may (`scan_definition.assert_scannable`):
+    # the sweep's own list (`ast_table.benchmarks`), read and never typed here. Each is another symbol's bars from the store
+    # the scan itself reads (`alert_user_series._symbol_bars`, held a few seconds, so once for a run of the universe), and
+    # the run is the alert lane's own (`_evaluate_script`). ⚰️ Every other symbol was refused, SPY and QQQ included: a
+    # program could not be a "stronger than the market" screen. Any symbol outside the list is still refused, by name.
     if symbols:
-        raise scan_definition.ScanRefused(
-            "symbol",
-            "this JavaScript indicator reads %s. A saved scan runs over the whole universe and does not read another "
-            "symbol from a JavaScript indicator yet; the indicator still draws on a chart and alerts on it work."
-            % ", ".join(symbols))
+        from api.services import ast_table
+        allowed = ast_table.benchmarks()
+        unknown = [t for t in symbols if t not in allowed]
+        if unknown:
+            raise scan_definition.ScanRefused(
+                "symbol",
+                "this JavaScript indicator reads %s. A saved scan can read %s, and no other symbol: it is run against the "
+                "whole universe, so the instruments it compares against are a declared set the sweep loads once. The "
+                "indicator still draws on a chart and alerts on it work."
+                % (", ".join(unknown), ", ".join(sorted(allowed))))
     return {"def_hash": handle(definition, plots[0]), "plot": plots[0], "yields": "bool", "scalars": []}

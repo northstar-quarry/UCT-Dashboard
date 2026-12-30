@@ -31,6 +31,13 @@ def test_every_request_is_a_real_route():
     assert sorted(asked - _routes()) == []
 
 
+def test_the_economy_boards_ask_for_the_readers_own_series():
+    from api.services.uct_agent.marketdata import econ_read as er
+    got = dict(re.findall(r"^  '((?:econ|market)\.\w+)': '([A-Z0-9,]+)',$", JS, re.M))
+    assert got == {er.ECON_KIND: ",".join(er.ECON_SYMBOLS), er.LIQ_KIND: ",".join(er.LIQ_SYMBOLS),
+                   er.OIL_KIND: ",".join(er.OIL_SYMBOLS)}
+
+
 def test_every_kind_is_one_the_gateway_serves():
     kinds = {k or b for k, b in re.findall(r"^  (?:'([\w.]+)'|(\w+)):", TABLE, re.M)}
     served = "".join(f.read_text(encoding="utf-8") for f in (ROOT / "api/services/uct_agent/marketdata").glob("*.py"))
