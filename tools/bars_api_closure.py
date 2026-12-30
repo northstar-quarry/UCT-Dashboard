@@ -100,6 +100,8 @@ DYNAMIC: dict[tuple[str, str], tuple[str, tuple[str, ...]]] = {
         "`_g`: reads a field of a dict or a dataclass; calls nothing", ()),
     ("api/services/econ/licensing.py", "getattr(entry, key, default)"): (
         "reads a field of a registry entry; calls nothing", ()),
+    ("api/services/ffseed.py", "importlib.import_module(NO_TRADE)"): (
+        "the candles nobody traded, left out of the packs by a list: only the worker builds packs", ()),
 }
 
 

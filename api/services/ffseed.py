@@ -72,6 +72,7 @@ CLI (a local build into a directory, no upload)::
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import logging
 import os
@@ -1446,6 +1447,15 @@ def move_counts(stats: dict, counts: Optional[dict], sign: int) -> None:
             del box[at]
 
 
+NO_TRADE = "api.services.ffseed_no_trade"
+
+
+def _no_trade():
+    """`ffseed_no_trade`, loaded by its name: only the worker builds packs, so neither the module nor its list is
+    bars-api's to watch (tools/bars_api_closure.DYNAMIC), and a new list restarts no bars-api."""
+    return importlib.import_module(NO_TRADE)
+
+
 def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: str = "gzip",
              depth: Optional[int] = None, read=store_read,
              complete: Optional[Callable[[str, str], bool]] = None, wm_read=wm_store_read,
@@ -1559,8 +1569,7 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         stats["known_wrong"] = 0
         # (2026-12-30, FFSEED_NO_TRADE, off by default) the candles nobody traded and bars-api does not draw, by a fixed
         # list: left out of the read, so the record fills its depth with older rows (ffseed_no_trade)
-        from api.services import ffseed_no_trade
-        untraded = ffseed_no_trade.begin(tf, stats)
+        untraded = _no_trade().begin(tf, stats)
     if tf not in fmt.DATE_TFS:
         stats["basis"] = 0
         stats["basis_names"] = []                   # (2026-12-15) WHO, for the worker's re-read (ffseed_basis_reread)
@@ -1838,9 +1847,9 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
     }
     if stats.get("known_wrong"):
         entry["skipped"]["known_wrong"] = stats["known_wrong"]
-    from api.services import ffseed_no_trade
-    if ffseed_no_trade.entry(stats) is not None:
-        entry["no_trade"] = ffseed_no_trade.entry(stats)       # (FFSEED_NO_TRADE) the listed candles left out of it
+    untraded = _no_trade().entry(stats)
+    if untraded is not None:
+        entry["no_trade"] = untraded                           # (FFSEED_NO_TRADE) the listed candles left out of it
     if stats.get("basis"):
         entry["skipped"]["basis"] = stats["basis"]
     if stats.get("off_grain"):
@@ -2189,8 +2198,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         if run is not None:
             run.close()
     _say_grained(bid, grained)
-    from api.services import ffseed_no_trade
-    ffseed_no_trade.say(bid, manifest)
+    _no_trade().say(bid, manifest)
     _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, delisted, no_provider_data, reference,
                 dead, no_rows)
     # `basis`: never in the manifest (devices need no names); the worker's re-read takes it (`build_and_publish`)

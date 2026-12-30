@@ -23,7 +23,11 @@ ext) at 5, 15, 30 and 60 minutes is touched: the extended copies begin after the
 ALL OR NOTHING. A list that cannot be read, that holds another number of candles than it says, a candle off the 5-minute
 grid, out of order or past `END_T`, or more candles than FFSEED_NO_TRADE_MAX: nothing is left out and the build's line
 says why (`say`: one line a build, with the copies and candles of each pack). `dry` counts what `1` would leave out.
-WAY BACK: FFSEED_NO_TRADE=0 and the next build.
+WAY BACK (review of #6932): FFSEED_NO_TRADE=0 TOGETHER WITH ONE_WRITER_CARRY_DAYS=0 on the worker for that one build,
+then the second is taken away again. The candles are back in the packs then, so `one_writer.changed_days` reads their days
+as changed: it would carry the worker's rows of up to 30 days a series, and bars-api (ONE_WRITER_INSTALL=1) would write
+the listed candles as missing ones, after which `/api/bars` itself draws them. The same holds for any other night the list
+stops being used (a worker rolled back to a commit without it). Switching it on carries nothing.
 """
 from __future__ import annotations
 
