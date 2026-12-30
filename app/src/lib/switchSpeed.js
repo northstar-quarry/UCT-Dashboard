@@ -26,13 +26,16 @@
 //   counters switches that produced no sample, by why (SWITCH_COUNTERS)
 //   ds / scr / rest   the same samples once more, split by the device store's state (SWITCH_DS), by the screen the press
 //            was made on (SWITCH_SCREEN) and by how the chart it showed had been waiting (SWITCH_REST): never a name
+//   ethp     (2026-12-29) of the same samples, those of a chart that shows extended hours, split by whether the
+//            device's extended-hours copy held the rows it drew (SWITCH_ETHP) and by session
 // The timeframe class of a group is its FINEST chart's (a D + 1m pair is `intraday-1m`): the finest
 // timeframe is the one whose rows are hardest to hold current. The route is the slowest any chart of the
 // group took (SWITCH_ROUTE is in that order).
 //
 // COST. The press: one read of the event in flight, a few comparisons, one small record, and (2026-12-29) the
 // screen: one walk up from the pressed element for a host that names itself, else one read of the path. A chart's paint
-// pass: one call that returns at once unless a switch is waiting for it. The clock is read and the count
+// pass: one call that returns at once unless a switch is waiting for it, and then one look at the entry the chart
+// drew (`ethp`, the device store on). The clock is read and the count
 // made in the frame callback, never in the handler. No timer, no listener on the key path.
 //
 // SENT by lib/perfBeacon.js (the existing real-user report, same door, same server switch), which finds this
@@ -96,6 +99,18 @@ export const SWITCH_SCREEN_ATTR = 'data-switch-screen'
  *   resting   at least one chart it showed was at rest
  */
 export const SWITCH_REST = ['unknown', 'none', 'awake', 'resting']
+/**
+ * ⭐ (2026-12-29) WHAT AN EXTENDED CHART WAS DRAWN FROM (`ethp`), per sample, by session: whether the device's
+ * extended-hours copies answer members' presses at all, and how fast where they do. Asked at each chart's FIRST drawn
+ * pass of the switch (setSwitchEnv `ethp`), so an answer that lands between that pass and the frame changes nothing.
+ * Only charts such a copy could answer are asked (extended hours, intraday, no date, not the 24-hour view); a switch
+ * with none of them has no `ethp`. A group counts as its WEAKEST such chart, so the names stand weakest first:
+ *   none     no extended copy's rows           copy     the copy alone, no server answer
+ *   joined   the copy's rows with a server answer on them: asked ahead of the press, or waited for
+ * Sent by index, the server holds the same list (tests/test_perf_beacon_ethp.py). ⛔ A CLOSED LIST: a server refuses a
+ * report naming an index it does not hold, so a fourth kind needs a key of its own (as `dsx`).
+ */
+export const SWITCH_ETHP = ['none', 'joined', 'copy']
 /** (2026-12-09) WHICH RULE HELD A `daily-hold` switch (hooks/useSymbolHandoff dailyHoldWhy). The members' field data
  *  said only `daily-hold`, 2 of 24 within 60 ms; the report now counts each held switch under its rule(s), per trigger:
  *  `holds`, one pair [switches, of them under SWITCH_GOAL_MS] per (trigger, rule), trigger-major, sent only when one is
@@ -187,6 +202,11 @@ const N_REST = SWITCH_REST.length
 const [REST_NONE, REST_AWAKE, REST_RESTING] = ['none', 'awake', 'resting'].map((n) => SWITCH_REST.indexOf(n))
 const _restCounts = new Uint32Array(N_REST * NB)
 const _restUsed = new Uint8Array(N_REST)
+// `ethp` (2026-12-29): of the same samples, per [SWITCH_ETHP, regular session]; never more than the cells of that session hold
+const _ETHP_INDEX = new Map(SWITCH_ETHP.map((n, i) => [n, i]))
+const N_ETHP = SWITCH_ETHP.length * 2
+const _ethpCounts = new Uint32Array(N_ETHP * NB)
+const _ethpUsed = new Uint8Array(N_ETHP)
 let _cellsUsed = 0
 let _total = 0
 
@@ -196,6 +216,7 @@ let _hint = -1
 let _store = false
 let _eth = null        // (2026-12-29) asks "are the extended-hours copies switched on for this device"; called ONLY as a report is built
 let _ds = null
+let _ethp = null
 let _rth = null
 let _rthAt = -Infinity
 let _rthVal = 0
@@ -378,9 +399,12 @@ export function hintSwitchTrigger(code) {
  *  store's state for a chart of a timeframe code (a SWITCH_DS name; asked in the frame callback, once per sample: it must
  *  be a cached read), and `eth` (2026-12-29): a FUNCTION answering true / false, are the extended-hours copies switched
  *  on for this device. It is not called here, nor at a press or a frame: only when a report is built (_snapshot), since
- *  the page's first ask fixes the answer for the page load. Anything but a function, or any other answer: not said. */
-export function setSwitchEnv({ store = false, rth = null, ds = null, eth = null } = {}) {
+ *  the page's first ask fixes the answer for the page load. Anything but a function, or any other answer: not said.
+ *  `ethp` (2026-12-29): a function (paint identity, symbol, timeframe) naming what that chart just drew from (a
+ *  SWITCH_ETHP name), or null where no extended copy could answer it; asked in the chart's own paint pass: a cached read. */
+export function setSwitchEnv({ store = false, rth = null, ds = null, eth = null, ethp = null } = {}) {
   _store = !!store
+  _ethp = typeof ethp === 'function' ? ethp : null
   _eth = typeof eth === 'function' ? eth : null
   _ds = typeof ds === 'function' ? ds : null
   _rth = typeof rth === 'function' ? rth : null
@@ -395,6 +419,15 @@ function _rthNow(now) {
   return _rthVal
 }
 
+/** `m`, a chart of the switch `p`, made its first drawn pass of `sym`: keep what it drew from (SWITCH_ETHP), the group's
+ *  weakest. No name (null, another word, a throw): this chart says nothing. */
+function _noteDrawnFrom(p, m, sym, tf) {
+  if (!_ethp) return
+  let v
+  try { v = _ETHP_INDEX.get(_ethp(m.key, sym, tf ?? m.tf())) } catch { return }
+  if (v !== undefined && !(p.from <= v)) p.from = v
+}
+
 /**
  * A CHART'S PAINT RECORD (chart/paintLog.recordPaint hands every pass of a chart that has an identity).
  * Returns at once unless a switch is waiting; a pass with no bars, or one that re-set nothing, drew nothing.
@@ -407,12 +440,17 @@ export function chartPainted(key, sym, bars, mode, tf = null, rested = false) {
   const rest = mode === 'flip' ? (rested === true ? REST_RESTING : REST_AWAKE) : REST_NONE
   // a timeframe press waits for its own chart's paint OF THE TIMEFRAME PRESSED (a pass of the old one is not the answer)
   const own = key ? _pending.get(key) : null
-  if (own && own.chart === TRIGGER_TF && !own.ready && tf != null && String(tf) === own.want) { own.rest = rest; own.ready = true; _armFrame() }
+  if (own && own.chart === TRIGGER_TF && !own.ready && tf != null && String(tf) === own.want) { own.rest = rest; _noteDrawnFrom(own, own.members[0], sym, tf); own.ready = true; _armFrame() }
   for (const p of _pending.values()) {
     if (p.ready || p.chart || p.sym !== sym) continue
     const ms = p.members
     for (let i = 0; i < ms.length; i++) {
-      if (ms[i].key === key) { p.drawn |= 1 << i; if (!(p.rest >= rest)) p.rest = rest; break }
+      if (ms[i].key === key) {
+        if (!(p.drawn & (1 << i))) _noteDrawnFrom(p, ms[i], sym, tf)
+        p.drawn |= 1 << i
+        if (!(p.rest >= rest)) p.rest = rest
+        break
+      }
     }
     if (p.drawn === p.all) { p.ready = true; _armFrame() }
   }
@@ -459,7 +497,8 @@ function _count(p, now) {
     if (c < tf) tf = c
   }
   if (_total >= MAX_SWITCH_TOTAL) { _bump(C_OVERFLOW); return }
-  const cell = (((tf * 2 + (_store ? 1 : 0)) * N_TRIG + p.trig) * N_ROUTE + p.route) * 2 + _rthNow(now)
+  const rth = _rthNow(now)
+  const cell = (((tf * 2 + (_store ? 1 : 0)) * N_TRIG + p.trig) * N_ROUTE + p.route) * 2 + rth
   if (!_used[cell]) {
     if (_cellsUsed >= MAX_SWITCH_CELLS) { _bump(C_OVERFLOW); return }
     _used[cell] = 1
@@ -477,6 +516,12 @@ function _count(p, now) {
   const rs = p.rest > 0 && p.rest < N_REST ? p.rest : REST_NONE
   _restUsed[rs] = 1
   if (_restCounts[rs * NB + b] < MAX_SWITCH_COUNT) _restCounts[rs * NB + b] += 1
+  // what its extended charts drew from (none asked, or none named: the sample is in no `ethp` row)
+  if (p.from >= 0) {
+    const e = p.from * 2 + rth
+    _ethpUsed[e] = 1
+    if (_ethpCounts[e * NB + b] < MAX_SWITCH_COUNT) _ethpCounts[e * NB + b] += 1
+  }
   // a daily hold's rules (only for the group's route being that hold: a slower chart's route is the group's sample)
   if (p.route === ROUTE_DAILY_HOLD && p.holds) {
     for (let w = 0; w < N_HOLD; w++) {
@@ -530,6 +575,8 @@ function _snapshot(reset) {
   }
   const scr = _splitRows(_scrUsed, _scrCounts)
   const rest = _splitRows(_restUsed, _restCounts)
+  const ethp = []
+  for (let e = 0; e < N_ETHP; e++) if (_ethpUsed[e]) ethp.push([e >> 1, e & 1, ..._ethpCounts.subarray(e * NB, (e + 1) * NB)])
   const holds = _holds.some((n) => n > 0) ? Array.from(_holds) : null
   // (2026-12-29) ONE answer for the report: are the extended-hours copies switched on for this device (setSwitchEnv `eth`)?
   // ⛔ ASKED HERE AND NOWHERE EARLIER: the first call of the page's ethSwitchOn() fixes its answer for the whole page load,
@@ -537,11 +584,12 @@ function _snapshot(reset) {
   // was counted (`worth` above), long after that. Not said, or a throw: the report goes without it (the server: 'unknown')
   let eth = null
   if (_eth) { try { eth = _eth() } catch { eth = null } }
-  if (reset) { _counts.fill(0); _used.fill(0); _counters.fill(0); _holds.fill(0); _cellsUsed = 0; _total = 0; _dsCounts.fill(0); _dsUsed.fill(0); _scrCounts.fill(0); _scrUsed.fill(0); _restCounts.fill(0); _restUsed.fill(0) }
+  if (reset) { _counts.fill(0); _used.fill(0); _counters.fill(0); _holds.fill(0); _cellsUsed = 0; _total = 0; _dsCounts.fill(0); _dsUsed.fill(0); _scrCounts.fill(0); _scrUsed.fill(0); _restCounts.fill(0); _restUsed.fill(0); _ethpCounts.fill(0); _ethpUsed.fill(0) }
   const out = { v: SWITCH_VERSION, cells, counters }
   if (ds.length) out.ds = ds
   if (scr.length) out.scr = scr
   if (rest.length) out.rest = rest
+  if (ethp.length) out.ethp = ethp
   if (eth === true) out.eth = 1
   else if (eth === false) out.eth = 0
   if (holds) out.holds = holds
@@ -551,11 +599,12 @@ function _snapshot(reset) {
 /**
  * Everything counted since the last take, as INTEGERS ONLY, and forget it; null when there is nothing worth
  * sending. `{ v, cells: [[tf, store, trigger, route, rth, n0 .. n10], ...], counters: [one per SWITCH_COUNTERS],
- * ds?: [[tf, ds, n0 .. n10], ...], scr?: [[screen, n0 .. n10], ...], rest?: [[state, n0 .. n10], ...], eth?: 0 | 1 }`: the
+ * ds?: [[tf, ds, n0 .. n10], ...], scr?: [[screen, n0 .. n10], ...], rest?: [[state, n0 .. n10], ...],
+ * ethp?: [[from, regular session, n0 .. n10], ...], eth?: 0 | 1 }`: the
  * first five numbers of a cell are indexes into the lists above, the others its counts per bucket; `ds` (only when it holds
  * a row) splits the same samples by SWITCH_DS instead, `scr` and `rest` (whenever a sample was counted) by SWITCH_SCREEN and
- * SWITCH_REST; `eth` (only when the page answered): the extended-hours copies are switched on for this device, asked as
- * this is built.
+ * SWITCH_REST; `ethp` (only when it holds a row) the samples of extended charts by SWITCH_ETHP and session; `eth` (only when
+ * the page answered): the extended-hours copies are switched on for this device, asked as this is built.
  */
 export function takeSwitchCounts() { return _snapshot(true) }
 /** The same, without forgetting (a tester's read in the console: `__uctSwitchSpeed.peek()`). */
@@ -570,7 +619,7 @@ try {
  *  once per page load, and a rail that goes through the handoff must see what it set. */
 export function __resetSwitchSpeedForTests() {
   _counts.fill(0); _used.fill(0); _counters.fill(0); _holds.fill(0); _cellsUsed = 0; _total = 0; _dsCounts.fill(0); _dsUsed.fill(0)
-  _scrCounts.fill(0); _scrUsed.fill(0); _restCounts.fill(0); _restUsed.fill(0)
+  _scrCounts.fill(0); _scrUsed.fill(0); _restCounts.fill(0); _restUsed.fill(0); _ethpCounts.fill(0); _ethpUsed.fill(0)
   _pending.clear()
   _hint = -1; _rthAt = -Infinity; _rthVal = 0
   _frameAsked = false; _armed = false
