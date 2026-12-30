@@ -37,6 +37,9 @@ them (the same minutes, opens and closes as the vendor's); else the listed right
 that quarter hour reaches it. Only where it is the old bar with a wick taken off and the 15m made of it is the listed one.
 The others are not listed: nothing we hold says what they must read. CENN, FULC, SITM (15m, 30m) and SNDK (30m) were
 split since the list was made: their entries are at today's prices now.
+THE LONGER BARS OF A LISTED ONE. Thirteen more 30m and 60m held a listed 15m's print and had no entry (SPY and META of
+2026-12-07 11:00 ET among them); each now reads what bars-api's own 15m make of it, the listed one right. And an extended 60m
+of a pack is made of the 15m as this list says they read (`ffseed_eth.symbol_rows`).
 
 (2026-12-28, ONE SOURCE: ffseed_served; review H3 of #6670) THE VENDOR'S BAD PRINTS, BY MINUTE:
   "bad_print": {ticker: [[minute start, the bad high or null, the bad low or null], ...]}

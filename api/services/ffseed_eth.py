@@ -370,7 +370,11 @@ def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[st
             # 15m's `series_from` (read_part `series_start`), as the /api/bars extended 60m answer states it. A 15m the
             # junk floor cut claims nothing, but its first hour is WHOLE: the floor drops whole sessions, so the first
             # kept row opens a session (a thin name's first quarter may be 04:15) and nothing of that hour is older.
-            take("60", eth_hours(served, raw >= want and not cut), raw < want, cut)
+            # (2026-12-30) ...and they are made of the 15m as the known-wrong list says they read, as bars-api's are of its
+            # store's, where `bars_own_wicks` has put those bars right: else every listed ticker's 10:00 hour of 2026-11-06
+            # keeps the print here and not there. (A ticker the list leaves out of the 15m: of the rows as stored.)
+            quarters = ffseed_known_wrong.checked(sym, "15", served) or served
+            take("60", eth_hours(quarters, raw >= want and not cut), raw < want, cut)
     if "5" in out:
         parts = one_min_parts()
         served, raw, cut = read_day("1", n)

@@ -312,7 +312,7 @@ def test_the_shipped_list_names_the_print_of_6_november():
     from api.services import ffseed_known_wrong as kw
     fix = kw._load(kw.PATH)["fix"]
     at = {tf: {s: (ow._four(o), n) for s, rows in m.items() for t, o, n in rows if t == T} for tf, m in fix.items()}
-    assert len(at["15"]) == 784 and len(at["30"]) == 774
+    assert len(at["15"]) == 784 and len(at["30"]) == 778
     assert at["15"]["AAPL"] == ((342.97, 343.65, 339.105, 343.2401), [342.97, 343.65, 340.21, 343.2401])
     assert all(ow._wick_off(o, n) for o, n in at["15"].values()) and set(at["30"]) - set(at["15"]) == {"YB"}
 
@@ -330,6 +330,30 @@ def test_the_shipped_5m_of_6_november_fit_their_listed_15m():
         (o, h, l, _), (o15, h15, l15, _) = new, q[s][1]
         assert ow._wick_off(old, new) and o == o15 and h <= h15 and l >= l15, s
         assert old[1] > h15 or old[2] < l15, s
+
+
+def test_the_longer_bars_of_the_shipped_list_fit_the_listed_15m_inside_them():
+    """(2026-12-30, the thirteen of #6863's review) A listed 30m or 60m that holds a listed 15m with a wick taken off: right,
+    it holds the right 15m and reaches no print of it; wrong, it reached as far as the wrong one. So the pass and the
+    packs cannot put a longer bar at a price its own 15m do not have."""
+    from api.services import ffseed_known_wrong as kw
+    fix = kw._load(kw.PATH)["fix"]
+    q = {(s, t): (ow._four(o), ow._four(n)) for s, rows in fix["15"].items() for t, o, n in rows if ow._wick_off(ow._four(o), n)}
+    seen = {"30": 0, "60": 0}
+    for tf, step in (("30", 1800), ("60", 3600)):
+        for s, rows in fix[tf].items():
+            for t, old, new in rows:
+                if not ow._wick_off(ow._four(old), new):
+                    continue                                       # (another kind of entry: SNDK's 60m, a split)
+                old, new = ow._four(old), ow._four(new)
+                for (o15, n15) in (q[s, k] for k in range(t, t + step, 900) if (s, k) in q):
+                    seen[tf] += 1
+                    assert old[1] >= o15[1] and old[2] <= o15[2] and new[1] >= n15[1] and new[2] <= n15[2], (s, tf, t)
+                    assert not (old[1] == o15[1] > n15[1] and new[1] == old[1]), (s, tf, t, "keeps the high")
+                    assert not (old[2] == o15[2] < n15[2] and new[2] == old[2]), (s, tf, t, "keeps the low")
+    assert seen["30"] > 780 and seen["60"] >= 20, seen
+    assert fix["30"]["SPY"][-1] == [1796659200, [721.53, 724.02, 720.31, 720.3299], [721.53, 722.07, 720.31, 720.3299]]
+    assert fix["60"]["META"] == [[1796657400, [649.325, 657.65, 644.385, 653.99], [649.325, 657.65, 648.755, 653.99]]]
 
 
 def test_a_ticker_that_fails_is_left_and_the_next_one_goes_on(sq, old, monkeypatch, tmp_path):  # noqa: F811
