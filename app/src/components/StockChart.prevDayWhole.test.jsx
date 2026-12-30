@@ -88,8 +88,12 @@ async function settle(pred, what) {
   for (let quiet = 0; quiet < 4;) { await wait(50); if (S.calls.length === n) quiet += 1; else { n = S.calls.length; quiet = 0 } }
 }
 
-/** The dashed lines the chart draws from the candle that made a level to its newest candle: where from, and y. */
-const levels = (calls) => calls.flatMap((c, i) => { const m = /^moveTo\((-?[\d.]+),(-?[\d.]+)\)/.exec(c), n = /^lineTo\((-?[\d.]+),(-?[\d.]+)\)/.exec(calls[i + 1] || ''); return m && n && m[2] === n[2] && +n[1] - +m[1] > 60 && (calls.slice(Math.max(0, i - 4), i).some((x) => /setLineDash/.test(x))) ? [`${Math.round(+m[1])}..${Math.round(+n[1])} @ ${m[2]}`] : [] })
+/** The previous day's lines as drawn (prevDayLevelsPrimitive: a dash, then one horizontal stroke at a half pixel, from the candle that made
+ *  the level to the newest one): where from, where to, and y. The library's own lines stand at whole pixels, across the pane. */
+const levels = (calls) => calls.flatMap((c, i) => {
+  const m = /^moveTo\((-?[\d.]+),(-?\d+\.5)\)/.exec(c), n = /^lineTo\((-?[\d.]+),(-?\d+\.5)\)/.exec(calls[i + 1] || '')
+  return m && n && m[2] === n[2] && +n[1] - +m[1] > 60 && calls.slice(Math.max(0, i - 4), i).some((x) => /setLineDash/.test(x)) ? [`${Math.round(+m[1])}..${Math.round(+n[1])} @ ${m[2]}`] : []
+})
 
 /** `page`: the rows of the first paint. `then`: the later answer (its rows, what it states). */
 async function one({ tf, ext, now, page, then, forming = false }) {
