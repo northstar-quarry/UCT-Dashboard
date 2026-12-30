@@ -95,7 +95,8 @@ export default function SaveReceipt({ receipt, onDismiss, anchorRef = null, onSe
   if (!receipt) return null
   const insight = receipt.insight || null
   const columnHref = insight ? screenerColumnHref(insight.column) : null
-  const canEvidence = !!(insight && insight.defId && insight.defHash)
+  // a formula has a result identity; a one-output program is asked without one (`EvidenceTab`'s `program`)
+  const canEvidence = !!(insight && insight.defId && (insight.defHash || insight.program))
   const canAlert = !!(insight && insight.defId && typeof onSetAlert === 'function')
   // a stored indicator has the address the share routes take; a save that stored nothing has no receipt insight
   const canShare = !!(insight && typeof insight.defId === 'string' && insight.defId)
@@ -174,7 +175,7 @@ export default function SaveReceipt({ receipt, onDismiss, anchorRef = null, onSe
       {canEvidence && evidenceOpen && (
         <div id={evidenceId} className={styles.evidence} data-testid="save-receipt-evidence-panel">
           <Suspense fallback={<p role="status" className={styles.item}>Loading…</p>}>
-            <EvidenceTab defId={insight.defId} defHash={insight.defHash} tf="D" />
+            <EvidenceTab defId={insight.defId} defHash={insight.defHash} {...(insight.program ? { program: true } : null)} tf="D" />
           </Suspense>
         </div>
       )}

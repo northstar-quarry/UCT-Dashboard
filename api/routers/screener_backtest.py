@@ -75,6 +75,7 @@ from api.services import user_definitions as defs
 from api.services.screener import saved_screens as scr_saved
 from api.services.screener import snapshot_builder
 from api.services.screener import query as scr_query
+from api.services.screener import scan_script, script_replay
 from api.services.signature import ledger
 
 log = logging.getLogger(__name__)
@@ -433,6 +434,10 @@ def _definition_tree(def_id: str, user_id: Any, plot: Optional[str] = None) -> t
     compute = doc.get("compute") if isinstance(doc.get("compute"), dict) else {}
     if runtime_definitions.is_runtime(doc):
         return _runtime_descriptor(row, doc, compute, def_id, user_id, plot)
+    # (2026-12-29) a JavaScript indicator is replayed as the screen it is (`script_replay`); ⚰️ it fell through to the
+    # 400 below, "carries no `compute.ast` tree to replay", whatever it computed
+    if scan_script.is_script(doc):
+        return _script_descriptor(row, doc, compute, def_id, plot)
     tree = compute.get("ast")
     if compute.get("kind") != "ast" or not isinstance(tree, dict) or not tree:
         raise HTTPException(
@@ -643,6 +648,50 @@ class _RuntimeReplay:
 def _runtime_client():
     """The one place this door asks for a client, so a test (and only a test) replaces it."""
     return runtime_client.client_from_env()
+
+
+def _refuse_script(exc: "script_replay.ReplayRefused") -> HTTPException:
+    """409 for every refusal of a program's replay: the request is fine, the document (or its run) says no. Never a
+    400, and never a receipt that reads as "the screen never matched"."""
+    return HTTPException(status_code=409, detail=f"{exc.guard}: {exc.sentence}")
+
+
+def _script_descriptor(row: dict, doc: dict, compute: dict, def_id: str, plot: Optional[str]) -> tuple[dict, dict]:
+    """``(descriptor, provenance)`` for a stored JavaScript indicator. The descriptor stands where the tree stands (the
+    job id digests it; the engine never reads it): the screen's own handle, which covers its source, its settings and
+    the saved indicators it copies."""
+    try:
+        spec = script_replay.spec(doc)
+    except script_replay.ReplayRefused as exc:
+        raise _refuse_script(exc) from exc
+    if plot is not None and plot != spec["plot"]:
+        raise HTTPException(
+            status_code=409,
+            detail=(f"{script_replay.GUARD_SCREEN}: definition {def_id!r} has no plot {plot!r}; the screen it is "
+                    f"replays its one output, {spec['plot']}"))
+    return ({"script": spec["handle"], "plot": spec["plot"]},
+            {"def_id": def_id, "version": row.get("version"), "rev": compute.get("rev"),
+             "_semantics": 1, "_block_runs": None,
+             "_script": {"doc": doc, "handle": spec["handle"], "plot": spec["plot"]}})
+
+
+class _ScriptReplay:
+    """Feeds ``run_backtest`` a program's columns (`script_replay.Replay`): ``bars_for(sym)`` is the door's own read,
+    ``column_for`` the program's plot on those bars. A refusal raises the mapped ``HTTPException``: a backtest has no
+    partial answer."""
+
+    def __init__(self, sc: dict, tf: str, read_bars, want: int):
+        self.read_bars, self.want = read_bars, want
+        self.replay = script_replay.Replay(sc["doc"], sc["handle"], sc["plot"], tf)
+
+    def bars_for(self, sym: str) -> list:
+        return self.read_bars(sym, self.want)
+
+    def column_for(self, sym: str, bars: list) -> list:
+        try:
+            return self.replay.column(sym, bars)
+        except script_replay.ReplayRefused as exc:
+            raise _refuse_script(exc) from exc
 
 
 def _tree_of(body: BacktestRequest, user_id: Any = None) -> tuple[dict, dict]:
@@ -976,7 +1025,8 @@ def _withheld_for(blocked: Optional[dict], opts: Optional[dict]):
 def _run_engine(tree: dict, symbols: list[str], *, start: int, end: int,
                 horizons: list[int], read_bars, want: int, to_key: int,
                 tf: str = "D", semantics: int = 1, blocked: Optional[dict] = None,
-                runtime: Optional[dict] = None, pine_compare: Optional[dict] = None) -> dict:
+                runtime: Optional[dict] = None, pine_compare: Optional[dict] = None,
+                script: Optional[dict] = None) -> dict:
     """The ONLY call into ``api/services/screener/backtest.py``.
 
     ⛔ Nothing is post-processed. Whatever receipt the engine returns — including
@@ -1011,6 +1061,9 @@ def _run_engine(tree: dict, symbols: list[str], *, start: int, end: int,
     # W5-T15 -- ONE engine call for both: a runtime replay differs only in WHERE the column
     # comes from (the service, through `_RuntimeReplay`) and the lead it is charged
     replay = _RuntimeReplay(runtime, symbols, tf, read_bars, want) if runtime is not None else None
+    # (2026-12-29) a JavaScript indicator: the same one engine call, its column from the program's own run
+    if script is not None:
+        replay = _ScriptReplay(script, tf, read_bars, want)
     receipt = engine.run_backtest(
         tree, symbols, _iso(start), _iso(end),
         bars_for=(replay.bars_for if replay else (lambda sym: read_bars(sym, want))),
@@ -1223,6 +1276,8 @@ def run_screen_backtest(body: BacktestRequest,
     blocked = definition.pop("_block_runs", None) if definition else None
     # W5-T15 -- a RUNTIME document: popped for the same reason (private to this route)
     runtime = definition.pop("_runtime", None) if definition else None
+    # (2026-12-29) a JavaScript indicator: popped for the same reason
+    script = definition.pop("_script", None) if definition else None
     tf = _tf(body.tf)
 
     # ⛔⛔ THE WINDOW THE MEMBER TYPED IS PARSED **HERE**, BEFORE THE UNIVERSE IS
@@ -1252,7 +1307,8 @@ def run_screen_backtest(body: BacktestRequest,
     # and the number it returns is what sizes the read below.
     try:
         # a runtime script has no tree to measure: it is handed a fixed lead of history
-        warmup = RUNTIME_HISTORY_LEAD if runtime else ast_interpret.max_lookback(tree)
+        warmup = (RUNTIME_HISTORY_LEAD if runtime else script_replay.HISTORY_LEAD if script
+                  else ast_interpret.max_lookback(tree))
     except ast_interpret.TableRefusal as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1351,7 +1407,7 @@ def run_screen_backtest(body: BacktestRequest,
         # ⭐⭐ …PLUS THE SEMANTICS IT RAN UNDER (owner decision A): the RESULT
         # identity every other consumer files this definition under
         # (`user_definitions.result_identity`) — bare for semantics 1, `~s2` for 2.
-        "def_hash": (runtime["handle"] if runtime else
+        "def_hash": (runtime["handle"] if runtime else script["handle"] if script else
                      defs.semantic_identity(_hash_of(tree), semantics)
                      if _hash_of(tree) else None),
     }
@@ -1424,7 +1480,7 @@ def run_screen_backtest(body: BacktestRequest,
                               horizons=horizons,
                               read_bars=_bars_reader(tf, to_key),
                               want=want, to_key=to_key, tf=tf, semantics=semantics,
-                              blocked=blocked, runtime=runtime, pine_compare=pine_compare)
+                              blocked=blocked, runtime=runtime, pine_compare=pine_compare, script=script)
         return _envelope(receipt, extras)
 
     if background:
