@@ -23,7 +23,7 @@ const SWITCHES = [
   ['freshen', PRESS_FRESHEN_KEY, 'uct.press.freshen', pressFreshenOn, __setPressFreshenForTests, false],
   ['earlyFit', PRESS_EARLY_FIT_KEY, 'uct.press.earlyFit', pressEarlyFitOn, __setPressEarlyFitForTests, true],
   ['wholeCopy', PRESS_WHOLE_COPY_KEY, 'uct.press.wholeCopy', pressWholeCopyOn, __setPressWholeCopyForTests, false],
-  ['samePicture', PRESS_SAME_PICTURE_KEY, 'uct.press.samePicture', pressSamePictureOn, __setPressSamePictureForTests, false],
+  ['samePicture', PRESS_SAME_PICTURE_KEY, 'uct.press.samePicture', pressSamePictureOn, __setPressSamePictureForTests, true],
   ['samePictureWide', PRESS_SAME_PICTURE_WIDE_KEY, 'uct.press.samePictureWide', pressSamePictureWideOn, __setPressSamePictureWideForTests, false],
   ['ownDraw', PRESS_OWN_DRAW_KEY, 'uct.press.ownDraw', pressOwnDrawOn, __setPressOwnDrawForTests, false],
 ]

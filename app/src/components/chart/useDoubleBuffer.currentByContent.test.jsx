@@ -15,6 +15,10 @@
 //   M3 a report of the FRONT frames nothing in the next task
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
+import { __setPressSamePictureForTests, __setPressSamePictureWideForTests } from './pressSwitch'
+
+// (the rules by whole array alone: what chart/samePicture says after them is in its own tests)
+__setPressSamePictureForTests(false); __setPressSamePictureWideForTests(false)
 
 vi.mock('./barStoreSwitch', () => ({ BARSTORE: true }))
 vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { fn(); return () => false } }))
