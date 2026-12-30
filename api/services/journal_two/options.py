@@ -794,7 +794,10 @@ def close_strategy(
 
     owned = conn is None
     conn = conn or get_connection()
+    ours = not conn.in_transaction
     try:
+        if ours:      # locked before it reads: see trades.update_trade
+            conn.execute("BEGIN IMMEDIATE")
         strategy_row = conn.execute(
             "SELECT * FROM j2_option_strategies WHERE id = ? AND user_id = ?",
             (strategy_id, user_id),
@@ -838,18 +841,15 @@ def close_strategy(
             sep = "\n\n---\n" if existing_notes else ""
             new_notes = f"{existing_notes}{sep}Close: {notes_append.strip()}"
 
-        conn.execute("BEGIN IMMEDIATE")      # it reads first: see broker/activities_store.store_activities
-        try:
-            write_end(conn, strategy_row, legs, [exit_price for exit_price, _leg_id in leg_updates], status=status,
-                      closed_at=exit_dt.astimezone(timezone.utc).isoformat(), exit_fees=exit_fees)
-            conn.execute("UPDATE j2_option_strategies SET notes = ? WHERE id = ?", (new_notes, strategy_id))
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
+        write_end(conn, strategy_row, legs, [exit_price for exit_price, _leg_id in leg_updates], status=status,
+                  closed_at=exit_dt.astimezone(timezone.utc).isoformat(), exit_fees=exit_fees)
+        conn.execute("UPDATE j2_option_strategies SET notes = ? WHERE id = ?", (new_notes, strategy_id))
+        conn.commit()
 
         return get_strategy(user_id, strategy_id, conn=conn)
     finally:
+        if ours and conn.in_transaction:      # refused, or not there: nothing was written
+            conn.rollback()
         if owned:
             conn.close()
 

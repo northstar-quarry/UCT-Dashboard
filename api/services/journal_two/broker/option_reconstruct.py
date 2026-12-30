@@ -604,22 +604,19 @@ def not_listed_yet(conn, broker_account_id: str, rows: list) -> set[str]:
     away until a list named it."""
     r = conn.execute("SELECT holdings_synced_at FROM j2_broker_accounts WHERE id = ?", (broker_account_id,)).fetchone()
     made, lately = timeutil.instant(r["holdings_synced_at"] if r else None), timeutil.instant(_now_iso()) - hand_over.LIST_LAGS_DAYS * 86400
-    first_named: dict[tuple, str] = {}
+    listed: dict[tuple, list[dict]] = {}
     for r in rows:
         if _is_carried(r):
-            first_named[_contract(r)] = max(first_named.get(_contract(r), ""), r["s_entry"] or "", key=timeutil.instant)
+            listed.setdefault(_contract(r), []).append(dict(r))
 
     def unknown(r) -> bool:
-        bought, named = timeutil.instant(r["s_entry"]), first_named.get(_contract(r))
-        if timeutil.compute_hour_et(r["s_entry"]) is None:      # the day alone: at the latest when that day was over; it may be the day it settled
-            day, bought = timeutil.compute_trading_day_et(r["s_entry"]), timeutil.day_span(r["s_entry"])[1]
-            if r["broker_mark_synced_at"]:      # a list has named it by then
-                bought = min(bought, timeutil.instant(r["broker_mark_synced_at"]))
-            if named and day and date.fromisoformat(day) - timedelta(days=fill_match.SETTLES_WITHIN_DAYS) <= date.fromisoformat(
-                    timeutil.compute_trading_day_et(named) or "0001-01-01"):
+        earliest, bought = hand_over.moment(r["s_entry"])
+        if earliest < bought and r["broker_mark_synced_at"]:      # the day alone, and a list has named it by then
+            bought = min(bought, timeutil.instant(r["broker_mark_synced_at"]))
+        for row in listed.get(_contract(r), ()):
+            seen = timeutil.instant(row["s_entry"])
+            if bought <= seen or (earliest <= seen and not hand_over.another_purchase(row, dict(r))):
                 return False
-        elif named and bought <= timeutil.instant(named):
-            return False
         return bought > made if math.isfinite(made) else not r["broker_mark_synced_at"] and bought > lately
 
     return {r["id"] for r in rows if not _is_carried(r) and unknown(r)}
@@ -766,15 +763,20 @@ def reconcile_option_holdings(
             now_by = conn.execute("SELECT strategy_id FROM j2_option_legs WHERE id = ?", (row["leg_id"],)).fetchone()
             hand_over.let_go(conn, user_id, now_by["strategy_id"])
 
-        def _told_since(row, group) -> list[str]:
-            """The trades that the records have told of since this row from the list was last named beside the others: what it stood for is
-            one of them."""
+        def _ended(row, when: str) -> list[str]:
+            """The ended trades of its contract that were stored after (`when` '>') this row from the list, or before it ('<')."""
+            return [r["id"] for r in conn.execute(
+                hand_over.OPTIONS + f"WHERE s.user_id = ? AND s.account_id = ? AND s.source = 'broker' AND s.status != 'open' AND s.rowid {when} ? "
+                "AND s.external_id NOT LIKE 'bkoptpos:%' AND s.underlying = ? AND l.strike = ? AND l.expiration = ? AND l.contract_type = ? "
+                "ORDER BY s.rowid", (user_id, j2_account_id, row["row_no"], *_contract(row)))]
+
+        def _stands_for(row, group) -> dict[str, list[str]]:
+            """`told`: the trades that the records have told of since this row from the list was last named beside the others. What it stood
+            for is one of them, or, when a later list named more of it, one that has been `named` beside it since."""
             named = timeutil.instant(row["broker_mark_synced_at"] or row["s_created"])
-            return [r["id"] for r in group if not _is_carried(r) and r["row_no"] > row["row_no"] and timeutil.instant(r["broker_mark_synced_at"]) < named
-                    ] + [r["id"] for r in conn.execute(
-                        hand_over.OPTIONS + "WHERE s.user_id = ? AND s.account_id = ? AND s.source = 'broker' AND s.status != 'open' AND s.rowid > ? "
-                        "AND s.external_id NOT LIKE 'bkoptpos:%' AND s.underlying = ? AND l.strike = ? AND l.expiration = ? AND l.contract_type = ? "
-                        "ORDER BY s.rowid", (user_id, j2_account_id, row["row_no"], *_contract(row)))]
+            later = [r for r in group if not _is_carried(r) and r["row_no"] > row["row_no"]]
+            told = [r["id"] for r in later if timeutil.instant(r["broker_mark_synced_at"]) < named]
+            return {"told": told + _ended(row, ">"), "named": [r["id"] for r in later if r["id"] not in told]}
 
         def _stamp(row, cv, *, named=True) -> None:
             """What it is worth. `named`: by this list; a trade it cannot know yet has its value and no stamp."""
@@ -852,7 +854,7 @@ def reconcile_option_holdings(
                 # It has run out: worth nothing, and still a trade that nobody has ended. The list named it to its last day (one that was
                 # sold before went off it then, below); the broker's record ends it, or the member ("Close as expired").
                 for r in sorted(group, key=_is_carried):
-                    if _is_carried(r) and hand_over.from_holdings(conn, user_id, r["id"], _told_since(r, group), stays=True):
+                    if _is_carried(r) and hand_over.from_holdings(conn, user_id, r["id"], **_stands_for(r, group), stays=True, before=_ended(r, "<")):
                         removed += 1
                         continue
                     _stamp(r, 0.0)
@@ -887,7 +889,7 @@ def reconcile_option_holdings(
                     )
                 for r in sorted(gone, key=_is_carried, reverse=True):      # what the member wrote on a row of the list goes to its trade first
                     if _is_carried(r):
-                        hand_over.from_holdings(conn, user_id, r["id"], _told_since(r, group))
+                        hand_over.from_holdings(conn, user_id, r["id"], **_stands_for(r, group))
                     else:
                         _delete(r)
                     removed += 1
@@ -963,7 +965,7 @@ def reconcile_option_holdings(
                 remaining = round(remaining - take, 10)
                 if take <= 1e-9:
                     if _is_carried(r):      # its own records are here now
-                        hand_over.from_holdings(conn, user_id, r["id"], _told_since(r, group))
+                        hand_over.from_holdings(conn, user_id, r["id"], **_stands_for(r, group))
                     else:
                         _delete(r)
                     removed += 1
@@ -983,6 +985,7 @@ def reconcile_option_holdings(
                     r, kept_qty = kept_carried
                     entry = r["leg_entry"] or c["entry_price"] or 0.0
                     _reseed(r, held_side, kept_qty + remaining, entry, mult, mark, sign)
+                    conn.execute("UPDATE j2_option_strategies SET listed_more_at = ? WHERE id = ?", (now, r["id"]))
                 else:
                     stype = _strategy_type(held_side, c["contractType"])
                     s = {

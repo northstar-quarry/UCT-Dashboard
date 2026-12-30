@@ -1945,6 +1945,8 @@ _PHASE_2_ALTERS = [
     "ALTER TABLE j2_option_legs ADD COLUMN record_qty REAL",
     # 1: how the trade ended is the member's word, not the broker's record (options.write_end; broker/hand_over.ended_by_hand).
     "ALTER TABLE j2_option_strategies ADD COLUMN ended_by_member INTEGER",
+    # of a row from the broker's list of holdings: when a list last named more of it than the one before
+    "ALTER TABLE j2_option_strategies ADD COLUMN listed_more_at TEXT",
     # Partial unique indexes — SQLite supports WHERE clauses on CREATE INDEX
     # so NULL external_ids (the entire legacy population) don't collide.
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_j2_trades_extid ON j2_trades(user_id, external_id) WHERE external_id IS NOT NULL",

@@ -572,7 +572,10 @@ def update_trade(
     record) — only intent/risk metadata is editable."""
     owned_conn = conn is None
     conn = conn or get_connection()
+    ours = not conn.in_transaction
     try:
+        if ours:      # locked before it reads: the broker's records may be giving this id to a trade of another number right now
+            conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT * FROM j2_trades WHERE id = ? AND user_id = ?",
             (trade_id, user_id),
@@ -659,6 +662,8 @@ def update_trade(
         ).fetchone()
         return _row_to_trade(new_row)
     finally:
+        if ours and conn.in_transaction:      # refused, or not there: nothing was written
+            conn.rollback()
         if owned_conn:
             conn.close()
 

@@ -48,13 +48,14 @@ def _adds_up(parts: list[tuple[Any, float]], whole: float) -> list | None:
     return None
 
 
-def matches(olds: Iterable, news: Iterable, *, same: Callable, size: Callable, apart: Callable,
+def matches(olds: Iterable, news: Iterable, *, same: Callable, size: Callable, apart: Callable, fits: Callable = lambda step, olds, news: True,
             at: Callable = lambda old: None, around: Callable = lambda new: (None,)) -> list[tuple[list, list]]:
     """[(olds, news)]: the nearest first; among the equally near one for one, then one and the several that add up to it, either way round.
 
     `same`: only what is alike in this can match. `apart(old, new)`: how far, a tuple to sort by, or None when the two cannot be the same.
-    Its first place says what is equally near (a step), and pieces belong together only when the second is the same. `at` and `around` save
-    comparing everything with everything: an old one is compared with the new ones whose `around` holds its `at`.
+    Its first place says what is equally near (a step), and pieces belong together only when the second is the same. `fits(step, olds, news)`:
+    a last word on what was found, all pieces together. `at` and `around` save comparing everything with everything: an old one is compared
+    with the new ones whose `around` holds its `at`.
 
     Step by step outwards: the sale of two booked as one and one is these two records, not one of them and yesterday's sale of one."""
     items = (list(olds), list(news))
@@ -82,7 +83,7 @@ def matches(olds: Iterable, news: Iterable, *, same: Callable, size: Callable, a
     for step in sorted(steps):
         alike, *there = steps[step]
         for _gap, i, j in sorted(alike):
-            if i in left[0] and j in left[1]:
+            if i in left[0] and j in left[1] and fits(step, [items[0][i]], [items[1][j]]):
                 out.append(([left[0].pop(i)], [left[1].pop(j)]))
         for this, other in ((0, 1), (1, 0)):
             def largest_then_nearest(e, this=this):
@@ -93,8 +94,13 @@ def matches(olds: Iterable, news: Iterable, *, same: Callable, size: Callable, a
                 parts = sorted((gap, j) for j, gap in near[this][i].items() if j in left[other] and gap[1] == kind and gap[0] <= step)
                 took = _adds_up([(j, sizes[other][j]) for _gap, j in parts], sizes[this][i])
                 if took:
-                    whole, pieces = [left[this].pop(i)], [left[other].pop(j) for j in took]
-                    out.append((whole, pieces) if this == 0 else (pieces, whole))
+                    whole, pieces = [items[this][i]], [items[other][j] for j in took]
+                    pair = (whole, pieces) if this == 0 else (pieces, whole)
+                    if fits(step, *pair):
+                        out.append(pair)
+                        del left[this][i]
+                        for j in took:
+                            del left[other][j]
     return out
 
 
@@ -190,9 +196,24 @@ def _apart(fill: Fill, record: Fill) -> tuple | None:
     return step, later, seconds // 60, round(abs(fill.price - record.price), 6), seconds
 
 
-def records_of(fills: list[Fill], records: list[Fill]) -> list[tuple[list[Fill], list[Fill]]]:
-    """[(fills, records)]: the records that have come for these fills."""
-    return matches(fills, records, same=lambda f: f.same, size=lambda f: f.size, apart=_apart, at=lambda f: next(iter(f.days), None),
+#: `_apart`: as far as this the record has the very same price as the fill, or its moment
+_VERY_SAME = 3
+
+
+def _one_order(step: int, fills: list[Fill], records: list[Fill]) -> bool:
+    """Dated a day or two later and at another price, it is another order, unless its pieces cost on average what the order did. (An order of
+    the next day that nobody had seen, booked before yesterday's, took the place of yesterday's fill: a purchase was missing until its own
+    record came.)"""
+    paid = [sum(f.size * f.price for f in side) / (sum(f.size for f in side) or 1) for side in (fills, records)]
+    return step <= 7 or same_price(*paid)
+
+
+def records_of(fills: list[Fill], records: list[Fill], *, very_same: bool = False) -> list[tuple[list[Fill], list[Fill]]]:
+    """[(fills, records)]: the records that have come for these fills. `very_same`: only at the very same price, or of the same moment."""
+    def apart(fill: Fill, record: Fill) -> tuple | None:
+        gap = _apart(fill, record)
+        return gap if gap and (gap[0] <= _VERY_SAME or not very_same) else None
+    return matches(fills, records, same=lambda f: f.same, size=lambda f: f.size, apart=apart, fits=_one_order, at=lambda f: next(iter(f.days), None),
                    around=lambda r: [d - k for d in r.days for k in range(SETTLES_WITHIN_DAYS + 1)])
 
 

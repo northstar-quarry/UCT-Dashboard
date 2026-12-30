@@ -2,13 +2,14 @@
 
 tests/test_broker_hand_over.py holds the cases somebody thought of. Here a member trades two stocks and three contracts for ten days, in few
 sizes, so that many orders look alike. One contract has its last day in between. The look for new fills sees the orders during the day, more
-than once, and misses some sales. The broker books a day's orders in one stock or contract that night or up to two nights later, whole or in
+than once, and misses some sales, or some purchases of options too: those are first seen in the broker's list. The broker books a day's orders in one stock or contract that night or up to two nights later, whole or in
 pieces, with the time, with the time as New York writes it, with the day alone, or with the day it settles. Its list of options is some
 hours old or of the evening before, does not always say so, and may go on naming for some days what was sold or has expired. The member
 writes on trades, and closes an option by hand whose end nobody saw, all of it or the lot they think was sold. After EVERY step the journal
 holds what the broker's books make of the orders it has been told of: first in, first out, each at its own prices, none twice and none
-missing, and what was written on a trade stands on that trade. At the end every fee is paid once. Every order has a price of its own, so a
-trade is known by its prices."""
+missing, and what was written on a trade stands on that trade; what was written on a row from the list, on a trade of that contract which had
+been bought by then. At the end every fee is paid once, and no row from the list is left. Every order has a price of its own, so a trade is
+known by its prices."""
 from __future__ import annotations
 
 import random
@@ -77,11 +78,13 @@ class Books:
     """The broker's side: every order, and what the journal has been told of it."""
 
     def __init__(self, broker, seed, dates, misses):
-        self.broker, self.dice, self.dates, self.misses = broker, random.Random(seed), dates, misses
+        self.broker, self.dice, self.dates, (self.misses, self.misses_purchases) = broker, random.Random(seed), dates, misses
         self.orders, self.held = [], Counter()
         self.missed, self.booked, self.told = set(), set(), set()
         self.ended, self.guessed = set(), set()      # sales the member put down by hand; and of these, as the end of the newest lot alone
         self.words = {}      # a text the member wrote -> (what, bought, sold) of the trade it stands on
+        self.on_listed = {}  # one they wrote on a row from the broker's list -> (what, when that row was first seen)
+        self.listed_ended = set()      # the sales they put down as the end of such a row
         self.story = []      # what happened, for whoever has to find out why a case fails
 
     # -- what happens at the broker --
@@ -127,6 +130,8 @@ class Books:
         Clock.stands = _moment(ago, minute)
         seen = [o for o in self.orders if _moment(ago + 1, minute) <= _moment(o.ago, o.minute) <= Clock.stands and o.n not in self.missed]
         self.missed |= {o.n for o in seen if o.n not in self.told and not o.buys and self.dice.random() < self.misses}
+        if self.misses_purchases:
+            self.missed |= {o.n for o in seen if o.n not in self.told and o.buys and STRIKES[o.what] and self.dice.random() < self.misses_purchases}
         seen = [o for o in seen if o.n not in self.missed]
         fills = [*map(self._fill, seen)]
         self.story.append(f"look {ago} days ago at {minute // 60}:{minute % 60:02d}, {[f['brokerage_order_id'] for f in fills]}, missed so far {sorted(self.missed)}")
@@ -149,34 +154,43 @@ class Books:
         self.booked |= {o.n for o in due}
         self.told |= self.booked
 
-    def lists(self, ago):
-        """The broker's list of options, as it was at some hour of the day or on the evening before. It does not always say when."""
-        then, known = self.dice.choice(((ago + 1, 20 * 60), (ago, 9 * 60), (ago, 13 * 60), (ago, 20 * 60))), self.dice.random() < 0.8
+    def lists(self, ago, at_last=False):
+        """The broker's list of options, as it was at some hour of the day or on the evening before. It does not always say when. `at_last`: of
+        this hour, and with everything that was sold taken off. Its price is the average of what is still held."""
+        then, known = ((ago, 20 * 60 + 30), True) if at_last else (
+            self.dice.choice(((ago + 1, 20 * 60), (ago, 9 * 60), (ago, 13 * 60), (ago, 20 * 60))), self.dice.random() < 0.8)
         run("UPDATE j2_broker_accounts SET holdings_synced_at = ?", _moment(*then).isoformat() if known else None)
-        held = Counter()
+        lots = defaultdict(list)
         for o in self.orders:
-            if _moment(o.ago, o.minute) <= _moment(*then) and (o.buys or o.ago - then[0] >= o.lag):
-                held[o.what] += o.units if o.buys else -o.units
-        self.story.append(f"list {ago} days ago, made {then}{'' if known else ', which it does not say'}: {dict(held)}")
+            if _moment(o.ago, o.minute) <= _moment(*then) and (o.buys or at_last or o.ago - then[0] >= o.lag):
+                lots[o.what] = lots[o.what] + [o.price] * o.units if o.buys else lots[o.what][o.units:]
+        self.story.append(f"list {ago} days ago, made {then}{'' if known else ', which it does not say'}: { {w: prices for w, prices in lots.items() if prices} }")
         option_reconstruct.reconcile_option_holdings("u1", self.broker.ba, [
-            _holding(contract, held[what]) for what, (_stock, contract) in enumerate(THINGS) if contract and held[what]])
+            {**_holding(contract, len(lots[what])), "average_purchase_price": 100 * sum(lots[what]) / len(lots[what])}
+            for what, (_stock, contract) in enumerate(THINGS) if contract and lots[what]])
 
     def by_hand(self, ago):
         """Nobody saw the end of a contract, a sale or its last day: the member closes it in the Journal, before the broker has said so. When
-        more is held than was sold, they take the lot they bought last for the one that was sold, if it is of that size."""
+        more is held than was sold, they take the lot they bought last for the one that was sold, if it is of that size; and what they end is a
+        guess, too, when another order of the contract is still unknown."""
         for what, strike in enumerate(STRIKES):
             last = next((o for o in reversed(self.orders) if o.what == what), None) if strike else None
             rows = [r for r in self.rows() if r.what == what and r.sold is None]
-            if not last or last.n not in self.missed - self.told - self.guessed or not rows or self.dice.random() > 0.7:
+            if not last or last.buys or last.n not in self.missed - self.told - self.guessed or not rows or self.dice.random() > 0.7:
                 continue
             if sum(r.units for r in rows) == last.units:
-                self.told.add(last.n)
-                self.ended.add(last.n)
+                if any(self.orders[n].what == what for n in self.missed - self.told - {last.n}):
+                    self.guessed.add(last.n)
+                else:
+                    self.told.add(last.n)
+                    self.ended.add(last.n)
             elif rows[-1].units == last.units:
                 rows = rows[-1:]
                 self.guessed.add(last.n)
             else:
                 continue
+            if any(map(self._from_the_list, rows)):
+                self.listed_ended.add(last.n)
             for r in rows:
                 options_service.close_strategy("u1", r.row["id"], {"exitPrices": {"0": last.price}, "exitDate": on(ago),
                                                                    "status": "closed" if last.price else "expired"})
@@ -184,9 +198,10 @@ class Books:
 
     # -- the two compared --
     def _place(self, o):
-        """Where an order stands. One that nobody saw, and that the broker dates with the day alone, can only be the last of its day."""
+        """Where an order stands. One that nobody saw, and that the broker dates with the day alone, can only be the last of its day, and a
+        purchase the first."""
         unknown = o.n in self.missed and self.dates == "with the day alone"
-        return -o.ago, 24 * 60 if unknown else o.minute, o.n
+        return -o.ago, (0 if o.buys else 24 * 60) if unknown else o.minute, o.n
 
     def says(self):
         """First in, first out, of what the journal has been told: {(what, bought, sold): (units, cost)}, and {what: units held}."""
@@ -196,7 +211,7 @@ class Books:
                 lots[o.what].append([o.price, o.units])
                 continue
             left = o.units
-            while left:
+            while left and lots[o.what]:      # of a sale whose purchase nobody has seen yet, nothing can be said
                 lot = lots[o.what][0]
                 took = min(left, lot[1])
                 entry = closed[(o.what, lot[0] if STRIKES[o.what] else None, o.price)]
@@ -214,11 +229,16 @@ class Books:
             Row(STRIKES.index(r["strike"]), round(r["entry_price"], 4), None if r["status"] == "open" else round(r["exit_price"] or 0, 4), r["qty"],
                 r["qty"] * r["entry_price"], r) for r in self.broker.options()]
 
-    def agree(self, step):
+    @staticmethod
+    def _from_the_list(r):
+        return str(r.row["external_id"]).startswith("bkoptpos:")
+
+    def agree(self, step, at_last=False):
         # What the member puts down is no record: a later sale takes the purchases that were sold with it, until the broker has booked it.
         # And the lot they took for the sold one is not the one the broker's books take.
         apart = {self.orders[n].what for n in self.ended - self.booked if any(o.what == self.orders[n].what for o in self.orders[n + 1:])} | {
-            self.orders[n].what for n in self.guessed - self.booked}
+            self.orders[n].what for n in self.guessed - self.booked} | {
+            self.orders[n].what for n in self.listed_ended if any(o.what == self.orders[n].what and o.n not in self.booked for o in self.orders[:n + 1])}
         closed, held = defaultdict(lambda: [0, 0.0]), Counter()
         rows = [r for r in self.rows() if r.what not in apart]
         for r in rows:
@@ -234,12 +254,21 @@ class Books:
         assert {k: (u, round(c, 2)) for k, (u, c) in closed.items()} == want, step
         # of a contract whose sale nobody saw, the ledger and the broker's list say different numbers until it is booked
         unsure = {self.orders[n].what for n in self.missed - self.told}
+        # and while a row from the list stands, the next list has not said yet what became of it
+        standing = {r.what for r in rows if self._from_the_list(r) and r.sold is None}
+        assert not (at_last and (standing or [r for r in rows if self._from_the_list(r)])), step
+        unsure |= standing
         assert {w: u for w, u in held.items() if w not in unsure} == {w: u for w, u in still.items() if w not in unsure}, step
         # A sale nobody had seen puts the sales after it on other purchases. What was written on a trade that never was is gone with it.
         there = {*want} | {(what, bought, None) for what, prices in lots.items() for bought in prices}
         self.words = {text: t for text, t in self.words.items() if t[0] in apart or any(self._is(t, k) for k in there)}
         gone = {text: t for text, t in self.words.items() if t[0] not in unsure | apart and not any(r.row["setup"] == text and self._is(t, r) for r in rows)}
         assert gone == {}, step
+        for text, (what, seen) in self.on_listed.items():
+            if what not in unsure | apart:
+                on = [r for r in rows if r.what == what and text in (r.row["notes"] or "")]
+                bought = {o.price: _moment(o.ago, o.minute) for o in self.orders if o.what == what and o.buys}
+                assert len(on) == 1 and bought[on[0].bought] <= seen, f"{text} stands on {[(r.bought, r.sold) for r in on]}, first seen {seen}\n{step}"
 
     @staticmethod
     def _is(told, trade):
@@ -248,9 +277,14 @@ class Books:
         return what == trade[0] and bought == trade[1] and (sold is None or sold == trade[2])
 
     def writes(self):
-        """A setup on some of the trades that have none."""
+        """A setup on some of the trades that have none, and a note on the rows from the broker's list."""
         for r in self.rows():
-            if not r.row["setup"] and not any(self._is(t, r) for t in self.words.values()) and self.dice.random() < 0.6:
+            if self._from_the_list(r):
+                if r.sold is None and not r.row["notes"]:
+                    text = f"note {len(self.on_listed)} on a row from the list"
+                    self.on_listed[text] = (r.what, datetime.fromisoformat(r.row["entry_date"]))
+                    write_on(r.row, notes=text)
+            elif not r.row["setup"] and not any(self._is(t, r) for t in self.words.values()) and self.dice.random() < 0.6:
                 text = f"setup {len(self.words)} of {r.row['id'][:6]}"
                 self.words[text] = (r.what, r.bought, r.sold)
                 write_on(r.row, setup=text)
@@ -263,9 +297,12 @@ class Books:
         return round(made, 2), round(booked, 2)
 
 
-#: of a sale that nobody saw, and that comes under the day it settles, nobody can say on which day it was
-@pytest.mark.parametrize("dates, misses", [(dates, misses) for dates in DATES for misses in (0.0, 0.3) if dates != SETTLED or not misses],
-                         ids=lambda v: v if isinstance(v, str) else "some sales missed" if v else "every fill seen")
+MISSES = {(0.0, 0.0): "every fill seen", (0.3, 0.0): "some sales missed", (0.3, 0.7): "some purchases missed too"}
+
+
+#: of an order that nobody saw, and that comes under the day it settles, nobody can say on which day it was
+@pytest.mark.parametrize("dates, misses", [(dates, misses) for dates in DATES for misses in MISSES if dates != SETTLED or misses == (0.0, 0.0)],
+                         ids=lambda v: v if isinstance(v, str) else MISSES[v])
 @pytest.mark.parametrize("seed", (3, 6, 19, 57))      # of the ninety that were run, the ones that had found the most
 def test_after_every_step_the_journal_holds_what_the_broker_books(broker, monkeypatch, seed, misses, dates):  # noqa: F811
     for module in (activities_store, balances, connections, dedup, hand_over, option_reconstruct, options_service, recent_orders, sync, timeutil,
@@ -288,6 +325,8 @@ def test_after_every_step_the_journal_holds_what_the_broker_books(broker, monkey
         books.writes()
     books.syncs(LAST - 1)
     books.agree("the day after")
+    books.lists(LAST - 1, at_last=True)
+    books.agree("the list of that evening", at_last=True)
     was = books.rows()
     broker.syncs()
     books.agree("one sync more")

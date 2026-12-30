@@ -113,6 +113,14 @@ def test_a_sale_booked_in_pieces_is_not_the_smaller_sale_before_it(booked, sold_
         ("three", "b+a+c")]
 
 
+def test_booked_a_day_later_an_order_is_known_by_what_it_cost():
+    """In pieces at several prices it is known by their average; at another price than the order's it is another order."""
+    fill = [act("ten", 10, "2026-12-28T19:30:00Z", price=3.14)]
+    assert pairs(fill, [act("six", 6, "2026-12-29T00:00:00Z", price=3.1), act("four", 4, "2026-12-29T00:00:00Z", price=3.2)]) == [("ten", "six+four")]
+    assert pairs(fill, [act("other", 10, "2026-12-29T00:00:00Z", price=3.2)]) == []
+    assert pairs(fill, [act("other", 10, "2026-12-28T00:00:00Z", price=3.2)]) == [("ten", "other")]      # on its own day: a correction
+
+
 def test_nothing_is_used_twice_whatever_comes(seed=7):
     dice = random.Random(seed)
     for _ in range(200):

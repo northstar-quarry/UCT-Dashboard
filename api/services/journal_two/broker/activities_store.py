@@ -261,15 +261,26 @@ def prune_provisional(
             settled.setdefault(t["fill_id"], (t["filled_at"], []))[1].append(t["record_id"])
         taken = {rid for _at, rids in settled.values() for rid in rids}
 
-        pairs = [(f, rec) for fs, recs in fill_match.records_of(fills, [rec for rid, rec in records.items() if rid not in taken])
-                 for f in fs for rec in recs]
+        # First the records at the very same price. Then the same fill once more under another id, after its records came: it is theirs as
+        # well. And only then the others: asked before, it took the record of another order of that day and that number, one that nobody had
+        # seen, and gave it its own clock.
+        pairs: list[tuple[fill_match.Fill, fill_match.Fill]] = []
+
+        def find(**how) -> None:
+            used = {x.key["id"] if x is f else x.key for pair in pairs for f in pair[:1] for x in pair}
+            pairs.extend((f, rec) for fs, recs in fill_match.records_of(
+                [f for f in fills if f.key["id"] not in used], [rec for rid, rec in records.items() if rid not in taken | used], **how)
+                for f in fs for rec in recs)
+
+        find(very_same=True)
         placed = {f.key["id"] for f, _rec in pairs}
-        for f in fills:      # the same fill once more under another id, after its records came: it is theirs as well
+        for f in fills:
             for filled_at, rids in settled.values() if f.key["id"] not in placed else ():
                 recs = [records[rid] for rid in rids if rid in records]
                 if fill_match.seen_again(f, recs, filled_at):
                     pairs += [(f, rec) for rec in recs]
                     break
+        find()
         gone |= {f.key["id"] for f, _rec in pairs}
 
         now = datetime.now(timezone.utc)
