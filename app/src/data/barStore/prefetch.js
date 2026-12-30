@@ -325,6 +325,8 @@ export const LAKE_JOIN_WAIT_MS = 550
  *  the tail answer (prepareDailyForDisplay). Just under the handoff's own bound (useSymbolHandoff
  *  DAILY_HOLD_MAX_MS = 400), so the prepare's outcome, not the hang guard, commits. */
 export const DEEP_JOIN_WAIT_MS = 380
+/** (2026-12-30) The date note's days (`askDays`): asked again for the same ticker this long after the last ask, no sooner. */
+export const DAYS_ASK_AGAIN_MS = 60_000
 /** (2026-12-10) The most older windows a prepare asks for a view wider than its rows (`_olderForView`). */
 export const OLDER_READS_MAX = 8
 /** ⛔ (2026-12-14, the extended-hours sweep of 12-14: XLPM 5m, JHMC 15m, ZCBG 15m held to the 4 s hang guard with the prepare
@@ -2832,15 +2834,25 @@ export function createPrefetch(o = {}) {
   }
   /** (2026-12-30) The days of `sym`, asked for a chart that must know whether it traded at a date while no daily chart is on the page
    *  (StockChart's date note): the server's own answer and the history behind it, as `settledRows` needs them. Nothing where they are held
-   *  so already. Resolves when that settled, whatever came; never rejects. */
-  async function askDays(sym) {
+   *  so already, and one fetch per ticker in DAYS_ASK_AGAIN_MS however many dates are typed, one that failed too. In the shared lane's
+   *  places (`grid`: behind a press, never past the lane's limit as a `visible` ask goes). Resolves when that settled; never rejects. */
+  const daysAsked = new Map()   // ticker -> { p, at }
+  function askDays(sym) {
     const key = keyFor(sym, 'D')
-    if (!key || settledRows(sym, 'D')) return
-    try {
-      await ensure(key, { until: DISPLAYABLE, priority: 'visible', local: false })
-      if (S().peek(key)?.bars?.length && S().deepPending?.(key)) S().deepPrime?.(key, { priority: 'visible', want: true })
-      await deepJoinedFor(sym, 'D')
-    } catch { /* the note stays unsaid */ }
+    if (!key || settledRows(sym, 'D')) return Promise.resolve()
+    const last = daysAsked.get(key)
+    if (last && steady() - last.at < DAYS_ASK_AGAIN_MS) return last.p
+    const p = (async () => {
+      try {
+        await ensure(key, { until: DISPLAYABLE, priority: 'grid', local: false })
+        if (S().peek(key)?.bars?.length && S().deepPending?.(key)) S().deepPrime?.(key, { priority: 'grid', want: true })
+        await deepJoinedFor(sym, 'D')
+      } catch { /* the note stays unsaid */ }
+    })()
+    daysAsked.delete(key)
+    daysAsked.set(key, { p, at: steady() })
+    if (daysAsked.size > 200) daysAsked.delete(daysAsked.keys().next().value)
+    return p
   }
   /** (2026-12-28) SYNCHRONOUS, D / W / M: does the store hold a copy of (sym, tf) that a DEVICE copy named the symbol's whole
    *  series (persist.deviceWhole: the entry still starts at that copy's first bar)? Then nothing older exists, however few

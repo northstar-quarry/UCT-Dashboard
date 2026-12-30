@@ -6,7 +6,8 @@
 // history lake or the held rows give it (no word on its tail, so by today's clock it reads UPDATING: prefetch settledRows), a daily
 // (or weekly) chart of the same symbol beside it, as on a board. Which bars are drawn never changes.
 //   G1 a daily chart beside it: the note, naming the last bar before the date (red without the rule); G2 a weekly one: the same
-//   G5 (2026-12-30, GOAL1229N: LWACU, BBBB) NO other chart on the board: the chart asks the days itself and says the note; G6 silent
+//   G8 (BBBB) the same, its older window cut from the minutes the chart already held (network `_windowFromHeld`), trimmed to the view
+//   G5 (2026-12-30, GOAL1229N: LWACU) NO other chart on the board: the chart asks the days itself and says the note; G6 silent
 //      where those days run through the date; G7 no day is asked for a date the window has bars at
 //   G3 silent: the symbol's own days run through the date (a quiet name whose minutes we lack); G4 silent: a gap under 150 days
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -46,12 +47,13 @@ const weekdays = (a, b, step = 1) => {
 }
 const OLD = ['2007-08-06', '2007-08-07', '2007-08-08', '2007-08-09'].flatMap(session)   // the earlier company's last days
 const note = () => document.querySelector('[data-view-date-note]')
-let M, minutes, days
+let M, minutes, days, present
 const asks = []
 
-async function board(tf) {
+async function board(tf, { undatedFirst = false } = {}) {
   Object.assign(S, { calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [] })
   localStorage.clear()
+  if (undatedFirst) localStorage.setItem('uct.historyLake', '1')   // (as in the app; the test runner's default is off)
   vi.stubGlobal('requestIdleCallback', (cb) => setTimeout(() => cb({ timeRemaining: () => 10, didTimeout: false }), 5))
   vi.stubGlobal('cancelIdleCallback', (h) => clearTimeout(h))
   vi.stubGlobal('fetch', vi.fn((url) => {
@@ -61,15 +63,21 @@ async function board(tf) {
     if (!/\/api\/bars(-history)?\/BRR\?/.test(u)) return Promise.resolve(json({}))
     const k = /[?&]tf=([0-9A-Z]+)/.exec(u)?.[1]
     asks.push(`${u.includes('bars-history') ? 'h' : ''}${k}${/[?&]to=/.test(u) ? '@' : ''}`)
-    if (k === '1') return Promise.resolve(json({ ticker: 'BRR', tf: '1', bars: /[?&]to=/.test(u) ? minutes : [], newest_bar_is_forming: false }))
+    if (k === '1') return Promise.resolve(json({ ticker: 'BRR', tf: '1', bars: /[?&]to=/.test(u) ? minutes : present, newest_bar_is_forming: false }))
     return Promise.resolve(json({ ticker: 'BRR', tf: k, bars: days, newest_bar_is_forming: false }))
   }))
   M = await loadWithBarStore(true, async () => ({ StockChart: (await import('./StockChart')).default, pf: await import('../data/barStore/prefetch'), vw: await import('./chart/viewWindow'), store: (await import('../data/barStore')).getBarStore() }))
   installRecordingCanvas()
-  render(<>
+  const at = (date) => <>
     {tf && <M.StockChart sym="BRR" tf={tf} backgroundWarm={false} />}
-    <M.StockChart sym="BRR" tf="1" backgroundWarm={false} forceExtendedHours={false} anchorDate={DATE} anchorWidth={200} onAnchorRelease={() => {}} />
-  </>)
+    <M.StockChart sym="BRR" tf="1" backgroundWarm={false} forceExtendedHours={false} anchorDate={date} anchorWidth={date ? 200 : null} onAnchorRelease={() => {}} />
+  </>
+  const view = render(at(undatedFirst ? null : DATE))
+  if (undatedFirst) {
+    expect(await until(() => !!M.store.peek('BRR_1')?.restSeen && M.store.peek('BRR_1').bars.length === present.length, 20_000), 'the present minutes are held').toBe(true)
+    await wait(300)
+    act(() => { view.rerender(at(DATE)) })
+  }
   const drawn = () => [...S.live.values()].filter((x) => x.kind === 'candle').map((x) => x.s.data())
   expect(await until(() => drawn().filter((d) => d.length > 0).length >= (tf ? 2 : 1), 20_000), 'the charts are up').toBe(true)
   if (tf) expect(await until(() => !!M.pf.settledRows('BRR', tf), 6000), `NON-VACUITY: the ${tf} rows are settled`).toBe(true)
@@ -79,9 +87,10 @@ async function board(tf) {
   expect(await until(() => !!own(), 6000), `NON-VACUITY: the 1m window is settled ${said()}`).toBe(true)
   await until(() => !!note(), 1500)
   // the bars drawn at the date are the ones they always were
-  expect(drawn().map((d) => d.length), 'NON-VACUITY: the 1m chart draws its window').toContain(minutes.length)
+  if (undatedFirst) expect(own().at(-1).t, 'NON-VACUITY: the window ends at the last bar before the date').toBe(minutes.at(-1).t)   // (cut to the view: fewer rows)
+  else expect(drawn().map((d) => d.length), 'NON-VACUITY: the 1m chart draws its window').toContain(minutes.length)
 }
-beforeEach(() => { asks.length = 0; minutes = OLD; days = weekdays('2025-07-31', '2026-12-22') })
+beforeEach(() => { asks.length = 0; present = []; minutes = OLD; days = weekdays('2025-07-31', '2026-12-22') })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('a date between two companies of one symbol says so, its listing not final', () => {
@@ -101,6 +110,12 @@ describe('a date between two companies of one symbol says so, its listing not fi
     // (the store reads the newest days again once their history has joined: its own rule, network `_drain`)
     expect(asks.filter((k) => k === 'D').length, asks.join()).toBeLessThanOrEqual(2)
     expect(asks.filter((k) => k === 'hD').length, asks.join()).toBeLessThanOrEqual(1)
+  }, 60_000)
+  it('G8 the older window cut from the minutes already held: the days are asked, and the note comes', async () => {
+    present = [...OLD, ...['2026-12-21', '2026-12-22'].flatMap(session)]
+    await board(null, { undatedFirst: true })
+    expect(M.store.network.windowSource?.(`BRR_1@to=${M.vw.viewWindowOfDate(DATE, '1').to}`), 'NON-VACUITY: from the rows held').toBe('held')
+    expect(note()?.textContent).toBe('No 1m bars at 9/11/2015: showing the last before it, 8/9/2007')
   }, 60_000)
   it('G6 the same, and its own days run through the date: asked, and silent', async () => {
     days = weekdays('2014-01-02', '2026-12-22')

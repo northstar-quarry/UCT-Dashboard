@@ -4,6 +4,8 @@
 //   N1 proved at once: there in the first render, nothing asked      N2 proved later, with NO render of the parent: said within a look
 //   N3 until then the loading line, or nothing where there is none   N4 what the proof needs is asked once, and read as it lands
 //   N5 once said it stays; a new key starts a new note               N6 it stops looking: after NOTE_LOOKS looks, and when it is gone
+//   N7 another ticker, timeframe or date (a new key): the old note is never judged again, one timer runs, and what the old one asked for
+//      says nothing for the new one
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
 import DateNote, { NOTE_LOOK_MS, NOTE_LOOKS } from './DateNote'
@@ -63,6 +65,22 @@ describe('DateNote', () => {
     view.rerender(<DateNote key="a" proved={() => ok}>said</DateNote>)
     expect(note()).toBe('said')
     view.rerender(<DateNote key="b" proved={() => ok}>said</DateNote>)
+    expect(note()).toBeNull()
+  })
+  it('N7 another date while the first is unproved: the old proof is never asked again', async () => {
+    let land
+    const first = vi.fn(() => false), second = vi.fn(() => false)
+    const view = render(<DateNote key="LWACU|60|2023-06-23" proved={first} ask={() => new Promise((r) => { land = r })}>said</DateNote>)
+    await pass(NOTE_LOOK_MS * 3)
+    expect(first.mock.calls.length, 'NON-VACUITY: it was looking').toBeGreaterThan(3)
+    view.rerender(<DateNote key="LWACU|60|2023-06-30" proved={second}>said</DateNote>)
+    const n = first.mock.calls.length
+    expect(vi.getTimerCount()).toBe(1)
+    first.mockImplementation(() => true)
+    land()
+    await pass(NOTE_LOOK_MS * 5)
+    expect(first.mock.calls.length).toBe(n)
+    expect(second.mock.calls.length).toBeGreaterThan(3)
     expect(note()).toBeNull()
   })
   it('N6 it stops looking after NOTE_LOOKS looks, and at once when it is gone', async () => {

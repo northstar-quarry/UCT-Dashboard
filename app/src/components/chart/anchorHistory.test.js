@@ -161,5 +161,8 @@ describe('anchorHistoryDone', () => {
     expect(src, 'whole, and the first bar held is the one drawn').toMatch(/const _wholeDrawn = \(\) => _storeWholeNow\(\) && _dateToMs\(_originRows\(\)\[0\]\?\.t\) === _dateToMs\(filteredBars\?\.\[0\]\?\.t\)/)
     expect(src.match(/proved=\{_anchorHistoryDoneNow\}/g)).toHaveLength(1)
     expect(src.match(/proved=\{_anchorGapNow\}/g)).toHaveLength(1)
+    // another ticker, timeframe, date or bar is another note: the old one's looks end with it (DateNote.test N7)
+    expect(src).toMatch(/<DateNote key=\{`gap\|\$\{sym\}\|\$\{resolvedTf\}\|\$\{anchorDate\}\|/)
+    expect(src).toMatch(/<DateNote key=\{`first\|\$\{sym\}\|\$\{resolvedTf\}\|\$\{anchorDate\}\|/)
   })
 })
