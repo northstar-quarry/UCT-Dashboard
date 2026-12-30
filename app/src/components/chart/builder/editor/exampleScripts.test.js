@@ -21,10 +21,10 @@ const last = (a) => a[a.length - 1]
 let Q
 beforeAll(async () => { Q = await loadSandbox() })
 const ran = {}
-const run = (id, inputs) => {
+const run = (id, inputs, ticker = 'AAPL') => {
   if (!inputs && ran[id]) return ran[id]
-  const r = runScript(Q, EXAMPLE_SCRIPTS.find((x) => x.id === id).source, { bars: BARS, inputs, ticker: 'AAPL',
-    reads: { symbols: ['SPY', 'QQQ'], timeframes: [], read: () => ({ v: OTHER }) } })
+  const r = runScript(Q, EXAMPLE_SCRIPTS.find((x) => x.id === id).source, { bars: BARS, inputs, ticker,
+    reads: { symbols: ['SPY', 'QQQ'], timeframes: [], read: (s) => ({ v: ticker === 'SPY' && s === 'SPY' ? C : ticker === 'SPY' ? OTHER.map(() => 600) : OTHER }) } })
   if (!inputs) ran[id] = r
   return r
 }
@@ -94,6 +94,12 @@ describe('what each shows', () => {
     const r = run('relative'), ratio = C.map((c, i) => c / OTHER[i])
     expect(last(Array.from(r.columns.ratio))).toBeCloseTo(last(ratio), 9)
     expect(last(Array.from(r.columns.average))).toBeCloseTo(mean(ratio.slice(-50)), 9)
+  })
+  it('EX11 on the symbol it compares with, neither example compares it with itself', () => {
+    const r = run('relative', {}, 'SPY'), ratio = Array.from(r.columns.ratio)
+    expect(last(ratio)).toBeCloseTo(last(C) / 600, 9)
+    expect(Object.values(cellsOf(run('dashboard', {}, 'SPY'))).map((row) => row[0].text).filter((t) => t === 'SPY' || t === 'QQQ')).toEqual(['SPY', 'QQQ'])
+    expect(Object.values(cellsOf(run('dashboard'))).map((row) => row[0].text).slice(-2)).toEqual(['SPY', 'QQQ'])
   })
   it('EX9 a rule, tested: the table counts the sells marked on the chart', () => {
     const r = run('tested-rule', { fast: 5, slow: 12 }), rows = cellsOf(r)

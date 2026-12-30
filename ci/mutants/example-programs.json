@@ -64,6 +64,24 @@
       "to": "",
       "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptExamples.test.jsx --maxWorkers=2",
       "expectRed": "SE5"
+    },
+    {
+      "id": "EP-8",
+      "mutant": "the comparison compares a symbol with itself",
+      "file": "app/src/components/chart/builder/editor/exampleScripts.js",
+      "from": "bar.input.versus === bar.ticker ? bar.input.instead : bar.input.versus",
+      "to": "bar.input.versus",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/exampleScripts.test.js --maxWorkers=2",
+      "expectRed": "EX11"
+    },
+    {
+      "id": "EP-9",
+      "mutant": "the dashboard lists the chart's symbol against itself",
+      "file": "app/src/components/chart/builder/editor/exampleScripts.js",
+      "from": ".filter((t) => t !== bar.ticker)",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/exampleScripts.test.js --maxWorkers=2",
+      "expectRed": "EX11"
     }
   ]
 }

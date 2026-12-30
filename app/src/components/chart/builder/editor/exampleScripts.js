@@ -42,7 +42,8 @@ export const EXAMPLE_SCRIPTS = Object.freeze([
     const own = keep('own', bar.close)
     const before = bar.past('close', 1)
     const moves = keep('moves', before === null ? null : bar.close - before)
-    const others = [bar.input.one, bar.input.two].map((t) => [t, keep('sym ' + t, bar.symbol(t))])
+    // the others, without the symbol already on the chart
+    const others = [bar.input.one, bar.input.two].filter((t) => t !== bar.ticker).map((t) => [t, keep('sym ' + t, bar.symbol(t))])
 
     const rsi = bar.ta.rsi('close', 14)
     const high = bar.ta.highest('high', 252), low = bar.ta.lowest('low', 252)
@@ -250,6 +251,7 @@ indicator({
   pane: 'own',
   inputs: {
     versus: { type: 'symbol', default: 'SPY', label: 'Compare with' },
+    instead: { type: 'symbol', default: 'QQQ', label: 'On that symbol itself, compare with' },
     length: { type: 'int', default: 50, min: 2, max: 500, label: 'Average length' },
   },
   data: [], symbols: [], timeframes: [],
@@ -259,7 +261,8 @@ indicator({
     gap: { type: 'fill', between: ['ratio', 'average'], color: '#26a69a33' },
   },
   compute(bar) {
-    const other = bar.symbol(bar.input.versus)              // null on a bar the other symbol did not trade
+    const versus = bar.input.versus === bar.ticker ? bar.input.instead : bar.input.versus
+    const other = bar.symbol(versus)              // null on a bar the other symbol did not trade
     const ratio = other ? bar.close / other : null
     const average = bar.ta.sma(ratio, bar.input.length)
     return {
