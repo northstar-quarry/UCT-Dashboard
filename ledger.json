@@ -48848,6 +48848,56 @@
     "SFWL",
     "SNPS"
    ]
+  },
+  {
+   "id": "cloud/52800500222-1/COV-def-dd-arrows",
+   "at": "2026-12-30T17:16:41+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DCGO",
+    "EPR",
+    "CRNC",
+    "ATLCL",
+    "SABR",
+    "ALB",
+    "GNS",
+    "IOND",
+    "EFOI",
+    "FLG",
+    "NVCR",
+    "ALL",
+    "KPRX"
+   ],
+   "reused": [
+    "DCGO",
+    "EPR",
+    "CRNC",
+    "ATLCL",
+    "SABR",
+    "ALB",
+    "GNS",
+    "IOND",
+    "EFOI",
+    "FLG",
+    "NVCR",
+    "ALL",
+    "KPRX"
+   ]
+  },
+  {
+   "id": "cloud/52800500222-1/COV-def-tabs",
+   "at": "2026-12-30T17:16:41+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SRG",
+    "GYRO",
+    "FOR"
+   ],
+   "reused": [
+    "SRG",
+    "GYRO",
+    "FOR"
+   ]
   }
  ]
 }
