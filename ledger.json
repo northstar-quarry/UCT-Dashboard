@@ -46860,6 +46860,72 @@
     "DOGZ",
     "BSAA"
    ]
+  },
+  {
+   "id": "cloud/52657574295-1/LIVE-m5h1-typed",
+   "at": "2026-12-30T01:56:33+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "PLTR",
+    "AMZN",
+    "MSFT",
+    "AVGO",
+    "IWM",
+    "META",
+    "SPY"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "PLTR",
+    "AMZN",
+    "MSFT",
+    "AVGO",
+    "IWM",
+    "META",
+    "SPY"
+   ]
+  },
+  {
+   "id": "cloud/52657574295-1/LIVE-m5h1-typed-ext",
+   "at": "2026-12-30T01:56:33+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "PLTR",
+    "AMZN",
+    "MSFT",
+    "AVGO",
+    "IWM",
+    "META",
+    "SPY"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "PLTR",
+    "AMZN",
+    "MSFT",
+    "AVGO",
+    "IWM",
+    "META",
+    "SPY"
+   ]
   }
  ]
 }
