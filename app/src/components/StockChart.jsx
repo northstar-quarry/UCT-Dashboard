@@ -23198,22 +23198,29 @@ function StockChartBody({
   const _listedMs = _firstTradeDate ? _dateToMs(_firstTradeDate) : null
   // (2026-12-30) both proofs are functions, asked again by the note itself until they hold (chart/DateNote): a read on its way is looked up
   // when asked, because one whose answer changes no bar ends without a render, and a render during it called the history unfinished for good
+  // ⛔ they outlive this render (the note keeps the newest), so they take times and flags from it, never its bars: a closure over the bars
+  // keeps the last ticker's data alive after a switch (StockChart.closureChains)
+  const _hostBarsIn = !!barsOverride
+  const _firstDrawnMs = _dateToMs(filteredBars?.[0]?.t)
+  const _gapMs = _dateToMs(_gapBar?.t)
   const _reading = () => {
-    if (barsOverride || !BARSTORE) return !!isValidating
+    if (_hostBarsIn || !BARSTORE) return !!isValidating
     try { return getBarStore().network.inflight(storeViewKeyFor(sym, resolvedTf, { showExtended, window: _anchorViewWindow })) > 0 } catch { return !!isValidating }
   }
   // the series held is proved whole AND its first bar is the one drawn (rows that landed and are not drawn yet: not this first bar)
-  const _wholeDrawn = () => _storeWholeNow() && _dateToMs(_originRows()[0]?.t) === _dateToMs(filteredBars?.[0]?.t)
-  const _inGap = !!_gapBar && !barsOverridePending && anchorInGap(_dateToMs(anchorDate), _dateToMs(_gapBar.t), resolvedTf)
-  const _anchorGapNow = () => _inGap && (!!barsOverride || (BARSTORE && !_reading())) && anchorGapProved({
-    dateMs: _dateToMs(anchorDate), barMs: _dateToMs(_gapBar.t), tf: resolvedTf, toMs: _dateToMs, listedMs: _listedMs,
-    ownRows: barsOverride ? __heavy.filteredBars : null,
+  const _wholeShown = () => _storeWholeNow() && _dateToMs(_originRows()[0]?.t) === _firstDrawnMs
+  const _inGap = !!_gapBar && !barsOverridePending && anchorInGap(_dateToMs(anchorDate), _gapMs, resolvedTf)
+  // (a host's own bars are all here: judged now, once)
+  const _hostGap = _inGap && _hostBarsIn && anchorGapProved({
+    dateMs: _dateToMs(anchorDate), barMs: _gapMs, tf: resolvedTf, toMs: _dateToMs, listedMs: _listedMs, ownRows: __heavy.filteredBars })
+  const _anchorGapNow = () => _hostGap || (_inGap && !_hostBarsIn && BARSTORE && !_reading() && anchorGapProved({
+    dateMs: _dateToMs(anchorDate), barMs: _gapMs, tf: resolvedTf, toMs: _dateToMs, listedMs: _listedMs,
     settledRows: (t) => { try { return storeSettledRows(sym, t, t === resolvedTf ? { showExtended, viewWindow: _anchorViewWindow, pastWindow: true } : {}) } catch { return null } },
-  })
+  }))
   const _gapBeforeListing = _inGap && Number.isFinite(_listedMs) && _listedMs > _dateToMs(anchorDate)
   const _anchorHistoryDoneNow = () => anchorHistoryDone({
-    anchorEarliest: !!anchorEarliest, hasOverride: !!barsOverride, overridePending: !!barsOverridePending, intraday: !!isIntraday,
-    validating: _reading(), fetchDepth, fullTarget: _fullTarget, store: !!BARSTORE, deepPending: () => storeDeepPending(sym, resolvedTf), whole: _wholeDrawn,
+    anchorEarliest: !!anchorEarliest, hasOverride: _hostBarsIn, overridePending: !!barsOverridePending, intraday: !!isIntraday,
+    validating: _reading(), fetchDepth, fullTarget: _fullTarget, store: !!BARSTORE, deepPending: () => storeDeepPending(sym, resolvedTf), whole: _wholeShown,
   })
 
   return (
