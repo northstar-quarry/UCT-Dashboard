@@ -22,6 +22,12 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
 - `/exit` takes a line too: `nvda half 3.10`, `nvda 145c 1/3 into strength`.
 - **A stop** is a price, `LOD` or `HOD` (the regular session's low or high at that moment, on an option its stock's), or on
   shares a distance (`3%`). That holds wherever a stop is typed. Before the open there is no low of the day, and it says so.
+- **The chart's timeframe** is `daily`, `1h`, `30m`, `15m` or `5m` (`hourly`, `30 min chart` and the like too), anywhere in
+  the line. Unsaid, it is the one that trader chose last, in any server; Daily until they have chosen one. The read-back
+  shows it. Under every private receipt (entry, add, exit) four buttons draw that alert's chart again in another one, with
+  no new ping, and that choice is remembered too. Edit has it as a box. An exit or a redraw nobody chose a timeframe for goes one or
+  more sizes up when the trade is too old to fit (`pick_tf`). Before the open the daily chart gets a flat candle for
+  today at the price now. "held the daily 20ema" stays a note; `weekly chart` on its own is refused.
 - **Post first, finish after.** The private receipt of an entry offers what the alert does not say yet: a setup and a size
   to pick, the trader's own first, and Set a stop. Each pick redraws the alert. Redraws of one alert run one at a time from
   the log, so two quick picks end with both on the picture.
@@ -34,7 +40,7 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
 - An expired option stays in `/trades`, marked, until its trader closes it. `/exit` with `price:0` is worthless.
 - `setup` offers the trader's own labels, then the Model Book's list (`SETUPS`, held to `setupCatalog.js` by a test). Any
   other name can be typed.
-- **Edit**, on the alert, changes the setup, size, stop and note, and draws the card again. It cannot change a price: a
+- **Edit**, on the alert, changes the setup, size, stop, chart and note, and draws the card again. It cannot change a price: a
   wrong price is taken down with Undo. A stop may be moved into profit: it is checked against the price now.
 - **Add**: a second `/entry` in something the trader already holds (same stock or contract, same side), or the Add button,
   joins that trade. The card shows the new average. 2% added to 5% is 2/5 of the money, so the shares depend on the
@@ -46,6 +52,9 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
   setup and time, with the R multiple beside the number when there was a stop. On an option's chart the price tags carry
   the ticker, because the prices on it are the stock's. The list is shaded green for a long or a gain and red for a short or a loss. On an exit, a faint box
   marks the trade from entry to exit.
+- **`/trades`** groups the open trades by who posted them (by Discord account, never by name): yours first, then whoever
+  traded last. A menu under it shows one person's. When it is too much for one message, the first people are shown in
+  full and everyone else keeps a line with their tickers, so nobody with a trade on is missing.
 - Risk on the card is position size x distance to the stop, as a share of the account. For an option it is its size.
 
 ## Members in the main chat (off until `TRADE_ALERT_MEMBER_CHANNEL_IDS` is set)

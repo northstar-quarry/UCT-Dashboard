@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS trade_alert_notes (
 _ADDED = (("trade_alerts", "contract", "TEXT NOT NULL DEFAULT ''"), ("trade_alerts", "under_entry", "REAL"),
           ("trade_alerts", "setup", "TEXT NOT NULL DEFAULT ''"), ("trade_alert_exits", "under", "REAL"),
           ("trade_alerts", "member", "INTEGER NOT NULL DEFAULT 0"),
+          ("trade_alerts", "chart", "TEXT NOT NULL DEFAULT ''"), ("trade_alerts", "chart_at", "REAL"),
           *(("trade_alerts", c, "REAL") for c in ("stop_at", "first_stop", "stop_clear_at", "stop_hit_at", "stop_hit_price")))
 
 #: A stop changed this soon after the entry is a correction, so it is still the risk taken.
@@ -156,6 +157,8 @@ class Trade:
     stop_hit_at: float | None = None        # the trader has been told
     stop_hit_price: float | None = None
     member: int = 0                 # 1: posted by a member, not by a UCT trader
+    chart: str = ""                 # the timeframe its pictures are drawn in ("D")
+    chart_at: float | None = None   # when the trader chose that; None when it was only their usual one
     fills: tuple = ()
     adds: tuple = ()
 
@@ -411,6 +414,34 @@ def edit_entry(trade_id: str, user_id: str, at: float | None = None, **changes) 
         for column, value in changes.items():
             c.execute(f"UPDATE trade_alerts SET {column} = ? WHERE id = ?", (value, trade_id))
         return _one(c, trade_id)
+
+
+def choose_chart(trade_id: str, user_id: str, tf: str, at: float) -> None:
+    """The trader picked a timeframe for this trade, open or closed. Their next one starts with it."""
+    with _tx() as c:
+        c.execute("UPDATE trade_alerts SET chart = ?, chart_at = ? WHERE id = ? AND user_id = ?", (tf, at, trade_id, user_id))
+
+
+def last_chart(user_id: str) -> str:
+    """The timeframe a trader chose last, in any server; "" before the first time."""
+    with _lock:
+        row = _connect().execute("SELECT chart FROM trade_alerts WHERE user_id = ? AND chart_at IS NOT NULL "
+                                 "ORDER BY chart_at DESC LIMIT 1", (user_id,)).fetchone()
+    return row[0] if row else ""
+
+
+def as_of(kind: str, row_id: str, user_id: str) -> tuple[Trade, Fill | Add] | None:
+    """An exit or an add of this trader's, with its trade as it stood right after; None once it was undone."""
+    table = {"exit": "trade_alert_exits", "add": "trade_alert_adds"}[kind]
+    with _lock:
+        c = _connect()
+        found = c.execute(f"SELECT trade_id FROM {table} WHERE id = ?", (row_id,)).fetchone()
+        trade = _one(c, found[0]) if found else None
+    if not trade or trade.user_id != user_id:
+        return None
+    row = next(r for r in (trade.fills if kind == "exit" else trade.adds) if r.id == row_id)
+    return replace(trade, fills=tuple(f for f in trade.fills if f.at <= row.at),
+                   adds=tuple(a for a in trade.adds if a.at <= row.at)), row
 
 
 def _used(column: str, guild_id: str, user_id: str, most: int) -> list[str]:
