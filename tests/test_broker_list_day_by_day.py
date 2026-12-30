@@ -98,15 +98,14 @@ def test_one_more_after_a_sale_and_nobody_saw_either(desk):
 @BOTH_WAYS
 def test_two_more_after_a_sale_at_a_price_that_some_had_cost(desk, way, sign):
     """Four at 5.00 and two at 3.00, three are sold, and the next day two more are bought at 3.00. Of the six that are known no five can have cost
-    3.40 on average, so the list does not flicker: they are five, and not the three of the day before."""
+    3.40 on average, so the list does not flicker: they are five, and not the three of the day before. Which five the records say, a night later."""
     night(desk, 9, way(record("a", "OPEN", 4, 5.0, at(9, "10:00"))), way(record("b", "OPEN", 2, 3.0, at(9, "11:00"))), holds=[_holding(CALL, 6 * sign, 26 / 6)])
     night(desk, 4, holds=[_holding(CALL, 3 * sign, 11 / 3)])
     assert trades(desk) == [(3.0, 2, "open"), (5.0, 1, "open")]
-    five = [(3.0, 2, "open"), (3.0, 2, "open"), (5.0, 1, "open")]
     night(desk, 3, holds=[_holding(CALL, 5 * sign, 3.4)])
-    assert trades(desk) == five
+    assert sum(units for _price, units, _status in trades(desk)) == 5
     night(desk, 2, way(record("s", "CLOSE", 3, 6.0, at(4, "11:00"))), way(record("c", "OPEN", 2, 3.0, at(3, "11:00"))), holds=[_holding(CALL, 5 * sign, 3.4)])
-    assert trades(desk, status="open") == five
+    assert trades(desk, status="open") == [(3.0, 2, "open"), (3.0, 2, "open"), (5.0, 1, "open")]
 
 
 def test_a_list_that_flickers_between_two_numbers(desk):

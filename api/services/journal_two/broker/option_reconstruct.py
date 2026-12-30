@@ -353,7 +353,7 @@ def _hold_back_broker_closed(
         ck, pinned = m["contract_key"], timeutil.instant(m["updated_at"])
         old, row = [s for s in lots.get(ck, ()) if _bought_from(s) <= pinned], rows.get(ck)
         total = sum(s["qty"] if s["side"] == "buy" else -s["qty"] for s in old)
-        again = row is not None and (not row["leg_entry"] or _cost_so(row["leg_entry"], [{"leg_entry": s["entry_price"], "leg_qty": s["qty"]} for s in old], _ABOUT))
+        again = row is not None and (not row["leg_entry"] or _cost_so(row["leg_entry"], [(s["entry_price"], s["qty"]) for s in old], _ABOUT))
         if old and abs(total - float(m["ledger_total"])) <= 1e-9 and not again:
             for s in old:
                 s["held_back"] = True
@@ -720,9 +720,10 @@ def _order(t) -> tuple:
     return t["entry_date"] or "", t["status"] == "open", t["created_at"] or "", t["row_no"]
 
 
-def _cost_so(price: float, ts: list, give: float, many: float = 1e-9) -> bool:
-    """Is that a price at which these trades were bought, or one between them? And can so `many` of their contracts have cost that on average?"""
-    lots = sorted((t["leg_entry"] or 0.0, abs(float(t["leg_qty"]))) for t in ts if t["leg_qty"])
+def _cost_so(price: float, lots: list[tuple[float, float]], give: float, many: float = 1e-9) -> bool:
+    """Is that a price at which these `lots` [(price, how many)] were bought, or one between them? And can so `many` of them have cost that on
+    average?"""
+    lots = sorted((paid or 0.0, abs(float(qty))) for paid, qty in lots if qty)
 
     def first(lots: list) -> float:      # what the first so many cost
         took = cost = 0.0
@@ -1102,7 +1103,8 @@ def reconcile_option_holdings(
                 (user_id, broker_account_id, ckey),
             ).fetchone()
             price, lots = held[key]["entry_price"], [r for r in group if not _is_carried(r)]
-            if (row is not None and abs(float(row["ledger_total"]) - ledger_total) <= 1e-9 and (not price or _cost_so(price, lots, _ABOUT, abs(units)))
+            if (row is not None and abs(float(row["ledger_total"]) - ledger_total) <= 1e-9
+                    and (not price or _cost_so(price, [(r["leg_entry"], _signed_qty(r)) for r in lots], _ABOUT, abs(units)))
                     and all(_bought_from(r) <= timeutil.instant(row["updated_at"]) for r in lots)):
                 pinned = min(abs(units), abs(float(row["min_held"])))
             else:
