@@ -32,6 +32,7 @@ cannot vouch for a read is not computable, never a "no". A saved program it uses
 """
 from __future__ import annotations
 
+import contextlib
 import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
@@ -149,7 +150,8 @@ class Replay:
                 data, vouched, why = self.data.placed(sym, rows)
                 if why is not None:
                     return None
-            with aus.symbol_supply(lambda ticker: self._benchmark(ticker, rows[0]["t"])):
+            with aus.symbol_supply(lambda ticker: self._benchmark(ticker, rows[0]["t"])), \
+                    (self.data.supplying() if self.data is not None else contextlib.nullcontext()):
                 column = list(self._fn.column(rows, None, self.tf, sym, data=data))
         except ssl.ScriptRefused as exc:
             raise ReplayRefused(exc.guard, f"on {sym}: {exc.sentence}") from exc

@@ -58,6 +58,8 @@ one formula are read, each placed on its own (⚰️ refused as ``data-read:mixe
 from __future__ import annotations
 
 import calendar
+import contextlib
+import contextvars
 import re
 import threading
 import time
@@ -925,14 +927,34 @@ def event_series(ticker: str, bars: Sequence[Mapping[str, Any]], symbol: Optiona
 
 # ─── the one entry point ─────────────────────────────────────────────────────────────────────────────────────────────
 
+#: The series a sweep already placed on the bars being computed (``placed_series``), by upper-cased ticker.
+_PLACED: contextvars.ContextVar = contextvars.ContextVar("ast_data_supply_placed", default=None)
+
+
+@contextlib.contextmanager
+def placed_series(series: Optional[Mapping[str, "DataSeries"]]):
+    """Every ``supply`` asked inside answers a ticker ``series`` holds with that series: a scan or a backtest placed it on
+    these same bars from what UCT already holds, and what the program uses (a saved formula, a saved program, at any depth)
+    must read that one, never gather its own for every stock or read a figure a sweep would withhold."""
+    held = _PLACED.set(series)
+    try:
+        yield
+    finally:
+        _PLACED.reset(held)
+
+
 def supply(tickers: Sequence[str], bars: Sequence[Mapping[str, Any]], *, tf: Any, symbol: Optional[str] = None,
            sweep: bool = False) -> Tuple[Dict[str, DataSeries], Dict[str, Tuple[str, str]]]:
     """``(symbols, refused)`` for the vocabulary reads ``tickers`` on ``bars``: ``symbols[ticker]`` the series the
     evaluator aligns (``opts["symbols"]``), ``refused[ticker]`` ``(code, sentence)`` for each read it cannot supply."""
     symbols: Dict[str, DataSeries] = {}
     refused: Dict[str, Tuple[str, str]] = {}
+    placed = _PLACED.get() or {}
     for ticker in tickers:
         t = str(ticker).strip().upper()
+        if t in placed:
+            symbols[t] = placed[t]
+            continue
         why = lane_refusal(t, tf if tf is not None else "", sweep=sweep)
         if why:
             refused[t] = why

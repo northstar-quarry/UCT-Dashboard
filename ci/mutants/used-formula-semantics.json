@@ -42,8 +42,8 @@
       "id": "UCS-5",
       "mutant": "the chart computes every copy under rule 1 (as it did): 0 where the server says nothing",
       "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
-      "from": "    meta: { name: label, ...(semanticsOfUse(use) === 2 ? { semantics: 2 } : {}) }, placement",
-      "to": "    meta: { name: label }, placement",
+      "from": "...(semanticsOfUse(use) === 2 ? { semantics: 2 } : {}),",
+      "to": "",
       "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
       "expectRed": "a bar with no value compares as the source does"
     },

@@ -351,25 +351,42 @@ def test_a_market_series_is_read_on_each_past_day_and_the_receipt_is_the_formula
     assert {k: got.get(k) for k in SAME} == {k: want.get(k) for k in SAME}
 
 
-@pytest.mark.parametrize("depth", [1, 2])
-def test_a_saved_program_it_uses_reads_the_same_columns_however_deep(monkeypatch, depth):
-    """Read through a used program (or one that program uses), the receipt is the one reading it directly gives, and
-    nothing is asked again for the copy."""
+READ_IV = {"type": "sym", "value": "SCR:IV_RANK", "args": [{"type": "series", "name": "close"}]}
+
+
+def _used(how):
+    """The copy a program holds of a saved indicator that reads each stock's IV rank: a program's, a program's that uses
+    that one, or a formula's."""
+    use = {"alias": "Rank", "def_id": "u_aaaaaaaaaaaa", "output": "v", "version": 1, "reads": {"data": ["SCR:IV_RANK"]}}
+    if how == "formula":
+        return {**use, "output": "value", "tree": READ_IV, "tree_hash": defs.ast_hash(READ_IV), "semantics": 2}
+    use.update(settings={}, source="indicator({ data: ['SCR:IV_RANK'], outputs: { v: {} }, compute(bar) { "
+                                   "return { v: bar.data('SCR:IV_RANK') } } })")
+    if how == "program":
+        return use
+    return {**use, "source": "indicator({ uses: ['Rank'], outputs: { v: {} }, compute(bar) { return { v: bar.use('Rank') } } })",
+            "uses": [use]}
+
+
+@pytest.mark.parametrize("how", ["program", "a program inside it", "formula"])
+def test_a_saved_indicator_it_uses_reads_the_series_placed_for_the_backtest(monkeypatch, how):
+    """Read through a used indicator, the receipt is the one reading it directly gives, and each stock's figure is asked
+    for once: a copy that gathered its own would ask again for every stock, and read past the backtest's supply."""
+    from api.services import ast_data_supply as fds
     begins = 70
     _figures(monkeypatch, {t: [(r[0], 40.0 + i % 21) for i, r in enumerate(TAPES[t]) if i >= begins] for t in ("AAA", "BBB")})
+    asked = []
+    real = fds.bars_series
+    monkeypatch.setattr(fds, "bars_series", lambda t, *a, **k: asked.append(t) or real(t, *a, **k))
     direct = _post(_app(monkeypatch, row(_data_program("SCR:IV_RANK", "d > 50")))).json()
-    use = {"alias": "Rank", "def_id": "u_aaaaaaaaaaaa", "output": "v", "version": 1, "settings": {}, "reads": {"data": ["SCR:IV_RANK"]},
-           "source": "indicator({ data: ['SCR:IV_RANK'], outputs: { v: {} }, compute(bar) { return { v: bar.data('SCR:IV_RANK') } } })"}
-    for _ in range(depth - 1):
-        use = {**use, "source": "indicator({ uses: ['Rank'], outputs: { v: {} }, compute(bar) { return { v: bar.use('Rank') } } })",
-               "uses": [use]}
-    monkeypatch.setattr(aus, "_script_data_fns", _count(aus._script_data_fns, asked := []))
+    assert direct["signals"] > 20 and asked == ["SCR:IV_RANK"] * 2
+    asked.clear()
     through = doc("indicator({ uses: ['Rank'], outputs: { hit: {} }, compute(bar) { const d = bar.use('Rank'); "
-                  "return { hit: d !== null && d > 50 } } })", data=["SCR:IV_RANK"], uses=[use])
+                  "return { hit: d !== null && d > 50 } } })", data=["SCR:IV_RANK"], uses=[_used(how)])
     got = _post(_app(monkeypatch, row(through)))
     assert got.status_code == 200, got.text[:400]
-    assert direct["signals"] > 20 and {k: got.json().get(k) for k in SAME} == {k: direct.get(k) for k in SAME}
-    assert asked == []
+    assert {k: got.json().get(k) for k in SAME} == {k: direct.get(k) for k in SAME}
+    assert asked == ["SCR:IV_RANK"] * 2
 
 
 def test_a_first_stock_with_no_bars_does_not_blank_the_series_for_the_rest(monkeypatch):
@@ -386,26 +403,6 @@ def test_a_first_stock_with_no_bars_does_not_blank_the_series_for_the_rest(monke
         assert seen[1]["coverage"]["symbols_missing_bars"] == 1
         assert seen[1]["signals"] == seen[0]["signals"] > 20
         assert seen[1]["coverage"]["bars_answered"] == seen[0]["coverage"]["bars_answered"] > 0
-
-
-def _count(real, asked):
-    """``_script_data_fns`` whose UCT data reads note themselves when they are computed (the used programs' do not)."""
-    def build(def_id, definition):
-        out = real(def_id, definition)
-        for key, f in list(out.items()):
-            if str(key).startswith("use:"):
-                continue
-            inner = f.column
-
-            def column(*a, _k=key, _f=inner, **k):
-                asked.append(_k)
-                return _f(*a, **k)
-            for name in ("takes_ticker", "reads_daily", "reads_months", "reads_periods", "reads_symbols", "reads_data"):
-                if hasattr(inner, name):
-                    setattr(column, name, getattr(inner, name))
-            f.column = column
-        return out
-    return build
 
 
 def test_a_day_the_series_cannot_vouch_for_is_counted_as_the_formulas_is(monkeypatch):

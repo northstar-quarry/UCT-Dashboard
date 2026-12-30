@@ -160,6 +160,10 @@ class ScanData:
             out[did] = [v if _number(v) else None for v in ast_interpret.interpret(read, rows, opts=opts)]
         return out, vouched, None
 
+    def supplying(self):
+        """What the program computes inside reads the series last placed here: the saved indicators it uses too."""
+        return ast_data_supply.placed_series(self._series)
+
     def summary(self) -> dict:
         return self.per_symbol.summary()
 

@@ -2235,7 +2235,8 @@ def _evaluate_script(definition: Any, tf: str, *, universe: Optional[Sequence[st
                 not_computable += 1
                 note(sym, NOT_COMPUTABLE_REASON, f"{why[0]}: {why[1]}"[:400])
                 continue
-            column = fn.column(rows, None, tf_code, sym, data=read)
+            with data.supplying():
+                column = fn.column(rows, None, tf_code, sym, data=read)
         except ssl.ScriptRefused as exc:
             not_computable += 1
             note(sym, NOT_COMPUTABLE_REASON, f"{exc.guard}: {exc.sentence}"[:160])
