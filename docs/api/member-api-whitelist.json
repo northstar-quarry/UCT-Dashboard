@@ -236,6 +236,14 @@
       "limit": "600/minute",
       "method": "GET",
       "params": "active_only=True",
+      "path": "/api/alerts/taxonomy/news-match",
+      "rate_limit_family": "member-workspace",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "active_only=True",
       "path": "/api/alerts/taxonomy/rating-change",
       "rate_limit_family": "member-workspace",
       "tier": "member"

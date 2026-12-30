@@ -108,7 +108,7 @@ Response 200:
 {"series": {...}, "placed": 1, "refused": 0, "future": 0, "duplicates": 0}
 ```
 
-## Member session reads (874)
+## Member session reads (875)
 
 ### Limits
 
@@ -176,6 +176,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/alerts/taxonomy/document-arrival` | member | member-workspace | active_only=True |
 | GET | `/api/alerts/taxonomy/fires` | member | member-workspace | limit=50 |
 | GET | `/api/alerts/taxonomy/fires/{fire_id}/read-state` | member | member-workspace | {fire_id} |
+| GET | `/api/alerts/taxonomy/news-match` | member | member-workspace | active_only=True |
 | GET | `/api/alerts/taxonomy/rating-change` | member | member-workspace | active_only=True |
 | GET | `/api/alerts/webhooks` | paid | member-workspace |  |
 | GET | `/api/alerts/webhooks/{webhook_id}/deliveries` | paid | member-workspace | {webhook_id} |
