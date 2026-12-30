@@ -22,6 +22,7 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
 - `/exit` takes a line too: `nvda half 3.10`, `nvda 145c 1/3 into strength`.
 - **A stop** is a price, `LOD` or `HOD` (the regular session's low or high at that moment, on an option its stock's), or on
   shares a distance (`3%`). That holds wherever a stop is typed. Before the open there is no low of the day, and it says so.
+  The vendor's own low and high run up to two minutes behind, so the last four minutes are read second by second (`fetch_day`).
 - **The chart's timeframe** is `daily`, `1h`, `30m`, `15m` or `5m` (`hourly`, `30 min chart` and the like too), anywhere in
   the line. Unsaid, it is the one that trader chose last, in any server; Daily until they have chosen one. The read-back
   shows it. Under every private receipt (entry, add, exit) four buttons draw that alert's chart again in another one, with
@@ -69,7 +70,8 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
 ## What the bot says by itself
 
 - **A stop is reached.** Every 10 seconds in the regular session (early closes included) one vendor call prices the stocks
-  that have a stop. The trader gets one private message per stop, with Exit now, Exit at my price, Move my stop and Still
+  that have a stop. The bid and ask decide, so it is told within about ten seconds; a touch too short to be seen that way
+  is told when that minute's candle comes, up to a minute and a half later. The trader gets one private message per stop, with Exit now, Exit at my price, Move my stop and Still
   in. Nothing is posted or closed until they press. An option's stop is watched on its stock. A stop reached before the open
   or after the close is told at the next open, if the price is still there.
 - **After the close.** Five minutes after the bell, one private message to each trader with something still on: expired

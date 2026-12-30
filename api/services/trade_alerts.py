@@ -62,6 +62,7 @@ PREFIX = "ta"                       # custom_id: ta|<action>|<row id>|<trader's 
 ANSWER_BUDGET_S = 1.6               # Discord allows 3 s for the first answer, transport included
 BARS_WAIT_S = 12.0
 BARS_TTL_S, QUOTE_TTL_S = 15.0, 2.5
+TAIL_S = 240                        # this much of the day's low and high is read second by second
 CHART_BARS = 160                    # visible candles plus plenty of lead-in for the average
 #: Discord creates the message from our answer; an edit can overtake that by a few
 #: milliseconds and is told 404. Waits between tries, in seconds.
@@ -348,18 +349,47 @@ def fetch_price(symbol: str) -> float | None:
         return None
 
 
+def session(now: float) -> tuple[float, float] | None:
+    """(open, close) of today's regular session, or None on a day without one."""
+    day = dt.datetime.fromtimestamp(now, cal.ET)
+    if not cal.is_trading_day(day.date()):
+        return None
+    midnight = day.replace(hour=0, minute=0, second=0, microsecond=0)
+    opens, closes = cal.RTH_OPEN_MIN, cal.rth_close_min(int(day.strftime("%Y%m%d")))
+    return tuple(midnight.replace(hour=m // 60, minute=m % 60).timestamp() for m in (opens, closes))
+
+
+def _newest_seconds(client, symbol: str, now: float) -> list[dict]:
+    """The session's last minutes, second by second. They only help: [] when they cannot be read."""
+    today = session(now)
+    if not today or not today[0] <= now < today[1] + TAIL_S:
+        return []
+    start, end = int(max(today[0], now - TAIL_S) * 1000), int(min(now, today[1]) * 1000) - 1
+    try:
+        return client.get_rest_json(f"/v2/aggs/ticker/{symbol}/range/1/second/{start}/{end}?adjusted=true&sort=asc&limit=500",
+                                    timeout=2.0).get("results") or []
+    except Exception as e:  # noqa: BLE001 — the day's own low and high are still there
+        log.info("[trade-alert] no last seconds for %s: %s", symbol, type(e).__name__)
+        return []
+
+
 def fetch_day(symbol: str) -> tuple[float, float] | None:
-    """The low and high of today's regular session so far. None before it opens, and for an index."""
+    """The low and high of today's regular session so far. None before it opens, and for an index. The vendor's
+    day runs up to two minutes behind (measured 2026-12-30), so the newest seconds are read as well."""
     if symbol in opt.INDICES:
         return None
     from api.services import massive
     try:
         day = (massive._get_client().get_quote(symbol).value or {}).get("day") or {}
         low, high = float(day.get("l") or 0), float(day.get("h") or 0)
+        now = time.time()
+        newest = _newest_seconds(massive._get_client(), symbol, now)
     except Exception as e:  # noqa: BLE001 — the trader is asked for a price instead
         log.info("[trade-alert] no day range for %s: %s", symbol, type(e).__name__)
         return None
-    return (low, high) if low > 0 and high > 0 else None
+    if low <= 0 or high <= 0:               # the first minute has no candle yet, but its seconds are all there
+        return (min(r["l"] for r in newest), max(r["h"] for r in newest)) if newest and now - session(now)[0] < TAIL_S else None
+    return min([low, *(r["l"] for r in newest)]), max([high, *(r["h"] for r in newest)])
 
 
 def fetch_prices(symbols: list[str]) -> dict[str, float]:

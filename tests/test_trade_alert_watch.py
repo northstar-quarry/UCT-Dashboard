@@ -29,9 +29,10 @@ def at(hour, minute=0, day=29, second=0):
 NOW = at(12)
 
 
-def snap(price=None, low=None, high=None, began=NOW - 20, day_low=None, day_high=None):
+def snap(price=None, low=None, high=None, began=NOW - 20, day_low=None, day_high=None, bid=None, ask=None, quoted=NOW):
     c = price
-    return {"min": {"t": began * 1000, "c": c, "l": low or c, "h": high or c, "o": c},
+    return {"lastQuote": {"p": bid, "P": ask, "t": quoted * 1e9},
+            "min": {"t": began * 1000, "c": c, "l": low or c, "h": high or c, "o": c},
             "day": {"l": day_low or 0, "h": day_high or 0},
             "lastTrade": {"p": 1.0, "t": NOW * 1e9}}            # a print no candle agrees with
 
@@ -110,6 +111,21 @@ def test_the_days_range_counts_only_once_it_was_seen_clear():
     assert watch.look(t, before, OPEN, CLOSE)[0] == 98, "it went through and came back between two looks"
     t.stop_clear_at = NOW - 86400
     assert watch.look(t, before, OPEN, CLOSE)[0] is None, "yesterday's look says nothing about today's range"
+
+
+@pytest.mark.parametrize("sign,kw,hit", [
+    (1, dict(bid=94.9, ask=94.95), True), (1, dict(bid=94.95, ask=95.0), True),
+    (1, dict(bid=94.95, ask=95.05), False),                                 # somebody still asks more than the stop
+    (-1, dict(bid=95.0, ask=95.05), True), (-1, dict(bid=94.95, ask=95.05), False),
+    (1, dict(bid=90, ask=94.9), False),                                     # too far apart to be a price
+    (1, dict(bid=94.95, ask=94.9), False), (1, dict(bid=0, ask=94.9), False), (1, dict(bid=94.9, ask=None), False),
+    (1, dict(bid=94.9, ask=94.95, quoted=at(9, 29)), False),                # from before the open
+    (1, dict(bid=94.9, ask=94.95, quoted=at(16)), False),                   # from after the close
+    (1, dict(bid=94.9, ask=94.95, quoted=NOW - 31 * 60), False)])           # from before the stop was set
+def test_the_bid_and_ask_tell_it_before_the_candle_does(sign, kw, hit):
+    t = SimpleNamespace(contract="", sign=sign, stop=95.0, stop_at=NOW - 30 * 60, opened_at=NOW - 40 * 60, stop_clear_at=None)
+    price, _ = watch.look(t, snap(price=96 if sign > 0 else 94, **kw), OPEN, CLOSE)
+    assert price == (round((kw["bid"] + kw["ask"]) / 2, 4) if hit else None)
 
 
 def test_no_price_is_not_a_hit():
