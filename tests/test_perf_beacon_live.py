@@ -127,11 +127,11 @@ def test_L3_the_digest_and_its_lines(store):
     assert dg["live"]["rth"]["typed"] == {
         "candle": {"presses": 7, "under_60_pct": 57.1, "under_250_pct": 85.7, "middle_under_ms": 16, "nine_in_ten_under_ms": 500},
         "picture": {"presses": 7, "under_60_pct": 100.0, "under_250_pct": 100.0, "middle_under_ms": 16, "nine_in_ten_under_ms": 16},
-        "quiet": 1, "left": 1}
+        "quiet": 1, "left": 1, "floor_60_pct": 50.0}
     assert _live_said(dg) == [
         "2026-12-30 press to picture AND current candle, regular hours: 72.7% under 60 ms, 90.9% under 250 ms, middle under 16 ms,"
         " 9 in 10 under 250 ms (11); those pictures alone: 100.0% under 60 ms, 100.0% under 250 ms, middle under 16 ms, 9 in 10 under"
-        " 16 ms (11); nothing traded 1, left before it 1; by press: typed 57.1% under 60 ms, 85.7% under 250 ms, middle under 16 ms,"
+        " 16 ms (11); nothing traded 1, left before it 1 (if late: 66.7%); by press: typed 57.1% under 60 ms, 85.7% under 250 ms, middle under 16 ms,"
         " 9 in 10 under 500 ms (7) | list-key 100.0% under 60 ms, 100.0% under 250 ms, middle under 16 ms, 9 in 10 under 16 ms (4)",
         "2026-12-30 press to picture AND current candle, extended hours: 0.0% under 60 ms, 0.0% under 250 ms, middle 500 ms or more,"
         " 9 in 10 500 ms or more (2); those pictures alone: 100.0% under 60 ms, 100.0% under 250 ms, middle under 25 ms, 9 in 10 under"
@@ -156,6 +156,16 @@ def test_L3_shares_the_middle_and_nine_in_ten():
     assert of(b10=3) == (3, 0.0, 0.0, None, None)
 
 
+def test_L3_those_left_before_their_candle_came_may_all_have_been_late():
+    of = lambda candle, left: fd._live_floor(_counts(**candle), _counts(**left))      # noqa: E731
+    assert of({"b0": 9, "b9": 1}, {}) == 90.0                            # none left: the share itself
+    assert of({"b0": 9, "b9": 1}, {"b0": 10}) == 45.0                    # however fast their pictures were
+    assert of({"b5": 1, "b6": 1}, {"b10": 2}) == 25.0                    # 50 to 60 ms is within 60, 60 to 100 is not
+    assert of({}, {"b1": 1}) == 0.0 and of({}, {}) is None
+    day = {"live:typed:candle:rth:b0": 3, "live:typed:picture:rth:b0": 3, "live:typed:quiet:rth:b0": 8, "live:typed:left:rth:b0": 1}
+    assert fd._live_of(day)["rth"]["all"]["floor_60_pct"] == 75.0        # (those with none to wait for are no part of it)
+
+
 def test_L3_presses_that_all_had_none_to_wait_for_or_were_left(store):
     assert _send(_report([_row("typed", "quiet", EXT, b1=3), _row("typed", "left", EXT, b1=1)])) == OK
     said = _live_said(fd.build_day(_DAY))
@@ -171,13 +181,13 @@ def test_L3_a_day_with_no_row_has_no_line(store):
 
 def test_L4_the_line_fits_its_room_and_holds_fixed_names_only():
     t = {"presses": 999_999, "under_60_pct": 88.8, "under_250_pct": 99.9, "middle_under_ms": None, "nine_in_ten_under_ms": None}
-    one = {"candle": t, "picture": t, "quiet": 999_999, "left": 999_999}
+    one = {"candle": t, "picture": t, "quiet": 999_999, "left": 999_999, "floor_60_pct": 88.8}
     full = {"day": _DAY, "live": {ses: {k: one for k in ("all", *pb.SWITCH_TRIGGER)} for ses in ("rth", "ext")}}
     said = fd.live_lines(full, _DAY)
     assert len(said) == 2 and all(len(fd.PREFIX + s) <= fd.MAX_LINE for s in said)
     for k in ("typed", "click", "list-key", "tf", "range", "other"):
         assert re.search(rf"\b{k} 88\.8% under 60 ms", said[0]), f"{k} cut off"
-    words = set("press to picture and current candle regular extended hours under ms middle in or more those pictures alone nothing traded left before it by none".split())
+    words = set("press to picture and current candle regular extended hours under ms middle in or more those pictures alone nothing traded left before it if late by none".split())
     for token in re.split(r"[\s|;,=()%+]+", said[0]):
         bare = token.rstrip(":").lower()
         assert not bare or bare in pb.SWITCH_TRIGGER or bare in words or re.fullmatch(r"[\d.:-]+", bare), f"not a fixed name: {token!r}"

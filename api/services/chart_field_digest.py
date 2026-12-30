@@ -185,9 +185,16 @@ def _live_time(counts: List[int]) -> Dict[str, Any]:
             "middle_under_ms": edge(0.5), "nine_in_ten_under_ms": edge(0.9)}
 
 
+def _live_floor(candle: List[int], left: List[int]) -> Optional[float]:
+    """The share under GOAL_MS with every press that was LEFT counted as late: its candle had not come yet. `candle`'s own share
+    leaves those out, and the slowest presses are the likeliest to be left: the true share lies between the two."""
+    n = sum(candle) + sum(left)
+    return round(100 * sum(candle[:_GOAL]) / n, 1) if n else None
+
+
 def _live_of(counters: Dict[str, int]) -> Dict[str, Dict[str, dict]]:
-    """(2026-12-30) {session: {`all` or a kind of press: {`candle` and `picture` (`_live_time`), `quiet`, `left`}}} of a day's
-    `live:` counters (perf_beacon SWITCH_LIVE); a session with none of them is not in it."""
+    """(2026-12-30) {session: {`all` or a kind of press: {`candle` and `picture` (`_live_time`), `quiet`, `left`, `floor_60_pct`
+    (`_live_floor`)}}} of a day's `live:` counters (perf_beacon SWITCH_LIVE); a session with none of them is not in it."""
     acc: Dict[str, Dict[str, Dict[str, List[int]]]] = {}
     for name, hist in pb.named_counts(counters, pb.SWITCH_LIVE_PREFIX, pb.SWITCH_LIVE_KEYS).items():
         trig, what, ses = name.split(":")
@@ -195,7 +202,8 @@ def _live_of(counters: Dict[str, int]) -> Dict[str, Dict[str, dict]]:
             _add(acc.setdefault(ses, {}).setdefault(kind, {}), what, hist)
     none = [0] * _NB
     return {ses: {kind: {"candle": _live_time(got.get("candle", none)), "picture": _live_time(got.get("picture", none)),
-                         "quiet": sum(got.get("quiet", none)), "left": sum(got.get("left", none))}
+                         "quiet": sum(got.get("quiet", none)), "left": sum(got.get("left", none)),
+                         "floor_60_pct": _live_floor(got.get("candle", none), got.get("left", none))}
                   for kind, got in kinds.items()} for ses, kinds in acc.items()}
 
 
@@ -456,7 +464,8 @@ def _live_words(t: Dict[str, Any]) -> str:
 def live_lines(dg: Dict[str, Any], head: str) -> List[str]:
     """(2026-12-30) THE PICTURE AND ITS CURRENT CANDLE, a line for each session that has any press of a moving chart: all of them,
     the same presses' pictures alone, each kind of press (the most used first), and how many had no candle to wait for
-    (nothing traded) or were left before it came. A digest without them ([]): a day from before, or none that day."""
+    (nothing traded) or were left before it came, with the share under GOAL_MS if those count as late (`_live_floor`). A digest
+    without them ([]): a day from before, or none that day."""
     out = []
     for ses, name in (("rth", "regular hours"), ("ext", "extended hours")):
         by = (dg.get("live") or {}).get(ses) or {}
@@ -464,8 +473,11 @@ def live_lines(dg: Dict[str, Any], head: str) -> List[str]:
             continue
         kinds = sorted((k for k in by if k != "all" and by[k]["candle"]["presses"]), key=lambda k: (-by[k]["candle"]["presses"], k))
         said = " | ".join(f"{k} {_live_words(by[k]['candle'])}" for k in kinds)
+        left = f"left before it {by['all']['left']}"
+        if by["all"]["left"] and by["all"]["candle"]["presses"]:
+            left += f" (if late: {by['all']['floor_60_pct']}%)"
         out.append(f"{head} press to picture AND current candle, {name}: {_live_words(by['all']['candle'])}; those pictures alone:"
-                   f" {_live_words(by['all']['picture'])}; nothing traded {by['all']['quiet']}, left before it {by['all']['left']}"
+                   f" {_live_words(by['all']['picture'])}; nothing traded {by['all']['quiet']}, {left}"
                    f"; by press: {said or 'none'}")
     return [s[:MAX_LINE - len(PREFIX)] for s in out]
 

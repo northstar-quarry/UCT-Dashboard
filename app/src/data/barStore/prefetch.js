@@ -99,6 +99,7 @@ import { BARSTORE } from '../../components/chart/barStoreSwitch'
 import { isKnownTicker } from '../../lib/tickerUniverse'
 import { isRatioSymbol } from '../../lib/ratioSymbol'
 import { isPairShaped } from '../../lib/pairShape'
+import { INDICES_PRESET } from '../../components/chart/symbolSearchModel'
 import { packsSkipped } from '../../lib/lightPacks'
 import { prefetchTickerMeta as _defaultTickerMeta } from '../../hooks/useTickerMeta'
 import { quoteAhead as _defaultQuoteAhead } from '../../hooks/livePriceStore'
@@ -1507,9 +1508,11 @@ export function createPrefetch(o = {}) {
     return s?.deviceRows === true && s.deviceExt === true ? (s.restSeen ? 'joined' : 'copy') : 'none'
   }
   /** (2026-12-30, field data only: the switch report's `live`, lib/switchSpeed) Where the chart that shows (sym, tf) stands with its
-   *  running candle, `ago` ms after its press: the live feed's word (`candleState`, 0 to 3), and 4 where the candle's last trade came
-   *  after the press. null: it has none to wait for (D/W/M, a window at a date, its session is not running, the push feed off; a
-   *  breadth series, a ratio, a currency pair: no stock stream carries them).
+   *  running candle, `ago` ms after its press: the live feed's word (`candleState`, 0 to 3), and 4 where the candle is one made after
+   *  the press: its last trade came after it, and it has one price alone. (⛔ The last trade alone does not say so. For a ticker nobody
+   *  else shows the server waits for its next trade, then a second more, and sends the whole candle so far: one with a range had traded
+   *  before, it was there to be shown, and it is late.) null: it has none to wait for (D/W/M, a window at a date, its session is not
+   *  running, the push feed off; an index, a breadth series, a ratio, a currency pair: no stock stream carries them).
    *  Asked once per frame while one waits. ⛔ IT LOOKS AND LEAVES NOTHING BEHIND: `viewKeyFor`, not `keyFor` (that one notes the
    *  chart's session for the device's reads), and the pool keeps nothing of the question (liveFeed `candleState`). */
   function liveCandle(sym, tf, { showExtended, viewWindow = null, ago = 0 } = {}) {
@@ -1517,9 +1520,11 @@ export function createPrefetch(o = {}) {
     const p = key ? parseKey(key) : null
     const st = S()
     if (isBreadthSymbol(sym) || isRatioSymbol(sym) || isPairShaped(sym)) return null
+    if (INDICES_PRESET.some((x) => x.ticker === p?.sym)) return null
     if (!p || p.window || !isIntradayTf(p.tf) || !st.live?.candleState || !sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) return null
     const at = st.live.candleState(key, session(showExtended))
-    return at === 3 && st.peek(key)?.developing?.tradeTs > now() - ago ? 4 : at
+    const d = at === 3 ? st.peek(key)?.developing : null
+    return d?.tradeTs > now() - ago && d.h === d.l ? 4 : at
   }
   /** The one device refusal (`deviceRefusalOf`, module level), for this facade's view, stamps and clock. Checked at every
    *  door that commits a held copy: peekDisplayable (the switch's same-task route and its waiter), _localPaints (the
