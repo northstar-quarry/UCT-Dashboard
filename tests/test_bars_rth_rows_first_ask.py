@@ -16,6 +16,7 @@ A regular-hours chart draws only the regular-session rows of an answer, and `bar
   N11 a store that ends just behind the window is deep enough for the ask (no vendor fetch before the first paint)
   N12 a name that trades through the night by right (crypto) is counted whole
   N13 the count without the night is the read's own rule, row for row, and still reads no row
+  N14 a name that misses a few bars still gets every row its view draws
 """
 from datetime import date, datetime, timedelta
 
@@ -231,3 +232,34 @@ def test_N13_the_count_is_the_reads_own_and_reads_no_row(store, monkeypatch):
     c.set_trace_callback(None)
     plain, day = [[r[-1] for r in c.execute("EXPLAIN QUERY PLAN " + q)] for q in said[-2:]]
     assert plain == day == ["SEARCH ohlcv USING PRIMARY KEY (ticker=? AND tf=? AND ts>?)"]
+
+
+@pytest.mark.parametrize("day", [date(2026, 12, 30), date(2026, 12, 31), date(2027, 1, 4), date(2027, 1, 5), date(2026, 8, 14)])
+def test_N14_a_name_that_misses_a_few_bars_still_gets_every_row_its_view_draws(store, day):
+    # before the opening of `day`: of the 15-minute bars the store holds, those from 04:00 to 09:30 are the day's only ones
+    rows = []
+    for d in _days(40, day):
+        t0 = int(datetime(d.year, d.month, d.day, 4, 0, tzinfo=ET).timestamp())
+        rows += [{"t": t0 + i * 900, "o": 10, "h": 11, "l": 9, "c": 10.5, "v": 100} for i in range(22 if d == day else 64)]
+    regular = [r["t"] for r in rows if is_rth_bar(r["t"])]
+    none_traded = set(regular[-1::-50][:12])                          # twelve quarters of an hour without a trade
+    _put("QUIET", [r for r in rows if r["t"] not in none_traded], "15")
+    n = rw.first_paint_bars("QUIET", "15", 1152, 600, session="rth")
+    assert sum(1 for r in bs.get_bars("QUIET", "15", n) if is_rth_bar(int(r[0]))) >= 600
+    # and what that takes is a day more at most
+    assert n <= 1152 + 26 * 64
+
+
+def test_N15_every_step_of_the_ladder_has_a_row_in_fifty_to_spare():
+    for day in (date(2026, 12, 30), date(2026, 12, 8), date(2026, 8, 14)):
+        newest = int(datetime(day.year, day.month, day.day, 8, 0, tzinfo=ET).timestamp())
+        for tf, step in rw.PERIOD_MIN.items():
+            for want in rw.RTH_ROWS_LADDER:
+                d, have, days = datetime.fromtimestamp(rw.window_start(tf, newest, want), ET).date(), 0, 0
+                while d < day:
+                    if is_trading_day(d):
+                        have, days, one = have + rw._buckets(tf, d), days + 1, rw._buckets(tf, d)
+                        first = one if days == 1 else first
+                    d += timedelta(days=1)
+                assert have >= want + want // 50, (day, tf, want, have)
+                assert have - first < want + want // 50, (day, tf, want, "a session more than it takes")

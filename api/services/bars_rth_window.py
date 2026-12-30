@@ -9,8 +9,8 @@ was short, and the switch waited for the lake's depth join (~80 ms on the 12-09 
 
 WHAT. `rth_rows=N` (rounded UP onto the client's ladder, RTH_ROWS_LADDER: never a value per pane width, so the edge's
 copies are not fragmented) asks for the stored rows from the regular open of the session that completes N regular-session
-buckets, counted on the CALENDAR back from the newest stored session (that session is not counted: it may be today's,
-still forming), extended-hours rows in between included: `bars` becomes that count.
+buckets and a few to spare (SPARE_OF), counted on the CALENDAR back from the newest stored session (that session is not
+counted: it may be today's, still forming), extended-hours rows in between included: `bars` becomes that count.
   * ONE INDEX READ, NO ROW READ (review of #4438): the series' bounds (MIN/MAX ts) and a COUNT(*) over the index range;
     the serve's own read then reads the rows once.
   * ⚰️ (2026-12-30) COUNTED AS THE SERVE READS: without the night. A name that trades overnight has rows from 20:00 to
@@ -43,6 +43,10 @@ PERIOD_MIN = {"1": 1, "5": 5, "15": 15, "30": 30, "60": 60}
 #: ⛔ THE CLIENT'S LADDER (app/src/data/barStore/drawnRows.js RTH_ROWS_LADDER; tests/test_bars_rth_rows_ladder_parity.py
 #: pins the two equal): an N is rounded UP onto it, and past its top capped there.
 RTH_ROWS_LADDER = (600, 800, 1000, 1200, 1600, 2000)
+#: One bucket in this many on top of N. The calendar can meet an N to the row: 600 at 15m is exactly the 24 sessions before
+#: 2026-12-30, both half days of the season among them. A name with one empty quarter of an hour in five weeks was then a row
+#: short of its view (1 of 218 of the main names that morning) and waited for the lake as if it had asked for nothing.
+SPARE_OF = 50
 #: The most sessions the calendar walk takes (a 1m view of 2000 rows is ~6 sessions; 60m ~290).
 MAX_SESSIONS = 400
 
@@ -63,17 +67,17 @@ def _buckets(tf: str, d: date) -> int:
 
 def window_start(tf: str, newest_ts: int, n: int) -> Optional[int]:
     """The regular open (unix s) of the session that, with every session after it up to (not including) the newest
-    stored row's session, holds `n` regular-session buckets of `tf`; None when the calendar cannot say."""
+    stored row's session, holds `n` regular-session buckets of `tf` and one in SPARE_OF more; None when the calendar cannot say."""
     if cal.ET is None:
         return None
     d = datetime.fromtimestamp(int(newest_ts), cal.ET).date()
-    have = 0
+    have, want = 0, n + n // SPARE_OF
     for _ in range(MAX_SESSIONS):
         d -= timedelta(days=1)
         while not cal.is_trading_day(d):
             d -= timedelta(days=1)
         have += _buckets(tf, d)
-        if have >= n:
+        if have >= want:
             o = cal.RTH_OPEN_MIN
             return int(datetime(d.year, d.month, d.day, o // 60, o % 60, tzinfo=cal.ET).timestamp())
     return None
