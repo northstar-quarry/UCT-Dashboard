@@ -291,18 +291,24 @@ def test_A3_one_series_is_in_memory_at_a_time(filled):
 
 
 def test_A5_a_stretch_two_runs_have_read_comes_back_to_what_stood_before_both(armed, monkeypatch):  # noqa: F811
-    """`undo(None, [name])`: every run of the series, the newest proof first, each down to what it was laid over. The first
-    run's proof was that for the second, and is itself taken back: written down again at the end it would call a gap
-    proven whose rows are gone."""
+    """`undo(None, [name])`: every run of the series, the newest proof first, each down to what it was laid over. Run `one`
+    could prove the newer part of the stretch only (a hole before it), run `two` the rest, up to it. The first run's proof
+    was among what stood for the second, and is itself taken back: written down again at the end it would call a gap proven
+    whose rows are gone."""
     monkeypatch.setenv("BARS_PROVEN_SPAN_PERSIST", "1")
     monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(_gap_rows()))
     old, new = _held("TWICE", quiet=(AFTER_MARCH,))
-    stood = (old[0]["t"], _gap_rows()[40]["t"])             # a proof from before both: it reaches into the gap
+    stood = (old[0]["t"], _gap_rows()[10]["t"])             # a proof from before both: it reaches into the gap
     bars_fetch.note_provider_span("TWICE", "60", *stood)
-    before = _stored("TWICE")
-    for run in ("one", "two"):
-        assert hf.run_job("TWICE", "60", old[-1]["t"], new[0]["t"], run=run)["proved"] == 1
-    assert _cut("TWICE") == len(old) + NEW + len(new), "CONTROL: filled and proven"
+    before, part = _stored("TWICE"), _gap_rows()[40:]
+    hf._log_rows(bars_fetch, "one", "TWICE", "60", part)     # what `_fill` writes, in its order
+    with bars_fetch._provider_write(time.time()):
+        bars_fetch._put_bars_bounded("TWICE", "60", part, date_tf=False, on_conflict="ignore")
+    hf._log_span(bars_fetch, "one", "TWICE", "60", part[0]["t"], new[0]["t"])
+    bars_fetch.note_provider_span("TWICE", "60", part[0]["t"], new[0]["t"])
+    assert _cut("TWICE") == NEW - 40 + len(new), "CONTROL: the newer part"
+    got = hf.run_job("TWICE", "60", old[-1]["t"], part[0]["t"], run="two")
+    assert (got["proved"], got["new_rows"]) == (1, 40) and _cut("TWICE") == len(old) + NEW + len(new), "CONTROL: all of it"
     out = hf.undo(None, ["TWICE"])
     assert (out["spans"], out["rows"], out["kept"], out["not_forgotten"]) == (2, NEW, 0, 0)
     assert _stored("TWICE") == before and _cut("TWICE") == len(new)
