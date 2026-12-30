@@ -68,6 +68,14 @@ describe('why a program fired', () => {
     expect(not).toMatchObject({ held: false, agrees: true })
     expect(say(not).join('\n')).toContain('close on the bar before (12) is not below 12')
   })
+  it('WP4b of two ifs with no braces, only the one that set the value is the reason', async () => {
+    const src = program(`    let on = false
+    if (bar.close > 11) on = true
+    if (bar.close > 14) on = true
+    return { buy: on }`)
+    expect(say(await why(src, 'buy', 8))).toEqual(['+ on: yes', '  + close (13) is above 11'])
+    expect(say(await why(src, 'buy', 9))).toEqual(['+ on: yes', '  + close (15) is above 14'])
+  })
   it('WP5 an alert the program sends is explained by what it is sent under', async () => {
     const src = program(`    if (bar.close > 14 && bar.volume > 1000) bar.alert('up')
     return { buy: false }`)

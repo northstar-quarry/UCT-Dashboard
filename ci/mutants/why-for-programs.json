@@ -27,7 +27,7 @@
       "from": "    let held = own\n",
       "to": "    let held = null\n",
       "rail": "cd app && npx vitest run src/components/chart/builder/inspect/whyProgram.test.js --maxWorkers=2",
-      "expectRed": "WP4"
+      "expectRed": "WP1 "
     },
     {
       "id": "WP-4",
@@ -54,7 +54,7 @@
       "from": "{ put(host.start, '{'); put(host.end, `${note}}`, NOTES) }",
       "to": "put(host.end, note, NOTES)",
       "rail": "cd app && npx vitest run src/components/chart/builder/inspect/whyProgram.test.js --maxWorkers=2",
-      "expectRed": "WP4"
+      "expectRed": "WP4b"
     },
     {
       "id": "WP-7",
