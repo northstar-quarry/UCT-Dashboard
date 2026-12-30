@@ -24,6 +24,12 @@
 //     ⭐ ON FOR EVERYONE, with the same ways back as the header's fit: '0' in the key, VITE_PRESS_EXT_HOUR=0, the server's kill.
 //     'all' (the key or the build; off): a hidden chart's copy of today is asked the clock at every intraday timeframe, not at
 //     that one alone (prefetch `savedHold`).
+//   TODAY'S CANDLE WHEN A MEMBER COMES BACK TO A TICKER   localStorage 'uct.press.dayReturn'   build VITE_PRESS_DAY_RETURN
+//     (2026-12-30) A daily, weekly or monthly chart the server had answered earlier in this page's life was shown at once, however
+//     old: read at 15:40 and pressed at 17:05 it was drawn with 15:40's close, and the day's own came in after it. An answer from
+//     before the last close is asked again first (data/deviceStore/fresh answeredDayBehind, data/barStore/prefetch `_dayBehind`). In
+//     the session nothing waits: today's candle takes the newer price the page already holds (chart/useBarSnapshotBars).
+//     ⭐ ON FOR EVERYONE, with the same ways back as the header's fit: '0' in the key, VITE_PRESS_DAY_RETURN=0, the server's kill.
 //   THE DEVICE'S WHOLE COPY ENDS THE DAILY HOLD   localStorage 'uct.press.wholeCopy'   build VITE_PRESS_WHOLE_COPY
 //     (the dates lane) A D / W / M switch held for its bars is shown when a device copy lands that says it is the ticker's
 //     WHOLE series, however short of the view, instead of at the hold's 400 ms timer (hooks/useSymbolHandoff `ready`; the
@@ -32,6 +38,10 @@
 //     A 5m to 1h copy whose first regular-session bar is the one the device's pack names, of a symbol listed that day, paints
 //     at once however few rows it holds, also when its rows are the server's (data/barStore/persist heldFromListing).
 //     ⭐ ON FOR EVERYONE since 2026-12-30, under the server's kill, as the early fit.
+//   AN INDEX'S COPY IS JUDGED BY WHEN THE SERVER READ IT   localStorage 'uct.press.indexClock'   build VITE_PRESS_INDEX_CLOCK
+//     (2026-12-30) The server says nothing of the tail of SPX, NDX, RUT, DJX or VIX, so outside regular hours every press on one asked
+//     again, and VIX, 15 minutes late at its source, could show a candle still being made as finished. The answer's own `refreshed_at`
+//     settles both (data/barStore/indexFeed.js). ⭐ ON FOR EVERYONE, under the server's kill, as the early fit.
 //   THE SAME PICTURE FROM OTHER ROWS   localStorage 'uct.press.samePicture'   build VITE_PRESS_SAME_PICTURE
 //     A hidden layer whose rows differ from the store's only in rows its regular-hours view never draws swaps
 //     (chart/samePicture, asked by doubleBuffer flipDecision). ⭐ ON FOR EVERYONE since 2026-12-30, with the early fit's ways back:
@@ -153,6 +163,26 @@ export function pressExtHourOn() { return pressExtHourMode() !== null }
 /** Tests: force the key's value ('0' | '1' | 'all'; null reads it again); the kill still wins. */
 export function __setPressExtHourForTests(v) { _extHour = v === null || v === undefined ? undefined : resolvePressExtHour({ stored: v }) }
 
+export const PRESS_DAY_RETURN_KEY = 'uct.press.dayReturn'
+
+let _buildDayReturn
+try { _buildDayReturn = import.meta.env.VITE_PRESS_DAY_RETURN } catch { _buildDayReturn = undefined }
+
+function _storedDayReturn() {
+  try { return globalThis.localStorage?.getItem(PRESS_DAY_RETURN_KEY) ?? null } catch { return null }
+}
+
+let _dayReturn = null
+/** Is a D / W / M answer from before the last close asked again before it is shown, and, in the session, today's candle drawn with the
+ *  newer price the page holds? On unless the browser or the build turned it off; never under the server's kill (chartSpeedKilled). */
+export function pressDayReturnOn() {
+  if (chartSpeedKilled()) return false
+  if (_dayReturn === null) _dayReturn = resolvePressSwitchOn({ stored: _storedDayReturn(), buildConst: _buildDayReturn })
+  return _dayReturn
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressDayReturnForTests(v) { _dayReturn = v === null || v === undefined ? null : !!v }
+
 export const PRESS_WHOLE_COPY_KEY = 'uct.press.wholeCopy'
 
 let _buildWholeCopy
@@ -190,6 +220,26 @@ export function pressWholeNameOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressWholeNameForTests(v) { _wholeName = v === null || v === undefined ? null : !!v }
+
+export const PRESS_INDEX_CLOCK_KEY = 'uct.press.indexClock'
+
+let _buildIndexClock
+try { _buildIndexClock = import.meta.env.VITE_PRESS_INDEX_CLOCK } catch { _buildIndexClock = undefined }
+
+function _storedIndexClock() {
+  try { return globalThis.localStorage?.getItem(PRESS_INDEX_CLOCK_KEY) ?? null } catch { return null }
+}
+
+let _indexClock = null
+/** Is an index name's held copy judged by when the server read its source (data/barStore/indexFeed.js)? On unless the browser or the
+ *  build turned it off; never under the server's kill (chartSpeedKilled). */
+export function pressIndexClockOn() {
+  if (chartSpeedKilled()) return false
+  if (_indexClock === null) _indexClock = resolvePressSwitchOn({ stored: _storedIndexClock(), buildConst: _buildIndexClock })
+  return _indexClock
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressIndexClockForTests(v) { _indexClock = v === null || v === undefined ? null : !!v }
 
 export const PRESS_SAME_PICTURE_KEY = 'uct.press.samePicture'
 

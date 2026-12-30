@@ -69,6 +69,26 @@ export function savedWmBehind(savedAtMs, nowMs) {
 }
 
 /**
+ * ⭐ (2026-12-30, pressSwitch `dayReturn`) IS THE SERVER'S OWN D / W / M ANSWER, HELD SINCE THIS PAGE READ IT, FROM BEFORE THE LAST CLOSE?
+ * Read at 15:40 and shown at 17:05 its newest candle is 15:40's, not the day's; on Saturday, and on Monday before the open, still.
+ * `answeredAtMs`: when the server last answered it (network.lastAnsweredAt); not known: not questioned.
+ *   * outside the regular session: answered before the last session's close + DAILY_CLOSE_SETTLE_MS (savedWmBehind, the saved copies' own rule)
+ *   * in it: the same, of the session BEFORE it (a page left open overnight: its last closed day is not the final one). Never for an
+ *     answer of the same session: a press does not wait there, its candle takes the page's newer price (useBarSnapshotBars `_withDay`)
+ *   * in the first DAILY_CLOSE_SETTLE_MS after the close, where the close may still move, an answer is good for
+ *     DAILY_TODAY_MAX_AGE_MS: a member who arrows back and forth asks once in that time, not at every press. `ahead` (a warm): not
+ *     then, the switch itself asks; its one ask is the settled close.
+ */
+export function answeredDayBehind(answeredAtMs, nowMs, { ahead = false } = {}) {
+  if (!Number.isFinite(answeredAtMs) || !Number.isFinite(nowMs)) return false
+  // (as of the minute before today's open: savedWmBehind names the session before it there)
+  if (inRegularSession(nowMs)) return savedWmBehind(answeredAtMs, nowMs - (etMinuteOfDay(Math.floor(nowMs / 1000)) - RTH_OPEN_MIN + 1) * 60_000)
+  if (!savedWmBehind(answeredAtMs, nowMs)) return false
+  if (!savedWmBehind(nowMs, nowMs)) return true
+  return !ahead && nowMs - answeredAtMs > DAILY_TODAY_MAX_AGE_MS
+}
+
+/**
  * @param {number} through   unix s the copy is complete up to
  * @param {string} tf        store tf ('1' ... '60', 'D', 'W', 'M')
  * @param {number} nowMs    the SERVER'S time now (lib/serverClock.serverNow), never the member's clock

@@ -4665,6 +4665,17 @@
       ]
     },
     {
+      "key": "uct.press.dayReturn",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
       "key": "uct.press.extHour",
       "store": "localStorage",
       "scope": "device-local",
@@ -4677,6 +4688,17 @@
     },
     {
       "key": "uct.press.freshen",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.press.indexClock",
       "store": "localStorage",
       "scope": "device-local",
       "surface": "Charts",

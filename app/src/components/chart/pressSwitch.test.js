@@ -19,11 +19,13 @@ import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN
   pressExtHourOn, pressExtHourMode, resolvePressExtHour, PRESS_EXT_HOUR_KEY, __setPressExtHourForTests,
   pressWholeCopyOn, PRESS_WHOLE_COPY_KEY, __setPressWholeCopyForTests,
   pressWholeNameOn, PRESS_WHOLE_NAME_KEY, __setPressWholeNameForTests,
+  pressDayReturnOn, PRESS_DAY_RETURN_KEY, __setPressDayReturnForTests,
   pressSamePictureOn, PRESS_SAME_PICTURE_KEY, __setPressSamePictureForTests,
   pressQuietDaily, PRESS_QUIET_DAILY_KEY, __setPressQuietDailyForTests,
   pressDayMarkOn, PRESS_DAY_MARK_KEY, __setPressDayMarkForTests,
   pressNameAheadOn, PRESS_NAME_AHEAD_KEY, __setPressNameAheadForTests,
   pressLeftWorkOn, PRESS_LEFT_WORK_KEY, __setPressLeftWorkForTests,
+  pressIndexClockOn, PRESS_INDEX_CLOCK_KEY, __setPressIndexClockForTests,
   pressSamePictureWideOn, PRESS_SAME_PICTURE_WIDE_KEY, __setPressSamePictureWideForTests,
   pressOwnDrawOn, PRESS_OWN_DRAW_KEY, __setPressOwnDrawForTests } from './pressSwitch'
 
@@ -32,8 +34,10 @@ const SWITCHES = [
   ['freshen', PRESS_FRESHEN_KEY, 'uct.press.freshen', pressFreshenOn, __setPressFreshenForTests, false],
   ['earlyFit', PRESS_EARLY_FIT_KEY, 'uct.press.earlyFit', pressEarlyFitOn, __setPressEarlyFitForTests, true],
   ['extHour', PRESS_EXT_HOUR_KEY, 'uct.press.extHour', pressExtHourOn, __setPressExtHourForTests, true],
+  ['dayReturn', PRESS_DAY_RETURN_KEY, 'uct.press.dayReturn', pressDayReturnOn, __setPressDayReturnForTests, true],
   ['wholeCopy', PRESS_WHOLE_COPY_KEY, 'uct.press.wholeCopy', pressWholeCopyOn, __setPressWholeCopyForTests, false],
   ['wholeName', PRESS_WHOLE_NAME_KEY, 'uct.press.wholeName', pressWholeNameOn, __setPressWholeNameForTests, true],
+  ['indexClock', PRESS_INDEX_CLOCK_KEY, 'uct.press.indexClock', pressIndexClockOn, __setPressIndexClockForTests, true],
   ['samePicture', PRESS_SAME_PICTURE_KEY, 'uct.press.samePicture', pressSamePictureOn, __setPressSamePictureForTests, true],
   ['quietDaily', PRESS_QUIET_DAILY_KEY, 'uct.press.quietDaily', () => pressQuietDaily() !== 'off', __setPressQuietDailyForTests, false],
   ['nameAhead', PRESS_NAME_AHEAD_KEY, 'uct.press.nameAhead', pressNameAheadOn, __setPressNameAheadForTests, false],
@@ -190,9 +194,11 @@ describe('the press switches', () => {
   it.each([
     ['the regular-hours view', PRESS_SAME_PICTURE_KEY, pressSamePictureOn, __setPressSamePictureForTests],
     ['the extended view and D / W / M', PRESS_SAME_PICTURE_WIDE_KEY, pressSamePictureWideOn, __setPressSamePictureWideForTests],
+    ['indexClock', PRESS_INDEX_CLOCK_KEY, pressIndexClockOn, __setPressIndexClockForTests],
     ['a hover\'s own drawing', PRESS_OWN_DRAW_KEY, pressOwnDrawOn, __setPressOwnDrawForTests],
     ['wholeName', PRESS_WHOLE_NAME_KEY, pressWholeNameOn, __setPressWholeNameForTests],
     ['work for tickers left', PRESS_LEFT_WORK_KEY, pressLeftWorkOn, __setPressLeftWorkForTests],
+    ['dayReturn', PRESS_DAY_RETURN_KEY, pressDayReturnOn, __setPressDayReturnForTests],
   ])('S8 the server\'s kill turns a switch off over the browser\'s own 1: %s', (_, key, on, reset) => {
     const page = () => { __resetChartSpeedForTests(); reset(null) }
     localStorage.setItem(key, '1')

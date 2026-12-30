@@ -173,6 +173,11 @@ function copyRefused(sym, tf) {
   if (!BARSTORE) return false
   try { return storePrefetch.dailyCopyRefused?.(sym, tf) === true } catch { return false }
 }
+/** (2026-12-30) Is it the server's own answer, from before the last close (prefetch.dayAnswerBehind)? Never throws. */
+function answerBehind(sym, tf) {
+  if (!BARSTORE) return false
+  try { return storePrefetch.dayAnswerBehind?.(sym, tf) === true } catch { return false }
+}
 /** ⛔ (review of #3391, a) Is the lake's depth DUE for an intraday key: pending, and not failed (prefetch lakeUnavailable)?
  *  A failed lake load is expected within no bound: the switch commits at once and the chart's first paint says it is short
  *  (useBarSnapshotBars `_historyUnavailable`). (a source without the read, a test's partial prefetch: unknown is not failed) */
@@ -206,6 +211,9 @@ function dailyHoldWhy(sym, tf, need = COVER_ROWS) {
   if (!(isNativeTf(tf) && !INTRADAY.has(String(tf)) && DAILY_SYM.test(String(sym)))) return null
   if (!holdsDailySet(sym, tf)) return 'promote'
   if (!BARSTORE) return null
+  // ⛔ (2026-12-30, pressSwitch `dayReturn`) ...NOR DOES AN ANSWER FROM BEFORE THE LAST CLOSE, however many rows it covers the view with:
+  // read at 15:40 and pressed at 17:05 it was shown with 15:40's candle, then the day's. Asked again first, as (a).
+  if (answerBehind(sym, tf)) return 'promote'
   // ⭐⭐ (2026-11-27, the owner's repro: a daily chart zoomed out to ~1,000 bars, a cold ticker typed) A HELD SET PAINTS
   // AT ONCE ONLY WHEN IT COVERS THE VIEW (`need`, viewNeed). The device's daily copy (350 rows) painted at once whatever
   // the view (`devicePaints`), and the deep history then filled the screen in. Short of the view, the switch holds while
@@ -1012,6 +1020,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
           // not proved whole holds as before (never a short page).
           if (devicePaints(requestedSym, tf) && !refused() && (uncounted() || covers(requestedSym, tf, {}, need)
             || (pressWholeCopyOn() && storePrefetch.deviceWhole?.(requestedSym, tf) === true))) { land('device'); return true }
+          if (answerBehind(requestedSym, tf)) return false   // (2026-12-30) what is held was answered before the last close: the ask's answer lands it
           if (covers(requestedSym, tf, { answered: true }, need)) { land('covered'); return true }
           // ⭐⭐ (2026-11-28, the cold-coverage run: W + M, a typed ticker, the previous chart held ~4 s on 4 of 6 presses)
           // NOTHING MORE IS COMING: the deep history's join settled (prefetch.watch wakes on it, network.subscribeSettled)
