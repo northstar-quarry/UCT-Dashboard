@@ -232,6 +232,7 @@ def test_L7_never_more_than_the_cells_and_every_candle_after_its_picture(store):
             "3 slow of 2: fewer in all, too many in the bucket": [_row("typed", "left", RTH, b10=3)],
             "5 arrow presses of 4, though 10 were typed": [_row("list-key", "left", RTH, b0=5)],
             "typed in the extended session, more than there": [_row("typed", "left", EXT, b1=6)],
+            "typed in the extended session, at once, as only regular hours had it": [_row("typed", "left", EXT, b0=1)],
             "a daily chart's press has no such candle": [_row("typed", "left", RTH, b2=1)],
             "a candle without its picture": [_row("typed", "candle", RTH, b0=1)],
             "a picture without its candle": [_row("typed", "picture", RTH, b0=1)],

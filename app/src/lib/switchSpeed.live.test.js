@@ -62,7 +62,7 @@ describe('the picture and its current candle', () => {
     expect(asked, 'neither at the press nor at the paint').toEqual([])
     await frame(t0 + 21)
     expect(asked).toEqual([['a', 'AAA', '5', 21]])
-    expect(frames, 'no frame asked for beyond it').toEqual([])
+    expect([frames.length, vi.getTimerCount()], 'nothing waits: no look is asked for beyond it').toEqual([0, 0])
     setSwitchEnv({ rth: () => true, live: (key) => at[key.name] })
     await drawn('BBB', 45, [chart('b')])
     expect(takeSwitchCounts().live).toEqual([row('picture', 1), row('candle', 1), row('picture', 4, { rth: 1 }), row('candle', 4, { rth: 1 })])
@@ -172,7 +172,10 @@ describe('the picture and its current candle', () => {
     at.a = ASKED; await frame(t + 4000)
     at.a = OPEN; await frame(t + 4100)
     await frame(t + 21 + LIVE_WAIT_MS)
-    expect(takeSwitchCounts().live).toEqual([row('picture', 1, { n: 6 }), row('candle', LAST, { n: 6 })])
+    at = { a: OPEN, b: ASKED }                                            // (one of its charts could tell, the other not)
+    t = await drawn('GGG', 21, [chart('a'), chart('b', '60')])
+    await frame(t + 21 + LIVE_WAIT_MS)
+    expect(takeSwitchCounts().live).toEqual([row('picture', 1, { n: 7 }), row('candle', LAST, { n: 7 })])
   })
 
   it('left before it came: a newer press on the group or on one of its charts, a chart closed, a hidden page, the report', async () => {
@@ -196,18 +199,19 @@ describe('the picture and its current candle', () => {
     expect(peekSwitchCounts().live.filter((r) => r[0] === TF).map((r) => r[2])).toEqual([SWITCH_LIVE.indexOf('left')])
     __resetSwitchSpeedForTests(); __setSwitchClockForTests(() => clock)
     at = { a: ASKED }
+    // (each at once, not only with the next press)
+    const left = (n) => expect(peekSwitchCounts().live).toEqual([row('left', 1, { n })])
     let t = await drawn('DDD', 21, [a])
-    at.a = NOBODY; await frame(t + 60)                                    // 4: the chart was closed
+    at.a = NOBODY; await frame(t + 60); left(1)                           // 4: the chart was closed
     at.a = ASKED
     t = await drawn('EEE', 21, [a])
-    at.a = null; await frame(t + 60)                                      // 5: ...or sent to a date, or its session ended
+    at.a = null; await frame(t + 60); left(2)                             // 5: ...or sent to a date, or its session ended
     at.a = ASKED
     await drawn('FFF', 21, [a])
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
     document.dispatchEvent(new Event('visibilitychange'))                 // 6: the page is hidden
-    vi.restoreAllMocks()
-    await drawn('GGG', 21, [a])
-    expect(peekSwitchCounts().live).toEqual([row('left', 1, { n: 3 })])
+    vi.restoreAllMocks(); left(3)
+    await drawn('GGG', 21, [a]); left(3)
     const got = takeSwitchCounts()                                        // 7: the report is built: it goes with its own cell
     expect(got.live).toEqual([row('left', 1, { n: 4 })])
     expect(got.cells.reduce((n, c) => n + c.slice(5).reduce((x, y) => x + y, 0), 0)).toBe(4)

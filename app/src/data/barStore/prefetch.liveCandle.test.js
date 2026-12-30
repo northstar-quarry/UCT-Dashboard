@@ -6,6 +6,7 @@ import { installFakeBarsServer, OPEN } from './testing/fakeBarsServer'
 import { fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
+import { installSymbolIds } from './types'
 import { LIVE_STATE } from '../../lib/switchSpeed'
 import { viewWindowOfDate } from '../../components/chart/viewWindow'
 import * as stream from '../../lib/barsStreamManager'
@@ -114,27 +115,34 @@ describe('where a chart stands with its running candle', () => {
     off()
   })
 
-  it.each([['a currency pair', 'BTCUSD'], ['a ratio', 'QQQ/SPY'], ['a breadth series', 'NSAD']])('CONTROL %s: no stock stream carries it', async (_, sym) => {
-    const p = page({ sym }), off = p.show()
-    await p.run(20); await server.drain(); await p.run(400)
-    expect(p.at()).toBeNull()
-    off()
+  it.each([['a currency pair', 'BTCUSD'], ['a ratio', 'QQQ/SPY'], ['a breadth series', 'NSAD']])('CONTROL %s: no stock stream carries it', (_, sym) => {
+    installSymbolIds({ isBreadth: (s) => s === 'NSAD' })
+    try { expect([page({ sym }).at(), page().at()], 'it, and a stock').toEqual([null, NOBODY]) } finally { installSymbolIds() }
   })
 
   it('it leaves nothing behind: no chart\'s session is noted, the store and the stream are asked for nothing', async () => {
-    const p = page({ ext: true }), off = p.show('60')
-    await p.run(20); await server.drain(); await p.run(400)
-    noted.length = 0; questions.length = 0
-    expect(p.at('60')).toBe(THERE)
-    expect([...new Set(questions)], 'the pool keeps nothing of these').toEqual([true])
-    const before = [es.length, server.calls?.length]
-    for (const tf of ['1', '5', '60', 'D']) for (const showExtended of [true, false]) p.at(tf, { showExtended })
-    await p.run(1500)
-    expect(noted).toEqual([])
-    expect([es.length, server.calls?.length]).toEqual(before)
+    /** What a page asked for and noted in the 1.5 s after its chart had its candle, looked at or not. */
+    const after = async (looks) => {
+      const p = page({ ext: true }), off = p.show('60')
+      await p.run(20); await server.drain(); await p.run(400)
+      const [calls, streams] = [server.calls.length, es.length]
+      noted.length = 0
+      if (looks) {
+        questions.length = 0
+        expect(p.at('60')).toBe(THERE)
+        expect([...new Set(questions)], 'the pool keeps nothing of these').toEqual([true])
+        for (const tf of ['1', '5', '60', 'D']) for (const showExtended of [true, false]) p.at(tf, { showExtended })
+      }
+      await p.run(1500)
+      const got = { asked: server.calls.slice(calls).map((c) => c.url.replace(p.sym, '')), streams: es.length - streams, noted: noted.length }
+      off()
+      return { got, p }
+    }
+    const { got } = await after(true), twin = await after(false)
+    expect(got).toEqual(twin.got)
+    expect(got.noted).toBe(0)
     // CONTROL naming the key the chart's way notes it
-    p.pf.keyFor(p.sym, '5', { showExtended: true })
+    twin.p.pf.keyFor(twin.p.sym, '5', { showExtended: true })
     expect(noted).toHaveLength(1)
-    off()
   })
 })
