@@ -7,7 +7,7 @@ What is pinned here (each proven able to fail):
   N  which copies are asked: fewer than 600 rows and not named whole, never one only the worker's store knows; the most
      traded first; a cap of its own for every pack, one budget for all of them
   J  what is taken: what the page paints at once, by the left-out names' own rule; never where the pack's copy starts
-     earlier or ends later
+     earlier, ends later or has one candle more in between, in the answer or in the lake's rows below it
   M  the mark lives one build: nothing is written down, the next build asks again and its answer alone counts
   C  every other record stays byte for byte; the counts are those of the pack that comes out; a fault changes nothing
   R  the seconds: the left-out names' budget first, both steps' reads are over inside the pre-open pass's room
@@ -224,11 +224,14 @@ def test_J2_lake_puts_the_older_rows_below_and_a_copy_that_then_starts_early_eno
     assert _marked(new) == ["NAMD", "WHOL"]
 
 
-@pytest.mark.parametrize("cut_first, cut_last, want", [(0, 0, "taken"), (1, 0, "pack_older"), (0, 1, "behind"), (-78, 0, "taken")])
-def test_J3_never_a_copy_that_starts_later_or_ends_earlier_than_the_packs_by_a_single_bar(cut_first, cut_last, want):
+@pytest.mark.parametrize("cut_first, cut_last, hole, want", [
+    (0, 0, None, "taken"), (1, 0, None, "pack_older"), (0, 1, None, "behind"), (-78, 0, None, "taken"),
+    (0, 0, 100, "lacks_bar"), (0, 0, 1, "lacks_bar"), (0, 0, 232, "lacks_bar"), (1, 0, 100, "pack_older"),
+    (-78, 0, 77, "taken"), (-78, 0, 100, "lacks_bar")])           # (a candle the copy never had, and one it has)
+def test_J3_never_a_record_that_lacks_a_single_bar_of_the_packs_at_the_start_the_end_or_in_between(cut_first, cut_last, hole, want):
     rows = _rows(_days(3))
     mine = rows if cut_first >= 0 else rows[-cut_first:]
-    said = rows[max(0, cut_first):len(rows) - cut_last]
+    said = [b for i, b in enumerate(rows) if max(0, cut_first) <= i < len(rows) - cut_last and i != hole]
     door = Server()
     door.rows = {("X", "5"): said}
     run = _run(door, {"X": _index(first=said[0]["t"])})
@@ -236,6 +239,26 @@ def test_J3_never_a_copy_that_starts_later_or_ends_earlier_than_the_packs_by_a_s
     new, _st, names = run.fill("5", data, stats)
     if want == "taken":
         assert names == {"X"} and _marked(new) == ["X"] and fmt.read_served(new, "X") == said
+    else:
+        assert run.report["5"]["refused"] == {want: 1} and new is data
+
+
+@pytest.mark.parametrize("hole, want", [(None, "taken"), (-1, "taken"), (0, "lacks_bar"), (1, "lacks_bar"), (155, "lacks_bar")])
+def test_J4_nor_one_the_lake_lacks_below_a_cut_answer(hole, want):
+    """The answer is cut to its last three sessions and the lake has the older ones; the copy holds five. `hole`: the one of
+    the copy's 156 candles below the answer that the lake does not have (-1: the last one before the copy begins;
+    0: its first one, a hole too, because the lake goes further back)."""
+    copy, five = _rows(_days(5)), _rows(_five())
+    gone = None if hole is None else copy[hole]["t"] if hole >= 0 else five[len(five) - len(copy) - 1]["t"]
+    door = Server()
+    door.rows = {("X", "5"): _days(3)}
+    door.say = {("X", "5"): {"held_from": five[0]["t"]}}
+    lake = Tree({}).put("X", "5", [b for b in _five() if b["t"] != gone])
+    run = _run(door, lake, "lake")
+    data, stats = _pack({"X": copy, "FULL": _five()})
+    new, _st, names = run.fill("5", data, stats)
+    if want == "taken":
+        assert names == {"X"} and fmt.read_served(new, "X") == _rows([b for b in _five() if b["t"] != gone])
     else:
         assert run.report["5"]["refused"] == {want: 1} and new is data
 

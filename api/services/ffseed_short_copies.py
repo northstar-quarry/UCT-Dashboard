@@ -14,9 +14,11 @@ bytes). The record becomes the server's answer where the page would paint that a
   * fewer, where NOTHING OLDER EXISTS, ON THE SERVER OR IN THE LAKE: `held_from` says the answer was not cut, and the history
     lake holds no older piece. Such a record is marked `rth_whole`.
   * FFSEED_SHORT_COPIES=lake: also with the history lake's older rows below the answer's, as the page joins them.
-Two reasons of its own refuse it: `pack_older`, the pack's copy starts before that record does (a device would lose days),
-and `behind`, the answer ends before the pack's copy does. A refused copy, and one not reached, stays the worker's: short,
-unnamed, and the press waits as it does today.
+NO CANDLE EVER LEAVES A PACK HERE. Three reasons of its own refuse a record: `pack_older`, the pack's copy starts before it
+does; `behind`, it ends before the copy does; `lacks_bar`, it lacks a candle the copy has in between (the one-source step's
+word, `ffseed_served`; 81 of 471 answers on 2026-12-30, most of them where the lake has no candle of an hour with a handful
+of shares). Taken all the same, 31 of those charts would have ended with fewer candles than they have today. A refused
+copy, and one not reached, stays the worker's: short, unnamed, and the press waits as it does today.
 
 ⛔ THE MARK LIVES ONE BUILD. It says what the server and the lake held when they were asked. Every build starts from the
 worker's own copies, which do not carry it, and asks again; a rebuild of the same session too: nothing is written down and
@@ -42,14 +44,14 @@ import os
 from datetime import date
 from typing import Dict, Iterable, List, Set
 
-from api.services import ffseed_format as fmt, ffseed_left_out as lo
+from api.services import ffseed_format as fmt, ffseed_left_out as lo, ffseed_served as served
 
 ENV = "FFSEED_SHORT_COPIES"
 #: (docs/feature_flags.json) the default and the values
 SHORT_COPIES_MODE_FLAGS = {"FFSEED_SHORT_COPIES": ("0", ("0", "dry", "1", "lake"))}
 BUDGET_S = 1200                     # the longest these reads may take in one build, in all (FFSEED_SHORT_COPIES_BUDGET_S)
 MAX = 500                           # the copies asked of one pack (FFSEED_SHORT_COPIES_MAX)
-_FIRST, _LAST, _BARS = (fmt.ENTRY_FIELDS.index(x) for x in ("first", "last", "bars"))
+_BARS = fmt.ENTRY_FIELDS.index("bars")
 
 
 def mode() -> str:
@@ -69,22 +71,23 @@ def names_max() -> int:
 
 def short(ctx: lo.Ctx, data: bytes, tr: dict) -> Set[str]:
     """The names of the intraday pack `data` whose copy makes a press wait: fewer than COVER_ROWS rows, and not named whole.
-    Their first and last bars go to `ctx.short`, for `judge`."""
+    `ctx.copy(sym)` gives `judge` the pack's own bars of one."""
     named = frozenset(tr.get("rth_whole") or ())
-    ctx.short = {s: tuple(e[i] + fmt.t_base_of(tr, s) for i in (_FIRST, _LAST)) for s, e in tr["symbols"].items()
-                 if e[_BARS] < lo.COVER_ROWS and s not in named}
-    return set(ctx.short)
+    ctx.copy = lambda sym: fmt.read_served(data, sym, tr)
+    return {s for s, e in tr["symbols"].items() if e[_BARS] < lo.COVER_ROWS and s not in named}
 
 
 def judge(ctx: lo.Ctx, sym: str, payloads: List[dict]):
     """The record of `sym` from the page's own first read of it, or why the pack's stays (the module doc)."""
     got = lo.intraday(ctx, sym, payloads)
     if isinstance(got, lo.Take):
-        first, last = ctx.short[sym]
-        if got.rows[0]["t"] > first:
+        mine = ctx.copy(sym)
+        if got.rows[0]["t"] > mine[0]["t"]:
             return "pack_older"
-        if got.rows[-1]["t"] < last:
+        if got.rows[-1]["t"] < mine[-1]["t"]:
             return "behind"
+        if served._lacks(mine, got.rows):
+            return "lacks_bar"
     return got
 
 
