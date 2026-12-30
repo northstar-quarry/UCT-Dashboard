@@ -63,6 +63,7 @@ import { COVER_ROWS, windowReadRows, windowDrawnRows } from './coverRows'
 import { drawnWithLookback, pageWindowLookback } from './windowLookback'
 import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, isBreadthSymbol, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
 import { bucketOf } from './reducer'
+import { sessionClampApplies } from './extendedSession'
 import { DAILY_POLL_MS, barsCountFor } from './network'
 import { appHeldVouch } from './heldVouchSwitch'
 import { legacyBars } from './adapter'
@@ -1177,6 +1178,32 @@ export function createPrefetch(o = {}) {
     const close = closedSessionCloseUnix(sec, ext)
     return close != null && provenThroughClose(s, close) && _closeProofLanded(s, close * 1000)
   }
+  /**
+   * ⭐ (2026-12-30, review of #6909) THE HOURS THE COPY LACKS ARE KNOWN TO BE EMPTY, WHOEVER ASKED: the extended 1h chart only
+   * (`_gridOf`). Outside regular hours many names have an hour without a trade; held to the switch's own answer of the last
+   * BEHIND_RECHECK_MS, every press on one asked again for as long as that hour was the newest. One answer an hour is enough:
+   *   * the server's proof reaches the newest closed hour's end and LANDED TAIL_LAG_WINDOW_MS or more after it (the one landing
+   *     rule, `_closeProofLanded`; never the key's newest answer: that one may have been refused). ⛔ Not in the session's first
+   *     hour: a copy without a row of today is behind there on purpose (`_bucketsBehind`, THE SESSION'S FIRST BUCKET);
+   *   * a name the server never judges (an index: no proof and no word on its tail) has no candle after its own session: while the
+   *     regular session is closed (in it such an answer can lack the hour that just closed), a copy with that session's last hour,
+   *     answered as long after the hour that follows it (VIX ends at 16:15). ⛔ Before the open only one that ENDS with that hour:
+   *     SPX has nothing before 09:30 either, VIX trades from 03:15. ⛔ Never a coin or a currency pair, which trades all night.
+   */
+  function _hoursKnownEmpty(key, s, showExtended) {
+    const p = parseKey(key)
+    if (!p || !_gridOf(p) || !s?.restSeen || s.error || s.needsFull || s.pendingHistoryRev != null || s.tailStatus === 'unverified') return false
+    const opened = _sessionOpenUnix(now(), true)   // (today's 04:00, once it has passed)
+    if (s.verifiedThrough != null) {
+      const roll = _proofRollMs(key, p, showExtended)
+      return !(opened != null && roll <= opened * 1000) && _closeProofLanded(s, roll)
+    }
+    if (s.tailStatus != null || !sessionClampApplies(p.sym)) return false
+    const close = closedSessionCloseUnix(Math.floor(now() / 1000), false)   // (null while the regular session runs)
+    if (close == null || !(S().network?.lastAnsweredAt?.(key) >= (close + 3600) * 1000 + TAIL_LAG_WINDOW_MS)) return false
+    const last = _startOf(close - 1, p), newest = s.bars[s.bars.length - 1].t
+    return opened != null && opened > close ? newest === last : newest >= last
+  }
   /** The switch's own answer, still `n` buckets behind (or, outside the session, any answer proved through the close): is it
    *  the name not printing (painted as it is), see below. */
   function _ownGrace(key, s, n, showExtended, witnessed = true) {
@@ -1188,7 +1215,7 @@ export function createPrefetch(o = {}) {
     // next-row warm re-answers it without `own`), although the chart's own paint rule reads the same proof as settled all
     // evening (edgeSettled 'closed', useBarSnapshotBars): the one rule both read, _closedSettled. In the session the rule
     // below is unchanged.
-    if (_closedSettled(s, _viewExt(key, showExtended))) return true
+    if (_closedSettled(s, _viewExt(key, showExtended)) || _hoursKnownEmpty(key, s, showExtended)) return true
     // ⭐ (2026-12-29, `uct.press.vouch`, heldVouch.js) IN THE SESSION, A WITNESS THAT NOTHING TRADED SINCE IS THE NAME NOT PRINTING
     // TOO: the device's copy of today, or the server's proof through the newest closed bucket, whoever asked for it, landed
     // TAIL_LAG_WINDOW_MS or more after that bucket's end. The reason written below for "own ask only" is an answer that came
