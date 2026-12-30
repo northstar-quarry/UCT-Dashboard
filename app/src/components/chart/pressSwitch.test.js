@@ -13,6 +13,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { __resetChartSpeedForTests, CHART_SPEED_COOKIE, DEVICE_STORE_COOKIE } from '../../lib/chartSpeed'
 import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN_KEY, __setPressFreshenForTests,
   pressEarlyFitOn, PRESS_EARLY_FIT_KEY, __setPressEarlyFitForTests,
+  pressExtHourOn, pressExtHourMode, resolvePressExtHour, PRESS_EXT_HOUR_KEY, __setPressExtHourForTests,
   pressWholeCopyOn, PRESS_WHOLE_COPY_KEY, __setPressWholeCopyForTests,
   pressSamePictureOn, PRESS_SAME_PICTURE_KEY, __setPressSamePictureForTests,
   pressSamePictureWideOn, PRESS_SAME_PICTURE_WIDE_KEY, __setPressSamePictureWideForTests,
@@ -22,6 +23,7 @@ import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN
 const SWITCHES = [
   ['freshen', PRESS_FRESHEN_KEY, 'uct.press.freshen', pressFreshenOn, __setPressFreshenForTests, false],
   ['earlyFit', PRESS_EARLY_FIT_KEY, 'uct.press.earlyFit', pressEarlyFitOn, __setPressEarlyFitForTests, true],
+  ['extHour', PRESS_EXT_HOUR_KEY, 'uct.press.extHour', pressExtHourOn, __setPressExtHourForTests, true],
   ['wholeCopy', PRESS_WHOLE_COPY_KEY, 'uct.press.wholeCopy', pressWholeCopyOn, __setPressWholeCopyForTests, false],
   ['samePicture', PRESS_SAME_PICTURE_KEY, 'uct.press.samePicture', pressSamePictureOn, __setPressSamePictureForTests, false],
   ['samePictureWide', PRESS_SAME_PICTURE_WIDE_KEY, 'uct.press.samePictureWide', pressSamePictureWideOn, __setPressSamePictureWideForTests, false],
@@ -62,6 +64,23 @@ describe('the press switches', () => {
     localStorage.setItem(PRESS_FRESHEN_KEY, '0')
     __setPressFreshenForTests(null)
     expect(pressFreshenOn()).toBe(false)
+  })
+
+  it('S9 the extended 1h chart\'s hours: on with no key; \'all\' by the key or the build, the key first; 0 and the server\'s kill turn it off', () => {
+    const table = [
+      [null, undefined, '1'], [null, '', '1'], [null, '1', '1'], [null, 'yes', '1'], [null, 'all', 'all'], [null, '0', null],
+      ['1', 'all', '1'], ['1', '0', '1'], ['all', undefined, 'all'], ['all', '0', 'all'], ['0', 'all', null], ['0', undefined, null],
+      ['off', undefined, '1'], ['off', '0', null],
+    ]
+    for (const [stored, buildConst, want] of table) expect([stored, buildConst, resolvePressExtHour({ stored, buildConst })]).toEqual([stored, buildConst, want])
+    expect([resolvePressExtHour(), pressExtHourMode()]).toEqual(['1', '1'])
+    localStorage.setItem(PRESS_EXT_HOUR_KEY, 'all')
+    expect(pressExtHourMode(), 'read again inside one page').toBe('1')
+    reload()
+    expect(pressExtHourMode()).toBe('all')
+    cookie(CHART_SPEED_COOKIE, '0')
+    reload()
+    expect([pressExtHourMode(), pressExtHourOn()]).toEqual([null, false])
   })
 
   it('S3 the test override forces it; null reads the key again', () => {
