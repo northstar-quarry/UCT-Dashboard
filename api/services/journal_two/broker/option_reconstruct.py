@@ -340,14 +340,10 @@ def _hold_back_broker_closed(
         lots.setdefault(_memo_key((s["underlying"], s["strike"], s["expiration"], s["contractType"])), []).append(s)
     rows = {_memo_key(key): r for key, r in from_lists.items()}
 
-    def bought(s) -> float:      # the day alone, from its beginning
-        day_alone = timeutil.compute_hour_et(s["entry_date"]) is None
-        return timeutil.day_span(s["entry_date"])[0] if day_alone else timeutil.instant(s["entry_date"])
-
     stale: list[str] = []
     for m in memos:
         ck, pinned = m["contract_key"], timeutil.instant(m["updated_at"])
-        old, row = [s for s in lots.get(ck, ()) if bought(s) <= pinned], rows.get(ck)
+        old, row = [s for s in lots.get(ck, ()) if _bought_from(s) <= pinned], rows.get(ck)
         total = sum(s["qty"] if s["side"] == "buy" else -s["qty"] for s in old)
         again = row is not None and (not row["leg_entry"] or _cost_so(row["leg_entry"], [{"leg_entry": s["entry_price"]} for s in old], _ABOUT))
         if old and abs(total - float(m["ledger_total"])) <= 1e-9 and not again:
@@ -669,6 +665,12 @@ def _signed_qty(row) -> float:
     """How many the broker's records say. The trade itself may be cut to fewer."""
     q = abs(float(row["leg_record_qty"] or row["leg_qty"] or 0.0))
     return q if row["leg_side"] == "buy" else -q
+
+
+def _bought_from(t) -> float:
+    """When it was bought; one with the day alone, from the beginning of that day."""
+    day_alone = timeutil.compute_hour_et(t["entry_date"]) is None
+    return timeutil.day_span(t["entry_date"])[0] if day_alone else timeutil.instant(t["entry_date"])
 
 
 def _bought(entry, named) -> tuple[float, float]:
@@ -1058,7 +1060,10 @@ def reconcile_option_holdings(
             new fill arrived via activities / the Recent Orders rail), so
             real trades still apply instantly. More than that, at an average
             price that none of the ledger's lots had, is no flapping: one was
-            bought since, and nobody has told us of it yet."""
+            bought since, and nobody has told us of it yet. Nor is it when one
+            of the lots was bought since: the sale has been delivered, and as
+            many bought again leave the total as it was. (Until 2026-12-30
+            three were shown as the two of the day before.)"""
             ledger_total = sum(_signed_qty(r) for r in group if not _is_carried(r))
             ckey = _memo_key(key)
             same_sign = (units > 0) == (ledger_total > 0)
@@ -1075,12 +1080,13 @@ def reconcile_option_holdings(
                 )
                 return units
             row = conn.execute(
-                "SELECT min_held, ledger_total FROM j2_broker_opt_holdings_memo "
+                "SELECT min_held, ledger_total, updated_at FROM j2_broker_opt_holdings_memo "
                 "WHERE user_id = ? AND broker_account_id = ? AND contract_key = ?",
                 (user_id, broker_account_id, ckey),
             ).fetchone()
             price, lots = held[key]["entry_price"], [r for r in group if not _is_carried(r)]
-            if row is not None and abs(float(row["ledger_total"]) - ledger_total) <= 1e-9 and (not price or _cost_so(price, lots, _ABOUT)):
+            if (row is not None and abs(float(row["ledger_total"]) - ledger_total) <= 1e-9 and (not price or _cost_so(price, lots, _ABOUT))
+                    and all(_bought_from(r) <= timeutil.instant(row["updated_at"]) for r in lots)):
                 pinned = min(abs(units), abs(float(row["min_held"])))
             else:
                 pinned = abs(units)     # ledger changed (or first sighting) → reset

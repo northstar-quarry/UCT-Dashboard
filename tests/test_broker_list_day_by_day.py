@@ -344,6 +344,15 @@ def test_the_words_are_those_of_the_first_of_three(desk, dated):
     assert trades(desk, "setup", "notes") == [(2.0, 4, "open", "Flag", "the plan"), (2.1, 1, "open", None, None), (2.3, 2, "open", None, None)]
 
 
+def test_the_lowest_number_seen_counts_no_more_once_others_were_bought(desk):
+    """Four, and two are sold. The next day two more are bought and one is sold, which nobody has told of yet: three are left, and not two."""
+    night(desk, 6, record("a", "OPEN", 4, 3.0, at(6)), holds=[_holding(CALL, 4, 3.0)])
+    night(desk, 4, holds=[_holding(CALL, 2, 3.0)])
+    assert trades(desk) == [(3.0, 2, "open")]
+    night(desk, 3, record("s", "CLOSE", 2, 6.0, at(4, "11:00")), record("b", "OPEN", 2, 5.0, at(3, "11:00")), holds=[_holding(CALL, 3, 13 / 3)])
+    assert trades(desk) == [(3.0, 1, "open"), (3.0, 2, "closed"), (5.0, 2, "open")]
+
+
 # ── how a broker writes its list ──────────────────────────────────────────────
 
 @BOTH_WAYS
