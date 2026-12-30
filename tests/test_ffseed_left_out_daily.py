@@ -17,16 +17,24 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from api.services import (bars_live_store, bars_sqlite, data_sync, ffseed, ffseed_format as fmt, ffseed_intraday,
+from api.services import (bars_live_store, bars_sanitize, bars_sqlite, data_sync, ffseed, ffseed_format as fmt, ffseed_intraday,
                           ffseed_left_out as lo, ffseed_left_out_daily as d, ffseed_served as sv, ffseed_starts_late,
                           one_writer)
 from tests.test_ffseed import _fake_read
-from tests.test_ffseed_served import ASOF, Door, NIGHT, _daily, _same_record
+from tests.test_ffseed_served import ASOF, Door, NIGHT, _daily, _ok, _same_record
 
 ISO = ASOF.isoformat()
+LISTS = ffseed_starts_late.LATE, ffseed_starts_late.ASKED
 R2: dict = {}                       # what the bucket answers: {key: bytes}
 OWN: dict = {}                      # this worker's store: {(ticker, tf): its first stored day}
 _n = itertools.count()
+
+
+class _Asked(dict):
+    """Somebody has looked at every ticker, and has nothing older than what is served here."""
+
+    def get(self, sym, other=None):
+        return "9999-12-31"
 
 
 def _back(n):
@@ -45,7 +53,7 @@ def _mark(day=ASOF, at=NIGHT):
 @pytest.fixture(autouse=True)
 def _offline(monkeypatch, tmp_path):
     """No vendor, no real door, no real data folder; bars-api's final mark of the as-of session is there; this worker's
-    store holds nothing."""
+    store holds nothing; no ticker is known to start too late."""
     def _no_vendor(session_iso):
         raise RuntimeError("offline in tests")
     monkeypatch.setattr(ffseed, "_massive_split_rows", _no_vendor)
@@ -55,6 +63,7 @@ def _offline(monkeypatch, tmp_path):
     R2[bars_live_store.FINAL_MARK_KEY] = _mark()
     monkeypatch.setattr(data_sync, "get_bytes", R2.get)
     monkeypatch.setattr(bars_sqlite, "get_first_ts", lambda sym, tf: OWN.get((sym, tf)))
+    monkeypatch.setattr(ffseed_starts_late, "ASKED", _Asked())
 
     def _no_door(path):
         raise AssertionError(f"a test reached the real door: {path}")
@@ -204,25 +213,64 @@ def test_T4_a_record_that_is_not_what_an_answer_says_is_no_copy_and_a_filling_on
     assert d.daily(ctx, "X", payloads) == "record_fault"
 
 
+@pytest.mark.parametrize("layer", ["delta-deadline", "sd-deadline", "cold-bg", "delta"])
+def test_T5_an_answer_for_which_the_vendor_was_waited_in_vain_is_asked_again(layer):
+    good, in_time = _daily(900), layer == "delta"
+    data, stats = _pack({"AAA": _daily(30)})
+
+    def look():                                       # both answers without the last session: the store has it only later
+        for rows, how in ((good[-601:-1], layer), (good[:-1], "sqlite")):
+            status, headers, body = _ok(rows)
+            yield status, {**headers, "server-timing": f'bars;desc="{how}";dur=2800'}, body
+    door = Server({"X": good})
+    door.script[("X", "D")] = list(look())
+    new, _st, names = _run(door, ["X"]).fill("D", data, stats)
+    assert names == {"X"} and len(door.calls) == (2 if in_time else 4)
+    assert _rows(new, "X") == (good[:-1] if in_time else good)
+    door = Server({"X": good})
+    door.script[("X", "D")] = [*look(), *look(), *look()]
+    run = _run(door, ["X"])
+    assert (run.fill("D", data, stats)[2] == frozenset()) != in_time
+    assert run.report["D"]["refused"] == ({} if in_time else {"waited_out": 1})
+
+
 # ---- W: whole or partial --------------------------------------------------------------------------------------
 
 def test_W1_whole_only_where_nothing_older_can_be_had(monkeypatch):
     monkeypatch.setattr(ffseed_starts_late, "LATE", {"PTN": "1997-10-15"})
     from api.services import bars_series_start
     monkeypatch.setattr(bars_series_start, "_stitched", lambda: {"MS": ("1993-02-23", 0)})
-    series = {s: _daily(700, end=_back(9)) for s in ("ACVA", "SAME", "OLDER", "PTN", "MS")}
-    first = int(series["ACVA"][0]["t"].replace("-", ""))
+    series = {s: _daily(700, end=_back(9)) for s in ("ACVA", "SAME", "OLDER", "PTN", "MS", "NOBODY", "LISTED", "AGAIN", "DFNS")}
+    day = series["ACVA"][0]["t"]
+    first = int(day.replace("-", ""))
     OWN.update({("SAME", "D"): first, ("OLDER", "D"): first - 1, ("ACVA", "W"): 1})
+    # NOBODY has looked at, LISTED began to trade on its first day here, AGAIN is another company under a ticker looked at,
+    # DFNS took this ticker on its first day here
+    monkeypatch.setattr(ffseed_starts_late, "ASKED", {**dict.fromkeys(("ACVA", "SAME", "OLDER", "PTN", "MS"), day),
+                                                      "AGAIN": (date.fromisoformat(day) - timedelta(days=1)).isoformat()})
+    monkeypatch.setattr(bars_sanitize, "_meta_cached",
+                        lambda s: None if s == "DFNS" else {"ipo": day if s == "LISTED" else "2001-05-04"})
+    monkeypatch.setattr(bars_series_start, "start_of", lambda s: (day, 0) if s in ("DFNS", "LISTED") else None)
     new, st, names = _run(Server(series), series).fill("D", *_pack({"AAA": _daily(30), "CUT": _daily(20)}, ["CUT"]))
     tr = fmt.read_trailer(new)
-    assert names == set(series) and tr["whole"] is True and tr["partial"] == ["CUT", "MS", "OLDER", "PTN"]
-    assert st["partial"] == 4 and st["left_out"]["whole"] == 2 and "ended" not in tr and "series_from" not in tr
+    assert names == set(series) and tr["whole"] is True
+    assert tr["partial"] == ["AGAIN", "CUT", "DFNS", "MS", "NOBODY", "OLDER", "PTN"]
+    assert st["partial"] == 7 and st["left_out"]["whole"] == 3 and "ended" not in tr and "series_from" not in tr
+    assert [ffseed_starts_late.mark(s, day) for s in ("PTN", "MS", "NOBODY", "SAME")] == [False, None, None, True]
     # an answer as deep as the pack may have been cut
+    monkeypatch.setattr(ffseed_starts_late, "ASKED", _Asked())
     assert [d.daily(lo.Ctx(ASOF, "D", 700), "X", _two(600, n)).marks["partial"] for n in (900, 700, 699)] == [
         True, True, False]
     newest, deep = _two(600, 699)                                              # (counted as answered: a row of it is not taken)
     deep["bars"].append(dict(_daily(1)[0], t="2027-01-04"))
     assert d.daily(lo.Ctx(ASOF, "D", 700), "X", [newest, deep]).marks["partial"] is True
+
+
+def test_W2_the_lists_name_a_day_for_a_ticker_once():
+    late, asked = LISTS
+    assert not set(late) & set(asked) and len(late) == 26 and len(asked) == 887
+    assert all(s == s.upper() and date(1960, 1, 1) < date.fromisoformat(day) < date(2026, 12, 30)
+               for box in LISTS for s, day in box.items())
 
 
 # ---- B: a record the server has moved on from --------------------------------------------------------------------

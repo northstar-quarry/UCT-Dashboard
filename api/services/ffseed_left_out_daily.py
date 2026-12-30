@@ -6,7 +6,8 @@ end days before the daily bars-api serves (ARKB): the device refuses to paint it
 
 THE READS (`paths`), both answered by bars-api's own store:
   1. the page's own first daily read (`ffseed_served.url_for`). bars-api completes a daily that lacks a closed session
-     before it answers this one, so it is what vouches for the END of the series;
+     before it answers this one, so it is what vouches for the END of the series. Where its wait for the vendor ended
+     without an answer (`WAITED_OUT`) it is read again later;
   2. the whole stored daily. `to=` (the as-of day) keeps it a plain read of stored rows: without it a series whose depth is
      not confirmed is downloaded from the vendors again.
 None before bars-api's final mark of the as-of session (`bars_live_store.FINAL_MARK_KEY`): until then its row of that day is
@@ -14,9 +15,9 @@ not the day's last word. The names then stay out as `not_final`.
 
 WHAT IS TAKEN (`daily`). The rows of 2 through the as-of day, where they end with exactly the rows of 1.
 WHOLE or PARTIAL. A device never asks a whole copy's older days. So a record is whole only where nothing older can be had:
-the answer was not cut, the store that answers the history behind a daily chart (this worker's) holds no older day, and the
-ticker is not known to start too late on bars-api itself (`ffseed_starts_late`). Else it is PARTIAL: the device joins its
-history.
+the answer was not cut, the store that answers the history behind a daily chart (this worker's) holds no older day, and
+somebody has looked whether bars-api itself starts too late (`ffseed_starts_late.mark`). Else it is PARTIAL: the device joins
+its history.
 
 ⛔ NO OTHER MARK. `ended` in a daily pack is not used: every page open today refuses the WHOLE pack for one bad entry of it
 (`codec.js endedOf`), and what says "this copy ends where the server's daily ends" is the manifest's list (`ffseed_day_ok`).
@@ -38,6 +39,8 @@ from api.services import ffseed_format as fmt
 from api.services import ffseed_served as served
 
 DEEP = 60000                        # the most rows a daily read may ask for
+#: how bars-api says (`Server-Timing`) that the vendor was asked and did not answer in time: the rows as they were stored
+WAITED_OUT = frozenset({"delta-deadline", "sd-deadline", "cold-bg"})
 DAY_OK_FILE = "ffseed_day_ok.json"  # {"asof", "rows": {SYM: [asked at, [day, o, h, l, c, v] or null, why]}} (ffseed_day_ok)
 
 
@@ -65,6 +68,8 @@ def daily(ctx, sym: str, payloads: List[dict]):
         return "not_final"
     if any(j.get("filling") is True for j in payloads):
         return lo.Later("filling")
+    if any(j.get("_layer") in WAITED_OUT for j in payloads):
+        return lo.Later("waited_out")
     clean = [served._clean(j["bars"], "D") for j in payloads]
     if any(not isinstance(b["t"], str) for b in clean[0]):
         return "unencodable"                          # (VIX: the days of an index are answered as unix seconds)
@@ -77,7 +82,7 @@ def daily(ctx, sym: str, payloads: List[dict]):
         return "record_fault"
     ours = bars_sqlite.get_first_ts(str(sym).upper(), "D")
     whole = (max(len(payloads[1]["bars"]), len(rows)) < min(DEEP, ctx.depth)
-             and ffseed_starts_late.mark(str(sym).upper()) is True
+             and ffseed_starts_late.mark(str(sym).upper(), rows[0]["t"]) is True
              and (ours is None or int(ours) >= int(rows[0]["t"].replace("-", ""))))
     return lo.Take(rows, {"partial": not whole})
 
