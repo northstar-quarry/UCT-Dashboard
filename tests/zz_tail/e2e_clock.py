@@ -6,6 +6,7 @@ import time
 OFF = float(os.environ.get("E2E_OFFSET", "0"))
 _time, _time_ns, _D, _d = time.time, time.time_ns, _dt.datetime, _dt.date
 if OFF:
+    import pandas  # noqa: F401 - first: its C parts crash on a datetime class that is not the real one
     time.time = lambda: _time() + OFF
     time.time_ns = lambda: _time_ns() + int(OFF * 1e9)
 

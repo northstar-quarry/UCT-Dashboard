@@ -36,6 +36,7 @@ def live(env, monkeypatch):
     monkeypatch.setattr(bars_fetch, "_inflight", roles.LeaderOnlyDict(what="single-flight fetch"))
     monkeypatch.setattr(roles, "_send_async", lambda item: out.sent.append(item))
     monkeypatch.setattr(bars_sqlite, "_flusher_started", True)                   # proofs wait in memory: no thread of its own
+    monkeypatch.setattr(roles, "_own_thread", threading.current_thread())        # (nor one that looks behind the answers)
     roles._deferred.clear()
 
     class L:
@@ -379,8 +380,8 @@ def test_every_reader_of_the_end_reads_as_after_the_write(live, tf):
             del tail[1]                                                  # a stored row stands between two of the tail's
         if turn:
             sq.put_bars(name, tf, stored)
-        for b in tail[-2:]:
-            b.update(o=11, h=12, l=9, c=10.123449)                       # whole numbers, and more digits than a price has
+        for b, close in zip(tail[-2:], (10, 10.123449)):                 # whole numbers, and more digits than a price has
+            b.update(o=11, h=12, l=9, c=close)
         laid = sq.tail_as_stored(name, tf, tail)
         keys = [0, rows[0]["t"], rows[cut - 3]["t"], tail[0]["t"] - 1, tail[0]["t"], tail[-1]["t"], tail[-1]["t"] + 9]
 
@@ -871,6 +872,8 @@ def test_the_look_runs_by_itself(live, monkeypatch):
     real = roles._own_tail_turn
 
     def turn(now):
+        if threading.current_thread() is not roles._own_thread:            # (another test's, still running)
+            return
         turns.append(now)
         if len(turns) == 1:
             raise OSError("once")
