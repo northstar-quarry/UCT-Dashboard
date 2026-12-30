@@ -31,6 +31,7 @@ import UIcon from '../ui/UIcon'
  */
 export const CHART_TOOLBAR_FOOTPRINT_PX = 30
 import IndicatorAlertPopover from './IndicatorAlertPopover'
+import { alertFormBox } from './smallChartPlaces'
 import IndicatorLibraryDialog from './IndicatorLibraryDialog'
 import IndicatorPalette from './IndicatorPalette'
 // ⛔⛔ LAZY, AND THE BUNDLE IS WHY. `BuilderSheet` pulls `PineBox`, which pulls
@@ -1752,11 +1753,26 @@ function ChartToolbar({
     return () => document.removeEventListener('mousedown', onClickOutside)
   }, [comparePopoverOpen])
 
+  // (2026-12-30) a chart too small for the alert form (one cell of a grid) cut it off at its edge: there the form hangs on the
+  // page at `alertPlace.box`. Measured before it is first drawn, so it is mounted once, in the right place.
+  const [alertPlace, setAlertPlace] = useState(null)
+  const alertFreeRef = useRef(null)
+  useLayoutEffect(() => {
+    if (!alertPopoverOpen) { setAlertPlace(null); return undefined }
+    const boxOf = (r) => r?.current?.getBoundingClientRect?.() || null
+    const measure = () => alertFormBox({ bell: boxOf(alertRef), chart: boxOf(anchorRef || favBoundsRef) }, window.innerWidth, window.innerHeight)
+    setAlertPlace({ box: measure() })
+    // a window resize moves a form that hangs on the page; it never re-homes one (that would empty what was typed)
+    const onResize = () => setAlertPlace((p) => { const box = p?.box ? measure() : null; return box ? { box } : p })
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [alertPopoverOpen, anchorRef, favBoundsRef])
+
   // Click-outside handler for indicator alert popover
   useEffect(() => {
     if (!alertPopoverOpen) return
     function onClickOutside(e) {
-      if (alertRef.current && !alertRef.current.contains(e.target)) {
+      if (alertRef.current && !alertRef.current.contains(e.target) && !alertFreeRef.current?.contains(e.target)) {
         setAlertPopoverOpen(false)
       }
     }
@@ -2105,18 +2121,23 @@ function ChartToolbar({
           >
             <UIcon name="bell" size={14} gold={false} strokeWidth={1.95} />
           </button>
-          {alertPopoverOpen && currentSym && (
+          {alertPopoverOpen && currentSym && alertPlace && (() => {
             // one form per ticker (CreateAlertHost's rule): it fills in the level of the ticker it opened on, and kept it for the next
-            <IndicatorAlertPopover
-              key={currentSym}
-              sym={currentSym}
-              onClose={() => setAlertPopoverOpen(false)}
-              chartInstances={chartInstances}
-              initial={alertInitial}
-              chartId={chartId}
-              chartTf={tf}
-            />
-          )}
+            const form = (
+              <IndicatorAlertPopover
+                key={currentSym}
+                sym={currentSym}
+                onClose={() => setAlertPopoverOpen(false)}
+                chartInstances={chartInstances}
+                initial={alertInitial}
+                chartId={chartId}
+                chartTf={tf}
+                place={alertPlace.box}
+                home={alertRef}
+              />
+            )
+            return alertPlace.box ? createPortal(<div ref={alertFreeRef}>{form}</div>, document.body) : form
+          })()}
         </div>
 
         {/* ⚰️ A LABELLED "Indicators" BUTTON STOOD HERE, AND IT IS RETIRED RATHER

@@ -47,6 +47,24 @@ def test_a_sentence_about_a_timeframe_stays_a_note(text, note):
     assert not said.problem and said.fields["note"] == note and "chart" not in said.fields
 
 
+@pytest.mark.parametrize("text,tf,note", [
+    ("30m into strength", "30", "into strength"), ("daily into strength", "D", "into strength"),
+    ("30m, into strength", "30", "into strength"), ("into strength 30m", "30", "into strength"),
+    ("into strength, daily", "D", "into strength"), ("reclaim of the 9ema 5m", "5", "reclaim of the 9ema")])
+def test_a_timeframe_next_to_a_comment_is_the_charts(text, tf, note):
+    assert read(f"nvda stop 138 {text}").fields == {"ticker": "NVDA", "stop": "138", "chart": tf, "note": note}
+    assert not read(f"nvda stop 138 {text}").problem
+    assert ln.read_exit(f"half {text}").fields == {"amount": "half", "chart": tf, "note": note}
+    assert not ln.read_exit(f"half {text}").problem
+
+
+@pytest.mark.parametrize("text", [
+    "held it 30m into the close", "sold it all after 30m", "nice reclaim on the 5m", "looks strong daily",
+    "clean 30m range break"])
+def test_a_length_of_time_or_a_sentence_is_not_the_chart(text):
+    assert "chart" not in ln.read_exit(text).fields and "chart" not in read(f"nvda {text}").fields
+
+
 def test_a_setup_that_names_a_timeframe_is_the_setup():
     assert read("nvda 30 minute pivot").fields == {"ticker": "NVDA", "setup": "30-Minute Pivot"}
 
@@ -229,7 +247,7 @@ def choose(d, message, who, uid="1", roles=(CONTRIBUTOR,)):
 
 def blocks(message):
     parts = message["embeds"][0]["description"].split("\n\n")
-    return {p.split("**")[1]: p for p in parts if p.startswith("**")}
+    return {p.split("**")[1]: p for p in parts if p.startswith("**") and not p.startswith(("**Record**", "**Last closed**"))}
 
 
 def test_everyones_trades_are_their_own(d):
@@ -252,11 +270,87 @@ def test_a_name_under_the_board_shows_that_persons_trades(d):
     d.entry("amd", uid="2")
     first = board(d, uid="9", roles=(VIP,))
     one = choose(d, first, "2", uid="9", roles=(VIP,))
-    assert one["type"] == 7 and list(blocks(one["data"])) == ["Trader 2"] and "Trader 2" in one["data"]["embeds"][0]["title"]
+    assert one["type"] == 7 and list(blocks(one["data"])) == ["Trader 2"] and "**Record**" in json.dumps(one)
     everyone = choose(d, one["data"], "all", uid="9", roles=(VIP,))
-    assert everyone["data"]["embeds"] == first["embeds"]
+    assert everyone["data"]["embeds"][0]["description"] == first["embeds"][0]["description"]
     assert "NVDA" not in json.dumps(choose(d, first, "2", uid="9", roles=())), "VIP ended since"
-    assert "Only the trader" in json.dumps(choose(d, {"components": first["components"]}, "2", uid="7", roles=(VIP,)))
+
+
+# ── the board for the whole channel ──────────────────────────────────────────
+
+WRITES, READS = str(1 << 11), str(1 << 10)
+
+
+def ask(d, uid="9", roles=(VIP,), channel="555", perms=WRITES, guild=UT_GUILD, **over):
+    said = command("trades", uid=uid, roles=roles, channel=channel, guild=guild)
+    said["member"]["permissions"] = perms
+    return d.send({**said, **over})
+
+
+def test_trades_answers_the_whole_channel_where_alerts_are_posted(d, monkeypatch):
+    d.entry("nvda")
+    assert is_private(ask(d)), "no channels are set, so nobody knows who can read here"
+    monkeypatch.setenv("TRADE_ALERT_CHANNEL_IDS", "555:1,556,")
+    monkeypatch.setenv("TRADE_ALERT_MEMBER_CHANNEL_IDS", "557")
+    for channel in ("555", "556", "557"):
+        shared = ask(d, channel=channel)
+        assert shared["type"] == 4 and not shared["data"].get("flags") and "NVDA" in json.dumps(shared)
+        assert shared["data"]["allowed_mentions"] == {"parse": []}
+        assert is_private(ask(d, channel=channel, perms=READS)), "who may not write here does not fill it with boards"
+        assert "VIP" in json.dumps(ask(d, channel=channel, roles=())) or channel == "557"
+        assert "NVDA" not in json.dumps(ask(d, channel=channel, roles=()))
+    assert not is_private(ask(d, perms="8")), "an administrator may write anywhere"
+    assert is_private(ask(d, channel="700")), "open trades are paid: a channel we do not know may be a free one"
+    assert is_private(ask(d, channel="")) and "Prices at" in shared["data"]["embeds"][0]["footer"]["text"]
+
+
+def test_the_dev_server_shares_it_too(d):
+    d.send(command("entry", guild=DEV_GUILD, trade="nvda"))
+    assert not is_private(ask(d, uid="1", guild=DEV_GUILD, channel="1", roles=()))
+
+
+def test_a_shared_board_is_changed_by_who_asked_and_copied_for_the_rest(d, monkeypatch):
+    monkeypatch.setenv("TRADE_ALERT_CHANNEL_IDS", "555")
+    d.entry("nvda")
+    d.entry("amd", uid="2")
+    shared = {**ask(d)["data"], "flags": 0}
+    mine = choose(d, shared, "2", uid="9", roles=(VIP,))
+    assert mine["type"] == 7 and list(blocks(mine["data"])) == ["Trader 2"] and not mine["data"].get("flags")
+    theirs = choose(d, shared, "2", uid="7", roles=(VIP,))
+    assert is_private(theirs) and list(blocks(theirs["data"])) == ["Trader 2"], "nobody turns it over for the others"
+    again = choose(d, theirs["data"], "1", uid="7", roles=(VIP,))
+    assert again["type"] == 7 and list(blocks(again["data"])) == ["TSDR TRADING"], "their copy is theirs to change"
+    free = choose(d, shared, "2", uid="8", roles=())
+    assert is_private(free) and "AMD" not in json.dumps(free)
+
+
+def test_a_members_own_trades_stay_off_the_shared_board(d, monkeypatch):
+    monkeypatch.setenv("TRADE_ALERT_CHANNEL_IDS", "556")
+    monkeypatch.setenv("TRADE_ALERT_MEMBER_CHANNEL_IDS", "555")
+    d.send(command("entry", uid="9", roles=(VIP,), trade="amd"))
+    alone = ask(d)
+    assert is_private(alone) and list(blocks(alone["data"])) == ["Trader 9"], "with no trader's trade on, it is only their own"
+    d.send(command("entry", uid="1", trade="nvda"))
+    d.send(command("entry", uid="2", trade="tsla"))
+    d.discord.calls.clear()
+    shared = ask(d)
+    assert not is_private(shared) and "AMD" not in json.dumps(shared) and "Trader 9" not in json.dumps(shared)
+    note, = d.discord.of("POST")
+    assert note["json"]["flags"] == 64 and list(blocks(note["json"])) == ["Trader 9"] and "AMD" in json.dumps(note["json"])
+    d.discord.calls.clear()
+    turned = choose(d, {**shared["data"], "flags": 0}, "1", uid="9", roles=(VIP,))
+    assert "AMD" not in json.dumps(turned) and not d.discord.calls, "the note comes once"
+    private = ask(d, perms=READS)["data"]
+    assert list(blocks(private))[0] == "Trader 9", "on a board of their own they come first"
+    assert list(blocks(choose(d, private, "9", uid="9", roles=(VIP,))["data"])) == ["Trader 9"], "and stay when it is turned"
+
+
+def test_a_slow_board_keeps_its_place(d, monkeypatch):
+    monkeypatch.setenv("TRADE_ALERT_CHANNEL_IDS", "555")
+    d.entry("nvda")
+    monkeypatch.setattr(ta, "ANSWER_BUDGET_S", 0.0)
+    assert ask(d) == {"type": 5}
+    assert ask(d, perms=READS) == {"type": 5, "data": {"flags": 64}}
 
 
 def fill(people, each):

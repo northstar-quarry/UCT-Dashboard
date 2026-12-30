@@ -132,6 +132,10 @@ export default function IndicatorAlertPopover({
   embedded = false,
   // In the Create alert window: what sits beside its button (the window's Close), so the button row matches the others.
   embeddedFoot = null,
+  // (2026-12-30) its place on the screen, when its chart is too small to hold it (smallChartPlaces.alertFormBox).
+  place = null,
+  // the element its bell is in, where focus goes when what opened it is gone (default: the element it is mounted in)
+  home = null,
 }) {
   const ownSym = sym ? String(sym).toUpperCase() : ''
   // ⭐ THE CHART ID REACHES THE REQUEST. `useIndicatorAlerts` turns it into
@@ -202,10 +206,17 @@ export default function IndicatorAlertPopover({
   const [opener] = useState(() => (typeof document !== 'undefined' && document.activeElement !== document.body ? document.activeElement : null))
 
   useEffect(() => {
-    firstFieldRef.current?.focus()
-    const host = rootRef.current ? rootRef.current.parentElement : null
+    // (2026-12-30) while the indicator list is loading the first field is disabled and takes no focus: the form itself takes it,
+    // so Escape and Tab are the form's from the start, and hands it to the field below
+    const first = firstFieldRef.current
+    if (first && !first.disabled) first.focus()
+    else if (!embedded) rootRef.current?.focus({ preventScroll: true })
+    const host = home?.current || (rootRef.current ? rootRef.current.parentElement : null)
     return () => { setTimeout(() => focusBack(opener, () => (host ? host.querySelector('button') : null)), 0) }
-  }, [opener])
+  }, [opener, home, embedded])
+  useEffect(() => {
+    if (!catalogLoading && rootRef.current && document.activeElement === rootRef.current) firstFieldRef.current?.focus()
+  }, [catalogLoading])
 
   const byIndicator = useMemo(
     () => new Map(catalog.map((e) => [e.indicator, e])),
@@ -517,7 +528,7 @@ export default function IndicatorAlertPopover({
   }
 
   return (
-    <div ref={rootRef} className={embedded ? `${styles.popover} ${styles.embedded}` : styles.popover} data-menus={embedded ? undefined : menusOfPage()} role={embedded ? 'group' : 'dialog'} aria-label={ownSym ? `Indicator alerts for ${ownSym}` : 'Indicator alerts'}
+    <div ref={rootRef} tabIndex={embedded ? undefined : -1} style={place ? { ...place, position: 'fixed', right: 'auto', zIndex: 8500 } : undefined} className={embedded ? `${styles.popover} ${styles.embedded}` : styles.popover} data-menus={embedded ? undefined : menusOfPage()} role={embedded ? 'group' : 'dialog'} aria-label={ownSym ? `Indicator alerts for ${ownSym}` : 'Indicator alerts'}
       data-guide="chart.alertsPopover" data-testid="indicator-alert-dialog"
       onKeyDown={(e) => {
         // Escape is this form's, not the chart's behind it (an open pick list takes its own Escape before the page sees it)

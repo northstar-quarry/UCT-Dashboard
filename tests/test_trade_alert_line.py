@@ -321,6 +321,45 @@ def test_the_day_range_comes_from_the_vendors_day(monkeypatch, day, want):
     assert ta.fetch_day("NVDA") == want and ta.fetch_day("SPX") is None
 
 
+def test_the_newest_seconds_are_in_the_low_and_high(monkeypatch):
+    """The vendor's day runs up to two minutes behind: a stop at the low of the day must not miss the low just made."""
+    import datetime as dt
+
+    from api.services import massive
+    clock, asked = {}, []
+    day, seconds = {"l": 137.42, "h": 141.9}, [{"l": 137.3, "h": 138.0}, {"l": 137.8, "h": 142.2}]
+
+    class Client:
+        def get_quote(self, _s):
+            return type("R", (), {"value": {"day": day}})()
+
+        def get_rest_json(self, path, timeout):
+            asked.append([int(x) / 1000 for x in path.split("?")[0].split("/")[-2:]])
+            if clock.get("down"):
+                raise OSError("no answer")
+            return {"results": seconds}
+    monkeypatch.setattr(massive, "_get_client", lambda: Client())
+    monkeypatch.setattr(ta.time, "time", lambda: clock["now"])
+
+    def at(hour, minute, second=0):
+        return dt.datetime(2026, 12, 29, hour, minute, second, tzinfo=ta.chart.ET).timestamp()
+
+    def look(*when):
+        clock["now"] = at(*when)
+        return ta.fetch_day("NVDA")
+    assert look(12, 0) == (137.3, 142.2) and asked[-1][0] == at(11, 56) and asked[-1][1] < at(12, 0)
+    assert look(9, 31) == (137.3, 142.2) and asked[-1][0] == at(9, 30), "nothing from before the open"
+    assert look(16, 1) == (137.3, 142.2) and asked[-1][1] < at(16, 0), "nor from after the close"
+    asked.clear()
+    assert look(9, 0) == look(17, 0) == (137.42, 141.9) and not asked
+    clock["down"] = True
+    assert look(12, 0) == (137.42, 141.9), "they only help"
+    clock["down"] = False
+    day.update(l=0, h=0)
+    assert look(9, 30, 40) == (137.3, 142.2), "the first minute has no candle yet"
+    assert look(12, 0) is None and look(9, 0) is None, "four minutes are not a day"
+
+
 def test_a_percent_stop_is_for_shares(nvda):
     reply = nvda.entry("nvda 145c 1/15 5% stop")
     assert is_private(reply) and "a price of the stock" in reply["data"]["content"] and not store.open_trades(UT_GUILD)

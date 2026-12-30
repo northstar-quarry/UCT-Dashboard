@@ -23,6 +23,7 @@ not hold the same pack unless the two files are identical (build ranges split on
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import struct
@@ -33,13 +34,14 @@ from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 try:
-    from . import bucketing, factors, identity, pack, piece
+    from . import bucketing, factors, identity, lake_state, pack, piece
     from .build import BuildError, _json_bytes, _write_atomic
 except ImportError:  # script mode
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import bucketing  # type: ignore[no-redef]
     import factors  # type: ignore[no-redef]
     import identity  # type: ignore[no-redef]
+    import lake_state  # type: ignore[no-redef]
     import pack  # type: ignore[no-redef]
     import piece  # type: ignore[no-redef]
     from build import BuildError, _json_bytes, _write_atomic  # type: ignore[no-redef]
@@ -282,22 +284,68 @@ def explode(packs: Dict[tuple, Path], indexes: Dict[str, dict], out: Path) -> in
 #: Tries per index put (the first included) and the backoff base between them (0.5, 1, 2, 4 s).
 INDEX_RETRIES = 5
 INDEX_RETRY_BASE_S = 0.5
+#: Index puts at once, and the connections their client keeps (index_client_from_env). 16 at once sent 36,902 indexes
+#: in 12 min 15 s (cloud run 52772369953, 2026-12-30). R2 limits the writes to one KEY (one a second), not to a bucket.
+INDEX_JOBS = 64
+#: The log says when this many of the most traded tickers had their new index.
+INDEX_FIRST = 1000
+
+
+def send_order(indexes: Dict[str, dict]) -> List[str]:
+    """The symbols in the order their indexes are sent: WITNESSES, then the most traded first. Read from the index
+    itself (no other input, so both writers send in one order): the newest month with a 1m piece, then the bars of that
+    month (a liquid name trades in nearly every minute of the extended day), ties by name. A ticker whose newest month
+    is an old one names no pack a daily run replaces: it comes last."""
+    def rank(sym: str) -> tuple:
+        one = (indexes[sym].get("series") or {}).get("1") or {}
+        newest = max(one, default="")[:7]                           # "2026-12"; a stitched piece is "2026-12~FB"
+        bars = sum(int(e.get("bars") or 0) for p, e in one.items() if p[:7] == newest)
+        return sym not in WITNESSES, -int(newest.replace("-", "") or 0), -bars, sym
+    return sorted(indexes, key=rank)
+
+
+def same_bytes(etag: Optional[str], data: bytes) -> bool:
+    """Does the bucket's ETag say it holds exactly these bytes? A plain put's ETag is the MD5 of its body. Any other
+    form (a multipart upload's `...-2`, none at all) never equals one, so that object is sent."""
+    return etag is not None and etag.strip('"') == hashlib.md5(data, usedforsecurity=False).hexdigest()
 
 
 def upload(packs: Dict[tuple, Path], indexes: Dict[str, dict], put_file: Callable, put_bytes: Callable, *,
            prefix: str = "", jobs: int = 16, log=print, exists: Optional[Callable] = None,
            every: int = 10, sleep: Callable[[float], None] = time.sleep,
-           force: Optional[set] = None, before_indexes: Optional[Callable[[], None]] = None) -> dict:
+           force: Optional[set] = None, before_packs: Optional[Callable[[], None]] = None,
+           before_indexes: Optional[Callable[[], None]] = None, index_etags: Optional[Callable[[], Dict[str, str]]] = None,
+           index_jobs: int = INDEX_JOBS, clock: Callable[[], float] = time.monotonic) -> dict:
     """Packs first, indexes last (an index never names a pack the bucket does not have yet).
     `put_file(key, path, content_type)` / `put_bytes(key, data, content_type)` do the network.
+
+    ⛔ THE GAP (2026-12-30). From the moment a pack is replaced until a ticker's new index is up, its live index names
+    places in the old pack and the edge answers 409 for those pieces. It lasted 12 minutes, up to eight times a day. So
+    everything slow comes BEFORE the first pack: the index bytes are made and compared with the bucket's
+    (`index_etags()` = {key: ETag}; one that is there already is not sent, a listing that fails sends them all). Then
+    `before_packs()` (it may raise: nothing was sent yet), the packs, and the indexes by `index_jobs` at once, the most
+    traded tickers first (`send_order`). The gap is measured and logged: counts and seconds only, the cloud's log is
+    public.
 
     RESUMABLE (2026-11-17): `exists(key, size)` answers whether the bucket already holds that key
     at that byte size; such a pack is not sent again, so a re-run after an interrupted upload (the
     whole lake is ~65 GB) carries on where it stopped. A pack is immutable for its key (its content
     names its period), so a same-size object IS the pack. Progress is logged every `every` packs."""
-    stats = {"packs": 0, "pack_bytes": 0, "skipped": 0, "indexes": 0}
+    stats = {"packs": 0, "pack_bytes": 0, "skipped": 0, "indexes": 0, "same": 0}
     items = list(packs.items())
     total = len(items)
+
+    bodies = [(sym, f"{prefix}{piece.index_relpath(sym)}", _json_bytes(indexes[sym])) for sym in send_order(indexes)]
+    there: Dict[str, str] = {}
+    if index_etags is not None:
+        try:
+            there = index_etags()
+        except Exception as exc:              # noqa: BLE001 — never skip on doubt
+            log(f"the bucket's indexes were not listed ({type(exc).__name__}): every index is sent")
+    todo = [b for b in bodies if not same_bytes(there.get(b[1]), b[2])]
+    stats["same"] = len(bodies) - len(todo)
+    if before_packs is not None:
+        before_packs()
 
     # DAILY REFRESH (2026-11-17): a CURRENT period's pack (this month of 1m, this quarter of 5m, this
     # year of the rest) is rebuilt in place every day, so "same key, same size, same pack" no longer
@@ -307,17 +355,19 @@ def upload(packs: Dict[tuple, Path], indexes: Dict[str, dict], put_file: Callabl
     def _one(key: str, path: Path):
         size = path.stat().st_size
         if key not in forced and exists is not None and exists(key, size):
-            return size, True
+            return size, None
         put_file(key, path, "application/octet-stream")
-        return size, False
+        return size, clock()
 
+    replaced: Dict[tuple, float] = {}         # (series, period) -> when its new pack was up
     with ThreadPoolExecutor(max_workers=max(1, min(jobs, 8))) as ex:
         futs = [ex.submit(_one, f"{prefix}{pack.pack_relpath(s, p)}", path) for (s, p), path in items]
         for n, f in enumerate(futs, 1):
-            size, skipped = f.result()
-            if skipped:
+            size, up_at = f.result()
+            if up_at is None:
                 stats["skipped"] += 1
             else:
+                replaced[items[n - 1][0]] = up_at
                 stats["packs"] += 1
                 stats["pack_bytes"] += size
             if n % max(1, every) == 0 or n == total:
@@ -332,37 +382,111 @@ def upload(packs: Dict[tuple, Path], indexes: Dict[str, dict], put_file: Callabl
     # ⚰️ 2026-11-17: ONE of 36,676 index puts failed with R2's "Reduce your concurrent request rate for
     # the same object" (503, after botocore's own retries) and the whole run died on it, logging nothing
     # after the packs line. Each index is now retried on its own with a backoff, the rest carry on, and a
-    # key that still fails is NAMED in the error (re-running sends every index again: they are small).
-    def _put_index(key: str, data: bytes) -> Optional[str]:
+    # key that still fails is NAMED in the error (re-running sends the ones that are not there: they are small).
+    def _put_index(key: str, data: bytes) -> Tuple[Optional[str], float]:
         last: Optional[BaseException] = None
         for attempt in range(INDEX_RETRIES):
             try:
                 put_bytes(key, data, "application/json")
-                return None
+                return None, clock()
             except Exception as exc:          # noqa: BLE001 — retried, then reported by name
                 last = exc
                 if attempt + 1 < INDEX_RETRIES:
                     sleep(INDEX_RETRY_BASE_S * (2 ** attempt))
-        return f"{key}: {type(last).__name__}: {last}"
+        return f"{key}: {type(last).__name__}: {last}", clock()
 
     failed: List[str] = []
-    with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
-        futs = [ex.submit(_put_index, f"{prefix}{piece.index_relpath(sym)}", _json_bytes(doc))
-                for sym, doc in indexes.items()]
+    done: List[float] = []                    # when each of `todo` was up (or given up), in the order sent
+    with ThreadPoolExecutor(max_workers=max(1, index_jobs)) as ex:
+        futs = [ex.submit(_put_index, key, data) for _sym, key, data in todo]
         for f in futs:
-            err = f.result()
+            err, at = f.result()
+            done.append(at)
             if err:
                 failed.append(err)
             else:
                 stats["indexes"] += 1
-    log(f"uploaded {stats['indexes']} indexes")
+    log(f"uploaded {stats['indexes']} indexes ({stats['same']} not sent: the bucket has the same bytes)"
+        + _gap_line(stats, replaced, todo, done, indexes))
     if failed:
         raise BuildError(f"{len(failed)} of {len(indexes)} indexes failed after {INDEX_RETRIES} tries "
                          f"(re-run to send them again): {failed[:5]}")
     return stats
 
 
+def _gap_line(stats: dict, replaced: Dict[tuple, float], todo: List[tuple], done: List[float],
+              indexes: Dict[str, dict]) -> str:
+    """The gap `upload` left, for its log and into `stats` (seconds): from the first replaced pack to the
+    INDEX_FIRST-th index, to the last index that names a replaced pack (the end of the refusals) and to the last one."""
+    if not replaced or not done:
+        return ""
+    since = min(replaced.values())
+    named = [at for (sym, _key, _data), at in zip(todo, done)
+             if any(p in ((indexes[sym].get("series") or {}).get(s) or {}) for s, p in replaced)]
+    stats.update(first_s=max(done[:INDEX_FIRST]) - since, named=len(named), named_s=max(named, default=since) - since,
+                 gap_s=max(done) - since)
+    return (f"; after the first replaced pack: the first {min(INDEX_FIRST, len(done))} up at {stats['first_s']:.1f} s, "
+            f"the {len(named)} that name a replaced pack at {stats['named_s']:.1f} s, the last at {stats['gap_s']:.1f} s")
+
+
+def bucket_index_etags(client, bucket: str, prefix: str) -> Dict[str, str]:
+    """key -> ETag of every index the bucket holds. Raises when any page cannot be read."""
+    out, token = {}, None
+    while True:
+        kw = {"Bucket": bucket, "Prefix": f"{prefix}{VDIR}/index/"}
+        if token:
+            kw["ContinuationToken"] = token
+        r = client.list_objects_v2(**kw)
+        out.update((o["Key"], o["ETag"]) for o in r.get("Contents", []) if o.get("ETag"))
+        token = r.get("NextContinuationToken")
+        if not token:
+            return out
+
+
+def send(client, index_client, bucket: str, prefix: str, packs: Dict[tuple, Path], indexes: Dict[str, dict], *,
+         force: Optional[set] = None, exists: Optional[Callable] = None, jobs: int = 16, log=print,
+         state=None, renew: Optional[Callable[[], None]] = None, hold: Optional[Callable[[], bool]] = None) -> dict:
+    """`upload` to a bucket, the ONE way both lake writers send (main() on the PC, cloud_daily.py on the runner).
+    Right before the first pack: `hold()` true raises lake_state.Postponed (a repeat in market hours), then the lease is
+    renewed (`renew`; again before the indexes) and `state` (lake_state.LakeState) notes that a publish is open. It is
+    closed after the last index: one that died in between is finished by the next run at any hour (publish_open)."""
+    def put_file(key, path, ctype):
+        client.upload_file(str(path), bucket, key, ExtraArgs={"ContentType": ctype})
+
+    def put_bytes(key, data, ctype):
+        index_client.put_object(Bucket=bucket, Key=key, Body=data, ContentType=ctype)
+
+    def before_packs():
+        if hold is not None and hold():
+            raise lake_state.Postponed("built, not sent")
+        if renew is not None:
+            renew()
+        if state is not None:
+            state.mark_publish(True)
+
+    stats = upload(packs, indexes, put_file, put_bytes, prefix=prefix, jobs=jobs, log=log, exists=exists, force=force,
+                   before_packs=before_packs, before_indexes=renew,
+                   index_etags=lambda: bucket_index_etags(client, bucket, prefix))
+    if state is not None:
+        state.mark_publish(False)
+    return stats
+
+
 def s3_client_from_env():
+    return _s3_client(32, {"max_attempts": 8, "mode": "adaptive"})
+
+
+def index_client_from_env():
+    """The index puts' own client: a connection for each of the INDEX_JOBS threads, and botocore's `standard` retries.
+    `adaptive` is `standard` plus ONE rate limiter for the whole client (botocore/retries/adaptive.py,
+    ClientRateLimiter): the first throttling answer turns it on for the client's life, cuts the rate of every thread to
+    0.7 of what was measured and makes each request wait for a token. One slow key would hold back all the others. The
+    index puts need none of it: each has its own retry with a backoff (INDEX_RETRIES), which also covers R2's 429 for
+    too many writes to one key (`TooManyRequests` is in neither mode's list)."""
+    return _s3_client(INDEX_JOBS, {"total_max_attempts": 3, "mode": "standard"})
+
+
+def _s3_client(connections: int, retries: dict):
     import boto3
     from botocore.config import Config
     env = os.environ
@@ -373,7 +497,7 @@ def s3_client_from_env():
         aws_secret_access_key=env["DATA_SYNC_SECRET_KEY"],
         region_name=env.get("DATA_SYNC_REGION") or "auto",
         config=Config(request_checksum_calculation="when_required", response_checksum_validation="when_required",
-                      max_pool_connections=32, retries={"max_attempts": 8, "mode": "adaptive"}),
+                      max_pool_connections=connections, retries=retries),
     )
 
 
@@ -542,7 +666,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--upload", action="store_true")
     ap.add_argument("--bucket")
     ap.add_argument("--prefix", default="")
-    ap.add_argument("--jobs", type=int, default=16)
+    ap.add_argument("--jobs", type=int, default=16, help="packs sent at once (at most 8); the indexes: INDEX_JOBS")
+    ap.add_argument("--not-in-market-hours", action="store_true",
+                    help="a repeat (daily.py: no new day, no hole): when it is a weekday's 09:15-16:05 in New York right "
+                         f"before the packs go, send nothing and exit {lake_state.EXIT_POSTPONED}")
     ap.add_argument("--check-jobs", type=int, default=min(8, os.cpu_count() or 1),
                     help="processes reading and checking the packs (default: up to 8)")
     ap.add_argument("--lease-holder", default=None,
@@ -600,13 +727,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.explode:
             print(f"{explode(packs, indexes, args.explode):,} pieces exploded")
         if args.upload:
-
-            def put_file(key, path, ctype):
-                client.upload_file(str(path), args.bucket, key, ExtraArgs={"ContentType": ctype})
-
-            def put_bytes(key, data, ctype):
-                client.put_object(Bucket=args.bucket, Key=key, Body=data, ContentType=ctype)
-
             def exists(key, size):
                 try:
                     return int(client.head_object(Bucket=args.bucket, Key=key).get("ContentLength", -1)) == int(size)
@@ -614,28 +734,26 @@ def main(argv: Optional[List[str]] = None) -> int:
                     return False
 
             force = forced_keys(packs, args.force_since, prefix=args.prefix) if args.force_since is not None else None
-            renew = None
+            state = renew = None
             if args.lease_holder:
                 # FAIL CLOSED: this writer must still hold the lake (lake_state.py) before the packs and again
                 # before the indexes; a lease that expired or changed hands stops the publish.
-                try:
-                    import lake_state
-                except ImportError:
-                    from . import lake_state  # type: ignore[no-redef]
-                st = lake_state.LakeState(client, args.bucket, args.prefix)
-                st.holder = args.lease_holder
+                state = lake_state.LakeState(client, args.bucket, args.prefix)
+                state.holder = args.lease_holder
 
                 def renew():
                     try:
-                        st.renew(args.lease_ttl)
+                        state.renew(args.lease_ttl)
                     except lake_state.LeaseBusy as e:
                         raise BuildError(f"lease lost: {e}") from None
-                renew()
             if force:
                 print(f"{len(force)} packs rebuilt since {args.force_since:.0f}: always sent")
-            upload(packs, indexes, put_file, put_bytes, prefix=args.prefix, jobs=args.jobs, exists=exists,
-                   before_indexes=renew,
-                   force=force)
+            hold = (lambda: bucketing.in_market_hours(time.time())) if args.not_in_market_hours else None
+            send(client, index_client_from_env(), args.bucket, args.prefix, packs, indexes, force=force, exists=exists,
+                 jobs=args.jobs, state=state, renew=renew, hold=hold)
+    except lake_state.Postponed as exc:
+        print(f"PUBLISH POSTPONED ({exc}): no new day, and it is market hours")
+        return lake_state.EXIT_POSTPONED
     except BuildError as exc:
         print(f"PUBLISH FAILED: {exc}")
         return 2

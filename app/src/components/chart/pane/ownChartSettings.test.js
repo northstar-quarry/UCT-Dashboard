@@ -1,7 +1,7 @@
 // Where the member's main chart keeps its settings, and writing there (Multi chart, owner 2026-12-05:
 // every grid cell follows the main chart, and an edit from a cell lands ON the main chart).
 import { describe, it, expect } from 'vitest'
-import { chooseMainChart, locateOwnChartSettings, mainChartKeyOf, resolveOwnChartSettingsSource, withOwnChartSettings } from './ownChartSettings'
+import { chooseMainChart, locateOwnChartSettings, mainChartIdOf, mainChartKeyOf, resolveOwnChartSettingsSource, withOwnChartSettings } from './ownChartSettings'
 
 const LINE = { chartType: 'line' }
 const AREA = { chartType: 'area' }
@@ -91,6 +91,13 @@ describe('the member\'s chosen main chart ("Use as my main chart", 2026-12-22)',
     expect(mainChartKeyOf(raw(tabbed), '["c1:t2"]')).toBe('c1:t2')
     expect(mainChartKeyOf(raw(layoutOf(chart('c1', { settings: LINE }))), null)).toBeNull()
     expect(mainChartKeyOf('{bad', null)).toBeNull()
+  })
+  it('says whose settings a write lands on, for a board\'s only chart too', () => {
+    expect(mainChartIdOf(raw(tabbed), null)).toBe('c1')
+    expect(mainChartIdOf(raw(tabbed), '["c1:t2"]')).toBe('c1:t2')
+    expect(mainChartIdOf(raw(layoutOf(chart('c1', { settings: LINE }))), null)).toBe('c1')
+    expect(mainChartIdOf(raw(layoutOf()), null)).toBeNull()
+    expect(mainChartIdOf('{bad', null)).toBeNull()
   })
 })
 
