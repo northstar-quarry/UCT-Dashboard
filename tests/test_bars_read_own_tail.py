@@ -5,11 +5,12 @@ see them only once the leader had WRITTEN them: a follower handed the whole requ
 one process for the write. Now a request on bars-api lays those rows over its own reads and answers; the write follows.
 
 What these tests hold: the answer is the answer the write would have given, byte for byte (`_after_the_write` below is
-the way before the change); nothing is written, cached or seen by anybody else; whatever only the write can say, and
-whatever is no plain store read, goes the old way.
+the way before the change) but for its label, which names how new those rows are; nothing is written, cached or seen by
+anybody else; whatever only the write can say, and whatever is no plain store read, goes the old way.
 """
 import json
 import random
+import re
 import threading
 from datetime import datetime, timedelta
 
@@ -89,6 +90,24 @@ def _bars(answer):
     return json.loads(answer[1])["bars"]
 
 
+def _split(answer):
+    """(the answer with the numbers taken out of its label, its label: `series_rev`, which the forming candle repeats)."""
+    status, body, *headers = answer
+    got = json.loads(body)
+    label = got["series_rev"]
+    assert not got["developing"] or got["developing"]["rev"] == label
+    return (status, re.sub(rb'"(series_rev|rev)":\d+', rb'"\1":0', body), *headers), label
+
+
+def _rev(sq, tf):
+    return sq._conn().execute("SELECT rev FROM series_meta WHERE ticker='SPY' AND tf=?", (tf,)).fetchone()[0]
+
+
+def _source(tf, session):
+    """The stored series an answer is read from (the all-hours 1h is built from the 15m)."""
+    return "15" if (tf, session) == ("60", "eth") else tf
+
+
 def _settled(sq, tfs=("5", "15", "30", "60"), to=(2026, 11, 10, 20, 0)):
     """The evening's settle has marked everything up to `to` as final: from there on a change is a change of history."""
     for tf in tfs:
@@ -139,15 +158,21 @@ class _Copy:
 
 
 def _same_as_the_write(live, tf, session, bars=30, since="", role="follower"):
-    """The answer in the block equals the one that waits for its write, and wrote nothing. -> it carried its own tail."""
+    """The answer in the block equals the one that waits for its write, and wrote nothing. -> it carried its own tail.
+    Its label: with a tail of its own the newest of the series it was made from, else what the stored series was at."""
     store = _Copy(live.sq)
+    made_from = max(_rev(live.sq, x) for x in ("5", "15", _source(tf, session)))
+    stood_at = _rev(live.sq, _source(tf, session))
     got, held = _own(tf, session, bars, since, role)
+    now_at = _rev(live.sq, _source(tf, session))
     assert store.untouched() or (role != "follower" and not held), "an own tail writes nothing"
     store.back()
     want = _after_the_write(tf, session, bars, since)
     store.back()
     if got is not None:
+        (got, label), (want, label_before) = _split(got), _split(want)
         assert got == want, (live.clock.instant.isoformat(), tf, session, bars, since, role, held)
+        assert label_before == stood_at and label == (made_from if held else now_at), (tf, session, role, held)
     return held
 
 
@@ -232,6 +257,7 @@ MOMENTS = {
     "the last half hour": ((15, 47, 0), (15, 50), 11),
     "after the close": ((16, 21, 0), (16, 25), 11),
     "the end of the day": ((19, 59, 30), (20, 0), 11),
+    "a half day, an hour closed before the open": ((5, 1, 14), (5, 5), 27),
     "a half day in its session": ((11, 12, 0), (11, 15), 27),
     "a half day, its last regular candle": ((12, 59, 50), (13, 0), 27),
     "a half day after its close": ((13, 20, 0), (13, 25), 27),
@@ -342,13 +368,17 @@ def test_every_reader_of_the_end_reads_as_after_the_write(live, tf):
     exactly what they give once `put_bars` has written it (values and their types), for any number of rows and any key."""
     sq, rnd = live.sq, random.Random(7)
     base = [b for d in ((2026, 11, 9), (2026, 11, 10)) for b in _rows(*d, 15, start=(0, 0), end=(23, 59))]
-    for turn in range(12):
+    for turn in range(16):
         name = f"T{turn}"
         rows = _rebuilt(tf, base)
-        cut = len(rows) - rnd.randint(1, 9)
+        cut, over = len(rows) - rnd.randint(1, 9), 3 if turn % 4 > 1 else rnd.randint(0, 3)
+        stored, tail = rows[:cut], [{**b, "v": b["v"] + 7} for b in rows[cut - over:]]
+        if turn % 4 == 2:
+            del stored[-2]                                               # the tail fills a hole
+        if turn % 4 == 3:
+            del tail[1]                                                  # a stored row stands between two of the tail's
         if turn:
-            sq.put_bars(name, tf, rows[:cut])
-        tail = [{**b, "v": b["v"] + 7} for b in rows[max(0, cut - rnd.randint(0, 3)):]]
+            sq.put_bars(name, tf, stored)
         for b in tail[-2:]:
             b.update(o=11, h=12, l=9, c=10.123449)                       # whole numbers, and more digits than a price has
         laid = sq.tail_as_stored(name, tf, tail)
@@ -368,6 +398,85 @@ def test_every_reader_of_the_end_reads_as_after_the_write(live, tf):
         want = reads()
         assert got == want, turn
         assert repr(got) == repr(want), "the same types too: a price is a float, a volume a whole number"
+
+
+def _revs(live, **at):
+    """Every series' `rev` set by hand: the label of an answer is one of these numbers."""
+    for tf, rev in at.items():
+        live.sq._conn().execute("UPDATE series_meta SET rev=? WHERE ticker='SPY' AND tf=?", (rev, tf[2:]))
+    live.sq._conn().commit()
+
+
+@pytest.mark.parametrize("newest", ("5", "15", "asked"))
+@pytest.mark.parametrize("tf,session", VIEWS)
+def test_an_answer_names_how_new_its_candles_are(live, tf, session, newest):
+    """The page puts a server's closed candle and the stream's in order by the answer's `series_rev`. A tail made from the
+    5m is as new as the 5m; the series it belongs to still carries the `rev` of its last write, minutes ago perhaps."""
+    _seed(live.sq, live.proof)
+    src, base = _source(tf, session), 1_700_000_000_000 + 10 ** 11
+    at = {"tf5": base, "tf15": base, "tf30": base, "tf60": base}
+    at[f"tf{src if newest == 'asked' else newest}"] = base + 777
+    _revs(live, **at)
+    got, own = _own(tf, session)
+    assert own and _split(got)[1] == base + 777
+    _revs(live, **{**at, "tf5": base + 5, "tf15": base + 5, "tf30": base + 5, "tf60": base + 5, "tf1": base + 999})
+    assert _split(_own(tf, session)[0])[1] == base + 5
+    other = {"15": "tf30", "30": "tf60", "60": "tf30"}[src]                       # a series it was not made from
+    _revs(live, **{other: base + 888})
+    assert _split(_own(tf, session)[0])[1] == base + 5
+    assert _split(_after_the_write(tf, session))[1] == base + 5, "outside the block: as before"
+
+
+@pytest.mark.parametrize("tf,session", VIEWS)
+def test_a_label_is_never_newer_than_the_candles_under_it(live, monkeypatch, tf, session):
+    """A write of the 5m that lands while the tail is being made may be missing in it: the label is the one from before."""
+    _seed(live.sq, live.proof)
+    base = 1_700_000_000_000 + 10 ** 11
+    _revs(live, tf5=base + 9, tf15=base, tf30=base, tf60=base)
+    real = bars_fetch._local_derived_tail
+
+    def derived(*a, **k):
+        got = real(*a, **k)
+        _revs(live, tf5=base + 50)
+        return got
+    monkeypatch.setattr(bars_fetch, "_local_derived_tail", derived)
+    got, own = _own(tf, session)
+    assert own and _split(got)[1] == base + 9
+
+
+@pytest.mark.parametrize("writes", (True, False))
+def test_the_label_of_an_answer_that_waited_for_its_write(live, monkeypatch, writes):
+    """The old way in the leader: labelled as the store is once the wait is over, so an answer after one with a tail of its
+    own never calls itself older; and when the write came to nothing, not a millisecond newer than the stored rows."""
+    _seed(live.sq, live.proof)
+    first, own = _own("30", "eth")
+    assert own
+    monkeypatch.setattr(bars_fetch, "_own_derived_tail", lambda *a: None)
+    if not writes:
+        monkeypatch.setattr(bars_fetch, "_local_tail_repair", lambda *a: None)
+    stood_at = _rev(live.sq, "30")
+    got, own = _own("30", "eth", role="leader")
+    assert not own and _split(got)[1] == _rev(live.sq, "30")
+    assert (_split(got)[1] >= _split(first)[1]) if writes else (_split(got)[1] == stood_at)
+
+
+def test_the_label_of_a_tail_given_up_goes_with_it(live):
+    sq = live.sq
+    sq.put_bars("SPY", "15", _rows(2026, 11, 10, 15))
+    at = _rev(sq, "15")
+    sq.rows_as_of("SPY", "15", at + 5)
+    assert sq.read_as_of("SPY", "15") == 0, "outside a block nothing is said"
+    with sq.own_tails():
+        sq.rows_as_of("spy", "15", at + 5)
+        assert (sq.read_as_of("SPY", "15"), sq.read_as_of("SPY", "30"), sq.read_as_of("QQQ", "15")) == (at + 5, 0, 0)
+        with sq.own_tails():
+            assert sq.read_as_of("SPY", "15") == 0
+        assert sq.read_as_of("SPY", "15") == at + 5
+        sq.no_own_tails()
+        assert sq.read_as_of("SPY", "15") == 0
+        sq.rows_as_of("SPY", "15")
+        assert sq.read_as_of("SPY", "15") == at, "the stored series' own"
+    assert sq.read_as_of("SPY", "15") == 0 and sq.newest_rev("NOPE", ("5", "15")) == 0
 
 
 def test_a_tail_lives_in_its_block_and_its_thread(live):
@@ -446,8 +555,11 @@ def test_what_only_the_write_can_say(live, monkeypatch, case):
         got, own = _own(tf, session)
         assert got is None and not own and store.untouched() and not live.jobs, (tf, session)
         got, own = _own(tf, session, role="leader")
+        written = _rev(live.sq, _source(tf, session))
         store.back()
-        assert not own and got == _after_the_write(tf, session), (tf, session)
+        (got, label), (want, before) = _split(got), _split(_after_the_write(tf, session))
+        assert not own and got == want, (tf, session)
+        assert label == written >= before, "labelled as the store is after the write"
         store.back()
 
 
