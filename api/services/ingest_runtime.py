@@ -71,6 +71,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -146,6 +147,20 @@ CHART_KEEP_MAX = int(os.environ.get("INGEST_CHART_KEEP_MAX", "500"))
 CHART_KEEP_EVERY_S = 1.0
 KEEP_CLIENT = "stream-ingest-keep"
 KEEP_OWNER = "keep"
+#: ⭐ (2026-12-30) A CLASS SHARE HAS TWO SPELLINGS: the app's BRK-B, the vendor's BRK.B. Every REST read translates it
+#: (massive.to_polygon_symbol); this feed did not. Asked for as the app spells it, a name was subscribed as one the vendor does
+#: not know, so its charts had no live candle and its lists no live price at all (live site, 12-30: 14 tickers, BRK-B, HEI-A,
+#: BF-B among them; BRK.B answered at once). The vendor is asked under its own spelling, and what it sends goes to every spelling
+#: somebody asked for. INGEST_CLASS_SHARES_ENABLED=0: as before.
+CLASS_SHARES_ON = (os.environ.get("INGEST_CLASS_SHARES_ENABLED", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
+_CLASS_SHARE = re.compile(r"[A-Z]{1,5}-[A-Z]")
+
+
+def vendor_spelling(sym: str) -> str:
+    """`sym` as the vendor's feed spells it: BRK-B -> BRK.B. Any other name (BTC-USD too) is itself."""
+    return sym.replace("-", ".") if CLASS_SHARES_ON and _CLASS_SHARE.fullmatch(sym) else sym
+
+
 #: Seconds after boot before the first Massive connect (see DEPLOY HANDOFF).
 CONNECT_GRACE_S = float(os.environ.get("INGEST_CONNECT_GRACE_S", "45"))
 #: Ingest buffers hold a connect-time snapshot (~16 bars per 1m key) on top of the
@@ -306,6 +321,8 @@ class IngestRuntime:
         self._kept: dict = {}
         self._keep_held: dict = {}
         self._keep_next = 0.0
+        # names with a dot at the vendor: its spelling -> {the spelling asked for: channels} (see `vendor_spelling`)
+        self._asked_as: dict = {}
         self._reader: Optional[asyncio.Task] = None
         self._grace_until: Optional[float] = None
         # the no-trade watermark (WM_ENV): (cid, sym, key) -> (vendor epoch ms, since ms); cid -> (mono s, n, sig)
@@ -442,10 +459,19 @@ class IngestRuntime:
 
     def _upstream(self, sym: str, want) -> None:
         self.counters["upstream_changes"] += 1
+        name = vendor_spelling(sym)
+        if "." in name:                              # BRK.B may be asked for as BRK-B, as BRK.B, or as both
+            asked = self._asked_as.setdefault(name, {})
+            asked.pop(sym, None)
+            if want:
+                asked[sym] = frozenset(want)
+            want = frozenset().union(*asked.values())
+            if not asked:
+                del self._asked_as[name]
         if want:
-            bar_stream.subscribe_symbols([sym], owner=REMOTE_OWNER, channels=want)
+            bar_stream.subscribe_symbols([name], owner=REMOTE_OWNER, channels=want)
         else:
-            bar_stream.unsubscribe_symbols([sym], owner=REMOTE_OWNER)
+            bar_stream.unsubscribe_symbols([name], owner=REMOTE_OWNER)
 
     def _symbol_cleared(self, sym: str) -> None:
         """BarBroadcaster dropped `sym` (minute map + hwm): finality starts over."""
@@ -566,8 +592,12 @@ class IngestRuntime:
     # ── data plane ────────────────────────────────────────────────────────────
 
     def on_bar(self, sym: str, payload: dict, kind: str) -> None:
-        """bar_stream's callback: the broadcaster first (it routes bars through
-        `_publish` synchronously), then mark the quote dirty."""
+        """bar_stream's callback, with the vendor's spelling: one event for every spelling somebody asked for (`_upstream`)."""
+        for name in tuple(self._asked_as.get(sym) or (sym,)):
+            self._on_bar(name, payload, kind)
+
+    def _on_bar(self, sym: str, payload: dict, kind: str) -> None:
+        """The broadcaster first (it routes bars through `_publish` synchronously), then mark the quote dirty."""
         self.bc.push_aggregate(sym, payload, kind)
         su = sym.upper()
         if kind == "AM" and self._wm_m_sent is not None:
@@ -1200,7 +1230,8 @@ class IngestRuntime:
                 "channels": bar_stream.get_channel_counts()}),
             "broadcaster": bstat,
             "held": {"interest_symbols": len(self._interest), "keys": len(self._keys),
-                     "kept_after_chart": sum(t is not None for _, t in self._kept.values())},
+                     "kept_after_chart": sum(t is not None for _, t in self._kept.values()),
+                     "class_shares": sum(s != name for name, asked in self._asked_as.items() for s in asked)},
             "routing": {"clients": len(self._routes), "keys": len(self._key_routes),
                         "symbols": len(self._sym_routes)},
             "seeding": self.seeding,
