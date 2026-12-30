@@ -88,6 +88,7 @@ import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
 import { bucketStartUnix, etDateOf, etMinuteOfDay, rthRowCount, rthWalk } from '../../components/chart/barTime'
+import { pressExtHourOn, pressExtHourMode } from '../../components/chart/pressSwitch'
 import { serverNow, steadyNow } from '../../lib/serverClock'
 import { BARSTORE } from '../../components/chart/barStoreSwitch'
 import { isKnownTicker } from '../../lib/tickerUniverse'
@@ -510,6 +511,14 @@ export const FULL_READ_FOR = Object.freeze(new Set(['history_rev', 'cache_key', 
 /** (diagnostics) how many keys' last prepare-error reasons are kept (`prepareErrorWhy`). */
 export const ERR_WHY_MAX = 300
 
+/** (2026-12-30) A KEY'S CANDLES ARE COUNTED ON THE KEY'S OWN GRID (`p`: types.parseKey). The extended 1h chart's (`_60e`) are the clock's
+ *  hours, with `uct.press.extHour` (chart/pressSwitch); every other's is barTime's default. */
+const CLOCK_HOURS = Object.freeze({ grid: 'clock' })
+const _gridOf = (p) => (p.grid === 'clock' && pressExtHourOn() ? CLOCK_HOURS : undefined)
+/** Where the candle of `p`'s chart that holds `sec` starts, and where it ends (unix s). */
+const _startOf = (sec, p) => bucketStartUnix(sec, p.tf, _gridOf(p))
+const _endOf = (sec, p) => bucketEndUnix(sec, p.tf, _gridOf(p))
+
 /** Could the chart state `sym`'s daily bar of today itself, with no request (its today seed: chart/useLegacyChartBars
  *  resolveDailyTodaySeed: a trading day, not in pre / post market, the live-price row or the today pack)? Its price-sanity
  *  check is the chart's own and is not asked: a seed it would reject reads as one here (the hold is then not taken, as
@@ -911,8 +920,9 @@ export function createPrefetch(o = {}) {
   // again while the member types, and the handoff waits for that answer before it paints (_untilClosed, 2026-11-25:
   // never the copy as it is). An answer that landed within BEHIND_RECHECK_MS and is still behind is the name not printing (an
   // illiquid minute, a late seal): it paints as it is and is not asked again on every keystroke.
-  // ⛔ 60m / 1h on an EXTENDED view buckets on the clock grid, which expectedBarsBehind does not measure (it
-  // walks the 09:30 session grid): those keys keep the status rule.
+  // ⭐ (2026-12-30) THE EXTENDED 1h CHART TOO, on the clock's hours it draws. It was left out (the count walked the 09:30 grid),
+  // so a copy read at 10:05 and pressed at 13:05 was shown with 10:00, 11:00 and 12:00 missing. With `uct.press.extHour`
+  // off it is left out again.
   /** How many buckets `s` is behind the session frontier by the clock (0: not behind, or not judged by the clock). */
   function _bucketsBehind(key, s, showExtended) {
     const rows = s?.bars
@@ -922,7 +932,7 @@ export function createPrefetch(o = {}) {
     const p = parseKey(key)
     if (!p || p.window || !isIntradayTf(p.tf)) return 0
     const ext = session(showExtended) === 'eth'
-    if (ext && Number(p.tf) >= 60) return 0
+    if (ext && Number(p.tf) >= 60 && !_gridOf(p)) return 0
     // the DEVELOPING row counts too: at a bucket roll the just-closed bucket is still the forming row until its
     // seal lands, and a copy holding it holds the frontier (a copy whose forming row is OLDER is still behind).
     // ⛔ ...ONLY A COPY READ AFTER THAT BUCKET CLOSED (live session 2026-11-24, 6 of 146 presses). A copy read BEFORE the
@@ -937,7 +947,7 @@ export function createPrefetch(o = {}) {
     let tailT = rows[rows.length - 1].t
     const dev = s.developing
     const live = _pushState(key, showExtended)
-    if (dev && Number.isFinite(dev.t) && (_devHoldsFrontier(dev, p.tf) || (live && live.since <= _rollMs(p.tf)))) tailT = Math.max(tailT, dev.t)
+    if (dev && Number.isFinite(dev.t) && (_devHoldsFrontier(dev, p) || (live && live.since <= _rollMs(p)))) tailT = Math.max(tailT, dev.t)
     // (with no session running, counted at the view's last close: marketSession barsBehindFrontier, the paint rules' own count)
     let n = barsBehindFrontier(tailT, p.tf, now(), { session: ext ? 'extended' : 'rth' })
     if (n == null || n < 1) {
@@ -958,8 +968,8 @@ export function createPrefetch(o = {}) {
     // newest row), and right after M's end its last prints may still be on the way. (Merge of #2721 into #2733: `now` is
     // the server's clock, lib/serverClock, and so is the stream's `liveSince`; the first bucket a copy from an EARLIER
     // session lacks is today's open, never the bucket after its tail: the overnight gap is not buckets.)
-    if (live && now() - _rollMs(p.tf) >= RULE_A_MARGIN_MS) {
-      const first = _firstMissingUnix(tailT, s, p.tf, ext)
+    if (live && now() - _rollMs(p) >= RULE_A_MARGIN_MS) {
+      const first = _firstMissingUnix(tailT, s, p, ext)
       if (Number.isFinite(first) && live.since <= first * 1000 && !(Number.isFinite(live.lastBarT) && live.lastBarT >= first * 1000)) return 0
     }
     // ⭐ ...OR THE SERVER SAYS SO ON THE STREAM (2026-12-08, the no-trade watermark: lib/barsStreamManager `proof`, stream.py
@@ -974,12 +984,12 @@ export function createPrefetch(o = {}) {
     // (`verifiedThrough`) vouched for is proven EMPTY, not missing. ⛔ Only TAIL_LAG_WINDOW_MS short of that proof (the
     // server can stamp it just past a roll before the closed bucket is stored: _ownGrace), never with a tail the server
     // marked `unverified`, and the bucket the shortened proof ends inside is still missing.
-    if (now() - _rollMs(p.tf) >= RULE_A_MARGIN_MS) {
+    if (now() - _rollMs(p) >= RULE_A_MARGIN_MS) {
       const pr = _pushProof(key, showExtended)
-      if (pr && pr.through >= _rollMs(p.tf)) {
-        let first = _firstMissingUnix(tailT, s, p.tf, ext)
+      if (pr && pr.through >= _rollMs(p)) {
+        let first = _firstMissingUnix(tailT, s, p, ext)
         const vt = s.tailStatus !== 'unverified' && Number.isFinite(s.verifiedThrough) ? s.verifiedThrough - TAIL_LAG_WINDOW_MS / 1000 : NaN
-        if (Number.isFinite(first) && Number.isFinite(vt) && vt > first) first = bucketStartUnix(Math.floor(vt), p.tf)
+        if (Number.isFinite(first) && Number.isFinite(vt) && vt > first) first = _startOf(Math.floor(vt), p)
         // (review N1) a statement that began at the very instant the bucket opened does not count: PROOF_EDGE_GUARD_MS before
         // it, on the safe side. (`through` >= the roll is exact by meaning: m is a minute boundary, "every minute ending at
         // or before m"; the server keeps m a second short of now - LIVE_LATE_S, ingest_runtime.WM_GUARD_MS.)
@@ -991,8 +1001,8 @@ export function createPrefetch(o = {}) {
   /** The start (unix s) of the first bucket a copy whose newest row is `tailT` lacks: the bucket after it, or, for a copy
    *  that reached the previous session's close (its last bucket ends there, or the server's proof / seal covers it), today's
    *  open: the overnight gap is not buckets. */
-  function _firstMissingUnix(tailT, s, tf, ext) {
-    let first = bucketEndUnix(tailT, tf)
+  function _firstMissingUnix(tailT, s, p, ext) {
+    let first = _endOf(tailT, p)
     const opened = _sessionOpenUnix(now(), ext)
     // ⛔ (review of the merge) ONLY A COPY THAT REACHED THE PREVIOUS SESSION'S CLOSE skips the overnight gap: one whose tail
     // stopped mid-session yesterday (14:00) still lacks 14:01-15:59, and a stream live since this morning proves
@@ -1040,19 +1050,20 @@ export function createPrefetch(o = {}) {
    *  after the roll": an answer with no developing bar (the store's closed buckets only) leaves the OLD one in place, and
    *  it vouches for nothing. A `rev` that is not a time (absent, a counter) never passes: the copy is then behind and
    *  the switch asks, which is the safe side. */
-  function _devHoldsFrontier(dev, tf) {
-    const end = bucketEndUnix(dev.t, tf)
+  function _devHoldsFrontier(dev, p) {
+    const end = _endOf(dev.t, p)
     if (!(end <= now() / 1000)) return true
     return Number.isFinite(dev.rev) && dev.rev >= end * 1000
   }
-  /** When the current bucket of `tf` opened (ms): the roll the server's write lag is measured from. */
+  /** When the current bucket of `p`'s chart opened (ms): the roll the server's write lag is measured from. */
   // ⛔ THE CURRENT BUCKET'S START, NOT "ITS END MINUS THE PERIOD" (review of #2708, round 3): on the 60m session grid the
   // last bar of the day runs 15:30-16:00 (12:30-13:00 on a half-day), so the end minus 60 min read 15:00. On every other
   // timeframe the two are the same number (the grid is regular: bucketEndUnix = bucketStartUnix + tf).
-  const _rollMs = (tf) => bucketStartUnix(Math.floor(now() / 1000), tf) * 1000
+  const _rollMs = (p) => _startOf(Math.floor(now() / 1000), p) * 1000
   /**
    * ⛔ (2026-12-10, review of #4606) AN ANSWER OF ANOTHER DAY ON AN EXTENDED 1h VIEW (the default one), which
-   * `_bucketsBehind` does not judge: does the copy lack bars the view should have by now? With that session on: no row or
+   * `_bucketsBehind` did not judge then (with `uct.press.extHour` off it still does not; this rule asks either way): does the
+   * copy lack bars the view should have by now? With that session on: no row or
    * forming bar as new as its newest closed hour (its first hour: as the session's open). With it over: none as new as its
    * last hour, unless the answer came after its close. Today's answer ends it, so a press waits for one ask. ⛔ Every route's
    * rule (`_behindClock`), not the flip's alone: the switch the flip falls back to would paint the same old copy at once.
@@ -1093,15 +1104,15 @@ export function createPrefetch(o = {}) {
    * ⛔ Read on the ET calendar (barTime etDateOf / etMinuteOfDay), never a local Date: on a page east of New York the
    * evening is already the next day locally (utils/marketSession expectedLatestCompletedBar reads the local weekday).
    */
-  function _proofRollMs(key, tf, showExtended) { return _proofRoll(key, tf, showExtended).ms }
+  function _proofRollMs(key, p, showExtended) { return _proofRoll(key, p, showExtended).ms }
   /** Is the view of `key` the EXTENDED session's? The key's own session when it names one ('60e' grid), else the pane's. */
   function _viewExt(key, showExtended) {
     const p = parseKey(key)
     return p?.session ? p.session === 'eth' : session(showExtended) === 'eth'
   }
   /** The proof roll (ms) and whether the view's session is over (`out`: its roll then stands still at the close). */
-  function _proofRoll(key, tf, showExtended) {
-    const clock = _rollMs(tf)
+  function _proofRoll(key, p, showExtended) {
+    const clock = _rollMs(p)
     const ext = _viewExt(key, showExtended)
     const sec = Math.floor(now() / 1000)
     if (sessionRunningAt(sec, ext)) return { ms: clock, out: false }   // in the session: the clock's roll IS the frontier's
@@ -1120,7 +1131,7 @@ export function createPrefetch(o = {}) {
    *     bucket behind on that stream's proof
    *     (_bucketsBehind rule a: the stream delivered since before the first bucket the stored rows lack, so there is no
    *     gap between the rows and the stream). A key the stream does not feed, or one it joined late: ask.
-   * Off (null) for a window, a device-only copy, an extended view of 1h+ (_bucketsBehind does not judge those), D / W / M.
+   * Off (null) for a window, a device-only copy, D / W / M (and an extended 1h view with `uct.press.extHour` off).
    */
   function edgeSettled(key, { showExtended } = {}) {
     const p = parseKey(key)
@@ -1129,13 +1140,13 @@ export function createPrefetch(o = {}) {
     if (!s?.bars?.length || _deviceRows(s)) return null
     const ext = _viewExt(key, showExtended)
     if (!sessionRunningAt(Math.floor(now() / 1000), ext)) return _closedSettled(s, ext) ? 'closed' : null
-    if (ext && Number(p.tf) >= 60) return null
+    if (ext && Number(p.tf) >= 60 && !_gridOf(p)) return null
     const live = _pushState(key, showExtended)
     if (!live) return null
     // ⛔ NO GAP BETWEEN THE STORED ROWS AND THE STREAM: it has delivered since before the first bucket the ROWS lack (their
     // newest row, never the developing bar: a stream joined at 10:25 over rows ending 10:20 holds a current forming bar
     // and still lacks 10:21-10:24)
-    const first = _firstMissingUnix(s.bars[s.bars.length - 1].t, s, p.tf, ext)
+    const first = _firstMissingUnix(s.bars[s.bars.length - 1].t, s, p, ext)
     if (!(Number.isFinite(first) && live.since <= first * 1000)) return null
     return _bucketsBehind(key, s, showExtended) === 0 ? 'live' : null
   }
@@ -1203,8 +1214,8 @@ export function createPrefetch(o = {}) {
     // TAIL_LAG_WINDOW_MS has passed since the roll, and (review of #2733) only when it reaches the roll itself, the newest
     // closed bucket's end. A thin name therefore paints at once from roll+8 s on (once the server's proof is stamped past
     // the roll) and holds only in the first 8 s of each bucket.
-    const tf0 = parseKey(key)?.tf
-    const proof = tf0 && Number.isFinite(s?.verifiedThrough) ? _proofRoll(key, tf0, showExtended) : null
+    const p = parseKey(key)
+    const proof = p && Number.isFinite(s?.verifiedThrough) ? _proofRoll(key, p, showExtended) : null
     // (outside the session the proof was read by _closedSettled above: here only the session's own roll)
     if (proof && !proof.out) {
       const roll = proof.ms
@@ -1276,12 +1287,12 @@ export function createPrefetch(o = {}) {
   /** A copy painted while it lacks a closed bar reads UPDATING until it holds the newest closed bucket (ACTION.AWAIT_CLOSED). */
   function _markShort(key, showExtended) {
     if (!_short(key, showExtended)) return
-    const tf = parseKey(key)?.tf
-    if (!tf || !isIntradayTf(tf)) return
+    const p = parseKey(key)
+    if (!p || !isIntradayTf(p.tf)) return
     // ⛔ (2026-11-28) the bucket the copy lacks is the one ending at the PROOF ROLL (_proofRollMs): in the session the newest
     // closed bucket by the clock, after the close the session's last one. The clock's previous bucket (#2721's rule) after
     // the close named a bucket no regular-session copy can ever hold, and it read UPDATING until the next answer.
-    const t = bucketStartUnix(Math.floor(_proofRollMs(key, tf, showExtended) / 1000) - 1, tf)
+    const t = _startOf(Math.floor(_proofRollMs(key, p, showExtended) / 1000) - 1, p)
     try { S().registry?.dispatch?.(key, { type: ACTION.AWAIT_CLOSED, key, payload: { t } }) } catch { /* a status only */ }
   }
   /** What the switch reports after painting `key`: 'updating' while its copy is marked short (see _markShort). */
@@ -2360,7 +2371,8 @@ export function createPrefetch(o = {}) {
    * confirmed, is painted by the switch only when it is current on the clock (peekDisplayable, _localPaints,
    * `_behindClock`; behind, it asks first). The flip's proof says the hidden chart drew the store's rows; it never asked
    * whether those rows may be shown. Returns 'stale' (no rule paints it) | 'behind' (a bar or more behind the clock) | null
-   * (nothing held back: a server answer of today, a device copy (deviceHold above), D/W/M, a window, nothing held). A read only.
+   * (nothing held back: a server answer of today (an extended 1h chart: one since its newest closed hour ended), a device copy
+   * (deviceHold above), D/W/M, a window, nothing held). A read only.
    */
   function savedHold(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
@@ -2371,9 +2383,16 @@ export function createPrefetch(o = {}) {
     // ⛔ (review of #4596) AN ANSWER OF ANOTHER DAY CONFIRMS NOTHING ABOUT TODAY. A page left open overnight holds yesterday's
     // answers; a hidden chart drawn from one was flipped to with yesterday's candles. The same ET day's: not questioned
     // (the chart's own polls keep it). When it was answered is not known: not questioned, as before.
+    // ⛔ (2026-12-30, `uct.press.extHour`) ...BUT A CHART PUT ON THE NAME JUST NOW HAS NOT POLLED YET: an extended 1h copy read at
+    // 10:05 was swapped to at 13:05, three candles short, until that chart's own request answered. One last answered before
+    // the newest closed hour ended, or in the seconds after it in which the server may not have stored it (TAIL_LAG_WINDOW_MS),
+    // is asked the clock as well. The other timeframes: only with the value 'all'.
     if (s.restSeen) {
       const at = S().network?.lastAnsweredAt?.(key) ?? null
-      if (at == null || etDateOf(Math.floor(at / 1000)) === etDateOf(Math.floor(now() / 1000))) return null
+      if (at == null) return null
+      const today = etDateOf(Math.floor(at / 1000)) === etDateOf(Math.floor(now() / 1000))
+      const asks = _gridOf(p) || pressExtHourMode() === 'all'
+      if (today && !(asks && at < _proofRollMs(key, p, showExtended) + TAIL_LAG_WINDOW_MS)) return null
       return _behindClock(key, s, showExtended) ? 'behind' : null
     }
     if (!HANDOFF_PAINTS.includes(s.status) && !_localPaints(s, p.tf, showExtended)) return 'stale'
@@ -2575,9 +2594,9 @@ export function createPrefetch(o = {}) {
       const s = S().peek(key) || h
       if (!live()) return false
       if (guess && !(s?.bars?.length && _behindClock(key, s, showExtended))) return _firstRows(T, tf, key, s, { showExtended, priority, signal: ctl.signal })
-      if (!s?.bars?.length || _answeredThisBucket(key, p.tf)) return false
+      if (!s?.bars?.length || _answeredThisBucket(key, p)) return false
       if (!_behindClock(key, s, showExtended) && !(press && _pressHolds(key, s, showExtended))) return false
-      if (once && !_claimBucket(once, key, p.tf)) return false
+      if (once && !_claimBucket(once, key, p)) return false
       if (guess && !_guessMay()) return false
       return (guess ? _guessAsk : ensure)(key, { until: ASK_AGAIN, priority, warm: false, local: false, signal: ctl.signal, _s0: s, session: session(showExtended), beside: true })
         .then((s1) => !ctl.signal.aborted && !!s1?.restSeen && !s1.error)
@@ -2698,10 +2717,10 @@ export function createPrefetch(o = {}) {
       look()
     })
   }
-  /** Did an answer of `key` (any ask's) land since the current bucket of `tf` opened? (its age, read on the clock) */
-  function _answeredThisBucket(key, tf) {
+  /** Did an answer of `key` (any ask's) land since its current bucket opened? (its age, read on the clock) */
+  function _answeredThisBucket(key, p) {
     const a = asked.get(key)
-    return !!a?.answered && now() - (steady() - a.at) >= _rollMs(tf)
+    return !!a?.answered && now() - (steady() - a.at) >= _rollMs(p)
   }
   /**
    * Would a TIMEFRAME PRESS onto `key` hold for its server answer (useBarSnapshotBars `_behindUnanswered`, the in-session
@@ -2715,7 +2734,7 @@ export function createPrefetch(o = {}) {
     const f = expectedFormingBar(p.tf, now(), { session: _viewExt(key, showExtended) ? 'extended' : 'rth' })
     if (f == null) return false
     const at = S().network?.lastAnsweredAt?.(key)
-    if (Number.isFinite(at) && at >= _rollMs(p.tf)) return false
+    if (Number.isFinite(at) && at >= _rollMs(p)) return false
     const tail = s.developing?.t ?? s.bars[s.bars.length - 1].t
     if (!(tail >= f)) return true
     return !!s.developing && devWrittenStale(s.developing, s, now())
@@ -2740,7 +2759,7 @@ export function createPrefetch(o = {}) {
     if (!s?.restSeen || s.error || !(s.bars?.length || s.developing)) return false
     if (!sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) return false
     const at = S().network?.lastAnsweredAt?.(key)
-    if (!(Number.isFinite(at) && at >= _rollMs(p.tf))) return false
+    if (!(Number.isFinite(at) && at >= _rollMs(p))) return false
     if (_behindClock(key, s, showExtended)) return false
     // ⛔ NEVER A STALE NEWEST BAR (the press's own rule, devWrittenStale): a forming row written more than DEV_STALE_MS ago is
     // the bucket as it was then; and a copy with NO row in the forming bucket is the server's "nothing printed yet" only as
@@ -2812,10 +2831,10 @@ export function createPrefetch(o = {}) {
     let next = Infinity
     for (const [key, e] of [...keptTails]) {
       if (steady() >= e.until) continue                       // not named lately: nothing more until a chart names it again
-      const tf = parseKey(key).tf
-      const mark = _bucketMark(tf)
-      const rollAfter = bucketEndUnix(Math.floor(now() / 1000), tf) * 1000 + KEEP_TAIL_LAG_MIN_MS
-      if (e.mark !== mark) { e.mark = mark; e.due = _rollMs(tf) + KEEP_TAIL_LAG_MIN_MS + random() * (TAIL_LAG_MAX_MS - KEEP_TAIL_LAG_MIN_MS) }
+      const p = parseKey(key)
+      const mark = _bucketMark(p)
+      const rollAfter = _endOf(Math.floor(now() / 1000), p) * 1000 + KEEP_TAIL_LAG_MIN_MS
+      if (e.mark !== mark) { e.mark = mark; e.due = _rollMs(p) + KEEP_TAIL_LAG_MIN_MS + random() * (TAIL_LAG_MAX_MS - KEEP_TAIL_LAG_MIN_MS) }
       if (keptClaims.get(key) === mark) { next = Math.min(next, rollAfter); continue }   // asked in this bucket
       if (now() < e.due) { next = Math.min(next, e.due); continue }
       if (!visible() || !sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, e.ext))) { next = Math.min(next, rollAfter); continue }
@@ -3180,9 +3199,9 @@ export function createPrefetch(o = {}) {
     const s = S().peek(key)
     if (!_answeredHere(s, key) || !s.bars.length) return 'unanswered'
     if (s.needsFull || s.pendingHistoryRev != null || s.error) return 'reread'
-    const roll = _proofRoll(key, p.tf, showExtended)
+    const roll = _proofRoll(key, p, showExtended)
     const rollMs = roll.ms
-    const newest = bucketStartUnix(Math.floor(rollMs / 1000) - 1, p.tf)
+    const newest = _startOf(Math.floor(rollMs / 1000) - 1, p)
     if (!Number.isFinite(newest)) return 'no-proof'
     // ⭐⭐ (2026-12-13, the extended-hours sweep on a Saturday: ADBE and PENN 1m, AEHR 5m froze 4 s, each held 'no-proof' /
     // 'proof-short' with the server's answer in ~50 ms) A CLOSED SESSION'S ANSWER ASKED AFTER IT CLOSED IS PROOF ENOUGH. Once the
@@ -3201,8 +3220,8 @@ export function createPrefetch(o = {}) {
     if (s.liveGapFrom != null || (s.developing && s.developing.t > newest)) return 'gap'
     const tail = Math.max(s.bars[s.bars.length - 1].t, s.developing?.t ?? -Infinity)
     // (a settled closed session: the bar it lacks is not coming, however the name trades)
-    if (!settled && bucketEndUnix(tail, p.tf) >= newest) {
-      if (_tradesEveryBar(s, p.tf, newest, _viewExt(key, showExtended))) return 'active'
+    if (!settled && _endOf(tail, p) >= newest) {
+      if (_tradesEveryBar(s, p, newest, _viewExt(key, showExtended))) return 'active'
       if (now() - rollMs < TAIL_LAG_WINDOW_MS) return 'printing'
     }
     return null
@@ -3226,7 +3245,7 @@ export function createPrefetch(o = {}) {
     const why = newestBarWhy(sym, tf, { showExtended, viewWindow })
     if (why !== null && !RECHECK_WHY.has(why)) return null
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
-    const roll = _proofRoll(key, parseKey(key).tf, showExtended)
+    const roll = _proofRoll(key, parseKey(key), showExtended)
     if (roll.out) return null                                  // (the session is over: no bar is on its way)
     const age = now() - roll.ms
     const turns = [RULE_A_MARGIN_MS, TAIL_LAG_WINDOW_MS].map((t) => t - age).filter((d) => d > 0)
@@ -3252,13 +3271,13 @@ export function createPrefetch(o = {}) {
    * view the pre-market, the regular session and the after-hours are three (a busy name's thin pre-market says nothing
    * of it at 09:35). Fewer than ACTIVE_BARS of them so far: not known, so true (the safe side).
    */
-  function _tradesEveryBar(s, tf, missing, ext) {
+  function _tradesEveryBar(s, p, missing, ext) {
     const from = Math.max(...[_sessionOpenUnix(missing * 1000, ext), _sessionOpenUnix(missing * 1000, false), closedSessionCloseUnix(missing, false)]
       .filter((t) => Number.isFinite(t) && t <= missing))
     let i = s.bars.length - 1
     let t = missing
     for (let n = 0; n < ACTIVE_BARS; n++) {
-      t = bucketStartUnix(t - 1, tf)
+      t = _startOf(t - 1, p)
       if (!(t >= from)) return true
       while (i >= 0 && s.bars[i].t > t) i--
       if (!(i >= 0 && s.bars[i].t === t) && s.developing?.t !== t) return false
@@ -3377,21 +3396,21 @@ export function createPrefetch(o = {}) {
    */
   function _reaskNext(k, s) {
     if (!s?.bars?.length || preparing.get(k) || !inSession()) return false
-    const tf = parseKey(k)?.tf
-    if (!tf || !isIntradayTf(tf) || _bucketsBehind(k, s) < 1) return false
-    if (nextReasked.get(k) === _bucketMark(tf)) return false
+    const p = parseKey(k)
+    if (!p || !isIntradayTf(p.tf) || _bucketsBehind(k, s) < 1) return false
+    if (nextReasked.get(k) === _bucketMark(p)) return false
     const a = asked.get(k)
     if (a && !a.answered) return false                           // its ask is in flight
-    if (a?.answered && now() - (steady() - a.at) >= _rollMs(tf)) return false          // already answered in this bucket (its answer's age, on the clock)
-    return _claimBucket(nextReasked, k, tf)
+    if (a?.answered && now() - (steady() - a.at) >= _rollMs(p)) return false          // already answered in this bucket (its answer's age, on the clock)
+    return _claimBucket(nextReasked, k, p)
   }
-  /** The current bucket of `tf` on the clock, as a once-per-bucket record holds it (its last second, unix s). */
-  function _bucketMark(tf) { return bucketEndUnix(Math.floor(now() / 1000), tf) - 1 }
+  /** The current bucket of `p`'s chart, as a once-per-bucket record holds it (its last second, unix s). */
+  function _bucketMark(p) { return _endOf(Math.floor(now() / 1000), p) - 1 }
   /** Claim `key`'s ONE ask of the current bucket in `once` (nextReasked): false when an ask was already made in this
    *  bucket (whatever came of it: still behind, or FAILED), else it is recorded and true. The ONE place the record is
    *  written: `_reaskNext` and the next-row lane's `tailAhead` both claim through it. */
-  function _claimBucket(once, key, tf) {
-    const b = _bucketMark(tf)
+  function _claimBucket(once, key, p) {
+    const b = _bucketMark(p)
     if (once.get(key) === b) return false
     once.delete(key)
     once.set(key, b)
@@ -3753,9 +3772,9 @@ export function createPrefetch(o = {}) {
     const abortTail = (keep = null) => {
       for (const [k, c] of [...tailCtl]) if (!keep || !keep.includes(k)) { tailCtl.delete(k); c.abort() }
     }
-    const _bucketOfNow = (tf) => bucketEndUnix(Math.floor(now() / 1000), tf) - 1
-    /** The boundary that opened the current bucket of `tf` (ms). */
-    const _boundaryMs = (tf) => _rollMs(tf)   // (the same roll: the 60m last bar opens at 15:30, not 15:00)
+    const _bucketOfNow = _bucketMark
+    /** The boundary that opened the current bucket of `p`'s chart (ms). */
+    const _boundaryMs = _rollMs   // (the same roll: the 60m last bar opens at 15:30, not 15:00)
     const stopLag = () => { if (lagTimer != null) { clearTimer(lagTimer); lagTimer = null; lagTimerAt = Infinity } }
     const _hidden = () => { try { return visible() === false } catch { return false } }
     const _active = () => steady() < activeUntil
@@ -3764,8 +3783,8 @@ export function createPrefetch(o = {}) {
     function keepTailCurrent() {
       if (!tail.length || !inSession() || !_active() || _hidden()) return 0
       // a row's count matters for its bucket only: the earlier buckets' go (the map holds this bucket's rows, never fewer)
-      for (const [k, r] of [...reasked]) { const tf = parseKey(k)?.tf; if (!tf || r.b !== _bucketOfNow(tf)) reasked.delete(k) }
-      for (const [k, L] of [...lagged]) { const tf = parseKey(k)?.tf; if (!tf || L.b !== _bucketOfNow(tf)) lagged.delete(k) }
+      for (const [k, r] of [...reasked]) { const p = parseKey(k); if (!p || r.b !== _bucketOfNow(p)) reasked.delete(k) }
+      for (const [k, L] of [...lagged]) { const p = parseKey(k); if (!p || L.b !== _bucketOfNow(p)) lagged.delete(k) }
       let asked = 0
       for (const k of tail) {
         if (tailCtl.size >= TAIL_MAX_INFLIGHT) break   // the hard cap
@@ -3779,8 +3798,7 @@ export function createPrefetch(o = {}) {
         // the urgent next-row warm takes as painting (its legacy rule allows one pending bucket). Asking only `restSeen`
         // rows left exactly those rows to the press. Any row with rows that the switch would refuse is asked.
         if (!s?.bars?.length || preparing.get(k) || !_behindClock(k, s, tailExt)) continue
-        const p = parseKey(k)
-        const b = _bucketOfNow(p.tf)
+        const b = _bucketOfNow(parseKey(k))
         const r = reasked.get(k)
         const n = r && r.b === b ? r.n : 0
         if (n >= TAIL_REASKS_PER_BUCKET) continue
@@ -3814,9 +3832,9 @@ export function createPrefetch(o = {}) {
     function lagRetryLater(k) {
       if (!tail.includes(k) || !inSession() || !_active() || _hidden()) return
       if (_bucketsBehind(k, S().peek(k), tailExt) !== 1) return   // current; or more than one behind: not printing
-      const tf = parseKey(k).tf
-      if (!(now() - _boundaryMs(tf) < TAIL_LAG_WINDOW_MS)) return  // past the server's write lag
-      const b = _bucketOfNow(tf)
+      const p = parseKey(k)
+      if (!(now() - _boundaryMs(p) < TAIL_LAG_WINDOW_MS)) return  // past the server's write lag
+      const b = _bucketOfNow(p)
       const L = lagged.get(k)
       const n = L && L.b === b ? L.n : 0
       if (n >= TAIL_LAG_RETRIES) return
@@ -3847,21 +3865,21 @@ export function createPrefetch(o = {}) {
       }
       armLag()
     }
-    /** One timer per hold: the next bucket boundary of `tf` plus a lag drawn for this hold and boundary (or, `retry`, one
+    /** One timer per hold: the next bucket boundary of `p`'s chart plus a lag drawn for this hold and boundary (or, `retry`, one
      *  spaced retry inside the bucket after a boundary ask; or, `settle`, TAIL_SWEEP_MS after the last change of a sweep);
      *  armed only in the session, inside the selection window and while the app is visible. It re-arms itself under the
      *  same rules (a settle pass, like a press, is followed by the boundary). */
-    function armTail(tf, mode = 'boundary') {
+    function armTail(p, mode = 'boundary') {
       stopTail()
       if (!tail.length || !inSession() || !_active() || _hidden()) return
       const lag = TAIL_LAG_MIN_MS + random() * (TAIL_LAG_MAX_MS - TAIL_LAG_MIN_MS)
       const ms = mode === 'retry' ? TAIL_RETRY_MS
         : mode === 'settle' ? TAIL_SWEEP_MS
-          : bucketEndUnix(Math.floor(now() / 1000), tf) * 1000 - now() + lag
+          : _endOf(Math.floor(now() / 1000), p) * 1000 - now() + lag
       tailTimer = setTimer(() => {
         tailTimer = null
         const n = keepTailCurrent()
-        armTail(tf, mode === 'boundary' && n > 0 ? 'retry' : 'boundary')
+        armTail(p, mode === 'boundary' && n > 0 ? 'retry' : 'boundary')
       }, Math.max(0, ms))
     }
     // D/W/M: the deep sealed history of each row, joined before the member gets there.
@@ -3983,8 +4001,8 @@ export function createPrefetch(o = {}) {
         }
         abortTail(tail)                                  // a row that left the tail: its ask is no longer wanted
         if (!tail.length) stopTail()
-        else if (sweeping) armTail(parseKey(tail[0]).tf, 'settle')
-        else { keepTailCurrent(); armTail(parseKey(tail[0]).tf) }
+        else if (sweeping) armTail(parseKey(tail[0]), 'settle')
+        else { keepTailCurrent(); armTail(parseKey(tail[0])) }
         // the rows ahead on the push stream (see liveOff): chosen again only when the selection changed
         if (selChanged) {
           const liveKeys = []
