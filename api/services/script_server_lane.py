@@ -239,7 +239,12 @@ _PLAIN_READ = re.compile(r"^([^|]*)\|([^|]+)\|(open|high|low|close|volume|time)(
 
 def with_reads_ahead(keys: Sequence[str]) -> List[str]:
     """Each key, then for a plain read k periods back the same field's next ``read_ahead()`` periods (to the bound): a loop
-    over days stops at its first missing value, so each round named one more day (82 rounds on N118). Never raises."""
+    over days stops at its first missing value, so each round named one more day (82 rounds on N118). Never raises.
+
+    ⭐⭐ (2026-12-29) ONLY FROM A READ THAT IS ALREADY k > 0 PERIODS BACK. ⚰️ `bar.tf('W', 'close')`, the newest finished
+    week, brought the 31 weeks before it, each its own pass over the whole history: 95% of the run (828 ms a symbol at
+    750 bars for one weekly and one monthly read, 41 ms for a program that reads neither), in every alert check, table
+    cell and nightly screen. A loop asks for period 1 in its next round, and the read-ahead starts there."""
     out: List[str] = []
     for key in keys:
         if key not in out:
@@ -248,6 +253,8 @@ def with_reads_ahead(keys: Sequence[str]) -> List[str]:
         if not m:
             continue
         back = int(m.group(4) or 0)
+        if back == 0:
+            continue
         for k in range(back + 1, min(read_back_max(), back + read_ahead()) + 1):
             nk = f"{m.group(1)}|{m.group(2)}|{m.group(3)}|{k}"
             if nk not in out:
