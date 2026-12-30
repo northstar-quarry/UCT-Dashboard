@@ -35,10 +35,16 @@ from . import asof_money
 #: any two prices would).
 AROUND, RUN = 10, 8
 STEADY, CENT, MOVED = 0.004, 0.01, 0.01
-#: ... and to be found among all tickers of the day, for so many in a row, while the price has moved by this.
-FOUND, MOVED_WELL = 15, 0.03
+#: ... with so many cents more where a cent is much of the price: at 30 cents nearly any two keep step (another security was ASB
+#: in 2010, and stood in for the bank at $13; of 87 cheap prices on eight days it alone goes, from 3 to 4, and true ones from 5).
+PENNIES = 4.0
+#: ... and to be found among all tickers of the day, for so many in a row, while the price has moved by this; no penny stock (one
+#: at 13 cents kept step with Supernus in 2023).
+FOUND, MOVED_WELL, NO_PENNY = 15, 0.03, 2.0
 #: A price this near the traded one is that price.
 SAME = 0.01
+#: Two sizes of a company this near are one: by a quarter's average number of shares, and by today's.
+ONE_SIZE, ANOTHER_YEAR = 1.35, 2.0
 #: A spin-off is told from a vendor's count by the last quarter before it and the first after, each within so many days; one
 #: under this is no more than what a company buys back in a quarter.
 QUARTERS, TOLD = 130, 1.04
@@ -87,14 +93,14 @@ def paid(closes: np.ndarray, chart: np.ndarray, i: int):
     first = apart[apart < at].max(initial=-1) + 1
     last = apart[apart > at].min(initial=len(held))
     run = chart[held[first:last]]
-    enough = max(MOVED, 2.0 * (STEADY + CENT / closes[i]))
+    enough = max(MOVED, 2.0 * STEADY + PENNIES * CENT / closes[i])
     return float(closes[i]) if last - first >= RUN and run.max() >= (1.0 + enough) * run.min() else None
 
 
 def namesake(closes: np.ndarray, chart: np.ndarray, i: int):
     """The row of `closes` (every ticker's) that keeps step with the chart for longest around day `i`, or None: the company's
     old ticker."""
-    rows = np.flatnonzero(closes[:, i] > 0)
+    rows = np.flatnonzero(closes[:, i] >= NO_PENNY)
     if not (len(rows) and chart[i] > 0):
         return None
     was = closes[rows]
@@ -170,6 +176,12 @@ def _near(x, y, by: float) -> bool:
     return bool(x and y) and max(x / y, y / x) < by
 
 
+def strayed(stored, chart: float):
+    """The price store's close, where it is another than the `chart`'s that day (both on today's shares); else None. The chart
+    puts such a stock right as it is drawn; what was worked out from the store, a company's market value, is not."""
+    return stored if stored and not _near(stored, chart, 1.0 + 2 * SAME) else None
+
+
 def differs(close: float, price: float) -> bool:
     return abs(close / price - 1.0) > SAME + CENT / close
 
@@ -217,9 +229,45 @@ def filed(metrics, session: int, filings) -> dict:
     return out
 
 
-def put_right(row: dict, close, lists: tuple, ours: dict) -> None:
+def by_itself(metrics, session: int) -> bool:
+    """Is the number of shares in force that day the company's own, not another vendor's (who halved Honeywell's)?"""
+    from api.services.fundamentals_pit import asof
+
+    from . import fmp_history
+    ref = asof.close_utc(datetime.date(session // 10000, session // 100 % 100, session % 100)).timestamp()
+    in_force = [p for p in (metrics or {}).get(SERIES[COUNT]) or () if float(p[0]) <= ref][-1:]
+    return bool(in_force) and in_force[0][3] != fmp_history.METHOD
+
+
+def _told(sizes: tuple, filed_, sure: bool, worth, stands: bool, receipt: bool) -> float:
+    """The size of a company whose close in the price store is not the chart's. The market values were worked out with the store's
+    closes, some with those it had before: Unilever stood at $255 billion in June 2025 for $159 billion, BHP at a fifth.
+    `sizes`: the one held, and what it comes to at the price paid. `filed_`: the filed number of shares times that price, and,
+    where the split lists differ, as both were held; `worth`: today's number times the chart's price. A company's own number
+    (`sure`) is right, unless only the other way of putting it comes to today's (Spectrum Brands took the count of the company it
+    merged into). A receipt's filing counts the shares at home: there, and where nothing is filed, the measure is `worth`, which
+    may stand in where it `stands`."""
+    if filed_ and not receipt:
+        right = filed_[0]
+        if worth and not (sure and _near(right, worth, asof_money.ANOTHER)):
+            right = min(filed_, key=lambda x: abs(math.log(x / worth)))
+        near = min(sizes, key=lambda x: abs(math.log(x / right)))
+        return near if not sure and _near(near, right, ONE_SIZE) else right
+    if not worth:
+        return sizes[0]
+    near = min(sizes, key=lambda x: abs(math.log(x / worth)))
+    if _near(near, worth, ANOTHER_YEAR):
+        return near
+    if filed_ and worth / asof_money.ANOTHER ** 1.2 < filed_[0] < worth:     # shares at home would come to more than its own
+        return filed_[0]
+    return worth if stands else sizes[0]
+
+
+def put_right(row: dict, close, lists: tuple, ours: dict, strayed=None) -> None:
     """A rebuilt row at that day's `close` as it was traded (None: not known, or the one it has), in place, with all that rests
-    on the price. `lists`: `between`; `ours`: `filed`. A row that has been put right already stays as it is."""
+    on the price. `lists`: `between`; `ours`: `filed`. A row that has been put right already stays as it is.
+    `strayed`: where the price store has another close than the chart, that close on the shares of the day, whether the filed
+    number of shares is the company's own, and what `_told` needs of today."""
     price = row.get("price")
     if not price:
         return
@@ -246,8 +294,12 @@ def put_right(row: dict, close, lists: tuple, ours: dict) -> None:
         worth = close * count / n
         if abs(math.log(worth / (size * k))) < abs(math.log(worth / size)):
             bigger = worth / size if COUNT in ours else k
+    if strayed and size and not own:
+        (stored, sure, *today), was_paid = strayed, close if k != 1.0 else price
+        by_count = (was_paid * count / n, *([price * count] if differs(apart, 1.0) else [])) if count else None
+        bigger = _told((size * bigger, size, size * was_paid / stored), by_count, sure, *today) / size
     if bigger != 1.0:
-        by.update(dict.fromkeys(("market_cap", "ps", "pb", "p_fcf", "p_ocf"), bigger), fcf_yield=1.0 / bigger)
+        by.update({c: 1.0 / bigger if c == "fcf_yield" else bigger for c in asof_money.SIZED})
     for c, times in by.items():
         if times != 1.0 and isinstance(row.get(c), (int, float)):
             row[c] *= times

@@ -353,6 +353,13 @@ def test_a_receipt_is_set_against_the_price_that_was_paid(store, monkeypatch):
     assert mh._paid_over([20200630], np.ones(1, dtype=bool), []) == {}
 
 
+def test_the_charts_own_price_counts_beside_the_one_paid(monkeypatch):
+    """On the days since the spin-off the two are one."""
+    monkeypatch.setattr(mh, "_marks", lambda days, rebuilt: [0, 2])
+    monkeypatch.setattr(mh, "_factors", lambda sessions: {s: ({}, {"SAN": 1.73, "GE": 1.6} if s == 20200615 else {}) for s in sessions})
+    assert mh._paid_over([20200615, 20200630, 20240628], np.ones(3, dtype=bool), ["SAN", "DEO"]) == {"SAN": {1.0, 1.73}}
+
+
 def test_a_look_on_a_day_without_a_size_is_passed_over(monkeypatch):
     days, rebuilt, one = [20240628, 20240930, 20241231], np.ones(3, dtype=bool), {("DHR", d): 1.0 for d in (20240628, 20240930, 20241231)}
     monkeypatch.setattr(mh, "_factors", lambda sessions: {20240628: ({"DHR": (7.0, 1.0)}, {}), 20241231: ({}, {})})

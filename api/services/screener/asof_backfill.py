@@ -343,9 +343,19 @@ def _first_days(statics: dict, beside: dict) -> dict:
 SAME_COUNT = 1.1
 
 
+def _by_todays_count(session: int, facts: dict, close):
+    """For `asof_traded._told`, by the chart's `close` that day: (what the company was worth by today's number of shares, or None,
+    whether that may stand in for its size, whether the stock is a receipt)."""
+    count, large = facts.get("count"), (facts.get("size") or 0.0) >= asof_money.LARGE_CAP
+    known = {**({asof_money.SHARES: count} if count else {}), **({asof_money.LARGE: 1} if large else {})}
+    return close * count if close and count else None, asof_money.stands_in(session, known), facts.get("security_type") == "ADR"
+
+
 def _believable(row: dict, facts: dict, close) -> bool:
     """`asof_money.believable` of a row with a size, by the chart's `close` that day and what the nights know of the company."""
     size, now, count = row["market_cap"], facts.get("size") or 0.0, facts.get("count")
+    if not count and size > asof_money.UNHEARD_OF and (row.get("dollar_vol_30d") or 0.0) < asof_money.HARDLY * size:
+        return False
     if now > asof_money.WITNESSED and count and close and 1 / SAME_COUNT < size / (close * count) < SAME_COUNT:
         return True
     known = {asof_money.LARGE: 1} if now >= asof_money.LARGE_CAP else {}
@@ -377,8 +387,8 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
     """These names' rows on each session, left in the run's folder: the bar-derived rows plus the point-in-time fundamentals,
     then the levels converted to as-traded. `held`: {session: {TICKER: the price its stored row has}}; such a row stays, and
     gets what it lacks, while the chart has that price (`asof_scan._w_ticker_block`). Where the price is not the one traded
-    (`traded`: `asof_traded.put_closes`), or the filings were put on today's shares by other splits (`filings`), new row or
-    stored, what puts it right is left beside them. Returns how many were built.
+    (`traded`: `asof_traded.put_closes`) or the price store's, or the filings were put on today's shares by other splits
+    (`filings`), new row or stored, what puts it right is left beside them. Returns how many were built.
     ⚠️ ORDER: market cap / P/E / P/S are computed on the ADJUSTED price first —
     the SEC store's shares and EPS are on today's share basis too (fundamentals_pit/price_derived.py)."""
     now, more, built = {}, {}, 0
@@ -395,16 +405,17 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
         return bars
     rows = asof_scan._w_ticker_block(tickers, sessions, statics, now, more, read=chart)
     mcaps, fund = asof_mcap.read(mcap_path, tickers), _load(os.path.join(folder, f"statements-{part}"))
-    paid: dict = {}
+    paid, stored = {}, asof_scan._closes(tickers, sessions)                      # what the market values were worked out with
     for t, by_day in charted.items():
         here = [s for s in sessions if t in rows[s] or t in more.get(s, ())]
         got = asof_traded.paid_on(here, days, line, closes, t, by_day, bool((statics.get(t) or {}).get("is_etf")))
         for s in here:
             f, lists = split_factor(splits.get(t), s), asof_traded.between(splits.get(t), filings.get(t), s)
             off = s in got and asof_traded.differs(got[s], by_day[s] * f)
-            ours = asof_traded.filed(fund.get(t), s, filings.get(t)) if off or abs(lists[0] - 1.0) > asof_traded.SAME else {}
-            if off or ours:
-                paid.setdefault(s, {})[t] = (got[s] if off else None, lists, ours)
+            stray = asof_traded.strayed(stored.get((t, s)), by_day[s])
+            ours = asof_traded.filed(fund.get(t), s, filings.get(t)) if off or stray or abs(lists[0] - 1.0) > asof_traded.SAME else {}
+            if off or stray or ours:
+                paid.setdefault(s, {})[t] = (got[s] if off else None, lists, ours, stray and (stray * f, asof_traded.by_itself(fund.get(t), s)))
     for s, by_t in rows.items():
         for t, r in by_t.items():
             r.update(fund_columns(fund.get(t), r.get("price"), s, mcap=asof_mcap.value_at(mcaps.get(t), s)))
@@ -487,15 +498,20 @@ def _w_day(session: int, folder: str, held: bool, upload: bool, keep_local: bool
             r.pop(c, None)
     rows.update(new)
     chart = {t: rows[t]["price"] / (split_factor(splits, session) or 1.0) for t, splits in _FACTS["today"].items() if (rows.get(t) or {}).get("price")}
-    for t, (close, lists, ours) in paid.items():
-        asof_traded.put_right(rows[t], close, lists, ours)
+    as_held = {t: rows[t]["price"] * n for t, (_close, lists, *_) in paid.items()
+               if t in chart and asof_traded.differs(lists[0], 1.0) and (n := rows[t].get(asof_traded.COUNT))}
+    for t, (close, lists, ours, stray) in paid.items():
+        asof_traded.put_right(rows[t], close, lists, ours, stray and (*stray, *_by_todays_count(session, _FACTS["sizes"].get(t) or {}, chart.get(t))))
     for t, own in _FACTS["beside"].items():
         if t in rows:
             asof_money.own_security(rows[t], own)
+    for t, close in chart.items():
+        if t not in _FACTS["beside"]:
+            asof_money.as_both_say(rows[t], close, as_held.get(t), _FACTS["sizes"].get(t) or {})
     for t, (first, last, count) in _FACTS["listed"].items():
         if t in chart and first <= session <= last:
             asof_money.just_listed(rows[t], chart[t], count)
-    for t in _FACTS["reversed"]:
+    for t in _FACTS["doubted"]:
         if (rows.get(t) or {}).get("market_cap") and not _believable(rows[t], _FACTS["sizes"].get(t) or {}, chart.get(t)):
             asof_money.own_security(rows[t], None)
     i = calendar.index(session)
@@ -884,8 +900,9 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
         _save(os.path.join(folder, "facts"), {
             "statics": {t: {c: f.get(c) for c in ("security_type", "is_etf")} for t, f in statics.items()}, "calendar": calendar,
             "curated": set(cap_universe.symbols()), "beside": beside, "rank_from_ibd": rank_from_ibd, "dry_run": dry_run,
-            "listed": listed, "reversed": turned, "today": {t: split_lists.get(t) for t in turned | listed.keys()},
-            "sizes": {t: {c: f.get(c) for c in ("size", "count")} for t, f in statics.items() if f.get("size")}})
+            "listed": listed, "today": {t: split_lists.get(t) for t, f in statics.items() if not f.get("is_etf")},
+            "doubted": turned | {t for t, f in statics.items() if not f.get("count") and not f.get("is_etf")},
+            "sizes": {t: {c: f.get(c) for c in ("size", "count", "security_type")} for t, f in statics.items() if f.get("size")}})
         # two blocks at a time: the one behind fills the processes while the one ahead is put together
         with ThreadPoolExecutor(max_workers=2) as ahead:
             for out in ahead.map(build, _blocks(todo, block)):

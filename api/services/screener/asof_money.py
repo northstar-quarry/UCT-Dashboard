@@ -47,6 +47,7 @@ READS = (SETTLED, "market_cap", "price", "security_type")
 CURRENCY, SHARES, RECEIPT, LARGE = FACTS = ("_currency", "_shares", "_receipt", "_large")
 
 PER_SHARE = frozenset({"eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps"})
+SIZED = ("market_cap", "ps", "pb", "p_fcf", "p_ocf", "fcf_yield")
 OF_THE_COUNT = frozenset({"ps", "pb", "p_fcf", "p_ocf", "fcf_yield", "shares_outstanding"}) | PER_SHARE - {"eps_ttm"}
 FILED = PER_SHARE | (OF_THE_COUNT - {"shares_outstanding"}) | {"pe_ttm", "earnings_yield", "dividend_yield"}
 PRINTED = PER_SHARE | {"enterprise_value", "working_capital"}
@@ -61,6 +62,12 @@ ONE_SPLIT = 1.06        # two counts a split apart agree within this
 #: A size over the first needs a witness where the company has since made one share of several (by the last at least): a day's
 #: trading of this part of it.
 WITNESSED, CHANGED_HANDS, MADE_ONE = 300e6, 0.001, 1.5
+#: ... and one over this of a company that has no count of today to go by, a day's trading of this part of it: Black Hills
+#: (merged in 2026) at $1.4 trillion in June 2012 traded 5 millionths of it. The least of a true one is 36 (PureTech in 2023).
+UNHEARD_OF, HARDLY = 50e9, 0.00002
+
+#: Two numbers of shares years apart are one company's within the first; a size this many times off both is another's.
+ONE_NUMBER, ANOTHER = 2.5, 3.0
 
 #: So many days after its listing two reports have counted a company's shares as they stand; and two counts this near are one.
 #: Only a company listed in the year before the first night kept: one of early 2025 has often issued ten times its shares since.
@@ -128,6 +135,25 @@ def own_security(row: dict, count) -> None:
         row.pop(c, None)
     if count and row.get("price"):
         row["market_cap"] = row["price"] * count
+
+
+def as_both_say(row: dict, close, held, facts: dict) -> None:
+    """A rebuilt row's size, in place, where the filed number of shares and today's come to one another's and three times it, or
+    a third: then it is the price times the filed one; or as both were `held` before the price was put right, where the split
+    lists differ (else None).
+    `close`: the chart's, on today's shares; `facts`: today's `count`, `security_type`. The market values had Automatic Data
+    Processing at $2.8 billion in 2008 for 22, Commerce Bancshares at nothing for 3, Qiagen at 14.5 for 4, and so 48 of the old
+    list's 3,000. ⛔ A receipt's filing counts the shares at home; and once a company has made one share of several, today's number
+    is after the many it has sold since: Rigel's size of 2008 was right, and both of these ten times it."""
+    size, price, filed, count = row.get("market_cap"), row.get("price"), row.get("shares_outstanding"), facts.get("count")
+    if not (size and price and filed and close and count) or close >= MADE_ONE * price or facts.get("security_type") == "ADR":
+        return
+    today = close * count
+    right = min((price * filed, held or price * filed), key=lambda x: abs(math.log(x / today)))
+    if _near(right, today, ONE_NUMBER) and not _near(size, right, ANOTHER) and not _near(size, today, ANOTHER):
+        for c, by in _by(size=right / size).items():
+            if by != 1.0 and row.get(c) is not None:
+                row[c] *= by
 
 
 def just_listed(row: dict, close, count) -> None:

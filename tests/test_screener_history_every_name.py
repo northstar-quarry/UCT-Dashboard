@@ -89,8 +89,8 @@ def market(tmp_path, monkeypatch):
     monkeypatch.setattr(h, "_r2_configured", lambda: True)
     monkeypatch.setattr(h, "_LOADED", {})
     con = sqlite3.connect(":memory:", check_same_thread=False)
-    con.execute("CREATE TABLE ohlcv (ticker TEXT, tf TEXT, ts INTEGER)")
-    con.executemany("INSERT INTO ohlcv VALUES ('SPY', 'D', ?)", [(d,) for d in DAYS])
+    con.execute("CREATE TABLE ohlcv (ticker TEXT, tf TEXT, ts INTEGER, c REAL)")
+    con.executemany("INSERT INTO ohlcv VALUES (?, 'D', ?, ?)", [(t, b["t"], b["c"]) for t, v in BARS.items() for b in v])
     monkeypatch.setattr(bars_sqlite, "_conn", lambda: con)
     bars = {t: [dict(b) for b in v] for t, v in BARS.items()}
     monkeypatch.setattr(asof_scan, "served_daily", lambda t: bars.get(t, []))
@@ -121,7 +121,7 @@ def market(tmp_path, monkeypatch):
     h.write_index("nightly", {str(NIGHT): {"n": 5, "at": 1.0}})
 
     class M:
-        store, series, statements, paid, filings_list = r2, bars, asked, traded, filings
+        store, series, statements, paid, filings_list, prices = r2, bars, asked, traded, filings, con
 
         @staticmethod
         def run(**kw):
@@ -441,8 +441,12 @@ def test_a_preferred_share_has_its_own_size_and_no_ratio_to_the_companys_shares(
         assert all(rows[t]["gross_margin"] == 44.0 for t in ("NEWC", "LATE", "OLDB"))               # the company's own stay
 
 
-def test_a_size_nobody_traded_is_not_stored_nor_kept(market, monkeypatch):
-    """Each trades 20 to 60 million dollars a day. OLDB's stored rows came from a build that did not look."""
+@pytest.mark.parametrize("counted", [True, False])
+def test_a_size_nobody_traded_is_not_stored_nor_kept(counted, market, monkeypatch):
+    """Each trades 20 to 60 million dollars a day. OLDB's stored rows came from a build that did not look. OLDA has merged no
+    shares since: its size stays while there is a number of today to go by (Black Hills had none, at $1.4 trillion)."""
+    now = {"OLDA": {"price": 1.0, "market_cap": 2e11 if counted else None}, "FUND": {"price": 1.0, "security_type": "ETF"}}
+    h.publish(NIGHT, {t: {"price": 1.0, "security_type": "Stock", **now.get(t, {})} for t in ("OLDA", "OLDB", "NEWC", "FUND", "LATE")}, "nightly")
     since = [("2030-01-02", 0.01)]
     monkeypatch.setattr(B, "_split_lists", lambda names: {t: since if t in ("OLDB", "NEWC", "LATE") else [] for t in names})
     market.paid.update(OLDB=0.01, NEWC=0.01, LATE=0.01)
@@ -458,10 +462,13 @@ def test_a_size_nobody_traded_is_not_stored_nor_kept(market, monkeypatch):
     monkeypatch.setattr(B, "fund_columns", lambda metrics, price, s, mcap=None: {**COMPANY, "market_cap": size[who[0]]} if who[0] in size else {})
     market.as_it_was(monkeypatch)
     market.change(S2, lambda rows: rows["OLDB"].update(COMPANY))
+    for s in (S1, S2, S3):
+        market.change(s, lambda rows: rows["OLDA"].update({**COMPANY, "market_cap": 5e12}))
     market.run()
     for s in (S1, S2, S3):
         rows = B.rows_of(market.day(s))
-        assert {t: rows[t].get("market_cap") and pytest.approx(rows[t]["market_cap"]) for t in size} == {"OLDA": 5e12, "OLDB": None, "NEWC": None, "LATE": 5e9}
+        assert {t: rows[t].get("market_cap") and pytest.approx(rows[t]["market_cap"]) for t in size} == {
+            "OLDA": 5e12 if counted else None, "OLDB": None, "NEWC": None, "LATE": 5e9}
         assert not RESTS_ON_A_SHARE & rows["NEWC"].keys() and rows["NEWC"]["gross_margin"] == 44.0
 
 
@@ -501,6 +508,70 @@ def test_a_count_that_is_still_the_same_needs_no_trading():
     assert told(0.52e9, 28.5e6) and not told(0.52e9, 20e6) and not told(0.2e9, 28.5e6) and not B._believable(row, {}, 13.22 * 12)
     assert told(12e9, 20e6)                                                             # large today
     assert B._believable(row, {}, 13.22) and B._believable(row, {}, None)               # no reverse split since, or no chart
+
+
+def test_a_company_without_a_number_of_today():
+    """Black Hills on 2012-06-15, merged in 2026: a number of shares filed a thousand times too high. PureTech in 2023 was right."""
+    told = lambda worth, traded, **facts: B._believable({"market_cap": worth, "price": 32.56, "dollar_vol_30d": traded}, facts, 32.56)
+    assert not told(1435.6e9, 7.6e6) and not told(60e9, None) and told(60e9, 60e9 * 36e-6) and told(49e9, 0.0)
+    assert told(1435.6e9, 7.6e6, count=7e7, size=2.3e9) and (asof_money.UNHEARD_OF, asof_money.HARDLY) == (50e9, 0.00002)
+
+
+ADP = {"price": 42.5, "shares_outstanding": 528.7e6, "market_cap": 2.793e9, "ps": 0.3, "pb": 0.5, "p_fcf": 1.7, "p_ocf": 1.5, "fcf_yield": 58.0,
+       "eps_ttm": 2.2, "pe_ttm": 19.3}
+
+
+def _both(row, close=42.5, held=None, **facts):
+    row = dict(row)
+    asof_money.as_both_say(row, close, held, {"count": 401.9e6, "security_type": "Stock", **facts})
+    return row
+
+
+def test_a_size_both_numbers_of_shares_contradict():
+    """Automatic Data Processing on 2008-06-16: $22.5 billion by the filing, 17.1 by today's number, held at 2.8."""
+    got, k = _both(ADP), 42.5 * 528.7e6 / 2.793e9
+    assert got["market_cap"] == pytest.approx(42.5 * 528.7e6) and got["fcf_yield"] == pytest.approx(58.0 / k)
+    assert all(got[c] == pytest.approx(ADP[c] * k) for c in ("ps", "pb", "p_fcf", "p_ocf")) and (got["eps_ttm"], got["pe_ttm"], got["shares_outstanding"]) == (2.2, 19.3, 528.7e6)
+    assert _both({**ADP, "market_cap": 81e9})["market_cap"] == pytest.approx(42.5 * 528.7e6)        # as much too large (Qiagen)
+    assert _both(ADP, close=42.5 * 1.49, count=401.9e6 / 1.49) == got and _both(ADP, close=4.25, count=4019e6) == got
+    assert _both(got) == got
+
+
+@pytest.mark.parametrize("row, facts", [
+    ({**ADP, "market_cap": 7.6e9}, {}),                                # a third of the filed one: near enough
+    ({**ADP, "market_cap": 50e9}, {}),                                 # under three times the filed one
+    (ADP, {"count": 1400e6}), (ADP, {"count": 200e6}),                 # the two numbers differ themselves
+    (ADP, {"security_type": "ADR"}), (ADP, {"count": None}),
+    (ADP, {"close": 42.5 * 1.5, "count": 401.9e6 / 1.5}),              # it has merged its shares since
+    ({**ADP, "shares_outstanding": None}, {}), ({**ADP, "market_cap": None}, {}), ({**ADP, "price": None, "market_cap": 1e9}, {"held": 1e9})])
+def test_a_size_that_stands(row, facts):
+    assert _both(row, **facts) == row
+
+
+def test_a_filed_number_that_went_with_the_charts_price():
+    """Commerce Bancshares in June 2010: $37.58 paid, $17.22 on the chart for its stock dividends since; another vendor's number is
+    on the chart's scale. Paid times that number is 2.9 times what today's number says."""
+    row = {"price": 37.58, "shares_outstanding": 173.257e6, "market_cap": 18160.0, "ps": 1e-5}
+    assert _both(row, close=17.2158, held=17.2158 * 173.257e6, count=148.63e6)["market_cap"] == pytest.approx(17.2158 * 173.257e6)
+    assert _both(row, close=17.2158, count=130e6)["market_cap"] == 18160.0
+
+
+def test_a_rebuilt_day_takes_the_size_both_say(market, monkeypatch):
+    """All are held at a tenth: OLDA a company, NEWC a note, LATE a receipt, and OLDB has made one share of a hundred since."""
+    night = {t: {"price": 10.0, "market_cap": 10.0 * 9e8, "security_type": "ADR" if t == "LATE" else "Stock"} for t in ("OLDA", "OLDB", "NEWC", "LATE")}
+    h.publish(NIGHT, {**night, "FUND": {"price": 1.0, "security_type": "ETF"}}, "nightly")
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda t, by=None: {x: {"x": []} for x in t})
+    monkeypatch.setattr(B, "beside_the_share", lambda names, filed_by: {"NEWC": 9e8})
+    monkeypatch.setattr(B, "_split_lists", lambda names: {t: [("2030-01-02", 0.01)] if t == "OLDB" else [] for t in names})
+    monkeypatch.setattr(B, "fund_columns", lambda metrics, price, s, mcap=None: {
+        "market_cap": price * 1e8, "shares_outstanding": 1e9, "ps": 2.0})
+    market.paid["OLDB"] = 0.01
+    market.run()
+    for s in (S1, S2, S3):
+        rows = B.rows_of(market.day(s))
+        by = {t: rows[t]["market_cap"] / rows[t]["price"] / 1e9 if rows[t].get("market_cap") else None for t in ("OLDA", "OLDB", "NEWC", "LATE", "FUND")}
+        assert by == {"OLDA": pytest.approx(1.0), "OLDB": pytest.approx(10.0), "NEWC": pytest.approx(0.9), "LATE": pytest.approx(0.1), "FUND": pytest.approx(0.1)}, s
+        assert rows["OLDA"]["ps"] == pytest.approx(20.0) and rows["LATE"]["ps"] == 2.0
 
 
 def test_a_preferred_share_is_not_rated_for_its_companys_size(market, monkeypatch):
