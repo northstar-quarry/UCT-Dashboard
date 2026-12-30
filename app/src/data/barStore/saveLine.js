@@ -35,7 +35,7 @@ const LANDED_MAX = 1000
  * or a newer one has ended): its `startedAt` is that moment at the earliest. One that was running when an older one ended
  * runs once more, unless a newer one has ended or runs by then (that one does: two old ones that repeated themselves behind the
  * newest would lift their rows over it).
- * OLDER is the rule's own word: an earlier `since` (the write's `startedAt`), at the same moment the one asked for first. Never the
+ * OLDER is the rule's own word: an earlier `since` (the write's `startedAt`); of two of the same moment, the one that came first. Not the
  * order they come in: a warm answer's save waits out its debounce, an older one's encode can take longer.
  *
  * @param {object} [o]
@@ -113,13 +113,11 @@ export function createSaveLine({ hold = () => null, shown = () => false, spare =
   }
 
   return {
-    /** The place of a save asked for now, among those of the same moment. Taken with its snapshot, before the quiet gate and the encode. */
-    order() { return ++orders },
     /** Save `rows` of `key`, as they were at `since`, by `run(floor)`. With a free place it runs NOW, in this very task, and the promise of its end comes back;
      *  otherwise it waits (or takes the waiting one's place) and null comes back: the caller goes on, holding nothing for it.
      *  `atOnce` (the page is hidden or going away): it runs now whatever runs. */
-    put(key, rows, run, { since = now(), order = ++orders, atOnce = false } = {}) {
-      const e = { key, n: rows.length, first: rows[0]?.t, since, order, run, again: false }
+    put(key, rows, run, { since = now(), atOnce = false } = {}) {
+      const e = { key, n: rows.length, first: rows[0]?.t, since, order: ++orders, run, again: false }
       const older = waiting.filter((w) => _covers(e, w))
       stats.replaced += older.length
       if (atOnce || (running.size < runMax && !_busy(key))) {

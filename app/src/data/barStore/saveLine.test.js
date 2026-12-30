@@ -206,18 +206,18 @@ describe('the line of saves', () => {
     expect(r.started).toHaveLength(4)
     expect(r.line.stats()).toMatchObject({ running: 0, waiting: 0, saved: 3 })
   })
-  it('S12 the order of the asking, whatever arrives first', async () => {
+  it('S12 the order of the answers, whatever arrives first', async () => {
     const r = rig({ runMax: 1 })
-    const [o1, o2, o3, o4] = [r.line.order(), r.line.order(), r.line.order(), r.line.order()]
-    r.put('A', 10, { name: 'A2', order: o2 })
-    r.put('A', 10, { name: 'A1', order: o1 })
+    const [o1, o2, o3, o4] = [900, 910, 920, 930]
+    r.put('A', 10, { name: 'A2', since: o2 })
+    r.put('A', 10, { name: 'A1', since: o1 })
     r.clock.t = 1500
     await r.end('A2')
     expect(r.floors, 'an older save was told that it is the newer one').toEqual([['A2', 0], ['A1', 0]])
-    r.put('A', 10, { from: 100, name: 'A4', order: o4 })
-    r.put('A', 5, { from: 105, name: 'late', order: o3 })
+    r.put('A', 10, { from: 100, name: 'A4', since: o4 })
+    r.put('A', 5, { from: 105, name: 'late', since: o3 })
     expect(r.line.stats(), 'an older save took a newer one\'s place').toMatchObject({ waiting: 1, rows: 10, replaced: 1 })
-    r.put('A', 90, { from: 20, name: 'deep', order: o3 })
+    r.put('A', 90, { from: 20, name: 'deep', since: o3 })
     expect(r.line.stats()).toMatchObject({ waiting: 2, rows: 100 })
     await r.end('A1'); await r.end('deep')
     expect(r.started, 'the older, deeper one must be written first').toEqual(['A2', 'A1', 'deep', 'A4'])

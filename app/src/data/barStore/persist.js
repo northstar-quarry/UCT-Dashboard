@@ -1135,7 +1135,6 @@ export function createPersist({
     // ⭐ (2026-12-17, the slow-PC typed sweeps: the main thread busy 425-550 ms of the 700 before a typed Enter, the store's
     // encode among it, between the keys) ...AND SO DOES ITS ENCODE, and with it the mem half: the hold now starts before
     // `encodeForPersist`, so a member typing (or pressing) pays none of it until the page is quiet (the bound unchanged).
-    const order = line.order()
     const held = (sync || _pageHidden()) ? null : gate.hold(`w:${key}`)
     const ticket = held ? await held : null
     try {
@@ -1149,7 +1148,7 @@ export function createPersist({
       IO.memPutMonotonic(p.sym, p.cacheTf, rows, opts)
       const stamp = _deepStampOf(s, p, rows)
       if (!pressLeftWorkOn()) await _putDevice(key, stamp, p, rows, opts)
-      else await line.put(key, rows, _deviceSave(key, stamp, p, rows, opts), { since: startedAt, order, atOnce: sync || _pageHidden() })   // (null: it waits its turn, and this save is over)
+      else await line.put(key, rows, _deviceSave(key, stamp, p, rows, opts), { since: startedAt, atOnce: _pageHidden() })   // (null: it waits its turn, and this save is over)
     } finally { ticket?.done() }
   }
   /** (its own function: what the line keeps must never hold the store's snapshot, only the written rows.) `floor`: when the last
@@ -1735,7 +1734,7 @@ export function createPersist({
       try { gate.wakeAll() } catch { /* nothing held */ }   // a save held for input quiet goes now: the page may not come back
       const keys = [...watched.keys()]
       for (const k of keys) { const w = watched.get(k); if (w?.timer != null) { clearTimer(w.timer); w.timer = null } }
-      // (the line last: a write made here takes the place of the older one of its series waiting there)
+      // (the line LAST: it starts what the writes made here left waiting, and those have taken the places of the older ones)
       await Promise.all([...keys.map((k) => _write(k, null, null, { sync: true })), ...[...soon.keys()].map((k) => _writeSoonNow(k, { sync: true })), line.flush()])
     },
     /**
