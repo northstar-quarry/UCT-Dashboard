@@ -155,6 +155,13 @@ def live_passes() -> list[dict]:
     # first frame against five seconds later, at the boards' own zoom and zoomed all the way out. Reading them costs the page some
     # ms at the paint, so these passes say nothing about speed
     after = ["--pattern=typed", "--dwell=5000", "--after-paint=1", *FC]
+    # (scratch, 2026-12-30: the A/B of uct.press.nameAhead) typed names, half of them outside cap_universe.json, each pass its own
+    # (AHEAD_NAMES): three for the speed, then three that hold every candle of the first frame against five seconds later
+    add("apilot", "m5h1", typed, 3, 4, "typed")
+    for nm, args, n in (("ahead", typed, 24), ("ahaft", after, 24)):
+        add(nm, "m5h1", args, 3, n, "typed")
+        add(nm, "m1", args, 3, n, "typed")
+        add(f"{nm}-ext", "m5h1", [*args, "--ext-hours=1"], 3, n, "typed")
     for board in ("m5h1", "m1"):
         add("after", board, after, 3, 12, "typed")
         add("after-zo", board, [*after, "--zoom-out-max=1"], 3, 12, "typed")
@@ -164,6 +171,14 @@ def live_passes() -> list[dict]:
 #: the rows on the watchlist of a typed LIVE pass that was given its tickers (it types those; the list only fills the board). An
 #: arrow walk's list is the first of these, where it starts, and the tickers
 LIVE_LIST = ["KO", "PEP", "WMT"]
+
+#: (scratch) main names and names outside cap_universe.json in turn
+AHEAD_NAMES = {
+    "LIVE-m5h1-apilot": "NVDA SOXL TSLA TQQQ",
+    "LIVE-m5h1-ahead": "NVDA SOXL TSLA TQQQ AAPL SQQQ AMD TSLL META NVDL MSFT UVXY AMZN LABU GOOGL SPXL PLTR IBIT AVGO GDX MU KWEB COIN FXI",
+    "LIVE-m1-ahead": "HOOD SPXS MSTR EEM NFLX USO INTC UNG SMCI BITO ORCL MSTU CRWD CONL UBER SOXS BA TNA JPM TZA XOM BOIL LLY KOLD",
+    "LIVE-m5h1-ahead-ext": "UNH VXX CRM UPRO SHOP SPXU SNOW XLU DELL XLP ARM XLY TSM XOP BABA GDXJ NKE URA DIS IGV SOFI KRE RIVN ETHA",
+}
 
 
 #: the interaction passes (name, rig args, list tickers, typed tickers, long): ACT- names never match a ^COV- select
@@ -357,6 +372,7 @@ def build(args, led: dict) -> tuple[dict, dict]:
         for p in sel:
             if p["name"].startswith("LIVE-"):   # a LIVE pass TYPES the names it is given, or WALKS them
                 names = [t for t in fixed if t not in LIVE_LIST]
+                names = AHEAD_NAMES.get(p["name"].replace("ahaft", "ahead"), " ".join(names)).split()
                 picks[p["name"]].update(list=list(LIVE_LIST) if p["typed"] else LIVE_LIST[:1] + names, typed=names[:p["typed"]])
         at = L.now()
         for p in sel:
