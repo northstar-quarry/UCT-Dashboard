@@ -4559,6 +4559,22 @@
       "default": "1",
       "note": "2026-12-30: a name that trades overnight stores rows a chart never draws (20:00 to 04:00 ET). read_newest read the newest N rows, dropped those, came up short and read twice as many from the start: three rows read for each one drawn, on every intraday answer of the names members look at most. bars_sqlite.get_bars_without_night leaves out the rows keyed 01:00 to 08:00 UTC inside sqlite (outside every extended session, summer and winter), and an eighth more than asked covers the hour that only the calendar can judge: one read. The answer is the newest N in-session rows either way, row for row. Crypto, D/W/M and a swapped-in reader read as before. The default IS the decision: on, set on no service. Measured on Linux, the whole chart read of 2,404 rows on one CPU, together with BARS_READ_ONE_PAUSE (GitHub run 52682065079), p50/p90 ms: alone 10.7/10.9 -> 4.2/4.2, 4 at once 139/153 -> 12/18, 8 at once 261/305 -> 15/29. Set 0 to go back (a restart applies it). Rails: tests/test_bars_read_without_night.py, tests/test_bars_read_newest_session.py."
     },
+    "BARS_READ_OWN_TAIL": {
+      "repo": "uct-dashboard",
+      "read_at": "api/bars_api_main.py::_READ_OWN_TAIL (read once, at the start of each bars-api process; the start line names the value). `0`: a 15m / 30m / 60m read waits for the leader's write of its newest candles, as before; anything else or unset lays the tail it derived over its own reads",
+      "kind": "config",
+      "status": "armed",
+      "default": "1",
+      "note": "2026-12-30: the newest rows of a 15m / 30m / 60m series are rebuilt from the live 5m by the read that wants them, and that read saw them only once they were written. Only the leader writes, so a follower handed it the whole request, which stood there for the write and often repaired the series a second time. Production's [bars-slow] lines of Tuesday 2026-12-29's session: 1,155 answers of these timeframes over 500 ms, 856 of them stood in that step, half of those over 0.9 s; none of the 162 slow 5m answers did. Now a request lays the derived rows over its own thread's reads (bars_sqlite.own_tails) and answers; the leader writes the same rows behind it (kick `derive`). What may be laid is judged by the write's own rules (bars_sqlite.tail_as_stored); a refused or moved bar, held history, a hole in the 5m, a repair or a depth fetch goes the old way. The answer carries X-Bars-Tail: own; one the leader had to give names why in X-Bars-Leader-For. The default IS the decision: on, set on no service. Before the PR: 3,840 answers with 553,805 real candles at random moments, each the one after the write. BARS_OWN_TAIL_CHECK compares them in production. Rails: tests/test_bars_read_own_tail.py."
+    },
+    "BARS_OWN_TAIL_CHECK": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/bars_api_roles.py::OWN_TAIL_CHECK (read once, at import, on bars-api). `0`: no look and no line; anything else or unset looks",
+      "kind": "config",
+      "status": "armed",
+      "default": "1",
+      "note": "2026-12-30: the look behind BARS_READ_OWN_TAIL. 6 s after an answer that carried a tail of its own, its rows are compared with what the store holds by then; a closed candle that differs or is missing is looked at once more after 45 s before it counts. Once a minute each process that had such an answer, or handed one to the leader, says `[own-tail] {...}`: closed same / differ / missing, the newest candles apart, how many went to the leader and what for, and up to five cases by name (then as a WARNING). At most two series a second are read, in the background; the rest are counted as not looked at. Never on a request's thread, never a write. Rails: tests/test_bars_read_own_tail.py."
+    },
     "BARS_SPLIT_READ": {
       "repo": "uct-dashboard",
       "read_at": "api/services/split_read_scale.py::enabled (web's jobs process: at start and per pass) and api/services/bars_corrections.py::split_scales (every process that reads bars.db, once a minute; only web has the file). `0`/false/no/off = off: no factors are worked out or applied, and web's daily rows read exactly as stored. Anything else or unset = on",

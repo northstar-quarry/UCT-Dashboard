@@ -284,6 +284,9 @@ async def _lifespan(app: FastAPI):
     from api.services import bars_api_roles
     role = bars_api_roles.elect()
     bars_cpu_pin.settle_role(role)          # a follower: process-level (every thread on its CPU); leader/solo: thread-level
+    _log.info("[bars-api] %s: BARS_READ_OWN_TAIL=%d (a 15m/30m/60m read sees the tail it derived itself), "
+              "BARS_OWN_TAIL_CHECK=%d (that tail is compared with the store behind the answer)", role, _READ_OWN_TAIL,
+              bars_api_roles.OWN_TAIL_CHECK)
     if role == "follower":
         with bars_cpu_pin.background_spawning():
             bars_api_roles.start_follower_services(_promoted_background_work)
@@ -1138,6 +1141,24 @@ def _q(s) -> str:
     return quote(str(s), safe="")
 
 
+#: A 15m / 30m / 60m read lays the tail it derived over its own reads instead of waiting for the leader's write
+#: (`bars_sqlite.own_tails`). `0`: it waits, as before 2026-12-30 (read once, at the start; docs/feature_flags.json).
+_READ_OWN_TAIL = os.environ.get("BARS_READ_OWN_TAIL", "1").strip() != "0"
+
+
+def _with_own_tails(serve):
+    """One answer of this process, `X-Bars-Tail: own` on it when it carries a tail of this read's own."""
+    if not _READ_OWN_TAIL:
+        return serve()
+    from api.services import bars_api_roles, bars_sqlite
+    with bars_sqlite.own_tails() as laid:
+        answer = serve()
+    if laid:
+        answer.headers["X-Bars-Tail"] = "own"
+        bars_api_roles.note_own_tail(laid)
+    return answer
+
+
 def _served_here_or_by_leader(path: str, params: dict, serve):
     """The bars answer. In a FOLLOWER (BARS_API_WORKERS > 1) it is read here, under the store swap barrier, unless
     it needs leader-only work (a store write, a provider fetch, a capped job: `bars_api_roles.LeaderOnly`); then
@@ -1145,7 +1166,7 @@ def _served_here_or_by_leader(path: str, params: dict, serve):
     set of caps (review of #2962, H1 + M1). The leader and the single process just serve."""
     from api.services import bars_api_roles
     if not bars_api_roles.is_follower():
-        return serve()
+        return _with_own_tails(serve)
     from fastapi.responses import Response
     t0 = time.monotonic()
     from urllib.parse import urlencode
@@ -1153,14 +1174,16 @@ def _served_here_or_by_leader(path: str, params: dict, serve):
     bars_api_roles.set_current_request(path_qs)        # what `defer_to_leader` replays at the leader
     try:
         with bars_api_roles.follower_read_scope():
-            return serve()
-    except bars_api_roles.LeaderOnly:
-        pass                                   # the scope is released BEFORE the hand-off (no barrier is held)
+            return _with_own_tails(serve)
+    except bars_api_roles.LeaderOnly as e:     # the scope is released BEFORE the hand-off (no barrier is held)
+        why = e.what
+        bars_api_roles.note_handed_over(why)
     finally:
         bars_api_roles.set_current_request(None)
     code, headers, body = bars_api_roles.proxy_to_leader(path_qs, time.monotonic() - t0)
     hdrs = {k: v for k, v in headers if k.lower() not in _HOP_HEADERS}
     hdrs["X-Bars-Served-By"] = "leader"
+    hdrs["X-Bars-Leader-For"] = why            # what this process could not do itself
     return Response(content=body, status_code=code, headers=hdrs)
 
 
