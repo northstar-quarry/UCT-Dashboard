@@ -327,15 +327,15 @@ def beside_the_share(names: dict, filed_by: dict) -> dict:
     return out
 
 
-def _first_days(statics: dict, beside: dict, split_lists: dict) -> dict:
-    """{TICKER: (its first day, the last its reports may miscount, today's count, its splits)}, for `asof_money.just_listed`."""
+def _first_days(statics: dict, beside: dict) -> dict:
+    """{TICKER: (its first day, the last its reports may miscount, today's count)}, for `asof_money.just_listed`."""
     out = {}
     for t, f in statics.items():
         if f.get("count") and not f.get("is_etf") and t not in beside and re.fullmatch(r"\d{4}-\d\d-\d\d", str(f.get("ipo_date") or "")):
             first = datetime.date.fromisoformat(f["ipo_date"])
             days = [int(d.strftime("%Y%m%d")) for d in (first, first + datetime.timedelta(days=asof_money.FIRST_DAYS))]
             if days[0] >= asof_money.LISTED:
-                out[t] = (*days, f["count"], split_lists.get(t))
+                out[t] = (*days, f["count"])
     return out
 
 
@@ -486,16 +486,15 @@ def _w_day(session: int, folder: str, held: bool, upload: bool, keep_local: bool
         for c in left_out:
             r.pop(c, None)
     rows.update(new)
-    chart = {t: rows[t]["price"] / f for t, splits in _FACTS["reversed"].items() if (rows.get(t) or {}).get("price")
-             for f in (split_factor(splits, session),) if f}
+    chart = {t: rows[t]["price"] / (split_factor(splits, session) or 1.0) for t, splits in _FACTS["today"].items() if (rows.get(t) or {}).get("price")}
     for t, (close, lists, ours) in paid.items():
         asof_traded.put_right(rows[t], close, lists, ours)
     for t, own in _FACTS["beside"].items():
         if t in rows:
             asof_money.own_security(rows[t], own)
-    for t, (first, last, count, splits) in _FACTS["listed"].items():
-        if t in rows and first <= session <= last and rows[t].get("price"):
-            asof_money.just_listed(rows[t], chart.get(t) or rows[t]["price"] / (split_factor(splits, session) or 1.0), count)
+    for t, (first, last, count) in _FACTS["listed"].items():
+        if t in chart and first <= session <= last:
+            asof_money.just_listed(rows[t], chart[t], count)
     for t in _FACTS["reversed"]:
         if (rows.get(t) or {}).get("market_cap") and not _believable(rows[t], _FACTS["sizes"].get(t) or {}, chart.get(t)):
             asof_money.own_security(rows[t], None)
@@ -881,11 +880,11 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
         # company market cap history (MCAP_V1, owner 12-03); off with SCREENER_HISTORY_MCAP_V1=0
         mcap_path = asof_mcap.snapshot(universe) if os.environ.get("SCREENER_HISTORY_MCAP_V1", "1") == "1" else None
         from api.services import cap_universe
+        listed, turned = _first_days(statics, beside), {t for t, s in split_lists.items() if any(r < 1.0 for _day, r in s or ())}
         _save(os.path.join(folder, "facts"), {
             "statics": {t: {c: f.get(c) for c in ("security_type", "is_etf")} for t, f in statics.items()}, "calendar": calendar,
             "curated": set(cap_universe.symbols()), "beside": beside, "rank_from_ibd": rank_from_ibd, "dry_run": dry_run,
-            "listed": _first_days(statics, beside, split_lists),
-            "reversed": {t: s for t, s in split_lists.items() if any(r < 1.0 for _day, r in s or ())},
+            "listed": listed, "reversed": turned, "today": {t: split_lists.get(t) for t in turned | listed.keys()},
             "sizes": {t: {c: f.get(c) for c in ("size", "count")} for t, f in statics.items() if f.get("size")}})
         # two blocks at a time: the one behind fills the processes while the one ahead is put together
         with ThreadPoolExecutor(max_workers=2) as ahead:

@@ -465,21 +465,25 @@ def test_a_size_nobody_traded_is_not_stored_nor_kept(market, monkeypatch):
         assert not RESTS_ON_A_SHARE & rows["NEWC"].keys() and rows["NEWC"]["gross_margin"] == 44.0
 
 
-def test_a_company_just_listed_has_the_size_of_its_shares_today(market, monkeypatch):
-    """LATE listed 60 days before S2, OLDA long ago, NEWC a day before the year the rule looks at."""
+@pytest.mark.parametrize("paid", [2.0, 2.6])
+def test_a_company_just_listed_has_the_size_of_its_shares_today(paid, market, monkeypatch):
+    """LATE listed on 2024-12-03 and is looked at up to S2, OLDA long ago, NEWC a day before the year the rule looks at. By the
+    chart's price, whatever was paid (2.6 times it: a spin-off since)."""
     monkeypatch.setattr(asof_money, "LISTED", 20241203)
+    monkeypatch.setattr(asof_money, "FIRST_DAYS", (datetime.datetime.strptime(str(S2), "%Y%m%d") - datetime.datetime(2024, 12, 3)).days)
     night = {"LATE": ("2024-12-03", 1e9), "OLDA": ("2001-01-02", 1e9), "NEWC": ("2024-12-02", 1e9), "OLDB": (None, 1e9), "FUND": ("2024-12-03", 1e9)}
     h.publish(NIGHT, {t: {"price": 10.0, "market_cap": 10.0 * n, "ipo_date": d, "security_type": "ETF" if t == "FUND" else "Stock"}
                       for t, (d, n) in night.items()}, "nightly")
     monkeypatch.setattr(B, "_w_fund_metrics", lambda t, by=None: {x: {"x": []} for x in t})
     monkeypatch.setattr(B, "_split_lists", lambda names: {t: [("2030-01-02", 2.0)] if t == "LATE" else [] for t in names})
-    market.paid["LATE"] = 2.0
+    market.paid["LATE"] = paid
     monkeypatch.setattr(B, "fund_columns", lambda metrics, price, s, mcap=None: {"market_cap": price * 4e8, "ps": 2.0, "pe_ttm": 15.0})
     market.run()
     for s in (S1, S2, S3):
         rows = B.rows_of(market.day(s))
-        assert rows["LATE"]["market_cap"] == pytest.approx(rows["LATE"]["price"] / 2.0 * 1e9, rel=1e-5)       # two shares for one since
-        assert (rows["LATE"]["ps"], rows["LATE"]["pe_ttm"]) == (pytest.approx(5.0), 15.0)
+        n = 1e9 if s != S3 else 4e8                                     # S3 is past the window
+        assert rows["LATE"]["market_cap"] == pytest.approx(rows["LATE"]["price"] / paid * n, rel=1e-5)
+        assert (rows["LATE"]["ps"], rows["LATE"]["pe_ttm"]) == (pytest.approx(5.0 if s != S3 else 2.0), 15.0 * paid / 2.0)
         for t in ("OLDA", "NEWC", "OLDB", "FUND"):
             assert rows[t]["market_cap"] == pytest.approx(rows[t]["price"] * 4e8, rel=1e-5) and rows[t]["ps"] == 2.0
 
@@ -487,7 +491,7 @@ def test_a_company_just_listed_has_the_size_of_its_shares_today(market, monkeypa
 def test_the_first_months_end():
     names = {"NEW": {"ipo_date": "2026-06-12", "count": 13.6e9}, "NOTE": {"ipo_date": "2026-06-12", "count": 1e6}, "FUND": {"ipo_date": "2026-06-12", "count": 1e6, "is_etf": True},
              "NONE": {"ipo_date": "2026-06-12"}, "ODD": {"ipo_date": "June 2026", "count": 1e6}, "OLD": {"ipo_date": "2025-06-05", "count": 1e6}}
-    assert B._first_days(names, {"NOTE": 1e6}, {"NEW": [("2026-11-02", 5.0)]}) == {"NEW": (20260612, 20261229, 13.6e9, [("2026-11-02", 5.0)])}
+    assert B._first_days(names, {"NOTE": 1e6}) == {"NEW": (20260612, 20261229, 13.6e9)}
 
 
 def test_a_count_that_is_still_the_same_needs_no_trading():

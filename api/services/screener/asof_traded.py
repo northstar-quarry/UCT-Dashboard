@@ -14,8 +14,9 @@ United Technologies under RTX); where nothing keeps step, the row stays as it is
 
 The number of shares and what a company earns on each are its own filing's, and the filings store has put them on today's shares
 by a list of its own: `filed` takes them back by that very list (Hilton had 330 million shares in June 2016 for 990 million).
-What another vendor fills in is on a basis nobody states. It goes back only where the two lists differ by the very factor the
-price was off (`put_right`). On four days of 2008 to 2020, for 160 names whose price was off and whose own filing is held, the
+What another vendor fills in is on a basis nobody states. Where a spin-off has come since, the step in its own count there says
+whether it took it for a split (`_as_filled_in`); else it goes back only where the two lists differ by the very factor the price
+was off (`put_right`). On four days of 2008 to 2020, for 160 names whose price was off and whose own filing is held, the
 number of shares agrees with another vendor's for 111 before and 131 after, and for none only before; the rest are mostly
 tickers that were another company's then.
 """
@@ -38,6 +39,9 @@ STEADY, CENT, MOVED = 0.004, 0.01, 0.01
 FOUND, MOVED_WELL = 15, 0.03
 #: A price this near the traded one is that price.
 SAME = 0.01
+#: A spin-off is told from a vendor's count by the last quarter before it and the first after, each within so many days; one
+#: under this is no more than what a company buys back in a quarter.
+QUARTERS, TOLD = 130, 1.04
 
 LEVELS = ("price", "base_pivot_px", "prev_day_open", "prev_day_high", "prev_day_low", "prev_day_close", "live_base_close_1w",
           "live_base_close_1m", "live_base_close_3m", "live_base_close_6m", "live_base_close_1y", "live_base_prev_open",
@@ -170,20 +174,46 @@ def differs(close: float, price: float) -> bool:
     return abs(close / price - 1.0) > SAME + CENT / close
 
 
+def _as_filled_in(metrics, session: int, filings):
+    """What another vendor's numbers of that day were put on today's shares by, where a spin-off has come since: it has taken
+    IBM's (1.046) and General Electric's two for splits, and Danaher's, eBay's and Labcorp's not. Its own count shows it, by the
+    step from the quarter before to the quarter after. None: no spin-off since, one too small to tell, or no such two quarters."""
+    from api.services.bars_sanitize import price_split
+
+    from . import fmp_history
+    held = [(datetime.date.fromisoformat(p[2]), p[1]) for p in (metrics or {}).get(SERIES[COUNT]) or () if p[3] == fmp_history.METHOD and p[1] > 0]
+    by, spun = 1.0, False
+    for iso, r in filings or ():
+        day = datetime.date.fromisoformat(iso)
+        if int(iso.replace("-", "")) <= session or r <= 0:
+            continue
+        if not price_split(r):
+            before, after = [n for end, n in held if 0 < (day - end).days <= QUARTERS], [n for end, n in held if 0 <= (end - day).days <= QUARTERS]
+            if not before or not after or _near(r, 1.0, TOLD):
+                return None
+            step, spun = before[-1] / after[0], True
+            if abs(math.log(step)) <= abs(math.log(step / r)):
+                continue
+        by *= r
+    return by if spun else None
+
+
 def filed(metrics, session: int, filings) -> dict:
     """{column: the company's own number on the shares of the day}, put back by the splits it was put on today's by, where the
-    number in force that day is the filings store's. What another vendor has filled in is on a basis of its own."""
+    number in force that day is the filings store's, or where it is known what another vendor's was put there by."""
     from api.services import group_stats_calc
     from api.services.fundamentals_pit import asof
 
     from . import fmp_history
-    day, factor, out = datetime.date(session // 10000, session // 100 % 100, session % 100), math.prod(_after(filings, session)), {}
+    day, out = datetime.date(session // 10000, session // 100 % 100, session % 100), {}
+    factor, others = math.prod(_after(filings, session)), _as_filled_in(metrics, session, filings)
     ref = asof.close_utc(day).timestamp()
     for c, series in SERIES.items():
         points = [p for p in (metrics or {}).get(series) or () if float(p[0]) <= ref][-1:]
-        v = group_stats_calc.in_force(points, ref, day) if points and points[0][3] != fmp_history.METHOD else None
+        by = others if points and points[0][3] == fmp_history.METHOD else factor
+        v = group_stats_calc.in_force(points, ref, day) if points and by else None
         if v:
-            out[c] = v / factor if c == COUNT else v * factor
+            out[c] = v / by if c == COUNT else v * by
     return out
 
 
@@ -210,8 +240,14 @@ def put_right(row: dict, close, lists: tuple, ours: dict) -> None:
     d = by_the_filing("dividend_yield", (row.get("dividend_yield") or 0.0) * price / 100.0) if "dividend_yield" in ours else guess
     by = {**dict.fromkeys(LEVELS, k), **dict.fromkeys(VOLUMES, 1.0 / k), **dict.fromkeys(asof_money.PER_SHARE, n), COUNT: 1.0 / n,
           "eps_ttm": e, "pe_ttm": k / e, "earnings_yield": e / k, "dividend_yield": d / k}
-    if own:
-        by.update(dict.fromkeys(("market_cap", "ps", "pb", "p_fcf", "p_ocf"), k / n), fcf_yield=n / k)
+    bigger = k / n if own else 1.0
+    if k != 1.0 and count and size and not own:
+        # a size of its own is the company's (eBay), or it rests on the chart's price too (Labcorp, Merck, General Electric)
+        worth = close * count / n
+        if abs(math.log(worth / (size * k))) < abs(math.log(worth / size)):
+            bigger = worth / size if COUNT in ours else k
+    if bigger != 1.0:
+        by.update(dict.fromkeys(("market_cap", "ps", "pb", "p_fcf", "p_ocf"), bigger), fcf_yield=1.0 / bigger)
     for c, times in by.items():
         if times != 1.0 and isinstance(row.get(c), (int, float)):
             row[c] *= times

@@ -333,9 +333,28 @@ def test_a_receipt_is_put_right_day_by_day(store, monkeypatch):
     assert [v / 60e9 for v in _drawn("market_cap", "NWG")] == pytest.approx([1.0, 0.75, 1.0, 1.0])
 
 
+def test_a_receipt_is_set_against_the_price_that_was_paid(store, monkeypatch):
+    """Santander stood at $2.44 in June 2020 and stands at $1.41 on the chart, which carries a spin-off since: by the chart its
+    $42 billion were twice today's receipts. Diageo's filing counts four shares to a receipt, whatever was paid."""
+    paid, chart = {20200615: 2.44, 20200630: 2.40, 20201231: 3.05, 20240628: 4.6, 20261204: 11.0}, {20200615: 1.41, 20200630: 1.387, 20201231: 1.763}
+    rows = {s: {"SAN": {"price": p, "market_cap": p * 17.3e9, "shares_outstanding": 17.3e9},
+                "DEO": {"price": 100.0, "market_cap": 100.0 * (5.8e8 if s == 20261204 else 2.4e9), "shares_outstanding": 2.4e9}} for s, p in paid.items()}
+    known = {"SAN": {asof_money.SHARES: 14.6e9, asof_money.RECEIPT: 1}, "DEO": {asof_money.SHARES: 5.8e8, asof_money.RECEIPT: 1}}
+    monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: known)
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: {20261204})
+    monkeypatch.setattr(asof_scan, "_closes", lambda ts, ds: {(t, d): 100.0 if t == "DEO" else chart.get(d, paid[d]) for t in ts for d in ds})
+    monkeypatch.setattr(asof_money, "_declared", lambda ts: {t: [] for t in ts})
+    monkeypatch.setattr(ss, "_load_once", lambda s: asof_archive.Session(asof_archive.encode_session(s, rows[s], "backfill")))
+    monkeypatch.setattr(mh, "_weekly", lambda days: list(range(len(days))))
+    _update(list(rows), rows, columns=("market_cap",))
+    assert _drawn("market_cap", "SAN") == pytest.approx([p * 17.3e9 for p in paid.values()], rel=1e-4)
+    assert _drawn("market_cap", "DEO") == pytest.approx([5.8e10] * 5)
+    assert mh._paid_over([20200630], np.ones(1, dtype=bool), []) == {}
+
+
 def test_a_look_on_a_day_without_a_size_is_passed_over(monkeypatch):
     days, rebuilt, one = [20240628, 20240930, 20241231], np.ones(3, dtype=bool), {("DHR", d): 1.0 for d in (20240628, 20240930, 20241231)}
-    monkeypatch.setattr(mh, "_factors", lambda sessions: {20240628: {"DHR": (7.0, 1.0)}, 20241231: {}})
+    monkeypatch.setattr(mh, "_factors", lambda sessions: {20240628: ({"DHR": (7.0, 1.0)}, {}), 20241231: ({}, {})})
     line = {"DHR": np.array([100.0, 100.0, np.nan])}
     assert mh._through("market_cap", days, rebuilt, ["DHR"], line, one)["DHR"] == pytest.approx([7.0, 7.0, 1.0])
     assert mh._through("market_cap", days, rebuilt, ["DHR"], line, {}) == {}                 # no price of any of them
@@ -344,7 +363,7 @@ def test_a_look_on_a_day_without_a_size_is_passed_over(monkeypatch):
 def test_earnings_are_left_out_where_the_filings_learn_of_a_split_between_two_looks(sizes):
     # the value stood for all 500 million shares throughout; the filings counted 250 until the first half of 2024
     assert _drawn("pe_ttm", "HALF") == [3.0] * 8 + [None] + [3.0] * 7 and _drawn("market_cap", "HALF") == [1e10] * 16
-    looked = mh._factors([20231229, 20240628])
+    looked = {s: by for s, (by, _over) in mh._factors([20231229, 20240628]).items()}
     assert looked[20231229]["HALF"] == (1.0, 2.0) and "HALF" not in looked[20240628]
 
 

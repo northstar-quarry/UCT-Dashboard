@@ -197,7 +197,7 @@ def corrections(session: int, sess, statics: dict, closes) -> dict:
                 (x > MISFILED / 10 or low or t in UNCOUNTED) if own else gap > math.log(TOO_SMALL / ONE_SPLIT):
             odd[t] = own
     charted = closes(list(odd), [session]) if odd else {}
-    splits = _declared([t for t, own in odd.items() if not own and RECEIPT not in statics[t]])
+    splits = _declared(list(odd))
     out = {t: correction(t, session, *(sess.value(c, t) for c in ("market_cap", "price", "shares_outstanding", "ps")),
                          charted.get((t, session)), statics[t], splits.get(t)) for t in odd}
     return {t: by for t, by in out.items() if by}
@@ -221,6 +221,22 @@ def _declared(tickers: list) -> dict:
                 for t, held in json.loads(raw or "[]")}
     except (sqlite3.Error, ValueError):
         return {}
+
+
+def on_todays(price: float, close: float, splits, session: int) -> tuple:
+    """That day's price on today's shares: by the chart, and where the row has another, the one paid (`asof_traded`), by the
+    declared `splits` since. Either may be off, the chart's by the spin-offs since, the other by a split the list lacks: what a
+    company was worth is set against the one that puts it nearer to today's shares."""
+    paid = price / math.prod(ratio for day, ratio in splits or () if day > session)
+    return (close,) if splits is None or _near(paid, close, 1.02) else (close, paid)
+
+
+def paid_over(session: int, sess, statics: dict, closes) -> dict:
+    """{TICKER: so many times the chart's} was the price paid that day, on today's shares, of the receipts where it was another."""
+    price = {t: p for t in sess.tickers if RECEIPT in (statics.get(t) or {}) for p in (sess.value("price", t),) if p}
+    charted, splits = (closes(list(price), [session]), _declared(list(price))) if price else ({}, {})
+    both = {t: on_todays(p, charted[t, session], splits.get(t), session) for t, p in price.items() if charted.get((t, session))}
+    return {t: of[1] / of[0] for t, of in both.items() if len(of) > 1}
 
 
 def _near(x: float, y: float, by: float) -> bool:
@@ -250,18 +266,18 @@ def correction(ticker: str, session: int, value, price, count, ps, close, known:
     ⛔ A price off the chart's says nothing of a split: a spin-off moves it too, and the filing's count with it."""
     if not (value and price and close):
         return None
-    filed = price * count if count else value
+    filed, closes = price * count if count else value, on_todays(price, close, splits, session)
     own = _near(filed, value, 1.01)
     if own and _near(UNCOUNTED.get(ticker, 0.0) * value, close * known[SHARES], 1.3):
         return _by(size=UNCOUNTED[ticker], shares=UNCOUNTED[ticker])
     if own or RECEIPT in known:
-        right = recounted(ticker, value, close, known, own, ps)
+        right = recounted(ticker, value, closes, known, own, ps)
         return right and {**dict.fromkeys(OF_THE_COUNT | FILED if RECEIPT in known else OF_THE_COUNT), "market_cap": right / value}
     small, later = filed / value, [*_products(splits or (), session), UNCOUNTED.get(ticker, 1.0)]
     for ratio in later:
         if _near(small * ratio, 1.0, ONE_SPLIT) and not _near(ratio, 1.0, TOO_SMALL):
             return _by(shares=ratio)
-    if splits is None or small < TOO_SMALL or not 0.1 < filed / close / known[SHARES] < 3.0:
+    if splits is None or small < TOO_SMALL or not any(0.1 < filed / c / known[SHARES] < 3.0 for c in closes):
         return None
     if any(ratio < 1.0 and 0.6 < small * ratio < 1.1 for ratio in later) \
             or any(_near(small, ratio, ONE_SPLIT) for ratio in _products(splits, session - 10000, session)):
@@ -269,10 +285,10 @@ def correction(ticker: str, session: int, value, price, count, ps, close, known:
     return _by(size=small)
 
 
-def recounted(ticker: str, value, close, known: dict, own: bool = True, ps=None):
+def recounted(ticker: str, value, closes, known: dict, own: bool = True, ps=None):
     """A past day's market value on the listed share's own count, where `value` rests on another one; None where it stands.
-    `own`: the value is the price times the filing's count. `ps`: the value over a year's sales."""
-    x = value / close / known[SHARES] if close else 1.0
+    `closes`: `on_todays`. `own`: the value is the price times the filing's count. `ps`: the value over a year's sales."""
+    x = min((value / close / known[SHARES] for close in closes), key=lambda x: abs(math.log(x)), default=1.0)
     if RECEIPT in known:
         return value / x if own and x > TWO_FOR_ONE or x < PART.get(ticker, 0.0) else None
     if x > MISFILED:

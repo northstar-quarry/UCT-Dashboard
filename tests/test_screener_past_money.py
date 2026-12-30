@@ -480,9 +480,39 @@ def test_m11_a_receipt_counted_in_part():
     assert told("NWG", 20230615, 60_600, 12.4, 2426, known) is None                         # 1.24 times today's count then: right
     assert told("SE", 20180615, 30_800, 15.5, 1987, known) is None                          # half of today's may be all there were
     assert told("NWG", 20230615, 200_000, 12.4, 2426, known) is None                        # a value that is not the filing's count
-    assert asof_money.recounted("NWG", 30.8e9, None, known) is None                         # no price to count it at
+    assert asof_money.recounted("NWG", 30.8e9, (), known) is None                           # no price to count it at
     part = stock(12.6, 431, **{asof_money.RECEIPT: 1})
     assert told("TEO", 20070615, 2482, 12.6, 197, part) is None and told("TEO", 20240614, 1086, 12.6, 86.2, part) is not None
+
+
+def test_m16_a_size_is_set_against_the_price_paid_as_well():
+    """The chart's past prices carry the spin-offs since; a rebuilt row has the price paid (asof_traded)."""
+    receipt = {asof_money.RECEIPT: 1}
+    # Santander in June 2020: $2.44, on the chart $1.41 on today's shares; twice today's receipts only by the chart
+    santander, since = (42_310, 2.44, 17_340.6, stock(11.0, 14_600, **receipt)), [(20201112, 1.043)]
+    assert told("SAN", 20200615, *santander, since, close=1.409) is None
+    assert told("SAN", 20200615, *santander, None, close=1.409)["market_cap"] == pytest.approx(1.409 * 14_600 / 42_310)      # its list was never asked for
+    assert told("SAN", 20200615, 80_000, 2.44, 32_787, stock(11.0, 14_600, **receipt), since, close=1.409) is not None      # too many by either
+    # InterContinental in June 2016: $36.65, $188 on a chart that is wrong; the filing's count is right
+    assert told("IHG", 20160615, 6_640, 36.65, 181.2, stock(150.0, 155, **receipt), [(20190114, 0.949)], close=188.1) is None
+    # Labcorp in June 2016: $126.39 for $15.08; held at a sixth of the filing's 101.6 million shares
+    got = told("LH", 20160615, 2_090, 126.39, 101.6, stock(250.0, 82), [(20230703, 1.164)], close=15.08)
+    assert got["market_cap"] == pytest.approx(126.39 * 101.6 / 2_090) and got["shares_outstanding"] == 1.0
+    assert asof_money.on_todays(2.44, 1.41, since, 20200615) == (1.41, pytest.approx(2.44 / 1.043))
+    assert asof_money.on_todays(2.44, 1.41, since, 20201112) == (1.41, 2.44)                  # from that day on it is counted
+    assert asof_money.on_todays(1.47, 1.409, since, 20200615) == (1.409,) == asof_money.on_todays(9.0, 1.409, None, 20200615)
+
+
+def test_m16_the_receipts_whose_price_was_another():
+    rows = {"SAN": {"price": 2.44}, "BABA": {"price": 200.0}, "GE": {"price": 7.24}, "LOST": {"price": 3.0}, "NONE": {"eps_ttm": 1.0}}
+    sess = asof_archive.Session(asof_archive.encode_session(20200615, rows, "backfill"))
+    known = {t: stock(10, 100, **({} if t == "GE" else {asof_money.RECEIPT: 1})) for t in rows}
+    chart = {"SAN": 1.409, "BABA": 200.0, "GE": 4.5, "NONE": 1.0}
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(asof_money, "_declared", lambda ts: {t: [(20201112, 1.043)] if t == "SAN" else [] for t in ts})
+        got = asof_money.paid_over(20200615, sess, known, lambda ts, days: {(t, s): chart[t] for t in ts for s in days if t in chart})
+        assert got == {"SAN": pytest.approx(2.44 / 1.043 / 1.409, rel=1e-4)}
+        assert asof_money.paid_over(20200615, sess, {}, lambda ts, days: pytest.fail("asked for a price")) == {}
 
 
 def test_m11_sandisk_after_the_dataset_ends():

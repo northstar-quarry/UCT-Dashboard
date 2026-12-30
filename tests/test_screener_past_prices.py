@@ -72,6 +72,8 @@ def test_p2_a_company_is_found_under_its_old_ticker():
     assert T.namesake(closes, gone, 10) is None and T.namesake(closes, gone, 3) is None            # 14 days
     beside = np.vstack([closes[2] * (1 + 0.003 * np.sin(np.arange(DAYS))), closes[2]])
     assert T.namesake(beside, WALK, 10) == 1 == T.namesake(beside[::-1], WALK, 10) + 1             # the nearest of two
+    near = np.vstack([WALK * (1 + 0.0015 * np.sin(np.arange(DAYS))), WALK * 2.0])                  # both in step on every day
+    assert T.namesake(near, WALK, 10) == 1 == T.namesake(near[::-1], WALK, 10) + 1
 
 
 def test_p2_the_days_in_step_are_in_a_row():
@@ -154,6 +156,22 @@ def test_p4_a_size_of_its_own_stays():
     assert row["pe_ttm"] == pytest.approx(9.228 * 40.67 / 17.12) and row["shares_outstanding"] == 1.288e9 and row["eps_ttm"] == 3.24
 
 
+def test_p4_a_size_that_rests_on_the_charts_price_moves_with_it():
+    # Labcorp on 2016-06-15: 101.6 million shares, $126.39 for $17.55, held at $2.09 billion
+    held = {**ROW, "price": 17.55, "shares_outstanding": 101.6e6, "market_cap": 2.09e9}
+    row = _twice(dict(held), 126.39, SPUN, {"shares_outstanding": 101.6e6})
+    size = 126.39 * 101.6e6 / 2.09e9                                   # the company's own count: what it was worth
+    assert row["market_cap"] == pytest.approx(126.39 * 101.6e6) and row["pb"] == pytest.approx(2.0 * size) and row["fcf_yield"] == pytest.approx(15.0 / size)
+    assert row["eps_ttm"] == 3.24 and row["book_value_ps"] == 15.5
+    paying = _twice({**held, "eps_ttm": 3.0, "pe_ttm": 5.85, "earnings_yield": 17.1, "dividend_yield": 4.0}, 35.1, SPUN,
+                    {"eps_ttm": 6.0, "dividend_yield": 0.702})         # each filed number on its own: twice the earnings, the same dividend
+    assert (paying["pe_ttm"], paying["earnings_yield"], paying["dividend_yield"]) == pytest.approx((5.85, 17.1, 2.0))
+    k = 126.39 / 17.55                                                 # another vendor's: as many times the price
+    assert _twice(dict(held), 126.39, SPUN, {})["market_cap"] == pytest.approx(2.09e9 * k)
+    assert _twice({**held, "shares_outstanding": None}, 126.39, SPUN, {})["market_cap"] == 2.09e9          # nothing to tell it by
+    assert _twice(dict(held), None, SPUN, {"shares_outstanding": 101.6e6})["market_cap"] == 2.09e9         # the price was right
+
+
 def test_p4_a_price_that_is_right_and_a_row_without_one():
     for close in (29.9, 30.1, 29.7, None):
         assert _twice(dict(ROW), close, SPUN, {}) == ROW
@@ -201,7 +219,7 @@ def test_p5_another_vendors_count_goes_by_whole_splits_or_by_the_size():
     ge = {**ROW, "price": 20.0 / k, "shares_outstanding": 17.6628e9, "market_cap": 137.54e9, "eps_ttm": 0.7208, "pe_ttm": 17.286}
     _twice(ge, 20.0, (k, False), {})                                   # the count was on the scale of the chart, the size too small
     assert ge["shares_outstanding"] == pytest.approx(17.6628e9 / k) and ge["pe_ttm"] == 17.286 and ge["eps_ttm"] == pytest.approx(1.157, rel=1e-3)
-    assert ge["market_cap"] == 137.54e9                                # the reader takes the filing's: 1.6 times as much (asof_money)
+    assert ge["market_cap"] == pytest.approx(137.54e9 * k) and ge["pb"] == pytest.approx(2.0 * k)      # it had rested on the chart's price
     mmm = {**ROW, "price": 73.11, "shares_outstanding": 696.8e6, "market_cap": 60.67e9}
     _twice(mmm, 87.44, (1.196, False), {})                             # the size agrees with the count as it is
     assert mmm["shares_outstanding"] == 696.8e6 and mmm["market_cap"] == 60.67e9
@@ -313,6 +331,39 @@ def test_p7_a_filed_number_is_put_back_by_them():
     assert T.filed(metrics, S1, [("2001-01-02", 7.0), (after, 4.0)]) == {"shares_outstanding": 5e8, "dividend_yield": 0.48}
     assert T.filed(metrics, S1, None) == {"shares_outstanding": 2e9, "dividend_yield": 0.12}
     assert T.filed(None, S1, None) == {} == T.filed({"shares_outstanding": [_point(2e9, "instant", 4000)]}, S1, None)      # ten years old
+
+
+def _quarters(*counts, how="fmp"):
+    """Three quarters of 2010 and what came of them, as the other vendor holds them: millions of shares."""
+    ends = ["2010-03-31", "2010-06-30", "2010-09-30", "2010-12-31"]
+    return [[datetime.datetime.fromisoformat(end + "T00:00:00+00:00").timestamp() + 40 * 86400, n * 1e6, end, how] for end, n in zip(ends, counts)]
+
+
+@pytest.mark.parametrize("counts, splits, by", [
+    ((929.0, 937.0, 945.0, 904.0), [("2010-11-04", 1.046)], 1.046),                       # IBM: taken for a split
+    ((691.0, 690.0, 689.0, 691.0), [("2010-11-04", 1.319)], 1.0),                         # Danaher: not
+    ((465.0, 430.0, 415.0, 391.0), [("2010-11-04", 1.391)], 1.0),                         # Yum bought back 6% in one quarter
+    ((2208.0, 2210.0, 2214.0, 1726.0), [("2010-11-04", 1.281), ("2011-08-02", 0.125)], 1.281 * 0.125),       # and a split after it
+    ((691.0, 690.0, 689.0, 691.0), [("2009-01-02", 1.5), ("2010-11-04", 1.319)], 1.0),    # one before that day is in the numbers
+    ((691.0, 690.0, 689.0, 691.0), [("2010-11-04", 1.319), ("2010-11-18", 1.014)], None),    # too small to tell
+    ((691.0, 690.0, 689.0), [("2010-11-04", 1.319)], None),                               # no quarter after it
+    ((691.0, 690.0, 689.0, 691.0), [("2011-11-04", 1.319)], None),                        # ... nor near it
+    ((691.0, 690.0, 689.0, 691.0), [("2011-08-02", 0.125)], None),                        # no spin-off at all
+])
+def test_p8_a_spin_off_another_vendor_took_for_a_split(counts, splits, by):
+    metrics = {"shares_outstanding": _quarters(*counts), "eps_diluted_ttm": _quarters(12.83e-6, 12.83e-6, how="fmp")}
+    got = T.filed(metrics, 20100615, splits)
+    assert got == ({} if by is None else {"shares_outstanding": pytest.approx(counts[0] * 1e6 / by), "eps_ttm": pytest.approx(12.83 * by)})
+    if by is None:                                                     # the store's own numbers go by its own list all the same
+        own = T.filed({"shares_outstanding": _quarters(*counts, how="instant")}, 20100615, splits)
+        assert own == {"shares_outstanding": pytest.approx(counts[0] * 1e6 / math.prod(r for d, r in splits if d > "2010-06-15"))}
+
+
+def test_p8_ibm_in_june_2012():
+    held = {**ROW, "price": 190.34, "shares_outstanding": 1212.4e6, "market_cap": 102.2e9, "eps_ttm": 12.83, "pe_ttm": 190.34 / 12.83}
+    row = _twice(held, 199.10, (1.046, False), {"shares_outstanding": 1212.4e6 / 1.046, "eps_ttm": 12.83 * 1.046})
+    assert row["shares_outstanding"] == pytest.approx(1159.1e6, rel=1e-4) and row["market_cap"] == pytest.approx(199.10 * 1159.1e6, rel=1e-4)
+    assert row["eps_ttm"] == pytest.approx(13.42, abs=0.005) and row["pe_ttm"] == pytest.approx(199.10 / 13.42, rel=1e-3)
 
 
 def test_the_columns_a_split_moves_are_all_there():
