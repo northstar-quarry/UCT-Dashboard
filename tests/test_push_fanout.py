@@ -125,6 +125,15 @@ class TestArmed:
         assert sync.results[0]["deduped"] is True
         assert sorted(s["endpoint"] for s in wp.list_subscriptions("u1")) == sorted([FCM, APPLE, MOZ])  # kept
 
+    def test_phones_false_reaches_browsers_only_and_never_that_iphone(self, sync, wire):
+        """An alert about a post on X: the phone apps do not show it (app/src/lib/xPosts.js), so none is told of it."""
+        apple, web = wire
+        ap.register("u1", TOKEN, platform="ios", bundle_id=BUNDLE)
+        for ep in (FCM, APPLE):
+            _browser_sub("u1", ep)
+        assert pf.dispatch("u1", "T", "B", category="scan_alerts", phones=False) is True
+        assert apple == [] and web == [FCM] and sync.results[0]["app"] is None
+
     def test_member_without_the_app_behaves_exactly_as_before(self, sync, wire):
         apple, web = wire
         for ep in (FCM, APPLE):

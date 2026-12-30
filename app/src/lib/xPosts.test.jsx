@@ -9,6 +9,7 @@ import useTweetFeed from '../hooks/useTweetFeed'
 import useTickerTweets from '../hooks/useTickerTweets'
 import useBatchTweetCounts from '../hooks/useBatchTweetCounts'
 import useTapeFeed from '../hooks/useTapeFeed'
+import { isMutedRow } from '../alerts2/inboxKinds'
 
 const IOS = { platform: 'ios', bridgeVersion: 13, capabilities: [], billingMode: 'none' }
 const ANDROID = { ...IOS, platform: 'android' }
@@ -115,5 +116,21 @@ describe('the four posts hooks ask the rule themselves', () => {
     }
     await askedBy(<Probe />)
     expect(seen.at(-1)).toEqual([[undefined, undefined], [undefined, undefined], [undefined, undefined], [undefined, undefined]])
+  })
+})
+
+describe('the alert lists (the bells, the pop-up, the count)', () => {
+  const POST = { id: 1, type: 'news_match', title: 'Tweet: NVDA', data: { tweet_url: 'https://x.com/a/status/1' } }
+  const HEADLINE = { id: 2, type: 'news_match', title: 'News: NVDA', data: {} }
+  it('CONTROL, in a browser and the desktop app: an alert about a post is an alert like any other', () => {
+    expect(isMutedRow([], POST)).toBe(false)
+    window.uctDesktop = DESKTOP
+    expect(isMutedRow([], POST)).toBe(false)
+    expect(isMutedRow(['other'], POST)).toBe(true)
+  })
+  it.each([['iPhone and iPad', IOS], ['Android', ANDROID]])('inside the %s app: it is left out, the headline stays', (_n, bridge) => {
+    window.uctNative = bridge
+    expect(isMutedRow([], POST)).toBe(true)
+    expect(isMutedRow([], HEADLINE)).toBe(false)
   })
 })
