@@ -26,14 +26,21 @@
 //   counters switches that produced no sample, by why (SWITCH_COUNTERS)
 //   ds / scr / rest   the same samples once more, split by the device store's state (SWITCH_DS), by the screen the press
 //            was made on (SWITCH_SCREEN) and by how the chart it showed had been waiting (SWITCH_REST): never a name
+//   ethp     (2026-12-29) of the same samples, those of a chart that shows extended hours, split by whether the
+//            device's extended-hours copy held the rows it drew (SWITCH_ETHP) and by session
+//   live     (2026-12-30) of the same samples, those of a chart whose price is moving, by trigger and session: the picture AND its
+//            current candle (SWITCH_LIVE)
 // The timeframe class of a group is its FINEST chart's (a D + 1m pair is `intraday-1m`): the finest
 // timeframe is the one whose rows are hardest to hold current. The route is the slowest any chart of the
 // group took (SWITCH_ROUTE is in that order).
 //
 // COST. The press: one read of the event in flight, a few comparisons, one small record, and (2026-12-29) the
 // screen: one walk up from the pressed element for a host that names itself, else one read of the path. A chart's paint
-// pass: one call that returns at once unless a switch is waiting for it. The clock is read and the count
-// made in the frame callback, never in the handler. No timer, no listener on the key path.
+// pass: one call that returns at once unless a switch is waiting for it, and then one look at the entry the chart
+// drew (`ethp`, the device store on). The clock is read and the count
+// made in the frame callback, never in the handler. No timer, no listener on the key path. (`live`: one look per chart in that
+// callback; only while a chart's candle is still missing there, one more look per frame up to the last bucket's edge, then one every
+// LIVE_REST_MS by a timer, LIVE_WAIT_MS at most.)
 //
 // SENT by lib/perfBeacon.js (the existing real-user report, same door, same server switch), which finds this
 // module through `window.__uctSwitchSpeed` and never imports it: the beacon's chunk stays what it was.
@@ -96,6 +103,42 @@ export const SWITCH_SCREEN_ATTR = 'data-switch-screen'
  *   resting   at least one chart it showed was at rest
  */
 export const SWITCH_REST = ['unknown', 'none', 'awake', 'resting']
+/**
+ * ⭐ (2026-12-29) WHAT AN EXTENDED CHART WAS DRAWN FROM (`ethp`), per sample, by session: whether the device's
+ * extended-hours copies answer members' presses at all, and how fast where they do. Asked at each chart's FIRST drawn
+ * pass of the switch (setSwitchEnv `ethp`), so an answer that lands between that pass and the frame changes nothing.
+ * Only charts such a copy could answer are asked (extended hours, intraday, no date, not the 24-hour view); a switch
+ * with none of them has no `ethp`. A group counts as its WEAKEST such chart, so the names stand weakest first:
+ *   none     no extended copy's rows           copy     the copy alone, no server answer
+ *   joined   the copy's rows with a server answer on them: asked ahead of the press, or waited for
+ * Sent by index, the server holds the same list (tests/test_perf_beacon_ethp.py). ⛔ A CLOSED LIST: a server refuses a
+ * report naming an index it does not hold, so a fourth kind needs a key of its own (as `dsx`).
+ */
+export const SWITCH_ETHP = ['none', 'joined', 'copy']
+/**
+ * ⭐⭐ (2026-12-30, a member: "every time i switch to new chart on intraday timeframe there is a little lag in loading the current
+ * price and corect current cnadle") THE PICTURE AND ITS CURRENT CANDLE (`live`). Every sample above ends at the picture. On an
+ * intraday chart in a running session the current candle came 0.3 to 1.2 s after it, and nothing this page sends said so. Of the
+ * samples whose group has such a chart (setSwitchEnv `live`), by [trigger, regular session], each one once:
+ *   candle    press -> the frame in which every such chart of the group has the stream's running candle, its picture included
+ *   picture   ...and the same presses' pictures alone (as many as `candle`)
+ *   quiet     (the picture's time) there was no candle to wait for: nothing traded (LIVE_OPEN_MS, LIVE_WAIT_MS)
+ *   left      (the picture's time) another press, a closed chart, a hidden page or the report came first
+ * Sent by index, the server holds the same list (tests/test_perf_beacon_live.py). ⛔ A CLOSED LIST, as SWITCH_ETHP.
+ */
+export const SWITCH_LIVE = ['picture', 'candle', 'quiet', 'left']
+/** The page's word on one chart (setSwitchEnv `live`; prefetch `liveCandle` answers with these): nobody has it on the stream, asked
+ *  for, its connection open with no candle yet, the running candle is there, ...and it is one made after the press. */
+export const LIVE_STATE = { NOBODY: 0, ASKED: 1, OPEN: 2, THERE: 3, AFTER: 4 }
+/** The server sends a new connection the candles it has at once. One that comes this long after the opening, by a trade made after the
+ *  press, is that trade: until then there was none to show... */
+export const LIVE_OPEN_MS = 1500
+/** ...and this long after the picture nothing is waited for any more: `quiet` where the connection stood open all along, else the
+ *  candle IS late, and counts in the last bucket. */
+export const LIVE_WAIT_MS = 5000
+/** From the last bucket's edge on (500 ms after the press) a candle has one bucket left to be in: no look a frame any more, which would
+ *  keep the page drawing frames for a ticker nobody trades, but one this often. */
+export const LIVE_REST_MS = 250
 /** (2026-12-09) WHICH RULE HELD A `daily-hold` switch (hooks/useSymbolHandoff dailyHoldWhy). The members' field data
  *  said only `daily-hold`, 2 of 24 within 60 ms; the report now counts each held switch under its rule(s), per trigger:
  *  `holds`, one pair [switches, of them under SWITCH_GOAL_MS] per (trigger, rule), trigger-major, sent only when one is
@@ -187,6 +230,19 @@ const N_REST = SWITCH_REST.length
 const [REST_NONE, REST_AWAKE, REST_RESTING] = ['none', 'awake', 'resting'].map((n) => SWITCH_REST.indexOf(n))
 const _restCounts = new Uint32Array(N_REST * NB)
 const _restUsed = new Uint8Array(N_REST)
+// `ethp` (2026-12-29): of the same samples, per [SWITCH_ETHP, regular session]; never more than the cells of that session hold
+const _ETHP_INDEX = new Map(SWITCH_ETHP.map((n, i) => [n, i]))
+const N_ETHP = SWITCH_ETHP.length * 2
+const _ethpCounts = new Uint32Array(N_ETHP * NB)
+const _ethpUsed = new Uint8Array(N_ETHP)
+// `live` (2026-12-30): of the same samples, per [trigger, regular session, SWITCH_LIVE]
+const N_LIVE = SWITCH_LIVE.length
+const [LIVE_PICTURE, LIVE_CANDLE, LIVE_QUIET, LIVE_LEFT] = SWITCH_LIVE.map((_, i) => i)
+const _liveCounts = new Uint32Array(N_TRIG * 2 * N_LIVE * NB)
+const _liveUsed = new Uint8Array(N_TRIG * 2 * N_LIVE)
+/** group -> a counted press whose charts' running candles are not all there yet (`_follow`) */
+const _late = new Map()
+let _restAsked = false
 let _cellsUsed = 0
 let _total = 0
 
@@ -196,6 +252,8 @@ let _hint = -1
 let _store = false
 let _eth = null        // (2026-12-29) asks "are the extended-hours copies switched on for this device"; called ONLY as a report is built
 let _ds = null
+let _ethp = null
+let _live = null
 let _rth = null
 let _rthAt = -Infinity
 let _rthVal = 0
@@ -259,6 +317,7 @@ function _eventInFlight() {
 function _onVisibility() {
   try { if (document.visibilityState !== 'hidden') return } catch { return }
   for (const g of [..._pending.keys()]) { _pending.delete(g); _bump(C_ABANDONED) }
+  _allLeft()
 }
 
 /**
@@ -286,6 +345,7 @@ export function switchScreenOf(ev) {
 function chartPress(kind, member, tf) {
   const trig = kind === 'tf' ? TRIGGER_TF : kind === 'range' ? TRIGGER_RANGE : -1
   if (trig < 0) return
+  if (_late.size && trig === TRIGGER_TF) _left(member, null)
   if (!member || tf == null) { _bump(C_UNTRACKED); return }
   if (_pending.size && _pending.delete(member)) _bump(C_SUPERSEDED)
   const ev = _eventInFlight()
@@ -316,6 +376,7 @@ function viewMoved(member) {
  */
 function switchPress(scope, group, sym, members) {
   if (_pending.size && _pending.delete(group)) _bump(C_SUPERSEDED)
+  if (_late.size) _left(group, members)
   const ev = _eventInFlight()
   // A key's RELEASE is not a press. Nothing switches a symbol on one today (lib/switchSpeed.keyupRail.test.js reads the
   // source for it); if something ever does, the field data says so here instead of reporting the switch faster than it
@@ -378,9 +439,15 @@ export function hintSwitchTrigger(code) {
  *  store's state for a chart of a timeframe code (a SWITCH_DS name; asked in the frame callback, once per sample: it must
  *  be a cached read), and `eth` (2026-12-29): a FUNCTION answering true / false, are the extended-hours copies switched
  *  on for this device. It is not called here, nor at a press or a frame: only when a report is built (_snapshot), since
- *  the page's first ask fixes the answer for the page load. Anything but a function, or any other answer: not said. */
-export function setSwitchEnv({ store = false, rth = null, ds = null, eth = null } = {}) {
+ *  the page's first ask fixes the answer for the page load. Anything but a function, or any other answer: not said.
+ *  `ethp` (2026-12-29): a function (paint identity, symbol, timeframe) naming what that chart just drew from (a
+ *  SWITCH_ETHP name), or null where no extended copy could answer it; asked in the chart's own paint pass: a cached read.
+ *  `live` (2026-12-30): a function (paint identity, symbol, timeframe, ms since the press) naming where that chart stands with its
+ *  running candle (a LIVE_STATE), or null where it has none to wait for; asked in the frame callback: a cached read. */
+export function setSwitchEnv({ store = false, rth = null, ds = null, eth = null, ethp = null, live = null } = {}) {
   _store = !!store
+  _live = typeof live === 'function' ? live : null
+  _ethp = typeof ethp === 'function' ? ethp : null
   _eth = typeof eth === 'function' ? eth : null
   _ds = typeof ds === 'function' ? ds : null
   _rth = typeof rth === 'function' ? rth : null
@@ -395,6 +462,15 @@ function _rthNow(now) {
   return _rthVal
 }
 
+/** `m`, a chart of the switch `p`, made its first drawn pass of `sym`: keep what it drew from (SWITCH_ETHP), the group's
+ *  weakest. No name (null, another word, a throw): this chart says nothing. */
+function _noteDrawnFrom(p, m, sym, tf) {
+  if (!_ethp) return
+  let v
+  try { v = _ETHP_INDEX.get(_ethp(m.key, sym, tf ?? m.tf())) } catch { return }
+  if (v !== undefined && !(p.from <= v)) p.from = v
+}
+
 /**
  * A CHART'S PAINT RECORD (chart/paintLog.recordPaint hands every pass of a chart that has an identity).
  * Returns at once unless a switch is waiting; a pass with no bars, or one that re-set nothing, drew nothing.
@@ -407,12 +483,17 @@ export function chartPainted(key, sym, bars, mode, tf = null, rested = false) {
   const rest = mode === 'flip' ? (rested === true ? REST_RESTING : REST_AWAKE) : REST_NONE
   // a timeframe press waits for its own chart's paint OF THE TIMEFRAME PRESSED (a pass of the old one is not the answer)
   const own = key ? _pending.get(key) : null
-  if (own && own.chart === TRIGGER_TF && !own.ready && tf != null && String(tf) === own.want) { own.rest = rest; own.ready = true; _armFrame() }
+  if (own && own.chart === TRIGGER_TF && !own.ready && tf != null && String(tf) === own.want) { own.rest = rest; own.shown = sym; _noteDrawnFrom(own, own.members[0], sym, tf); own.ready = true; _armFrame() }
   for (const p of _pending.values()) {
     if (p.ready || p.chart || p.sym !== sym) continue
     const ms = p.members
     for (let i = 0; i < ms.length; i++) {
-      if (ms[i].key === key) { p.drawn |= 1 << i; if (!(p.rest >= rest)) p.rest = rest; break }
+      if (ms[i].key === key) {
+        if (!(p.drawn & (1 << i))) _noteDrawnFrom(p, ms[i], sym, tf)
+        p.drawn |= 1 << i
+        if (!(p.rest >= rest)) p.rest = rest
+        break
+      }
     }
     if (p.drawn === p.all) { p.ready = true; _armFrame() }
   }
@@ -433,15 +514,105 @@ function _askFrame() {
 function _onFrame() {
   _frameAsked = false
   let now = -1
+  if (_late.size) _lookAll(now = _clock())
   for (const [g, p] of _pending) {
     if (!p.ready) continue
     if (now < 0) now = _clock()
     _pending.delete(g)
-    _count(p, now)
+    _count(g, p, now)
   }
+  if (_late.size) _lookAgain(now)
 }
 
-function _count(p, now) {
+function _lookAll(now) { for (const [g, f] of _late) _look(g, f, now) }
+/** Some charts still wait for their candle: the next look, at the next frame while one of them can still make a bucket of its own. */
+function _lookAgain(now) {
+  for (const f of _late.values()) if (now - f.p.t0 < SWITCH_BUCKET_EDGES_MS[NB - 2]) { _askFrame(); return }
+  if (_restAsked) return
+  _restAsked = true
+  setTimeout(_onRest, LIVE_REST_MS)
+}
+function _onRest() {
+  _restAsked = false
+  if (!_late.size) return
+  const now = _clock()
+  _lookAll(now)
+  if (_late.size) _lookAgain(now)
+}
+
+/** Where chart `i` of the press `p` stands with its running candle (a LIVE_STATE), or -1: it has none to wait for. */
+function _liveState(p, i, now) {
+  const m = p.members[i]
+  try {
+    const v = _live(m.key, p.sym ?? p.shown, m.tf(), now - p.t0)
+    return typeof v === 'number' && v >= 0 && v <= LIVE_STATE.AFTER ? v : -1
+  } catch { return -1 }
+}
+/** Chart `i` still waits, in state `v`: was its candle ever asked for, and since when has its connection been open? */
+function _stillWaits(f, i, v, now) {
+  f.need |= 1 << i
+  if (v !== LIVE_STATE.NOBODY) f.asked |= 1 << i
+  if (v !== LIVE_STATE.OPEN) f.open[i] = -1
+  else if (!(f.open[i] >= 0)) f.open[i] = now
+}
+/** The press `p` was counted just now, its picture in bucket `b`: with the running candle of every chart that has one? Else it waits
+ *  for them (`_late`, `_lookAgain`). */
+function _follow(g, p, now, b, rth) {
+  if (!_live || p.chart === TRIGGER_RANGE) return
+  const f = { p, b, rth, at: now, need: 0, asked: 0, open: [], seen: false, slow: false }
+  let any = false
+  for (let i = 0; i < p.members.length; i++) {
+    const v = _liveState(p, i, now)
+    if (v < 0) continue
+    any = true
+    if (v >= LIVE_STATE.THERE) f.seen = true
+    else _stillWaits(f, i, v, now)
+  }
+  if (!any) return
+  if (f.need) _late.set(g, f)
+  else _settle(f, LIVE_CANDLE, b)
+}
+function _look(g, f, now) {
+  const p = f.p
+  for (let i = 0; i < p.members.length; i++) {
+    if (!(f.need & (1 << i))) continue
+    const v = _liveState(p, i, now)
+    // the chart was closed, went to a date, or its session ended
+    if (v < 0 || (v === LIVE_STATE.NOBODY && f.asked & (1 << i))) { _late.delete(g); _settle(f, LIVE_LEFT, f.b); return }
+    if (v < LIVE_STATE.THERE) { _stillWaits(f, i, v, now); continue }
+    if (v === LIVE_STATE.THERE) f.seen = true
+    else if (f.open[i] >= 0 && now - f.open[i] >= LIVE_OPEN_MS) f.slow = true
+    f.need &= ~(1 << i)
+  }
+  if (f.need) {
+    if (now - f.at < LIVE_WAIT_MS) return
+    f.slow = p.members.every((_, i) => !(f.need & (1 << i)) || (f.open[i] >= 0 && now - f.open[i] >= LIVE_OPEN_MS))
+  }
+  _late.delete(g)
+  // (`seen`: one of its charts had the candle, so there was one)
+  _settle(f, f.slow && !f.seen ? LIVE_QUIET : LIVE_CANDLE, switchBucketOf(now - p.t0))
+}
+/** The one count of a followed press: under `what`, `b` the bucket of its candle (LIVE_CANDLE) or of its picture. */
+function _settle(f, what, b) {
+  const at = (w) => (f.p.trig * 2 + f.rth) * N_LIVE + w
+  const add = (w, k) => { _liveUsed[at(w)] = 1; if (_liveCounts[at(w) * NB + k] < MAX_SWITCH_COUNT) _liveCounts[at(w) * NB + k] += 1 }
+  if (what === LIVE_CANDLE) add(LIVE_PICTURE, f.b)
+  add(what, what === LIVE_CANDLE ? b : f.b)
+}
+/** A newer press on `group`, or on one of its charts (`members`; a timeframe press is its own chart's group): whatever still waited for
+ *  its candle there was left before it came. */
+function _left(group, members) {
+  const keys = new Set([group])
+  if (members) for (const m of members.values()) if (m) keys.add(m.key)
+  for (const [g, f] of _late) {
+    if (!keys.has(g) && !f.p.members.some((m) => keys.has(m.key))) continue
+    _late.delete(g)
+    _settle(f, LIVE_LEFT, f.b)
+  }
+}
+function _allLeft() { for (const f of _late.values()) _settle(f, LIVE_LEFT, f.b); _late.clear() }
+
+function _count(g, p, now) {
   const dt = now - p.t0
   if (!(dt >= 0) || dt > MAX_SWITCH_MS) { _bump(C_UNCLOCKED); return }
   // (the interaction instrument's own caps decide what it keeps: this report's are not its)
@@ -459,7 +630,8 @@ function _count(p, now) {
     if (c < tf) tf = c
   }
   if (_total >= MAX_SWITCH_TOTAL) { _bump(C_OVERFLOW); return }
-  const cell = (((tf * 2 + (_store ? 1 : 0)) * N_TRIG + p.trig) * N_ROUTE + p.route) * 2 + _rthNow(now)
+  const rth = _rthNow(now)
+  const cell = (((tf * 2 + (_store ? 1 : 0)) * N_TRIG + p.trig) * N_ROUTE + p.route) * 2 + rth
   if (!_used[cell]) {
     if (_cellsUsed >= MAX_SWITCH_CELLS) { _bump(C_OVERFLOW); return }
     _used[cell] = 1
@@ -469,6 +641,7 @@ function _count(p, now) {
   const i = cell * NB + b
   // (a sample the cell cannot count is counted nowhere: the server caps the holds and the `ds` rows by the cells)
   if (_counts[i] < MAX_SWITCH_COUNT) { _counts[i] += 1; _total += 1 } else return
+  _follow(g, p, now, b, rth)
   // the screen of the same sample (the press's own; a record without one, or outside the list: 'other')
   const sc = p.scr > 0 && p.scr < N_SCREEN ? p.scr : SCREEN_OTHER
   _scrUsed[sc] = 1
@@ -477,6 +650,12 @@ function _count(p, now) {
   const rs = p.rest > 0 && p.rest < N_REST ? p.rest : REST_NONE
   _restUsed[rs] = 1
   if (_restCounts[rs * NB + b] < MAX_SWITCH_COUNT) _restCounts[rs * NB + b] += 1
+  // what its extended charts drew from (none asked, or none named: the sample is in no `ethp` row)
+  if (p.from >= 0) {
+    const e = p.from * 2 + rth
+    _ethpUsed[e] = 1
+    if (_ethpCounts[e * NB + b] < MAX_SWITCH_COUNT) _ethpCounts[e * NB + b] += 1
+  }
   // a daily hold's rules (only for the group's route being that hold: a slower chart's route is the group's sample)
   if (p.route === ROUTE_DAILY_HOLD && p.holds) {
     for (let w = 0; w < N_HOLD; w++) {
@@ -530,6 +709,14 @@ function _snapshot(reset) {
   }
   const scr = _splitRows(_scrUsed, _scrCounts)
   const rest = _splitRows(_restUsed, _restCounts)
+  const ethp = []
+  for (let e = 0; e < N_ETHP; e++) if (_ethpUsed[e]) ethp.push([e >> 1, e & 1, ..._ethpCounts.subarray(e * NB, (e + 1) * NB)])
+  // (a press still waiting for its candle goes with ITS report, as `left`: the server holds these rows to the same report's cells)
+  if (reset) _allLeft()
+  const live = []
+  for (let e = 0; e < _liveUsed.length; e++) {
+    if (_liveUsed[e]) live.push([Math.floor(e / (2 * N_LIVE)), Math.floor(e / N_LIVE) % 2, e % N_LIVE, ..._liveCounts.subarray(e * NB, (e + 1) * NB)])
+  }
   const holds = _holds.some((n) => n > 0) ? Array.from(_holds) : null
   // (2026-12-29) ONE answer for the report: are the extended-hours copies switched on for this device (setSwitchEnv `eth`)?
   // ⛔ ASKED HERE AND NOWHERE EARLIER: the first call of the page's ethSwitchOn() fixes its answer for the whole page load,
@@ -537,11 +724,13 @@ function _snapshot(reset) {
   // was counted (`worth` above), long after that. Not said, or a throw: the report goes without it (the server: 'unknown')
   let eth = null
   if (_eth) { try { eth = _eth() } catch { eth = null } }
-  if (reset) { _counts.fill(0); _used.fill(0); _counters.fill(0); _holds.fill(0); _cellsUsed = 0; _total = 0; _dsCounts.fill(0); _dsUsed.fill(0); _scrCounts.fill(0); _scrUsed.fill(0); _restCounts.fill(0); _restUsed.fill(0) }
+  if (reset) { _counts.fill(0); _used.fill(0); _counters.fill(0); _holds.fill(0); _cellsUsed = 0; _total = 0; _dsCounts.fill(0); _dsUsed.fill(0); _scrCounts.fill(0); _scrUsed.fill(0); _restCounts.fill(0); _restUsed.fill(0); _ethpCounts.fill(0); _ethpUsed.fill(0); _liveCounts.fill(0); _liveUsed.fill(0) }
   const out = { v: SWITCH_VERSION, cells, counters }
   if (ds.length) out.ds = ds
   if (scr.length) out.scr = scr
   if (rest.length) out.rest = rest
+  if (ethp.length) out.ethp = ethp
+  if (live.length) out.live = live
   if (eth === true) out.eth = 1
   else if (eth === false) out.eth = 0
   if (holds) out.holds = holds
@@ -551,11 +740,13 @@ function _snapshot(reset) {
 /**
  * Everything counted since the last take, as INTEGERS ONLY, and forget it; null when there is nothing worth
  * sending. `{ v, cells: [[tf, store, trigger, route, rth, n0 .. n10], ...], counters: [one per SWITCH_COUNTERS],
- * ds?: [[tf, ds, n0 .. n10], ...], scr?: [[screen, n0 .. n10], ...], rest?: [[state, n0 .. n10], ...], eth?: 0 | 1 }`: the
+ * ds?: [[tf, ds, n0 .. n10], ...], scr?: [[screen, n0 .. n10], ...], rest?: [[state, n0 .. n10], ...],
+ * ethp?: [[from, regular session, n0 .. n10], ...], live?: [[trigger, regular session, what, n0 .. n10], ...], eth?: 0 | 1 }`: the
  * first five numbers of a cell are indexes into the lists above, the others its counts per bucket; `ds` (only when it holds
  * a row) splits the same samples by SWITCH_DS instead, `scr` and `rest` (whenever a sample was counted) by SWITCH_SCREEN and
- * SWITCH_REST; `eth` (only when the page answered): the extended-hours copies are switched on for this device, asked as
- * this is built.
+ * SWITCH_REST; `ethp` (only when it holds a row) the samples of extended charts by SWITCH_ETHP and session, `live` those of charts
+ * whose price moves by SWITCH_LIVE; `eth` (only when the page answered): the extended-hours copies are switched on for this
+ * device, asked as this is built.
  */
 export function takeSwitchCounts() { return _snapshot(true) }
 /** The same, without forgetting (a tester's read in the console: `__uctSwitchSpeed.peek()`). */
@@ -570,7 +761,8 @@ try {
  *  once per page load, and a rail that goes through the handoff must see what it set. */
 export function __resetSwitchSpeedForTests() {
   _counts.fill(0); _used.fill(0); _counters.fill(0); _holds.fill(0); _cellsUsed = 0; _total = 0; _dsCounts.fill(0); _dsUsed.fill(0)
-  _scrCounts.fill(0); _scrUsed.fill(0); _restCounts.fill(0); _restUsed.fill(0)
+  _scrCounts.fill(0); _scrUsed.fill(0); _restCounts.fill(0); _restUsed.fill(0); _ethpCounts.fill(0); _ethpUsed.fill(0)
+  _liveCounts.fill(0); _liveUsed.fill(0); _late.clear(); _restAsked = false
   _pending.clear()
   _hint = -1; _rthAt = -Infinity; _rthVal = 0
   _frameAsked = false; _armed = false

@@ -21,7 +21,9 @@
 // indicator lives from then on, offered neither. They are the receipt's own doors: the Screener's address with this
 // indicator's column added (`screenerColumnHref`), and the chart's own alert form on this indicator
 // (`doors.setAlert`), which answers false when it is not on this chart: the row then says what to do first.
-// The doors are in three runs: change it, use it, keep it.
+// ⭐ ONE LINE, AND MORE (2026-12-30). Ten equal buttons wrapped onto two lines under every name, so five indicators
+// filled the window. The line holds change it, be told, run it, send it; More opens the rest in place (a copy, a
+// column, the board, its name, deleting it). Closed, they are `hidden`: not drawn, and not a stop for the Tab key.
 //
 // Its own file so the row's doors can be tested without mounting the whole window. Every button
 // stops the click from also adding the row to the chart.
@@ -58,10 +60,14 @@ export function nameOfDefinition(def) {
 const quiet = (e) => { e.stopPropagation() }
 /** The wrapper that does that takes no room in the row of buttons. */
 const NO_BOX = Object.freeze({ display: 'contents' })
+/** What More opens starts a line of its own under the everyday doors. */
+const REST_LINE = Object.freeze({ display: 'flex', flexWrap: 'wrap', gap: 'inherit', flex: '1 1 100%' })
 
 export default function YourIndicatorActions({ def, doors, className, actionClassName, saidClassName, children = null }) {
   const [sharing, setSharing] = useState(false)
   const [boardSaid, setBoardSaid] = useState('')
+  // (2026-12-30) the row is one line: the doors used every day, and the rest under More
+  const [more, setMore] = useState(false)
   const workspace = useContext(WorkspaceContext)
   // (2026-12-28) which of the member's indicators can draw a table: the server's own list, asked only over a board
   const tableDefs = useIndicatorTableCatalog(!!(workspace && typeof workspace.showIndicatorOnBoard === 'function'), { fresh: true })
@@ -92,41 +98,49 @@ export default function YourIndicatorActions({ def, doors, className, actionClas
         <button type="button" className={actionClassName} data-testid="your-indicator-edit"
           onClick={stop(() => doors.editFormula(def.id))}>{editDoorWords(editor).menu}</button>
       )}
-      <button type="button" className={actionClassName} data-testid="your-indicator-copy"
-        title="A new, independent indicator of your own — this one stays as it is"
-        onClick={stop(() => doors.customCopy(def, {}))}>Custom copy</button>
-      {runLink && (
-        <button type="button" className={actionClassName} data-testid="your-indicator-run"
-          title="Open the Screener on this indicator, ready to run over a list of symbols"
-          onClick={stop(() => go(runLink))}>Run over a list</button>
-      )}
-      {columnHref && (
-        <button type="button" className={actionClassName} data-testid="your-indicator-column"
-          title="Open the Screener with this indicator added as a column"
-          onClick={stop(() => go(columnHref))}>{SCREENER_COLUMN_LABEL}</button>
-      )}
       {stored && typeof doors.setAlert === 'function' && (
         <button type="button" className={actionClassName} data-testid="your-indicator-alert"
           title="Be told when it crosses a level or gives a signal: the chart's alert form, on this indicator"
           onClick={stop(() => setBoardSaid(doors.setAlert(def.id) ? '' : ALERT_NEEDS_CHART))}>{SET_ALERT_LABEL}</button>
       )}
-      {column && (
-        <button type="button" className={actionClassName} data-testid="your-indicator-board"
-          title="Show its newest value for a list of symbols, in a My Indicators widget on this board"
-          onClick={stop(() => setBoardSaid(pinSentence(toBoard(column))))}>{PIN_LABEL}</button>
-      )}
-      {tableKey && (
-        <button type="button" className={actionClassName} data-testid="your-indicator-board-table"
-          title="Show the table it draws for the board's symbol, in a My Indicators widget on this board"
-          onClick={stop(() => setBoardSaid(pinSentence(toBoard(tableKey))))}>{PIN_TABLE_LABEL}</button>
+      {runLink && (
+        <button type="button" className={actionClassName} data-testid="your-indicator-run"
+          title="Open the Screener on this indicator, ready to run over a list of symbols"
+          onClick={stop(() => go(runLink))}>Run over a list</button>
       )}
       {stored && (
         <button type="button" className={actionClassName} data-testid="your-indicator-share"
           title="Send a link to this indicator, or publish it to the library"
           onClick={stop(() => setSharing(true))}>Share</button>
       )}
-      {/* ⭐ (2026-12-21) the row's own Rename and Delete (`YourIndicatorManage`), handed in by the list */}
-      {children}
+      {stored && (
+        <button type="button" className={actionClassName} data-testid="your-indicator-more" aria-expanded={more}
+          aria-label={`${more ? 'Less' : 'More'} for ${name || 'this indicator'}`}
+          onClick={stop(() => setMore((v) => !v))}>{more ? 'Less' : 'More'}</button>
+      )}
+      <span data-testid="your-indicator-rest" hidden={stored && !more}
+        style={!stored ? NO_BOX : more ? REST_LINE : undefined}>
+        <button type="button" className={actionClassName} data-testid="your-indicator-copy"
+          title="A new, independent indicator of your own — this one stays as it is"
+          onClick={stop(() => doors.customCopy(def, {}))}>Custom copy</button>
+        {columnHref && (
+          <button type="button" className={actionClassName} data-testid="your-indicator-column"
+            title="Open the Screener with this indicator added as a column"
+            onClick={stop(() => go(columnHref))}>{SCREENER_COLUMN_LABEL}</button>
+        )}
+        {column && (
+          <button type="button" className={actionClassName} data-testid="your-indicator-board"
+            title="Show its newest value for a list of symbols, in a My Indicators widget on this board"
+            onClick={stop(() => setBoardSaid(pinSentence(toBoard(column))))}>{PIN_LABEL}</button>
+        )}
+        {tableKey && (
+          <button type="button" className={actionClassName} data-testid="your-indicator-board-table"
+            title="Show the table it draws for the board's symbol, in a My Indicators widget on this board"
+            onClick={stop(() => setBoardSaid(pinSentence(toBoard(tableKey))))}>{PIN_TABLE_LABEL}</button>
+        )}
+        {/* ⭐ (2026-12-21) the row's own Rename and Delete (`YourIndicatorManage`), handed in by the list */}
+        {children}
+      </span>
       {boardSaid && (
         <span role="status" className={saidClassName} data-testid="your-indicator-board-said">{boardSaid}</span>
       )}

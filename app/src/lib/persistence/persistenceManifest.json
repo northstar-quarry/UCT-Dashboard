@@ -3627,6 +3627,17 @@
       ]
     },
     {
+      "key": "uct.drawnRows",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "First read of a regular-hours chart in the rows it draws, switch",
+      "files": [
+        "app/src/data/barStore/drawnRows.js"
+      ]
+    },
+    {
       "key": "uct.earnings.columns",
       "store": "localStorage",
       "scope": "device-local",
@@ -4654,6 +4665,17 @@
       ]
     },
     {
+      "key": "uct.press.dayReturn",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
       "key": "uct.press.extHour",
       "store": "localStorage",
       "scope": "device-local",
@@ -4699,6 +4721,17 @@
     },
     {
       "key": "uct.press.quietDaily",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.press.nameAhead",
       "store": "localStorage",
       "scope": "device-local",
       "surface": "Charts",
@@ -4816,6 +4849,17 @@
       "label": "Chart date jump rollout switch",
       "files": [
         "app/src/data/barStore/network.js"
+      ]
+    },
+    {
+      "key": "uct.press.sideAfterDraw",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/sideAfterDraw.js"
       ]
     },
     {

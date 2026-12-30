@@ -772,3 +772,50 @@ def test_the_engine_does_no_io_of_its_own():
     bt.run_backtest(BAR_TREE, ["AAA", "BBB"], day(0), day(79),
                     bars_for=spy, min_signals=1)
     assert calls == ["AAA", "BBB"]
+
+
+# ─── (2026-12-30) a value settled by later bars ──────────────────────────────────────────────────────────────────────
+
+def _walks(count=12, n=260):
+    """Random walks: nothing about the next bar can be known from the past, so an honest study answers about half."""
+    import datetime
+    import random
+    rng = random.Random(7)
+    days = [d for d in (datetime.date(2025, 1, 2) + datetime.timedelta(days=i) for i in range(n * 2)) if d.weekday() < 5][:n]
+    out = {}
+    for k in range(count):
+        p, rows = 100.0, []
+        for d in days:
+            o, p = p, p * (1 + rng.gauss(0, 0.02))
+            rows.append({"t": d.isoformat(), "o": o, "h": max(o, p) * 1.003, "l": min(o, p) * 0.997, "c": p, "v": 1000})
+        out[f"S{k:02d}"] = rows
+    return out
+
+
+_LOW = {"type": "series", "name": "low"}
+_PIVOT = {"type": "call", "name": "pivotlow", "args": [_LOW, {"type": "num", "value": 2}, {"type": "num", "value": 2}]}
+
+
+def _above_zero(tree):
+    return {"type": "op", "name": ">", "args": [tree, {"type": "num", "value": 0}]}
+
+
+@pytest.mark.parametrize("tree,reach", [
+    (_above_zero(_PIVOT), "up to 2 bars after it"),
+    ({"type": "op", "name": ">", "args": [{"type": "series", "name": "close"},
+                                          {"type": "tf_live", "value": "W", "args": [{"type": "series", "name": "close"}]}]}, "after it"),
+])
+def test_a_screen_that_reads_later_bars_is_refused_before_a_bar_is_read(tree, reach):
+    read = []
+    r = bt.run_backtest(tree, ["S00"], "2025-02-03", "2025-12-01", bars_for=lambda s: read.append(s) or [])
+    assert (r.backtestable, r.refused, read) == (False, "reads_later_bars", [])
+    assert reach in r.detail and "fact from the future" in r.detail and "[2]" in r.detail
+
+
+def test_the_same_pivot_read_when_it_was_known_is_tested_and_wins_about_half_the_time():
+    """What the refusal is for: on random walks the unshifted pivot "won" 78% of the time one bar out."""
+    walks = _walks()
+    known = _above_zero({"type": "offset", "value": 2, "args": [_PIVOT]})
+    r = bt.run_backtest(known, list(walks), "2025-02-03", "2025-12-15", bars_for=walks.__getitem__, horizons=(1,))
+    assert r.backtestable is True
+    assert 40 < r.to_dict()["forward_returns"]["1"]["win_rate"] < 60

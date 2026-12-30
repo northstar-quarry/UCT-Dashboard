@@ -43,6 +43,7 @@
 import { cssColourOrNone } from './objectColour.js'
 import { TEXT_SIZE_PX, TABLE_ANCHORS, TABLE_MARGIN, textSizePx } from './objectCanvas'
 import { buildPineTable, PINE_TABLE_MARGIN } from './pineTable.js'
+import { cellDraws, putCellDrawing } from './tableCellDrawing.js'
 import CLOSED_TABLE from './ast/closedTable.json'
 
 /** ⭐ THE FONT STACK IS THE CANVAS PAINTER'S, VERBATIM. The two adapters draw
@@ -67,7 +68,7 @@ const CELL_PAD_PX = 6
  * text or a background of its own; nothing else does.
  */
 export const cellIsDrawn = (c) =>
-  !!c && ((typeof c.text === 'string' && c.text !== '') || !!c.bgcolor)
+  !!c && ((typeof c.text === 'string' && c.text !== '') || !!c.bgcolor || cellDraws(c))
 
 /** Where the nine Pine anchors put a box inside its container, as CSS.
  *  ⛔ CORNERS AND PERCENTAGES, NEVER MEASURED PIXELS. A `left` computed from
@@ -247,6 +248,7 @@ export function buildTable(tb, doc) {
       // markup on our page. `textContent` also means the compare reads exactly
       // the bytes the template produced, which is the point of doing this in DOM.
       td.textContent = String(cell.text === undefined || cell.text === null ? '' : cell.text)
+      if (cellDraws(cell)) putCellDrawing(td, cell, doc)
       tr.appendChild(td)
     }
     tbody.appendChild(tr)

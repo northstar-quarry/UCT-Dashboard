@@ -50,7 +50,7 @@ AVERAGES = ((9, (70, 190, 120)), (20, (226, 120, 170)))
 BRAND = "Uncharted Territory"
 NOT_SET = "Not set"
 
-TF_WORD = {"5": "5 min", "15": "15 min", "60": "1 hour", "D": "Daily"}
+TF_WORD = {"5": "5 min", "15": "15 min", "30": "30 min", "60": "1 hour", "D": "Daily"}
 
 
 @dataclass(frozen=True)
@@ -208,16 +208,15 @@ def ema(values: list[float], period: int) -> list[float]:
     return out
 
 
-def pick_tf(opened_at: float, now: float) -> str:
-    """The smallest timeframe whose window still holds the whole trade, so an exit chart
-    shows both ends of it. 44 candles are 3.7 hours, 11 hours, 6 regular sessions (hourly
-    bars are 7 a day) and about 9 weeks; each limit leaves some of that as room before the entry."""
-    held_h = max(0.0, now - opened_at) / 3600
-    if held_h <= 3:
-        return "5"
-    if held_h <= 9:
-        return "15"
-    return "60" if held_h <= 7 * 24 else "D"
+#: How long a trade each timeframe's window still holds, in hours. 44 candles are 3.7 hours, 11 hours, 3.4 and 6
+#: regular sessions (13 and 7 bars a day) and about 9 weeks; each limit leaves some of that as room before the entry.
+_HOLDS_H = {"5": 3, "15": 9, "30": 3 * 24, "60": 7 * 24, "D": float("inf")}
+
+
+def pick_tf(opened_at: float, now: float, chosen: str) -> str:
+    """The trader's timeframe, or the next one up that still shows both ends of a trade held this long."""
+    held_h, order = max(0.0, now - opened_at) / 3600, list(_HOLDS_H)
+    return next(tf for tf in order[order.index(chosen):] if held_h <= _HOLDS_H[tf])
 
 
 def _time_labels(view: list[dict], tf: str) -> list[tuple[int, str]]:
@@ -378,7 +377,10 @@ def _draw_chart(img, d, spec: Spec, clean: list[dict]) -> None:
     # the window has no candle here, so its level runs the whole width and it gets no dot.
     placed = []
     for m in spec.marks:
-        started = [i for i, b in enumerate(view) if m.at is not None and b["t"] <= m.at]
+        at = m.at
+        if at is not None and spec.tf == "D":           # before the open is that day's candle too
+            at = max(at, bar_epoch(dt.datetime.fromtimestamp(at, ET).date()))
+        started = [i for i, b in enumerate(view) if at is not None and b["t"] <= at]
         placed.append((m, started[-1] if started else None))
     if spec.boxed and spec.mood and len(placed) > 1:
         (a, i), (b, j) = placed[:2]

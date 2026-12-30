@@ -141,6 +141,9 @@ ARG VITE_PRESS_EXT_HOUR
 # (2026-12-30, the chart-speed sprint) unset = ON; "0" = background saves, loads and reads for tickers already left run to their
 # end however many pile up, as before that date (app/src/lib/leftWork.js; docs/feature_flags.json)
 ARG VITE_PRESS_LEFT_WORK
+# (2026-12-30, the chart-speed sprint) unset = ON; "0" = a daily, weekly or monthly chart read before the close is shown at once when a
+# member comes back to it after the close, with the old candle, as before that date (app/src/components/chart/pressSwitch.js; docs/feature_flags.json)
+ARG VITE_PRESS_DAY_RETURN
 # (2026-12-28, the chart-speed sprint, press design A) unset = OFF; "1" = a press brings a drawn, stale hidden chart
 # current and swaps to it (app/src/components/chart/pressSwitch.js; docs/feature_flags.json)
 ARG VITE_PRESS_FRESHEN
@@ -205,6 +208,7 @@ ENV VITE_BARSTORE=$VITE_BARSTORE \
     VITE_PINE_STRATEGY_BROKER_ENABLED=$VITE_PINE_STRATEGY_BROKER_ENABLED \
     VITE_PRESS_VOUCH=$VITE_PRESS_VOUCH \
     VITE_PRESS_EXT_HOUR=$VITE_PRESS_EXT_HOUR \
+    VITE_PRESS_DAY_RETURN=$VITE_PRESS_DAY_RETURN \
     VITE_PRESS_EARLY_FIT=$VITE_PRESS_EARLY_FIT \
     VITE_PRESS_FRESHEN=$VITE_PRESS_FRESHEN \
     VITE_PRESS_LEFT_WORK=$VITE_PRESS_LEFT_WORK \

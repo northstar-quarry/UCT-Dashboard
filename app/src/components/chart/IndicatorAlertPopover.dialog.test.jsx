@@ -5,9 +5,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useState } from 'react'
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
 
+const H = vi.hoisted(() => ({ loading: false }))
 vi.mock('../../hooks/useIndicatorAlerts', () => ({
   useIndicatorAlerts: () => ({ alerts: [], isLoading: false, refresh: () => {} }),
-  useIndicatorAlertCatalog: () => ({ catalog: [{ indicator: 'rsi', label: 'RSI', conditions: [{ value: 'above', label: 'Above threshold', needs_threshold: true }], default_threshold: 70 }], isLoading: false, error: null }),
+  useIndicatorAlertCatalog: () => ({ catalog: H.loading ? [] : [{ indicator: 'rsi', label: 'RSI', conditions: [{ value: 'above', label: 'Above threshold', needs_threshold: true }], default_threshold: 70 }], isLoading: H.loading, error: null }),
   createIndicatorAlert: () => Promise.resolve({ ok: true, id: 1 }),
   deleteIndicatorAlert: () => {},
   toggleIndicatorAlert: () => {},
@@ -36,7 +37,7 @@ function Host({ onChartKey = () => {} }) {
 const settle = async () => { await act(async () => { vi.runAllTimers() }) }
 
 beforeEach(() => { vi.useFakeTimers() })
-afterEach(() => { cleanup(); vi.useRealTimers() })
+afterEach(() => { cleanup(); vi.useRealTimers(); H.loading = false })
 
 describe('the alert form is a dialog', () => {
   it('is named for its symbol', () => {
@@ -56,6 +57,23 @@ describe('the alert form is a dialog', () => {
     expect(document.activeElement).toBe(stops[0])
     fireEvent.keyDown(document.activeElement, { key: 'Tab', shiftKey: true })
     expect(document.activeElement).toBe(stops[stops.length - 1])
+  })
+
+  it('opened while its list is still loading: the keys are the form\'s at once, and its first field gets focus when it can', () => {
+    H.loading = true
+    const onChartKey = vi.fn()
+    const { rerender } = render(<Host onChartKey={onChartKey} />)
+    const bell = screen.getByRole('button', { name: 'Indicator alerts' })
+    bell.focus()
+    fireEvent.click(bell)
+    const dialog = screen.getByTestId('indicator-alert-dialog')
+    expect(document.activeElement).toBe(dialog)
+    H.loading = false
+    rerender(<Host onChartKey={onChartKey} />)
+    expect(document.activeElement).toBe(screen.getByLabelText('Indicator', { selector: 'select' }))
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    expect(screen.queryByTestId('indicator-alert-dialog')).toBeNull()
+    expect(onChartKey).not.toHaveBeenCalled()
   })
 
   it('CONTROL: Tab between two controls in the middle is the browser\'s own (nothing is moved for it)', () => {

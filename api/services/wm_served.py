@@ -23,7 +23,8 @@ M: {...}}), written BEFORE the packs of the same session. A ticker left out here
 prove nothing of it: its `not-served`), and the build could not say why: on build 20261219T1041Z 65 of the main D pack's
 3,585 tickers had no weekly copy for a reason only this process knew (an overlay rule, a row past the grain, a series
 that ended with a correction pending). The reason is the one the read itself told (`ffseed.wm_store_read`'s, the
-overlay's own `overlay-<rule>`, `ended-unsettled`, `basis-unknown`, `moved`), `no-rows` / `no-completed` / `pre-1970`
+overlay's own `overlay-<rule>`, `ended-unsettled`, `basis-unknown`, `moved`, and since 2026-12-29 `short`: a period that
+has ended is stored without days the daily holds, so /api/bars asks the provider first), `no-rows` / `no-completed` / `pre-1970`
 where it told none, `error-<Type>` for a row the pack cannot hold; a series that ENDED carries `ended:` first. The seed
 build names it beside each main ticker it leaves out (ffseed_wm_exceptions `main`). Best effort: a failed write is
 logged and the packs are published all the same.
@@ -115,7 +116,7 @@ def history_rev(sym: str, tf: str, rows: list) -> Optional[int]:
 
 def served(sym: str, tf: str, asof_ymd: int, recent: Optional[frozenset], why: dict) -> Optional[Tuple[list, int]]:
     """(the newest served rows of completed periods, their history_rev), or None."""
-    from api.services import bars_fetch as bf, ffseed
+    from api.services import bars_fetch as bf, bars_sanitize, ffseed
     before = history_rev(sym, tf, [])
     rows, _raw, derived = ffseed.wm_store_read(sym, tf, ffseed.WM_TAIL_READ, asof_ymd, recent=recent, why=why)
     if not derived:
@@ -125,6 +126,12 @@ def served(sym: str, tf: str, asof_ymd: int, recent: Optional[frozenset], why: d
     if not done or done[0]["t"] < "1970":
         k = "pre-1970" if done else "no-completed"          # (a listing inside the period in progress has none yet)
         why[k] = why.get(k, 0) + 1
+        return None
+    with bars_sanitize.suppress_meta_warm():
+        short = bf._wm_short_since(str(sym).upper(), tf, [(int(b["t"].replace("-", "")), *(b[f] for f in "ohlcv")) for b in done],
+                                   asof_ymd)
+    if short is not None:
+        why["short"] = why.get("short", 0) + 1              # the serve path asks the provider before it answers these
         return None
     # ⛔ THE REVISION ON BOTH SIDES OF THE READ: a write between them would stamp the old rows as the new history
     rev = history_rev(sym, tf, done)
@@ -136,7 +143,8 @@ def served(sym: str, tf: str, asof_ymd: int, recent: Optional[frozenset], why: d
 
 def served_ended(sym: str, tf: str, end_ymd: int, recent: Optional[frozenset], why: dict) -> Optional[Tuple[list, int]]:
     """(the served rows of a series that ENDED on `end_ymd`, every period included, their history_rev), or None. The rows
-    the serve path answers: the stored ones, published only when `_wm_completed_only` would correct none of them."""
+    the serve path answers: the stored ones, published only when `_wm_completed_only` would correct none of them and
+    `_wm_short_since` would not ask the provider first."""
     from api.services import bars_fetch as bf, bars_sanitize, ffseed
     from api.services.massive import to_polygon_symbol
     S = str(sym).upper()
@@ -149,7 +157,8 @@ def served_ended(sym: str, tf: str, end_ymd: int, recent: Optional[frozenset], w
         raw = bf.read_newest(sym, tf, ffseed.WM_TAIL_READ)
         if not raw:
             return None
-        if bf._wm_completed_only(S, tf, raw, int(end_ymd), write=False) is not None:
+        if (bf._wm_completed_only(S, tf, raw, int(end_ymd), write=False) is not None
+                or bf._wm_short_since(S, tf, raw, int(end_ymd)) is not None):
             why["ended-unsettled"] = why.get("ended-unsettled", 0) + 1
             return None
         rows = bf._fmt_sqlite_bars(raw, tf, sym)

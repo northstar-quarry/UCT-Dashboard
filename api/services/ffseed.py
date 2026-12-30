@@ -72,6 +72,7 @@ CLI (a local build into a directory, no upload)::
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import logging
 import os
@@ -443,6 +444,51 @@ def next_session_splits(asof: date, symbols: Iterable[str], *,
             if hits:
                 named[sym] = float(hits[0]) if hits[0] else None
     return {"session": session, "symbols": dict(sorted(named.items()))}
+
+
+#: (2026-12-30) THE OPERATOR'S OWN NAMES FOR THAT LIST (worker; empty = nothing): `NAME:YYYY-MM-DD,NAME:YYYY-MM-DD`, the
+#: day being the ticker's first session at its new price. WHY: a company announces a split days before the vendor lists it
+#: (HCAI, 1 for 250 on 2027-01-04, 186 million shares a day, was not on the vendor's list three sessions ahead), and an
+#: unlisted ticker's copy is painted at its old price all that day.
+SPLITS_EXTRA_ENV = "FFSEED_SPLITS_EXTRA"
+
+
+def with_extra_splits(sp: Optional[dict], symbols: Iterable[str]) -> Optional[dict]:
+    """`sp` (the next session's list, as read) with the operator's names added whose day first prices on that session (the
+    window of the vendor's rows, `_split_window`), without a ratio (null: the device and the deltas read the names). It ONLY
+    adds: a listed name keeps its ratio, no list stays no list (devices then refuse every copy). A name none of `symbols`
+    has, a past day and an entry that is not NAME:YYYY-MM-DD are passed over; one line a build says what became of each.
+    Unset: `sp` itself."""
+    raw = os.environ.get(SPLITS_EXTRA_ENV, "").strip()
+    if not raw or not isinstance(sp, dict):
+        return sp
+    lo, hi = _split_window(sp["session"])
+    packed = {str(s).upper().replace(".", "-"): s for s in symbols}
+    said: Dict[str, List[str]] = {"named": [], "listed already": [], "for a later day": [], "ignored": []}
+    more: Dict[str, None] = {}
+    for item in filter(None, (x.strip() for x in raw.split(","))):
+        name, _, day = (x.strip() for x in item.partition(":"))
+        sym = packed.get(name.upper().replace(".", "-"))
+        try:
+            good = bool(name) and date.fromisoformat(day).isoformat() == day
+        except ValueError:
+            good = False
+        if not good:
+            said["ignored"].append(f"{item} (not NAME:YYYY-MM-DD)")
+        elif day < lo:
+            said["ignored"].append(f"{item} (past)")
+        elif sym is None:
+            said["ignored"].append(f"{item} (no such ticker in this build)")
+        elif day > hi:
+            said["for a later day"].append(item)
+        elif sym in sp["symbols"] or sym in more:
+            said["listed already"].append(sym)
+        else:
+            more[sym] = None
+            said["named"].append(sym)
+    log.warning("[ffseed] split list for %s, %s: %s", sp["session"], SPLITS_EXTRA_ENV,
+                "; ".join(f"{k} {', '.join(v)}" for k, v in said.items() if v) or "empty")
+    return {**sp, "symbols": dict(sorted({**sp["symbols"], **more}.items()))} if more else sp
 
 
 def session_ymd_of(bar: dict, tf: str) -> int:
@@ -1487,6 +1533,15 @@ def move_counts(stats: dict, counts: Optional[dict], sign: int) -> None:
             del box[at]
 
 
+NO_TRADE = "api.services.ffseed_no_trade"
+
+
+def _no_trade():
+    """`ffseed_no_trade`, loaded by its name: only the worker builds packs, so neither the module nor its list is
+    bars-api's to watch (tools/bars_api_closure.DYNAMIC), and a new list restarts no bars-api."""
+    return importlib.import_module(NO_TRADE)
+
+
 def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: str = "gzip",
              depth: Optional[int] = None, read=store_read,
              complete: Optional[Callable[[str, str], bool]] = None, wm_read=wm_store_read,
@@ -1598,9 +1653,13 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     if series_whole is None and complete is None and tf in GATED_TFS and _int_env("FFSEED_RTH_WHOLE", 1):
         from api.services import ffseed_intraday
         series_whole = ffseed_intraday.whole_series(asof)
+    untraded = None
     if tf in GATED_TFS:
         stats["rth_whole"] = 0
         stats["known_wrong"] = 0
+        # (2026-12-30, FFSEED_NO_TRADE, off by default) the candles nobody traded and bars-api does not draw, by a fixed
+        # list: left out of the read, so the record fills its depth with older rows (ffseed_no_trade)
+        untraded = _no_trade().begin(tf, stats)
     if tf not in fmt.DATE_TFS:
         stats["basis"] = 0
         stats["basis_names"] = []                   # (2026-12-15) WHO, for the worker's re-read (ffseed_basis_reread)
@@ -1694,7 +1753,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                                     "known to reach the series' start: packed PARTIAL (the device joins its history)",
                                     sym, len(bars))
             else:
-                bars, every_row = seed_window_all(sym, tf, n, asof_ymd, read=read)
+                bars, every_row = seed_window_all(sym, tf, n, asof_ymd,
+                                                  read=read if untraded is None else untraded.read(read))
         except OldGridSeries:
             stats["old_grid"] += 1
             continue
@@ -1791,6 +1851,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             stats["grained"] += 1
             stats["grained_names"].append((str(sym).upper(), *pb.grained[sym]))
         stats["bars"] += facts["bars"]
+        if untraded is not None:
+            untraded.packed(sym, bars)
         if tal is not None and sym in tally:
             tal["symbols"] += 1
             tal["bars"] += facts["bars"]
@@ -1890,6 +1952,9 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
     }
     if stats.get("known_wrong"):
         entry["skipped"]["known_wrong"] = stats["known_wrong"]
+    untraded = _no_trade().entry(stats)
+    if untraded is not None:
+        entry["no_trade"] = untraded                           # (FFSEED_NO_TRADE) the listed candles left out of it
     if stats.get("basis"):
         entry["skipped"]["basis"] = stats["basis"]
     if stats.get("off_grain"):
@@ -2169,8 +2234,10 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     }
     packs: Dict[str, bytes] = {}
     # The next session's splits (see next_session_splits): read before any pack, so a build whose list
-    # failed still publishes, only without the field.
-    sp = (splits or next_session_splits)(asof, symbols)
+    # failed still publishes, only without the field. (2026-12-30) The wider packs' tickers are asked for too: a device
+    # judges EVERY pack by this one list, and it was empty on a day five of their tickers split.
+    every = [*symbols, *ext_syms]
+    sp = with_extra_splits((splits or next_session_splits)(asof, every), every)
     if sp is not None:
         manifest["splits"] = sp
     # the 1m proof (ffseed_onemin THE PROOF): with the default proofs only, as `quiet` in build_tf
@@ -2259,6 +2326,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         if rest is not None:
             rest.close()
     _say_grained(bid, grained)
+    _no_trade().say(bid, manifest)
     _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, delisted, no_provider_data, reference,
                 dead, no_rows)
     # `basis`: never in the manifest (devices need no names); the worker's re-read takes it (`build_and_publish`)

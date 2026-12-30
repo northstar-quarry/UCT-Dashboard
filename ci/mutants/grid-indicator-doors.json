@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A Multi Chart grid has the same indicator doors as a single chart, each on the chart whose gear was pressed; the windows they open are whole on the screen; indicators of one name say when each was saved.",
+ "mutants": [
+  {
+   "id": "GD-1",
+   "mutant": "the grid opens Chart settings with no indicator doors again",
+   "file": "app/src/pages/charts/grid/MultiChartGrid.jsx",
+   "from": "          {...indicatorDoors}\n",
+   "to": "",
+   "rail": "cd app && npx vitest run src/pages/charts/grid/MultiChartGrid.indicatorDoors.test.jsx --maxWorkers=2",
+   "expectRed": "MD1"
+  },
+  {
+   "id": "GD-2",
+   "mutant": "a cell does not hand its chart's toolbar to the grid",
+   "file": "app/src/pages/charts/grid/GridChartCell.jsx",
+   "from": "            toolbarApiRef={toolbarApiRef}\n",
+   "to": "",
+   "rail": "cd app && npx vitest run src/pages/charts/grid/MultiChartGrid.indicatorDoors.test.jsx --maxWorkers=2",
+   "expectRed": "MD"
+  },
+  {
+   "id": "GD-3",
+   "mutant": "two indicators of one name look the same",
+   "file": "app/src/components/chart/ChartSettingsIndicators.jsx",
+   "from": "{row.userDefined && savedWords[row.id] && (",
+   "to": "{false && (",
+   "rail": "cd app && npx vitest run src/components/chart/ChartSettingsIndicators.sameNames.test.jsx --maxWorkers=2",
+   "expectRed": "SN"
+  },
+  {
+   "id": "GD-4",
+   "mutant": "the editor covers the small chart it is drawing on",
+   "file": "app/src/components/chart/smallChartPlaces.js",
+   "from": "  if (beside != null) return { top: INSET, left: beside, height: room }\n",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/smallChartPlaces.test.js --maxWorkers=2",
+   "expectRed": "SP2"
+  },
+  {
+   "id": "GD-5",
+   "mutant": "the editor runs off the bottom of the screen",
+   "file": "app/src/components/chart/smallChartPlaces.js",
+   "from": "  return { top: within(top, INSET, vh - INSET - height), left: over, height }",
+   "to": "  return { top, left: over, height }",
+   "rail": "cd app && npx vitest run src/components/chart/smallChartPlaces.test.js --maxWorkers=2",
+   "expectRed": "SP3"
+  },
+  {
+   "id": "GD-6",
+   "mutant": "the alert form is cut off by its small chart",
+   "file": "app/src/components/chart/ChartToolbar.jsx",
+   "from": "            return alertPlace.box ? createPortal(<div ref={alertFreeRef}>{form}</div>, document.body) : form",
+   "to": "            return form",
+   "rail": "cd app && npx vitest run src/components/chart/ChartToolbar.alertForm.test.jsx --maxWorkers=2",
+   "expectRed": "F5"
+  },
+  {
+   "id": "GD-7",
+   "mutant": "a press inside the form closes it",
+   "file": "app/src/components/chart/ChartToolbar.jsx",
+   "from": " && !alertFreeRef.current?.contains(e.target)",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/ChartToolbar.alertForm.test.jsx --maxWorkers=2",
+   "expectRed": "F5"
+  },
+  {
+   "id": "GD-8",
+   "mutant": "every chart's alert form leaves its bell",
+   "file": "app/src/components/chart/smallChartPlaces.js",
+   "from": "  if (chart.bottom - top >= FORM_MIN_H && left >= chart.left) return null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/smallChartPlaces.test.js --maxWorkers=2",
+   "expectRed": "SP4"
+  },
+  {
+   "id": "GD-9",
+   "mutant": "while the list loads, Escape and Tab go to the chart behind",
+   "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+   "from": "    else if (!embedded) rootRef.current?.focus({ preventScroll: true })\n",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.dialog.test.jsx --maxWorkers=2",
+   "expectRed": "still loading"
+  },
+  {
+   "id": "GD-10",
+   "mutant": "the first field never gets the focus once the list has arrived",
+   "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+   "from": "    if (!catalogLoading && rootRef.current && document.activeElement === rootRef.current) firstFieldRef.current?.focus()\n",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.dialog.test.jsx --maxWorkers=2",
+   "expectRed": "still loading"
+  }
+ ]
+}

@@ -24,6 +24,12 @@
 //     ⭐ ON FOR EVERYONE, with the same ways back as the header's fit: '0' in the key, VITE_PRESS_EXT_HOUR=0, the server's kill.
 //     'all' (the key or the build; off): a hidden chart's copy of today is asked the clock at every intraday timeframe, not at
 //     that one alone (prefetch `savedHold`).
+//   TODAY'S CANDLE WHEN A MEMBER COMES BACK TO A TICKER   localStorage 'uct.press.dayReturn'   build VITE_PRESS_DAY_RETURN
+//     (2026-12-30) A daily, weekly or monthly chart the server had answered earlier in this page's life was shown at once, however
+//     old: read at 15:40 and pressed at 17:05 it was drawn with 15:40's close, and the day's own came in after it. An answer from
+//     before the last close is asked again first (data/deviceStore/fresh answeredDayBehind, data/barStore/prefetch `_dayBehind`). In
+//     the session nothing waits: today's candle takes the newer price the page already holds (chart/useBarSnapshotBars).
+//     ⭐ ON FOR EVERYONE, with the same ways back as the header's fit: '0' in the key, VITE_PRESS_DAY_RETURN=0, the server's kill.
 //   THE DEVICE'S WHOLE COPY ENDS THE DAILY HOLD   localStorage 'uct.press.wholeCopy'   build VITE_PRESS_WHOLE_COPY
 //     (the dates lane) A D / W / M switch held for its bars is shown when a device copy lands that says it is the ticker's
 //     WHOLE series, however short of the view, instead of at the hold's 400 ms timer (hooks/useSymbolHandoff `ready`; the
@@ -44,6 +50,9 @@
 //   A DAILY CHART OF A TICKER THAT HAS NOT TRADED TODAY   localStorage 'uct.press.quietDaily'   build VITE_PRESS_QUIET_DAILY
 //     (the dates lane) The device's daily copy is shown at the press, without a candle of today, when the device says the server
 //     holds none and a second witness agrees (data/barStore/quietDaily.js). '1' = that rule; 'word' = the device's word alone.
+//   A TYPED TEXT'S FIRST COMPLETIONS   localStorage 'uct.press.nameAhead'   no build variable
+//     From the second letter on their copies are read from this computer into the page's memory (data/deviceStore/aheadMemory). No
+//     server is asked and nothing is shown. Off under the server's chart-speed kill and the device store's.
 //   THE BUILD'S MARK ON A DAILY COPY   localStorage 'uct.press.dayMark'   ON for everyone: '0' turns it off in this browser
 //     (the dates lane, 2026-12-29) A device's daily copy that ends before the last session paints at once when the nightly build named
 //     it the server's whole daily (data/barStore/status.deviceDayProvenOf). No build variable. Its way
@@ -153,6 +162,26 @@ export function pressExtHourMode() {
 export function pressExtHourOn() { return pressExtHourMode() !== null }
 /** Tests: force the key's value ('0' | '1' | 'all'; null reads it again); the kill still wins. */
 export function __setPressExtHourForTests(v) { _extHour = v === null || v === undefined ? undefined : resolvePressExtHour({ stored: v }) }
+
+export const PRESS_DAY_RETURN_KEY = 'uct.press.dayReturn'
+
+let _buildDayReturn
+try { _buildDayReturn = import.meta.env.VITE_PRESS_DAY_RETURN } catch { _buildDayReturn = undefined }
+
+function _storedDayReturn() {
+  try { return globalThis.localStorage?.getItem(PRESS_DAY_RETURN_KEY) ?? null } catch { return null }
+}
+
+let _dayReturn = null
+/** Is a D / W / M answer from before the last close asked again before it is shown, and, in the session, today's candle drawn with the
+ *  newer price the page holds? On unless the browser or the build turned it off; never under the server's kill (chartSpeedKilled). */
+export function pressDayReturnOn() {
+  if (chartSpeedKilled()) return false
+  if (_dayReturn === null) _dayReturn = resolvePressSwitchOn({ stored: _storedDayReturn(), buildConst: _buildDayReturn })
+  return _dayReturn
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressDayReturnForTests(v) { _dayReturn = v === null || v === undefined ? null : !!v }
 
 export const PRESS_WHOLE_COPY_KEY = 'uct.press.wholeCopy'
 
@@ -269,6 +298,22 @@ export function pressDayMarkOn() {
 }
 /** Tests: force the switch (null re-reads it). */
 export function __setPressDayMarkForTests(v) { _dayMark = v === null || v === undefined ? null : !!v }
+
+export const PRESS_NAME_AHEAD_KEY = 'uct.press.nameAhead'
+
+function _storedNameAhead() {
+  try { return globalThis.localStorage?.getItem(PRESS_NAME_AHEAD_KEY) ?? null } catch { return null }
+}
+
+let _nameAhead = null
+/** Are the copies of a typed text's first completions read a letter early (data/deviceStore/aheadMemory)? Only in a browser that
+ *  says '1' (until it is timed against today's), and never once one of the two kills was seen. */
+export function pressNameAheadOn() {
+  if (_nameAhead === null) _nameAhead = resolvePressSwitch({ stored: _storedNameAhead() })
+  return _nameAhead && !chartSpeedKilled() && !deviceStoreKillSeen()
+}
+/** Tests: force the switch (null re-reads it); a kill still wins. */
+export function __setPressNameAheadForTests(v) { _nameAhead = v === null || v === undefined ? null : !!v }
 
 export const PRESS_SAME_PICTURE_WIDE_KEY = 'uct.press.samePictureWide'
 

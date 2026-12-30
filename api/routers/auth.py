@@ -5651,7 +5651,9 @@ DEVICE_STORE_PURGE = "purge"
 # Which browsers keep and read the extended-hours device packs (app/src/data/deviceStore/ethSwitch.js; the packs
 # themselves are the worker's, FFSEED_ETH_ENABLED). It was a constant in the bundle (ETH_PACKS_DEFAULT), so switching them
 # on for every member, and off again, each took a deploy. ETH_PACKS_ENABLED on web, read per request, DEFAULT OFF:
-#   unset / 0 / anything not listed below -> OFF: the cookie is cleared
+#   unset / anything not listed below     -> OFF: the cookie is cleared
+#   0 / false / no / off                  -> OFF, SAID OUT LOUD:   cookie `uct_eth_packs=0`, on the price poll too: open
+#                                            pages stop as well, within about a minute (below)
 #   1 / true / yes / on                   -> every browser:        cookie `uct_eth_packs=100`
 #   N%   (1% to 100%, e.g. 10%)           -> that share of them:   cookie `uct_eth_packs=N`. Each browser decides by a
 #                                            number it drew once and keeps in its own localStorage (ethSwitch.js): no
@@ -5660,13 +5662,17 @@ DEVICE_STORE_PURGE = "purge"
 #                                            is full or blocked draws again on each load (lib/persistence/
 #                                            rolloutBucket). The server sends every browser the SAME cookie.
 # ⛔ ON POLARITY: a value it does not know is OFF, never "everyone" (a bare 25 is off: the share is written 25%).
-# ⛔ IT RIDES THE AUTH ANSWERS ONLY (`_set_chart_speed_cookie`, so tests/test_chart_speed_kill.py's AST rail covers it),
-# NEVER THE LIVE-PRICES POLL: it is not a kill, and it would be a Set-Cookie on every price poll of every member for as
-# long as the packs are on. So `_kill_cookie_values` is not its place. OFF reaches a browser with its next auth answer
-# and holds from its next page load; wrong candles in tabs left open are DEVICE_STORE_ENABLED's job (above).
+# ⛔ A SHARE RIDES THE AUTH ANSWERS ONLY (`_set_chart_speed_cookie`, so tests/test_chart_speed_kill.py's AST rail covers
+# it), NEVER THE LIVE-PRICES POLL: it is not a kill, and it would be a Set-Cookie on every price poll of every member for
+# as long as the packs are on. So `_kill_cookie_values` is not its place. It holds from a browser's next page load.
+# ⛔ THE OFF SAID OUT LOUD IS THE WAY BACK FOR WRONG CANDLES IN THE EXTENDED PACKS (2026-12-30), so it takes a kill's road:
+# the price poll carries it while it is set (`set_kill_cookies_when_killed`), and a page left open stops painting from
+# those copies, and asking for them, on its next visible beat; its other device copies go on (ethSwitch.js
+# `ethSwitchOffNow`). Once no such page is left, unset the variable: that ends the header on every poll.
 # docs/feature_flags.json ETH_PACKS_ENABLED; tests/test_eth_packs_switch.py.
 ETH_PACKS_COOKIE = "uct_eth_packs"
 _ETH_PACKS_ON = ("1", "true", "yes", "on")
+_ETH_PACKS_OFF = ("0", "false", "no", "off")
 _ETH_PACKS_SHARE = re.compile(r"([0-9]{1,3})%")
 
 
@@ -5705,6 +5711,12 @@ def _eth_packs_share() -> int:
     m = _ETH_PACKS_SHARE.fullmatch(v)
     n = int(m.group(1)) if m else 0
     return n if 1 <= n <= 100 else 0
+
+
+def _eth_packs_stopped() -> bool:
+    """ETH_PACKS_ENABLED says OFF out loud (0/false/no/off), read PER REQUEST: open pages stop too. Unset or a value
+    nobody knows is only "not on": it reaches no open page."""
+    return (os.environ.get("ETH_PACKS_ENABLED") or "").strip().lower() in _ETH_PACKS_OFF
 
 
 def _set_kill_cookie(response: Response, name: str, value) -> None:
@@ -5764,31 +5776,40 @@ def set_kill_cookies_when_killed(response: Response) -> None:
     /me clears the cookie; the chart code reads the jar once per load (app/src/lib/chartSpeed.js), so only a load whose
     chart code read it before that /me answered would stay off, and only for that load (as before this poll carried it).
 
+    (2026-12-30) The extended-hours packs' OFF, said out loud (`_eth_packs_stopped`), goes the same road; a share never does.
+
     ⛔ NEVER RAISES: it rides a price poll, and a kill switch must never cost a member their prices
     (`_kill_cookie_values` and `_set_kill_cookie` never raise)."""
     for name, value in _kill_cookie_values():
         if value is not None:
             _set_kill_cookie(response, name, value)
+    try:
+        stopped = _eth_packs_stopped()
+    except Exception:  # noqa: BLE001 -- see the docstring
+        return
+    if stopped:
+        _set_kill_cookie(response, ETH_PACKS_COOKIE, "0")
 
 
 def _set_eth_packs_cookie(response: Response) -> None:
     """The browser's copy of the extended-hours packs' switch: `uct_eth_packs=<share>` (1 to 100) while
-    ETH_PACKS_ENABLED switches any browser on, a deletion otherwise. The same attributes as the kill cookies
-    (`_set_kill_cookie`: readable, site-wide, long-lived). A switch that cannot be read writes NOTHING: the browser
-    keeps what it holds. ⛔ NEVER RAISES: it rides every sign-in, and a pack switch must never cost a login."""
+    ETH_PACKS_ENABLED switches any browser on, `uct_eth_packs=0` while it says OFF out loud (`_eth_packs_stopped`), a
+    deletion otherwise. The same attributes as the kill cookies (`_set_kill_cookie`: readable, site-wide, long-lived).
+    A switch that cannot be read writes NOTHING: the browser keeps what it holds. ⛔ NEVER RAISES: it rides every
+    sign-in, and a pack switch must never cost a login."""
     try:
-        share = _eth_packs_share()
+        share, stopped = _eth_packs_share(), _eth_packs_stopped()
     except Exception:  # noqa: BLE001 -- see the docstring
         return
-    _set_kill_cookie(response, ETH_PACKS_COOKIE, str(share) if share else None)
+    _set_kill_cookie(response, ETH_PACKS_COOKIE, str(share) if share else "0" if stopped else None)
 
 
 def _set_chart_speed_cookie(response: Response) -> None:
     """Write the browser's copy of the kills: `uct_chart_speed=0` while CHART_SPEED_ENABLED is off, and
     `uct_device_store=0` or `=purge` while DEVICE_STORE_ENABLED kills; each cleared otherwise (`_kill_cookie_values`).
     Two cookies, two tries: a failure on one never skips the other, and a kill that cannot be read is left as the
-    browser holds it. Then, after them, the extended-hours packs' switch (`_set_eth_packs_cookie`: on the auth answers
-    only, never the live-prices poll), and last the morning-first switch (`_set_morning_first_cookie`: a cookie only
+    browser holds it. Then, after them, the extended-hours packs' switch (`_set_eth_packs_cookie`: of it the
+    live-prices poll carries the OFF alone), and last the morning-first switch (`_set_morning_first_cookie`: a cookie only
     while DEVICE_MORNING_FIRST_ENABLED names a value; unset, nothing is written and the list is the three above).
 
     ⛔ NEVER RAISES: it rides every sign-in, and a kill switch must never cost a login (`_kill_cookie_values`,

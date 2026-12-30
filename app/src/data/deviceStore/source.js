@@ -249,6 +249,24 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
         })
         .catch(_readFailed)
     },
+    /** (2026-12-30, ./aheadMemory) The typed text's first completions into the page's memory: `list` = [{syms, tf}]. A client not loaded
+     *  yet reads none. W / M are read as `peek` joins them: their own pack's copy and the daily one. */
+    readAhead(list) {
+      const c = current()
+      if (typeof c?.readAhead !== 'function') return
+      const by = new Map()
+      const put = (T, syms) => { if (syms.length) by.set(T, [...new Set([...(by.get(T) || []), ...syms])]) }
+      for (const { syms, tf } of list) {
+        const T = String(tf)
+        if (wmNamedTf(T) && !tfs.has(T)) { put('D', syms.filter((s) => _named(c, s))); continue }
+        if (!(isEthSlot(T) || tfs.has(T))) continue
+        put(T, syms)
+        if (packTfs.has(T)) put('D', syms)
+      }
+      c.readAhead([...by].map(([tf, syms]) => ({ tf, syms })))
+    },
+    /** The typing is over (client.endAhead). */
+    endAhead(o) { current()?.endAhead?.(o) },
     /** (2026-12-06) SYNCHRONOUS: did the nightly build prove `sym` has no bars at `tf` (client.isAbsent)? False on any
      *  doubt: a timeframe the device does not serve, no client yet (it is started, as for a peek), a client without the
      *  list, a throw. The bar store's provisional no-data state asks this (barStore/persist.js `_deviceAbsent`). */

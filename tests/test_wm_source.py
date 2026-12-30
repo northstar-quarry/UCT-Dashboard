@@ -12,6 +12,7 @@ A real bars.db in a temp dir; synthetic prices.
 from __future__ import annotations
 
 import sqlite3
+import time
 from datetime import date
 
 import pytest
@@ -125,6 +126,7 @@ def test_dry_counts_and_never_changes_the_answer(store, monkeypatch, clock, sync
     _raw_set("AAA", "W", OLD, c=want[4] - 0.25)
     monkeypatch.setenv("BARS_WM_SOURCE", "dry")
     monkeypatch.setattr(wm_source, "_tally", wm_source._fresh_tally())
+    monkeypatch.setattr(wm_source, "_last_log", [time.monotonic()])      # (counted from the import: late in a long run the line is due)
     monkeypatch.setattr(wm_source, "_seen", {})
     rows, d_last = _read()
     before = [tuple(r) for r in rows]

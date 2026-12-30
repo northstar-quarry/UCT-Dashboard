@@ -11,7 +11,7 @@ import { recordIndicatorChange } from '../indicatorHistoryStore'
 import { anyLabelFor as indicatorLabelFor } from '../indicatorCatalog'
 // The pane's StockChart, memoised: a parent render that only re-creates callbacks skips it (StableStockChart.jsx).
 import StableStockChart from './StableStockChart'
-import { sendSeedFrom, agentOpenOpts } from '../builder/agentSeams'
+import { agentOpenOpts } from '../builder/agentSeams'
 import isModalOpen from '../../../utils/modalOpen'
 import ChartMetaRow from './ChartMetaRow'
 import useRowLadder from './useRowLadder'
@@ -87,10 +87,16 @@ import { BARSTORE } from '../barStoreSwitch'
 import { prepareRatioLegs } from '../ratioSource'
 import { publishTypedNext, typedNextFor, typedNextDecided } from '../neighborFrames'
 import { createTypedLocal, publishTypedLocal, typedLikely, typedNameable, TYPED_LOCAL_SETTLE_MS, TYPED_LINKED_WAIT_MS } from '../typedLocal'
+import { pressNameAheadOn } from '../pressSwitch'
+import { afterPaint } from '../../../utils/afterPaint'
 import { typedGateMs, typedPaceStretched, msSinceTypedText } from '../typedPace'
-import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints, tailAhead as storeTailAhead, deviceAhead as storeDeviceAhead } from '../../../data/barStore/prefetch'
+import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints, tailAhead as storeTailAhead, deviceAhead as storeDeviceAhead, typedAhead as storeTypedAhead, typedAheadEnd as storeTypedAheadEnd } from '../../../data/barStore/prefetch'
 import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
 import { noteOpened, SHOWN_WEIGHT } from '../../../lib/typedHistory'
+import { typedOthers } from '../typedLocal'
+import { typedBeside as storeTypedBeside } from '../../../data/barStore/prefetch'
+import { tfsAhead as storeTfsAhead } from '../../../data/barStore/prefetch'
+import { isPairShaped } from '../../../lib/cryptoPairs'
 /** (2026-11-28, plan 1.4) A text told again this soon on the same chart is the same intent (handleTypedIntent). */
 const TYPED_INTENT_SAME_MS = 10_000
 // Phase-A carried debt (see the design doc): the pane still reads the charts
@@ -105,7 +111,7 @@ import { flipRatio, parseRatio } from '../../../lib/ratioSymbol'
 import { ratioRoundTheClock } from '../../../lib/cryptoPairs'
 import { sessionClampApplies } from '../../../data/barStore/extendedSession'
 import { clampHeaderScale, uctHeaderZoom } from '../../../pages/charts/uctHeaderSlot'
-import { modifyDefinition } from './modifyDoor'
+import { makeIndicatorDoors } from './indicatorDoors'
 
 // Letters only, no modifier combos. Period allowed for class-share tickers
 // (BRK.B). Digits are deliberately EXCLUDED — they are timeframe shortcuts,
@@ -1132,46 +1138,9 @@ function ChartPane({
     },
   }), [hostToolbarApiRef])
 
-  /** Chart Settings → Indicators → "New Formula".
-   *
-   *  ⛔ IT CLOSES THE MODAL FIRST, DELIBERATELY. `BuilderSheet` is a `Sheet`, and
-   *  `Sheet` installs a body-scroll lock plus an Escape handler that calls
-   *  `stopPropagation()`, while the settings modal installs its own Escape
-   *  handler on `window`. Two open at once means one Escape closes the wrong
-   *  surface and the scroll lock is restored by whichever unmounts last — the
-   *  same hazard, and the same answer, as the library dialog closing itself
-   *  before it opens the builder. The builder is a full authoring surface with
-   *  seven tabs; it wants the room anyway. */
-  // ⭐ UCT SIGNATURE R2 — `opts.description` (Indicators → "Build “…” with the UCT Agent") is
-  // pre-filled into the builder's start view, never sent.
-  const openFormulaBuilder = useCallback((opts = null) => {
-    setSettingsOpen(false)
-    try { paneToolbarApi.current?.openFormulaBuilder?.(opts && typeof opts.description === 'string' ? { description: opts.description } : undefined) } catch { /* noop */ }
-  }, [])
-  /** Chart Settings → Indicators → "Or  Paste a TradingView script · Start from a picture · Write a
-   *  formula": the builder opened on that door ('pine' | 'image' | 'formula'). The modal closes first. */
-  const openBuilderDoor = useCallback((door) => {
-    setSettingsOpen(false)
-    try { paneToolbarApi.current?.openIndicatorDoor?.(door) } catch { /* noop */ }
-  }, [])
-  /** Chart Settings → Indicators → "+ Create Indicator" (P2 Track B). The modal
-   *  closes first — the studio docks beside the chart, and two surfaces holding
-   *  Escape would be the same hazard `openFormulaBuilder` describes. */
-  const openCreateIndicator = useCallback((opts = null) => {
-    setSettingsOpen(false)
-    // The Indicators window's plain-words box hands over what was typed: it opens the studio
-    // with the request PREFILLED. ⭐ 2026-11-16: when the member submitted the box itself (Enter,
-    // or one of its examples) the words are SENT as the first turn; a search's words handed over
-    // by "Describe it instead" are only placed in the box.
-    const seed = opts && typeof opts.seed === 'string' ? opts.seed : ''
-    try {
-      if (seed) paneToolbarApi.current?.openCreateIndicatorFor?.(sendSeedFrom(opts) ? { seed, send: true } : { seed })
-      else paneToolbarApi.current?.openCreateIndicator?.()
-    } catch { /* noop */ }
-  }, [])
-  /** ⭐ PHASE 4 — THE DEFINITION'S OWN DOORS for Chart Settings → Indicators: the
-   *  same toolbar calls the legend menu makes. The modal closes first (one surface
-   *  holding Escape at a time — the hazard `openFormulaBuilder` describes). */
+  /** ⭐ Chart Settings → Indicators' doors onto this chart's toolbar: create, the builder's doors, and the member's own
+   *  indicators' (`indicatorDoors.js`, which says why the window closes first). The Multi Chart grid's window has the same. */
+  const indicatorDoors = useMemo(() => makeIndicatorDoors(() => paneToolbarApi.current, () => setSettingsOpen(false)), [])
   /** ⭐ UCT RS Phase 4 (4-11) — Chart Settings → Indicators' FIRST add of a toured
    *  definition (the indicator's first-add tour, unit 4-05).
    *
@@ -1192,26 +1161,6 @@ function ChartPane({
     pendingTourRef.current = null
     try { paneToolbarApi.current?.indicatorFirstAdd?.(defId) } catch { /* noop */ }
   }, [settingsOpen])
-  const definitionDoors = useMemo(() => ({
-    canModify: () => { try { return !!paneToolbarApi.current?.canModifyWithIntelligence?.() } catch { return false } },
-    // ⭐⭐ (2026-12-02) `seed`: the inspector's plain-words bar — the studio opens on this definition and SENDS the words;
-    // Chart Settings closes only when they were placed (`modifyDoor.js`)
-    modify: (defId, opts = null) => modifyDefinition(paneToolbarApi.current, defId, opts, () => setSettingsOpen(false)),
-    editFormula: (defId) => { setSettingsOpen(false); try { return paneToolbarApi.current?.openFormulaEditor?.({ defId }) ?? false } catch { return false } },
-    customCopy: async (def, inputs) => {
-      setSettingsOpen(false)
-      try { return (await paneToolbarApi.current?.createCustomCopy?.({ def, inputs })) ?? { ok: false } } catch { return { ok: false } }
-    },
-    // ⭐ (2026-12-29) the chart's own alert form on this saved indicator (the receipt's "Set an alert", for one saved
-    // any time ago). The window closes only when the form opened: false means it is not on this chart, and the row
-    // says so where the member is looking.
-    setAlert: (defId) => {
-      let opened = false
-      try { opened = !!paneToolbarApi.current?.openAlertsOnDefinition?.(defId) } catch { opened = false }
-      if (opened) setSettingsOpen(false)
-      return opened
-    },
-  }), [])
   // User-saved custom colors, shared across every picker in the settings modal.
   const savedColors = useMemo(() => {
     try {
@@ -1409,6 +1358,8 @@ function ChartPane({
       publish: (c, typed, o) => publishTypedLocal(c, typed, { publish: publishTypedNext, topOf: typedNextFor, decided: o?.decided === true, decidedOf: (x) => typedNextDecided(x) }),
       // (2026-12-17, ../typedLocal typedPredicted) the name the member is most likely still typing: the device client's cache only
       deviceAhead: storeDeviceAhead,
+      // (2026-12-30) the last letter's own paint before the hidden charts draw the name it decides (off with typedMore's switch)
+      letterFirst: (fn) => { if (pressNameAheadOn()) afterPaint(fn); else fn() },
     })
   }
   const tellHostRef = useRef(null)     // (tellHost, below) the decided device-lane name's linked reads
@@ -1417,12 +1368,14 @@ function ChartPane({
   // lane both stamp it, and both drop a publish whose name is not the newest. Without it an OLDER settled-text warm
   // resolving after the device lane named the newer text published the older name again (a wasted urgent draw).
   const typedTextRef = useRef(null)   // { top, at }
+  const askedAheadRef = useRef(false)  // (../typedLocal typedMore) this search had completions read a letter early
   const handleTypedLocal = useCallback((list, opts) => {
     // the search closed or unmounted: nothing pending names anything, and this lane's name is withdrawn (F1)...
     // ⛔ ...UNLESS IT CLOSED ON A CHOICE (review of #3723, B; `selected`, told by the search): the name stays for the
     // switch that is under way.
     if (list == null) {
       typedLocalRef.current.end(opts?.selected ? {} : { withdraw: true, standing: typedNextFor })
+      if (askedAheadRef.current) { askedAheadRef.current = false; storeTypedAheadEnd({ chosen: opts?.selected === true }) }
       return
     }
     let dated = null
@@ -1462,10 +1415,15 @@ function ChartPane({
       live: (top) => symRef.current === center && typedTextRef.current?.top === String(top).toUpperCase(),
       standing: typedNextFor,
     })
+    // ⭐ (2026-12-30, ../typedLocal typedMore) ...then the other names the next letter may pick, into the page's memory only; a decided
+    // text needs none, and what its older letters still had waiting is not sent
+    if (opts?.more) { askedAheadRef.current = true; storeTypedAhead(opts.more, [tf, ...(typedTfsRef.current || [])], { showExtended: ext }) }
+    else if (decided && askedAheadRef.current) storeTypedAheadEnd({ chosen: true })
     // ⭐⭐ (2026-12-29) ...and the name the text is most likely on its way to asks its switch tails and goes on the live stream with
     // the key, a letter or two before Enter (../typedLocal typedLikely)
     const likely = typedLikely(list, opts, center)
-    if (likely) tailExactRef.current?.(likely, true)
+    // (2026-12-30) the other tickers the text may be share its live connection (../typedLocal typedOthers)
+    if (likely) tailExactRef.current?.(likely, true, typedOthers(list, likely, center))
   }, [effectiveTf])
   // ⭐ (2026-12-30, live, a browser without the device store: a touch screen, a narrow window) THERE THE GUESS IS ALL THIS LANE CARRIES.
   // Without it A, AA and AAP each took one of the three connections two seconds give (lib/streamRebuildDelay), and AAPL's own
@@ -1474,7 +1432,7 @@ function ChartPane({
     let dated = null
     try { dated = viewWindowOfMemberDate(memberViewDate(paintMemberRef.current), effectiveTf) } catch { dated = null }
     const likely = dated ? null : typedLikely(list, opts, symRef.current)
-    if (likely) tailExactRef.current?.(likely, true)
+    if (likely) tailExactRef.current?.(likely, true, typedOthers(list, likely, symRef.current))
   }, [effectiveTf])
   useEffect(() => { typedLocalRef.current?.end() }, [chartSym, effectiveTf])
   useEffect(() => () => { typedLocalRef.current?.end({ withdraw: true, standing: typedNextFor }) }, [])
@@ -1506,10 +1464,12 @@ function ChartPane({
   hostTypedTailRef.current = onTypedTail
   const tailTfRef = useRef(effectiveTf)
   tailTfRef.current = effectiveTf
-  const tailExact = useCallback((s, guess = false) => {
+  // `others`: the names told with the likeliest one, right before its own asks (prefetch typedBeside)
+  const tailExact = useCallback((s, guess = false, others = null) => {
     if (!BARSTORE || !s) return
     const tf = tailTfRef.current
     try {
+      if (others) storeTypedBeside(s, others)
       if (!_typedViewWindow(paintMemberRef.current, tf)) {
         Promise.resolve(storeTailAhead(s, tf, { showExtended: extOnRef.current, lane: guess ? 'guess' : 'typed' })).catch(() => {})
       }
@@ -1517,6 +1477,20 @@ function ChartPane({
     try { hostTypedTailRef.current?.(s, guess) } catch { /* a warm never breaks search */ }
   }, [])
   tailExactRef.current = tailExact
+  // ⚡⚡ (2026-12-30, a member: "every time i switch to new chart on intraday timeframe there is a little lag in loading the current
+  // price") THE MOUSE IS ON THE TIMEFRAME BUTTONS (ChartTfBar `onTfsNear`): the ticker on show goes on the live stream at each of them,
+  // so the one pressed opens with its current candle (prefetch tfsAhead). Nothing in a replay, at a past date, or for what has no live
+  // stream of its own (a ratio, a theme index, breadth and economic series).
+  const nearRef = useRef(null)
+  nearRef.current = (isRatio || synthDailyOnly || stockChartProps?.replayCutoff) ? null
+    : { sym, ext: isPairShaped(sym) || stockChartProps?.forceExtendedHours === true || !!extHoursOn }   // (as StockChart draws it)
+  const tfsNear = useCallback((codes) => {
+    const on = nearRef.current
+    if (!BARSTORE || !on?.sym) return
+    try {
+      storeTfsAhead(on.sym, codes.filter((c) => !_typedViewWindow(paintMemberRef.current, c)), { showExtended: on.ext })
+    } catch { /* a warm never breaks the chart */ }
+  }, [])
   const handleTypedExact = useCallback((s) => { tellHost(s); tailExact(s) }, [tellHost, tailExact])
   // `meta.originGate` (2026-12-11, SymbolSearch): the text having held; the warm's origin asks wait for it (prefetch warmTypedSymbol)
   // `meta.exact` (2026-12-14, SymbolSearch): the text IS this ticker (not a completion): its switch tails leave now (tailExact)
@@ -1888,6 +1862,7 @@ function ChartPane({
       visibleTfs={responsiveTfs}
       onTf={handleTf}
       onTfIntent={onTfChange ? onTfIntent : null}
+      onTfsNear={onTfChange ? tfsNear : null}
       pending={tfPending}
       /* An explicit tfCodes set is a LOCK, so the overflow menu goes away
          with it — otherwise the host restricts the row and the user reaches
@@ -2296,10 +2271,7 @@ function ChartPane({
            The Indicators tab renders "+ New Formula" only when it is handed one
            (absent prop ⇒ absent door), and this is the handler that reaches the
            single mounted `BuilderSheet`. */
-        onCreateFormula={openFormulaBuilder}
-        onCreateIndicator={openCreateIndicator}
-        onOpenBuilderDoor={openBuilderDoor}
-        definitionDoors={definitionDoors}
+        {...indicatorDoors}
         chartFeatures={chartFeatures}
         onIndicatorFirstAdd={onSettingsFirstAdd}
       />

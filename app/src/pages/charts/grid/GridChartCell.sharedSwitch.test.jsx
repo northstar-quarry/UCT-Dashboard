@@ -7,6 +7,7 @@
 //   S4 the chart paints under an identity (the switch then counts the rows THIS cell's view draws)
 //   S5 typing: the device read on the key with no network; the pool's warms on the cell's own timeframe and session
 //   S6 a timeframe button the pointer RESTS on (the main chart's ChartTfBar rule): the device read of that timeframe, never of the one shown
+//   S8 (red first, 2026-12-30) the mouse on the timeframe buttons: the ticker shown goes on the live stream at each of them (prefetch tfsAhead)
 import { describe, it, test, expect, vi, beforeEach } from 'vitest'
 import { useContext } from 'react'
 import { render, screen, act, fireEvent } from '@testing-library/react'
@@ -15,7 +16,7 @@ import { TF_HOVER_REST_MS } from '../../../components/chart/pane/ChartTfBar'
 const st = vi.hoisted(() => ({ held: new Set(), land: null, members: [], search: null }))
 const pf = vi.hoisted(() => ({
   deviceWarm: vi.fn(() => Promise.resolve(false)), warmTypedSymbol: vi.fn(() => Promise.resolve('cache')),
-  warmTypedCandidates: vi.fn(), prepareTypedDaily: vi.fn(() => null),
+  warmTypedCandidates: vi.fn(), prepareTypedDaily: vi.fn(() => null), tfsAhead: vi.fn(),
 }))
 vi.mock('../../../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
 vi.mock('../../../data/deviceStore/switch', async (orig) => ({ ...(await orig()), deviceStoreEnabled: () => true }))
@@ -137,6 +138,12 @@ describe('ahead of the switch', () => {
     expect(pf.deviceWarm).not.toHaveBeenCalled()
     rest('1h')
     expect(pf.deviceWarm.mock.calls.map((c) => [c[0], c[1], c[2].background])).toEqual([['SPY', '60', true]])
+  }))
+
+  it('S8 (red first) the mouse on the timeframe buttons: the ticker shown, at each of them, in the cell\'s hours', withMouse(() => {
+    render(el(cell('SPY', '5')))
+    fireEvent.pointerDown(screen.getByRole('button', { name: '1h' }), { pointerType: 'mouse', button: 0, bubbles: true })
+    expect(pf.tfsAhead.mock.calls).toEqual([['SPY', expect.arrayContaining(['1', '5', '15', '30', '60']), { showExtended: expect.any(Boolean) }]])
   }))
 
   it('S7 a pointer crossing the timeframe bar: one read at a time, the newest kept, the ones passed dropped', withMouse(async () => {

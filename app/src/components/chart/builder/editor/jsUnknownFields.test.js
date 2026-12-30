@@ -56,6 +56,8 @@ describe('a field a helper’s answer does not hold', () => {
     expect(notes("const m = bar.ta.macd(bar.close)\nreturn { x: m.histogram }")).toEqual([said])
     expect(notes("const { macd, histogram } = bar.ta.macd('close')\nreturn { x: histogram }")).toEqual([said])
     expect(notes("return { x: bar.day.previousClose }")[0]).toMatch(/^bar\.day has no previousClose/)
+    expect(notes("return { x: bar.session.isRegular ? 1 : 0 }")[0]).toMatch(/^bar\.session has no isRegular, so it is always empty\./)
+    expect(notes("return { x: bar.session.ispre ? 1 : 0 }")).toEqual(['bar.session has no ispre, so it is always empty. Did you mean ispremarket?'])
   })
 
   it('⛔ CONTROL: every field each helper answers in the sandbox is known, and a plain number is not looked at', () => {

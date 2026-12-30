@@ -303,6 +303,11 @@ REGISTER: dict[tuple, tuple] = {
         OUTSIDE, "the daily split repair sweep reads the vendor's ADJUSTED daily/week/month only as a PROOF "
                  "against bars_split_repair's planned post-image; it writes nothing from the vendor (the rows "
                  "written are the detector's own rescale) and labels nothing."),
+    ("api/services/trade_alerts.py", VENDOR_ADJUSTED): (
+        OUTSIDE,
+        "the last four minutes of TODAY's regular session, in 1-second bars, for the low and high of the day behind a "
+        "Discord trade alert's `stop lod` / `stop hod`. A split takes effect before the open, never inside a session, so "
+        "adjusted and raw are the same number here. No bar is stored; the stop is a price a trader set, like a typed one."),
     ("api/services/wm_from_daily.py", VENDOR_ADJUSTED): (
         OUTSIDE, "the W/M-from-the-daily job reads the vendor's ADJUSTED daily only as a SECOND READ of a period it doubts "
                  "(does it give the stored daily's own high, low and close?); nothing of the vendor's is written or shown."),
