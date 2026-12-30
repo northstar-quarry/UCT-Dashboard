@@ -25,11 +25,13 @@ After the review of #6725:
   S   a split not settled, or declared on or after the stretch's older day: never read
   A   the answer must hold the store's rows at both ends, on the store's price basis: else nothing is written
   W   the floor and the hole rule are the worker's own (ffseed_intraday), written out here and pinned equal
+  Q   a silent stretch of the daily that nothing has judged since it ended may hide another company: never read across
   U   every write is logged by run BEFORE it is made, and `undo` takes exactly that run back (a killed fill too)
 """
 from __future__ import annotations
 
 import datetime as _dt
+import json
 from pathlib import Path
 
 import pytest
@@ -589,7 +591,7 @@ def test_S3_the_split_rules_are_asked_about_the_stretchs_older_row(armed, monkey
     monkeypatch.setattr(data_sync, "_merge_split_near", lambda ticker, floor: asked.append((ticker, floor)) or False)
     assert hf.refusal(bars_fetch, "args", "60", old[-1]["t"], new[0]["t"]) is None
     assert asked == [("ARGS", old[-1]["t"])]
-    assert hf.LOCAL_REFUSALS == ("wide", "dense", "no_floor", "before_floor", "stale_daily", "split_pending",
+    assert hf.LOCAL_REFUSALS == ("undone", "wide", "dense", "no_floor", "before_floor", "stale_daily", "split_pending",
                                  "split_near", "known_hole", "known_unanchored")
 
 
@@ -777,7 +779,7 @@ def test_U1_undo_takes_a_run_back_exactly(armed, monkeypatch):
     assert [r["run"] for r in hf.runs()] == ["sweep-A"] and hf.runs()[0]["rows"] == len(_gap_rows())
     late = {"t": _gap_rows()[3]["t"], "o": 8.0, "h": 8.0, "l": 8.0, "c": 8.0, "v": 77}
     bars_sqlite.put_bars("UNDO", "60", [late])                             # one added row was rewritten since
-    assert hf.undo("other-run") == {"spans": 0, "rows": 0, "kept": 0, "not_forgotten": 0, "tickers": []}
+    assert hf.undo("other-run") == {"spans": 0, "rows": 0, "kept": 0, "not_forgotten": 0, "tickers": [], "stays_out": []}
     out = hf.undo("sweep-A")
     assert out["spans"] == 1 and out["rows"] == len(_gap_rows()) - 1 and out["kept"] == 1 and out["tickers"] == ["UNDO"]
     after = _stored("UNDO")
@@ -808,8 +810,89 @@ def test_U3_the_cli_lists_and_undoes(armed, monkeypatch, capsys):
     hf.run_job("CLI", "60", old[-1]["t"], new[0]["t"], run="tok")
     assert hf._cli(["runs"]) == 0 and '"run": "tok"' in capsys.readouterr().out
     assert hf._cli(["undo", "tok", "CLI"]) == 0 and '"spans": 1' in capsys.readouterr().out
-    assert hf._cli(["undo"]) == 2 and hf._cli([]) == 2
+    assert hf._cli(["undo"]) == 2 and hf._cli([]) == 2 and hf._cli(["back"]) == 2
     assert _cut("CLI") == len(new)
+    capsys.readouterr()
+    assert hf._cli(["out"]) == 0 and json.loads(capsys.readouterr().out) == {"CLI": "tok"}
+    assert hf._cli(["back", "cli"]) == 0 and json.loads(capsys.readouterr().out) == {}
+
+
+def test_U8_a_ticker_undone_by_name_is_never_filled_again_until_it_is_put_back(armed, monkeypatch):
+    """Review of the sweep's stages, M1: every new token begins at A again, and wrote the undone rows back."""
+    vendor = _Vendor(_gap_rows())
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", vendor)
+    old, new = _held("BAD", quiet=(AFTER_MARCH,))
+    _held("GOOD", quiet=(AFTER_MARCH,))
+    gap = (old[-1]["t"], new[0]["t"])
+    before = _stored("BAD")
+    for t in ("BAD", "GOOD"):
+        assert hf.run_job(t, "60", *gap, run="one")["proved"] == 1
+    assert hf.undo("one", ["bad"])["stays_out"] == ["BAD"] == list(hf.stays_out())
+    vendor.asks.clear()
+    for run in ("one", "two", hf.READ_RUN):
+        got = hf.run_job("bad", "60", *gap, run=run)
+        assert (got["why"], got["rounds"], got["proved"]) == ("undone", 0, 0), run
+    assert vendor.asks == [] and _stored("BAD") == before and _logged("hole_fill_rows", "two") == []
+    assert {hf.refusal(bars_fetch, t, tf, *gap) for t in ("BAD", "bad") for tf in ("1", "5", "15", "30", "60")} == {"undone"}
+    assert hf.refusal(bars_fetch, "GOOD", "60", *gap) is None
+    assert hf.undo(None, ["ALSO"])["stays_out"] == ["ALSO", "BAD"], "a ticker the run never wrote stays out too"
+    assert hf.stays_out() == {"ALSO": "ALL", "BAD": "one"}
+    assert hf.put_back(["bad", "NOBODY"]) == {"ALSO": "ALL"}
+    assert hf.run_job("BAD", "60", *gap, run="two")["proved"] == 1
+
+
+def test_U9_an_undo_of_a_whole_run_keeps_nobody_out(armed, monkeypatch):
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(clean=True))
+    old, new = _held("AGAIN")
+    gap = (old[-1]["t"], new[0]["t"])
+    hf.run_job("AGAIN", "60", *gap, run="one")
+    assert hf.undo("one")["tickers"] == ["AGAIN"] and hf.stays_out() == {}
+    assert hf.run_job("AGAIN", "60", *gap, run="two")["proved"] == 1
+
+
+def test_U10_the_name_is_written_down_before_anything_is_taken_back(armed, monkeypatch):
+    from api.services import proven_span_store as pss
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(clean=True))
+    old, new = _held("FIRST")
+    hf.run_job("FIRST", "60", old[-1]["t"], new[0]["t"], run="one")
+    seen, forget = [], pss.forget
+    monkeypatch.setattr(pss, "forget", lambda *a, **k: seen.append(hf.stays_out()) or forget(*a, **k))
+    hf.undo("one", ["FIRST"])
+    assert seen == [{"FIRST": "one"}]
+
+
+def test_U11_on_a_list_that_cannot_be_read_nothing_is_filled(armed, monkeypatch):
+    import sqlite3
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(clean=True))
+    old, new = _held("BUSY")
+    gap = (old[-1]["t"], new[0]["t"])
+    assert hf.stays_out() == {} and hf.refusal(bars_fetch, "BUSY", "60", *gap) is None    # no table yet: nobody is out
+    real = bars_sqlite._conn()
+
+    class _Conn:
+        def execute(self, sql, *a):
+            if "hole_fill_out" in sql:
+                raise sqlite3.OperationalError("database is locked")
+            return real.execute(sql, *a)
+
+        def __getattr__(self, name):
+            return getattr(real, name)
+    monkeypatch.setattr(bars_sqlite, "_conn", lambda: _Conn())
+    for ask in (hf.stays_out, lambda: hf.refusal(bars_fetch, "BUSY", "60", *gap),
+                lambda: hf.run_job("BUSY", "60", *gap, run="one")):
+        with pytest.raises(sqlite3.OperationalError):
+            ask()
+    monkeypatch.setattr(bars_sqlite, "_conn", lambda: real)
+    assert bars_fetch.proven_spans("BUSY", "60") == []
+
+
+def test_U12_a_follower_may_not_change_the_list(armed, monkeypatch):
+    monkeypatch.setattr(bars_api_roles, "_role", "follower")
+    for call, what in ((lambda: hf.put_back(["X"]), "hole fill list"), (lambda: hf.undo("one", ["X"]), "hole fill undo")):
+        with pytest.raises(bars_api_roles.LeaderOnly, match=what):         # said at the door, before anything is read
+            call()
+    monkeypatch.setattr(bars_api_roles, "_role", "solo")
+    assert hf.stays_out() == {}
 
 
 class _Killed(BaseException):
@@ -933,6 +1016,12 @@ def test_W1_the_floor_is_the_workers_own(armed, monkeypatch):
     monkeypatch.setattr(bars_symbol_since, "since_of", lambda s: None)
     monkeypatch.setattr(bars_series_start, "start_of", lambda s: None)
     assert hf._et_date(hf.floor_ts("LONG")).strftime("%Y%m%d") > str(first_long), "the read's reach, not the first day"
+    judged = {}                                           # GAPD's daily is silent from 2025-02-28 to 2025-05-01 (Q)
+    for made in ("2025-04-30", "2025-05-01"):
+        monkeypatch.setattr(bars_series_start, "_doc", lambda d=made: {"generated": d})
+        judged[made] = hf.floor_ts("GAPD")
+        assert judged[made] == fi.span_floor_ts("GAPD"), made
+    assert [str(hf._et_date(judged[k])) for k in sorted(judged)] == ["2025-05-01", "2024-06-03"]
 
 
 def test_W2_the_hole_rule_is_the_workers_own(armed, monkeypatch):
@@ -965,3 +1054,94 @@ def test_W2_the_hole_rule_is_the_workers_own(armed, monkeypatch):
         else:
             monkeypatch.setenv("FFSEED_THIN_DAY_SHARES", value)
         assert hf.thin_day_shares() == fi.thin_day_shares(), value
+
+
+# ---- Q: a silent stretch of the daily that nothing has judged since it ended ---------------------------------------------
+
+def _answers(monkeypatch, **of):
+    """The saved listing answers: {ticker: (the listing day it names or None, the day it was taken)}."""
+    from api.services import split_known
+
+    def known(ticker):
+        if ticker not in of:
+            return {"listed": [], "meta": None, "at": 0.0}
+        ipo, day = of[ticker]
+        return {"listed": [], "meta": {"ipo": ipo, "splits": [], "spinoffs": []}, "at": float(_et(day, 12, 0))}
+    monkeypatch.setattr(split_known, "known", known)
+
+
+def _table_made(monkeypatch, day):
+    """The reused-symbol table as if made on `day` (None: unreadable); the real one is newer than every row here."""
+    from api.services import bars_series_start
+    monkeypatch.setattr(bars_series_start, "_doc", lambda: {"generated": day} if day else {})
+
+
+def test_Q0_what_has_judged_a_silent_stretch(monkeypatch):
+    """`bars_series_start.judged_by`: the later of the day the reused-symbol table was made and the day of the saved
+    listing answer, while the daily's cutoff reads a listing day."""
+    from api.services import bars_sanitize, bars_series_start
+    assert bars_series_start.SILENT_DAYS == bars_sanitize._GAP_MIN_DAYS
+    made, later, early = _dt.date(2025, 4, 30), _dt.date(2025, 5, 2), _dt.date(2025, 4, 1)
+    _table_made(monkeypatch, "2025-04-30")
+    _answers(monkeypatch, QJA=("2020-01-02", later), QJB=("2020-01-02", early), QJC=(None, later), QJE=("2020-01-02", later))
+    # a failed ask leaves the cutoff without the listing day for a while, whatever the file holds
+    bars_sanitize._META_CACHE.set(bars_sanitize._META_KEY.format("QJE"), {"ipo": None, "splits": []}, ttl=600)
+    want = {"QJA": later, "QJB": made, "QJC": made, "QJD": made, "QJE": made}
+    assert {t: bars_series_start.judged_by(t) for t in want} == want
+    _table_made(monkeypatch, None)
+    assert bars_series_start.judged_by("QJD") is None and bars_series_start.judged_by("QJA") == later
+
+
+def test_Q1_the_newest_silent_stretch_that_ended_after_that_day(monkeypatch):
+    from api.services import bars_series_start as ss
+    D = _dt.date
+    days = [D(2025, 1, 2), D(2025, 1, 23), D(2025, 1, 24), D(2025, 2, 13), D(2025, 4, 1), D(2025, 4, 2)]
+    by = {}                                               # silent: the 21 days to 01-23 and the 47 to 04-01; not the 20
+    monkeypatch.setattr(ss, "judged_by", lambda ticker: by["day"])
+    for by["day"], whole, first in ((None, D(2025, 4, 1), D(2025, 1, 23)), (D(2025, 1, 22), D(2025, 4, 1), D(2025, 1, 23)),
+                                    (D(2025, 1, 23), D(2025, 4, 1), None), (D(2025, 3, 31), D(2025, 4, 1), None),
+                                    (D(2025, 4, 1), None, None)):
+        assert (ss.unjudged_from("ANY", days), ss.unjudged_from("ANY", days[:4])) == (whole, first), by
+    by["day"] = None
+    assert [ss.unjudged_from("ANY", d) for d in ([], days[:1], days[2:4])] == [None, None, None]
+
+
+def test_Q2_nothing_is_read_filled_or_proved_across_a_stretch_nothing_has_judged(armed, monkeypatch):
+    """L1 of the review of the weekend's order. The daily is silent from 2025-02-28 to 2025-05-01: 62 days, too short for
+    the cutoff to call it another company without the listing day. The reused-symbol table was made before trading came
+    back and no listing answer was taken since: whoever trades from May on may be another company, and joining the
+    two would draw one chart of both. Judged since, by either, the same stretch is read, filled and proved."""
+    vendor = _Vendor(_gap_rows())
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", vendor)
+    back = _dt.date(2025, 5, 1)
+    _answers(monkeypatch, QOLD=("2020-01-02", back - _dt.timedelta(days=1)), QNON=(None, back), QNEW=("2020-01-02", back))
+    _table_made(monkeypatch, "2025-04-30")
+    for t in ("QBAR", "QOLD", "QNON"):                    # no answer; one from before it came back; one with no listing day
+        old, new = _held(t, quiet=(GAP,))
+        before = _stored(t)
+        assert str(hf._et_date(hf.floor_ts(t))) == "2025-05-01", t
+        out = hf.run_job(t, "60", old[-1]["t"], new[0]["t"])
+        assert (out["why"], out["rounds"], out["proved"], out["new_rows"]) == ("before_floor", 0, 0, 0), t
+        assert vendor.asks == [] and _stored(t) == before and bars_fetch.proven_spans(t, "60") == [] and _cut(t) == len(new), t
+    assert _logged("hole_fill_rows") == [] and _logged("hole_fill_spans") == []
+    old, new = _held("QNEW", quiet=(GAP,))
+    out = hf.run_job("QNEW", "60", old[-1]["t"], new[0]["t"])
+    assert (out["why"], out["proved"], out["new_rows"]) == ("", 1, len(_gap_rows())) and len(vendor.asks) == 1
+    _table_made(monkeypatch, "2025-05-01")                # the table's plan has asked the vendor who held it before
+    old, new = _held("QTAB", quiet=(GAP,))
+    assert hf.run_job("QTAB", "60", old[-1]["t"], new[0]["t"])["proved"] == 1
+    assert _cut("QTAB") == len(old) + len(_gap_rows()) + len(new)
+
+
+def test_Q3_a_gap_after_the_stretch_is_worked_as_before(armed, monkeypatch):
+    """The floor moves to the day trading came back, no further: the current company's own quiet weeks are proved."""
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(clean=True))
+    _table_made(monkeypatch, "2025-04-30")
+    _answers(monkeypatch)
+    quiet = (_dt.date(2025, 6, 2), _dt.date(2025, 6, 13))
+    rows = [b for d in _days(_dt.date(2025, 5, 1), _dt.date(2025, 6, 30)) if not quiet[0] <= d <= quiet[1] for b in _h60_day(d)]
+    bars_sqlite.put_bars("QOWN", "60", rows)
+    _daily("QOWN", quiet=(GAP, quiet))
+    older, newer = _et(_dt.date(2025, 5, 30), 15, 30), _et(_dt.date(2025, 6, 16), 9, 30)
+    assert {older, newer} <= {b["t"] for b in rows} and _cut("QOWN") < len(rows)
+    assert hf.run_job("QOWN", "60", older, newer)["proved"] == 1 and _cut("QOWN") == len(rows)

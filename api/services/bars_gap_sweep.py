@@ -41,7 +41,13 @@ outside the device packs' main list (BARS_GAP_SWEEP_SCOPE=ext; `all` sweeps the 
   * ITS OWN SHARE: BARS_GAP_SWEEP_MAX_CALLS vendor reads (6000) and BARS_GAP_SWEEP_MAX_ROWS rows added (300000) an ET
     day; spent, the pass stops and goes on the next day. It rests REST times the processor time each batch of series
     took (this process serves members), and the hole fill's writes give way to a live push.
-  * ONCE A TOKEN (BARS_GAP_SWEEP_RUN, any text; a new one sweeps again) and mode: where a pass stopped (a restart, the
+  * STAGES (BARS_GAP_SWEEP_TFS, 2026-12-29): the timeframes a pass takes, in the order written, and the vendor reads
+    mode 1 may make in each: `1:100,15:50,60:50` (no number: no limit; unset: all of TFS, no limit). A timeframe at its
+    limit is left and the next begins, so a first run of a few hundred reads shows EVERY timeframe, not only the first;
+    at the last one's the pass is `done`, and does not go on by itself when the ET day turns: the next stage is a new
+    token. A series begun is finished (at most SERIES_READS - 1 reads over the limit), and a read that failed counts.
+    The line names the timeframes left at their limit (`full`). A list that cannot be read runs nothing (said once).
+  * ONCE A TOKEN (BARS_GAP_SWEEP_RUN, any text; a new one sweeps again), mode and list: where a pass stopped (a restart, the
     session's 04:00, the day's share) is recorded, and it goes on from there. A series whose job FAILS (a vendor
     fault) is counted (`failed`; its read against the day's share) and passed. BREAKER JOBS failing in a row stop the
     turn, and the next goes on from before the first of them, the counts put back to there. ⛔ Only a job that RAN AND
@@ -52,6 +58,9 @@ outside the device packs' main list (BARS_GAP_SWEEP_SCOPE=ext; `all` sweeps the 
     local fault) is counted apart, BREAKER in a row of series, as before.
   * `undo`: the leader takes back everything logged under BARS_GAP_SWEEP_RUN (`bars_hole_fill.undo`: the spans, then
     the rows still as written), once a token, at any hour, in this process (so its memory copies of the proofs go too).
+    A ticker taken back BY NAME (BARS_HOLE_FILL_UNDO at the start, before anything is swept, or `python -m
+    api.services.bars_hole_fill undo <run> TICKER ...`) stays out of every later token (`refused`: `undone`) until
+    `... back TICKER`; the line names them all (`stays_out`).
 
 COST. One index read a series (about 13,000 tickers x 5 timeframes): seconds of processor time in all, spread by the
 rests. `1` costs the vendor reads it counts: at most the day's share, at the hole fill's BARS_HOLE_FILL_PER_MIN (20).
@@ -98,6 +107,7 @@ _FILE = "bars_gap_sweep.json"
 #: a plain ticker spelling (`ffseed._STORED_KEY`): never an index (`I:SPX`), a crypto or a `$` / `/` key
 _PLAIN = re.compile(r"[A-Z0-9][A-Z0-9.\-]{0,15}")
 _started = threading.Event()
+_said_list: dict = {}               # the unreadable BARS_GAP_SWEEP_TFS this process has named in its log
 
 
 def _int_env(name: str, default: int) -> int:
@@ -120,6 +130,32 @@ def run_token() -> str:
 def scope() -> str:
     """"ext" (the default: the symbols outside the device packs' main list) | "all"."""
     return "all" if os.environ.get("BARS_GAP_SWEEP_SCOPE", "ext").strip().lower() == "all" else "ext"
+
+
+def tf_plan() -> Optional[List[Tuple[str, Optional[int]]]]:
+    """BARS_GAP_SWEEP_TFS (module doc, STAGES): [(timeframe, the vendor reads mode 1 may make in it, or None: no limit)]
+    in the order written; unset: all of TFS. None: it cannot be read (a timeframe the sweep does not take, one named
+    twice, a number under 1), and nothing runs."""
+    raw = os.environ.get("BARS_GAP_SWEEP_TFS", "").strip()
+    if not raw:
+        return [(tf, None) for tf in TFS]
+    out: List[Tuple[str, Optional[int]]] = []
+    for part in raw.split(","):
+        tf, colon, n = (x.strip() for x in part.partition(":"))
+        if tf not in TFS or tf in [t for t, _n in out] or (colon and not (n.isdecimal() and int(n) >= 1)):
+            return None
+        out.append((tf, int(n) if colon else None))
+    return out
+
+
+def order_text(order: List[Tuple[str, Optional[int]]]) -> str:
+    return ",".join(tf if n is None else f"{tf}:{n}" for tf, n in order)
+
+
+def _is_pass(st: dict, m: str, order: List[Tuple[str, Optional[int]]]) -> bool:
+    """Is `st` the record of this token's pass in mode `m` over this list? (A record without a list: all of TFS.)"""
+    return (st.get("run") == run_token() and st.get("mode") == m
+            and st.get("order", ",".join(TFS)) == order_text(order))
 
 
 def max_calls() -> int:
@@ -175,16 +211,24 @@ def leader() -> bool:
 
 def due(now: datetime) -> Optional[str]:
     """The mode of the work to do now ("dry" / "on" / "undo"), or None: off, not the leader, a trading day's busy hours
-    (dry and 1; an undo runs at any hour), this token's work in this mode is done, or (1) today's share is spent."""
+    (dry and 1; an undo runs at any hour), a list of timeframes that cannot be read, this token's work in this mode is
+    done, or (1) today's share is spent or the token was undone (what it wrote again, no undo would take back)."""
     m = mode()
     if m == "off" or not leader():
         return None
     st = load_state()
     if m == "undo":
         return None if st.get("undone") == run_token() else m
-    if not quiet(now):
+    if not quiet(now) or (m == "on" and st.get("undone") == run_token()):
         return None
-    if st.get("run") == run_token() and st.get("mode") == m:
+    order = tf_plan()
+    if order is None:
+        raw = os.environ.get("BARS_GAP_SWEEP_TFS", "")
+        if _said_list.get("raw") != raw:
+            _said_list["raw"] = raw
+            log.warning("[gap-sweep] BARS_GAP_SWEEP_TFS=%r cannot be read (as in 1:100,15:50,60): nothing runs", raw)
+        return None
+    if _is_pass(st, m, order):
         if st.get("done"):
             return None
         if m == "on" and st.get("day") == now.strftime("%Y-%m-%d") and (
@@ -329,18 +373,20 @@ def sweep(m: str, *, now: Callable[[], datetime], conn=None, sleep: Callable[[fl
           cpu: Callable[[], float] = time.process_time, job: Optional[Callable] = None,
           floor_of: Optional[Callable[[str], Optional[int]]] = None, main: Optional[frozenset] = None) -> dict:
     """One turn of the pass in mode `m` ("dry" / "on"): from where the record says it stopped, until the pass is done,
-    the quiet hours end, or (on) the day's share is spent or the hole fill is off. Returns the record. Never raises for
-    a series. `job` (tests): `bars_hole_fill.run_job`."""
+    the quiet hours end, or (on) the day's share is spent or the hole fill is off. Returns the record (untouched when the
+    list of timeframes cannot be read). Never raises for a series. `job` (tests): `bars_hole_fill.run_job`."""
     from api.services import bars_fetch as bf, bars_hole_fill as hf, bars_sqlite
     conn = conn or bars_sqlite._conn()
     job = job or hf.run_job
     floor_of = floor_of or hf.floor_ts
     main = main_symbols() if main is None else main
-    token, all_scope = run_token(), scope() == "all"
+    token, all_scope, order = run_token(), scope() == "all", tf_plan()
     st = load_state()
-    if st.get("run") != token or st.get("mode") != m:
+    if order is None:
+        return st
+    if not _is_pass(st, m, order):
         keep = {k: st[k] for k in ("undone", "day", "calls_day", "rows_day") if k in st}
-        st = dict(keep, run=token, mode=m, done=False, next=[0, ""], tfs={}, began=time.time())
+        st = dict(keep, run=token, mode=m, order=order_text(order), done=False, next=[0, ""], tfs={}, began=time.time())
     day = now().strftime("%Y-%m-%d")
     if st.get("day") != day:                                 # the day's share is an ET day's
         st.update(day=day, calls_day=0, rows_day=0)
@@ -361,6 +407,10 @@ def sweep(m: str, *, now: Callable[[], datetime], conn=None, sleep: Callable[[fl
         if int(st["rows_day"]) >= max_rows():
             return "today's share of rows is spent"
         return None
+
+    def full(limit: Optional[int], c: dict) -> bool:
+        """The timeframe's own limit (BARS_GAP_SWEEP_TFS) is reached: asked before a series, never inside one."""
+        return m == "on" and limit is not None and int(c["reads"]) + int(c["failed"]) >= limit
 
     def one(sym: str, tf: str, c: dict) -> bool:
         """Judge (and, on, work) one series; True when a job ran for it (the record is then written at once)."""
@@ -433,13 +483,15 @@ def sweep(m: str, *, now: Callable[[], datetime], conn=None, sleep: Callable[[fl
     # before the first, (its timeframe's index, that timeframe's counts before the first)].
     jobs, local = [0, None, None], [0, None, None]
     fails_turn = 0
-    for i in range(int(i0), len(TFS)):
-        tf = TFS[i]
+    for i in range(int(i0), len(order)):
+        tf, limit = order[i]
         c = st["tfs"].setdefault(tf, _new_tf())
         names = [s for s in _tickers(conn, tf, after if i == int(i0) else "") if _PLAIN.fullmatch(s)]
         for j in range(0, len(names), BATCH):
             t0 = cpu()
             for sym in names[j:j + BATCH]:
+                if full(limit, c):
+                    break
                 stopped = "the session's busy hours began" if not quiet(now()) else spent()
                 if stopped:
                     break
@@ -465,8 +517,8 @@ def sweep(m: str, *, now: Callable[[], datetime], conn=None, sleep: Callable[[fl
                     if row[0] >= BREAKER:                    # a fault: not one series after another, all failing
                         st["next"] = row[1]
                         k, was = row[2]                      # the counts as before the first: all after it is judged again
-                        st["tfs"][TFS[k]] = json.loads(was)
-                        for later in TFS[k + 1:]:
+                        st["tfs"][order[k][0]] = json.loads(was)
+                        for later, _n in order[k + 1:]:
                             st["tfs"].pop(later, None)
                         save_state(st)
                         stopped = (f"{row[0]} jobs failed in a row (a vendor fault): the next turn goes on from before them"
@@ -482,7 +534,7 @@ def sweep(m: str, *, now: Callable[[], datetime], conn=None, sleep: Callable[[fl
                 st["next"] = [i, sym]
                 if worked:
                     save_state(st)                           # a restart goes on after the last series whose job ended
-            if stopped:
+            if stopped or full(limit, c):
                 break
             save_state(st)
             sleep(REST * max(0.0, cpu() - t0))
@@ -492,6 +544,8 @@ def sweep(m: str, *, now: Callable[[], datetime], conn=None, sleep: Callable[[fl
     st["done"] = stopped is None
     st["stopped"] = stopped or ""
     st["failed_turn"] = fails_turn
+    st["full"] = [tf for tf, limit in order if tf in st["tfs"] and full(limit, st["tfs"][tf])]
+    st["stays_out"] = sorted(hf.stays_out())
     st["at"] = time.time()
     total = _totals(st)
     if m != "on":
@@ -503,6 +557,7 @@ def sweep(m: str, *, now: Callable[[], datetime], conn=None, sleep: Callable[[fl
     log.warning("[gap-sweep] %s run=%s scope=%s %s: %s", "dry" if m == "dry" else "1", token, scope(),
                 "done" if st["done"] else f"stopped ({stopped}), goes on next turn",
                 json.dumps({"total": total, "nights": st.get("nights"), "hours": st.get("hours"),
+                            "order": order_text(order), "full": st["full"], "stays_out": st["stays_out"],
                             "calls_day": st["calls_day"], "rows_day": st["rows_day"], "failed_turn": fails_turn,
                             "tfs": st["tfs"]}, sort_keys=True))
     return st
@@ -543,18 +598,39 @@ def _loop() -> None:
         bf.set_background_caller(True)
     except Exception:  # noqa: BLE001
         pass
+    named = False
     while True:
+        named = named or _named_undo()     # first: the stage of the same start leaves those tickers out
+        if named and mode() == "off":
+            return
         time.sleep(LOOP_S)
-        step()
+        if named:
+            step()
+
+
+def _named_undo() -> bool:
+    """BARS_HOLE_FILL_UNDO (`bars_hole_fill.undo_named`): True when nothing of it is left to do here. False: it failed,
+    and nothing is swept before it went through (the next look tries again)."""
+    try:
+        from api.services import bars_hole_fill as hf
+        if hf.undo_asked() and leader():
+            hf.undo_named()
+        return True
+    except Exception:  # noqa: BLE001
+        log.exception("[gap-sweep] BARS_HOLE_FILL_UNDO failed: nothing is swept before it goes through")
+        return False
 
 
 def start() -> bool:
-    """bars-api's start (`bars_live_store.start`): the sweep's own thread, ONLY when BARS_GAP_SWEEP is not off. Once a
+    """bars-api's start (`bars_live_store.start`): the sweep's own thread, ONLY when BARS_GAP_SWEEP is not off or an
+    undo by name is asked for (BARS_HOLE_FILL_UNDO: done first; with the sweep off the thread ends there). Once a
     process; True when this call started it."""
-    if mode() == "off" or _started.is_set():
+    from api.services import bars_hole_fill as hf
+    if (mode() == "off" and not hf.undo_asked()) or _started.is_set():
         return False
     _started.set()
     from api.services import bars_cpu_pin as cpu_pin
     threading.Thread(target=cpu_pin.bg(_loop), daemon=True, name="bars-gap-sweep").start()
-    log.warning("[gap-sweep] started (%s, run=%s, scope=%s)", mode(), run_token(), scope())
+    log.warning("[gap-sweep] started (%s, run=%s, scope=%s, tfs=%s)", mode(), run_token(), scope(),
+                os.environ.get("BARS_GAP_SWEEP_TFS", "").strip() or "all")
     return True
