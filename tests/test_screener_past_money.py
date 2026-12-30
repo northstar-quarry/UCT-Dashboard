@@ -18,9 +18,13 @@
   M14 a company that has since made one share of many was not worth what nobody traded
   M15 in its first months on the exchange a company's size is that day's price times today's count
   M17 a day no number of shares is known for goes by the nearest ones before and after it, on the chart's shares
+  M18 a slip in a filing is no figure of the company's: a count of one share, a profit per share or a dividend in another unit, a
+      rounded zero; what a stock in distress or one that has merged its shares since truly had stays
+  M20 where the dataset and the filings are wrong for years, a large company goes by what its own reports said of the time
 """
 import datetime
 import json
+import math
 import sqlite3
 
 import pytest
@@ -158,6 +162,20 @@ def test_m3_a_value_whose_count_was_not_kept_is_checked_all_the_same():
     assert got["TSM"]["market_cap"] == pytest.approx(180.0 * 5.186 * B)
 
 
+def test_m3_a_closed_end_fund_a_thousand_times_its_size():
+    """Eaton Vance Senior Floating-Rate stood second of all companies in September 2015, Advent Convertible third. Any other fund is
+    let be: one of a thousandth of today's shares has truly grown so, one with a size of its own may have it from where it is right."""
+    rows = {"EFR": filed(13.64, 36.89 * B, 1.0, 5 * B), "AVK": filed(14.34, 23.58 * B, 1.0, 5 * B), "SHRUNK": filed(20.0, 2.9 * B, 1.0, 5 * B),
+            "GREW": filed(20.0, 3e4, 1.0, 5 * B), "OTHER": filed(20.0, 3e7, 1.0, 5 * B, value=2e8)}
+    prices = lambda tickers, sessions: {(t, s): rows[t]["price"] for t in tickers for s in sessions}
+    today = {t: {"_fund": 1, "_shares": n} for t, n in (("EFR", 29.34e6), ("AVK", 44.15e6), ("SHRUNK", 3e7), ("GREW", 3e7), ("OTHER", 3e7))}
+    got = read(rows, with_closes=prices, statics=today)
+    assert got["EFR"]["market_cap"] == pytest.approx(13.64 * 36.89e6) and got["EFR"]["pb"] is None and got["EFR"]["pe_ttm"] == pytest.approx(rows["EFR"]["pe_ttm"])
+    assert got["AVK"]["market_cap"] == pytest.approx(14.34 * 23.58e6)
+    for t in ("SHRUNK", "GREW", "OTHER"):
+        assert got[t] == pytest.approx(rows[t])
+
+
 def test_m4_a_later_split_is_no_wrong_count():
     got = read()
     assert got["RSP"]["market_cap"] == pytest.approx(1 * B) and not blanks(got["RSP"])
@@ -197,7 +215,7 @@ def test_m6_the_facts_of_todays_row():
     assert asof_money.facts(TODAY["TSM"]) == {"_currency": "TWD", "_shares": pytest.approx(5.186 * B), "_receipt": 1, "_large": 1}
     assert asof_money.facts(TODAY["AAPL"]) == {"_shares": pytest.approx(14.5 * B), "_large": 1}
     assert asof_money.facts(TODAY["AGO"]) == {"_shares": pytest.approx(0.045 * B)}
-    assert asof_money.facts({**TODAY["AAPL"], "security_type": "ETF"}) == {}        # what a fund holds grows by the day
+    assert asof_money.facts({**TODAY["AAPL"], "security_type": "ETF"}) == {"_shares": pytest.approx(14.5 * B), "_fund": 1}
     assert asof_money.facts({}) == {} == asof_money.facts({"market_cap": 5.0, "price": None})
     assert not set(asof_money.FACTS) & set(snapshot_db.COLUMNS)              # so none can answer for a column
     assert asof_money.MONEY <= set(snapshot_db.COLUMNS) and asof_money.SETTLED in snapshot_db.COLUMNS
@@ -217,7 +235,7 @@ def test_m6_they_come_with_todays_classification(tmp_path, monkeypatch):
     assert asof_scan.static_columns(plain) == ["sector"]
     assert asof_scan.statics_for(plain) == {"TSM": {"sector": "Technology"}, "AAPL": {"sector": "Technology"}}
     value = {"filters": [{"key": "pe_ttm", "op": "lte", "max": 10}]}
-    assert asof_scan.static_columns(value) == ["_currency", "_shares", "_receipt", "_large"]
+    assert asof_scan.static_columns(value) == ["_currency", "_shares", "_receipt", "_large", "_fund"]
     assert asof_scan.statics_for(value) == {"TSM": {"_currency": "TWD", "_shares": 2.0, "_receipt": 1}, "AAPL": {"_shares": 2.0}}
     # a database from before the column holds what it held
     with sqlite3.connect(path) as c:
@@ -403,10 +421,12 @@ def test_m10_a_day_without_a_market_value():
         asof_money.settle({"market_cap"}, session, sess, known, out, closes)
         return {t: r["market_cap"] for t, r in out.items()}
     recent = day(20261020)
-    assert recent == {"V": pytest.approx(320 * 834e9 / 351), "SMALL": pytest.approx(4e8), "FUND": None, "GONE": None, "HELD": 7e9}
-    assert asked == [["GONE", "SMALL", "V"]]
+    assert recent == {"V": pytest.approx(320 * 834e9 / 351), "SMALL": pytest.approx(4e8), "FUND": pytest.approx(50 * 9e10 / 60), "GONE": None, "HELD": 7e9}
+    assert asked == [["FUND", "GONE", "SMALL", "V"]]
+    # a fund's for the year "Matches by day" looks back, or a screen with a floor would find 1,700 funds on the first night kept
+    assert day(20251201) == recent and day(20251128) == {**recent, "FUND": None}
     # years back only for a company that is large today: a count since grown tenfold makes a giant of a small one
-    assert day(20140616) == {**recent, "SMALL": None} and day(20241202)["SMALL"] is None and day(20241203)["SMALL"] == pytest.approx(4e8)
+    assert day(20140616) == {**recent, "SMALL": None, "FUND": None} and day(20241202)["SMALL"] is None and day(20241203)["SMALL"] == pytest.approx(4e8)
     assert day(20261020, None)["V"] is None                                                 # the runner holds no prices
     assert asof_money.LARGE_CAP == 10e9
 
@@ -445,6 +465,165 @@ def test_m15_a_company_in_its_first_months_counts_as_it_stands_today():
     none = {"price": 5.0}
     asof_money.just_listed(none, 5.0, 1e8)
     assert none == {"price": 5.0}                                                    # no size stays none: the reader has its own rule
+
+
+COUNTED = {"shares_outstanding", "shares_chg_1y", "revenue_ps", "book_value_ps", "cash_ps", "fcf_ps"}
+EARNED = {"eps_ttm", "pe_ttm", "earnings_yield", "payout_ratio"}
+AS_NOW = (1.0, 1.0, None)
+
+
+def said(eps=None, profit=None, count=None, **more):
+    return {"eps_diluted_ttm": eps, "net_income_ttm": profit, "shares_outstanding": count, **more}
+
+
+@pytest.mark.parametrize("who, filing, price, own, before, wrong", [
+    # as the filings had them; `own` is the market-cap dataset's number of shares
+    ("Fox in June 2019", said(2.593, 1.612e9, 1.0), 33.78, 21.12e9 / 33.78, (1.0, 1.0, -100.0), COUNTED),
+    ("Corteva's first days, which the dataset lacks", said(-0.72, -4.72e8, 100.0), 27.0, None, AS_NOW, COUNTED | set(asof_money.SIZED)),
+    ("Santander Chile: home shares", said(1824.0, 8.53e11, 1.884e11), 22.99, 10.83e9 / 22.99, AS_NOW, COUNTED),
+    ("no profit to go by, a hundred times apart", said(None, None, 5e9), 10.0, 4e7, AS_NOW, COUNTED),
+    ("ICE a year after its hundred shares", said(3.4, 4e8, 1.134e8), 180.0, 1.15e8, (1.0, 1.0, 1.134e8), {"shares_chg_1y"}),
+    ("Halliburton from 2021 to 2023", said(-4e4, 1.432e9, 9.069e8, eps_growth_yoy_q=-53.85), 28.19, 25.57e9 / 28.19, AS_NOW, EARNED),
+    ("United States Antimony, no profit known", said(9.104e5, None, 1.084e8), 1.69, 1.08e8, AS_NOW, EARNED),
+    ("Greenpro: no number of its own filed", said(-1280.0, -7.377e6), 5.5, 5.532e6 / 5.5, AS_NOW, EARNED),
+    ("Brady in March 2012: a rounded zero", said(1.11e-16, 9.5e5, 5.245e7), 33.34, None, AS_NOW, {"pe_ttm", "payout_ratio"}),
+    ("BP in March 2026", said(-5.551e-17, 5.5e7, 2.568e9), 42.9, None, AS_NOW, {"pe_ttm", "payout_ratio"}),
+    ("TotalEnergies: 0.00 on fifteen billion", said(0.0, 1.583e10), 63.04, None, AS_NOW, EARNED),
+    ("CKX Lands: 0.00 on 20 cents a share", said(0.0, 3.832e5, 1.942e6), 10.48, 1.942e6, AS_NOW, EARNED),
+    ("Progyny a year after a quarter in another unit", said(-329.0, 6.275e7, 9.028e7, eps_growth_yoy_q=-99.89), 24.31, 9.028e7, AS_NOW,
+     EARNED | {"eps_growth", "blended_growth"}),
+    ("and in that quarter", said(330.2, 4.929e7, 9.541e7, eps_growth_yoy_q=1.666e5), 34.21, 9.541e7, AS_NOW, EARNED | {"eps_growth", "blended_growth"}),
+    ("AIG in 2011: a loss after a profit is no slip", said(-90.49, 7.786e9, 1.796e9, eps_growth_yoy_q=-651.2), 35.59, None, AS_NOW, EARNED),
+    ("Finance of America's growth", said(1.1, 7e6, 6e6, eps_growth_yoy_q=3.3e10), 32.0, None, AS_NOW, {"eps_growth", "blended_growth"}),
+    ("Republic Services in June 2012: no share at all", said(1.53, 5.67e8, 0.0), 25.78, 3.7e8, AS_NOW, COUNTED),
+    ("Haverty's, which the dataset lacks", said(0.97, 2.1e7, 0.0), 11.39, None, AS_NOW, COUNTED | set(asof_money.SIZED)),
+    ("Halliburton, with none filed", said(-4e4, 1.432e9, 0.0), 28.19, 25.57e9 / 28.19, AS_NOW, COUNTED | EARNED),
+    ("Qualcomm in June 2012: a thousand times as many a year before", said(3.32, 5.7e9, 1.714e9), 56.5, None, (1.0, 1.0, -99.9), {"shares_chg_1y"}),
+    ("a year ago it was filed ten billion times too high", said(None, None, 2e5), 10.0, None, (1.0, 1.0, -100.0), {"shares_chg_1y"}),
+    ("a hundred times as many", said(None, None, 2e5), 10.0, None, (1.0, 1.0, -99.0), {"shares_chg_1y"}),
+    ("Bit Digital's sales", said(None, None, 3e7, revenue_growth_yoy_q=-3.8e8), 4.0, None, AS_NOW, {"rev_growth", "blended_growth"}),
+])
+def test_m18_a_slip_in_a_filing(who, filing, price, own, before, wrong):
+    assert asof_money.misfiled(filing, price, own, before) == wrong
+
+
+@pytest.mark.parametrize("who, filing, price, own, before", [
+    ("Apple", said(6.1, 9.4e10, 1.51e10, eps_growth_yoy_q=12.0), 235.0, 1.52e10, (1.0, 1.0, -2.6)),
+    ("nothing filed", said(), 10.0, 1e7, AS_NOW),
+    ("two hundred thousand shares in all", said(-40.0, -8e6, 200_000.0), 1500.0, None, AS_NOW),
+    ("a loss of three hundred times the price", said(-20.9, -2.5e8, 1.2e7), 0.07, 1.2e7, AS_NOW),
+    ("a gain a little over the price", said(12.0, 1.1e8, 1e7), 9.0, 1e7, AS_NOW),
+    ("Citizens of Kansas City: its size in the dataset is a thousandth", said(1.01, 1.507e7, 1.459e7), 18.45, 48_000.0, AS_NOW),
+    ("five thousand shares of today, which were fifteen million", said(-4500.0, -2.3e7, 5_000.0), 9000.0, 5_200.0, (1 / 3000, 1 / 3000, 40.0)),
+    ("eight hundred thousand a year ago, on today's shares nine hundred", said(-50.0, -1e6, 20_000.0), 60.0, None, (0.1, 1 / 900, 2100.0)),
+    ("the least that is filed of a share of $100", said(1e-4, 4e3, 2.3e7), 100.0, None, AS_NOW),
+    ("Acacia Research: what its preferred shares took", said(-0.33, 3.7e5, 1e8), 3.66, 1e8, AS_NOW),
+    ("Lucid in July 2021: fifty times as many before the merger", said(None, None, 3.265e7), 27.72, None, (1.0, 1.0, -98.9)),
+    ("a million percent", said(1.0, 1e7, 1e7, eps_growth_yoy_q=1e6, revenue_growth_yoy_q=-1e6), 30.0, None, AS_NOW),
+])
+def test_m18_what_a_company_truly_had_stays(who, filing, price, own, before):
+    assert asof_money.misfiled(filing, price, own, before) == set()
+
+
+NO_SIZE = COUNTED | set(asof_money.SIZED)
+
+
+@pytest.mark.parametrize("who, filing, other, wrong", [
+    # `other`: the number of shares by the ones known before and after, and how many times off it a filed one may be
+    ("PTC Therapeutics in July 2026: a digit short", said(-1.02, -8.3e7, 8.295e6), (83.15e6, 1.8), NO_SIZE),
+    ("Nike in March 2013: twice its shares", said(1.34, 2.48e9, 3.583e9), (1.787e9, 1.8), NO_SIZE),
+    ("CNX in September 2011: in thousands", said(1.97, 4.47e8, 2.267e11), (2.268e8, 1.8), NO_SIZE),
+    ("a little under twice", said(None, None, 1.79e8), (1e8, 1.8), set()),
+    ("a little over it", said(None, None, 1.81e8), (1e8, 1.8), NO_SIZE),
+    ("CAE in March 2007: its profit is that of so many", said(0.5, 1.27e8, 2.51e8), (1.21e9, 1.8), set()),
+    ("a profit that is that of the others", said(2.0, 1.8e8, 2.51e8), (0.9e8, 1.8), NO_SIZE),
+    ("a profit that is nobody's", said(2.54, 1.27e8, 2.51e8), (1.21e9, 1.8), NO_SIZE),
+    ("Empery Digital in June 2025: nothing speaks against it", said(None, None, 3.382e5), (4.744e7, math.inf), set()),
+    ("nothing else is known", said(None, None, 3.382e5), None, set()),
+])
+def test_m19_a_number_of_shares_its_neighbours_contradict(who, filing, other, wrong):
+    assert asof_money.misfiled(filing, 40.0, None, AS_NOW, other) == wrong
+    if filing["shares_outstanding"]:                                                 # where the dataset has a size that day, only that counts
+        assert asof_money.misfiled(filing, 40.0, filing["shares_outstanding"], AS_NOW, other) == set()
+
+
+def test_m19_what_a_years_profit_makes_of_the_shares():
+    assert asof_money.by_profit(0.5, 3e5) == asof_money.by_profit(-0.5, -3e5) == 6e5 and asof_money.by_profit(-0.5, 3e5) < 0
+    assert asof_money.by_profit(1e-7, 3e5) == asof_money.by_profit(None, 3e5) == asof_money.by_profit(0.5, None) == 0.0      # rounded to nothing; unknown
+
+
+def test_m19_how_far_off_its_neighbours_a_filed_number_may_be():
+    twice = [(day("2023-01-02"), 100.0), (day("2024-01-02"), 100.0)]
+    known = {asof_money.SHARES: 130.0}
+
+    def told(filed, points=twice, session=20230703, known=known, close=1.0, traded=0.0, merged=False):
+        return asof_money.told(points, session, known, filed, close, traded, merged)
+    assert told(1000.0) == told(10.0) == (pytest.approx(100.0), 1.8)
+    # the more the two differ, the less they say: by the square of it, and nothing from twice on
+    apart = [twice[0], (twice[1][0], 160.0)]
+    assert told(10.0, apart)[1] == pytest.approx(2.56) and told(10.0, [twice[0], (twice[1][0], 201.0)], 20230110)[1] == math.inf
+    # one of them is of more than fifteen months away, or there is none on that side: only a number a hundred times over it is a slip
+    wide = lambda last: [(day("2023-01-02"), 100.0), (day(last), 100.0)]
+    assert told(10.0, wide("2024-03-28"), 20230103)[1] == 1.8 and told(10.0, wide("2024-03-29"), 20230103)[1] == math.inf
+    assert told(1e6, wide("2024-03-29"), 20230103)[1] == asof_money.MISFILED == told(1e6, twice[1:], 20231201)[1] and told(1.0, twice[1:], 20231201)[1] == math.inf
+    # today's number sides with the filed one, and not with the others: but FuelCell Energy's is after all it has merged and sold since
+    assert told(1000.0, known={asof_money.SHARES: 900.0}, merged=True)[1] == 1.8
+    assert told(1000.0, known={asof_money.SHARES: 350.0})[1] == 1.8 == told(200.0, known={asof_money.SHARES: 150.0})[1]       # with neither, with both
+    assert told(1000.0, known={asof_money.SHARES: 900.0})[1] == math.inf and told(1000.0, known={asof_money.SHARES: 299.0})[1] == 1.8
+    assert told(1000.0, known={})[1] == 1.8
+    # more of it was traded a day than the others make of all of it
+    assert told(1000.0, close=3.0, traded=301.0)[1] == math.inf and told(1000.0, close=3.0, traded=299.0)[1] == 1.8 == told(10.0, close=3.0, traded=301.0)[1]
+    # nothing known, nothing filed; and what a large company filed is no witness for itself
+    assert told(10.0, []) is None and told(10.0, twice, 20280103) is None and told(None) == (pytest.approx(100.0), math.inf) == told(0.0)
+    large = {asof_money.SHARES: 100.0, asof_money.LARGE: 1}
+    assert told(10.0, [twice[0], (day("2023-06-01"), 10.0), twice[1]], known=large) == (pytest.approx(100.0), 1.8)
+
+
+def test_m19_a_number_from_before_many_more_were_sold():
+    """BitMine Immersion in September 2025; Empery Digital and Patriot National Bancorp in the weeks before they did."""
+    assert asof_money.outgrown(6.163e6, 384.1e6, 55.93, 2.986e9)
+    assert not asof_money.outgrown(3.382e5, 47.44e6, 5.31, 2e5) and not asof_money.outgrown(3.976e6, 76.26e6, 1.05, 4.51e6)
+    grown = lambda n=300.0, traded=301.0: asof_money.outgrown(100.0, n, 3.0, traded)
+    assert grown() and not grown(traded=299.0) and grown(180.1) and not grown(179.9) and grown(1000.0) and not grown(1010.0)
+
+
+def test_m18_what_no_company_can_have_goes_once_price_and_size_are_right():
+    gas = {"price": 77.94, "dividend_yield": 3053.6, "payout_ratio": 70206.0, "ps": 1.1, "revenue_ps": 70.0, "cash_ps": 2.0}
+    asof_money.impossible(gas)                                                       # Southwest Gas: $2.38 a year, filed as 2,380
+    assert gas == {"price": 77.94, "ps": 1.1, "revenue_ps": 70.0, "cash_ps": 2.0}
+    cash = {"price": 15.0, "ps": 0.0, "revenue_ps": 2.4e6, "pb": -0.0, "book_value_ps": -9e6, "p_fcf": 0.0, "fcf_ps": 1e6, "fcf_yield": 7e6,
+            "p_ocf": 0.0, "cash_ps": 4e5, "gross_margin": 30.0}
+    asof_money.impossible(cash)
+    assert cash == {"price": 15.0, "gross_margin": 30.0}
+    true = {"price": 0.066, "dividend_yield": 100.0, "payout_ratio": 900.0, "ps": 0.0005, "revenue_ps": 126.0, "pb": -0.0012,
+            "book_value_ps": -52.6, "p_fcf": -0.01, "fcf_ps": -7.0, "fcf_yield": -10000.0, "p_ocf": 0.0001, "cash_ps": 3.0}
+    kept = dict(true)
+    asof_money.impossible(kept)                                                      # Leslie's in its bankruptcy
+    assert kept == true
+    bare = {"cash_ps": 5.0}
+    asof_money.impossible(bare)
+    assert bare == {"cash_ps": 5.0}
+
+
+def test_m18_a_price_over_a_rounded_zero_is_no_multiple():
+    left = lambda **row: (asof_money.impossible(row), row)[1]
+    assert left(pb=1.348e11, book_value_ps=0.0, ps=1.2) == {"ps": 1.2}                # Amcor's shell in June 2019
+    assert left(p_fcf=-1e6, fcf_ps=-1e-5, fcf_yield=-1e-4, p_ocf=1.0) == {"p_ocf": 1.0} and left(p_ocf=1e6, ps=1e6, revenue_ps=1e-5) == {}
+    most = {"ps": 999_999.0, "revenue_ps": 1e-5, "pb": -999_999.0, "book_value_ps": -1e-5, "p_fcf": 999_999.0, "fcf_ps": 1e-5, "fcf_yield": 1e-4}
+    assert left(**most) == most                                                      # VirnetX: 546,000 times the $1,000 it sold
+
+
+def test_m18_no_more_is_left_of_the_sales_than_there_were():
+    left = lambda **row: (asof_money.impossible(row), row)[1]
+    mills = {"gross_margin": 294.6, "net_margin": 106.9, "op_margin": 140.0, "ps": 16.7, "revenue_ps": 3.61}
+    assert left(**mills, roe=24.0) == {"roe": 24.0}                                   # General Mills in July 2021
+    assert left(gross_margin=1352.0, net_margin=-6.4, op_margin=3.0, ps=9.5, revenue_ps=2.0) == {}                              # Caleres in June 2019
+    trust = {"net_margin": 23.4, "ps": 6.34, "revenue_ps": 6.5}                       # EPR Properties in June 2012: only the one is off
+    assert left(gross_margin=171.5, op_margin=52.0, **trust) == {"op_margin": 52.0, **trust} == left(gross_margin=1000.0, op_margin=52.0, **trust)
+    assert left(gross_margin=100.1, net_margin=100.0, ps=2.0) == {"net_margin": 100.0, "ps": 2.0}
+    assert left(op_margin=100.1, net_margin=480.0, ps=2.0) == {"net_margin": 480.0, "ps": 2.0}                                  # a gain beside the sales
+    whole = {"gross_margin": 100.0, "op_margin": 100.0, "net_margin": 150.0, "ps": 2.0, "revenue_ps": 1.0}
+    assert left(**whole) == whole
 
 
 NEWEST = 20261228
@@ -525,9 +704,144 @@ def test_m17_a_few_numbers_come_from_the_companies_reports():
     assert on("X", 20080616, lloyds) == 14.5e9
 
 
-@pytest.mark.parametrize("ticker, part, whole", [("BHP", 0.117, 0.58), ("CHT", 0.51, 1.25), ("BCH", 0.513, 0.8), ("DEO", 0.0, 0.01)])
+SMITH, NATWEST = [(20141014, 2.5)], [(20081107, 0.05), (20220830, 0.9286)]
+
+
+def test_m20_how_many_there_were_by_the_reports():
+    """From before the first of them to the last day it says something of, on the shares of today by the declared splits."""
+    said = asof_money.reported
+    assert said("SNN", 20060616, SMITH) == said("SNN", 20171231, SMITH) == pytest.approx(445.43e6) and said("SNN", 20180102, SMITH) is None
+    assert asof_money.reports("SNN", None) == [(20171231, 890.86e6 / 2)] and asof_money.reports("AAPL", SMITH) == [] and said("AAPL", 20060616, None) is None
+    royal = dict(asof_money.reports("NWG", NATWEST))                    # a receipt was one share, then twenty, and is two
+    million = 0.9286e6                                                 # as there were that day, before the last one
+    assert [round(royal[s] / million) for s in (20080606, 20080609, 20081128, 20081201, 20090414, 20151231)] == [501, 807, 827, 1973, 2818, 5812]
+    assert said("NWG", 20071217, NATWEST) == royal[20080606] and royal[20091231] < said("NWG", 20130614, NATWEST) < royal[20151231] == said("NWG", 20151231, NATWEST)
+    assert said("NWG", 20081128, NATWEST) == royal[20081128] and said("NWG", 20081201, NATWEST) == royal[20081201] > 2 * royal[20081128]
+    assert dict(asof_money.reports("NWG", [("2008-11-07", 0.05), ("2022-08-30", 0.9286)])) == royal            # a day in either spelling
+    assert asof_money.reports("SNN", [(20171231, 3.0)]) == asof_money.reports("SNN", None)          # counted that day already
+
+
+def test_m20_a_split_that_never_was():
+    """Simec's receipts: a declared one for ten in May 2008, on a day the price paid went from 12.84 to 12.39."""
+    said = lambda session: asof_money.reported("SIM", session, [(20080508, 0.1)])
+    assert said(20080507) == pytest.approx(473.39e6 / 30) and said(20080508) == 473.39e6 / 3 and said(20060616) == pytest.approx(421.21e6 / 30)
+    known = stock(30.0, 158.1, **{asof_money.RECEIPT: 1})
+    assert told("SIM", 20060616, 6.34 * 137.9, 6.34, 137.9, known, [(20080508, 0.1)], close=63.4) is None      # right as it is
+    assert told("SIM", 20080616, 16.6 * 158.2, 16.6, 158.2, known, [(20080508, 0.1)]) is None
+
+
+def test_m20_the_table_says_of_each_when_and_how_many():
+    for ticker, said in asof_money.REPORTED.items():
+        days = [day for day, _n in said]
+        assert days == sorted(set(days)) and all(datetime.date(d // 10000, d // 100 % 100, d % 100) for d in days), ticker
+        assert all(1e6 < n < 2e10 for _day, n in said) and 20051231 < days[0] and days[-1] <= 20261231, ticker
+    many = {t: max(b / a for (_d, a), (_e, b) in zip(said, said[1:])) for t, said in asof_money.REPORTED.items() if len(said) > 1}
+    # a split of its receipts, two rescues, and those that sold shares or merged
+    assert {t for t, most in many.items() if most > 2.1} == {"HDB", "LYG", "NWG", "ASPS", "CTOS", "DRIO", "ERNA", "LCID", "QXO", "SOFI", "SONM"}
+    assert asof_money.REPORTED["HEI"] == asof_money.REPORTED["HEI-A"]
+
+
+@pytest.mark.parametrize("ticker, session, splits, price, worth", [
+    ("AMC", 20210701, [("2023-08-23", 1.1333), ("2023-08-24", 0.1)], 54.22, 27.8), ("SKYD", 20250916, [], 17.53, 19.4), ("SKYD", 20120615, [], 31.62, 20.3),
+    ("MBLY", 20230616, [], 39.16, 31.5), ("LDOS", 20120615, [], 12.24, 4.18), ("LDOS", 20090316, [], 17.4, 6.8), ("BTI", 20060616, [("2017-02-14", 2.0)], 49.68, 51.7),
+    ("BTI", 20170301, [("2017-02-14", 2.0)], 63.0, 117.5), ("SNX", 20190603, [("2020-12-01", 2.0)], 87.63, 4.5), ("AKR", 20120615, [], 22.86, 1.03),
+    ("SAFE", 20210701, [], 78.5, 4.2), ("GPOR", 20210701, [], 65.82, 1.36), ("ASPS", 20120615, [("2025-05-28", 0.125)], 67.4, 1.57),
+    ("SOFI", 20210701, [], 18.25, 14.5), ("LCID", 20210701, [("2025-09-02", 0.1)], 27.72, 7.17), ("CTOS", 20190603, [], 10.17, 0.51), ("NXTC", 20190603, [("2025-07-14", 1 / 12)], 17.35, 0.394),
+    ("TPST", 20150916, [("2018-12-10", 1 / 15), ("2021-06-28", 1 / 15), ("2025-04-09", 1 / 13)], 16.96, 0.46), ("DRIO", 20210701, [("2025-08-28", 0.05)], 21.16, 0.337),
+    ("ERNA", 20210701, [("2022-10-17", 0.05), ("2025-06-12", 1 / 15), ("2026-05-04", 0.04)], 17.05, 0.834), ("SONM", 20190603, [("2021-09-16", 0.1), ("2024-07-18", 0.1), ("2025-10-27", 1 / 18)], 14.8, 0.301),
+    ("CPOP", 20210701, [("2023-10-27", 0.1), ("2026-07-13", 0.1), ("2026-09-14", 1 / 15)], 59.9, 1.44),
+    ("QXO", 20230616, [("2024-06-06", 0.125)], 3.05, 0.016), ("QXO", 20120615, [("2015-02-18", 1 / 30), ("2024-06-06", 0.125)], 0.29, 0.034)])
+def test_m20_what_these_companies_were_worth(ticker, session, splits, price, worth):
+    """In billions, by the price paid that day and the splits since."""
+    since = 1.0
+    for day, r in splits:
+        since *= r if int(day.replace("-", "")) > session else 1.0
+    assert asof_money.reported(ticker, session, splits) / since * price / 1e9 == pytest.approx(worth, rel=0.015)
+
+
+def test_m21_what_goes_with_a_number_that_is_none():
+    """Willi-Food in July 2021, 50 million shares for 13.9: the size with it, unless the dataset has one of its own."""
+    alone, with_size = asof_money.of_a_slip(3e8), asof_money.of_a_slip(None)
+    assert with_size - alone == SIZED | {"fcf_yield"} and with_size == asof_money.of_a_slip(0.0) and alone < with_size
+    assert {"shares_outstanding", "book_value_ps", "shares_chg_1y"} <= alone and not {"eps_ttm", "price", "pe_ttm"} & with_size
+
+
+def test_m20_a_size_is_set_against_the_reports():
+    """BCE in September 2025: 932.5 million shares at $23.30, held at a filing's 312.8 million."""
+    known = stock(24.0, 932.5)
+    got = told("BCE", 20250916, 23.30 * 312.82, 23.30, 312.82, known)
+    times = asof_money.reported("BCE", 20250916, []) / 312.82e6
+    assert times == pytest.approx(2.97, abs=0.01) and all(got[c] == pytest.approx(times) for c in SIZED | {"shares_outstanding"}) and got["fcf_yield"] == pytest.approx(1 / times)
+    assert got["book_value_ps"] == got["revenue_ps"] == got["cash_ps"] == got["fcf_ps"] == pytest.approx(1 / times)
+    assert {got[c] for c in ("eps_ttm", "pe_ttm", "earnings_yield", "dividend_yield")} == {1.0}      # filed for each share as they are
+    # the dataset's size beside a right number of shares: only what rests on the size
+    got = told("BCE", 20250916, 23.30 * 312.82, 23.30, 932.5, known)
+    assert {c for c, by in got.items() if by != 1.0} == SIZED | {"fcf_yield"} and got["market_cap"] == pytest.approx(times)
+    for near, stands in ((1.19, True), (1 / 1.19, True), (1.21, False), (1 / 1.21, False)):
+        assert (told("BCE", 20250916, 23.30 * 932.5 * near, 23.30, None, known) is None) is stands, near
+    assert told("BCE", 20250916, None, 23.30, 312.82, known) is None is told("BCE", 20250916, 7300, None, 312.82, known)
+
+
+def test_m20_a_receipt_by_the_reports_has_a_size_and_no_more():
+    """NatWest in September 2015: 5.8 billion receipts, held at a half; its filings count the shares at home."""
+    known = stock(15.28, 3945, **{asof_money.RECEIPT: 1})
+    got = told("NWG", 20150915, 29_300, 9.7, 3021, known, NATWEST, close=9.7 / 0.9286)
+    assert got["market_cap"] == pytest.approx(9.7 / 0.9286 * asof_money.reported("NWG", 20150915, NATWEST) / 29_300e6) and 1.8 < got["market_cap"] < 1.9
+    assert {c for c, by in got.items() if by is None} == PRICED | {"shares_outstanding"} and got.keys() == PRICED | {"shares_outstanding", "market_cap"}
+    # by the price paid, on today's shares, where it is another than the chart's: that one is off by a spin-off, or by itself
+    assert told("NWG", 20150915, 29_300, 9.7, 3021, known, NATWEST, close=9.7 / 0.9286 / 1.1)["market_cap"] == pytest.approx(got["market_cap"])
+
+
+def test_m20_after_the_last_report_the_other_rules_hold(monkeypatch):
+    """Smith & Nephew from 2018 on: a receipt held at its home shares goes onto today's number, as any other."""
+    known = stock(30.0, 435, **{asof_money.RECEIPT: 1})
+    before, after = (told("SNN", day, 60_000, 35.0, 1714, known, SMITH) for day in (20171229, 20180102))
+    assert before["market_cap"] == pytest.approx(35.0 * 445.43 / 60_000) and after["market_cap"] == pytest.approx(35.0 * 435 / 60_000)
+    monkeypatch.setitem(asof_money.REPORTED, "SNN", [(20171228, 1e9)])
+    assert told("SNN", 20171229, 60_000, 35.0, 1714, known, SMITH) == after
+
+
+def test_m20_a_day_looks_at_every_company_of_the_table():
+    """Whatever its size looks like, and whether or not today's row says how many shares there are; not after the last report."""
+    rows = {"BCE": filed(23.30, 312.82e6, 0.2, 24.5 * B), "IVZ": filed(20.0, 9e8, 1.0, 3 * B), "SNN": filed(35.0, 9e8, 1.0, 5 * B), "AAPL": REBUILT["AAPL"]}
+    chart = {t: r["price"] for t, r in rows.items()}
+    asked = []
+
+    def prices(tickers, sessions):
+        asked.append(set(tickers))
+        return {(t, s): chart[t] for t in tickers for s in sessions}
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(asof_money, "_declared", lambda tickers: dict.fromkeys(tickers, []))
+        there_were = asof_money.reported("BCE", DAY, [])
+        for statics in ({}, {"BCE": stock(24.0, 932.5)}, {"BCE": {asof_money.SHARES: 312.82e6}}):
+            asked.clear()
+            got = read(rows, with_closes=prices, statics=statics)
+            assert set().union(*asked) == {"BCE"} and got["BCE"]["market_cap"] == pytest.approx(23.30 * there_were, rel=1e-3)
+            assert got["BCE"]["shares_outstanding"] == pytest.approx(there_were, rel=1e-3) and got["BCE"]["eps_ttm"] == pytest.approx(0.2)
+            assert {t: got[t]["market_cap"] for t in ("IVZ", "SNN", "AAPL")} == {t: pytest.approx(rows[t]["market_cap"]) for t in ("IVZ", "SNN", "AAPL")}
+        asked.clear()
+        nothing = {**rows, "BCE": {"price": 23.30, "eps_ttm": 0.2}}
+        assert read(nothing, with_closes=prices, statics={})["BCE"]["market_cap"] is None and not any(asked)          # nothing to put right
+
+
+def test_m20_until_the_last_report_no_other_number_counts():
+    """Coca-Cola Enterprises: every other of the dataset's numbers is half of the company, and so are those of its filings."""
+    caps, today = ((20080601, 20120601, 20200601), (240e6, 145e6, 455e6)), {asof_money.SHARES: 450e6, asof_money.LARGE: 1}
+    bars, filed_ = chart((20080530, 1.0), (20120601, 1.0), (20200601, 1.0)), [(20100331, 250e6), (20180331, 480e6)]
+    got = asof_money.share_counts("CCEP", bars, caps, filed_, today, NEWEST, [])
+    said = [(asof_money._ordinal(day), n) for day, n in asof_money.REPORTED["CCEP"]]
+    assert got == [*said, (day("2018-03-31"), 480e6), (day("2020-06-01"), 455e6), (day("2026-12-28"), 450e6)]
+    assert asof_money.share_counts("CCEP", bars, caps, filed_, today, NEWEST, [("2030-01-02", 2.0)])[0] == (said[0][0], 2 * said[0][1])      # today's shares
+    part = asof_money.share_counts("SMFG", bars, caps, filed_, today, NEWEST, [("2010-11-01", 0.5)])
+    assert part[-1] == (day("2026-12-28"), 450e6) and len(part) == 1 + len(asof_money.REPORTED["SMFG"]) and part[0][1] == 7.41787e9 / 2
+    assert asof_money.share_counts("SMFG", bars, caps, filed_, {}, NEWEST, []) == [(asof_money._ordinal(d), n) for d, n in asof_money.REPORTED["SMFG"]]
+
+
+@pytest.mark.parametrize("ticker, part, whole", [("BHP", 0.117, 0.58), ("CHT", 0.51, 1.25), ("BCH", 0.513, 0.8), ("DEO", 0.0, 0.01),
+                                                 ("SMFG", 0.218, 0.9), ("BBVA", 0.59, 0.632), ("MUFG", 0.464, 0.93)])
 def test_m17_receipts_the_dataset_has_a_part_of(ticker, part, whole):
-    """BHP from September 2020 to March 2022, Chunghwa until 2008, Banco de Chile until 2018."""
+    """BHP from September 2020 to March 2022, Chunghwa until 2008, Banco de Chile until 2018; Sumitomo Mitsui's home shares, of which one
+    was five receipts until 2024. BBVA had 3.39 billion shares in June 2006, and has 5.36 billion. Mitsubishi UFJ's in 2006."""
     known = {asof_money.SHARES: 1000.0, asof_money.RECEIPT: 1}
     assert asof_money.recounted(ticker, whole * 1000.0 * 30.0, (30.0,), known) is None
     assert not part or asof_money.recounted(ticker, part * 1000.0 * 30.0, (30.0,), known) == pytest.approx(30_000.0)
@@ -683,12 +997,14 @@ def test_m12_the_declared_splits_are_read_in_one_step(tmp_path, monkeypatch):
         c.execute("CREATE TABLE declared_split_lists (ticker TEXT PRIMARY KEY, splits TEXT NOT NULL, fetched_at REAL NOT NULL)")
         c.executemany("INSERT INTO declared_split_lists VALUES (?,?,1.0)", [
             ("SNDK", json.dumps([["2026-11-20", 8.0]])), ("DHR", "[]"), ("OTHER", json.dumps([["2020-01-02", 2.0]])),
+            ("VOD", json.dumps([["2006-07-31", 0.875]])),
             ("MRK", json.dumps([["2021-06-03", 1.048], ["1999-02-17", 2.0], ["1988-05-26", 3.0]]))])
     steps = []
     real = asof_scan._one_step
     monkeypatch.setattr(asof_scan, "_one_step", lambda *a: steps.append(1) or real(*a))
-    assert asof_money._declared(["SNDK", "DHR", "MRK", "NEVER"]) == {
-        "SNDK": [(20261120, 8.0)], "DHR": [], "MRK": [(19880526, 3.0), (19990217, 2.0)]}    # a spin-off is no split; NEVER: not asked for
+    assert asof_money._declared(["SNDK", "DHR", "MRK", "NEVER", "VOD", "MSI"]) == {
+        "SNDK": [(20261120, 8.0)], "DHR": [], "MRK": [(19880526, 3.0), (19990217, 2.0)],    # a spin-off is no split; NEVER: not asked for
+        "VOD": [(20060731, 0.875), (20140224, 6 / 11)]}                                     # `asof_traded.KNOWN`
     assert steps == [1] and asof_money._declared([]) == {}
 
 
@@ -703,5 +1019,5 @@ def test_m8_the_scan_and_the_count_go_by_the_right_size(past, monkeypatch):
     assert got["DHR"]["market_cap"] == pytest.approx(241.3 * 0.727 * B) and got["DHR"]["ps"] == pytest.approx(241.3 * 0.727 / 30)
     found, _, _ = match_days._found(match_days.asked(big), DAY, [DAY])
     assert sorted(found) == sorted(got) and "FIVE" not in got
-    assert match_days.VERSION == 5                                                          # days counted before go by the old sizes
+    assert match_days.VERSION == 6                                                          # days counted before go by the old sizes
 

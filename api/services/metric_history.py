@@ -362,7 +362,7 @@ def _settle(column: str, days: List[int], lines: Dict[str, np.ndarray], since: i
     paid = _paid_over(days, rebuilt, [t for t in others if asof_money.RECEIPT in known[t]])
     for t, by in _through(column, days, rebuilt, [t for t in ours if asof_money.RECEIPT not in known[t]], sized, closes).items():
         lines[t] = lines[t] * by
-    for t in others:
+    for t in (t for t in others if asof_money.FUND not in known[t]):
         for i in np.flatnonzero(rebuilt & np.isfinite(sized[t])):
             close = closes.get((t, days[i]))
             value = asof_money.recounted(t, float(sized[t][i]), [close * by for by in paid.get(t, (1.0,))] if close else (), known[t])

@@ -72,7 +72,7 @@ export function installPreview({ definition, edit = null, base = null, calcTf = 
   // ⭐ PHASE 5 — on the calculation timeframe the conversation asked for.
   // ⭐ BATCH 1 — with the setting values Save will write (`editPreview.withPendingInputs`).
   if (edit && edit.defId) {
-    const plain = previewInstanceLike(settings, edit.defId, registry)
+    const plain = previewInstanceLike(settings, edit.defId, registry, base)
     const like = typeof shapeEdit === 'function' ? shapeEdit(plain, { base, working: definition, settings, registry }) : plain
     onPreview?.(withCalcFrame(like, calcTf), { replaces: edit.defId })
   } else if (typeof replaces === 'string' && replaces) {

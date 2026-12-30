@@ -168,6 +168,9 @@ ARG VITE_PRESS_SAME_PICTURE
 # (2026-12-29) unset = OFF; "1" = the same question for the extended view and for D / W / M, where every row is drawn (the
 # same file's wide rule; docs/feature_flags.json)
 ARG VITE_PRESS_SAME_PICTURE_WIDE
+# (2026-12-31) ON IN CODE, so unset = ON; "0" = off for every browser that has not set its own key: from the second typed letter
+# on, the first completions' copies are read from the member's own computer (app/src/data/deviceStore/aheadMemory.js; docs/feature_flags.json)
+ARG VITE_PRESS_NAME_AHEAD
 # (2026-12-29) unset = OFF; "1" = the long frame a hover's own hidden charts make does not hold the server's answer back past
 # the click, on a board of up to three charts (app/src/components/chart/pressBoard.js; docs/feature_flags.json)
 ARG VITE_PRESS_OWN_DRAW
@@ -225,6 +228,7 @@ ENV VITE_BARSTORE=$VITE_BARSTORE \
     VITE_PRESS_SAME_PICTURE=$VITE_PRESS_SAME_PICTURE \
     VITE_PRESS_SAME_PICTURE_WIDE=$VITE_PRESS_SAME_PICTURE_WIDE \
     VITE_PRESS_TURN=$VITE_PRESS_TURN \
+    VITE_PRESS_NAME_AHEAD=$VITE_PRESS_NAME_AHEAD \
     VITE_PRESS_WHOLE_COPY=$VITE_PRESS_WHOLE_COPY \
     VITE_PRESS_WHOLE_NAME=$VITE_PRESS_WHOLE_NAME \
     VITE_REACT_PROFILING=$VITE_REACT_PROFILING \

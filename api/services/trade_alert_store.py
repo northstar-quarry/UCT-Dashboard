@@ -75,6 +75,7 @@ _ADDED = (("trade_alerts", "contract", "TEXT NOT NULL DEFAULT ''"), ("trade_aler
           ("trade_alerts", "setup", "TEXT NOT NULL DEFAULT ''"), ("trade_alert_exits", "under", "REAL"),
           ("trade_alerts", "member", "INTEGER NOT NULL DEFAULT 0"),
           ("trade_alerts", "chart", "TEXT NOT NULL DEFAULT ''"), ("trade_alerts", "chart_at", "REAL"),
+          *((t, "market", "REAL") for t in ("trade_alerts", "trade_alert_exits", "trade_alert_adds")),
           *(("trade_alerts", c, "REAL") for c in ("stop_at", "first_stop", "stop_clear_at", "stop_hit_at", "stop_hit_price")))
 
 #: A stop changed this soon after the entry is a correction, so it is still the risk taken.
@@ -97,6 +98,7 @@ class Fill:
     app_id: str | None = None
     reply_token: str | None = None
     under: float | None = None      # an option's stock at that moment
+    market: float | None = None     # what it traded at when this was posted (see trade_alert_record)
 
 
 @dataclass(frozen=True)
@@ -108,6 +110,7 @@ class Add:
     note: str
     at: float
     under: float | None = None
+    market: float | None = None
     message_id: str | None = None
     app_id: str | None = None
     reply_token: str | None = None
@@ -159,6 +162,7 @@ class Trade:
     member: int = 0                 # 1: posted by a member, not by a UCT trader
     chart: str = ""                 # the timeframe its pictures are drawn in ("D")
     chart_at: float | None = None   # when the trader chose that; None when it was only their usual one
+    market: float | None = None     # what it traded at when the entry was posted
     fills: tuple = ()
     adds: tuple = ()
 
@@ -193,12 +197,17 @@ class Trade:
         """The result at `price` on what is held, in percent of its average price."""
         return self.sign * (price / self.average - 1) * 100
 
-    def r_multiple(self, price: float) -> float | None:
-        """The result in units of the risk first taken; None without a stop that was a risk, and for
-        an option, whose stop is a price of the stock."""
+    @property
+    def risk(self) -> float | None:
+        """The risk first taken, per share; None without a stop that was a risk, and for an option, whose
+        stop is a price of the stock."""
         stop = self.first_stop if self.first_stop is not None else self.stop
         risk = 0 if stop is None or self.contract else (self.entry - stop) * self.sign
-        return self.sign * (price - self.average) / risk if risk > 0 else None
+        return risk if risk > 0 else None
+
+    def r_multiple(self, price: float) -> float | None:
+        """The result in units of the risk first taken."""
+        return self.sign * (price - self.average) / self.risk if self.risk else None
 
     def realized_pct(self) -> float | None:
         """Every exit so far, weighed by what those shares cost; None before the first."""
@@ -320,6 +329,14 @@ def open_trades(guild_id: str, user_id: str | None = None) -> list[Trade]:
         return _load(c, c.execute(sql + " ORDER BY opened_at DESC, rowid DESC", args).fetchall())
 
 
+def trades_of(guild_id: str, user_id: str, most: int = 1000) -> list[Trade]:
+    """One person's trades, open and closed, the latest first."""
+    with _lock:
+        c = _connect()
+        return _load(c, c.execute("SELECT * FROM trade_alerts WHERE guild_id = ? AND user_id = ? "
+                                  "ORDER BY opened_at DESC, rowid DESC LIMIT ?", (guild_id, user_id, most)).fetchall())
+
+
 def member_posts(guild_id: str, user_id: str, since: float) -> int:
     """How many entries and adds a member has posted since then, the closed ones included."""
     with _lock:
@@ -369,7 +386,14 @@ def add_to(trade_id: str, user_id: str, *, price: float, size: str = "", note: s
         return _one(c, trade_id), new
 
 
-def undo_add(add_id: str, user_id: str) -> tuple[Trade, Add]:
+def _in_time(trade: Trade, posted_at: float, now: float | None) -> None:
+    """A member takes back a slip, not a loss: after this long what they posted stays in their record."""
+    if trade.member and (time.time() if now is None else now) - posted_at > CORRECTION_S:
+        raise TradeError(f"This has been up for more than {CORRECTION_S // 60} minutes, so it stays in your record. "
+                         "`/exit` closes a trade you still have on.")
+
+
+def undo_add(add_id: str, user_id: str, now: float | None = None) -> tuple[Trade, Add]:
     with _tx() as c:
         row = c.execute("SELECT trade_id FROM trade_alert_adds WHERE id = ?", (add_id,)).fetchone()
         trade = _one(c, row["trade_id"]) if row else None
@@ -378,6 +402,7 @@ def undo_add(add_id: str, user_id: str) -> tuple[Trade, Add]:
         gone = next(a for a in trade.adds if a.id == add_id)
         if any(f.at >= gone.at for f in trade.fills):
             raise TradeError("This trade has exits after that add. Undo those first.")
+        _in_time(trade, gone.at, now)
         c.execute("DELETE FROM trade_alert_adds WHERE id = ?", (add_id,))
         return _one(c, trade.id), gone
 
@@ -462,7 +487,7 @@ def setups_used(guild_id: str, user_id: str) -> list[str]:
     return _used("setup", guild_id, user_id, 25)
 
 
-def undo_entry(trade_id: str, user_id: str) -> Trade:
+def undo_entry(trade_id: str, user_id: str, now: float | None = None) -> Trade:
     """Remove a trade posted by mistake. Returns it as it was, for taking its message down."""
     with _tx() as c:
         trade = _one(c, trade_id)
@@ -470,11 +495,12 @@ def undo_entry(trade_id: str, user_id: str) -> Trade:
             raise TradeError("That alert is already gone.")
         if trade.fills or trade.adds:
             raise TradeError(f"This trade has {'exits' if trade.fills else 'adds'} on it. Undo those first.")
+        _in_time(trade, trade.opened_at, now)
         c.execute("DELETE FROM trade_alerts WHERE id = ?", (trade_id,))
         return trade
 
 
-def undo_exit(fill_id: str, user_id: str) -> tuple[Trade, Fill]:
+def undo_exit(fill_id: str, user_id: str, now: float | None = None) -> tuple[Trade, Fill]:
     """Remove an exit posted by mistake and put its share of the position back on."""
     with _tx() as c:
         row = c.execute("SELECT trade_id FROM trade_alert_exits WHERE id = ?", (fill_id,)).fetchone()
@@ -482,17 +508,26 @@ def undo_exit(fill_id: str, user_id: str) -> tuple[Trade, Fill]:
         if not trade or trade.user_id != user_id:
             raise TradeError("That alert is already gone.")
         fill = next(f for f in trade.fills if f.id == fill_id)
+        _in_time(trade, fill.at, now)
         c.execute("DELETE FROM trade_alert_exits WHERE id = ?", (fill_id,))
         c.execute("UPDATE trade_alerts SET closed_at = NULL WHERE id = ?", (trade.id,))
         return _one(c, trade.id), fill
 
 
+_TABLE = {"entry": "trade_alerts", "exit": "trade_alert_exits", "add": "trade_alert_adds"}
+
+
+def set_market(kind: str, row_id: str, price: float) -> None:
+    """What it traded at when this was posted, for the record."""
+    with _tx() as c:
+        c.execute(f"UPDATE {_TABLE[kind]} SET market = ? WHERE id = ?", (price, row_id))
+
+
 def set_message(kind: str, row_id: str, *, message_id: str | None, app_id: str, reply_token: str) -> None:
     """Remember which Discord message a trade or an exit is, so it can be taken down or have
     its buttons removed. The reply token is Discord's own 15-minute pass to that message."""
-    table = {"entry": "trade_alerts", "exit": "trade_alert_exits", "add": "trade_alert_adds"}[kind]
     with _tx() as c:
-        c.execute(f"UPDATE {table} SET message_id = ?, app_id = ?, reply_token = ? WHERE id = ?",
+        c.execute(f"UPDATE {_TABLE[kind]} SET message_id = ?, app_id = ?, reply_token = ? WHERE id = ?",
                   (message_id, app_id, reply_token, row_id))
 
 

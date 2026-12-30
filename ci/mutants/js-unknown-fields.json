@@ -5,7 +5,7 @@
     {
       "id": "JUF-1",
       "mutant": "a comment or a text is read as code",
-      "file": "app/src/components/chart/builder/editor/jsUnknownFields.js",
+      "file": "app/src/components/chart/builder/editor/programText.js",
       "from": "    (m) => m.replace(/[^\\n]/g, ' '))",
       "to": "    (m) => m)",
       "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsUnknownFields.test.js --maxWorkers=2",

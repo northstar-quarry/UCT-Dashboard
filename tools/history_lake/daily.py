@@ -20,6 +20,12 @@ WHAT ONE RUN DOES (idempotent; nothing new -> nothing done):
   7. read the live index of a reference symbol back from the bucket: its newest 1m bar must reach the
      newest folded day, or the run fails
   8. write <root>/daily-status.json
+     ⛔ NOT IN MARKET HOURS WITHOUT A NEW DAY (2026-12-30): a publish leaves the tickers refused at the edge until their
+     indexes are up (publish.upload), so a plan with no `new` day and no `holes` is not published on a weekday between
+     09:15 and 16:05 New York (bucketing.MARKET_HOURS_MIN). It is asked before the build (with PUBLISH_LEAD_S, so a
+     build that would be too late is not begun) and again right before the packs go (the locks can take an hour): exit
+     0, `step: postponed`, and the next run publishes it (UNSENT_FILE when it was built already). `--force-publish`
+     publishes at any hour, and so does a run that finds an unfinished publish (lake_state.publish_open)
   9. NIGHTLY (`nightly`, 2026-12-22; review of #6041 M1/M2), once a night after a verified publish, outside US market
      hours, AFTER the lease is released and daily-status.json is written, within NIGHTLY_BUDGET_S: the read-only
      series-start coverage check (series_coverage.py; LAKE_SERIES_COVERAGE=0 turns it off) and, only when
@@ -32,7 +38,7 @@ than one trading day behind (the vendor has not published a day yet, or the down
 
 Run (the scheduled task runs master's copy of this file, exported by tools/history_lake/run_daily.cmd):
     python tools/history_lake/daily.py --root D:/uct-history --tree packs-7 \
-        --bucket uct-bars-snapshots --prefix hist/ [--dry-run] [--refold A..B,C]
+        --bucket uct-bars-snapshots --prefix hist/ [--dry-run] [--refold A..B,C] [--force-publish]
 
 --refold (one-off repairs): held days to fold again in this run, any year whose day file is on disk. Every
 pack they touch is rewritten (a rewritten pack keeps only the session's bars, build.py), backed up, sent
@@ -69,6 +75,11 @@ SERIES_PERIOD = {"1": "month", "5": "quarter", "15": "year", "30": "year", "60":
 BACKUP_KEEP_DAYS = 2
 REFERENCE_SYMBOL = "SPY"
 EXIT_OK, EXIT_FAILED, EXIT_BEHIND = 0, 1, 3
+#: A repeat's build is not begun this close to the market's hours (2026-12-30): from a run's start to its first pack the
+#: cloud took 18 min (run 52772369953), this PC 20 to 45 (a build of 11 to 29 min, then the indexes).
+PUBLISH_LEAD_S = 45 * 60
+#: {"since": when the build began, "days": folded by it} of packs built here that no verified publish has carried yet
+UNSENT_FILE = "daily-unsent.json"
 
 
 # ── pure parts (tests/test_history_lake_daily.py) ───────────────────────────────────────────────
@@ -237,7 +248,7 @@ def _bucket_index(bucket: str, prefix: str, symbol: str) -> Optional[dict]:
 def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = False,
         runner: Callable = _run, read_index: Callable = _bucket_index, today: Optional[_dt.date] = None,
         log: Callable[[str], None] = print, now: Callable[[], float] = time.time, state=None,
-        holder: str = "pc", refold: Sequence[str] = (),
+        holder: str = "pc", refold: Sequence[str] = (), force_publish: bool = False,
         spike_fetch: Optional[Callable[[Path], dict]] = None, after: Optional[Callable] = None) -> int:
     """`state` (lake_state.LakeState, main() passes one): the R2 lease both writers take around build and
     publish, the shared references and the shared ledger. None: no coordination (the rails, --no-lease).
@@ -245,7 +256,8 @@ def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = Fals
     `spike_fetch(folder)` (main() passes spike_repairs.fetch): mirrors bars-api's spike-repair objects into
     `folder` and returns {day: digest}; the build lays them over the bars (build.py --spike-repairs) and the plan
     folds again every held day whose repairs changed (`repaired`). None, or a fetch that fails: neither.
-    `after(root, status, log=, now=)` (main() passes `nightly`): run after a verified publish (step 9). None: nothing."""
+    `after(root, status, log=, now=)` (main() passes `nightly`): run after a verified publish (step 9). None: nothing.
+    `force_publish` (`--force-publish`): publish in market hours too, whatever the plan."""
     root = Path(root)
     tree_dir = root / tree
     today = today or _dt.date.today()
@@ -293,9 +305,15 @@ def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = Fals
         published = json.loads(state_file.read_text(encoding="utf-8")).get("published_through")
     except (OSError, ValueError):
         published = None
-    unpublished = bool(lake_last and (published is None or published < lake_last))
+    day_missing = bool(lake_last and (published is None or published < lake_last))
+    # (2026-12-30) ⛔ `published_through` cannot say that a REPEAT was built and not sent (held back in market hours, a
+    # publish that failed): it equals the ledger's last day before and after, so the next run read "current" and the
+    # rebuilt packs were never sent. UNSENT_FILE says it, and since when: every pack written from then on is sent.
+    unsent = _unsent(root)
     status["published_through"] = published
-    if not days and not unpublished:
+    # what makes a publish worth its gap at any hour: a day the members do not have yet
+    urgent = bool(plan.get("new") or plan.get("holes") or day_missing or force_publish)
+    if not days and not day_missing and not unsent:
         behind = trading_days_between(lake_last, today) if lake_last else 99
         status["lake_last_day"] = lake_last
         if behind > 1:
@@ -310,7 +328,8 @@ def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = Fals
         try:
             code = _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish, state=state,
                          holder=holder, runner=runner, read_index=read_index, log=log, now=now, dry_run=dry_run,
-                         rebuild=bool(plan["asked"]), spike_dir=spike_dir if spike is not None else None)
+                         rebuild=bool(plan["asked"]), spike_dir=spike_dir if spike is not None else None,
+                         urgent=urgent, unsent=unsent)
         finally:
             try:
                 state.release()
@@ -319,7 +338,8 @@ def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = Fals
         return _after_publish(root, code, status, after, log=log, now=now, dry_run=dry_run)
     code = _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish, state=None,
                  holder=holder, runner=runner, read_index=read_index, log=log, now=now, dry_run=dry_run,
-                 rebuild=bool(plan["asked"]), spike_dir=spike_dir if spike is not None else None)
+                 rebuild=bool(plan["asked"]), spike_dir=spike_dir if spike is not None else None,
+                 urgent=urgent, unsent=unsent)
     return _after_publish(root, code, status, after, log=log, now=now, dry_run=dry_run)
 
 
@@ -397,8 +417,24 @@ def _sync_identity_ref(root: Path, state, holder: str, log) -> Optional[str]:
     return None
 
 
+def _unsent(root: Path) -> dict:
+    """UNSENT_FILE's document, or {} (everything built here was published)."""
+    try:
+        doc = json.loads((Path(root) / UNSENT_FILE).read_text(encoding="utf-8"))
+        return {"since": float(doc["since"]), "days": [str(d) for d in doc.get("days") or []]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
 def _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish, *, state, holder, runner,
-          read_index, log, now, dry_run, rebuild=False, spike_dir=None) -> int:
+          read_index, log, now, dry_run, rebuild=False, spike_dir=None, urgent=True, unsent=()) -> int:
+    # Asked under the lease: a publish that is open now was not finished by whoever began it, so it cannot wait.
+    hold = not urgent and not (state is not None and state.publish_open())
+    unsent = dict(unsent)
+    if hold and bucketing.in_market_hours(now(), PUBLISH_LEAD_S if days else 0):
+        return finish(EXIT_OK, ok=True, step="postponed", reason="no new day, and a repeat is not published in market "
+                      f"hours: {len(days)} days to fold{', packs built and not sent' if unsent else ''}; the next run "
+                      "outside them does it")
     if state is not None:
         # ⛔ EVERY PACK THE BUCKET HOLDS STAYS IN EVERY INDEX (publish.refuse_lost_history refuses a publish that would
         # drop one). Until 2026-12-17 a PC lacking a pack stopped here; the PC that took the job over on 2026-12-06
@@ -423,9 +459,9 @@ def _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish,
     if not days:
         # Nothing to build, but the bucket was never proven to hold what the tree has: publish again
         # (packs already there at their size are skipped; indexes are rewritten).
-        return _publish_and_verify(root, tree, bucket, prefix, lake_last, None, status, finish,
+        return _publish_and_verify(root, tree, bucket, prefix, lake_last, unsent.get("since"), status, finish,
                                    runner=runner, read_index=read_index, log=log, now=now, dry_run=dry_run,
-                                   state=state)
+                                   state=state, digest_days=unsent.get("days"), hold=hold)
 
     status["step"] = "backup"
     backup = root / f"backup-{_dt.datetime.fromtimestamp(now()).strftime('%Y%m%d-%H%M')}"
@@ -452,22 +488,29 @@ def _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish,
         build += ["--spike-repairs", str(spike_dir)]    # bars-api's repaired high / low over the days' bars
     if not dry_run and runner(_locked("lake-daily-build", build, 4 * 3600), log, low_priority=True) != 0:
         return finish(EXIT_FAILED, reason=f"build failed; packs backed up in {backup}")
+    # every pack written since the oldest build not sent yet goes out with this one, whatever its size in the bucket
+    unsent = {"since": min(t0, unsent.get("since", t0)), "days": sorted({*days, *unsent.get("days", ())})}
+    if not dry_run:
+        tmp = root / (UNSENT_FILE + ".tmp")
+        tmp.write_text(json.dumps(unsent), encoding="utf-8")
+        os.replace(tmp, root / UNSENT_FILE)
 
     try:
         ledger_last = max((json.loads((tree_dir / "ledger.json").read_text(encoding="utf-8")).get("days") or {}).keys())
     except (OSError, ValueError):
         ledger_last = days[-1]
-    return _publish_and_verify(root, tree, bucket, prefix, max(ledger_last, days[-1]), t0, status, finish,
+    return _publish_and_verify(root, tree, bucket, prefix, max(ledger_last, days[-1]), unsent["since"], status, finish,
                                runner=runner, read_index=read_index, log=log, now=now, dry_run=dry_run,
-                               state=state, digest_days=days)
+                               state=state, digest_days=unsent["days"], hold=hold)
 
 
 def _publish_and_verify(root: Path, tree: str, bucket: str, prefix: str, through: str, built_at: Optional[float],
                         status: dict, finish: Callable, *, runner: Callable, read_index: Callable,
                         log: Callable, now: Callable, dry_run: bool, state=None,
-                        digest_days: Optional[List[str]] = None) -> int:
+                        digest_days: Optional[List[str]] = None, hold: bool = False) -> int:
     """Publish every tree, read the reference index back, and only then record what the bucket holds (then send the
-    day digests of `digest_days`, the days this run folded)."""
+    day digests of `digest_days`, the days folded and not sent yet). `built_at`: when the oldest build not sent yet began
+    (None: nothing was built). `hold`: publish.py sends nothing in market hours."""
     status["step"] = "publish"
     local_ledger = json.loads((root / tree / "ledger.json").read_text(encoding="utf-8"))
     if state is not None and not dry_run:
@@ -491,7 +534,8 @@ def _publish_and_verify(root: Path, tree: str, bucket: str, prefix: str, through
             # a pack the bucket holds and no tree here holds: indexed from its trailer in the bucket, never sent
             "--bucket-trailers"]
     if built_at is not None:
-        # packs rebuilt by this run: always sent, and the only ones whose pieces are checked
+        # packs rebuilt by this run (or by one whose publish never landed): always sent, and the only ones whose
+        # pieces are checked
         pub += ["--force-since", f"{built_at - 1:.0f}", "--check-since", f"{built_at - 1:.0f}"]
     else:
         pub += ["--no-check"]           # nothing rebuilt: every pack was checked when it was written
@@ -504,8 +548,14 @@ def _publish_and_verify(root: Path, tree: str, bucket: str, prefix: str, through
         # publish.py renews the lease right before the packs and again before the indexes (fail closed): the
         # publish heavy lock can wait hours, and nothing here may write the lake on a lease that lapsed.
         pub += ["--lease-holder", state.holder, "--lease-ttl", str(LEASE_TTL_S)]
-    if not dry_run and runner(_locked("lake-daily-publish", pub, 4 * 3600), log, low_priority=True) != 0:
-        return finish(EXIT_FAILED, reason="publish failed (the next run publishes again: packs already sent are skipped)")
+    if hold:
+        pub.append("--not-in-market-hours")
+    rc = 0 if dry_run else runner(_locked("lake-daily-publish", pub, 4 * 3600), log, low_priority=True)
+    if rc == lake_state.EXIT_POSTPONED:
+        return finish(EXIT_OK, ok=True, step="postponed", reason="built, not sent: no new day, and it was market hours "
+                      "when the packs were ready; the next run outside them publishes it")
+    if rc != 0:
+        return finish(EXIT_FAILED, reason="publish failed (the next run sends what was built here again)")
 
     status["step"] = "verify"
     if dry_run:
@@ -527,6 +577,7 @@ def _publish_and_verify(root: Path, tree: str, bucket: str, prefix: str, through
     tmp = root / "daily-state.json.tmp"
     tmp.write_text(json.dumps({"published_through": through, "at": now()}), encoding="utf-8")
     os.replace(tmp, root / "daily-state.json")
+    (root / UNSENT_FILE).unlink(missing_ok=True)
     return finish(EXIT_OK, ok=True, reason=f"published through {through}")
 
 
@@ -647,7 +698,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="decide and print, change nothing")
     ap.add_argument("--refold", default="",
                     help="held days to fold again this run (A..B and/or a comma list): every pack they touch is "
-                         "rewritten, keeping only the session's bars, and published like a new day")
+                         "rewritten, keeping only the session's bars, and published like a new day (not in market "
+                         "hours: --force-publish)")
+    ap.add_argument("--force-publish", action="store_true",
+                    help="publish in market hours too, though no day is new (09:15-16:05 New York, weekdays)")
     ap.add_argument("--no-spike-repairs", action="store_true",
                     help="fold the vendor's bars as they are: do not read bars-api's spike repairs (nor plan the "
                          "days whose repairs changed)")
@@ -662,7 +716,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         import publish
         return spike_repairs.fetch(publish.s3_client_from_env(), a.bucket, folder)
     return run(a.root, a.tree, a.bucket, a.prefix, dry_run=a.dry_run, state=state,
-               holder=lake_state.holder_name("pc"), refold=expand_days(a.refold),
+               holder=lake_state.holder_name("pc"), refold=expand_days(a.refold), force_publish=a.force_publish,
                spike_fetch=None if a.no_spike_repairs else spike_fetch, after=nightly)
 
 

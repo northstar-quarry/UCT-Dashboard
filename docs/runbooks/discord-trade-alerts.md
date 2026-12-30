@@ -60,14 +60,24 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
   open trades are paid content and other channels may be free ones. Never list a channel there that free members can see.
   A menu under it shows one person's: whoever asked turns the shared board, anybody else gets a private copy. When it is too much for one message, the first people are shown in
   full and everyone else keeps a line with their tickers, so nobody with a trade on is missing.
+- **`/trades who:@Sam`** is one person's page, a trader's or a member's: their open trades, their record and the last five
+  they closed. A name in the board's menu leads to the same page. Members are not in that menu: they are looked up by name.
+  Shown to everyone or only to who asked by the same rule as the board; without VIP only your own page answers.
+- **The record** (`trade_alert_record.py`) counts closed trades, shares and options apart, with a win rate and averages from
+  five on. Every alert's market price is logged when it goes up (`market` column); a typed price that was better than that by
+  more than 1% (10% for an option) is measured at the market's instead, and the page marks it. The alert keeps what was
+  typed. Alerts from before 2026-12-30 have no market price and count as typed. Not handled: a stock split while a trade
+  is on (its percentages are then wrong on the board, the exit card and the record).
 - Risk on the card is position size x distance to the stop, as a share of the account. For an option it is its size.
 
 ## Members in the main chat (off until `TRADE_ALERT_MEMBER_CHANNEL_IDS` is set)
 
 - In those channels every member who can see them may use `/entry` and `/exit`. Anywhere else they are pointed there.
 - Their card says **Member trade** where a trader's has the brand, and the text says `Name · Member`. It never pings.
-- `/trades` stays the traders' board, for whoever could see it before. A member also sees their own trades, and no other
-  member's: in a private note under a shared board, first on a private one.
+- What a member posted can be undone for 15 minutes (`CORRECTION_S`), so a loss cannot be taken off their record. A trader's
+  Undo has no limit.
+- `/trades` stays the traders' board, for whoever could see it before. A member's own trades are only
+  for them on it: in a private note under a shared board, first on a private one. Others look a member up by name (`who`).
 - A member can post 10 entries (adds included) in 24 hours (`MEMBER_POSTS`). Exits and edits are never limited.
 - A UCT trader posting there is still a trader: the usual card, and their ping if they have one.
 

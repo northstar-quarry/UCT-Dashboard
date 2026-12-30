@@ -166,7 +166,7 @@ import os
 import threading
 import time
 
-from . import (snapshot_db, candles, bar_character, bases, technicals, enrich, setup_score,
+from . import (asof_columns, snapshot_db, candles, bar_character, bases, technicals, enrich, setup_score,
               context_joins, finviz_universe, earnings_dates, earnings_context,
               analyst_pass, insider_capture, pattern_join, darkpool_agg, opt_flow,
               archive_join, rs_columns, rs_setup, short_columns, fund_trends,
@@ -1133,6 +1133,16 @@ def build_row(ticker, bars, ratings_row, fundamentals, rs_row=None,
         for c in ("chg_pct_3m", "chg_pct_6m"):
             if row[c] is None:
                 row[c] = rated.get(c)
+        # Stage 2, Stage 4 and the 52-week volume high of a name the breadth page does not look at (it looks at 2,620 of the
+        # Screener's 11,900; `context_joins.read_breadth_flags` answers for those alone), and of every name on a night
+        # without its lists: the same rule over the row's own bars, as a past day has it. These columns say the list's date,
+        # so a stock whose newest bar is weeks old gets none.
+        if (not _seam_cols and not price_is_stale(row["bars_asof"])
+                and any(row.get(c) is None for c in ("stage2", "stage4", "hvc_52w"))):
+            for c, v in _step("bars_stage", lambda: asof_columns.stage_hvc(
+                    [b["c"] for b in bars], [b.get("v") for b in bars])).items():
+                if row.get(c) is None:
+                    row[c] = v
         # The weekly chart (2026-12-27), from the same daily bars. A series the scan above refuses gets none of it: its
         # weeks would span the same two price regimes.
         row.update(_step("bars_weekly_chart",

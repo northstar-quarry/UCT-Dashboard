@@ -110,7 +110,19 @@ export function mainChartKeyOf(layout, defaultWidgetIdRaw) {
   try {
     const hosts = chartHosts(parseWidgets(layout) || [])
     if (hosts.reduce((n, h) => n + 1 + chartTabsOf(h.opts).length, 0) < 2) return null
+    return mainChartIdOf(layout, defaultWidgetIdRaw)
+  } catch {
+    return null
+  }
+}
+
+/** The chart `locateOwnChartSettings` writes to, by the id its own pane goes by (`chartId`); null with no chart on the
+ *  board. Unlike `mainChartKeyOf`, a board's only chart has one: its changes are kept under this id (indicatorHistoryStore). */
+export function mainChartIdOf(layout, defaultWidgetIdRaw) {
+  try {
+    const hosts = chartHosts(parseWidgets(layout) || [])
     const at = locateOwnChartSettings(layout, defaultWidgetIdRaw)
+    if (!at) return null
     const host = hostAt(hosts, at)
     return at.tabIndex == null ? host.id : `${host.id}:${host.opts.chartTabs[at.tabIndex].id}`
   } catch {

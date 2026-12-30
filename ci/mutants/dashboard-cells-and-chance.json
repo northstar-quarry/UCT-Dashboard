@@ -1,0 +1,150 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) A JavaScript table's cells that draw (a small chart, a gauge, a cell across columns), chance that is the same on every run, a pivot in Pine's order, and an async compute that says so.",
+  "mutants": [
+    {
+      "id": "DC-1",
+      "mutant": "chance does not start again on each bar",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    __chanceOf(__S.time[__i], __i);\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneChanceAndForms.test.js --maxWorkers=2",
+      "expectRed": "CF2"
+    },
+    {
+      "id": "DC-2",
+      "mutant": "a bar starts its chance from its place in the window, not its time",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "__chanceOf(__S.time[__i], __i);",
+      "to": "__chanceOf(null, __i);",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneChanceAndForms.test.js --maxWorkers=2",
+      "expectRed": "CF2"
+    },
+    {
+      "id": "DC-3",
+      "mutant": "a pivot with its series first is read in our order only",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (__PIVOTS.indexOf(name) >= 0 && __pivotSourceFirst(args, site)) {",
+      "to": "if (false) {",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneChanceAndForms.test.js --maxWorkers=2",
+      "expectRed": "CF5"
+    },
+    {
+      "id": "DC-4",
+      "mutant": "a pivot’s counts given as settings are not seen as counts",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "(__SERIES_ARGS[name].length && __PIVOTS.indexOf(name) < 0 ? TYPED.test(args[a]) : level(args[a]))",
+      "to": "(__SERIES_ARGS[name].length ? TYPED.test(args[a]) : level(args[a]))",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneChanceAndForms.test.js --maxWorkers=2",
+      "expectRed": "CF6"
+    },
+    {
+      "id": "DC-5",
+      "mutant": "a pivot in our order is taken for Pine’s",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "(!!site && site.fields[0] !== \"#\" && site.fields[1] === \"#\" && site.fields[2] === \"#\")",
+      "to": "(!!site && site.fields[1] === \"#\")",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneChanceAndForms.test.js --maxWorkers=2",
+      "expectRed": "CF6"
+    },
+    {
+      "id": "DC-6",
+      "mutant": "an async compute draws nothing and says nothing",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (r && typeof r.then === \"function\")",
+      "to": "if (false)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneChanceAndForms.test.js --maxWorkers=2",
+      "expectRed": "CF7"
+    },
+    {
+      "id": "DC-7",
+      "mutant": "the cells after a spanning one stay where they were",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "var here = col; col += span - 1;",
+      "to": "var here = col;",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneCellDrawings.test.js --maxWorkers=2",
+      "expectRed": "CD11"
+    },
+    {
+      "id": "DC-8",
+      "mutant": "a gauge past its end is not held",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "at: Math.max(0, Math.min(1, (at - lo) / (hi - lo)))",
+      "to": "at: at / (hi - lo)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneCellDrawings.test.js --maxWorkers=2",
+      "expectRed": "CD8"
+    },
+    {
+      "id": "DC-9",
+      "mutant": "a gauge with no value reads as empty",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "  if (at === null) return undefined;\n",
+      "to": "  if (at === null) at = lo;\n",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneCellDrawings.test.js --maxWorkers=2",
+      "expectRed": "CD9"
+    },
+    {
+      "id": "DC-10",
+      "mutant": "a list too long is cut without a word",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (o.values.length > __SPARK_MAX) __refuse(",
+      "to": "if (false) __refuse(",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneCellDrawings.test.js --maxWorkers=2",
+      "expectRed": "CD6"
+    },
+    {
+      "id": "DC-11",
+      "mutant": "a gap is joined over",
+      "file": "app/src/components/chart/engine/tableCellDrawing.js",
+      "from": "    if (!isNum(v)) { run = null; return }",
+      "to": "    if (!isNum(v)) return",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneCellDrawings.test.js --maxWorkers=2",
+      "expectRed": "CD3"
+    },
+    {
+      "id": "DC-12",
+      "mutant": "bars are framed without zero",
+      "file": "app/src/components/chart/engine/tableCellDrawing.js",
+      "from": "  if (style === 'bars') { lo = Math.min(lo, 0); hi = Math.max(hi, 0) }\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneCellDrawings.test.js --maxWorkers=2",
+      "expectRed": "CD5"
+    },
+    {
+      "id": "DC-13",
+      "mutant": "a bar below zero keeps the first colour",
+      "file": "app/src/components/chart/engine/tableCellDrawing.js",
+      "from": "fill: v < 0 ? below : ink",
+      "to": "fill: ink",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneCellDrawings.test.js --maxWorkers=2",
+      "expectRed": "CD4"
+    },
+    {
+      "id": "DC-14",
+      "mutant": "a list with no value draws an empty chart",
+      "file": "app/src/components/chart/engine/tableCellDrawing.js",
+      "from": " && spark.values.some(isNum)",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneCellDrawings.test.js --maxWorkers=2",
+      "expectRed": "CD7"
+    },
+    {
+      "id": "DC-15",
+      "mutant": "a cell with only a drawing is no cell",
+      "file": "app/src/components/chart/engine/objectTableDom.js",
+      "from": " || cellDraws(c))",
+      "to": ")",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneCellDrawings.test.js --maxWorkers=2",
+      "expectRed": "CD2"
+    },
+    {
+      "id": "DC-16",
+      "mutant": "the drawing never reaches the render state",
+      "file": "app/src/components/chart/engine/objectRenderState.js",
+      "from": "          ...cellDrawing(c.props, paint),\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneCellDrawings.test.js --maxWorkers=2",
+      "expectRed": "CD1"
+    }
+  ]
+}

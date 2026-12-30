@@ -24,6 +24,7 @@ bars.db, and ships each session to R2, where the web reads it. The web joins sec
 from __future__ import annotations
 
 import argparse
+import bisect
 import datetime
 import json
 import logging
@@ -415,20 +416,42 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
         charted[t] = {b["t"]: b["c"] for b in bars if days[0] <= b["t"] <= days[-1]}
         return bars
     rows = asof_scan._w_ticker_block(tickers, sessions, statics, now, more, read=chart)
-    mcaps, fund = asof_mcap.read(mcap_path, tickers), _load(os.path.join(folder, f"statements-{part}"))
-    paid, stored = {}, asof_scan._closes(tickers, sessions)                      # what the market values were worked out with
+    mcaps, as_read = asof_mcap.read(mcap_path, tickers), _load(os.path.join(folder, f"statements-{part}"))
+    fund = {t: asof_traded.cleaned(m, splits.get(t), filings.get(t)) for t, m in as_read.items()}
+    for t in mcaps:
+        if splits.get(t):
+            mcaps[t] = asof_traded.one_basis(mcaps[t], {b["t"]: b["c"] for b in read(t)}, splits[t], lambda s, m=fund.get(t): _in_force(m, s))
+    paid, slips, sized, stored = {}, {}, {}, asof_scan._closes(tickers, sessions)    # what the market values were worked out with
     for t, by_day in charted.items():
         here = [s for s in sessions if t in rows[s] or t in more.get(s, ())]
         got = asof_traded.paid_on(here, days, line, closes, t, by_day, bool((statics.get(t) or {}).get("is_etf")))
+        others = _others(t, here, by_day, read, mcaps.get(t), fund.get(t), statics.get(t) or {}, splits.get(t))
+        home = (statics.get(t) or {}).get("security_type") == "ADR"                  # its filings count the shares at home
         for s in here:
             f, lists = split_factor(splits.get(t), s), asof_traded.between(splits.get(t), filings.get(t), s)
             off = s in got and asof_traded.differs(got[s], by_day[s] * f)
-            stray = asof_traded.strayed(stored.get((t, s)), by_day[s])
-            ours = asof_traded.filed(fund.get(t), s, filings.get(t)) if off or stray or abs(lists[0] - 1.0) > asof_traded.SAME else {}
-            if off or stray or ours:
-                paid.setdefault(s, {})[t] = (got[s] if off else None, lists, ours, stray and (stray * f, asof_traded.by_itself(fund.get(t), s)))
-    uncounted = {t: _uncounted(t, [s for s in sessions if t in rows[s] or t in more.get(s, ())], by_day, read, mcaps.get(t), fund.get(t),
-                               statics.get(t) or {}) for t, by_day in charted.items()}
+            stray, late = asof_traded.strayed(stored.get((t, s)), by_day[s]), asof_traded.just_spun(filings.get(t), s)
+            ours = asof_traded.filed(fund.get(t), s, filings.get(t), None if home else splits.get(t), got[s] / (by_day[s] * f) if off else 1.0) \
+                if off or stray or late or abs(lists[0] - 1.0) > asof_traded.SAME else {}
+            slip, its = (None, None) if fund.get(t) is as_read.get(t) else (_in_force(m, s) for m in (as_read[t], fund[t]))
+            if slip and its and slip != its:                                         # a stored row goes by the one that was a slip
+                ours = {asof_traded.COUNT: its / f, **ours}
+            if off or stray or late or ours:
+                paid.setdefault(s, {})[t] = (got[s] if off else None, lists, ours, stray and (stray * f, asof_traded.by_itself(fund.get(t), s)), late)
+            size, was = asof_mcap.value_at(mcaps.get(t), s), stored.get((t, s))
+            wrong = _misfiled(fund.get(t), s, got[s] / f if off and f else by_day[s], size / was if size and was else None, splits.get(t),
+                              filings.get(t), others.get(s))
+            if slip and not its:
+                wrong = {*wrong, *asof_money.of_a_slip(size)}
+            if fund.get(t) is not as_read.get(t) and t in more.get(s, ()):           # and by a year from or to one
+                grown = _grown(fund[t], s)
+                wrong = {*wrong, *(("shares_chg_1y",) if grown is None else ())}
+                more[s][t].update({} if grown is None else {"shares_chg_1y": grown})
+            if wrong:
+                slips.setdefault(s, {})[t] = wrong
+            money = _uncounted(s, by_day[s], fund.get(t), statics.get(t) or {}, others.get(s), "shares_outstanding" in wrong)
+            if money:
+                sized.setdefault(s, {})[t] = money
     for s, by_t in rows.items():
         for t, r in by_t.items():
             r.update(fund_columns(fund.get(t), r.get("price"), s, mcap=asof_mcap.value_at(mcaps.get(t), s)))
@@ -436,30 +459,80 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
             built += 1
         if by_t or more.get(s):
             _save(os.path.join(folder, str(s), str(part)), {"rows": by_t, "more": more.get(s) or {}, "paid": paid.get(s) or {},
-                                                            "sized": {t: got[s] for t, got in uncounted.items() if s in got}})
+                                                            "slips": slips.get(s) or {}, "sized": sized.get(s) or {}})
     return built
 
 
-def _uncounted(t: str, sessions: list, by_day: dict, read, caps, metrics, facts: dict) -> dict:
-    """{session: what rests on its market value (`asof_money.SIZED`)} of a company on the days neither the dataset has one nor a
-    filing its number of shares, by the nearest numbers known (`asof_money.count_between`)."""
+#: The series `asof_money.misfiled` goes by.
+SAID = ("eps_diluted_ttm", "net_income_ttm", "shares_outstanding", "eps_growth_yoy_q", "revenue_growth_yoy_q")
+#: The sessions of `dollar_vol_30d`.
+MONTH = 30
+
+
+def _share_of(session: int, splits, filings) -> float:
+    """How many of today's shares one share of a `session` is, by the declared `splits` or by those the filings' numbers were put on
+    today's shares by, whichever makes more of a number filed."""
+    return min(split_factor(splits, session) or 1.0, split_factor(filings or (), session))
+
+
+def _in_force(metrics, session: int, series: str = "shares_outstanding"):
+    """What a company's filings said by the close of a `session`."""
     from api.services import group_stats_calc
     from api.services.fundamentals_pit import asof
-    known, series, out, counts = _known(facts), (metrics or {}).get("shares_outstanding"), {}, None
-    if facts.get("is_etf"):
-        return out
-    for s in sessions:
-        day = datetime.date(s // 10000, s // 100 % 100, s % 100)
-        filed = group_stats_calc.in_force(series, asof.close_utc(day).timestamp(), day)
-        if asof_mcap.value_at(caps, s) or filed and filed > 0 and asof_money.may_be(filed, known):
-            continue
-        if counts is None:
-            counts = asof_money.share_counts(t, read(t), caps, [(int(p[2].replace("-", "")), p[1]) for p in series or ()], known, facts.get("counted"))
-        n = asof_money.count_between(counts, s, known)
-        if n:
-            got = fund_columns(metrics, by_day[s], s, mcap=by_day[s] * n)
-            out[s] = {c: got[c] for c in asof_money.SIZED if got.get(c) is not None}
+    day = datetime.date(session // 10000, session // 100 % 100, session % 100)
+    return group_stats_calc.in_force((metrics or {}).get(series), asof.close_utc(day).timestamp(), day)
+
+
+def _grown(metrics, session: int):
+    """By how many percent a company's number of shares grew in the year before a `session`, or None."""
+    from api.services.fundamentals_pit import asof
+
+    from . import fund_trends
+    day = datetime.date(session // 10000, session // 100 % 100, session % 100)
+    return fund_trends.shares_change((metrics or {}).get("shares_outstanding"), asof.close_utc(day).timestamp(), day)
+
+
+def _misfiled(metrics, session: int, price, own, splits, filings, other=None) -> tuple:
+    """`asof_money.misfiled` of one stock on one session, by its filings, its splits and its `_others`."""
+    if not metrics:
+        return ()
+    said = {c: _in_force(metrics, session, c) for c in SAID}
+    shares = (*(_share_of(d, splits, filings) for d in (session, session - 10000)), _grown(metrics, session))
+    return tuple(asof_money.misfiled(said, price, own, shares, other and other[:2]))
+
+
+def _others(t: str, sessions: list, by_day: dict, read, caps, metrics, facts: dict, splits=None) -> dict:
+    """{session: (how many shares a company had by its other numbers, how far off that a filed one may be (`asof_money.told`), the
+    dollars of it traded a day over the month before)}, for the days the market-cap dataset has nothing of it."""
+    todo = [] if facts.get("is_etf") else [s for s in sessions if not asof_mcap.value_at(caps, s)]
+    if not todo:
+        return {}
+    known, bars, out = _known(facts), read(t), {}
+    filed = [(int(p[2].replace("-", "")), p[1]) for p in (metrics or {}).get("shares_outstanding") or ()]
+    points, days = asof_money.share_counts(t, bars, caps, filed, known, facts.get("counted"), splits), [b["t"] for b in bars]
+    for s in todo:
+        i = bisect.bisect_right(days, s)
+        traded = sum((b["c"] or 0.0) * (b["v"] or 0.0) for b in bars[max(0, i - MONTH):i]) / MONTH
+        merged = (split_factor(splits, s) or 1.0) * asof_money.MADE_ONE <= 1.0
+        told = asof_money.told(points, s, known, _in_force(metrics, s), by_day[s], traded, merged)
+        if told:
+            out[s] = (*told, traded)
     return out
+
+
+def _uncounted(session: int, close: float, metrics, facts: dict, other, slipped: bool) -> dict:
+    """What rests on a company's market value (`asof_money.SIZED`), by its `_others`, on a day neither the dataset has one nor a
+    filing its number of shares: none, or a slip, or one from before it sold many more. ⛔ QXO truly had a 1,700th of today's in
+    2021, as the software dealer it was: its profit and its earnings per share say so."""
+    if not other:
+        return {}
+    (n, _off, traded), filed = other, _in_force(metrics, session)
+    if filed and not slipped and not asof_money.outgrown(filed, n, close, traded):
+        earned = asof_money.by_profit(*(_in_force(metrics, session, c) for c in ("eps_diluted_ttm", "net_income_ttm")))
+        if asof_money.may_be(filed, _known(facts)) or asof_money._near(earned, filed, asof_money.ANOTHER):
+            return {}
+    got = fund_columns(metrics, close, session, mcap=close * n)
+    return {c: got[c] for c in asof_money.SIZED if got.get(c) is not None}
 
 
 def _stored(session: int, upload: bool):
@@ -521,11 +594,12 @@ def _w_day(session: int, folder: str, held: bool, upload: bool, keep_local: bool
     for r in rows.values():
         asof_columns.unrank(r)
         asof_columns.pivot_distance(r)
-    place, paid, sized = os.path.join(folder, str(session)), {}, {}
+    place, paid, slips, sized = os.path.join(folder, str(session)), {}, {}, {}
     for part in os.listdir(place):
         got = _load(os.path.join(place, part))
         new.update(got["rows"])
         paid.update(got["paid"])
+        slips.update(got["slips"])
         sized.update(got["sized"])
         for t, r in got["more"].items():
             rows[t].update(r)
@@ -536,11 +610,14 @@ def _w_day(session: int, folder: str, held: bool, upload: bool, keep_local: bool
     rows.update(new)
     only = _FACTS["only"]                                  # a run for some names: of the others' rows only the ranks move
     asked = {t for t in rows if only is None or t in only}
+    for t, wrong in slips.items():                         # first: much goes by the number of shares
+        for c in wrong if t in asked else ():
+            rows[t].pop(c, None)
     chart = {t: rows[t]["price"] / (split_factor(splits, session) or 1.0) for t, splits in _FACTS["today"].items() if t in asked and rows[t].get("price")}
     as_held = {t: rows[t]["price"] * n for t, (_close, lists, *_) in paid.items()
                if t in chart and asof_traded.differs(lists[0], 1.0) and (n := rows[t].get(asof_traded.COUNT))}
-    for t, (close, lists, ours, stray) in paid.items():
-        asof_traded.put_right(rows[t], close, lists, ours, stray and (*stray, *_by_todays_count(session, _FACTS["sizes"].get(t) or {}, chart.get(t))))
+    for t, (close, lists, ours, stray, late) in paid.items():
+        asof_traded.put_right(rows[t], close, lists, ours, stray and (*stray, *_by_todays_count(session, _FACTS["sizes"].get(t) or {}, chart.get(t))), late)
     for t, money in sized.items():
         if t in asked:
             asof_money.uncounted(rows[t], money)
@@ -555,6 +632,8 @@ def _w_day(session: int, folder: str, held: bool, upload: bool, keep_local: bool
     for t in _FACTS["doubted"]:
         if t in asked and rows[t].get("market_cap") and not _believable(rows[t], _FACTS["sizes"].get(t) or {}, chart.get(t)):
             asof_money.own_security(rows[t], None)
+    for t in asked:
+        asof_money.impossible(rows[t])
     i = calendar.index(session)
     ratings = {s: _load(os.path.join(folder, f"rs-{s}"))
                for s in (session, *(calendar[i - back] for _c, back in RS_CHG if i >= back))}
@@ -660,7 +739,7 @@ def _split_lists(universe: list) -> dict:
     try:
         declared_splits.ensure_schema(conn)
         reader = declared_splits.DeclaredSplits(conn, budget=None, persist=True)
-        out = {t: reader(t) for t in universe}
+        out = asof_traded.announced({t: reader(t) for t in universe}, universe, 0)
     finally:
         conn.close()
     known = sum(1 for v in out.values() if v is not None)
@@ -866,7 +945,9 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
     statics = todays_names(strict=upload and not dry_run)
     universe = sorted(statics)
     split_lists = _split_lists(universe)
-    etfs = set(rs_history.default_etf_tickers())
+    # ⛔ The list's own funds with them. This machine keeps no Screener table to read them from, knew 101 of 5,798 and ranked the
+    # rest among the stocks (found 2026-12-30): over 1,000 stocks a day had a rank of 90 and more, where the nightly list has 600.
+    etfs = set(rs_history.default_etf_tickers()) | {t for t, f in statics.items() if f.get("is_etf")}
     rs_targets = sorted({t for t in rs_history.ranking_universe()} | etfs)
     stored = {} if force else {int(k): e or {} for k, e in asof_archive.read_index("backfill", strict=upload).items()}
     log.info("[asof-backfill] %d sessions to fill (%s → %s), universe %d, RS population %d, %d workers",

@@ -22,7 +22,7 @@
 // both fixed, so turn 2 PATCHES preview A (re-install under the same id, same
 // instance) rather than adding preview B. There is no counter to drift.
 
-import { addInstance } from '../../engine/instanceControls'
+import { addInstance, refitInstances } from '../../engine/instanceControls'
 
 /** The registry id the studio preview installs under. Legal under
  *  `defSchema.ID_RE`; the server mints `u_` + 12 hex, so no stored definition can
@@ -62,11 +62,13 @@ export const STUDIO_EDIT_PREVIEW_INSTANCE_ID = `${STUDIO_PREVIEW_DEF_ID}:edit`
  * so the member sees THEIR indicator change, not a default-styled second copy.
  * Falls back to `previewInstanceFor` when the definition is not on this chart.
  */
-export function previewInstanceLike(cs, defId, registry) {
+export function previewInstanceLike(cs, defId, registry, was = null) {
   const list = cs && Array.isArray(cs.indicatorInstances) ? cs.indicatorInstances : []
   const like = defId ? list.find((i) => i && i.defId === defId) : null
   if (!like) return previewInstanceFor(cs, registry)
-  return { ...like, instanceId: STUDIO_EDIT_PREVIEW_INSTANCE_ID, defId: STUDIO_PREVIEW_DEF_ID, hidden: false }
+  const inst = { ...like, instanceId: STUDIO_EDIT_PREVIEW_INSTANCE_ID, defId: STUDIO_PREVIEW_DEF_ID, hidden: false }
+  // (2026-12-30) fitted to the edited settings as Save fits the chart's own copies: an edit that drops one is still drawn
+  return refitInstances({ indicatorInstances: [inst] }, STUDIO_PREVIEW_DEF_ID, registry, was).settings.indicatorInstances[0]
 }
 
 /** ⭐ PHASE 5 — the preview instance on the conversation's requested calculation

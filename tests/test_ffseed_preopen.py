@@ -42,6 +42,7 @@ from api.services import bars_sqlite as bs, data_sync, ffseed, ffseed_eth as eth
 from api.services import ffseed_format as fmt
 from api.services import ffseed_intraday as intraday
 from api.services import ffseed_onemin as onemin
+from api.services import ffseed_served  # noqa: F401 -- before any test moves the clock: it takes its own at import
 from tests.test_ffseed_intraday import FRI, SAT, SUN, MON, day_bars, et, _private_and_offline, store  # noqa: F401
 
 SYM = "BBY"
