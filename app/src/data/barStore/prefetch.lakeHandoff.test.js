@@ -321,15 +321,24 @@ describe('the lake in the handoff race', () => {
 
   // ⛔ (2026-12-30, review of #6845) a typed ticker's first frame joins while it is typed: Enter's own load then adds nothing
   it.each([
-    ['(red first) a slower answer: the lake copy commits alone all the same', false],
-    ['CONTROL an answer before that moment is what paints, once', true],
-  ])('...and when a typed ticker\'s lake rows had joined before Enter, %s', async (_, answered) => {
+    ['(red first) a slower answer: the lake copy commits alone all the same', false, 0],
+    ['(red first) ...onto a copy saved on an earlier day too', false, 20],
+    ['CONTROL an answer before that moment is what paints, once', true, 0],
+    ['CONTROL ...with a saved copy too', true, 20],
+  ])('...and when a typed ticker\'s lake rows had joined before Enter, %s', async (_, answered, saved) => {
     const { LAKE_ALONE_MS, LAKE_BEHIND_MAX_MS } = await import('./prefetch')
+    if (saved) {
+      const idb = await import('../../utils/barsIDB')
+      vi.setSystemTime((OPEN - 200) * 1000)
+      await idb.idbPutMonotonic('REAL', '5', rows(OPEN - 300, saved))
+      vi.setSystemTime(NOW)
+    }
     const w = await boot({ lake: lakeOf(rows(OPEN - 300, 50)) }), key = w.k('REAL', '5')
     let held
     w.pf.warmTypedSymbol('REAL', '5', { originGate: new Promise((r) => { held = r }) })
     await vi.advanceTimersByTimeAsync(300)
-    expect([w.store.peek(key)?.bars.length, w.store.peek(key)?.restSeen], 'NON-VACUITY: joined, no answer').toEqual([50, false])
+    const at = w.store.peek(key)
+    expect([at?.bars.length, at?.restSeen, at?.lakeOnly], 'NON-VACUITY: joined, no answer').toEqual([50, false, !saved])
     held(true)
     const state = settled(w.pf.prepareForDisplay('REAL', '5'))
     await vi.advanceTimersByTimeAsync(LAKE_ALONE_MS + 50)

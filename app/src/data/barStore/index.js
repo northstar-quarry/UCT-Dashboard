@@ -365,6 +365,8 @@ export function createBarStore(o = {}) {
     /** Paint `key` from the lake's newest bars now, if it holds nothing and no answer landed (network.lakeSeed).
      *  `{ awaited: true }`: the caller waits on it to paint (its pieces then decode without yielding). */
     lakeSeed: (key, opts) => network.lakeSeed?.(key, opts) ?? Promise.resolve(false),
+    /** Does `key` hold rows the lake's joined, and no answer since (network.lakeSeeded)? */
+    lakeSeeded: (key) => !!network.lakeSeeded?.(key),
     /** Is the lake's whole depth still due for `key` (network.lakePending)? */
     lakePending: (key) => !!network.lakePending?.(key),
     /** The lake's depth failed to load for `key` and none is out again (network.lakeUnavailable): not settled. */
