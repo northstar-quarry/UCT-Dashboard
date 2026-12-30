@@ -6,8 +6,8 @@
       "id": "HVH-1",
       "mutant": "the calls on one line share one history",
       "file": "app/src/components/chart/engine/jsLane/prelude.js",
-      "from": "line + \":\" + (nth++)",
-      "to": "line + \":\" + (nth++, 0)",
+      "from": "\"[__site(\\\"\" + name + \"\\\",\\\"\" + line + \":\" + (nth++)",
+      "to": "\"[__site(\\\"\" + name + \"\\\",\\\"\" + line + \":\" + (nth++, 0)",
       "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneHandedValues.test.js --maxWorkers=2",
       "expectRed": "each keep their own"
     },
@@ -69,8 +69,8 @@
       "id": "HVH-8",
       "mutant": "bar.past of a value answers this bar's",
       "file": "app/src/components/chart/engine/jsLane/prelude.js",
-      "from": "  eventStats: [0], divergence: [0], zscore: [0], past: [0], cross: []",
-      "to": "  eventStats: [0], divergence: [0], zscore: [0], past: [], cross: []",
+      "from": "zscore: [0], past: [0], cci: [0]",
+      "to": "zscore: [0], past: [], cci: [0]",
       "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneHandedValues.test.js --maxWorkers=2",
       "expectRed": "those that take an event"
     },
