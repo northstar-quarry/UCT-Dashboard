@@ -230,13 +230,16 @@ def test_an_evening_fill_belongs_to_the_day_the_broker_writes(broker):
     assert now["exit_date"] == at(2, "19:30")                       # the clock the broker leaves out
 
 
-def test_a_record_dated_the_day_it_settles_still_finds_its_fill(broker):
-    broker.looks(*_trip("one", 3, option=False))
-    was, = broker.shares()
+@pytest.mark.parametrize("option", (True, False))
+def test_a_record_dated_the_day_it_settles_still_finds_its_fill(broker, option):
+    """... and the trade stays on the day it was made."""
+    rows, closed = (broker.options, "closed_at") if option else (broker.shares, "exit_date")
+    broker.looks(*_trip("one", 3, option=option))
+    was, = rows()
     write_on(was, setup="Flag")
-    broker.syncs(*_trip("r", 1, option=False, what=record, when=day))
-    now, = broker.shares()
-    assert (now["id"], now["setup"]) == (was["id"], "Flag")
+    broker.syncs(*_trip("r", 1, option=option, what=record, when=day))
+    now, = rows()
+    assert (now["id"], now["setup"], now["entry_date"], now[closed]) == (was["id"], "Flag", at(3, "10:30"), at(3, "15:00"))
 
 
 @pytest.mark.parametrize("strike", (200, "200", "200.00", 202.5))
@@ -277,6 +280,14 @@ def test_an_order_booked_in_pieces_stays_one_members_trade(broker, option, when,
     assert heir[size] == max(r[size] for r in now)
     assert [r["notes"] for r in now if r["notes"]] == ["the plan"] and heir["notes"] == "the plan"
     assert reviews() == {(was["id"], "held too long")}
+
+
+def test_a_sale_booked_in_pieces_leaves_no_made_up_short(broker):
+    """Counted twice, it left 100 shares short in the books, and the next purchase of that stock closed them: a loss that never was."""
+    broker.looks(order("b", "BUY", 100, 30.0, at(2, "10:30")), order("s", "SELL", 100, 31.0, at(2, "15:00")))
+    broker.syncs(record("rb", "BUY", 100, 30.0, at(2, "10:30")), *[record(f"rs{n}", "SELL", n, 31.0, at(2, "15:00")) for n in (60, 40)])
+    broker.looks(order("next", "BUY", 100, 32.0, at(1, "11:00")))
+    assert [(t["side"], t["shares"], t["pnl_dollar"]) for t in broker.shares()] == [("Long", 60, 60.0), ("Long", 40, 40.0)]
 
 
 def test_fills_booked_as_one_are_one_trade_with_what_both_were_given(broker):
@@ -369,16 +380,16 @@ def _held(broker, contract, days_ago=9, **words):
     return o
 
 
-@pytest.mark.parametrize("ending", ("OPTIONEXPIRATION", "OPTIONASSIGNMENT", "OPTIONEXERCISE", "SELL"))
+@pytest.mark.parametrize("ending", ("OPTIONEXPIRATION", "OPTIONASSIGNMENT", "OPTIONEXERCISE", "SELL", "SELL, rolled"))
 def test_ended_by_hand_it_stays_the_same_trade_when_the_broker_books_it(broker, ending):
     """Closed as expired on its last day, a Friday; the broker books it on the Saturday, or says that it was assigned, or sold after all."""
     o = _held(broker, LAST_DAY, setup="Flag", notes="the plan")
-    options_service.mark_expired("u1", o["id"]) if ending != "SELL" else options_service.close_strategy(
-        "u1", o["id"], {"exitPrices": {"0": 1.0}, "exitDate": on(6)})
+    options_service.mark_expired("u1", o["id"]) if "SELL" not in ending else options_service.close_strategy(
+        "u1", o["id"], {"exitPrices": {"0": 1.0}, "exitDate": on(6), "status": "rolled" if "rolled" in ending else "closed"})
     review(o)
     was, = broker.options()
     assert was["status"] != "open"
-    if ending == "SELL":
+    if "SELL" in ending:
         booked = record("end", "CLOSE", 2, 1.1, at(5), contract=LAST_DAY)
     else:
         booked = {**record("end", "CLOSE", 2, 0, day(4), contract=LAST_DAY), "type": ending, "option_type": None}

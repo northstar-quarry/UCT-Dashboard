@@ -18,6 +18,7 @@ from api.services.journal_two import accounts as accounts_service
 from api.services.journal_two import coach_data_assembler
 from api.services.journal_two import options as options_service
 from api.services.journal_two import regime as regime_service
+from api.services.journal_two.trade_refs import REVIEWED_TRADE_IS_THERE
 from api.services.placeholder_stop import is_placeholder_stop
 
 
@@ -244,13 +245,14 @@ def generate_review(
 
 
 def list_reviews(*, user_id: str, account_id: str, limit: int = 50, trade_id: str | None = None, conn=None) -> dict:
-    """The latest reviews of an account; with `trade_id` the one of that trade, whichever account it was written in."""
+    """The latest reviews of an account; with `trade_id` the one of that trade, whichever account it was written in. One of a trade that
+    was deleted since is not listed: the voice read it out as "your latest review"."""
     _conn, _close = _get_conn(conn)
     try:
         rows = _conn.execute(
             f"""SELECT id, body, summary, metadata, feedback, created_at, trade_id
-               FROM j2_trade_reviews
-               WHERE user_id = ? AND {'trade_id' if trade_id else 'account_id'} = ? AND forgotten = 0
+               FROM j2_trade_reviews r
+               WHERE user_id = ? AND {'trade_id' if trade_id else 'account_id'} = ? AND forgotten = 0 AND {REVIEWED_TRADE_IS_THERE}
                ORDER BY created_at DESC LIMIT ?""",
             (user_id, trade_id or account_id, limit),
         ).fetchall()

@@ -222,6 +222,18 @@ def test_list_reviews_returns_recent_first(db_conn):
     assert only("u_r", t1) == []
 
 
+def test_the_review_of_a_deleted_trade_is_not_listed(db_conn):
+    """The voice reads out the first of this list as "your latest review" (2026-12-30)."""
+    from api.services.journal_two import trade_review as tr, trades
+    acc = _seed_account(db_conn)
+    kept, gone = [_insert_trade(db_conn, user_id="u_r", account_id=acc["id"], exit_iso=f"2026-05-1{i}T20:00:00+00:00") for i in (0, 1)]
+    for trade, words in ((kept, "review one"), (gone, "review two")):
+        tr.generate_review(user_id="u_r", account_id=acc["id"], trade_id=trade, client=FakeReviewClient(words), conn=db_conn)
+    assert trades.delete_trade("u_r", gone, conn=db_conn) is True
+    assert [r["body"] for r in tr.list_reviews(user_id="u_r", account_id=acc["id"], conn=db_conn)["reviews"]] == ["review one"]
+    assert tr.list_reviews(user_id="u_r", account_id=acc["id"], trade_id=gone, conn=db_conn)["reviews"] == []
+
+
 def test_set_feedback_updates_row(db_conn):
     from api.services.journal_two import trade_review as tr
     acc = _seed_account(db_conn)

@@ -142,6 +142,12 @@ def test_the_strip_counts_the_trades_of_the_week(db_conn):
     db_conn.commit()
     stats = ed._fetch_week_stats(db_conn, user_id="u_dig", account_id=acct["id"], week_start="2026-05-04")
     assert (stats["trade_count"], stats["win_rate"], stats["avg_r"], stats["r_count"]) == (2, 50.0, 0.5, 2)
+    # a review counts as long as its trade is there: of three written this week one is about a trade that was deleted since
+    for trade in ("t0", "t1", "deleted"):
+        db_conn.execute("INSERT INTO j2_trade_reviews (id, user_id, account_id, trade_id, body, created_at) VALUES (?, 'u_dig', ?, ?, 'x', '2026-05-08T20:00:00Z')",
+                        (f"r-{trade}", acct["id"], trade))
+    db_conn.commit()
+    assert ed._fetch_week_stats(db_conn, user_id="u_dig", account_id=acct["id"], week_start="2026-05-04")["post_mortems"] == 2
     assert ">Average R<" in ed._stat_strip_html(stats)
     assert ">Average R (1 of 4 trades)<" in ed._stat_strip_html({"trade_count": 4, "win_rate": 25.0, "avg_r": 2.0, "r_count": 1})
     assert ">Average R<" in ed._stat_strip_html({"trade_count": 4, "win_rate": 25.0, "avg_r": None, "r_count": 0})

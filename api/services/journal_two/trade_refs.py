@@ -74,6 +74,10 @@ def orphaned_refs(user_id: str, refs: list[str], conn: sqlite3.Connection) -> li
     return [r for r in refs if not ref_is_live(user_id, r, conn)]
 
 
+#: for a WHERE over `j2_trade_reviews r`: the trade it is about is still there. One that was deleted has no name and no page
+REVIEWED_TRADE_IS_THERE = """(EXISTS (SELECT 1 FROM j2_trades t WHERE t.id = r.trade_id AND t.user_id = r.user_id)
+    OR EXISTS (SELECT 1 FROM j2_option_strategies o WHERE o.id = r.trade_id AND o.user_id = r.user_id))"""
+
 #: what is kept beside a trade, filed under its lasting name
 _KEPT_BESIDE = ("j2_trade_attachments", "j2_trade_plan_links", "j2_trade_plan_misses", "j2_trade_adherence", "j2_trade_excursions")
 
