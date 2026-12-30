@@ -4194,7 +4194,9 @@ export function createPrefetch(o = {}) {
       seen.add(k0)
       const k = keyFor(T, t)
       const p = k ? parseKey(k) : null
-      if (!p || p.window || !isIntradayTf(p.tf) || !S().peek(k)) continue
+      // ⛔ (2026-12-30) ...nor for one that holds no rows: the guessed name's read made it (`_firstRows`), and a load that ends before
+      // that read's answer proves no whole series, so Enter read a young name (its history shorter than the view) once more
+      if (!p || p.window || !isIntradayTf(p.tf) || !S().peek(k)?.bars?.length) continue
       if (S().lakePending?.(k)) _joinLake(k, null, _linkedFrame(T, k, [tf, ...alsoTfs]))
     }
   }
