@@ -191,8 +191,8 @@ def test_X5_they_are_out_before_the_packs_a_reader_waits_for(r2, monkeypatch):  
     keys = []
     monkeypatch.setattr(data_sync, "put_bytes", lambda k, b, t: keys.append(k) or True)
     _export(["AAA", "HOLE"])
-    assert keys == ["wm-served/left-out.json", "wm-served/W.left-out.ffs", "wm-served/M.left-out.ffs", "wm-served/W.ffs",
-                    "wm-served/M.ffs"]
+    assert keys == ["wm-served/daily-ends.json", "wm-served/left-out.json", "wm-served/W.left-out.ffs",
+                    "wm-served/M.left-out.ffs", "wm-served/W.ffs", "wm-served/M.ffs"]
 
 
 def test_X6_a_longer_series_is_read_at_both_depths(r2, page, monkeypatch, caplog):  # noqa: F811

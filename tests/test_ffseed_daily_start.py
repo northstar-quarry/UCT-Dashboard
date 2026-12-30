@@ -178,14 +178,15 @@ def test_S1_a_short_copy_that_starts_where_bars_apis_does_is_whole_only_at_1(api
     day = ds._iso(DAYS[-300])
     monkeypatch.setattr(ds.late, "ASKED", dict.fromkeys(("NBIS", "OURS", "PTN", "RBC"), day))
     monkeypatch.setattr(bars_sanitize, "_meta_cached", lambda s: {"ipo": day} if s == "LISTED" else None)
-    names = ("LISTED", "NBIS", "NOBODY", "OURS", "PTN", "RBC")
+    monkeypatch.setattr(bars_series_start, "start_of", lambda s: (day, 0) if s == "DFNS" else None)     # (a new ticker's day)
+    names = ("DFNS", "LISTED", "NBIS", "NOBODY", "OURS", "PTN", "RBC")
     for s in names:
         _put(s, _daily(DAYS[-300:]))
         api[s] = _daily(DAYS[-290 if s == "OURS" else -300:])                    # (BCSS-U: our copy starts before its answer)
     assert _pack(*names)[0] == {s: (False, DAYS[-300]) for s in names}, "CONTROL: nothing found yet"
     res = _night(api, "dry")
-    assert res["found"] == {"same": 6}
-    assert res["names"]["nobody has looked for older days, the older rules decide"] == ["NOBODY", "RBC"]
+    assert res["found"] == {"same": 7}
+    assert res["names"]["nobody has looked for older days, the older rules decide"] == ["DFNS", "NOBODY", "RBC"]
     for how in ("dry", "0", "undo", "yes"):
         monkeypatch.setenv("FFSEED_DAILY_START", how)
         assert _pack(*names)[0] == {s: (False, DAYS[-300]) for s in names}, how
@@ -195,7 +196,7 @@ def test_S1_a_short_copy_that_starts_where_bars_apis_does_is_whole_only_at_1(api
     whole = ["LISTED", "NBIS", "OURS"]
     assert got == {s: (s in whole, DAYS[-300]) for s in names}
     assert st["served_same_names"] == whole and st["starts_late_names"] == ["PTN"]
-    assert sorted(st["unproven_names"]) == ["NOBODY", "PTN", "RBC"], "their older days go on being asked for"
+    assert sorted(st["unproven_names"]) == ["DFNS", "NOBODY", "PTN", "RBC"], "their older days go on being asked for"
     _put("MS", _daily(DAYS[200:]))
     api["MS"] = _daily(DAYS)
     assert _night(api)["found"] == {"joined": 1} and _pack("MS")[0] == {"MS": (True, DAYS[0])}
