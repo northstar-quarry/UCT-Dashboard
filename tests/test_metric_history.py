@@ -333,9 +333,36 @@ def test_a_receipt_is_put_right_day_by_day(store, monkeypatch):
     assert [v / 60e9 for v in _drawn("market_cap", "NWG")] == pytest.approx([1.0, 0.75, 1.0, 1.0])
 
 
+def test_a_receipt_is_set_against_the_price_that_was_paid(store, monkeypatch):
+    """Santander stood at $2.44 in June 2020 and stands at $1.41 on the chart, which carries a spin-off since: by the chart its
+    $42 billion were twice today's receipts. Diageo's filing counts four shares to a receipt, whatever was paid."""
+    paid, chart = {20200615: 2.44, 20200630: 2.40, 20201231: 3.05, 20240628: 4.6, 20261204: 11.0}, {20200615: 1.41, 20200630: 1.387, 20201231: 1.763}
+    rows = {s: {"SAN": {"price": p, "market_cap": p * 17.3e9, "shares_outstanding": 17.3e9},
+                "DEO": {"price": 100.0, "market_cap": 100.0 * (5.8e8 if s == 20261204 else 2.4e9), "shares_outstanding": 2.4e9}} for s, p in paid.items()}
+    known = {"SAN": {asof_money.SHARES: 14.6e9, asof_money.RECEIPT: 1}, "DEO": {asof_money.SHARES: 5.8e8, asof_money.RECEIPT: 1}}
+    monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: known)
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: {20261204})
+    monkeypatch.setattr(asof_scan, "_closes", lambda ts, ds: {(t, d): 100.0 if t == "DEO" else chart.get(d, paid[d]) for t in ts for d in ds})
+    monkeypatch.setattr(asof_money, "_declared", lambda ts: {t: [] for t in ts})
+    monkeypatch.setattr(ss, "_load_once", lambda s: asof_archive.Session(asof_archive.encode_session(s, rows[s], "backfill")))
+    monkeypatch.setattr(mh, "_weekly", lambda days: list(range(len(days))))
+    _update(list(rows), rows, columns=("market_cap",))
+    assert _drawn("market_cap", "SAN") == pytest.approx([p * 17.3e9 for p in paid.values()], rel=1e-4)
+    assert _drawn("market_cap", "DEO") == pytest.approx([5.8e10] * 5)
+    monkeypatch.setattr(mh, "_factors", lambda sessions: pytest.fail("read a day for nothing"))
+    assert mh._paid_over([20200630], np.ones(1, dtype=bool), []) == {}
+
+
+def test_the_charts_own_price_counts_beside_the_one_paid(monkeypatch):
+    """On the days since the spin-off the two are one."""
+    monkeypatch.setattr(mh, "_marks", lambda days, rebuilt: [0, 2])
+    monkeypatch.setattr(mh, "_factors", lambda sessions: {s: ({}, {"SAN": 1.73, "GE": 1.6} if s == 20200615 else {}) for s in sessions})
+    assert mh._paid_over([20200615, 20200630, 20240628], np.ones(3, dtype=bool), ["SAN", "DEO"]) == {"SAN": {1.0, 1.73}}
+
+
 def test_a_look_on_a_day_without_a_size_is_passed_over(monkeypatch):
     days, rebuilt, one = [20240628, 20240930, 20241231], np.ones(3, dtype=bool), {("DHR", d): 1.0 for d in (20240628, 20240930, 20241231)}
-    monkeypatch.setattr(mh, "_factors", lambda sessions: {20240628: {"DHR": (7.0, 1.0)}, 20241231: {}})
+    monkeypatch.setattr(mh, "_factors", lambda sessions: {20240628: ({"DHR": (7.0, 1.0)}, {}), 20241231: ({}, {})})
     line = {"DHR": np.array([100.0, 100.0, np.nan])}
     assert mh._through("market_cap", days, rebuilt, ["DHR"], line, one)["DHR"] == pytest.approx([7.0, 7.0, 1.0])
     assert mh._through("market_cap", days, rebuilt, ["DHR"], line, {}) == {}                 # no price of any of them
@@ -344,7 +371,7 @@ def test_a_look_on_a_day_without_a_size_is_passed_over(monkeypatch):
 def test_earnings_are_left_out_where_the_filings_learn_of_a_split_between_two_looks(sizes):
     # the value stood for all 500 million shares throughout; the filings counted 250 until the first half of 2024
     assert _drawn("pe_ttm", "HALF") == [3.0] * 8 + [None] + [3.0] * 7 and _drawn("market_cap", "HALF") == [1e10] * 16
-    looked = mh._factors([20231229, 20240628])
+    looked = {s: by for s, (by, _over) in mh._factors([20231229, 20240628]).items()}
     assert looked[20231229]["HALF"] == (1.0, 2.0) and "HALF" not in looked[20240628]
 
 
@@ -365,6 +392,23 @@ def test_a_market_value_no_filing_gives(store, monkeypatch):
     assert _drawn("market_cap", "TINY") == [None, None, None, 5e8, 5e8]                      # a small company's count years back is anybody's guess
     said = mh.history("market_cap", ["VISA"], "HISTORY", today=NOW)["notes"]
     assert said == [asof_money.COUNT_NOTE]
+
+
+def test_a_line_gives_no_size_to_what_nobody_traded(store, monkeypatch):
+    """Today's count on a past day of three small companies; two have made one share of a hundred since, and one of those traded."""
+    days = [20250616, 20261020, 20261204]
+    traded = {"WENT": 5e5, "TRADES": 4e7, "SAME": 5e5}
+    today = {t: {asof_money.SHARES: 1e8} for t in traded}
+    rows = {s: {"KEPT": {"market_cap": 3e9}, **{t: {"market_cap": 5e8 if s == 20261204 else None, "dollar_vol_30d": v} for t, v in traded.items()}} for s in days}
+    monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: {t: dict(k) for t, k in today.items() if tickers is None or t in tickers})
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: {20261204})
+    monkeypatch.setattr(asof_scan, "_closes", lambda ts, ds: {(t, d): 50.0 if d == 20250616 else 5.0 for t in ts for d in ds})
+    monkeypatch.setattr(asof_money, "_declared", lambda ts: {t: [(20260302, 0.01)] for t in ts if t != "SAME"})
+    monkeypatch.setattr(ss, "_load_once", lambda s: asof_archive.Session(asof_archive.encode_session(s, rows[s], "backfill")))
+    monkeypatch.setattr(mh, "_weekly", lambda days: list(range(len(days))))
+    _update(days, rows, columns=("market_cap", "dollar_vol_30d"))
+    assert _drawn("market_cap", "WENT") == [None, 5e8, 5e8]                                   # $5 billion on half a million a day
+    assert _drawn("market_cap", "TRADES") == _drawn("market_cap", "SAME") == [5e9, 5e8, 5e8]
 
 
 #: Two rebuilt days, two nights kept with one that was lost between them, and a last one lost.

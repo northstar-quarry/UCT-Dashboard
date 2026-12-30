@@ -301,7 +301,7 @@ def test_c3_a_receipts_market_value_is_counted_at_the_charts_price(pod):
     known = asof_money.facts({"security_type": "ADR", "price": 174.12, "market_cap": 174.12 * 0.15e9, "reporting_currency": "USD"})
 
     def size():
-        return asof_money.recounted("IHG", 16e9, closes(["IHG"], [20120615])[("IHG", 20120615)], known)
+        return asof_money.recounted("IHG", 16e9, [closes(["IHG"], [20120615])[("IHG", 20120615)]], known)
     assert size() is None                                   # at $1,421 the filing's count seems to fit
     go()
     assert size() == pytest.approx(35.80 * 0.15e9)
