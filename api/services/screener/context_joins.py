@@ -7,7 +7,8 @@ sources and diffs their key sets — Task 9 registers these).
 
 The honesty rule every reader shares: a DEAD OR EMPTY source returns {}, so
 its columns stay None (not-computable) on every row; a HEALTHY source answers
-for the whole target list, so a ticker absent from its lists is a real False.
+for the whole target list, so a ticker absent from its lists is a real False
+(the breadth page's: for every name it looked at, and for no other).
 Collapsing those two states is how a snapshot lies (the 2026-08-09
 all-NULL-market_cap lesson, in bool form).
 
@@ -35,10 +36,18 @@ def read_breadth_flags(targets, failures=None):
     latest snapshot is the prior session's 4:15 PM ET write: the right basis
     for a nightly artifact. get_universe_stocks() re-decodes the whole day
     blob per call — call it exactly once.
+
+    ⛔ A "NO" ONLY FOR A NAME THE BREADTH PAGE LOOKED AT (its snapshot's
+    ``universe_list``: 2,620 of the Screener's 11,882 names on 2026-12-29). Until
+    then everyone else was "not in Stage 2, not in Stage 4" because nobody had
+    looked: Stryker, American Electric Power, General Mills and 1,100 more stocks in
+    Stage 4. A name it does not hold is absent here, and ``snapshot_builder.build_row``
+    works its flags out from the row's own bars, by the same rule.
     """
     try:
         from api.services import breadth_monitor
         data = breadth_monitor.get_universe_stocks() or {}
+        looked = breadth_monitor.get_snapshot_lists(data.get("date"), ["universe_list"]) or {}
     except Exception as e:
         _note(failures, "breadth_flags", e)
         return {}
@@ -53,8 +62,10 @@ def read_breadth_flags(targets, failures=None):
             tags = set(s.get("tags") or ())
             listed[t] = {"stage2": "s2" in tags, "stage4": "s4" in tags,
                          "hvc_52w": "hvc" in tags}
+    seen = {str(s.get("t") or "").upper() for s in looked.get("universe_list") or ()}
     absent = {"stage2": False, "stage4": False, "hvc_52w": False}
-    return {t.upper(): listed.get(t.upper(), dict(absent)) for t in targets}
+    return {t.upper(): listed.get(t.upper(), dict(absent)) for t in targets
+            if t.upper() in listed or t.upper() in seen}
 
 
 def read_uct20(targets, failures=None):

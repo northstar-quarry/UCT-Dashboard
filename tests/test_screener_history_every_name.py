@@ -199,6 +199,20 @@ def test_the_ratings_rank_the_curated_names_and_the_larger_companies_alone(marke
     assert seen["curated"] == set(OLD)
 
 
+def test_a_fund_only_the_list_knows_is_not_ranked_among_the_stocks(market, monkeypatch):
+    """The machine that builds the past has no Screener table: it knew 101 of the 5,798 funds and ranked the rest as stocks."""
+    from api.services.screener import rs_history
+
+    def ranks():
+        return {t: (r.get("rs_rank"), r.get("rs_rating_ibd"), r.get("rs_rating_3m")) for t, r in B.rows_of(market.day(S3)).items()}
+    market.run()
+    known = ranks()
+    assert all(known[t][0] is not None for t in ("OLDA", "OLDB", "NEWC"))
+    monkeypatch.setattr(rs_history, "default_etf_tickers", lambda: {"SPY"})
+    market.run(force=True)
+    assert ranks() == known
+
+
 def test_a_kept_day_says_what_a_day_built_from_nothing_says(market, monkeypatch):
     market.as_it_was(monkeypatch)
     market.run()

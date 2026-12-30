@@ -62,3 +62,33 @@ def test_run_build_passes_context_through(monkeypatch, tmp_path):
     out = sb.run_build(max_tickers=1)
     assert out["built"] == 1
     assert snapshot_db.get_row("AAA")["stage2"] == 1
+
+
+def _one_way(step, n=300):
+    """`n` sessions of a price that goes `step` a day the same way, with a record volume on the last."""
+    return [{"t": 20250101 + i, "o": p, "h": p * 1.002, "l": p * 0.998, "c": p, "v": 9e6 if i == n - 1 else 1e6}
+            for i, p in ((i, 100.0 * step ** i) for i in range(n))]
+
+
+def test_a_name_the_breadth_page_does_not_look_at_has_its_stage_from_its_own_bars():
+    """The breadth page looks at 2,620 of the Screener's 11,900 names. The others were "not in Stage 2" and "not in Stage 4"
+    because nobody had looked (Stryker, American Electric Power, 1,100 more stocks in Stage 4)."""
+    from api.services.screener import snapshot_builder as sb
+
+    def flags(bars, said=None):
+        row = sb.build_row("AAA", bars, None, None, context_row=said)
+        return tuple(None if row[c] is None else int(row[c]) for c in ("stage2", "stage4", "hvc_52w"))
+    assert flags(_one_way(1.003)) == (1, 0, 1)
+    assert flags(_one_way(0.997)) == (0, 1, 0)
+    # what the breadth page says of a name it looked at stands (its prices are adjusted for dividends)
+    assert flags(_one_way(1.003), {"stage2": False, "stage4": False, "hvc_52w": False}) == (0, 0, 0)
+    # fewer bars than the rule needs: no answer, never a "no"
+    assert flags(_one_way(1.003, 150))[:2] == (None, None)
+
+
+def test_a_price_series_that_contradicts_itself_gives_no_stage(monkeypatch):
+    from api.services.screener import snapshot_builder as sb, technicals
+    monkeypatch.setattr(technicals, "seam_withheld_columns", lambda bars: {"pct_vs_sma200"})
+    monkeypatch.setattr(technicals, "series_contradicts_itself", lambda bars: (True, 20250301))
+    row = sb.build_row("AAA", _one_way(1.003), None, None)
+    assert row["price"] is not None and row["stage2"] is None and row["stage4"] is None and row["hvc_52w"] is None

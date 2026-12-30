@@ -866,7 +866,9 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
     statics = todays_names(strict=upload and not dry_run)
     universe = sorted(statics)
     split_lists = _split_lists(universe)
-    etfs = set(rs_history.default_etf_tickers())
+    # ⛔ The list's own funds with them. This machine keeps no Screener table to read them from, knew 101 of 5,798 and ranked the
+    # rest among the stocks (found 2026-12-30): over 1,000 stocks a day had a rank of 90 and more, where the nightly list has 600.
+    etfs = set(rs_history.default_etf_tickers()) | {t for t, f in statics.items() if f.get("is_etf")}
     rs_targets = sorted({t for t in rs_history.ranking_universe()} | etfs)
     stored = {} if force else {int(k): e or {} for k, e in asof_archive.read_index("backfill", strict=upload).items()}
     log.info("[asof-backfill] %d sessions to fill (%s → %s), universe %d, RS population %d, %d workers",
