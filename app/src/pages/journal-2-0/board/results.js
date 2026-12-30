@@ -27,6 +27,28 @@ export const RESULTS = Object.freeze({
   blurb: 'Your headline figures side by side: net P&L, win rate, profit factor, expectancy and more. Pick which ones show.',
 })
 
+// A column needs its words and this much beside them; the figure rows stand this far apart (Board.module.css, `.strip`).
+const BESIDE = 16
+const HIDDEN_EDGE = 15
+const BETWEEN = 12
+const FOOT = 12
+/** How a strip stands in its card. `figs`: how wide each figure's words are (its name, then what is under it), `big`: how
+ *  large its figures may be, `long`: the letters of the longest one. Every name, count and date has room: all figures side
+ *  by side where they fit, else four to a row, else two. A card too short for the rows leaves out the line under the
+ *  figures (`brief`); one too short even for that scrolls. `height` 0 is a card as tall as what it says. */
+export function stripFit({ width, height, figs, big, long }) {
+  const n = figs.length
+  const most = Math.min(n, 8)
+  const room = Math.floor((width + HIDDEN_EDGE) / (Math.max(1, ...figs.flat()) + BESIDE))
+  const cols = width <= 430 ? Math.min(n, 2) : room >= most ? most : Math.min(n, room >= 4 ? 4 : 2)
+  const rows = Math.ceil(n / cols)
+  const own = (width + HIDDEN_EDGE) / cols - BESIDE
+  const two = figs.some(([, a = 0, b = 0]) => b > 0 && a + b + 4 > own)
+  const figure = Math.min(big || 23, Math.max(14, (width / cols - 28) / ((long || 8) * 0.6)))
+  const row = 39 + 1.2 * figure + (two ? 16 : 0)
+  return { cols, brief: height > 0 && rows * row + (rows - 1) * BETWEEN > height - FOOT + 1 }
+}
+
 /** The figures one strip shows. Anything stored that is not a known figure is passed over; none left is the first seven. */
 export function figuresOf(widget) {
   const picked = Array.isArray(widget?.opts?.figs) ? FIGURES.filter(f => widget.opts.figs.includes(f.id)) : []
