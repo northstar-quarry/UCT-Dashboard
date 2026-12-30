@@ -829,23 +829,25 @@ def _drop_broker_mapping(
     once the connection is gone, are dropped alongside the mapping.
 
     Caller owns the transaction. Tolerates schema drift."""
-    try:
-        rows = conn.execute(
-            "SELECT id FROM j2_broker_accounts WHERE user_id = ? AND j2_account_id = ?",
-            (user_id, account_id),
-        ).fetchall()
-    except sqlite3.OperationalError:
-        return  # broker sync tables not present in this schema revision
-    for row in rows:
+    for link in _links(conn, user_id, account_id):
         for table in ("j2_broker_equity_snapshots", "j2_broker_cash_flows"):
             try:
                 conn.execute(
                     f"DELETE FROM {table} WHERE user_id = ? AND broker_account_id = ?",
-                    (user_id, row["id"]),
+                    (user_id, link),
                 )
             except sqlite3.OperationalError:
                 pass
-        conn.execute("DELETE FROM j2_broker_accounts WHERE id = ?", (row["id"],))
+        conn.execute("DELETE FROM j2_broker_accounts WHERE id = ?", (link,))
+
+
+def _links(conn: sqlite3.Connection, user_id: str, account_id: str) -> list[str]:
+    """The broker connections that write into this account."""
+    try:
+        return [r["id"] for r in conn.execute(
+            "SELECT id FROM j2_broker_accounts WHERE user_id = ? AND j2_account_id = ?", (user_id, account_id))]
+    except sqlite3.OperationalError:
+        return []  # broker sync tables not present in this schema revision
 
 
 def _held(conn: sqlite3.Connection, user_id: str, account_id: str) -> tuple[int, int]:
@@ -913,19 +915,21 @@ def delete_account(
                     },
                 )
 
-        try:
-            conn.execute("BEGIN IMMEDIATE")      # it reads first: see broker/activities_store.store_activities
-            if purge:
-                _purge_account_scoped_data(conn, user_id, account_id)
-            _drop_broker_mapping(conn, user_id, account_id)
-            conn.execute(
-                "DELETE FROM j2_accounts WHERE id = ? AND user_id = ?",
-                (account_id, user_id),
-            )
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
+        from api.services.journal_two.broker import activities_store
+        with activities_store.at_rest(_links(conn, user_id, account_id)):      # else a sync puts its trades into an account that is gone
+            try:
+                conn.execute("BEGIN IMMEDIATE")      # it reads first: see broker/activities_store.store_activities
+                if purge:
+                    _purge_account_scoped_data(conn, user_id, account_id)
+                _drop_broker_mapping(conn, user_id, account_id)
+                conn.execute(
+                    "DELETE FROM j2_accounts WHERE id = ? AND user_id = ?",
+                    (account_id, user_id),
+                )
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
         return True
     finally:
         if owned:

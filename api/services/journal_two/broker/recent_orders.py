@@ -348,8 +348,8 @@ def _apply_orders(user_id: str, ba: dict, orders: list[dict]) -> dict[str, Any]:
             act = order_to_provisional_option_activity(o)
         if act is not None:
             provisional.append(act)
-    with activities_store.rebuild_lock(ba["id"]):      # after the loop: an option's price is checked against the market's
-        return _apply_fills(user_id, ba, orders, provisional)
+    with activities_store.while_linked(user_id, ba["id"]) as linked:      # after the loop: an option's price is checked against the market's
+        return _apply_fills(user_id, ba, orders, provisional) if linked else {"orders": len(orders or []), "new": 0}
 
 
 def _apply_fills(user_id: str, ba: dict, orders: list[dict], provisional: list[dict]) -> dict[str, Any]:

@@ -532,7 +532,9 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
             connections.record_sync_result(user_id, broker_account_id, ok=False, error=str(e))
             raise
 
-        with activities_store.rebuild_lock(broker_account_id):      # the look for new fills rebuilds the same trades
+        with activities_store.while_linked(user_id, broker_account_id) as linked:      # the look for new fills rebuilds the same trades
+            if not linked:
+                raise BrokerAccountNotFound(broker_account_id)
             stored = activities_store.store_activities(user_id, broker_account_id, raw)
 
             # Corrections heal (ledger side): drop any ledger rows the broker no
@@ -609,9 +611,12 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
                 # from "broker truly holds no options" — reconcile must never
                 # delete open strategies on missing data.
                 raw_option_holdings = None
-            pos_res = balances.reconcile_positions(
-                user_id, ba, raw_positions, recon["openPositions"]
-            )
+            with activities_store.while_linked(user_id, broker_account_id) as linked:      # the broker was asked three times since
+                if not linked:
+                    raise BrokerAccountNotFound(broker_account_id)
+                pos_res = balances.reconcile_positions(
+                    user_id, ba, raw_positions, recon["openPositions"]
+                )
             # Prefer the broker's OWN reported account total (mirrors the user's
             # app exactly) over our derived cash+MV. Best-effort: one extra
             # accounts call; fall back to derived if absent.
@@ -653,18 +658,21 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
                         pass
             except Exception:
                 broker_total = None
-            bal_res = balances.write_balances(
-                user_id, ba, raw_balances, raw_positions,
-                raw_option_holdings=raw_option_holdings, broker_total=broker_total,
-            )
-            # Holdings-as-truth for OPEN options: guarantee held contracts show
-            # (even without backfilled activity) + refresh each open strategy's
-            # current mark so the UI can show Current + P&L like equities.
-            try:
-                from api.services.journal_two.broker import option_reconstruct as _optr
-                _optr.reconcile_option_holdings(user_id, ba, raw_option_holdings)
-            except Exception:  # best-effort; never break the core sync. Said, because the account's open options stand still until it is cured
-                logging.getLogger("broker_sync").exception("the open options of %s were not brought up to date", broker_account_id)
+            with activities_store.while_linked(user_id, broker_account_id) as linked:      # and once more
+                if not linked:      # the account would be called a broker's again, with a balance nobody brings up to date
+                    raise BrokerAccountNotFound(broker_account_id)
+                bal_res = balances.write_balances(
+                    user_id, ba, raw_balances, raw_positions,
+                    raw_option_holdings=raw_option_holdings, broker_total=broker_total,
+                )
+                # Holdings-as-truth for OPEN options: guarantee held contracts show
+                # (even without backfilled activity) + refresh each open strategy's
+                # current mark so the UI can show Current + P&L like equities.
+                try:
+                    from api.services.journal_two.broker import option_reconstruct as _optr
+                    _optr.reconcile_option_holdings(user_id, ba, raw_option_holdings)
+                except Exception:  # best-effort; never break the core sync. Said, because the account's open options stand still until it is cured
+                    logging.getLogger("broker_sync").exception("the open options of %s were not brought up to date", broker_account_id)
             # Mirror-drift sentinel: prove the journal now equals the broker
             # payload THIS sync used (position/option/equity parity). The
             # verdict persists for the Sync Trust panel and pages the owner on
@@ -752,6 +760,6 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
         # Owner-only repeated-failure ping for NON-auth failures (auth paths
         # above already fired connection_broken; member is never emailed for
         # transient failures). Reads the log row just written above.
-        if not isinstance(e, (snap.SnapAuthError, crypto_box.CryptoBoxError)):
+        if not isinstance(e, (snap.SnapAuthError, crypto_box.CryptoBoxError, BrokerAccountNotFound)):
             notifications.sync_failed(user_id, ba, str(e))
         raise

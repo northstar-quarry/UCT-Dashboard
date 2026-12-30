@@ -17,7 +17,7 @@ import pytest
 from cryptography.fernet import Fernet
 
 from api.services import auth_db
-from api.services.journal_two import excursion_jobs, excursions_store, note_trade_links, timeutil, trade_attachments, trade_refs, trader_blocks
+from api.services.journal_two import accounts, excursion_jobs, excursions_store, note_trade_links, timeutil, trade_attachments, trade_refs, trader_blocks
 from api.services.journal_two import options as options_service
 from api.services.journal_two import trades as trades_service
 from api.services.journal_two.broker import (activities_store, connections, hand_over, live_sentinel, mirror_check, option_marks, option_reconstruct,
@@ -84,6 +84,7 @@ class Broker:
 
     def __init__(self, user="u1", snap_id="S1"):
         self.user, self.snap_id, self.history = user, snap_id, []
+        self.cash, self.meanwhile = [], {}      # what happens while the broker answers a question of the sync
         connections.save_broker_user(user, f"snap-{user}", "secret")
         self.link()
 
@@ -103,8 +104,16 @@ class Broker:
             since = kw["start_date"].isoformat() if kw.get("start_date") else ""
             rows = [a for a in self.history if a["trade_date"] >= since][kw.get("offset", 0):]
             return _Say({"data": rows, "pagination": {"offset": kw.get("offset", 0), "limit": 1000, "total": len(rows)}})
+
+        def told(question, answer):
+            def tell(**kw):
+                self.meanwhile.pop(question, lambda: None)()
+                return answer(**kw)
+            return tell
         snap.configure(_Group(account_information=_Group(
-            get_account_activities=activities, get_user_account_positions=lambda **kw: _Say([]), get_user_account_balance=lambda **kw: _Say([]))))
+            get_account_activities=told("activities", activities), get_user_account_positions=told("positions", lambda **kw: _Say([])),
+            get_user_account_balance=lambda **kw: _Say(self.cash), list_user_accounts=told("accounts", lambda **kw: _Say([]))),
+            authentication=_Group(delete_snap_trade_user=lambda **_kw: _Say({}))))
         return asyncio.run(sync.sync_account(self.user, self.ba["id"], full=full))
 
     def disconnects(self, **kw):
@@ -795,6 +804,17 @@ def test_a_sale_that_was_never_booked_did_not_end_it(broker):
     assert _seen(broker) == [("open", 2, "bkopt")]
 
 
+@pytest.mark.parametrize("opened, made", ((lambda act: act, -600.0), (lambda act: _written(act), 600.0)))
+def test_linked_again_what_the_member_ended_stays_ended(broker, opened, made):
+    """A sold option without a second leg has no R, and its name was the old link's: nothing told that the member had ended it."""
+    broker.syncs(opened(record("open", "OPEN", 2, 3.0, at(9), contract=LAST_DAY)))
+    o, = broker.options()
+    options_service.mark_expired("u1", o["id"])
+    broker.syncs(*broker.links_again(), full=True)
+    now, = broker.options()
+    assert (now["id"], now["status"], now["pnl_dollar"]) == (o["id"], "expired", made)
+
+
 def test_linked_again_an_option_marked_as_expired_stays_so(broker):
     """Some brokers never book that an option has expired. The new link builds every trade anew, and this one from its opening alone."""
     o = _held(broker, LAST_DAY, setup="Flag")
@@ -936,6 +956,113 @@ def test_what_the_list_had_cut_is_given_back_when_it_names_all_of_it(broker):
     assert broker.options()[0]["id"] == o["id"]
 
 
+def _row(broker, contract=CALL, units=2, seen=None, **words):
+    """An option that the list brings before any record of it has come, first seen at `seen`."""
+    _lists(broker, _holding(contract, units))
+    row = next(o for o in broker.options() if o["external_id"].startswith("bkoptpos:") and o["status"] == "open")
+    write_on(row, **words, **({"entry_date": seen} if seen else {}))
+    return row
+
+
+@pytest.mark.parametrize("booked", (at, day))
+def test_first_seen_in_the_list_and_bought_and_sold_in_one_nights_records(broker, booked):
+    """Any day trade at a broker whose fills we do not see: its records come together, and the list has nothing more to say."""
+    row = _row(broker, seen=at(1, "14:00"), setup="Flag", notes="the plan")
+    review(row)
+    broker.syncs(record("o", "OPEN", 2, 3.0, booked(1)), record("c", "CLOSE", 2, 5.0, at(1, "15:30") if booked is at else day(1)))
+    _lists(broker)
+    now, = broker.options()
+    assert (now["id"], now["status"], now["pnl_dollar"], now["setup"], now["notes"]) == (row["id"], "closed", 400.0, "Flag", "the plan")
+    assert reviews() == {(now["id"], "held too long")}
+
+
+@pytest.mark.parametrize("price", (3.0, 3.4))
+def test_first_seen_in_the_list_and_run_out_before_its_records_came_it_counts_once(broker, price):
+    """It stood open beside its own ended trade, and "Close as expired" counted the loss a second time. `price`: the list has the average of
+    all purchases; at another one only the next list lets the row go."""
+    _row(broker, LAST_DAY, seen=at(6))
+    broker.syncs(record("open", "OPEN", 2, price, at(9), contract=LAST_DAY),
+                 {**record("end", "CLOSE", 2, 0, day(4), contract=LAST_DAY), "type": "OPTIONEXPIRATION", "option_type": None})
+    _lists(broker)
+    assert [(o["status"], o["pnl_dollar"]) for o in broker.options()] == [("expired", -200 * price)]
+
+
+def test_run_out_and_booked_for_fewer_the_rest_still_stands(broker):
+    """No list says any more what is left of it: the row goes only for a trade of so many."""
+    _row(broker, LAST_DAY, units=5, seen=at(6), setup="Flag")
+    broker.syncs(*_trip("some", 9, bought=3.4, contract=LAST_DAY, what=record, when=day), record("open", "OPEN", 2, 3.4, at(8), contract=LAST_DAY))
+    _lists(broker)
+    assert ("open", 5, "Flag") in [(o["status"], o["qty"], o["setup"]) for o in broker.options()]
+
+
+def test_what_was_written_the_first_evening_stays_when_more_is_bought_before_its_record_comes(broker):
+    """The row went on standing beside the first purchase, for the second one, and when that was booked nothing was left to take the words."""
+    _row(broker, seen=at(3, "20:00"), setup="Flag", notes="the plan")
+    broker.syncs(record("first", "OPEN", 2, 3.0, at(3)))          # the next night its record, and two more in the list already
+    _row(broker, units=4, seen=at(2, "20:00"))
+    broker.syncs(record("second", "OPEN", 2, 4.0, at(2)))
+    _lists(broker, _holding(CALL, 4))
+    assert [(o["entry_price"], o["qty"], o["setup"], o["notes"]) for o in broker.options()] == [(3.0, 2, "Flag", "the plan"), (4.0, 2, None, None)]
+
+
+@pytest.mark.parametrize("sold", (False, True))
+def test_of_two_purchases_the_row_is_the_one_at_its_price(broker, sold):
+    """Both were there by then, and come with one night's records."""
+    _row(broker, seen=at(2, "20:00"), setup="Flag")
+    broker.syncs(record("a", "OPEN", 2, 3.0, at(4)), record("b", "OPEN", 2, 4.0, at(3)), *([record("s", "CLOSE", 2, 5.0, at(1))] if sold else []))
+    assert [(o["entry_price"], o["status"], o["setup"]) for o in broker.options()] == [(3.0, "closed" if sold else "open", "Flag"), (4.0, "open", None)]
+
+
+@pytest.mark.parametrize("bought, ended", ((at(0), None), (at(9), at(7)), (day(0), None)))
+def test_bought_later_or_over_long_before_it_is_not_what_the_row_stood_for(broker, bought, ended):
+    row = _row(broker, seen=at(2, "20:00") if bought != day(0) else at(3, "20:00"), setup="Flag")
+    broker.syncs(record("a", "OPEN", 2, 3.0, bought), *([record("s", "CLOSE", 2, 5.0, ended)] if ended else []))
+    assert [(o["id"] == row["id"], o["setup"]) for o in broker.options() if o["external_id"].startswith("bkoptpos:")] == [(True, "Flag")]
+    assert [o["setup"] for o in broker.options() if not o["external_id"].startswith("bkoptpos:")] == [None]
+
+
+def test_the_records_of_a_part_leave_the_row_for_the_rest(broker):
+    row = _row(broker, units=4, seen=at(1, "14:00"), setup="Flag")
+    broker.syncs(*_trip("part", 1, what=record))
+    assert [(o["status"], o["qty"], o["id"] == row["id"]) for o in broker.options()] == [("closed", 2, False), ("open", 4, True)]
+    _lists(broker, _holding(CALL, 2))
+    assert [(o["status"], o["qty"], o["setup"]) for o in broker.options()] == [("closed", 2, None), ("open", 2, "Flag")]
+
+
+def test_booked_as_more_than_the_list_still_had_it_is_that_trade(broker):
+    """Two of five were sold, and the list knew it before the records did."""
+    row = _row(broker, units=3, seen=at(1, "20:00"), setup="Flag")
+    broker.syncs(record("o", "OPEN", 5, 3.0, at(3)))
+    now, = broker.options()
+    assert (now["id"], now["qty"], now["setup"], now["external_id"].split(":")[0]) == (row["id"], 5, "Flag", "bkopt")
+
+
+def test_what_was_written_on_the_stand_in_joins_a_trade_the_list_had_named_before(broker):
+    """A list left the contract out once, and the next one named it again: for a day a row stands in for the trade."""
+    broker.syncs(record("o", "OPEN", 2, 3.0, at(6)))
+    _lists(broker, _holding(CALL))
+    write_on(broker.options()[0], setup="Flag")
+    _lists(broker)
+    assert broker.options() == []
+    broker.syncs()
+    review(_row(broker, setup="Breakout", notes="sell half at 5"))
+    broker.syncs()
+    _lists(broker, _holding(CALL))
+    now, = broker.options()
+    assert (now["external_id"].split(":")[0], now["setup"], now["notes"]) == ("bkopt", "Flag", "sell half at 5")
+    assert reviews() == {(now["id"], "held too long")}
+
+
+def test_what_the_row_was_given_goes_along_when_the_list_has_dropped_the_trade_too(broker):
+    """Its opening is booked, its sale is not yet, and the list names it no more: the words wait with the trade, not with the row."""
+    _row(broker, seen=at(1, "14:00"), setup="Flag")
+    broker.syncs(record("o", "OPEN", 2, 3.4, day(1)))
+    _lists(broker)
+    assert broker.options() == []
+    broker.syncs(record("c", "CLOSE", 2, 5.0, day(1)))
+    assert [(o["status"], o["setup"]) for o in broker.options()] == [("closed", "Flag")]
+
+
 def test_after_a_part_was_sold_the_rest_is_worth_what_the_broker_last_said(broker):
     """Between the look for new fills and the next list the open part had no value, and the account counted it at what it had cost."""
     _held(broker, CALL)
@@ -1016,6 +1143,28 @@ def test_ended_while_the_broker_still_lists_it_it_is_not_added_once_more(broker,
     # five days later it is still there: the broker holds it, whatever was written here
     write_on(broker.options()[0], closed_at=at(5), updated_at=at(5))
     assert _lists(broker, _holding(CALL)) == [] and _seen(broker) == [("closed", 2, "bkopt"), ("open", 2, "bkoptpos")]
+
+
+def test_cut_to_what_the_list_had_and_ended_it_is_not_added_once_more_when_the_list_goes_back(broker):
+    """The broker's machines answer now with the old number, now with the new one."""
+    broker.syncs(record("open", "OPEN", 5, 3.0, at(9)))
+    _lists(broker, _holding(CALL, 3))
+    _by_hand(broker.options()[0])
+    assert _lists(broker, _holding(CALL, 5)) == [] and _seen(broker) == [("closed", 3, "bkopt")]
+
+
+def test_a_purchase_is_not_held_back_in_place_of_the_lot_that_was_sold(broker):
+    """The list has it no more, and until its sale comes the lot is held back, by its number. Sold and bought again, that was the same."""
+    broker.looks(order("a", "OPEN", 2, 3.0, at(2, "10:00")))
+    run("UPDATE j2_broker_accounts SET holdings_synced_at = ?", at(2, "20:00"))
+    _lists(broker)
+    assert broker.options() == []
+    run("UPDATE j2_broker_opt_holdings_memo SET updated_at = ?", at(2, "20:00"))
+    broker.looks()
+    broker.looks(order("a", "OPEN", 2, 3.0, at(2, "10:00")))
+    assert broker.options() == []                           # nothing new: still held back
+    broker.looks(order("s", "CLOSE", 2, 5.0, at(2, "15:30")), order("b", "OPEN", 2, 4.0, at(1, "09:40")))
+    assert _seen(broker) == [("closed", 2, "bkopt"), ("open", 2, "bkopt")]
 
 
 def test_a_part_sold_adds_nothing_while_the_list_has_the_old_number(broker):
@@ -1254,6 +1403,22 @@ def test_somebody_else_saving_in_between_stops_no_look(broker, monkeypatch):
     assert broker.looks(*_trip("one", 1))["new"] == 0
 
 
+def test_somebody_else_saving_in_between_does_not_leave_the_options_as_they_were(broker, monkeypatch):
+    """The list is laid beside the open trades: read, then written. Refused, all open options of the account stood still for a day."""
+    broker.syncs(record("open", "OPEN", 2, 3.0, at(9)))
+    real, others = option_reconstruct.not_listed_yet, []
+
+    def saves(*args):
+        others.append(threading.Thread(target=run, args=("UPDATE j2_broker_accounts SET brokerage_name = brokerage_name",)))
+        others[-1].start()
+        others[-1].join(0.3)                                 # it has to wait its turn
+        return real(*args)
+    monkeypatch.setattr(option_reconstruct, "not_listed_yet", saves)
+    option_reconstruct.reconcile_option_holdings("u1", broker.ba, [_holding(CALL)])
+    others[0].join(5)
+    assert [o["broker_current_value"] for o in broker.options()] == [800.0]
+
+
 def test_a_look_that_waits_does_not_hold_up_the_site(broker, monkeypatch):
     """Opening the Journal looks for fills on the loop that answers every member: the rebuild runs beside it."""
     async def orders(*_a):
@@ -1273,6 +1438,68 @@ def test_a_look_that_waits_does_not_hold_up_the_site(broker, monkeypatch):
     lock.acquire()
     beats, said = asyncio.run(both())
     assert beats >= 10 and said["new"] == 2
+
+
+# ── the member leaves meanwhile ───────────────────────────────────────────────
+
+def _weeks(broker):
+    """A share trade and an option trade of the weeks before, one of them written on."""
+    broker.syncs(*_trip("old", 20, option=False, what=record), *_trip("opt", 12, what=record), full=True)
+    write_on(broker.shares()[0], notes="held too long")
+    return _told(broker)
+
+
+def _told(broker):
+    return [(t["id"], t["notes"]) for t in broker.shares() + broker.options()]
+
+
+def test_a_look_on_its_way_when_the_member_disconnects_takes_no_trade(broker):
+    """The look reads the links, asks for everybody's orders and applies them afterwards. The ledger goes with the link: rebuilt from today's
+    orders alone, all the trades the member had chosen to keep were deleted."""
+    kept, linked = _weeks(broker), dict(broker.ba)
+    broker.disconnects()
+    assert recent_orders._apply_orders("u1", linked, _trip("new", 0, option=False, stock="AAPL")) == {"orders": 2, "new": 0}
+    assert len(kept) == 2 and _told(broker) == kept
+    assert run("SELECT id FROM j2_broker_activities") == []
+
+
+@pytest.mark.parametrize("question", ("activities", "positions", "accounts"))
+def test_a_sync_on_its_way_when_the_member_disconnects_takes_no_trade(broker, question):
+    """Whichever answer it waits for. And the account is the member's own from then on: it shows no balance that nobody brings up to date."""
+    kept, broker.cash = _weeks(broker), [{"currency": {"code": "USD"}, "cash": 1000.0, "buying_power": 1000.0}]
+    broker.meanwhile[question] = lambda: asyncio.run(service.disconnect("u1"))
+    with pytest.raises(sync.BrokerAccountNotFound):
+        broker.syncs(*_trip("new", 0, option=False, what=record, stock="AAPL"))
+    assert broker.meanwhile == {} and [t for t in _told(broker) if t in kept] == kept
+    assert run("SELECT balance_source, broker_cash FROM j2_accounts WHERE id = ?", broker.account) == [{"balance_source": "manual", "broker_cash": None}]
+
+
+def test_a_look_on_its_way_when_the_account_is_deleted_brings_nothing_back(broker):
+    """The ledger stays, for trades that were moved elsewhere: all of the account's trades stood there again, in an account that was gone."""
+    _weeks(broker)
+    linked = dict(broker.ba)
+    accounts.create_account("u1", {"name": "Another", "color": "blue", "startingBalance": 1000})
+    accounts.delete_account("u1", broker.account, purge=True)
+    recent_orders._apply_orders("u1", linked, _trip("new", 0, option=False, stock="AAPL"))
+    assert _told(broker) == []
+
+
+@pytest.mark.parametrize("leave", (lambda broker: service.disconnect("u1"),
+                                   lambda broker: asyncio.to_thread(accounts.delete_account, "u1", broker.account, purge=True)))
+def test_who_leaves_waits_for_whoever_is_writing_and_holds_up_nobody(broker, leave):
+    _weeks(broker)
+    accounts.create_account("u1", {"name": "Another", "color": "blue", "startingBalance": 1000})
+    lock = activities_store.rebuild_lock(broker.ba["id"])
+
+    async def both():
+        leaving = asyncio.create_task(leave(broker))
+        for _ in range(30):
+            await asyncio.sleep(0.01)
+        assert not leaving.done() and connections.list_broker_accounts("u1")
+        lock.release()
+        return await leaving
+    lock.acquire()
+    assert asyncio.run(both()) and connections.list_broker_accounts("u1") == []
 
 
 # ── a trade that was deleted ──────────────────────────────────────────────────

@@ -72,6 +72,15 @@ def instant(iso: str | None) -> float:
     return dt.timestamp() if dt is not None else float("-inf")
 
 
+def day_span(iso: str | None) -> tuple[float, float]:
+    """When the New York day of a stamp begins and when it is over (seconds since 1970); minus infinity, both, for one that cannot be read."""
+    day = compute_trading_day_et(iso)
+    if not day:
+        return float("-inf"), float("-inf")
+    start = datetime.fromisoformat(day).replace(tzinfo=ET)
+    return start.timestamp(), (start + timedelta(days=1)).timestamp()
+
+
 def place_in_day(iso: str | None, unknown: int) -> tuple[str, int, float]:
     """Where a broker's record stands when trades are built from all of them: its New York day, then its moment. A stamp of the day alone
     names no moment, and stands beside others of that day that do (the look for new fills saw them): `unknown` puts it before them (below
