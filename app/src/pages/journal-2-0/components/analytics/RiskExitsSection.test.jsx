@@ -44,6 +44,12 @@ describe('RiskExitsSection', () => {
     expect(screen.queryByTestId('echart')).toBeNull()
   })
 
+  it.each([[1, 'this is an option trade'], [12, 'all of these are option trades']])('%s ended option trades and no share trade: says so, and promises nothing', (n, words) => {
+    render(<RiskExitsSection data={{ ...NO_TRADES, coverage: { eligible: 0, computed: 0, optionsExcluded: n } }} />)
+    expect(screen.getByText(`This is measured on share trades, and ${words}.`)).toBeInTheDocument()
+    expect(screen.queryByText(/No closed share trades yet/)).toBeNull()
+  })
+
   it('a share worked out from fewer than ten trades is held back, whatever the server says', () => {
     render(<RiskExitsSection data={{ ...READY, coverage: { eligible: 4, computed: 4, optionsExcluded: 0 } }} />)
     expect(screen.getByText(/^This needs 10 trades; 4 of 4 are worked out so far\./)).toBeInTheDocument()

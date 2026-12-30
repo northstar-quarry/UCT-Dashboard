@@ -114,9 +114,15 @@ def test_a_filter_counts_both_kinds_by_the_trade_logs_rule(conn, book):  # noqa:
     assert net("day", "2026-10-15", op="eq") == 7.25 + 70.0     # both unstamped: the one rule says the 15th
     assert net("weekday", "Saturday") == -12.5
     assert net("month", "2026-10") == value(conn, raw(range=OCTOBER))
-    for asked in (("mistake", "has_any", "FOMO"), ("regime", "in", "green"), ("shares", "gt", 0.0), ("had_stop", "is", False)):
+    for asked in (("mistake", "has_any", "FOMO"), ("regime", "in", "green"), ("shares", "gt", 0.0)):
         got, _ = look(conn, raw(range=OCTOBER, filters=[{"field": asked[0], "op": asked[1], "values": [asked[2]]}]))
-        assert not any(r["is_option"] for r in got.rows if asked[0] != "had_stop")
+        assert not any(r["is_option"] for r in got.rows)
+    # An option trade cannot have a stop or a plan, so none of them forgot one: "No stop set" is the one share trade that has none.
+    add_trade(conn, UID, day="2026-10-21", pnl=-9.0, stop=100.0, account=book["one"])
+    for asked, want in (("had_stop", {True: (3, 84.0), False: (1, -9.0)}), ("plan_linked", {True: (0, None), False: (4, 75.0)})):
+        for yes, (n, money) in want.items():
+            told = look(conn, raw(("trades", "net_pnl"), range=OCTOBER, filters=[{"field": asked, "op": "is", "values": [yes]}]))[1].total.cells
+            assert (told[0].value, told[1].value if n else None) == (n, money), (asked, yes)
 
 
 def test_an_options_fees_are_taken_once(conn):  # noqa: F811
@@ -240,7 +246,7 @@ def test_the_list_opens_each_kind_by_its_own_door(conn):  # noqa: F811
     got = drill(raw(split={"by": "symbol"}), {"label": "META"}, snapshot_count=2)
     assert got["count"] == 2 and got["note"] is None and got["live"] is False
     option, share = got["rows"]
-    assert option == {"id": None, "strategyId": tid, "strategy": "Long call", "symbol": "META", "side": "Long", "day": "2026-10-20",
+    assert option == {"id": f"opt:{tid}", "strategyId": tid, "strategy": "Long call", "symbol": "META", "side": "Long", "day": "2026-10-20",
                       "net": 20.0, "r": 0.4, "setup": None, "flagged": False}
     assert share["id"] == tid and set(share) == {"id", "symbol", "side", "day", "net", "r", "setup", "flagged"}
 

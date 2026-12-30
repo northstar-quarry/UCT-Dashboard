@@ -1,9 +1,9 @@
 """
 Compass P5-D: backtest-on-demand.
 
-Reads closed trades from j2_trades and aggregates by setup + date range
-+ optional regime, returning stats Compass can speak. Used by the
-`analyze_setup_in_period` voice tool.
+Reads the closed trades Compass counts, shares and options (`_closed_trades`),
+and aggregates by setup + date range + optional regime, returning stats
+Compass can speak. Used by the `analyze_setup_in_period` voice tool.
 
 No new data — pure read against the existing journal. Answers questions
 like:
@@ -17,10 +17,10 @@ Returns a rich payload with by-month breakdown for trend visibility.
 
 from __future__ import annotations
 
-import json
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Any
+
+from api.services.journal_two.timeutil import compute_trading_day_et
 
 _log = logging.getLogger(__name__)
 
@@ -50,17 +50,25 @@ def _to_float(v) -> float | None:
 
 
 def _regime_for_trade(trade: dict) -> str | None:
-    """Best-effort: extract a regime label from context_at_entry JSON
-    if present. Falls back to None when unknown."""
-    ctx = trade.get("context_at_entry")
-    if isinstance(ctx, str):
-        try:
-            ctx = json.loads(ctx) if ctx.strip().startswith("{") else None
-        except (TypeError, ValueError):
-            ctx = None
-    if isinstance(ctx, dict):
-        return (ctx.get("regime") or ctx.get("phase") or "").upper() or None
-    return None
+    """The exposure tier stamped on the trade when it was entered, in capitals. An option trade and a broker's import have none."""
+    return (trade.get("regime") or "").upper() or None
+
+
+def _closed_trades(user_id: str, account_id: str | None, start_iso: str, end_iso: str) -> list[dict]:
+    """The trades of these New York days, as every other answer of Compass counts them: shares and options, the result after fees.
+
+    Until 2026-12-30 this read the trade list under names it does not have ("exit_date" for `exitDate`), found no trade closed, and
+    answered "No closed trades" to every member; its tests handed it rows with the wrong names too."""
+    from api.services.auth_db import get_connection
+    from api.services.journal_two import coach_data_assembler as assembler
+    from api.services.journal_two.unified_coach import UNIFIED_ACCOUNT_ID
+    start, _ = assembler._et_bounds(start_iso, 1)
+    _, end = assembler._et_bounds(end_iso, 1)
+    conn = get_connection()
+    try:
+        return assembler._trades_in_range(conn, user_id, account_id or UNIFIED_ACCOUNT_ID, start, end)
+    finally:
+        conn.close()
 
 
 def analyze_setup_in_period(
@@ -81,7 +89,7 @@ def analyze_setup_in_period(
 
     Filters:
       - setup: case-insensitive exact match against trade.setup
-      - regime: matches the regime label in context_at_entry
+      - regime: matches the exposure tier stamped at entry
 
     `now` overrides the reference clock the relative `days` window is measured
     back from (default: wall-clock UTC). It is the ONLY place this function
@@ -113,12 +121,11 @@ def analyze_setup_in_period(
             datetime.fromisoformat(end_iso) - timedelta(days=90)
         ).date().isoformat()
 
-    # Pull trades
+    # Pull the period's trades
     try:
-        from api.services.journal_two.trades import list_trades_for_user
-        trades = list_trades_for_user(user_id, account_id=account_id) or []
+        trades = _closed_trades(user_id, account_id, start_iso, end_iso)
     except Exception as e:  # noqa: BLE001
-        _log.warning("[voice_backtest] list_trades_for_user failed: %s", e)
+        _log.warning("[voice_backtest] reading the trades failed: %s", e)
         return {
             "ok": False,
             "narration": "Couldn't load your trade history.",
@@ -138,13 +145,6 @@ def analyze_setup_in_period(
 
     filtered: list[dict] = []
     for t in trades:
-        # Date filter
-        exit_date = t.get("exit_date")
-        if not exit_date:
-            continue  # only closed trades
-        d = (exit_date or "")[:10]
-        if d < start_iso or d > end_iso:
-            continue
         # Setup filter
         if setup_norm:
             t_setup = (t.get("setup") or "").strip().lower()
@@ -206,8 +206,8 @@ def analyze_setup_in_period(
         elif pnl_d < 0:
             sum_loss_d += abs(pnl_d)
 
-        # Monthly bucket — by exit-date month
-        ed = (t.get("exit_date") or "")[:7]  # YYYY-MM
+        # Monthly bucket: the month of its New York day
+        ed = (compute_trading_day_et(t.get("exit_date")) or "")[:7]  # YYYY-MM
         bucket = by_month.setdefault(ed, {
             "trades": 0, "wins": 0, "losses": 0, "total_r": 0.0,
             "pnl_dollar": 0.0,
@@ -243,16 +243,12 @@ def analyze_setup_in_period(
 
     setup_label = setup or "all setups"
     regime_clause = f" in {regime_shown} regime" if regime else ""
-    narration = (
-        f"{setup_label}{regime_clause} from {start_iso} to {end_iso}: "
-        f"{n} trades, win rate {win_rate:.1f}%, "
-        f"avg R {avg_r:+.2f}, " if avg_r is not None else
-        f"{setup_label}{regime_clause} from {start_iso} to {end_iso}: "
-        f"{n} trades, win rate {win_rate:.1f}%, "
-    )
-    pf_str = (f"profit factor {profit_factor:.2f}." if profit_factor is not None
-              else "profit factor unavailable.")
-    narration = narration + pf_str
+    said = [f"{n} trade{'' if n == 1 else 's'}", f"win rate {win_rate:.1f}%"]
+    if avg_r is not None:       # an option trade that a broker imported has no R: say over how many the average is
+        said.append(f"avg R {avg_r:+.2f}" + (f" over the {r_count} that have an R" if r_count < n else ""))
+    said += [f"{round(total_pnl_d)} dollars after fees",
+             f"profit factor {profit_factor:.2f}" if profit_factor is not None else "profit factor unavailable"]
+    narration = f"{setup_label}{regime_clause} from {start_iso} to {end_iso}: {', '.join(said)}."
 
     return {
         "ok": True,

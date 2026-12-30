@@ -28,6 +28,7 @@ import { useMemo, useState } from 'react'
 import {
   PanelCommand, PanelSkeleton, PanelState, panelAsOf, useInTerminalPanel, usePanelFreshness,
 } from '../../../components/terminal'
+import usePrivacyOn from '../../../components/a11y/usePrivacyOn'
 import Select from '../../../components/ui/Select'
 import { formatCurrency, formatNumber, formatPercent, formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
 import { canRetry, failureKind, failureText, useMarketRead } from './marketRead'
@@ -75,6 +76,9 @@ export function statValueText(s) {
   }
 }
 const isSigned = (s) => s.kind === 'signedUsd' || s.kind === 'r' || (s.kind === 'usd' && s.value < 0)
+/** The member's own money: hidden while privacy mode is on (styles/tokens.css). */
+const isMoney = (s) => s.kind === 'usd' || s.kind === 'signedUsd'
+const Money = ({ children, className }) => <span data-private className={className}>{children}</span>
 
 /** The Journal's own account pick (an id, `_all_` or null). Read once, never written. */
 function readJournalPick() {
@@ -103,9 +107,9 @@ const SETUP_COLUMNS = [
   { key: 'setup', label: 'Setup', type: 'text', sort: (r) => r.setup, required: true, thClass: `${styles.wrapCell} ${styles.phoneTight} ${styles.snugTight}` },
   { key: 'trades', label: 'Trades', sort: (r) => r.trades, thClass: styles.phoneWrap, title: 'Closed trades tagged with this setup: the sample behind every number in the row' },
   { key: 'win', label: 'Win rate', sort: (r) => r.winRatePct, title: 'Wins divided by wins and losses; breakeven trades are left out' },
-  { key: 'expectancy', label: 'Expectancy', sort: (r) => r.expectancy, title: "The setup's total profit or loss before fees, divided by its trades" },
+  { key: 'expectancy', label: 'Expectancy', sort: (r) => r.expectancy, title: "The setup's total profit or loss after fees, divided by its trades" },
   { key: 'avgR', label: 'Average R', sort: (r) => r.avgR, phoneHide: true, title: "The average result in R, over this setup's trades with a known R" },
-  { key: 'total', label: 'Total profit or loss', sort: (r) => r.totalPnl, phoneHide: true, title: 'Before fees' },
+  { key: 'total', label: 'Total profit or loss', sort: (r) => r.totalPnl, phoneHide: true, title: 'After fees' },
 ]
 
 function PerformanceBody({ pick, registry, code, several }) {
@@ -124,6 +128,7 @@ function PerformanceBody({ pick, registry, code, several }) {
     [m, a, mState, aState],
   )
   const curve = useMemo(() => curveGeometry(a.curve), [a.curve])
+  const hidden = usePrivacyOn()
   // As of: when the OLDEST of the answers on screen was read (a journal has no market time).
   const readAt = answered.map((r) => r.q.receivedAt).filter(Boolean).sort()[0] || null
   usePanelFreshness(answered.length ? panelAsOf(SOURCE, readAt) : null)
@@ -177,7 +182,7 @@ function PerformanceBody({ pick, registry, code, several }) {
             <div key={s.key} className={own.stat} data-testid={`terminal-perf-stat-${s.key}`} data-state={waiting(s) ? 'loading' : s.state}>
               <dt>{s.label}</dt>
               <dd>
-                {value !== null ? <span className={`${own.value} ${isSigned(s) ? tone(s.value) || '' : ''}`.trim()}>{value}</span> : null}
+                {value !== null ? <span data-private={isMoney(s) || undefined} className={`${own.value} ${isSigned(s) ? tone(s.value) || '' : ''}`.trim()}>{value}</span> : null}
                 {under ? <span className={value !== null ? own.sample : own.reason}>{under}</span> : null}
               </dd>
             </div>
@@ -200,9 +205,9 @@ function PerformanceBody({ pick, registry, code, several }) {
                         <td className={`${styles.wrapCell} ${styles.phoneTight} ${styles.snugTight}`}>{r.setup}</td>
                         <td className={styles.phoneWrap}>{count(r.trades)}{r.lowConfidence ? ` (small sample, ${count(CONFIDENCE_MIN)} needed)` : ''}</td>
                         <td>{r.winRatePct === null ? 'No win or loss yet' : formatPercent(r.winRatePct, { decimals: 1 })}</td>
-                        <td className={tone(r.expectancy)}>{r.expectancy === null ? NA : signedUsd(r.expectancy)}</td>
+                        <td className={tone(r.expectancy)}>{r.expectancy === null ? NA : <Money>{signedUsd(r.expectancy)}</Money>}</td>
                         <td className={`${styles.phoneHide} ${tone(r.avgR) || ''}`.trim()}>{r.avgR === null ? 'R not known' : rText(r.avgR)}</td>
-                        <td className={`${styles.phoneHide} ${tone(r.totalPnl) || ''}`.trim()}>{r.totalPnl === null ? NA : signedUsd(r.totalPnl)}</td>
+                        <td className={`${styles.phoneHide} ${tone(r.totalPnl) || ''}`.trim()}>{r.totalPnl === null ? NA : <Money>{signedUsd(r.totalPnl)}</Money>}</td>
                       </tr>
                     )}
                 </SortedTable>
@@ -223,20 +228,20 @@ function PerformanceBody({ pick, registry, code, several }) {
             <h3 className={styles.muted}>Closed-trade equity</h3>
             {curve ? (
               <>
-                <svg className={own.curve} viewBox={`0 0 ${curve.width} ${curve.height}`} preserveAspectRatio="none" role="img"
-                  aria-label={`Closed-trade equity from ${curve.first.date} to ${curve.last.date}: ${usd(curve.first.equity)} to ${usd(curve.last.equity)}`}
+                <svg className={own.curve} viewBox={`0 0 ${curve.width} ${curve.height}`} preserveAspectRatio="none" role="img" data-private-chart
+                  aria-label={`Closed-trade equity from ${curve.first.date} to ${curve.last.date}${hidden ? '' : `: ${usd(curve.first.equity)} to ${usd(curve.last.equity)}`}`}
                   data-testid="terminal-perf-curve">
                   <polyline points={curve.points} vectorEffect="non-scaling-stroke" />
                 </svg>
                 <p className={styles.lede} data-testid="terminal-perf-curve-words">
-                  From {usd(curve.first.equity)} at the end of {curve.first.date} to {usd(curve.last.equity)} at the end of{' '}
-                  {curve.last.date}: <span className={tone(curve.change)}>{signedUsd(curve.change)}</span>. Lowest {usd(curve.low)},
-                  highest {usd(curve.high)}, over {count(a.curve.length)} days that closed a trade.
+                  From <Money>{usd(curve.first.equity)}</Money> at the end of {curve.first.date} to <Money>{usd(curve.last.equity)}</Money> at the end of{' '}
+                  {curve.last.date}: <Money className={tone(curve.change)}>{signedUsd(curve.change)}</Money>. Lowest <Money>{usd(curve.low)}</Money>,
+                  highest <Money>{usd(curve.high)}</Money>, over {count(a.curve.length)} days that closed a trade.
                 </p>
               </>
             ) : a.curve.length === 1 ? (
               <p className={styles.lede} data-testid="terminal-perf-curve-words">
-                One day has closed a trade so far: {usd(a.curve[0].equity)} at the end of {a.curve[0].date}. The line draws once
+                One day has closed a trade so far: <Money>{usd(a.curve[0].equity)}</Money> at the end of {a.curve[0].date}. The line draws once
                 there are two.
               </p>
             ) : (
@@ -258,7 +263,7 @@ function PerformanceBody({ pick, registry, code, several }) {
         losses, so breakeven trades are left out. Average win, Average loss and Expectancy per trade are dollars after
         fees; the Journal does not work out an average win or loss in R. Profit factor is the dollars won divided by the
         dollars lost, after fees. Expectancy in R is the average result per trade, in units of the risk taken. Edge score
-        is the Journal&apos;s own: win rate times profit factor (before fees, counted up to 5) times how steady your R
+        is the Journal&apos;s own: win rate times profit factor (after fees, counted up to 5) times how steady your R
         results are. A number from fewer than {count(CONFIDENCE_MIN)} trades is marked a small sample. A sign (+/-) marks
         every gain and loss, so color is never the only signal. For your record on one stock, type its ticker and
         MYH (<kbd>NVDA MYH</kbd>). For every chart and filter, open the{' '}

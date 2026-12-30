@@ -1709,12 +1709,13 @@ def _my_setup_edge(user_id: str, params: dict, now: datetime) -> dict:
         e = e if isinstance(e, dict) else {}
         n = e.get("n")
         n = int(n) if isinstance(n, (int, float)) and not isinstance(n, bool) else 0
+        with_r = e.get("r_n")               # the average is over these: "thin" is about them, not about all the trades
         rows.append({
             "setup": str(setup),
             "n": n,
             "expectancyR": _num(e.get("avg_r")),
             "winRate": _num(e.get("win_rate")),
-            "thin": n < thin_below,
+            "thin": (n if with_r is None else with_r) < thin_below,
         })
     rows.sort(key=lambda r: (-r["n"], r["setup"]))
     shown, cut = rows[:ROW_CAP], max(0, len(rows) - ROW_CAP)

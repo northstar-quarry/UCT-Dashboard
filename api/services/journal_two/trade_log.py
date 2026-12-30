@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from api.services.journal_two import accounts as accounts_service
+from api.services.journal_two import option_trades
 from api.services.journal_two import options as options_service
 from api.services.journal_two import trades as trades_service
 from api.services.journal_two.calculations import hold_days
@@ -39,8 +40,13 @@ def option_row(s: dict) -> dict[str, Any]:
     }
 
 
-def _closed(row: dict) -> tuple[str, str]:
-    return compute_trading_day_et(row.get("exitDate")) or "", str(row.get("exitDate") or "")
+def _day(row: dict) -> str:
+    return compute_trading_day_et(row.get("exitDate")) or ""
+
+
+def _place(row: dict) -> tuple:
+    return option_trades.place(_day(row), row.get("exitDate"), row.get("entryDate"), option=bool(row.get("isOption")),
+                               ref=row.get("tradeRef") or "", own_id=row["id"])
 
 
 def log_rows(user_id: str, *, account_id: str | None, spec: FilterSpec, kind: Kind = "all") -> list[dict[str, Any]]:
@@ -54,12 +60,12 @@ def log_rows(user_id: str, *, account_id: str | None, spec: FilterSpec, kind: Ki
     unranged = spec.model_copy(update={"date_from": None, "date_to": None, "last_n": None})   # the list ranges on the day of entry
     options = [option_row(s) for s in options_service.list_strategies(user_id, account_id=account_id, spec=unranged) if s["status"] != "open"]
     if spec.date_from or spec.date_to:
-        options = [r for r in options if (day := _closed(r)[0]) and day >= (spec.date_from or "") and day <= (spec.date_to or "9999")]
+        options = [r for r in options if (day := _day(r)) and day >= (spec.date_from or "") and day <= (spec.date_to or "9999")]
     if account_id is None:      # every row by its own account: one that shows options only leaves its shares out (lib/tradingMode.js)
         mode = {a["id"]: a["tradingMode"] for a in accounts_service.list_accounts(user_id)}
         shares = [r for r in shares if mode.get(r.get("accountId")) != "options"]
         options = [r for r in options if mode.get(r.get("accountId")) != "shares"]
     rows = [*shares, *options]
     if spec.last_n is not None:
-        rows = sorted(rows, key=_closed, reverse=True)[:spec.last_n]
+        rows = sorted(rows, key=_place, reverse=True)[:spec.last_n]
     return sorted(rows, key=lambda r: str(r.get("entryDate") or ""), reverse=True)

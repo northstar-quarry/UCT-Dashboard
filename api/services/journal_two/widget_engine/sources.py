@@ -345,7 +345,7 @@ def _sequence(rows: list[dict]) -> None:
         per_day[r.get("day")] = per_day.get(r.get("day"), 0) + 1
     seen: set = set()
     prev = None
-    for r in sorted(rows, key=lambda x: x["id"]):
+    for r in sorted(rows, key=lambda x: (x.get("day") or "", x["id"])):       # as the streaks go (`measures._ordered`)
         r["prior_result"] = (None if prev is None else
                              {"Win": PRIOR_RESULTS[0], "Loss": PRIOR_RESULTS[1]}.get(prev, PRIOR_RESULTS[2]))
         prev = r.get("result")
@@ -516,6 +516,8 @@ def _closed_rows(conn: sqlite3.Connection, user_id: str, raw: list[dict]) -> lis
             "is_option": option,
             "strategy": _strategy_label(r.get("strategy_type")) if option else None,
             "_exit": r.get("exit_date"),
+            "_entry": r.get("entry_date"),
+            "_ref": ref or trade_ref_for_row(r),
             "day": r.get("day"),
             "hour_et": _num(r.get("hour_et")),
             "entry_hour_et": timeutil.compute_hour_et(r.get("entry_date")),
@@ -566,6 +568,7 @@ def _placed(rows: list[dict]) -> list[dict]:
     n = len(rows)
     for i, r in enumerate(rows):
         r["id"] = _sort_key(r.pop("_exit"), n - i)
+        del r["_entry"], r["_ref"]
     for row, q in zip(rows, _quartiles([r.pop("_size") for r in rows])):
         row["size_quartile"] = q
     _sequence(rows)
@@ -603,9 +606,9 @@ def _closed_options(conn: sqlite3.Connection, plan: dict, settings: dict | None,
     return rows, floor if floor and (rng.from_day is None or floor >= rng.from_day) else None
 
 
-def _newest(r: dict) -> tuple[str, float]:
-    """Where a closed trade stands in a scan, newest first (`compile.CLOSED_ORDER`): its ET day, then its own close instant."""
-    return str(r.get("day") or ""), _instant(r.get("_exit"))
+def _newest(r: dict) -> tuple:
+    """Where a closed trade stands in a scan (`compile.CLOSED_ORDER`), shares and option trades by the one order of every page."""
+    return option_trades.place(r["day"], r["_exit"], r["_entry"], option=r["is_option"], ref=r["_ref"], own_id=r["_tid"])
 
 
 def scan_closed(conn: sqlite3.Connection, plan: dict, settings: dict | None,

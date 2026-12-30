@@ -220,6 +220,18 @@ def test_the_daily_loss_limit_sees_every_kind_of_loss(db_conn, acc, lose):
     assert state["todaysPnlDollar"] == {"share_with_only_a_date": -120, "fees": -105, "option": -152}[lose]
 
 
+def test_the_newest_loss_is_the_newest_moment_and_not_the_newest_text(db_conn, acc):
+    """A broker's stamp keeps its own offset. By its text a loss at 2 PM ("...18:00:00Z") was newer than one at 3:30 PM in New York."""
+    at = date(2026, 11, 4)
+    late, early = _share(db_conn, acc, at, -10, at="2026-11-04T15:30:00-05:00"), _share(db_conn, acc, at, -10, at="2026-11-04T19:00:00Z")
+    assert late and early and newest_loss_at(db_conn, "u_res", acc) == "2026-11-04T15:30:00-05:00"
+    sid = _option(db_conn, acc, at, 1.0)
+    for closed, want in (("2026-11-04T20:00:00Z", "2026-11-04T15:30:00-05:00"), ("2026-11-04T15:45:00-05:00", "2026-11-04T15:45:00-05:00")):
+        db_conn.execute("UPDATE j2_option_strategies SET closed_at = ? WHERE id = ?", (closed, sid))
+        db_conn.commit()
+        assert newest_loss_at(db_conn, "u_res", acc) == want
+
+
 def test_the_pause_after_a_loss_sees_an_option_trade(db_conn, acc):
     assert newest_loss_at(db_conn, "u_res", acc) is None
     _share(db_conn, acc, date(2026, 11, 4), -10)

@@ -161,8 +161,13 @@ function numbersSection(aggregates) {
 /** What a draft says in place of the discipline section while plan grading is off. */
 export const DISCIPLINE_OFF_IN_DRAFT = 'Not in this draft. The discipline record comes from plan grading, which is not switched on for your account.'
 
-function disciplineSection(discipline) {
+/** Option trades are checked against no plan. The section says so, in the words of Insights (DisciplineRecord.jsx): its counts would
+ *  not add up to the trades above otherwise. */
+function disciplineSection(discipline, trades = 0, options = 0) {
   const d = discipline || {}
+  if (options > 0 && options === trades) {
+    return [h(2, 'Discipline record'), p(`A plan is checked against share trades, and ${options === 1 ? 'this is an option trade' : 'all of these are option trades'}.`)]
+  }
   return [
     h(2, 'Discipline record'),
     bullets([
@@ -173,6 +178,7 @@ function disciplineSection(discipline) {
       `Size kept: ${wordedRate(d.size)}`,
       `Target hit rate: ${wordedRate(d.targetHitRate)}`,
     ]),
+    ...(options > 0 ? [p(`${options} option trade${options === 1 ? ' is' : 's are'} not graded.`)] : []),
   ]
 }
 
@@ -241,9 +247,9 @@ function frozenTradeChart(trade, label) {
     'chart',
     { symbol: trade.symbol, tf: 'D', to: Number.isFinite(toSec) ? toSec : undefined },
     {
-      // The trade's own id, as every link in a note has it (note_trade_links.py). ⚰️ `trade.tradeRef` ("id:…", "ext:…") is another
-      // system's: over both charts stood "Linked trade: not found", of a trade that was there (until 2026-12-29).
-      tradeRef: trade.strategyId || trade.id, tradeRefType: trade.strategyId ? 'option_strategy' : 'equity_trade', annotations: [],
+      // The server's own name for the trade ("id:…", "ext:…"), which finds it from here and is found by no question the other way: with
+      // the bare id this review would count as the plan of its best and its worst trade (note_trade_links.py, `_row_id`).
+      tradeRef: trade.tradeRef, tradeRefType: trade.strategyId ? 'option_strategy' : 'equity_trade', annotations: [],
       caption: `${label} — ${tradeName(trade)} ${fmtR(trade.rMultiple)} (${fmtDollar(trade.pnlDollar)})`,
     },
   )
@@ -352,7 +358,7 @@ export function buildDraftBlocks(payload) {
   // `discipline` is null while plan grading's own switch is off (the server then grades
   // nothing and writes nothing). The section is left out, never drawn as a row of zeros.
   if (payload.discipline) {
-    blocks.push(...disciplineSection(payload.discipline))
+    blocks.push(...disciplineSection(payload.discipline, payload.aggregates?.trade_count, payload.optionTrades))
     // Grading is capped per draft; trades left ungraded are said, never silently missing.
     const cap = payload.gradingCap
     if (cap && cap.ungraded > 0) {

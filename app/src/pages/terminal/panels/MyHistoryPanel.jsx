@@ -99,6 +99,8 @@ export function historyValueText(s) {
   }
 }
 const isSigned = (s) => s.kind === 'signedUsd' || s.kind === 'r'
+/** The member's own money and sizes: hidden while privacy mode is on (styles/tokens.css). A price is the market's, and stays. */
+const Own = ({ children, className }) => <span data-private className={className}>{children}</span>
 
 /** The Journal's own account pick (an id, `_all_` or null). Read once, never written. */
 function readJournalPick() {
@@ -131,7 +133,7 @@ function HoldingList({ sym: s, rows, accountNames }) {
         return h.kind === 'stock' ? (
           <li key={h.key} className={styles.newsItem} data-testid="terminal-myh-holding-row" data-kind="stock">
             <span className={styles.callLine}>
-              {h.side || 'Position'}, {h.shares === null ? `${s} shares` : sizeText(h.shares, 'share', h.fractional)}
+              {h.side || 'Position'}, {h.shares === null ? `${s} shares` : <Own>{sizeText(h.shares, 'share', h.fractional)}</Own>}
               {account ? <span className={styles.muted}>in {account}</span> : null}
             </span>
             <span className={styles.newsMeta}>
@@ -146,7 +148,7 @@ function HoldingList({ sym: s, rows, accountNames }) {
                 <span>No current price to mark it with just now, so no unrealized result is shown.</span>
               ) : (
                 <span>
-                  Unrealized <span className={tone(h.result)}>{signedUsd(h.result)}</span>
+                  Unrealized <Own className={tone(h.result)}>{signedUsd(h.result)}</Own>
                   {h.resultFraction === null ? '' : ` (${journalPercent(h.resultFraction, { signed: true, dp: 2 })})`}
                   {' '}at {usd(h.price)}, {h.priceFrom === 'broker' ? 'your broker\'s last price' : 'the live price'}
                 </span>
@@ -158,12 +160,12 @@ function HoldingList({ sym: s, rows, accountNames }) {
             <span className={styles.callLine}>
               {h.name}
               <span className={styles.muted}>
-                {h.side || 'Option'}{h.contracts === null ? '' : `, ${sizeText(h.contracts, 'contract', false)}`}{account ? `, in ${account}` : ''}
+                {h.side || 'Option'}{h.contracts === null ? '' : <>, <Own>{sizeText(h.contracts, 'contract', false)}</Own></>}{account ? `, in ${account}` : ''}
               </span>
             </span>
             <span className={styles.newsMeta}>
               {h.entry !== null ? <span>Entry premium {usd(h.entry)}</span> : null}
-              {h.net ? <span>{h.net.kind === 'even' ? 'Opened for no net premium' : `Net ${h.net.kind} ${usd(h.net.amount)}`}</span> : null}
+              {h.net ? <span>{h.net.kind === 'even' ? 'Opened for no net premium' : <>Net {h.net.kind} <Own>{usd(h.net.amount)}</Own></>}</span> : null}
               {h.opened ? <span>Opened {day(h.opened)}</span> : null}
             </span>
           </li>
@@ -195,7 +197,7 @@ function ClosedTrades({ sym: s, list, stats, optionsRead: optionsOk }) {
             <div key={st.key} className={own.stat} data-testid={`terminal-myh-stat-${st.key}`} data-state={st.state}>
               <dt>{st.label}</dt>
               <dd>
-                {value !== null ? <span className={`${own.value} ${isSigned(st) ? tone(st.value) || '' : ''}`.trim()}>{value}</span> : null}
+                {value !== null ? <span data-private={st.kind === 'signedUsd' || undefined} className={`${own.value} ${isSigned(st) ? tone(st.value) || '' : ''}`.trim()}>{value}</span> : null}
                 {under ? <span className={value !== null ? own.sample : own.reason}>{under}</span> : null}
               </dd>
             </div>
@@ -225,13 +227,13 @@ function ClosedTrades({ sym: s, list, stats, optionsRead: optionsOk }) {
                 </td>
                 <td className={`${styles.wrapCell} ${styles.phoneHide}`}>
                   {r.isOption ? <>{r.name}<br /></> : null}
-                  {r.side || 'Trade'}{r.size === null ? '' : `, ${sizeText(r.size, r.sizeUnit, r.fractional)}`}
+                  {r.side || 'Trade'}{r.size === null ? '' : <>, <Own>{sizeText(r.size, r.sizeUnit, r.fractional)}</Own></>}
                   <br />
                   <span className={styles.muted}>
                     {r.several ? 'Several legs' : r.entry === null || r.exit === null ? 'Prices not logged' : `${usd(r.entry)} to ${usd(r.exit)}`}
                   </span>
                 </td>
-                <td className={tone(r.result)}>{r.result === null ? NA : signedUsd(r.result)}</td>
+                <td className={tone(r.result)}>{r.result === null ? NA : <Own>{signedUsd(r.result)}</Own>}</td>
                 <td className={tone(r.r)} data-testid="terminal-myh-trade-r">{r.r === null ? NO_R_TEXT[r.rWhy] : journalR(r.r)}</td>
                 <td className={`${styles.wrapCell} ${styles.phoneHide}`}>{r.setup || 'No setup tag'}</td>
               </tr>

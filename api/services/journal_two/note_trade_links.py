@@ -59,8 +59,10 @@ def _exists(conn: sqlite3.Connection, table: str, user_id: str, trade_ref: str) 
 def _row_id(conn: sqlite3.Connection, user_id: str, trade_ref: str, trade_ref_type: str) -> str | None:
     """The id of the row a typed reference names, or None.
 
-    The charts of a review that wrote itself before 2026-12-30 hold the OTHER system's form ("id:<id>", "ext:<external id>"), and
-    every one of them read "Linked trade: not found" over a trade that was there. Those are read here too."""
+    The charts of a review that wrote itself hold the OTHER system's form ("id:<id>", "ext:<external id>"), and until 2026-12-30
+    every one of them read "Linked trade: not found" over a trade that was there. That form is read here, from the note to the trade,
+    and in no question the other way ("which notes are about this trade?", `notes_linked_to_trade`): the review of a week names its
+    best and its worst trade, and its text ("Daily stop: 500", "Entry kept: 75%") is not the plan the member had for them."""
     if _exists(conn, _TABLE_BY_TYPE[trade_ref_type], user_id, trade_ref):
         return trade_ref
     if trade_ref_type == "position":
@@ -170,18 +172,17 @@ def resolve_trade_ref(
 
 
 def trades_named_in_notes(conn: sqlite3.Connection, user_id: str, trade_ref_type: str) -> set[str]:
-    """The ids of the member's trades that a note names in any way: by the id, by the other system's form (`_row_id`), by the position
-    the trade came from. The quick question before `notes_linked_to_trade`, which decides whether the note is linked: a trade that is
-    not in here has no note, and a page that goes through every trade asks about these alone (that one is several reads a trade; My
-    Playbook made them for each of a member's 10,000 trades, and took 37 seconds)."""
+    """The ids of the member's trades that a note names: by the id, or by the position the trade came from. The quick question before
+    `notes_linked_to_trade`, which decides whether the note is linked: a trade that is not in here has no note, and a page that goes
+    through every trade asks about these alone (that one is several reads a trade; My Playbook made them for each of a member's 10,000
+    trades, and took 37 seconds)."""
     named = {r["trade_ref"] for r in conn.execute(
         "SELECT DISTINCT trade_ref FROM j2_note_embeds WHERE user_id = ? AND trade_ref IS NOT NULL", (user_id,)).fetchall()}
     if not named:
         return set()
     position = ", position_id" if trade_ref_type == "equity_trade" else ", NULL AS position_id"
-    rows = conn.execute(f"SELECT id, external_id, source{position} FROM {_TABLE_BY_TYPE[trade_ref_type]} WHERE user_id = ?",
-                        (user_id,)).fetchall()
-    return {r["id"] for r in rows if r["id"] in named or trade_refs.trade_ref_for_row(r) in named or r["position_id"] in named}
+    rows = conn.execute(f"SELECT id{position} FROM {_TABLE_BY_TYPE[trade_ref_type]} WHERE user_id = ?", (user_id,)).fetchall()
+    return {r["id"] for r in rows if r["id"] in named or r["position_id"] in named}
 
 
 def notes_linked_to_trade(
@@ -195,18 +196,16 @@ def notes_linked_to_trade(
     guessed onto either side's list.
 
     `trade_ref_type` must be one of TRADE_REF_TYPES -- the caller always
-    knows it (it's viewing a specific trade or a specific strategy)."""
+    knows it (it's viewing a specific trade or a specific strategy).
+
+    The review that wrote itself is not in here: it names its trades by the other system's form (`_row_id` says why)."""
     if not is_valid_trade_ref_type(trade_ref_type):
         raise ValueError(f"invalid trade_ref_type: {trade_ref_type!r}")
 
-    # `also`: the form a self-written review used before 2026-12-30 (see `_row_id`).
-    row = None if trade_ref_type == "position" else conn.execute(
-        f"SELECT * FROM {_TABLE_BY_TYPE[trade_ref_type]} WHERE id = ? AND user_id = ?", (trade_ref, user_id)).fetchone()
-    also = trade_refs.trade_ref_for_row(row) if row else trade_ref
     typed_rows = conn.execute(
         "SELECT DISTINCT note_id FROM j2_note_embeds"
-        " WHERE user_id = ? AND trade_ref IN (?, ?) AND trade_ref_type = ?",
-        (user_id, trade_ref, also, trade_ref_type),
+        " WHERE user_id = ? AND trade_ref = ? AND trade_ref_type = ?",
+        (user_id, trade_ref, trade_ref_type),
     ).fetchall()
     note_ids = {r["note_id"] for r in typed_rows}
 

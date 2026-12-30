@@ -54,7 +54,7 @@ describe('EdgeScoreCard', () => {
 
   it('enough trades but none with an R: says what gives a trade one', () => {
     render(<EdgeScoreCard edge={NO_R} />)
-    expect(screen.getByText('The score needs your results in R. A share trade has one when it had a stop, an option trade when its loss is limited.')).toBeInTheDocument()
+    expect(screen.getByText('The score needs your results in R. A share trade has one when it had a stop, an option trade when you closed it in the Journal and its loss is limited.')).toBeInTheDocument()
     expect(figures()).not.toHaveProperty('Score')
   })
 

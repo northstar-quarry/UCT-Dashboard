@@ -76,19 +76,18 @@ function ClosedTrades({ equity, performance, tradeCount, menu }) {
 
   const total = useMemo(() => (performance?.byDay || []).reduce((sum, d) => sum + d.pnl, 0), [performance])
 
-  // What the open positions are worth against what was paid, at the prices of this moment.
-  const unrealized = useMemo(() => {
+  // What the open positions have made so far, at the prices of this moment: those that have a price. An option logged by hand never
+  // has one, and it was added as $0 and counted all the same.
+  const book = useMemo(() => {
     if (!openNow) return null
-    let sum = 0
-    for (const p of positions) {
-      const price = prices[p.symbol]?.price
-      if (price == null || !Number.isFinite(price)) continue
-      const gain = (price - p.entryPrice) * p.shares
-      sum += p.side === 'Short' ? -gain : gain
-    }
-    for (const s of strategies) sum += optionToRow(s, marks).optPnlDollar || 0
-    return sum
+    const made = [
+      ...positions.map((p) => (prices[p.symbol]?.price - p.entryPrice) * p.shares * (p.side === 'Short' ? -1 : 1)),
+      ...strategies.map((s) => optionToRow(s, marks).optPnlDollar),
+    ]
+    const known = made.filter(Number.isFinite)
+    return { count: made.length, unpriced: made.length - known.length, sum: made.length && !known.length ? null : known.reduce((sum, v) => sum + v, 0) }
   }, [openNow, positions, prices, strategies, marks])
+  const unrealized = book?.sum ?? null
 
   const option = useMemo(() => {
     const dates = curve.map((d) => d.date)
@@ -140,7 +139,7 @@ function ClosedTrades({ equity, performance, tradeCount, menu }) {
   }, [curve, kit, ink, show.spy, show.drawdown, closes, unrealized])
 
   const legend = [
-    ['main', 'Balance'], show.drawdown && ['down', 'Drawdown'], show.spy && closes && ['quiet', 'The same money in SPY', true], openNow && ['main', 'With open positions', true],
+    ['main', 'Balance'], show.drawdown && ['down', 'Drawdown'], show.spy && closes && ['quiet', 'The same money in SPY', true], unrealized != null && ['main', 'With open positions', true],
   ].filter(Boolean)
 
   return (
@@ -164,7 +163,7 @@ function ClosedTrades({ equity, performance, tradeCount, menu }) {
         <Figure label="Max drawdown" value={fmtSignedDollar(kpis.maxDrawdown)} sign={kpis.maxDrawdown} money note={fmtSignedPct(kpis.maxDrawdownPct, 1)} />
         <Figure label="Drawdown now" value={fmtSignedDollar(kpis.currentDrawdown)} sign={kpis.currentDrawdown} money />
         <Figure label="Longest drawdown" value={plural(kpis.longestUnderwaterDays, 'day')} />
-        {unrealized != null && <Figure label="Open positions" value={fmtSignedDollar(unrealized)} sign={unrealized} money note={plural(positions.length + strategies.length, 'position')} />}
+        {book && <Figure label="Open positions" value={unrealized == null ? '—' : fmtSignedDollar(unrealized)} sign={unrealized} money note={openWords(book)} />}
       </Figures>
       {curve.length > 1 && (
         <div className={s.under}>
@@ -176,6 +175,9 @@ function ClosedTrades({ equity, performance, tradeCount, menu }) {
     </Part>
   )
 }
+
+/** "4 positions, 1 without a price", or "2 positions without a price" when that is every one of them. */
+const openWords = ({ count, unpriced }) => (unpriced && unpriced < count ? `${plural(count, 'position')}, ${unpriced} without a price` : `${plural(count, 'position')}${unpriced ? ' without a price' : ''}`)
 
 function Legend({ items }) {
   return (

@@ -14,6 +14,7 @@ const table = (name) => within(screen.getByRole('table', { name })).getAllByRole
 describe('what a field is called, and what it says', () => {
   it.each([
     ['net_pnl_dollar', 'Net P&L'], ['trade_count', 'Trades'], ['win_rate', 'Win rate'], ['avg_r', 'Average R'], ['some_new_field', 'Some new field'], ['toString', 'ToString'],
+    ['paid_dollar', 'Paid'], ['received_dollar', 'Received'],
   ])('%s is "%s"', (key, words) => { expect(fieldName(key)).toBe(words) })
 
   it.each([
@@ -36,7 +37,7 @@ describe('what a field is called, and what it says', () => {
   })
 
   it('dollars are masked in privacy mode; a rate, a count and a percentage are not. Only a result has a colour', () => {
-    expect(['net_pnl_dollar', 'entry_price', 'account_size', 'avg_loss_dollar'].map((k) => isMoney(k, 5))).toEqual([true, true, true, true])
+    expect(['net_pnl_dollar', 'entry_price', 'account_size', 'avg_loss_dollar', 'paid_dollar', 'received_dollar'].map((k) => isMoney(k, 5))).toEqual([true, true, true, true, true, true])
     expect(['win_rate', 'pnl_pct', 'trade_count', 'hold_days', 'avg_r'].map((k) => isMoney(k, 5))).toEqual([false, false, false, false, false])
     expect(['net_pnl_dollar', 'avg_r'].map((k) => signOf(k, -5))).toEqual([-5, -5])
     expect(['entry_price', 'trade_count', 'profit_factor'].map((k) => signOf(k, -5))).toEqual([undefined, undefined, undefined])

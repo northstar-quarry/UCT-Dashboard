@@ -415,7 +415,9 @@ def test_pre_trade_model_input_and_factors_are_base_for_an_unset_member(conn, mo
     live, was = Fake(), Fake()
     out = ptv.generate_verdict(user_id="mi1", account_id=aid, params=params, client=live, conn=conn)
     ref = base.generate_verdict(user_id="mi1", account_id=aid, params=params, client=was, conn=conn)
-    assert live.calls[0]["user_message"] == was.calls[0]["user_message"]          # byte-identical
+    def about_the_size(call):       # the setup's results are worded anew since 2026-12-30: an average R says what it covers, and the dollars stand by it
+        return [line for line in call["user_message"].splitlines() if not line.startswith(("- Avg R:", "- Net P&L:"))]
+    assert about_the_size(live.calls[0]) == about_the_size(was.calls[0])          # line by line the same
     assert live.calls[0]["system_prompt"] == was.calls[0]["system_prompt"]
     assert out["factors"] == ref["factors"] and out["label"] == ref["label"]
     assert out["risk_pct"] == ref["risk_pct"]

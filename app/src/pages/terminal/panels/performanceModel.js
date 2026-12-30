@@ -35,14 +35,14 @@
 //     trade, dollars). A null variable is `value: null, error: null`; an unknown one has `error`.
 //   * `risk.expectancyR`: the average R per trade over the trades with a known R. Withheld (null,
 //     `coverageReady: false`, counts kept) under 10 winning or losing trades.
-//   * `edgeScore.score` = win rate x profit factor (before fees, capped at 5) x R consistency.
+//   * `edgeScore.score` = win rate x profit factor (after fees, capped at 5) x R consistency.
 //     Null under 10 trades or with fewer than 2 known R values; `components` is null with no
 //     winning or losing trade at all.
 //   * `rSources` { stop, trueR, maxRisk, none }: where each trade's R came from. A trade with a logged
 //     stop uses it; a broker import has no stop, so it uses True R (the result against the trade's own
 //     worst drawdown) when the Journal has worked one out; an option trade uses the most it could lose,
 //     where there is a limit to that; otherwise the trade has NO R and is left out of every R number.
-//   * `attribution.bySetup` rows: { setup, totalPnl (BEFORE fees), winRate (fraction, null with no
+//   * `attribution.bySetup` rows: { setup, totalPnl (after fees), winRate (fraction, null with no
 //     win or loss), avgR (null with no known R), tradeCount, lowConfidence (under 10 trades) }.
 //     Trades with no setup tag are not in it. Expectancy per setup is totalPnl / tradeCount, the
 //     same division the Journal's own first report makes.
@@ -217,7 +217,7 @@ export function metricsRead(body) {
  * Pure: the by-setup rows, best expectancy first (a setup with no trades sinks last; ties go to
  * the larger sample, then the name).
  *   { key, setup, trades, lowConfidence, winRatePct (percent, or null with no win or loss),
- *     avgR (or null with no known R), totalPnl, expectancy (dollars per trade, before fees) }
+ *     avgR (or null with no known R), totalPnl, expectancy (dollars per trade, after fees) }
  */
 export function setupRows(body) {
   const list = isObj(body) && isObj(body.attribution) && Array.isArray(body.attribution.bySetup) ? body.attribution.bySetup : []
@@ -428,7 +428,7 @@ export function rSourcesSentence(src, count = String) {
   }
   if (src.maxRisk) parts.push(`${count(src.maxRisk)} option ${src.maxRisk === 1 ? 'trade uses the most it' : 'trades use the most they'} could lose.`)
   if (src.none) {
-    parts.push(`${t(src.none)} ${src.none === 1 ? 'has' : 'have'} no R at all: nothing says what was risked on ${src.none === 1 ? 'it' : 'them'}. So ${src.none === 1 ? 'it is' : 'they are'} left out of every R number, never counted as zero.`)
+    parts.push(`${t(src.none)} ${src.none === 1 ? 'has' : 'have'} no R at all: what was risked on ${src.none === 1 ? 'it' : 'them'} is not recorded. So ${src.none === 1 ? 'it is' : 'they are'} left out of every R number, never counted as zero.`)
   }
   return parts.join(' ')
 }

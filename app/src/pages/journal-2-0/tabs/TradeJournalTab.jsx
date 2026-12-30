@@ -81,13 +81,13 @@ export default function TradeJournalTab({ settings }) {
   const lastN = onBoard ? days?.lastN : null
   const { all, leftOut } = useMemo(() => {
     const ended = options.filter((r) => optionInScope(r, scope))
-    const [ofShares, ofOptions] = [trades.filter(showsShare), ended.filter(showsOption)]
-    const both = [...ofShares, ...ofOptions]
-    return {
-      all: lastN ? both.sort(closedLast).slice(0, lastN) : both,
-      // what an empty log says when its account shows one kind only
-      leftOut: both.length ? null : leftOutWords({ shares: trades.length, options: ended.length }, 'trade'),
-    }
+    const both = [...trades.filter(showsShare), ...ended.filter(showsOption)]
+    const shown = lastN ? both.sort(closedLast).slice(0, lastN) : both
+    // What an account that shows one kind only leaves out here. The figures of the Journal count both kinds: "12 trades" there are
+    // fewer here, and the log says why. Beside "the last 20" only a trade as new as those 20 is left out.
+    const oldest = lastN && shown.length === lastN ? shown[lastN - 1] : null
+    const hidden = (rows, shows) => rows.filter((r) => !shows(r) && !(oldest && closedLast(oldest, r) < 0)).length
+    return { all: shown, leftOut: leftOutWords({ shares: hidden(trades, showsShare), options: hidden(ended, showsOption) }, 'trade') }
   }, [showsShare, showsOption, trades, options, scope, lastN])
   // Shares and options are two answers: the figures over the list wait for both.
   const waiting = (withShares && isLoading) || (withOptions && optionsLoading)
@@ -192,6 +192,7 @@ export default function TradeJournalTab({ settings }) {
         <>
           <TradeLogStats trades={all} />
           <TradesTable trades={all} accountNames={accountNames} columns={fit.shown} reviewedIds={reviewedIds} setups={settings?.setups} onSetup={pickSetup} hrefOf={hrefOf} onOption={setOpened} boxRef={tableBox} />
+          {leftOut && !none && <p className={s.none}>{leftOut}</p>}
         </>
       )}
 

@@ -11,9 +11,10 @@
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, Suspense } from 'react'
-import { Link, useNavigate, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import useSWR, { useSWRConfig } from 'swr'
 import useTradeInk from '../../lib/useTradeInk'
+import { optionHref } from '../../lib/tradeLinks'
 import { closedLast, tradeInScope } from '../../lib/tradeLog'
 import { noteOnItsWay, saveTrade, saveTradeNote, tradeUrl, typedOn, unsentNote, withOpenChanges } from '../../lib/tradeSaves'
 import { SkeletonLine } from '../../../../components/Skeleton'
@@ -109,7 +110,13 @@ function ReplayButton({ trade }) {
   )
 }
 
+/** "opt:<id>" is an option trade, as a row of closed trades names it beside its `strategyId`: it opens in its window. */
 export default function TradeDetailPage() {
+  const { id } = useParams()
+  return id?.startsWith('opt:') ? <Navigate to={optionHref(id.slice(4))} replace /> : <ShareTrade />
+}
+
+function ShareTrade() {
   const ink = useTradeInk()   // its marks on the chart
   const onPhone = useIsPhone()
   const { id } = useParams()

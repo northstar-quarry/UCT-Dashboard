@@ -238,19 +238,6 @@ def _psychology_trend(user_id: str, days: int = 90) -> dict:
     }
 
 
-def _option_rows(user_id: str, account_id: str, date_from: str | None) -> list[dict]:
-    """The member's finished option trades in the keys of the trade list, newest first."""
-    from api.services.auth_db import get_connection
-    from api.services.journal_two import option_trades
-    conn = get_connection()
-    try:
-        found = option_trades.closed(conn, user_id, account_id=account_id, since=date_from)
-    finally:
-        conn.close()
-    return [{"symbol": o["symbol"], "option": True, "pnlPercent": o["pnl_percent"], "setup": o["setup"],
-             "entryDate": o["entry_date"], "exitDate": o["exit_date"]} for o in reversed(found)]
-
-
 def _find_trades(user_id: str, *, symbol: str = "", status: str = "",
                  setup: str = "", days: int = 30) -> list[dict]:
     """Filtered search of the closed trades, shares and options. Returns trade dicts with
@@ -281,7 +268,8 @@ def _find_trades(user_id: str, *, symbol: str = "", status: str = "",
         date_from = (date.today() - timedelta(days=int(days))).isoformat()
         rows = _filter_trades_by_date(rows, date_from)
     try:
-        options = _option_rows(user_id, account_id, date_from)
+        from api.services.voice_trades import closed_options
+        options = closed_options(user_id, account_id, date_from)
     except Exception:  # noqa: BLE001
         options = []
     if options:
@@ -371,8 +359,8 @@ def get_my_setup_performance(*, user_id: str, setup: str = "") -> dict:
             parts.append(_dollars_a_trade(match))
         return {"narration": "; ".join(parts) + ".", "count": 1, "setup": setup}
 
-    # Sorted by expectancy or avg_pnl
-    ranked = sorted(setups, key=lambda s: float(s.get("expectancy") or s.get("avg_pnl_dollar") or 0), reverse=True)
+    # By the figure that is spoken. It was the average R, or the dollars of a setup without one: "+150 dollars" stood above "+2R".
+    ranked = sorted(setups, key=lambda s: float(s.get("avg_pnl_dollar") or 0), reverse=True)
     top3 = ranked[:3]
     bottom1 = ranked[-1] if len(ranked) > 3 else None
 

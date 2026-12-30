@@ -195,6 +195,23 @@ describe('MYH: the record on one stock', () => {
     expect(statText('total')).toContain('Stock trades before fees, option trades after.')
   })
 
+  // Privacy mode hides what carries `data-private` (styles/tokens.css). Until 2026-12-30 nothing here carried it.
+  it('privacy mode can hide the member\'s own money and sizes; a price is the market\'s and stays', async () => {
+    serve({ ...FULL, [O1]: { strategies: [OPEN_CALL, CLOSED_CALL] } })
+    renderPanel()
+    await screen.findByTestId('terminal-myh-trades-table')
+    const masked = (box) => [...box.querySelectorAll('[data-private]')].map((x) => x.textContent)
+    const [shares, option] = screen.getAllByTestId('terminal-myh-holding-row')
+    expect(masked(shares)).toEqual(['100 shares', '+$1,070.00'])
+    expect(masked(option)).toContain('2 contracts')
+    for (const id of ['entry', 'stop']) expect(within(shares).getByTestId(`terminal-myh-holding-${id}`).querySelector('[data-private]')).toBeNull()
+    const rows = screen.getAllByTestId('terminal-myh-trade-row').map(masked)
+    expect(rows).toHaveLength(6)
+    for (const row of rows) expect(row).toEqual([expect.stringMatching(/^[\d.,]+ (shares|contracts)$/), expect.stringMatching(/^[+-]?\$[\d,.]+$/)])
+    for (const key of ['total', 'average', 'best', 'worst']) expect(masked(stat(key))).toHaveLength(1)
+    for (const key of ['trades', 'winRate', 'averageR', 'hold']) expect(masked(stat(key))).toEqual([])
+  })
+
   it('asks exactly five of the member\'s own Journal routes, and nothing else', async () => {
     serve(FULL)
     renderPanel()

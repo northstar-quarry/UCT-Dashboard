@@ -14,7 +14,7 @@ import { dateWord, money, moneySigned, percent, rMultiple, shares as fmtShares }
 import { usePlanStatuses } from '../hooks/usePlanGrade'
 import { pickOfTrade, rowsAhead, useBoardPick, useBoardPickedId } from '../lib/boardChart'
 import { isFractional } from '../lib/positionColumns'
-import { PRIVATE_TRADE_COLUMNS, TRADES_SORT, tradeDays, tradeFigures } from '../lib/tradeLog'
+import { NO_OPTION_R, PRIVATE_TRADE_COLUMNS, TRADES_SORT, tradeDays, tradeFigures } from '../lib/tradeLog'
 import useBookRows from '../lib/useBookRows'
 import BookList, { BookRow } from './BookList'
 import BookTable, { MoreRows } from './BookTable'
@@ -33,6 +33,7 @@ const MISSING = {
   entryPrice: 'The entry price is not known.', exitPrice: 'The exit price is not known.', holdDays: 'The days are not known.',
   rMultiple: 'There was no stop, so there is nothing to compare it with.', originalStop: 'There was no stop.', fees: 'No fees.', setup: 'No setup.',
 }
+const whyNone = (key, trade) => (key === 'rMultiple' && trade.isOption ? NO_OPTION_R : MISSING[key] || 'It is not known.')
 
 /** One figure in words. */
 function figure(key, v, trade) {
@@ -125,7 +126,7 @@ export default function TradesTable({ trades, accountNames = null, columns, revi
   const cell = (key, { of: x, is }) => {
     if (key === 'symbol') return <span className={t.named}>{name(x, t.name)}{marks(x)}</span>
     if (key === 'setup') return <Setup trade={x} setups={setups} onPick={onSetup} />
-    return is[key] == null ? <NoFigure why={MISSING[key] || 'It is not known.'} /> : figure(key, is[key], x)
+    return is[key] == null ? <NoFigure why={whyNone(key, x)} /> : figure(key, is[key], x)
   }
   return (
     <BookTable

@@ -70,7 +70,7 @@ export default function PsychologySection({ analytics, accountId }) {
         : (
           <Part title="Feelings and mistakes">
             {onlyOptions
-              ? <Nothing>Feelings and mistakes are kept with share trades, and all of these are option trades.</Nothing>
+              ? <Nothing>Feelings and mistakes are kept with share trades, and {analytics.strategyCount === 1 ? 'this is an option trade' : 'all of these are option trades'}.</Nothing>
               : <Nothing action={tagButton}>Say how a trade felt and what went wrong with it, and this shows what each of them costs you. It takes about two minutes.</Nothing>}
           </Part>
         )}

@@ -26,7 +26,7 @@ except ImportError:  # pragma: no cover
 from api.services.auth_db import get_connection
 from api.services.journal_two import excursions_store, option_trades, revenge_detect, sample_marker
 from api.services.journal_two.calendar import _row_et_day
-from api.services.journal_two.filters import ANALYTICS_INCLUDED_SQL, FilterSpec, trades_where
+from api.services.journal_two.filters import ANALYTICS_INCLUDED_SQL, FilterSpec, close_order, trades_where
 from api.services.journal_two.trade_refs import trade_ref_for_row
 
 
@@ -205,7 +205,7 @@ def _fetch_trades(
     if frag:
         sql += " " + frag
         params.extend(filter_params)
-    sql += " ORDER BY exit_date ASC"
+    sql += f" ORDER BY {close_order()}"
 
     return conn.execute(sql, params).fetchall()
 

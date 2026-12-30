@@ -54,6 +54,18 @@ class OptionValidationError(ValueError):
     """Raised on malformed strategy / leg payload."""
 
 
+def result_of(conn: sqlite3.Connection, user_id: str, account_id: str, pnl: float, net_entry: float) -> str:
+    """Win, loss or breakeven when an option trade ends: by the range the member set for breakeven, as a share trade is graded
+    (calculations.trade_result; a percent is one of what was paid or received). Without a range, within a cent it is neither.
+    (Until 2026-12-30 the range was asked of share trades alone, and +$30 was a win beside a share trade's "Within $50".)"""
+    from api.services.journal_two.calculations import trade_result
+    row = conn.execute("SELECT breakeven_range FROM j2_accounts WHERE id = ? AND user_id = ?", (account_id, user_id)).fetchone()
+    near = json.loads((row["breakeven_range"] if row else None) or "{}")
+    if near.get("enabled"):
+        return trade_result(pnl, net_entry, 1, near)
+    return "Win" if pnl > 0.01 else "Loss" if pnl < -0.01 else "BE"
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -824,13 +836,7 @@ def close_strategy(
         else:
             r_multiple = None
 
-        # Result classification — Win if net positive pnl; Loss if negative; BE if ≈0
-        if pnl > 0.01:
-            result = "Win"
-        elif pnl < -0.01:
-            result = "Loss"
-        else:
-            result = "BE"
+        result = result_of(conn, user_id, strategy_row["account_id"], pnl, net_entry)
 
         # Merge notes if provided
         existing_notes = strategy_row["notes"] or ""

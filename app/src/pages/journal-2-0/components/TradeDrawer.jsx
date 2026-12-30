@@ -17,6 +17,7 @@ import useMobileSWR from '../../../hooks/useMobileSWR'
 import { money, moneySigned, percent, rMultiple as fmtR, dateWord } from '../../../lib/journal-2-0'
 import useJ2Settings from '../hooks/useJ2Settings'
 import { saveOptionSetup } from '../lib/optionSetup'
+import { NO_OPTION_R } from '../lib/tradeLog'
 import { useJournalToast, JournalToast } from '../lib/useJournalToast'
 import CaptureMenu from './CaptureMenu'
 import LinkedNotesPanel from './notebook/LinkedNotesPanel'
@@ -118,7 +119,7 @@ function OptionTrade({ trade, accountId, onClose }) {
               <Signed n={out.pnlPct}>{percent(out.pnlPct, { dp: 2, signed: true })}</Signed>
             </Figure>
             <Figure name="R-multiple">
-              {out.r == null ? <NoFigure why="The most this strategy could lose is not known, so there is no risk to measure by." /> : <Signed n={out.r}>{fmtR(out.r)}</Signed>}
+              {out.r == null ? <NoFigure why={NO_OPTION_R} /> : <Signed n={out.r}>{fmtR(out.r)}</Signed>}
             </Figure>
             <Figure name="Held">{out.holdLabel}</Figure>
             {own && (

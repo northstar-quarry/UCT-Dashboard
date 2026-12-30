@@ -53,7 +53,7 @@ export default function RegimeSection({ analytics }) {
             ]}
           />
         )
-        : <Nothing>No trades with a market backdrop yet. Every {options > 0 ? 'share ' : ''}trade you log on a day with a market reading is counted here.</Nothing>}
+        : <Nothing>{options > 0 ? 'None of these trades has a market backdrop. Every share trade' : 'No trades with a market backdrop yet. Every trade'} you log on a day with a market reading is counted here.</Nothing>}
       {left.length > 0 && <p className={p.foot}>{left.join(' ')}</p>}
     </Part>
   )

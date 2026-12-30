@@ -1,5 +1,5 @@
 // What an account trades: shares and options, or one of the two (Account settings, "This account trades"). What it leaves out is
-// hidden, never deleted. With All accounts chosen every row goes by the account it is in: the settings at hand are then the first
+// hidden from the lists, never deleted, and a hidden trade still counts in every result, as in the account's balance. With All accounts chosen every row goes by the account it is in: the settings at hand are then the first
 // account's, and "Options only" there hid the shares of all the others (2026-12-28). The same rule for the file: trade_log.py.
 const of = (x) => x?.tradingMode ?? 'both'
 
@@ -28,5 +28,6 @@ export function leftOutWords({ shares = 0, options = 0 }, what) {
   if (!n) return null
   const [name, why] = shares && options ? [what, 'each account shows one kind only']
     : shares ? [NAMES[what][0], 'only options are shown'] : [NAMES[what][1], 'only shares are shown']
-  return `${n} ${name}${n === 1 ? ' is' : 's are'} hidden: ${why}. Change it in the menu at the top, under Account settings.`
+  const counted = what !== 'trade' ? '' : `, but still count${n === 1 ? 's' : ''} in your results`
+  return `${n} ${name}${n === 1 ? ' is' : 's are'} hidden${counted}: ${why}. Change it in the menu at the top, under Account settings.`
 }

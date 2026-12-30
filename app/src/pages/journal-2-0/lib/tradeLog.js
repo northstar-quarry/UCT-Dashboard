@@ -16,7 +16,7 @@ export const TRADE_COLUMNS = [
   { key: 'exitPrice', label: 'Exit', align: 'right', tooltip: 'Your average exit price' },
   { key: 'pnlDollarNet', label: 'P&L', align: 'right', tooltip: 'What it made, after fees' },
   { key: 'pnlPercent', label: 'P&L %', align: 'right', tooltip: 'The same as a percent of what you paid, before fees' },
-  { key: 'rMultiple', label: 'R', align: 'right', tooltip: 'What it made against what you risked: the way from your entry to your first stop' },
+  { key: 'rMultiple', label: 'R', align: 'right', tooltip: 'What it made against what you risked: the way from your entry to your first stop, or the most an option trade could lose' },
   { key: 'holdDays', label: 'Held', align: 'right', tooltip: 'Days from entry to exit' },
   { key: 'setup', label: 'Setup', align: 'left' },
   { key: 'result', label: 'Result', align: 'left', tooltip: 'Win, loss or breakeven, by the range you set for breakeven', hiddenByDefault: true },
@@ -51,6 +51,9 @@ const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 /** What a result is called, everywhere in the Journal. */
 export const RESULTS = { Win: 'Win', Loss: 'Loss', BE: 'Breakeven' }
 
+/** Why an option trade has no R. A broker says what it made and not what it could have lost, and a call sold bare could lose without end. */
+export const NO_OPTION_R = 'An option trade has an R when you closed it in the Journal and its loss was limited.'
+
 /** After fees. A trade from before fees were kept has only the one number. */
 export const netOf = t => num(t.pnlDollarNet) ?? num(t.pnlDollar)
 
@@ -60,18 +63,32 @@ export function tradeFigures(t, accountNames = null) {
   return {
     symbol: t.symbol, side: t.side || null, account: accountNames?.get(t.accountId) ?? null, entryDate: t.entryDate || null, exitDate: t.exitDate || null, shares: num(t.shares),
     entryPrice: num(t.entryPrice), exitPrice: num(t.exitPrice), pnlDollarNet: netOf(t), pnlPercent: num(t.pnlPercent), rMultiple: num(t.rMultiple),
-    holdDays: num(t.holdDays), setup: t.setup || null, result: RESULTS[t.result] || null, pnlDollar: num(t.pnlDollar), fees: num(t.fees) > 0 ? t.fees : null,
+    holdDays: num(t.holdDays), setup: t.setup || null, result: RESULTS[t.result] || null, pnlDollar: num(t.pnlDollarGross) ?? num(t.pnlDollar), fees: num(t.fees) > 0 ? t.fees : null,
     originalStop: isStop(t.originalStop, t.entryPrice) ? t.originalStop : null,
   }
 }
 
 const WORDS = new Set(['symbol', 'side', 'account', 'setup', 'result'])
 const DAYS = new Set(['entryDate', 'exitDate'])      // ISO days: in the order of their letters
-const later = (a, b) => String(b || '').localeCompare(String(a || ''))
+const later = (a, b) => (a === b ? 0 : a < b ? 1 : -1)
+const moment = (iso) => { const at = Date.parse(iso); return Number.isNaN(at) ? -Infinity : at }
+const places = new WeakMap()      // worked out once for a row: a sort asks for it again and again
+const placeOf = (t) => {
+  if (!places.has(t)) places.set(t, [
+    tradeDay(t.exitDate) || '', moment(t.exitDate), moment(t.entryDate), t.isOption ? 0 : 1, t.tradeRef?.startsWith('ext:') ? t.tradeRef.slice(4) : '', String(t.id),
+  ])
+  return places.get(t)
+}
 /** The order the log starts in, and the one a trade's own page walks to its neighbours in: what was closed last stands first, as in the
  *  calendar and in every "recent trades". It was the entry date, so a position held for weeks came out deep in the list on the day it was
- *  closed, and on a card without room for the entry date the rows looked shuffled (2026-12-28). */
-export const closedLast = (a, b) => later(a.exitDate, b.exitDate) || later(a.entryDate, b.entryDate) || (String(a.id) < String(b.id) ? -1 : 1)
+ *  closed, and on a card without room for the entry date the rows looked shuffled (2026-12-28).
+ *  Trades of one moment (some brokers send the day alone) go by the server's order, filters.py `close_order`: the one opened later first,
+ *  then a share trade before an option trade. So "the last 20" here are the 20 that Performance and Insights count (2026-12-30). */
+export const closedLast = (a, b) => {
+  const [x, y] = [placeOf(a), placeOf(b)]
+  const at = x.findIndex((v, i) => v !== y[i])
+  return at < 0 ? 0 : later(x[at], y[at])
+}
 /** The table's sort, for the grid's one rule (useGridSort.js). Each row carries its figures as `is`. */
 export const TRADES_SORT = Object.freeze({
   initialKey: 'exitDate',
@@ -80,7 +97,7 @@ export const TRADES_SORT = Object.freeze({
   defaultDirFor: key => (WORDS.has(key) ? 'asc' : 'desc'),
   valueOf: (key, row) => row.is[key],
   isNumeric: key => !WORDS.has(key) && !DAYS.has(key),
-  tiebreak: (a, b) => closedLast({ ...a.is, id: a.id }, { ...b.is, id: b.id }),
+  tiebreak: (a, b) => closedLast(a.of, b.of),
 })
 
 /** "Oct 26", or "Oct 19 – Oct 23" when it was held over a night. */

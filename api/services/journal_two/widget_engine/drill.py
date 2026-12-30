@@ -49,12 +49,13 @@ from __future__ import annotations
 import copy
 import math
 import sqlite3
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import Any
 
-from api.services.journal_two import notebook_widgets as nw
+from api.services.journal_two import notebook_widgets as nw, option_trades
 from api.services.journal_two.widget_engine import aggregate as waggregate
 from api.services.journal_two.widget_engine import compile as wcompile
+from api.services.journal_two.widget_engine import payload as wpayload
 from api.services.journal_two.widget_engine import plan as wplan
 from api.services.journal_two.widget_engine import run as wrun
 from api.services.journal_two.widget_engine import sources as wsources
@@ -101,7 +102,10 @@ def clean_cell(cell: Any) -> dict:
 
 def _labels(fld: Any, row: dict) -> set[str]:
     """Every label `aggregate` would file this row under for `fld` (a tag field: one per tag). A row
-    with no value has the field's none label, or none at all (it is outside the split)."""
+    with no value has the field's none label, or none at all (it is outside the split). An option trade
+    is outside a split by something an option trade never has: no "No mistake tagged" holds it."""
+    if waggregate._option_out(fld, row):
+        return set()
     out = set()
     for k in waggregate._keys_of(fld, row):
         if k is None:
@@ -187,8 +191,9 @@ def _trade_row(r: dict) -> dict:
            "day": r.get("day"), "net": nw._num(r.get("net")), "r": nw._num(r.get("r")),
            "setup": r.get("setup"), "flagged": bool(r.get("flagged"))}
     if r.get("is_option"):
-        # no `id`: a page opened before this release links every row to the share trade of that id
-        row.update(id=None, strategyId=r.get("_tid"), strategy=r.get("strategy"))
+        # "opt:<id>", and never the bare id or none: a page opened before this release links every row to the share trade of its `id`.
+        # The new page's address for a share trade sends "opt:<id>" on to the option trade (TradeDetailPage).
+        row.update(id=f"{option_trades.ID_PREFIX}{r.get('_tid')}", strategyId=r.get("_tid"), strategy=r.get("strategy"))
     return row
 
 
@@ -235,14 +240,6 @@ def _note_row(r: dict) -> dict:
 _SHAPE = {"closed_trades": _trade_row, "trading_days": _day_row, "open_positions": _position_row,
           "routine_history": _routine_row, "tracker_history": _tracker_row,
           "options_strategies": _option_row, "notes": _note_row}
-
-
-def _mon_d(iso: Any) -> str | None:
-    try:
-        d = date.fromisoformat(str(iso)[:10])
-    except (TypeError, ValueError):
-        return None
-    return f"{d.strftime('%b')} {d.day}"
 
 
 # -- the drill --------------------------------------------------------------------------------------
@@ -314,7 +311,7 @@ def drill(user_id: str, plan: dict, settings: Any, cell: Any, *, snapshot_count:
     if requested and not acc:
         notes.append(wrun.S_ACCOUNT_GONE)                  # as /run says it (fix round 1, M4)
     if live:
-        day = _mon_d(snapshot_at) if snapshot_at else None
+        day = wpayload._mon_d(snapshot_at, today.isoformat()) if snapshot_at else None
         notes.append(NOTE_LIVE.format(day=day) if day else NOTE_LIVE_NO_DAY)
     note = " ".join(notes) or None
     return {"rows": out_rows, "more": max(0, len(hits) - MAX_ROWS), "count": count,

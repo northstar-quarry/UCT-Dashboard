@@ -26,11 +26,17 @@ from typing import Any, Iterable
 from api.services.journal_two import timeutil
 from api.services.journal_two.calculations import hold_days
 from api.services.journal_two.filters import OPTION_SIDE_SQL, FilterSpec, strategies_where
+from api.services.journal_two.trade_refs import trade_ref_for_row
 from api.services.journal_two.option_names import STRATEGY_LABELS
 from api.services.journal_two.options import exit_is_date_only
 
 #: What makes an option trade's id its own among the share trades' ids.
 ID_PREFIX = "opt:"
+
+#: The finished option trades every page counts, as a condition over j2_option_strategies: over, and with a day it was closed on. (A broker
+#: can send a sale without any date. No page can put it on a day, so no result holds it, and a bare count must not hold it either: My
+#: Playbook said "2 trades without a setup" where one could be found.)
+FINISHED_SQL = "status != 'open' AND COALESCE(trading_day_et, closed_at) IS NOT NULL"
 
 _COLUMNS = ("id", "account_id", "underlying", "strategy_type", "net_entry", "fees", "exit_fees", "entry_date", "closed_at", "net_exit",
             "pnl_dollar", "pnl_percent", "r_multiple", "result", "status", "setup", "source", "external_id", "trading_day_et")
@@ -67,6 +73,14 @@ def close_day(row: Any) -> str | None:
         return str(stamped)[:10]
     closed = row["closed_at"] if "closed_at" in keys else None
     return timeutil.compute_trading_day_et(closed) if closed else None
+
+
+def place(day: Any, closed: Any, opened: Any, *, option: bool, ref: str, own_id: Any) -> tuple:
+    """Where a closed trade stands among the others, oldest first: `filters.close_order` in Python, for share trades and option trades
+    together. Of two trades opened and closed at the same moments the option trade comes first. `ref`: what its notes are filed under
+    (`trade_ref_for_row`); `own_id`: its id in its own table."""
+    return (str(day or "")[:10], timeutil.instant(closed), timeutil.instant(opened), not option,
+            ref[4:] if ref.startswith("ext:") else "", str(own_id))
 
 
 def _held(entry: Any, closed: Any) -> int | None:
@@ -111,7 +125,7 @@ def finished(conn: sqlite3.Connection, user_id: str, *, account_id: str | None =
     calendar does, and are compared as text, as `trades_where` compares a share trade's. "The last N trades" are the newest of both
     kinds together, so that is `with_options`' to cut. `since`: nothing closed before that New York day. A trade that names no day of
     its close is left out, as the calendar leaves it out."""
-    sql = f"SELECT {columns()} FROM j2_option_strategies WHERE user_id = ? AND status != 'open'"
+    sql = f"SELECT {columns()} FROM j2_option_strategies WHERE user_id = ? AND {FINISHED_SQL}"
     params: list[Any] = [user_id]
     if account_id:
         sql += " AND account_id = ?"
@@ -129,7 +143,7 @@ def finished(conn: sqlite3.Connection, user_id: str, *, account_id: str | None =
         if day is None or (lo and day < lo) or (hi and day > hi):
             continue
         out.append({**dict(r), "day": day})
-    out.sort(key=lambda r: (r["day"], timeutil.instant(r["closed_at"]), r["id"]))
+    out.sort(key=lambda r: place(r["day"], r["closed_at"], r["entry_date"], option=True, ref=trade_ref_for_row(r), own_id=r["id"]))
     return out
 
 
@@ -139,19 +153,19 @@ def closed(conn: sqlite3.Connection, user_id: str, *, account_id: str | None = N
     return [as_trade(s) for s in finished(conn, user_id, account_id=account_id, spec=spec, since=since)]
 
 
-def _closed_order(r: Any) -> tuple[str, float]:
-    keys = r.keys()
-    day = (r["trading_day_et"] if "trading_day_et" in keys else None) or timeutil.compute_trading_day_et(r["exit_date"]) or ""
-    return str(day)[:10], timeutil.instant(r["exit_date"])
+def _place(r: Any) -> tuple:
+    option = is_option(r)
+    return place(r["trading_day_et"] or timeutil.compute_trading_day_et(r["exit_date"]), r["exit_date"], r["entry_date"], option=option,
+                 ref=trade_ref_for_row(r), own_id=r["strategy_id"] if option else r["id"])
 
 
 def with_options(shares: list, options: Iterable[dict[str, Any]], *, last_n: int | None = None) -> list:
-    """Share trades and option trades in one list, oldest first by the day and the moment of the close.
+    """Share trades and option trades in one list, oldest first (`place`).
 
-    A member without option trades gets the very list they passed in. `last_n`: the newest N of both kinds together; `shares` holds the
-    newest N share trades already (`trades_where`)."""
+    `shares` come in `filters.close_order`; a member without option trades gets that very list back. `last_n`: the newest N of both kinds
+    together; `shares` holds the newest N share trades already (`trades_where`)."""
     options = list(options)
     if not options:
         return shares
-    both = sorted([*shares, *options], key=_closed_order)
+    both = sorted([*shares, *options], key=_place)
     return both[-last_n:] if last_n else both

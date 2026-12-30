@@ -46,7 +46,7 @@ from typing import Any, Callable, Iterator, Literal
 from api.services import auth_db, daily_counters, placeholder_stop
 from api.services.cache import TTLCache
 from api.services.journal_two import notebook_widgets as nw
-from api.services.journal_two import timeutil, trading_days
+from api.services.journal_two import option_trades, timeutil, trading_days
 from api.services.journal_two.widget_engine import aggregate as waggregate
 from api.services.journal_two.widget_engine import compile as wcompile
 from api.services.journal_two.widget_engine import payload as wpayload
@@ -901,7 +901,7 @@ def wants_sample(conn: sqlite3.Connection, user_id: str) -> bool:
     """True when the member has fewer than `SAMPLE_BELOW` closed trades across all accounts, shares and option trades together. (Until
     2026-12-30 a member who trades options alone saw example numbers on their own board for ever.)"""
     n = conn.execute("SELECT (SELECT COUNT(*) FROM j2_trades WHERE user_id = ?)"
-                     " + (SELECT COUNT(*) FROM j2_option_strategies WHERE user_id = ? AND status != 'open')", (user_id, user_id)).fetchone()[0]
+                     f" + (SELECT COUNT(*) FROM j2_option_strategies WHERE user_id = ? AND {option_trades.FINISHED_SQL})", (user_id, user_id)).fetchone()[0]
     return int(n or 0) < SAMPLE_BELOW
 
 

@@ -195,7 +195,8 @@ def generate_review(
             f"## Setup performance over last 90 days ({setup_name or 'all'})",
             f"- Trades: {setup_agg.get('trade_count', 0)}",
             f"- Wins/Losses: {setup_agg.get('wins', 0)}/{setup_agg.get('losses', 0)}",
-            f"- Avg R: {setup_agg.get('avg_r')}",
+            f"- Avg R: {coach_prompts.average_r(setup_agg)}",
+            f"- Net P&L: {coach_prompts._signed_money(setup_agg.get('net_pnl_dollar'))}",
             f"- Profit factor: {setup_agg.get('profit_factor')}",
             "",
         ]

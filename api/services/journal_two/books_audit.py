@@ -46,6 +46,7 @@ from api.services.alert_destination import ops_webhook as _ops_webhook
 from api.services.auth_db import get_connection
 from api.services.journal_two import analytics as analytics_service
 from api.services.journal_two import calendar as calendar_service
+from api.services.journal_two import option_trades
 from api.services.journal_two import tax_report as tax_service
 from api.services.journal_two.filters import ANALYTICS_INCLUDED_SQL
 
@@ -96,7 +97,7 @@ def run_books_audit(
         ).fetchone()
         opt = conn.execute(
             f"SELECT COUNT(*) AS n, COALESCE(SUM(pnl_dollar), 0) AS pnl "
-            f"  FROM j2_option_strategies WHERE {base} AND status != 'open'",
+            f"  FROM j2_option_strategies WHERE {base} AND {option_trades.FINISHED_SQL}",
             params,
         ).fetchone()
 
@@ -150,7 +151,7 @@ def run_books_audit(
             f"  FROM j2_trades WHERE {base} "
             f" UNION "
             f"SELECT DISTINCT substr(COALESCE(trading_day_et, closed_at), 1, 4) AS y "
-            f"  FROM j2_option_strategies WHERE {base} AND status != 'open'",
+            f"  FROM j2_option_strategies WHERE {base} AND {option_trades.FINISHED_SQL}",
             params + params).fetchall() if r[0]]
         cal_total = 0.0
         for y in sorted(years):

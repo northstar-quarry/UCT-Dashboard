@@ -41,6 +41,15 @@ describe('the sort', () => {
     const at = (id, entryDate, exitDate) => ({ id, entryDate, exitDate })
     const held = at('held', '2026-10-01', '2026-12-28'), quick = at('quick', '2026-12-23', '2026-12-24'), same = at('same', '2026-12-20', '2026-12-28')
     expect([quick, held, same].sort(closedLast).map((t) => t.id)).toEqual(['same', 'held', 'quick'])
+    // Trades of one moment, in the server's order (filters.py `close_order`; tests/test_one_order_of_closed_trades.py sorts the same six): the one
+    // opened later first, a share trade before an option trade, then the broker's own name of it, then the id.
+    const day = '2026-12-28T00:00:00+00:00'
+    const six = [
+      { ...at('z', '2026-12-20', day), tradeRef: 'ext:a' }, { ...at('a', '2026-12-20', '2026-12-28'), tradeRef: 'ext:b' }, { ...at('m', '2026-12-21', day), isOption: true, tradeRef: 'id:m' },
+      { ...at('k', '2026-12-20', day), isOption: true, tradeRef: 'ext:zz' }, { ...at('late', '2026-12-01', '2026-12-28T01:30:00Z'), tradeRef: 'id:late' }, { ...at('b', '2026-12-20', day), tradeRef: 'id:b' },
+    ]
+    expect(six.sort(closedLast).map((t) => t.id)).toEqual(['m', 'a', 'z', 'b', 'k', 'late'])      // late: the evening of the 27th in New York
+    expect(TRADES_SORT.tiebreak({ of: six[1] }, { of: six[2] })).toBeLessThan(0)
     expect(KEYS.filter((k) => TRADES_SORT.defaultDirFor(k) === 'asc')).toEqual(['symbol', 'side', 'account', 'setup', 'result'])
     expect(KEYS.filter((k) => !TRADES_SORT.isNumeric(k))).toEqual(['symbol', 'side', 'account', 'entryDate', 'exitDate', 'setup', 'result'])
   })

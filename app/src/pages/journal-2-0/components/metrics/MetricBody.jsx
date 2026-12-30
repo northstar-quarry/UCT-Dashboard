@@ -84,7 +84,7 @@ function Times({ d }) {
 
 function Risk({ d }) {
   const { stop = 0, trueR = 0, maxRisk = 0, unknown = 0 } = d.sources || {}
-  if (d.median == null) return <Nothing>This needs trades with a stop, or option trades with a limit to their loss.</Nothing>
+  if (d.median == null) return <Nothing>This needs trades with a stop, or option trades that you closed in the Journal and whose loss is limited.</Nothing>
   const from = listed([stop && `the stop of ${plural(stop, 'trade')}`, trueR && `the R of ${plural(trueR, 'trade')}`, maxRisk && `the most that ${plural(maxRisk, 'option trade')} could lose`].filter(Boolean))
   return (
     <>
@@ -129,10 +129,13 @@ const sizeWords = (label) => String(label).replace(/^< /, 'Under ').replace(/^> 
 function Sizes({ d }) {
   if (!d.buckets?.length) return <Nothing>This needs at least 4 closed trades with a price and a number of shares.</Nothing>
   return (
-    <StatTable
-      label="Results by size at entry" columns={[NAME('Size at entry', (r) => <PrivateDollars text={sizeWords(r.label)} />), { ...PNL, bar: (r) => r.pnl }, TRADES, WIN]}
-      rows={d.buckets} keyOf={(r) => r.label} countOf={(r) => r.trades}
-    />
+    <>
+      <StatTable
+        label="Results by size at entry" columns={[NAME('Size at entry', (r) => <PrivateDollars text={sizeWords(r.label)} />), { ...PNL, bar: (r) => r.pnl }, TRADES, WIN]}
+        rows={d.buckets} keyOf={(r) => r.label} countOf={(r) => r.trades}
+      />
+      {d.optionTrades > 0 && <p className={p.foot}>{plural(d.optionTrades, 'option trade has', 'option trades have')} no share size and {d.optionTrades === 1 ? 'is' : 'are'} not in it.</p>}
+    </>
   )
 }
 

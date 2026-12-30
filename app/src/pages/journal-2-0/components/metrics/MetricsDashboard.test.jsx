@@ -62,6 +62,18 @@ const kept = () => prefs.setPref.mock.calls.at(-1)
 const shown = async () => { open(); await screen.findByText('75% (9 of 12)') }
 
 describe('MetricsDashboard', () => {
+  it.each([[3, '3 option trades have no share size and are not in it.'], [1, '1 option trade has no share size and is not in it.'], [0, null]])(
+    'results by size, with %s option trades: says which trades are not in the table', async (optionTrades, words) => {
+      prefs.value = JSON.stringify({ cards: ['size_buckets'], kpis: [] })
+      const bucket = (label, pnl) => ({ label, trades: 2, pnl, winRate: 0.5 })
+      const buckets = [bucket('< $1,000', 10), bucket('$1,000-$2,000', 20), bucket('$2,000-$3,000', -5), bucket('> $3,000', 40)]
+      metrics = { ...METRICS, metrics: { size_buckets: { trades: 8, buckets, optionTrades } }, custom: [] }
+      open()
+      expect(within(await screen.findByRole('table', { name: 'Results by size at entry' })).getAllByRole('row')).toHaveLength(5)
+      if (words) expect(screen.getByText(words)).toBeInTheDocument()
+      else expect(screen.queryByText(/no share size/)).toBeNull()
+    })
+
   it('shows the chosen cards and KPIs from one request, with the page’s filters', async () => {
     await shown()
     expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Consistency', 'Payoff and Kelly', 'My KPIs'])

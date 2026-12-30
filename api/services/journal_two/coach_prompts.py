@@ -196,7 +196,7 @@ punch line of the week. Lead with the most important pattern, not the
 P&L number. If the week was unremarkable, say so.]
 
 ## Performance
-- Net P&L: $X.XX (Y.YY%)
+- Net P&L: $X.XX
 - Trades: N closed (W wins / L losses / B BE)
 - Win rate: XX% · Avg R: ±X.XX · Profit factor: X.XX
 - vs last week: [delta described in one sentence with directional context]
@@ -209,8 +209,8 @@ P&L number. If the week was unremarkable, say so.]
 - [One sentence if there's a pattern worth naming.]
 
 ## Setups
-- Best this week: [exact setup name] — N trades, XX%, +X.XR
-- Worst this week: [exact setup name] — N trades, XX%, -X.XR
+- Best this week: [exact setup name] — N trades, XX%, +X.XR (+$X.XX where its trades have no R)
+- Worst this week: [exact setup name] — N trades, XX%, -X.XR (-$X.XX where its trades have no R)
 - [One to two sentence pattern observation tied to the trader's data, not
   a generic claim. If sample is small, say so.]
 
@@ -245,8 +245,11 @@ Rules per section:
   vs-last-week comparison when prior-week data was provided.
 - Process: only include patterns that the data actually supports. If the
   week was clean on process, the bullet says so.
-- Setups: identify the best/worst by total R, not by trade count. If only
-  one setup was traded, say so and skip the comparison.
+- Setups: identify the best/worst by total R, not by trade count. A "—" is
+  no R at all, never a zero: many option trades have none. Where a setup's
+  trades have no R, or where an average R covers only a few of them, judge
+  that setup by its net P&L and quote the dollars. If only one setup was
+  traded, say so and skip the comparison.
 - Psychology: if no mistake or emotion tags were applied this week, say
   "Process tagging was thin this week — limits what I can read."
 - Risk: skip bullets that have no information. Don't pad.
@@ -435,7 +438,7 @@ def assemble_user_message(*, data: dict[str, Any]) -> str:
         for m in memory:
             obs = m.get("key_observations") or []
             obs_str = "\n  - " + "\n  - ".join(obs) if obs else ""
-            parts.append(f"- {m.get('week_start')}: {m.get('summary', '')}\n  Key observations:{obs_str}")
+            parts.append(f"- {m.get('week_start')}{_shares_only(m)}: {m.get('summary', '')}\n  Key observations:{obs_str}")
     else:
         parts.append("## Coach memory\nThis is the first weekly review for this account.")
 
@@ -469,7 +472,7 @@ def assemble_user_message(*, data: dict[str, Any]) -> str:
             parts.append(
                 f"- {s['setup']}: {s['trade_count']} trades, "
                 f"win rate {_pct(s.get('win_rate'))}, "
-                f"avg R {_signed(s.get('avg_r'))}, total R {_signed(s.get('total_r'))}"
+                f"avg R {average_r(s)}, total R {_signed(s.get('total_r'))}, net {_signed_money(s.get('net_pnl_dollar'))}"
             )
 
     # Psychology
@@ -532,15 +535,25 @@ def _format_trades_table(trades: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def average_r(agg: dict[str, Any]) -> str:
+    """The average R in words, with how many of the trades it covers when some have none (an option trade that a broker imported)."""
+    said, n, all_ = _signed(agg.get("avg_r")), agg.get("r_count"), agg.get("trade_count")
+    return f"{said} (over the {n} of {all_} trades that have an R)" if n and all_ and n < all_ else said
+
+
+def _shares_only(written: dict[str, Any]) -> str:
+    """Said behind something Compass wrote before it counted option trades, for a member who has some (coach_data_assembler)."""
+    return " (written when only share trades were counted: its figures leave out the option trades)" if written.get("shares_only") else ""
+
+
 def _format_aggregates(agg: dict[str, Any]) -> str:
     return (
         f"- W/L/B: {agg.get('wins', 0)}/{agg.get('losses', 0)}/{agg.get('bes', 0)} "
         f"(net {agg.get('trade_count', 0)} trades)\n"
         f"- Win rate: {_pct(agg.get('win_rate'))}\n"
-        f"- Avg R: {_signed(agg.get('avg_r'))}\n"
+        f"- Avg R: {average_r(agg)}\n"
         f"- Profit factor: {agg.get('profit_factor') if agg.get('profit_factor') is not None else '—'}\n"
-        f"- Net P&L: {_signed_money(agg.get('net_pnl_dollar'))} "
-        f"({_signed(agg.get('net_pnl_pct'), suffix='%')})\n"
+        f"- Net P&L: {_signed_money(agg.get('net_pnl_dollar'))}\n"
         f"- Process score avg: {agg.get('process_score_avg') if agg.get('process_score_avg') is not None else '—'}"
     )
 
@@ -740,10 +753,10 @@ def assemble_eod_user_message(*, data: dict[str, Any]) -> str:
     if eod_summaries:
         parts.append("## Recent EOD summaries (last 2 days)")
         for m in eod_summaries:
-            parts.append(f"- {m.get('day')}: {m.get('summary', '')}")
+            parts.append(f"- {m.get('day')}{_shares_only(m)}: {m.get('summary', '')}")
     last_weekly = memory.get("last_weekly_summary") or ""
     if last_weekly:
-        parts.append("## Last weekly review summary\n\n" + last_weekly)
+        parts.append(f"## Last weekly review summary{_shares_only({'shares_only': memory.get('last_weekly_shares_only')})}\n\n" + last_weekly)
     focus = memory.get("this_weeks_focus")
     if focus:
         parts.append("## This week's focus (from Sunday's Weekly Review)\n\n" + focus)
@@ -781,6 +794,15 @@ def assemble_eod_user_message(*, data: dict[str, Any]) -> str:
         for p in open_positions:
             r = p.get("unrealized_r")
             r_str = _signed(r) + "R" if r is not None else "(current price unavailable)"
+            if p.get("option"):
+                n = p.get("contracts")
+                parts.append(
+                    f"- {p.get('symbol')} option trade, {p['option'].lower()}"
+                    + (f", {n} contract{'' if n == 1 else 's'}" if n else "")
+                    + (f", expires {str(p['expires'])[:10]}" if p.get("expires") else "")
+                    + f", day {p.get('days_held', '?')}: {r_str}"
+                )
+                continue
             parts.append(
                 f"- {p.get('symbol')} {p.get('side')} {p.get('shares')} sh, "
                 f"entry {_money(p.get('entry_price'))}, day {p.get('days_held', '?')}: {r_str}"

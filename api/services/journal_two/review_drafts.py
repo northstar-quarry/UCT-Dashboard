@@ -59,8 +59,9 @@ from typing import Any
 
 from api.services.journal_two import accounts, coach, coach_data_assembler, entry_context, leak_finder, notes
 from api.services.journal_two import option_trades, playbook_stats, sample_size, verdict_scorecard
+from api.services.journal_two.coach_data_assembler import COMPASS_COUNTS_DAYS_SINCE
 from api.services.journal_two.coach_scope import resolve_account_scope
-from api.services.journal_two.filters import _DAY, FilterSpec  # noqa: PLC2701 -- the ONE trading-day spine
+from api.services.journal_two.filters import _DAY, FilterSpec, close_order  # noqa: PLC2701 -- the ONE trading-day spine
 from api.services.journal_two.note_levels import note_link
 from api.services.journal_two.plan_grading import (
     STATUS_MEMBER_NONE, STATUS_NEEDS_PICK, STATUS_PLANNED, STATUS_UNPLANNED,
@@ -105,24 +106,25 @@ def _month_days(month_iso: str) -> tuple[str, str]:
     return f"{month_iso[:7]}-01", (nxt - timedelta(days=1)).date().isoformat()
 
 
-#: From this moment on Compass counts a period as a draft does: the trades of its New York days, shares and options
-#: (`coach_data_assembler.closed_in_range`). A review written before counted by the windows below, and share trades alone.
-COMPASS_COUNTS_DAYS_SINCE = "2026-12-31T00:00:00"
+#: From this moment on a weekly review counted by New York days (4d885844e2, 2026-12-09); before it by UTC days.
+_COMPASS_WEEKS_IN_ET_SINCE = "2026-12-10"
 
-
-# ── the windows COMPASS used until then ─────────────────────────────
+# ── the windows COMPASS used until COMPASS_COUNTS_DAYS_SINCE ─────────────────────────────
 #
 # A draft can quote what Compass said about the period. Compass picks its trades differently:
 #   * weekly review -- `coach_data_assembler.assemble_week`: exit_date in
-#     [Monday 00:00 UTC, Saturday 00:00 UTC);
+#     [Monday 00:00 UTC, Saturday 00:00 UTC), and from 2026-12-10 on in the same days of New York;
 #   * daily recap   -- `coach_data_assembler.assemble_day`: exit_date between Eastern
 #     midnights.
 # Both read the instant; a draft reads the trading day. They part for a trade closed in the
-# evening Eastern (weekly) and for a date-only trade, stored at UTC midnight (daily). The two
-# functions below are those windows, so `_compass_text` can tell whether Compass was talking
-# about the same trades before quoting it.
+# evening Eastern (weekly, in UTC) and for a date-only trade, stored at UTC midnight (daily, and
+# weekly in Eastern days). And both counted share trades alone. The two functions below are those
+# windows, so `_compass_text` can tell whether Compass was talking about the same trades before
+# quoting it. After COMPASS_COUNTS_DAYS_SINCE both count alike.
 
-def _compass_week_window(week_start: str) -> tuple[datetime, datetime]:
+def _compass_week_window(week_start: str, written: str) -> tuple[datetime, datetime]:
+    if written >= _COMPASS_WEEKS_IN_ET_SINCE:
+        return coach_data_assembler._et_bounds(week_start, 5)  # noqa: SLF001 -- its own window of then
     start = datetime.fromisoformat(week_start).replace(tzinfo=timezone.utc)
     return start, start + timedelta(days=5)
 
@@ -189,7 +191,7 @@ def _fetch_days_trades(conn: sqlite3.Connection, user_id: str, account_id: str,
          WHERE user_id = ? AND account_id IN ({marks})
            AND {_DAY} >= ? AND {_DAY} <= ?
            AND (analytics_excluded IS NULL OR analytics_excluded = 0)
-         ORDER BY exit_date ASC
+         ORDER BY {close_order()}
         """,
         [user_id, *ids, first_day, last_day],
     ).fetchall()
@@ -215,10 +217,14 @@ def _aggregate_rows(rows: list) -> dict[str, Any]:
 
 def _enriched_option(r: dict[str, Any]) -> dict[str, Any]:
     """An option trade in the enriched shape. A plan, the market at entry and a stop are read of share trades only, so it is graded
-    against nothing and says so with None; no reader may take that for "unplanned"."""
+    against nothing and says so with None; no reader may take that for "unplanned".
+
+    `linkRef` is what a chart in the note is filed under: the one form that still finds the trade after the broker has sent its
+    history again and the row has a new id (`tradeRef` finds the trade's own records, option_trades.ref)."""
     gross, fees = float(r["pnl_dollar"] or 0), float(r["fees"] or 0)
     return {
-        "id": None, "strategyId": r["strategy_id"], "strategy": option_trades.kind(r),
+        "id": r["id"], "strategyId": r["strategy_id"], "strategy": option_trades.kind(r),
+        "linkRef": trade_ref_for_row({"id": r["strategy_id"], "source": r["source"], "external_id": r["external_id"]}),
         "tradeRef": option_trades.ref(r), "symbol": r["symbol"], "side": r["side"],
         "shares": None, "entryPrice": None, "exitPrice": None, "entryDate": r["entry_date"], "exitDate": r["exit_date"],
         "originalStop": None, "setup": r["setup"], "source": r["source"],
@@ -416,7 +422,7 @@ def _best_worst(enriched: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, 
     def shape(t: dict[str, Any]) -> dict[str, Any]:
         return {
             "id": t["id"], "strategyId": t.get("strategyId"), "strategy": t.get("strategy"),
-            "tradeRef": t["tradeRef"], "symbol": t["symbol"], "side": t["side"],
+            "tradeRef": t.get("linkRef") or t["tradeRef"], "symbol": t["symbol"], "side": t["side"],
             "entryDate": t["entryDate"], "exitDate": t["exitDate"], "entryPrice": t["entryPrice"],
             "exitPrice": t["exitPrice"], "rMultiple": t["rMultiple"], "pnlDollar": t["pnlDollarNet"],
         }
@@ -512,11 +518,13 @@ def _same_period_or_omit(
     each uses. Nothing to quote means nothing to explain: (None, None)."""
     if compass is None:
         return None, None
-    if str(compass.get("createdAt") or "") >= COMPASS_COUNTS_DAYS_SINCE:
+    written = str(compass.get("createdAt") or "")
+    if written >= COMPASS_COUNTS_DAYS_SINCE:
         return compass, None        # both count the trades of the same New York days
     if period == "weekly" and week_start:
-        window = _compass_week_window(week_start)
-        theirs = "from Monday 00:00 to Saturday 00:00 UTC"
+        window = _compass_week_window(week_start, written)
+        theirs = ("by the clock time each trade closed, Monday to Friday in Eastern time" if written >= _COMPASS_WEEKS_IN_ET_SINCE
+                  else "from Monday 00:00 to Saturday 00:00 UTC")
         ours = "Monday to Friday in Eastern time"
         what = "this week"
     elif period == "daily" and day_iso:
@@ -530,15 +538,21 @@ def _same_period_or_omit(
     draft_ids = {r["id"] for r in rows}
     if compass_ids == draft_ids:
         return compass, None
+    options = sum(1 for r in rows if option_trades.is_option(r))
     draft_only, compass_only = len(draft_ids - compass_ids), len(compass_ids - draft_ids)
     n = draft_only + compass_only
+    if n == options:                # the same share trades: the option trades are all that differs
+        sentence = (f"Compass counted share trades alone when it reviewed {what}. This note counts {options} option "
+                    f"trade{'' if options == 1 else 's'} as well, so the Compass review is not quoted here.")
+    else:
+        sentence = (f"Compass reviewed {what} {theirs}{', and counted share trades alone' if options else ''}. This note covers {ours}. "
+                    f"{n} trade{'' if n == 1 else 's'} {'is' if n == 1 else 'are'} in one and not the "
+                    "other, so the Compass review is not quoted here.")
     return None, {
         "reason": "windows_differ",
         "draftOnly": draft_only, "compassOnly": compass_only,
         "compassWindow": theirs, "draftWindow": ours,
-        "sentence": (f"Compass reviewed {what} {theirs}. This note covers {ours}. "
-                     f"{n} trade{'' if n == 1 else 's'} {'is' if n == 1 else 'are'} in one and not the "
-                     "other, so the Compass review is not quoted here."),
+        "sentence": sentence,
     }
 
 
@@ -606,6 +620,7 @@ def _assemble(
         "leakCoverage": leak_finder.coverage(enriched),
         "gradingCap": {"limit": MAX_GRADED_TRADES, "graded": min(gradable, MAX_GRADED_TRADES),
                        "ungraded": max(0, gradable - MAX_GRADED_TRADES)},
+        "optionTrades": len(enriched) - gradable,        # in every figure but those of the discipline record: the note says so there
         "compassText": compass,
         "compassOmitted": compass_omitted,
         "baseline": baseline,
@@ -627,7 +642,10 @@ def build_daily_draft(conn: sqlite3.Connection, user_id: str, account_id: str, d
 
 def build_weekly_draft(conn: sqlite3.Connection, user_id: str, account_id: str, week_start: str) -> dict[str, Any]:
     first, last = _week_days(week_start)
-    rows = _fetch_days_trades(conn, user_id, account_id, first, last)   # ONE fetch: list and numbers
+    # The week is called Monday to Friday, and the weekend after it is in it, as in Compass's own (coach_data_assembler.assemble_week):
+    # a broker dates an option's expiry on the Saturday, and such a trade was in no week at all.
+    sunday = (datetime.fromisoformat(last).date() + timedelta(days=2)).isoformat()
+    rows = _fetch_days_trades(conn, user_id, account_id, first, sunday)   # ONE fetch: list and numbers
     enriched = _enrich_trades(conn, user_id, rows)
     compass, omitted = _compass_for_draft(conn, user_id, account_id, "weekly", rows, week_start=week_start)
     return _assemble(

@@ -53,6 +53,20 @@ _DAY = "COALESCE(trading_day_et, substr(exit_date, 1, 10))"
 DAY_SQL = _DAY
 
 
+def close_order(t: str = "", *, closed: str = "exit_date", newest_first: bool = False) -> str:
+    """The ORDER BY of closed trades: one order for every list, streak and "last 20 trades" (`option_trades.place` is the same in Python,
+    `closedLast` in the page's lib/tradeLog.js).
+
+    The New York day of the close, then its moment. A broker that sends the day alone gives all trades of a day one moment, and one sale
+    can close two purchases: of those, the one that was opened first comes first. Then the broker's own name of the trade, which a new
+    import keeps (its id is a new one each time), and the id. (Until 2026-12-30 each page broke such a tie in its own way: "Last 20
+    trades" was +$560 on Performance and +$240 on Insights.)"""
+    way = " DESC" if newest_first else ""
+    return ", ".join(by + way for by in (
+        f"COALESCE({t}trading_day_et, substr({t}{closed}, 1, 10))", f"julianday({t}{closed})", f"julianday({t}entry_date)",
+        f"CASE WHEN {t}source = 'broker' THEN {t}external_id END", f"{t}id"))
+
+
 def _has_any(column: str, n: int) -> str:
     """A trade carries at least one of `n` tags in a JSON-array TEXT column (nullable)."""
     return (f"EXISTS (SELECT 1 FROM json_each(COALESCE({column},'[]'))"
@@ -112,10 +126,9 @@ def trades_where(spec: FilterSpec, *, user_id: str | None = None,
         if account_id:
             owner += " AND account_id = ?"
             owner_params.append(account_id)
-        # The board engine's own order (widget_engine/compile.CLOSED_ORDER), so both name the same N trades.
         frag = [f"AND id IN (SELECT id FROM j2_trades WHERE {owner} {inner}"
                 f" {ANALYTICS_INCLUDED_SQL if aggregate else ''}"
-                f" ORDER BY {_DAY} DESC, julianday(exit_date) DESC, id DESC LIMIT ?)"]
+                f" ORDER BY {close_order(newest_first=True)} LIMIT ?)"]
         params = [*owner_params, *params, int(spec.last_n)]
     return (" ".join(frag), params)
 

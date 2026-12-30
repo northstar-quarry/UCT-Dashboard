@@ -13,7 +13,7 @@ from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import option_trades
-from api.services.journal_two.filters import FilterSpec, trades_where
+from api.services.journal_two.filters import FilterSpec, close_order, trades_where
 
 
 _RESULT_LETTER = {"Win": "W", "Loss": "L", "BE": "B"}
@@ -39,7 +39,7 @@ def get_setup_stats(
     conn = conn or get_connection()
     try:
         sql = (
-            "SELECT setup, result, pnl_dollar, fees, r_multiple, exit_date, trading_day_et FROM j2_trades "
+            "SELECT setup, result, pnl_dollar, fees, r_multiple, entry_date, exit_date, trading_day_et, id, external_id, source FROM j2_trades "
             " WHERE user_id = ? AND account_id = ?"
             # One definition (journal_two.measures): a trade left out of the statistics is left
             # out of these too, and a result is net of its fees.
@@ -51,7 +51,7 @@ def get_setup_stats(
             if frag:
                 sql += " " + frag
                 params.extend(filter_params)
-        sql += " ORDER BY exit_date ASC"
+        sql += f" ORDER BY {close_order()}"
         rows = option_trades.with_options(
             conn.execute(sql, params).fetchall(),
             option_trades.closed(conn, user_id, account_id=account_id, spec=spec),
@@ -69,7 +69,7 @@ def get_setup_stats(
 
         rs = [float(r["r_multiple"]) for r in rows if r["r_multiple"] is not None]
         avg_r = (sum(rs) / len(rs)) if rs else None
-        total_r = sum(rs) if rs else 0.0
+        total_r = round(sum(rs), 4) if rs else None        # none of them has an R (option trades a broker imported): no total either
 
         total_pnl = sum(float(r["pnl_dollar"] or 0) - float(r["fees"] or 0) for r in rows)
 
@@ -83,7 +83,7 @@ def get_setup_stats(
             "beCount": bes,
             "winRate": win_rate,
             "avgR": avg_r,
-            "totalR": round(total_r, 4),
+            "totalR": total_r,
             "totalPnlDollar": round(total_pnl, 2),
             "lastFive": last_five,
         }

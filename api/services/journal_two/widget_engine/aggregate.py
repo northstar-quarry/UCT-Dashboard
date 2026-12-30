@@ -754,10 +754,12 @@ def evaluate(rows: list[dict], plan: dict, catalog: Any, *,
     for m, cell in zip((measure_of(plan, catalog, x, compiled) for x in plan["measures"]),
                        total_cells):
         # the rows this measure read (an options "Strategies" count reads open ones too)
-        measure_rows = len(wmeasures.rows_for(m, source_key, counted))
+        read = wmeasures.rows_for(m, source_key, counted)
+        measure_rows = len(read)
         if m.needs:
             have = int(cell.have or 0)
-            hint = HINT_ADD_STOPS if "r" in m.needs and measure_rows and _stops_would_help(counted) else None
+            # nobody can give an option strategy a stop, so a card about strategies has no such advice
+            hint = HINT_ADD_STOPS if "r" in m.needs and source_key != "options_strategies" and _stops_would_help(read) else None
             coverage.append(Coverage(have, measure_rows, hint))
         else:
             coverage.append(Coverage(measure_rows, measure_rows, None))

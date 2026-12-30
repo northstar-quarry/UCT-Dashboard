@@ -34,6 +34,14 @@ def _fmt_positions(rows: list[dict[str, Any]]) -> str:
         entry = r.get("entry_price")
         stop = r.get("stop_price")
         held = r.get("days_held")
+        if r.get("option"):       # an option trade: it has contracts and an expiry, no shares and no entry price
+            n, ends = r.get("contracts"), str(r.get("expires") or "")[:10]
+            said = [r["option"].lower(), f"{n} contract{'' if n == 1 else 's'}" if n else "", f"expires {ends}" if ends else ""]
+            held_str = f" (held {held}d)" if held is not None else ""
+            acct = r.get("account_name")
+            acct_str = f" [{acct}]" if acct and acct.lower() != "default" else ""
+            lines.append(f"  - {sym} option trade: {', '.join(s for s in said if s)}{held_str}{acct_str}")
+            continue
         entry_str = f"${entry:.2f}" if isinstance(entry, (int, float)) else "?"
         stop_str = f", stop ${stop:.2f}" if isinstance(stop, (int, float)) else ""
         held_str = f" (held {held}d)" if held is not None else ""

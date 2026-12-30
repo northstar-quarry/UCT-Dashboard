@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-from datetime import datetime, timezone, timedelta, date
+from datetime import datetime, time, timezone, timedelta, date
 from typing import Any, Callable
 
 from api.services.auth_db import get_connection
@@ -28,7 +28,7 @@ from api.services.journal_two import coach_data_assembler, coach_words
 from api.services.journal_two.calendar import et_today
 from api.services.journal_two.coach_scope import is_unified
 from api.services.journal_two.filters import DAY_SQL
-from api.services.journal_two.timeutil import compute_hour_et, compute_trading_day_et
+from api.services.journal_two.timeutil import ET, compute_hour_et, compute_trading_day_et
 
 
 _UNIFIED_REJECT = {
@@ -71,11 +71,15 @@ def _date_from_for_period(period: str) -> str | None:
 
 
 def _trades_range_to_iso(days: int) -> tuple[datetime, datetime]:
+    """From the New York midnight `days` days ago (0: today alone) to two days from now.
+
+    It begins with a whole day. Until 2026-12-30 it began at this hour, `days` days ago: a trade stored with its date alone counts on
+    its whole day, so "how did I do today" would have held yesterday's trades of an account that a file or a broker fills."""
+    first = date.fromisoformat(et_today()) - timedelta(days=max(0, int(days)))
+    start = datetime.combine(first, time(), ET).astimezone(timezone.utc)
     # End is 48 hours ahead of now so trades logged with same-day or next-day
     # ISO timestamps (e.g. due to timezone offsets) are always captured.
-    end = datetime.now(timezone.utc) + timedelta(days=2)
-    start = end - timedelta(days=int(days) + 2)
-    return start, end
+    return start, datetime.now(timezone.utc) + timedelta(days=2)
 
 
 def _range_said(start: datetime) -> str:
@@ -118,10 +122,10 @@ def _exec_list_recent_trades(*, user_id, account_id, args, conn=None) -> dict:
 
 def _exec_get_aggregates(*, user_id, account_id, args, conn=None) -> dict:
     period = (args.get("period") or "week").lower()
-    today = date.today()
+    today = date.fromisoformat(et_today())
     days_map = {
-        "today": 1, "week": 7, "month": 30,
-        "ytd": (today - date(today.year, 1, 1)).days or 1,
+        "today": 0, "week": 7, "month": 30,
+        "ytd": (today - date(today.year, 1, 1)).days,
         "all": 3650,
     }
     days = days_map.get(period, 7)
@@ -144,11 +148,9 @@ def _breakdown_trades(trades: list[dict], dimension: str) -> list[dict]:
         buckets.setdefault(key, []).append(t)
     out = []
     for k, group in buckets.items():
-        agg = coach_data_assembler._aggregate_trades(group)
-        # r_count: the trades avg_r is a mean over (those carrying an r_multiple), so a merge of
+        # Its `r_count`: the trades avg_r is a mean over (those carrying an r_multiple), so a merge of
         # two buckets can weight avg_r correctly (personal_edge, review M-B).
-        r_count = sum(1 for t in group if t.get("r_multiple") is not None)
-        out.append({"key": k, **agg, "r_count": r_count})
+        out.append({"key": k, **coach_data_assembler._aggregate_trades(group)})
     out.sort(key=lambda b: b.get("net_pnl_dollar") or 0, reverse=True)
     return out
 
@@ -224,7 +226,9 @@ def _exec_get_recent_recaps(*, user_id, account_id, args, conn=None) -> dict:
         sql += " AND output_type IN ('eod_recap', 'weekly_review')"
     sql += " ORDER BY created_at DESC LIMIT ?"
     params.append(limit)
-    rows = (conn or get_connection()).execute(sql, params).fetchall()
+    c = conn or get_connection()
+    rows = c.execute(sql, params).fetchall()
+    shares_only = coach_data_assembler._counted_shares_only(c, user_id)
     out = []
     for r in rows:
         try:
@@ -237,6 +241,7 @@ def _exec_get_recent_recaps(*, user_id, account_id, args, conn=None) -> dict:
             "day_or_week": meta.get("day") or meta.get("week_start"),
             "summary": r["summary"] or "",
             "body": r["body"] or "",
+            **({"counted": "share trades only"} if shares_only(r["created_at"]) else {}),
         })
     return {"count": len(out), "recaps": out}
 
@@ -954,7 +959,8 @@ _TOOLS_UNGATED: dict[str, dict[str, Any]] = {
         "input_schema": {
             "type": "object",
             "properties": {
-                "days": {"type": "integer", "default": 30, "minimum": 1, "maximum": 365},
+                "days": {"type": "integer", "default": 30, "minimum": 0, "maximum": 365,
+                         "description": "How many days back, in whole New York days. 0 is today alone."},
                 "symbol": {"type": "string"},
                 "setup": {"type": "string"},
                 "result": {"type": "string", "enum": ["Win", "Loss", "BE"]},
@@ -982,7 +988,7 @@ _TOOLS_UNGATED: dict[str, dict[str, Any]] = {
     },
     "get_open_positions": {
         "name": "get_open_positions",
-        "description": "List currently open positions (overnight bets).",
+        "description": "List currently open positions (overnight bets): share positions, and option trades (`option` says what kind).",
         "requires_confirm": False,
         "executor": _exec_get_open_positions,
         "input_schema": {"type": "object", "properties": {}},

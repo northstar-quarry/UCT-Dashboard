@@ -73,10 +73,10 @@ describe('a closed option trade in its window', () => {
     expect(screen.getByRole('button', { name: /^Setup/ })).toHaveTextContent('No setup')
     await pick('Flag')
     expect(screen.getByRole('button', { name: /^Setup/ })).toHaveTextContent('Flag')
-    const put = global.fetch.mock.calls.filter(([, o]) => o?.method === 'PUT')
+    const put = globalThis.fetch.mock.calls.filter(([, o]) => o?.method === 'PUT')
     expect(put.map(([u, o]) => [u, JSON.parse(o.body)])).toEqual([['/api/j2/options/strat_7', { setup: 'Flag' }]])
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    global.fetch = vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ detail: 'boom' }) }))
+    globalThis.fetch = vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ detail: 'boom' }) }))
     await pick('VCP')
     expect(await screen.findByRole('alert')).toHaveTextContent('That was not saved. Nothing is lost: try again.')
     expect(screen.getByRole('button', { name: /^Setup/ })).toHaveTextContent('Flag')
@@ -84,7 +84,7 @@ describe('a closed option trade in its window', () => {
 
   it('a figure that is not known is a dash that says why; the option\'s own figures only when its prices are known', () => {
     const { rerender } = open({ ...CALL, rMultiple: null })
-    expect(screen.getByText(/no risk to measure by/)).toHaveClass('sr-only')
+    expect(screen.getByText('An option trade has an R when you closed it in the Journal and its loss was limited.')).toHaveClass('sr-only')
     expect(screen.queryByText('Exit efficiency')).toBeNull()
     swr.moves = { dataQuality: 'underlying', exitEfficiency: 0.5, trueR: 2 }
     rerender(<TradeDrawer trade={optionClosedToRow({ ...CALL, id: 'b' })} accountId="a1" onClose={() => {}} />)

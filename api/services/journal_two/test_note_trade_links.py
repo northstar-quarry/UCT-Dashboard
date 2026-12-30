@@ -112,15 +112,17 @@ def _broker(conn, table, row_id, external_id):
 
 
 @pytest.mark.parametrize("kind,table,seed", [("equity_trade", "j2_trades", _seed_trade), ("option_strategy", "j2_option_strategies", _seed_strategy)])
-def test_the_form_an_old_review_wrote_is_found_from_both_sides(conn, kind, table, seed):
-    """A review that wrote itself put "id:<id>" (or "ext:<external id>" for a broker's trade) into its two charts."""
+def test_the_form_a_self_written_review_uses_finds_its_trade_and_is_found_from_none(conn, kind, table, seed):
+    """A review that writes itself puts "id:<id>" (or "ext:<external id>" for a broker's trade) into its two charts. The chart opens its
+    trade; the trade does not count the review as a note of its own, or as the plan it was made on."""
     seed(conn, "u1", "own")
     seed(conn, "u1", "brokers")
     _broker(conn, table, "brokers", "x-9")
     for note, ref, want in (("n1", "id:own", "own"), ("n2", "ext:x-9", "brokers")):
         _seed_note_with_embed(conn, "u1", note, ref, kind)
         assert links.resolve_trade_ref(conn, "u1", ref, kind) == {"kind": kind, "id": want, "legacyInferred": False, "symbol": "NVDA"}
-        assert links.notes_linked_to_trade(conn, "u1", want, kind) == [note]
+        assert links.notes_linked_to_trade(conn, "u1", want, kind) == []
+    assert links.trades_named_in_notes(conn, "u1", kind) == set()
 
 
 def test_every_name_a_note_gives_a_trade_is_in_the_quick_question(conn):
@@ -134,7 +136,7 @@ def test_every_name_a_note_gives_a_trade_is_in_the_quick_question(conn):
         _seed_strategy(conn, "u1", i)
     assert links.trades_named_in_notes(conn, "u1", "equity_trade") == set()
     for note, ref, kind in (("n1", "typed", "equity_trade"), ("n2", "id:old", "equity_trade"), ("n3", "untyped", None), ("n4", "pos-graduated", "position"),
-                            ("n5", "ext:x-9", "equity_trade"), ("n6", "s-typed", "option_strategy")):
+                            ("n5", "ext:x-9", "equity_trade"), ("n6", "s-typed", "option_strategy"), ("n8", "id:s-quiet", "option_strategy")):
         _seed_note_with_embed(conn, "u1", note, ref, kind)
     _seed_note_with_embed(conn, "u2", "n7", "theirs", "equity_trade")
     for kind, table in (("equity_trade", "j2_trades"), ("option_strategy", "j2_option_strategies")):
@@ -142,7 +144,7 @@ def test_every_name_a_note_gives_a_trade_is_in_the_quick_question(conn):
                   if links.notes_linked_to_trade(conn, "u1", r["id"], kind)}
         assert links.trades_named_in_notes(conn, "u1", kind) == linked
     assert linked == {"s-typed"}
-    assert links.trades_named_in_notes(conn, "u1", "equity_trade") == {"typed", "old", "untyped", "graduated", "brokers"}
+    assert links.trades_named_in_notes(conn, "u1", "equity_trade") == {"typed", "untyped", "graduated"}
 
 
 def test_the_old_form_never_reaches_another_member_or_the_other_kind(conn):

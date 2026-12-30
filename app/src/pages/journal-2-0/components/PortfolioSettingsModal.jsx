@@ -162,7 +162,7 @@ function Basics({ of, settings }) {
         <FormRow long>
           <NumberSetting of={{ ...of, set: (patch) => set({ ...patch, sizeTouched: true }) }} name="accountSize" label="Account size" money privately
             placeholder={settings?.accountSizeIsDefault === true ? 'Not set' : undefined} hint={sizeHint || 'Position sizes and risk are worked out from it.'} />
-          <ChoiceField label="This account trades" value={form.tradingMode} options={TRADES} onChange={(v) => set({ tradingMode: v })} hint="What you leave out is hidden, never deleted." />
+          <ChoiceField label="This account trades" value={form.tradingMode} options={TRADES} onChange={(v) => set({ tradingMode: v })} hint="What you leave out is hidden from your lists, never deleted. It still counts in your results." />
         </FormRow>
       </Part>
       <Part title="When you log a position">

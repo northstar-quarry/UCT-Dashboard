@@ -37,7 +37,9 @@ export default function RiskExitsSection({ data, risk, rFrom }) {
       <Part title="How much of the move you kept">
         <Nothing>
           {!eligible
-            ? 'No closed share trades yet. Once you close one, this shows how much of the move you kept.'
+            ? optionsExcluded
+              ? `This is measured on share trades, and ${optionsExcluded === 1 ? 'this is an option trade' : 'all of these are option trades'}.`
+              : 'No closed share trades yet. Once you close one, this shows how much of the move you kept.'
             : data?.coverageReady
               ? `This needs ${MIN_COMPUTED} trades; ${computed} of ${eligible} are worked out so far. ${WHEN}`
               : `${computed} of ${plural(eligible, optionsExcluded ? 'share trade' : 'trade')} worked out so far. ${WHEN}`}

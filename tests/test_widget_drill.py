@@ -162,7 +162,7 @@ def test_a_figure_of_closed_trades_lists_the_option_trades_it_counts(conn):
     got = _drill(raw_plan(**in_october), snapshot_count=9, snapshot_at="2026-10-20")
     assert got["note"] == "Live data; the snapshot was taken on Oct 20" and got["count"] == 2
     [option] = [r for r in got["rows"] if r.get("strategyId")]
-    assert (option["id"], option["strategyId"], option["net"]) == (None, sid, 120.0)
+    assert (option["id"], option["strategyId"], option["net"]) == (f"opt:{sid}", sid, 120.0)
 
 
 def test_not_cached(conn):

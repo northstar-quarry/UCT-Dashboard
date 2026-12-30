@@ -91,7 +91,7 @@ export function StatCell({ label, stat, fmt, onDrill, total = stat?.n, said = fa
 }
 
 const TRADE_COLUMNS = [
-  // An option trade names its `strategyId` and no `id`: it opens in its window, and says what it was.
+  // An option trade has a `strategyId`: it opens in its window, and says what it was.
   { key: 'symbol', label: 'Trade', cell: (t) => <><Link className={styles.link} to={closedHref(t)}>{t.symbol}</Link>{t.strategyId && `, ${inside(t.strategy || 'Option trade')}`}</> },
   { key: 'pnl', label: 'P&L', main: true, money: true, sign: (t) => t.pnlDollar, cell: (t) => fmtDollar(t.pnlDollar) },   // privacy: a money column (StatTable)
   { key: 'exit', label: 'Closed', cell: (t) => (t.exitDate ? dateWord(t.exitDate) : '—') },
@@ -111,7 +111,7 @@ export function Drill({ id, setup, idx, item, trades, onClose }) {
         <button type="button" className={p.icon} onClick={onClose} title="Close" aria-label={`Close the trades behind ${setup} ${inside(item.label)}`}><UIcon name="x" size={14} gold={false} /></button>
       </div>
       <div className={styles.trades}>
-        <StatTable label={`Trades behind ${setup} ${inside(item.label)}`} columns={TRADE_COLUMNS} rows={rows} keyOf={(t) => (t.strategyId ? `option ${t.strategyId}` : t.id)} />
+        <StatTable label={`Trades behind ${setup} ${inside(item.label)}`} columns={TRADE_COLUMNS} rows={rows} keyOf={(t) => t.id} />
       </div>
     </section>
   )

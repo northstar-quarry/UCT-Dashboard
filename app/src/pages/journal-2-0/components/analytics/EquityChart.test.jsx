@@ -161,8 +161,19 @@ describe('EquityChart: what can be laid over the line', () => {
     expect(asked.every((o) => o.status === 'open' && o.enabled === false)).toBe(true)
     flip('Open positions now')
     expect(figures()['Open positions']).toBe('+$220.00')            // +100 in shares, +150 at the live price, -30 at the broker's, the third unknown
-    expect(screen.getByText('4 positions')).toBeInTheDocument()
+    expect(screen.getByText('4 positions, 1 without a price')).toBeInTheDocument()
     expect(drawn.option.series[1].data).toEqual([null, 9600, 9820])
+  })
+
+  // An option logged by hand has no price of its own. It was counted as $0.
+  it('when none of them has a price there is no figure, and no point for today', () => {
+    strategies = [{ id: 'no-price', underlying: 'XYZ', status: 'open', strategyType: 'long_call', netEntry: 500, brokerCurrentValue: null, legs: [] }]
+    positions = []
+    open()
+    flip('Open positions now')
+    expect(figures()['Open positions']).toBe('—')
+    expect(screen.getByText('1 position without a price')).toBeInTheDocument()
+    expect(drawn.option.xAxis.data.at(-1)).not.toBe('2026-08-05')
   })
 
   it('over all accounts the open positions cannot be added, and the menu says why', () => {

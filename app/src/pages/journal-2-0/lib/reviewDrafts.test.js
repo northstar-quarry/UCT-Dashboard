@@ -91,7 +91,7 @@ describe('the recorded drafts carry what these rails read (non-vacuity)', () => 
   it('a week with a planned winner, a re-entry after a loss, and a prior review', () => {
     const w = WEEKLY()
     expect(w).toMatchObject({ period: 'weekly', tradeCount: 4, range: { start: '2026-09-28', end: '2026-10-02' } })
-    expect(w.aggregates).toMatchObject({ trade_count: 4, wins: 2, losses: 2, win_rate: 0.5, net_pnl_dollar: 100 })
+    expect(w.aggregates).toMatchObject({ trade_count: 4, wins: 2, losses: 2, win_rate: 0.5, net_pnl_dollar: 96 })
     expect(w.links.plans.map((x) => [x.symbol, x.noteTitle])).toEqual([['RDWN', 'RDWN plan']])
     expect(w.links.reviews.map((x) => x.tag)).toEqual(['weekly-review'])
     expect(w.leaks.map((f) => [f.kind, f.sample.n, f.sample.band])).toEqual(
@@ -110,13 +110,13 @@ describe('buildDraftBlocks — structure', () => {
   it('renders the numbers section from the authority’s own aggregate fields, not recomputed', () => {
     const blocks = buildDraftBlocks(fixturePayload())
     const text = allText(blocks)
-    expect(text).toContain('$100.00')            // net_pnl_dollar 100.0, verbatim
+    expect(text).toContain('$96.00')             // net_pnl_dollar 96.0, verbatim: 100.0 made, 4.0 of fees
     expect(text).toContain('50%')                // win_rate 0.5
     expect(text).toContain('+0.63R')             // avg_r 0.625
     expect(text).toContain('1.14')               // profit_factor 1.1428...
     expect(text).toContain('2 / 2 / 0')          // wins / losses / breakeven
     // a losing month keeps its sign
-    expect(allText(buildDraftBlocks(MONTHLY()))).toContain('-$600.00')
+    expect(allText(buildDraftBlocks(MONTHLY()))).toContain('-$617.00')
   })
 
   it('words the discipline record by its own sample (R3): too_few shows wording, no bare number', () => {
@@ -179,8 +179,8 @@ describe('buildDraftBlocks — structure', () => {
       [bestTrade.exitDate, worstTrade.exitDate].map((iso) => Math.floor(Date.parse(iso) / 1000)))
     // frozen, never the live/rolling window
     expect(charts.every((c) => c.attrs.mode === 'snapshot')).toBe(true)
-    // each names its trade as every link in a note does: by the trade's own id (the server's note_trade_links.py)
-    expect(charts.map((c) => [c.attrs.tradeRef, c.attrs.tradeRefType])).toEqual([[bestTrade.id, 'equity_trade'], [worstTrade.id, 'equity_trade']])
+    // Each names its trade as a review does, "id:…": found from the review, and never taken for the trade's own plan (the server's note_trade_links.py).
+    expect(charts.map((c) => [c.attrs.tradeRef, c.attrs.tradeRefType])).toEqual([[`id:${bestTrade.id}`, 'equity_trade'], [`id:${worstTrade.id}`, 'equity_trade']])
     // no live-workspace drawings bleed into a frozen review chart
     expect(charts.every((c) => Array.isArray(c.attrs.annotations) && c.attrs.annotations.length === 0)).toBe(true)
   })
@@ -303,7 +303,7 @@ describe('buildDraftBlocks — leaks: the reveal, and the dollars', () => {
     const [finding] = WEEKLY().leaks
     const blocks = buildDraftBlocks(fixturePayload({ bestTrade: option, leaks: [{ ...finding, trades: [option, mkTrade({ id: '7' })] }] }))
     const best = blocks.find((b) => b.type === 'widgetEmbed')
-    expect(best.attrs).toMatchObject({ tradeRef: '7', tradeRefType: 'option_strategy', params: { symbol: 'SPY' } })
+    expect(best.attrs).toMatchObject({ tradeRef: 'id:7', tradeRefType: 'option_strategy', params: { symbol: 'SPY' } })
     expect(best.attrs.caption).toContain('SPY call debit spread +1.28R')
     const links = []
     const walk = (n) => { for (const m of n.marks || []) if (m.type === 'link') links.push([n.text, m.attrs.href]); (n.content || []).forEach(walk) }
@@ -418,7 +418,7 @@ describe('draftWeeklyReview / draftMonthlyReview — land through the ONE create
     expect(posted.bodyJson.type).toBe('doc')
     // the note that is created carries the server's numbers and the plan it linked
     const text = flattenText(posted.bodyJson).join(' | ')
-    expect(text).toContain('$100.00')
+    expect(text).toContain('$96.00')
     expect(text).toContain('RDWN plan')
   })
 
@@ -427,7 +427,7 @@ describe('draftWeeklyReview / draftMonthlyReview — land through the ONE create
     expect(note.id).toBe('new1')
     expect(posted.tags).toEqual(['monthly-review'])
     expect(posted.title).toMatch(/Monthly Review/)
-    expect(flattenText(posted.bodyJson).join(' | ')).toContain('-$600.00')
+    expect(flattenText(posted.bodyJson).join(' | ')).toContain('-$617.00')
   })
 })
 

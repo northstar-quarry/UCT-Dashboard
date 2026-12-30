@@ -19,6 +19,7 @@ import { fmtValue, countText, compactValue, tableModelOf, quadrantOf, shareText 
 import { W, TAP, textW, FLIP_PX, SETTLE_MS, SEEN_MS, TRAIL_MAX } from './svg'
 import NumberView from './NumberView'
 import TableAlt from './TableAlt'
+import TableView from './TableView'
 import W10 from './__fixtures__/w10Payloads.json'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { optionHref } from '../../../../lib/tradeLinks'
@@ -145,6 +146,21 @@ describe('built widget views', () => {
     expect(within(items[0]).getByText('Option')).toBeInTheDocument()
     expect(items[0].title).toContain(', option trade: ')
     for (const li of items.slice(1)) { expect(within(li).queryByText('Option')).toBeNull(); expect(li.title).not.toMatch(/option/) }
+  })
+
+  it('a table says it too, on a board, in a note and as "Show as table"', () => {
+    const rows = SEVEN.list.rows.map((r, i) => (i === 0 ? { ...r, option: true } : r))
+    const p = P({ ...SEVEN.list, rows })
+    const names = () => screen.getAllByRole('row').slice(1).map((r) => r.firstElementChild.textContent)
+    for (const table of [<TableView key="b" params={p} board />, <TableView key="n" params={p} />]) {
+      const { unmount } = render(table)
+      expect(names()[0]).toMatch(/^AAPL.*Option$/)
+      expect(names()[1]).not.toContain('Option')
+      unmount()
+    }
+    render(<TableAlt params={p} />)
+    expect(names()[0]).toMatch(/^AAPL.* \(Option\)$/)
+    expect(names()[1]).not.toContain('Option')
   })
 
   // ── R-31: real pixels ─────────────────────────────────────────────────────────────────────────────────────

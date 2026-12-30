@@ -1,8 +1,9 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Outlet, Routes, Route, Link } from 'react-router-dom'
+import { MemoryRouter, Outlet, Routes, Route, Link, useLocation } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import TradeDetailPage from './TradeDetailPage'
 import { MQ } from '../../../../styles/breakpoints'
+import { optionHref } from '../../lib/tradeLinks'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
 import { preloadLazyChunks } from '../../../../testing/lazyChunks'
 
@@ -233,6 +234,20 @@ describe('TradeDetailPage', () => {
     // full-suite parallel load the Suspense fallback can still be up when the
     // default 1000ms findBy timeout fires, so give it real headroom.
     expect(await screen.findByTestId('chart', {}, { timeout: 8000 })).toHaveTextContent('NVDA:D')
+  })
+
+  // A row of closed trades names an option trade "opt:<id>", and Compass can write that down as the address of a trade.
+  it('the address of an option trade opens its window, never "not found"', () => {
+    const Where = () => { const at = useLocation(); return <output>{at.pathname + at.search}</output> }
+    render(
+      <MemoryRouter initialEntries={['/journal-2-0/trade/opt%3Ao-7']}>
+        <Routes>
+          <Route path="/journal-2-0/trade/:id" element={<TradeDetailPage />} />
+          <Route path="*" element={<Where />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('status').textContent).toBe(optionHref('o-7'))
   })
 
   it('no stop logged: a dash that says why, and the way to add one', () => {

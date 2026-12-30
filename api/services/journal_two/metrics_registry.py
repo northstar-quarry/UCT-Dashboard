@@ -36,7 +36,7 @@ from api.services.journal_two.analytics import (
     _effective_r_map, _starting_balance,
 )
 from api.services.journal_two.filters import (
-    ANALYTICS_INCLUDED_SQL, FilterSpec, trades_where,
+    ANALYTICS_INCLUDED_SQL, FilterSpec, close_order, trades_where,
 )
 from api.services.placeholder_stop import is_placeholder_stop
 
@@ -76,7 +76,7 @@ def _fetch_rows(
     if frag:
         sql += " " + frag
         params.extend(fparams)
-    sql += " ORDER BY COALESCE(trading_day_et, substr(exit_date,1,10)) ASC"
+    sql += f" ORDER BY {close_order()}"
     shares = conn.execute(sql, params).fetchall()
     if not options:
         return shares
@@ -460,8 +460,9 @@ def _size_buckets(ctx: Ctx) -> dict[str, Any]:
              for r in ctx.rows
              if r["entry_price"] is not None and r["shares"] is not None
              and float(r["shares"] or 0) > 0]
+    options = sum(1 for r in ctx.rows if option_trades.is_option(r))        # they have no share size: the card says how many it leaves out
     if len(sized) < 4:
-        return {"trades": len(sized), "buckets": []}
+        return {"trades": len(sized), "buckets": [], "optionTrades": options}
     notionals = sorted(v for v, _r in sized)
     n = len(notionals)
     qs = [notionals[n // 4], notionals[n // 2], notionals[(3 * n) // 4]]
@@ -483,7 +484,7 @@ def _size_buckets(ctx: Ctx) -> dict[str, Any]:
         out.append({"label": b["label"], "trades": b["n"],
                     "pnl": round(b["pnl"], 2),
                     "winRate": round(b["w"] / wl, 4) if wl else None})
-    return {"trades": len(sized), "buckets": out}
+    return {"trades": len(sized), "buckets": out, "optionTrades": options}
 
 
 _MC_PATHS = 1000

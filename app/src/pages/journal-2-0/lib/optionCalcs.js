@@ -261,6 +261,7 @@ export function optionClosedToRow(s) {
   // As a share trade is counted. ⚰️ Rounded here, a trade logged with only its days (opened at midnight, closed at noon) was held one
   // day too many, and one opened and closed on the same day "1d".
   const held = s.entryDate && s.closedAt ? holdDays(s.entryDate, s.closedAt) : null
+  const fees = (s.fees || 0) + (s.exitFees || 0)
   return {
     id: s.id,
     accountId: s.accountId,
@@ -278,7 +279,8 @@ export function optionClosedToRow(s) {
     exitDate: s.closedAt,
     pnlDollar: s.pnlDollar,
     pnlDollarNet: s.pnlDollar,                // options P&L is already net of fees
-    fees: (s.fees || 0) + (s.exitFees || 0),
+    pnlDollarGross: Number.isFinite(s.pnlDollar) ? s.pnlDollar + fees : null,   // the log's "Before fees", as in its file (trade_log.py)
+    fees,
     pnlPercent: s.pnlPercent,                 // fraction (same as share trades)
     rMultiple: s.rMultiple,
     holdDays: Number.isFinite(held) ? held : null,

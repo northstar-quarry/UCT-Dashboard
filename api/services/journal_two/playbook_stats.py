@@ -69,7 +69,7 @@ from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import adherence_store, excursions_store, option_trades, sample_size
-from api.services.journal_two.filters import ANALYTICS_INCLUDED_SQL, FilterSpec, trades_where
+from api.services.journal_two.filters import ANALYTICS_INCLUDED_SQL, FilterSpec, close_order, trades_where
 from api.services.journal_two.trade_refs import trade_ref_for_row
 
 
@@ -147,7 +147,7 @@ def get_playbook_stats(
             if frag:
                 sql += " " + frag
                 params.extend(filter_params)
-        sql += " ORDER BY exit_date ASC"  # chronological → lastFive is the tail
+        sql += f" ORDER BY {close_order()}"  # oldest first: lastFive is the tail
         rows = option_trades.with_options(
             conn.execute(sql, params).fetchall(),
             option_trades.closed(conn, user_id, account_id=account_id, spec=spec),
@@ -201,7 +201,7 @@ def untagged_count(
         shares = conn.execute(
             f"SELECT COUNT(*) AS n FROM j2_trades WHERE user_id = ?{account}{untagged} {ANALYTICS_INCLUDED_SQL}", params).fetchone()["n"]
         options = conn.execute(
-            f"SELECT COUNT(*) AS n FROM j2_option_strategies WHERE user_id = ?{account}{untagged} AND status != 'open'", params).fetchone()["n"]
+            f"SELECT COUNT(*) AS n FROM j2_option_strategies WHERE user_id = ?{account}{untagged} AND {option_trades.FINISHED_SQL}", params).fetchone()["n"]
         return int(shares or 0) + int(options or 0)
     finally:
         if owned:
@@ -323,11 +323,12 @@ def _setup_record(
 
 
 def _drill_row(r: Any) -> dict[str, Any]:
-    """One trade behind a setup's numbers, as the drill lists it (13B). An option trade has no `id` here: the two tables number their
-    rows apart, and the page of a share trade would open another trade, or none. It has its `strategyId`, as in the widgets' lists."""
+    """One trade behind a setup's numbers, as the drill lists it (13B). The `id` of an option trade is "opt:<its id>": the two tables
+    number their rows apart, and the page of a share trade would open another trade, or none. It has its `strategyId` beside it, as in
+    the widgets' lists."""
     option = option_trades.is_option(r)
     return {
-        "id": None if option else r["id"],
+        "id": r["id"],
         **({"strategyId": r["strategy_id"], "strategy": option_trades.kind(r)} if option else {}),
         "tradeRef": option_trades.ref(r) if option else trade_ref_for_row(r),
         "symbol": r["symbol"],

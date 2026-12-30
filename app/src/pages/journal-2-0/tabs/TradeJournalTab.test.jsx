@@ -86,7 +86,7 @@ describe('which trades', () => {
     strategies = [option('o1', 'TSLA', '2026-06-03'), option('o2', 'NVDA', '2026-06-01')]
     log()
     await loaded()
-    expect(names()).toEqual([expect.stringMatching(/^TSLA /), 'AAPL', 'NVDA', expect.stringMatching(/^NVDA /)])      // by the day it was closed
+    expect(names()).toEqual([expect.stringMatching(/^TSLA /), 'NVDA', 'AAPL', expect.stringMatching(/^NVDA /)])      // by the day it was closed; the two of one day in the server's order
     expect(figure('Trades')).toBe('4')
   })
   // The log asked for the ones a member closed by hand. One that ran out worthless was in the calendar's day and not here.
@@ -98,7 +98,7 @@ describe('which trades', () => {
     expect(names().map((n) => n.slice(0, 2)).sort()).toEqual(['S0', 'S1', 'S2', 'S3'])
     expect(reads('/api/j2/options')[0].searchParams.get('status')).toBeNull()
   })
-  it.each([['shares', ['AAPL', 'NVDA']], ['options', ['TSLA']]])('a member who trades %s sees those', async (tradingMode, want) => {
+  it.each([['shares', ['NVDA', 'AAPL']], ['options', ['TSLA']]])('a member who trades %s sees those', async (tradingMode, want) => {
     strategies = [option('o1', 'TSLA', '2026-06-03')]
     log({ settings: { tradingMode } })
     await loaded()
@@ -120,7 +120,7 @@ describe('which trades', () => {
     log()
     const heads = [...(await loaded()).querySelectorAll('thead th')].map((th) => th.textContent.replace(/[▲▼]/g, ''))
     expect(heads.slice(0, 4)).toEqual(all ? ['Symbol', 'Side', 'Account', 'Entry date'] : ['Symbol', 'Side', 'Entry date', 'Exit date'])
-    if (all) expect([...document.querySelectorAll('tbody tr')].map((tr) => tr.children[2].textContent)).toEqual(['Swing IRA', 'Robinhood', 'Swing IRA'])
+    if (all) expect([...document.querySelectorAll('tbody tr')].map((tr) => tr.children[2].textContent)).toEqual(['Swing IRA', 'Swing IRA', 'Robinhood'])
   })
   it('All accounts: every trade goes by its own account, not by the settings of the first one', async () => {
     world.all = true
@@ -291,7 +291,7 @@ describe('an option trade named in the address', () => {
     await waitFor(() => expect(at()).toBe('/journal/trades?seg=closed'))
     fireEvent.click(within(box).getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(names()).toEqual(['AAPL', 'NVDA'])      // it is of another account: it is in no row and in no sum here
+    expect(names()).toEqual(['NVDA', 'AAPL'])      // it is of another account: it is in no row and in no sum here
   })
   it('nothing is read by itself for one that is in the list', async () => {
     strategies = [option('o9', 'TSLA', '2026-06-03')]
@@ -345,8 +345,16 @@ describe('when there is nothing to list', () => {
   })
   it('an account that shows one kind only: the other kind is said to be hidden, not to be none', async () => {
     log({ settings: { tradingMode: 'options' } })
-    expect(await screen.findByText(/^2 share trades are hidden: only options are shown\. .*Account settings\.$/)).toBeInTheDocument()
+    expect(await screen.findByText(/^2 share trades are hidden, but still count in your results: only options are shown\. .*Account settings\.$/)).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/no closed trades/i)
+  })
+  // With trades of the kind it shows in the table, nothing said that others were left out, while Performance counted them.
+  it('and with trades in the table too: how many are not in it', async () => {
+    strategies = [option('o1', 'TSLA', '2026-06-03')]
+    log({ settings: { tradingMode: 'shares' } })
+    await loaded()
+    expect(names()).toEqual(['NVDA', 'AAPL'])
+    expect(screen.getByText(/^1 option trade is hidden, but still counts in your results: only shares are shown\. /)).toBeInTheDocument()
   })
   it('none on these days, with no filter to blame', async () => {
     trades = []
@@ -379,7 +387,7 @@ describe('when a read fails', () => {
     answer.trades = null
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await loaded()
-    expect(names()).toEqual(['AAPL', 'NVDA'])
+    expect(names()).toEqual(['NVDA', 'AAPL'])
     expect(screen.queryByText("Couldn't load your trades.")).toBeNull()
   })
   it('the options alone: said, and the share trades stay', async () => {
@@ -387,6 +395,6 @@ describe('when a read fails', () => {
     log()
     await loaded()
     expect(await screen.findByText("Couldn't load your closed options.")).toBeInTheDocument()
-    expect(names()).toEqual(['AAPL', 'NVDA'])
+    expect(names()).toEqual(['NVDA', 'AAPL'])
   })
 })

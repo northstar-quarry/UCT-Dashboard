@@ -13,10 +13,10 @@ Output shape:
         "range": "2026-05-04 to 2026-05-08",
         "trades": [trade dict, ...],
         "aggregates": {wins, losses, bes, trade_count, win_rate, avg_r,
-                       profit_factor, net_pnl_dollar, net_pnl_pct, process_score_avg},
+                       r_count, profit_factor, net_pnl_dollar, process_score_avg},
         "discipline_events": {risk_cap_breaches, daily_loss_lockouts, cooling_off_fires,
                               no_trade_window_blocks, a_plus_taken, risk_cap_overrides},
-        "setup_performance": [{setup, trade_count, win_rate, avg_r, total_r}, ...],
+        "setup_performance": [{setup, trade_count, win_rate, avg_r, r_count, total_r, net_pnl_dollar}, ...],
         "psychology": {emotion_breakdown: [...], mistake_breakdown: [...]},
         "regime_by_day": [{date, regime}],
         "vs_last_week": {net_pnl_dollar_delta, prior_net_pnl_dollar,
@@ -33,14 +33,20 @@ import json
 import sqlite3
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Any
+from typing import Any, Callable
 
 from api.services.auth_db import get_connection
 from api.services.placeholder_stop import is_placeholder_stop
 from api.services.journal_two import accounts as accounts_service, coach_words, option_trades
 from api.services.journal_two.coach_scope import is_unified, resolve_account_scope
+from api.services.journal_two.filters import OPTION_SIDE_SQL, close_order
 from api.services.journal_two.timeutil import ET, compute_hour_et, compute_trading_day_et, instant
 from api.services.journal_two.trade_refs import trade_ref_for_row
+
+
+#: From this moment on Compass counts a period as the calendar does: the trades of its New York days, shares and options
+#: (`closed_in_range`). What it wrote before counted share trades alone, and not always by the same days (review_drafts.py).
+COMPASS_COUNTS_DAYS_SINCE = "2026-12-31T00:00:00"
 
 
 def assemble_week(
@@ -58,7 +64,9 @@ def assemble_week(
         # Journal surface files a trade under. (It was UTC: a Friday after-hours exit past 8 PM
         # New York is already Saturday in UTC and fell out of its own week.) Built per ET day, so
         # the bounds stay at ET midnight across a daylight-saving change.
-        week_start_dt, week_end_dt = _et_bounds(week_start, 5)   # exclusive: Mon..Fri
+        # The weekend after it belongs to it: a broker dates an option's expiry on the Saturday, and until 2026-12-30 such a trade
+        # was in no review, and then in the next one's "prior week".
+        week_start_dt, week_end_dt = _et_bounds(week_start, 7)   # exclusive: Mon..Sun
         week_end_str = (datetime.fromisoformat(week_start).date() + timedelta(days=4)).isoformat()
 
         trader_profile = _read_trader_profile(conn, user_id, account_id)
@@ -147,6 +155,14 @@ def _read_trader_profile(conn, user_id: str, account_id: str) -> str:
     return row["trader_profile"] if "trader_profile" in keys else ""
 
 
+def _counted_shares_only(conn, user_id: str) -> Callable[[Any], bool]:
+    """Does something Compass wrote at this moment count share trades alone, for a member who has finished option trades? Then its
+    figures are not the ones of today for the same period, and whoever reads the two side by side has to be told."""
+    has_options = conn.execute(
+        "SELECT 1 FROM j2_option_strategies WHERE user_id = ? AND status != 'open' LIMIT 1", (user_id,)).fetchone() is not None
+    return lambda created_at: has_options and bool(created_at) and str(created_at) < COMPASS_COUNTS_DAYS_SINCE
+
+
 def _recent_coach_memory(conn, user_id: str, account_id: str, limit: int) -> list[dict]:
     ids = resolve_account_scope(conn, user_id, account_id)
     if not ids:
@@ -154,13 +170,14 @@ def _recent_coach_memory(conn, user_id: str, account_id: str, limit: int) -> lis
     placeholders = ",".join("?" * len(ids))
     rows = conn.execute(
         f"""
-        SELECT summary, metadata FROM j2_coach_outputs
+        SELECT summary, metadata, created_at FROM j2_coach_outputs
          WHERE user_id = ? AND account_id IN ({placeholders})
            AND output_type = 'weekly_review' AND forgotten = 0
          ORDER BY created_at DESC LIMIT ?
         """,
         [user_id, *ids, limit],
     ).fetchall()
+    shares_only = _counted_shares_only(conn, user_id)
     out = []
     for r in rows:
         try:
@@ -171,6 +188,7 @@ def _recent_coach_memory(conn, user_id: str, account_id: str, limit: int) -> lis
             "week_start": meta.get("week_start"),
             "summary": r["summary"] or "",
             "key_observations": meta.get("key_observations") or [],
+            "shares_only": shares_only(r["created_at"]),
         })
     return out
 
@@ -216,7 +234,7 @@ def closed_in_range(
            -- FIX-C: coaching aggregates must not be fed unvouched trades
            -- (phantom short / user opt-out). The trade list still shows them.
            AND (t.analytics_excluded IS NULL OR t.analytics_excluded = 0)
-         ORDER BY t.exit_date {"DESC LIMIT ?" if limit else "ASC"}
+         ORDER BY {close_order("t.", newest_first=bool(limit))} {"LIMIT ?" if limit else ""}
         """,
         [user_id, *ids, start_iso, end_iso, *([int(limit)] if limit else [])],
     ).fetchall()
@@ -305,8 +323,8 @@ def _aggregate_trades(trades: list[dict]) -> dict:
     if not trades:
         return {
             "trade_count": 0, "wins": 0, "losses": 0, "bes": 0,
-            "win_rate": None, "avg_r": None, "profit_factor": None,
-            "net_pnl_dollar": 0.0, "net_pnl_pct": 0.0, "process_score_avg": None,
+            "win_rate": None, "avg_r": None, "r_count": 0, "profit_factor": None,
+            "net_pnl_dollar": 0.0, "process_score_avg": None,
         }
     wins = sum(1 for t in trades if t["result"] == "Win")
     losses = sum(1 for t in trades if t["result"] == "Loss")
@@ -316,10 +334,9 @@ def _aggregate_trades(trades: list[dict]) -> dict:
     rs = [t["r_multiple"] for t in trades if t["r_multiple"] is not None]
     avg_r = (sum(rs) / len(rs)) if rs else None
     pnls = [t["pnl_dollar"] for t in trades if t["pnl_dollar"] is not None]
+    # No percent beside it: until 2026-12-30 the returns of the single trades were added up here, which is a return on nothing, and
+    # Compass read "+$1046.00 (-0.04%)" as the headline of a member's week.
     net_pnl = sum(pnls) if pnls else 0.0
-    # A percent of the premium (-100% for one that expired) is no percent of a position's price: it is not in their sum.
-    pcts = [t["pnl_percent"] for t in trades if t["pnl_percent"] is not None and not t.get("option")]
-    net_pct = sum(pcts) if pcts else 0.0
     # The one profit factor (measures._profit_factor): a win or a loss is the trade's STORED
     # result (a breakeven is on neither side); capped at 5, and 5 with wins and no losses.
     sum_wins = sum(p for p in (t["pnl_dollar"] or 0 for t in trades if t["result"] == "Win") if p > 0)
@@ -331,9 +348,9 @@ def _aggregate_trades(trades: list[dict]) -> dict:
     return {
         "trade_count": len(trades),
         "wins": wins, "losses": losses, "bes": bes,
-        "win_rate": win_rate, "avg_r": avg_r, "profit_factor": profit_factor,
+        # `r_count`: over how many of the trades the average is taken. An option trade a broker imported has no R.
+        "win_rate": win_rate, "avg_r": avg_r, "r_count": len(rs), "profit_factor": profit_factor,
         "net_pnl_dollar": round(net_pnl, 2),
-        "net_pnl_pct": round(net_pct, 4),
         "process_score_avg": None,
     }
 
@@ -352,10 +369,13 @@ def _setup_performance(trades: list[dict]) -> list[dict]:
             "trade_count": agg["trade_count"],
             "win_rate": agg["win_rate"],
             "avg_r": agg["avg_r"],
-            "total_r": round(sum(rs), 4) if rs else 0.0,
+            "r_count": agg["r_count"],
+            # None where no trade of it has an R: a 0 is a result, and stood before every setup that lost
+            "total_r": round(sum(rs), 4) if rs else None,
+            "net_pnl_dollar": agg["net_pnl_dollar"],
         })
-    # Sort by total_r descending so "best" comes first
-    out.sort(key=lambda x: x["total_r"], reverse=True)
+    # The best first: by total R, then the setups that have none, by what they made
+    out.sort(key=lambda x: (x["total_r"] is not None, x["total_r"] or 0.0, x["net_pnl_dollar"]), reverse=True)
     return out
 
 
@@ -373,7 +393,8 @@ def _psychology_breakdown(trades: list[dict]) -> dict:
         return {
             "trade_count": agg["trade_count"],
             "win_rate": agg["win_rate"],
-            "total_r": round(sum(rs), 4) if rs else 0.0,
+            "total_r": round(sum(rs), 4) if rs else None,
+            "net_pnl_dollar": agg["net_pnl_dollar"],
         }
     return {
         "emotion_breakdown": [
@@ -652,6 +673,7 @@ def assemble_day(
             "memory": {
                 "recent_eod_summaries": eod_summaries,
                 "last_weekly_summary": last_weekly.get("summary", ""),
+                "last_weekly_shares_only": last_weekly.get("shares_only", False),
                 "this_weeks_focus": last_weekly.get("this_weeks_focus"),
             },
             "today": {
@@ -691,7 +713,7 @@ def _recent_eod_summaries(
     placeholders = ",".join("?" * len(ids))
     rows = conn.execute(
         f"""
-        SELECT summary, metadata FROM j2_coach_outputs
+        SELECT summary, metadata, created_at FROM j2_coach_outputs
          WHERE user_id = ? AND account_id IN ({placeholders})
            AND output_type = 'eod_recap' AND forgotten = 0
            AND json_extract(metadata, '$.day') < ?
@@ -699,13 +721,14 @@ def _recent_eod_summaries(
         """,
         [user_id, *ids, before_day, limit],
     ).fetchall()
+    shares_only = _counted_shares_only(conn, user_id)
     out: list[dict] = []
     for r in rows:
         try:
             meta = json.loads(r["metadata"]) if r["metadata"] else {}
         except (TypeError, json.JSONDecodeError):
             meta = {}
-        out.append({"day": meta.get("day"), "summary": r["summary"] or ""})
+        out.append({"day": meta.get("day"), "summary": r["summary"] or "", "shares_only": shares_only(r["created_at"])})
     return out
 
 
@@ -719,7 +742,7 @@ def _last_weekly_summary_and_focus(
     placeholders = ",".join("?" * len(ids))
     row = conn.execute(
         f"""
-        SELECT summary, metadata FROM j2_coach_outputs
+        SELECT summary, metadata, created_at FROM j2_coach_outputs
          WHERE user_id = ? AND account_id IN ({placeholders})
            AND output_type = 'weekly_review' AND forgotten = 0
          ORDER BY created_at DESC LIMIT 1
@@ -735,15 +758,20 @@ def _last_weekly_summary_and_focus(
     return {
         "summary": row["summary"] or "",
         "this_weeks_focus": meta.get("this_weeks_focus"),
+        "shares_only": _counted_shares_only(conn, user_id)(row["created_at"]),
     }
 
 
 def _open_positions(conn: sqlite3.Connection, user_id: str, account_id: str) -> list[dict]:
-    """Open positions (closed_at IS NULL) for this account.
+    """Open positions (closed_at IS NULL) for this account, then its open option trades, each oldest first.
 
     In unified mode (account_id == '_all_'), unions positions across every
     enabled account and tags each with account_id + account_name so the
     coach prompt can attribute statements.
+
+    An option trade says what it is in `option` ("Call debit spread"; no share position has that field), how many `contracts` it is
+    and when it `expires`, and has None for what it does not have: shares, an entry price, a stop. Until 2026-12-30 it was not in
+    here, and Compass said "nothing held overnight" to a member with three of them open.
     """
     ids = resolve_account_scope(conn, user_id, account_id)
     if not ids:
@@ -780,6 +808,28 @@ def _open_positions(conn: sqlite3.Connection, user_id: str, account_id: str) -> 
             "current_price": None,
             "account_id": r["account_id"],
             "account_name": r["account_name"],
+        })
+    for s in conn.execute(
+        f"""
+        SELECT s.underlying, s.strategy_type, s.entry_date, s.net_entry, s.account_id, a.name AS account_name,
+               {OPTION_SIDE_SQL.format(t="s.")} AS side,
+               (SELECT MIN(l.qty) FROM j2_option_legs l WHERE l.strategy_id = s.id) AS contracts,
+               (SELECT MIN(l.expiration) FROM j2_option_legs l WHERE l.strategy_id = s.id) AS expires
+          FROM j2_option_strategies s
+          LEFT JOIN j2_accounts a ON a.id = s.account_id
+         WHERE s.user_id = ? AND s.account_id IN ({placeholders}) AND s.status = 'open'
+         ORDER BY s.entry_date ASC
+        """,
+        [user_id, *ids],
+    ).fetchall():
+        opened = compute_trading_day_et(s["entry_date"])
+        paid = float(s["net_entry"] or 0)
+        out.append({
+            "symbol": s["underlying"], "option": option_trades.kind(s), "side": s["side"], "contracts": s["contracts"],
+            **({"paid_dollar": paid} if paid >= 0 else {"received_dollar": -paid}), "expires": s["expires"],
+            "shares": None, "entry_price": None, "stop_price": None, "entry_date": s["entry_date"],
+            "days_held": (datetime.now(ET).date() - date.fromisoformat(opened)).days if opened else None,
+            "unrealized_r": None, "current_price": None, "account_id": s["account_id"], "account_name": s["account_name"],
         })
     return out
 
