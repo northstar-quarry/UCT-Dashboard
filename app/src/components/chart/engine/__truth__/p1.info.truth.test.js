@@ -158,6 +158,7 @@ describe('P1 info — 18: deleting the referenced instance leaves a clean, visib
     expect(del.header.infoValues).toEqual([{ instanceId: rsiId, plotKey: 'rsi', format: 'auto', severed: true }])
     const r = resolveInfoValue(del, infoValuesOf(del)[0], envOf(draw(del)))
     expect(r).toMatchObject({ state: INFO_VALUE_STATES.BROKEN, guard: INFO_VALUE_GUARDS.DELETED, text: 'unavailable' })
+    expect(r.label).toBe('Removed indicator · rsi')
     expect(r.value).toBeUndefined()
   })
 
@@ -202,6 +203,7 @@ describe('P1 info — 18: deleting the referenced instance leaves a clean, visib
     const cs = csWith([inst('i1', v1.id)], [{ instanceId: 'i1', plotKey: 'b' }])
     const r = resolveInfoValue(cs, infoValuesOf(cs)[0], { defOf: withDefs(v2), bindings: [] })
     expect(r).toMatchObject({ state: INFO_VALUE_STATES.BROKEN, guard: INFO_VALUE_GUARDS.OUTPUT_MISSING })
+    expect(`${r.label} ${r.text}`.match(/unavailable/gi)).toHaveLength(1)   // said once, and the label is the indicator's name
     const r2 = resolveInfoValue(cs, infoValuesOf(cs)[0], { defOf: () => null, bindings: [] })
     expect(r2).toMatchObject({ state: INFO_VALUE_STATES.BROKEN, guard: INFO_VALUE_GUARDS.DEFINITION_MISSING })
   })
