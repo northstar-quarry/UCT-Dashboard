@@ -49141,6 +49141,56 @@
     "AVGO",
     "MSFT"
    ]
+  },
+  {
+   "id": "cloud/52816037871-1/COV-def-dd-arrows",
+   "at": "2026-12-30T18:44:52+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CALY",
+    "AKAM",
+    "FTI",
+    "NET",
+    "OCSL",
+    "UHAL-B",
+    "UBS",
+    "MB",
+    "GAIA",
+    "LOCL",
+    "BBDO",
+    "ADUS",
+    "CPIX"
+   ],
+   "reused": [
+    "CALY",
+    "AKAM",
+    "FTI",
+    "NET",
+    "OCSL",
+    "UHAL-B",
+    "UBS",
+    "MB",
+    "GAIA",
+    "LOCL",
+    "BBDO",
+    "ADUS",
+    "CPIX"
+   ]
+  },
+  {
+   "id": "cloud/52816037871-1/COV-def-tabs",
+   "at": "2026-12-30T18:44:52+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SCL",
+    "SOLV",
+    "MTEX"
+   ],
+   "reused": [
+    "SCL",
+    "SOLV",
+    "MTEX"
+   ]
   }
  ]
 }
