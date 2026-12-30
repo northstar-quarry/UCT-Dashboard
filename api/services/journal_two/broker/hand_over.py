@@ -282,16 +282,21 @@ def _stood_for(o: dict, n: dict, seen: float | None = None) -> tuple | None:
 
 
 def _surely_stood_for(o: dict, n: dict) -> tuple | None:
-    """So near that no list has to confirm it. (Of one that is set aside a list has said already that it is gone.)"""
+    """So near that no list has to confirm it: certain in time, or at the very same price. The day after, at a cent more, it is another
+    purchase. (Of one that is set aside a list has said already that it is gone.)"""
     gap = _stood_for(o, n)
-    return gap if gap and (gap[0] < 3 or "set_aside" in o) else None
+    return gap if gap and (gap[0] in (0, 2) or (gap[0] == 1 and _at_its_very_price(o, n)) or "set_aside" in o) else None
 
 
 def _stood_for_fewer(o: dict, n: dict) -> tuple | None:
-    """At the row's price, and more of them: some were sold already, and the list knew it before the records did. Of a trade of fewer the
-    row is not done with: the rest is still held."""
+    """At the row's very price, and more of them: some were sold already, and the list knew it before the records did. Of a trade of fewer
+    the row is not done with: the rest is still held."""
     gap = _stood_for(o, n)
-    return gap if gap and gap[0] < 2 and (_size(n) >= _size(o) or "set_aside" in o) else None
+    return gap if gap and gap[0] < 2 and ("set_aside" in o or (_size(n) >= _size(o) and _at_its_very_price(o, n))) else None
+
+
+def _at_its_very_price(o: dict, n: dict) -> bool:
+    return _same_prices(o, n, "leg_entry", same=fill_match.same_cent)
 
 
 def _one_opening(o: dict, n: dict) -> tuple | None:

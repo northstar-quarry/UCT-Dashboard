@@ -1279,6 +1279,19 @@ def test_what_only_the_list_knows_was_bought_at_what_makes_its_average(broker):
     assert _held_and_ended(broker) == [(1.0, 2, "open"), (2.25, 1, "open")]
 
 
+@pytest.mark.parametrize("units", (2, 1))
+def test_a_purchase_of_the_next_day_at_a_cent_more_is_not_what_the_row_stood_for(broker, units):
+    """Its record came first, with the day alone, and might have named the day it settled: the note on the row went to it."""
+    broker.syncs(record("old", "OPEN", 2, 3.07, day(7)))
+    _lists(broker, _holding(CALL, 2, 3.07))
+    row = _row(broker, units=3, average=3.08, seen=at(5, "20:30"), notes="the plan")      # one more, at 3.10
+    broker.syncs(record("next", "OPEN", units, 3.11, day(4)))
+    assert _lists(broker, _holding(CALL, 3 + units, (6.14 + 3.10 + units * 3.11) / (3 + units))) == []
+    broker.syncs(record("late", "OPEN", 1, 3.10, day(5)))
+    assert _held_and_ended(broker, "notes") == [(3.07, 2, "open", None), (3.10, 1, "open", "the plan"), (3.11, units, "open", None)]
+    assert next(o["id"] for o in broker.options() if o["notes"]) == row["id"]
+
+
 def test_dated_by_the_day_it_settles_a_purchase_takes_the_place_of_its_row(broker):
     """Beside an older lot the row had the average of both. Of as many, at another price and with the next day's date, the record was taken for
     another purchase, and for a day three too many were held."""
