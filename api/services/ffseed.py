@@ -446,6 +446,51 @@ def next_session_splits(asof: date, symbols: Iterable[str], *,
     return {"session": session, "symbols": dict(sorted(named.items()))}
 
 
+#: (2026-12-30) THE OPERATOR'S OWN NAMES FOR THAT LIST (worker; empty = nothing): `NAME:YYYY-MM-DD,NAME:YYYY-MM-DD`, the
+#: day being the ticker's first session at its new price. WHY: a company announces a split days before the vendor lists it
+#: (HCAI, 1 for 250 on 2027-01-04, 186 million shares a day, was not on the vendor's list three sessions ahead), and an
+#: unlisted ticker's copy is painted at its old price all that day.
+SPLITS_EXTRA_ENV = "FFSEED_SPLITS_EXTRA"
+
+
+def with_extra_splits(sp: Optional[dict], symbols: Iterable[str]) -> Optional[dict]:
+    """`sp` (the next session's list, as read) with the operator's names added whose day first prices on that session (the
+    window of the vendor's rows, `_split_window`), without a ratio (null: the device and the deltas read the names). It ONLY
+    adds: a listed name keeps its ratio, no list stays no list (devices then refuse every copy). A name none of `symbols`
+    has, a past day and an entry that is not NAME:YYYY-MM-DD are passed over; one line a build says what became of each.
+    Unset: `sp` itself."""
+    raw = os.environ.get(SPLITS_EXTRA_ENV, "").strip()
+    if not raw or not isinstance(sp, dict):
+        return sp
+    lo, hi = _split_window(sp["session"])
+    packed = {str(s).upper().replace(".", "-"): s for s in symbols}
+    said: Dict[str, List[str]] = {"named": [], "listed already": [], "for a later day": [], "ignored": []}
+    more: Dict[str, None] = {}
+    for item in filter(None, (x.strip() for x in raw.split(","))):
+        name, _, day = (x.strip() for x in item.partition(":"))
+        sym = packed.get(name.upper().replace(".", "-"))
+        try:
+            good = bool(name) and date.fromisoformat(day).isoformat() == day
+        except ValueError:
+            good = False
+        if not good:
+            said["ignored"].append(f"{item} (not NAME:YYYY-MM-DD)")
+        elif day < lo:
+            said["ignored"].append(f"{item} (past)")
+        elif sym is None:
+            said["ignored"].append(f"{item} (no such ticker in this build)")
+        elif day > hi:
+            said["for a later day"].append(item)
+        elif sym in sp["symbols"] or sym in more:
+            said["listed already"].append(sym)
+        else:
+            more[sym] = None
+            said["named"].append(sym)
+    log.warning("[ffseed] split list for %s, %s: %s", sp["session"], SPLITS_EXTRA_ENV,
+                "; ".join(f"{k} {', '.join(v)}" for k, v in said.items() if v) or "empty")
+    return {**sp, "symbols": dict(sorted({**sp["symbols"], **more}.items()))} if more else sp
+
+
 def session_ymd_of(bar: dict, tf: str) -> int:
     t = bar.get("t")
     if tf in fmt.DATE_TFS:
@@ -2191,7 +2236,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     # The next session's splits (see next_session_splits): read before any pack, so a build whose list
     # failed still publishes, only without the field. (2026-12-30) The wider packs' tickers are asked for too: a device
     # judges EVERY pack by this one list, and it was empty on a day five of their tickers split.
-    sp = (splits or next_session_splits)(asof, [*symbols, *ext_syms])
+    every = [*symbols, *ext_syms]
+    sp = with_extra_splits((splits or next_session_splits)(asof, every), every)
     if sp is not None:
         manifest["splits"] = sp
     # the 1m proof (ffseed_onemin THE PROOF): with the default proofs only, as `quiet` in build_tf
