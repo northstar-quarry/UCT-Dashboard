@@ -2772,7 +2772,8 @@ def build_and_publish(**kw) -> dict:
     else:
         kw.setdefault("served", lambda a, b, by_tf: ffseed_served.begin(a, b, by_tf, room_s=float(room)))
     # (2026-12-29, ffseed_preopen THE PUBLISHES' CLOCK) `waits`: a caller that measures this build is told the seconds it
-    # spent on what is not the build: the served rows' step and the W / M exceptions its manifest waited for
+    # spent on what is not the build: the served rows' step, the left-out names' reads and the W / M exceptions its
+    # manifest waited for
     waits = kw.pop("waits", None)
     begin, runs = kw["served"], []
     if waits is not None and begin is not None:
@@ -2863,11 +2864,17 @@ def build_and_publish(**kw) -> dict:
     names_room = kw.pop("left_out_room_s", None)
     kw.setdefault("left_out", ffseed_left_out.begin if names_room is None else
                   lambda *a: ffseed_left_out.begin(*a, room_s=float(names_room)))
+    names, names_runs = kw["left_out"], []
+    if waits is not None and names is not None:
+        kw["left_out"] = lambda *a: names_runs.append(names(*a)) or names_runs[-1]
     wm_first = kw.pop("wm_first", None)
     wm_reserve_s = float(kw.pop("wm_reserve_s", 0.0) or 0.0)
     built = build(on_pack=on_pack, on_ext=on_ext, asof=asof, splits=splits, absent=absent, **kw)
     if waits is not None:
         waits["served_s"] = sum(run.spent_s for run in runs if run is not None)
+        read = [run.reads_s for run in names_runs if run is not None]
+        if read:
+            waits["left_out_s"] = sum(read)
     # every pack of the build is up: a restart from here on publishes THIS manifest, it builds nothing again
     # (`resume_pending`, from `_nightly`)
     _write_pending(asof, built)

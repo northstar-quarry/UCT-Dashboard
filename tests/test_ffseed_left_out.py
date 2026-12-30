@@ -178,8 +178,8 @@ def test_S3_only_the_nightly_path_passes_it(monkeypatch):
 
 
 def test_S3b_the_pre_open_rebuild_hands_its_reads_a_room_of_their_own(monkeypatch):
-    """(review R1 of #6858) What the night has left beside every publish the turn still owes and what is held for the
-    served rows' step; that step gets the rest."""
+    """(review R1 of #6858) What the night has left beside every publish the turn still owes, the W / M of this build and
+    what is held for the served rows' step; that step gets the rest."""
     import types
     from api.services import ffseed_intraday, ffseed_preopen as pre
     seen, end = [], 1_000_000.0
@@ -190,11 +190,13 @@ def test_S3b_the_pre_open_rebuild_hands_its_reads_a_room_of_their_own(monkeypatc
     def room(left, **switches):
         for k in ("FFSEED_LEFT_OUT", "FFSEED_SERVED"):
             monkeypatch.setenv(k, switches.get(k, "0"))
-        monkeypatch.setattr(pre, "time", types.SimpleNamespace(
-            time=lambda: end - pre.OPEN_MARGIN_S - pre.MAIN_PUBLISH_S - 480 - left))
+        now = end - pre.OPEN_MARGIN_S - pre.publish_s("main") - pre.wm_s() - 480 - left
+        monkeypatch.setattr(pre, "time", types.SimpleNamespace(time=lambda: now))
         pre._publish_main(ASOF, 480)
-        assert (seen[-1].pop("asof"), seen[-1].pop("wm_reserve_s")) == (ASOF, 480)
+        assert (seen[-1].pop("asof"), seen[-1].pop("wm_reserve_s"), seen[-1].pop("waits")) == (ASOF, 480, {})
         return seen[-1]
+    monkeypatch.setenv("FFSEED_WM", "1")
+    assert pre.wm_s() > 0
     both = dict(FFSEED_LEFT_OUT="dry", FFSEED_SERVED="1")
     assert room(700) == {} and room(700, FFSEED_SERVED="1") == {"served_room_s": 700.0}, "off: what every pass did"
     assert room(700, FFSEED_LEFT_OUT="lake") == {"left_out_room_s": 700.0}
@@ -206,12 +208,12 @@ def test_S3b_the_pre_open_rebuild_hands_its_reads_a_room_of_their_own(monkeypatc
     assert room(-60, **both) == {"left_out_room_s": 0.0, "served_room_s": 0.0}
 
 
-def test_S3c_that_room_is_the_budget_where_it_is_the_smaller(monkeypatch):
+def test_S3c_that_room_is_the_budget_where_it_is_the_smaller_less_the_last_read(monkeypatch):
     from api.services import data_sync
     monkeypatch.setenv("FFSEED_LEFT_OUT", "lake")
     monkeypatch.setenv("FFSEED_LEFT_OUT_BUDGET_S", "900")
     got = [lo.begin(ASOF, "B", {}, (), **kw) for kw in ({}, {"room_s": 240}, {"room_s": 5000}, {"room_s": -3})]
-    assert [(r.budget, r._secs) for r in got] == [(900.0, 900.0), (240.0, 240.0), (900.0, 900.0), (0.0, 0.0)]
+    assert [(r.budget, r._secs) for r in got] == [(900.0, 900.0), (220.0, 220.0), (900.0, 900.0), (0.0, 0.0)]
     seen = []
     monkeypatch.setattr(lo, "begin", lambda *a, **kw: seen.append(kw))
     monkeypatch.setattr(data_sync, "credentials_ok", lambda: True)

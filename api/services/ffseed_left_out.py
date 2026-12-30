@@ -78,6 +78,8 @@ NAMES_MAX = 1500                    # the names asked in one build, in all (FFSE
 VENDOR_PACE = 2.0                   # reads a second that made bars-api ask the vendor, at most
 AGAIN_S = (4.0, 30.0)               # an answer that is not settled is read again this much later, twice at most
 EXAMPLES = 5                        # names given per reason in a pack's line
+LAST_READ_S = 20                    # one read's own longest (`ffseed_served._http_get`: 5 s to connect, 15 for the answer): the
+                                    # reads of a rebuild end this much before the room the night leaves them does
 KEEP_S = 8 * 3600                   # the oldest reads of the same session a rebuild takes over (a night, never a day)
 
 #: the answer states that the end of its rows is the end of the series (bars_fetch.TAIL_STATUSES_PROVEN)
@@ -241,10 +243,15 @@ def rules() -> Dict[str, Rule]:
 # the reads
 # --------------------------------------------------------------------------------------------
 
+class _TooLate(Exception):
+    """This read's wait would end after the time its caller has (`Reads.until`)."""
+
+
 class Reads:
     """Reads of bars-api's public door through one `ffseed_served.Reader` (its pace, pauses, breaker and market-hours
     stop), each at the address its rule names and with its whole payload kept. `vendor_pace`: reads a second that made
-    bars-api ask the vendor, at most. One object for every call of a caller: the pauses hold over all of them."""
+    bars-api ask the vendor, at most. One object for every call of a caller: the pauses hold over all of them. `until`
+    (monotonic, set by `read_judge`): no read is begun after it, nor waited for past it (a pause is up to 2 minutes)."""
 
     def __init__(self, *, fetch: Optional[Callable[[str], Tuple[int, Dict[str, str], bytes]]] = None,
                  now: Callable[[], float] = time.time, mono: Callable[[], float] = time.monotonic,
@@ -252,17 +259,23 @@ class Reads:
                  deadline: Optional[float] = None):
         self._get = fetch or (lambda path: served._http_get(path))
         self.now, self.mono, self.sleep = now, mono, sleep
+        self.until: Optional[float] = None
         self._gap = 1.0 / max(0.01, float(vendor_pace))
         self._not_before = 0.0                        # (monotonic) the next read begins no earlier, for the vendor's sake
         self._tl, self._lock = threading.local(), threading.Lock()
         self.fetches = 0                              # answers behind which bars-api asked the vendor
-        self._reader = served.Reader([], lambda rows, tf: rows, fetch=self._fetch, now=now, mono=mono, sleep=sleep,
+        self._reader = served.Reader([], lambda rows, tf: rows, fetch=self._fetch, now=now, mono=mono, sleep=self._wait,
                                      threads=0, direct=served.door()[1], deadline=deadline)
 
     def _fetch(self, _path: str):
         """(the Reader's `fetch`) at the rule's address, not the one the Reader would name for this timeframe."""
         self._tl.got = self._get(self._tl.path)
         return self._tl.got
+
+    def _wait(self, seconds: float) -> None:
+        if self.until is not None and self.mono() + seconds >= self.until:
+            raise _TooLate()
+        self.sleep(seconds)
 
     @property
     def stopped(self) -> Optional[str]:
@@ -281,17 +294,19 @@ class Reads:
             self._reader._factor /= 2.0
 
     def read(self, key: str, sym: str, path: str, front=contextlib.nullcontext) -> Tuple[Optional[dict], str]:
-        """(the answer's payload, "") or (None, why there is none: a reason of `ffseed_served.Answer`, `delisted`, or
-        `stale` for an answer behind which the server is asking for newer rows). `front()`: held while the door is asked,
-        never while this read waits for the vendor's sake."""
-        with self._lock:
-            wait = self._not_before - self.mono()
-        if wait > 0:
-            self.sleep(wait)
+        """(the answer's payload, "") or (None, why there is none: a reason of `ffseed_served.Answer`, `delisted`,
+        `stale` for an answer behind which the server is asking for newer rows, or `not_reached`: `until`). `front()`: held
+        while the door is asked, never while this read waits for the vendor's sake."""
         self._tl.path, self._tl.got = path, None
-        began = self.mono()
-        with front():
-            a = self._reader.read_now(key, sym)
+        try:
+            with self._lock:
+                wait = self._not_before - self.mono()
+            self._wait(max(0.0, wait))
+            began = self.mono()
+            with front():
+                a = self._reader.read_now(key, sym)
+        except _TooLate:
+            return None, "not_reached"
         got = self._tl.got
         if got is None:
             return None, a.why or "http"
@@ -338,7 +353,7 @@ def read_judge(key: str, names: Iterable[str], ctx, rule: Rule, *, budget_s: flo
     later: List[Tuple[float, str, int]] = []                      # (not before, name, the re-reads made)
     lock, flying, halted = threading.Lock(), [0], [""]
     t0, g0, f0 = reads.mono(), reads.gets, reads.fetches
-    end = t0 + float(budget_s)
+    end = reads.until = t0 + float(budget_s)
 
     def take() -> Optional[Tuple[str, int]]:
         """The next name to read: a re-read that is due, else the next new one; None when there is none, or no more."""
@@ -395,6 +410,8 @@ def read_judge(key: str, names: Iterable[str], ctx, rule: Rule, *, budget_s: flo
                     got = "not_stored"
             with lock:
                 flying[0] -= 1
+                if got == "not_reached":
+                    halted[0] = got                 # the door's pause ends after these reads do: no other name is asked
                 if isinstance(got, Later) and reread < len(again) and not reads.stopped:
                     later.append((reads.mono() + again[reread], sym, reread + 1))
                     out.n["again"] += 1
@@ -412,6 +429,7 @@ def read_judge(key: str, names: Iterable[str], ctx, rule: Rule, *, budget_s: flo
     for sym in order:
         if sym not in out:
             out[sym] = halted[0] or reads.stopped or "not_reached"
+    reads.until = None
     out.n.update(gets=reads.gets - g0, fetches=reads.fetches - f0, secs=round(reads.mono() - t0, 1))
     return out
 
@@ -495,6 +513,7 @@ class Run:
         self._reads, self._lake = reads or Reads(), lake or LakeIndex()
         self._order = order or served._popular
         self._secs = self.budget = budget_s()
+        self.reads_s = 0.0                            # what the reads took of the build's own thread
         self._names = names_max()
         self._gone: set = set()                       # the server said `delisted`: not asked again in this build
         self.report: Dict[str, dict] = {}
@@ -543,6 +562,7 @@ class Run:
         got.update({s: spare[s] for s in carried})
         got.update(kept)
         names = ask + list(kept)
+        self.reads_s += got.n["secs"]
         self._secs = max(0.0, self._secs - got.n["secs"])
         self._names = max(0, self._names - int(got.n["asked"]))
         self._gone |= {s for s, g in got.items() if g == "delisted"}
@@ -710,13 +730,14 @@ def begin(asof: date, build: str, by_key: Dict[str, List[str]], store_only: Iter
           room_s: Optional[float] = None) -> Optional[Run]:
     """The left-out names of one build (`ffseed.build`'s `left_out`): None when FFSEED_LEFT_OUT is off. `by_key`: {pack
     key: the names it was built for}; `store_only`: names no listing has, never asked. `room_s` (the pre-open rebuild:
-    `ffseed_preopen._publish_main`): the seconds the night leaves these reads, where that is less than their budget."""
+    `ffseed_preopen._publish_main`): the seconds the night leaves these reads, where that is less than their budget: they
+    are over by then, the last one too (LAST_READ_S)."""
     how = mode()
     if how == "off":
         return None
     run = Run(asof, build, by_key, store_only, how=how)
     if room_s is not None:
-        run._secs = run.budget = min(run.budget, max(0.0, float(room_s)))
+        run._secs = run.budget = min(run.budget, max(0.0, float(room_s) - LAST_READ_S))
     log.warning("[ffseed-left-out] %s build=%s as-of %s: at most %d names and %.0f s, packs %s", how, build, asof,
                 run._names, run.budget, ",".join(k for k in by_key if run.rule(k) is not None) or "none")
     return run
