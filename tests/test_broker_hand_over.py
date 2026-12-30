@@ -401,6 +401,84 @@ def test_ended_by_hand_it_stays_the_same_trade_when_the_broker_books_it(broker, 
     assert broker.syncs() and [r["id"] for r in broker.options()] == [o["id"]]
 
 
+WRITTEN = {"BUY_TO_OPEN": "SELL_TO_OPEN", "SELL_TO_CLOSE": "BUY_TO_CLOSE", "BUY": "SELL", "SELL": "BUY"}
+
+
+def _written(act):
+    """The same the other way round: sold first, and bought back."""
+    return {**act, **{k: WRITTEN[act[k]] for k in ("type", "action", "option_type") if act.get(k)}}
+
+
+@pytest.mark.parametrize("way", (dict, _written), ids=("bought", "written"))
+@pytest.mark.parametrize("pieces", ((3,), (2, 1)), ids=("booked in one", "booked in two"))
+def test_an_end_the_member_gave_holds_until_the_broker_books_one(broker, way, pieces):
+    """Bought on its last day and marked as expired that evening. The night's sync brought the record of the purchase alone: the trade was open
+    again, and gone the moment the broker listed nothing, until its end was booked days later."""
+    today = {**CALL, "expiration_date": on(1)}
+    broker.looks(way(order("o", "OPEN", 3, 3.0, at(1), contract=today)))
+    o, = broker.options()
+    write_on(o, setup="Flag", notes="the plan")
+    options_service.close_strategy("u1", o["id"], {"exitPrices": {"0": 0.1}, "exitDate": on(1), "status": "expired", "exitFees": 3.0})
+    made = broker.options()[0]["pnl_dollar"]
+    broker.syncs(*[way(record(f"r{i}", "OPEN", units, 3.0, at(1), contract=today)) for i, units in enumerate(pieces)])
+    for _ in range(2):
+        now = broker.options()
+        assert [(r["status"], r["qty"], r["exit_price"], r["exit_fees"], r["setup"], r["trading_day_et"]) for r in now] == [
+            ("expired", units, 0.1, units, "Flag", on(1)) for units in pieces]
+        assert round(sum(r["pnl_dollar"] for r in now), 2) == made and (now[0]["id"], now[0]["notes"]) == (o["id"], "the plan")
+        assert _lists(broker) == []
+        broker.syncs()
+    broker.syncs({**record("end", "CLOSE", 3, 0, day(0), contract=today), "type": "OPTIONEXPIRATION", "option_type": None})
+    now = broker.options()
+    assert [(r["status"], r["qty"], r["exit_price"], r["setup"], r["trading_day_et"]) for r in now] == [("expired", units, 0, "Flag", on(0)) for units in pieces]
+    assert (now[0]["id"], now[0]["notes"]) == (o["id"], "the plan")
+
+
+def test_a_sale_that_was_never_booked_did_not_end_it(broker):
+    """The other way to an open trade in place of an ended one: the day's fill is given up, and nobody else said that it was sold."""
+    broker.looks(*_trip("one", 5))
+    assert _seen(broker) == [("closed", 2, "bkopt")]
+    broker.syncs(record("r-one", "OPEN", 2, 3.0, at(5)), record("x", "BUY", 1, 1.0, at(0), stock="AMD"))
+    assert _seen(broker) == [("open", 2, "bkopt")]
+
+
+def test_linked_again_an_option_marked_as_expired_stays_so(broker):
+    """Some brokers never book that an option has expired. The new link builds every trade anew, and this one from its opening alone."""
+    o = _held(broker, LAST_DAY, setup="Flag")
+    options_service.mark_expired("u1", o["id"])
+    history, broker.history = broker.history, []
+    broker.disconnects()
+    connections.save_broker_user("u1", "snap-again", "secret")
+    broker.link()
+    broker.syncs(*history, full=True)
+    now, = broker.options()
+    assert (now["id"], now["status"], now["setup"], now["pnl_dollar"]) == (o["id"], "expired", "Flag", -600.0) and now["external_id"] != o["external_id"]
+
+
+@pytest.mark.parametrize("option", (True, False))
+def test_a_sale_nobody_saw_of_what_was_bought_that_morning(broker, option):
+    """At a broker that sends the day alone. The purchase was seen and has its time; the sale stood before it, at midnight: the option trade was
+    missing, and the shares had been sold short."""
+    broker.looks(*_trip("one", 1, option=option)[:1])
+    broker.syncs(*_trip("r-one", 1, option=option, what=record, when=day))
+    row, = broker.options() if option else broker.shares()
+    assert (row["entry_price"], row["exit_price"], row["status"] if option else row["side"]) == (3.0, 5.0, "closed" if option else "Long")
+
+
+@pytest.mark.parametrize("stop, kept", ((5.0, 3.0), (2.5, 2.5)), ids=("a placeholder", "the member's own"))
+def test_a_long_that_was_read_as_a_short_keeps_what_was_written_on_it(broker, stop, kept):
+    """As the journals have them from before: sold at 5, "bought back" at 3. The next sync reads it the right way round."""
+    broker.looks(*_trip("one", 1, option=False)[:1])
+    broker.syncs(*_trip("r-one", 1, option=False, what=record, when=day))
+    row, = broker.shares()
+    write_on(row, external_id="as it was", side="Short", entry_price=5.0, exit_price=3.0, original_stop=stop, setup="Flag", notes="the plan",
+             entry_date=row["exit_date"], exit_date=row["entry_date"])
+    broker.syncs()
+    now, = broker.shares()
+    assert (now["id"], now["side"], now["entry_price"], now["exit_price"]) == (row["id"], "Long", 3.0, 5.0)
+    assert (now["setup"], now["notes"], now["original_stop"]) == ("Flag", "the plan", kept)
+
+
 def test_sold_in_part_both_parts_keep_the_setup_and_the_open_one_is_the_trade_it_was(broker):
     o = _held(broker, CALL, setup="Flag", notes="the plan")
     broker.looks(order("half", "CLOSE", 1, 5.0, at(1)))
@@ -526,7 +604,7 @@ def test_first_seen_in_the_list_and_ended_by_hand_it_becomes_the_one_its_records
     review(o)
     broker.syncs(*_trip("other", 2, what=record, contract={**CALL, "strike_price": 210.0}))
     assert o["id"] in {r["id"] for r in broker.options()}                          # records of something else do not take it away
-    broker.syncs(record("open", "OPEN", 2, 3.0, at(30)), record("sold", "CLOSE", 2, 5.1, at(booked)))
+    broker.syncs(record("open", "OPEN", 2, 3.0, at(30)), record("sold", "CLOSE", 2, 5.1, at(booked)), full=True)
     now, = [r for r in broker.options() if r["strike"] == 200]
     assert (now["id"], now["status"], now["setup"], now["notes"]) == (o["id"], "closed", "Flag", "the plan") and now["external_id"].startswith("bkopt:")
     assert reviews() == {(o["id"], "held too long")}

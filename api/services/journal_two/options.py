@@ -705,6 +705,34 @@ def exit_is_date_only(row) -> bool:
     return local.microsecond == 0 and local.strftime("%H:%M:%S") == DATE_ONLY_CLOSE_ET
 
 
+def write_end(conn: sqlite3.Connection, strategy_row, legs: list, exits: list[float], *, status: str, closed_at: str, exit_fees: float) -> None:
+    """How an open trade ended, as the member says it, and what it made. `exits`: the exit price of each of `legs`. Commits nothing."""
+    legs_calc = [
+        {
+            "side": l["side"],
+            "contract_type": l["contract_type"],
+            "strike": l["strike"],              # the max_risk of spreads and condors reads the strikes and the last days
+            "expiration": l["expiration"],
+            "qty": l["qty"],
+            "entry_price": l["entry_price"],
+            "exit_price": exit_price,
+        }
+        for l, exit_price in zip(legs, exits)
+    ]
+    net_entry = float(strategy_row["net_entry"])
+    net_exit = compute_net_exit(legs_calc)
+    pnl = compute_pnl(net_entry, net_exit, float(strategy_row["fees"]), exit_fees)
+    pnl_pct = pnl / abs(net_entry) if abs(net_entry) > 1e-9 else 0.0
+    max_risk = compute_max_risk(strategy_row["strategy_type"], legs_calc, net_entry)
+    r_multiple = pnl / max_risk if max_risk is not None and max_risk > 0 else None
+    result = result_of(breakeven_range(conn, strategy_row["user_id"], strategy_row["account_id"]), pnl, net_entry)
+    conn.executemany("UPDATE j2_option_legs SET exit_price = ? WHERE id = ?", [(price, l["id"]) for l, price in zip(legs, exits)])
+    conn.execute(
+        "UPDATE j2_option_strategies SET status = ?, closed_at = ?, net_exit = ?, exit_fees = ?, pnl_dollar = ?, pnl_percent = ?, r_multiple = ?, "
+        "result = ?, updated_at = ?, trading_day_et = ? WHERE id = ?",
+        (status, closed_at, net_exit, exit_fees, pnl, pnl_pct, r_multiple, result, _now_iso(), compute_trading_day_et(closed_at), strategy_row["id"]))
+
+
 def close_strategy(
     user_id: str,
     strategy_id: str,
@@ -796,45 +824,6 @@ def close_strategy(
                 )
             leg_updates.append((float(raw), leg["id"]))
 
-        # Compute aggregates
-        legs_w_exit = [
-            {**_row_to_leg(leg), "exit_price": ex}
-            for leg, (ex, _) in zip(legs, leg_updates)
-        ]
-        # _row_to_leg uses camelCase; normalize for compute functions.
-        # Include strike + contract_type + expiration because max_risk
-        # formulas for spreads/condors read them.
-        legs_calc = [
-            {
-                "side": l["side"],
-                "contract_type": l["contractType"],
-                "strike": l["strike"],
-                "expiration": l["expiration"],
-                "qty": l["qty"],
-                "entry_price": l["entryPrice"],
-                "exit_price": l["exit_price"],
-            }
-            for l in legs_w_exit
-        ]
-        net_entry = float(strategy_row["net_entry"])
-        net_exit = compute_net_exit(legs_calc)
-        fees = float(strategy_row["fees"])
-        pnl = compute_pnl(net_entry, net_exit, fees, exit_fees)
-
-        # P&L percent vs. net_entry (absolute) as risk denom — fallback to 1 for divide-safety
-        pnl_pct = pnl / abs(net_entry) if abs(net_entry) > 1e-9 else 0.0
-
-        # R-multiple vs max_risk
-        max_risk = compute_max_risk(
-            strategy_row["strategy_type"], legs_calc, net_entry,
-        )
-        if max_risk is not None and max_risk > 0:
-            r_multiple = pnl / max_risk
-        else:
-            r_multiple = None
-
-        result = result_of(breakeven_range(conn, user_id, strategy_row["account_id"]), pnl, net_entry)
-
         # Merge notes if provided
         existing_notes = strategy_row["notes"] or ""
         new_notes = existing_notes
@@ -844,30 +833,9 @@ def close_strategy(
 
         conn.execute("BEGIN")
         try:
-            for exit_price, leg_id in leg_updates:
-                conn.execute(
-                    "UPDATE j2_option_legs SET exit_price = ? WHERE id = ?",
-                    (exit_price, leg_id),
-                )
-            now = _now_iso()
-            closed_at_iso = exit_dt.astimezone(timezone.utc).isoformat()
-            conn.execute(
-                """
-                UPDATE j2_option_strategies
-                   SET status = ?, closed_at = ?, net_exit = ?,
-                       exit_fees = ?, pnl_dollar = ?, pnl_percent = ?,
-                       r_multiple = ?, result = ?, notes = ?,
-                       updated_at = ?, trading_day_et = ?
-                 WHERE id = ? AND user_id = ?
-                """,
-                (
-                    status, closed_at_iso,
-                    net_exit, exit_fees, pnl, pnl_pct,
-                    r_multiple, result, new_notes, now,
-                    compute_trading_day_et(closed_at_iso),
-                    strategy_id, user_id,
-                ),
-            )
+            write_end(conn, strategy_row, legs, [exit_price for exit_price, _leg_id in leg_updates], status=status,
+                      closed_at=exit_dt.astimezone(timezone.utc).isoformat(), exit_fees=exit_fees)
+            conn.execute("UPDATE j2_option_strategies SET notes = ? WHERE id = ?", (new_notes, strategy_id))
             conn.commit()
         except Exception:
             conn.rollback()

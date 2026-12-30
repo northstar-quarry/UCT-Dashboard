@@ -25,7 +25,7 @@ from tests.test_widget_sources import add_account, add_trade
 # walked past 2026-05-01 and every `days=`-based test began reporting 0 trades.
 # Re-dating the literal would only reset the fuse, so the clock is injected
 # instead.
-_NOW = datetime(2026, 5, 15, tzinfo=timezone.utc)
+_NOW = datetime(2026, 5, 15, 16, tzinfo=timezone.utc)      # noon in New York: the window ends on the day it is there
 
 
 def _user():

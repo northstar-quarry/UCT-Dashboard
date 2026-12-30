@@ -33,6 +33,8 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Literal
 
+from api.services.journal_two.timeutil import place_in_day
+
 
 @dataclass
 class Fill:
@@ -236,10 +238,13 @@ def _reconstruct_with_shorts(fills: list[Fill], adjustments: list[dict] | None =
     # P&L (entry/exit swap cancels). Full-timestamp brokers are unaffected
     # (distinct timestamps never tie). Multi-day shorts are unaffected too —
     # their open and cover are on different dates.
+    # The same rule holds for a fill with the day alone beside others of that day whose clock is known (the look for new fills saw them): a
+    # buy is the first of the day, a sell the last. Until 2026-12-30 midnight counted as its hour: a sale nobody had seen during the day
+    # stood before the purchase of that morning, and the round trip became a short.
     stream: list[tuple] = [
-        ((f.date, 0, 0 if f.action == "Buy" else 1, f.row), "fill", f) for f in fills
+        ((*place_in_day(f.date, -1 if f.action == "Buy" else 1), 0, 0 if f.action == "Buy" else 1, f.row), "fill", f) for f in fills
     ]
-    stream += [((a["date"], _adjustment_rank(a), 0, a["row"]), "adj", a)
+    stream += [((*place_in_day(a["date"], 2 * _adjustment_rank(a)), _adjustment_rank(a), 0, a["row"]), "adj", a)
                for a in (adjustments or [])]
     stream.sort(key=lambda t: t[0])
 

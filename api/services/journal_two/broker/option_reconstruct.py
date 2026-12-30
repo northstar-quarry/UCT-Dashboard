@@ -28,7 +28,7 @@ import sqlite3
 import uuid
 from collections import deque
 from datetime import date, datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Iterable
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import options as opt
@@ -88,6 +88,14 @@ def _fingerprint(account_id: str, s: dict, ordinal: int) -> str:
     return "bkopt:" + hashlib.sha1(base.encode("utf-8")).hexdigest()
 
 
+def named_as_open(broker_account_ids: Iterable[str], t: dict) -> bool:
+    """Does a trade carry the name of one that the broker's records hold open? The name says how it ended (`_fingerprint`), so one that
+    has ended and is still named so was ended by the member. `t`: a row as hand_over reads it."""
+    opened = {**t, "strike": float(t["leg_strike"]), "expiration": t["leg_expiration"], "contractType": t["leg_type"], "qty": float(t["leg_qty"]),
+              "entry_price": float(t["leg_entry"]), "closed_at": None, "exit_price": None, "status": "open"}
+    return any(t["external_id"] == _fingerprint(account_id, opened, alike) for account_id in broker_account_ids for alike in range(50))
+
+
 def _same_day_rank(ev: dict) -> int:
     """Tie-break for events sharing the same timestamp. Date-only brokers
     (Schwab reports every activity at midnight) lose intraday order, so row
@@ -115,9 +123,15 @@ def reconstruct_options(
 ) -> dict[str, Any]:
     """Build + persist single-leg option strategies from option events."""
     # Sort chronologically (None dates last), opens-before-closes within a
-    # timestamp tie, stable by row.
+    # timestamp tie, stable by row. One with the day alone, beside others of
+    # that day whose clock is known (the look for new fills saw them): an
+    # opening is the first of the day, a closing the last, and what happened
+    # to the option comes after them. Until 2026-12-30 midnight counted as
+    # its hour: a sale nobody had seen during the day, or the expiration on
+    # the day of the purchase, stood before the purchase and closed nothing.
+    # The trade was missing.
     events = sorted(option_events, key=lambda e: (
-        e.get("date") is None, e.get("date") or "", _same_day_rank(e), e.get("row", 0)))
+        e.get("date") is None, *timeutil.place_in_day(e.get("date"), _same_day_rank(e) - 1.5), _same_day_rank(e), e.get("row", 0)))
 
     # Per-contract state: open lots (all same side) + side label.
     lots: dict[tuple, deque] = {}

@@ -4,7 +4,7 @@ A broker's trades are built from the whole ledger at every sync, and a trade's e
 So the final record of a fill, a corrected one, an order booked in pieces, a close by hand that the broker books on another day or a new
 link to the broker makes another trade, and the one before it goes. The new one takes the old one's id (reviews, notes and links name it),
 setup, notes, tags, real stop and hand exclusion, and what is kept beside the trade under its lasting name (trade_refs.rename). The
-broker's own facts (prices, times, result) are the new row's.
+broker's own facts (prices, times, result) are the new row's; an option the member has ended stays ended until the broker says how.
 
 Which trade takes whose place is fill_match.matches' answer to "how near are these two" (`_shares_apart`, `_options_apart`). A trade nobody
 replaces is deleted: the fill was voided at the broker. Two exceptions: one from an earlier link to the broker stays until the new link's
@@ -22,7 +22,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 
 from api.services.auth_db import get_connection
-from api.services.journal_two import calculations, timeutil, trade_refs
+from api.services.journal_two import calculations, options as options_service, timeutil, trade_refs
 from api.services.journal_two.broker import fill_match
 from api.services.placeholder_stop import had_no_stop
 
@@ -64,8 +64,8 @@ def _prices(o: dict, n: dict, *names: str) -> float:
 
 
 def _same_prices(o: dict, n: dict, *names: str) -> bool:
-    """The same to the cent, or to half a thousandth: the same fill, only dated otherwise."""
-    return all(o[p] is not None and n[p] is not None and abs(o[p] - n[p]) <= max(0.01, abs(o[p]) * 0.0005) + 1e-9 for p in names)
+    """The same fill, only dated otherwise."""
+    return all(o[p] is not None and n[p] is not None and fill_match.same_price(o[p], n[p]) for p in names)
 
 
 def _shares_apart(o: dict, n: dict, made) -> tuple | None:
@@ -78,6 +78,18 @@ def _shares_apart(o: dict, n: dict, made) -> tuple | None:
         return None
     return (ends, not new, _days(_day(o["entry_date"]), _day(n["entry_date"])) or 0, _prices(o, n, "entry_price", "exit_price"),
             _seconds(o["exit_date"], n["exit_date"]) + _seconds(o["entry_date"], n["entry_date"]))
+
+
+def _turned(o: dict, news: list[dict]) -> dict:
+    """A day trade that was read the wrong way round, as the rebuilt one reads it: the same sale that day, once as the opening and once as
+    the closing. Until 2026-12-30 a sale with the day alone stood before the purchase of that morning (fifo), and a long was a short."""
+    def sale(t):
+        return t["entry_price" if t["side"] == "Short" else "exit_price"]
+    if not any(n["symbol"] == o["symbol"] and n["side"] != o["side"] and _days(_ended(o), _ended(n)) == 0 and abs(sale(n) - sale(o)) < 1e-6
+               for n in news):
+        return o
+    return {**o, "side": "Long" if o["side"] == "Short" else "Short", "entry_price": o["exit_price"], "exit_price": o["entry_price"],
+            "entry_date": o["exit_date"], "exit_date": o["entry_date"], "original_stop": o["original_stop"] if _real_stop(o) else o["exit_price"]}
 
 
 def _from_the_list(t: dict) -> bool:
@@ -179,7 +191,34 @@ def _shares_take(conn, user_id: str, olds: list[dict], news: list[dict], linked_
     return _rename(conn, user_id, olds, given, heir, f"ext:{heir['external_id']}")
 
 
+def _ended_by_hand(conn, user_id: str, t: dict) -> bool:
+    """Did the member end this option trade, and no record of the broker's? The list of holdings ends none; an R is worked out only when
+    the member closes one (`options.write_end`); and the others are still named as an open one is."""
+    if t["status"] == "open" or _from_the_list(t) or t["r_multiple"] is not None:
+        return t["status"] != "open"
+    from api.services.journal_two.broker import option_reconstruct      # it imports this module
+    return option_reconstruct.named_as_open([r["id"] for r in conn.execute("SELECT id FROM j2_broker_accounts WHERE user_id = ?", (user_id,))], t)
+
+
+def _end_too(conn, user_id: str, olds: list[dict], news: list[dict]) -> None:
+    """The member has ended the trade, and the broker's records tell only of its opening so far: what takes its place has ended as well,
+    as the member said it, until the record of the end comes.
+
+    Until 2026-12-30 an option marked as expired in the evening was open again in the morning, and the broker's list of holdings then took
+    it away for the days until its end was booked."""
+    still = [n for n in news if n["status"] == "open"]
+    if not still or not all(_ended_by_hand(conn, user_id, o) for o in olds):
+        return
+    size, last = sum(map(_size, olds)), max(olds, key=lambda o: timeutil.instant(o["closed_at"]))
+    price = round(sum(_size(o) * (o["leg_exit"] or 0) for o in olds) / size, 6)
+    for n in still:
+        options_service.write_end(
+            conn, n, conn.execute("SELECT * FROM j2_option_legs WHERE strategy_id = ?", (n["id"],)).fetchall(), [price], status=last["status"],
+            closed_at=last["closed_at"], exit_fees=round(sum(o["exit_fees"] or 0 for o in olds) * _size(n) / size, 2))
+
+
 def _options_take(conn, user_id: str, olds: list[dict], news: list[dict], linked_at: str) -> list[tuple[str, str]]:
+    _end_too(conn, user_id, olds, news)
     # the part that is still open stays the trade it was; otherwise the largest
     given, heir = _given(olds), max(news, key=lambda n: (n["status"] == "open", _size(n)))
     for n in news:
@@ -333,8 +372,10 @@ def shares(user_id: str, j2_account_id: str, desired: set, made: set, since: str
             return [dict(r) for i in range(0, len(ids), 400) for r in conn.execute(
                 f"SELECT * FROM j2_trades WHERE id IN ({','.join('?' * len(ids[i:i + 400]))}) ORDER BY exit_date, entry_date, id", ids[i:i + 400])]
 
+        news = [t for t in full(near_ids) if not _written_on(t)]
+        fresh = [t for t in news if t["external_id"] in made]
         gone, files, _found = _settle(
-            conn, user_id, full(stale_ids), waiting, [t for t in full(near_ids) if not _written_on(t)],
+            conn, user_id, [_turned(t, fresh) for t in full(stale_ids)], waiting, news,
             [r for r in slim if r["external_id"] in desired], since, table="j2_trades",
             same=lambda t: (t["symbol"], t["side"]), apart=lambda o, n: _shares_apart(o, n, made), take=_shares_take,
             at=_ended, around=lambda t: [(_ended(t) or 0) + k for k in range(-reach, reach + 1)])

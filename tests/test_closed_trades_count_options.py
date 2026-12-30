@@ -197,6 +197,7 @@ def test_both_kinds_stand_in_one_order_within_a_day(conn):  # noqa: F811
     add_opt(conn, UID, closed_at="2026-10-20T19:00:00Z", pnl=1.0, underlying="D")
     sc, res = look(conn, raw(("max_loss_streak", "current_streak")))
     assert [r["symbol"] for r in sc.rows] == ["D", "C", "B", "A"]
+    sources.place_in_run(conn, UID, None, sc.rows)                               # only for a card that asks for it
     assert [r["prior_result"] for r in sc.rows] == ["After a win", "After a loss", "After a loss", None]
     assert [r["day_order"] for r in sc.rows].count("First trade of the day") == 1 and {r["day_load"] for r in sc.rows} == {"4 or more trades"}
     assert [c.value for c in res.total.cells] == [2, 2]
