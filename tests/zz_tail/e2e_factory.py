@@ -20,4 +20,15 @@ def build():
                     bls._covered5.update(NAMES)
             time.sleep(0.1)
     threading.Thread(target=cover, daemon=True).start()
+
+    def ballast():
+        """What production's leader holds besides: E2E_BALLAST million small lists, made once it is elected."""
+        from api.services import bars_api_roles
+        while bars_api_roles.role() not in ("leader", "follower"):
+            time.sleep(0.05)
+        if bars_api_roles.role() == "leader":
+            global _held
+            _held = [[i] for i in range(int(float(os.environ.get("E2E_BALLAST", "0")) * 1_000_000))]
+    if os.environ.get("E2E_BALLAST"):
+        threading.Thread(target=ballast, daemon=True).start()
     return bam._build_worker_app()
