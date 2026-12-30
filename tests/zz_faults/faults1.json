@@ -1,0 +1,714 @@
+[
+[
+"match: one stands for many",
+"api/services/journal_two/broker/fill_match.py",
+[
+[
+"if i in left[0] and j in left[1]:",
+"if i in left[0]:"
+],
+[
+"out.append(([left[0].pop(i)], [left[1].pop(j)]))",
+"out.append(([left[0].pop(i)], [left[1].pop(j, items[1][j])]))"
+]
+],
+"tests/test_broker_fill_match.py tests/test_broker_hand_over.py",
+""
+],
+[
+"match: the strike is a text",
+"api/services/journal_two/broker/fill_match.py",
+[
+[
+"return (c[\"underlying\"], way, (c[\"strike\"], c[\"expiration\"], c[\"contractType\"])) if c else",
+"return (c[\"underlying\"], way, (str(osym.get(\"strike_price\")), c[\"expiration\"], c[\"contractType\"])) if c else"
+]
+],
+"tests/test_broker_fill_match.py tests/test_broker_hand_over.py",
+""
+],
+[
+"hand over: an earlier link's trades go at once",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"return _from_the_list(t) or (t[\"created_at\"] or \"\") < since and",
+"return _from_the_list(t) or False and"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"hand over: the review stays behind",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"        conn.execute(\"UPDATE OR IGNORE j2_trade_reviews SET trade_id = ? WHERE user_id = ? AND trade_id = ?\", (given[\"id\"], user_id, o[\"id\"]))\n",
+"        pass\n"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"hand over: one read the wrong way round is another trade",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"        return o\n    return {**o, \"side\"",
+"        return o\n    return o\n    return {**o, \"side\""
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"day: midnight is the hour of a share",
+"api/services/journal_two/fifo.py",
+[
+[
+"((*place_in_day(f.date, -1 if f.action == \"Buy\" else 1), 0,",
+"((f.date, 0, 0.0, 0,"
+]
+],
+"tests/test_broker_fifo_shorts.py tests/test_broker_hand_over.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"ledger: a record is there for the next fill too",
+"api/services/journal_two/broker/activities_store.py",
+[
+[
+"[rec for rid, rec in records.items() if rid not in taken])",
+"[rec for rid, rec in records.items()])"
+]
+],
+"tests/test_broker_hand_over.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"ledger: two rebuilds at once",
+"api/services/journal_two/broker/activities_store.py",
+[
+[
+"return _rebuild_locks.setdefault(broker_account_id, threading.RLock())",
+"return threading.RLock()"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"plan: \"no plan\" is a plan (card)",
+"api/services/journal_two/widget_engine/sources.py",
+[
+[
+"WHERE source_kind != 'none' AND user_id = ? AND trade_ref IN",
+"WHERE user_id = ? AND trade_ref IN"
+]
+],
+"tests/test_one_order_of_closed_trades.py",
+""
+],
+[
+"place: excluded trades have one",
+"api/services/journal_two/widget_engine/sources.py",
+[
+[
+"f\" WHERE t.user_id = ? {analytics_included_sql('t')} AND {_DAY} >= ?{mine} ORDER BY {close_order('t.')}\", params))",
+"f\" WHERE t.user_id = ? AND {_DAY} >= ?{mine} ORDER BY {close_order('t.')}\", params))"
+]
+],
+"tests/test_widget_trade_sequence.py tests/test_widget_sample_book.py tests/test_one_order_of_closed_trades.py",
+""
+],
+[
+"size: of the days another card read",
+"api/services/journal_two/widget_engine/sources.py",
+[
+[
+"        rows = [dict(r) for r in rows]                      # its own copies",
+"        rows = list(rows)                      # its own copies"
+]
+],
+"tests/test_widget_trade_sequence.py tests/test_widget_sample_book.py tests/test_one_order_of_closed_trades.py",
+""
+],
+[
+"focus: into a forgotten review (chat)",
+"api/services/journal_two/coach_chat_tools.py",
+[
+[
+"WHERE user_id = ? AND account_id = ? AND output_type = 'weekly_review' AND forgotten = 0",
+"WHERE user_id = ? AND account_id = ? AND output_type = 'weekly_review'"
+]
+],
+"tests/test_option_trades_in_every_reader.py",
+""
+],
+[
+"delete all: what hung on them stays",
+"api/services/journal_two/trades.py",
+[
+[
+"pictures = [(trade_ref_for_row(r), forget(user_id, r, conn)) for r in rows]",
+"pictures = []"
+]
+],
+"api/services/journal_two/test_trades.py api/services/journal_two/test_trade_attachments.py tests/test_broker_hand_over.py",
+""
+],
+[
+"open trades of every account",
+"api/services/journal_two/coach_data_assembler.py",
+[
+[
+"WHERE s.user_id = ? AND s.account_id IN ({placeholders}) AND s.status = 'open'",
+"WHERE s.user_id = ? AND (1 OR s.account_id IN ({placeholders})) AND s.status = 'open'"
+]
+],
+"tests/test_option_trades_in_every_reader.py",
+"open"
+],
+[
+"days held of an estimated entry",
+"api/services/journal_two/coach_data_assembler.py",
+[
+[
+"CASE WHEN p.entry_estimated = 1 THEN NULL ELSE p.entry_date END AS entry_date",
+"p.entry_date AS entry_date"
+]
+],
+"tests/test_option_trades_in_every_reader.py",
+"how_long"
+],
+[
+"a verdict without a setup reads nothing",
+"api/services/journal_two/pre_trade_verdict.py",
+[
+[
+"if setup_name else trades",
+"if setup_name else []"
+]
+],
+"tests/test_option_trades_in_every_reader.py",
+"verdict"
+],
+[
+"the average: over all",
+"api/services/journal_two/coach_email_digest.py",
+[
+[
+"if 0 < over < n else \"Average R\"",
+"if False else \"Average R\""
+]
+],
+"tests/test_compass_email_digest.py",
+""
+],
+[
+"back-test: a zero for nothing",
+"api/services/voice_backtest.py",
+[
+[
+"\"win_rate_pct\": None if rate is None else round(rate * 100.0, 1)",
+"\"win_rate_pct\": round((rate or 0) * 100.0, 1)"
+]
+],
+"tests/test_voice_backtest.py",
+""
+],
+[
+"closings: percent of the first leg",
+"api/services/journal_two/account_results.py",
+[
+[
+"result_of(first[\"near\"], net, paid)",
+"result_of(first[\"near\"], net, first[\"paid\"])"
+]
+],
+"tests/test_option_trades_in_every_reader.py",
+"legs_closed"
+],
+[
+"metrics: the old order",
+"api/services/journal_two/metrics_registry.py",
+[
+[
+"sql += f\" ORDER BY {close_order()}\"",
+"sql += \" ORDER BY exit_date ASC, id ASC\""
+]
+],
+"tests/test_one_order_of_closed_trades.py",
+"without_option"
+],
+[
+"setup card: the old order",
+"api/services/journal_two/setup_stats.py",
+[
+[
+"sql += f\" ORDER BY {close_order()}\"",
+"sql += \" ORDER BY exit_date ASC, id ASC\""
+]
+],
+"tests/test_one_order_of_closed_trades.py",
+"without_option"
+],
+[
+"the last twenty: two too few",
+"api/services/journal_two/widget_engine/compile.py",
+[
+[
+"_shift(rng.to_day, -1), scan_limit(rng) - 1]",
+"_shift(rng.to_day, -1), scan_limit(rng) - 2]"
+]
+],
+"tests/test_one_order_of_closed_trades.py",
+"last_twenty"
+],
+[
+"the range: percent ignored",
+"api/services/journal_two/options.py",
+[
+[
+"if near.get(\"enabled\") and abs(pnl) > 0.01:",
+"if near.get(\"enabled\") and near.get(\"unit\") == \"$\" and abs(pnl) > 0.01:"
+]
+],
+"tests/test_one_order_of_closed_trades.py",
+"breakeven"
+],
+[
+"the mark: not written into a review",
+"api/services/journal_two/coach.py",
+[
+[
+"            \"this_weeks_focus\": coach_validation.extract_this_weeks_focus(body),\n            **coach_data_assembler.COUNTS_ALL,\n",
+"            \"this_weeks_focus\": coach_validation.extract_this_weeks_focus(body),\n"
+]
+],
+"api/services/journal_two/test_coach.py",
+""
+],
+[
+"the mark: a draft quotes whatever",
+"api/services/journal_two/review_drafts.py",
+[
+[
+"if coach_data_assembler.counts_all(meta):",
+"if True:"
+]
+],
+"tests/test_review_drafts.py",
+"compass"
+],
+[
+"a recap of a running week",
+"api/services/journal_two/coach_email_digest.py",
+[
+[
+"if d.weekday() >= 4 else",
+"if d.weekday() >= 1 else"
+]
+],
+"tests/test_compass_email_digest.py",
+"week"
+],
+[
+"days held in spans of 24 hours",
+"api/services/journal_two/coach_data_assembler.py",
+[
+[
+"return max(0, (today - date.fromisoformat(opened[:10])).days) if opened else None",
+"return int((datetime.now(timezone.utc).timestamp() - instant(entry_date)) // 86400)"
+]
+],
+"tests/test_option_trades_in_every_reader.py",
+"days_held"
+],
+[
+"deleting: anybody's",
+"api/services/journal_two/trade_refs.py",
+[
+[
+"conn.execute(f\"DELETE FROM {table} WHERE user_id = ? AND trade_ref = ?\", (user_id, ref))",
+"conn.execute(f\"DELETE FROM {table}\")"
+]
+],
+"api/services/journal_two/test_trades.py",
+"delete"
+],
+[
+"fees: each part pays all of the entry",
+"api/services/journal_two/broker/option_reconstruct.py",
+[
+[
+"return lot.get(\"fee\", 0.0) * lot[\"qty\"]",
+"return lot.get(\"fee\", 0.0) * 4"
+]
+],
+"tests/test_broker_option_reconstruct.py",
+"parts"
+],
+[
+"match: of two alike the nearer price says nothing",
+"api/services/journal_two/broker/fill_match.py",
+[
+[
+"return step, later, seconds // 60, round(abs(fill.price - record.price), 6), seconds",
+"return step, later, seconds // 60, 0, seconds"
+]
+],
+"tests/test_broker_hand_over.py tests/test_broker_fill_match.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"match: pieces of a later step",
+"api/services/journal_two/broker/fill_match.py",
+[
+[
+"if j in left[other] and gap[1] == kind and gap[0] <= step)",
+"if j in left[other] and gap[1] == kind)"
+]
+],
+"tests/test_broker_hand_over.py tests/test_broker_fill_match.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"hand over: a trade of another day is a double",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"or _days(_ended(o), _ended(n)) or _days(_day(o[\"entry_date\"]), _day(n[\"entry_date\"]))\n",
+"\n"
+]
+],
+"tests/test_broker_hand_over.py tests/test_broker_reconstruct.py",
+""
+],
+[
+"hand over: the note on every piece (options)",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"                      has[\"notes\"] if n is heir else n[\"notes\"], has[\"linked_playbook_id\"]",
+"                      has[\"notes\"], has[\"linked_playbook_id\"]"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"hand over: from the list, bought later",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"late = max(0, bought - seen)",
+"late = 0"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"hand over: the end of the first of them",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"max(olds, key=lambda o: timeutil.instant(o[\"closed_at\"]))\n",
+"min(olds, key=lambda o: timeutil.instant(o[\"closed_at\"]))\n"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"one sale: at any price",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"return not apart or (apart <= fill_match.SETTLES_WITHIN_DAYS and _same_prices(t, n, \"leg_exit\"))",
+"return apart <= fill_match.SETTLES_WITHIN_DAYS"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"one sale: the review stays behind",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"(booked[0][\"id\"], user_id, t[\"id\"]))",
+"(t[\"id\"], user_id, t[\"id\"]))"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"measured: from the prices of before",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"    if not _measured_alike(o, n):\n",
+"    if False:\n"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"double: an option trade that was there twice",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+", (False, _size, _twin), (False, _any_size, _twin)),\n            table=\"j2_option_strategies\"",
+"),\n            table=\"j2_option_strategies\""
+]
+],
+"tests/test_broker_hand_over.py tests/test_broker_reconstruct.py",
+""
+],
+[
+"one opening: sold on two days is another trade",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"(True, _size, _one_opening), ",
+""
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"rest of a position: no setup",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"            if o:\n                conn.execute(\"UPDATE j2_option_strategies SET setup",
+"            if False:\n                conn.execute(\"UPDATE j2_option_strategies SET setup"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"option: a part assignment ends all",
+"api/services/journal_two/broker/option_reconstruct.py",
+[
+[
+"remaining = qty if qty > 0 and kind != \"option_expiration\" else math.inf",
+"remaining = math.inf"
+]
+],
+"tests/test_broker_option_reconstruct.py tests/test_broker_hand_over.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"pin: what it holds back is stored again",
+"api/services/journal_two/broker/option_reconstruct.py",
+[
+[
+" if ext not in there and not s.get(\"held_back\")}",
+" if ext not in there}"
+]
+],
+"tests/test_broker_option_holdings.py tests/test_broker_hand_over.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"list: what the member ended later may be held again",
+"api/services/journal_two/broker/option_reconstruct.py",
+[
+[
+"               or ((t[\"updated_at\"] or \"\")[:10] >= since and hand_over.ended_by_hand(conn, user_id, t)))",
+"               )"
+]
+],
+"tests/test_broker_option_holdings.py tests/test_broker_hand_over.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"list: it knows what was bought since",
+"api/services/journal_two/broker/option_reconstruct.py",
+[
+[
+"return {r[\"id\"] for r in rows if not _is_carried(r) and unknown(r)}",
+"return set()"
+]
+],
+"tests/test_broker_option_holdings.py tests/test_broker_hand_over.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"run out: taken off",
+"api/services/journal_two/broker/option_reconstruct.py",
+[
+[
+"if c is None and timeutil.is_over(key[2]):",
+"if False:"
+]
+],
+"tests/test_broker_option_holdings.py tests/test_broker_hand_over.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"pin: without what the member ended",
+"api/services/journal_two/broker/option_reconstruct.py",
+[
+[
+"ledger_total + _ended_by_hand(key), now)",
+"ledger_total, now)"
+]
+],
+"tests/test_broker_option_holdings.py tests/test_broker_hand_over.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"mirror: excused without a limit",
+"api/services/journal_two/broker/mirror_check.py",
+[
+[
+"return ours - min(max(ours, theirs + rightly[0]), theirs + rightly[1])",
+"return 0.0 if any(rightly) else ours - theirs"
+]
+],
+"tests/test_broker_mirror_check.py tests/test_broker_live_sentinel.py",
+""
+],
+[
+"notes: a former id is nobody's",
+"api/services/journal_two/note_trade_links.py",
+[
+[
+"out.setdefault(r[\"trade_ref\"], set()).add(r[\"former_ref\"][3:])",
+"pass"
+]
+],
+"api/services/journal_two/test_note_trade_links.py tests/test_broker_hand_over.py",
+""
+],
+[
+"pause: two small legs are no loss",
+"api/services/journal_two/account_results.py",
+[
+[
+"\"pnl_dollar < 0 AND status != 'open'\"",
+"\"result = 'Loss' AND status != 'open'\""
+]
+],
+"api/services/journal_two/test_account_results.py",
+""
+],
+[
+"pause: the warning names an hour nobody knows",
+"api/services/journal_two/interventions.py",
+[
+[
+"New York time\" if newest[\"timed\"] else f\"last",
+"New York time\" if True else f\"last"
+]
+],
+"tests/test_option_trades_in_every_reader.py",
+""
+],
+[
+"delete: the pictures of one that comes back",
+"api/services/journal_two/trade_refs.py",
+[
+[
+"    if ref.startswith(\"ext:\") and comes_back(user_id, row, conn):\n        return []\n",
+""
+]
+],
+"api/services/journal_two/test_trades.py tests/test_broker_hand_over.py",
+""
+],
+[
+"match: the first listed whole gets the pieces",
+"api/services/journal_two/broker/fill_match.py",
+[
+[
+"return -sizes[this][e[0]], min(gap for gap in near[this][e[0]].values() if gap[0] == step and gap[1] == e[1]), e",
+"return -sizes[this][e[0]], e"
+]
+],
+"tests/test_broker_hand_over.py tests/test_broker_fill_match.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"hand over: the very same prices do not count first (options)",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"        how = 0\n    else:",
+"        how = 1\n    else:"
+]
+],
+"tests/test_broker_hand_over.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"fees: a share record without them takes them away",
+"api/services/journal_two/broker/reconstruct.py",
+[
+[
+"if fees and fees != there.get(ext, fees)]",
+"if fees != there.get(ext, fees)]"
+]
+],
+"tests/test_broker_reconstruct.py",
+""
+],
+[
+"linked again: an account that has a live link",
+"api/services/journal_two/broker/connections.py",
+[
+[
+"                 WHERE a.user_id = ? AND {which}\n                   AND NOT EXISTS (SELECT 1 FROM j2_broker_accounts b\n                                    WHERE b.j2_account_id = a.id)",
+"                 WHERE a.user_id = ? AND {which}"
+]
+],
+"tests/test_broker_connections.py",
+""
+],
+[
+"pause: from a closing day that has not come",
+"api/services/journal_two/account_results.py",
+[
+[
+" and (t[\"timed\"] or day <= today)]",
+"]"
+]
+],
+"api/services/journal_two/test_account_results.py",
+""
+],
+[
+"coach: a focus is listed as a review",
+"api/services/journal_two/coach.py",
+[
+[
+"               AND body       != ''\n             ORDER BY",
+"             ORDER BY"
+]
+],
+"api/services/journal_two/test_coach.py",
+""
+],
+[
+"fees: a record without them takes them away",
+"api/services/journal_two/broker/option_reconstruct.py",
+[
+[
+"return any(fees) and known[\"status\"] == s[\"status\"] and fees !=",
+"return known[\"status\"] == s[\"status\"] and fees !="
+]
+],
+"tests/test_broker_option_reconstruct.py",
+""
+]
+]

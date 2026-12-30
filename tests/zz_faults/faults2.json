@@ -1,0 +1,718 @@
+[
+[
+"match: pieces are not added up",
+"api/services/journal_two/broker/fill_match.py",
+[
+[
+"    ways: dict[float, tuple] = {0.0: ()}\n",
+"    return None\n    ways: dict[float, tuple] = {0.0: ()}\n"
+]
+],
+"tests/test_broker_fill_match.py tests/test_broker_hand_over.py",
+""
+],
+[
+"hand over: an end by hand counts for its day only",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"_ENDS_WITHIN_DAYS = 7",
+"_ENDS_WITHIN_DAYS = 0"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"hand over: one the member ended from the list goes",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"return _from_the_list(t) or (t[\"created_at\"] or \"\") < since and",
+"return (t[\"created_at\"] or \"\") < since and"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"hand over: the names stay behind",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"return [(was, now) for was, now in names if trade_refs.rename(user_id, was, now, conn)]",
+"return []"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"list: a name that is taken",
+"api/services/journal_two/broker/option_reconstruct.py",
+[
+[
+"ext = next(e for e in (base, *(f\"{base}:{n}\" for n in range(2, 100))) if conn.execute(",
+"ext = base or next(e for e in (base, *(f\"{base}:{n}\" for n in range(2, 100))) if conn.execute("
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"day: shares moved out leave first",
+"api/services/journal_two/fifo.py",
+[
+[
+"place_in_day(a[\"date\"], 2 * _adjustment_rank(a))",
+"place_in_day(a[\"date\"], -2)"
+]
+],
+"tests/test_broker_fifo_shorts.py",
+""
+],
+[
+"ledger: seen again, it is new",
+"api/services/journal_two/broker/activities_store.py",
+[
+[
+"if fill_match.seen_again(f, recs, filled_at):",
+"if False:"
+]
+],
+"tests/test_broker_hand_over.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"ledger: a look keeps the booked fill",
+"api/services/journal_two/broker/recent_orders.py",
+[
+[
+"        activities_store.prune_provisional(user_id, ba[\"id\"], activities_store.recent_records(user_id, ba[\"id\"]))\n",
+"        pass\n"
+]
+],
+"tests/test_broker_hand_over.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"plan: \"no plan\" moves no card",
+"api/services/journal_two/widget_engine/run.py",
+[
+[
+"WHERE user_id = ? AND source_kind != 'none' ORDER BY trade_ref",
+"WHERE user_id = ? ORDER BY trade_ref"
+]
+],
+"tests/test_one_order_of_closed_trades.py",
+""
+],
+[
+"place: of every account",
+"api/services/journal_two/widget_engine/sources.py",
+[
+[
+"option_trades.closed(conn, user_id, account_id=acc, since=first)",
+"option_trades.closed(conn, user_id, since=first)"
+]
+],
+"tests/test_widget_trade_sequence.py tests/test_widget_sample_book.py tests/test_one_order_of_closed_trades.py",
+""
+],
+[
+"review: of accounts Compass does not read",
+"api/services/journal_two/coach_data_assembler.py",
+[
+[
+"for a in resolve_account_scope(conn, user_id, row[\"account_id\"]) for d in days.get(a, ()))",
+"for a in days for d in days.get(a, ()))"
+]
+],
+"tests/test_option_trades_in_every_reader.py",
+""
+],
+[
+"profit factor: 5.00",
+"api/services/journal_two/coach_words.py",
+[
+[
+"\"5 or more\" if value >= 5 else ",
+""
+]
+],
+"tests/test_voice_backtest.py api/services/journal_two/test_coach_cards.py tests/test_option_trades_in_every_reader.py",
+""
+],
+[
+"an old review: whenever written",
+"api/services/journal_two/coach_data_assembler.py",
+[
+[
+"if not first or counts_all(meta):",
+"if not first:"
+]
+],
+"tests/test_option_trades_in_every_reader.py",
+"compass_wrote_before or review_of_before"
+],
+[
+"open trades of every member",
+"api/services/journal_two/coach_data_assembler.py",
+[
+[
+"WHERE s.user_id = ? AND s.account_id IN ({placeholders}) AND s.status = 'open'",
+"WHERE (1 OR s.user_id = ?) AND (1 OR s.account_id IN ({placeholders})) AND s.status = 'open'"
+]
+],
+"tests/test_option_trades_in_every_reader.py",
+"open"
+],
+[
+"sizing up: by the text",
+"api/services/journal_two/leak_finder.py",
+[
+[
+"ordered = sorted(trades, key=lambda t: (_day(t) or \"\", instant(t.get(\"exitDate\"))))",
+"ordered = sorted(trades, key=lambda t: (t.get(\"exitDate\") or \"\", t[\"tradeRef\"]))"
+]
+],
+"tests/test_option_trades_in_every_reader.py",
+"moments or sizing"
+],
+[
+"a trade review without a setup reads nothing",
+"api/services/journal_two/trade_review.py",
+[
+[
+"if setup_name else recent_trades",
+"if setup_name else []"
+]
+],
+"tests/test_option_trades_in_every_reader.py",
+"verdict"
+],
+[
+"the e-mail: no word on the review",
+"api/services/journal_two/coach_email_digest.py",
+[
+[
+"            note=note,\n",
+""
+]
+],
+"tests/test_compass_email_digest.py",
+""
+],
+[
+"closings: a day is a moment",
+"api/services/journal_two/account_results.py",
+[
+[
+"leg = r[\"option\"] and r[\"source\"] == \"broker\" and r[\"timed\"]",
+"leg = r[\"option\"] and r[\"source\"] == \"broker\""
+]
+],
+"tests/test_option_trades_in_every_reader.py",
+"day_alone_every or one_order_is"
+],
+[
+"a warning by the text",
+"api/services/journal_two/interventions.py",
+[
+[
+"key=lambda r: r[\"place\"], reverse=True",
+"key=lambda r: r[\"closed_at\"] or \"\", reverse=True"
+]
+],
+"tests/test_option_trades_in_every_reader.py",
+"losses_in_a_row or one_sale"
+],
+[
+"insights: the old order",
+"api/services/journal_two/analytics.py",
+[
+[
+"sql += f\" ORDER BY {close_order()}\"",
+"sql += \" ORDER BY exit_date ASC, id ASC\""
+]
+],
+"tests/test_one_order_of_closed_trades.py",
+"without_option"
+],
+[
+"the entry by its text",
+"api/services/journal_two/filters.py",
+[
+[
+"f\"julianday({t}entry_date)\"",
+"f\"{t}entry_date\""
+]
+],
+"tests/test_one_order_of_closed_trades.py",
+"without_option"
+],
+[
+"the last twenty: tomorrow counts",
+"api/services/journal_two/widget_engine/compile.py",
+[
+[
+"_shift(rng.to_day, -1), scan_limit(rng) - 1]",
+"_shift(rng.to_day, 1), scan_limit(rng) - 1]"
+]
+],
+"tests/test_one_order_of_closed_trades.py",
+"last_twenty"
+],
+[
+"a plan link moves no card",
+"api/services/journal_two/widget_engine/run.py",
+[
+[
+"_ADHERENCE_STAMP, _PLAN_LINKS_STAMP, _ACCOUNTS_STAMP,",
+"_ADHERENCE_STAMP, _ACCOUNTS_STAMP,"
+]
+],
+"tests/test_one_order_of_closed_trades.py",
+"linked_to_its_plan"
+],
+[
+"the mark: not written into a recap",
+"api/services/journal_two/coach.py",
+[
+[
+"            \"attempts\": len(attempts),\n            **coach_data_assembler.COUNTS_ALL,\n",
+"            \"attempts\": len(attempts),\n"
+]
+],
+"api/services/journal_two/test_coach.py",
+""
+],
+[
+"the mark: the e-mail forgets it",
+"api/services/journal_two/coach_email_digest.py",
+[
+[
+"{**metadata, \"week_start\": ws}",
+"{\"week_start\": ws}"
+]
+],
+"tests/test_compass_email_digest.py",
+""
+],
+[
+"a week over before the close",
+"api/services/journal_two/coach_email_digest.py",
+[
+[
+"timedelta(hours=16)",
+"timedelta(hours=0)"
+]
+],
+"tests/test_compass_email_digest.py",
+"week"
+],
+[
+"an invented opening day",
+"api/services/journal_two/options.py",
+[
+[
+".startswith(\"bkoptpos:\"),",
+".startswith(\"nothing\"),"
+]
+],
+"api/services/journal_two/test_options.py",
+"opening_day"
+],
+[
+"to sort out: a pair without its other half",
+"api/services/journal_two/broker/service.py",
+[
+[
+"\"JOIN j2_trades m ON m.id = f.manual_trade_id AND m.user_id = f.user_id \"",
+"\"\""
+]
+],
+"tests/test_broker_dedup.py",
+""
+],
+[
+"fees: the grade stays",
+"api/services/journal_two/broker/option_reconstruct.py",
+[
+[
+"opt.result_of(opt.breakeven_range(conn, user_id, account_id), pnl, net_entry), _now_iso(), known[\"id\"]",
+"\"Win\", _now_iso(), known[\"id\"]"
+]
+],
+"tests/test_broker_option_reconstruct.py",
+"fees"
+],
+[
+"match: the time says nothing",
+"api/services/journal_two/broker/fill_match.py",
+[
+[
+"seconds = abs(fill.at - record.at) if timed else 0.0",
+"seconds = 0.0"
+]
+],
+"tests/test_broker_hand_over.py tests/test_broker_fill_match.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"match: the day before the price",
+"api/services/journal_two/broker/fill_match.py",
+[
+[
+"step = later + (1 if same else 4 if same_price(fill.price, record.price) else 7)",
+"step = later"
+]
+],
+"tests/test_broker_hand_over.py tests/test_broker_fill_match.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"hand over: any price is the same",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"return all(o[p] is not None and n[p] is not None and same(o[p], n[p]) for p in names)",
+"return True"
+]
+],
+"tests/test_broker_hand_over.py tests/test_broker_reconstruct.py",
+""
+],
+[
+"hand over: the open part is a new trade",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"lambda n: (n[\"status\"] == \"open\", _size(n)))",
+"lambda n: (n[\"status\"] != \"open\", _size(n)))"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"hand over: an end by hand does not go along",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"if not still or not all(ended_by_hand(conn, user_id, o) for o in olds):",
+"if True:"
+]
+],
+"tests/test_broker_hand_over.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"hand over: what the list said it is worth is lost",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"held = [o for o in olds if o[\"status\"] == \"open\" and o.get(\"broker_mark_synced_at\")",
+"held = [o for o in [] if o[\"status\"] == \"open\" and o.get(\"broker_mark_synced_at\")"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"one sale: only on one day",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"return not apart or (apart <= fill_match.SETTLES_WITHIN_DAYS and _same_prices(t, n, \"leg_exit\"))",
+"return not apart"
+]
+],
+"tests/test_broker_hand_over.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"counts: the import decides over the member",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"return not out if why == \"manual\" or (out and not why) else None",
+"return not out if out else None"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"plan: matched by another day",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"    if _days(_day(o[\"entry_date\"]), _day(n[\"entry_date\"])):\n        trade_refs.forget_matched",
+"    if False:\n        trade_refs.forget_matched"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"corrected: another number is another share trade",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"(True, _any_size, _shares_corrected), ",
+""
+]
+],
+"tests/test_broker_hand_over.py tests/test_broker_reconstruct.py",
+""
+],
+[
+"aside: nothing waits for an option",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"_waiting(conn, user_id, j2_account_id, options=True)",
+"[]"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"one transaction: half of it stays",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"        except Exception:\n            conn.rollback()\n            raise\n    finally:\n        if owned:\n            conn.close()\n    move_files",
+"        except Exception:\n            conn.commit()\n            raise\n    finally:\n        if owned:\n            conn.close()\n    move_files"
+]
+],
+"tests/test_broker_hand_over.py tests/test_broker_reconstruct.py",
+""
+],
+[
+"option: an expiration ends only its number",
+"api/services/journal_two/broker/option_reconstruct.py",
+[
+[
+"remaining = qty if qty > 0 and kind != \"option_expiration\" else math.inf",
+"remaining = qty if qty > 0 else math.inf"
+]
+],
+"tests/test_broker_option_reconstruct.py tests/test_broker_hand_over.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"list: what has run out may be held again",
+"api/services/journal_two/broker/option_reconstruct.py",
+[
+[
+"return math.inf if ended else 0.0",
+"return 0.0"
+]
+],
+"tests/test_broker_option_holdings.py tests/test_broker_hand_over.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"list: the other side ended",
+"api/services/journal_two/broker/option_reconstruct.py",
+[
+[
+"held[\"contractType\"], \"buy\" if held[\"units\"] > 0 else \"sell\"))]",
+"held[\"contractType\"], \"sell\" if held[\"units\"] > 0 else \"buy\"))]"
+]
+],
+"tests/test_broker_option_holdings.py tests/test_broker_hand_over.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"list: a contract it had named was bought since",
+"api/services/journal_two/broker/option_reconstruct.py",
+[
+[
+"        elif named and bought <= timeutil.instant(named):\n            return False\n",
+""
+]
+],
+"tests/test_broker_option_holdings.py tests/test_broker_hand_over.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"run out: only the day after",
+"api/services/journal_two/timeutil.py",
+[
+[
+"_OPTIONS_SHUT = time(16, 15)",
+"_OPTIONS_SHUT = time(23, 59, 59)"
+]
+],
+"api/services/journal_two/test_timeutil.py tests/test_broker_option_holdings.py tests/test_broker_option_marks.py",
+""
+],
+[
+"clock: a record without its own fill takes any",
+"api/services/journal_two/broker/reconstruct.py",
+[
+[
+"if kept and all(abs(timeutil.instant(kept) - t) > fill_match.SAME_MOMENT_SECONDS for t in given.get(key, ())):",
+"if kept:"
+]
+],
+"tests/test_broker_hand_over.py tests/test_broker_precise_times.py",
+""
+],
+[
+"watcher: it does not know what was excused",
+"api/services/journal_two/broker/live_sentinel.py",
+[
+[
+"mirror_check.beyond(composed, anchor, _rightly_apart(conn, user_id, broker_account_id, synced))",
+"composed - anchor"
+]
+],
+"tests/test_broker_live_sentinel.py",
+""
+],
+[
+"notes: the trade does not list the ones on a former id",
+"api/services/journal_two/note_trade_links.py",
+[
+[
+"ids += [r[\"former_ref\"][3:] for r in conn.execute(",
+"ids += [r[\"former_ref\"][3:] for r in () and conn.execute("
+]
+],
+"api/services/journal_two/test_note_trade_links.py tests/test_broker_hand_over.py",
+""
+],
+[
+"pause: by the hour nobody knows",
+"api/services/journal_two/account_results.py",
+[
+[
+"\"lost_at\": t[\"closed_at\"] if t[\"timed\"] else datetime.combine(date.fromisoformat(day), time(), ET).isoformat()",
+"\"lost_at\": t[\"closed_at\"]"
+]
+],
+"api/services/journal_two/test_account_results.py tests/test_option_trades_in_every_reader.py",
+""
+],
+[
+"delete: a broker's ended trade",
+"api/services/journal_two/options.py",
+[
+[
+"        if row[\"status\"] != \"open\" and back:\n",
+"        if False:\n"
+],
+[
+" AND (status = 'open' OR NOT ?)\", (strategy_id, user_id, back))",
+"\", (strategy_id, user_id))"
+]
+],
+"api/services/journal_two/test_options.py tests/test_broker_hand_over.py",
+""
+],
+[
+"delete: the files stay",
+"api/services/journal_two/trades.py",
+[
+[
+"            remove_files(user_id, trade_ref_for_row(row), pictures)\n",
+"            pass\n"
+]
+],
+"api/services/journal_two/test_trade_attachments.py api/services/journal_two/test_trades.py",
+""
+],
+[
+"hand over: a share trade is not known by its sale",
+"api/services/journal_two/broker/hand_over.py",
+[
+[
+"else 3 if ends else 1 if sold else 2",
+"else 3 if ends else 2"
+]
+],
+"tests/test_broker_hand_over.py tests/test_broker_sync_against_its_books.py",
+""
+],
+[
+"store: read and write in one go",
+"api/services/journal_two/broker/activities_store.py",
+[
+[
+"        for act in raw_activities:\n            if not isinstance",
+"        conn.execute(\"BEGIN\")\n        for act in raw_activities:\n            if not isinstance"
+],
+[
+"            conn.execute(\"BEGIN IMMEDIATE\")\n            try:\n                for row in rows.values()",
+"            try:\n                for row in rows.values()"
+]
+],
+"tests/test_broker_hand_over.py",
+""
+],
+[
+"linked again: only by the id",
+"api/services/journal_two/broker/connections.py",
+[
+[
+"    if summary[\"account_number_masked\"]:      # the broker",
+"    if False:      # the broker"
+]
+],
+"tests/test_broker_connections.py",
+""
+],
+[
+"expired: a calendar with its near leg",
+"api/services/journal_two/options.py",
+[
+[
+"            if exit_date > compute_trading_day_et(_now_iso()):",
+"            if False:"
+]
+],
+"api/services/journal_two/test_options.py",
+""
+],
+[
+"pause: days that have not come hide the loss",
+"api/services/journal_two/account_results.py",
+[
+[
+"            if sum(d <= today for d in found) == most:",
+"            if len(found) == most:"
+]
+],
+"api/services/journal_two/test_account_results.py",
+""
+],
+[
+"chat: a focus is told as a review",
+"api/services/journal_two/coach_chat_tools.py",
+[
+[
+"AND forgotten = 0 AND body != ''\"\"\"\n    params",
+"AND forgotten = 0\"\"\"\n    params"
+]
+],
+"api/services/journal_two/test_coach.py tests/test_option_trades_in_every_reader.py",
+""
+],
+[
+"fees: over what the member wrote",
+"api/services/journal_two/broker/option_reconstruct.py",
+[
+[
+"return any(fees) and known[\"status\"] == s[\"status\"] and fees !=",
+"return any(fees) and fees !="
+]
+],
+"tests/test_broker_option_reconstruct.py tests/test_broker_hand_over.py",
+""
+]
+]
