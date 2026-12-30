@@ -13,7 +13,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch, TURN_ANSWERED_MS, TURN_ANSWER_AGE_MS, TURN_HELD_MS } from './prefetch'
-import { keyOf, ACTION } from './types'
+import { keyOf } from './types'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { et, steady } from './testing/quietMarket'
@@ -275,12 +275,11 @@ describe('N: what is waited for as before', () => {
   })
 
   it('N3 a copy the server has not answered for on this page', async () => {
-    const w = world(), key = w.key('1')
+    const w = world()
+    await w.answered('1', T(10, 30, 50))
     await w.go(T(10, 31, 1))
-    const bars = turnAnswer('QQ', PRINTS, '1', T(10, 30, 50) * 1000).bars
-    w.store.registry.dispatch(key, { type: ACTION.IDB_HIT, key, payload: { bars, cache_key: 'b1:QQ:1:eth-clock', history_rev: 1, series_rev: 900, verified_through: T(10, 30) } })
-    expect(w.held('1')?.bars.length, 'NON-VACUITY: held').toBe(bars.length)
-    w.patch = { status: 'context', verifiedThrough: T(10, 30), verifiedAt: T(10, 30, 50) * 1000 }   // (all an answer would say, but no answer)
+    expect(said(w, '1'), 'NON-VACUITY: answered, it is shown').toEqual([true, null])
+    w.patch = { restSeen: false, status: 'context' }             // (the same rows and the same proof, out of this browser's store)
     expect(said(w, '1')).toEqual([false, 'unanswered'])
   })
 
