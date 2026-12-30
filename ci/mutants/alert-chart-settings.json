@@ -109,6 +109,24 @@
       "to": "",
       "rail": "cd app && npx vitest run src/agent/qa/chartsOutcome/indicatorAlertOptions.outcome.test.jsx --maxWorkers=2",
       "expectRed": "every setting its chart copy holds"
+    },
+    {
+      "id": "AC-13",
+      "mutant": "a script's messages are offered rules the server refuses",
+      "file": "app/src/components/chart/engine/triggerPolicy.js",
+      "from": "endsWith('.__alert') ? MESSAGE_POLICIES : POLICY_OPTIONS",
+      "to": "endsWith('.__alert') ? POLICY_OPTIONS : POLICY_OPTIONS",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.chartSettings.test.jsx --maxWorkers=2",
+      "expectRed": "AC9"
+    },
+    {
+      "id": "AC-14",
+      "mutant": "the rule sent is not the one shown",
+      "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+      "from": "policies.some((p) => p.value === pickedPolicy) ? pickedPolicy : policies[0].value",
+      "to": "pickedPolicy",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.chartSettings.test.jsx --maxWorkers=2",
+      "expectRed": "AC9"
     }
   ]
 }

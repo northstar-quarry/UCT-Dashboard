@@ -39,7 +39,7 @@ import { instancesForAddress, isMemberMade, chartSettingsForAlert, pricesNotSet,
 import { getDefinition } from './engine/nativeRegistry'
 import { calcTimeframeOf } from './engine/instanceTimeframe'
 import {
-  POLICY_OPTIONS, DEFAULT_POLICY, compileTriggerPolicy, policyOf, policyLabel,
+  policiesFor, DEFAULT_POLICY, compileTriggerPolicy, policyOf, policyLabel,
   takesTriggerPolicy, signalAlertGate, outputTypeForAddress,
 } from './engine/triggerPolicy'
 import { NATIVE_TFS, tfLabel, isNativeTf } from './timeframes'
@@ -164,7 +164,7 @@ export default function IndicatorAlertPopover({
   // ⭐ P1 SIGNAL — WHEN A YES/NO OUTPUT ALERTS (is true / becomes true / becomes
   // false). Used instead of `condition` + `threshold` for a CONDITION/EVENTS
   // output; see `signalType` below.
-  const [policy, setPolicy] = useState(DEFAULT_POLICY)
+  const [pickedPolicy, setPolicy] = useState(DEFAULT_POLICY)
   // ⭐ SPEC §8 — WHICH INSTANCE. `{period: 7}` vs `{period: 14}` is what makes
   // "RSI(7) crossed 70" a different alert from "RSI(14)". Until this existed
   // the popover sent NO params at all, so every alert a user could create was
@@ -358,6 +358,8 @@ export default function IndicatorAlertPopover({
   const servedType = plotEntry?.output_type ?? null
   const signalType = typedFromTree || (installedOutput && !servedType) ? installedOutput.type : servedType
   const isSignal = takesTriggerPolicy(signalType)
+  const policies = policiesFor(plot)
+  const policy = policies.some((p) => p.value === pickedPolicy) ? pickedPolicy : policies[0].value
   // ⭐ (2026-12-12) the levels the indicator draws as guides (70 / 30), offered beside the box as one-tap levels
   const guideLevels = Array.isArray(plotEntry?.levels) ? plotEntry.levels : []
   // The shared gate's browser preflight (lanes `alert`, then `signal`) before
@@ -510,7 +512,8 @@ export default function IndicatorAlertPopover({
     // the words of the alert as the form shows them now, kept for the confirmation (the form may change before the answer)
     const what = {
       name: labelForAlert({ indicator: plot }),
-      condition: isSignal ? policyLabel(policy) : conditionLabelForAlert({ indicator: plot, condition }),
+      // a script's messages are already named by the output
+        condition: isSignal ? (policies.length > 1 ? policyLabel(policy) : '') : conditionLabelForAlert({ indicator: plot, condition }),
       threshold: !isSignal && needsThreshold ? payload.threshold : null,
       sym: ownSym, tf: tfLabel(tf),
     }
@@ -716,7 +719,7 @@ export default function IndicatorAlertPopover({
               disabled={!catalogReady}
               onChange={(e) => setPolicy(e.target.value)}
             >
-              {POLICY_OPTIONS.map((p) => (
+              {policies.map((p) => (
                 <option key={p.value} value={p.value}>
                   {p.label}
                 </option>
@@ -956,7 +959,7 @@ export default function IndicatorAlertPopover({
             // true"), never as "Crosses above @ 0.5": the decoder is not a level.
             const rowPolicy = takesTriggerPolicy(byAddress.get(a.indicator)?.output_type)
               ? policyOf(a.condition, a.threshold) : null
-            const condLbl = rowPolicy ? policyLabel(rowPolicy) : conditionLabelForAlert(a)
+            const condLbl = rowPolicy ? (policiesFor(a.indicator).find((p) => p.value === rowPolicy)?.label ?? policyLabel(rowPolicy)) : conditionLabelForAlert(a)
             const thrTxt = !rowPolicy && a.threshold !== null && a.threshold !== undefined
               ? ` @ ${Math.abs(a.threshold) < 1e-6 ? plainNumber(a.threshold, 8) : a.threshold}` : ''
             // ⭐ THE ROW NOTHING USED TO REPORT. A stored alert naming something

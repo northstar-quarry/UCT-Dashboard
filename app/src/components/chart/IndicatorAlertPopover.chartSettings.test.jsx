@@ -98,6 +98,24 @@ describe('an alert starts from the chart’s own settings', () => {
     expect((await add()).tf).toBe('D')
   })
 
+  it('AC9 a script\'s own messages: the one rule they have, ready to add; another output keeps its three', async () => {
+    const at = `${ID}.__alert`
+    const both = [{ value: at, label: 'messages', output_type: 'events', conditions: [], default_threshold: null, inputs: {} },
+      { value: `${ID}.gap`, label: 'Plan', output_type: 'events', conditions: [], default_threshold: null, inputs: {} }]
+    H.catalog.catalog[0].plots = both
+    mount([inst('a', { entry: 7 })])
+    const words = () => [...screen.getByLabelText('Trigger policy').options].map((o) => o.textContent)
+    await screen.findByLabelText('Trigger policy')
+    expect(words()).toEqual(['It sends a message'])
+    fireEvent.change(screen.getByLabelText('Plot'), { target: { value: `${ID}.gap` } })
+    expect(words()).toEqual(['Becomes true', 'Becomes false', 'Is true'])
+    fireEvent.change(screen.getByLabelText('Plot'), { target: { value: at } })
+    fireEvent.click(screen.getByText('Add Alert'))
+    await waitFor(() => expect(H.created).toHaveLength(1))
+    expect(H.created[0]).toMatchObject({ indicator: at, trigger_policy: 'is_true', condition: 'above', threshold: 0.5, params: { entry: 7 } })
+    expect(await screen.findByText('Alert set: messages on AAPL, 1D bars.')).toBeTruthy()
+  })
+
   it('AC6 an indicator that is not on this chart keeps the served settings', async () => {
     mount([])
     await screen.findByLabelText('Length input')
