@@ -134,7 +134,9 @@ def test_an_option_entry_posts_the_option_and_draws_the_stock(desk, vendor, monk
     spec, = drawn
     assert spec.symbol == "NVDA" and spec.headline == "$145 call · Jan 15"
     assert [(m.label, m.price) for m in spec.marks] == [("Entry", 140.0)], "the level on the stock's chart is the stock's"
-    assert [(f.label, f.value) for f in spec.facts] == [("ENTRY", "$2.35"), ("SIZE", "1%"), ("STOP", ""), ("RISK", "1%")]
+    assert [(f.label, f.value) for f in spec.facts] == [("Entry", "$2.35"), ("Size", "1%"), ("Stop", ""), ("Risk", "1%"),
+                                                      ("Setup", ""), ("Time", spec.facts[5].value)]
+    assert spec.number == "$2.35", "the big number is what was paid for the option"
     assert desk.discord.of("PATCH", image=True) and {s for s, _ in desk.bar_calls} == {"NVDA"}
 
 
@@ -252,7 +254,7 @@ def test_the_result_is_the_options_and_the_picture_the_stocks(desk, vendor, monk
     assert c["title"] == "Exit · $NVDA $145 calls · Jan 15" and c["color"] == ta.GREEN
     assert c["description"].startswith("Exit @ $3.90 · +66.0%\nEntry @ $2.35 · Held 0m\nNVDA $140.00 → $143.50")
     assert [(m.label, m.price) for m in drawn[-1].marks] == [("Entry", 140.0), ("Exit", 143.5)]
-    assert drawn[-1].facts[3].value == "+66.0%"
+    assert drawn[-1].facts[3].value == drawn[-1].number == "+66.0%"
 
 
 def test_an_expired_option_can_be_closed_at_nothing(desk, vendor, monkeypatch):                    # noqa: F811
@@ -347,7 +349,7 @@ def test_a_setup_is_on_the_words_the_picture_and_the_exit(desk, vendor, monkeypa
     monkeypatch.setattr(chart, "render", lambda spec, b: drawn.append(spec) or real(spec, b))
     assert "Setup: U&R (Undercut & Rally)" in card(desk.entry(setup="u&r"))["description"]
     desk.exit()
-    assert [s.setup for s in drawn] == ["U&R", "U&R"]
+    assert [(s.facts[4].label, s.facts[4].value) for s in drawn] == [("Setup", "U&R")] * 2
 
 
 def test_the_picker_offers_a_traders_own_setups_first(desk, vendor):                               # noqa: F811
@@ -426,8 +428,8 @@ def trade(**kw):
 ])
 def test_stop_and_risk_on_the_card(kw, stop, risk):
     facts = {f.label: (f.value, f.hint) for f in ta.entry_facts(trade(**kw))}
-    assert list(facts) == ["ENTRY", "SIZE", "STOP", "RISK"], "the same four places every time"
-    assert (facts["STOP"], facts["RISK"]) == (stop, risk)
+    assert list(facts) == ["Entry", "Size", "Stop", "Risk", "Setup", "Time"], "the same six places every time"
+    assert (facts["Stop"], facts["Risk"]) == (stop, risk)
 
 
 def test_a_log_from_the_first_release_gains_the_new_columns_and_keeps_its_trades(tmp_path, monkeypatch):

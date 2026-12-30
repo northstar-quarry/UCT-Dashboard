@@ -363,7 +363,8 @@ def fmt_held(seconds: float) -> str:
     m = max(0, int(seconds // 60))
     if m < 60:
         return f"{m}m"
-    return f"{m // 60}h {m % 60}m" if m < 24 * 60 else f"{m // 1440}d {m % 1440 // 60}h"
+    big, small = (f"{m // 60}h", f"{m % 60}m") if m < 24 * 60 else (f"{m // 1440}d", f"{m % 1440 // 60}h")
+    return big if small[:-1] == "0" else f"{big} {small}"
 
 
 def fmt_result(trade: Trade, price: float) -> str:
@@ -440,23 +441,23 @@ def _fine_pct(v: float) -> str:
 
 
 def entry_facts(trade: Trade) -> tuple:
-    """Entry, Size, Stop, Risk. Risk is the house rule, position size x stop distance, as a share of
+    """The list under an entry's chart. Risk is the house rule, position size x stop distance, as a share of
     the account; a bought option can lose what was paid and no more, so its risk is its size."""
-    size, stop, risk = _size_pct(trade.size), chart.Fact("STOP", ""), chart.Fact("RISK", "")
+    size, stop, risk = _size_pct(trade.size), chart.Fact("Stop", ""), chart.Fact("Risk", "")
     if trade.stop and trade.contract:
-        stop = chart.Fact("STOP", f"${chart.fmt_price(trade.stop)}", "stock price", chart.RED_INK)
+        stop = chart.Fact("Stop", f"${chart.fmt_price(trade.stop)}", "stock price", chart.DOWN)
     elif trade.stop:
         away = abs(trade.pct(trade.stop))
-        stop = chart.Fact("STOP", f"${chart.fmt_price(trade.stop)}", f"{away:.1f}% away", chart.RED_INK)
-        risk = chart.Fact("RISK", f"{away:.1f}%", "to the stop")
+        stop = chart.Fact("Stop", f"${chart.fmt_price(trade.stop)}", f"{away:.1f}% away", chart.DOWN)
+        risk = chart.Fact("Risk", f"{away:.1f}%", "to the stop")
         if size:
             sign = trade.size[0] if trade.size[0] in "<>~" else ""
             share = _fine_pct(size * away / 100)
-            risk = chart.Fact("RISK", share if share[0] == "<" else sign + share, "of account")
+            risk = chart.Fact("Risk", share if share[0] == "<" else sign + share, "of account")
     if trade.contract and size:
-        risk = chart.Fact("RISK", trade.size, "at most")
-    return (chart.Fact("ENTRY", money(trade, trade.entry)),
-            chart.Fact("SIZE", trade.size, "of account" if size else ""), stop, risk)
+        risk = chart.Fact("Risk", trade.size, "at most")
+    return (chart.Fact("Entry", money(trade, trade.entry)), chart.Fact("Size", trade.size, "of account" if size else ""),
+            stop, risk, _setup_fact(trade), _time_fact(trade.opened_at))
 
 
 def _picture_words(trade: Trade) -> str:
@@ -466,8 +467,12 @@ def _picture_words(trade: Trade) -> str:
     return trade.side.capitalize() + (f" {trade.ticker}" if trade.instrument != trade.ticker else "")
 
 
-def _setup_words(trade: Trade) -> str:
-    return trade.setup.split(" (")[0]           # "U&R (Undercut & Rally)" is "U&R" in a small space
+def _setup_fact(trade: Trade) -> chart.Fact:
+    return chart.Fact("Setup", trade.setup.split(" (")[0])      # "U&R (Undercut & Rally)" is "U&R" in a small space
+
+
+def _time_fact(at: float) -> chart.Fact:
+    return chart.Fact("Time", dt.datetime.fromtimestamp(at, chart.ET).strftime("%I:%M %p").lstrip("0"), "ET")
 
 
 def entry_chart(trade: Trade, tf: str = "5", at: float | None = None) -> chart.Spec:
@@ -475,10 +480,10 @@ def entry_chart(trade: Trade, tf: str = "5", at: float | None = None) -> chart.S
     marks = [chart.Mark("Entry", trade.under_entry if trade.contract else trade.entry, at)]
     if trade.stop:
         marks.append(chart.Mark("Stop", trade.stop, color=chart.DOWN))
+    mood = chart.DOWN if trade.side == "short" else chart.UP
     return chart.Spec(
         symbol=trade.instrument, headline=_picture_words(trade), signature=trade.user_name, facts=entry_facts(trade),
-        tone=chart.RED_INK if trade.side == "short" else chart.UP, setup=_setup_words(trade), tf=tf,
-        marks=tuple(m for m in marks if m.price))
+        tone=mood, mood=mood, number=money(trade, trade.entry), tf=tf, marks=tuple(m for m in marks if m.price))
 
 
 def exit_chart(trade: Trade, fill: Fill, tf: str) -> chart.Spec:
@@ -488,16 +493,16 @@ def exit_chart(trade: Trade, fill: Fill, tf: str) -> chart.Spec:
     word = _picture_words(trade)
     word = word.lower() if word in ("Long", "Short") else word
     start, end = (trade.under_entry, fill.under) if trade.contract else (trade.entry, fill.price)
-    tone = chart.UP if good else chart.DOWN if bad else chart.MUTED
+    mood = chart.UP if good else chart.DOWN if bad else None
     marks = (chart.Mark("Entry", start or 0, trade.opened_at),
-             chart.Mark(verb.split()[0], end or 0, fill.at, tone, line=False))
+             chart.Mark(verb.split()[0], end or 0, fill.at, mood or chart.MUTED, line=False))
     return chart.Spec(
-        symbol=trade.instrument, headline=f"{verb} {word}", signature=trade.user_name, tf=tf, setup=_setup_words(trade),
-        zone=tone if good or bad else None,
-        facts=(chart.Fact("ENTRY", money(trade, trade.entry)), chart.Fact(verb.split()[0].upper(), money(trade, fill.price)),
-               chart.Fact("HELD", fmt_held(fill.at - trade.opened_at)),
-               chart.Fact("RESULT", fmt_pct(pct), f"{r:+.1f}R" if r is not None else "",
-                          chart.UP if good else chart.RED_INK if bad else chart.INK)),
+        symbol=trade.instrument, headline=f"{verb} {word}", signature=trade.user_name, tf=tf,
+        number=fmt_pct(pct), number_tone=mood or chart.INK, mood=mood, boxed=True,
+        facts=(chart.Fact("Entry", money(trade, trade.entry)), chart.Fact(verb.split()[0], money(trade, fill.price)),
+               chart.Fact("Held", fmt_held(fill.at - trade.opened_at)),
+               chart.Fact("Result", fmt_pct(pct), f"{r:+.1f}R" if r is not None else "", mood or chart.INK),
+               _setup_fact(trade), _time_fact(fill.at)),
         marks=tuple(m for m in marks if m.price))
 
 
