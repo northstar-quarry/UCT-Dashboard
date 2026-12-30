@@ -10,7 +10,7 @@
  * refusal by name whose sentence is shown under the row.
  * ⛔ PRIVATE: it reads the member's own session; nothing is posted or shared anywhere.
  */
-import { useContext, useMemo } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import { AuthContext } from '../../../context/AuthContext'
 import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import SymbolSearch from '../../../components/chart/SymbolSearch'
@@ -23,6 +23,8 @@ import useIndicatorTables, { useIndicatorTableCatalog, useIndicatorTablesFollow 
 import { MAX_INDICATOR_ROWS, keysOf, withKey, withoutKey, rowsOf, asOfOf, addGroups, hasOwn } from './indicatorsWidgetModel'
 import { MAX_INDICATOR_TABLES, tablesOf, withTable, withoutTable, tableOptions, tableView, tablesAsOf } from './indicatorTablesModel'
 import IndicatorTablePanel from './IndicatorTablePanel'
+import { defIdOfKey, paramsOf, withParams, pruned, columnsExtra, settableDefs, paramsText } from './indicatorsWidgetSettings'
+import ScanSettingsForm from '../../screener/indicatorScan/ScanSettingsForm'
 import styles from './IndicatorsWidget.module.css'
 
 export const INDICATORS_WIDGET_WORDS = Object.freeze({
@@ -39,6 +41,9 @@ export const INDICATORS_WIDGET_WORDS = Object.freeze({
   noneToAdd: 'No indicators to add yet',
   closedBar: 'Newest daily close',
   asOf: 'Daily close of',
+  settingsNote: 'For its values and its table in this widget only.',
+  defaults: 'Use its own settings',
+  done: 'Done',
 })
 const W = INDICATORS_WIDGET_WORDS
 
@@ -48,14 +53,19 @@ export default function IndicatorsWidget({ color, opts, onOptsChange }) {
   const sym = useLinkedSym(color) || null
   const keys = useMemo(() => keysOf(opts), [opts])
   const catalog = useIndicatorColumnCatalog(!!user)
-  const columns = useIndicatorColumns(keys, sym ? [sym] : [])
+  // (2026-12-29) the member's settings for each indicator here (`indicatorsWidgetSettings.js`)
+  const params = useMemo(() => paramsOf(opts), [opts])
+  const columns = useIndicatorColumns(keys, sym ? [sym] : [], useMemo(() => columnsExtra(keys, params), [keys, params]))
+  const [open, setOpen] = useState(null)   // the row or table whose settings are open
   // an indicator saved, changed or deleted while the widget is open: the picker and the values are read again
-  const signature = definitionsSignature(useUserDefinitions().rows)
+  const saved = useUserDefinitions().rows
+  const defs = useMemo(() => settableDefs(saved), [saved])
+  const signature = definitionsSignature(saved)
   useIndicatorColumnsFollow(signature)
   // (2026-12-28) the tables the member's JavaScript indicators draw (`indicatorTablesModel.js`)
   const tableIds = useMemo(() => tablesOf(opts), [opts])
   const tableCatalog = useIndicatorTableCatalog(!!user)
-  const tableAnswers = useIndicatorTables(tableIds, sym)
+  const tableAnswers = useIndicatorTables(tableIds, sym, params)
   useIndicatorTablesFollow(signature)
   const tableViews = useMemo(() => tableIds.map((id) => tableView(id, tableAnswers ? tableAnswers[id] : undefined, tableCatalog, sym)),
     [tableIds, tableAnswers, tableCatalog, sym])
@@ -66,11 +76,29 @@ export default function IndicatorsWidget({ color, opts, onOptsChange }) {
   const canWrite = typeof onOptsChange === 'function'
   const full = keys.length >= MAX_INDICATOR_ROWS
   const add = (key) => { const next = withKey(opts, key); if (canWrite && next !== opts) onOptsChange(next) }
-  const remove = (key) => { const next = withoutKey(opts, key); if (canWrite && next !== opts) onOptsChange(next) }
+  const remove = (key) => { const next = withoutKey(opts, key); if (canWrite && next !== opts) onOptsChange(pruned(next)) }
   const addTable = (id) => { const next = withTable(opts, id); if (canWrite && next !== opts) onOptsChange(next) }
-  const removeTable = (id) => { const next = withoutTable(opts, id); if (canWrite && next !== opts) onOptsChange(next) }
+  const removeTable = (id) => { const next = withoutTable(opts, id); if (canWrite && next !== opts) onOptsChange(pruned(next)) }
   const tablesFull = tableIds.length >= MAX_INDICATOR_TABLES
   const label = (r) => (r.output ? `${r.name} ${r.output}` : r.name)
+  const changed = (id) => { const t = paramsText(defs[id], params[id]); return t ? <span className={styles.output} data-testid="indicators-widget-params">{` · ${t}`}</span> : null }
+  const gear = (at, id, what) => (canWrite && defs[id] ? (
+    <button type="button" className={styles.remove} data-testid="indicators-widget-settings" aria-expanded={open === at}
+      onClick={() => setOpen(open === at ? null : at)} title={`Settings of ${what}`} aria-label={`Settings of ${what}`}>
+      <UIcon name="gear" size={12} gold={false} />
+    </button>
+  ) : <span />)
+  const form = (at, id) => (open === at && canWrite && defs[id] ? (
+    <div className={styles.form} data-testid="indicators-widget-form">
+      <ScanSettingsForm def={defs[id]} values={params[id] || {}} onChange={(v) => onOptsChange(withParams(opts, id, v, defs[id]))} />
+      <p className={styles.note}>{W.settingsNote}</p>
+      <div className={styles.formButtons}>
+        <button type="button" className={styles.formButton} data-testid="indicators-widget-defaults" disabled={!params[id]}
+          onClick={() => onOptsChange(withParams(opts, id, {}, defs[id]))}>{W.defaults}</button>
+        <button type="button" className={styles.formButton} data-testid="indicators-widget-done" onClick={() => setOpen(null)}>{W.done}</button>
+      </div>
+    </div>
+  ) : null)
 
   return (
     <div className={styles.root} style={basicLookStyle(opts?.settings) || undefined} data-testid="indicators-widget">
@@ -90,8 +118,9 @@ export default function IndicatorsWidget({ color, opts, onOptsChange }) {
           {rows.map((r) => (
             <li key={r.key} className={styles.row} data-chrome-row="" data-testid="indicators-widget-row" data-key={r.key} data-state={r.state}>
               <span className={styles.name} title={label(r)}>
-                {r.name}{r.output ? <span className={styles.output}>{` · ${r.output}`}</span> : null}
+                {r.name}{r.output ? <span className={styles.output}>{` · ${r.output}`}</span> : null}{changed(defIdOfKey(r.key))}
               </span>
+              {gear(r.key, defIdOfKey(r.key), r.name)}
               <span className={styles.value} data-testid="indicators-widget-value" title={r.on ? `On the ${r.on} close` : undefined}>{r.text}</span>
               {canWrite ? (
                 <button type="button" className={styles.remove} data-testid="indicators-widget-remove"
@@ -100,6 +129,7 @@ export default function IndicatorsWidget({ color, opts, onOptsChange }) {
                 </button>
               ) : <span />}
               {r.why && <span className={styles.why} data-testid="indicators-widget-why">{r.why}</span>}
+              {form(r.key, defIdOfKey(r.key))}
             </li>
           ))}
           {!sym && <li className={styles.hint}>{W.noSymbol}</li>}
@@ -109,7 +139,8 @@ export default function IndicatorsWidget({ color, opts, onOptsChange }) {
         <section key={t.defId} className={styles.tableBlock} data-testid="indicators-widget-table-block" data-def={t.defId} data-state={t.state}
           aria-label={`${t.name} ${W.tableOf}`}>
           <div className={styles.tableHead}>
-            <span className={styles.name} title={t.name}>{t.name}<span className={styles.output}>{` · ${W.tableOf}`}</span></span>
+            <span className={styles.name} title={t.name}>{t.name}<span className={styles.output}>{` · ${W.tableOf}`}</span>{changed(t.defId)}</span>
+            {gear(t.defId, t.defId, t.name)}
             {canWrite ? (
               <button type="button" className={styles.remove} data-testid="indicators-widget-table-remove"
                 onClick={() => removeTable(t.defId)} title={`Remove the table of ${t.name}`} aria-label={`Remove the table of ${t.name}`}>
@@ -117,6 +148,7 @@ export default function IndicatorsWidget({ color, opts, onOptsChange }) {
               </button>
             ) : <span />}
           </div>
+          {form(t.defId, t.defId)}
           {t.state === 'ok'
             ? <IndicatorTablePanel records={t.tables} bars={t.bars} lookKey={JSON.stringify(opts?.settings || null)}
                 className={styles.tableHost} emptyClassName={styles.tableWhy} />
