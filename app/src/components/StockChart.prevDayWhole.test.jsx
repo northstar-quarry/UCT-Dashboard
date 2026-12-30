@@ -10,6 +10,7 @@
 //             sessions of 5m; two of regular hours): the lines are in the first paint, and stay where they are
 //   H, H2     a listing on its second day: no line until the server says nothing older exists, or the history settles with
 //             nothing more, with the same rows; then all three. H3 CONTROL: neither, and none
+//   L         what it says to a press that would show it (chart/samePicture, chart/doubleBuffer noteSwapLines)
 //   (every case) the chart waits for nothing once it is gone
 import { describe, it, expect, vi, afterAll, afterEach } from 'vitest'
 import { render, act, cleanup } from '@testing-library/react'
@@ -75,6 +76,7 @@ async function load() {
     store: (await import('../data/barStore/index')).getBarStore(),
     ACTION: (await import('../data/barStore/types')).ACTION,
     chartKeyFor: (await import('./chart/useBarSnapshotBars')).chartKeyFor,
+    LayerPaintContext: (await import('./chart/layerPaint')).LayerPaintContext,
   }))
   expect(M.__barStore, 'NON-VACUITY: the chart reads the bar store').toBe(true)
   M.rec = installRecordingCanvas()
@@ -96,7 +98,7 @@ const levels = (calls) => calls.flatMap((c, i) => {
 })
 
 /** `page`: the rows of the first paint. `then`: the later answer (its rows, what it states). */
-async function one({ tf, ext, now, page, then, forming = false }) {
+async function one({ tf, ext, now, page, then, forming = false, layer = false }) {
   cleanup()
   Object.assign(S, { calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [] })
   at(now)
@@ -116,7 +118,10 @@ async function one({ tf, ext, now, page, then, forming = false }) {
   land('AAA', then.rows)
   land('BBB', page)
   // (the chart as a member has it: the default settings)
-  const board = (s) => <M.StockChart sym={s} tf={tf} backgroundWarm={false} forceExtendedHours={ext} onSettingsPersist={noop} />
+  const reports = []
+  const paint = layer ? (r) => reports.push(r) : null   // (`layer`: what it says to a press that would show it)
+  const chart = (s) => <M.StockChart sym={s} tf={tf} backgroundWarm={false} forceExtendedHours={ext} onSettingsPersist={noop} />
+  const board = (s) => (layer ? <M.LayerPaintContext.Provider value={paint}>{chart(s)}</M.LayerPaintContext.Provider> : chart(s))
   const view = render(board('AAA'))
   await settle(() => candles().length > 0, 'the first symbol drew')
   view.rerender(board('BBB'))
@@ -124,6 +129,9 @@ async function one({ tf, ext, now, page, then, forming = false }) {
   await wait(1200)   // (this paint stands while the older rows are on their way)
   const painted = candles().length
   const before = levels(M.rec.drawingOf(S.chart))
+  const says = layer ? reports.findLast((r) => r.sym === 'BBB') : null
+  let came = 0
+  const said = says ? [says.prevDayStands(), says.prevDayLate(() => { came += 1 })] : null
   if (then.settles) {   // (the lake's load found nothing older: no row, no answer, no render of its own)
     vi.spyOn(M.store, 'historyComplete').mockImplementation((k) => k === keyOf('BBB'))
     act(() => { for (const w of [...waiting]) if (w.k === keyOf('BBB')) w.cb() })
@@ -132,8 +140,9 @@ async function one({ tf, ext, now, page, then, forming = false }) {
   const after = levels(M.rec.drawingOf(S.chart))
   M.store.registry.release(keyOf('BBB')); M.store.registry.release(keyOf('AAA'))
   const drawn = candles().length
+  if (said) said.push(came, says.prevDayStands())   // (before the chart goes)
   cleanup()
-  return { painted, drawn, before, after, left: waiting.size }
+  return { painted, drawn, before, after, left: waiting.size, said }
 }
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear() })
@@ -169,4 +178,12 @@ describe("the previous day's lines may come late, they never move", () => {
       if (c.then.rows === c.page) expect(x.drawn, 'NON-VACUITY: no row was added').toBe(x.painted)
     }, 120_000)
   }
+  it('L a hidden chart says that its lines are missing, and when they came', async () => {
+    const x = await one({ layer: true, tf: '1', ext: true, now: MORNING, forming: true, ...cut(rowsOf('1', 6, { until: 646 }), 960) })
+    expect(x.said, 'it stands? it will tell? told; it stands now?').toEqual([false, true, 1, true])
+  }, 120_000)
+  it('L CONTROL one that has them', async () => {
+    const x = await one({ layer: true, tf: '1', ext: true, now: MORNING, forming: true, ...cut(rowsOf('1', 6, { until: 646 }), 960 + 407) })
+    expect(x.said).toEqual([true, false, 0, true])
+  }, 120_000)
 })

@@ -10297,6 +10297,7 @@ function StockChartBody({
   }, [])
   // ...are its previous day's lines the finished ones? (Still missing, for older rows are on their way: no.)
   const _prevDayStands = useCallback(() => pdlCtlRef.current?.stands() === true, [])
+  const _prevDayLate = useCallback((cb) => pdlCtlRef.current?.late(cb) === true, [])   // (doubleBuffer noteSwapLines)
   // ...how many of its newest rows does the library hold at least: the render window this load was given, and the one a view
   // `span` bars wide is given (null: it holds every row)
   const _heldRows = useCallback((span) => {
@@ -13691,7 +13692,7 @@ function StockChartBody({
     }
     const _reportLayer = !layerPaint ? null : (() => {
       const report = { sym, tf: resolvedTf, ext: !!showExtended, forced: forceExtendedHours !== null && forceExtendedHours !== undefined, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
-        anchor: reportAnchorRef.current, rowsBack: _rowsBackRef.current, drawingsFrom: typeof __heavy.committed.bars?.[0]?.t === 'string' ? _drawingsFromDate : _drawingsFrom, labelRows: _labelRows, heldRows: _heldRows, panesStand: _panesStand, prevDayStands: _prevDayStands }
+        anchor: reportAnchorRef.current, rowsBack: _rowsBackRef.current, drawingsFrom: typeof __heavy.committed.bars?.[0]?.t === 'string' ? _drawingsFromDate : _drawingsFrom, labelRows: _labelRows, heldRows: _heldRows, panesStand: _panesStand, prevDayStands: _prevDayStands, prevDayLate: _prevDayLate }
       // (N1) the last report, for a date-only re-frame to report again (reReportAtAnchor)
       return () => {
         // ⚡ (2026-12-04) A HIDDEN LAYER WHOSE MEMBER DOCUMENTS ARE STILL IN THE WORKER (hostOffMain, below) IS NOT READY:

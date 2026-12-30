@@ -108,6 +108,7 @@ export function buildPrevDayLines(levels, cfg) {
  *     at use, never kept: a closure that names an array keeps a past symbol's bars alive), dayShift, openMin, whole() (asked
  *     only where the rows prove nothing), watch(cb) -> stop (tell me when the history settles; optional) }
  *   recheck(src)     a render: the store may say "whole" without another row, and no pass runs then. Nothing unless 'open'.
+ *   late(cb)         'open' only (else false): call `cb` once when the lines of these rows' chart are drawn after all (the press's record)
  *   stands()         would these lines be drawn the same now? (chart/samePicture asks it of a hidden chart: 'open' is no)
  *   rest()           the chart goes: stop watching.
  */
@@ -117,6 +118,7 @@ export function createPrevDayLines() {
   let cfg = null
   let src = null
   let stop = null
+  let late = null
   const isWhole = () => { try { return src?.whole?.() === true } catch { return false } }
   const rest = () => { const s = stop; stop = null; try { s?.() } catch { /* the store went first */ } }
   const run = () => {
@@ -126,6 +128,7 @@ export function createPrevDayLines() {
     if (state === 'whole') lv = computePrevDayLevels(bars, src.dayShift, src.openMin, true)
     ctl.setLines(buildPrevDayLines(lv, cfg), lv?.endTime)
     if (state === 'rows') src = null   // (nothing more is asked of it)
+    if (state !== 'open' && late) { const f = late; late = null; if (lv) { try { f() } catch { /* a measurement only */ } } }
   }
   const recheck = (next = src) => {
     if (state !== 'open' || next?.id !== src.id) return
@@ -136,6 +139,7 @@ export function createPrevDayLines() {
     primitive: ctl.primitive,
     draw(nextCfg, nextSrc) {
       rest()
+      if (!nextCfg || nextSrc.id !== src?.id) late = null
       cfg = nextCfg
       src = nextSrc
       if (!cfg) { state = null; ctl.setLines([], null); return }
@@ -144,6 +148,7 @@ export function createPrevDayLines() {
     },
     recheck,
     state: () => state,
+    late: (cb) => { if (state !== 'open') return false; late = cb; return true },
     stands: () => state === null || state === 'rows' || (state === 'whole' && isWhole()),
     rest,
   }

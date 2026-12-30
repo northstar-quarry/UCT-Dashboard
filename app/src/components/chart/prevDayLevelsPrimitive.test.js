@@ -291,4 +291,34 @@ describe('only a whole session has levels', () => {
     ctl.draw(CFG, src({ whole: () => { throw new Error('no store') }, watch: () => { throw new Error('no store') } }))
     expect(ctl.state(), 'a store that cannot say: no line').toBe('open')
   })
+  it('W5 who asks when the lines came is told once, of these rows alone', () => {
+    const cut = [...session(0, 700, 1200), ...session(1, 240, 300)], full = [at(-1, 1199), ...cut]
+    let rows = cut, whole = false, n = 0
+    const src = (id = 'AAA') => ({ id, bars: () => rows, dayShift: 0, openMin: 240, whole: () => whole })
+    const ctl = createPrevDayLines()
+    expect(ctl.late(() => n++), 'nothing is wanted').toBe(false)
+    ctl.draw(CFG, src())
+    expect(ctl.late(() => n++)).toBe(true)
+    ctl.draw(CFG, src())
+    expect(n, 'a pass that brings none').toBe(0)
+    rows = full
+    ctl.draw(CFG, src()); ctl.draw(CFG, src())
+    expect(n).toBe(1)
+    expect(ctl.late(() => n++), 'they are there').toBe(false)
+    rows = cut
+    ctl.draw(CFG, src()); ctl.late(() => n++)
+    whole = true; ctl.recheck(src())
+    expect(n, 'by the word of the store too').toBe(2)
+    whole = false
+    ctl.draw(CFG, src()); ctl.late(() => n++)
+    rows = full
+    ctl.draw(CFG, src('BBB'))
+    expect(n, 'another chart\'s lines').toBe(2)
+    rows = cut
+    ctl.draw(CFG, src()); ctl.late(() => n++)
+    ctl.draw(null, src())
+    rows = full
+    ctl.draw(CFG, src())
+    expect(n, 'they were turned off meanwhile').toBe(2)
+  })
 })

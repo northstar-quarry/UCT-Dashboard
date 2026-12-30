@@ -50,7 +50,7 @@ import { swapLayerDom, LAYER_REST_ATTR } from './boardLayer'
 import { heldRows, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
-  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
+  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteSwapLines, noteRetarget,
   requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain, noteFreshen, noteFreshenHeld, noteFreshenThrew, freshenAllowed, doubleBufferStats } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 import { ratioBarsNowFor } from './ratioSource'
@@ -765,6 +765,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         const now = _now()
         const tm = timesRef.current
         noteDecision(m.out.d, s, { ...clocks(tm, h, now), press: 'sym', view: null, pend: hasPendingCurrent(handles[h]), swap: true, fresh: freshenedNow(s) })
+        noteSwapLines(report)
         if (handles[h].ownDrawn) { handles[h].ownDrawn = false; noteOwnDrawReady() }
         tm.press = now
         recordPaint(s, report?.tf, report?.bars?.length || 1, 'flip', member, false, rested)
@@ -897,6 +898,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     noteDecision(p.d, p.press === 'tf' ? `${p.sym}@${p.tf ?? '?'}` : p.sym,
       { sinceSet: p.sinceSet, sinceReport: p.sinceReport, sinceAsk: p.sinceAsk, sinceSched: p.sinceSched, sincePress: p.sincePress, press: p.press, view: p.view, pend: !!p.pend, fresh: !!p.fresh })
     if (!p.d.flip) return
+    noteSwapLines(reportsRef.current[f])
     if (handles[f].ownDrawn) { handles[f].ownDrawn = false; noteOwnDrawReady() }
     // (2026-12-29) was the layer this flip shows at rest? Read here: useLayerRest's own effect, later in this commit, takes
     // the mark off it
@@ -1019,7 +1021,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // flippable to the old row while its component has already rendered the new one (the F1 hole, by another door).
     // The hold ends when the issued row is reported or the re-target commits; never by time, never by the plan's end.
     // (one copy of what it said, whichever it is kept as: a field left out of one of two is a press refused for nothing)
-    const said = { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, labelRows: r.labelRows ?? null, heldRows: r.heldRows ?? null, panesStand: r.panesStand ?? null, prevDayStands: r.prevDayStands ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
+    const said = { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, labelRows: r.labelRows ?? null, heldRows: r.heldRows ?? null, panesStand: r.panesStand ?? null, prevDayStands: r.prevDayStands ?? null, prevDayLate: r.prevDayLate ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
     const iss = issuedRef.current[i]
     if (iss) {
       // (reviewer, Edge A) a chart reports its RESOLVED timeframe, which can differ from the code it was set to (an
