@@ -846,10 +846,21 @@ def _release_for_tests() -> None:
 # ── the leader's side ────────────────────────────────────────────────────────────────────────────────────────
 
 def _atomic_write(path: str, data: bytes) -> None:
-    tmp = "%s.%d.tmp" % (path, os.getpid())
-    with open(tmp, "wb") as f:
-        f.write(data)
-    os.replace(tmp, path)
+    # ⛔ THE TEMP FILE IS THE THREAD'S OWN, not only the process's (2026-12-30): the leader publishes its coverage from the
+    # publisher loop AND from every push it applies, in handler threads. Under one name, one thread's `replace` took the
+    # file the other was still writing: about 8 failed publishes a minute in the session of 12-30, and a view that could
+    # go out half written.
+    tmp = "%s.%d.%d.tmp" % (path, os.getpid(), threading.get_ident())
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def publish_view() -> bool:
