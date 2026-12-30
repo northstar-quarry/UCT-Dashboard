@@ -360,7 +360,7 @@ def _not_twice(conn, user_id: str, j2_account_id: str, before: list[dict], found
             continue
         anew = sum(map(_size, booked)) - sum(_size(t) for t in ended if id(t) in replaced and not any(t is s for s in said))
         now = near([dict(r) for r in conn.execute(OPTIONS + "WHERE s.user_id = ? AND s.account_id = ? AND s.source = 'broker' AND s.status != 'open' "
-                                                  "AND s.underlying = ?", (user_id, j2_account_id, contract[0]))])
+                                                  "AND s.underlying = ? ORDER BY s.rowid DESC", (user_id, j2_account_id, contract[0]))])
         still = sorted((t for t in now if ended_by_hand(conn, user_id, t)), key=lambda t: timeutil.instant(t["entry_date"]), reverse=True)
         too_many = sum(map(_size, still)) - max(0.0, sum(map(_size, said)) - anew)
         for t in still:
@@ -393,7 +393,7 @@ def _set_aside(conn, user_id: str, t: dict) -> None:
 
 def _waiting(conn, user_id: str, j2_account_id: str, options: bool) -> list[dict]:
     rows = [json.loads(r["row_json"]) for r in conn.execute(
-        "SELECT row_json FROM j2_broker_trades_aside WHERE user_id = ? AND account_id = ? ORDER BY aside_at, id", (user_id, j2_account_id))]
+        "SELECT row_json FROM j2_broker_trades_aside WHERE user_id = ? AND account_id = ? ORDER BY aside_at, rowid", (user_id, j2_account_id))]
     return [{**r, "set_aside": True} for r in rows if ("leg_qty" in r) == options]
 
 
@@ -435,7 +435,8 @@ def _settle(conn, user_id: str, stale: list[dict], waiting: list[dict], news: li
             table: str, same, take, at=lambda t: None, around=lambda t: (None,)) -> tuple[int, list[tuple[str, str]], list]:
     """(how many went, the names whose files have to move, what was matched). `known`: what the broker's records hold now. `rules`: (may
     only trades made by this rebuild take the place, or only others; the number compared; how near two are), each asked about what the
-    ones before it left over."""
+    ones before it left over. Of two equally near the one that was stored first is taken (the lists come in that order; by their ids it
+    was one or the other)."""
     olds, found, used = sorted(stale + waiting, key=lambda t: not _written_on(t)), [], set()
     for made, size, apart in rules:
         for pair in fill_match.matches([o for o in olds if o["id"] not in used], [n for n in news if n["made"] == made and n["id"] not in used],
@@ -535,7 +536,7 @@ def shares(user_id: str, j2_account_id: str, desired: set, made: set, since: str
 
         def full(ids):
             return [dict(r) for i in range(0, len(ids), 400) for r in conn.execute(
-                f"SELECT * FROM j2_trades WHERE id IN ({','.join('?' * len(ids[i:i + 400]))}) ORDER BY exit_date, entry_date, id", ids[i:i + 400])]
+                f"SELECT * FROM j2_trades WHERE id IN ({','.join('?' * len(ids[i:i + 400]))}) ORDER BY exit_date, entry_date, rowid", ids[i:i + 400])]
 
         news = [{**t, "made": t["external_id"] in made} for t in full(near_ids)]
         fresh = [t for t in news if t["made"]]
@@ -564,7 +565,7 @@ def options(user_id: str, j2_account_id: str, desired: set, made: set, since: st
             store(conn)
         rows = [{**dict(r), "made": r["external_id"] in made} for r in conn.execute(
             OPTIONS + "WHERE s.user_id = ? AND s.account_id = ? AND s.source = 'broker' AND s.external_id IS NOT NULL "
-            "AND NOT (s.external_id LIKE 'bkoptpos:%' AND s.status = 'open') ORDER BY s.entry_date, s.id", (user_id, j2_account_id))]
+            "AND NOT (s.external_id LIKE 'bkoptpos:%' AND s.status = 'open') ORDER BY s.entry_date, s.rowid", (user_id, j2_account_id))]
         stale, waiting = [r for r in rows if r["external_id"] not in desired], _waiting(conn, user_id, j2_account_id, options=True)
         news = [r for r in rows if r["external_id"] in desired]
         gone, files, found = _settle(
