@@ -212,6 +212,20 @@ def test_p4_a_size_that_rests_on_the_charts_price_moves_with_it():
     assert _twice(dict(held), None, SPUN, {"shares_outstanding": 101.6e6})["market_cap"] == 2.09e9         # the price was right
 
 
+def test_p4_a_size_beside_no_number_of_shares():
+    """Philips in February 2021, days before its yearly report: half its size, as its shares were counted 13 months before."""
+    def put(near, close=55.2, **more):
+        row = {**ROW, "price": 25.4, "shares_outstanding": None, "market_cap": 23e9, **more}
+        T.put_right(row, close, SPUN, {}, None, None, near)
+        return row
+    k, row = 55.2 / 25.4, put(9.05e8)
+    assert row["market_cap"] == pytest.approx(23e9 * k) and row["pb"] == pytest.approx(2.0 * k) and row["fcf_yield"] == pytest.approx(15.0 / k)
+    assert row["price"] == 55.2 and row["shares_outstanding"] is None
+    assert put(4.2e8)["market_cap"] == 23e9 == put(None)["market_cap"]                  # it is the company's; or nothing tells
+    assert put(9.05e8, close=None)["market_cap"] == 23e9                                # the price was right
+    assert put(9.05e8, shares_outstanding=4.2e8)["market_cap"] == 23e9                  # the number of that day comes first
+
+
 def test_p4_a_price_that_is_right_and_a_row_without_one():
     for close in (29.9, 30.1, 29.7, None):
         assert _twice(dict(ROW), close, SPUN, {}) == ROW
@@ -378,9 +392,32 @@ def test_p7_what_the_lists_have_wrong_of_a_split():
     assert T.announced(filings, names, 1) == {
         "MSI": [("2011-01-04", 1 / 7)], "MT": [("2017-05-22", 1 / 3)], "HON": [("2025-10-30", 1.061), ("2026-06-29", 0.5), ("2031-01-02", 2.0)],
         "XRX": [("2017-06-15", 0.25)]}
+    # Ryanair's receipts, which the filings' list has right for 2024 and twice for 2007; Cybin in neither; Mobilicom's home shares alone
+    names, twice = ["RYAAY", "HELP", "MOB"], [("2007-02-28", 2.0), ("2024-09-30", 2.5)]
+    assert T.announced({"RYAAY": twice[:1], "HELP": [], "MOB": [("2025-10-10", 1 / 275)]}, names, 0) == {"RYAAY": twice, "HELP": [("2024-09-19", 1 / 38)], "MOB": []}
+    assert T.announced({"RYAAY": [("2007-02-26", 2.0), *twice]}, names, 1) == {"RYAAY": twice, "HELP": [("2024-09-19", 1 / 38)]}
     assert T.announced({"MSI": None}, ["MSI", "VOD"], 0) == {"MSI": None}                     # not read, never asked for: unknown
     assert T.announced({}, ["AAPL"], 1) == {} == T.announced({}, [], 1) and declared["J"][0] == ("2017-02-15", 2.0)
     assert T.announced({"MSI": [["2000-06-02", 3.0]]}, ["MSI"], 0) == {"MSI": [["2000-06-02", 3.0], ("2011-01-04", 1 / 7)]}      # as a file has them
+
+
+def test_p7_a_split_still_to_come_is_in_no_chart(monkeypatch):
+    lists = {"IQ": [("2027-01-20", 0.05)], "SES": [("2026-12-29", 0.05), ("2026-12-30", 2.0)], "X": None, "Y": []}
+    for today, ses in (("2026-12-29", 1), ("2026-12-28", 0), ("2026-12-30", 2)):
+        monkeypatch.setattr(T, "_today", lambda: today)
+        assert T.announced(lists, ["IQ", "SES", "MSI"], 0) == {"IQ": [], "SES": lists["SES"][:ses], "X": None, "Y": []}
+        assert T.announced(lists, ["IQ", "SES"], 1) == lists                                    # the filings' own numbers have it as they say
+    monkeypatch.setattr(T, "_today", lambda: "2010-12-31")
+    assert T.announced({"MSI": [("2000-06-02", 3.0)]}, ["MSI"], 0) == {"MSI": [("2000-06-02", 3.0)]}
+
+
+def test_p7_today_is_new_yorks(monkeypatch):
+    class Clock(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.datetime(2026, 12, 31, 3, 0, tzinfo=datetime.timezone.utc).astimezone(tz)
+    monkeypatch.setattr(T.datetime, "datetime", Clock)
+    assert T._today() == "2026-12-30"
 
 
 def test_p7_the_declared_lists_are_read_with_them(monkeypatch, tmp_path):
@@ -466,7 +503,23 @@ def _numbers(metrics):
     ((115, 116, 104, 105, 106), [("2005-08-01", 1.1)], None),                                  # too small to tell
     ((132, 133, 104, 105, 106), [("2005-08-01", 1.319)], None),                                # a spin-off is no split
     ((200, 202, 104, 70, 72), [("2005-08-01", 2.0)], None),                                    # what comes after has no level
-    ((2000, 2020, 104, 60, 62), [("2005-08-01", 0.05)], None),
+    ((2000, 2020, 104, 60, 62), [("2005-08-01", 0.05)], [100.0, 101.0, 104.0, 60.0, 62.0]),              # but one share of twenty is one of twenty
+    ((190, 188, 14, 14.2, 17.9), [("2005-08-01", 0.05)], [9.5, 9.4, 14.0, 14.2, 17.9]),         # Wallbox: it sold half as many again that quarter
+    ((9.6, 190, 188, 14, 14.2), [("2005-11-01", 0.05)], [9.6, 9.5, 9.4, 14.0, 14.2]), ((44, 190, 188, 14, 14.2), [("2005-11-01", 0.05)], [2.2, 9.5, 9.4, 14.0, 14.2]),        # back to where they came up
+    ((62, 61, 14, 14.2), [("2005-08-01", 0.05)], None), ((64, 63, 14, 14.2), [("2005-08-01", 0.05)], [3.2, 3.1, 14.0, 14.2]),        # by the split's root, and no less
+    ((320, 318, 14, 14.2), [("2005-08-01", 0.05)], [16.0, 15.9, 14.0, 14.2]), ((330, 328, 14, 14.2), [("2005-08-01", 0.05)], None),        # nor by more than the split
+    ((57, 56, 24, 24.2), [("2005-08-01", 0.25)], [14.2, 14.0, 24.0, 24.2]), ((57, 56, 24, 24.2), [("2005-08-01", 0.3)], None),        # one of four, not of three
+    ((190, 188, 14, 14.2), [("2006-08-04", 0.05)], [9.5, 9.4, 14.0, 14.2]), ((190, 188, 14, 14.2), [("2006-08-05", 0.05)], None),        # within so many days
+    ((190, 188, 14, 14.2), [("2004-08-26", 0.05)], [9.5, 9.4, 14.0, 14.2]), ((190, 188, 14, 14.2), [("2004-08-25", 0.05)], None),
+    ((190, (188, "instant"), 14, 14.2), [("2005-08-01", 0.05)], None), ((190, 188, (14, "instant"), 14.2), [("2005-08-01", 0.05)], [9.5, 9.4, 14.0, 14.2]),        # its own numbers are on today's shares
+    ((900, 890, 190, 188, 14, 14.2), [("2005-08-01", 0.2), ("2006-08-01", 0.05)], [9.0, 8.9, 9.5, 9.4, 14.0, 14.2]),        # both
+    ((320, 318, 14, 5, 5.2), [("2005-08-01", 0.05)], [16.0, 15.9, 14.0, 5.0, 5.2]), ((600, 120, 10, 10.1), [("2005-08-01", 0.05)], [30.0, 6.0, 10.0, 10.1]),        # the largest fall that is one
+    ((1.6, 42.5, 40, 1.7, 1.7, 40.8, 1.76), [("2015-04-30", 0.04)], [1.6, 1.7, 1.6, 1.7, 1.7, 1.6, 1.8]),        # reAlpha Tech: twice, years before its split
+    ((1.6, 42.5, 40, 1.7), [("2003-06-30", 0.04)], None), ((1.6, 42.5, 40, 1.7), [("2015-04-30", 0.03)], None),        # after it; another one
+    ((1.6, 42.5, 40), [("2015-04-30", 0.04)], None), ((1.6, 42.5, 40, 3.2), [("2015-04-30", 0.04)], None),        # it stayed there, or for a part
+    ((1.6, (42.5, "instant"), 40, 1.7), [("2015-04-30", 0.04)], None), ((1.6, 42.5, (40, "instant"), 1.7), [("2015-04-30", 0.04)], None),
+    ((1.6, 42.5, 20, 21, 41, 1.7), [("2015-04-30", 0.04)], None),                              # not one number
+    ((10, 41, 40.5, 10.2), [("2015-04-30", 0.25)], [10.0, 10.2, 10.1, 10.2]), ((10, 10.1, 32, 33, 10.2, 10.3), [("2015-04-30", 0.3)], None),        # one of four, not of three
     ((200, (202, "instant"), 104, 105, 106), [("2005-08-01", 2.0)], None),                     # the company's own number
     ((438, 465, 465, 310, 310, 310, 413, 311, 312, 313), [("2006-01-15", 1.5), ("2006-06-15", 4 / 3)],
      [292.0, 310.0, 310.0, 310.0, 310.0, 310.0, 309.8, 311.0, 312.0, 313.0]),                  # D.R. Horton: a quarter for the second, which undoes no first
@@ -483,6 +536,35 @@ def test_p11_a_slip_in_another_vendors_numbers(counts, splits, right):
         assert _numbers(got) == (right or [round(float(c[0] if isinstance(c, tuple) else c), 1) for c in counts]) and got["eps_diluted_ttm"] is metrics["eps_diluted_ttm"]
         assert (got is metrics) is (right is None)
     assert _numbers(metrics) == [round(float(c[0] if isinstance(c, tuple) else c), 1) for c in counts]          # what was read is left as it was
+
+
+@pytest.mark.parametrize("counts, splits, right", [
+    ((48, 48, 96, 95, 96, 47.6, 47.7), [], [48.0, 48.0, 48.0, 47.5, 48.0, 47.6, 47.7]),
+    ((50, 48, 96, 96, 48, 48, 95, 94, 47, 47), [], [50.0, 48.0, 48.0, 48.0, 48.0, 48.0, 47.5, 47.0, 47.0, 47.0]),             # Templeton Emerging Markets: twice
+    ((110, 268.5, 268.7, 134.4), [], [110.0, 134.2, 134.3, 134.4]),                               # sold a fifth more that half-year
+    ((30, 63, 100, 160, 166, 83.8), [], [30.0, 31.5, 50.0, 80.0, 83.0, 83.8]),                    # ... or grew all the while
+    ((96, 96, 96, 48, 48), [], None),                                                             # nobody knows since when
+    ((48, 72, 96, 48), [], None),
+    ((48, 96, 96, 50.5, 50.6), [], None),                                                         # not by half
+    ((48, 48, 96, 96, 96, 48, 48), [("2006-06-01", 1.5)], None),                                  # a split
+    ((48, 48, *(96,) * 9, 48, 48), [("2007-10-20", 3.0)], None), ((48, 48, *(96,) * 9, 48, 48), [("2005-08-15", 3.0)], None),        # at either end
+    ((48, 48, *(96,) * 9, 48, 48), [("2006-09-15", 3.0)], [48.0] * 13),                           # in between it says nothing of them
+    ((48, 48, 96, 96, 96, 96, 96, 48, 48), [("2005-08-15", 2.0)], None),
+    ((48, 48, (96, "instant"), (96, "instant"), 48), [], None),                                   # as filed
+])
+def test_p12_a_fund_that_stood_at_twice_its_shares(counts, splits, right):
+    """Forty-six closed-end funds did, most of them from 2020 to 2023; a company may well have halved its own (it bought back a
+    class, or was another one until then)."""
+    metrics = {"shares_outstanding": _held(*counts)}
+    assert T.cleaned(metrics, splits) is metrics
+    got = T.cleaned(metrics, splits, None, fund=True)
+    assert (got is metrics) is (right is None) and (right is None or [round(x, 1) for x in _numbers(got)] == right)
+
+
+def test_p13_a_companys_last_split():
+    assert T.last_split([("2020-08-31", 4.0), ("2014-06-09", 7.0)], None) == 20200831 == T.last_split(None, [("2020-08-31", 4.0)])
+    assert T.last_split([("2014-06-09", 7.0)], [("2020-08-31", 0.05)]) == 20200831 and T.last_split() == T.last_split(None, []) == 0
+    assert T.last_split([("2014-06-09", 7.0), ("2020-08-31", 1.0283), ("2021-01-04", 0.0), ("2021-06-01", 1.0)]) == 20140609          # a spin-off's, and none
 
 
 def test_p11_what_was_withheld_stays_so():
