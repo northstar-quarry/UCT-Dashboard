@@ -336,6 +336,13 @@ def _options_take(conn, user_id: str, olds: list[dict], news: list[dict], linked
     return _rename(conn, user_id, olds, given, heir, f"id:{given['id']}")
 
 
+def _one_sale(t: dict, n: dict) -> bool:
+    """May what ended these two be one sale? On one New York day, or up to two days apart (a record may name the day it settled) at the
+    same price."""
+    apart = _days(_ended(t), _ended(n)) or 0
+    return not apart or (apart <= fill_match.SETTLES_WITHIN_DAYS and _same_prices(t, n, "leg_exit"))
+
+
 def _not_twice(conn, user_id: str, j2_account_id: str, before: list[dict], found: list) -> None:
     """The member ended a lot by hand, and the broker's record of that sale ended another lot of the contract: first in, first out. It was
     one sale, so as many of the contracts that are ended by the member's word alone are open again, the newest first, and a review of
@@ -346,7 +353,7 @@ def _not_twice(conn, user_id: str, j2_account_id: str, before: list[dict], found
         booked = [n for n in came if _contract(n) == contract]
 
         def near(ts):
-            return [t for t in ts if _contract(t) == contract and any((_days(_ended(t), _ended(n)) or 0) <= fill_match.SETTLES_WITHIN_DAYS for n in booked)]
+            return [t for t in ts if _contract(t) == contract and any(_one_sale(t, n) for n in booked)]
         ended = near([t for t in before if t["status"] != "open"])
         said = [t for t in ended if ended_by_hand(conn, user_id, t)]
         if not said:

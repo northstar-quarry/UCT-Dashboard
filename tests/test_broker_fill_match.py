@@ -73,6 +73,13 @@ def test_pieces_add_up_to_the_whole_either_way_round():
     assert pairs([act("one", 10), act("two", 4)], [act("a", 6), act("b", 4), act("c", 4)]) in ([("one", "a+b"), ("two", "c")], [("one", "a+c"), ("two", "b")])
 
 
+def test_a_big_order_in_many_odd_pieces_is_one_order():
+    """Ten thousand shares in fourteen pieces: the search for a sum gave up before it had tried them all together."""
+    sizes = [2 ** i for i in range(13)] + [1809]
+    found = fm.records_of([act("fill", 10000)], [act(f"r{i:02d}", n) for i, n in enumerate(sizes)])
+    assert [(len(fs), len(rs)) for fs, rs in found] == [(1, 14)]
+
+
 @pytest.mark.parametrize("sold_one", ("2026-12-28T15:30:00Z", "2026-12-29T15:20:00Z"), ids=("yesterday", "the same morning"))
 @pytest.mark.parametrize("booked", ("2026-12-29T19:30:20Z", "2026-12-29T00:00:00Z"), ids=("with the time", "with the day alone"))
 def test_a_sale_booked_in_pieces_is_not_the_smaller_sale_before_it(booked, sold_one):

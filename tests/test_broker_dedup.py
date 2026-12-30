@@ -175,6 +175,38 @@ def test_keep_one_keeps_everything_the_typed_one_was_given(env, tmp_path, monkey
         conn.close()
 
 
+def test_keep_one_of_a_trade_from_a_file_keeps_its_screenshots_and_ticks(env, tmp_path, monkeypatch):
+    """A trade from a file has an external id as well, and still files its things under its own id."""
+    from api.services.journal_two import trade_attachments
+    monkeypatch.setattr(trade_attachments, "_ATTACHMENT_ROOT", tmp_path / "pictures")
+    flag = _pair(source="csv", external_id="csv:1")
+    _sql("INSERT INTO j2_trade_attachments (id, user_id, trade_ref, filename, created_at) VALUES ('p1', 'u1', 'id:typed', 'p1.png', 'x')")
+    _sql("INSERT INTO j2_trade_adherence (user_id, trade_ref, checked_rule_ids, updated_at) VALUES ('u1', 'id:typed', '[]', 'x')")
+    dedup.resolve_flag("u1", flag, "merge")
+    for table in ("j2_trade_attachments", "j2_trade_adherence"):
+        assert _sql(f"SELECT trade_ref FROM {table}") == [{"trade_ref": "ext:bk:1"}], table
+
+
+def test_keep_one_keeps_what_the_typed_ones_position_was_given(env):
+    """The rules ticked before the entry, a plan's link and Compass's answer to the plan hang on the position, not on the trade."""
+    from api.services.journal_two import adherence_store, note_trade_links
+    from api.services.journal_two.trade_refs import trade_ref_for_row
+    from api.services.journal_two.trader_blocks import adherence_of_trade
+    verdict = '{"compass_verdict_id": "v1", "compass_verdict_label": "SKIP"}'
+    flag = _pair(context_at_entry=verdict)
+    _sql("INSERT INTO j2_trade_adherence (user_id, trade_ref, checked_rule_ids, updated_at) VALUES ('u1', 'pos:pos-typed', '[]', 'x')")
+    _sql("INSERT INTO j2_note_embeds (note_id, user_id, position, widget_id, trade_ref, trade_ref_type) VALUES ('n1', 'u1', 0, 'trade', 'pos-typed', 'position')")
+    dedup.resolve_flag("u1", flag, "merge")
+    now, = _sql("SELECT * FROM j2_trades")
+    conn = auth_db.get_connection()
+    try:
+        ticked = adherence_of_trade(lambda ref: adherence_store.get_adherence("u1", ref, conn=conn), trade_ref_for_row(now), now["position_id"])
+        notes = note_trade_links.notes_linked_to_trade(conn, "u1", now["id"], "equity_trade")
+    finally:
+        conn.close()
+    assert (now["context_at_entry"], ticked is not None, notes) == (verdict, True, ["n1"])
+
+
 def test_keep_one_leaves_the_brokers_id_alone_when_only_that_is_named(env):
     flag = _pair(setup="VCP")
     _review("sent", "sold too early")
