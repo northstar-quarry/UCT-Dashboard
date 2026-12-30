@@ -44,7 +44,7 @@
 //     over the rows the answer also carries — never by a single close compared to a tolerance.
 
 import { bucketStartUnix, computeBarTime, isRthBar, etDateOf, etMinuteOfDay, rthCloseMinuteOf, RTH_CLOSE_MIN } from '../../components/chart/barTime'
-import { isHolidayISO, TAIL_LAG_WINDOW_MS } from '../../utils/marketSession'
+import { isHolidayISO, TAIL_LAG_WINDOW_MS, TAIL_STATUS_UNPROVEN } from '../../utils/marketSession'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
 import { foldOffGridBars, offGrid } from '../../components/chart/offGridBars'
 import { isSaneLivePriceFor } from '../../components/chart/liveTickBaseline'
@@ -62,6 +62,7 @@ import { serverPrice } from '../deviceStore/price'
 import { pairCandidate } from '../../lib/cryptoPairs'
 import { extBandEnd, sharedSessionKey } from './extBand'
 import { seriesStart, seriesStartWord, sameSeriesStart } from './seriesStart'
+import { shortProofOn } from './liveSoonSwitch'
 
 // ── source ranks (tie-break among equal revs) ────────────────────────────────
 const RANK = Object.freeze({ local: 0, tick: 1, push: 2, final: 3, rest: 4 })
@@ -386,7 +387,25 @@ function _extGapStart(state, bars, devT) {
   if (state.restSeen || _sessionOf(state) === 'eth' || !EXT_GAP_TFS.has(state.tf) || !bars.length || !sessionClampApplies(state.sym)) return null
   return liveGapStart(state, bars[bars.length - 1].t, devT, 'eth')
 }
-const _gapsUnder = (state, bars, devT) => ({ liveGapFrom: liveGapStart(state, bars[bars.length - 1].t, devT), extGapFrom: _extGapStart(state, bars, devT) })
+/**
+ * How far a copy's proof is SURE to reach (unix s; null: it has none), as the paint reads it (prefetch `_bucketsBehind`): never that of
+ * a tail marked `unverified`, and only TAIL_LAG_WINDOW_MS short of its end, for the server can stamp it just past a roll, before the
+ * bucket that closed is stored. The bucket it then ends inside may have traded after it: it counts as not proven.
+ */
+export const provenTo = (s) => (s.tailStatus !== TAIL_STATUS_UNPROVEN && finite(s.verifiedThrough) ? bucketOf(s.verifiedThrough - TAIL_LAG_WINDOW_MS / 1000, s) : null)
+
+/**
+ * Both gaps under a live candle at `devT`. ⛔ (2026-12-30) UNTIL THE SERVER HAS ANSWERED FOR THE COPY, ITS PROOF SAYS NO MORE THAN
+ * `provenTo`, the live feed's own reading (liveFeed `_place`). A copy saved at 10:03 is proven to 10:03 and holds no 10:00 candle (a
+ * forming one is not saved). Taken up again at 10:06, the stream's 10:05 candle landed on it once its answer was over a second late;
+ * the 10:00 candle read as vouched for, so nothing was marked, and the chart was drawn without it until the answer came.
+ * ⛔ An ANSWERED copy is read as ever (liveGapStart): the stream carries it on from there, and of a thin name every quiet bucket would
+ * be a gap, and a request. (`uct.shortProof` = '0', liveSoonSwitch: every copy is read so.)
+ */
+const _gapsUnder = (state, bars, devT) => {
+  const s = state.restSeen || !shortProofOn() ? state : { ...state, verifiedThrough: provenTo(state) }
+  return { liveGapFrom: liveGapStart(s, bars[bars.length - 1].t, devT), extGapFrom: _extGapStart(s, bars, devT) }
+}
 const EXT_GAP_TFS = new Set(['1', '5', '15', '30'])
 
 const MAX_SPANS = 16
