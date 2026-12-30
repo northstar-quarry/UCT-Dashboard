@@ -512,8 +512,8 @@ export const FULL_READ_FOR = Object.freeze(new Set(['history_rev', 'cache_key', 
 /** (diagnostics) how many keys' last prepare-error reasons are kept (`prepareErrorWhy`). */
 export const ERR_WHY_MAX = 300
 /** (2026-12-30, createPrefetch `typedAhead`) how many timeframes a typed text's first completions are read at, and how many names at D / W / M */
-export const TYPED_AHEAD_TFS = 3
-export const TYPED_AHEAD_DEEP_NAMES = 4
+export const AHEAD_TFS = 3
+export const AHEAD_DEEP_NAMES = 4
 
 /** (2026-12-30) A KEY'S CANDLES ARE COUNTED ON THE KEY'S OWN GRID (`p`: types.parseKey). The extended 1h chart's (`_60e`) are the clock's
  *  hours, with `uct.press.extHour` (chart/pressSwitch); every other's is barTime's default. */
@@ -2553,8 +2553,8 @@ export function createPrefetch(o = {}) {
 
   /**
    * ⭐ (2026-12-30, deviceStore/aheadMemory) THE TYPED TEXT'S FIRST COMPLETIONS, from the second letter on: their device copies at the
-   * typing chart's timeframe (`tfs[0]`) and the linked ones' (TYPED_AHEAD_TFS in all), into the page's memory, so the letter that decides a name finds its copy
-   * there. No server is asked, no entry made, nothing named or drawn. TYPED_AHEAD_DEEP_NAMES at D / W / M: a daily copy is a whole history (up to
+   * typing chart's timeframe (`tfs[0]`) and the linked ones' (AHEAD_TFS in all), into the page's memory, so the letter that decides a name finds its copy
+   * there. No server is asked, no entry made, nothing named or drawn. AHEAD_DEEP_NAMES at D / W / M: a daily copy is a whole history (up to
    * ~590 KB, an intraday one ~60 to 140), and one letter's copies may cost the page a few ms at most.
    */
   function typedAhead(syms, tfs, { showExtended } = {}) {
@@ -2563,8 +2563,8 @@ export function createPrefetch(o = {}) {
     try { src = (o.deviceSource ?? deviceSource)() } catch { src = null }
     if (typeof src?.readAhead !== 'function') return
     const by = new Map()
-    for (const tf of [...new Set(tfs)].slice(0, TYPED_AHEAD_TFS)) {
-      const names = /^[DWM]$/.test(String(tf)) ? syms.slice(0, TYPED_AHEAD_DEEP_NAMES) : syms
+    for (const tf of [...new Set(tfs)].slice(0, AHEAD_TFS)) {
+      const names = /^[DWM]$/.test(String(tf)) ? syms.slice(0, AHEAD_DEEP_NAMES) : syms
       for (const sym of names) {
         const key = keyFor(sym, tf, { showExtended })
         const p = key ? parseKey(key) : null

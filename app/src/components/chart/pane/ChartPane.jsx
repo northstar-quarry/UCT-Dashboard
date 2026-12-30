@@ -1421,13 +1421,14 @@ function ChartPane({
   // lane both stamp it, and both drop a publish whose name is not the newest. Without it an OLDER settled-text warm
   // resolving after the device lane named the newer text published the older name again (a wasted urgent draw).
   const typedTextRef = useRef(null)   // { top, at }
+  const askedAheadRef = useRef(false)  // (../typedLocal typedMore) this search had completions read a letter early
   const handleTypedLocal = useCallback((list, opts) => {
     // the search closed or unmounted: nothing pending names anything, and this lane's name is withdrawn (F1)...
     // ⛔ ...UNLESS IT CLOSED ON A CHOICE (review of #3723, B; `selected`, told by the search): the name stays for the
     // switch that is under way.
     if (list == null) {
       typedLocalRef.current.end(opts?.selected ? {} : { withdraw: true, standing: typedNextFor })
-      storeTypedAheadEnd({ chosen: opts?.selected === true })
+      if (askedAheadRef.current) { askedAheadRef.current = false; storeTypedAheadEnd({ chosen: opts?.selected === true }) }
       return
     }
     let dated = null
@@ -1469,8 +1470,8 @@ function ChartPane({
     })
     // ⭐ (2026-12-30, ../typedLocal typedMore) ...then the other names the next letter may pick, into the page's memory only; a decided
     // text needs none, and what its older letters still had waiting is not sent
-    if (opts?.more) storeTypedAhead(opts.more, [tf, ...(typedTfsRef.current || [])], { showExtended: ext })
-    else if (decided) storeTypedAheadEnd({ chosen: true })
+    if (opts?.more) { askedAheadRef.current = true; storeTypedAhead(opts.more, [tf, ...(typedTfsRef.current || [])], { showExtended: ext }) }
+    else if (decided && askedAheadRef.current) storeTypedAheadEnd({ chosen: true })
     // ⭐⭐ (2026-12-29) ...and the name the text is most likely on its way to asks its switch tails and goes on the live stream with
     // the key, a letter or two before Enter (../typedLocal typedLikely)
     const likely = typedLikely(list, opts, center)

@@ -452,7 +452,10 @@ test('MA1 the other names are read ahead after the top\u2019s own read, never na
   expect(published.map(([, t]) => t)).toEqual(['AMD'])
   chartSearch().onTypedLocal(null, { selected: true })
   chartSearch().onTypedLocal(null)
-  expect(typedAheadEnd.mock.calls.slice(1)).toEqual([[{ chosen: true }], [{ chosen: false }]])
+  expect(typedAheadEnd.mock.calls.slice(1), 'told once, and only a search that read ahead').toEqual([[{ chosen: true }]])
+  chartSearch().onTypedLocal(['AMD', 'AMZN'], { more: ['AMZN'] })
+  chartSearch().onTypedLocal(null)
+  expect(typedAheadEnd.mock.calls.slice(2)).toEqual([[{ chosen: false }]])
   cleanup(); search.props.length = 0; typedAhead.mockClear()
   pane()                                                             // (negative) no linked chart; no names told
   chartSearch().onTypedLocal(['AMD', 'AMZN'])

@@ -26,7 +26,7 @@ afterEach(() => { cleanup(); localStorage.removeItem(PRESS_NAME_AHEAD_KEY); __se
 
 const open = async () => {
   const onTypedLocal = vi.fn()
-  render(<SymbolSearch sym="AAPL" onSymbolChange={() => {}} onTypedLocal={onTypedLocal} />)
+  render(<SymbolSearch sym="AAPL" onSymbolChange={vi.fn()} onTypedIntent={vi.fn()} onTypedCandidates={vi.fn()} onTypedLocal={onTypedLocal} />)
   fireEvent.click(screen.getByRole('button', { name: /AAPL — click to search/i }))
   await wait(10)
   const input = screen.getByRole('textbox', { name: 'Search symbol or company' })

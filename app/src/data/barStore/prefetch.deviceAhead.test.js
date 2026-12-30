@@ -63,15 +63,15 @@ describe('DA prefetch.deviceAhead', () => {
     expect([b.src.read.mock.calls.length, b.device.read.mock.calls.length], 'a read of the store left').toEqual([0, 0])
     expect(names.some((s) => b.store.peek(keyOf({ sym: s, tf: '5' }))), 'an entry was made').toBe(false)
     b.pf.typedAhead(['NVDA'], ['60'], { showExtended: true })
-    expect(b.src.readAhead.mock.calls[1][0].map((x) => x.tf), 'the extended view reads its own copies').not.toEqual(['60'])
+    expect(b.src.readAhead.mock.calls.length, 'this browser keeps no extended copies: never the regular ones in their place').toBe(1)
     b.pf.typedAheadEnd({ chosen: true }); b.pf.typedAheadEnd()
     expect(b.src.endAhead.mock.calls).toEqual([[{ chosen: true }], [{ chosen: false }]])
     b.pf.typedAhead(['NVDA'], ['60'])
-    expect(b.src.readAhead.mock.calls.length, 'CONTROL').toBe(3)
+    expect(b.src.readAhead.mock.calls.length, 'CONTROL').toBe(2)
     noteDeviceStoreStopped()
     b.pf.typedAhead(['NVDA'], ['60'])
     __resetChartSpeedForTests()
-    expect(b.src.readAhead.mock.calls.length, 'read after a kill').toBe(3)
+    expect(b.src.readAhead.mock.calls.length, 'read after a kill').toBe(2)
   })
 
   it('DA3 the urgent guess read asks handNow; the background one as before', async () => {
