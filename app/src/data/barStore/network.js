@@ -3628,6 +3628,14 @@ export function createNetwork({
       out.finally(() => { signal?.removeEventListener?.('abort', onAbort); leave(); _raisedLate(r); _gc(r) })
       return out
     },
+    /** (2026-12-30) A 429 met by a read made for a guess (prefetch `_firstRows`) is not the name's: its round and its repeat are
+     *  dropped, so the read a member waits for has them all. Not while a chart or another caller holds the key. */
+    forgetLimit(key) {
+      const r = keys.get(key)
+      if (r?.refs > 0 || r?.once > 0) return
+      limitRounds.delete(key)
+      if (limitTimers.has(key)) { clearTimer(limitTimers.get(key)); limitTimers.delete(key) }
+    },
     /** Prepend one older window. Serialized behind the key's tail request. */
     // `session` ('rth' | 'eth'): the session the asking chart shows (`_pageSession`: 'eth' asks the extended window)
     scrollBack(key, { bars = HISTORY_WINDOW_BARS, priority = 'urgent', session = null } = {}) {
