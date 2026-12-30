@@ -11,6 +11,7 @@ import { attachConversation } from './conversationSave'
 import { definitionFromScript } from './authoring/jsScriptAnswer'
 import { STUDIO_PREVIEW_DEF_ID } from './studio/chartPreview'
 import { installPreview } from './studio/previewChannel'
+import { withPendingInputs } from './studio/editPreview'
 
 const ID = 'u_aaaaaaaaaaaa'
 const program = (inputs, id = ID) => {
@@ -74,6 +75,18 @@ describe('saving an edit over an indicator that is on the chart', () => {
     const out = save(before, { length: LENGTH, mult: MULT })
     expect(out.settings).toBe(before)
     expect(out.outcomes).toHaveLength(1)
+  })
+  it('ES11 a choice or a switch whose default the edit moved is moved on the chart, in the preview too, and it is said', () => {
+    const KIND = { type: 'choice', options: ['SMA', 'EMA'], default: 'SMA', label: 'Average' }, SHOW = { type: 'bool', default: true, label: 'Bands' }
+    const was = program({ kind: KIND, show: SHOW, mult: MULT }), next = { kind: { ...KIND, default: 'EMA' }, show: { ...SHOW, default: false }, mult: MULT }
+    install(was)
+    const settings = addInstance({ indicators: {}, indicatorInstances: [] }, ID, registry)
+    const out = attachConversation({ storedDoc: program(next), created: false, requests: null, settings, registry, base: was })
+    expect(mine(out.settings)[0].inputs).toEqual({ kind: 'EMA', show: false, mult: 2 })
+    expect(out.outcomes.map((o) => o.text)).toEqual(expect.arrayContaining(['Average on this chart: EMA.', 'Bands on this chart: off.']))
+    let shown = null
+    installPreview({ definition: program(next, STUDIO_PREVIEW_DEF_ID), edit: { defId: ID }, base: was, settings, registry, onPreview: (i) => { shown = i }, shapeEdit: withPendingInputs })
+    expect(shown.inputs).toEqual({ kind: 'EMA', show: false, mult: 2 })
   })
   it('ES5 only this indicator\'s copies are touched', () => {
     const cs = chart()

@@ -573,6 +573,9 @@ function StudioBody({
   const early = conv.provisional && conv.provisional.definition
   const earlyPreview = useMemo(() => (early ? { ...early, id: STUDIO_PREVIEW_DEF_ID } : null), [early])
   const shownPreview = previewDefinition || earlyPreview || standInPreview
+  // ⭐ (2026-12-30) A SAVED PROGRAM BEING CHANGED IS DRAWN IN ITS OWN PLACE, with the settings this chart has for it: what
+  // "Save as version N" will give. ⚰️ It was drawn beside the saved one, at the program's own defaults. (A separate indicator
+  // built meanwhile is never the stand-in: `besideScript`.)
 
   // ─── THE PREVIEW (unchanged): one id, re-installed per working revision ───
   const [previewToken] = useState(() => ({ surface: 'dock' }))
@@ -586,10 +589,11 @@ function StudioBody({
     }
     claimPreview(previewToken, previewChartRef, () => removePreview(engineRegistry, onPreviewRef.current), 'dock')
     const isStandIn = shownPreview === standInPreview || shownPreview === earlyPreview
-    installPreview({ definition: shownPreview, edit: open && !isStandIn ? { defId: open.defId } : null, base: isStandIn ? null : previewBase,
+    installPreview({ definition: shownPreview, edit: open && (!isStandIn || scriptEdit) ? { defId: open.defId } : null,
+      base: !isStandIn ? previewBase : scriptEdit ? open.def : null,
       calcTf: isStandIn ? null : previewCalcTf, settings: settingsRef.current, registry: engineRegistry, onPreview: onPreviewRef.current, shapeEdit: withPendingInputs,
       ...(shownPreview === standInPreview && takesPlaceOf ? { replaces: takesPlaceOf } : {}) })
-  }, [shownPreview, standInPreview, earlyPreview, previewBase, open, previewCalcTf, previewChartRef, previewToken, takesPlaceOf])
+  }, [shownPreview, standInPreview, earlyPreview, previewBase, open, previewCalcTf, previewChartRef, previewToken, takesPlaceOf, scriptEdit])
   const clearPreview = useCallback(() => { removePreview(engineRegistry, onPreviewRef.current); releasePreview(previewToken) }, [previewToken])
   useEffect(() => clearPreview, [clearPreview])
 

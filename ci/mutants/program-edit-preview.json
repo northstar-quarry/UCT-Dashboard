@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) A saved program being changed is previewed in its own place, with the settings the chart has for it.",
+  "mutants": [
+    {
+      "id": "NV-1",
+      "mutant": "the preview is drawn beside the saved one",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "open && (!isStandIn || scriptEdit) ?",
+      "to": "open && !isStandIn ?",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx --maxWorkers=2",
+      "expectRed": "in place of the saved one"
+    },
+    {
+      "id": "NV-2",
+      "mutant": "a changed number is not shown in the preview",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "scriptEdit ? open.def : null",
+      "to": "null",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx --maxWorkers=2",
+      "expectRed": "in place of the saved one"
+    },
+    {
+      "id": "NV-4",
+      "mutant": "a changed choice or switch stays as it was",
+      "file": "app/src/components/chart/builder/conversationSave.js",
+      "from": "(isNum(x) || (program && x.default !== undefined && x.default !== null))",
+      "to": "isNum(x)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editedSettings.test.js --maxWorkers=2",
+      "expectRed": "ES11"
+    },
+    {
+      "id": "NV-5",
+      "mutant": "a switch is said as true or false",
+      "file": "app/src/components/chart/builder/conversationSave.js",
+      "from": "typeof to.default === 'boolean' ?",
+      "to": "typeof to.default === 'none' ?",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editedSettings.test.js --maxWorkers=2",
+      "expectRed": "ES11"
+    },
+    {
+      "id": "NV-6",
+      "mutant": "the saved one's grips stay under the preview",
+      "file": "app/src/components/chart/pinePick.js",
+      "from": "prices : prices.filter((p) => there.has(p.instanceId))",
+      "to": "prices : prices",
+      "rail": "cd app && npx vitest run src/components/chart/pinePick.test.js --maxWorkers=2",
+      "expectRed": "stepped aside"
+    }
+  ]
+}

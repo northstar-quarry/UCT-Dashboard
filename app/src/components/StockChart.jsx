@@ -217,7 +217,7 @@ import { prepareArrangement, settleArrangement } from './chart/engine/paneRealiz
 // `@<self>`, and never kept the legacy `volumeOverlayIndicators` mirror in step.
 // The canonical writer does all four. See `instanceControls.setInstanceDisplayTarget`.
 // ⭐⭐ PICK ON THE CHART (Pine `confirm = true`) — the chart's pure half
-import { pickTimeMsOf, pickDayOf, pickPriceOf, pickBannerText, pickInputsOf, pickMenuRows, firstAwaitingPick, placedPricesOf } from './chart/pinePick'
+import { pickTimeMsOf, pickDayOf, pickPriceOf, pickBannerText, pickInputsOf, pickMenuRows, firstAwaitingPick, gripsDrawn, placedPricesOf } from './chart/pinePick'
 import PlacedPriceHandles from './chart/PlacedPriceHandles'
 import { isVisibleOnTimeframe } from './chart/engine/instanceTimeframe'
 import {
@@ -26364,7 +26364,7 @@ function StockChartBody({
         && !pinePickArmed && !rsPickArmed && (
         <div style={overlayWrapStyle({ zIndex: 5, pointerEvents: 'none' })}>
           <PlacedPriceHandles key={`${sym}|${resolvedTf}`} chartRef={chartRef} seriesRef={candleSeriesRef}
-            items={placedPrices} onSet={handleReadoutInput}
+            items={gripsDrawn(placedPrices, csView.indicatorInstances)} onSet={handleReadoutInput}
             onUndo={(redo) => (redo ? redoIndicatorChange : undoIndicatorChange)(historyKey, cs, writeFromHistory, { userId: historyUserId })} />
         </div>
       )}

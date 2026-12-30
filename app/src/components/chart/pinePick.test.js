@@ -1,6 +1,6 @@
 // app/src/components/chart/pinePick.test.js — the chart's pure half of PICK ON THE CHART (Pine `confirm = true`).
 import { describe, it, expect, vi } from 'vitest'
-import { pickTimeMsOf, pickPriceOf, pickBannerText, pickInputsOf, pickMenuRows, firstAwaitingPick } from './pinePick'
+import { pickTimeMsOf, pickPriceOf, pickBannerText, pickInputsOf, gripsDrawn, pickMenuRows, firstAwaitingPick } from './pinePick'
 import { barOpenInstant } from './indicators'
 
 const DEF = {
@@ -77,5 +77,13 @@ describe('firstAwaitingPick', () => {
     expect(firstAwaitingPick(insts, defOf, mk(insts), new Set(['c']))).toEqual({ instanceId: 'e', key: 't', kind: 'time', label: 'Start' })
     // a tombstone (findInstance answers null) is not live
     expect(firstAwaitingPick(insts, defOf, () => null, new Set())).toBe(null)
+  })
+})
+
+describe('gripsDrawn', () => {
+  it('a copy that stepped aside for a preview has no grip; the same list when none did', () => {
+    const prices = [{ id: 'a|entry', instanceId: 'a' }, { id: 'b|stop', instanceId: 'b' }]
+    expect(gripsDrawn(prices, [{ instanceId: 'b' }]).map((p) => p.id)).toEqual(['b|stop'])
+    expect(gripsDrawn(prices, [{ instanceId: 'a' }, { instanceId: 'b' }])).toBe(prices)
   })
 })

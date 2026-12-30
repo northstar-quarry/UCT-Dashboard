@@ -5,6 +5,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
 import * as registry from '../../engine/nativeRegistry'
 import { mergeChartSettings } from '../../chartDefaults'
+import { addInstance } from '../../engine/instanceControls'
 
 vi.mock('../inspect/markCompute', () => {
   const compute = () => ({ outputs: [] })
@@ -156,6 +157,26 @@ describe('a saved JavaScript indicator, reopened and changed by asking', () => {
     expect(store.calls[0].opts).toEqual({ baseVersion: 1 })
     expect(store.calls[0].doc).toMatchObject({ id: 'u_00000000j001', compute: { kind: 'script', source: jsSource(2) } })
     expect(onClose).toHaveBeenCalledWith(expect.objectContaining({ receipt: expect.anything() }))
+  })
+})
+
+describe('NV1 a saved program being changed', () => {
+  it('is drawn in place of the saved one, with this chart\u2019s own settings', async () => {
+    const LEN = { len: { type: 'int', default: 20, min: 1, max: 99, label: 'Length' }, wide: { type: 'float', default: 2, min: 0, max: 9, label: 'Width' } }
+    const def = definitionFromScript({ source: jsSource(1), name: 'Stop line' }, { ...JS_META, inputs: LEN }, { id: 'u_00000000a001' })
+    expect(registry.installUserDefinitions([def]).errors).toEqual([])
+    const settings = addInstance(mergeChartSettings({}), def.id, registry)
+    settings.indicatorInstances = settings.indicatorInstances.map((i) => (i.defId === def.id ? { ...i, inputs: { len: 50, wide: 2 } } : i))
+    const was = { ...JS_META.inputs }; Object.assign(JS_META.inputs, { ...LEN, wide: { ...LEN.wide, default: 3 } })
+    const onPreview = vi.fn()
+    mount({ settings, onPreview, editRow: { def_id: def.id, version: 1, definition: { ...def, version: 1 } },
+      converse: vi.fn(async () => ({ ok: true, disposition: 'answer', turn: 'js', reply: 'Moved.', script: { source: jsSource(2), name: 'Stop line' }, notUnderstood: [], unavailable: [] })) })
+    fireEvent.change(screen.getByTestId('create-indicator-input'), { target: { value: 'move the stop to 2' } })
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-send')) }); await act(async () => {})
+    for (const k of Object.keys(JS_META.inputs)) delete JS_META.inputs[k]; Object.assign(JS_META.inputs, was)
+    const [inst, opts] = onPreview.mock.calls.filter(([i]) => i).pop()
+    expect(opts).toEqual({ replaces: def.id })
+    expect(inst.inputs).toEqual({ len: 50, wide: 3 })
   })
 })
 
@@ -357,6 +378,14 @@ describe('"Make this a separate indicator instead"', () => {
     expect(store.calls).toHaveLength(1)
     expect(store.calls[0].defId).toBeFalsy()
     expect(store.calls[0].doc.compute.source).toBe(jsSource(9))
+  })
+  it('NV2 ⛔ a separate indicator never takes the saved one\u2019s place on the chart', async () => {
+    const def = definitionFromScript({ source: jsSource(1), name: 'Stop line' }, JS_META, { id: 'u_00000000j001' })
+    const onPreview = vi.fn()
+    mount({ onPreview, editRow: { def_id: 'u_00000000j001', version: 1, definition: { ...def, id: 'u_00000000j001', version: 1 } },
+      converse: answers(js(9, {}, { companion: true })) })
+    await say('a second one')
+    expect(onPreview.mock.calls.filter(([, o]) => o && o.replaces)).toEqual([])
   })
   it('a new build that fails leaves the old script as it was', async () => {
     const converse = answers(js(1), js(2, { couldBeNew: true }), { ok: false, gate: 'converse:js-rounds', reason: 'It could not be built.', notUnderstood: [], unavailable: [] }, js(3))

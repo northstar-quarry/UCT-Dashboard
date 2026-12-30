@@ -108,8 +108,11 @@ export async function storeConversation(state, { previewAcked = false, draftId =
 /** Member number inputs (float / int, not the plots' chrome) whose DEFAULT differs
  *  between the opened definition and the stored one → [key, storedInput][]. */
 export function changedInputDefaults(base, stored) {
+  // (2026-12-30) a program's author changes a choice, a switch or a colour's default in the code as they do a number's
+  const program = !!(stored && stored.compute && stored.compute.kind === 'script')
+  const isNum = (x) => x.type === 'float' || x.type === 'int'
   const nums = (d) => new Map(((d && d.inputs) || [])
-    .filter((x) => x && (x.type === 'float' || x.type === 'int') && typeof x.key === 'string')
+    .filter((x) => x && (isNum(x) || (program && x.default !== undefined && x.default !== null)) && typeof x.key === 'string')
     .map((x) => [x.key, x]))
   const before = nums(base)
   const chrome = new Set(((stored && stored.plots) || []).flatMap((p, i) => {
@@ -120,7 +123,7 @@ export function changedInputDefaults(base, stored) {
   for (const [key, x] of nums(stored)) {
     if (chrome.has(key)) continue
     const was = before.get(key)
-    if (was && Number.isFinite(x.default) && x.default !== was.default) out.push([key, x])
+    if (was && (isNum(x) ? isNum(was) && Number.isFinite(x.default) : x.type === was.type) && x.default !== was.default) out.push([key, x])
   }
   return out
 }
@@ -180,10 +183,11 @@ export function attachConversation({ storedDoc, created, requests, settings, reg
       const next = setInstanceInput(cs, instanceId, key, to.default, registry)
       const inst = ((next && next.indicatorInstances) || []).find((i) => i && i.instanceId === instanceId)
       const ok = !!inst && inst.inputs && inst.inputs[key] === to.default
+      const now = typeof to.default === 'boolean' ? (to.default ? 'on' : 'off') : to.default
       if (ok) cs = next
       outcomes.push({ kind: 'input_value', key, ok,
-        text: ok ? `${to.label || key} on this chart: ${to.default}.`
-          : `${to.label || key}: the new default is ${to.default}, but this chart's value was not changed.` })
+        text: ok ? `${to.label || key} on this chart: ${now}.`
+          : `${to.label || key}: the new default is ${now}, but this chart's value was not changed.` })
     }
   }
   // ⭐ PHASE 5 — THE WHOLE INDICATOR ON A HIGHER TIMEFRAME: the instance's own

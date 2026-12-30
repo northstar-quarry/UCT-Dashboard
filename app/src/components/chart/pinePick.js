@@ -92,6 +92,12 @@ export function firstAwaitingPick(instances, defOf, liveOf, declined) {
   return null
 }
 
+/** The grips that belong on the chart as it is drawn: none for a copy that has stepped aside for the edit being previewed. */
+export function gripsDrawn(prices, instances) {
+  const there = new Set((instances || []).map((i) => i && i.instanceId))
+  return prices.every((p) => there.has(p.instanceId)) ? prices : prices.filter((p) => there.has(p.instanceId))
+}
+
 /** Every price already set on the chart, in list order: `[{id, instanceId, key, label, name, value}]`, for the grips that move
  *  them (`PlacedPriceHandles.jsx`). An indicator that is hidden, removed or not shown on this timeframe has none; a price not
  *  set yet has none. `shownOf(instance)` is the caller's timeframe rule. */
