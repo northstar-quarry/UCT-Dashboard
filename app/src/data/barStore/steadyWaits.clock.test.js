@@ -21,7 +21,7 @@ const T = (h, m) => at(h, m) / 1000
 let fakeDb
 beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { fakeDb._clear(); vi.useFakeTimers(); localStorage.setItem('barspack.version', 'test') })
-afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version') })
+afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version'); localStorage.removeItem('uct.press.turn') })
 const tick = (ms) => vi.advanceTimersByTimeAsync(ms)
 
 async function boot(errorMs, startMs, modeFor) {
@@ -126,6 +126,8 @@ describe('B. what reads current', () => {
   })
 
   it.each(PCS)('B2 %s: a copy read before the bar closed is not current after it', async (_name, errorMs, learn) => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     const w = await boot(errorMs, at(10, 0, 30), 'ok')
     w.pf.prefetchBars(['AAA'], '1', { urgent: true })
     await serve(w, 200)

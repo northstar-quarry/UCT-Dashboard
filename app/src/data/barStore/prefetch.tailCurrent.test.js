@@ -51,7 +51,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   localStorage.setItem('barspack.version', 'test')
 })
-afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version') })
+afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version'); localStorage.removeItem('uct.press.turn') })
 
 /** `random`: the lag draw (0: the shortest lag, deterministic); `timers`: every delay the facade schedules; `live`: the
  *  background warm asks (the tail's) the store is serving, now and at most (`maxBg`). */
@@ -237,6 +237,8 @@ describe('the hold keeps the next, the one after and the previous row current ac
 
 describe('review of #2619, MEDIUM-1: a tail answer still behind never lets a press paint a short copy', () => {
   it('M1 the server stores the closed minute 5 s after the boundary: the press right after the tail answer prepares; the retry makes it current', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     vi.setSystemTime(at(10, 0, 50))
     const w = await boot('lagging')                            // a bucket is stored LAGGING_S (5 s) after it ends
     await warmAll(w, ['AAA', 'BBB'], '1')
@@ -386,6 +388,8 @@ describe('review of #2619, MEDIUM-2: the timer runs only while the member naviga
 describe('re-review of #2619 (A): the grace is the switch\'s own; no other warm lends it', () => {
   // 10:01:01, the server stores a closed minute LAGGING_S (5 s) after it ends: an answer now still ends at 09:59
   async function behindAfter(warm, opts = {}) {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     vi.setSystemTime(at(10, 1, 1))
     const w = await boot('lagging', opts)
     await warm(w)
