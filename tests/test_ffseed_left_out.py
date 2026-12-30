@@ -650,7 +650,7 @@ def test_K6_a_rebuild_that_gets_no_answer_for_a_name_keeps_the_nights_record(tmp
     """THIN traded in the session, so it is read again. No room to read, a failing door, an answer that is not settled:
     the pack holds the night's record of it still, and the line says why it was not read."""
     for spoil, why in ((lambda door: monkeypatch.setenv("FFSEED_LEFT_OUT_BUDGET_S", "0"), "not_reached"),
-                       (lambda door: door.script.update({("THIN", "5"): [(404, {}, b"{}")] * 9}), "http"),
+                       (lambda door: door.script.update({("THIN", "5"): [(500, {}, b"")] * 9}), "http"),
                        (lambda door: door.say.update({("THIN", "5"): {"tail_status": "unverified"}}), "unverified"),
                        (lambda door: door.say.update({("THIN", "5"): {"filling": True}}), "filling")):
         side = tmp_path / why
