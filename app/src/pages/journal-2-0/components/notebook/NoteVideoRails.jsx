@@ -121,7 +121,7 @@ export function NoteRailLeft({ insights }) {
                 key={`${s.setup}-${i}`}
                 className={styles.setupChip}
                 href={`/model-book?view=setups&setup=${encodeURIComponent(s.setup)}`}
-                title={s.note ? `${s.setup} — ${s.note}` : `Study "${s.setup}" in the Setup Library`}
+                title={s.note ? `${s.setup}: ${s.note}` : `Study "${s.setup}" in the Setup Library`}
                 onClick={(e) => {
                   e.preventDefault()
                   navigate(`/model-book?view=setups&setup=${encodeURIComponent(s.setup)}`)

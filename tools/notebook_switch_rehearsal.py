@@ -259,7 +259,7 @@ NOT_REHEARSED = {
                                     "this tool; its off evidence is tests/test_notebook_widgets_e2e.py "
                                     "(test_wave2_routes_are_dark_without_their_flag) and "
                                     "app/src/pages/journal-2-0/components/notebook/SlashMenu.items.test.jsx ('wave 2"
-                                    " on: My rules check and My recurring mistakes appear under Reviewing; wave 2 "
+                                    " on: My rules check and My recurring mistakes stand under My trading; wave 2 "
                                     "off: neither')"),
     "NOTEBOOK_WIDGETS_W3_ENABLED": ("armed on web 2026-10-23 17:07:14Z (docs/feature_flags.json): notebook widgets "
                                     "wave 3, Market on my names and the options flow for a ticker; payload key only:"
@@ -268,8 +268,8 @@ NOT_REHEARSED = {
                                     "this tool; its off evidence is tests/test_notebook_widgets_e2e.py "
                                     "(test_wave3_routes_are_dark_without_their_flag) and "
                                     "app/src/pages/journal-2-0/components/notebook/SlashMenu.items.test.jsx ('wave 3"
-                                    " on: Market on my names under Before the open, /flow NVDA under Planning a "
-                                    "trade; wave 3 off: neither')"),
+                                    " on: Market on my names under My trading, /flow NVDA under From the market; "
+                                    "wave 3 off: neither')"),
     "NOTEBOOK_WIDGETS_W4_ENABLED": ("armed on web 2026-10-23 17:07:14Z (docs/feature_flags.json): notebook widgets "
                                     "wave 4, the page widgets in the / menu (a client menu gate); payload key only: "
                                     "armed, so the window switches it with the armed set and verifies "

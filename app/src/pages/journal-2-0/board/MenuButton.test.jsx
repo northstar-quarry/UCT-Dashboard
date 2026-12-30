@@ -1,0 +1,71 @@
+// The one "…" of the Journal (MenuButton.jsx): how it is reached, how it closes, and where the keyboard is after.
+import { fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import MenuButton from './MenuButton'
+
+const run = { settings: vi.fn(), remove: vi.fn(), list: vi.fn(), stops: vi.fn() }
+const ITEMS = [
+  { label: 'List', on: false, run: run.list },
+  { label: 'Table', on: true, run: () => {} },
+  { label: 'Show stops', tick: true, line: true, run: run.stops },
+  { label: 'Save image', icon: 'save', off: true, run: () => {} },
+  { label: 'Settings', name: 'Settings for Open book', icon: 'sliders', run: run.settings },
+  { label: 'Remove from the board', icon: 'trash', danger: true, line: true, run: run.remove },
+]
+const button = () => screen.getByRole('button', { name: 'Options for Open book' })
+const open = (props) => { render(<MenuButton label="Options for Open book" items={ITEMS} {...props} />); fireEvent.click(button()) }
+const press = (key) => fireEvent.keyDown(document.activeElement, { key })
+
+describe('a menu of the Journal', () => {
+  it('opens with the keyboard on its first row, and the arrows go round past a row that is off', () => {
+    open()
+    expect(button()).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('menuitemradio', { name: 'List' })).toHaveFocus()
+    press('ArrowUp')
+    expect(screen.getByRole('menuitem', { name: 'Remove from the board' })).toHaveFocus()
+    press('ArrowUp')
+    expect(screen.getByRole('menuitem', { name: 'Settings for Open book' })).toHaveFocus()
+    press('ArrowUp')
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Show stops' })).toHaveFocus()      // "Save image" is off
+  })
+
+  it('says which of a choice is chosen, and what is on by itself', () => {
+    open()
+    expect(screen.getByRole('menuitemradio', { name: 'Table' })).toBeChecked()
+    expect(screen.getByRole('menuitemradio', { name: 'List' })).not.toBeChecked()
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Show stops' })).toBeChecked()
+    expect(screen.getByRole('menuitem', { name: 'Save image' })).toBeDisabled()
+  })
+
+  it.each(['Escape', 'Tab'])('%s closes it, gives the keyboard back to its button, and nothing around it hears the key', (key) => {
+    const heard = vi.fn()
+    render(<div onKeyDown={heard}><MenuButton label="Options for Open book" items={ITEMS} /></div>)
+    fireEvent.click(button())
+    press(key)
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(button()).toHaveFocus()
+    expect(heard).not.toHaveBeenCalled()
+  })
+
+  it('a chosen row runs once the keyboard is back on the button, so a window it opens gives it back there', () => {
+    let at = null
+    run.settings.mockImplementationOnce(() => { at = document.activeElement })
+    open()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Settings for Open book' }))
+    expect(at).toBe(button())
+    expect(run.settings).toHaveBeenCalledWith(button())
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('a press anywhere else closes it; words under the rows say what it holds back', () => {
+    open({ foot: 'Privacy mode is on.' })
+    expect(screen.getByTestId('widget-menu')).toHaveTextContent('Privacy mode is on.')
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('is not there at all when it would hold nothing', () => {
+    render(<MenuButton label="Options for Open book" items={[]} />)
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+})

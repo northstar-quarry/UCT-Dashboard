@@ -20,13 +20,16 @@
 // journal-2-0/**, useTapeFeed) are not walked by themeScope (NOT_WALKED), so they are neither
 // measured nor edited here.
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import BASELINE from './__tests__/reachableContrast.baseline.json'
 import {
-  failingTextRules, lossGainJsLines, lossGainTextUses, reachableCss, reachableFailures, reachableJs,
+  failingTextRules, lossGainJsLines, lossGainTextUses, POPUPS, reachableCss, reachableFailures, reachableJs,
 } from './__tests__/reachableContrast'
-import { allThemes } from './__tests__/terminalContrast'
+import { declarations, parseRules, signatureThemes } from './__tests__/terminalContrast'
 
-const THEMES = allThemes()
+// (with the names of styles/signature.css, which a stylesheet here may use as well: every one is a page token's colour)
+const THEMES = signatureThemes()
 const FILES = reachableCss()
 const FAILS = reachableFailures(FILES, THEMES)
 
@@ -71,6 +74,12 @@ describe('terminal-reachable stylesheets — text contrast in every theme', () =
     expect(grew, `NEW text under WCAG AA — fix it in a TOKEN, not per theme:\n${grew.join('\n')}`).toEqual([])
     const shrank = Object.keys(want).filter((f) => (got[f] || 0) < want[f]).map((f) => `${f}: ${got[f] || 0} < ${want[f]}`)
     expect(shrank, `a baselined rule now passes — lower its count in reachableContrast.baseline.json:\n${shrank.join('\n')}`).toEqual([])
+  })
+
+  it.each(Object.entries(POPUPS))('%s is measured on its own panel because it paints one', (file, { root, grounds }) => {
+    expect(FILES).toContain(file)
+    const paints = parseRules(readFileSync(join(globalThis.process.cwd(), 'src', file), 'utf8')).filter((r) => r.selector === root).map((r) => declarations(r.body).get('background'))
+    expect(paints).toContain(`var(${grounds[0]})`)
   })
 
   it('every baseline entry carries a reason', () => {

@@ -55,6 +55,24 @@ export function rangeStartMs(val, lastT, o = {}) {
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - val, d.getUTCDate())
 }
 
+/** Never under MIN_RANGE_BARS: YTD always, another range where it spans less than one bar (3M on a yearly bar: the same nought-bar range). */
+const _framed = (lastIdx, bars, val) => {
+  const windowBars = val === 'ytd' ? Math.max(bars, MIN_RANGE_BARS) : bars >= 1 ? bars : MIN_RANGE_BARS
+  return { lastIdx, windowBars, from: Math.max(0, lastIdx - windowBars) }
+}
+
+/**
+ * The bars range `val` spans on a series of `n` rows from `firstT` to `lastT`, by its density alone: { lastIdx, windowBars, from }, or null
+ * (rangeSpan below, which knows the rows; StockChart asks it of the store's rows, of which it holds the ends and the number).
+ */
+export function rangeSpanAt(val, firstT, lastT, n, o = {}) {
+  const lastIdx = n - 1
+  if (val === 'origin' || !(lastIdx >= 1)) return null
+  const [firstMs, lastMs, startMs] = [_ms(firstT), _ms(lastT), rangeStartMs(val, lastT, o)]
+  if (!Number.isFinite(firstMs) || !Number.isFinite(startMs) || lastMs <= firstMs) return null
+  return _framed(lastIdx, (lastMs - startMs) / ((lastMs - firstMs) / lastIdx), val)
+}
+
 /**
  * The bars range `val` frames on `bars` (oldest first): { lastIdx, windowBars, from }: `windowBars` steps back from the newest row
  * (`lastIdx`), `from` never left of the first row. null for 'origin', fewer than two rows, or times that cannot be read.
@@ -63,24 +81,17 @@ export function rangeStartMs(val, lastT, o = {}) {
  */
 export function rangeSpan(val, bars, o = {}) {
   const lastIdx = (Array.isArray(bars) ? bars.length : 0) - 1
-  if (val === 'origin' || lastIdx < 1) return null
-  const firstMs = _ms(_timeOf(bars[0]))
+  if (lastIdx < 1) return null
   const lastT = _timeOf(bars[lastIdx])
-  const lastMs = _ms(lastT)
-  const startMs = rangeStartMs(val, lastT, o)
-  if (!Number.isFinite(firstMs) || !Number.isFinite(startMs) || lastMs <= firstMs) return null
-  let windowBars = (lastMs - startMs) / ((lastMs - firstMs) / lastIdx)
-  if (val === 'ytd') {
-    const year = _yearStart(lastT, o)
-    let lo = 0
-    let hi = lastIdx
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1
-      if (_dayOf(_timeOf(bars[mid]), o) >= year) hi = mid
-      else lo = mid + 1
-    }
-    if (lo > 0) windowBars = lastIdx - lo + 0.5   // (half a step more: that bar is whole at the left edge)
-    windowBars = Math.max(windowBars, MIN_RANGE_BARS)
-  } else if (!(windowBars >= 1)) windowBars = MIN_RANGE_BARS   // (3M on a yearly bar: the same nought-bar range)
-  return { lastIdx, windowBars, from: Math.max(0, lastIdx - windowBars) }
+  const span = rangeSpanAt(val, _timeOf(bars[0]), lastT, lastIdx + 1, o)
+  if (!span || val !== 'ytd') return span
+  const year = _yearStart(lastT, o)
+  let lo = 0
+  let hi = lastIdx
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (_dayOf(_timeOf(bars[mid]), o) >= year) hi = mid
+    else lo = mid + 1
+  }
+  return lo > 0 ? _framed(lastIdx, lastIdx - lo + 0.5, val) : span   // (half a step more: that bar is whole at the left edge)
 }

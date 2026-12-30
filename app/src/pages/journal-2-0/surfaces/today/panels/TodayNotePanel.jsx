@@ -24,13 +24,14 @@
 import { useContext, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { useNavigate } from 'react-router-dom'
-import TileCard from '../../../../../components/TileCard'
 import usePreferences from '../../../../../hooks/usePreferences'
 import {
   DAILY_FOLDER_NOTICE, DAILY_TEMPLATE_MISSING, DAILY_TEMPLATE_PREF, openDailyNote, queueNotebookNotice,
 } from '../../../lib/dailyNote'
 import { todayET } from '../../../lib/calendar'
 import { BoardPartContext } from '../../../lib/tabHotkey'
+import p from '../../../components/pageParts.module.css'
+import PanelFrame from './PanelFrame'
 import styles from './panels.module.css'
 
 const readGlance = async (url) => {
@@ -81,25 +82,25 @@ export default function TodayNotePanel() {
   }
 
   return (
-    <TileCard title="Today's note" icon="edit">
+    <PanelFrame title="Today's note">
       {lines.length > 0 && (
         <div className={styles.noteLines} data-testid="today-note-lines">
           {lines.map((l, i) => <p key={i} data-kind={l.kind} data-done={l.done ? '' : undefined}>{l.text}</p>)}
         </div>
       )}
-      {blank && <p className={styles.noteBlank}>Nothing written today yet.</p>}
-      <button type="button" className={styles.noteButton} onClick={open} disabled={busy} aria-busy={busy ? 'true' : undefined}>
+      {blank && <p className={`${styles.muted} ${styles.noteBlank}`}>Nothing written today yet.</p>}
+      <button type="button" className={p.btn} onClick={open} disabled={busy} aria-busy={busy ? 'true' : undefined}>
         {data?.note === null ? <>Start today&apos;s note</> : <>Open today&apos;s note</>}
       </button>
       {failed && (
-        <p role="alert" className={styles.noteError}>Couldn&apos;t open today&apos;s note. Try again.</p>
+        <p role="alert" className={`${p.wrong} ${styles.noteSaid}`}>Couldn&apos;t open today&apos;s note. Try again.</p>
       )}
       {blankNoteId && (
-        <div role="status">
+        <div role="status" className={styles.noteSaid}>
           <p className={styles.muted}>{DAILY_TEMPLATE_MISSING}</p>
-          <button type="button" className={styles.retryButton} onClick={() => goTo(blankNoteId)}>Open the note</button>
+          <button type="button" className={p.btn} onClick={() => goTo(blankNoteId)}>Open the note</button>
         </div>
       )}
-    </TileCard>
+    </PanelFrame>
   )
 }

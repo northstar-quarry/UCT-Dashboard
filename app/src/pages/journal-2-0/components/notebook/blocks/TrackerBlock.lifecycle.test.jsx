@@ -3,6 +3,7 @@
 // subscriptions.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, act, waitFor } from '@testing-library/react'
+import { CardHost } from '../../../lib/testing/card.testkit'
 
 const live = { n: 0, opened: 0, closed: 0 }
 vi.mock('../../../lib/blocks/toolsApi', async (importOriginal) => {
@@ -67,11 +68,11 @@ describe('one subscription per block, gone on unmount and on a day change', () =
   it('mount -> 1; a params change moves it (one closed, one opened, still 1); unmount -> 0', async () => {
     serve({ today: '2026-10-27', values: {} })
     live.n = 0; live.opened = 0; live.closed = 0
-    const { rerender, unmount } = render(<TrackerBlock params={{ trackerId: 't1', day: '2026-10-26', bind: 'note-day' }} setParams={vi.fn()} editable editor={editor} />)
+    const { rerender, unmount } = render(<TrackerBlock params={{ trackerId: 't1', day: '2026-10-26', bind: 'note-day' }} setParams={vi.fn()} editable editor={editor} />, { wrapper: CardHost })
     await waitFor(() => expect(screen.getAllByRole('button', { name: /^[1-5]$/ })).toHaveLength(5))
     expect(live.n).toBe(1)
     const opened = live.opened
-    rerender(<TrackerBlock params={{ trackerId: 't1', day: '2026-10-27', bind: 'note-day' }} setParams={vi.fn()} editable editor={editor} />)
+    rerender(<TrackerBlock params={{ trackerId: 't1', day: '2026-10-27', bind: 'note-day' }} setParams={vi.fn()} editable editor={editor} />, { wrapper: CardHost })
     await waitFor(() => expect(screen.getByText('For Tue Oct 27')).toBeTruthy())
     expect(live.n).toBe(1)
     expect(live.opened - opened).toBe(1)
@@ -87,7 +88,7 @@ describe('a follow-today block across ET midnight', () => {
     vi.setSystemTime(new Date('2026-10-27T03:58:00Z'))          // 23:58 ET on Mon Oct 26
     const st = { today: '2026-10-26', values: { '2026-10-26': 2, '2026-10-27': 4 } }
     const calls = serve(st)
-    render(<TrackerBlock params={{ trackerId: 't1', day: '', bind: 'today' }} setParams={vi.fn()} editable editor={editor} />)
+    render(<TrackerBlock params={{ trackerId: 't1', day: '', bind: 'today' }} setParams={vi.fn()} editable editor={editor} />, { wrapper: CardHost })
     await act(async () => { await vi.advanceTimersByTimeAsync(50) })
     expect(screen.getByText('For Mon Oct 26')).toBeTruthy()
     expect(pressed('2')).toBe('true')
@@ -107,16 +108,16 @@ describe('a follow-today block across ET midnight', () => {
     vi.setSystemTime(new Date('2026-10-27T03:59:00Z'))          // 23:59 ET on Mon Oct 26
     const st = { today: '2026-10-27', values: {}, failLogs: 1 }
     const calls = serve(st)
-    render(<TrackerBlock params={{ trackerId: 't1', day: '', bind: 'today' }} setParams={vi.fn()} editable editor={editor} />)
+    render(<TrackerBlock params={{ trackerId: 't1', day: '', bind: 'today' }} setParams={vi.fn()} editable editor={editor} />, { wrapper: CardHost })
     await act(async () => { await vi.advanceTimersByTimeAsync(50) })
     fireEvent.click(screen.getByRole('button', { name: '3' }))
     await act(async () => { await vi.advanceTimersByTimeAsync(50) })
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
     st.today = '2026-10-28'
     await act(async () => { await vi.advanceTimersByTimeAsync(2 * 60 * 1000) })
     await act(async () => { await vi.advanceTimersByTimeAsync(50) })
     expect(screen.getByText('For Wed Oct 28')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()       // the old day's Retry is gone
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()       // the old day's Retry is gone
     fireEvent.click(screen.getByRole('button', { name: '3' }))
     await act(async () => { await vi.advanceTimersByTimeAsync(50) })
     const puts = calls.filter((c) => c.method === 'PUT').map((c) => c.url)

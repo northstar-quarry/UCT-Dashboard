@@ -1,13 +1,6 @@
 /**
- * SourceRow — the warning state, which had no rail because it had no way to
- * happen.
- *
- * `freshnessTone` has always dotted amber on `lastSyncStatus === 'warning'`
- * and the row has always rendered `lastSyncError`. Nothing ever wrote
- * "warning" to that column — `record_sync_result` could only persist "ok" or
- * "error" — so the branch was built, green, and unreachable. The backend now
- * emits it for a sync pass that fetched notes and stored none of them
- * (session-audit.md A1), so it needs a rail that watches it fail.
+ * SourceRow — what a member reads about one source of a connected app. Every state is checked by its words AND by how loudly
+ * they are said (`data-level`: 3 needs the member, 2 is worth knowing, none is fine), so the two can never contradict.
  */
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
@@ -32,7 +25,7 @@ function makeSource(over = {}) {
 
 function renderRow(source) {
   return render(
-    <SourceRow source={source} onSync={noop} onTogglePause={noop} onDisconnect={noop} />,
+    <SourceRow source={source} onSync={noop} onTogglePause={noop} />,
   )
 }
 
@@ -42,8 +35,7 @@ describe('SourceRow — a sync that stored nothing', () => {
       lastSyncStatus: 'warning',
       lastSyncError: 'note "Q3 planning" is too large to store (212 KB limit)',
     }))
-    // The reason is the actionable half. An amber dot alone tells a member
-    // something is wrong and gives them nothing to do about it.
+    // The reason is the actionable half: "with problems" alone gives a member nothing to do about it.
     expect(screen.getByText(/Q3 planning/)).toBeInTheDocument()
     expect(screen.getByText(/too large to store/)).toBeInTheDocument()
   })
@@ -53,20 +45,20 @@ describe('SourceRow — a sync that stored nothing', () => {
     // `lastSyncAt` IS set — a sync did run — so the old label read
     // "synced 2 minutes ago" beside a warning about nothing being stored.
     // Literally true, and it is the line a member scans first.
-    expect(screen.queryByText(/^synced /)).not.toBeInTheDocument()
-    expect(screen.getByText(/finished with problems/i)).toBeInTheDocument()
+    expect(screen.queryByText(/^synced /i)).not.toBeInTheDocument()
+    expect(screen.getByText(/^Finished with problems \d+ days ago$/)).toHaveAttribute('data-level', '2')
   })
 
   it('leaves an ordinary healthy sync alone', () => {
     renderRow(makeSource())
-    expect(screen.getByText(/^synced /)).toBeInTheDocument()
+    expect(screen.getByText(/^Synced \d+ days ago$/)).not.toHaveAttribute('data-level')
     expect(screen.queryByText(/finished with problems/i)).not.toBeInTheDocument()
   })
 
   it('a conflict count comes with a path to actually find and resolve it', () => {
     renderRow(makeSource({ counts: { notesCreated: 5, notesUpdated: 1, conflicts: 2 } }))
-    expect(screen.getByText('Conflicts')).toBeInTheDocument()
-    expect(screen.getByText(/sync-conflict/)).toBeInTheDocument()
+    const line = screen.getByText(/^2 notes have two versions, both tagged/)
+    expect(line).toHaveTextContent('2 notes have two versions, both tagged sync-conflict. Open the Tags panel in your Notebook and keep the one you want.')
   })
 
   it('shows no conflict hint when there are none', () => {
@@ -82,51 +74,42 @@ describe('SourceRow — a sync that stored nothing', () => {
 })
 
 describe('SourceRow — a broken connector (reconnect reachability)', () => {
-  // Before this fix, `status: 'broken'` rendered a red dot and the label
-  // "reconnect needed" with NO control anywhere on the row that could act on
-  // it — Sync now just resubmits the same failing credentials, and
-  // Disconnect throws the source away rather than healing it. A label that
-  // promises a recovery path the member cannot reach is the same defect
-  // shape as the "amber warning branch nothing could ever trigger" this file
-  // already fixed once for `lastSyncStatus === 'warning'`.
-  it('renders a Reconnect button and calls onReconnect(source) when clicked', () => {
+  // The words "Connect it again" must come with the button that does it: Sync now only resubmits the same failing credentials.
+  it('renders a Connect again button and calls onReconnect(source) when clicked', () => {
     const onReconnect = vi.fn()
     const source = makeSource({ status: 'broken', lastSyncStatus: 'error', lastSyncError: 'token expired' })
     render(
-      <SourceRow source={source} onSync={noop} onTogglePause={noop} onDisconnect={noop} onReconnect={onReconnect} />,
+      <SourceRow source={source} onSync={noop} onTogglePause={noop} onReconnect={onReconnect} />,
     )
-    expect(screen.getByText(/reconnect needed/i)).toBeInTheDocument()
-    const btn = screen.getByRole('button', { name: /^reconnect$/i })
+    expect(screen.getByText('Connect it again: new notes are not coming in')).toHaveAttribute('data-level', '3')
+    expect(screen.queryByRole('button', { name: /sync now/i })).toBeNull()
+    const btn = screen.getByRole('button', { name: 'Connect again' })
     fireEvent.click(btn)
     expect(onReconnect).toHaveBeenCalledTimes(1)
     expect(onReconnect).toHaveBeenCalledWith(source)
   })
 
-  it('renders no Reconnect button for a healthy source, even when the prop is supplied', () => {
+  it('renders no Connect again button for a healthy source, even when the prop is supplied', () => {
     render(
-      <SourceRow source={makeSource()} onSync={noop} onTogglePause={noop} onDisconnect={noop} onReconnect={vi.fn()} />,
+      <SourceRow source={makeSource()} onSync={noop} onTogglePause={noop} onReconnect={vi.fn()} />,
     )
-    expect(screen.queryByRole('button', { name: /^reconnect$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Connect again' })).not.toBeInTheDocument()
   })
 
-  it('renders no Reconnect button on a broken source when the caller supplies no handler', () => {
+  it('renders no Connect again button on a broken source when the caller supplies no handler', () => {
     renderRow(makeSource({ status: 'broken' }))
-    expect(screen.queryByRole('button', { name: /^reconnect$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Connect again' })).not.toBeInTheDocument()
   })
 })
 
-// ── The dot and the label must not contradict each other ────────────────────
-// Found by the 2026-09-04 observability audit. `freshnessTone` dots RED for
-// `lastSyncStatus === 'error'`, but `freshnessLabel` had no branch for it —
-// only for 'broken' and 'warning' — so every transient / rate-limited /
-// unhandled TOTAL failure fell through to "synced 5 minutes ago" sitting next
-// to a red dot. And a PARTIAL failure (status stays "ok", per-note errors in
-// `lastSyncError`) showed a fully green dot over notes that never landed.
-describe('SourceRow — the dot and the label agree', () => {
+// ── A failure is never called synced ────────────────────
+// Every transient / rate-limited / unhandled TOTAL failure once read "synced 5 minutes ago", and a PARTIAL one (status stays
+// "ok", per-note errors in `lastSyncError`) looked perfectly fine over notes that never landed.
+describe('SourceRow — a failure is never called synced', () => {
   it('does not say "synced" when the last sync actually failed', () => {
     renderRow(makeSource({ lastSyncStatus: 'error', lastSyncError: 'rate limited' }))
-    expect(screen.queryByText(/^synced /)).not.toBeInTheDocument()
-    expect(screen.getByText(/sync failed/i)).toBeInTheDocument()
+    expect(screen.queryByText(/^synced /i)).not.toBeInTheDocument()
+    expect(screen.getByText(/^The last sync did not work, \d+ days ago$/)).toHaveAttribute('data-level', '3')
   })
 
   it('does not report a clean sync when some notes did not land', () => {
@@ -135,19 +118,19 @@ describe('SourceRow — the dot and the label agree', () => {
       lastSyncStatus: 'ok',
       lastSyncError: 'note "Q3 planning" was too large to store',
     }))
-    expect(screen.queryByText(/^synced [0-9]/)).not.toBeInTheDocument()
-    expect(screen.getByText(/synced with problems/i)).toBeInTheDocument()
+    expect(screen.queryByText(/^synced [0-9]/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/^Synced with problems \d+ days ago$/)).toHaveAttribute('data-level', '2')
     expect(screen.getByText(/Q3 planning/)).toBeInTheDocument()
   })
 
   it('still reports an ordinary clean sync as simply synced', () => {
     renderRow(makeSource())
-    expect(screen.getByText(/^synced /)).toBeInTheDocument()
-    expect(screen.queryByText(/problems|failed/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/^Synced /)).toBeInTheDocument()
+    expect(screen.queryByText(/problems|did not work/i)).not.toBeInTheDocument()
   })
 })
 
-// ── Task 6: Unchanged stat, pending line, sync notices, recent syncs ────────
+// ── What a sync brought, pending removals, sync notices, recent syncs ────────
 const BUSY = 'A sync is already running for this source. Its results will appear here when it finishes.'
 
 function renderWith(source, props = {}) {
@@ -157,33 +140,43 @@ function renderWith(source, props = {}) {
       providerLabel="Notion"
       onSync={noop}
       onTogglePause={noop}
-      onDisconnect={noop}
+     
       {...props}
     />,
   )
 }
 
-describe('SourceRow — Unchanged and pending removals', () => {
-  it('shows Unchanged from notesSkipped', () => {
-    renderWith(makeSource({ counts: { notesCreated: 1, notesUpdated: 0, notesSkipped: 7, conflicts: 0 } }))
-    const label = screen.getByText('Unchanged')
-    expect(label.previousSibling).toHaveTextContent('7')
-    expect(label.parentElement).toHaveAttribute('title', 'Already up to date in your Notebook')
+describe('SourceRow — what the last sync brought, and pending removals', () => {
+  it('says what came in, in one line, without the zeros', () => {
+    renderWith(makeSource({ counts: { notesCreated: 1, notesUpdated: 0, notesSkipped: 1207, conflicts: 0 } }))
+    expect(screen.getByText('1 new, 1,207 unchanged')).toBeInTheDocument()
   })
 
-  it("says a removal is pending confirmation, in the spec's words", () => {
+  it('says nothing of it before the first sync', () => {
+    renderWith(makeSource({ lastSyncAt: null, lastSyncStatus: null, counts: { notesCreated: 0, notesUpdated: 0, notesSkipped: 0, conflicts: 0 } }))
+    expect(screen.getByText('Not synced yet')).toBeInTheDocument()
+    expect(screen.queryByText(/\b0\b|unchanged/)).toBeNull()
+  })
+
+  it('does not say the name of the app twice', () => {
+    renderWith(makeSource({ displayName: 'Notion' }))
+    expect(screen.queryByText('Notion')).toBeNull()
+    expect(screen.getByRole('checkbox', { name: 'Sync Notion from Notion' })).toBeInTheDocument()
+  })
+
+  it('says a removal is not certain yet', () => {
     renderWith(makeSource({ pendingRemoval: 3 }))
-    expect(screen.getByText('3 notes look removed in Notion; confirming on the next check.')).toBeInTheDocument()
+    expect(screen.getByText('3 notes look removed in Notion. The next check makes sure.')).toBeInTheDocument()
   })
 
   it('singular pending copy', () => {
     renderWith(makeSource({ pendingRemoval: 1 }))
-    expect(screen.getByText('1 note looks removed in Notion; confirming on the next check.')).toBeInTheDocument()
+    expect(screen.getByText('1 note looks removed in Notion. The next check makes sure.')).toBeInTheDocument()
   })
 
   it('defaults the provider label', () => {
-    render(<SourceRow source={makeSource({ pendingRemoval: 2 })} onSync={noop} onTogglePause={noop} onDisconnect={noop} />)
-    expect(screen.getByText(/look removed in the source app;/)).toBeInTheDocument()
+    render(<SourceRow source={makeSource({ pendingRemoval: 2 })} onSync={noop} onTogglePause={noop} />)
+    expect(screen.getByText(/look removed in the source app\./)).toBeInTheDocument()
   })
 
   it('shows no pending line when none are pending', () => {
@@ -211,18 +204,25 @@ describe('SourceRow — what a Sync now press says', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(BUSY)
   })
 
-  it('a non-409 failure is shown, not swallowed', async () => {
-    const onSync = vi.fn().mockRejectedValue({ status: 503, detail: 'x' })
-    renderWith(makeSource(), { onSync })
-    await press()
-    expect(await screen.findByRole('status')).toHaveTextContent('x')
+  it('a failure is said in our own words, never as the server put it', async () => {
+    for (const [err, words] of [
+      [{ status: 503, detail: 'Roam graph is cold-starting (503)' }, 'Notion cannot be reached right now. Try again in a few minutes.'],
+      [{ status: 429, detail: 'rate limit exceeded' }, 'Notion is busy right now. Try again in a minute.'],
+      [{ status: 500, detail: [{ msg: 'y' }] }, 'The sync did not work. Try again in a few minutes.'],
+    ]) {
+      const { unmount } = renderWith(makeSource(), { onSync: vi.fn().mockRejectedValue(err) })
+      await press()
+      const line = await screen.findByRole('status')
+      expect(line).toHaveTextContent(new RegExp(`^${words}$`))
+      expect(line).toHaveAttribute('data-level', '3')
+      unmount()
+    }
   })
 
-  it('a non-409 failure with no usable detail gets the generic line', async () => {
-    const onSync = vi.fn().mockRejectedValue({ status: 503, detail: [{ msg: 'y' }] })
-    renderWith(makeSource(), { onSync })
-    await press()
-    expect(await screen.findByRole('status')).toHaveTextContent('Sync failed. Try again shortly.')
+  it('a switch that did not go through is said, never swallowed', async () => {
+    renderWith(makeSource(), { onTogglePause: vi.fn().mockRejectedValue(new Error('500')) })
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(await screen.findByRole('status')).toHaveTextContent("Couldn't turn syncing off. Try again.")
   })
 
   it('a rate-limited press explains why removals were not checked', async () => {
@@ -298,20 +298,20 @@ describe('SourceRow — Recent syncs', () => {
 
   it('names how many items did not come over', () => {
     renderWith(makeSource({ lastFailureCount: 2 }), { onLoadLog: vi.fn() })
-    expect(screen.getByRole('button', { name: /Recent syncs · 2 items didn't come over/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: "Recent syncs, 2 items didn't come over" })).toBeInTheDocument()
   })
 
   it('an unreadable last sync keeps the Recent syncs path and says so', async () => {
     const onLoadLog = vi.fn().mockResolvedValue([{ ...ROW, failures: [], failuresUnreadable: true }])
     renderWith(makeSource({ lastSyncAt: null, lastFailureCount: 0, lastFailuresUnreadable: true }), { onLoadLog })
-    const btn = screen.getByRole('button', { name: /Recent syncs · details of the last sync couldn't be read/ })
+    const btn = screen.getByRole('button', { name: "Recent syncs, details of the last one couldn't be read" })
     fireEvent.click(btn)
-    expect(await screen.findByText("Details for this sync couldn't be read.")).toBeInTheDocument()
+    expect(await screen.findByText('What did not come over in this sync couldn’t be read.')).toBeInTheDocument()
   })
 
   it('singular item label', () => {
     renderWith(makeSource({ lastFailureCount: 1 }), { onLoadLog: vi.fn() })
-    expect(screen.getByRole('button', { name: /Recent syncs · 1 item didn't come over/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: "Recent syncs, 1 item didn't come over" })).toBeInTheDocument()
   })
 
   it('recent syncs list what did not come over, verbatim', async () => {
@@ -321,7 +321,7 @@ describe('SourceRow — Recent syncs', () => {
     expect(btn).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(btn)
     expect(btn).toHaveAttribute('aria-expanded', 'true')
-    expect(await screen.findByText(/2 new, 1 updated, 4 unchanged, 2 conflicts, 1 removed/)).toBeInTheDocument()
+    expect(await screen.findByText(/days ago: 2 new, 1 updated, 4 unchanged, 2 conflicts, 1 removed$/)).toBeInTheDocument()
     expect(screen.getByText('Big note: big.png, Too large to store (212 KB limit)')).toBeInTheDocument()
   })
 
@@ -337,7 +337,7 @@ describe('SourceRow — Recent syncs', () => {
     const onLoadLog = vi.fn().mockResolvedValue([{ ...ROW, failures: [], failuresUnreadable: true }])
     renderWith(makeSource(), { onLoadLog })
     fireEvent.click(screen.getByRole('button', { name: /^recent syncs/i }))
-    expect(await screen.findByText("Details for this sync couldn't be read.")).toBeInTheDocument()
+    expect(await screen.findByText('What did not come over in this sync couldn’t be read.')).toBeInTheDocument()
   })
 
   it('loads the log once, on first expand', async () => {
@@ -355,11 +355,11 @@ describe('SourceRow — Recent syncs', () => {
 
   it('a rejected load shows its message and Try again reloads', async () => {
     const onLoadLog = vi.fn()
-      .mockRejectedValueOnce(new Error('Could not load recent syncs.'))
+      .mockRejectedValueOnce(new Error('500'))
       .mockResolvedValueOnce([ROW])
     renderWith(makeSource(), { onLoadLog })
     fireEvent.click(screen.getByRole('button', { name: /^recent syncs/i }))
-    expect(await screen.findByText('Could not load recent syncs.')).toBeInTheDocument()
+    expect(await screen.findByText(/^Couldn’t load the recent syncs\./)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /try again/i }))
     expect(await screen.findByText(/4 unchanged/)).toBeInTheDocument()
     expect(onLoadLog).toHaveBeenCalledTimes(2)
@@ -375,9 +375,9 @@ describe('SourceRow — Recent syncs after a run (fix round 1)', () => {
     const onSync = vi.fn().mockResolvedValue({ status: 'ok', removalCheck: null })
     renderWith(makeSource(), { onLoadLog, onSync })
     fireEvent.click(screen.getByRole('button', { name: /^recent syncs/i }))
-    await screen.findByText(/1 new, 0 updated, 0 unchanged/)
+    await screen.findByText(/ago: 1 new$/)
     fireEvent.click(screen.getByRole('button', { name: /sync now/i }))
-    expect(await screen.findByText(/9 new, 0 updated, 3 unchanged/)).toBeInTheDocument()
+    expect(await screen.findByText(/ago: 9 new, 3 unchanged$/)).toBeInTheDocument()
     expect(onLoadLog).toHaveBeenCalledTimes(2)
   })
 
@@ -402,7 +402,7 @@ describe('SourceRow — Recent syncs after a run (fix round 1)', () => {
     fireEvent.click(screen.getByRole('button', { name: /^recent syncs/i }))
     await screen.findByText(/1 new/)
     rerender(
-      <SourceRow source={makeSource({ lastSyncAt: '2026-09-02T12:05:00Z' })} providerLabel="Notion" onLoadLog={onLoadLog} onSync={noop} onTogglePause={noop} onDisconnect={noop} />,
+      <SourceRow source={makeSource({ lastSyncAt: '2026-09-02T12:05:00Z' })} providerLabel="Notion" onLoadLog={onLoadLog} onSync={noop} onTogglePause={noop} />,
     )
     expect(await screen.findByText(/9 new/)).toBeInTheDocument()
   })
@@ -410,7 +410,7 @@ describe('SourceRow — Recent syncs after a run (fix round 1)', () => {
   it('a source whose every sync failed can still open its failure details', async () => {
     const onLoadLog = vi.fn().mockResolvedValue([{ ...OLD, failures: [{ noteTitle: 'T', name: '', reason: 'nope' }] }])
     renderWith(makeSource({ lastSyncAt: null, lastFailureCount: 1 }), { onLoadLog })
-    fireEvent.click(screen.getByRole('button', { name: /Recent syncs · 1 item didn't come over/ }))
+    fireEvent.click(screen.getByRole('button', { name: "Recent syncs, 1 item didn't come over" }))
     expect(await screen.findByText('T: nope')).toBeInTheDocument()
   })
 })
@@ -418,7 +418,7 @@ describe('SourceRow — Recent syncs after a run (fix round 1)', () => {
 describe('SourceRow — Obsidian plugin update hint', () => {
   it('tells a member on an old Obsidian plugin that updating brings images', () => {
     renderRow(makeSource({ provider: 'obsidian', pluginVersion: null, pluginSupportsAttachments: false }))
-    expect(screen.getByText(/Update UCT Notebook Sync in Obsidian to bring images and files over/)).toBeInTheDocument()
+    expect(screen.getByText(/^Images and files from this vault are not syncing yet\. Update UCT Notebook Sync in Obsidian to bring them over/)).toBeInTheDocument()
     expect(screen.getByText(/Settings, Community plugins, Check for updates/)).toBeInTheDocument()
   })
 
@@ -438,23 +438,22 @@ describe('SourceRow — Obsidian plugin update hint', () => {
 // L1 (live audit 2026-11-03): the per-source sync checkbox was named just "On" by a screen
 // reader, so a member with two sources could not tell which one it paused.
 describe('SourceRow — the sync checkbox names its source', () => {
-  it('is labelled with the source and its app, and keeps the visible On/Paused text', () => {
+  it('is labelled with the source and its app', () => {
     render(
       <SourceRow source={makeSource({ displayName: 'Acme' })} providerLabel="Notion"
-        onSync={noop} onTogglePause={noop} onDisconnect={noop} />,
+        onSync={noop} onTogglePause={noop} />,
     )
     const box = screen.getByRole('checkbox', { name: 'Sync Acme from Notion' })
     expect(box).toBeChecked()
-    expect(screen.getByText('On')).toBeInTheDocument()
   })
 
   it('falls back to the remote id when the source has no display name', () => {
     render(
       <SourceRow source={makeSource({ displayName: null, syncEnabled: false })} providerLabel="Obsidian"
-        onSync={noop} onTogglePause={noop} onDisconnect={noop} />,
+        onSync={noop} onTogglePause={noop} />,
     )
     expect(screen.getByRole('checkbox', { name: 'Sync vault-1 from Obsidian' })).not.toBeChecked()
-    expect(screen.getByText('Paused')).toBeInTheDocument()
+    expect(screen.getByText('Syncing is turned off')).toBeInTheDocument()
   })
 })
 
@@ -466,50 +465,43 @@ describe('SourceRow — the sync checkbox names its source', () => {
 describe('SourceRow — a first import still catching up', () => {
   const PROGRESS = 'Still importing from Evernote: 75 of 215 notes so far. The rest will come in over the next few minutes.'
 
-  it('reads as in progress: label, dot and sentence', () => {
-    const { container } = renderRow(makeSource({
+  it('reads as in progress, once: the sentence with its numbers is the state', () => {
+    renderRow(makeSource({
       lastSyncStatus: 'importing', lastSyncError: PROGRESS,
       warmingUntil: '2026-11-03T15:05:00+00:00',
     }))
-    expect(screen.getByText(/still importing/i, { selector: 'span' })).toBeInTheDocument()
-    expect(screen.queryByText(/problems|failed/i)).not.toBeInTheDocument()
-    const dot = container.querySelector('[aria-hidden="true"]')
-    expect(dot.className).toMatch(/dot_progress/)
-    expect(dot.className).not.toMatch(/dot_amber|dot_red/)
-    const line = screen.getByText(PROGRESS)
-    expect(line.className).toMatch(/sourceProgress/)
-    expect(line.className).not.toMatch(/sourceErr/)
+    expect(screen.getAllByText(/still importing/i)).toHaveLength(1)
+    expect(screen.getByText(PROGRESS)).not.toHaveAttribute('data-level')
+    expect(screen.queryByText(/problems|did not work/i)).not.toBeInTheDocument()
   })
 
   it('a genuine failure beside the progress keeps its failure look', () => {
-    const { container } = renderRow(makeSource({
+    renderRow(makeSource({
       lastSyncStatus: 'ok',
       lastSyncError: `${PROGRESS} 1 note couldn't be read from Evernote this time. It will be tried again on the next sync.`,
       warmingUntil: '2026-11-03T15:05:00+00:00',
     }))
-    expect(screen.getByText(/synced with problems/i)).toBeInTheDocument()
-    expect(container.querySelector('[aria-hidden="true"]').className).toMatch(/dot_amber/)
+    expect(screen.getByText(/synced with problems/i)).toHaveAttribute('data-level', '2')
+    expect(screen.getByText(/1 note couldn't be read from Evernote this time/)).toBeInTheDocument()
   })
 })
 
 // ── Sync now in the background (Evernote rate-limit fix round 1, I3) ─────────
 describe('SourceRow — a background sync', () => {
-  it('reads "syncing now" while the server says a pass is running', () => {
-    const { container } = renderRow(makeSource({ syncing: true }))
-    expect(screen.getByText(/syncing now/i, { selector: 'span' })).toBeInTheDocument()
-    expect(container.querySelector('[aria-hidden="true"]').className).toMatch(/dot_progress/)
+  it('reads "Syncing now" while the server says a pass is running', () => {
+    renderRow(makeSource({ syncing: true }))
+    expect(screen.getByText('Syncing now')).not.toHaveAttribute('data-level')
   })
 
-  it('reads "queued" with a neutral dot while the pass waits for a slot (D4-2)', () => {
-    const { container } = renderRow(makeSource({ queued: true, syncing: false }))
-    expect(screen.getByText(/^queued$/i, { selector: 'span' })).toBeInTheDocument()
+  it('says it waits for its turn while the pass waits for a slot (D4-2)', () => {
+    renderRow(makeSource({ queued: true, syncing: false }))
+    expect(screen.getByText('Waiting for its turn to sync')).not.toHaveAttribute('data-level')
     expect(screen.queryByText(/syncing now/i)).not.toBeInTheDocument()
-    expect(container.querySelector('[aria-hidden="true"]').className).toMatch(/dot_neutral/)
   })
 
   it('a started background press says so, never an error', async () => {
     const onSync = vi.fn().mockResolvedValue({ status: 'started', removalCheck: null })
-    render(<SourceRow source={makeSource()} onSync={onSync} onTogglePause={noop} onDisconnect={noop} />)
+    render(<SourceRow source={makeSource()} onSync={onSync} onTogglePause={noop} />)
     fireEvent.click(screen.getByRole('button', { name: /sync now/i }))
     await waitFor(() => expect(screen.getByText(BACKGROUND_SYNC_NOTICE)).toBeInTheDocument())
     expect(screen.queryByText(/failed|try again/i)).not.toBeInTheDocument()

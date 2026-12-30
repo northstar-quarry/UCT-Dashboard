@@ -25,25 +25,43 @@ export function keepOnScreenShift(r, a, vw, vh) {
   return { dx: Math.round(dx), dy: Math.round(dy), maxHeight: r.height > vh - EDGE * 2 ? vh - EDGE * 2 : null }
 }
 
+/** What an element can be seen through: the screen, less whatever scrolls or cuts off what stands inside it. */
+export function seenThrough(el) {
+  const win = el.ownerDocument.defaultView
+  const seen = { left: 0, top: 0, right: win.innerWidth, bottom: win.innerHeight }
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (!/auto|scroll|hidden|clip/.test(win.getComputedStyle(p).overflow)) continue
+    const r = p.getBoundingClientRect()
+    if (!r.width || !r.height) continue
+    seen.left = Math.max(seen.left, r.left); seen.top = Math.max(seen.top, r.top)
+    seen.right = Math.min(seen.right, r.right); seen.bottom = Math.min(seen.bottom, r.bottom)
+  }
+  return seen
+}
+
 /**
  * @param ref       the popup element
  * @param open      re-measure whenever this changes (pass the open flag / position)
  * @param anchorRef optional: the button it opened from (enables the flip)
+ * @param inside    a popup that is NOT drawn on <body>: keep it inside the window or panel that would cut it off
  */
-export default function useKeepOnScreen(ref, open, anchorRef = null) {
+export default function useKeepOnScreen(ref, open, anchorRef = null, { inside = false } = {}) {
   useLayoutEffect(() => {
     const el = ref?.current
     if (!open || !el || typeof window === 'undefined') return
     el.style.translate = ''
     let r = el.getBoundingClientRect()
     if (!r.width && !r.height) return
-    if (r.height > window.innerHeight - 16) {   // taller than the screen: cap it first, then place it
-      el.style.maxHeight = `${window.innerHeight - 16}px`
+    const room = inside ? seenThrough(el) : { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
+    const [vw, vh] = [room.right - room.left, room.bottom - room.top]
+    if (r.height > vh - 16) {   // taller than the screen: cap it first, then place it
+      el.style.maxHeight = `${vh - 16}px`
       el.style.overflowY = 'auto'
       r = el.getBoundingClientRect()
     }
     const a = anchorRef?.current?.getBoundingClientRect?.() || null
-    const { dx, dy } = keepOnScreenShift(r, a, window.innerWidth, window.innerHeight)
+    const at = (x) => x && { left: x.left - room.left, right: x.right - room.left, top: x.top - room.top, bottom: x.bottom - room.top, height: x.height }
+    const { dx, dy } = keepOnScreenShift(at(r), at(a), vw, vh)
     if (dx || dy) el.style.translate = `${dx}px ${dy}px`
   })
 }

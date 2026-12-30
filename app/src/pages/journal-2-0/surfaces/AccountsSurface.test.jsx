@@ -1,99 +1,124 @@
 /**
- * AccountsSurface (B6) — the canonical account-management home.
+ * AccountsSurface (B6) — the canonical account-management home, `/journal/accounts`.
  *
- * `/journal/accounts` renders AccountsTab, which now assembles the full home:
- *   - the account list (create/select/delete)
- *   - a Brokerage Connection section (BrokerConnectionsCard — broker connect/
- *     disconnect + dup review is reachable HERE, not only in global Settings)
- *   - Goals (GoalProgress) for the selected account
- *   - the Account Comparison grid
- *
- * These tests assert the four sections mount. The heavy leaf children
- * (BrokerConnectionsCard / ComparisonGrid / GoalProgress / Milestones) are
- * stubbed — the point is that the surface WIRES them, not their internals.
+ * What it puts together: the account list, how the brokers are doing (with the way to the Settings, where a broker is connected),
+ * the goals of the chosen account and, from two accounts on, the accounts side by side. The parts with reads of their own are
+ * stubbed: the point is that the page WIRES them, and what it says when a read fails.
  */
-import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import AccountsSurface from './AccountsSurface'
 
-// ── data hooks AccountsTab consumes ──────────────────────────────────────────
-vi.mock('../hooks/useJ2Accounts', () => ({
-  default: () => ({
-    accounts: [{ id: 'a1', name: 'Main', color: 'green', broker: null, startingBalance: 10000 }],
-    isLoading: false,
-    error: null,
-    refresh: vi.fn(),
-  }),
-}))
-vi.mock('../hooks/useJ2AccountComparison', () => ({
-  default: () => ({
-    accounts: [{ id: 'a1', tradeCount: 12, currentBalance: 10500, totalReturn: 5 }],
-    isLoading: false,
-    error: null,
-    refresh: vi.fn(),
-  }),
-}))
+const MAIN = { id: 'a1', name: 'Main', color: 'green', broker: null, startingBalance: 10000 }
+const SWING = { id: 'a2', name: 'Swing', color: 'blue', broker: 'Schwab', startingBalance: 500 }
+let accounts
+let comparison
+let chosen
+const setAccount = vi.fn()
+const askAgain = vi.fn()
+
+vi.mock('../hooks/useJ2Accounts', () => ({ default: () => ({ accounts, isLoading: false, error: null, refresh: vi.fn() }) }))
+vi.mock('../hooks/useJ2AccountComparison', () => ({ default: () => comparison }))
 vi.mock('../hooks/useJ2SelectedAccount', () => ({
-  default: () => ({
-    accountId: 'a1',
-    account: { id: 'a1', name: 'Main', goals: {} },
-    setAccount: vi.fn(),
-    accounts: [{ id: 'a1', name: 'Main' }],
-    isLoading: false,
-  }),
+  default: () => ({ accountId: chosen?.id ?? null, account: chosen, setAccount, accounts, isLoading: false }),
 }))
-
-// ── heavy leaf children → simple stubs (assert they mount) ───────────────────
-vi.mock('../components/BrokerConnectionsCard', () => ({
-  default: () => <div data-testid="broker-connections">Brokerage connections</div>,
+vi.mock('../components/trust/SyncTrustCenter', () => ({
+  default: ({ everywhere }) => <div data-testid="broker-line">{everywhere ? 'all brokers' : 'this account'}</div>,
 }))
-vi.mock('../components/accounts/ComparisonGrid', () => ({
-  default: () => <div data-testid="comparison-grid">comparison</div>,
-}))
+vi.mock('../components/accounts/ComparisonGrid', () => ({ default: () => <div data-testid="comparison-grid">comparison</div> }))
 vi.mock('../components/accounts/GoalProgress', () => ({
-  default: () => <div data-testid="goal-progress">goals</div>,
+  default: ({ account, children }) => <div data-testid="goal-progress">{account ? account.name : 'pick one'}{children}</div>,
 }))
-vi.mock('../components/accounts/Milestones', () => ({
-  default: () => <div data-testid="milestones">milestones</div>,
-}))
-vi.mock('../components/accounts/NewAccountModal', () => ({
-  default: () => <div data-testid="new-account-modal" />,
-}))
+vi.mock('../components/accounts/Milestones', () => ({ default: ({ totalReturn }) => <div data-testid="milestones">{totalReturn}</div> }))
+vi.mock('../components/accounts/NewAccountModal', () => ({ default: () => <div data-testid="new-account-modal" /> }))
 
-function renderSurface() {
-  return render(
-    <MemoryRouter>
-      <AccountsSurface />
-    </MemoryRouter>,
-  )
-}
+const FIGURES = [
+  { id: 'a1', tradeCount: 12, currentBalance: 10500, totalReturn: 0.05 },
+  { id: 'a2', tradeCount: 1, currentBalance: null, totalReturn: -0.02 },
+]
+beforeEach(() => {
+  setAccount.mockClear()
+  askAgain.mockClear()
+  accounts = [MAIN]
+  chosen = MAIN
+  comparison = { accounts: FIGURES.slice(0, 1), isLoading: false, error: null, refresh: askAgain }
+})
+const renderSurface = () => render(<MemoryRouter><AccountsSurface /></MemoryRouter>)
+const two = () => { accounts = [MAIN, SWING]; comparison = { ...comparison, accounts: FIGURES } }
+const rows = () => within(screen.getByRole('region', { name: 'Your accounts' })).getAllByRole('listitem').map((n) => n.textContent)
 
 describe('AccountsSurface — canonical account-management home', () => {
-  it('renders the account list', () => {
+  it('lists each account with its balance, return and trades; a balance the broker has not sent is a dash', () => {
+    two()
     renderSurface()
-    expect(screen.getByText('Your accounts')).toBeTruthy()
-    expect(screen.getByText('Main')).toBeTruthy()
+    expect(rows()).toEqual(['Main$10,500.00+5.0%12 tradesChosen', 'SwingSchwab—-2.0%1 tradeChoose'])
   })
 
-  it('surfaces a Brokerage Connection section — broker connect is reachable here', () => {
+  it('Choose makes an account the one the Journal follows', () => {
+    two()
     renderSurface()
-    // BrokerConnectionsCard mounts on the Accounts home (not only global Settings).
-    expect(screen.getByTestId('broker-connections')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Main is chosen' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Choose Swing' }))
+    expect(setAccount).toHaveBeenCalledWith('a2')
   })
 
-  it('renders Goals (GoalProgress) for the selected account', () => {
+  it('an only account says nothing about being chosen, and can be chosen while it is not', () => {
+    const { unmount } = renderSurface()
+    expect(rows()).toEqual(['Main$10,500.00+5.0%12 trades'])
+    unmount()
+    chosen = null
     renderSurface()
-    expect(screen.getByTestId('goal-progress')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Choose Main' }))
+    expect(setAccount).toHaveBeenCalledWith('a1')
   })
 
-  it('renders the account comparison', () => {
+  it('says how all brokers are doing, whichever account is chosen', () => {
     renderSurface()
-    expect(screen.getByText('Account comparison')).toBeTruthy()
-    expect(screen.getByTestId('comparison-grid')).toBeTruthy()
+    expect(screen.getByTestId('broker-line')).toHaveTextContent('all brokers')
   })
 
-  it('uses no emoji (UIcon section headers only)', () => {
+  it('has the goals and the milestones of the chosen account; with All accounts it asks for one', () => {
+    two()
+    const { unmount } = renderSurface()
+    expect(screen.getByTestId('goal-progress')).toHaveTextContent('Main0.05')
+    unmount()
+    chosen = null
+    renderSurface()
+    expect(screen.getByTestId('goal-progress')).toHaveTextContent('pick one')
+    expect(screen.queryByTestId('milestones')).toBeNull()
+  })
+
+  it('puts the accounts side by side from two on', () => {
+    const { unmount } = renderSurface()
+    expect(screen.queryByTestId('comparison-grid')).toBeNull()
+    unmount()
+    two()
+    renderSurface()
+    expect(screen.getByTestId('comparison-grid')).toBeInTheDocument()
+  })
+
+  it('figures that could not be read are one dash with one way to ask again, never the starting balance or "0 trades"', () => {
+    two()
+    comparison = { accounts: [], isLoading: false, error: new Error('500'), failed: true, refresh: askAgain }
+    renderSurface()
+    expect(rows()).toEqual(['Main—Chosen', 'SwingSchwab—Choose'])
+    expect(screen.getAllByText(/^Couldn't load/)).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(askAgain).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId('comparison-grid')).toBeNull()
+  })
+
+  it('New account opens its window; how accounts work is behind the "?"', () => {
+    renderSurface()
+    expect(screen.queryByText(/Make an account for each broker/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'About accounts' }))
+    expect(screen.getByText(/Make an account for each broker/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'New account' }))
+    expect(screen.getByTestId('new-account-modal')).toBeInTheDocument()
+  })
+
+  it('uses no emoji (UIcon only)', () => {
     const { container } = renderSurface()
     expect(container.textContent).not.toMatch(/\p{Extended_Pictographic}/u)
   })

@@ -80,7 +80,7 @@ for (const flagsOn of [false, true]) {
     axeSurface(`tab-timeline${flagsOn ? '' : ':flags-off'}`, async () => {
       await listMode()
       await switchTo('Timeline view')
-      await screen.findByRole('group', { name: 'Zoom' })
+      await screen.findByRole('button', { name: /^Zoom: / })
     }, { level: 'page' })
 
     axeSurface(`tab-graph${flagsOn ? '' : ':flags-off'}`, async () => {

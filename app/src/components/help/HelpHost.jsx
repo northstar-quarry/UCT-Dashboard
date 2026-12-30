@@ -14,6 +14,7 @@ import useSupportUnread from '../../hooks/useSupportUnread'
 import { registerShortcuts } from '../../pages/command/shortcutRegistry'
 import { onNotebookDoor } from '../../pages/journal-2-0/lib/notebookDoors'
 import { HELP_DOORS, OPEN_FEEDBACK_EVENT, OPEN_REPORT_EVENT, markFeedbackMenuMounted, openReport } from '../feedbackDoor'
+import { menusOf } from '../chart/menusOf'
 import { DoorBody, DoorBoundary, lazyDoor } from '../lazyDoor'
 import UIcon from '../ui/UIcon'
 import { claimFirstRunStage } from '../firstRun/firstRunStage'
@@ -52,7 +53,7 @@ function DoorMissed({ href, label, returnTo, onClose }) {
     return () => focusBack(returnTo)
   }, [returnTo])
   return (
-    <div className="uct-sig" role="status" data-help-missed="" style={MISSED}
+    <div className="uct-sig" role="status" data-help-missed="" data-menus={menusOf(returnTo)} style={MISSED}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
       <a ref={linkRef} href={href} style={MISSED_LINK}>{label}</a>
       <button type="button" aria-label="Close" style={MISSED_CLOSE} onClick={onClose}>

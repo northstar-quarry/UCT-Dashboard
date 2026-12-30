@@ -16,6 +16,7 @@ import { openSharePreview } from '../library/openSharePreview.js'
 import { openAdoptSheet } from '../library/openAdoptSheet.js'
 import { LIBRARY_COPY } from '../../../lib/templateLibrary'
 import { FULLSCREEN_SHEET_ATTR } from '../../../../../components/mobile/fullscreenSheetAttr'
+import { chosen, choicesOf, choose } from '../../../tabs/__tests__/menuDoors'
 
 const bp = vi.hoisted(() => ({ phone: false, touch: false }))
 vi.mock('../../../../../hooks/useBreakpoint', () => ({
@@ -24,7 +25,7 @@ vi.mock('../../../../../hooks/useBreakpoint', () => ({
 }))
 vi.mock('../widgetBuilder/openWidgetBuilder.js', () => ({ openWidgetBuilder: vi.fn(() => () => {}) }))
 vi.mock('../widgets/SetsDialog', () => ({ openSetsDialog: vi.fn(() => () => {}) }))
-// Wave 11 (Task 11.19): the library doors and the Templates tab, off by default so every wave 8/9 test is unchanged.
+// Wave 11 (Task 11.19): the library doors, off by default so every wave 8/9 test is unchanged.
 const flags = vi.hoisted(() => ({ on: false }))
 vi.mock('../../../lib/notebookWidgetsFlags', async (orig) => {
   const real = await orig()
@@ -66,11 +67,17 @@ async function openSheet(props = {}) {
 }
 const rowOf = (name) => screen.getAllByTestId('my-tools-row').find((r) => within(r).queryByText(name, { exact: true }))
 async function menuFor(name) {
-  fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }))
+  fireEvent.click(screen.getByRole('button', { name: `Options for ${name}` }))
   return bp.touch ? screen.findByRole('dialog', { name: undefined }) : screen.findByRole('menu', { name })
 }
 const menuItem = (label) => screen.getByRole(bp.touch ? 'button' : 'menuitem', { name: label })
-const showList = (label) => fireEvent.click(screen.getByRole('button', { name: label, pressed: false }))
+/** The list on show, by the "Show" choice. */
+const showList = (label) => choose('Show', label)
+/** "Used in N notes": a row of the widget's "…". */
+async function usedIn(name) {
+  await menuFor(name)
+  fireEvent.click(menuItem(/^Used in \d+ notes?$/))
+}
 
 describe('My tools, Widgets tab', () => {
   it('lists_widgets_with_used_in_and_last_edited', async () => {
@@ -78,16 +85,18 @@ describe('My tools, Widgets tab', () => {
     expect(screen.getByRole('dialog', { name: 'My tools' })).toBeInTheDocument()
     expect(net.calls[0]).toMatchObject({ method: 'GET', path: '?view=live' })
     expect(screen.getByRole('heading', { name: '2 widgets' })).toBeInTheDocument()
+    // One row: a drawing of its view, its name, one line of facts. The row itself opens it; the rest is in its "…".
     const w1 = rowOf('Net P&L by setup')
-    expect(within(w1).getByRole('button', { name: /^Used in 3 notes/ })).toBeInTheDocument()
-    expect(w1).toHaveTextContent('Edited Mar 4, 2025')
-    expect(w1).toHaveTextContent('Net P&L, split by setup, for closed trades in the last 90 days.')
+    expect(within(w1).getAllByRole('button').map((b) => b.getAttribute('aria-label')))
+      .toEqual(['Open Net P&L by setup', 'Options for Net P&L by setup'])
+    expect(within(w1).getByRole('button', { name: 'Open Net P&L by setup' }))
+      .toHaveAccessibleDescription('Bar · Used in 3 notes · Edited Mar 4, 2025')
     expect(w1.querySelector('svg')).not.toBeNull()                 // the static view drawing
-    expect(w1).toHaveTextContent(', Bar')                          // its name, for a screen reader
     const w2 = rowOf('Win rate')
-    expect(w2).toHaveTextContent('Not in any note')
-    expect(within(w2).queryByRole('button', { name: /Used in/ })).toBeNull()
-    expect(w2).toHaveTextContent('Edited Feb 10, 2025')
+    expect(w2).toHaveTextContent('Not in any note · Edited Feb 10, 2025')
+    await menuFor('Win rate')
+    expect(screen.queryByRole('menuitem', { name: /Used in/ })).toBeNull()
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
     // No library sharing before wave 11, and nothing reads "Based on" without an adopted widget.
     await menuFor('Net P&L by setup')
     expect(screen.queryByRole('menuitem', { name: /Share/ })).toBeNull()
@@ -180,7 +189,7 @@ describe('My tools, Widgets tab', () => {
 
   it('used_in_opens_note_list', async () => {
     const { onClose } = await openSheet()
-    fireEvent.click(within(rowOf('Net P&L by setup')).getByRole('button', { name: /^Used in 3 notes/ }))
+    await usedIn('Net P&L by setup')
     expect(await screen.findByRole('heading', { name: '“Net P&L by setup” is in 3 notes' })).toHaveFocus()
     expect(net.calls.at(-1)).toMatchObject({ method: 'GET', path: '/w1/used-in' })
     const links = await screen.findAllByRole('link')
@@ -189,9 +198,9 @@ describe('My tools, Widgets tab', () => {
     expect(links[1]).toHaveTextContent('Untitled note')
     // Back returns to the row it came from.
     fireEvent.click(screen.getByRole('button', { name: 'Back to your widgets' }))
-    expect(screen.getByRole('button', { name: 'Actions for Net P&L by setup' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Options for Net P&L by setup' })).toHaveFocus()
     // A plain click opens the note in place (the router's own history move) and closes My tools.
-    fireEvent.click(within(rowOf('Net P&L by setup')).getByRole('button', { name: /^Used in 3 notes/ }))
+    await usedIn('Net P&L by setup')
     const push = vi.spyOn(window.history, 'pushState')
     const popped = vi.fn()
     window.addEventListener('popstate', popped)
@@ -205,7 +214,7 @@ describe('My tools, Widgets tab', () => {
 
   it('a modified click on a note is left to the browser (a new tab), and My tools stays open', async () => {
     const { onClose } = await openSheet()
-    fireEvent.click(within(rowOf('Net P&L by setup')).getByRole('button', { name: /^Used in 3 notes/ }))
+    await usedIn('Net P&L by setup')
     const push = vi.spyOn(window.history, 'pushState')
     fireEvent.click(await screen.findByRole('link', { name: /Weekly review/ }), { button: 0, ctrlKey: true })
     expect(push).not.toHaveBeenCalled()
@@ -282,16 +291,16 @@ describe('My tools, Widgets tab', () => {
       ? { id: 'a1', deletedAt: '2025-03-04T17:00:00Z' } : refuse(400, 'invalid', S_TYPE_NAME))]])
     await openSheet()
     await menuFor('Net P&L by setup')
-    expect(screen.queryByRole('menuitem', { name: 'Delete permanently' })).toBeNull()   // never from Active
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull()   // never from Active
     fireEvent.keyDown(document.activeElement || document.body, { key: 'Escape' })
     showList('Archived')
     expect(await screen.findByRole('heading', { name: '1 archived' })).toBeInTheDocument()
     await menuFor('Old edge')
-    fireEvent.click(menuItem('Delete permanently'))
+    fireEvent.click(menuItem('Delete'))
     const field = await screen.findByLabelText('Type Old edge to confirm')
     expect(field).toHaveFocus()
-    expect(screen.getByRole('heading', { name: 'Delete “Old edge” permanently?' })).toBeInTheDocument()
-    const del = screen.getByRole('button', { name: 'Delete permanently' })
+    expect(screen.getByRole('heading', { name: 'Delete “Old edge”?' })).toBeInTheDocument()
+    const del = screen.getByRole('button', { name: 'Delete' })
     expect(del).toHaveAttribute('aria-disabled', 'true')
     expect(del).toHaveAccessibleDescription(expect.stringContaining('Delete turns on when the name matches exactly.'))
     expect(field).toHaveAccessibleDescription(expect.stringContaining('It moves to Recently deleted for 30 days'))
@@ -315,10 +324,10 @@ describe('My tools, Widgets tab', () => {
     showList('Archived')
     await screen.findByRole('heading', { name: '1 archived' })
     await menuFor('Old edge')
-    fireEvent.click(menuItem('Delete permanently'))
+    fireEvent.click(menuItem('Delete'))
     const field = await screen.findByLabelText('Type Old edge to confirm')
     fireEvent.change(field, { target: { value: 'Old edge' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(S_TYPE_NAME)   // the field's own error
     expect(field).toHaveAttribute('aria-invalid', 'true')
   })
@@ -331,9 +340,9 @@ describe('My tools, Widgets tab', () => {
     const row = rowOf('Gone')
     expect(row).toHaveTextContent('Deleted Jan 20, 2025')
     expect(row).toHaveTextContent('Kept until Feb 19, 2025')
-    await menuFor('Gone')
-    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Restore'])
-    fireEvent.click(menuItem('Restore'))
+    // Restore is all a deleted widget can do: a button of its own, no "…" around it.
+    expect(within(row).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Restore Gone'])
+    fireEvent.click(within(row).getByRole('button', { name: 'Restore Gone' }))
     await saysLive('Restored “Gone”. It\'s in Archived.')
     expect(net.calls.find((c) => c.method === 'POST')).toMatchObject({ path: '/x1/undelete' })
   })
@@ -359,10 +368,11 @@ describe('My tools, Widgets tab', () => {
     expect(post.body.plan.split).toEqual({ by: 'setup' })
   })
 
-  it('Open opens the builder on the widget, never inserting into a note', async () => {
+  it('a press on a row opens the builder on that widget, never inserting into a note', async () => {
     await openSheet({ editor: { storage: { uctJournalWidgets: { uid: 'u1' } } } })
     fireEvent.click(screen.getByRole('button', { name: 'Open Net P&L by setup' }))
     await waitFor(() => expect(openWidgetBuilder).toHaveBeenCalledWith({ editor: null, from: { defId: 'w1' }, uid: 'u1' }))
+    expect(screen.getAllByRole('button', { name: /Build a widget/ })).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: /Build a widget/ }))
     await waitFor(() => expect(openWidgetBuilder).toHaveBeenLastCalledWith({ editor: null, from: null, uid: 'u1', start: 'examples' }))
   })
@@ -395,12 +405,11 @@ describe('My tools, Widgets tab', () => {
     await new Promise((r) => { setTimeout(r, 50) })                   // the builder is a dynamic import: let it land
     expect(openWidgetBuilder).not.toHaveBeenCalled()                 // aria-disabled, and the handler holds
     await menuFor('Net P&L by setup')
-    for (const label of ['Open', 'Rename', 'Duplicate']) expect(menuItem(label)).toBeDisabled()
+    for (const label of ['Rename', 'Duplicate']) expect(menuItem(label)).toBeDisabled()
   })
 
   it('Manage chart sets opens the existing chart sets dialog (presets keep their own place)', async () => {
     await openSheet()
-    expect(screen.getByText('Chart sets and presets have their own place.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Manage chart sets/ }))
     await waitFor(() => expect(openSetsDialog).toHaveBeenCalledTimes(1))
     expect(openSetsDialog.mock.calls[0][0].editor.storage.uctJournalWidgets.uid).toBe('u1')
@@ -411,6 +420,7 @@ describe('My tools, Widgets tab', () => {
     net.lists.archived = []
     await openSheet()
     expect(screen.getByTestId('my-tools-empty')).toHaveTextContent('No widgets yet. Build one here, or type /build in a note.')
+    expect(screen.getAllByRole('button', { name: /Build a widget/ })).toHaveLength(1)   // the one door, empty or not
     showList('Archived')
     expect(await screen.findByTestId('my-tools-empty')).toHaveTextContent('Nothing archived.')
     net.lists.deleted = []
@@ -446,21 +456,23 @@ describe('My tools, Widgets tab', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 
-  // Follow-up C: Templates is one sentence and one button (Manage templates holds the templates now), wave 11 or not.
-  it('Templates points at Manage templates with one button; Routines and Trackers are real lists (Task 9.18)', async () => {
+  // Manage templates holds the templates, in the same menu this opens from: My tools has no tab about them.
+  it('three tabs, Widgets · Routines · Trackers, each a real list with one "Show" choice (Task 9.18)', async () => {
     await openSheet()
-    fireEvent.click(screen.getByRole('tab', { name: 'Templates' }))
-    expect(screen.getByRole('tab', { name: 'Templates' })).toHaveAttribute('aria-selected', 'true')
-    const panel = screen.getByRole('tabpanel', { name: 'Templates' })
-    expect(panel).toHaveTextContent('Templates are managed in one place now.')
-    expect([...panel.querySelectorAll('button, a, input, select, textarea, [tabindex]')].map((b) => b.textContent))
-      .toEqual(['Open Manage templates'])
-    for (const tab of ['Routines', 'Trackers']) {
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Widgets', 'Routines', 'Trackers'])
+    for (const tab of ['Widgets', 'Routines', 'Trackers']) {
       fireEvent.click(screen.getByRole('tab', { name: tab }))
       const p = screen.getByRole('tabpanel', { name: tab })
       expect(p).not.toHaveTextContent(/coming soon/i)
-      expect(within(p).getByRole('group', { name: 'Show' })).toBeInTheDocument()   // the three lists' filters
+      expect(chosen('Show', within(p))).toBe('Active')
+      expect(choicesOf('Show', within(p))).toEqual(['Active', 'Archived', 'Recently deleted'])
     }
+  })
+
+  it('an old ask for the Templates tab opens Widgets, never an empty window', async () => {
+    await openSheet({ tab: 'templates' })
+    expect(screen.getByRole('tab', { name: 'Widgets' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('heading', { name: '2 widgets' })).toBeInTheDocument()
   })
 
   it('the tabs move with the arrow keys', async () => {
@@ -472,7 +484,7 @@ describe('My tools, Widgets tab', () => {
     expect(screen.getByRole('tab', { name: 'Routines' })).toHaveAttribute('aria-selected', 'true')
     fireEvent.keyDown(document.activeElement, { key: 'ArrowLeft' })
     fireEvent.keyDown(document.activeElement, { key: 'ArrowLeft' })
-    expect(screen.getByRole('tab', { name: 'Templates' })).toHaveFocus()
+    expect(screen.getByRole('tab', { name: 'Trackers' })).toHaveFocus()    // round the end
   })
 
   it('Escape backs out of a panel to its row first; at the list it closes My tools', async () => {
@@ -485,7 +497,7 @@ describe('My tools, Widgets tab', () => {
     fireEvent.click(menuItem('Version history'))
     await screen.findByRole('heading', { name: 'Version history: Net P&L by setup' })
     fireEvent.keyDown(document.activeElement, { key: 'Escape' })
-    expect(screen.getByRole('button', { name: 'Actions for Net P&L by setup' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Options for Net P&L by setup' })).toHaveFocus()
     expect(onClose).not.toHaveBeenCalled()
     fireEvent.keyDown(document.activeElement, { key: 'Escape' })
     expect(onClose).toHaveBeenCalledTimes(1)
@@ -494,12 +506,12 @@ describe('My tools, Widgets tab', () => {
   it('opened from a placed widget, that widget\'s row takes focus; an archived one opens Archived', async () => {
     const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((fn) => { fn(0); return 0 })
     const first = render(<MyToolsSheet onClose={() => {}} uid="u1" defId="w2" />)
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for Win rate' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Options for Win rate' })).toHaveFocus())
     expect(rowOf('Win rate')).toHaveAttribute('data-highlight')
     first.unmount()
     render(<MyToolsSheet onClose={() => {}} uid="u1" defId="a1" />)
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for Old edge' })).toHaveFocus())
-    expect(screen.getByRole('button', { name: 'Archived', pressed: true })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Options for Old edge' })).toHaveFocus())
+    expect(chosen('Show')).toBe('Archived')
     raf.mockRestore()
   })
 
@@ -515,7 +527,7 @@ describe('My tools, Widgets tab', () => {
     await screen.findByTestId('archive-sentence')
     look()
     fireEvent.click(screen.getByRole('button', { name: 'Back to your widgets' }))
-    fireEvent.click(within(rowOf('Net P&L by setup')).getByRole('button', { name: /^Used in 3 notes/ }))
+    await usedIn('Net P&L by setup')
     await screen.findAllByRole('link')
     look()
     fireEvent.click(screen.getByRole('button', { name: 'Back to your widgets' }))
@@ -524,34 +536,36 @@ describe('My tools, Widgets tab', () => {
       await screen.findAllByTestId('my-tools-row')
       look()
     }
-    for (const tab of ['Routines', 'Trackers', 'Templates']) { fireEvent.click(screen.getByRole('tab', { name: tab })); look() }
+    for (const tab of ['Routines', 'Trackers']) { fireEvent.click(screen.getByRole('tab', { name: tab })); look() }
     expect(seen.length).toBeGreaterThan(6)
     expect(seen.filter((t) => BANNED.test(t))).toEqual([])
     expect(BANNED.test('pick a source')).toBe(true)                    // CONTROL: the check can see one
   })
 
-  it('phone_full_screen_segmented_rows_56', async () => {
+  it('phone: the whole screen, the same rows, the actions in a sheet of their own', async () => {
     bp.phone = true
     bp.touch = true
     await openSheet()
     expect(document.documentElement.hasAttribute(FULLSCREEN_SHEET_ATTR)).toBe(true)
-    // The tabs are the segmented control.
     const tabs = screen.getByRole('tablist', { name: 'My tools' })
-    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Widgets', 'Routines', 'Trackers', 'Templates'])
-    // A row is name and meta and one actions button: no inline Open, no inline link.
+    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Widgets', 'Routines', 'Trackers'])
+    // A row is the press that opens it and its "…": nothing else stands in it.
     const row = rowOf('Net P&L by setup')
-    expect(within(row).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Actions for Net P&L by setup'])
+    expect(within(row).getAllByRole('button').map((b) => b.getAttribute('aria-label')))
+      .toEqual(['Open Net P&L by setup', 'Options for Net P&L by setup'])
     expect(row).toHaveTextContent('Used in 3 notes')
     // The actions are a ContextPopover: a sheet of its own on touch, with Used in among them.
-    fireEvent.click(within(row).getByRole('button', { name: 'Actions for Net P&L by setup' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Options for Net P&L by setup' }))
     await waitFor(() => expect(document.querySelectorAll('[data-sheet-panel]')).toHaveLength(2))
     const menuSheet = document.querySelectorAll('[data-sheet-panel]')[1]
     expect([...menuSheet.querySelectorAll('button')].map((b) => b.textContent)).toEqual(expect.arrayContaining(
-      ['Open', 'Rename', 'Duplicate', 'Version history', 'Used in 3 notes', 'Archive']))
-    // Rows are 56 px (the stylesheet; jsdom lays nothing out).
-    const css = readFileSync(join(process.cwd(), 'src', 'pages', 'journal-2-0', 'components', 'notebook', 'myTools', 'myTools.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-    const phoneBlock = /@media \(max-width: 640px\) \{([\s\S]*?)\n\}/.exec(css.slice(css.lastIndexOf('@media (max-width: 640px)')))[1]
-    expect(phoneBlock).toMatch(/\.row \{\s*min-height: 56px;/)
+      ['Rename', 'Duplicate', 'Version history', 'Used in 3 notes', 'Archive']))
+    // The press of a row and its "…" are both a full tap high (the stylesheet; jsdom lays nothing out).
+    const css = readFileSync(join(process.cwd(), 'src', 'pages', 'journal-2-0', 'components', 'notebook', 'library', 'parts.module.css'), 'utf8')
+      .replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '')
+    const touch = /@media \(max-width: 1024px\) \{([\s\S]*?)\n\}/.exec(css.slice(css.lastIndexOf('@media (max-width: 1024px)')))[1]
+    const tapHigh = /([^{}]*)\{\s*min-height: var\(--tap-min\);/.exec(touch)[1].split(',').map((s) => s.trim())
+    expect(tapHigh).toEqual(expect.arrayContaining(['.btn', '.itemMain']))
   })
 })
 
@@ -564,7 +578,7 @@ describe('openMyTools', () => {
     expect(screen.getByRole('tab', { name: 'Trackers' })).toHaveAttribute('aria-selected', 'true')
     expect(await screen.findByRole('heading', { name: '4 trackers' })).toBeInTheDocument()
     expect(tools.calls[0]).toMatchObject({ method: 'GET', path: 'trackers?filter=active' })
-    // Asked again while open: the open sheet shows the new tab.
+    // Asked again while open: the open window shows the new tab.
     await act(async () => { openMyTools({ tab: 'routines' }) })
     expect(screen.getByRole('tab', { name: 'Routines' })).toHaveAttribute('aria-selected', 'true')
     expect(await screen.findByRole('heading', { name: '3 routines' })).toBeInTheDocument()

@@ -57,7 +57,7 @@ describe('statsModel', () => {
   it('produces the closed RH stats list in order', () => {
     const rows = statsModel(metrics, bars)
     expect(rows.map((r) => r.label)).toEqual([
-      'Market cap', 'P/E ratio', 'Div yield', 'Avg volume',
+      'Market cap', 'P/E ratio', 'Div yield', 'Average volume',
       'High today', 'Low today', 'Open', 'Volume',
       '52wk high', '52wk low',
     ])
@@ -66,7 +66,7 @@ describe('statsModel', () => {
     expect(by['High today']).toBe('$111.00')
     expect(by.Open).toBe('$104.00')
     expect(by.Volume).toBe('2.00M')
-    expect(by['Avg volume']).toBe('1.50M')                 // mean of 1M + 2M
+    expect(by['Average volume']).toBe('1.50M')                 // mean of 1M + 2M
     expect(by['52wk high']).toBe('$260.00')
   })
 

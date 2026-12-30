@@ -80,10 +80,11 @@ def test_symbol_exact_excludes_longer_tickers_and_default_stays_prefix():
     assert _ids(conn, FilterSpec(symbol="NV")) == ["t1", "t3"]
 
 
-def test_symbol_exact_applies_to_the_option_strategy_scope_too():
-    from api.services.journal_two.calendar import _strategy_scope_where
-    assert "LIKE" in _strategy_scope_where(FilterSpec(symbol="A"))[0]
-    sql, params = _strategy_scope_where(FilterSpec(symbol="a", symbol_exact=True))
+def test_symbol_exact_applies_to_option_trades_too():
+    from api.services.journal_two.filters import strategies_where
+    assert strategies_where(None) == strategies_where(FilterSpec()) == ("", [])
+    assert "LIKE" in strategies_where(FilterSpec(symbol="A"))[0]
+    sql, params = strategies_where(FilterSpec(symbol="a", symbol_exact=True))
     assert "LIKE" not in sql and "= ?" in sql and params == ["A"]
 
 

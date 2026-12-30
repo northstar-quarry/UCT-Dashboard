@@ -1,16 +1,20 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import Sheet from '../../../../components/mobile/Sheet'
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
 import UIcon from '../../../../components/ui/UIcon'
-import useVoiceRecorder, { canRecord, clockLabel } from '../../lib/useVoiceRecorder'
+import useVoiceRecorder, { NO_RECORDER_SENTENCE, canRecord, clockLabel } from '../../lib/useVoiceRecorder'
 import {
-  ACCEPTED_AUDIO, MAX_RECORD_SECONDS, MAX_UPLOAD_BYTES, NO_SUMMARY_SENTENCE,
+  ACCEPTED_AUDIO, MAX_RECORD_SECONDS, MAX_UPLOAD_BYTES, NO_SUMMARY_SENTENCE, VOICE_NOTE_LOCKED_SENTENCE,
   createVoiceNote, dayLabel, defaultVoiceNoteTitle, discardVoiceJob, fetchVoiceStatus,
   hasAiSections, listDeskSessions, sourceLabel, summarizeDeskSession, summarizeVoiceJob,
   transcribeRecording, transcriptParagraphs,
 } from '../../lib/voiceNote'
-import { AI_SUMMARY_ACTION_LABELS } from './AskInsertView'
-import styles from './VoiceNoteDialog.module.css'
+import plainReason from '../../lib/plainReason'
 import { useReloadHold } from '../../../../lib/useReloadHold'
+import ConfirmModal from '../ConfirmModal'
+import LoadFailed from '../LoadFailed'
+import { CancelButton, ChoiceField, FormWindow, MainButton, PlainButton, TextField } from '../formParts'
+import f from '../formParts.module.css'
+import RowFold from './RowFold'
+import styles from './VoiceNoteDialog.module.css'
 
 /**
  * Wave 11 lane 11A — turn speech into a finished note.
@@ -33,13 +37,17 @@ import { useReloadHold } from '../../../../lib/useReloadHold'
  *   onSaved(note)   after a new note was saved
  *   onClose()
  */
-const SOURCES = [
-  { id: 'record', label: 'Record', icon: 'mic' },
-  { id: 'upload', label: 'Upload a file', icon: 'upload' },
-  { id: 'desk', label: 'Desk session', icon: 'desk' },
+const FROM = [
+  { value: 'record', label: 'Your microphone' },
+  { value: 'upload', label: 'An audio file' },
+  { value: 'desk', label: 'A Desk session' },
 ]
 
 const TOO_BIG_SENTENCE = 'That file is larger than 90 MB. Trim it or export it at a lower quality, then try again.'
+const NO_MINUTES_SENTENCE = 'No transcription minutes are left this month. A Desk session still works.'
+
+/** What went wrong, in plain words. That the recording is kept and can be tried again is said by the window itself, so that half of the server's sentence goes. */
+const wentWrong = (error, fallback) => (/\(\d{3}\)/.test(error || '') ? fallback : plainReason(error, fallback)).replace(/\s*(Your recording is kept\b.*|Try again\.)$/s, '')
 
 export default function VoiceNoteDialog({
   initialSource = 'record', deskVideo = null, onAppend = null, onSave = null, onSaved = null, onClose,
@@ -50,6 +58,7 @@ export default function VoiceNoteDialog({
   const [desk, setDesk] = useState({ loading: false, sessions: null, error: '' })
   const [work, setWork] = useState(null)            // {phase, done, total}
   const [error, setError] = useState('')
+  const [fileError, setFileError] = useState('')
   const [retry, setRetry] = useState(null)          // () => void
   const [jobId, setJobId] = useState(null)
   const [result, setResult] = useState(null)
@@ -61,11 +70,11 @@ export default function VoiceNoteDialog({
   const fileRef = useRef(null)
   const jobRef = useRef(null)
   jobRef.current = jobId
-  const uid = useId()
-  const titleId = `voice-note-title-${uid}`
+  const bodyRef = useRef(null)
 
+  const recording = recorder.state === 'recording' || recorder.state === 'paused'
   const busy = Boolean(work) || saving
-  const unsaved = Boolean(recorder.blob || file || result || recorder.state === 'recording' || recorder.state === 'paused')
+  const unsaved = Boolean(recorder.blob || file || result || recording)
 
   useEffect(() => {
     let live = true
@@ -82,7 +91,7 @@ export default function VoiceNoteDialog({
     return () => window.removeEventListener('beforeunload', guard)
   }, [unsaved])
 
-  const fail = (sentence, again) => { setWork(null); setError(sentence); setRetry(() => again) }
+  const fail = (sentence, again) => { setWork(null); setError(wentWrong(sentence, 'That did not work.')); setRetry(() => again) }
 
   const summarize = useCallback(async (id) => {
     setError(''); setRetry(null)
@@ -127,25 +136,30 @@ export default function VoiceNoteDialog({
     }
   }, [recorder.state, recorder.blob, recorder.filename, transcribe])
 
+  const loadDesk = useCallback(() => {
+    setDesk({ loading: true, sessions: null, error: '' })
+    return listDeskSessions().then((r) => setDesk(r.ok
+      ? { loading: false, sessions: r.data?.sessions || [], error: '' }
+      : { loading: false, sessions: [], error: r.error || 'failed' }))
+  }, [])
   // The Desk list loads when its source is chosen; a named session opens at once.
   useEffect(() => {
     if (source !== 'desk' || desk.sessions || desk.loading) return
     if (deskVideo) return
-    setDesk({ loading: true, sessions: null, error: '' })
-    listDeskSessions().then((r) => setDesk(r.ok
-      ? { loading: false, sessions: r.data?.sessions || [], error: '' }
-      : { loading: false, sessions: [], error: r.error }))
-  }, [source, desk.sessions, desk.loading, deskVideo])
+    loadDesk()
+  }, [source, desk.sessions, desk.loading, deskVideo, loadDesk])
   const deskStarted = useRef(false)
   useEffect(() => {
     if (deskVideo && !deskStarted.current) { deskStarted.current = true; summarizeDesk(deskVideo) }
   }, [deskVideo, summarizeDesk])
 
   const pickFile = (e) => {
-    const f = e.target.files?.[0] || null
-    setError(''); setRetry(null)
-    if (f && f.size > MAX_UPLOAD_BYTES) { setFile(null); setError(TOO_BIG_SENTENCE); return }
-    setFile(f)
+    const picked = e.target.files?.[0] || null
+    e.target.value = '' // the same file can be picked again
+    if (!picked) return
+    const tooBig = picked.size > MAX_UPLOAD_BYTES
+    setFileError(tooBig ? TOO_BIG_SENTENCE : '')
+    setFile(tooBig ? null : picked)
   }
 
   const discardAll = () => {
@@ -168,7 +182,7 @@ export default function VoiceNoteDialog({
       onSaved?.(created)
       onClose?.()
     } catch {
-      setSaveError("Couldn't save the note. Your recording and transcript are still here — try again.")
+      setSaveError("Couldn't save the note. Your recording and its text are still here. Try again.")
     } finally {
       setSaving(false)
     }
@@ -183,236 +197,193 @@ export default function VoiceNoteDialog({
       onClose?.()
       return
     }
-    setSaveError(res?.reason || "Couldn't add it to this note.")
+    setSaveError(res?.reason === VOICE_NOTE_LOCKED_SENTENCE
+      ? 'This note is locked. Unlock it first, or save this as a new note.'
+      : res?.reason || "Couldn't add it to this note.")
   }
 
-  const minutesLeft = cap && !cap.unlimited ? Math.floor((cap.remainingSeconds || 0) / 60) : null
-  const progressLabel = !work ? '' : work.phase === 'uploading' ? 'Uploading the recording…'
-    : work.phase === 'summarizing' ? 'Writing the summary…'
-      : work.total ? `Transcribing part ${Math.min(work.done + 1, work.total)} of ${work.total}…` : 'Transcribing…'
+  const capMinutes = cap && !cap.unlimited ? Math.floor((cap.capSeconds || 0) / 60) : 0
+  const minutesLeft = capMinutes ? Math.floor((cap.remainingSeconds || 0) / 60) : null
   const choosing = !result && !work && !error
+  const byVoice = choosing && source !== 'desk'
+  const stage = result ? 'result' : error ? 'error' : work ? 'work' : recording ? 'recording' : source
 
-  const footer = confirmingClose ? (
-    <div className={styles.actions} role="group" aria-label="Discard this recording?">
-      <span className={styles.confirm}>Discard this recording? It is not saved anywhere.</span>
-      <button type="button" className={styles.secondary} onClick={() => setConfirmingClose(false)} autoFocus>Keep it</button>
-      <button type="button" className={styles.danger} onClick={discardAll}>Discard</button>
-    </div>
-  ) : (
-    <div className={styles.actions}>
-      {result && (
-        <>
-          {onAppend && (
-            <button type="button" className={styles.secondary} onClick={addHere} disabled={saving}>
-              Add to this note
-            </button>
-          )}
-          <button type="button" className={styles.primary} onClick={saveNew} disabled={saving}>
-            {saving ? 'Saving…' : 'Save as a new note'}
-          </button>
-        </>
-      )}
-      {error && retry && (
-        <button type="button" className={styles.primary} onClick={() => retry()}>Retry</button>
-      )}
-      <button type="button" className={styles.secondary} onClick={requestClose}>
-        {result || error ? 'Discard' : 'Cancel'}
-      </button>
-    </div>
-  )
+  // The button that was pressed goes with its step (each step's buttons are its own: `key={stage}` below), so the focus moves to the
+  // next one: not to the page behind, and never onto a "Stop" where "Start" was.
+  useEffect(() => {
+    const at = document.activeElement
+    if (at && at !== document.body && at.closest('[role="dialog"]')) return
+    const dialog = bodyRef.current?.closest('[role="dialog"]')
+    ;(dialog?.querySelector('[data-next]') || dialog)?.focus()
+  }, [stage])
+
+  const problem = saveError
+    || (byVoice && source === 'upload' && fileError)
+    || (byVoice && source === 'record' && (recorder.error || (!canRecord() && NO_RECORDER_SENTENCE)))
+    || ''
+  const noMinutes = byVoice && !recording && minutesLeft === 0
+
+  let foot
+  if (result) {
+    const asNew = saving ? 'Saving…' : 'Save as a new note'
+    foot = (
+      <>
+        <CancelButton className={`${f.plain} ${styles.discard}`} onClick={requestClose}>Discard</CancelButton>
+        {onAppend && <PlainButton onClick={saveNew} disabled={saving}>{asNew}</PlainButton>}
+        {onAppend
+          ? <MainButton onClick={addHere} disabled={saving}>Add to this note</MainButton>
+          : <MainButton onClick={saveNew} disabled={saving}>{asNew}</MainButton>}
+      </>
+    )
+  } else if (error) {
+    foot = <><CancelButton onClick={requestClose}>Discard</CancelButton>{retry && <MainButton data-next="" onClick={() => retry()}>Try again</MainButton>}</>
+  } else if (work) {
+    foot = <CancelButton data-next="" onClick={requestClose} />
+  } else if (recording) {
+    const paused = recorder.state === 'paused'
+    foot = (
+      <>
+        <PlainButton data-next="" onClick={paused ? recorder.resume : recorder.pause}>{paused ? 'Resume' : 'Pause'}</PlainButton>
+        <MainButton onClick={recorder.stop}>Stop and transcribe</MainButton>
+      </>
+    )
+  } else {
+    foot = (
+      <>
+        <CancelButton onClick={requestClose} />
+        {source === 'record' && <MainButton data-next="" onClick={() => recorder.start()} disabled={!canRecord()}>Start recording</MainButton>}
+        {source === 'upload' && <MainButton onClick={() => transcribe(file, file.name, 'upload')} disabled={!file}>Transcribe</MainButton>}
+      </>
+    )
+  }
 
   return (
-    <Sheet open onClose={requestClose} title="Voice note" labelledByTitle footer={footer}
-           maxWidth={600} dismissOnBackdrop={false}>
-      {choosing && (
-        <>
-          <div className={styles.sources} role="group" aria-label="Where is the audio?">
-            {SOURCES.map((s) => (
-              <button
-                key={s.id} type="button"
-                className={`${styles.source} ${source === s.id ? styles.sourceOn : ''}`}
-                aria-pressed={source === s.id}
-                disabled={recorder.state === 'recording' || recorder.state === 'paused'}
-                onClick={() => { setSource(s.id); setError('') }}
-              >
-                <UIcon name={s.icon} size={15} gold={false} /> {s.label}
-              </button>
-            ))}
-          </div>
-          {minutesLeft != null && source !== 'desk' && (
-            <p className={styles.fine} data-testid="voice-cap">
-              {minutesLeft} of {Math.floor((cap.capSeconds || 0) / 60)} minutes of transcription left this month.
-            </p>
-          )}
+    <>
+      <FormWindow title="Voice note" width={520} dismissOnBackdrop={false} onClose={requestClose}
+        problem={problem || (noMinutes ? NO_MINUTES_SENTENCE : '')} mild={!problem} foot={<Fragment key={stage}>{foot}</Fragment>}>
+        <div className={styles.body} ref={bodyRef}>
+          {choosing && !recording && <ChoiceField label="From" value={source} options={FROM} onChange={setSource} />}
 
-          {source === 'record' && (
-            <div className={styles.panel}>
-              {!canRecord() && recorder.state === 'idle' && (
-                <p className={styles.error} role="alert">This browser can&apos;t record audio. Upload a recording instead.</p>
-              )}
-              <div className={styles.recorder}>
-                <span
-                  className={`${styles.timer} ${recorder.state === 'recording' ? styles.live : ''}`}
-                  role="timer" aria-label="Recorded time"
-                >
-                  {clockLabel(recorder.elapsed)}
-                  <span className={styles.limit}> / {clockLabel(MAX_RECORD_SECONDS)}</span>
-                </span>
-                <span className={styles.recState} aria-live="polite">
+          {choosing && source === 'record' && (
+            <>
+              <div className={styles.clock}>
+                <span role="timer" aria-label="Recorded time">{clockLabel(recorder.elapsed)}<small> / {clockLabel(MAX_RECORD_SECONDS)}</small></span>
+                <span className={styles.now} data-on={recorder.state === 'recording' ? '' : undefined} aria-live="polite">
                   {recorder.state === 'recording' ? 'Recording' : recorder.state === 'paused' ? 'Paused' : ''}
                 </span>
               </div>
-              <div className={styles.controls}>
-                {recorder.state === 'idle' || recorder.state === 'error' ? (
-                  <button type="button" className={styles.primary} onClick={() => recorder.start()} disabled={!canRecord()}>
-                    <UIcon name="mic" size={15} gold={false} /> Start recording
-                  </button>
-                ) : null}
-                {recorder.state === 'recording' && (
-                  <button type="button" className={styles.secondary} onClick={recorder.pause}>
-                    <UIcon name="pause" size={15} gold={false} /> Pause
-                  </button>
-                )}
-                {recorder.state === 'paused' && (
-                  <button type="button" className={styles.secondary} onClick={recorder.resume}>
-                    <UIcon name="play" size={15} gold={false} /> Resume
-                  </button>
-                )}
-                {(recorder.state === 'recording' || recorder.state === 'paused') && (
-                  <button type="button" className={styles.primary} onClick={recorder.stop}>
-                    Stop and transcribe
-                  </button>
-                )}
+              <p className={f.facts}>The recording stays in this window until the note is saved.</p>
+            </>
+          )}
+
+          {choosing && source === 'upload' && (
+            <>
+              <div className={styles.file}>
+                <PlainButton className={`${f.plain} ${styles.pick}`} data-next="" onClick={() => fileRef.current?.click()}>{file ? 'Choose another file' : 'Choose a file'}</PlainButton>
+                {file && <span className={styles.fileName}>{file.name}</span>}
+                <input ref={fileRef} type="file" accept={ACCEPTED_AUDIO} className={styles.input} tabIndex={-1} aria-label="Choose an audio file" onChange={pickFile} />
               </div>
-              {recorder.error && <p className={styles.error} role="alert">{recorder.error}</p>}
-              <p className={styles.fine}>Up to 60 minutes. Your recording stays in this tab until the note is saved.</p>
-            </div>
+              <p className={f.facts}>m4a, mp3, wav or webm, up to 90 MB and 60 minutes.</p>
+            </>
           )}
 
-          {source === 'upload' && (
-            <div className={styles.panel}>
-              <label className={styles.fileLabel} htmlFor={`voice-file-${uid}`}>
-                Choose an audio file
-              </label>
-              <input
-                id={`voice-file-${uid}`} ref={fileRef} type="file" accept={ACCEPTED_AUDIO}
-                className={styles.file} onChange={pickFile}
-              />
-              <p className={styles.fine}>m4a, mp3, wav or webm — a voice memo or a call recording. Up to 90 MB and 60 minutes.</p>
-              {file && (
-                <div className={styles.controls}>
-                  <span className={styles.fileName}>{file.name}</span>
-                  <button type="button" className={styles.primary} onClick={() => transcribe(file, file.name, 'upload')}>
-                    Transcribe
-                  </button>
-                </div>
-              )}
-            </div>
+          {byVoice && !recording && minutesLeft > 0 && (
+            <p className={f.facts} data-testid="voice-cap">{minutesLeft} of {capMinutes} minutes of transcription left this month.</p>
           )}
 
-          {source === 'desk' && !deskVideo && (
-            <div className={styles.panel}>
-              {desk.loading && <p className={styles.fine}>Loading Desk sessions…</p>}
-              {desk.error && <p className={styles.error} role="alert">{desk.error}</p>}
-              {desk.sessions && !desk.sessions.length && !desk.error && (
-                <p className={styles.fine}>No Desk session has a transcript yet.</p>
-              )}
+          {choosing && source === 'desk' && !deskVideo && (
+            <div>
+              {desk.loading && <p className={f.facts} role="status">Loading the Desk sessions…</p>}
+              {desk.error && <LoadFailed what="the Desk sessions" error={desk.error} onRetry={loadDesk} compact />}
+              {desk.sessions?.length === 0 && !desk.error && <p className={f.facts}>No Desk session has a transcript yet.</p>}
               {desk.sessions?.length > 0 && (
-                <ul className={styles.deskList} aria-label="Desk sessions with a transcript">
-                  {desk.sessions.map((s) => (
-                    <li key={s.id}>
-                      <button type="button" className={styles.deskItem} onClick={() => summarizeDesk(s)}>
-                        <span className={styles.deskTitle}>{s.title || 'Desk session'}</span>
-                        <span className={styles.deskDate}>{s.category}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <>
+                  <p className={f.facts}>Choose the session to write up.</p>
+                  <ul className={f.finds} aria-label="Desk sessions with a transcript">
+                    {desk.sessions.map((s) => (
+                      <li key={s.id}>
+                        <button type="button" onClick={() => summarizeDesk(s)}>
+                          <span>{s.title || 'Desk session'}</span>
+                          {s.category && <small className={styles.kind}>{s.category}</small>}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
               )}
-              <p className={styles.fine}>The session&apos;s existing transcript is used — nothing is re-transcribed.</p>
             </div>
           )}
-        </>
-      )}
 
-      {work && (
-        <div className={styles.working} role="status" aria-live="polite" aria-busy="true">
-          <p>{progressLabel}</p>
-          {work.phase === 'transcribing' && work.total > 0 && (
-            <progress className={styles.progress} max={work.total} value={work.done}
-                      aria-label={`Transcribed ${work.done} of ${work.total} parts`} />
+          {work && (
+            <div className={styles.wait} role="status" aria-live="polite" aria-busy="true">
+              <p>
+                {work.phase === 'uploading' ? 'Uploading the recording…'
+                  : work.phase === 'summarizing' ? 'Writing the summary…'
+                    : work.total ? `Transcribing part ${Math.min(work.done + 1, work.total)} of ${work.total}…` : 'Transcribing…'}
+              </p>
+              {work.phase === 'transcribing' && work.total > 0 && (
+                <progress className={styles.progress} max={work.total} value={work.done} aria-label={`Transcribed ${work.done} of ${work.total} parts`} />
+              )}
+            </div>
           )}
-        </div>
-      )}
 
-      {error && (
-        <div className={styles.failure}>
-          <p className={styles.error} role="alert">{error}</p>
-          {retry && <p className={styles.fine}>Your recording is kept. Retry continues from where it stopped.</p>}
-        </div>
-      )}
+          {error && (
+            <div className={styles.wait}>
+              <p role="alert">{error}</p>
+              {retry && source !== 'desk' && !deskVideo && <p className={f.facts}>Your recording is kept. Try again goes on from where it stopped.</p>}
+            </div>
+          )}
 
-      {result && (
-        <Preview result={result} title={title} setTitle={setTitle} titleId={titleId} />
+          {result && <Preview result={result} title={title} setTitle={setTitle} />}
+        </div>
+      </FormWindow>
+      {confirmingClose && (
+        <ConfirmModal
+          title={source === 'desk' ? 'Discard this summary?' : 'Discard this recording?'}
+          body={source === 'desk' ? 'It is not saved yet. The Desk session itself stays.' : 'It is not saved anywhere.'}
+          confirmLabel="Discard" cancelLabel="Keep it" onConfirm={discardAll} onClose={() => setConfirmingClose(false)}
+        />
       )}
-      {saveError && <p className={styles.error} role="alert">{saveError}</p>}
-    </Sheet>
+    </>
   )
 }
 
-function Preview({ result, title, setTitle, titleId }) {
-  const ai = hasAiSections(result)
-  const paras = transcriptParagraphs(result.transcript)
+/** The note as it will be saved. */
+function Preview({ result, title, setTitle }) {
+  const id = useId()
+  const part = (name, head, children, mark = null) => (
+    <section aria-labelledby={`${id}-${name}`}>
+      <div className={styles.head}><h3 id={`${id}-${name}`}>{head}</h3>{mark}</div>
+      {children}
+    </section>
+  )
   return (
     <div className={styles.preview} aria-label="Voice note preview" role="region">
-      <label className={styles.titleLabel} htmlFor={titleId}>Title</label>
-      <input id={titleId} className={styles.title} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} />
-      <p className={styles.meta}>{[sourceLabel(result), dayLabel()].filter(Boolean).join(' · ')}</p>
-      {!ai && (
+      <TextField label="Title" value={title} onChange={setTitle} maxLength={300} />
+      <p className={f.facts}>{[sourceLabel(result), dayLabel()].filter(Boolean).join(' · ')}</p>
+      {!hasAiSections(result) ? (
         <p className={styles.notice} role="note">
           {result.ai?.sentence || 'There is no summary for this recording.'} The note will hold the transcript.
         </p>
-      )}
-      {ai && (
+      ) : (
         <>
-          <section aria-labelledby={`${titleId}-sum`}>
-            <h3 id={`${titleId}-sum`} className={styles.h}>Summary</h3>
-            {result.summary ? (
-              <div className={styles.aiBlock}>
-                <p className={styles.aiLabel}>
-                  <UIcon name="sparkle" size={12} gold={false} /> AI-written · Compass · {AI_SUMMARY_ACTION_LABELS.voice_summary}
-                  {result.ai?.model ? ` · ${result.ai.model}` : ''}
-                </p>
-                <p>{result.summary}</p>
-              </div>
-            ) : <p className={styles.fine}>{NO_SUMMARY_SENTENCE}</p>}
-          </section>
-          <section aria-labelledby={`${titleId}-tk`}>
-            <h3 id={`${titleId}-tk`} className={styles.h}>Tickers</h3>
-            {result.tickers?.length ? (
-              <ul className={styles.chips}>
-                {result.tickers.map((t) => <li key={t} className={styles.chip}>${t}</li>)}
-              </ul>
-            ) : <p className={styles.fine}>No tickers were mentioned.</p>}
-          </section>
-          <section aria-labelledby={`${titleId}-ai`}>
-            <h3 id={`${titleId}-ai`} className={styles.h}>Action items</h3>
-            {result.actionItems?.length ? (
-              <ul className={styles.tasks}>
-                {result.actionItems.map((t) => <li key={t}><span className={styles.box} aria-hidden="true" /> {t}</li>)}
-              </ul>
-            ) : <p className={styles.fine}>No action items were named.</p>}
-          </section>
+          {part('summary', 'Summary', <p className={result.summary ? undefined : f.facts}>{result.summary || NO_SUMMARY_SENTENCE}</p>, result.summary && (
+            <span className={styles.byAi} title={['Compass', result.ai?.model].filter(Boolean).join(', ')}><UIcon name="sparkle" size={16} data-gold="" />Written by AI</span>
+          ))}
+          {part('tickers', 'Tickers', result.tickers?.length
+            ? <ul className={styles.tickers}>{result.tickers.map((t) => <li key={t}>${t}</li>)}</ul>
+            : <p className={f.facts}>No tickers were mentioned.</p>)}
+          {part('todo', 'Action items', result.actionItems?.length
+            ? <ul className={styles.tasks}>{result.actionItems.map((t) => <li key={t}>{t}</li>)}</ul>
+            : <p className={f.facts}>No action items were named.</p>)}
         </>
       )}
-      <section aria-labelledby={`${titleId}-tr`}>
-        <h3 id={`${titleId}-tr`} className={styles.h}>Transcript</h3>
-        <details className={styles.transcript}>
-          <summary>Full transcript · {result.words || 0} words</summary>
-          {paras.map((p, i) => <p key={i}>{p}</p>)}
-        </details>
-      </section>
-      <p className={styles.fine}>Nothing is saved until you choose Save. The audio is deleted from the server once it is transcribed.</p>
+      <div className={styles.transcript}>
+        <RowFold label={`Transcript, ${result.words || 0} words`}>
+          <div>{transcriptParagraphs(result.transcript).map((p, i) => <p key={i}>{p}</p>)}</div>
+        </RowFold>
+      </div>
+      <p className={f.facts}>Nothing is saved yet. The audio is deleted from the server once it is transcribed.</p>
     </div>
   )
 }

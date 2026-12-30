@@ -25,6 +25,7 @@ describe('NoteLinkView', () => {
     targetResult = { status: 'loading' }
     render(<NoteLinkView node={nodeFor('n1')} />)
     expect(screen.getByRole('button')).toHaveTextContent('…')
+    expect(screen.getByRole('button')).not.toHaveAttribute('title')      // it said: Open "undefined"
   })
 
   it('renders the target title when active', () => {
@@ -45,8 +46,17 @@ describe('NoteLinkView', () => {
     render(<NoteLinkView node={nodeFor('n1')} />)
     const btn = screen.getByRole('button')
     expect(btn).toHaveTextContent('Old note')
-    expect(btn).toHaveTextContent('Trashed')
+    expect(btn).toHaveTextContent('In Trash')
     expect(btn).not.toBeDisabled()
+    fireEvent.click(btn)
+    expect(navSpy).toHaveBeenCalledWith('/journal/notebook?note=n1')
+  })
+
+  it('a link whose title could not be looked up still opens the note', () => {
+    targetResult = { status: 'unread' }
+    render(<NoteLinkView node={nodeFor('n1')} />)
+    const btn = screen.getByRole('button', { name: 'Linked note' })
+    expect(btn).toHaveAttribute('title', "Couldn't load its title. The link still opens the note.")
     fireEvent.click(btn)
     expect(navSpy).toHaveBeenCalledWith('/journal/notebook?note=n1')
   })

@@ -55,6 +55,16 @@ export const roundShares = (x, allowFractional) =>
 export const activeStop = (p) =>
   p.raiseToBreakeven && p.breakevenStop != null ? p.breakevenStop : p.stopPrice
 
+/** A stop a rounding-hair away from the entry is the entry: a later sync that refreshes one of the two leaves them that far apart
+ *  (ORCL: stop 126.005 vs entry 126.0049). A real one is never within a tenth of a cent. */
+const atEntry = (stop, entry) => Math.abs(stop - entry) <= Math.max(0.001, Math.abs(entry) * 1e-5)
+
+/** Whether the stop a TRADE was opened with is one. The server's rule (api/services/placeholder_stop.py had_no_stop): 0 is stored for a
+ *  trade logged without a stop, the entry price for a broker's import. On a share that costs a cent or two a tenth of a cent is a real
+ *  stop: what counts as "at the entry" is never more than 0.02% of the price. */
+export const isStop = (stop, entry) =>
+  Number.isFinite(stop) && Number.isFinite(entry) && stop > 0 && entry > 0 && (!atEntry(stop, entry) || Math.abs(stop - entry) > entry * 2e-4)
+
 /**
  * Broker imports have no stop; the NOT-NULL stop_price column is seeded with
  * entry_price as a placeholder. That placeholder means "no stop set" — it must
@@ -65,11 +75,7 @@ export const activeStop = (p) =>
 export const isBrokerPlaceholderStop = (p) => {
   const active = activeStop(p)
   if (p?.source !== 'broker' || active == null || !Number.isFinite(p?.entryPrice)) return false
-  // Tolerant, not strict ===: a sync that refreshes entry_price can leave the
-  // seeded placeholder a rounding-hair away (ORCL: stop 126.005 vs entry
-  // 126.0049), and a strict comparison silently un-blanks it. A real stop is
-  // never within a tenth of a cent of the entry.
-  return Math.abs(active - p.entryPrice) <= Math.max(0.001, Math.abs(p.entryPrice) * 1e-5)
+  return atEntry(active, p.entryPrice)
 }
 
 /**
@@ -742,13 +748,15 @@ export const tradePnlPercent = (t) =>
 
 /**
  * R-multiple = reward / risk, using the ORIGINAL stop.
- * Returns null when entry === originalStop (risk is zero; R undefined).
+ * Returns null when there was no stop (`isStop`): nothing was risked by it, so there is nothing to compare with.
  * @param {Trade} t
  */
-export const tradeRMultiple = (t) =>
-  t.side === 'Long'
+export const tradeRMultiple = (t) => {
+  if (!isStop(t.originalStop, t.entryPrice)) return null
+  return t.side === 'Long'
     ? safeDivide(t.exitPrice - t.entryPrice, t.entryPrice - t.originalStop)
     : safeDivide(t.entryPrice - t.exitPrice, t.originalStop - t.entryPrice)
+}
 
 /**
  * Calendar days between entry and exit, floored, clamped to ≥ 0.

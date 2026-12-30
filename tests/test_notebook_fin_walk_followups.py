@@ -44,7 +44,7 @@ def test_the_words_the_step_compares_against_are_read_from_the_product():
     assert fu.TEMPLATE_ARCHIVE_ONE.startswith("It stays in your 1 note.")
     assert fu.UNDO_DELETED == "Moved to Recently deleted."
     assert fu.SAVED_WORDS and fu.SAVING_WORDS and fu.SAVED_WORDS != fu.SAVING_WORDS
-    assert fu.OPEN_MANAGER and fu.PLAIN_MANAGE_LINK and fu.DAILY_CHANGE_LINK and fu.DAILY_BRIEF == "Daily brief"
+    assert fu.PLAIN_MANAGE_LINK and fu.DAILY_ROW_FACT and fu.DAILY_BRIEF == "Daily brief"
 
 
 def test_every_row_in_the_coverage_list_is_recorded_by_the_code_and_back():

@@ -1,7 +1,20 @@
+/* The foot of a note: one "Links" fold (CollapsibleSection draws its line and its row). */
 .wrap {
   margin-top: 24px;
-  border-top: 1px solid var(--border);
-  padding-top: 8px;
+}
+.part + .part { margin-top: 12px; }
+.partName {
+  margin: 0;
+  padding: 2px 8px;
+  color: var(--set-dim);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+.hint {
+  margin: 0;
+  padding: 0 8px 4px;
+  color: var(--set-faint);
+  font-size: var(--text-base);
 }
 .list {
   list-style: none;
@@ -11,18 +24,21 @@
 .row {
   display: flex;
   align-items: center;
+  gap: 12px;
   width: 100%;
-  text-align: left;
-  background: transparent;
+  min-height: 34px;
+  padding: 4px 8px;
   border: none;
   border-radius: var(--radius-md);
-  padding: 8px 6px;
+  background: transparent;
+  color: var(--set-text);
+  font: inherit;
+  text-align: left;
   cursor: pointer;
-  color: var(--text-bright);
-  min-height: 44px;
 }
 .row:hover {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft);
+  color: var(--set-bright);
 }
 .rowMain {
   flex: 1;
@@ -32,21 +48,31 @@
   gap: 2px;
 }
 .rowTitle {
-  font-size: 13px;
+  font-size: var(--text-md);
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .rowContext {
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: var(--text-base);
+  line-height: 1.45;
+  color: var(--set-faint);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .rowMeta {
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-left: 8px;
   flex-shrink: 0;
+  font-size: var(--text-base);
+  color: var(--set-faint);
+}
+/* The words that name this note, picked out of the other note's line. */
+.match {
+  border-radius: var(--radius-sm);
+  background: var(--set-soft-hi);
+  color: var(--set-bright);
+}
+@media (max-width: 1024px) {
+  .row { min-height: var(--tap-min); }
 }

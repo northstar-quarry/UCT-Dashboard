@@ -15,18 +15,18 @@ import postcss from 'postcss'
  *
  * ⛔ THE SELECTOR LIST IS DERIVED FROM THE STYLESHEET, NEVER TYPED HERE.
  * A rail that repeats the element names it guards is a second authority over
- * them, and goes stale the day someone adds `.proseEditor figure`.
+ * them, and goes stale the day someone adds `.uctProse figure`.
  */
 
 // vitest runs from `app/` (never `--root app`); readFileSync throws loudly
 // rather than handing the derivation an empty stylesheet.
 const CSS_PATH = resolve(
-  process.cwd(), 'src/pages/journal-2-0/components/notebook/NoteEditorPage.module.css',
+  process.cwd(), 'src/pages/journal-2-0/lib/noteContent.css',
 )
 const CSS = readFileSync(CSS_PATH, 'utf8')
 
 const GUARD = ':not(:where([data-widget-embed-view] *))'
-const PROSE = '.proseEditor'
+const PROSE = '.uctProse'
 // Descendant / child / adjacent / general-sibling — the combinators that split
 // a selector into compounds.
 const COMBINATORS = /\s*[>+~]\s*|\s+/
@@ -65,7 +65,7 @@ function stripPseudoArgs(sel) {
   return out
 }
 
-/** The compounds after `.proseEditor`, pseudo-class arguments removed. */
+/** The compounds after `.uctProse`, pseudo-class arguments removed. */
 function tail(sel) {
   return stripPseudoArgs(sel)
     .slice(PROSE.length)
@@ -104,7 +104,7 @@ function reachingSelectors() {
 
 function mountProbe() {
   const editor = document.createElement('div')
-  editor.className = 'proseEditor'
+  editor.className = 'uctProse'
   const frame = document.createElement('div')
   frame.setAttribute('data-widget-embed-view', 'chart')
   editor.appendChild(frame)

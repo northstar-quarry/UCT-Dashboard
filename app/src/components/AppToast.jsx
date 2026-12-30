@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { dismissAppToast, subscribeAppToast } from '../lib/appToast'
 import ReportThis from './ReportThis'
+import UIcon from './ui/UIcon'
 import styles from './AppToast.module.css'
 
 export const SHOW_MS = 6000
@@ -26,7 +27,7 @@ export default function AppToast() {
         <ReportThis said={toast.message} className={styles.report} onOpen={() => dismissAppToast(toast.id)} />
       )}
       <button type="button" className={styles.dismiss} onClick={() => dismissAppToast(toast.id)} aria-label="Dismiss">
-        ×
+        <UIcon name="x" size={14} gold={false} />
       </button>
     </div>
   )

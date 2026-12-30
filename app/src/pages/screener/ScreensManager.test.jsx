@@ -150,6 +150,36 @@ test('use-as-filter calls onUseScan with (hash, name)', () => {
   expect(onUseScan).toHaveBeenCalledWith('sha256:aaa', 'Breakout base')
 })
 
+// (2026-12-29) a PROGRAM's results are filed under a hash of its stored document, which the row says (`scan_handle`):
+// its `ast_hash` and its `compute.fn` are keys nothing is filed under
+const PROGRAM_ROW = {
+  def_id: 'u_upday', ast_hash: 'script:sha256:bbb', scannable: true, scan_refusal: null, scan_handle: 'script-scan:sha256:ccc',
+  definition: { compute: { kind: 'script', fn: 'script:u_upday', source: 'indicator({})' }, meta: { name: 'Up day' } },
+}
+
+test('a program is used as a filter by the handle its results are filed under', () => {
+  userDefinitionsState.rows = [SCANNABLE_ROW, PROGRAM_ROW]
+  const onUseScan = vi.fn()
+  render(<ScreensManager currentSpec={{}} onApply={() => {}} onUseScan={onUseScan} />)
+  open()
+  fireEvent.click(screen.getByRole('button', { name: 'Use Up day as filter' }))
+  expect(onUseScan).toHaveBeenCalledWith('script-scan:sha256:ccc', 'Up day')
+  // CONTROL: the formula beside it is still used by its own hash
+  fireEvent.click(screen.getByRole('button', { name: 'Use Breakout base as filter' }))
+  expect(onUseScan).toHaveBeenLastCalledWith('sha256:aaa', 'Breakout base')
+})
+
+test('the results panel of a program is handed that handle, and a formula\'s none', () => {
+  userDefinitionsState.rows = [SCANNABLE_ROW, PROGRAM_ROW]
+  render(<ScreensManager currentSpec={{}} onApply={() => {}} onUseScan={vi.fn()} />)
+  open()
+  fireEvent.click(screen.getByRole('button', { name: 'Up day' }))
+  expect(ScanResultsSpy.mock.lastCall[0].handle).toBe('script-scan:sha256:ccc')
+  expect(ScanResultsSpy.mock.lastCall[0].definition).toBe(PROGRAM_ROW.definition)
+  fireEvent.click(screen.getByRole('button', { name: 'Breakout base' }))
+  expect('handle' in ScanResultsSpy.mock.lastCall[0]).toBe(false)
+})
+
 test('a non-scannable definition is SHOWN, with the reason, and never as a filter row', () => {
   // ⚰️ THIS TEST WAS GREEN THROUGH X88, AND THAT IS THE POINT. Its fixture used
   // to be `ast: null` — a MALFORMED definition, not a NON-SCANNABLE one — so it

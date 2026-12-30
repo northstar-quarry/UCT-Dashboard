@@ -2,96 +2,122 @@
   pointer-events: auto;
 }
 .menu {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 4px;
-  min-width: 240px;
-  max-height: 320px;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 448px;
+  max-width: calc(100vw - 16px);
+  max-height: 356px;
   overflow-y: auto;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-  display: flex;
-  flex-direction: column;
+  padding: 4px;
+  background: var(--set-raised);
+  border: 1px solid var(--set-outline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--set-shadow);
+  color: var(--set-text);
 }
+/* One line a row: what it is, what it does, and the letters that make it while writing. */
 .item {
-  text-align: left;
-  background: transparent;
-  border: none;
-  padding: 8px 10px;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  flex: none;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
   border-radius: var(--radius-md);
-  cursor: pointer;
-  color: var(--text-bright);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  background: transparent;
+  color: var(--set-text);
   font: inherit;
-  position: relative;
+  font-size: var(--text-md);
+  text-align: left;
+  cursor: pointer;
 }
-.item:hover, .itemActive {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+.item:hover,
+.itemActive {
+  background: var(--set-soft);
+  color: var(--set-bright);
 }
 .itemTitle {
-  font-size: 13px;
-  font-weight: 600;
+  min-width: 150px;
+  font-weight: 500;
+}
+.itemTitle,
+.itemDesc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .itemDesc {
-  font-size: 11px;
-  color: var(--text-muted);
+  color: var(--set-faint);
+  font-size: var(--text-base);
 }
-/* The W8.8 walk fix: whose widget a row inserts ("Example" or "Yours"). Ink tokens only (D-A4): the description's
-   own muted ink and the menu's own edge, so it carries the contrast pair the a11y rail already measured. */
+/* The W8.8 walk fix: whose widget a row inserts ("Example" or "Yours"). */
 .itemMark {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 16px;
-  color: var(--text-muted);
-  vertical-align: middle;
+  margin-left: 4px;
+  color: var(--set-faint);
+  font-size: var(--text-base);
+  font-weight: 400;
 }
 .groupLabel {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-muted);
-  padding: 8px 10px 4px;
+  flex: none;
+  padding: 12px 8px 4px;
+  color: var(--set-dim);
+  font-size: var(--text-base);
+  font-weight: 600;
 }
-.groupLabel:first-child {
-  padding-top: 4px;
-}
+.groupLabel:first-child { padding-top: 4px; }
 /* S8: the markdown shortcut on the right of a row ("##", "[]"). */
 .itemHint {
-  position: absolute;
-  top: 8px;
-  right: 10px;
+  color: var(--set-faint);
   font-family: var(--font-mono, monospace);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-muted);
+  font-size: var(--text-base);
 }
-/* S8: "All N blocks…" opens the full list in place. */
-.allRow .itemTitle {
-  color: var(--text-muted);
+/* S8: "Show all N" opens the full list in place. */
+.allRow { color: var(--set-dim); }
+.line {
+  flex: none;
+  height: 1px;
+  margin: 4px;
+  background: var(--set-line);
 }
 /* S8 / detail #26: no block answers the query; it says where the thing lives. */
 .noMatch {
-  padding: 8px 10px;
   gap: 4px;
-  max-width: 320px;
+  width: max-content;
+  max-width: 340px;
+  padding: 8px 12px;
+  color: var(--set-dim);
+  font-size: var(--text-base);
+  line-height: 1.45;
 }
-.footer {
-  margin-top: 4px;
-  font-size: 11px;
-  color: var(--text-muted);
+.noMatchTitle {
+  color: var(--set-bright);
+  font-weight: 500;
+}
+.footer { color: var(--set-faint); }
+
+@media (max-width: 1024px) {
+  .item { min-height: var(--tap-min); }
+}
+/* A phone has no room for two columns: what a row does goes under its name. */
+@media (max-width: 640px) {
+  .item {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: center;
+    row-gap: 2px;
+    padding: 4px 8px;
+  }
+  .itemTitle { min-width: 0; }
+  .itemDesc { grid-row: 2; }
+  .itemHint { grid-row: 1 / 3; grid-column: 2; }
 }
 .srOnly {
   position: absolute;
   width: 1px;
   height: 1px;
   padding: 0;
-  margin: -1px;
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;

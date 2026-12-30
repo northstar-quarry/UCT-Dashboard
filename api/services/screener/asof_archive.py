@@ -392,13 +392,13 @@ def published_at(session: int) -> float:
 
 def view() -> dict:
     """What this process knows of the archive, for another to go by (`follow`)."""
-    return {"sessions": available_sessions(), "at_map": _AVAIL.get("at_map", {}), "at": _AVAIL["at"]}
+    return {"sessions": available_sessions(), "at_map": _AVAIL.get("at_map", {}), "at": _AVAIL["at"], "kept": sorted(kept_sessions())}
 
 
 def follow(seen: dict) -> None:
     """Go by another process's `view` of the archive instead of reading the indexes here."""
     _AVAIL.update(sessions=[int(s) for s in seen["sessions"]], at_map={int(k): float(v) for k, v in seen["at_map"].items()},
-                  at=float("inf"))
+                  at=float("inf"), kept={int(s) for s in seen.get("kept") or ()})
 
 
 def kept_sessions() -> set:
@@ -406,6 +406,19 @@ def kept_sessions() -> set:
     `available_sessions()`."""
     available_sessions()
     return _AVAIL.get("kept") or set()
+
+
+def night_for(session: int, kept=None) -> "int | None":
+    """The night that answers for a LOST one, for what no price gives: the next night kept, or the last. None for a night kept,
+    and for a day before the first of them.
+
+    A night is lost when its build was not whole, or a rebuild wrote over it: December 7, 9 and 21, 2026. Such a day stands
+    among nights of another source. Kimberly-Clark was worth $67 billion on the 4th, $36 billion on the 7th (the count of its
+    last filing, before it took over Kenvue), and $67 billion on the 8th; its EPS rating read 92, 24, 92."""
+    kept = kept_sessions() if kept is None else kept
+    if not kept or session in kept or session < min(kept):
+        return None
+    return min((s for s in kept if s > session), default=max(kept))
 
 
 def forget(session: int) -> None:
@@ -537,7 +550,8 @@ def available_sessions(force: bool = False) -> list:
             except (TypeError, ValueError):
                 continue
             if at >= at_map.get(int(k), 0.0):
-                at_map[int(k)], writer[int(k)] = at, src
+                # the rebuild also lists a night's file it found and left alone, and says so: our first one, of 2026-12-04
+                at_map[int(k)], writer[int(k)] = at, (meta or {}).get("src") or src
     _AVAIL["at_map"] = at_map
     _AVAIL["kept"] = {k for k, src in writer.items() if src == "nightly"}
     try:

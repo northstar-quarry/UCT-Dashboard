@@ -11,29 +11,31 @@
 // the control, and nothing is kept (the day keeps its stored value, the box its stored text).
 //
 // ⛔⛔ LIVE STATE IS NEVER NOTE STATE. A log, a restore and an adopted entry go through lib/blocks/toolsApi (the tracker
-// tables, never a note); this file makes no request of its own. `setParams` is called ONLY from the ⋯ menu's day and
-// display settings, each ONE call carrying its search text: never on mount, a read, a log or an adoption.
+// tables, never a note); this file makes no request of its own. `setParams` is called ONLY from the card's "…", for the
+// day it follows and the view that comes first, each ONE call carrying its search text: never on mount, a read, a log
+// or an adoption.
 // ⛔ No surface shows a 0 for "nothing": an empty tracker says so in words, a missing value is a gap in the chart.
 // ⛔ ONE live region, mounted for the block's whole life and placed right under the controls (the sentence a control
 //    earns is read beside it); the offline sentence is said there once.
 // ⛔ A busy or offline control is `aria-disabled` with a guard in its handler, never `disabled`, so focus stays on it.
 //
-// Task 9.15: "Compare with P&L" flips the chart (or the empty line) to the shared VsPnlPanel; the day line, the log
-// control, the average and the latest stay. The flip is COMPONENT STATE, never the note: `display: 'pnl'` (the ⋯ menu's
-// "Show the P&L comparison first", ONE setParams call) only decides which view the block opens on. The panel is
+// The card's title row is the tracker's name with the day and its value (blockHead.js); everything besides logging is in
+// the card's one "…" (lib/cardMenu.js). A reader (a locked note, a version preview) has the rows that write nothing.
+// Task 9.15: "Compare with P&L" flips the chart (or the empty line) to the shared VsPnlPanel; the log control, the
+// average and the latest stay. The flip is COMPONENT STATE, never the note: `display: 'pnl'` ("Show the P&L comparison
+// first", offered once the comparison is on screen, ONE setParams call) only decides which view the block opens on. The panel is
 // mounted at the first flip and kept, hidden, after it, so flipping back and forth reads the comparison once; it reads
 // again when a change this block applied moved the summary it shows (`pnlTick`, MIN-2).
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import ContextPopover from '../../../../../components/mobile/ContextPopover'
-import UIcon from '../../../../../components/ui/UIcon'
-import { useIsTouch } from '../../../../../hooks/useBreakpoint'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isTradingDay } from '../../../../../lib/marketClock/sessionCalendar'
 import { todayET } from '../../../lib/calendar'
+import useCardMenu from '../../../lib/cardMenu'
 import { TOOL_COPY, isOffline, logValue, readDay, resolvedTodayIfCurrent, subscribe, subscribeTool, unarchive } from '../../../lib/blocks/toolsApi'
 import { dayWords, editorNoteDay, forDayLabel, readKeyOf, toolSearchText } from '../../../lib/blocks/toolDays'
 import { DURATION_HINT, entriesText, inputText, typedValue, valueText } from '../../../lib/blocks/trackerValues'
-import { BlockLoading } from './blockStates'
-import TrackerChart from './TrackerChart'
+import useBlockHead, { cardMenuButton } from './blockHead'
+import { BlockLoading, NOT_SAVED } from './blockStates'
+import TrackerChart, { AS_TABLE } from './TrackerChart'
 import VsPnlPanel, { PNL_FIRST, TRACKER_FLIP } from './VsPnlPanel'
 import styles from './Blocks.module.css'
 import own from './TrackerBlock.module.css'
@@ -41,9 +43,7 @@ import own from './TrackerBlock.module.css'
 export const CHECKIN_LINE = 'Mood and focus come from your check-ins.'
 export const EMPTY_LINE = 'Log your first value; the chart starts with it.'
 export const TRADING_ONLY = 'This tracker logs trading days only.'
-const MENU_NAME = 'Tracker options'
-/** The ⋯ menu row that puts the chart back first once the block opens on the comparison. */
-export const CHART_FIRST = 'Show the chart first'
+export const FOLLOW = 'Follow today'
 /** Ruling W9-R34, in the tracker's words: a FUTURE day that cannot be logged yet. */
 export const futureLine = (day) => `You can log this on ${dayWords(day)}.`
 
@@ -70,6 +70,8 @@ const summaryFrom = (x) => ({
   n: Number.isInteger(x?.n) && x.n > 0 ? x.n : null,
 })
 
+const NO_SUMMARY = Object.freeze(summaryFrom(null))
+
 /** The value a yes/no or scale button sends (yes/no as the bool the route takes). */
 const sendOf = (kind, v) => (kind === 'yesno' ? v === 1 : v)
 
@@ -82,9 +84,8 @@ export default function TrackerBlock({ params, setParams, editable, editor }) {
   const noteDay = editorNoteDay(editor)
   const readKey = readKeyOf(p, noteDay)
   const base = `${trackerId}|${readKey}`
-  const isTouch = useIsTouch()
   // The flip (Task 9.15): the member's own view, held against the display it was made from. A display the note changes
-  // to (the ⋯ menu, an undo, another tab's save) starts it over, so that display is what the block shows next.
+  // to (the card's "…", an undo, another tab's save) starts it over, so that display is what the block shows next.
   const [flip, setFlip] = useState({ display, on: display === 'pnl' })
   if (flip.display !== display) setFlip({ display, on: display === 'pnl' })
   const showPnl = flip.display === display ? flip.on : display === 'pnl'
@@ -98,10 +99,9 @@ export default function TrackerBlock({ params, setParams, editable, editor }) {
   const [draft, setDraft] = useState(null)              // the input's typed text; null shows the stored value
   const [offline, setOffline] = useState(isOffline())
   const [feedback, setFeedback] = useState(null)         // { text, retry?, focus?, invalid? }
-  const [menu, setMenu] = useState(null)                 // the ⋯ menu's anchor while open
+  const [asTable, setAsTable] = useState(false)          // the chart's entries as a table
   const [pnlTick, setPnlTick] = useState(0)              // bumped by a tool change that moved the summary (M-4, MIN-2)
   const wrap = useRef(null)
-  const menuButton = useRef(null)
   const alive = useRef(true)
   const seq = useRef(0)
   const focusAfterRead = useRef(false)
@@ -189,7 +189,7 @@ export default function TrackerBlock({ params, setParams, editable, editor }) {
     return () => { window.removeEventListener('offline', off); window.removeEventListener('online', on) }
   }, [])
 
-  // After a read Retry, once the read has landed: the block's first control, else the ⋯ button (a layout effect, so
+  // After a read Retry, once the read has landed: the block's first control, else the card's "…" (a layout effect, so
   // the focus moves in the same commit that shows the control).
   useLayoutEffect(() => {
     if (!focusAfterRead.current || !cur) return
@@ -197,7 +197,7 @@ export default function TrackerBlock({ params, setParams, editable, editor }) {
     const root = wrap.current
     const el = (cur.status === 'ready'
       ? root?.querySelector('[data-value-input]') || root?.querySelector('[data-value]')
-      : root?.querySelector('[data-read-retry]')) || menuButton.current
+      : root?.querySelector('[data-read-retry]')) || cardMenuButton(root)
     el?.focus?.()
   }, [cur])
 
@@ -225,7 +225,7 @@ export default function TrackerBlock({ params, setParams, editable, editor }) {
       setFeedback({ text, invalid: out.code === 'invalid' })
       return
     }
-    setFeedback({ text: TOOL_COPY.tickFailed, retry, focus })
+    setFeedback({ text: NOT_SAVED, retry, focus })
   }, [])
 
   // The day a log goes to is read when it is SENT (a Retry made after ET midnight logs to the new day). A block whose
@@ -271,12 +271,12 @@ export default function TrackerBlock({ params, setParams, editable, editor }) {
   const retry = () => {
     const f = feedback
     if (!f?.retry) return
-    if (f.focus) wrap.current?.querySelector(f.focus)?.focus?.()
-    else menuButton.current?.focus?.()
+    const back = f.focus ? wrap.current?.querySelector(f.focus) : cardMenuButton(wrap.current)
+    back?.focus?.()
     f.retry()
   }
 
-  // -- the ⋯ menu -------------------------------------------------------------------------------------------
+  // -- what the card's "…" does -----------------------------------------------------------------------------
   const tool = cur?.tool && typeof cur.tool === 'object' ? cur.tool : {}
   const name = typeof tool.name === 'string' ? tool.name : ''
   const archived = tool.archived === true
@@ -286,14 +286,6 @@ export default function TrackerBlock({ params, setParams, editable, editor }) {
   kindRef.current = kind
   const announce = useCallback((text) => { if (alive.current) setFeedback({ text }) }, [])
 
-  const openMenu = () => {
-    const r = menuButton.current?.getBoundingClientRect?.()
-    setMenu({ x: r ? r.left : 0, y: r ? r.bottom : 0 })
-  }
-  const closeMenu = () => {
-    setMenu(null)
-    menuButton.current?.focus?.()
-  }
   // Ruling W9-R47 (Task 9.16 fix round 1, M-8): "Edit tracker" opens the tracker editor, a lazy door like the routine
   // block's "Edit routine". Editors only: the editor writes the tracker's own row (never a note). A check-in tracker
   // has nothing to edit, so it has no such row.
@@ -318,7 +310,7 @@ export default function TrackerBlock({ params, setParams, editable, editor }) {
     if (!alive.current) return
     if (!day) {
       if (isOffline()) setOffline(true)
-      else setFeedback({ text: TOOL_COPY.tickFailed, retry: followToday })
+      else setFeedback({ text: NOT_SAVED, retry: followToday })
       return
     }
     setFeedback(null)
@@ -347,19 +339,36 @@ export default function TrackerBlock({ params, setParams, editable, editor }) {
     failed(out, restore, null)
   }
 
-  const menuItems = []
-  if (editable && trackerId) {
-    if (!String(trackerId).startsWith('checkin:')) menuItems.push({ label: 'Edit tracker', onClick: editTracker })
-    menuItems.push({ label: 'Manage…', onClick: manage })
-    if (ready) {
-      if (follow) menuItems.push({ label: "Use this note's day", onClick: useNoteDay })
-      else if (offline && !resolvedTodayIfCurrent()) menuItems.push({ label: 'Follow today', disabled: true, hint: TOOL_COPY.offline })
-      else menuItems.push({ label: 'Follow today', onClick: followToday })
-      if (display === 'pnl') menuItems.push({ label: CHART_FIRST, onClick: () => setDisplay('chart') })
-      else menuItems.push({ label: PNL_FIRST, onClick: () => setDisplay('pnl') })
+  const summary = cur?.summary || NO_SUMMARY
+  // M-6: entries whose values are all unreadable are no entries to show: the empty line, never a blank body.
+  const charted = Boolean(ready && summary.n && summary.recent.some((e) => finite(e.value)))
+  const act = useRef(null)
+  useEffect(() => { act.current = { followToday, useNoteDay, setDisplay, editTracker, manage, restore } })
+  const noFollow = !follow && offline && !resolvedTodayIfCurrent()
+  const mine = Boolean(editable && trackerId)
+  const ownTool = mine && !String(trackerId).startsWith('checkin:')
+  useCardMenu(useMemo(() => {
+    const rows = []
+    // I-1: the two VIEWS (they write nothing) are a reader's too.
+    if (ready) rows.push({ label: TRACKER_FLIP, tick: showPnl, run: () => setFlip({ display, on: !showPnl }) })
+    if (ready && mine && (showPnl || display === 'pnl')) {
+      rows.push({ label: PNL_FIRST, tick: display === 'pnl', run: () => act.current.setDisplay(display === 'pnl' ? 'chart' : 'pnl') })
     }
-    if (archived) menuItems.push({ label: 'Restore', onClick: restore })
-  }
+    if (charted && !showPnl) rows.push({ label: AS_TABLE, tick: asTable, run: () => setAsTable(!asTable) })
+    if (ready && mine) rows.push({ label: FOLLOW, tick: follow, off: noFollow, run: () => (follow ? act.current.useNoteDay() : act.current.followToday()) })
+    if (ownTool) rows.push({ label: 'Edit tracker', icon: 'edit', line: rows.length > 0, run: () => act.current.editTracker() })
+    if (mine) rows.push({ label: 'Manage trackers', icon: 'gear', line: !ownTool && rows.length > 0, run: () => act.current.manage() })
+    if (mine && archived) rows.push({ label: 'Restore this tracker', icon: 'refresh', run: () => act.current.restore() })
+    return rows
+  }, [ready, mine, ownTool, showPnl, display, charted, asTable, follow, noFollow, archived]))
+  const dayText = ready ? forDayLabel(cur.day, bind) : ''
+  const dayValue = ready && typeof cur.entry?.text === 'string' ? cur.entry.text : ''
+  useBlockHead(name || null, useMemo(() => (dayText ? (
+    <span className={styles.facts}>
+      <span>{dayText}</span>
+      {dayValue && <span className={own.value} data-day-value="">{dayValue}</span>}
+    </span>
+  ) : null), [dayText, dayValue]))
 
   // -- the body: what sits above the controls, the controls, the ONE live region, and what sits below -------------
   // Each is a fixed slot of the block, so the live region is the same element in every state (never remounted).
@@ -385,7 +394,6 @@ export default function TrackerBlock({ params, setParams, editable, editor }) {
     const entry = cur.entry || {}
     const unit = typeof tool.unit === 'string' && tool.unit ? tool.unit : null
     const stored = typeof entry.value === 'number' && Number.isFinite(entry.value) ? entry.value : null
-    const summary = cur.summary || summaryFrom(null)
     const writable = entry.writable !== false
     const controls = editable && !archived && !builtIn && writable
     const inert = offline || busy
@@ -417,11 +425,11 @@ export default function TrackerBlock({ params, setParams, editable, editor }) {
     }
     if (controls && (kind === 'yesno' || kind === 'scale')) {
       control = (
-        <div className={own.choices} role="group" aria-label={label}>
+        <div className={styles.choices} role="group" aria-label={label}>
           {(kind === 'yesno' ? YESNO : SCALE).map((c) => (
             <button key={c.value} type="button" data-value={c.value} aria-pressed={pressedOf(c.value)}
               aria-disabled={inert || undefined}
-              className={`btn btn-ghost ${own.tap} ${own.choice} ${pressedOf(c.value) ? own.choiceOn : ''}`}
+              className={styles.btn}
               onClick={() => press(c.value)}>
               {c.label}
             </button>
@@ -432,7 +440,7 @@ export default function TrackerBlock({ params, setParams, editable, editor }) {
       const shownNumber = pending && typeof pending.value === 'number' ? pending.value : stored
       control = (
         <div className={own.inputRow}>
-          <input type="text" data-value-input="" className={own.input} value={draft ?? inputText(kind, shownNumber)}
+          <input type="text" data-value-input="" className={`${styles.input} ${own.input}`} value={draft ?? inputText(kind, shownNumber)}
             inputMode={kind === 'number' ? 'decimal' : 'text'} enterKeyHint="done" autoComplete="off" spellCheck={false}
             placeholder={kind === 'duration' ? 'h:mm' : undefined}
             aria-label={kind === 'duration' ? `${label} (hours:minutes)` : label}
@@ -447,25 +455,21 @@ export default function TrackerBlock({ params, setParams, editable, editor }) {
     }
     const avg = kind === 'yesno' ? null : valueText(kind, summary.average, unit)
     const latest = summary.latest ? valueText(kind, summary.latest.value, unit) : null
-    // M-6: entries whose values are all unreadable are no entries to show: the empty line, never a blank body.
-    const hasValues = summary.recent.some((e) => finite(e.value))
     top = (
       <>
-        <p className={own.dayLine}>
-          <span>{forDayLabel(cur.day, bind)}</span>
-          {typeof entry.text === 'string' && entry.text && <span className={own.value} data-day-value="">{entry.text}</span>}
-        </p>
         {archived && <p className={styles.muted}>{TOOL_COPY.archivedTracker}</p>}
         {builtIn && <p className={styles.muted}>{CHECKIN_LINE}</p>}
         {shut && <p className={styles.muted}>{shut}</p>}
       </>
     )
-    if (summary.n && hasValues) {
+    if (charted) {
       bottom = (
         <>
-          {avg && <p className={own.line} data-average="">{`Average ${avg} ${entriesText(summary.n)}`}</p>}
-          {latest && <p className={own.line} data-latest="">{`Latest ${latest} (${dayWords(summary.latest.day)})`}</p>}
-          {!showPnl && <TrackerChart points={summary.recent} kind={kind} unit={unit} name={name} trading={tool.settings?.days === 'trading'} />}
+          <p className={styles.facts}>
+            {avg && <span data-average="">{`Average ${avg} ${entriesText(summary.n)}`}</span>}
+            {latest && <span data-latest="">{`Latest ${latest} (${dayWords(summary.latest.day)})`}</span>}
+          </p>
+          {!showPnl && <TrackerChart points={summary.recent} kind={kind} unit={unit} name={name} trading={tool.settings?.days === 'trading'} table={asTable} />}
         </>
       )
     } else if (!builtIn && !showPnl) {
@@ -478,38 +482,20 @@ export default function TrackerBlock({ params, setParams, editable, editor }) {
   if (ready && showPnl) panelMounted.current = true
   return (
     <div className={own.wrap} data-tracker-block="" ref={wrap}>
-      {menuItems.length > 0 ? (
-        <div className={own.menuRow}>
-          <button ref={menuButton} type="button" className={`btn btn-ghost ${own.tap} ${own.menuButton}`}
-            aria-label={MENU_NAME} aria-haspopup={isTouch ? 'dialog' : 'menu'} aria-expanded={menu ? 'true' : 'false'}
-            onClick={openMenu}>
-            <UIcon name="more" size={16} gold={false} />
-          </button>
-        </div>
-      ) : null}
       {top}
       {control}
       <div id={liveId} className={own.feedback} role="status" aria-live="polite" data-tracker-live="">
         {live && <span>{live.text}</span>}
-        {live?.retry && <button type="button" className={`btn btn-ghost ${own.tap}`} onClick={retry}>Retry</button>}
+        {live?.retry && <button type="button" className={styles.btn} onClick={retry}>Try again</button>}
         {live?.readRetry && (
-          <button type="button" data-read-retry="" className={`btn btn-ghost ${own.tap}`}
-            onClick={() => { focusAfterRead.current = true; setAttempt((n) => n + 1) }}>Retry</button>
+          <button type="button" data-read-retry="" className={styles.btn}
+            onClick={() => { focusAfterRead.current = true; setAttempt((n) => n + 1) }}>Try again</button>
         )}
       </div>
       {bottom}
       {ready && panelMounted.current && (
         <VsPnlPanel kind="tracker" id={trackerId} refreshKey={`${attempt}|${pnlTick}`} hidden={!showPnl} />
       )}
-      {/* I-1: the flip is a VIEW (it writes nothing), so a reader has it too: a locked note or a version preview. */}
-      {ready && (
-        <button type="button" data-pnl-flip="" aria-pressed={showPnl}
-          className={`btn btn-ghost ${own.tap} ${own.toggle} ${showPnl ? own.toggleOn : ''}`}
-          onClick={() => setFlip({ display, on: !showPnl })}>
-          {TRACKER_FLIP}
-        </button>
-      )}
-      {menu ? <ContextPopover open onClose={closeMenu} anchor={menu} title={name || 'Tracker'} items={menuItems} /> : null}
     </div>
   )
 }

@@ -277,7 +277,7 @@ export default function NotebookTour({ hasAnyNotes = false, notesKnown = false, 
             {TOUR_UI.skip}
           </button>
           <span className={styles.nav}>
-            <button type="button" className="btn btn-secondary" onClick={goBack} disabled={isFirst}>
+            <button type="button" className="btn btn-secondary" onClick={goBack} disabled={isFirst} data-first={isFirst || undefined}>
               {TOUR_UI.back}
             </button>
             {isLast ? (

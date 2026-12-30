@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import ContextPopover from '../../../components/mobile/ContextPopover'
 import UIcon from '../../../components/ui/UIcon'
 import { useJournalToast, JournalToast } from '../lib/useJournalToast'
+import { MainButton, PlainButton } from './formParts'
+import f from './formParts.module.css'
 import styles from './SaveToNotebookButton.module.css'
 
 /**
@@ -73,7 +75,7 @@ export default function SaveToNotebookButton({
       const { sendCaptureToJournal } = await import('../lib/sendToJournal')
       setMsg(await sendCaptureToJournal(widgetId, capture, { label }))
     } catch {
-      setMsg('Capture failed — try again')
+      setMsg("Couldn't save it. Try again.")
     } finally {
       setBusy(false)
     }
@@ -113,17 +115,17 @@ export default function SaveToNotebookButton({
         aria-label={ariaLabel}
         title={ariaLabel}
       >
-        <UIcon name="journal" size={13} />
+        <UIcon name="journal" size={16} gold={false} />
         <span className={styles.btnLabel}>Save to Notebook</span>
       </button>
       <JournalToast msg={msg} />
       {pending && (
         <ContextPopover open onClose={() => setPending(null)} anchor={pending.anchor}
-          title="Save to Notebook" width={280}>
+          title="Save to Notebook" width={280} signature themed>
           <div className={styles.box}>
             <textarea
               ref={noteRef}
-              className={styles.note}
+              className={f.area}
               value={annotation}
               onChange={(ev) => setAnnotation(ev.target.value)}
               placeholder="Your note on this (optional)"
@@ -131,8 +133,8 @@ export default function SaveToNotebookButton({
               aria-label="Your note on this (optional)"
             />
             <div className={styles.actions}>
-              <button type="button" className={styles.primary} onClick={confirm}>Save</button>
-              <button type="button" className={styles.secondary} onClick={() => setPending(null)}>Cancel</button>
+              <PlainButton onClick={() => setPending(null)}>Cancel</PlainButton>
+              <MainButton onClick={confirm}>Save</MainButton>
             </div>
           </div>
         </ContextPopover>

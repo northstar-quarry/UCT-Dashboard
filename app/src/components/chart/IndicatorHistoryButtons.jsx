@@ -16,6 +16,11 @@ import styles from './IndicatorHistoryButtons.module.css'
  * @param {object} p.cs               the settings the panel shows (what Undo is checked against)
  * @param {(cs:object)=>void} p.write the panel's own sink
  */
+// The two arrows of the drawing toolbar (ChartToolbar.jsx), so one thing looks one way.
+const arrow = (d) => <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
+const UNDO = arrow('M6 4 2.5 7.5 6 11M2.5 7.5H10a3.5 3.5 0 0 1 0 7H6.5')
+const REDO = arrow('M10 4 13.5 7.5 10 11M13.5 7.5H6a3.5 3.5 0 0 0 0 7h3.5')
+
 export default function IndicatorHistoryButtons({ surfaceKey, userId = null, cs, write }) {
   const { past, future } = useIndicatorHistory(surfaceKey || 'none', userId)
   const [note, setNote] = useState(null)
@@ -30,10 +35,10 @@ export default function IndicatorHistoryButtons({ surfaceKey, userId = null, cs,
     <span className={styles.group} data-testid="indicator-history-buttons" data-guide="indicators.history">
       <button type="button" className={styles.btn} disabled={!last}
         aria-label={last ? `Undo: ${last.label}` : 'Nothing to undo'} title={last ? `Undo: ${last.label}` : 'Nothing to undo'}
-        onClick={() => run(undoIndicatorChange)}>↶</button>
+        onClick={() => run(undoIndicatorChange)}>{UNDO}</button>
       <button type="button" className={styles.btn} disabled={!next}
         aria-label={next ? `Redo: ${next.label}` : 'Nothing to redo'} title={next ? `Redo: ${next.label}` : 'Nothing to redo'}
-        onClick={() => run(redoIndicatorChange)}>↷</button>
+        onClick={() => run(redoIndicatorChange)}>{REDO}</button>
       {note && <span className={styles.note} role="status">{note}</span>}
     </span>
   )

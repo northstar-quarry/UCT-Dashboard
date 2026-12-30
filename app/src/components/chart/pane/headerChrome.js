@@ -30,11 +30,13 @@ export function canvasEntry(canvas) {
  *  `widgetOwnChrome`/`widgetCanvasById` — so a host hosting only a chart and a
  *  watchlist needs exactly this one. */
 export function chartTypeCanvasEntry(chartSettingsPref, chartsTheme) {
-  const cs = mergeChartSettings(chartSettingsPref)
-  const canvas = chartsTheme === 'sunrise'
-    ? '#eaf1fa'
-    : (cs.bgMode === 'gradient' ? (cs.bgGradient?.top || cs.background) : cs.background)
-  return canvasEntry(canvas)
+  return canvasEntry(chartCanvasColor(mergeChartSettings(chartSettingsPref), chartsTheme))
+}
+
+/** The colour a chart's frame stands on (`--widget-canvas`): its background, or the top of a gradient. */
+export function chartCanvasColor(cs, chartsTheme) {
+  if (chartsTheme === 'sunrise') return '#eaf1fa'
+  return cs?.bgMode === 'gradient' ? (cs.bgGradient?.top || cs.background) : cs?.background
 }
 
 // The CSS variables a frame sets from a canvas entry (canvasEntry / chartTypeCanvasEntry / widgetOwnChrome): the

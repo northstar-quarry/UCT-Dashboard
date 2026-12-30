@@ -7,6 +7,7 @@ import { installToolsFetch, refuse } from './__fixtures__/toolsFixtures'
 import { openRoutineEditor } from '../routines/openRoutineEditor.js'
 import { openSharePreview } from '../library/openSharePreview.js'
 import { openAdoptSheet } from '../library/openAdoptSheet.js'
+import { choose } from '../../../tabs/__tests__/menuDoors'
 
 const bp = vi.hoisted(() => ({ phone: false, touch: false }))
 vi.mock('../../../../../hooks/useBreakpoint', () => ({
@@ -52,12 +53,14 @@ async function openTab() {
 const rows = () => screen.getAllByTestId('my-tools-tool-row')
 const rowOf = (name) => rows().find((r) => within(r).queryByText(name, { exact: true }))
 async function menuFor(name) {
-  fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }))
+  fireEvent.click(screen.getByRole('button', { name: `Options for ${name}` }))
   return bp.touch ? screen.findByRole('dialog', { name: name }) : screen.findByRole('menu', { name })
 }
 const menuItem = (label) => screen.getByRole(bp.touch ? 'button' : 'menuitem', { name: label })
 const menuLabels = () => screen.queryAllByRole(bp.touch ? 'button' : 'menuitem').map((b) => b.textContent)
-const showList = (label) => fireEvent.click(screen.getByRole('button', { name: label, pressed: false }))
+/** The list on show, by the "Show" choice. */
+const showList = (label) => choose('Show', label)
+const rowButtons = (name) => within(rowOf(name)).getAllByRole('button').map((b) => b.getAttribute('aria-label'))
 const sent = (method, path) => net.calls.filter((c) => c.method === method && c.path === path)
 
 describe('My tools, Routines tab', () => {
@@ -67,15 +70,18 @@ describe('My tools, Routines tab', () => {
     expect(screen.getByRole('tabpanel', { name: 'Routines' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '3 routines' })).toBeInTheDocument()
     const r1 = rowOf('Morning prep')
-    expect(r1).toHaveTextContent('Every trading day')
-    expect(within(r1).getByRole('button', { name: /^Used in 2 notes/ })).toBeInTheDocument()
-    expect(r1).toHaveTextContent('Edited Mar 4, 2025')
+    // The row itself opens it, described by its line of facts; the rest is in its "…".
+    expect(rowButtons('Morning prep')).toEqual(['Open Morning prep', 'Options for Morning prep'])
+    expect(within(r1).getByRole('button', { name: 'Open Morning prep' }))
+      .toHaveAccessibleDescription('Every trading day · Used in 2 notes · Edited Mar 4, 2025')
     expect(r1.querySelector('svg')).not.toBeNull()                    // the static glyph
     expect(r1).not.toHaveTextContent('From template')
     const r2 = rowOf('Rules I keep')
     expect(r2).toHaveTextContent('Mon, Wed, Fri')
     expect(r2).toHaveTextContent('Not in any note')
-    expect(within(r2).queryByRole('button', { name: /Used in/ })).toBeNull()
+    await menuFor('Rules I keep')
+    expect(menuLabels()).toEqual(['Rename', 'Duplicate', 'Archive'])     // no notes to list
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
     const r3 = rowOf('Trade-day check')
     expect(r3).toHaveTextContent('Only days I trade')
     // The server sends the template's KEY only: the row says so in words, never the key itself.
@@ -84,13 +90,14 @@ describe('My tools, Routines tab', () => {
     expect(r3).not.toHaveTextContent('From template:')
 
     // Used in: the notes, each a real link; Back returns focus to the row it came from.
-    fireEvent.click(within(r1).getByRole('button', { name: /^Used in 2 notes/ }))
+    await menuFor('Morning prep')
+    fireEvent.click(menuItem('Used in 2 notes'))
     expect(await screen.findByRole('heading', { name: '“Morning prep” is in 2 notes' })).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: /Weekly review/ })).toHaveAttribute('href', '/journal/notebook?note=n1')
     expect(screen.getByRole('link', { name: /Untitled note/ })).toBeInTheDocument()
     expect(sent('GET', 'routines/r1/used-in')).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: /^Back/ }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for Morning prep' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Options for Morning prep' })).toHaveFocus())
   })
 
   it('from_template_reads_setting', async () => {
@@ -179,7 +186,7 @@ describe('My tools, Routines tab', () => {
     expect(openAdoptSheet).toHaveBeenCalledTimes(1)
   })
 
-  it('opens the routine editor from Open, and a new routine from New routine', async () => {
+  it('a press on a row opens the routine editor; the one New routine button a new routine', async () => {
     await openTab()
     fireEvent.click(within(rowOf('Morning prep')).getByRole('button', { name: 'Open Morning prep' }))
     await waitFor(() => expect(openRoutineEditor).toHaveBeenCalledTimes(1))
@@ -239,7 +246,7 @@ describe('My tools, Routines tab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save name' }))
     await saysLive('Renamed to “Morning routine”.')
     expect(sent('PUT', 'routines/r1')[1].headers['If-Match']).toBe('9')
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for Morning prep' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Options for Morning prep' })).toHaveFocus())
   })
 
   it('a rename conflict left with Cancel reads the list again (the next Rename starts from the newer etag)', async () => {
@@ -258,7 +265,8 @@ describe('My tools, Routines tab', () => {
   it('a read failure of the notes says the editor’s sentence, not the network one', async () => {
     net = installToolsFetch([['GET', 'routines/r1/used-in', () => { throw new Error('down') }]])
     await openTab()
-    fireEvent.click(within(rowOf('Morning prep')).getByRole('button', { name: /^Used in 2 notes/ }))
+    await menuFor('Morning prep')
+    fireEvent.click(menuItem('Used in 2 notes'))
     expect(await screen.findByTestId('used-in-failed')).toHaveTextContent("The notes couldn't be loaded just now.")
     expect(screen.getByRole('button', { name: 'Back to your routines' })).toBeInTheDocument()
   })
@@ -311,15 +319,18 @@ describe('My tools, Routines tab', () => {
     ])
     await openTab()
     await menuFor('Morning prep')
-    expect(menuLabels()).not.toContain('Delete permanently')           // never from Active
+    expect(menuLabels()).not.toContain('Delete')           // never from Active
     fireEvent.keyDown(document.activeElement || document.body, { key: 'Escape' })
     showList('Archived')
     expect(await screen.findByRole('heading', { name: '1 archived' })).toBeInTheDocument()
+    // An archived one does not open: Restore stands on its row, the delete is in its "…".
+    expect(rowButtons('Old routine')).toEqual(['Restore Old routine', 'Options for Old routine'])
     await menuFor('Old routine')
-    expect(menuLabels()).toEqual(expect.arrayContaining(['Restore', 'Delete permanently']))
-    fireEvent.click(menuItem('Delete permanently'))
+    expect(menuLabels().at(-1)).toBe('Delete')
+    expect(menuLabels()).not.toContain('Restore')
+    fireEvent.click(menuItem('Delete'))
     const field = await screen.findByRole('textbox', { name: /Type Old routine to confirm/ })
-    const del = screen.getByRole('button', { name: 'Delete permanently' })
+    const del = screen.getByRole('button', { name: 'Delete' })
     expect(screen.getByRole('button', { name: 'Back to your routines' })).toBeInTheDocument()
     expect(del).toHaveAttribute('aria-disabled', 'true')
     expect(del).not.toBeDisabled()
@@ -331,8 +342,8 @@ describe('My tools, Routines tab', () => {
     await saysLive(S_TYPE_NAME)                                       // the server checks again; its sentence shows
     // ...and the refusal is tied to the button that was refused, not only announced.
     const refusal = await screen.findByText(S_TYPE_NAME, { selector: 'p:not([data-testid])' })
-    expect(screen.getByRole('button', { name: 'Delete permanently' }).getAttribute('aria-describedby').split(' ')).toContain(refusal.id)
-    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }))
+    expect(screen.getByRole('button', { name: 'Delete' }).getAttribute('aria-describedby').split(' ')).toContain(refusal.id)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     await saysLive('“Old routine” moved to Recently deleted. It\'s kept for 30 days.')
     const calls = sent('POST', 'routines/ra1/delete')
     expect(calls).toHaveLength(2)
@@ -347,9 +358,8 @@ describe('My tools, Routines tab', () => {
     const row = rowOf('Gone routine')
     expect(row).toHaveTextContent('Deleted Jan 20, 2025')
     expect(row).toHaveTextContent('Kept until Feb 19, 2025')
-    await menuFor('Gone routine')
-    expect(menuLabels()).toEqual(['Restore'])
-    fireEvent.click(menuItem('Restore'))
+    expect(rowButtons('Gone routine')).toEqual(['Restore Gone routine'])       // all it can do: no "…" around it
+    fireEvent.click(within(row).getByRole('button', { name: 'Restore Gone routine' }))
     await saysLive('Restored “Gone routine”. It\'s in Archived.')
     expect(sent('POST', 'routines/rx1/undelete')).toHaveLength(1)
   })
@@ -382,7 +392,7 @@ describe('My tools, Routines tab', () => {
     await waitFor(() => expect(restore).toHaveAttribute('aria-disabled', 'true'))
     expect(restore).not.toBeDisabled()
     fireEvent.click(restore)
-    fireEvent.click(screen.getByRole('button', { name: 'Actions for Old routine' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Options for Old routine' }))
     expect(sent('POST', 'routines/ra1/unarchive')).toHaveLength(1)
     release({ ok: true, status: 200, json: async () => ({ ...net.data.routines.archived[0], archived: false }) })
     await saysLive('Restored “Old routine”.')
@@ -391,7 +401,7 @@ describe('My tools, Routines tab', () => {
 
   it('no_share_action_in_w9', async () => {
     await openTab()
-    for (const [list, name] of [[null, 'Morning prep'], ['Archived', 'Old routine'], ['Recently deleted', 'Gone routine']]) {
+    for (const [list, name] of [[null, 'Morning prep'], ['Archived', 'Old routine']]) {
       if (list) { showList(list); await screen.findByText(name, { exact: true }) }
       await menuFor(name)
       expect(menuLabels().length).toBeGreaterThan(0)                   // the menu is open (non-vacuity)
@@ -399,23 +409,24 @@ describe('My tools, Routines tab', () => {
       fireEvent.keyDown(document.activeElement || document.body, { key: 'Escape' })
       await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
     }
+    showList('Recently deleted')
+    await screen.findByText('Gone routine', { exact: true })
     expect(screen.queryByText(/Share to library/)).toBeNull()
   })
 
-  it('phone: rows carry no row buttons; every action is in the ContextPopover', async () => {
+  it('phone: the same row; its actions open as a sheet of their own', async () => {
     bp.phone = true
     bp.touch = true
     await openTab()
     const r1 = rowOf('Morning prep')
-    expect(within(r1).queryByRole('button', { name: 'Open Morning prep' })).toBeNull()
-    expect(within(r1).queryByRole('button', { name: /^Used in/ })).toBeNull()
+    expect(rowButtons('Morning prep')).toEqual(['Open Morning prep', 'Options for Morning prep'])
     expect(r1).toHaveTextContent('Used in 2 notes')
     // The actions are a ContextPopover: a sheet of its own on touch, above My tools.
-    fireEvent.click(within(r1).getByRole('button', { name: 'Actions for Morning prep' }))
+    fireEvent.click(within(r1).getByRole('button', { name: 'Options for Morning prep' }))
     await waitFor(() => expect(document.querySelectorAll('[data-sheet-panel]')).toHaveLength(2))
     const menuSheet = document.querySelectorAll('[data-sheet-panel]')[1]
     expect([...menuSheet.querySelectorAll('button')].map((x) => x.textContent)).toEqual(expect.arrayContaining(
-      ['Open', 'Rename', 'Duplicate', 'Used in 2 notes', 'Archive']))
+      ['Rename', 'Duplicate', 'Used in 2 notes', 'Archive']))
   })
 
   it('offline: the list says so in routine words and reads itself again when the connection is back', async () => {

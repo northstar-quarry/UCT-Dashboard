@@ -230,6 +230,23 @@
   --menu-accent-bg: rgba(220, 187, 94, 0.12);
   --menu-hover: rgba(255, 255, 255, 0.055);
   --menu-shadow: rgba(0, 0, 0, 0.7);
+  /* up and down on these dark menus: the member's pair (the data-updown blocks below), in its dark-theme inks in every theme */
+  --menu-up: #2faf68;
+  --menu-down: #e87878;
+  /* and on a light ground that is not the page's (the title row of a light chart in a dark theme): in its light-theme inks */
+  --paper-up: #1a703f;
+  --paper-down: #b12f2f;
+  /* the light theme's inks and grounds for that same row, whatever the page's theme is */
+  --paper-text: #1f2328;
+  --paper-text-muted: #57606a;
+  --paper-text-bright: #0b0e11;
+  --paper-text-heading: #161a1e;
+  --paper-surface: #f4f5f6;
+  --paper-elevated: #ffffff;
+  --paper-hover: rgba(0, 0, 0, 0.05);
+  --paper-border: #e3e5e7;
+  --paper-border-accent: #cbced1;
+  --paper-gold: #7a5c16;
 
   /* UCT Signature (docs/uct-signature-style.md section 2): the graphite panel and its text
      levels. DARK-ONLY by the spec (section 6: the light theme is not designed yet), so no theme
@@ -249,7 +266,15 @@
   --signature-dim: #a9a59b;
   --signature-faint: #93939a;
   --signature-down: #e8665a;
+  --signature-warn: #e0a84e;
   --signature-on: #34d17c;   /* green = "on" (the guide, 2c): a running switch, the check mark of what is open */
+
+  /* The same in every theme and for every up/down pair, on purpose. */
+  --count-bg: color-mix(in srgb, var(--error) 88%, #000000);   /* how many are new (the bell): red, and never the loss colour */
+  --count-ink: #ffffff;
+  --logo-tile: #2d3b4a;        /* the tile behind a company's letters (CompanyLogo), which are light on it */
+  --logo-tile-ink: #f8f7f3;
+  --logo-mark-bg: #242427;     /* under a white mark that is drawn on nothing */
 
 
   /* Spacing scale */
@@ -277,6 +302,8 @@
   --text-md: 13px;
   --text-lg: 14px;
   --text-xl: 16px;
+  /* What is typed on a touch screen. Never under 16px, however small the phone's own text size: iOS zooms the page to it. */
+  --text-typed: max(16px, var(--text-xl));
   --text-2xl: 20px;
   --text-3xl: 24px;
   /* VIS-6 (audit 2026-11-05, V1): the two type steps the Notebook's scale names that had no token.
@@ -752,13 +779,14 @@
 
   /* D-A4 Notebook ink/edge tokens (see the :root block above for the method).
      oled: danger-ink 4.97:1 worst (loss-bg over bg-elevated) · success-ink
-     reuses --gain, 6.08:1 worst, already clears 4.5:1 · field-edge 3.29:1
-     worst vs bg/bg-surface/bg-elevated. */
+     reuses --gain, 6.08:1 worst, already clears 4.5:1 · field-edge 3.9:1
+     worst vs bg/bg-surface/bg-elevated, and 3.1:1 on the raised surface of
+     every tinted dark theme, which rides this block (styles/appThemes.js). */
   /* Lifted 2026-10-06 (terminal a11y audit): the 12 dark catalog themes ride THIS block, and
      #e35e5e read 3.76:1 on Nord's --bg-hover. Same value as :root now. */
   --danger-ink: #e87878;
   --success-ink: var(--gain);
-  --field-edge: #666666;
+  --field-edge: #727272;
   --on-loss: #000000;
   --on-gain: #000000;
 
@@ -828,6 +856,9 @@
   --ut-gold: #7a5c16;
   --ut-gold-dim: #7a5c161a;
   --ut-gold-glow: #7a5c1633;
+  /* The gold icons' sheen (components/ui/UIcon.jsx), 3.8:1 or better on this theme's surfaces, and no glow. */
+  --icon-gold: #7a5c16; --icon-gold-glow: none;
+  --icon-gold-1: #86661c; --icon-gold-2: #7a5c16; --icon-gold-3: #967326; --icon-gold-4: #7d5f18; --icon-gold-5: #6b5012;
   --ut-cream: #4a4130;   /* dark warm neutral — the inverse of the dark theme's light cream */
   --ut-green: #0a5c22;
   --ut-green-bright: #0a5c22;
@@ -1179,6 +1210,10 @@ body {
   --loss-border: #ff8c1a35;
   --success-ink: #5aadff;
   --danger-ink: #ff9d45;
+  --menu-up: #5aadff;
+  --menu-down: #ff9d45;
+  --paper-up: #1a56b0;
+  --paper-down: #9a4c00;
   --on-gain: #000000;
   --on-loss: #000000;
 }
@@ -1206,6 +1241,10 @@ body {
   --loss-border: #2faf6835;
   --success-ink: #e87878;
   --danger-ink: #2faf68;
+  --menu-up: #e87878;
+  --menu-down: #2faf68;
+  --paper-up: #b12f2f;
+  --paper-down: #1a703f;
   --on-gain: #000000;
   --on-loss: #000000;
 }

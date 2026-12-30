@@ -28,7 +28,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--warning, #e0a83b);
+  color: var(--set-warn, #e0a83b);
 }
 
 .group { display: flex; flex-direction: column; gap: 4px; }
@@ -113,7 +113,7 @@
    flex row and a truncated diagnosis is no diagnosis. */
 .needsAttention {
   flex-basis: 100%;
-  color: var(--warning, #e0a83b);
+  color: var(--set-warn, #e0a83b);
   white-space: normal;
   line-height: 1.4;
 }

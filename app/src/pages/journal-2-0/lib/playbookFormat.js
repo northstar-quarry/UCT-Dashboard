@@ -33,7 +33,7 @@ export function cardStats(rec) {
       drillLabel: 'wins and losses',
     },
     {
-      key: 'avgR', label: 'Avg R', fmt: fmtR,
+      key: 'avgR', label: 'Average R', fmt: fmtR,
       stat: rec.avgRStat ? { ...rec.avgRStat, value: rec.avgRStat.mean } : null,
       drill: (t) => t.rMultiple != null,
       drillLabel: 'trades with an R',
@@ -52,7 +52,7 @@ export function cardStats(rec) {
       drillLabel: 'trades',
     },
     {
-      key: 'totalPnl', label: 'Total P&L', fmt: fmtDollar,
+      key: 'totalPnl', label: 'P&L', fmt: fmtDollar,
       stat: { n: all.n, band: all.band, value: rec.totalPnlDollar, range: null, noRange: true },
       drill: () => true,
       drillLabel: 'trades',

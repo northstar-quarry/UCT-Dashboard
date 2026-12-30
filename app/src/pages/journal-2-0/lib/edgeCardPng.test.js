@@ -52,16 +52,13 @@ describe('renderEdgeCardPng', () => {
     expect(ctx.fillText).toHaveBeenCalled()   // title / score / formula / stats / brand
     const drawn = ctx.fillText.mock.calls.map((c) => c[0])
     // Title + hero score + brand + tagline.
-    expect(drawn).toContain('Weekly Edge Score')
+    expect(drawn).toContain('Edge score')
     expect(drawn).toContain('1.234')
     expect(drawn).toContain('UCT INTELLIGENCE')
     expect(drawn).toContain('Navigate the market, effectively.')
     // The 4 component labels + at least one value.
-    expect(drawn).toContain('WIN RATE')
-    expect(drawn).toContain('PROFIT FACTOR')
-    expect(drawn).toContain('R-CONSISTENCY')
-    expect(drawn).toContain('TRADES')
-    expect(drawn).toContain('55.0%')
+    expect(drawn).toEqual(expect.arrayContaining(['Win rate', 'Profit factor', 'R consistency', 'Trades']))
+    expect(drawn).toEqual(expect.arrayContaining(['55%', '1.80', '62%']))      // as on its page
     expect(drawn).toContain('42')
   })
 
@@ -83,7 +80,7 @@ describe('renderEdgeCardPng', () => {
     const drawn = ctx.fillText.mock.calls.map((c) => String(c[0]))
     // Honest requirement copy, and a dim em-dash where the score would be.
     expect(drawn.some((s) => /Not enough data/i.test(s))).toBe(true)
-    expect(drawn.some((s) => /Need 10\+ trades with R-multiples/i.test(s))).toBe(true)
+    expect(drawn).toContain('It takes 10 or more closed trades with a stop.')
     expect(drawn).toContain('—')
     // No "undefined"/"null" leaked into any drawn string.
     expect(drawn.some((s) => s.includes('undefined'))).toBe(false)

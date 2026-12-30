@@ -61,6 +61,7 @@ for _p in (REPO / "tools", REPO / "scripts"):
 
 import notebook_perf_harness as h  # noqa: E402
 import notebook_fin_walk as fw  # noqa: E402  -- flag_sets, settle_first_run, BENIGN
+import notebook_walk_doors as doors  # noqa: E402  -- which menu or window holds what, read from the product
 
 W8, W9, W10 = "NOTEBOOK_WIDGETS_W8_ENABLED", "NOTEBOOK_WIDGETS_W9_ENABLED", "NOTEBOOK_WIDGETS_W10_ENABLED"
 VIEWPORTS = {"1200": (1200, 800), "820": (820, 1180), "390": (390, 844)}
@@ -914,7 +915,7 @@ def wave8(browser, base: str, vp: str) -> None:
             st.check("the private window shows the widget's result (its 5 days)", all(d in ftxt for d in SESSIONS), ftxt[:300])
             ctl = frame.evaluate("""f => [...f.querySelectorAll('button, [role=button], [role=switch], input, select, textarea, a[href]')]
                                      .map(e => (e.getAttribute('aria-label') || e.innerText || e.tagName).trim().slice(0, 40))""")
-            words = [x for x in ("Show on shared pages", "See it now", "Change", "Show as table", "More for this widget")
+            words = [x for x in ("Show on shared pages", "See it now", "Change", "Show as table", doors.CARD_MENU)
                      if x in ftxt or x in (frame.evaluate("f => f.outerHTML") or "")]
             st.read("controls inside the public widget", json.dumps({"controls": ctl, "control_words": words}))
             st.check("the public widget shows no author control (no switch, See it now, Change, Show as table, menu)",
@@ -940,8 +941,7 @@ def wave8(browser, base: str, vp: str) -> None:
         goto_note(pg, base, nid)
         emb = embed_in(pg, title)
         emb.wait_for(timeout=T)
-        emb.get_by_role("button", name="More for this widget").click(timeout=T)
-        pg.locator("[data-testid=built-menu]").get_by_role("button", name="How this is made").click(timeout=T)
+        doors.card_row(emb, "How this is made")
         how = pg.get_by_role("dialog", name="How this is made")
         how.get_by_role("button", name="Edit widget").click(timeout=T)
         dlg = builder(pg)
@@ -1003,8 +1003,7 @@ def wave8(browser, base: str, vp: str) -> None:
         goto_note(pg, base, S["n2"])
         emb = pg.locator("[data-snapshot-frame]").first
         emb.wait_for(timeout=T)
-        emb.get_by_role("button", name="More for this widget").click(timeout=T)
-        pg.locator("[data-testid=built-menu]").get_by_role("button", name="Manage…").click(timeout=T)
+        doors.card_row(emb, "Manage this widget")
         sheet = pg.get_by_role("dialog", name="My tools")
         sheet.wait_for(timeout=T)
         st.surface = "[role=dialog]"
@@ -1349,8 +1348,7 @@ def wave9(browser, base: str, vp: str) -> None:
     def s7(st):
         from zoneinfo import ZoneInfo
         blk = pg.locator("[data-routine-block]")
-        blk.get_by_role("button", name="Routine options").click(timeout=T)
-        pick_menu(pg, "Edit routine")
+        doors.card_row(blk, "Edit routine")
         ed = pg.get_by_role("dialog").filter(has_text="Remind me").last
         ed.wait_for(timeout=T)
         st.surface = "[role=dialog]"
@@ -1844,7 +1842,7 @@ def wave10(browser, base: str, vp: str) -> None:
         st.surface = "[role=dialog]"
         dlg.get_by_role("button", name="Start blank").click(timeout=T)
         dlg.get_by_role("radio", name="Closed trades").click(timeout=T)
-        dlg.get_by_role("button", name="Add your own field").click(timeout=T)
+        dlg.get_by_role("button", name="Add a field", exact=True).click(timeout=T)
         f = formula_field(dlg)
         f.wait_for(timeout=T)
         f.get_by_label("Name", exact=True).fill("Return on risk")
@@ -1891,7 +1889,7 @@ def wave10(browser, base: str, vp: str) -> None:
         dlg = builder(pg)
         st.surface = "[role=dialog]"
         dlg.get_by_role("button", name="Start blank").click(timeout=T)
-        dlg.get_by_role("button", name="Add your own field").click(timeout=T)
+        dlg.get_by_role("button", name="Add a field", exact=True).click(timeout=T)
         f = formula_field(dlg)
         f.get_by_label("Name", exact=True).fill("Winner")
         box = f.get_by_label("Formula", exact=True)
@@ -1946,7 +1944,7 @@ def wave10(browser, base: str, vp: str) -> None:
         dlg.get_by_role("button", name="Filter", exact=True).click(timeout=T)
         dlg.get_by_role("button", name="Property", exact=True).click(timeout=T)
         dlg.get_by_role("button", name=re.compile(r"^Conviction")).first.click(timeout=T)
-        dlg.get_by_label("Comparison", exact=True).select_option(label="Conviction is at least")
+        doors.choose(dlg, "Comparison", "Conviction is at least")
         dlg.get_by_label("Value", exact=True).fill("5")
         dlg.get_by_role("button", name="Add filter").click(timeout=T)
         said = wait_live(pg, "t => /property/i.test(t)")
@@ -1990,9 +1988,10 @@ def wave10(browser, base: str, vp: str) -> None:
         before = st.read("Equity curve r1, as placed", emb.inner_text())
         p0 = (embeds(get_note(ctx, base, S["n_old"]), "builtWidget") or [{}])[0].get("params") or {}
         st.read("placement", json.dumps({k: p0.get(k) for k in ("defId", "defRev", "latestRev")}))
-        emb.get_by_role("button", name="More for this widget").click(timeout=T)
-        menu = pg.locator("[data-testid=built-menu]")
-        upd = menu.get_by_role("button", name="Updated version available")
+        emb.hover()
+        emb.get_by_role("button", name=doors.CARD_MENU, exact=True).first.click(timeout=T)
+        menu = pg.get_by_role("menu", name=doors.CARD_MENU)
+        upd = menu.get_by_role("menuitem", name="Updated version available")
         upd.wait_for(timeout=T)
         st.check("the menu says an updated version is available", True, menu.inner_text())
         upd.click(timeout=T)
@@ -2187,7 +2186,7 @@ def wave10(browser, base: str, vp: str) -> None:
         dlg = builder(pg)
         st.surface = "[role=dialog]"
         dlg.get_by_role("button", name="Start blank").click(timeout=T)
-        dlg.get_by_role("button", name="Add your own field").click(timeout=T)
+        dlg.get_by_role("button", name="Add a field", exact=True).click(timeout=T)
         f = formula_field(dlg)
         f.wait_for(timeout=T)
         pg.wait_for_timeout(500)

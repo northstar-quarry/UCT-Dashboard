@@ -2,8 +2,8 @@
 //
 // Wave 9 Task 9.15: the shared "vs P&L" panel through 8A's axe harness, in the states a member meets: a routine block
 // opened on its comparison inside the REAL BlockNodeView frame (the day line, the groups with a "small sample" badge,
-// the win-rate pair, the caveat, and the flip control pressed), a tracker's value ranges, a failed read with its
-// Retry, and a comparison with no days yet. Each recipe asserts what painted before axe runs, so an empty screen
+// the win-rate pair, the caveat, and its row in the card's "…" ticked), a tracker's value ranges, a failed read with its
+// Try again, and a comparison with no days yet. Each recipe asserts what painted before axe runs, so an empty screen
 // cannot pass as a clean one. `fetch` is a fake; nothing reaches the network.
 import { render, screen, within } from '@testing-library/react'
 import { vi, expect } from 'vitest'
@@ -12,6 +12,7 @@ import { axeSurface } from './surface'
 vi.mock('@tiptap/react', () => ({ NodeViewWrapper: ({ children, ...p }) => <div {...p}>{children}</div> }))
 import BlockNodeView from '../components/notebook/blocks/BlockNodeView'
 import VsPnlPanel, { CAVEAT, FAILED, ROUTINE_FLIP, SMALL_SAMPLE } from '../components/notebook/blocks/VsPnlPanel'
+import { closeMenu, menuRow } from '../lib/testing/card.testkit'
 
 const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body })
 const g = (n, avg, text, sample = n < 5 ? 'hide' : n < 20 ? 'small' : '') => ({ avg, n, sample, text })
@@ -44,7 +45,8 @@ axeSurface('vs-pnl-panel', async () => {
   expect(within(panel).getAllByText(SMALL_SAMPLE)).toHaveLength(2)
   expect([...panel.children].at(-1).textContent).toBe(CAVEAT)
   expect(within(frame).getByText('For Tue Oct 27')).toBeTruthy()
-  expect(within(frame).getByRole('button', { name: ROUTINE_FLIP }).getAttribute('aria-pressed')).toBe('true')
+  expect(menuRow(ROUTINE_FLIP).getAttribute('aria-checked')).toBe('true')
+  closeMenu()
   expect(within(frame).queryAllByRole('checkbox')).toEqual([])
 })
 
@@ -63,7 +65,7 @@ axeSurface('vs-pnl-panel:failed', async () => {
   serve([500, {}])
   const { container } = render(<VsPnlPanel kind="routine" id="r1" />)
   await screen.findByText(FAILED)
-  expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
   return { root: container }
 })
 

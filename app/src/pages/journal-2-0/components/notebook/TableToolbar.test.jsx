@@ -2,13 +2,14 @@
 // control (through the table extension's own commands, on a REAL editor), and
 // Tab / Shift-Tab between cells.
 import { describe, it, expect, afterEach, beforeAll, afterAll } from 'vitest'
-import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, act, within } from '@testing-library/react'
 import { useEffect, useReducer } from 'react'
 import { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { buildExtensions } from '../../lib/tiptap'
 import { ITEMS } from './SlashMenu'
-import TableToolbar, { hasHeaderRow, tableAtSelection, tableBumpReducer } from './TableToolbar'
+import TableToolbar, { TABLE_MENU_LABEL, hasHeaderRow, tableAtSelection, tableBumpReducer } from './TableToolbar'
+import { closeMenu, menuRow, pressRow, rowNames } from '../../lib/testing/card.testkit'
 
 let editor
 afterEach(() => { cleanup(); editor?.destroy(); editor = null; document.body.innerHTML = '' })
@@ -47,6 +48,10 @@ function caretIn(ed, text) {
   act(() => { ed.view.dispatch(ed.state.tr.setSelection(TextSelection.create(ed.state.doc, at))) })
 }
 const theTable = (ed) => { let t = null; ed.state.doc.descendants((n) => { if (!t && n.type.name === 'table') t = n }); return t }
+/** The bar holds Row and Column; everything else is in its one "…". */
+const MORE = { name: TABLE_MENU_LABEL }
+const option = (name) => { const row = menuRow(name, MORE); closeMenu(MORE); return row }
+const press = (name) => pressRow(name, MORE)
 const shape = (ed) => { const t = theTable(ed); return t ? [t.childCount, t.firstChild.childCount] : null }
 const cellText = (ed) => {
   const { $from } = ed.state.selection
@@ -85,6 +90,17 @@ describe('<TableToolbar>', () => {
     expect(screen.queryByRole('toolbar', { name: 'Table' })).toBeNull()
   })
 
+  it('holds two buttons and one "…" with everything else a table can do', () => {
+    const ed = mount([TABLE])
+    render(<Harness ed={ed} />)
+    caretIn(ed, 'NVDA')
+    const bar = screen.getByRole('toolbar', { name: 'Table' })
+    expect(within(bar).getAllByRole('button').map((b) => b.getAttribute('aria-label')))
+      .toEqual(['Add a row below', 'Add a column to the right', 'Options for this table'])
+    expect(rowNames(MORE)).toEqual(['Add a row above', 'Add a column to the left', 'Sort this column, A to Z', 'Sort this column, Z to A',
+      'Make this column narrower', 'Make this column wider', 'Header row', 'Delete this row', 'Delete this column', 'Delete table'])
+  })
+
   it('adds and deletes rows and columns where the caret is', () => {
     const ed = mount([TABLE])
     render(<Harness ed={ed} />)
@@ -92,20 +108,20 @@ describe('<TableToolbar>', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add a row below' }))
     expect(shape(ed)).toEqual([3, 2])
     caretIn(ed, 'NVDA')
-    fireEvent.click(screen.getByRole('button', { name: 'Add a row above' }))
+    press('Add a row above')
     expect(shape(ed)).toEqual([4, 2])
     caretIn(ed, 'NVDA')
     fireEvent.click(screen.getByRole('button', { name: 'Add a column to the right' }))
     expect(shape(ed)).toEqual([4, 3])
     caretIn(ed, 'NVDA')
-    fireEvent.click(screen.getByRole('button', { name: 'Add a column to the left' }))
+    press('Add a column to the left')
     expect(shape(ed)).toEqual([4, 4])
     caretIn(ed, 'NVDA')
-    fireEvent.click(screen.getByRole('button', { name: 'Delete this row' }))
+    press('Delete this row')
     expect(shape(ed)).toEqual([3, 4])
     expect(ed.state.doc.textContent).not.toContain('NVDA')
     caretIn(ed, 'R')
-    fireEvent.click(screen.getByRole('button', { name: 'Delete this column' }))
+    press('Delete this column')
     expect(shape(ed)).toEqual([3, 3])
     expect(ed.state.doc.textContent).not.toContain('R')
   })
@@ -114,12 +130,13 @@ describe('<TableToolbar>', () => {
     const ed = mount([TABLE])
     render(<Harness ed={ed} />)
     caretIn(ed, 'NVDA')
-    const btn = screen.getByRole('button', { name: 'Header row' })
-    expect(btn.getAttribute('aria-pressed')).toBe('true')
-    fireEvent.click(btn)
+    const header = () => { const row = menuRow('Header row', MORE); closeMenu(MORE); return row }
+    expect(header()).toHaveAttribute('role', 'menuitemcheckbox')
+    expect(header()).toHaveAttribute('aria-checked', 'true')
+    press('Header row')
     expect(hasHeaderRow(theTable(ed))).toBe(false)
-    expect(screen.getByRole('button', { name: 'Header row' }).getAttribute('aria-pressed')).toBe('false')
-    fireEvent.click(screen.getByRole('button', { name: 'Header row' }))
+    expect(header()).toHaveAttribute('aria-checked', 'false')
+    press('Header row')
     expect(hasHeaderRow(theTable(ed))).toBe(true)
   })
 
@@ -127,7 +144,7 @@ describe('<TableToolbar>', () => {
     const ed = mount([P('before'), TABLE, P('after')])
     render(<Harness ed={ed} />)
     caretIn(ed, 'NVDA')
-    fireEvent.click(screen.getByRole('button', { name: 'Delete table' }))
+    press('Delete table')
     expect(theTable(ed)).toBeNull()
     expect(ed.state.doc.textContent).toBe('beforeafter')
   })
@@ -136,8 +153,8 @@ describe('<TableToolbar>', () => {
     const ed = mount([{ type: 'table', content: [row(cell('only')), row(cell('one'))] }])
     render(<Harness ed={ed} />)
     caretIn(ed, 'only')
-    expect(screen.getByRole('button', { name: 'Delete this column' }).disabled).toBe(true)
-    expect(screen.getByRole('button', { name: 'Delete this row' }).disabled).toBe(false)
+    expect(option('Delete this column')).toBeDisabled()
+    expect(option('Delete this row')).toBeEnabled()
     // …and a click on it (were it enabled) is exactly the silent no-op this prevents.
     const before = ed.state.doc
     ed.chain().focus().deleteColumn().run()
@@ -148,9 +165,9 @@ describe('<TableToolbar>', () => {
     const ed = mount([{ type: 'table', content: [row(cell('a'), cell('b'))] }])
     render(<Harness ed={ed} />)
     caretIn(ed, 'a')
-    expect(screen.getByRole('button', { name: 'Delete this row' }).disabled).toBe(true)
-    expect(screen.getByRole('button', { name: 'Delete this column' }).disabled).toBe(false)
-    expect(screen.getByRole('button', { name: 'Delete table' }).disabled).toBe(false)
+    expect(option('Delete this row')).toBeDisabled()
+    expect(option('Delete this column')).toBeEnabled()
+    expect(option('Delete table')).toBeEnabled()
   })
 
   it('Alt+F10 moves focus onto the bar; Escape hands it back to the note', () => {
@@ -223,35 +240,35 @@ describe('<TableToolbar> owns its own freshness -- no Harness, no external re-re
     expect(screen.queryByRole('toolbar', { name: 'Table' })).toBeNull()
   })
 
-  it("a button's disabled state follows a table edit with no external re-render: deleting down to one row disables 'Delete this row'", () => {
+  it("a row's disabled state follows a table edit with no external re-render: deleting down to one row disables 'Delete this row'", () => {
     const ed = mount([TABLE])
     render(<TableToolbar editor={ed} />)
     caretIn(ed, 'NVDA')
-    expect(screen.getByRole('button', { name: 'Delete this row' })).not.toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: 'Delete this row' })) // 2 rows -> 1
+    expect(option('Delete this row')).toBeEnabled()
+    press('Delete this row') // 2 rows -> 1
     caretIn(ed, 'Sym')
-    expect(screen.getByRole('button', { name: 'Delete this row' }), 'deleting the last row would empty the table').toBeDisabled()
+    expect(option('Delete this row'), 'deleting the last row would empty the table').toBeDisabled()
   })
 })
 
 describe('Tab / Shift-Tab between cells', () => {
-  const press = (ed, key, shiftKey = false) => fireEvent.keyDown(ed.view.dom, { key, code: key, shiftKey })
+  const pressKey = (ed, key, shiftKey = false) => fireEvent.keyDown(ed.view.dom, { key, code: key, shiftKey })
 
   it('Tab goes to the next cell, Shift-Tab to the previous one', () => {
     const ed = mount([TABLE])
     caretIn(ed, 'Sym')
-    press(ed, 'Tab')
+    pressKey(ed, 'Tab')
     expect(cellText(ed)).toBe('R')
-    press(ed, 'Tab')
+    pressKey(ed, 'Tab')
     expect(cellText(ed)).toBe('NVDA')
-    press(ed, 'Tab', true)
+    pressKey(ed, 'Tab', true)
     expect(cellText(ed)).toBe('R')
   })
 
   it('Tab in the LAST cell adds a row and moves into it (it never leaves the table)', () => {
     const ed = mount([TABLE, P('after')])
     caretIn(ed, '2.1')
-    press(ed, 'Tab')
+    pressKey(ed, 'Tab')
     expect(shape(ed)).toEqual([3, 2])
     expect(cellText(ed)).toBe('')
     expect(tableAtSelection(ed.state)).not.toBeNull()
@@ -292,7 +309,7 @@ describe('<TableToolbar> — sort and column width (wave 10, G-134)', () => {
     const ed = mount([PRICES])
     render(<Harness ed={ed} />)
     caretIn(ed, '9.5')
-    fireEvent.click(screen.getByRole('button', { name: 'Sort rows by this column, A to Z' }))
+    press('Sort this column, A to Z')
     expect(renderedColumn(ed, 1)).toEqual(['Px', '9.5', '120', '1,050', ''])
     expect(renderedColumn(ed, 0)).toEqual(['Sym', 'AMD', 'NVDA', 'TSLA', 'META'])
     // the bar is still open, on the same column
@@ -303,7 +320,7 @@ describe('<TableToolbar> — sort and column width (wave 10, G-134)', () => {
     const ed = mount([PRICES])
     render(<Harness ed={ed} />)
     caretIn(ed, '120')
-    fireEvent.click(screen.getByRole('button', { name: 'Sort rows by this column, Z to A' }))
+    press('Sort this column, Z to A')
     expect(renderedColumn(ed, 1)).toEqual(['Px', '1,050', '120', '9.5', ''])
   })
 
@@ -312,7 +329,7 @@ describe('<TableToolbar> — sort and column width (wave 10, G-134)', () => {
     render(<Harness ed={ed} />)
     const before = renderedColumn(ed, 0)
     caretIn(ed, 'AMD')
-    fireEvent.click(screen.getByRole('button', { name: 'Sort rows by this column, A to Z' }))
+    press('Sort this column, A to Z')
     expect(renderedColumn(ed, 0)).not.toEqual(before)
     act(() => { ed.commands.undo() })
     expect(renderedColumn(ed, 0)).toEqual(before)
@@ -325,9 +342,9 @@ describe('<TableToolbar> — sort and column width (wave 10, G-134)', () => {
     let changes = 0
     const count = ({ transaction }) => { if (transaction.docChanged) changes += 1 }
     ed.on('transaction', count)
-    fireEvent.click(screen.getByRole('button', { name: 'Sort rows by this column, Z to A' }))
+    press('Sort this column, Z to A')
     expect(changes).toBe(1)
-    fireEvent.click(screen.getByRole('button', { name: 'Make this column wider' }))
+    press('Make this column wider')
     expect(changes).toBe(2)
     ed.off('transaction', count)
   })
@@ -336,9 +353,10 @@ describe('<TableToolbar> — sort and column width (wave 10, G-134)', () => {
     const ed = mount([{ type: 'table', content: [row(cell('h', 'tableHeader')), row(cell('only'))] }])
     render(<Harness ed={ed} />)
     caretIn(ed, 'only')
-    const asc = screen.getByRole('button', { name: 'Sort rows by this column, A to Z' })
-    expect(asc.disabled).toBe(true)
-    expect(asc.getAttribute('title')).toBe('There is only one row to sort.')
+    expect(menuRow('Sort this column, A to Z', MORE)).toBeDisabled()
+    expect(menuRow('Sort this column, Z to A', MORE)).toBeDisabled()
+    // The reason stands under the rows, where a row that is off is looked at.
+    expect(screen.getByText('There is only one row to sort.')).toBeInTheDocument()
   })
 
   it('Wider widens the caret\'s column — drawn in the colgroup — and Narrower brings it back', () => {
@@ -346,10 +364,10 @@ describe('<TableToolbar> — sort and column width (wave 10, G-134)', () => {
     render(<Harness ed={ed} />)
     caretIn(ed, 'AMD')
     const col0 = () => ed.view.dom.closest('div').querySelector('table colgroup col')
-    fireEvent.click(screen.getByRole('button', { name: 'Make this column wider' }))
+    press('Make this column wider')
     // an unsized column starts at 120px; one step is 40px
     expect(col0()?.style.width).toBe('160px')
-    fireEvent.click(screen.getByRole('button', { name: 'Make this column narrower' }))
+    press('Make this column narrower')
     expect(col0()?.style.width).toBe('120px')
   })
 
@@ -362,8 +380,8 @@ describe('<TableToolbar> — sort and column width (wave 10, G-134)', () => {
     ] }])
     render(<Harness ed={ed} />)
     caretIn(ed, 'a')
-    expect(screen.getByRole('button', { name: 'Make this column narrower' }).disabled).toBe(true)
-    expect(screen.getByRole('button', { name: 'Make this column wider' }).disabled).toBe(false)
+    expect(option('Make this column narrower')).toBeDisabled()
+    expect(option('Make this column wider')).toBeEnabled()
   })
 })
 

@@ -96,6 +96,9 @@ vi.mock('lightweight-charts', async (importOriginal) => {
       ts.barSpacing = W / (to - from + 1)
       ts.rightOffset = to - ts.base
     },
+    // (the build's library edit, scripts/chartLibraryPatch.mjs: a range or Origin press calls it, StockChart setRangeNow. Here a
+    // range is applied in the call either way. Unnamed, the catch-all below answered a function that framed nothing.)
+    setVisibleLogicalRangeNow: (r) => timeScale.setVisibleLogicalRange(r),
     getVisibleLogicalRange: () => range(),
     getVisibleRange: () => null, setVisibleRange: () => {}, fitContent: () => {},
     scrollToPosition: (p) => { ts.rightOffset = p }, scrollPosition: () => ts.rightOffset,

@@ -5,10 +5,10 @@ import AskInsertView from './AskInsertView'
 const node = { attrs: { insertedAt: '2026-09-22T12:00:00.000Z', scope: 'note', question: 'What about margins?' } }
 
 describe('AskInsertView', () => {
-  it('labels the block as coming from Ask Notebook, with its date', () => {
+  it('labels the block as an AI answer, with its date; the question is its tooltip', () => {
     render(<AskInsertView node={node} />)
-    expect(screen.getByText('From Ask Notebook')).toBeInTheDocument()
-    expect(screen.getByText(/Sep 22, 2026/)).toBeInTheDocument()
+    expect(screen.getByText('AI answer · Sep 22, 2026')).toBeInTheDocument()
+    expect(screen.getByTitle('Question: What about margins?')).toBeInTheDocument()
   })
 
   it('names the block with its question for assistive tech', () => {
@@ -18,6 +18,6 @@ describe('AskInsertView', () => {
 
   it('the label row is not editable', () => {
     render(<AskInsertView node={node} />)
-    expect(screen.getByText('From Ask Notebook').closest('[contenteditable="false"]')).not.toBeNull()
+    expect(screen.getByText('AI answer · Sep 22, 2026').closest('[contenteditable="false"]')).not.toBeNull()
   })
 })

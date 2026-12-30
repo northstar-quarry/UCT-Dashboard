@@ -121,26 +121,25 @@ export default function NoteOutline({ editor, onClose, toggleRef }) {
   const body = outline.length ? (
     <ol className={styles.list} ref={listRef} onKeyDown={onKeyDown}>
       {outline.map((h, i) => (
-        <li key={`${h.pos}-${i}`} className={styles.row}>
+        <li key={`${h.pos}-${i}`}>
           <button
             type="button"
             data-outline-item
             data-level={h.level}
             // Indent by depth below the shallowest heading present (a note that
             // starts at H2 does not open with an empty step).
-            style={{ paddingLeft: 8 + (h.level - base) * 14 }}
-            className={`${styles.item} ${i === current ? styles.itemCurrent : ''} ${h.text ? '' : styles.itemEmpty}`}
+            style={{ paddingLeft: 8 + (h.level - base) * 12 }}
+            className={`${styles.item} ${h.text ? '' : styles.itemEmpty}`}
             aria-current={i === current ? 'location' : undefined}
             onClick={() => jump(i)}
           >
-            <span className={styles.level} aria-hidden="true">H{h.level}</span>
-            <span className={styles.text}>{h.text || 'Untitled heading'}</span>
+            {h.text || 'Untitled heading'}
           </button>
         </li>
       ))}
     </ol>
   ) : (
-    <p className={styles.empty}>No headings yet — start a line with # and a space, or type /heading.</p>
+    <p className={styles.empty}>No headings yet. Start a line with # and a space, or type /heading.</p>
   )
 
   if (isTouch) {
@@ -151,11 +150,11 @@ export default function NoteOutline({ editor, onClose, toggleRef }) {
     )
   }
   return (
-    <nav ref={panelRef} className={styles.panel} aria-label={OUTLINE_LABEL} data-export-exclude {...disclosureProps}>
+    <nav ref={panelRef} className={styles.panel} aria-label={OUTLINE_LABEL} data-note-outline="" data-export-exclude {...disclosureProps}>
       <div className={styles.head}>
         <span className={styles.title}>{OUTLINE_LABEL}</span>
         <button type="button" className={styles.closeBtn} onClick={() => close(true)} aria-label="Close outline" title="Close (Esc)">
-          <UIcon name="x" size={13} gold={false} />
+          <UIcon name="x" size={16} gold={false} />
         </button>
       </div>
       {body}

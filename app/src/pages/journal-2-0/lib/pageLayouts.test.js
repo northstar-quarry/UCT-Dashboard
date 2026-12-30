@@ -24,8 +24,8 @@ const shownIds = (list) => list.filter((e) => e.shown).map((e) => e.id)
 const TODAY_SHOWN = ['coachStrip', 'weekStrip', 'goalProgress', 'quickActions']
 const TODAY_NEW = ['checklistToday', 'myRules', 'regime', 'todayNote', 'notices']
 const TRADE_IDS = [
-  'linkedNotes', 'entryContext', 'planGrade', 'outcome', 'chart',
-  'beforeAfter', 'story', 'executions', 'review',
+  'outcome', 'chart', 'planGrade', 'story', 'linkedNotes',
+  'executions', 'beforeAfter', 'review', 'entryContext',
 ]
 
 describe('the registry', () => {
@@ -268,7 +268,7 @@ describe('resolvePanels', () => {
     saved.today.market.splice(1, 0, { id: 'futurePanel', shown: true })
     const out = resolvePanels(saved, 'today', 'market')
     expect(out.map((p) => p.id)).toEqual([...TODAY_SHOWN, ...TODAY_NEW])
-    expect(out[0]).toEqual({ id: 'coachStrip', shown: true, label: 'Coach notes' })
+    expect(out[0]).toEqual({ id: 'coachStrip', shown: true, label: 'What stands out' })
     expect(out.find((p) => p.id === 'notices')).toEqual({ id: 'notices', shown: false, label: 'Notices' })
   })
 
@@ -342,9 +342,9 @@ describe('togglePanel, movePanel, resetPage', () => {
     expect(upFirst).toEqual(DEFAULT_LAYOUT)
     const downLast = movePanel(DEFAULT_LAYOUT, 'today', 'market', 'notices', 'down')
     expect(downLast).toEqual(DEFAULT_LAYOUT)
-    const upTradeFirst = movePanel(DEFAULT_LAYOUT, 'trade', undefined, 'linkedNotes', 'up')
+    const upTradeFirst = movePanel(DEFAULT_LAYOUT, 'trade', undefined, 'outcome', 'up')
     expect(upTradeFirst).toEqual(DEFAULT_LAYOUT)
-    const downTradeLast = movePanel(DEFAULT_LAYOUT, 'trade', undefined, 'review', 'down')
+    const downTradeLast = movePanel(DEFAULT_LAYOUT, 'trade', undefined, 'entryContext', 'down')
     expect(downTradeLast).toEqual(DEFAULT_LAYOUT)
   })
 
@@ -407,8 +407,8 @@ describe('togglePanel, movePanel, resetPage', () => {
     expect(a.trade.find((e) => e.id === 'chart').shown).toBe(false)
     expect(a.today).toEqual(DEFAULT_LAYOUT.today)
     expect(resolvePanels(a, 'trade', 'premarket')).toEqual(resolvePanels(a, 'trade', 'postclose'))
-    expect(ids(movePanel(DEFAULT_LAYOUT, 'trade', 'market', 'story', 'up').trade).slice(4, 8))
-      .toEqual(['chart', 'story', 'beforeAfter', 'executions'])
+    expect(ids(movePanel(DEFAULT_LAYOUT, 'trade', 'market', 'story', 'up').trade).slice(1, 5))
+      .toEqual(['chart', 'story', 'planGrade', 'linkedNotes'])
   })
 })
 
@@ -494,7 +494,7 @@ describe('layoutDiff', () => {
     expect(rows).toEqual([{
       list: 'trade',
       now: PANELS.trade.map((p) => p.label),
-      after: ['The story', 'Outcome'],
+      after: ['Notes and tags', 'Result'],
       changed: true,
     }])
   })

@@ -12,7 +12,8 @@
 import useSWR from 'swr'
 import useJournalStyles from '../../../hooks/useJournalStyles'
 import { knownStyleVersion, planStyleUpdate } from '../../../lib/journalStyles'
-import styles from './StyleUpdateBanner.module.css'
+import p from '../library/parts.module.css'
+import styles from './StyleHost.module.css'
 
 export default function StyleUpdateBanner({ note, onOpen, hideUpTo = 0 }) {
   const { data } = useJournalStyles()
@@ -31,13 +32,9 @@ export default function StyleUpdateBanner({ note, onOpen, hideUpTo = 0 }) {
   const plan = planned?.plan
   if (!latest || !plan || plan.locked || plan.versionCurrent || !plan.missingBlocks) return null
   return (
-    <div className={styles.banner} role="status" data-export-exclude>
-      <span className={styles.text}>
-        {from === null
-          ? `This note uses an earlier version of ${style.name}. Update template to v${latest}?`
-          : `This note uses ${style.name} v${from}. Update template to v${latest}?`}
-      </span>
-      <button type="button" className={styles.btn} onClick={onOpen}>Review update</button>
+    <div className={`${p.band} ${styles.line}`} role="status" data-export-exclude>
+      <span className={p.bandText}>“{style.name}” has new blocks that this note doesn’t have yet.</span>
+      <button type="button" className={p.btn} onClick={onOpen}>Review update</button>
     </div>
   )
 }

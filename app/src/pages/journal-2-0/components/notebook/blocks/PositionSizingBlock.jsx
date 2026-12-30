@@ -17,12 +17,14 @@
 // ⛔ R-T11-1 I-2: the account size is read LIVE (never stamped into params); the block says which
 // account, and which amount, it sized against.
 import { useEffect, useId, useState } from 'react'
+import ChoiceMenu from '../../../../../components/chart/ChoiceMenu'
 import usePositionSizingSources from '../../../hooks/usePositionSizingSources'
 import {
   houseSize, accountSizeFor, isPlaceholderAccount, articleFor,
   REGIME_OF, PLACEHOLDER_ACCOUNT_SIZE, MAX_ACCOUNT_RISK_PCT, PREFERRED_ACCOUNT_RISK_PCT,
 } from '../../../lib/blocks/houseSizing'
 import { regimeWord } from '../../../lib/blocks/regimeWords'
+import { isoDayText } from '../captureStamp'
 import blockStyles from './Blocks.module.css'
 import styles from './PositionSizingBlock.module.css'
 import { hideIfPrivate } from '../../../../../lib/privacyMode'
@@ -49,7 +51,7 @@ const SAID_ELSEWHERE = new Set(['regime', 'account'])
 const SETTLE_MS = 800
 
 export default function PositionSizingBlock({ params = {}, setParams, editable }) {
-  const ids = { entry: useId(), stop: useId(), grade: useId(), account: useId() }
+  const ids = { entry: useId(), stop: useId(), account: useId() }
   const {
     settings, settingsState, retrySettings, accountState, accountName, retryAccounts, regime: cur,
   } = usePositionSizingSources()
@@ -80,6 +82,7 @@ export default function PositionSizingBlock({ params = {}, setParams, editable }
   // The first change to a block that carries no regime stamps the regime it was sized in (R-W0-2:
   // the stamp's date is the regime read's own, never one made up here). The account size is NOT stamped.
   const stamp = todayId ? { regimeId: todayId, regimeAsOf: cur?.asOf || '' } : {}
+  const moved = Boolean(todayId && storedId && storedId !== todayId)   // sized in another market than today's
   const write = (patch) => (editable ? setParams({ ...patch, ...(storedId ? {} : stamp) }) : false)
 
   const r = houseSize({ entry: params.entry, stop: params.stop, accountSize, grade, regime, label: word })
@@ -94,93 +97,73 @@ export default function PositionSizingBlock({ params = {}, setParams, editable }
 
   return (
     <div className={blockStyles.empty}>
-      <div className={styles.fields}>
-        <div className={styles.field}>
-          <label htmlFor={ids.entry}>Entry</label>
-          <input id={ids.entry} className={styles.input} type="number" inputMode="decimal" step="any" disabled={!editable}
+      <div className={blockStyles.fields}>
+        <div className={blockStyles.field}>
+          <label className={blockStyles.fieldName} htmlFor={ids.entry}>Entry</label>
+          <input id={ids.entry} className={blockStyles.input} type="number" inputMode="decimal" step="any" disabled={!editable}
             value={params.entry ?? ''} onChange={(e) => write({ entry: num(e.target.value) })} />
         </div>
-        <div className={styles.field}>
-          <label htmlFor={ids.stop}>Stop</label>
-          <input id={ids.stop} className={styles.input} type="number" inputMode="decimal" step="any" disabled={!editable}
+        <div className={blockStyles.field}>
+          <label className={blockStyles.fieldName} htmlFor={ids.stop}>Stop</label>
+          <input id={ids.stop} className={blockStyles.input} type="number" inputMode="decimal" step="any" disabled={!editable}
             value={params.stop ?? ''} onChange={(e) => write({ stop: num(e.target.value) })} />
         </div>
-        <div className={styles.field}>
-          <label htmlFor={ids.grade}>Setup grade</label>
-          <select id={ids.grade} className={styles.select} disabled={!editable} value={grade}
-            onChange={(e) => write({ grade: e.target.value })}>
-            {GRADES.map((g) => <option key={g} value={g}>{g}</option>)}
-          </select>
+        <div className={blockStyles.field}>
+          <span className={blockStyles.fieldName} aria-hidden="true">Setup grade</span>
+          <ChoiceMenu ariaLabel="Setup grade" value={grade} disabled={!editable} onChange={(v) => write({ grade: v })}
+            options={GRADES.map((g) => ({ value: g, label: g }))} />
         </div>
-      </div>
-
-      {(needsOwnSize || noteSize != null) && (
-        <div className={styles.notice}>
-          {needsOwnSize && noteSize == null && (
-            noAccount ? (
-              accountState === 'accounts-error' ? (
-                <>
-                  <p className={blockStyles.muted}>Your accounts could not be loaded just now.</p>
-                  <button type="button" className={`btn btn-ghost ${styles.tap}`} onClick={retryAccounts}>Try again</button>
-                </>
-              ) : accountState === 'pending' ? (
-                <p className={blockStyles.muted}>Loading your accounts…</p>
-              ) : accountState === 'no-accounts' ? (
-                <p className={blockStyles.muted}>You have no accounts yet. Enter a size for this note.</p>
-              ) : (
-                <p className={blockStyles.muted}>Pick one account to size against, or enter a size for this note.</p>
-              )
-            ) : readFailed ? (
-              <>
-                <p className={blockStyles.muted}>Your account size could not be read just now.</p>
-                <button type="button" className={`btn btn-ghost ${styles.tap}`} onClick={retrySettings}>Try again</button>
-              </>
-            ) : (
-              <>
-                <p className={blockStyles.muted}>
-                  {isPlaceholderAccount(settings)
-                    ? `Your account size is still the ${/* privacy: the app's placeholder default, not the member's money */ money(PLACEHOLDER_ACCOUNT_SIZE)} default, so this block does not size against it.`
-                    : 'Your account size is not set yet.'}
-                </p>
-                <p className={blockStyles.muted}>Set your account size in Settings.</p>
-              </>
-            )
-          )}
-          <div className={styles.field}>
-            <label htmlFor={ids.account}>Account size for this note</label>
-            <input id={ids.account} className={styles.input} type="number" inputMode="decimal" step="any" disabled={!editable}
+        {(needsOwnSize || noteSize != null) && (
+          <div className={blockStyles.field}>
+            <label className={blockStyles.fieldName} htmlFor={ids.account}>Account size for this note</label>
+            <input id={ids.account} className={blockStyles.input} type="number" inputMode="decimal" step="any" disabled={!editable}
               value={params.accountSize ?? ''} onChange={(e) => write({ accountSize: num(e.target.value) })} />
           </div>
-        </div>
+        )}
+      </div>
+
+      {needsOwnSize && noteSize == null && (
+        noAccount ? (
+          accountState === 'accounts-error' ? (
+            <>
+              <p className={blockStyles.muted}>Your accounts could not be loaded just now.</p>
+              <button type="button" className={blockStyles.btn} onClick={retryAccounts}>Try again</button>
+            </>
+          ) : accountState === 'pending' ? (
+            <p className={blockStyles.muted}>Loading your accounts…</p>
+          ) : accountState === 'no-accounts' ? (
+            <p className={blockStyles.muted}>You have no accounts yet. Enter a size for this note.</p>
+          ) : (
+            <p className={blockStyles.muted}>Pick one account to size against, or enter a size for this note.</p>
+          )
+        ) : readFailed ? (
+          <>
+            <p className={blockStyles.muted}>Your account size could not be read just now.</p>
+            <button type="button" className={blockStyles.btn} onClick={retrySettings}>Try again</button>
+          </>
+        ) : (
+          <p className={blockStyles.muted}>
+            <span>
+              {isPlaceholderAccount(settings)
+                ? `Your account size is still the ${/* privacy: the app's placeholder default, not the member's money */ money(PLACEHOLDER_ACCOUNT_SIZE)} default, so this block does not size against it.`
+                : 'Your account size is not set yet.'}
+            </span>{' '}
+            <span>Set it in Account settings.</span>
+          </p>
+        )
       )}
       {!settingsKnown && noteSize == null && <p className={blockStyles.muted}>Reading your account size…</p>}
-      {sizedAgainst && <p className={blockStyles.muted} data-private>{sizedAgainst}</p>}
-
-      <p className={blockStyles.muted}>
-        {regime ? `Sized for ${articleFor(word)} ${word} market${asOf ? ` (as of ${asOf})` : ''}.` : 'The market regime is not known yet.'}
-      </p>
-      {todayId && storedId && storedId !== todayId && (
-        <>
-          <p className={blockStyles.muted}>{`Today's market is ${regimeWord(todayId)}.`}</p>
-          {editable && (
-            <button type="button" className={`btn btn-ghost ${styles.tap}`} onClick={() => setParams(stamp)}>
-              {`Use today's regime (${regimeWord(todayId)})`}
-            </button>
-          )}
-        </>
-      )}
-
       {r.ok ? (
         <ul className={styles.result} aria-label="Position size">
-          <li>{`House size: ${r.sizePct}% of the account`}</li>
           <li>{sharesWord(r.shares)}</li>
+          <li>{`House size: ${r.sizePct}% of the account`}</li>
           <li data-private>{`${money(r.positionDollars)} position`}</li>
           {r.positionPct !== r.sizePct && <li>{`Whole shares: ${pct(r.positionPct)} of the account`}</li>}
           <li data-private>{`${riskMoney[0].toUpperCase()}${riskMoney.slice(1)} at risk (${pct(r.riskPct)} of the account)`}</li>
           {r.riskPct > PREFERRED_ACCOUNT_RISK_PCT && r.riskPct <= MAX_ACCOUNT_RISK_PCT && (
-            <li className={blockStyles.muted}>{`Above the house preference of under ${PREFERRED_ACCOUNT_RISK_PCT}% risk per trade.`}</li>
+            <li className={styles.why}>{`Above the house preference of under ${PREFERRED_ACCOUNT_RISK_PCT}% risk per trade.`}</li>
           )}
-          <li className={blockStyles.muted}>
+          <li className={styles.why}>
             {r.boundBy === 'risk'
               ? `Capped by the ${MAX_ACCOUNT_RISK_PCT}% account-risk limit.`
               : `The ${word} ceiling for ${articleFor(grade)} ${grade} setup.`}
@@ -188,6 +171,16 @@ export default function PositionSizingBlock({ params = {}, setParams, editable }
         </ul>
       ) : (
         !SAID_ELSEWHERE.has(r.code) && <p className={blockStyles.muted}>{r.reason}</p>
+      )}
+      {sizedAgainst && <p className={blockStyles.muted} data-private>{sizedAgainst}</p>}
+      <p className={blockStyles.muted}>
+        <span>{regime ? `Sized for ${articleFor(word)} ${word} market${asOf ? ` (as of ${isoDayText(asOf)})` : ''}.` : 'The market regime is not known yet.'}</span>
+        {moved && <>{' '}<span>{`Today's market is ${regimeWord(todayId)}.`}</span></>}
+      </p>
+      {moved && editable && (
+        <button type="button" className={blockStyles.btn} onClick={() => setParams(stamp)}>
+          {`Use today's regime (${regimeWord(todayId)})`}
+        </button>
       )}
       <p className="sr-only" aria-live="polite" data-testid="sizing-announce">{announced}</p>
     </div>

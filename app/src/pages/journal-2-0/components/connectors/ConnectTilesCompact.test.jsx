@@ -41,19 +41,12 @@ describe('ConnectTilesCompact', () => {
     })
   })
 
-  /**
-   * ⛔⛔ THIS USED TO BE THE SAME "renders nothing" CASE AS LOADING — a
-   * member on a deployment with zero providers configured saw no evidence
-   * this capability was even a category of feature, permanently, not just
-   * for the instant the fetch was in flight. Competitive audit finding
-   * UX #17, 2026-09-22.
-   */
-  it('shows an honest coming-soon note (not silence) once loaded with ZERO providers configured', async () => {
+  // Not the "renders nothing" of loading: a line that says what works, and no promise of what does not.
+  it('with ZERO providers configured the line speaks of the file only', async () => {
     mockFetch([['/api/j2/notes/connectors/status', { body: NOTHING_CONFIGURED_STATUS }]])
     render(<ConnectTilesCompact />)
-    expect(await screen.findByText(/coming soon/i)).toBeInTheDocument()
-    // No individual per-provider tile here -- that detail stays on the
-    // Settings card, this stays one compact line.
+    expect(await screen.findByText('Import a file below.')).toBeInTheDocument()
+    expect(screen.queryByText(/soon/i)).toBeNull()
     expect(screen.queryByTestId(/connect-tile-/)).toBeNull()
   })
 
@@ -78,7 +71,7 @@ describe('ConnectTilesCompact', () => {
     },
   }
 
-  it('a not-yet-connected notion tile reads "Connect Notion" and opens the consent panel (oauth)', async () => {
+  it('a not-yet-connected notion tile reads "Connect Notion" and opens the consent window (oauth)', async () => {
     mockFetch([
       ['/api/j2/notes/connectors/status', { body: NOTION_CONFIGURED_STATUS }],
       ['/api/j2/notes/connectors/notion/connect', { body: { redirectUrl: 'https://api.notion.com/v1/oauth/authorize?x=1' } }],
@@ -150,14 +143,24 @@ describe('ConnectTilesCompact', () => {
     expect(screen.queryByTestId('connect-tile-evernote')).toBeNull()
   })
 
-  it('a configured evernote tile opens the consent panel with the paid-plan, beta and adoption notes', async () => {
+  it('an app that is connected already is said, and is no button', async () => {
+    mockFetch([['/api/j2/notes/connectors/status', { body: { providers: { roam: { configured: true, connected: true, sources: [] }, notion: { configured: true, connected: false, sources: [] } } } }]])
+    render(<ConnectTilesCompact />)
+    expect(await screen.findByTestId('connect-tile-roam')).toHaveTextContent('Roam Research connected')
+    expect(screen.queryByRole('button', { name: /roam/i })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Connect Notion' })).toBeInTheDocument()
+  })
+
+  it('a configured evernote tile opens the consent window with the paid-plan, beta and adoption notes', async () => {
     mockFetch([['/api/j2/notes/connectors/status', { body: evernoteStatus(true) }]])
     render(<ConnectTilesCompact />)
     const tile = await screen.findByTestId('connect-tile-evernote')
     expect(tile).toHaveTextContent('Connect Evernote')
     fireEvent.click(tile)
-    const panel = await screen.findByRole('group', { name: 'Consent to connect Evernote' })
+    const panel = await screen.findByRole('dialog', { name: 'Connect Evernote' })
     const items = within(within(panel).getByRole('list')).getAllByRole('listitem').map((li) => li.textContent)
     expect(items).toEqual(EVERNOTE_CONNECT_NOTES)
+    // the member is in the import window already: no second way to it
+    expect(within(panel).queryByRole('link')).toBeNull()
   })
 })

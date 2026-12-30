@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { watchSize } from '../../lib/watchers'
 import styles from './VisualEmbed.module.css'
 
 /** What every picture card uses (VisualEmbed.jsx, VisualStudies.jsx). */
@@ -19,10 +20,7 @@ export function useSize() {
       return s.w === w && s.h === h ? s : { w, h }
     })
     read()
-    if (typeof ResizeObserver === 'undefined') return undefined
-    const ro = new ResizeObserver(read)
-    ro.observe(el)
-    return () => ro.disconnect()
+    return watchSize(el, read)
   }, [])
   return [ref, size]
 }

@@ -25,9 +25,9 @@ function Page() {
       openAddress: ({ section, search }) => { const f = boardFor(at, section, search); if (f) put({ ...at, boardId: f.board.id }) },
     }
   })
-  const { showsPage, section, go } = useBoardAddress(state, api)
+  const { showsPage, section, go, named } = useBoardAddress(state, api)
   const navigate = useNavigate()
-  useEffect(() => { seen.nav = navigate; seen.renders += 1 })
+  useEffect(() => { seen.nav = navigate; seen.named = named; seen.renders += 1 })
   const { pathname, search } = useLocation()
   return (
     <>
@@ -57,6 +57,19 @@ describe('the address and the open board', () => {
     at('/journal')
     act(() => seen.nav('/journal/trades?seg=closed'))
     expect(said()).toBe('/journal/trades?seg=closed | b-2')
+  })
+  it('names the widget a link asks for, for as long as the member stays there; a board opened by hand and Back name none', () => {
+    at('/journal')
+    expect(seen.named).toBe(null)
+    act(() => seen.nav('/journal/trades?seg=closed'))
+    expect(seen.named).toEqual({ id: 'w-3', key: expect.any(String) })
+    const first = seen.named.key
+    act(() => seen.nav('/journal/trades?seg=closed'))
+    expect(seen.named.key).not.toBe(first)
+    fireEvent.click(screen.getByText('Notebook'))
+    expect(seen.named).toBe(null)
+    act(() => seen.nav(-1))
+    expect([said(), seen.named]).toEqual(['/journal/trades?seg=closed | b-2', null])
   })
   it('a page no board stands for is shown itself, and no board is made for it', () => {
     at('/journal')

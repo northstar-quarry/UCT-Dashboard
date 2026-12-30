@@ -537,7 +537,8 @@ STORE_WRITERS = ("bars_sqlite", "data_sync", "bars_reconciliation", "intraday_gr
                  "intraday_precision_heal", "bars_junk_remove", "bars_d_basis_repair", "wm_basis_repair",
                  "bars_daily_phantom", "bars_daily_settle", "pack_reconcile_repairs")
 #: (module, function) -> why its commit owes the stamp nothing
-COMMIT_EXEMPT = {("data_sync", "_export_delta_db"): "writes an export FILE, never the live store"}
+COMMIT_EXEMPT = {("data_sync", "_export_delta_db"): "writes an export FILE, never the live store",
+                 ("data_sync", "_wait_for_own_today"): "takes rows out of a DOWNLOADED copy; the live store is attached read-only"}
 #: commits on the bars.db connection that write NEITHER series_meta NOR store_meta (review 3 of #3202, note 3):
 #: asserted below to stay that way, so they need no `_committed`
 META_FREE = {("bars_live_store", "save_checkpoint"), ("bars_live_store", "_save_settle_marker"),

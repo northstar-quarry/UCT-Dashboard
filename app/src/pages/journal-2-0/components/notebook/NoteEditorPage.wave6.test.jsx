@@ -1,8 +1,10 @@
-import { render, screen, waitFor, act, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, waitFor, act, fireEvent, cleanup, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { TextSelection } from '@tiptap/pm/state'
 import { preloadLazyChunks, NOTE_EDITOR_CHUNKS } from '../../../../testing/lazyChunks'
+import { menuButton, pressRow } from '../../lib/testing/card.testkit'
+import { noteOption } from '../../lib/testing/note.testkit'
 
 // ⛔ The lazily loaded code these tests wait on is loaded first, with its own allowance (src/testing/lazyChunks.js):
 // a first wait that raced a cold module load went red on saturated CI runners, for no fault of the feature.
@@ -92,7 +94,7 @@ describe('NoteEditorPage — callout picker door (wave 6 item 2)', () => {
 })
 
 describe('NoteEditorPage — image caption + alignment door (wave 6 item 3)', () => {
-  it('a selected image offers its bar in the page; a caption added there is text the word count reads', async () => {
+  it('a picture has its options in the page; a caption added there is text the word count reads', async () => {
     NOTE = { ...baseNote(), bodyJson: { type: 'doc', content: [
       P('Intro line.'),
       { type: 'image', attrs: { src: '/api/j2/notes/n1/images/a.png', alt: 'chart' } },
@@ -102,7 +104,8 @@ describe('NoteEditorPage — image caption + alignment door (wave 6 item 3)', ()
     let imgPos = null
     editor.state.doc.descendants((n, pos) => { if (n.type.name === 'image') imgPos = pos })
     act(() => { editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, imgPos))) })
-    fireEvent.click(await screen.findByRole('button', { name: 'Add caption' }))
+    await waitFor(() => menuButton({ name: 'Options for this image' }))
+    pressRow('Add caption', { name: 'Options for this image' })
     act(() => { editor.commands.insertContent('Breakout day three') })
     let fig = null
     editor.state.doc.forEach((n) => { if (n.type.name === 'imageFigure') fig = n })
@@ -244,7 +247,7 @@ describe('NoteEditorPage — lane F wiring (wave 6 item 7)', () => {
     expect(editor.state.selection.from).toBe(where)
   })
 
-  it('Unlinked mentions sits under "Linked from" in the page', async () => {
+  it('the foot of the page is one "Links" fold with its counts; unlinked mentions are in it', async () => {
     global.fetch = vi.fn((url) => Promise.resolve({
       ok: true,
       json: () => Promise.resolve(String(url).includes('/unlinked-mentions')
@@ -252,7 +255,10 @@ describe('NoteEditorPage — lane F wiring (wave 6 item 7)', () => {
         : {}),
     }))
     await renderEditor()
-    expect(await screen.findByText('Unlinked mentions (1)')).toBeTruthy()
+    const fold = await screen.findByRole('button', { name: /^Links/ })
+    expect(fold.closest('[data-note-links]').textContent).toContain('Unlinked mentions 1')
+    if (fold.getAttribute('aria-expanded') !== 'true') fireEvent.click(fold)
+    expect(within(await screen.findByRole('region', { name: 'Unlinked mentions' })).getByRole('button', { name: 'Open Weekly review' })).toBeTruthy()
     expect(global.fetch.mock.calls.some(([u]) => u === '/api/j2/notes/n1/unlinked-mentions')).toBe(true)
   })
 })
@@ -266,20 +272,20 @@ describe('NoteEditorPage — a locked note (wave 6 item 8)', () => {
   it('opens read-only with the banner, read-only title and no editing controls; Outline stays', async () => {
     NOTE = { ...baseNote(), locked: true }
     const editor = await renderEditor()
-    expect(screen.getByText('Locked — editing is off').closest('[role="status"]')).toBeTruthy()
+    expect(screen.getByText('Locked. Editing is off.').closest('[role="status"]')).toBeTruthy()
     expect(editor.isEditable).toBe(false)
     expect(screen.getByPlaceholderText('Title').readOnly).toBe(true)
     expect(screen.getByPlaceholderText('Subtitle (optional)').readOnly).toBe(true)
-    expect(screen.queryByLabelText('Font family')).toBeNull()
-    expect(screen.queryByLabelText('Insert widget')).toBeNull()
-    expect(screen.getByLabelText('Outline')).toBeTruthy()
+    expect(screen.queryByRole('toolbar', { name: 'Editor toolbar' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Insert' })).toBeNull()
+    expect(noteOption('Outline')).toBeEnabled()
   })
 
   it('Unlock PATCHes {locked:false}, and the note is editable at once', async () => {
     NOTE = { ...baseNote(), locked: true }
     const editor = await renderEditor()
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }))
-    await waitFor(() => expect(screen.queryByText('Locked — editing is off')).toBeNull())
+    await waitFor(() => expect(screen.queryByText('Locked. Editing is off.')).toBeNull())
     expect(lockCalls()).toHaveLength(1)
     expect(JSON.parse(lockCalls()[0][1].body)).toEqual({ locked: false })
     // `setEditable` runs in the page's effect, one passive-effect flush after the
@@ -287,7 +293,7 @@ describe('NoteEditorPage — a locked note (wave 6 item 8)', () => {
     // loaded run the synchronous read raced it — wave 6 D fix round 1).
     await waitFor(() => expect(editor.isEditable).toBe(true))
     expect(screen.getByPlaceholderText('Title').readOnly).toBe(false)
-    expect(screen.getByLabelText('Font family')).toBeTruthy()
+    expect(within(screen.getByRole('toolbar', { name: 'Editor toolbar' })).getByRole('button', { name: 'Bold' })).toBeTruthy()
   })
 
   it('an Unlock the server refuses says so and the note STAYS locked', async () => {
@@ -299,14 +305,14 @@ describe('NoteEditorPage — a locked note (wave 6 item 8)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }))
     expect(await screen.findByText("Couldn't unlock. Try again.")).toBeTruthy()
     expect(editor.isEditable).toBe(false)
-    expect(screen.getByText('Locked — editing is off')).toBeTruthy()
+    expect(screen.getByText('Locked. Editing is off.')).toBeTruthy()
   })
 
   it('CONTROL: a note with no lock (or locked:false) is editable, with no banner', async () => {
     NOTE = { ...baseNote(), locked: false }
     const editor = await renderEditor()
     expect(editor.isEditable).toBe(true)
-    expect(screen.queryByText('Locked — editing is off')).toBeNull()
+    expect(screen.queryByText('Locked. Editing is off.')).toBeNull()
   })
 
   it('after an Unlock the server confirmed, a LATER lock applies again (the local unlock does not outlive it)', async () => {
@@ -335,7 +341,7 @@ describe('NoteEditorPage — a locked note (wave 6 item 8)', () => {
     NOTE = { ...NOTE, locked: true }
     rerender(ui())
     await waitFor(() => expect(editor.isEditable).toBe(false))
-    expect(screen.getByText('Locked — editing is off')).toBeTruthy()
+    expect(screen.getByText('Locked. Editing is off.')).toBeTruthy()
   })
 })
 

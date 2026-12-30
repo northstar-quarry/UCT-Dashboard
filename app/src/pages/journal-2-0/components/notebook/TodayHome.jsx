@@ -18,7 +18,7 @@
 // (docs/notebook/perf-budgets.json): its bytes count.
 //
 // ⛔ NOTHING SHIFTS (simplify pass 2, fix round 1). How many cards the answer draws is not known until it lands (B2 hides
-// the empty ones), so while the read is in flight the page draws the header and ONE skeleton (the wide plan card's), and
+// the empty ones), so while the read is in flight the page draws the header and ONE skeleton (the plan card's), and
 // NOTHING below the grid: the first-run slot and the folded boxes wait for the answer (or its failure), as the note
 // sections always did. Nothing that is on screen before the read sits under a grid that then changes height.
 //
@@ -29,19 +29,21 @@
 // section that could not be read is still said, with a retry (M7). The teaching sentences the empty cards used to carry
 // are in Help (Support.jsx, the Notebook getting-started answer).
 //
-// ⛔ THE HEADER'S ONE BUTTON (B4) is today's note: "Open today's note" when it exists, "Start today's note" when it does
-// not (the press makes it through NotebookTab's one daily-note door, the door the list's "Today's note" and Ctrl+Alt+D
-// use, and STAYS here: final fix I4), and
-// Restore / "Start a fresh one" when it is in Trash. Quick capture (the palette), All notes (the panel) and + New (the
-// list) have their own doors.
+// ⛔ THE HEADER'S ONE BUTTON (B4) is "Today's note", the name that note has everywhere: it opens the note, made by the
+// press when there is none yet (NotebookTab's one daily-note door, which the folders panel and Ctrl+Alt+D use too). While
+// the note is in Trash the button gives way to Restore / "Start a fresh one". Quick capture (the palette), All notes (the
+// panel) and + New (the list) have their own doors.
+//
+// Two columns on a desktop, one on touch, always read in the session's order: down the first column, then the second.
+// Where the second one starts (`splitAt`) leaves the two about as tall as each other.
 //
 // The cards' ORDER follows the ET session (`cardOrder`): the plan first before the open, the setups and names during
 // the session, and after the close the recap first (S18, from 16:05 ET on a session day).
-import { Suspense, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import useSWR from 'swr'
-import { AuthContext } from '../../../../context/AuthContext'
 import usePreferences from '../../../../hooks/usePreferences'
+import { useIsDesktop } from '../../../../hooks/useBreakpoint'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import LoadFailed from '../LoadFailed'
 import CollapsibleSection from '../CollapsibleSection'
@@ -67,6 +69,8 @@ import {
   getRegistryTourClosedCount, getRegistryTourWanted, hasPendingRegistryTourOpen, subscribeRegistryTourClosed,
   subscribeRegistryTourWanted,
 } from './onboarding/tourRegistryControl'
+import UIcon from '../../../../components/ui/UIcon'
+import s from './page.module.css'
 import styles from './TodayHome.module.css'
 
 // Research home's two boxes, fetched only while their switch is on and the member opens them.
@@ -85,25 +89,18 @@ export const RECAP_WRITTEN = "Today's recap is in today's note."
 export const TRASHED_NOTE = "Today's note is in Trash."
 export const RESTORE_ACTION = 'Restore'
 export const FRESH_ACTION = 'Start a fresh one'
-/** B1 / B4: the header's one button, by what the read said about today's note. `NOTE_ACTION` (the list's own words)
- *  while that is not known: the read failed, or its today's-note section did. */
-export const START_ACTION = "Start today's note"
-export const OPEN_ACTION = "Open today's note"
+/** The header's one button: the name the day's note has everywhere, and what it reads while a press runs. */
 export const NOTE_ACTION = "Today's note"
+export const OPENING_ACTION = 'Opening…'
 /** B5: the one quiet line when no card has anything to show. Final fix M1: "Today's plan" (the card's own name), not
  *  "Your plan", which read as the chart plan the setups ask right under it asks for. Single-quoted with the typographic
  *  apostrophe, as the recap card's line is: the fin walk reads this constant with a single-quote pattern. */
 export const NOTHING_YET = 'Nothing for today yet. Today’s plan, the setups near your entry and your names will show here.'
 /** B3: the names ask's one line on the brief (EmptyNamesAsk's full sentence is the widgets'). */
 export const NAMES_ASK_LINE = 'Add the tickers you watch, and your earnings and plan will follow them.'
-/** What is drawn while the read is in flight: one skeleton, the wide plan card's (fix round 1). The answer replaces it,
+/** What is drawn while the read is in flight: one skeleton, the plan card's (fix round 1). The answer replaces it,
  *  and nothing below the grid is drawn until then, so a short answer moves nothing that was on screen. */
 export const SKELETON_ORDER = Object.freeze(['plan'])
-/** The Start button while its press runs (the recap button's "Writing…" pattern). */
-export const STARTING_ACTION = "Starting today's note…"
-/** Final fix I4: the brief's polite status once Start has made the note (the member stays on the brief). */
-export const STARTED_STATUS = "Today's note started."
-
 /** The cards, in each ET session's order (S15). `recap` is drawn only when the server offers it (S18). */
 export const CARD_ORDER = Object.freeze({
   premarket: ['plan', 'setups', 'names', 'yesterday', 'onThisDay'],
@@ -136,22 +133,12 @@ export function clientSession(now = new Date()) {
   return { phase, recap: phase === 'after_close' && hm >= 965 }
 }
 
-function greeting(now = new Date()) {
-  const { hour } = etParts(now)
-  return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
-}
-
-function fmtDay(iso) {
+const inWords = (iso, opts) => {
   const d = new Date(`${iso}T12:00:00Z`)
-  if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' })
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-US', { ...opts, timeZone: 'UTC' })
 }
-
-function fmtShortDay(iso) {
-  const d = new Date(`${iso}T12:00:00Z`)
-  if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
-}
+const fmtDay = (iso) => inWords(iso, { weekday: 'long', month: 'long', day: 'numeric' })
+const fmtShortDay = (iso) => inWords(iso, { month: 'short', day: 'numeric', year: 'numeric' })
 
 function fmtToOpen(min) {
   if (!Number.isFinite(min) || min <= 0) return null
@@ -163,6 +150,29 @@ function fmtToOpen(min) {
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v)
 const fmtPct = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%`
 const tone = (v) => (isNum(v) ? (v > 0 ? styles.up : v < 0 ? styles.dn : '') : '')
+const joined = (...parts) => parts.filter(Boolean).join(' · ')
+
+/** How many of the cards stand in the first column: `rows` is each card's height in rows, in order. */
+export function splitAt(rows) {
+  const total = rows.reduce((a, b) => a + b, 0)
+  let at = rows.length
+  let gap = total
+  let sum = 0
+  rows.forEach((r, i) => {
+    sum += r
+    if (Math.abs(total - 2 * sum) < gap) { gap = Math.abs(total - 2 * sum); at = i + 1 }
+  })
+  return at
+}
+
+/** A card's height in rows: its heading and its edges are about two, then what it lists. */
+function cardRows(id, data) {
+  const n = {
+    plan: data.todayNote?.items, setups: data.setups?.rows, names: data.names?.rows, yesterday: data.openFromYesterday?.items,
+    onThisDay: data.onThisDay?.items,
+  }[id]?.length
+  return 2 + (n || 2)
+}
 
 /** The header's one line: the date, the session and the market line (each part only when it is known). */
 export function headerLine(data, now = new Date()) {
@@ -172,7 +182,7 @@ export function headerLine(data, now = new Date()) {
   if (s.phase) parts.push(PHASE_LABEL[s.phase] || s.phase)
   const m = data?.market
   if (m?.regimeWord) parts.push(`${m.regimeWord} regime`)
-  if (isNum(m?.pctAbove50)) parts.push(`${m.pctAbove50}% above the 50-day`)
+  if (isNum(m?.pctAbove50)) parts.push(`${m.pctAbove50}% of stocks above the 50-day`)
   const toOpen = s.phase === 'premarket' ? fmtToOpen(s.minutesToOpen) : null
   if (toOpen) parts.push(toOpen)
   if (!parts.length) parts.push(fmtDay(new Date(now).toISOString().slice(0, 10)))
@@ -191,14 +201,14 @@ async function fetchToday(url) {
 
 // ── cards ────────────────────────────────────────────────────────────────────────────────────
 
-function Card({ id, title, aside, wide = false, children, testId }) {
+function Card({ id, title, note, end, children, testId }) {
   const uid = useId()
   return (
-    <section className={`${styles.card} ${styles[`card_${id}`] || ''} ${wide ? styles.wide : ''}`}
-      aria-labelledby={`${uid}-t`} data-today-card={id} data-testid={testId}>
-      <div className={styles.cardHead}>
-        <h3 id={`${uid}-t`} className={styles.cardTitle}>{title}</h3>
-        {aside != null && <span className={styles.cardAside}>{aside}</span>}
+    <section className={s.card} aria-labelledby={`${uid}-t`} data-today-card={id} data-testid={testId}>
+      <div className={s.sectionHead}>
+        <h3 id={`${uid}-t`} className={s.sectionTitle}>{title}</h3>
+        {note != null && <span className={s.sectionNote}>{note}</span>}
+        {end && <span className={s.sectionEnd}>{end}</span>}
       </div>
       {children}
     </section>
@@ -208,12 +218,12 @@ function Card({ id, title, aside, wide = false, children, testId }) {
 /** A section the server did not send. `plan` (fix round 1, I6): a figure the member's plan does not include -- the
  *  card's own neutral empty line, never an upsell. Anything else could not be read: said, with a retry (M7). */
 function Unavailable({ reason, empty, onRetry }) {
-  if (reason === 'plan') return <p className={styles.quiet}>{empty}</p>
+  if (reason === 'plan') return <p className={s.empty}>{empty}</p>
   return (
-    <div className={styles.unavailable}>
-      <p className={styles.quiet}>This could not be read just now.</p>
-      {onRetry && <button type="button" className={styles.action} onClick={onRetry}>Try again</button>}
-    </div>
+    <p className={s.empty}>
+      This could not be read just now.{' '}
+      {onRetry && <button type="button" className="btn btn-secondary btn-sm" onClick={onRetry}>Try again</button>}
+    </p>
   )
 }
 
@@ -231,7 +241,7 @@ function ActionError({ error }) {
   return (
     <p className={styles.error} role="alert">
       {error}
-      {lost && <> <button type="button" className="btn btn-ghost btn-sm" onClick={pageReload.run}>Reload</button></>}
+      {lost && <> <button type="button" className="btn btn-secondary btn-sm" onClick={pageReload.run}>Reload</button></>}
     </p>
   )
 }
@@ -271,8 +281,8 @@ function TrashedNoteActions({ note, templateId, onChanged }) {
   const fresh = () => run('fresh', () => openDailyNote({ templateId: templateId || undefined, seedToday: true, door: 'brief_start' }))
   return (
     <div className={styles.trashed} data-today-trashed="">
-      <p className={styles.quietInline}>{TRASHED_NOTE}</p>
-      <button type="button" className="btn btn-ghost btn-sm" disabled={Boolean(busy)} onClick={restore}>{RESTORE_ACTION}</button>
+      <p className={s.empty}>{TRASHED_NOTE}</p>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={Boolean(busy)} onClick={restore}>{RESTORE_ACTION}</button>
       <button type="button" className="btn btn-primary btn-sm" disabled={Boolean(busy)} onClick={fresh}>{FRESH_ACTION}</button>
       <ActionError error={error} />
     </div>
@@ -281,45 +291,21 @@ function TrashedNoteActions({ note, templateId, onChanged }) {
 
 /** B4: the header's one button for today's note. `state` is todayNoteState's answer. */
 function TodayNoteAction({ state, note, templateId, onOpenNote, onStart, onOpen, onChanged }) {
-  const [starting, setStarting] = useState(false)
-  // Final fix I4: Start makes the note and the member stays here, so focus moves to the button that now reads "Open
-  // today's note" (the pressed button was disabled while it ran). Only after a press that succeeded.
-  const buttonRef = useRef(null)
-  const focusOpen = useRef(false)
-  useEffect(() => {
-    if (state !== 'exists' || !focusOpen.current) return
-    focusOpen.current = false
-    buttonRef.current?.focus()
-  })
+  const [opening, setOpening] = useState(false)
   if (state === 'loading') {
     // Holds the button's room until the read answers, so nothing in the header wraps or moves when it lands.
-    return <span className={`btn btn-primary btn-sm ${styles.actionHold}`} aria-hidden="true">{START_ACTION}</span>
+    return <span className={`btn btn-primary btn-sm ${styles.actionHold}`} aria-hidden="true">{NOTE_ACTION}</span>
   }
   if (state === 'trashed') return <TrashedNoteActions note={note} templateId={templateId} onChanged={onChanged} />
-  if (state === 'exists') {
-    return (
-      <button type="button" ref={buttonRef} className="btn btn-primary btn-sm"
-        onClick={() => onOpenNote?.({ id: note.id, title: note.title })}>
-        {OPEN_ACTION}
-      </button>
-    )
-  }
-  // "Start today's note" (none today) makes it and stays; "Today's note" (the read could not say) is the list's door and
-  // opens the note, since the brief could not show what the press made.
-  const run = state === 'missing' ? onStart : onOpen
-  const start = async () => {
-    if (starting) return
-    setStarting(true)
-    let started = false
-    try { started = (await run?.()) === true } finally {
-      focusOpen.current = started
-      setStarting(false)
-    }
+  const press = async () => {
+    if (state === 'exists') { onOpenNote?.({ id: note.id, title: note.title }); return }
+    if (opening) return
+    setOpening(true)
+    try { await (state === 'missing' ? onStart : onOpen)?.() } finally { setOpening(false) }
   }
   return (
-    <button type="button" ref={buttonRef} className="btn btn-primary btn-sm" disabled={starting}
-      aria-busy={starting || undefined} onClick={start}>
-      {starting ? STARTING_ACTION : state === 'missing' ? START_ACTION : NOTE_ACTION}
+    <button type="button" className="btn btn-primary btn-sm" disabled={opening} aria-busy={opening || undefined} onClick={press}>
+      {opening ? OPENING_ACTION : NOTE_ACTION}
     </button>
   )
 }
@@ -335,20 +321,20 @@ export function todayNoteState(data, error) {
   return 'exists'
 }
 
-/** B2: the plan card is drawn for an existing note with open lines only (the header's button opens the note). */
-function PlanCard({ note, reason, onRetry }) {
-  if (!note) {
-    return <Card id="plan" title="Today's plan" wide><Unavailable reason={reason} onRetry={onRetry} /></Card>
-  }
-  const aside = note.templateName ? `Started from “${note.templateName}”` : null
+/** B2: the plan card is drawn for an existing note with open lines only. A line opens the note it is in. */
+function PlanCard({ note, reason, onOpenNote, onRetry }) {
+  if (!note) return <Card id="plan" title="Today's plan"><Unavailable reason={reason} onRetry={onRetry} /></Card>
   return (
-    <Card id="plan" title="Today's plan" aside={aside} wide testId="today-plan">
-      <ul className={styles.checks} aria-label="Today's plan">
+    <Card id="plan" title="Today's plan" testId="today-plan">
+      <ul className={s.rows} aria-label="Today's plan">
         {note.items.map((it) => (
-          <li key={it.index} className={styles.check}>
-            <span className={`${styles.box} ${it.checked ? styles.boxDone : ''}`} aria-hidden="true" />
-            <span className={it.checked ? styles.doneText : ''}>{it.text}</span>
-            <span className="sr-only">{it.checked ? ' (done)' : ' (open)'}</span>
+          <li key={it.index}>
+            <button type="button" className={s.row} title="Open today’s note"
+              onClick={() => onOpenNote?.({ id: note.id, title: note.title })}>
+              <span className={styles.box} aria-hidden="true">{it.checked && <UIcon name="check" size={16} gold={false} />}</span>
+              <span className={it.checked ? styles.doneText : styles.taskText}>{it.text}</span>
+              <span className="sr-only">{it.checked ? ' (done)' : ' (open)'}</span>
+            </button>
           </li>
         ))}
       </ul>
@@ -356,21 +342,16 @@ function PlanCard({ note, reason, onRetry }) {
   )
 }
 
-function setupDistance(r) {
-  if (r.state === 'invalidated') return <span className={styles.dn}>below stop</span>
-  if (r.state === 'triggered') return <span className={styles.up}>triggered</span>
-  if (r.state === 'no_price') return <span className={styles.quietInline}>no price yet</span>
-  if (isNum(r.distancePct)) return <span>{Math.abs(r.distancePct).toFixed(1)}% away</span>
-  return null
+/** Where a plan stands against its entry, in words: the state, or how far the price is from it. */
+function setupState(r) {
+  if (r.state === 'invalidated') return ['Below the stop', styles.dn]
+  if (r.state === 'triggered') return ['Triggered', styles.up]
+  if (r.state === 'no_price') return ['No price yet', '']
+  return [isNum(r.distancePct) ? `${Math.abs(r.distancePct).toFixed(1)}% away` : '', s.value]
 }
 
-function setupFacts(r) {
-  if (r.state === 'invalidated') return 'below stop, review'
-  if (r.state === 'triggered') return 'triggered'
-  if (r.state === 'no_price') return 'no price yet'
-  return [isNum(r.distancePct) ? `${Math.abs(r.distancePct).toFixed(1)}% away` : null,
-    isNum(r.distanceR) ? `${r.distanceR}R` : null, isNum(r.entry) ? `entry ${r.entry}` : null].filter(Boolean).join(', ')
-}
+const setupNumbers = (r) => (r.state === 'invalidated' || r.state === 'no_price' ? ''
+  : joined(isNum(r.distanceR) && `${r.distanceR}R`, isNum(r.entry) && `entry ${r.entry}`))
 
 function SetupsCard({ setups, reason, onOpenNote, onRetry }) {
   if (!setups) {
@@ -382,32 +363,29 @@ function SetupsCard({ setups, reason, onOpenNote, onRetry }) {
   }
   const rows = setups.rows || []
   return (
-    <Card id="setups" title="Setups near entry" aside={rows.length ? 'closest first' : null} testId="today-setups">
-      {rows.length === 0 ? <FirstPlanAsk compact /> : (
-        <ul className={styles.list}>
-          {rows.map((r) => (
-            <li key={`${r.noteId}:${r.symbol}`}>
-              <button type="button" className={styles.row} onClick={() => onOpenNote?.({ id: r.noteId })}
-                aria-label={[r.symbol, r.setupTag || r.noteTitle || 'plan', setupFacts(r)].filter(Boolean).join(', ')}>
-                <span className={styles.tk}>{r.symbol}</span>
-                <span className={styles.rowMain}>{r.setupTag || r.noteTitle || 'Plan'}{r.state === 'waiting' || r.state === 'watching' ? ` · ${r.state}` : ''}</span>
-                <span className={styles.rowNum}>{setupDistance(r)}</span>
-                <span className={styles.rowEnd}>
-                  {r.state === 'invalidated' ? 'Review →'
-                    : [isNum(r.distanceR) ? `${r.distanceR}R` : null, isNum(r.entry) ? `entry ${r.entry}` : null]
-                      .filter(Boolean).join(' · ')}
-                </span>
-              </button>
-            </li>
-          ))}
+    <Card id="setups" title="Setups near entry" testId="today-setups" end={setups.count > 0 && (
+      <Link className={s.go} to={SETUPS_BOARD_PATH} state={{ from: FROM_DAILY_BRIEF }}>
+        {setups.more > 0 ? `${setups.more} more in Setups` : 'Open Setups'}
+      </Link>
+    )}>
+      {rows.length === 0 ? <FirstPlanAsk /> : (
+        <ul className={s.rows}>
+          {rows.map((r) => {
+            const what = r.setupTag || r.noteTitle || 'Plan'
+            const [state, tint] = setupState(r)
+            const numbers = setupNumbers(r)
+            return (
+              <li key={`${r.noteId}:${r.symbol}`}>
+                <button type="button" className={s.row} onClick={() => onOpenNote?.({ id: r.noteId })}
+                  aria-label={[r.symbol, what, state, numbers].filter(Boolean).join(', ')}>
+                  <span className={styles.tk}>{r.symbol}</span>
+                  <span className={s.rowText}>{what}</span>
+                  <span className={s.rowEnd}><span className={tint}>{state}</span>{numbers && <span className={styles.num}>{numbers}</span>}</span>
+                </button>
+              </li>
+            )
+          })}
         </ul>
-      )}
-      {setups.count > 0 && (
-        <div className={styles.cardFoot}>
-          <Link className={styles.action} to={SETUPS_BOARD_PATH} state={{ from: FROM_DAILY_BRIEF }}>
-            {setups.more > 0 ? `${setups.more} more on the setups board →` : 'Open the setups board →'}
-          </Link>
-        </div>
       )}
     </Card>
   )
@@ -438,7 +416,7 @@ function NamesCard({ names, reason, onChanged }) {
   const empty = names.count === 0
   return (
     <Card id="names" title="Your names" testId="today-names"
-      aside={empty ? null : (
+      end={empty ? null : (
         <button type="button" className="btn btn-ghost btn-sm" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>
           {adding ? 'Done' : 'Add'}
         </button>
@@ -451,20 +429,23 @@ function NamesCard({ names, reason, onChanged }) {
         <EmptyNamesAsk testId="today-names-ask" onAdded={() => onChanged?.()} />
       ) : null}
       {!empty && (
-        <ul className={styles.list} aria-label="Your names">
-          {rows.map((r) => (
-            <li key={r.symbol} className={styles.row} data-static="">
-              <span className={styles.tk}>{r.symbol}</span>
-              <span className={styles.rowMain}>
-                {nameLabel(r) || ''}
-              </span>
-              <span className={`${styles.rowNum} ${tone(r.changePct)}`}>{isNum(r.changePct) ? fmtPct(r.changePct) : ''}</span>
-              <span className={styles.rowEnd}>{nameEnd(r)}</span>
-            </li>
-          ))}
+        <ul className={s.rows} aria-label="Your names">
+          {rows.map((r) => {
+            const end = nameEnd(r)
+            return (
+              <li key={r.symbol} className={`${s.row} ${styles.nameRow}`} data-static="">
+                <span className={styles.tk}>{r.symbol}</span>
+                <span className={s.rowText}>{nameLabel(r) || ''}</span>
+                <span className={s.rowEnd}>
+                  {isNum(r.changePct) && <span className={tone(r.changePct)}>{fmtPct(r.changePct)}</span>}
+                  {end && <span className={styles.num}>{end}</span>}
+                </span>
+              </li>
+            )
+          })}
         </ul>
       )}
-      {!empty && names.more > 0 && <p className={styles.quiet}>{names.more} more on your lists.</p>}
+      {!empty && names.more > 0 && <p className={s.sectionNote}>{names.more} more on your lists.</p>}
     </Card>
   )
 }
@@ -473,22 +454,24 @@ function YesterdayCard({ open, reason, onOpenNote, onRetry }) {
   if (!open) return <Card id="yesterday" title="Open from yesterday"><Unavailable reason={reason} onRetry={onRetry} /></Card>
   const items = open.items || []
   return (
-    <Card id="yesterday" title="Open from yesterday" aside={open.count ? String(open.count) : null} testId="today-yesterday">
-      <ul className={styles.list}>
+    <Card id="yesterday" title="Open from yesterday" testId="today-yesterday">
+      <ul className={s.rows}>
         {items.map((it) => (
           <li key={`${it.noteId}:${it.index}`}>
-            <button type="button" className={styles.row} onClick={() => onOpenNote?.({ id: it.noteId })}
+            <button type="button" className={s.row} onClick={() => onOpenNote?.({ id: it.noteId })}
               title={`In ${it.noteTitle || 'a note'}`}>
               <span className={styles.box} aria-hidden="true" />
-              <span className={styles.rowMain}>{it.text}</span>
-              <span className={`${styles.rowEnd} ${it.from === 'overdue' ? styles.dn : ''}`}>
-                {it.from === 'yesterday' ? '' : it.from === 'overdue' ? `due ${fmtShortDay(it.due).replace(/, \d{4}$/, '')}` : 'due today'}
-              </span>
+              <span className={styles.taskText}>{it.text}</span>
+              {it.from !== 'yesterday' && (
+                <span className={`${s.rowEnd} ${it.from === 'overdue' ? styles.late : ''}`}>
+                  {it.from === 'overdue' ? `Due ${fmtShortDay(it.due).replace(/, \d{4}$/, '')}` : 'Due today'}
+                </span>
+              )}
             </button>
           </li>
         ))}
       </ul>
-      {open.more > 0 && <p className={styles.quiet}>{open.more} more in your tasks.</p>}
+      {open.more > 0 && <p className={s.sectionNote}>{open.more} more in your tasks.</p>}
     </Card>
   )
 }
@@ -497,15 +480,15 @@ function OnThisDayCard({ onThisDay, reason, onOpenNote, onRetry }) {
   if (!onThisDay) return <Card id="onThisDay" title="On this day"><Unavailable reason={reason} onRetry={onRetry} /></Card>
   const items = onThisDay.items || []
   const first = items[0]
-  const aside = first ? (first.yearsAgo === 1 ? '1 year ago' : `${first.yearsAgo} years ago`) : null
   return (
-    <Card id="onThisDay" title="On this day" aside={aside} testId="today-on-this-day">
-      <ul className={styles.list}>
+    <Card id="onThisDay" title="On this day" testId="today-on-this-day"
+      note={first ? (first.yearsAgo === 1 ? '1 year ago' : `${first.yearsAgo} years ago`) : null}>
+      <ul className={s.rows}>
         {items.map((n) => (
           <li key={n.noteId}>
-            <button type="button" className={styles.memory} onClick={() => onOpenNote?.({ id: n.noteId })}>
-              {n.snippet && <span className={styles.quote}>“{n.snippet}”</span>}
-              <span className={styles.from}>From {n.title || 'Untitled'} · {fmtShortDay(n.day)}</span>
+            <button type="button" className={`${s.row} ${styles.memory}`} onClick={() => onOpenNote?.({ id: n.noteId })}>
+              {n.snippet && <span>“{n.snippet}”</span>}
+              <span className={s.sectionNote}>From {n.title || 'Untitled'}, {fmtShortDay(n.day)}</span>
             </button>
           </li>
         ))}
@@ -547,15 +530,15 @@ function RecapCard({ note, templateId, onOpenNote, onNotice, onWritten }) {
     }
   }
   return (
-    <Card id="recap" title="Today's recap" wide testId="today-recap">
+    <Card id="recap" title="Today's recap" testId="today-recap">
       {written ? (
-        // Final fix M3: the sentence only; the header's "Open today's note" is the one door to the note.
-        <p className={styles.quiet}>{RECAP_WRITTEN}</p>
+        // Final fix M3: the sentence only; the header's "Today's note" is the one door to the note.
+        <p className={s.empty}>{RECAP_WRITTEN}</p>
       ) : (
         <>
-          <p className={styles.quiet}>Your numbers, discipline and best and worst trade, drafted into today’s note.</p>
+          <p className={s.empty}>Your numbers, discipline and best and worst trade, drafted into today’s note.</p>
           <div className={styles.cardFoot}>
-            <button type="button" className="btn btn-primary btn-sm" disabled={busy} aria-busy={busy || undefined} onClick={write}>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} aria-busy={busy || undefined} onClick={write}>
               {busy ? 'Writing…' : RECAP_ACTION}
             </button>
           </div>
@@ -566,10 +549,9 @@ function RecapCard({ note, templateId, onOpenNote, onNotice, onWritten }) {
   )
 }
 
-function SkeletonCard({ id, wide }) {
+function SkeletonCard({ id }) {
   return (
-    <section className={`${styles.card} ${styles[`card_${id}`] || ''} ${wide ? styles.wide : ''} ${styles.skeleton}`}
-      aria-hidden="true" data-today-skeleton={id}>
+    <section className={`${s.card} ${styles.skeleton}`} aria-hidden="true" data-today-skeleton={id}>
       <span className={styles.skelTitle} />
       <span className={styles.skelLine} />
       <span className={styles.skelLine} />
@@ -698,7 +680,6 @@ function FirstRunSlot({ onOpenNote, onOpenToday }) {
 export default function TodayHome({
   onOpenNote, onOpenToday, onStartToday, onNotice, dailyTemplateId = '', headingRef,
 }) {
-  const auth = useContext(AuthContext)
   // B1 (simplify pass 2): ONE read, `make=0`, in every state -- opening the brief never makes today's note or its
   // folder. It used to make the note (`make` / `hold` / `wait`, decided by NotebookTab from the first run's state).
   const { data, error, mutate } = useSWR(TODAY_READ_URL, fetchToday,
@@ -739,30 +720,33 @@ export default function TodayHome({
     })
   }, [data])
 
-  const name = String(auth?.user?.display_name || '').trim().split(/\s+/)[0]
   const refresh = () => mutate()
-  // B1: "Start today's note" is NotebookTab's one daily-note door (the list's "Today's note" and Ctrl+Alt+D use it too),
-  // never a second create path. It makes the note with today's plan from the held figures and writes "it exists" into
-  // this read's cache, then reads it again. Final fix I4 (ruling): on the brief it does NOT open the note
-  // (`onStartToday`, NotebookTab's `startTodayHere`): the member stays, the plan card arrives with the re-read, the button
-  // becomes "Open today's note" and takes focus, and a polite status says so. `onOpenToday` (opens the note) is the
-  // header's "Today's note" when the read could not say whether one exists.
-  const [startedStatus, setStartedStatus] = useState('')
-  const startTodayNote = async () => {
-    const started = (await onStartToday?.()) === true
-    if (started) setStartedStatus(STARTED_STATUS)
-    return started
-  }
   const noteState = todayNoteState(data, error)
   // B2: only what has something to show is drawn, in the session's order. B5: nothing but the asks -> one quiet line.
   const drawn = data ? order.filter((id) => cardKind(id, data)) : order
   const nothingYet = Boolean(data) && !drawn.some((id) => cardKind(id, data) !== 'ask')
+  // Which cards stand in the first column is decided once per set of cards, so none of them changes sides when one
+  // grows (a name added, the "Add" form opened).
+  const drawnKey = data ? drawn.join() : ''
+  const [split, setSplit] = useState({ key: '', at: 1 })
+  if (data && split.key !== drawnKey) setSplit({ key: drawnKey, at: splitAt(drawn.map((id) => cardRows(id, data))) })
+  const sides = [drawn.slice(0, split.at), drawn.slice(split.at)]
+  // Where two columns stand side by side, each ends with one of the two note sections, so neither column has a hole.
+  // Anywhere else they follow the cards, and what lands late moves none of them.
+  const isDesktop = useIsDesktop()
+  const beside = isDesktop && Boolean(data) && !error && sides.every((ids) => ids.length > 0)
+  const homeNotes = (part) => showNotes && (
+    <Suspense fallback={null}>
+      <HomeNotes ready part={part} onOpenNote={onOpenNote} styles={s} className={styles.columns} rowClassName={styles.memory} />
+    </Suspense>
+  )
 
   const card = (id) => {
-    const wide = id === 'plan' || id === 'recap'
-    if (!data) return <SkeletonCard key={id} id={id} wide={wide} />
+    if (!data) return <SkeletonCard key={id} id={id} />
     switch (id) {
-      case 'plan': return <PlanCard key={id} note={data.todayNote} reason={reasons.todayNote} onRetry={refresh} />
+      case 'plan': return (
+        <PlanCard key={id} note={data.todayNote} reason={reasons.todayNote} onOpenNote={onOpenNote} onRetry={refresh} />
+      )
       case 'recap': return (
         <RecapCard key={id} note={data.todayNote} templateId={dailyTemplateId} onOpenNote={onOpenNote} onNotice={onNotice}
           onWritten={refresh} />
@@ -784,25 +768,19 @@ export default function TodayHome({
   }
 
   return (
-    <div className={styles.today} data-today-home="" aria-busy={!data && !error ? true : undefined}>
-      <header className={styles.head}>
-        <div className={styles.headText}>
-          {/* M4: the page's h1 is the Journal's ("Trade Journal"); this section's heading is the panel row's own name,
-              "Daily brief" (simplify pass 2, A1). The greeting leads the date line under it. */}
-          {/* Simplify pass 2: the page's ONE "Daily brief" heading, and the pane's focus landing (NotebookTab hands down
-              `paneHeadingRef` and draws no hidden heading of its own here). Programmatic focus only (tabIndex -1); the
-              app's own :focus-visible ring shows it to a keyboard member. */}
-          <h2 ref={headingRef} tabIndex={-1} className={styles.hello} data-focus-fallback="">Daily brief</h2>
-          <p className={styles.sub} data-today-line="">
-            {`${name ? `${greeting()}, ${name}` : greeting()} · ${headerLine(data)}`}
-          </p>
-        </div>
-        <div className={styles.headActions} data-today-actions="">
+    <div className={s.page} data-today-home="" aria-busy={!data && !error ? true : undefined}>
+      <header className={`${s.head} ${styles.head}`}>
+        {/* M4: the page's h1 is the Journal's ("Trade Journal"); this section's heading is the panel row's own name,
+            "Daily brief" (simplify pass 2, A1). */}
+        {/* Simplify pass 2: the page's ONE "Daily brief" heading, and the pane's focus landing (NotebookTab hands down
+            `paneHeadingRef` and draws no hidden heading of its own here). Programmatic focus only (tabIndex -1); the
+            app's own :focus-visible ring shows it to a keyboard member. */}
+        <h2 ref={headingRef} tabIndex={-1} className={s.title} data-focus-fallback="">Daily brief</h2>
+        <div className={s.end} data-today-actions="">
           <TodayNoteAction state={noteState} note={data?.todayNote} templateId={dailyTemplateId} onOpenNote={onOpenNote}
-            onStart={startTodayNote} onOpen={onOpenToday} onChanged={refresh} />
-          {/* Final fix I4: always in the page, so the sentence is announced when it is set. */}
-          <p className="sr-only" role="status">{startedStatus}</p>
+            onStart={onStartToday} onOpen={onOpenToday} onChanged={refresh} />
         </div>
+        <p className={styles.line} data-today-line="">{headerLine(data)}</p>
       </header>
       {error && <LoadFailed compact what="your Daily brief" error={error} onRetry={refresh} />}
       {/* Go-live wave 1: Research home's Notices, at the top of the cards (nothing at all when there is nothing).
@@ -810,12 +788,16 @@ export default function TodayHome({
           would push the folded boxes a tour has just scrolled into view. They come in when the tour ends. Fix round 2:
           only what has not been drawn yet is held; once drawn, they stay. */}
       {showNotices && <Suspense fallback={null}><NoticesPanel /></Suspense>}
-      {nothingYet && <p className={styles.quiet} data-today-nothing="">{NOTHING_YET}</p>}
-      {!error && <div className={styles.grid}>{drawn.map(card)}</div>}
-      {(data || error) && <FirstRunSlot onOpenNote={onOpenNote} onOpenToday={refresh} />}
-      {showNotes && (
-        <Suspense fallback={null}><HomeNotes ready onOpenNote={onOpenNote} styles={styles} /></Suspense>
+      {nothingYet && <p className={styles.nothing} data-today-nothing="">{NOTHING_YET}</p>}
+      {!error && (
+        <div className={styles.columns}>
+          {sides.map((ids, i) => ids.length > 0 && (
+            <div key={ids[0]}>{ids.map(card)}{beside && homeNotes(i ? 'positions' : 'review')}</div>
+          ))}
+        </div>
       )}
+      {(data || error) && <FirstRunSlot onOpenNote={onOpenNote} onOpenToday={refresh} />}
+      {!beside && homeNotes()}
       {(data || error) && <MoreBoxes onOpenNote={onOpenNote} />}
     </div>
   )

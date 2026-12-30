@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor, within, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import BrokerConnectionsCard from './BrokerConnectionsCard'
 
@@ -39,15 +39,17 @@ describe('BrokerConnectionsCard — Webull incident regressions (2026-07-15)', (
   })
 
   it('sends the portal back to the CONNECTIONS section (the return handler only mounts there)', async () => {
-    const { fireEvent } = await import('@testing-library/react')
     mockFetch([
       ['/api/j2/broker/status', { body: { ...STATUS, connected: false } }],
       ['/api/j2/broker/connect', { body: { redirectUri: 'https://app.snaptrade.com/x' } }],
     ])
     render(<BrokerConnectionsCard />)
-    fireEvent.click(await screen.findByText('Connect a brokerage'))
-    fireEvent.click(screen.getByRole('checkbox'))
-    fireEvent.click(screen.getByText('Continue to broker login'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect a broker' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Connect a broker' })
+    // nothing leaves for the broker's login before the member agreed
+    expect(within(dialog).getByRole('button', { name: 'Continue to broker login' })).toBeDisabled()
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /^I authorize UCT Intelligence .* read-only via SnapTrade\.$/ }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue to broker login' }))
     await vi.waitFor(() => {
       const call = global.fetch.mock.calls.find(c => String(c[0]).includes('/connect'))
       expect(call).toBeTruthy()
@@ -82,13 +84,14 @@ describe('BrokerConnectionsCard — portal return path', () => {
     vi.restoreAllMocks()
   })
 
-  it('surfaces an accounts/refresh failure instead of swallowing it', async () => {
+  it('surfaces an accounts/refresh failure instead of swallowing it, in our own words', async () => {
     mockFetch([
       ['/api/j2/broker/accounts/refresh', { ok: false, status: 409, body: { detail: 'Connection expired — please reconnect.' } }],
       ['/api/j2/broker/status', { body: STATUS }],
     ])
     render(<BrokerConnectionsCard />)
-    expect(await screen.findByText(/connection expired/i)).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('The connection has expired. Connect your broker again.')
+    expect(screen.queryByText(/please reconnect/)).toBeNull()
   })
 
   it('surfaces a first-sync failure instead of swallowing it', async () => {
@@ -98,7 +101,7 @@ describe('BrokerConnectionsCard — portal return path', () => {
       ['/api/j2/broker/status', { body: STATUS }],
     ])
     render(<BrokerConnectionsCard />)
-    expect(await screen.findByText(/rejected the request/i)).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('The broker service does not answer right now. Try again in a few minutes.')
   })
 })
 
@@ -115,7 +118,6 @@ describe('BrokerConnectionsCard — account nicknames (2026-07-17)', () => {
   }
 
   it('renders the nickname and saves a rename via PUT /api/j2/accounts/{id}', async () => {
-    const { fireEvent } = await import('@testing-library/react')
     mockFetch([
       ['/api/j2/broker/status', { body: { ...STATUS, accounts: [ACCT] } }],
       ['/api/j2/accounts/j2-1', { body: {} }],
@@ -135,6 +137,20 @@ describe('BrokerConnectionsCard — account nicknames (2026-07-17)', () => {
       expect(call[1].method).toBe('PUT')
       expect(JSON.parse(call[1].body)).toEqual({ name: 'Day Trading' })
     })
+  })
+
+  it('a rename that did not go through is said, never swallowed', async () => {
+    mockFetch([
+      ['/api/j2/broker/status', { body: { ...STATUS, accounts: [ACCT] } }],
+      ['/api/j2/accounts/j2-1', { ok: false, status: 409, body: { detail: 'UNIQUE constraint failed' } }],
+    ])
+    render(<BrokerConnectionsCard />)
+    fireEvent.click(await screen.findByRole('button', { name: /rename schwab/i }))
+    const input = screen.getByLabelText('Account nickname')
+    fireEvent.change(input, { target: { value: 'Swing' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(await screen.findByRole('alert')).toHaveTextContent('You already have an account named “Swing”.')
+    expect(screen.queryByText(/UNIQUE/)).toBeNull()
   })
 
   it('shows a custom nickname with the broker identity in the meta line', async () => {
@@ -162,20 +178,23 @@ describe('BrokerConnectionsCard — connection removed at the broker (2026-07-28
     lastError: 'Connection removed at SnapTrade (CONNECTION_DELETED)',
   }
 
-  it('says the connection was removed instead of "Synced 3d ago"', async () => {
+  it('says the connection was removed instead of "Last synced 3 days ago"', async () => {
     mockFetch([['/api/j2/broker/status', { body: { ...STATUS, accounts: [REMOVED] } }]])
     render(<BrokerConnectionsCard />)
 
-    expect(await screen.findByText(/connection removed/i)).toBeInTheDocument()
+    expect(await screen.findByText('The connection was removed. Connect it again to get new trades')).toBeInTheDocument()
     // The misleading part: a dead connection must never read as freshly synced.
-    expect(screen.queryByText(/Synced\s/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/synced|up to date/i)).not.toBeInTheDocument()
   })
 
-  it('offers Reconnect rather than a sync toggle for a removed connection', async () => {
+  it('offers to connect again rather than a sync toggle for a removed connection', async () => {
     mockFetch([['/api/j2/broker/status', { body: { ...STATUS, accounts: [REMOVED] } }]])
     render(<BrokerConnectionsCard />)
 
-    expect(await screen.findByRole('button', { name: /reconnect/i })).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect again' }))
+    expect(await screen.findByRole('dialog', { name: 'Connect a broker' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
   })
 })
@@ -202,23 +221,68 @@ describe('BrokerConnectionsCard without access', () => {
   })
 })
 
+describe('BrokerConnectionsCard — what could not be read or saved', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+  const ACCT = { id: 'ba1', j2AccountId: 'j2-1', brokerageName: 'Schwab', accountNumberMasked: '••728', accountName: 'Main', status: 'active', syncEnabled: true, lastSyncAt: new Date(Date.now() - 5 * 60_000).toISOString() }
+
+  it('a state that did not load says so; it never offers to connect a broker', async () => {
+    mockFetch([['/api/j2/broker/status', { ok: false, status: 500 }]])
+    render(<BrokerConnectionsCard />)
+    expect(await screen.findByText("Couldn't load the state of your broker connections.")).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Connect a broker' })).toBeNull()
+    mockFetch([['/api/j2/broker/status', { body: { ...STATUS, accounts: [ACCT] } }]])
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Up to date, 5 minutes ago')).toBeInTheDocument()
+  })
+
+  it('a switch that did not go through is said', async () => {
+    mockFetch([
+      ['/api/j2/broker/accounts/ba1', { ok: false, status: 500 }],
+      ['/api/j2/broker/status', { body: { ...STATUS, accounts: [ACCT] } }],
+    ])
+    render(<BrokerConnectionsCard />)
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Sync Main' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't turn syncing off for Main. Try again.")
+  })
+
+  it('trades that are there twice: said in words, kept once or twice, and a failed save changes nothing', async () => {
+    const flag = { id: 'd1', confidence: 0.93, broker: { symbol: 'NVDA', side: 'Long', shares: 1200, entry_date: '2026-12-11T14:31:00Z' }, manual: { entry_date: '2026-12-10T00:00:00Z' } }
+    const routes = (save) => [
+      ['/api/j2/broker/dup-flags/d1', save],
+      ['/api/j2/broker/dup-flags', { body: { flags: [flag] } }],
+      ['/api/j2/broker/status', { body: { ...STATUS, accounts: [ACCT], dupFlagsPending: 1 } }],
+    ]
+    mockFetch(routes({ ok: false, status: 500 }))
+    render(<BrokerConnectionsCard />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Look at it' }))
+    expect(await screen.findByText(/^Long, 1,200 shares\. You logged it on Dec 10.*your broker has Dec 11/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep one NVDA trade' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Both trades are still there.')
+    mockFetch(routes({ body: {} }))
+    fireEvent.click(screen.getByRole('button', { name: 'Keep both NVDA trades' }))
+    await waitFor(() => {
+      const call = global.fetch.mock.calls.find((x) => String(x[0]).endsWith('/dup-flags/d1'))
+      expect(JSON.parse(call[1].body)).toEqual({ action: 'dismiss' })
+    })
+  })
+})
+
 describe('BrokerConnectionsCard — Disconnect asks in the page, never window.confirm (2026-12-23)', () => {
   const ACCT = { ...STATUS, accounts: [{ id: 'a1', name: 'Main', brokerage: 'Schwab', lastSyncAt: null }] }
   afterEach(() => { vi.restoreAllMocks() })
 
   async function openDialog() {
-    const { fireEvent } = await import('@testing-library/react')
     mockFetch([['/api/j2/broker/status', { body: ACCT }]])
     const nativeConfirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     render(<BrokerConnectionsCard />)
     fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Disconnect all brokerages?' })
-    return { fireEvent, dialog, nativeConfirm }
+    const dialog = await screen.findByRole('dialog', { name: 'Disconnect all brokers?' })
+    return { dialog, nativeConfirm }
   }
   const deletes = () => global.fetch.mock.calls.filter((c) => c[1]?.method === 'DELETE')
 
   it('opens ConfirmModal; Cancel sends nothing', async () => {
-    const { fireEvent, dialog, nativeConfirm } = await openDialog()
+    const { dialog, nativeConfirm } = await openDialog()
     expect(nativeConfirm).not.toHaveBeenCalled()
     expect(deletes()).toHaveLength(0)
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
@@ -227,7 +291,7 @@ describe('BrokerConnectionsCard — Disconnect asks in the page, never window.co
   })
 
   it('Disconnect keeps imported trades by default; the unticked box opts into the purge', async () => {
-    const { fireEvent, dialog } = await openDialog()
+    const { dialog } = await openDialog()
     const box = within(dialog).getByRole('checkbox')
     expect(box.checked).toBe(false)
     fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }))
@@ -236,7 +300,7 @@ describe('BrokerConnectionsCard — Disconnect asks in the page, never window.co
   })
 
   it('ticking "also delete" sends purgeTrades: true', async () => {
-    const { fireEvent, dialog } = await openDialog()
+    const { dialog } = await openDialog()
     fireEvent.click(within(dialog).getByRole('checkbox'))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect and delete' }))
     await waitFor(() => expect(deletes()).toHaveLength(1))

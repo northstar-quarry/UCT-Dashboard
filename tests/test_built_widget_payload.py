@@ -253,7 +253,7 @@ def test_nan_in_result_is_null():
 # -- empty, capped, ranges --------------------------------------------------------------------
 
 @pytest.mark.parametrize("source,measure,sentence", [
-    ("closed_trades", "net_pnl", "No closed trades in this range. Widen the range, or log a trade."),
+    ("closed_trades", "net_pnl", "No closed share trades in this range. Widen the range, or log a trade."),
     ("open_positions", "open_positions", "No open positions."),
     ("trading_days", "avg_day_pnl", "No sessions in this range."),
 ])

@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import AdherenceChecklist from './AdherenceChecklist'
 
@@ -11,11 +11,12 @@ vi.mock('../../featureFlags', () => ({
 
 // SWR is mocked so the test drives the stored adherence record directly (same
 // idiom as TradeScreenshots.test.jsx). The REAL useJ2Adherence hook still runs
-// over this mock, so toggling a box exercises the real PUT via global.fetch.
+// over this mock, so toggling a box exercises the real PUT via globalThis.fetch.
 let swrData
 const mutateSpy = vi.fn()
 vi.mock('swr', () => ({
-  default: () => ({ data: swrData, isLoading: false, mutate: mutateSpy }),
+  default: () => ({ data: swrData, isLoading: false }),
+  useSWRConfig: () => ({ mutate: mutateSpy }),
 }))
 
 // P2b Task 8 (R-T8-1 I-3, ruling R-PF-B9): the card reads the selected account's rules through the
@@ -44,7 +45,7 @@ beforeEach(() => {
   seamCalls.length = 0
   selected = 'a1'
   mutateSpy.mockClear()
-  global.fetch = vi.fn(() =>
+  globalThis.fetch = vi.fn(() =>
     Promise.resolve({
       ok: true,
       json: () =>
@@ -68,11 +69,11 @@ describe('AdherenceChecklist', () => {
 
     const boxes = screen.getAllByRole('checkbox')
     expect(boxes).toHaveLength(2)
-    expect(screen.getByText('0 of 2 rules followed · adherence 0%')).toBeInTheDocument()
+    expect(screen.getByText('0 of 2 followed')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Waited for confirmation' }))
 
-    const putCall = global.fetch.mock.calls.find(
+    const putCall = globalThis.fetch.mock.calls.find(
       (c) => c[0] === '/api/j2/trades/t1/adherence' && c[1]?.method === 'PUT',
     )
     expect(putCall).toBeTruthy()
@@ -81,19 +82,22 @@ describe('AdherenceChecklist', () => {
     })
 
     // Optimistic local update → summary reflects the toggle immediately.
-    expect(screen.getByText('1 of 2 rules followed · adherence 50%')).toBeInTheDocument()
+    expect(screen.getByText('1 of 2 followed')).toBeInTheDocument()
   })
 
-  it('shows the Settings affordance (no checkboxes) when the setup has no rules', () => {
+  it.each([
+    ['the setup has no rules', TRADE, { setupRules: {} }],
+    ['the trade has no setup', { id: 't1', setup: '' }, SETTINGS],
+  ])('is not on the page when %s: nothing to tick is not a card of its own', (_, trade, settings) => {
+    const { container } = render(<AdherenceChecklist trade={trade} settings={settings} />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('ticks saved for a trade still show when the list they were ticked on is gone', () => {
+    swrData = { tradeRef: 'id:t1', setup: 'VCP', checkedRuleIds: ['r1'], totalRules: 2, adherencePct: 0.5 }
     render(<AdherenceChecklist trade={TRADE} settings={{ setupRules: {} }} />)
-    expect(screen.getByText('Define rules for VCP in Settings')).toBeInTheDocument()
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
-  })
-
-  it('prompts to tag a setup when the trade has no setup', () => {
-    render(<AdherenceChecklist trade={{ id: 't1', setup: '' }} settings={SETTINGS} />)
-    expect(screen.getByText('Tag a setup to track adherence')).toBeInTheDocument()
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.getByText('1 of 2 followed')).toBeInTheDocument()
   })
 
   it('renders the stored checked rules as checked boxes', () => {
@@ -104,13 +108,13 @@ describe('AdherenceChecklist', () => {
     render(<AdherenceChecklist trade={TRADE} settings={SETTINGS} />)
     expect(screen.getByRole('checkbox', { name: 'Waited for confirmation' })).not.toBeChecked()
     expect(screen.getByRole('checkbox', { name: 'Sized at 1R risk' })).toBeChecked()
-    expect(screen.getByText('1 of 2 rules followed · adherence 50%')).toBeInTheDocument()
+    expect(screen.getByText('1 of 2 followed')).toBeInTheDocument()
   })
 })
 
 // ── P2b Task 8: the "Before entry" switch can make a rule part of every checklist (R-T8-1 I-3) ──
 const putBody = () => {
-  const call = global.fetch.mock.calls.find((c) => c[0] === '/api/j2/trades/t1/adherence' && c[1]?.method === 'PUT')
+  const call = globalThis.fetch.mock.calls.find((c) => c[0] === '/api/j2/trades/t1/adherence' && c[1]?.method === 'PUT')
   return call ? JSON.parse(call[1].body) : null
 }
 
@@ -120,10 +124,10 @@ describe('AdherenceChecklist and before-entry rules (R-PF-B9)', () => {
     render(<AdherenceChecklist trade={TRADE} settings={SETTINGS} />)
     expect(screen.getAllByRole('checkbox').map((b) => b.closest('label').textContent))
       .toEqual(['Waited for confirmation', 'Sized at 1R risk', 'Wait 15 minutes'])
-    expect(screen.getByText('0 of 3 rules followed · adherence 0%')).toBeInTheDocument()
+    expect(screen.getByText('0 of 3 followed')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('checkbox', { name: 'Wait 15 minutes' }))
     expect(putBody()).toEqual({ setup: 'VCP', checkedRuleIds: ['rule:x1'], totalRules: 3 })
-    expect(screen.getByText('1 of 3 rules followed · adherence 33%')).toBeInTheDocument()
+    expect(screen.getByText('1 of 3 followed')).toBeInTheDocument()
     expect(seamCalls.every((o) => o?.wantRules === true)).toBe(true)
   })
 
@@ -150,7 +154,7 @@ describe('AdherenceChecklist and before-entry rules (R-PF-B9)', () => {
     swrData = { tradeRef: 'id:t1', setup: 'VCP', checkedRuleIds: ['r1', 'rule:gone'], totalRules: 3, adherencePct: 2 / 3 }
     render(<AdherenceChecklist trade={TRADE} settings={SETTINGS} />)
     expect(screen.getAllByRole('checkbox')).toHaveLength(2)
-    expect(screen.getByText('2 of 3 rules followed · adherence 67%')).toBeInTheDocument()
+    expect(screen.getByText('2 of 3 followed')).toBeInTheDocument()
     expect(screen.getByText('Also counted as followed: 1 rule ticked earlier that is not listed here.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('checkbox', { name: 'Sized at 1R risk' }))
     expect(putBody()).toEqual({ setup: 'VCP', checkedRuleIds: ['r1', 'r2', 'rule:gone'], totalRules: 3 })
@@ -160,7 +164,7 @@ describe('AdherenceChecklist and before-entry rules (R-PF-B9)', () => {
     swrData = { tradeRef: 'id:t1', setup: 'VCP', checkedRuleIds: ['deleted-setup-item'], totalRules: 3, adherencePct: 1 / 3 }
     render(<AdherenceChecklist trade={TRADE} settings={SETTINGS} />)
     // R-T8-2: untouched, the stored record's own numbers
-    expect(screen.getByText('1 of 3 rules followed · adherence 33%')).toBeInTheDocument()
+    expect(screen.getByText('1 of 3 followed')).toBeInTheDocument()
     expect(screen.queryByText(/Also counted as followed/)).toBeNull()
     fireEvent.click(screen.getByRole('checkbox', { name: 'Waited for confirmation' }))
     expect(putBody()).toEqual({ setup: 'VCP', checkedRuleIds: ['r1'], totalRules: 2 })
@@ -185,7 +189,7 @@ describe('AdherenceChecklist: rules added since the trade (R-T8-2)', () => {
     swrData = OLD
     seam = { rules: [WAIT], rulesState: 'ready' }
     render(<AdherenceChecklist trade={TRADE} settings={SETTINGS} />)
-    expect(screen.getByText('2 of 2 rules followed · adherence 100%')).toBeInTheDocument()
+    expect(screen.getByText('2 of 2 followed')).toBeInTheDocument()
     const added = screen.getByRole('group', { name: 'Not answered on this trade' })
     expect(within(added).getByRole('checkbox', { name: 'Wait 15 minutes' }).checked).toBe(false)
     expect(within(added).getAllByRole('checkbox')).toHaveLength(1)
@@ -198,7 +202,7 @@ describe('AdherenceChecklist: rules added since the trade (R-T8-2)', () => {
     swrData = { ...OLD, checkedRuleIds: ['r1', 'r2'], totalRules: 3, adherencePct: 2 / 3 }
     seam = { rules: [WAIT], rulesState: 'ready' }
     render(<AdherenceChecklist trade={TRADE} settings={SETTINGS} />)
-    expect(screen.getByText('2 of 3 rules followed · adherence 67%')).toBeInTheDocument()
+    expect(screen.getByText('2 of 3 followed')).toBeInTheDocument()
     const group = screen.getByRole('group', { name: 'Not answered on this trade' })
     expect(within(group).getByRole('checkbox', { name: 'Wait 15 minutes' }).checked).toBe(false)
     expect(screen.queryByText(/Added since/)).toBeNull()
@@ -209,7 +213,7 @@ describe('AdherenceChecklist: rules added since the trade (R-T8-2)', () => {
     seam = { rules: [WAIT], rulesState: 'ready' }
     render(<AdherenceChecklist trade={TRADE} settings={SETTINGS} />)
     expect(screen.queryByRole('group', { name: 'Not answered on this trade' })).toBeNull()
-    expect(screen.getByText('2 of 3 rules followed · adherence 67%')).toBeInTheDocument()
+    expect(screen.getByText('2 of 3 followed')).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: 'Wait 15 minutes' }).checked).toBe(true)
   })
 
@@ -219,7 +223,7 @@ describe('AdherenceChecklist: rules added since the trade (R-T8-2)', () => {
     render(<AdherenceChecklist trade={TRADE} settings={SETTINGS} />)
     fireEvent.click(screen.getByRole('checkbox', { name: 'Sized at 1R risk' }))
     expect(putBody()).toEqual({ setup: 'VCP', checkedRuleIds: ['r1'], totalRules: 2 })
-    expect(screen.getByText('1 of 2 rules followed · adherence 50%')).toBeInTheDocument()
+    expect(screen.getByText('1 of 2 followed')).toBeInTheDocument()
   })
 
   it('a write after answering ONE added rule counts that one only, never the other', () => {
@@ -228,20 +232,31 @@ describe('AdherenceChecklist: rules added since the trade (R-T8-2)', () => {
     render(<AdherenceChecklist trade={TRADE} settings={SETTINGS} />)
     fireEvent.click(screen.getByRole('checkbox', { name: 'Wait 15 minutes' }))
     expect(putBody()).toEqual({ setup: 'VCP', checkedRuleIds: ['r1', 'r2', 'rule:x1'], totalRules: 3 })
-    expect(screen.getByText('3 of 3 rules followed · adherence 100%')).toBeInTheDocument()
+    expect(screen.getByText('3 of 3 followed')).toBeInTheDocument()
     // the answered rule stays where it was, in its group
     const added = screen.getByRole('group', { name: 'Not answered on this trade' })
     expect(within(added).getByRole('checkbox', { name: 'Wait 15 minutes' }).checked).toBe(true)
   })
 
-  it('an added rule answered and then unticked is an answer: counted, not followed', () => {
+  it('an added rule answered and then unticked is an answer: counted, not followed', async () => {
     swrData = OLD
     seam = { rules: [WAIT], rulesState: 'ready' }
     render(<AdherenceChecklist trade={TRADE} settings={SETTINGS} />)
     fireEvent.click(screen.getByRole('checkbox', { name: 'Wait 15 minutes' }))
-    global.fetch.mockClear()
+    globalThis.fetch.mockClear()
     fireEvent.click(screen.getByRole('checkbox', { name: 'Wait 15 minutes' }))
-    expect(putBody()).toEqual({ setup: 'VCP', checkedRuleIds: ['r1', 'r2'], totalRules: 3 })
+    // it waits for the first save to end: sent side by side the older list could be the one that stays
+    await waitFor(() => expect(putBody()).toEqual({ setup: 'VCP', checkedRuleIds: ['r1', 'r2'], totalRules: 3 }))
+  })
+  it('a tick that was not saved is said, until one is', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    globalThis.fetch = vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) }))
+    render(<AdherenceChecklist trade={TRADE} settings={SETTINGS} />)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Waited for confirmation' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('That was not saved. Tick it again.')
+    globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Sized at 1R risk' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
 })
 

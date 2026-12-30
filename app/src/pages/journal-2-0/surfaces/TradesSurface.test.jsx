@@ -1,83 +1,68 @@
-/**
- * TradesSurface — Open positions | Closed Trades | All segment toggle.
- *
- * The two existing tabs are NOT merged; the segment toggle picks which renders.
- * B5 adds the `All` segment, which (for v1) renders the SAME paginated closed-
- * trades list as `Closed Trades` (the true open+closed union is deferred). The
- * two heavy tabs are stubbed — the point is the surface's segment wiring +
- * `?seg=` persistence, not the tabs' internals.
- */
-import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+// The Trades page: the open book and the log behind two words, which of them is open in the address, and one "…" for whichever it is.
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useSearchParams } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import TradesSurface from './TradesSurface'
+import useCardMenu from '../lib/cardMenu'
 
-vi.mock('../tabs/OpenPositionsTab', () => ({
-  default: () => <div data-testid="open-tab">open positions</div>,
-}))
-vi.mock('../tabs/TradeJournalTab', () => ({
-  default: () => <div data-testid="closed-tab">closed trades</div>,
-}))
+const OF_BOOK = [{ label: 'List', run: vi.fn() }], OF_LOG = [{ label: 'Choose columns', run: vi.fn() }]
+vi.mock('../tabs/OpenPositionsTab', () => ({ default: function Open({ onTradeWritten }) { useCardMenu(OF_BOOK); return <button type="button" onClick={onTradeWritten}>open book</button> } }))
+vi.mock('../tabs/TradeJournalTab', () => ({ default: function Log() { useCardMenu(OF_LOG); return <p>trade log</p> } }))
 
-// Surfaces the live `?seg=` so persistence is assertable.
-function SegProbe() {
-  const [params] = useSearchParams()
-  return <div data-testid="seg-probe">{params.get('seg') || 'none'}</div>
-}
+const Where = () => <output data-testid="where">{useLocation().search}</output>
+const at = () => screen.getByTestId('where').textContent
+const page = (route = '/journal/trades') => render(<MemoryRouter initialEntries={[route]}><Where /><TradesSurface /></MemoryRouter>)
+const tab = (name) => screen.getByRole('tab', { name })
+const shows = (words) => expect(screen.getByText(words)).toBeInTheDocument()
 
-function renderSurface(route = '/journal') {
-  return render(
-    <MemoryRouter initialEntries={[route]}>
-      <SegProbe />
-      <TradesSurface />
-    </MemoryRouter>,
-  )
-}
-
-describe('TradesSurface — segment toggle', () => {
-  it('renders all three segment tabs', () => {
-    renderSurface()
-    expect(screen.getByRole('tab', { name: 'Open positions' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Closed trades' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'All' })).toBeInTheDocument()
+describe('the Trades page', () => {
+  it('two words, the open book first, one Tab stop', () => {
+    page()
+    expect(screen.getAllByRole('tab').map((t) => [t.textContent, t.getAttribute('aria-selected'), t.tabIndex])).toEqual([['Open book', 'true', 0], ['Trade log', 'false', -1]])
+    shows('open book')
+    expect(screen.queryByText('trade log')).toBeNull()
   })
-
-  it('defaults to Open positions (no ?seg)', () => {
-    renderSurface('/journal')
-    expect(screen.getByTestId('open-tab')).toBeInTheDocument()
-    expect(screen.queryByTestId('closed-tab')).not.toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Open positions' })).toHaveAttribute('aria-selected', 'true')
+  it.each(['?seg=closed', '?seg=all', '?openTrade=o1'])('%s is the log', (search) => {
+    page(`/journal/trades${search}`)
+    shows('trade log')
+    expect(tab('Trade log')).toHaveAttribute('aria-selected', 'true')
   })
-
-  it('?seg=closed renders the closed-trades table', () => {
-    renderSurface('/journal?seg=closed')
-    expect(screen.getByTestId('closed-tab')).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Closed trades' })).toHaveAttribute('aria-selected', 'true')
-  })
-
-  it('?seg=all renders the closed-trades table (All == closed list for v1)', () => {
-    renderSurface('/journal?seg=all')
-    expect(screen.getByTestId('closed-tab')).toBeInTheDocument()
-    expect(screen.queryByTestId('open-tab')).not.toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'All' })).toHaveAttribute('aria-selected', 'true')
-  })
-
-  it('selecting All shows the closed-trades table and persists via ?seg=all', async () => {
+  it('which one is open is in the address, and nothing else of the address is touched', async () => {
     const user = userEvent.setup()
-    renderSurface('/journal')
-    await user.click(screen.getByRole('tab', { name: 'All' }))
-    expect(screen.getByTestId('closed-tab')).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'All' })).toHaveAttribute('aria-selected', 'true')
-    // segment persists in the URL (deep-link + back/forward survive)
-    expect(screen.getByTestId('seg-probe')).toHaveTextContent('all')
+    page('/journal/trades?sc_sym=NVDA')
+    await user.click(tab('Trade log'))
+    expect(at()).toBe('?sc_sym=NVDA&seg=closed')
+    await user.click(tab('Open book'))
+    expect(at()).toBe('?sc_sym=NVDA')
+    shows('open book')
   })
-
-  it('selecting Open clears ?seg back to the default', async () => {
+  it('an address that named a trade does not hold the log open', async () => {
+    page('/journal/trades?openTrade=gone')
+    await userEvent.setup().click(tab('Open book'))
+    shows('open book')
+    expect(at()).toBe('')
+  })
+  it('the arrow keys turn it, and the keyboard goes along', async () => {
+    page()
+    tab('Open book').focus()
+    fireEvent.keyDown(tab('Open book'), { key: 'ArrowRight' })
+    shows('trade log')
+    await waitFor(() => expect(document.activeElement).toBe(tab('Trade log')))
+  })
+  it('one "…", with what the open one puts in it', async () => {
     const user = userEvent.setup()
-    renderSurface('/journal?seg=all')
-    await user.click(screen.getByRole('tab', { name: 'Open positions' }))
-    expect(screen.getByTestId('open-tab')).toBeInTheDocument()
-    expect(screen.getByTestId('seg-probe')).toHaveTextContent('none')
+    page()
+    await user.click(screen.getByRole('button', { name: 'Options for Open book' }))
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['List'])
+    await user.keyboard('{Escape}')
+    await user.click(tab('Trade log'))
+    await user.click(screen.getByRole('button', { name: 'Options for Trade log' }))
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Choose columns'])
+  })
+  it('a position closed in the book shows in the log at once', () => {
+    page()
+    fireEvent.click(screen.getByRole('button', { name: 'open book' }))
+    shows('trade log')
   })
 })

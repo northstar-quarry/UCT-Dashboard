@@ -20,8 +20,7 @@ function setup(extra = {}) {
   const onReorder = vi.fn()
   render(
     <ColumnsPicker
-      open
-      anchorRef={{ current: null }}
+      opener={null}
       columns={COLUMNS}
       hiddenKeys={new Set()}
       onToggle={() => {}}
@@ -110,13 +109,14 @@ describe('ColumnsPicker — HTML5 drag reorder', () => {
 })
 
 describe('ColumnsPicker — the non-drag door (touch + keyboard)', () => {
-  it('↑ and ↓ move one slot and are disabled at the ends', () => {
+  it('↑ and ↓ move one slot and are disabled at the ends; the column that always stands first is not in the list', () => {
     const { onReorder } = setup()
     fireEvent.click(screen.getByLabelText('Move Stop up'))
     expect(onReorder).toHaveBeenLastCalledWith(['symbol', 'stop', 'entry', 'pnl'])
     fireEvent.click(screen.getByLabelText('Move Entry down'))
     expect(onReorder).toHaveBeenLastCalledWith(['symbol', 'stop', 'entry', 'pnl'])
-    expect(screen.getByLabelText('Move Symbol up')).toBeDisabled()
+    expect(screen.queryByLabelText('Move Symbol up')).toBeNull()
+    expect(screen.getByLabelText('Move Entry up')).toBeDisabled()
     expect(screen.getByLabelText('Move P&L down')).toBeDisabled()
   })
 })

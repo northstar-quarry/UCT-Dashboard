@@ -8,7 +8,7 @@
 // row of each kind -- a link row, a row whose title is plain text, and their Dismiss buttons --
 // after the rows are proved to be there, so axe is not run over an empty shell.
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { axeSurface } from './surface'
@@ -43,7 +43,7 @@ async function mount() {
     </SWRConfig>,
   )
   // Non-vacuity: the box is there, with its four notices.
-  await screen.findByText(/Notices · 4/)
+  await waitFor(() => expect(out.container.querySelector('summary')).toHaveTextContent(/^Notices 4$/))
   return out
 }
 

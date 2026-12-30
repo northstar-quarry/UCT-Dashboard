@@ -5,13 +5,14 @@
 //     says what actually changes (planChanges), and plainly when nothing visible does. The revisions are the server's
 //     own shelf files, read from disk, never retyped here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, act, within, cleanup } from '@testing-library/react'
+import { render, screen, act, within, cleanup } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import WidgetBuilderSheet, { PREVIEW_DEBOUNCE_MS } from './WidgetBuilderSheet'
 import { __resetBuiltCaches } from '../../../lib/builtWidgets'
 import { installFetch, answer } from './__fixtures__/builderFixtures'
 import { W10_CATALOG } from './__fixtures__/w10Catalog'
+import { pickSource } from './__tests__/builderDoors'
 import { countNoun, unitWord, KNOWN_UNITS } from '../widgets/builtViews/builtModel'
 import { normalizeParams } from '../../../../../widgets/registry'
 import HowMadeSheet, { UPDATED_VERSION } from '../widgets/builtViews/HowMadeSheet'
@@ -31,13 +32,13 @@ describe('W10.3: the coverage switch counts in the source\'s own served noun', (
     vi.unstubAllGlobals()
   })
 
-  it('each source tile, picked, says its own noun (notes say notes, strategies say strategies)', async () => {
+  it('each source, picked, says its own noun (notes say notes, strategies say strategies)', async () => {
     render(<WidgetBuilderSheet uid="u1" onClose={vi.fn()} />)
     await flush()
     await flush(PREVIEW_DEBOUNCE_MS)
     const seen = new Map()
     for (const src of W10_CATALOG.sources) {
-      fireEvent.click(screen.getByRole('radio', { name: src.label }))
+      pickSource(src.label)
       await flush(PREVIEW_DEBOUNCE_MS)
       const want = `Show how many ${countNoun(src.unit, 2)} each figure is from`
       expect(screen.getByLabelText(want), src.key).toBeInTheDocument()
@@ -47,7 +48,7 @@ describe('W10.3: the coverage switch counts in the source\'s own served noun', (
     expect(seen.get('options_strategies')).toBe('Show how many strategies each figure is from')
     expect(seen.get('tracker_history')).toBe('Show how many entries each figure is from')
     expect(seen.get('closed_trades')).toBe('Show how many trades each figure is from')      // control
-    expect(screen.queryByLabelText('Show how many trades each figure is from')).toBeNull()   // the last tile is Notes
+    expect(screen.queryByLabelText('Show how many trades each figure is from')).toBeNull()   // the last source is Notes
   })
 
   it('the hidden-value line uses the same noun ("Not enough notes yet"), a decisive trade still says trades', () => {

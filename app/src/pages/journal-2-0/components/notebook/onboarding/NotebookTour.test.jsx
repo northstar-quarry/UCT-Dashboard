@@ -341,9 +341,9 @@ describe('the copy contract', () => {
       // Go-live wave 1: the first-run step left with Research Home; saved views are under View, not the panel.
       sidebar: { title: 'Folders and tags', body: 'Your folders and tags live here. Choose one to see just those notes.' },
       search: { title: 'Search', body: 'Find any word in any note. Press ? at any time to see every keyboard shortcut.' },
-      'new-note': { title: 'New note', body: 'Start a blank note, or pick a template such as the daily note.' },
+      'new-note': { title: 'New note', body: 'Start a blank note, or open the arrow next to it for a template, a voice note or a review.' },
       'view-switcher': { title: 'Views', body: 'Open View to see your notes as a list, a table, a board, a calendar or a list of tasks. A graph of their links and a timeline are under More views. Your saved views are in View too.' },
-      import: { title: 'Import', body: 'Open the ▾ beside New and choose Import to bring in notes from Notion, Obsidian, Evernote, Markdown files or Word documents.' },
+      import: { title: 'Import', body: 'Open the arrow next to New and choose Import notes to bring in notes from Notion, Obsidian, Evernote, Markdown files or Word documents.' },
       ask: { title: 'Ask your notebook', body: 'Ask a question and get an answer drawn from your own notes, with the notes it came from.' },
       export: { title: 'Export', body: 'Download this note as Markdown, a web page, JSON or Word, or print it to a PDF.' },
     })

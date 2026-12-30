@@ -32,7 +32,7 @@ import { mergePushBar, reconcileWithServerTail, foldPrice, mergeRegistryMinute, 
 import { seriesIsSigned } from '../../data/barStore/seriesDomain'
 import { toChartTime, fromChartTime, isRthBar, computeBarTime, barsSessionQuery, isOnSixtyMinGrid } from './barTime'
 import { liveStreamSession } from './liveBuckets'
-import { classifyLiveBar } from './liveBarClassify'
+import { classifyLiveBar, todayOpenOf } from './liveBarClassify'
 import { getSnapshot as getLivePriceStoreSnapshot } from '../../hooks/livePriceStore'
 import { timingMark } from '../../utils/intradayTiming'
 import { watchdogGapMs } from '../../utils/intradayTailPoll'
@@ -235,7 +235,7 @@ function useWriterA(ctx) {
     // the bar's H/L don't snap to 0.
     const _dh = Number.isFinite(liveData.day_high) && liveData.day_high > 0 ? liveData.day_high : null
     const _dl = Number.isFinite(liveData.day_low) && liveData.day_low > 0 ? liveData.day_low : null
-    const _do = Number.isFinite(liveData.day_open) && liveData.day_open > 0 ? liveData.day_open : null
+    const _do = todayOpenOf(liveData)   // (null for an earlier session's row: it confirms no session today)
     // prev_close is carried so the new-session classifier can recover a fresh
     // daily bar from the snapshot when the SSE stream is down (REST floor has
     // no updated_at) — last.close ≈ prev_close proves a new session is underway.
@@ -934,7 +934,7 @@ function legacyAfterSetData(ctx) {
     if (_cachedPx && _liveSane(sym, _cachedPx)) {
       _retopLive = {
         sym, price: _cachedPx, updated_at: _cached.updated_at,
-        day_open: _cached.day_open, day_high: _cached.day_high,
+        day_open: todayOpenOf(_cached), day_high: _cached.day_high,
         day_low: _cached.day_low, prev_close: _cached.prev_close,
         volume: Number.isFinite(_cached.volume) && _cached.volume > 0 ? _cached.volume : null,
         ext_session: !!_cached.ext_session,

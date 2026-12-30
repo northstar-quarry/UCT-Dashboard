@@ -36,6 +36,8 @@ import time
 import traceback
 from pathlib import Path
 
+import notebook_walk_doors as doors   # which menu or window holds what, read from the product
+
 REPO = Path(__file__).resolve().parents[1]
 _J2 = REPO / "app" / "src" / "pages" / "journal-2-0"
 _NB = _J2 / "components" / "notebook"
@@ -58,15 +60,12 @@ MANAGER_VIEWS = [lbl for _k, lbl in re.findall(r"\['(\w+)', '([^']+)'\]",
 assert MANAGER_VIEWS == ["Active", "Archived", "Recently deleted"], MANAGER_VIEWS
 PLAIN_TITLE = _grab(r"title: '([^']+)',", _NB / "MemberTemplates.jsx")
 DAILY_DELETE_SENTENCE = _grab(r"dailyDelete: '([^']+)',", _NB / "MemberTemplates.jsx")
-DAILY_CHANGE_LINK = _grab(r"onManage\('daily'\)\}\s*aria-label=\"([^\"]+)\"", _NB / "MemberTemplates.jsx")
+DAILY_ROW_FACT = _grab(r"dailyId === t\.id && '([^']+)'", _NB / "MemberTemplates.jsx")
 PLAIN_MANAGE_LINK = _grab(r"onManage\('plain'\)\}\s*aria-label=\"([^\"]+)\"", _NB / "MemberTemplates.jsx")
-OPEN_MANAGER = _grab(r"export const OPEN_MANAGER = '([^']+)'", _NB / "myTools" / "TemplatesTab.jsx")
 INSERT_LOADING = _grab(r"export const INSERT_LOADING = '([^']+)'", _NB / "EditorToolSlots.jsx")
 SAVED_WORDS = _grab(r"export const SAVED_WORDS = '([^']+)'", _J2 / "lib" / "offline" / "unsyncedCopy.js")
 SAVING_WORDS = _grab(r"export const SAVING_WORDS = '([^']+)'", _J2 / "lib" / "offline" / "unsyncedCopy.js")
 MORE_NOTE_ACTIONS = _grab(r"export const MORE_NOTE_ACTIONS = '([^']+)'", _NB / "NoteMoreMenu.jsx")
-PHONE_PALETTE_ROW = _grab(r"\{ label: '([^']+)', onClick: \(\) => \{ paletteOpenerRef\.current = insertPhoneRef", _NB / "NoteEditorPage.jsx")
-AI_ACTIONS_LABEL = _grab(r'aria-label="(Or tell Notebook what to change)"', _NB / "AiActionsPanel.jsx")
 TODAY_ROW = _grab(r"\{ key: 'today', label: \"([^\"]+)\"", _J2 / "tabs" / "NotebookTab.jsx")
 DAILY_BRIEF = _grab(r"\{ id: 'nb-daily-brief', kind: 'command', label: '([^']+)'", REPO / "app" / "src" / "components" / "CommandPalette.jsx")
 TEMPLATE_ARCHIVE_ONE = _grab(r"\? `(It stays in your \$\{notesWord\(n\)\}\.[^`]*)`", _NB / "myTools" / "myToolsLib.js").replace("${notesWord(n)}", "1 note")
@@ -118,13 +117,15 @@ def run(env: dict) -> None:
         return p_.get_by_role("dialog", name="Manage templates")
 
     def list_more(p_, row):
-        btn = p_.get_by_role("button", name="More notebook actions", exact=True)
+        btn = p_.get_by_role("button", name=doors.OPTIONS, exact=True)
         C.vis_loc(btn, 30000)
         C.press_through(p_, btn.first)
-        p_.get_by_role("menu", name="More notebook actions").get_by_role("menuitem", name=row, exact=True).first.click(timeout=15000)
+        p_.get_by_role("menu", name=doors.OPTIONS).get_by_role("menuitem", name=row, exact=True).first.click(timeout=15000)
 
-    def tab(p_, name):
-        return manager(p_).get_by_role("tab", name=name, exact=True)
+    def show_view(p_, name):
+        """The manager's quiet choice at the end of its bar: "Show: Active", "Archived", "Recently deleted"."""
+        if doors.chosen(manager(p_), "Show") != name:
+            doors.choose(manager(p_), "Show", name)
 
     def guarded(name, fn):
         HOLD.clear()
@@ -157,30 +158,27 @@ def run(env: dict) -> None:
             src_text = f"Walk plain template body {tag}"
             src_id = mk_note(c_, i_, src_title, src_text)
 
-            # 1. the door and the three views
+            # 1. the door and the three lists
             at(p_, base, "/journal/notebook", first_run=True)
             list_more(p_, "Manage templates")
             m = manager(p_)
             opened = C.vis_loc(m, 20000)
-            tabs = [t.strip() for t in m.get_by_role("tab").all_inner_texts()] if opened else []
-            C.step(p_, i_, "followups.templates.door", "the list's More > Manage templates opens the manager with its views Active, Archived, Recently deleted",
-                   "PASS" if opened and tabs == MANAGER_VIEWS else "FAIL", tabs=tabs, expected=MANAGER_VIEWS)
+            lists = doors.options(m, "Show") if opened else []
+            C.step(p_, i_, "followups.templates.door", "the list's … > Manage templates opens the manager; its Show choice has Active, Archived, Recently deleted",
+                   "PASS" if opened and lists == MANAGER_VIEWS else "FAIL", lists=lists, expected=MANAGER_VIEWS)
             views = {}
             for v in MANAGER_VIEWS:
-                tab(p_, v).first.click(timeout=10000)
+                show_view(p_, v)
                 p_.wait_for_timeout(1200)
-                views[v] = {"selected": tab(p_, v).first.get_attribute("aria-selected"),
+                views[v] = {"chosen": doors.chosen(m, "Show"),
                             "alerts": [a[:160] for a in m.get_by_role("alert").all_inner_texts()]}
-            ok = all(x["selected"] == "true" and not x["alerts"] for x in views.values())
-            C.step(p_, i_, "followups.templates.views", "each view is chosen in turn (aria-selected) and draws without an error", "PASS" if ok else "FAIL",
+            ok = all(x["chosen"] == v and not x["alerts"] for v, x in views.items())
+            C.step(p_, i_, "followups.templates.views", "each list is chosen in turn and draws without an error", "PASS" if ok else "FAIL",
                    views=views, scope=['[role=dialog][aria-label="Manage templates"]'])
 
             # 2. Archive a template used in a note: the question names the count; Restore it from Archived
-            tab(p_, "Active").first.click(timeout=10000)
-            arch_btn = m.get_by_role("button", name=f"Archive {used_name}", exact=True)
-            C.vis_loc(arch_btn, 20000)
-            arch_btn.first.scroll_into_view_if_needed(timeout=5000)
-            arch_btn.first.click(timeout=10000)
+            show_view(p_, "Active")
+            doors.item_row(m, used_name, "Archive")
             panel = m.locator('[data-testid="my-tools-archive"]')
             C.vis_loc(panel, 15000)
             sentence = ""
@@ -197,7 +195,7 @@ def run(env: dict) -> None:
             C.step(p_, i_, "followups.templates.archive-used", "Archive on a template used in 1 note asks first, naming the count; Archive then takes it out of the list",
                    "PASS" if asked and archived_line and gone_from_live else "FAIL", sentence=sentence, expected=TEMPLATE_ARCHIVE_ONE,
                    archived_line=archived_line, gone_from_live_list=gone_from_live)
-            tab(p_, "Archived").first.click(timeout=10000)
+            show_view(p_, "Archived")
             restore = m.get_by_role("button", name=f"Restore {used_name}", exact=True)
             shown_archived = C.vis_loc(restore, 20000)
             if shown_archived:
@@ -215,11 +213,8 @@ def run(env: dict) -> None:
                    status=restored_line)
 
             # 3. soft Delete and Undo, then Recently deleted lists a deleted one with Restore
-            tab(p_, "Active").first.click(timeout=10000)
-            del_btn = m.get_by_role("button", name=f"Delete {del_name}", exact=True)
-            C.vis_loc(del_btn, 20000)
-            del_btn.first.scroll_into_view_if_needed(timeout=5000)
-            del_btn.first.click(timeout=10000)
+            show_view(p_, "Active")
+            doors.item_row(m, del_name, "Delete")
             want_line = f"Deleted “{del_name}”. {UNDO_DELETED}"
             line = C.vis_loc(m.get_by_text(want_line, exact=False), 15000)
             undo = m.get_by_role("button", name="Undo", exact=True)
@@ -231,9 +226,9 @@ def run(env: dict) -> None:
             C.step(p_, i_, "followups.templates.delete-undo", f"Delete says '{want_line}' with Undo; Undo brings it back",
                    "PASS" if line and undo_on and restored and del_id in live else "FAIL", line=line, expected=want_line, undo=undo_on,
                    restored_line=restored, back_in_list=del_id in live)
-            del_btn.first.click(timeout=10000)
+            doors.item_row(m, del_name, "Delete")
             C.vis_loc(m.get_by_text(want_line, exact=False), 15000)
-            tab(p_, "Recently deleted").first.click(timeout=10000)
+            show_view(p_, "Recently deleted")
             r2 = m.get_by_role("button", name=f"Restore {del_name}", exact=True)
             in_deleted = C.vis_loc(r2, 20000)
             if in_deleted:
@@ -257,8 +252,8 @@ def run(env: dict) -> None:
             C.vis_loc(more, 20000)
             more.first.click(timeout=10000)
             p_.get_by_role("button", name="Save as template", exact=True).filter(visible=True).first.click(timeout=10000)
-            plain_btn = p_.get_by_role("button", name="Plain", exact=True).filter(visible=True)
-            plain_default = plain_btn.first.get_attribute("aria-pressed") if plain_btn.count() else None
+            blocks = p_.get_by_role("checkbox", name="Keep live blocks", exact=True).filter(visible=True)
+            plain_default = not blocks.count() or blocks.first.get_attribute("aria-checked") == "false"     # off: a plain template
             p_.get_by_label("Template name").last.fill(plain_name)
             with p_.expect_response(lambda r: r.request.method == "POST" and "/api/j2/note-templates" in r.url, timeout=20000) as saved_r:
                 p_.get_by_role("button", name="Save template").last.click()
@@ -270,14 +265,14 @@ def run(env: dict) -> None:
             group = m.locator("[data-plain-templates]")
             row = group.locator("[data-plain-template]").filter(has_text=plain_name)
             listed = C.vis_loc(row, 20000)
-            heading = group.get_by_role("heading", name=PLAIN_TITLE, exact=True).count()
-            C.step(p_, i_, "followups.templates.plain-saved", f"More > Save as template (Plain, the default) from a note; the manager's '{PLAIN_TITLE}' group lists it",
-                   "PASS" if save_status in (200, 201) and listed and heading and plain_default == "true" else "FAIL", save_status=save_status,
-                   plain_pressed=plain_default, listed=listed, group_heading=heading, scope=["[data-plain-templates]"])
+            named = group.get_attribute("aria-label") if group.count() else None
+            C.step(p_, i_, "followups.templates.plain-saved", "a note's … > Save as template (plain unless live blocks are kept); the manager lists it with the member's templates",
+                   "PASS" if save_status in (200, 201) and listed and named == PLAIN_TITLE and plain_default else "FAIL", save_status=save_status,
+                   plain_by_default=plain_default, listed=listed, group_name=named, scope=["[data-plain-templates]"])
 
             # 5. Rename
             new_name = f"Walk plain renamed {tag}"
-            group.get_by_role("button", name=f"Rename {plain_name}", exact=True).first.click(timeout=10000)
+            doors.item_row(group, plain_name, "Rename")
             box = group.get_by_label(f"New name for {plain_name}")
             box.first.fill(new_name)
             group.get_by_role("button", name="Save", exact=True).first.click(timeout=10000)
@@ -286,36 +281,36 @@ def run(env: dict) -> None:
             C.step(p_, i_, "followups.templates.plain-rename", "Rename in the Plain templates group: the sentence says the new name, the server holds it",
                    "PASS" if renamed and new_name in stored else "FAIL", renamed_line=renamed, stored=stored[:10])
 
-            # 6. "Daily notes start from" set in the manager, shown by the New note sheet's line
-            pick = group.get_by_label("Daily notes start from")
-            C.vis_loc(pick, 15000)
+            # 6. "Daily notes start from" set in the manager; the template's own row says so
+            C.vis_loc(doors.choice(group, "Daily notes start from"), 15000)
             with p_.expect_response(lambda r: r.request.method == "POST" and "/api/auth/preferences" in r.url, timeout=15000) as pref_r:
-                pick.first.select_option(label=new_name)
+                doors.choose(group, "Daily notes start from", new_name)
             pref_status = pref_r.value.status
+            row = group.locator("[data-plain-template]").filter(has_text=new_name)
+            said = C.vis_loc(row.get_by_text(DAILY_ROW_FACT, exact=False), 15000)
+            now = doors.chosen(group, "Daily notes start from")
+            C.step(p_, i_, "followups.templates.daily", f"the manager's 'Daily notes start from' is set; the template's row then says '{DAILY_ROW_FACT}'",
+                   "PASS" if pref_status == 200 and said and now == new_name else "FAIL",
+                   pref_status=pref_status, chosen=now, row_says_so=said)
             p_.keyboard.press("Escape")
             p_.wait_for_timeout(800)
             open_templates(p_)
-            line_el = p_.locator("[data-daily-line]")
-            line_txt = re.sub(r"\s+", " ", line_el.first.text_content() or "").strip() if C.vis_loc(line_el, 15000) else None
-            want_daily = f"Daily notes start from: {new_name}."
-            C.step(p_, i_, "followups.templates.daily", f"the manager's 'Daily notes start from' is set; the New note sheet then reads '{want_daily} Change'",
-                   "PASS" if pref_status == 200 and line_txt and line_txt.startswith(want_daily) and line_txt.endswith("Change") else "FAIL",
-                   pref_status=pref_status, sheet_line=line_txt, expected=want_daily)
 
-            # 7. the sheet's "Manage" link opens the manager at the group
+            # 7. the New note window's "Manage" opens the manager at the member's own templates
             p_.get_by_role("button", name=PLAIN_MANAGE_LINK, exact=True).first.click(timeout=10000)
             m = manager(p_)
             opened = C.vis_loc(m, 15000)
             p_.wait_for_timeout(1200)
             focus = p_.evaluate(FOCUS_JS)
-            head_box = m.locator("#js-plain-templates").first.evaluate(cover_js) if m.locator("#js-plain-templates").count() else {}
-            C.step(p_, i_, "followups.templates.sheet-manage", "the New note sheet's Manage link opens Manage templates at the Plain templates group (focus on its heading, in view)",
-                   "PASS" if opened and focus.get("id") == "js-plain-templates" and head_box.get("above_fold") else "FAIL",
-                   focus=focus, heading=head_box)
+            on_row = p_.evaluate("() => !!(document.activeElement && document.activeElement.closest('[data-plain-template]'))")
+            row_box = m.locator("[data-plain-template]").first.evaluate(cover_js) if m.locator("[data-plain-template]").count() else {}
+            C.step(p_, i_, "followups.templates.sheet-manage", "the New note window's Manage opens Manage templates at the member's plain templates (focus on the first of them, in view)",
+                   "PASS" if opened and on_row and row_box.get("above_fold") else "FAIL",
+                   focus=focus, focus_on_a_plain_template=on_row, row=row_box)
 
             # 8. Use, then Delete with its question (the daily one, which says so)
             group = m.locator("[data-plain-templates]")
-            group.get_by_role("button", name=f"Use {new_name}", exact=True).first.click(timeout=10000)
+            doors.item_row(group, new_name, "Use")
             made = None
             try:
                 p_.wait_for_url(lambda u: "note=" in u, timeout=30000)
@@ -332,7 +327,7 @@ def run(env: dict) -> None:
             m = manager(p_)
             C.vis_loc(m, 20000)
             group = m.locator("[data-plain-templates]")
-            group.get_by_role("button", name=f"Delete {new_name}", exact=True).first.click(timeout=10000)
+            doors.item_row(group, new_name, "Delete")
             ask = group.get_by_role("group", name=f"Delete {new_name}?")
             ask_txt = re.sub(r"\s+", " ", ask.first.text_content() or "") if C.vis_loc(ask, 10000) else ""
             ask.get_by_role("button", name="Delete", exact=True).first.click(timeout=10000)
@@ -345,24 +340,14 @@ def run(env: dict) -> None:
                    question=ask_txt[:300], deleted_line=done, left=left, daily_pref_after=daily_left)
             p_.keyboard.press("Escape")
 
-            # 9. My tools > Templates: one sentence and the button into the manager
+            # 9. My tools holds widgets, routines and trackers; templates are in Manage templates alone
             at(p_, base, "/journal/notebook")
             list_more(p_, "My tools")
             tools = p_.get_by_role("dialog", name="My tools")
             C.vis_loc(tools, 20000)
-            t_tab = tools.get_by_role("tab", name="Templates", exact=True)
-            if not t_tab.count():
-                t_tab = tools.get_by_role("button", name="Templates", exact=True)
-            t_tab.first.click(timeout=10000)
-            open_btn = tools.get_by_role("button", name=OPEN_MANAGER, exact=True)
-            has_btn = C.vis_loc(open_btn, 10000)
-            if has_btn:
-                open_btn.first.click(timeout=10000)
-            opened = C.vis_loc(manager(p_), 20000)
-            tools_closed = not tools.count() or not tools.first.is_visible()
-            C.step(p_, i_, "followups.templates.my-tools", f"My tools > Templates holds '{OPEN_MANAGER}'; it closes My tools and opens Manage templates",
-                   "PASS" if has_btn and opened and tools_closed else "FAIL", button=has_btn, manager_opened=opened, my_tools_closed=tools_closed,
-                   url_after=p_.url.split("://")[-1].split("/", 1)[-1])
+            parts = [t.strip() for t in tools.get_by_role("tab").all_inner_texts()]
+            C.step(p_, i_, "followups.templates.my-tools", "My tools has the tabs Widgets, Routines and Trackers, and no second place for templates",
+                   "PASS" if parts == ["Widgets", "Routines", "Trackers"] else "FAIL", tabs=parts)
             p_.keyboard.press("Escape")
 
             # 10. ?styles=1&show=archived opens on Archived, and the address is cleaned
@@ -370,13 +355,13 @@ def run(env: dict) -> None:
             m = manager(p_)
             C.vis_loc(m, 20000)
             p_.wait_for_timeout(1200)
-            sel = tab(p_, "Archived").first.get_attribute("aria-selected") if tab(p_, "Archived").count() else None
+            sel = doors.chosen(m, "Show")
             clean = "styles=" not in p_.url and "show=" not in p_.url
             C.step(p_, i_, "followups.templates.url-archived", "?styles=1&show=archived opens Manage templates on Archived and takes both out of the address",
-                   "PASS" if sel == "true" and clean else "FAIL", archived_selected=sel, url_after=p_.url.split("://")[-1].split("/", 1)[-1])
+                   "PASS" if sel == "Archived" and clean else "FAIL", shown=sel, url_after=p_.url.split("://")[-1].split("/", 1)[-1])
             hs = {v: None for v in MANAGER_VIEWS}
             for v in MANAGER_VIEWS:
-                tab(p_, v).first.click(timeout=10000)
+                show_view(p_, v)
                 p_.wait_for_timeout(1000)
                 hs[v] = p_.evaluate(HSCROLL_JS, '[role=dialog][aria-label="Manage templates"], [role=dialog][aria-label="Manage templates"] *')
             ok = all(x["page"] <= 1 and all(b["right"] <= b["vw"] + 0.5 and b["left"] >= -0.5 for b in x["boxes"]) for x in hs.values())
@@ -395,10 +380,8 @@ def run(env: dict) -> None:
                 p9.wait_for_timeout(1500)
                 hs9 = {}
                 for v in MANAGER_VIEWS:
-                    t9 = m9.get_by_role("tab", name=v, exact=True)
-                    if t9.count():
-                        t9.first.click(timeout=10000)
-                        p9.wait_for_timeout(1000)
+                    show_view(p9, v)
+                    p9.wait_for_timeout(1000)
                     hs9[v] = p9.evaluate(HSCROLL_JS, '[role=dialog][aria-label="Manage templates"], [role=dialog][aria-label="Manage templates"] *')
                 ok9 = all(x["page"] <= 1 and all(b["right"] <= b["vw"] + 0.5 and b["left"] >= -0.5 for b in x["boxes"]) for x in hs9.values())
                 past = {v: [b for b in x["boxes"] if b["right"] > b["vw"] + 0.5 or b["left"] < -0.5][:5] for v, x in hs9.items()}
@@ -521,11 +504,6 @@ def run(env: dict) -> None:
                 door = p_.locator('[data-tour="note-toolbar"]').get_by_role("button", name=re.compile(r"^Insert( widget)?$")).filter(visible=True)
                 door.first.click(timeout=10000)
                 via = "Insert"
-                if vp != "1280":
-                    row = p_.get_by_role("button", name=PHONE_PALETTE_ROW, exact=True).filter(visible=True)
-                    if C.vis_loc(row, 5000):
-                        row.first.click(timeout=10000)
-                        via = f"+ > {PHONE_PALETTE_ROW}"
                 frame = p_.locator("[data-palette-stand-in]")
                 frame_on = C.vis_loc(frame, 3000)
                 frame_words = (frame.first.text_content() or "").strip() if frame_on else None
@@ -537,17 +515,17 @@ def run(env: dict) -> None:
                 p_.wait_for_timeout(1500)          # the chunk is still held: the frame must keep the keys out of the note
                 text_held = p_.locator(".ProseMirror").first.inner_text()
                 held_n = held.release()
-                palette = p_.locator('[role=dialog][aria-label="Insert widget"]:not([data-palette-stand-in])')
+                palette = p_.locator(f'[role=dialog][aria-label="{doors.INSERT_PANEL}"]:not([data-palette-stand-in])')
                 landed = C.vis_loc(palette, 15000)
                 p_.wait_for_timeout(600)
                 with_palette = bar.evaluate(BOX_JS)
-                sym = p_.locator("#uct-palette-sym")
-                field = sym.first.input_value() if sym.count() else None
+                find = palette.get_by_role("combobox", name="Search what to insert")
+                field = find.first.input_value() if find.count() else None
                 palette_close = palette.get_by_role("button", name="Close insert panel").count() if landed else 0
                 focus_palette = p_.evaluate(FOCUS_JS)
                 text1 = p_.locator(".ProseMirror").first.inner_text()
                 same_h = abs(before["height"] - with_frame["height"]) < 0.6 and abs(before["height"] - with_palette["height"]) < 0.6
-                ok = (frame_on and frame_words == INSERT_LOADING and focus_frame.get("in_dialog") == "Insert widget" and close_btn
+                ok = (frame_on and frame_words == INSERT_LOADING and focus_frame.get("in_dialog") == doors.INSERT_PANEL and close_btn
                       and same_h and landed and palette_close and held_n >= 1 and text_held == text0 and text1 == text0
                       and (field in ("NVDA", "") or field is None))
                 C.step(p_, i_, f"followups.held.insert-cold-{vp}",
@@ -572,22 +550,22 @@ def run(env: dict) -> None:
             ai = p_.get_by_role("button", name="AI", exact=True).filter(visible=True)
             C.vis_loc(ai, 20000)
             ai.first.click(timeout=10000)
-            sec = p_.locator(f'section[aria-label="{AI_ACTIONS_LABEL}"]')
-            on = C.vis_loc(sec, 15000)
-            toggle = sec.get_by_role("button", name=AI_ACTIONS_LABEL).first
+            door = p_.get_by_role("tab", name=doors.CHANGE_NOTES, exact=True).filter(visible=True)
+            on = C.vis_loc(door, 15000)
+            sec = p_.get_by_role("tabpanel", name=doors.CHANGE_NOTES, exact=True)
             if on:
-                toggle.click(timeout=10000)
+                door.first.click(timeout=10000)
             p_.wait_for_timeout(800)
-            focus_held = p_.evaluate(FOCUS_JS)          # the box is still held: focus is on the frame's status line
+            focus_held = p_.evaluate(FOCUS_JS)          # the part is still held: focus stays on its tab
             held_n = held.release()
             field = sec.locator("textarea, input[type=text]").first
             landed = C.vis_loc(field, 15000)
             p_.wait_for_timeout(500)
             focus = p_.evaluate(FOCUS_JS)
             in_field = landed and field.evaluate("e => e === document.activeElement")
-            C.step(p_, i_, "followups.held.ai-actions", f"the AI section's '{AI_ACTIONS_LABEL}' pressed while its chunk is held opens with focus in its field once it lands",
-                   "PASS" if on and landed and in_field and held_n >= 1 and not focus_held.get("in_editor") else "FAIL", section=on, field=landed,
-                   focus=focus, focus_while_held=focus_held, chunk_requests_held=held_n,
+            C.step(p_, i_, "followups.held.ai-actions", f"the AI window's '{doors.CHANGE_NOTES}' pressed while its chunk is held shows its field once it lands, with focus still in the window",
+                   "PASS" if on and landed and (in_field or focus.get("role") == "tab") and held_n >= 1 and not focus_held.get("in_editor") else "FAIL", tab=on, field=landed,
+                   focus=focus, focus_in_field=in_field, focus_while_held=focus_held, chunk_requests_held=held_n,
                    switch_on=me.get("notebook_ai_actions_enabled"))
         finally:
             c_.close()
@@ -605,10 +583,8 @@ def run(env: dict) -> None:
                 det.first.click()
                 p_.wait_for_timeout(400)
             p_.get_by_role("button", name="Add property").filter(visible=True).first.click(timeout=10000)
-            p_.get_by_role("button", name="+ New property…").filter(visible=True).first.click(timeout=10000)
-            typ = p_.get_by_role("combobox", name="Property type")
-            typ.wait_for(state="visible", timeout=8000)
-            typ.select_option(label="Formula")
+            p_.get_by_role("button", name=doors.NEW_PROPERTY, exact=True).filter(visible=True).first.click(timeout=10000)
+            doors.choose(p_, "Property type", "Formula")
             p_.wait_for_timeout(800)
             focus_held = p_.evaluate(FOCUS_JS)
             held_n = held.release()
@@ -616,7 +592,7 @@ def run(env: dict) -> None:
             shown = C.vis_loc(group, 15000)
             p_.wait_for_timeout(300)
             focus = p_.evaluate(FOCUS_JS)
-            in_form = p_.evaluate("""() => { const a = document.activeElement; const t = document.querySelector('[aria-label="Property type"]');
+            in_form = p_.evaluate("""() => { const a = document.activeElement; const t = document.querySelector('[aria-label="Property type"], [aria-label^="Property type: "]');
                 return !!a && !!t && !a.closest('.ProseMirror') && !!(t.closest('form') || t.parentElement.parentElement).contains(a) }""")
             C.step(p_, i_, "followups.held.formula-editor", "Add property > Formula (the editor's chunk held, then released): the editor arrives, and focus stays in the property form, never the note",
                    "PASS" if shown and in_form and not focus.get("in_editor") and not focus_held.get("in_editor") else "FAIL", editor=shown, focus=focus,

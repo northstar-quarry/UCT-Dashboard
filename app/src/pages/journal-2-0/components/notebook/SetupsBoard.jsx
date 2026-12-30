@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouteOpened } from '../../lib/notebookUsage'
-import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
+import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import useSWR from 'swr'
 import UIcon from '../../../../components/ui/UIcon'
+import { dateWord } from '../../../../lib/journal-2-0/format'
 import LoadFailed from '../LoadFailed'
-import Sheet from '../../../../components/mobile/Sheet'
 import { notebookFlag } from '../../lib/offline/notebookFlags'
+import { TOOLBAR_ICON } from '../../lib/notebookIcons'
 import { BOARD_URL, FROM_DAILY_BRIEF } from '../../lib/setupsBoardLink'
 import { NOTEBOOK_TODAY_TO } from '../../lib/dailyBriefLink'
 import { chartPlanEnabled } from '../../lib/widgetEmbedCore'
@@ -15,7 +16,11 @@ import { GRID_MAX_CELLS } from '../../../charts/grid/gridLayouts'
 import { prefetchListAllTimeframes } from '../../../../utils/prefetchBars'
 import BoardCard from './BoardCard'
 import FirstPlanAsk, { FIRST_PLAN } from './FirstPlanAsk'
+import PageHead from './PageHead'
 import SimilarNames, { TEMPLATES_URL, fetchJson, findSimilarEnabled } from './SimilarNames'
+import Window from './library/Window'
+import p from './library/parts.module.css'
+import s from './page.module.css'
 import styles from './SetupsBoard.module.css'
 
 /**
@@ -80,7 +85,7 @@ function planCanBeDrawn(planDrawing) {
   return chartPlanEnabled()
 }
 
-// S17 (audit 2026-11-05, M7): the empty board ASKS -- "Draw your first plan". Its own small file since S15, so the
+// S17 (audit 2026-11-05, M7): the empty board ASKS for the first plan. Its own small file since S15, so the
 // Today home's setups card asks the same thing without fetching the board's charts.
 export { FIRST_PLAN }
 
@@ -109,21 +114,15 @@ function Board({ onFindSimilar }) {
   }, [cards, current, pageCards.length, painted])
 
   return (
-    <section className={styles.board} aria-labelledby="board-title" data-setups-board="">
-      <div className={styles.header}>
-        <h2 id="board-title" className={styles.title}>Setups</h2>
-        <span className={styles.scope}>
-          Open plans with levels drawn on a chart, closest to the entry first.
-        </span>
-      </div>
-      {error && <LoadFailed compact what="your setups" error={error} onRetry={() => mutate()} />}
-      {!error && isLoading && <p className={styles.quiet} role="status">Reading your plans…</p>}
-      {!error && data && !hasOwn && !hasExamples && planCanBeDrawn(data?.planDrawing) && <FirstPlanAsk />}
+    <section aria-labelledby="setups-title" data-setups-board="">
+      {error && <LoadFailed what="your setups" error={error} onRetry={() => mutate()} />}
+      {!error && isLoading && <p className={s.empty} role="status">Loading your setups…</p>}
+      {!error && data && !hasOwn && !hasExamples && planCanBeDrawn(data?.planDrawing) && <div className={s.card}><FirstPlanAsk /></div>}
       {!error && data && !hasOwn && (hasExamples || !planCanBeDrawn(data?.planDrawing)) && (
-        <p className={styles.quiet}>{emptyBoardText({ planDrawing: data?.planDrawing, chartPlanOn: chartPlanEnabled(), examples: hasExamples })}</p>
+        <p className={`${s.empty} ${styles.lead}`}>{emptyBoardText({ planDrawing: data?.planDrawing, chartPlanOn: chartPlanEnabled(), examples: hasExamples })}</p>
       )}
       {!error && data?.capped && (
-        <p className={styles.note} role="note">
+        <p className={`${s.empty} ${styles.lead}`} role="note">
           Only your {data.scanned} most recently edited chart notes were read.
         </p>
       )}
@@ -132,11 +131,11 @@ function Board({ onFindSimilar }) {
       )}
       {pages > 1 && (
         <nav className={styles.pager} aria-label="Setup pages">
-          <button type="button" className={styles.action} disabled={current === 0}
-            onClick={() => { setPainted(0); setPage(current - 1) }}>Previous</button>
-          <span className={styles.scope}>Page {current + 1} of {pages}</span>
-          <button type="button" className={styles.action} disabled={current >= pages - 1}
-            onClick={() => { setPainted(0); setPage(current + 1) }}>Next</button>
+          <button type="button" className={`${p.btn} ${p.icon}`} disabled={current === 0} aria-label="Previous page" title="Previous page"
+            onClick={() => { setPainted(0); setPage(current - 1) }}><UIcon name="chevronLeft" {...TOOLBAR_ICON} /></button>
+          <span className={p.note}>Page {current + 1} of {pages}</span>
+          <button type="button" className={`${p.btn} ${p.icon}`} disabled={current >= pages - 1} aria-label="Next page" title="Next page"
+            onClick={() => { setPainted(0); setPage(current + 1) }}><UIcon name="chevronRight" {...TOOLBAR_ICON} /></button>
         </nav>
       )}
     </section>
@@ -182,31 +181,29 @@ function Templates({ onPick }) {
     { revalidateOnFocus: false, shouldRetryOnError: false })
   const items = Array.isArray(data?.templates) ? data.templates : []
   return (
-    <section className={styles.board} aria-labelledby="similar-pick-title" data-similar-templates="" data-tour="setups-templates">
-      <div className={styles.header}>
-        <h2 id="similar-pick-title" className={styles.title}>Find more like this</h2>
-        <span className={styles.scope}>
-          Your tagged charts, matched every night against the day’s scored names.
-        </span>
+    <section className={s.card} aria-labelledby="similar-pick-title" data-similar-templates="" data-tour="setups-templates">
+      <div className={s.sectionHead}>
+        <h2 id="similar-pick-title" className={s.sectionTitle}>Find more like this</h2>
+        {items.length > 0 && <span className={s.sectionNote}>Your tagged charts, matched every night against the day’s scored names.</span>}
       </div>
       {error && <LoadFailed compact what="your tagged charts" error={error} onRetry={() => mutate()} />}
-      {!error && isLoading && <p className={styles.quiet} role="status">Reading your tagged charts…</p>}
+      {!error && isLoading && <p className={s.empty} role="status">Loading your tagged charts…</p>}
       {!error && data && items.length === 0 && (
-        <p className={styles.quiet}>Tag a chart in a note with its setup and it is matched tonight.</p>
+        <p className={s.empty}>Tag a chart in a note with its setup and it is matched tonight against the day’s scored names.</p>
       )}
       {items.length > 0 && (
-        <ul className={styles.templateList}>
+        <ul className={s.rows}>
           {items.map((t) => (
-            <li key={`${t.noteId}:${t.embedKey}`} className={styles.templateRow}>
-              <span className={styles.symbol}>{t.symbol || '—'}</span>
-              <span className={styles.chipText}>{t.setupTag}</span>
-              <span className={styles.scope}>
-                {t.matchCount ? `${t.matchCount} names, ${t.matchesAsOf}` : 'matched tonight'}
-              </span>
-              <button type="button" className={styles.action}
+            <li key={`${t.noteId}:${t.embedKey}`}>
+              <button type="button" className={s.row}
                 aria-label={`Find more like ${t.symbol || 'this chart'} (${t.setupTag})`}
                 onClick={() => onPick({ noteId: t.noteId, embedKey: t.embedKey, symbol: t.symbol })}>
-                Find more like this
+                <span className={s.rowTitle}>{t.symbol || '—'}</span>
+                <span className={s.rowText}>{t.setupTag}</span>
+                <span className={s.rowEnd}>
+                  {t.matchCount ? `${t.matchCount} names, ${dateWord(t.matchesAsOf)}` : 'Matched tonight'}
+                  <UIcon name="chevronRight" {...TOOLBAR_ICON} />
+                </span>
               </button>
             </li>
           ))}
@@ -245,20 +242,16 @@ export default function SetupsBoard() {
   // sends them to Insights) instead of a page that says a dark feature exists.
   if (!boardOn && !similarOn) return <Navigate to="/journal/notebook" replace />
   return (
-    <div className={styles.page} data-setups-page="">
-      {/* P0.5: the board had no way back; a member who followed the home's door could only use the
-          browser's Back. A real link to the Notebook home, above the title. Follow-up B, item 1c: back to the Daily
-          brief when the member came from it. */}
-      <Link to={fromBrief ? NOTEBOOK_TODAY_TO : '/journal/notebook'} className={styles.backLink}>
-        <UIcon name="chevronLeft" size={14} gold={false} /> {fromBrief ? 'Back to Daily brief' : 'Back to Notebook'}
-      </Link>
-      <h1 className={styles.pageTitle}>Setups</h1>
+    <div className={s.page} data-setups-page="" data-menus="theme">
+      {/* P0.5: the board had no way back. Follow-up B, item 1c: back to the Daily brief when the member came from it. */}
+      <PageHead level="h1" title="Setups" titleId="setups-title" sub="Your open plans, closest to the entry first"
+        back={fromBrief ? { to: NOTEBOOK_TODAY_TO, label: 'Back to Daily brief' } : { to: '/journal/notebook', label: 'Back to Notebook' }} />
       {boardOn && <Board onFindSimilar={similarOn ? open : null} />}
-      {similarOn && <Templates onPick={open} />}
+      {similarOn && <div className={boardOn ? s.notice : undefined}><Templates onPick={open} /></div>}
       {similarOn && picked && (
-        <Sheet open onClose={close} variant="auto" title="Find more like this" labelledByTitle>
+        <Window open onClose={close} title={`Names like ${picked.symbol || 'this chart'}`} maxWidth={560}>
           <SimilarNames noteId={picked.noteId} embedKey={picked.embedKey} example={picked.example === true} />
-        </Sheet>
+        </Window>
       )}
     </div>
   )

@@ -23,7 +23,7 @@ import { buildExtensions } from './tiptap'
 import {
   openableLinkHref, internalNoteIdFromHref, pendingLinkFallbackHref, isPlainTextPendingLink,
 } from './linkClickOpen'
-import { importNoticeText, OPEN_ORIGINAL } from './importNoticeText'
+import { importNoticeText } from './importNoticeText'
 import notionCorpus from './importer/__fixtures__/connector_corpora/notion_messy.json'
 import obsidianCorpus from './importer/__fixtures__/connector_corpora/obsidian_messy.json'
 // Plan E Task 9: the messy Evernote live corpus (the real EvernoteProvider through the engine).
@@ -33,6 +33,7 @@ if (!Range.prototype.getClientRects) Range.prototype.getClientRects = () => []
 if (!Range.prototype.getBoundingClientRect) Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
 
 const ATTACHMENTS = '/api/j2/notes/attachments/'
+const LINK_WORDS = 'Open the original'
 // ⚰️ `tel:+15550100` was named here as the one allowed INERT href (kept by the server, no
 // door under ruling 165). Plan A Task 15 gave `tel:` a door (`openableLinkHref`), so no
 // stored link may be inert any more: every one has a door, is plain text, or is a download.
@@ -62,7 +63,7 @@ const storedNodes = (body, type) => walk(body).filter((n) => n.type === type)
 const storedLinkHrefs = (body) => storedNodes(body, 'text')
   .flatMap((n) => (n.marks || []).filter((m) => m.type === 'link').map((m) => m.attrs.href))
 
-/** Text-link anchors: not an attachment chip, a notice's "open the original", or an embed bar. */
+/** Text-link anchors: not an attachment chip, a notice's "Open the original", or an embed bar. */
 const textLinks = (root) => [...root.querySelectorAll('a[href]')].filter((a) => a.getAttribute('data-type') !== 'attachmentChip'
   && !a.closest('[data-type="import-notice"]') && !a.closest('[data-type="web-embed"]'))
 const linksReading = (root, text) => textLinks(root).filter((a) => a.textContent === text)
@@ -120,7 +121,7 @@ describe.each([['read-only', false], ['editable', true]])('connector corpora in 
       const stored = storedNodes(n.bodyJson, 'importNotice')
       expect(rendered).toHaveLength(stored.length)
       stored.forEach((s, i) => {
-        const tail = s.attrs.sourceUrl ? ` — ${OPEN_ORIGINAL}` : ''
+        const tail = s.attrs.sourceUrl ? `. ${LINK_WORDS}` : ''
         expect(rendered[i].textContent).toBe(importNoticeText(s.attrs) + tail)
         const a = rendered[i].querySelector('a')
         expect(a ? a.getAttribute('href') : null).toBe(s.attrs.sourceUrl)
@@ -214,7 +215,7 @@ const CONSTRUCTS = [
   }],
   ['notion: what could not come over says why', N, NU, WALL, (root) => {
     expect(notices(root)).toEqual([
-      `Couldn't copy dead.png — retrying on the next sync — ${OPEN_ORIGINAL}`,
+      `Couldn't copy dead.png — retrying on the next sync. ${LINK_WORDS}`,
       "gone.png couldn't be found, so it wasn't copied",
       "Couldn't copy stale.png — retrying on the next sync",
       'huge_scan.pdf is too large to copy (limit 25 MB)'])
@@ -290,11 +291,11 @@ const CONSTRUCTS = [
   }],
   ['obsidian: refused hotlinks say why, with a link to the original', O, OU, OWALL, (root) => {
     expect(notices(root)).toEqual([
-      `bomb.png is too large to copy (limit 25 MB) — ${OPEN_ORIGINAL}`,
-      `page.png can't be shown here — ${OPEN_ORIGINAL}`,
-      `moved-private.png wasn't copied: its address isn't allowed — ${OPEN_ORIGINAL}`,
-      `huge.zip is too large to copy (limit 25 MB) — ${OPEN_ORIGINAL}`,
-      `Couldn't copy dead.png — retrying on the next sync — ${OPEN_ORIGINAL}`,
+      `bomb.png is too large to copy (limit 25 MB). ${LINK_WORDS}`,
+      `page.png can't be shown here. ${LINK_WORDS}`,
+      `moved-private.png wasn't copied: its address isn't allowed. ${LINK_WORDS}`,
+      `huge.zip is too large to copy (limit 25 MB). ${LINK_WORDS}`,
+      `Couldn't copy dead.png — retrying on the next sync. ${LINK_WORDS}`,
       // Task 15 fix round 1: an unsafe image src, with no original to open.
       "script image wasn't copied: its address isn't allowed"])
   }],

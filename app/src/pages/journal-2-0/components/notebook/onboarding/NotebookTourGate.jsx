@@ -15,7 +15,9 @@
 //     is for (tourPref.js's rule, the one the tour itself runs), or an explicit request
 //     ("Take the tour": a pending request or the open event; the help article's link:
 //     `state.startTour`). A member with notes and no request never downloads it. Once
-//     wanted, it stays mounted (the tour holds its own state while open).
+//     wanted, it stays mounted (the tour holds its own state while open). Where the list of
+//     first steps is on (gettingStartedPref.js), the tour is one of its steps and never opens
+//     by itself: a new member sees one thing at a time.
 //   * IF IT FAILS -- `lazyLeaf` (one in-place retry of a failed fetch, NEVER a page reload)
 //     inside `TourCatch`, which renders NOTHING. The tour is optional: its failure costs the
 //     member the tour, and nothing else.
@@ -31,6 +33,7 @@ import { TOUR_PREF, readTourPref, tourFinished, tourIsForThisMember } from './to
 import { firstRunIsDue, useFirstRunShowing } from '../../../lib/firstRun'
 import { starterPacksEnabled } from '../../../lib/starterPacksFlag'
 import { TIPS_PREF } from '../../../lib/notebookTips'
+import { checklistEnabled } from './gettingStartedPref'
 
 /** The tour's own boundary: a failed chunk (or a throw while it renders) renders NOTHING,
  *  never the route's error screen. Swallowed on purpose, never silently. */
@@ -78,7 +81,8 @@ export function makeTourGate(load, waitMs = RETRY_WAIT_MS) {
     const [hadNotes, setHadNotes] = useState(false)
     if (notesKnown && hasAnyNotes && !hadNotes) setHadNotes(true)
     const savedState = readTourPref(prefs?.[TOUR_PREF])?.state ?? null
-    const auto = tourIsForThisMember({ enabled, isPaid, notesKnown, hasAnyNotes, loading, hadNotes })
+    const auto = !checklistEnabled(notebookFlag)
+      && tourIsForThisMember({ enabled, isPaid, notesKnown, hasAnyNotes, loading, hadNotes })
       && !tourFinished(savedState)
     // Audit 2026-11-05, S16: never while the 60-second first run is on screen -- one first-run moment at a time.
     // Go-live wave 2 (found by the c2 walk): the "showing" signal is set in FirstRunGate's EFFECT, after the render in

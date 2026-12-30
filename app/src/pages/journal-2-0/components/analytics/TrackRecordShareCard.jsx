@@ -1,95 +1,90 @@
 /**
- * TrackRecordShareCard — owner-side control for the public track-record link.
- *
- * The public page shows EVERYTHING (stats + dollars + recent trades — owner
- * decision), so this card says that in plain words before the user turns it
- * on. Rotate mints a new token (the old link dies instantly); revoke kills
- * the page entirely. URL built from lib/trackRecordLink.js — the same
- * authority the route derives from.
+ * The public track record: a page anyone with the link can read (figures, dollars, the equity line, recent trades: owner
+ * decision), so this says what is on it before the member turns it on. A new link stops the old one at once and turning it
+ * off takes the page away, so both ask first. The address comes from lib/trackRecordLink.js, as the route does.
  */
-
 import { useState } from 'react'
 import useMobileSWR from '../../../../hooks/useMobileSWR'
+import MenuButton from '../../board/MenuButton'
+import Waiting from '../../board/Waiting'
 import { buildTrackRecordUrl } from '../../lib/trackRecordLink'
-import styles from './TrackRecordShareCard.module.css'
+import ConfirmModal from '../ConfirmModal'
+import LoadFailed, { SaveFailed } from '../LoadFailed'
+import Toast from '../Toast'
+import p from './parts.module.css'
+import s from './TrackRecordShareCard.module.css'
 
-const fetcher = (url) =>
-  fetch(url, { credentials: 'include' }).then((r) => {
-    if (!r.ok) throw new Error(`${r.status}`)
-    return r.json()
-  })
+const URL = '/api/j2/track-record-link'
+const fetcher = (url) => fetch(url, { credentials: 'include' }).then((r) => {
+  if (!r.ok) throw new Error(`${r.status}`)
+  return r.json()
+})
+
+const ASK = {
+  POST: { title: 'Make a new link?', body: 'The link you have now stops working at once, for everyone you gave it to. The page stays the same.', confirmLabel: 'Make a new link', tone: 'primary', done: 'New link made.', failed: 'The new link could not be made. The one you have still works.' },
+  DELETE: { title: 'Turn the page off?', body: 'Nobody can open it any more. You can make a new link later.', confirmLabel: 'Turn it off', tone: 'danger', done: 'The page is off.', failed: 'The page could not be turned off. The link still works: try again.' },
+}
 
 export default function TrackRecordShareCard() {
-  const { data, mutate } = useMobileSWR('/api/j2/track-record-link', fetcher, {
-    revalidateOnFocus: false, refreshInterval: 0,
-  })
+  const { data, error, isLoading, mutate } = useMobileSWR(URL, fetcher, { revalidateOnFocus: false, refreshInterval: 0 })
   const [busy, setBusy] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const [asking, setAsking] = useState(null)   // 'POST' | 'DELETE'
+  const [failed, setFailed] = useState(null)
+  const [said, setSaid] = useState(null)
 
-  const call = async (method) => {
+  const call = async (method, { done = null, failedText }) => {
+    setAsking(null)
     setBusy(true)
+    setFailed(null)
     try {
-      const r = await fetch('/api/j2/track-record-link', {
-        method, credentials: 'include',
-      })
-      if (r.ok) mutate(await r.json(), { revalidate: false })
+      const r = await fetch(URL, { method, credentials: 'include' })
+      if (!r.ok) throw new Error(`${r.status}`)
+      mutate(await r.json(), { revalidate: false })
+      setSaid(done)
+    } catch {
+      setFailed(failedText)
     } finally {
       setBusy(false)
     }
   }
-
-  const url = data?.token ? buildTrackRecordUrl(data.token) : null
-
+  const link = data?.token ? buildTrackRecordUrl(data.token) : null
   const copy = async () => {
-    if (!url) return
     try {
-      await navigator.clipboard.writeText(url)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1800)
-    } catch { /* clipboard unavailable — the input stays selectable */ }
+      await navigator.clipboard.writeText(link)
+      setSaid('Link copied.')
+    } catch {
+      setSaid('Your browser did not let us copy it. Copy the link in the field.')
+    }
   }
 
   return (
-    <div className={styles.wrap}>
-      <p className={styles.blurb}>
-        A public, read-only page of your verified track record — stats,
-        dollar P&amp;L, equity curve, and recent trades. Anyone with the link
-        can view it; your email and account details are never shown.
-        Rotating or revoking kills the old link instantly.
-      </p>
-
-      {!data?.enabled ? (
-        <button
-          type="button" className="btn btn-primary" disabled={busy}
-          onClick={() => call('POST')}
-        >
-          Create my public link
-        </button>
-      ) : (
-        <>
-          <div className={styles.linkRow}>
-            <input
-              className={styles.linkInput} readOnly value={url || ''}
-              onFocus={(e) => e.target.select()}
-              aria-label="Public track record URL"
-            />
-            <button type="button" className={styles.btn} onClick={copy}>
-              {copied ? 'Copied ✓' : 'Copy'}
-            </button>
-          </div>
-          <div className={styles.actions}>
-            <a className={styles.btn} href={url} target="_blank" rel="noreferrer">Open</a>
-            <button type="button" className={styles.btn} disabled={busy}
-              onClick={() => call('POST')}>
-              Rotate link
-            </button>
-            <button type="button" className="btn btn-danger" disabled={busy}
-              onClick={() => call('DELETE')}>
-              Revoke
-            </button>
-          </div>
-        </>
+    <div className={s.wrap}>
+      <p className={p.text}>A page anyone with the link can read: your figures, your P&amp;L in dollars, the equity line and your recent trades. Your email and your accounts are never on it.</p>
+      {error && !data && <LoadFailed what="your public link" error={error} onRetry={mutate} />}
+      {isLoading && !data && <Waiting kind="line" />}
+      {data && !data.enabled && <button type="button" className={p.btn} disabled={busy} onClick={() => call('POST', { failedText: 'The link could not be made. Try again.' })}>{busy ? 'Making it…' : 'Create my public link'}</button>}
+      {data?.enabled && (
+        <div className={s.row}>
+          <input readOnly value={link || ''} onFocus={(e) => e.target.select()} aria-label="Public track record URL" />
+          <button type="button" className={p.btn} onClick={copy}>Copy link</button>
+          <a className={p.btn} href={link} target="_blank" rel="noreferrer">Open</a>
+          <MenuButton
+            label="Options for the public link" className={p.icon} testId="track-menu"
+            items={[
+              { label: 'Make a new link', icon: 'refresh', off: busy, run: () => setAsking('POST') },
+              { label: 'Turn the page off', icon: 'eyeOff', danger: true, off: busy, run: () => setAsking('DELETE') },
+            ]}
+          />
+        </div>
       )}
+      {failed && <SaveFailed message={failed} onDismiss={() => setFailed(null)} />}
+      {asking && (
+        <ConfirmModal
+          title={ASK[asking].title} body={ASK[asking].body} confirmLabel={ASK[asking].confirmLabel} tone={ASK[asking].tone}
+          onConfirm={() => call(asking, { done: ASK[asking].done, failedText: ASK[asking].failed })} onClose={() => setAsking(null)}
+        />
+      )}
+      <Toast message={said} onDismiss={() => setSaid(null)} />
     </div>
   )
 }

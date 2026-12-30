@@ -566,8 +566,9 @@ export default function IndicatorSettingsDialog({ open, instanceId, settings, on
               min={field.min} max={field.max} step={field.step}
               value={value ?? ''}
               onChange={(e) => {
-                setDraft((d) => ({ ...d, [field.key]: e.target.value }))
-                const n = Number(e.target.value)
+                const typed = e.target.value
+                setDraft((d) => ({ ...d, [field.key]: typed }))
+                const n = Number(typed)
                 // Only a value the definition would ACCEPT is scheduled; anything
                 // out of range waits for the blur/Enter commit, which clamps it
                 // where the user can see the clamp.

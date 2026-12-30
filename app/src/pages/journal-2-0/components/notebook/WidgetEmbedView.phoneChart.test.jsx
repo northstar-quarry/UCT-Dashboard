@@ -1,7 +1,7 @@
 // S12 remainder (audit M9, point 2): phone chart mode in the chart embed. At phone width (<=640, read from
-// window.innerWidth) the chart's header is compact -- the ticker and timeframe, Insights and More -- Draw,
-// Plan and Replay move into More, and a tap on the chart opens it full screen in the phone /charts app on
-// the same ticker and timeframe. Desktop and tablet render exactly as before.
+// window.innerWidth) the chart's header is compact -- the ticker and timeframe, its date and the card's "…" -- Draw,
+// Plan, Replay and Insights are rows of that menu, and a tap on the chart opens it full screen in the phone /charts
+// app on the same ticker and timeframe. Desktop and tablet have no phone mode.
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
 import { forwardRef, useEffect } from 'react'
 import { readFileSync } from 'node:fs'
@@ -36,7 +36,9 @@ vi.mock('../../../../components/chart/SymbolSearch', () => ({
 }))
 
 import WidgetEmbedView from './WidgetEmbedView'
+import { CARD_MENU } from './CardMenu'
 import { buildWidgetEmbedAttrs } from '../../lib/widgetEmbedCore'
+import { menuButton, menuRow, pressRow, rowNames } from '../../lib/testing/card.testkit'
 
 const nowSec = Math.floor(Date.now() / 1000)
 // An ARCHIVED chart (its PNG is stored), so phone mode applies at once; `pending()` is one still to be archived.
@@ -47,7 +49,8 @@ const editor = (over = {}) => ({ isEditable: true, storage: { uctJournalWidgets:
 
 let RealIO
 const realWidth = window.innerWidth
-const setWidth = (w) => { Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: w }) }
+// A phone is a touch screen too: the header stands above the plot only there.
+const setWidth = (w) => { touch.on = w <= 1024; Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: w }) }
 beforeAll(() => {
   RealIO = globalThis.IntersectionObserver
   globalThis.IntersectionObserver = class {
@@ -59,7 +62,7 @@ beforeAll(() => {
 })
 afterAll(() => { globalThis.IntersectionObserver = RealIO; setWidth(realWidth) })
 beforeEach(() => { __resetNotebookFlags(); latchNotebookFlags({ notebook_chart_plan_enabled: true }); seen.props = []; shot.els = [] })
-afterEach(() => { cleanup(); __resetNotebookFlags(); setWidth(realWidth); vi.useRealTimers() })
+afterEach(() => { cleanup(); __resetNotebookFlags(); setWidth(realWidth); touch.on = false; vi.useRealTimers() })
 
 async function mount(attrs = chartAttrs(), ed = editor(), wrap = (x) => x) {
   const view = render(wrap(<WidgetEmbedView node={{ attrs }} selected editor={ed} updateAttributes={vi.fn()} />))
@@ -67,37 +70,40 @@ async function mount(attrs = chartAttrs(), ed = editor(), wrap = (x) => x) {
   return view.container.querySelector('[data-widget-embed-view]')
 }
 const lastProps = () => seen.props[seen.props.length - 1]
+const queryMenuButton = () => screen.queryByRole('button', { name: CARD_MENU })
 
 describe('S12: phone chart mode (390 px)', () => {
-  it('the header is compact: the ticker and timeframe, Insights and More, each a button', async () => {
+  it('the header is compact: the ticker and timeframe, the day it stops at, and one "…"', async () => {
     setWidth(390)
     const root = await mount()
     const bar = within(root).getByRole('toolbar', { name: 'Chart tools' })
     expect(root.querySelector('[data-phone-chart-title]').textContent).toBe('NVDA · 1D')
-    expect(within(bar).getByRole('button', { name: 'Insights' })).toHaveAttribute('aria-pressed', 'false')
-    expect(within(bar).getByRole('button', { name: 'More chart actions' })).toBeInTheDocument()
-    // Nothing else in the row: no collapse toggle, ticker search, Live/Snapshot, timeframe, Draw, Plan or Replay.
-    expect(within(bar).queryByRole('button', { name: /toolbar/ })).toBeNull()
-    expect(within(bar).queryByRole('button', { name: /Chart ticker/ })).toBeNull()
-    expect(within(bar).queryByRole('group', { name: 'Live or snapshot' })).toBeNull()
-    expect(within(bar).queryByRole('combobox', { name: 'Embed timeframe' })).toBeNull()
-    for (const name of ['Draw', 'Plan', 'Replay']) expect(within(bar).queryByRole('button', { name })).toBeNull()
+    expect(bar.querySelector('[data-card-stamp]').textContent).toMatch(/^as of [A-Z][a-z]{2} \d{1,2}, \d{4}$/)
+    // Nothing else in the row: no ticker search, timeframe, Draw, Plan, Replay or Insights.
+    expect(within(bar).getAllByRole('button')).toEqual([menuButton()])
   })
 
-  it('Draw, Plan and Replay are one menu away in More', async () => {
+  it('Draw, Plan, Replay and Insights are the first rows of the card\'s menu, and nothing about its width is there', async () => {
     setWidth(390)
-    const root = await mount()
-    fireEvent.click(within(root).getByRole('button', { name: 'More chart actions' }))
-    for (const label of ['Draw', 'Plan', 'Replay']) expect(screen.getAllByText(label).length).toBeGreaterThan(0)
+    await mount()
+    const names = rowNames()
+    expect(names.slice(0, 4)).toEqual(['Draw', 'Plan', 'Replay', 'Insights on the chart'])
+    expect(names).toContain('Open in Charts')
+    for (const gone of ['Half width', 'Full width', 'Show Draw, Plan and Replay', 'Indicators, scale, alert']) expect(names).not.toContain(gone)
+    // The same doors as the row's own: Plan opens the plan, Draw starts drawing (and its Done comes into the row).
+    pressRow('Draw')
+    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument()
+    expect(queryMenuButton()).toBeNull()
   })
 
   it('the chart starts without its auto-labels; Insights hands them back, view-only', async () => {
     setWidth(390)
-    const root = await mount()
+    await mount()
     expect(lastProps()).toMatchObject({ phoneMode: true, insights: false })
-    fireEvent.click(within(root).getByRole('button', { name: 'Insights' }))
-    expect(within(root).getByRole('button', { name: 'Insights' })).toHaveAttribute('aria-pressed', 'true')
+    expect(menuRow('Insights on the chart')).toHaveAttribute('aria-checked', 'false')
+    pressRow('Insights on the chart')
     expect(lastProps()).toMatchObject({ phoneMode: true, insights: true })
+    expect(menuRow('Insights on the chart')).toHaveAttribute('aria-checked', 'true')
   })
 
   it('a tap opens the chart full screen in /charts with the ticker and the timeframe', async () => {
@@ -105,9 +111,8 @@ describe('S12: phone chart mode (390 px)', () => {
     const root = await mount(chartAttrs({ symbol: 'AMD', tf: '15' }))
     const link = within(root).getByRole('link', { name: 'Open AMD 15m full screen' })
     expect(link).toHaveAttribute('href', '/charts?sym=AMD&tf=15')
-    // Final polish: the link is the transparent plot (it covers no data with words); the words are a caption under it.
+    // Final polish: the link is the transparent plot: it covers no data with words, and its name says what a tap does.
     expect(link.textContent).toBe('')
-    expect(root.querySelector('[data-phone-chart-caption]').textContent).toBe('Tap the chart to open it full screen')
     // The width is read again AT the tap: on a phone the link is followed...
     expect(fireEvent.click(link)).toBe(true)
     // ...and on a screen that grew past 640 since, it is not.
@@ -131,22 +136,23 @@ describe('S12: phone chart mode (390 px)', () => {
   })
 })
 
-describe('S12: desktop and tablet are unchanged', () => {
+describe('S12: desktop and tablet have no phone mode', () => {
   for (const width of [1200, 820]) {
-    it(`at ${width} px the full header stays and there is no phone mode`, async () => {
+    it(`at ${width} px Draw, Plan and Replay stand in the row and the chart keeps its labels`, async () => {
       setWidth(width)
-      touch.on = width <= 1024
       const root = await mount()
-      touch.on = false
       const bar = within(root).getByRole('toolbar', { name: 'Chart tools' })
       expect(root.querySelector('[data-phone-chart-title]')).toBeNull()
       expect(root.querySelector('[data-phone-chart-open]')).toBeNull()
-      expect(within(bar).queryByRole('button', { name: 'Insights' })).toBeNull()
-      expect(within(bar).getByRole('button', { name: 'Hide toolbar' })).toBeInTheDocument()
-      expect(within(bar).getByRole('group', { name: 'Live or snapshot' })).toBeInTheDocument()
-      // the touch tier keeps the toolbar's own 44 px timeframe list; a computer uses the chart's header
-      expect(!!within(bar).queryByRole('combobox', { name: 'Embed timeframe' })).toBe(width <= 1024)
+      // the touch tier has its own 44 px ticker and timeframe in the row; a computer uses the chart's header
+      if (width <= 1024) await within(bar).findByRole('button', { name: /Chart ticker, NVDA/ })
+      expect(!!within(bar).queryByRole('button', { name: 'Timeframe: 1D' })).toBe(width <= 1024)
+      expect(!!within(bar).queryByRole('button', { name: /Chart ticker, NVDA/ })).toBe(width <= 1024)
       for (const name of ['Draw', 'Plan', 'Replay']) expect(within(bar).getByRole('button', { name })).toBeInTheDocument()
+      const names = rowNames()
+      expect(names).not.toContain('Insights on the chart')
+      expect(names).toContain('Show Draw, Plan and Replay')
+      expect(names).toContain('Half width')
       expect(lastProps()).not.toHaveProperty('phoneMode')
       expect(lastProps()).not.toHaveProperty('insights')
     })
@@ -183,41 +189,47 @@ describe('fix round 1: share view, read-only, frozen and other widgets', () => {
     setWidth(390)
     const view = render(<WidgetEmbedView node={{ attrs: chartAttrs() }} selected={false}
       editor={{ ...editor({ shareView: true }), isEditable: false }} updateAttributes={vi.fn()} />)
-    expect(view.container.querySelector('[data-phone-chart-open], [data-phone-chart-title], [data-phone-chart-bar]')).toBeNull()
+    expect(view.container.querySelector('[data-phone-chart-open], [data-phone-chart-title]')).toBeNull()
     expect(seen.props.every((p) => !('phoneMode' in p))).toBe(true)
   })
 
-  it('a read-only note keeps a view-only Insights toggle (it has no toolbar)', async () => {
+  it('a read-only note keeps a view-only Insights button, and nothing that changes the chart', async () => {
     setWidth(390)
     const root = await mount(chartAttrs(), { ...editor(), isEditable: false })
-    expect(within(root).queryByRole('toolbar')).toBeNull()
-    const bar = root.querySelector('[data-phone-chart-bar]')
-    expect(bar.textContent).toContain('NVDA · 1D')
+    const bar = within(root).getByRole('toolbar', { name: 'Chart tools' })
+    expect(bar.querySelector('[data-phone-chart-title]').textContent).toBe('NVDA · 1D')
+    expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Insights'])
     expect(lastProps()).toMatchObject({ phoneMode: true, insights: false })
-    fireEvent.click(within(bar).getByRole('button', { name: 'Insights' }))
+    const insights = within(bar).getByRole('button', { name: 'Insights' })
+    expect(insights).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(insights)
+    expect(insights).toHaveAttribute('aria-pressed', 'true')
     expect(lastProps()).toMatchObject({ phoneMode: true, insights: true })
   })
 
-  it('a frozen chart keeps it too', async () => {
+  it('a frozen chart keeps it too, in its menu, without the tools that would change it', async () => {
     setWidth(390)
     const root = await mount(chartAttrs({}, { frozen: true }))
-    const bar = root.querySelector('[data-phone-chart-bar]')
-    expect(bar).not.toBeNull()
-    fireEvent.click(within(bar).getByRole('button', { name: 'Insights' }))
+    expect(root.querySelector('[data-phone-chart-title]').textContent).toBe('NVDA · 1D')
+    const names = rowNames()
+    for (const gone of ['Draw', 'Plan', 'Replay', 'Live prices', 'Refresh the saved picture']) expect(names).not.toContain(gone)
+    expect(menuRow('Freeze')).toHaveAttribute('aria-checked', 'true')
+    pressRow('Insights on the chart')
     expect(lastProps()).toMatchObject({ insights: true })
   })
 
-  it('an editable chart has no second bar (Insights lives in its header)', async () => {
+  it('Insights is in one place only: an editable chart has it in the menu, not in the row', async () => {
     setWidth(390)
     const root = await mount()
-    expect(root.querySelector('[data-phone-chart-bar]')).toBeNull()
+    expect(within(root).queryByRole('button', { name: 'Insights' })).toBeNull()
+    expect(rowNames().filter((n) => /Insights/.test(n))).toHaveLength(1)
   })
 
   it('a widget that is not a chart is untouched at 390 px', () => {
     setWidth(390)
     const attrs = { ...buildWidgetEmbedAttrs('cot', { market: 'ES', reportDate: '2026-11-03', groups: {} }), ...ARCHIVED }
     const view = render(<WidgetEmbedView node={{ attrs }} selected editor={editor()} updateAttributes={vi.fn()} />)
-    expect(view.container.querySelector('[data-phone-chart-open], [data-phone-chart-title], [data-phone-chart-bar]')).toBeNull()
+    expect(view.container.querySelector('[data-phone-chart-open], [data-phone-chart-title]')).toBeNull()
   })
 })
 
@@ -251,23 +263,29 @@ describe('fix round 1: the full-screen hop', () => {
 describe('final polish: the phone chart chrome never covers the plot', () => {
   const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/WidgetEmbedView.module.css'), 'utf8')
 
-  it('the frame says it is a phone chart, and the stylesheet puts its toolbar in flow (static), always shown', async () => {
+  it('the header is a row of its own before the plot (static, always shown)', async () => {
     setWidth(390)
     const root = await mount()
     expect(root).toHaveAttribute('data-phone-chart', 'true')
-    const rule = /\.frame\[data-phone-chart\] \.toolbar\s*\{([^}]*)\}/.exec(css)
-    expect(rule, 'the phone-chart toolbar rule').toBeTruthy()
+    const bar = within(root).getByRole('toolbar', { name: 'Chart tools' })
+    expect(bar.className).toMatch(/headRow/)
+    expect(bar.className).not.toMatch(/onPlot/)
+    const rule = /\n\.headRow\s*\{([^}]*)\}/.exec(css)
+    expect(rule, 'the row above the plot').toBeTruthy()
     expect(rule[1]).toMatch(/position:\s*static/)
-    expect(rule[1]).toMatch(/opacity:\s*1/)
+    // Shown without a pointer: the last word of each touch block.
+    const shown = [...css.matchAll(/@media \((?:hover: none|max-width: 1024px)\) \{([\s\S]*?)\n\}/g)].filter((m) => /\.toolbar[^{}]*\{[^}]*opacity:\s*1/.test(m[1]))
+    expect(shown.length).toBeGreaterThan(0)
+    const body = root.querySelector('[data-widget-embed-body]')
+    expect(body.contains(bar)).toBe(false)
+    expect(bar.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('the caption sits after the plot body, not inside it, and the keyboard hint is not drawn', async () => {
+  it('nothing is written on or under the plot: the tap layer is empty and the keyboard hint is not drawn', async () => {
     setWidth(390)
     const root = await mount()
     const body = root.querySelector('[data-widget-embed-body]')
-    const caption = root.querySelector('[data-phone-chart-caption]')
-    expect(body.contains(caption)).toBe(false)
-    expect(body.compareDocumentPosition(caption) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(body.textContent).toBe('')
     expect(root.querySelector('[data-chart-hint]')).toBeNull()
   })
 
@@ -275,7 +293,7 @@ describe('final polish: the phone chart chrome never covers the plot', () => {
     setWidth(1200)
     const root = await mount()
     expect(root).not.toHaveAttribute('data-phone-chart')
-    expect(root.querySelector('[data-phone-chart-caption]')).toBeNull()
+    expect(within(root).getByRole('toolbar', { name: 'Chart tools' }).className).toMatch(/onPlot/)
     expect(root.querySelector('[data-chart-hint]')).not.toBeNull()
   })
 })

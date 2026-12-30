@@ -16,7 +16,7 @@
  * cannot break the view — and restores from `initialSettings`.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import UIcon from '../../../../components/ui/UIcon'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import useJ2NoteFolders from '../../hooks/useJ2NoteFolders'
 import { todayET } from '../../lib/calendar'
 import { datedDefs } from './NoteCalendarView'
@@ -24,6 +24,8 @@ import LockedGlyph from './LockedGlyph'
 import {
   DEFAULT_TIMELINE, TIMELINE_GROUPS, TIMELINE_ZOOMS, layoutTimeline, shiftAnchor, timelineFocusBucketKey,
 } from '../../lib/timeline'
+import { PeriodNav, Unscheduled } from './NoteViewParts'
+import v from './noteViews.module.css'
 import styles from './NoteTimelineView.module.css'
 
 const ZOOM_LABEL = { week: 'Week', month: 'Month', quarter: 'Quarter' }
@@ -61,13 +63,6 @@ export default function NoteTimelineView({
   const set = (patch) => setSettings((prev) => ({ ...prev, ...patch }))
   const unit = { week: 'week', month: 'month', quarter: 'quarter' }[settings.zoom]
 
-  // FX4 (wave 10, proof-walk item 2): the exact no-op condition -- clicking
-  // Today calls `setAnchor(today())`, and when `anchor` already equals
-  // `today()` that is a same-value bail-out (no re-render). `aria-current`
-  // is what `tools/notebook_proof_walk.py`'s target census reads to mark a
-  // control CURRENT rather than DEAD on a no-op click; the button stays a
-  // live control either way -- it still jumps back to today from any other
-  // window.
   const isToday = anchor === today()
 
   // Wave 10 lane DR-F (D-9): the axis opened at its first bucket (day 1 of the
@@ -91,66 +86,44 @@ export default function NoteTimelineView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout.window.start, layout.window.end, layout.window.zoom])
 
+  const chip = (n) => (
+    <button key={n.id} type="button" className={v.chip} title={n.title?.trim() || 'Untitled'} onClick={() => onOpenNote?.(n)}>
+      {n.title?.trim() || 'Untitled'}
+      <LockedGlyph note={n} />
+    </button>
+  )
+
   return (
-    <div className={styles.wrap}>
-      <div className={styles.controls}>
-        <label className={styles.control}>
-          <span>Place by</span>
-          <select value={settings.timeBy} onChange={(e) => set({ timeBy: e.target.value })}>
-            <option value="updated">Last updated</option>
-            <option value="created">Created</option>
-            {dateDefs.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
-        </label>
-        <label className={styles.control}>
-          <span>Group by</span>
-          <select value={settings.groupBy} onChange={(e) => set({ groupBy: e.target.value })}>
-            {TIMELINE_GROUPS.map((g) => <option key={g} value={g}>{GROUP_LABEL[g]}</option>)}
-          </select>
-        </label>
-        <div className={styles.zoom} role="group" aria-label="Zoom">
-          {TIMELINE_ZOOMS.map((z) => (
-            <button
-              key={z}
-              type="button"
-              className={`${styles.zoomBtn} ${settings.zoom === z ? styles.zoomOn : ''}`}
-              aria-pressed={settings.zoom === z}
-              onClick={() => set({ zoom: z })}
-            >
-              {ZOOM_LABEL[z]}
-            </button>
-          ))}
-        </div>
-        <div className={styles.nav}>
-          <button type="button" className={styles.navBtn} onClick={() => setAnchor((a) => shiftAnchor(a, settings.zoom, -1))}
-            aria-label={`Previous ${unit}`}>
-            <UIcon name="chevronDown" size={12} gold={false} style={{ transform: 'rotate(90deg)' }} />
-          </button>
-          <span className={styles.windowLabel} aria-live="polite">{layout.window.label}</span>
-          <button type="button" className={styles.navBtn} onClick={() => setAnchor((a) => shiftAnchor(a, settings.zoom, 1))}
-            aria-label={`Next ${unit}`}>
-            <UIcon name="chevronRight" size={12} gold={false} />
-          </button>
-          <button
-            type="button"
-            className={styles.navBtn}
-            aria-current={isToday ? 'date' : undefined}
-            onClick={() => setAnchor(today())}
-          >
-            Today
-          </button>
-        </div>
+    <div className={v.view}>
+      <div className={v.bar}>
+        <PeriodNav unit={unit} label={layout.window.label} away={!isToday}
+          onStep={(by) => setAnchor((a) => shiftAnchor(a, settings.zoom, by))} onToday={() => setAnchor(today())} />
+        <span className={v.barEnd}>
+          <span className={v.by}>
+            By
+            <ChoiceMenu ariaLabel="Place notes by" value={settings.timeBy} onChange={(timeBy) => set({ timeBy })}
+              options={[{ value: 'updated', label: 'Last updated' }, { value: 'created', label: 'Created' },
+                ...dateDefs.map((d) => ({ value: d.id, label: d.name }))]} />
+          </span>
+          <span className={v.by}>
+            Group by
+            <ChoiceMenu ariaLabel="Group notes by" value={settings.groupBy} onChange={(groupBy) => set({ groupBy })}
+              options={TIMELINE_GROUPS.map((g) => ({ value: g, label: GROUP_LABEL[g] }))} />
+          </span>
+          <ChoiceMenu ariaLabel="Zoom" title="How much time is shown" value={settings.zoom} onChange={(zoom) => set({ zoom })}
+            options={TIMELINE_ZOOMS.map((z) => ({ value: z, label: ZOOM_LABEL[z] }))} />
+        </span>
       </div>
 
-      <div className={styles.scroller} ref={scrollerRef}>
-        {layout.lanes.length === 0 ? (
-          <p className={styles.empty}>Nothing placed in this {unit}.</p>
-        ) : (
+      {layout.lanes.length === 0 ? (
+        <p className={v.empty}>{`No notes in this ${unit}.`}</p>
+      ) : (
+        <div className={styles.scroller} ref={scrollerRef}>
           <table className={styles.grid}>
             <caption className={styles.srOnly}>{`Notes by ${GROUP_LABEL[settings.groupBy].toLowerCase()}, ${layout.window.label}`}</caption>
             <thead>
               <tr>
-                <th scope="col" className={styles.laneHead}>{GROUP_LABEL[settings.groupBy]}</th>
+                <th scope="col" className={styles.laneHead}><span className={styles.srOnly}>{GROUP_LABEL[settings.groupBy]}</span></th>
                 {layout.window.buckets.map((b) => (
                   <th key={b.key} scope="col" className={styles.colHead} data-bucket-key={b.key}>{b.label}</th>
                 ))}
@@ -162,38 +135,20 @@ export default function NoteTimelineView({
                   <th scope="row" className={styles.laneHead}>{lane.label}</th>
                   {layout.window.buckets.map((b) => (
                     <td key={b.key} className={styles.cell}>
-                      {(lane.cells[b.key] || []).map((n) => (
-                        <button key={n.id} type="button" className={styles.chip} onClick={() => onOpenNote?.(n)}>
-                          {n.title?.trim() || 'Untitled'}
-                          <LockedGlyph note={n} />
-                        </button>
-                      ))}
+                      <div className={styles.cellNotes}>{(lane.cells[b.key] || []).map(chip)}</div>
                     </td>
                   ))}
                 </tr>
               ))}
             </tbody>
           </table>
-        )}
-      </div>
+        </div>
+      )}
 
       {layout.outside > 0 && (
-        <p className={styles.note}>
-          {layout.outside} more {layout.outside === 1 ? 'note sits' : 'notes sit'} outside this {unit}.
-        </p>
+        <p className={v.note}>{`${layout.outside} more ${layout.outside === 1 ? 'note is' : 'notes are'} outside this ${unit}.`}</p>
       )}
-      {layout.unscheduled.length > 0 && (
-        <section className={styles.unscheduled} aria-label="Unscheduled">
-          <h3 className={styles.unscheduledHead}>Unscheduled ({layout.unscheduled.length})</h3>
-          <div className={styles.unscheduledList}>
-            {layout.unscheduled.map((n) => (
-              <button key={n.id} type="button" className={styles.chip} onClick={() => onOpenNote?.(n)}>
-                {n.title?.trim() || 'Untitled'}
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
+      <Unscheduled notes={layout.unscheduled} chip={chip} />
     </div>
   )
 }

@@ -1,4 +1,4 @@
-/* "N entries" chip + its click-through list. Hosts position the wrap; the
+/* "N entries" + its click-through list. Hosts position the wrap; the
    popover is absolute inside it and stays UNDER the documented 8500–8800
    popup band so it can never cover a TickerPopup-class modal. */
 .wrap { position: relative; display: inline-block; }
@@ -6,51 +6,57 @@
 .chip {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
-  border-radius: 5px;
-  border: 1px solid color-mix(in srgb, var(--ut-gold) 30%, transparent);
-  background: color-mix(in srgb, var(--ut-gold) 12%, transparent);
-  color: var(--ut-gold);
-  font-family: var(--font-sans, 'Instrument Sans', sans-serif);
-  font-size: 11px;
-  font-weight: 600;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--set-rest);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
 }
-.chip:hover { border-color: var(--ut-gold); }
-.chipOpen { background: var(--ut-gold); color: var(--bg); }
+.chip:hover { background: var(--set-soft); color: var(--set-bright); }
+.chipOpen { background: var(--set-soft-hi); color: var(--set-bright); }
 
 .pop {
   position: absolute;
-  top: calc(100% + 5px);
+  top: calc(100% + 4px);
   left: 0;
   z-index: 60;
-  min-width: 230px;
+  min-width: 240px;
   max-width: 340px;
   padding: 5px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border, #2a2a2a);
-  background: var(--bg-surface);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-  font-family: var(--font-sans, 'Instrument Sans', sans-serif);
+  border-radius: 10px;
+  border: 1px solid var(--set-outline);
+  background: var(--set-raised);
+  box-shadow: var(--set-shadow);
+  font-family: var(--font-sans);
 }
 
 .row {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 5px;
-  color: var(--text, #cfcfcf);
-  font-size: 12px;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: var(--set-text);
+  font-size: 13px;
   text-decoration: none;
 }
-.row:hover { background: var(--bg-hover, color-mix(in srgb, var(--text-heading) 6%, transparent)); }
+.row:hover, .row:focus-visible { background: var(--set-soft-hi); color: var(--set-bright); }
 .rowTitle {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.rowMeta { color: var(--text-dim, #8a8a8a); font-size: 11px; white-space: nowrap; }
-.more { padding: 4px 8px 6px; color: var(--text-dim, #8a8a8a); font-size: 11px; }
+.rowMeta { color: var(--set-dim); font-size: 12px; white-space: nowrap; }
+.more { padding: 4px 10px 6px; color: var(--set-dim); font-size: 12px; }
+@media (max-width: 1024px), (pointer: coarse) {
+  .chip { height: var(--tap-min); }
+  .row { min-height: var(--tap-min); align-items: center; }
+}

@@ -1,218 +1,127 @@
 /**
- * Delete Account modal — two states:
- *   1. Empty account → simple confirm.
- *   2. Has trades or positions → block with move-to picker that does
- *      atomic move + delete in sequence.
- * A caller may open it before knowing which (AccountSelector's long-press menu, lane M): the confirm's DELETE then
- * answers 409 with the counts, nothing is deleted, and the dialog turns into state 2 in place.
+ * Delete "<account>"? An empty account goes after this one question. One that still holds trades or positions turns the window
+ * into a choice: move them to another account first, or delete them too, which needs a tick of its own.
+ * A caller may open it before knowing which (the account button's menu, the Accounts page): the DELETE then answers 409 with
+ * the counts, nothing is deleted, and the window becomes the choice in place.
  */
-
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useSWRConfig } from 'swr'
-import { colorHex } from '../../lib/accountColors'
 import { showAppToast } from '../../../../lib/appToast'
-import styles from './NewAccountModal.module.css'
+import { CancelButton, ChoiceField, DangerButton, FormWindow } from '../formParts'
+import f from '../formParts.module.css'
+import w from './AccountWindows.module.css'
+
+const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+const holds = ({ tradeCount, openPositionCount }) => [
+  tradeCount > 0 && count(tradeCount, 'trade'), openPositionCount > 0 && count(openPositionCount, 'open position'),
+].filter(Boolean).join(' and ')
 
 export default function DeleteAccountModal({ account, allAccounts, conflict, onClose }) {
   const { mutate } = useSWRConfig()
   const others = allAccounts.filter((a) => a.id !== account.id)
   const [moveTo, setMoveTo] = useState(others[0]?.id || '')
-  // When blocked, the user picks how to resolve it: 'move' (relocate trades to
-  // another account, then delete) or 'purge' (delete the account AND all its
-  // trades/positions outright). Purge requires an explicit confirm checkbox.
   const [mode, setMode] = useState('move')
   const [purgeConfirmed, setPurgeConfirmed] = useState(false)
-  const [error, setError] = useState(null)
+  const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  // The conflict the confirm's own DELETE reported (409), when the caller had none.
+  // What the DELETE itself reported (409), when the caller did not know.
   const [found, setFound] = useState(null)
   conflict = conflict || found
 
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose?.() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
-  const isBlocked = !!conflict && (
-    (conflict.openPositionCount || 0) > 0 ||
-    (conflict.tradeCount || 0) > 0
-  )
+  const isBlocked = !!conflict && ((conflict.openPositionCount || 0) > 0 || (conflict.tradeCount || 0) > 0)
   const isPurge = isBlocked && mode === 'purge'
 
   const doDelete = async () => {
-    setError(null)
+    setError('')
     setBusy(true)
+    let moved = false
     try {
       if (isBlocked && mode === 'move') {
-        if (!moveTo) {
-          setError('Pick an account to move trades to.')
-          setBusy(false)
-          return
-        }
-        // Move first
-        const moveRes = await fetch(
-          `/api/j2/accounts/${account.id}/move-all-to/${moveTo}`,
-          { method: 'POST', credentials: 'include' },
-        )
-        if (!moveRes.ok) {
-          const body = await moveRes.json().catch(() => ({}))
-          throw new Error(body.detail || `Move failed: ${moveRes.status}`)
-        }
+        const moveRes = await fetch(`/api/j2/accounts/${account.id}/move-all-to/${moveTo}`, { method: 'POST', credentials: 'include' })
+        if (!moveRes.ok) throw new Error(`move: ${moveRes.status}`)
+        moved = true
       }
-      // Delete (purge=true when wiping the account's trades along with it)
-      const delRes = await fetch(
-        `/api/j2/accounts/${account.id}${isPurge ? '?purge=true' : ''}`,
-        { method: 'DELETE', credentials: 'include' },
-      )
+      const delRes = await fetch(`/api/j2/accounts/${account.id}${isPurge ? '?purge=true' : ''}`, { method: 'DELETE', credentials: 'include' })
       if (!delRes.ok) {
         const body = await delRes.json().catch(() => ({}))
-        if (delRes.status === 409 && !isBlocked && body.detail && typeof body.detail === 'object') {
+        if (delRes.status === 409 && !isBlocked && body.detail?.tradeCount != null) {
           setFound(body.detail)
           return
         }
-        throw new Error(body.detail?.message || body.detail || `${delRes.status}`)
+        throw new Error(`delete: ${delRes.status}`)
       }
       mutate('/api/j2/accounts')
       mutate('/api/j2/accounts/comparison')
       onClose?.()
     } catch (e) {
       console.error('Failed to delete account:', e)
-      const sentence = "Couldn't delete this account. Nothing was removed. Please try again."
+      const target = others.find((a) => a.id === moveTo)
+      const sentence = moved
+        ? `The trades are in "${target?.name}" now, but this account couldn't be deleted. Please try again.`
+        : "Couldn't delete this account. Nothing was removed. Please try again."
       setError(sentence)
-      // The app's one toast too (lib/appToast.js), so the failure is said where the member is looking.
+      // Said in the app's message too, so a member who looks at the page behind it sees it.
       showAppToast(sentence)
     } finally {
       setBusy(false)
     }
   }
 
-  const primaryDisabled = busy
-    || (isBlocked && mode === 'move' && !moveTo)
-    || (isPurge && !purgeConfirmed)
+  const title = <span className={w.named}>{`Delete "${account.name}"?`}</span>
+  // The Journal needs one account, so the last one stays: say so, and offer nothing that would be refused.
+  if (others.length === 0) {
+    return (
+      <FormWindow title={title} width={420} onClose={onClose} foot={<CancelButton autoFocus onClick={onClose}>Close</CancelButton>}>
+        <div className={f.words}><p>This is your only account, and the Journal needs one. Add another account first, then delete this one.</p></div>
+      </FormWindow>
+    )
+  }
 
-  let primaryLabel = 'Delete Account'
-  if (busy) primaryLabel = 'Working…'
-  else if (isPurge) primaryLabel = 'Delete Everything'
-  else if (isBlocked) primaryLabel = 'Move + Delete'
-
+  const label = busy ? 'Working…' : isPurge ? 'Delete everything' : isBlocked ? 'Move and delete' : 'Delete account'
   return (
-    <div className={styles.backdrop} onClick={(e) => { if (e.target === e.currentTarget) onClose?.() }}>
-      <div className={styles.modal}>
-        <div className={styles.header}>
-          <h2 className={styles.title}>
-            Delete "{account.name}"?
-          </h2>
-          <button type="button" className={styles.xBtn} onClick={onClose} aria-label="Close">×</button>
+    <FormWindow
+      title={title} width={420} onClose={onClose} problem={error}
+      foot={(
+        <>
+          <CancelButton autoFocus onClick={onClose} disabled={busy} />
+          <DangerButton onClick={doDelete} disabled={busy || (isPurge && !purgeConfirmed)}>{label}</DangerButton>
+        </>
+      )}
+    >
+      {isBlocked ? (
+        <>
+          <div className={f.words}><p>This account still holds {holds(conflict)}.</p></div>
+          <div className={w.ways} role="radiogroup" aria-label="How to delete this account">
+            <label className={w.way}>
+              <input type="radio" name="deleteMode" checked={mode === 'move'} onChange={() => setMode('move')} />
+              <span>Move trades, then delete<small>Trades and open positions go to the account you pick.</small></span>
+            </label>
+            <label className={w.way}>
+              <input type="radio" name="deleteMode" checked={isPurge} onChange={() => setMode('purge')} />
+              <span>Delete the account and all its trades<small>The {holds(conflict)} go with it.</small></span>
+            </label>
+          </div>
+          <div className={w.then}>
+            {isPurge ? (
+              <label className={f.tick}>
+                <input type="checkbox" checked={purgeConfirmed} onChange={(e) => setPurgeConfirmed(e.target.checked)} />
+                <span className={`${f.tickWords} ${w.named}`}>Yes, delete "{account.name}" and all of its trades. This can’t be undone.</span>
+              </label>
+            ) : (
+              <ChoiceField label="Move them to" value={moveTo} onChange={setMoveTo} options={others.map((a) => ({ value: a.id, label: a.name }))} />
+            )}
+          </div>
+        </>
+      ) : (
+        // Before anyone knows what it holds, only what is true is said.
+        <div className={`${f.words} ${w.named}`}>
+          <p>
+            {conflict
+              ? 'This account has no trades or positions. It will be removed permanently.'
+              : `This removes the account "${account.name}" permanently. If it still holds trades or positions, you choose next whether to move them or delete them too.`}
+          </p>
         </div>
-
-        <div className={styles.body}>
-          {isBlocked ? (
-            <>
-              <p style={{ margin: 0, fontSize: 13 }}>
-                <strong style={{ color: 'var(--loss)' }}>
-                  {conflict.tradeCount} trades
-                </strong>
-                {' and '}
-                <strong style={{ color: 'var(--loss)' }}>
-                  {conflict.openPositionCount} open positions
-                </strong>
-                {' are in this account.'}
-              </p>
-
-              <div role="radiogroup" aria-label="How to delete this account" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer', fontSize: 13 }}>
-                  <input
-                    type="radio"
-                    name="deleteMode"
-                    checked={mode === 'move'}
-                    onChange={() => setMode('move')}
-                    style={{ marginTop: 2 }}
-                  />
-                  <span>
-                    <strong>Move trades, then delete</strong>
-                    <span style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)' }}>
-                      Relocate everything to another account first.
-                    </span>
-                  </span>
-                </label>
-                <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer', fontSize: 13 }}>
-                  <input
-                    type="radio"
-                    name="deleteMode"
-                    checked={mode === 'purge'}
-                    onChange={() => setMode('purge')}
-                    style={{ marginTop: 2 }}
-                  />
-                  <span>
-                    <strong style={{ color: 'var(--loss)' }}>Delete the account and all its trades</strong>
-                    <span style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)' }}>
-                      Permanently remove this account along with its {conflict.tradeCount} trades and {conflict.openPositionCount} positions.
-                    </span>
-                  </span>
-                </label>
-              </div>
-
-              {mode === 'move' ? (
-                <label className={styles.field}>
-                  <span className={styles.label}>Move all to</span>
-                  <select
-                    value={moveTo}
-                    onChange={(e) => setMoveTo(e.target.value)}
-                    className={styles.select}
-                  >
-                    <option value="" disabled>— pick an account —</option>
-                    {others.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        ● {a.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : (
-                <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer', fontSize: 12, color: 'var(--loss)' }}>
-                  <input
-                    type="checkbox"
-                    checked={purgeConfirmed}
-                    onChange={(e) => setPurgeConfirmed(e.target.checked)}
-                    style={{ marginTop: 2 }}
-                  />
-                  <span>This cannot be undone. Delete "{account.name}" and all of its trades permanently.</span>
-                </label>
-              )}
-            </>
-          ) : conflict ? (
-            <p style={{ margin: 0, fontSize: 13 }}>
-              This account has no trades or positions. It will be removed permanently.
-            </p>
-          ) : (
-            // Opened before anyone knows what the account holds (AccountsTab's Del, the selector's menu): say only
-            // what is true. The confirm's DELETE answers 409 when trades remain and nothing is deleted then.
-            <p style={{ margin: 0, fontSize: 13 }}>
-              This removes the account "{account.name}" permanently. If it still holds trades or positions, you
-              choose next whether to move them to another account or delete them too. Nothing is deleted until
-              you confirm.
-            </p>
-          )}
-
-          {error && <p className={styles.error}>{error}</p>}
-        </div>
-
-        <div className={styles.footer}>
-          <button type="button" className={styles.ghost} onClick={onClose} disabled={busy}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className={styles.primary}
-            style={{ background: 'var(--loss)', color: '#fff' }}
-            onClick={doDelete}
-            disabled={primaryDisabled}
-          >
-            {primaryLabel}
-          </button>
-        </div>
-      </div>
-    </div>
+      )}
+    </FormWindow>
   )
 }

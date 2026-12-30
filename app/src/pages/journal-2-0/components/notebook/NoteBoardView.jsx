@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
+import ContextPopover from '../../../../components/mobile/ContextPopover'
 import UIcon from '../../../../components/ui/UIcon'
+import { useIsTouch } from '../../../../hooks/useBreakpoint'
 import { TOOLBAR_ICON } from '../../lib/notebookIcons'
+import { SaveFailed } from '../LoadFailed'
 import BlockedBadge from './BlockedBadge'
 import LockedGlyph from './LockedGlyph'
 import { ComputedChips } from './ComputedValue'
+import { MenuTick } from './NewNoteMenu'
 import { useOptimisticNoteProperty } from '../../lib/useOptimisticNoteProperty'
 import { isOfferable } from '../../lib/kindOfNoteOffer'
+import { watchSize } from '../../lib/watchers'
+import p from './library/parts.module.css'
+import v from './noteViews.module.css'
 import styles from './NoteBoardView.module.css'
 
 /**
@@ -33,10 +41,11 @@ import styles from './NoteBoardView.module.css'
  * ⛔ DRAG IS NOT THE ONLY WAY TO MOVE A CARD. HTML5 drag-and-drop does not fire
  * on touch at all, and this app's touch tier is everything ≤1024px — so a
  * drag-only board is not a board on a phone. It also fails WCAG 2.1.1 outright.
- * Every card carries a real <select> that performs the same move.
+ * Every card's "…" lists the columns, and picking one performs the same move.
  */
 
 const NO_VALUE = '__unset__'
+const MENU_W = 200
 
 /** A board can only be grouped by these. See the header. */
 export function groupableDefs(propertyDefs, keepId = null) {
@@ -66,7 +75,7 @@ export function columnsFor(def) {
 /**
  * ⛔ R-W0-3: can a MEMBER set this property? Only then can a board move a note between its columns.
  * A captured built-in (`builtin:regime_at_write`) is written once by the composer and the server drops
- * a member write to it (IR-S1), so a board grouped by it is read-only: no move <select>, no drag, and
+ * a member write to it (IR-S1), so a board grouped by it is read-only: no "Move to" menu, no drag, and
  * `move()` refuses a drop. ⛔ It FAILS CLOSED (M-3): only an explicit `user_set` source is movable,
  * so a def shape without the field is read-only rather than movable. Every server def carries one.
  */
@@ -117,14 +126,16 @@ export default function NoteBoardView({
   }, [defs, groupById, notes])
 
   const [dragOver, setDragOver] = useState(null)
+  const touch = useIsTouch()
+  const [menu, setMenu] = useState(null)   // { note, anchor }: the open "Move to" menu
+  const menuBtnRef = useRef(null)
   const blocked = blockedNoteIds || new Set()
-  // F4 / A2R-03 (WCAG 2.4.3): a card moved with its <select> RE-MOUNTS in its new column,
-  // and the focused <select> goes with the old node -- lane 10E-2's keyboard walk found focus
-  // on <body> after every keyboard move. So the card that moved is remembered, and focus
-  // follows it: to its <select> once that is usable again (a move disables it while the write
-  // is in flight), to its title in the meantime, never to <body>.
+  // F4 / A2R-03 (WCAG 2.4.3): a card moved from its menu RE-MOUNTS in its new column, and the
+  // focused "…" goes with the old node -- lane 10E-2's keyboard walk found focus on <body>
+  // after every keyboard move. So the card that moved is remembered, and focus follows it: to
+  // its "…" once that is usable again (a move disables it while the write is in flight), to its
+  // title in the meantime, never to <body>.
   const wrapRef = useRef(null)
-  const groupSelectRef = useRef(null)
   const followRef = useRef(null) // the id of the card a keyboard move is carrying focus with
 
   // ⛔ REPORT THE RESOLVED GROUPING, NOT THE PICKED ONE. `groupById` is null
@@ -188,13 +199,12 @@ export default function NoteBoardView({
     }
     update()
     el.addEventListener('scroll', update, { passive: true })
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null
-    ro?.observe(el)
+    const stop = watchSize(el, update)
     window.addEventListener('resize', update)
     return () => {
       dead = true
       el.removeEventListener('scroll', update)
-      ro?.disconnect()
+      stop()
       window.removeEventListener('resize', update)
     }
     // `columns.length` is the CONTENT key: switching "Group by" (or the
@@ -253,13 +263,13 @@ export default function NoteBoardView({
     if (!card) {
       // the card left this board (a view that filters on the value just set)
       followRef.current = null
-      groupSelectRef.current?.focus()
+      root?.querySelector('[data-board-by] button')?.focus()
       return
     }
-    const select = card.querySelector('select')
-    if (select && !select.disabled) {
+    const options = card.querySelector('[data-options]')
+    if (options && !options.disabled) {
       followRef.current = null
-      if (active !== select) select.focus()
+      if (active !== options) options.focus()
       return
     }
     const title = card.querySelector('button')
@@ -267,38 +277,30 @@ export default function NoteBoardView({
   })
 
   if (!defs.length) {
-    return (
-      <div className={styles.state}>
-        A board groups notes by a <b>select</b> property, and this notebook has
-        none yet. Add one to a note — Thesis status is a good first board — and
-        it will appear here.
-      </div>
-    )
+    return <p className={v.empty}>The board groups notes by a property with choices. Add one to a note, such as Thesis status, and it shows here.</p>
+  }
+
+  const openMenu = (note, el) => {
+    const r = el.getBoundingClientRect()
+    menuBtnRef.current = el
+    setMenu({ note, anchor: { x: Math.max(8, r.right - MENU_W), y: r.bottom + 4 } })
   }
 
   return (
-    <div className={styles.wrap} ref={wrapRef}>
-      <div className={styles.toolbar}>
-        <label className={styles.groupLabel} htmlFor="board-group-by">Group by</label>
-        <span className={styles.pick}>
-        <select
-          ref={groupSelectRef}
-          id="board-group-by"
-          className={styles.groupSelect}
-          value={def?.id || ''}
-          onChange={(e) => setGroupById(e.target.value)}
-        >
-          {defs.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-        </select>
-        <UIcon name="chevronDown" {...TOOLBAR_ICON} />
+    <div className={v.view} ref={wrapRef}>
+      <div className={v.bar}>
+        <span className={v.by} data-board-by="">
+          Group by
+          <ChoiceMenu ariaLabel="Group by" value={def?.id || ''} onChange={setGroupById}
+            options={defs.map((d) => ({ value: d.id, label: d.name }))} />
         </span>
-        {!movable ? (
-          <span className={styles.readOnlyNote}>
-            {`${def?.name || 'This property'} is recorded when a note is written, so notes can't be moved between these columns.`}
+        {!movable && (
+          <span className={v.note} data-board-read-only="">
+            {`${def?.name || 'This property'} is set when a note is written, so notes stay in their columns.`}
           </span>
-        ) : null}
-        {error ? <span className={styles.error} role="status">{error}</span> : null}
+        )}
       </div>
+      <SaveFailed message={error} />
 
       <div
         ref={setColumnsEl}
@@ -333,63 +335,61 @@ export default function NoteBoardView({
             >
               <header className={styles.columnHead}>
                 <span className={`${styles.dot} ${styles[`c_${col.color}`] || ''}`} aria-hidden="true" />
-                <span className={col.isUnset ? styles.unsetName : styles.columnName}>{col.label}</span>
+                <span className={styles.columnName}>{col.label}</span>
                 <span className={styles.count}>{cards.length}</span>
               </header>
 
-              <div className={styles.cards}>
-                {cards.map((n) => {
-                  const isBlocked = blocked.has?.(n.id)
-                  return (
-                    <article
-                      key={n.id}
-                      data-board-card-id={n.id}
-                      className={`${styles.card} ${isBusy(n.id) ? styles.cardBusy : ''}`}
-                      draggable={movable && !isBlocked}
-                      onDragStart={(e) => { e.dataTransfer.setData('text/plain', n.id) }}
-                    >
-                      <button
-                        type="button"
-                        className={styles.cardTitle}
-                        onClick={() => onOpenNote && onOpenNote(n)}
-                      >
-                        {n.title || 'Untitled'}
-                      </button>
-                      <LockedGlyph note={n} />
-                      {n.ticker ? <span className={styles.ticker}>{n.ticker}</span> : null}
-                      <ComputedChips computed={n.computed} className={styles.computed} />
-                      {isBlocked ? (
-                        // UX #15, 2026-09-22: this used to be text-only, the
-                        // only one of the four note-list views with no icon.
-                        <BlockedBadge className={styles.blocked} />
-                      ) : !movable ? null : (
-                        /* The non-drag door. See the header: touch never fires
-                           HTML5 drag events, and drag-only fails WCAG 2.1.1.
-                           ⛔ R-W0-3: absent when the grouping is not member-settable. */
-                        <label className={`${styles.moveWrap} ${styles.pick}`}>
-                          <span className={styles.srOnly}>{`Move ${n.title || 'Untitled'} to`}</span>
-                          <select
-                            className={styles.move}
-                            value={overrideFor(n.id) !== undefined ? overrideFor(n.id) : columnIdFor(n, def)}
-                            disabled={isBusy(n.id)}
-                            onChange={(e) => { followRef.current = n.id; move(n, e.target.value) }}
-                          >
-                            {columns.map((c) => (
-                              <option key={c.id} value={c.id}>{c.label}</option>
-                            ))}
-                          </select>
-                          <UIcon name="chevronDown" {...TOOLBAR_ICON} />
-                        </label>
+              {cards.map((n) => {
+                const isBlocked = blocked.has?.(n.id)
+                const name = n.title || 'Untitled'
+                return (
+                  <article
+                    key={n.id}
+                    data-board-card-id={n.id}
+                    className={styles.card}
+                    aria-busy={isBusy(n.id) || undefined}
+                    draggable={movable && !isBlocked}
+                    onDragStart={(e) => { e.dataTransfer.setData('text/plain', n.id) }}
+                    // The title is the keyboard's way in; the rest of the card opens the note for a pointer.
+                    onClick={(e) => { if (!e.target.closest('button')) onOpenNote?.(n) }}
+                  >
+                    <div className={styles.cardHead}>
+                      <button type="button" className={styles.cardTitle} onClick={() => onOpenNote && onOpenNote(n)}>{name}</button>
+                      {/* The non-drag door. See the header: touch never fires HTML5 drag events, and drag-only fails
+                          WCAG 2.1.1. ⛔ R-W0-3: absent when the grouping is not member-settable. */}
+                      {movable && !isBlocked && (
+                        <button type="button" className={`${p.btn} ${p.icon} ${styles.cardMenu}`} data-options="" disabled={isBusy(n.id)}
+                          aria-label={`Move ${name} to`} title="Move to" aria-haspopup={touch ? 'dialog' : 'menu'}
+                          aria-expanded={menu?.note.id === n.id} onClick={(e) => openMenu(n, e.currentTarget)}>
+                          <UIcon name="more" {...TOOLBAR_ICON} />
+                        </button>
                       )}
-                    </article>
-                  )
-                })}
-                {!cards.length ? <p className={styles.emptyCol}>Nothing here</p> : null}
-              </div>
+                    </div>
+                    <div className={styles.facts}>
+                      {n.ticker && <span className={styles.ticker}>${n.ticker}</span>}
+                      <LockedGlyph note={n} />
+                      {isBlocked && <BlockedBadge />}
+                      <ComputedChips computed={n.computed} />
+                    </div>
+                  </article>
+                )
+              })}
             </section>
           )
         })}
       </div>
+
+      {menu && (
+        <ContextPopover open onClose={() => setMenu(null)} anchor={menu.anchor} title="Move to" width={MENU_W} signature themed
+          returnFocusTo={menuBtnRef}
+          items={columns.map((c) => {
+            const here = byColumn[c.id].some((n) => n.id === menu.note.id)
+            return {
+              key: c.id, label: c.label, checked: here, aside: here ? <MenuTick /> : null,
+              onClick: () => { if (!here) { followRef.current = menu.note.id; move(menu.note, c.id) } },
+            }
+          })} />
+      )}
     </div>
   )
 }

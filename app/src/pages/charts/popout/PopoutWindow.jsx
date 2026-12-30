@@ -34,6 +34,9 @@ export default function PopoutWindow({
   // `uct-board-<id>` or `uct-widget-<id>`. Used only inside the desktop app, whose main process
   // looks the name up to put the window back where it was; a browser keeps opening anonymously.
   windowName = '',
+  // Its styles answer how wide the screen is as the opener's do (`answerWidths`). For a piece that asks by
+  // hooks/useBreakpoint, which reads the opener: at any width of this window it stays the desktop's.
+  asOpener = false,
   onClose,
   onBlocked,
   children,
@@ -99,8 +102,9 @@ export default function PopoutWindow({
     mount.className = 'uct-popout-root'
     win.document.body.appendChild(mount)
 
-    const stopSyncing = syncStyles(document, win.document)
+    const stopSyncing = syncStyles(document, win.document, asOpener ? widthsOf(window) : null)
     const stopForwardingKeys = forwardKeyboard(win, window)
+    const stopDrawing = drawWithIt(win)
 
     let done = false
     const finish = () => {
@@ -145,6 +149,7 @@ export default function PopoutWindow({
       window.removeEventListener('beforeunload', closeOrphan)
       stopSyncing()
       stopForwardingKeys()
+      stopDrawing()
       try { win.removeEventListener('beforeunload', finish) } catch { /* cross-window teardown */ }
       try { if (!win.closed) win.close() } catch { /* already gone */ }
       setContainer(null)
@@ -201,12 +206,13 @@ function relabelAddressBar(win) {
  * every edit — hence the observer, without which a popped window drifts out of
  * date the moment you touch a stylesheet).
  */
-function syncStyles(src, dst) {
+function syncStyles(src, dst, widths) {
   const copyNode = (node) => {
     if (node.tagName === 'LINK' && node.rel === 'stylesheet') {
       const link = dst.createElement('link')
       link.rel = 'stylesheet'
       link.href = node.href
+      if (widths) link.addEventListener('load', () => widths.answer(link.sheet))
       dst.head.appendChild(link)
       return
     }
@@ -214,6 +220,7 @@ function syncStyles(src, dst) {
       const style = dst.createElement('style')
       style.textContent = readCssText(node)
       dst.head.appendChild(style)
+      widths?.answer(style.sheet)
     }
   }
 
@@ -221,14 +228,22 @@ function syncStyles(src, dst) {
 
   // Theme lives on <html data-theme> / body classes, and the design tokens hang
   // off :root — without these the popup renders unstyled-light against the app's
-  // dark canvas.
-  dst.documentElement.className = src.documentElement.className
-  for (const attr of Array.from(src.documentElement.attributes)) {
-    if (attr.name.startsWith('data-')) {
-      dst.documentElement.setAttribute(attr.name, attr.value)
+  // dark canvas. A tinted theme (Navy, Cream...) keeps its colors in <html style>,
+  // so that comes along too, and all of it again whenever the theme changes.
+  const root = src.documentElement
+  const wearTheme = () => {
+    const to = dst.documentElement
+    to.className = root.className
+    for (const { name } of Array.from(to.attributes)) {
+      if (name.startsWith('data-') && !root.hasAttribute(name)) to.removeAttribute(name)
     }
+    for (const attr of Array.from(root.attributes)) {
+      if (attr.name.startsWith('data-') || attr.name === 'style') to.setAttribute(attr.name, attr.value)
+    }
+    if (!root.hasAttribute('style')) to.removeAttribute('style')
+    dst.body.className = src.body.className
   }
-  dst.body.className = src.body.className
+  wearTheme()
 
   const base = dst.createElement('style')
   base.textContent = `
@@ -246,7 +261,55 @@ function syncStyles(src, dst) {
     }
   })
   observer.observe(src.head, { childList: true })
-  return () => observer.disconnect()
+  const themeObserver = new MutationObserver(() => {
+    try { wearTheme() } catch { /* the window is closing */ }
+  })
+  themeObserver.observe(root, { attributes: true })
+  themeObserver.observe(src.body, { attributes: true, attributeFilter: ['class'] })
+  return () => { observer.disconnect(); themeObserver.disconnect(); widths?.stop() }
+}
+
+/**
+ * The width questions of a style sheet's `@media`, answered for a screen `width` wide: a query that says no
+ * becomes `not all`, one that says yes keeps the rest of its conditions.
+ *
+ * Everything in the other window is run by the opener, which asks its own width whether this is a phone, a
+ * tablet or a desktop. Styles that asked the other window's gave a slim one a phone's rows and a phone's chart
+ * toolbar round a desktop's script, and the toolbar lay over the chart's figures.
+ */
+export function answerWidths(media, width) {
+  return media.split(',').map((query) => {
+    let no = false
+    const rest = query.replace(/\(\s*(min|max)-width\s*:\s*([\d.]+)px\s*\)/g, (asked, side, px) => {
+      if (side === 'max' ? width > Number(px) : width < Number(px)) no = true
+      return '(min-width: 0px)'
+    })
+    return no ? 'not all' : rest.trim()
+  }).join(', ')
+}
+
+/** Answers them in every sheet it is given, and again when `from` (the opener) gets another width. */
+function widthsOf(from) {
+  const asked = new Map()                 // rule -> its own words
+  const put = (rule, words) => {
+    const now = answerWidths(words, from.innerWidth)
+    if (rule.media.mediaText !== now) rule.media.mediaText = now
+  }
+  const walk = (rules) => {
+    for (const rule of rules) {
+      if (rule.media && rule.cssRules && /-width/.test(rule.media.mediaText)) {
+        asked.set(rule, rule.media.mediaText)
+        put(rule, rule.media.mediaText)
+      }
+      if (rule.cssRules?.length) walk(rule.cssRules)
+    }
+  }
+  const again = () => { for (const [rule, words] of asked) try { put(rule, words) } catch { /* its window is gone */ } }
+  from.addEventListener('resize', again)
+  return {
+    answer(sheet) { try { walk(sheet.cssRules) } catch { /* a sheet from another site: its own words stay */ } },
+    stop() { from.removeEventListener('resize', again); asked.clear() },
+  }
 }
 
 function readCssText(styleNode) {
@@ -292,6 +355,30 @@ function forwardKeyboard(fromWin, toWin) {
       fromWin.document.removeEventListener('keydown', relay)
       fromWin.document.removeEventListener('keyup', relay)
     } catch { /* window already torn down */ }
+  }
+}
+
+/**
+ * Keep the opener drawing while the other window is being used, and a moment after.
+ *
+ * The opener runs everything in there, and tells its ResizeObservers of a new size only in a frame of
+ * its own. A page with nothing new to show makes no frame, so a chart in the other window kept the size
+ * it had when that window was resized or a panel opened beside it.
+ */
+const DRAWS_ON_MS = 500
+const USED = ['resize', 'pointerdown', 'pointerup', 'click', 'input']       // a button pressed by keyboard clicks too
+function drawWithIt(win) {
+  let until = 0
+  let frame = 0
+  const draw = () => { frame = Date.now() < until ? requestAnimationFrame(draw) : 0 }
+  const used = () => {
+    until = Date.now() + DRAWS_ON_MS
+    if (!frame) frame = requestAnimationFrame(draw)
+  }
+  for (const what of USED) win.addEventListener(what, used, { capture: true, passive: true })
+  return () => {
+    cancelAnimationFrame(frame)
+    try { for (const what of USED) win.removeEventListener(what, used, { capture: true }) } catch { /* window already torn down */ }
   }
 }
 

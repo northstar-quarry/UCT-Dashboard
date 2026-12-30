@@ -41,6 +41,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -48,6 +49,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import notebook_perf_harness as h  # noqa: E402  -- imports no api.* (asserted at the end)
+import notebook_walk_doors as doors  # noqa: E402
 
 MEMBER = ("w11c@local.dev", "LocalTest2026!", "w11c")
 REQUEST_1 = ('tag every note that mentions NVDA earnings with earnings-nvda; '
@@ -138,25 +140,28 @@ def run(base: str, w: Walk) -> None:
         pg.on("pageerror", lambda e: errors.append(str(e)[:300]))
         pg.goto(base + "/journal/notebook", wait_until="domcontentloaded")
         h._dismiss_intro(pg)
-        toggle = pg.get_by_role("button", name="Or tell Notebook what to change", exact=True)
-        toggle.wait_for(state="visible", timeout=30000)
+        pg.get_by_role("button", name="AI", exact=True).filter(visible=True).first.wait_for(state="visible", timeout=30000)
 
         # W1 -- reach the box by Tab, open with Enter
         pg.evaluate("document.activeElement && document.activeElement.blur && document.activeElement.blur()")
-        presses = tab_to(pg, name_is("Or tell Notebook what to change"))
-        pg.keyboard.press("Enter")
+        presses = tab_to(pg, name_is("AI"))
+        pg.keyboard.press("Enter")                       # the AI window opens on "Ask all notes"
+        pg.get_by_role("tab", name=doors.CHANGE_NOTES, exact=True).wait_for(state="visible", timeout=15000)
+        pg.get_by_role("tab", name="Ask all notes", exact=True).focus()
+        pg.keyboard.press("ArrowRight")                  # the next part, by the arrow keys a list of tabs answers
+        tab_to(pg, "el.tagName === 'TEXTAREA'", 6)
         box = pg.get_by_role("textbox", name="What should Notebook do?")
         box.wait_for(state="visible", timeout=10000)
         focused = pg.evaluate("document.activeElement && document.activeElement.getAttribute('aria-describedby') !== null"
                               " && document.activeElement.tagName === 'TEXTAREA'")
         w.record("W1_box_by_keyboard", presses > 0 and focused,
-                 f"{presses} Tab presses reached the toggle; Enter opened it; the request box has focus={focused}")
+                 f"{presses} Tab presses reached AI; Enter opened it, the arrow key chose Change notes; the request box has focus={focused}")
         w.shot(pg, "W1-open")
 
         # W2 -- type and plan with Ctrl+Enter
         pg.keyboard.type(REQUEST_1, delay=2)
         pg.keyboard.press("Control+Enter")
-        heading = pg.get_by_role("heading", name="Review 5 proposed changes")
+        heading = pg.get_by_role("heading", name="Review 5 changes")
         try:
             heading.wait_for(state="visible", timeout=60000)
             planned = True
@@ -195,7 +200,7 @@ def run(base: str, w: Walk) -> None:
                  else f"a revision moved: {[k for k in ids if mid[k]['updatedAt'] != before[k]['updatedAt']]}")
 
         # W5 -- uncheck the first change (A's tag) by keyboard, Apply by keyboard
-        pg.get_by_role("heading", name="Review 5 proposed changes").focus()
+        pg.get_by_role("heading", name="Review 5 changes").focus()
         t1 = tab_to(pg, "el.type === 'checkbox'", 20)
         first_label = pg.evaluate("document.querySelector(`label[for=\"${document.activeElement.id}\"]`).innerText")
         pg.keyboard.press("Space")
@@ -203,9 +208,9 @@ def run(base: str, w: Walk) -> None:
         t2 = tab_to(pg, name_starts("Apply "), 40)
         apply_name = pg.evaluate("document.activeElement.textContent.trim()")
         pg.keyboard.press("Enter")
-        done = pg.get_by_role("heading", name="AI change set applied")
+        done = pg.get_by_role("heading", name="Applied 4 changes.", exact=True)
         done.wait_for(state="visible", timeout=60000)
-        status = pg.get_by_role("status").first.inner_text()
+        status = done.inner_text()                       # what was done is the step's own heading, and focus is on it
         w.record("W5_uncheck_and_apply_by_keyboard",
                  t1 > 0 and unchecked and first_label.startswith("Add tag") and apply_name == "Apply 4 changes"
                  and status == "Applied 4 changes.",
@@ -258,10 +263,11 @@ def run(base: str, w: Walk) -> None:
         # W8 -- Undo by keyboard restores everything
         pg.bring_to_front()
         done.focus()
-        t3 = tab_to(pg, name_is("Undo this change set"), 20)
+        t3 = tab_to(pg, name_is("Undo"), 20)
         pg.keyboard.press("Enter")
-        pg.get_by_role("heading", name="AI change set undone").wait_for(state="visible", timeout=60000)
-        undo_status = pg.get_by_role("status").first.inner_text()
+        undone = pg.get_by_role("heading", name=re.compile(r"^Undid 4 changes\."))
+        undone.wait_for(state="visible", timeout=60000)
+        undo_status = undone.inner_text()
         restored = {k: read_note(req, base, nid) for k, nid in ids.items()}
         w.raw["after_undo"] = {k: {"updatedAt": n["updatedAt"], "tags": n["tags"], "folderId": n["folderId"]}
                                for k, n in restored.items()}
@@ -273,16 +279,16 @@ def run(base: str, w: Walk) -> None:
         w.shot(pg, "W8-undone")
 
         # W9 -- a second set, undone from the note's Version history
-        pg.get_by_role("heading", name="AI change set undone").focus()
+        undone.focus()
         tab_to(pg, name_is("Ask for something else"), 20)
         pg.keyboard.press("Enter")
         pg.get_by_role("textbox", name="What should Notebook do?").wait_for(state="visible", timeout=10000)
         pg.keyboard.type(REQUEST_2, delay=2)
         pg.keyboard.press("Control+Enter")
-        pg.get_by_role("heading", name="Review 1 proposed change").wait_for(state="visible", timeout=60000)
+        pg.get_by_role("heading", name="Review 1 change").wait_for(state="visible", timeout=60000)
         tab_to(pg, name_starts("Apply "), 40)
         pg.keyboard.press("Enter")
-        pg.get_by_role("heading", name="AI change set applied").wait_for(state="visible", timeout=60000)
+        pg.get_by_role("heading", name="Applied 1 change.", exact=True).wait_for(state="visible", timeout=60000)
         e_tagged = read_note(req, base, ids["E"])
         pg3 = ctx.new_page()
         pg3.on("pageerror", lambda e: errors.append(str(e)[:300]))
@@ -290,13 +296,13 @@ def run(base: str, w: Walk) -> None:
         h._dismiss_intro(pg3)
         # ⛔ Not get_by_role("Version history"): that button sits in the More panel, which is
         # `hidden` until opened, and a role query skips hidden elements.
-        pg3.locator('button[aria-label="More note actions"]').first.wait_for(state="visible", timeout=30000)
+        pg3.locator(f'button[aria-label="{doors.MORE_NOTE_ACTIONS}"]').first.wait_for(state="visible", timeout=30000)
         # ⛔ Start from the header's Outline control, never from the top of the page: a Tab walk
         # from the top passes THROUGH the note body, and a Tab inside the editor edits the note
         # (measured: the first run's traversal PUT the note, and the history undo then -- correctly
         # -- refused it as "edited since"). The start point is focused; every step after is a key.
         pg3.get_by_role("button", name="Outline").first.focus()
-        tm = tab_to(pg3, "el.tagName === 'BUTTON' && el.getAttribute('aria-label') === 'More note actions'", 10)
+        tm = tab_to(pg3, "el.tagName === 'BUTTON' && el.getAttribute('aria-label') === '" + doors.MORE_NOTE_ACTIONS + "'", 10)
         pg3.keyboard.press("Enter")
         th = tab_to(pg3, "el.getAttribute('aria-label') === 'Version history'", 40)
         pg3.keyboard.press("Enter")

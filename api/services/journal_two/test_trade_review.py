@@ -93,6 +93,64 @@ def test_generate_review_writes_row(db_conn):
     assert "Bull Flag" in row["body"]
 
 
+def test_compass_is_told_the_result_after_fees_and_that_there_was_no_stop(db_conn):
+    from api.services.journal_two import trade_review as tr
+    acc = _seed_account(db_conn)
+    said = {}
+    for name, stop in (("none", 0.0), ("a stop", 198.0)):
+        trade_id = _insert_trade(db_conn, user_id="u_r", account_id=acc["id"], exit_iso="2026-05-11T20:00:00+00:00", original_stop=stop)
+        db_conn.execute("UPDATE j2_trades SET pnl_dollar = 400, fees = 2.5 WHERE id = ?", (trade_id,))
+        client = FakeReviewClient("Fine.")
+        tr.generate_review(user_id="u_r", account_id=acc["id"], trade_id=trade_id, client=client, conn=db_conn)
+        said[name] = client.calls[0]["user_message"]
+    assert "- Stop: (none recorded)" in said["none"] and "- Stop: 198.0" in said["a stop"]
+    assert all("- $P&L after fees: 397.5" in words for words in said.values())
+
+
+def _insert_option(conn, *, user_id, account_id, close=True, **kwargs):
+    from api.services.journal_two import options
+    leg = {"side": "buy", "contract_type": "call", "strike": 550, "expiration": "2099-01-15", "qty": 2, "entry_price": 8.0}
+    s = options.create_strategy(user_id, {
+        "underlying": "NVDA", "strategy_type": "vertical_debit_call", "direction": "bullish", "entry_date": "2026-05-01",
+        "fees": 2, "setup": "Bull Flag", "notes": "Sold too early.",
+        "legs": [leg, {**leg, "side": "sell", "strike": 560, "entry_price": 3.0}], **kwargs,
+    }, account_id=account_id, conn=conn)
+    if close:
+        options.close_strategy(user_id, s["id"], {"exitPrices": {"0": 12.0, "1": 4.0}, "exitDate": "2026-05-11", "exitFees": 1}, conn=conn)
+    return s["id"]
+
+
+def test_a_closed_option_strategy_is_reviewed_from_its_legs(db_conn):
+    """The button on a closed option trade looked for it among the share trades only, so it could never work."""
+    from api.services.journal_two import trade_review as tr
+    acc = _seed_account(db_conn)
+    sid = _insert_option(db_conn, user_id="u_r", account_id=acc["id"])
+    client = FakeReviewClient("The spread did its job.")
+    got = tr.generate_review(user_id="u_r", account_id=acc["id"], trade_id=sid, client=client, conn=db_conn)
+    assert (got["body"], got["trade_id"], got["metadata"]["setup"]) == ("The spread did its job.", sid, "Bull Flag")
+    said = client.calls[0]["user_message"]
+    for words in (
+        "Underlying: NVDA", "Option strategy: vertical debit call (bullish)",
+        "bought 2 x 550 call expiring 2099-01-15, opened at 8.0, ended at 12.0",
+        "sold 2 x 560 call expiring 2099-01-15, opened at 3.0, ended at 4.0",
+        "Opened: 2026-05-01, paid $1,000.00", "Ended: 2026-05-11, closed", "$P&L after fees: 597.0", "Hold days: 10",
+        "Trader's notes: Sold too early.", "(Bull Flag, share trades only)",
+    ):
+        assert words in said, words
+    assert "Shares:" not in said and "Stop:" not in said
+
+
+def test_an_open_or_somebody_elses_option_strategy_is_not_reviewed(db_conn):
+    from api.services.journal_two import trade_review as tr
+    acc, other = _seed_account(db_conn), _seed_account(db_conn, "u_other")
+    client = FakeReviewClient("never written")
+    for sid in (_insert_option(db_conn, user_id="u_r", account_id=acc["id"], close=False),
+                _insert_option(db_conn, user_id="u_other", account_id=other["id"])):
+        got = tr.generate_review(user_id="u_r", account_id=acc["id"], trade_id=sid, client=client, conn=db_conn)
+        assert got == {"error": f"trade {sid} not found"}
+    assert client.calls == []
+
+
 def test_generate_review_idempotent(db_conn):
     from api.services.journal_two import trade_review as tr
     acc = _seed_account(db_conn)
@@ -157,6 +215,11 @@ def test_list_reviews_returns_recent_first(db_conn):
     out = tr.list_reviews(user_id="u_r", account_id=acc["id"], conn=db_conn)
     assert len(out["reviews"]) == 2
     assert out["reviews"][0]["trade_id"] == t2
+    # One trade's own, which its page shows when it is opened: whichever account is chosen, never another member's or a forgotten one.
+    only = lambda who, trade: [r["body"] for r in tr.list_reviews(user_id=who, account_id="all", trade_id=trade, conn=db_conn)["reviews"]]
+    assert (only("u_r", t1), only("somebody else", t1), only("u_r", "no such trade")) == (["review one"], [], [])
+    tr.forget_review(out["reviews"][1]["id"], user_id="u_r", conn=db_conn)
+    assert only("u_r", t1) == []
 
 
 def test_set_feedback_updates_row(db_conn):

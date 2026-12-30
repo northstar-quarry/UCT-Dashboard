@@ -17,13 +17,22 @@ import useDisclosureFocus from '../../../lib/useDisclosureFocus'
 import { TOOLBAR_ICON } from '../../../lib/notebookIcons'
 import { MORE_NOTE_ACTIONS } from '../NoteMoreMenu'
 import { EXPORT_FORMATS } from './exportFormats'
+import moreStyles from '../NoteMoreMenu.module.css'
 import styles from '../NoteExportControls.module.css'
 
-/** The two doors that read the note on screen, first in the menu (Notebook simplify, Task 4). */
+/** What each choice gives, in a few words, and the two doors that read the note on screen, which come first. */
 const SCREEN_DOORS = Object.freeze([
-  Object.freeze({ id: 'png', label: 'PNG', keeps: 'The note as it looks on screen, charts included, as one image.' }),
-  Object.freeze({ id: 'print', label: 'Print', keeps: 'Print it, or save it as a PDF from the print dialog.' }),
+  Object.freeze({ id: 'png', label: 'Picture (PNG)' }),
+  Object.freeze({ id: 'print', label: 'Print or PDF' }),
 ])
+const GIVES = Object.freeze({
+  png: 'The whole note as one image, charts included',
+  print: 'On paper, or saved as a PDF from the print window',
+  md: 'Plain text, for Obsidian and similar apps',
+  html: 'Opens in any browser, also offline',
+  json: 'A complete copy, to bring back into UCT later',
+  docx: 'For Word and Google Docs',
+})
 
 /**
  * @param id          the menu's id (the Export button's aria-controls)
@@ -73,11 +82,11 @@ export default function NoteExportMenu({ id, inPanel, triggerRef, onPick, onClos
       className={inPanel ? styles.view : styles.menu} {...disclosureProps} onKeyDown={onKeyDown}>
       {inPanel && (
         <>
-          <button type="button" role="menuitem" className={styles.item} data-back="" aria-label={`Back to ${MORE_NOTE_ACTIONS}`}
+          <button type="button" role="menuitem" className={moreStyles.row} data-back="" aria-label={`Back to ${MORE_NOTE_ACTIONS}`}
             onClick={back}>
-            <span className={styles.itemLabel}><UIcon name="chevronLeft" {...TOOLBAR_ICON} /> Back</span>
+            <UIcon name="chevronLeft" {...TOOLBAR_ICON} />
+            Export
           </button>
-          <div role="separator" className={styles.sep} />
         </>
       )}
       {/* PNG rasterizes the note column (charts included); Print rides the browser's Save-as-PDF via
@@ -93,7 +102,7 @@ export default function NoteExportMenu({ id, inPanel, triggerRef, onPick, onClos
           onClick={() => onPick(d.id)}
         >
           <span className={styles.itemLabel}>{d.menuLabel || d.label}</span>
-          <span id={`${id}-${d.id}`} className={styles.itemKeeps}>{d.keeps}</span>
+          <span id={`${id}-${d.id}`} className={styles.itemKeeps}>{GIVES[d.id]}</span>
         </button>
       ) : <div key="sep" role="separator" className={styles.sep} />))}
     </div>

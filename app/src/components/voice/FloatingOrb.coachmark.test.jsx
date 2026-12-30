@@ -183,7 +183,8 @@ describe('FloatingOrb "Meet Compass": in the page flow, never over it', () => {
 const routeMeasurement = JSON.parse(readFileSync(join(process.cwd(), '..', 'docs', 'notebook', 'proof',
   'f5-r2-routes', 'routes-before-a0c32d2e2.json'), 'utf8'))
 const MEASURED_LOCKED = routeMeasurement.locked
-const MEASURED_ORDINARY = routeMeasurement.rows.filter((r) => r.class.verdict === 'ordinary').map((r) => r.route)
+// (not the Journal's: there it waits on every page, below)
+const MEASURED_ORDINARY = routeMeasurement.rows.filter((r) => r.class.verdict === 'ordinary' && !r.route.startsWith('/journal')).map((r) => r.route)
 
 function GoTo({ to }) {
   const navigate = useNavigate()
@@ -267,7 +268,7 @@ describe('"Meet Compass" is a toast: out of flow, so its arrival moves nothing',
 
   it('it still lands in the first-run slot, which is out of the page flow only through the card itself', () => {
     act(() => { registerFirstRunSlot(slot) })
-    renderWithProviders(<FloatingOrb />, { route: '/journal/trades' })
+    renderWithProviders(<FloatingOrb />, { route: '/uct-20' })
     const c = card()?.closest('[data-orb-coachmark]')
     expect(c, 'the card is on screen').toBeTruthy()
     expect(slot.contains(c)).toBe(true)
@@ -297,7 +298,7 @@ describe('"Meet Compass" waits on the phone Notebook', () => {
   it('control: a phone on another page shows it', () => {
     phone(true)
     act(() => { registerFirstRunSlot(slot) })
-    renderWithProviders(<FloatingOrb />, { route: '/journal/trades' })
+    renderWithProviders(<FloatingOrb />, { route: '/uct-20' })
     expect(card()).not.toBeNull()
   })
 
@@ -340,25 +341,9 @@ describe('the orb says when a call is live or failing (data-in-session, html[dat
   })
 })
 
-// Tier 2 fix round 1 (review minor 14): on a phone the toast sits above the Journal "+ Log" button. Both numbers are
-// READ from their stylesheets (the button's bottom plus the 44 px tap floor it is drawn at), never retyped here.
-describe('"Meet Compass" on a phone clears the Journal "+ Log" button', () => {
-  it('its bottom offset is above the +Log button\'s top', () => {
-    const SRC = join(process.cwd(), 'src')
-    const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '')
-    const orb = strip(readFileSync(join(SRC, 'components', 'voice', 'FloatingOrb.module.css'), 'utf8'))
-    const jl = strip(readFileSync(join(SRC, 'pages', 'journal-2-0', 'JournalLayout.module.css'), 'utf8'))
-    const card = /@media \(max-width: 640px\) \{\s*\.coachmark \{[^}]*bottom: calc\((\d+)px/.exec(orb)
-    const fab = /\.logFab \{[^}]*bottom: calc\((\d+)px/.exec(jl)
-    expect(card, 'the phone .coachmark bottom').not.toBeNull()
-    expect(fab, 'the phone .logFab bottom').not.toBeNull()
-    expect(Number(card[1])).toBeGreaterThan(Number(fab[1]) + 44)
-  })
-})
-
-// Notebook simplify (task 1): the card never shows on the Notebook, at any width. It waits (not dismissed).
-describe('"Meet Compass" on the Notebook', () => {
-  it.each(['/journal/notebook', '/journal/notebook/research/NVDA'])('on %s: no card, the orb is there, the key is not written', (route) => {
+// The card never shows in the Journal, at any width: its pages are figures and notes from edge to edge. It waits (not dismissed).
+describe('"Meet Compass" in the Journal', () => {
+  it.each(['/journal', '/journal/trades', '/journal/notebook', '/journal/notebook/research/NVDA', '/journal-2-0/trade/t1'])('on %s: no card, the orb is there, the key is not written', (route) => {
     act(() => { registerFirstRunSlot(slot) })
     const { container } = renderWithProviders(<FloatingOrb />, { route })
     expect(card()).toBeNull()
@@ -366,9 +351,9 @@ describe('"Meet Compass" on the Notebook', () => {
     expect(localStorage.getItem(KEY)).toBeNull()
   })
 
-  it('CONTROL: on another Journal page the card still shows once', () => {
+  it('CONTROL: on another page the card still shows once', () => {
     act(() => { registerFirstRunSlot(slot) })
-    renderWithProviders(<FloatingOrb />, { route: '/journal/trades' })
+    renderWithProviders(<FloatingOrb />, { route: '/uct-20' })
     expect(card()).not.toBeNull()
   })
 })

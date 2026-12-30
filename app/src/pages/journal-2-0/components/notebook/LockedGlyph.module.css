@@ -3,6 +3,6 @@
   display: inline-flex;
   align-items: center;
   margin-left: 4px;
-  color: var(--text-muted);
+  color: var(--set-dim);
   vertical-align: -1px;
 }

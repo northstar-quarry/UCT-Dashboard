@@ -107,7 +107,7 @@ describe('SaveToNotebookButton: focus stays on the button through a save', () =>
     await pressAndWaitForFlight(btn)
 
     await act(async () => { gate.release() })
-    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Capture failed/))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe("Couldn't save it. Try again."))
     expect(document.activeElement).toBe(btn)
     expect(btn.hasAttribute('aria-disabled')).toBe(false)
   })

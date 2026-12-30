@@ -109,7 +109,8 @@ describe('/fundamentals (Task 16)', () => {
   it('a bare /fund completes to /fundamentals', () => {
     latchNotebookFlags(W4)
     const [bare] = snapshotWidgetItems('fund').filter((i) => i.cmd === 'fundamentals')
-    expect(bare.description).toBe('Type a symbol — e.g. /fundamentals NVDA')
+    expect(bare.description).toBe('Reported EPS and sales as shown') // what it is, until the command is typed
+    expect(snapshotWidgetItems('fundamentals')[0].description).toBe('Type a symbol, like /fundamentals NVDA')
     const ed = mount('<p>/fund</p>')
     bare.command({ editor: ed, range: slashRange(ed) })
     expect(ed.state.doc.textContent).toBe('/fundamentals ')

@@ -25,7 +25,7 @@
 // The full legacy-selector → rule map (and what is intentionally dropped) is in the P3-S1 PR
 // body and docs/architecture/barstore.md §P3-S1.
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react'
-import { useBarSnapshot, sameShownFields } from '../../data/barStore/useBarSnapshot'
+import { useBarSnapshot, sameNonBarFields } from '../../data/barStore/useBarSnapshot'
 import { barsContentEqual } from './doubleBuffer'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
 import { windowReadRows, windowDrawnRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
@@ -214,10 +214,8 @@ export function viewDevelopingOf(s, base, view = {}) {
 /**
  * ⛔ (review of #3744: a STALE CANDLE from #3753) DOES THE CHART DRAW THE STORE'S BASE `nb` WHEN IT RENDERED `base`? The
  * same snapshot, or one equal to it in everything a chart draws: the bars by value (barsContentEqual, the flip's own
- * proof, memoised per pair) and every other compared field (useBarSnapshot sameShownFields, the deferred catch-up's own
- * proof: the SAME function, so a catch-up deferred on the answer stamps alone, chart/pressSwitch `pressLateCatchUpOn`,
- * never leaves the developing channel shut). A flip that proved both defers its catch-up (boardVisibility
- * forwardWhileCurrent `sameAsShown`), so the chart
+ * proof, memoised per pair) and every other compared field (useBarSnapshot sameNonBarFields, the deferred catch-up's own
+ * proof). A flip that proved both defers its catch-up (boardVisibility forwardWhileCurrent `sameAsShown`), so the chart
  * keeps rendering `base` while the store's base is `nb`, a new revision of the same data (a tail answer restating the
  * rows, a seriesRev / historyRev / restFrom change). The developing channel took only a flush of the base it rendered
  * (`baseRev`), so every tick from the press until the catch-up ran (after the paint and input quiet, up to
@@ -230,7 +228,7 @@ export function drawsSameBase(base, nb) {
   if (base.key !== nb.key) return false
   const m = _drawnBaseMemo.get(base)
   if (m && m.nb === nb) return m.same
-  const same = sameShownFields(base, nb) && barsContentEqual(legacyBars(base), legacyBars(nb))
+  const same = sameNonBarFields(base, nb) && barsContentEqual(legacyBars(base), legacyBars(nb))
   _drawnBaseMemo.set(base, { nb, same })
   return same
 }
@@ -1422,6 +1420,19 @@ export function useBarSnapshotBars({
     _deepArmRef.current = { k: `${sym}|${resolvedTf}`, at: Date.now() + DEEP_ARM_MS }
   }, [sym, resolvedTf])
   const _histHasBase = !!snap && (snap.bars.length > 0 || !!snap.developing)
+  // ⚡ (2026-12-27) THE BACKFILL BELOW, AS A RANGE PRESS SEES IT: { key, inflight, kick } while it runs. A range press whose
+  // frame reaches past the rows drawn (StockChart holdRangeForWindow, rangeNav.rangeWindowHold) takes the window it would
+  // read: the one in flight, or the first one begun NOW (`kick` ends the rest early). One read, never a second beside it.
+  const _backfillRef = useRef(null)
+  /** The next older window of the chart's key, for a range press: the backfill's (in flight, or begun now), else one asked
+   *  at `urgent` rank (a chart the backfill does not run on: a grid cell, a finished backfill). Resolves with its answer
+   *  (`_loadOlder`'s shape) or null. */
+  const _olderNow = useCallback(() => {
+    const b = _backfillRef.current
+    // (its first window answered and none in flight: it rests before a retry, and `kick` would hand out that old answer again)
+    if (b && b.key === _histRef.current?.key && (b.inflight || !b.answered)) return b.inflight || b.kick()
+    return _loadOlder(false)
+  }, [_loadOlder])
   useEffect(() => {
     if (!_intradayDeepBackfillEnabled()) return undefined
     if (!isIntraday || !sym || _isCustomTf) return undefined
@@ -1433,14 +1444,25 @@ export function useBarSnapshotBars({
     const wait = (ms) => new Promise((resolve) => { waitId = setTimeout(resolve, ms) })
     const arm = _deepArmRef.current
     const armLeft = arm.k === `${sym}|${resolvedTf}` ? Math.max(0, arm.at - Date.now()) : DEEP_ARM_MS
+    // (the range press's view of this run: `kick` ends the rest now and answers with the first window; see _olderNow)
+    let kick = () => {}, firstDone = () => {}
+    const kicked = new Promise((resolve) => { kick = resolve })
+    const first = new Promise((resolve) => { firstDone = resolve })
+    const me = { key, inflight: null, answered: false, kick: () => { kick(); return first } }
+    _backfillRef.current = me
     ;(async () => {
-      if (armLeft > 0) await wait(armLeft)
+      if (armLeft > 0) await Promise.race([wait(armLeft), kicked])
       if (cancelled) return
       let tries = 0
       for (let i = 0; i < PREFETCH_WINDOWS && !cancelled;) {
         // deeper where the lake carries the key (historyPrepend.prefetchTargetBars)
         if ((store.peek(key)?.depth || 0) >= prefetchTargetBars(!!store.lakeCarries?.(key), parseKey(key)?.tf)) break
-        const res = await _loadOlder(true, { dwell: true })
+        const p = _loadOlder(true, { dwell: true })
+        me.inflight = p
+        const res = await p
+        me.inflight = null
+        me.answered = true
+        firstDone(res)
         if (cancelled) break
         // A failed or still-filling window is asked again (at most DEEP_RETRIES times per
         // window, the legacy loader's count), never taken as "this symbol has no more history".
@@ -1453,8 +1475,8 @@ export function useBarSnapshotBars({
         if (!res.added || res.exhausted) break
         i++; tries = 0
       }
-    })()
-    return () => { cancelled = true; if (waitId != null) clearTimeout(waitId) }
+    })().finally(() => { firstDone(null); if (_backfillRef.current === me) _backfillRef.current = null })
+    return () => { cancelled = true; if (waitId != null) clearTimeout(waitId); firstDone(null); if (_backfillRef.current === me) _backfillRef.current = null }
   }, [_histPrependOn, _histHasBase, key, _loadOlder, backgroundWarm, deepWarm, sym, resolvedTf, isIntraday, _isCustomTf])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── background warm of the other timeframes: store prefetches at background rank ──
@@ -1530,7 +1552,7 @@ export function useBarSnapshotBars({
     bars, data, error, mutate, retry, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
-    _histPrependOn, _loadOlder, _symU, _idbBasisMismatch: false, _staleContext, _tfSwitchHold, _historyStaging,
+    _histPrependOn, _loadOlder, _olderNow, _symU, _idbBasisMismatch: false, _staleContext, _tfSwitchHold, _historyStaging,
     _historyPartial, _historyUnavailable, _studyHold,
   }
 }

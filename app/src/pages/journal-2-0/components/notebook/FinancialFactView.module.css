@@ -1,68 +1,58 @@
+/* A figure kept in a note (FinancialFactView.jsx): what it was then, what it is now, and where it is from. */
 .wrap {
   display: block;
-  margin: 10px 0;
+  margin: 12px 0;
 }
 
 .card {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-elevated);
-  padding: 10px 12px;
-  max-width: 380px;
-  font-size: 13px;
+  padding: 12px;
+  max-width: 420px;
+  box-sizing: border-box;
+  border: 1px solid var(--set-line);
+  border-radius: var(--radius-lg);
+  background: var(--set-card);
+  color: var(--set-text);
+  font-family: var(--font-sans, 'Instrument Sans', sans-serif);
+  font-size: var(--text-md);
 }
+.card[role='status'] { --bg-elevated: var(--set-soft); --bg-hover: var(--set-soft-hi); } /* the waiting bars (Skeleton.module.css) are drawn in these two */
 
-.unavailable {
-  display: flex;
-  align-items: center;
-  color: var(--text-muted);
-  font-style: italic;
-}
+.unavailable { color: var(--set-dim); }
 
 .header {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .ticker {
-  font-weight: 700;
-  color: var(--text-bright);
-  font-size: 13px;
-  letter-spacing: 0.3px;
+  color: var(--set-bright);
+  font-weight: 600;
 }
 
 .label {
-  color: var(--text-muted);
-  font-size: 12px;
   flex: 1;
+  color: var(--set-dim);
+  font-size: var(--text-md);
 }
 
-.removeBtn {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 2px;
-  min-width: 24px;
-  min-height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 4px;
+/* Its "…": shown when the card is pointed at or reached by the keyboard, always on touch. */
+.menu {
+  align-self: center;
+  margin: -4px -8px -4px 0;
+  opacity: 0;
 }
-.removeBtn:hover {
-  background: var(--bg-hover);
-  color: var(--text-bright);
-}
+.card:hover .menu,
+.menu:focus-visible,
+.menu[data-open] { opacity: 1; }
 
 /* Stacked always -- never a 2-column THEN/NOW layout (directive §103):
    a phone-width card and a desktop-width card are the SAME markup. */
 .rows {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .row {
@@ -72,23 +62,20 @@
 }
 
 .rowLabel {
-  color: var(--text-muted);
-  font-size: 11px;
   min-width: 64px;
+  color: var(--set-dim);
+  font-size: var(--text-base);
 }
 
 .rowValue {
-  color: var(--text-bright);
+  color: var(--set-bright);
   font-weight: 600;
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .muted {
-  color: var(--text-muted);
+  color: var(--set-dim);
   font-weight: 400;
-  font-size: 12px;
-  font-style: italic;
 }
 
 .footer {
@@ -96,32 +83,19 @@
   flex-direction: column;
   gap: 2px;
   margin-top: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
+  color: var(--set-faint);
+  font-size: var(--text-base);
 }
 
-.captured {
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-/* G-062: the attribution line for a `rights_class: conditional` fact (e.g.
-   an FMP-sourced analyst consensus). Same size/weight as .captured -- a
-   footnote, not a warning. */
-.source {
-  color: var(--text-muted);
-  font-size: 11px;
-  letter-spacing: 0.2px;
-}
-
+/* The member's own words about it. */
 .caption {
-  color: var(--text-muted);
-  font-size: 12px;
-  font-style: italic;
+  color: var(--set-text);
+  font-size: var(--text-base);
 }
 
-@media (max-width: 640px) {
-  .card {
-    max-width: 100%;
-  }
+@media (hover: none) {
+  .menu { opacity: 1; }
+}
+@media (max-width: 1024px) {
+  .menu { margin: -12px -12px -8px 0; opacity: 1; }
 }

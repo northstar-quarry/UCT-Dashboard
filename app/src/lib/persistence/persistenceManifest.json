@@ -4045,6 +4045,17 @@
       ]
     },
     {
+      "key": "uct.j2.openPositions.account",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Journal",
+      "kind": "setting",
+      "label": "Whether the account's chart is open over the open positions",
+      "files": [
+        "app/src/pages/journal-2-0/tabs/OpenPositionsTab.jsx"
+      ]
+    },
+    {
       "key": "uct.j2.openPositions.columns",
       "store": "localStorage",
       "scope": "device-local",
@@ -4211,6 +4222,28 @@
       ]
     },
     {
+      "key": "uct.listPress.research",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Research",
+      "kind": "internal",
+      "label": "Research page: typed ticker drawn ahead, switch",
+      "files": [
+        "app/src/components/chart/listPressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.listPress.review",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Screener",
+      "kind": "internal",
+      "label": "Review charts: next chart drawn ahead, switch",
+      "files": [
+        "app/src/components/chart/listPressSwitch.js"
+      ]
+    },
+    {
       "key": "uct.listPress.screener",
       "store": "localStorage",
       "scope": "device-local",
@@ -4244,6 +4277,18 @@
       ]
     },
     {
+      "key": "uct.listPress.trades",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Journal",
+      "kind": "internal",
+      "label": "Trades and holdings: chart asked for ahead of the click, switch",
+      "files": [
+        "app/src/components/chart/listPressSwitch.js",
+        "app/src/pages/journal-2-0/lib/boardChart.js"
+      ]
+    },
+    {
       "key": "uct.listprewarm.off",
       "store": "localStorage",
       "scope": "device-local",
@@ -4263,6 +4308,17 @@
       "label": "Live candle paint cadence (measurement switch)",
       "files": [
         "app/src/utils/streamStatus.js"
+      ]
+    },
+    {
+      "key": "uct.liveSoon",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Live candle right after a chart switch, switch",
+      "files": [
+        "app/src/data/barStore/liveSoonSwitch.js"
       ]
     },
     {
@@ -4587,7 +4643,7 @@
       ]
     },
     {
-      "key": "uct.press.lateCatchUp",
+      "key": "uct.press.samePicture",
       "store": "localStorage",
       "scope": "device-local",
       "surface": "Charts",
@@ -4595,6 +4651,83 @@
       "label": "Chart switching rollout switch",
       "files": [
         "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.chart.originPlace",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.chart.originWait",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.chart.rangeAsked",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.chart.rangeReadAhead",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.chart.rangeReads",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.chart.rangeWait",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.barStore.windowOnce",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart date jump rollout switch",
+      "files": [
+        "app/src/data/barStore/network.js"
       ]
     },
     {
@@ -5345,17 +5478,6 @@
       ]
     },
     {
-      "key": "voice.dictation.hintSeen",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Compass & Voice",
-      "kind": "state",
-      "label": "Dictation tip seen",
-      "files": [
-        "app/src/pages/journal-2-0/components/VoiceInputButton.jsx"
-      ]
-    },
-    {
       "key": "voice.orb.coachmarkSeen",
       "store": "localStorage",
       "scope": "device-local",
@@ -5719,6 +5841,28 @@
       "files": [
         "app/src/lib/persistence/memberScope.js",
         "app/src/pages/terminal/TerminalShell.jsx"
+      ]
+    },
+    {
+      "key": "uct.tickerPopup.code",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Ticker popup: its chart's code asked for ahead, switch",
+      "files": [
+        "app/src/components/popupAhead.js"
+      ]
+    },
+    {
+      "key": "uct.tickerPopup.warm",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Ticker popup: its days asked for under a resting mouse, switch",
+      "files": [
+        "app/src/components/popupAhead.js"
       ]
     },
     {

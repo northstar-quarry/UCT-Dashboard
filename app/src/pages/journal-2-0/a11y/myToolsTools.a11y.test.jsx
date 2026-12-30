@@ -1,7 +1,7 @@
 // app/src/pages/journal-2-0/a11y/myToolsTools.a11y.test.jsx
 //
 // Wave 9 Task 9.18: My tools' Routines and Trackers tabs through 8A's axe harness, in the states a member meets: the
-// routines list (schedule words, Used in, a template line) and its open menu; a rename refused by a stale tab with
+// routines list (schedule words, where it is used, a template line) and its open menu; a rename refused by a stale tab with
 // Reload; the archive sentence with its count; an archived routine's typed-name delete; a routine's notes; the
 // trackers list with the two check-in trackers first and read-only; Recently deleted; the phone form with the actions
 // in their own sheet; and an offline list. Each recipe asserts what painted before axe runs, so an empty screen cannot
@@ -12,6 +12,7 @@ import { render, screen, fireEvent, waitFor, within, act } from '@testing-librar
 import { axeSurface } from './surface'
 import MyToolsSheet from '../components/notebook/myTools/MyToolsSheet'
 import { installToolsFetch, refuse } from '../components/notebook/myTools/__fixtures__/toolsFixtures'
+import { chosen, choose } from '../tabs/__tests__/menuDoors'
 
 const bp = vi.hoisted(() => ({ phone: false, touch: false }))
 vi.mock('../../../hooks/useBreakpoint', () => ({
@@ -39,15 +40,15 @@ describe('a11y: My tools, Routines and Trackers (wave 9, Task 9.18)', () => {
     await open('routines')
     expect(rowOf('Morning prep')).toHaveTextContent('Every trading day')
     expect(rowOf('Trade-day check')).toHaveTextContent('From a template')
-    expect(screen.getByRole('button', { name: /^Used in 2 notes/ })).toBeTruthy()
-    expect(screen.getByRole('group', { name: 'Show' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Open Morning prep' })).toHaveAccessibleDescription(/Used in 2 notes/)
+    expect(chosen('Show')).toBe('Active')
     await settle()
   })
 
   axeSurface('my-tools-routines-menu', async () => {
     installToolsFetch()
     await open('routines')
-    fireEvent.click(screen.getByRole('button', { name: 'Actions for Morning prep' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Options for Morning prep' }))
     const menu = await screen.findByRole('menu', { name: 'Morning prep' })
     expect(within(menu).getByRole('menuitem', { name: 'Archive' })).toBeTruthy()
     await settle()
@@ -56,7 +57,7 @@ describe('a11y: My tools, Routines and Trackers (wave 9, Task 9.18)', () => {
   axeSurface('my-tools-tool-rename', async () => {
     installToolsFetch([['PUT', 'routines/r1', () => refuse(409, 'conflict', 'Changed in another tab. Reload to see the newer version.')]])
     await open('routines')
-    fireEvent.click(screen.getByRole('button', { name: 'Actions for Morning prep' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Options for Morning prep' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }))
     fireEvent.change(await screen.findByRole('textbox', { name: 'Name' }), { target: { value: 'Morning routine' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save name' }))
@@ -67,7 +68,7 @@ describe('a11y: My tools, Routines and Trackers (wave 9, Task 9.18)', () => {
   axeSurface('my-tools-tool-archive', async () => {
     installToolsFetch()
     await open('routines')
-    fireEvent.click(screen.getByRole('button', { name: 'Actions for Morning prep' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Options for Morning prep' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Archive' }))
     expect(await screen.findByText('It stays in your 2 notes. Its history is kept.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Archive routine' })).toBeTruthy()
@@ -77,19 +78,20 @@ describe('a11y: My tools, Routines and Trackers (wave 9, Task 9.18)', () => {
   axeSurface('my-tools-tool-delete', async () => {
     installToolsFetch()
     await open('routines')
-    fireEvent.click(screen.getByRole('button', { name: 'Archived', pressed: false }))
+    choose('Show', 'Archived')
     await screen.findByRole('heading', { name: '1 archived' })
-    fireEvent.click(screen.getByRole('button', { name: 'Actions for Old routine' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete permanently' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Options for Old routine' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
     expect(await screen.findByRole('textbox', { name: /Type Old routine to confirm/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Delete permanently' }).getAttribute('aria-disabled')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Delete' }).getAttribute('aria-disabled')).toBe('true')
     await settle()
   })
 
   axeSurface('my-tools-tool-used-in', async () => {
     installToolsFetch()
     await open('routines')
-    fireEvent.click(screen.getByRole('button', { name: /^Used in 2 notes/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Options for Morning prep' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Used in 2 notes' }))
     expect(await screen.findByRole('link', { name: /Weekly review/ })).toBeTruthy()
     await settle()
   })
@@ -106,7 +108,7 @@ describe('a11y: My tools, Routines and Trackers (wave 9, Task 9.18)', () => {
   axeSurface('my-tools-trackers-deleted', async () => {
     installToolsFetch()
     await open('trackers')
-    fireEvent.click(screen.getByRole('button', { name: 'Recently deleted', pressed: false }))
+    choose('Show', 'Recently deleted')
     await screen.findByRole('heading', { name: '1 recently deleted' })
     expect(rowOf('Gone tracker')).toHaveTextContent('Kept until')
     await settle()
@@ -117,7 +119,7 @@ describe('a11y: My tools, Routines and Trackers (wave 9, Task 9.18)', () => {
     bp.touch = true
     installToolsFetch()
     await open('trackers')
-    fireEvent.click(screen.getByRole('button', { name: 'Actions for Sleep' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Options for Sleep' }))
     await waitFor(() => expect(document.querySelectorAll('[data-sheet-panel]')).toHaveLength(2))
     expect(document.querySelectorAll('[data-sheet-panel]')[1].textContent).toContain('Rename')
     await settle()

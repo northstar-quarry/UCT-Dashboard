@@ -119,23 +119,23 @@ describe('AskCitationView', () => {
 
     // Moved, not removed: at the SMALLEST MEASURED chip box the target still
     // clears the 44px floor, case by case (the CSS comment states each one).
-    // Measured by the G-064 close-out review (review-polish.md, Minor #1,
-    // Playwright getBoundingClientRect): `[1]` is 30.3px wide in Segoe UI and
-    // system-ui (Chromium) and 31.4px in WebKit; the box is 23.5px tall in
-    // Chromium and 23px in WebKit. A narrower measurement belongs here, and
-    // turns this red.
+    // Measured in a real browser: `[1]` is 30px wide with the side padding the
+    // touch rule gives it, and the box is 23px tall at least. A narrower
+    // measurement belongs here, and turns this red.
     const BOX_H = 23
-    const BOX_W = 30.3
-    // The ::after offsets count from the PADDING box, so each side reaches one
-    // border-width less past the chip; run-together chips sit two margins
-    // apart, and that gap belongs to the earlier chip's extension. Both are
-    // READ from AskPanel's .citationChip, the chip's own rule, never restated.
+    const BOX_W = 30
+    expect(rule['.wrap .chip']).toMatch(/padding:\s*0 8px;/)
+    // The ::after offsets count from the PADDING box, and the chip in a note has
+    // no border, so each offset is its reach; run-together chips sit two margins
+    // apart, and that gap belongs to the earlier chip's extension. Both are READ,
+    // never restated: the border from the touch rule, the margin from AskPanel's
+    // .citationChip, the chip's own rule.
     const chip = /(?:^|\n)\.citationChip\s*\{([^}]*)\}/.exec(
       fs.readFileSync(path.join(HERE, 'AskPanel.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''))?.[1] || ''
-    const BORDER = Number(/border:\s*([\d.]+)px/.exec(chip)?.[1])
+    const BORDER = Number(/border:\s*([\d.]+)(?:px)?;/.exec(rule['.wrap .chip'])?.[1])
     const GAP = 2 * Number(/margin:\s*\S+\s+([\d.]+)px/.exec(chip)?.[1])
-    expect(BORDER).toBe(1) // controls: both were read, not defaulted
-    expect(GAP).toBe(2)
+    expect(BORDER).toBe(0) // controls: both were read, not defaulted
+    expect(GAP).toBe(4)
     const reach = (offset) => -offset - BORDER
 
     // Unobstructed height (top: 0, so the box's own top edge is the target's).

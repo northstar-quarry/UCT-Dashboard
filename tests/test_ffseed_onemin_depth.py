@@ -525,10 +525,12 @@ def test_room_is_bounded_by_the_pre_open_start_and_the_next_open(monkeypatch):
 def test_the_night_of_12_23_whose_steps_run_until_0345_still_gives_the_sweep_its_slice(monkeypatch):
     """The real builder loop (`ffseed._loop`, real `tick`, real `depth.due` and `rest_turn`) over the as-of Wed 12-23
     night with the night's steps stubbed onto a fake clock: the build from 20:15 published at 22:38 ET, its W / M and
-    extended packs to 23:30, the post-market 1m pass after the packs over two turns (45 min, then 10 min: complete at
-    01:25), the pre-open re-read's turn from 01:55 to 03:45 (its reads, its main build, its W / M). With the sweep a step
-    of `tick` (before 2026-12-24) it never ran: no turn had it due. In the wait it runs at 01:25 (to the pre-open start
-    less MARGIN_S) and at 03:45 (to 04:00 less MARGIN_S), and every turn starts when it would have without it."""
+    extended packs to 23:30, the post-market 1m pass after the packs over two turns (45 min, then 10 min), the pre-open
+    re-read from its hour, 01:30, to 03:45 (its reads, its main build, its W / M). With the sweep a step of `tick` (before
+    2026-12-24) it never ran: no turn had it due. In the wait it runs once the post-market pass is complete (to the
+    pre-open start less MARGIN_S) and at 03:45 (to 04:00 less MARGIN_S), and every turn starts when it would have without
+    it. (2026-12-29: the post-market pass no longer waits 30 minutes for its turns and the wait ends at the pre-open
+    re-read's hour, ffseed `_wait_s`: the pass is complete at 00:25, not 01:25, so the sweep has an hour more.)"""
     from api.services import data_sync, ffseed_eth, ffseed_intraday as fi, ffseed_preopen, one_writer
     asof, night = date(2026, 12, 23), date(2026, 12, 24)
 
@@ -554,6 +556,7 @@ def test_the_night_of_12_23_whose_steps_run_until_0345_still_gives_the_sweep_its
         c.t += 45 * 60 if w["pm"] == 1 else 10 * 60
         if w["pm"] == 2:
             w["marker"] = onemin.eth_marker(asof)
+        return {"eth": True, "not_reached": 1 if w["pm"] == 1 else 0}
 
     def loop_once():
         turns.append(now().strftime("%m-%d %H:%M"))
@@ -590,7 +593,8 @@ def test_the_night_of_12_23_whose_steps_run_until_0345_still_gives_the_sweep_its
     monkeypatch.setattr(ffseed_preopen, "run_due", pre_run_due)
     monkeypatch.setattr(ffseed_preopen, "due", pre_due)
     monkeypatch.setattr(ffseed_preopen, "enabled", lambda: True)
-    monkeypatch.setattr(ffseed_preopen, "load_state", lambda: {"asof": asof.isoformat(), "done": w["pre_done"]})
+    monkeypatch.setattr(ffseed_preopen, "load_state", lambda: {"asof": asof.isoformat(), "done": w["pre_done"],
+                                                               "tries": int(w["pre_done"])})
     monkeypatch.setattr(one_writer, "publish_eth_due", lambda: None)
     monkeypatch.setattr(data_sync, "credentials_ok", lambda: True)
     monkeypatch.setattr(ffseed, "withdraw_npd_if_off", lambda: None)
@@ -608,9 +612,11 @@ def test_the_night_of_12_23_whose_steps_run_until_0345_still_gives_the_sweep_its
     monkeypatch.setattr(depth, "sweep", sweep)
     with pytest.raises(Stop):
         ffseed._loop()
-    assert turns == ["12-23 20:15", "12-24 00:00", "12-24 01:15", "12-24 01:55", "12-24 04:15"], \
-        "every turn starts when it would have with no sweep"
-    assert sweeps == [("01:25", 5 * 60.0 - depth.MARGIN_S), ("03:45", 15 * 60.0 - depth.MARGIN_S)]
+    assert turns == ["12-23 20:15", "12-23 23:30", "12-24 00:15", "12-24 00:55", "12-24 01:25", "12-24 01:30",
+                     "12-24 04:15"], "every turn starts when it would have with no sweep"
+    assert [t for t, _r in sweeps] == ["00:25", "00:55", "01:25", "03:45"]
+    assert [r for _t, r in sweeps[:2]] == [30 * 60.0 - depth.MARGIN_S] * 2, "two whole waits before the pre-open hour"
+    assert 0 < sweeps[2][1] <= 5 * 60.0 - depth.MARGIN_S and sweeps[3][1] == 15 * 60.0 - depth.MARGIN_S
     assert sweeps[-1][1] >= 300, "after a night whose steps ran to 03:45 ET the sweep still has its slice"
 
 

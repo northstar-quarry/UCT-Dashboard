@@ -159,7 +159,7 @@ describe('Save as template in the note menu', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Template name' }), { target: { value: 'Mine' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      "Your latest edits haven't reached the server yet, so the template would miss them. Nothing was saved — try again in a moment.",
+      "Your latest edits haven't reached the server yet, so the template would miss them. Nothing was saved. Try again in a moment.",
     )
     expect(calls).toEqual([])
     expect(screen.getByRole('textbox', { name: 'Template name' })).toHaveValue('Mine')

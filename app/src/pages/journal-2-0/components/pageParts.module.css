@@ -1,0 +1,135 @@
+/* A page about one thing (a trade, a position). Its head, its cards and its fields, in one look (docs/uct-signature-style.md),
+   used by the page itself and by every card that other files draw on it. */
+.page { max-width: 880px; margin: 0 auto; padding: 16px 24px 96px; display: flex; flex-direction: column; gap: 12px; color: var(--set-text); }
+/* The page's own gap spaces its cards. */
+.page.page > * { margin-block: 0; }
+
+/* ── The head: a quiet line with the way back, then the name and what can be done with it. ── */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; margin-bottom: -8px; }
+.back { display: inline-flex; align-items: center; gap: 6px; color: var(--set-dim); font-size: 12.5px; font-weight: 500; text-decoration: none; }
+.back:hover { color: var(--set-bright); }
+.head { display: flex; align-items: center; gap: 12px; min-height: 32px; }
+.name { margin: 0; color: var(--set-bright); font-size: 22px; font-weight: 700; line-height: 1.2; }
+.words { display: flex; align-items: baseline; min-width: 0; color: var(--set-dim); font-size: 13px; }
+.words > * + *::before { content: '\00b7'; margin: 0 7px; }
+.acts { display: flex; align-items: center; gap: 2px; flex: none; margin-left: auto; margin-right: -8px; }
+.act {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 28px; height: 28px; padding: 0 8px; flex: none;
+  border: 0; border-radius: 6px; background: none; color: var(--set-text); font: 500 12.5px var(--font-sans, inherit); white-space: nowrap; cursor: pointer;
+}
+.act svg { color: var(--set-dim); flex: none; }
+.act:hover:not(:disabled), .act[data-open] { background: var(--set-soft); color: var(--set-bright); }
+.act:hover:not(:disabled) svg, .act[data-open] svg { color: inherit; }
+.act:disabled { color: var(--set-faint); cursor: default; }
+.act:disabled svg { color: var(--set-faint); }
+
+/* ── A card. ── */
+.card { min-width: 0; margin: 0; padding: 14px 18px 16px; border: 1px solid var(--set-edge); border-radius: 10px; background: var(--set-card); }
+.title { margin: 0 0 10px; color: var(--set-text); font-size: 13px; font-weight: 600; line-height: 1.4; }
+.text { margin: 0; color: var(--set-text); font-size: 13px; line-height: 1.5; }
+.quiet { margin: 0; color: var(--set-dim); font-size: 12.5px; line-height: 1.5; }
+.wrong { margin: 0; color: var(--set-bad); font-size: 12.5px; line-height: 1.5; }
+/* A card with one thing to say: its name, the words and at most one button on the same line. */
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding-block: 9px; }
+.line > .title { margin: 0; flex: none; }
+.line > .quiet { flex: 1 1 240px; min-width: 0; }
+.btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 28px; padding: 4px 11px; flex: none;
+  border: 0; border-radius: 7px; background: var(--set-soft); color: var(--set-text); font: 500 12.5px var(--font-sans, inherit); cursor: pointer;
+}
+.btn svg { color: var(--set-dim); flex: none; }
+.btn:hover:not(:disabled) { background: var(--set-soft-hi); color: var(--set-bright); }
+.btn:disabled { color: var(--set-faint); cursor: default; }
+.link { display: inline; padding: 0; border: 0; background: none; color: var(--set-text); font: inherit; text-decoration: underline; text-decoration-color: var(--set-faint); text-underline-offset: 3px; cursor: pointer; }
+.link:hover { color: var(--set-bright); text-decoration-color: currentColor; }
+
+/* A strip of figures: a small name over each value, no box around any of them. */
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 14px 20px; }
+.figure { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.figureName { color: var(--set-dim); font-size: 11.5px; }
+.figureValue { color: var(--set-bright); font-size: 15px; font-weight: 600; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.figureNone { color: var(--set-dim); font-weight: 400; }
+/* The strip a page opens with: the one figure it is about first and larger, its percent beside it, then the others (`--rest`
+   of them, `--phone` to a line on a phone). Names stand on one line and values on another: every value holds the room of the large one (the empty letter),
+   so they share its baseline. */
+.lead { grid-template-columns: minmax(172px, 1.7fr) repeat(var(--rest, 4), minmax(76px, 1fr)); }
+.lead > * > :last-child { line-height: 1.2; }
+.lead > * > :last-child::before { content: '\200b'; font-size: 22px; }
+/* Where they do not fit on one line, the one it is about has a line of its own. */
+.card:has(> .lead) { container-type: inline-size; }
+@container (max-width: 620px) {
+  .lead { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lead > :first-child { grid-column: 1 / -1; }
+  .lead > :not(:first-child) > :last-child::before { font-size: inherit; }
+}
+.big { margin-right: 6px; font-size: 22px; font-weight: 700; }
+/* A result never breaks after its minus sign. */
+.pos, .neg { white-space: nowrap; }
+.pos { color: var(--set-up); }
+.neg { color: var(--set-down); }
+
+/* A chart: the member's own chart fills the card to its edge. */
+.chart { min-width: 0; overflow: hidden; border: 1px solid var(--set-edge); border-radius: 10px; background: var(--set-card); }
+.chartBox { height: 420px; }
+.chartWait { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--set-dim); font-size: 12.5px; }
+.chartNote { margin: 0; padding: 8px 14px; border-top: 1px solid var(--set-line); color: var(--set-dim); font-size: 12px; line-height: 1.5; }
+
+/* ── A folded card. ── */
+.fold { padding: 0; }
+.foldHead { margin: 0; font-size: 13px; }
+.foldBtn { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 18px 0 14px; border: 0; border-radius: 9px; background: none; color: var(--set-text); font: 600 13px var(--font-sans, inherit); text-align: left; cursor: pointer; }
+.foldBtn svg { color: var(--set-dim); flex: none; transition: transform 0.12s ease; }
+.foldBtn[aria-expanded='true'] svg { transform: rotate(90deg); }
+.foldBtn:hover { background: var(--set-soft); color: var(--set-bright); }
+.foldBtn:focus-visible { outline-offset: -3px; }
+.foldNote { min-width: 0; overflow: hidden; margin-left: 6px; color: var(--set-dim); font-size: 12.5px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.foldBody { padding: 4px 18px 16px; }
+
+/* ── A field. ── */
+.fields { display: flex; flex-direction: column; gap: 14px; }
+.field { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 6px 14px; align-items: start; }
+.fieldName { padding-top: 5px; color: var(--set-dim); font-size: 12.5px; line-height: 1.4; }
+.fieldBody { min-width: 0; }
+.area {
+  display: block; width: 100%; min-height: 84px; padding: 9px 11px; border: 1px solid var(--field-edge); border-radius: 7px; background: var(--set-well);
+  color: var(--set-text); font: 400 13px/1.55 var(--font-sans, inherit); resize: vertical;
+}
+.area::placeholder { color: var(--set-dim); }
+
+/* A plain table of a few rows. */
+.table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.table th { padding: 4px 10px 6px 0; border-bottom: 1px solid var(--set-edge); color: var(--set-dim); font-size: 11.5px; font-weight: 500; text-align: left; }
+.table td { padding: 8px 10px 8px 0; border-bottom: 1px solid var(--set-line); color: var(--set-text); }
+.table tr:last-child td { border-bottom: 0; }
+
+/* Rows of things: a hairline between them, the last fact at the end of the line. */
+.rows { margin: 0; padding: 0; list-style: none; }
+.rows > li + li { border-top: 1px solid var(--set-line); }
+
+/* A finger, not a pointer. */
+@media (max-width: 1024px) {
+  .act { min-width: var(--tap-min); height: var(--tap-min); }
+  .acts { margin-right: -12px; }
+  .btn { min-width: var(--tap-min); min-height: var(--tap-min); }
+  .foldBtn { min-height: var(--tap-min); }
+  .back { display: inline-flex; align-items: center; min-height: var(--tap-min); }
+  /* In a sentence: the finger's room lies over the lines around it, so the sentence stays on its line, level with its label. */
+  .link { position: relative; }
+  .link::after { content: ''; position: absolute; inset: -14px -6px; }
+}
+@media (max-width: 640px) {
+  .page { padding: 4px 14px 96px; gap: 10px; }
+  .top { margin-bottom: -10px; }
+  /* The icon says it; its name is still read out. */
+  .actWord { display: none; }
+  .card { padding-inline: 14px; }
+  .fold { padding: 0; }
+  .foldBtn { padding-inline: 10px 14px; }
+  .foldBody { padding-inline: 14px; }
+  .chartBox { height: 300px; }
+  .field { grid-template-columns: minmax(0, 1fr); }
+  .fieldName { padding-top: 0; }
+  .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lead { grid-template-columns: repeat(var(--phone, 2), minmax(0, 1fr)); }
+}

@@ -2355,7 +2355,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "{account_id}",
+      "params": "{account_id}, trade_id",
       "path": "/api/j2/accounts/{account_id}/coach/trade-reviews",
       "rate_limit_family": "member-workspace",
       "tier": "member"
@@ -2587,7 +2587,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "limit=500",
+      "params": "limit=500, trader",
       "path": "/api/j2/community/trades",
       "rate_limit_family": "member-workspace",
       "tier": "member"
@@ -3659,7 +3659,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "format=csv, account_id, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset",
+      "params": "format=csv, account_id, kind=all, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset",
       "path": "/api/j2/trades/export",
       "rate_limit_family": "member-workspace",
       "tier": "member"
@@ -6453,6 +6453,14 @@
       "method": "GET",
       "params": "",
       "path": "/api/user-definitions/script-lane",
+      "rate_limit_family": "screener",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
+      "path": "/api/user-definitions/uses/usable",
       "rate_limit_family": "screener",
       "tier": "paid"
     },

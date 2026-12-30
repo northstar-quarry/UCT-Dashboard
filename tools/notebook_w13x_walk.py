@@ -124,6 +124,7 @@ if str(REPO) not in sys.path:
 sys.path.insert(0, str(REPO / "tools"))
 sys.path.insert(0, str(REPO / "scripts"))
 import notebook_perf_harness as h  # noqa: E402  -- imports no api.* (asserted at the end)
+import notebook_walk_doors as doors  # noqa: E402  -- which menu or window holds what, read from the product
 import sandbox_identity  # noqa: E402
 
 ET = ZoneInfo("America/New_York")
@@ -635,7 +636,7 @@ def run_walk(base: str, art: Path) -> None:
             # theses is the section this seed is guaranteed to populate.
             active = pg.get_by_role("heading", name="Active theses")
             active.wait_for(state="visible", timeout=60000)
-            ai = pg.locator('section[aria-label="Or tell Notebook what to change"]')
+            ai = pg.get_by_role("button", name="AI", exact=True).filter(visible=True)
             prep = pg.locator("[data-reporting-soon]")
             today_btn = pg.get_by_role("button", name="Today", exact=False)
             review_box = pg.get_by_text("Reviews that write themselves", exact=False)
@@ -671,8 +672,7 @@ def run_walk(base: str, art: Path) -> None:
             # The APPLIED tag is the <select>'s bound value (FingerprintPanel.jsx:299), never a
             # substring of the panel's text -- VCP also appears, unapplied, among the dropdown's
             # own options in that same text (run 1's false negative).
-            tag_select = panel.locator('select[id^="fp-tag-"]').first
-            applied_tag = tag_select.input_value() if tag_select.count() else None
+            applied_tag = doors.chosen(panel, "Setup") if doors.choice(panel, "Setup").count() else None
 
             plan_values: dict = {}
             plan_error = None

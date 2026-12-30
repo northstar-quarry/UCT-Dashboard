@@ -493,6 +493,18 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `ai_search_log` | `user_bucket` (a key derived from the member's id: `ai_search_log._user_bucket`) | Direct (ai_search_log.db) | deleted where `user_bucket` is the member's key |
 | `ai_search_usage` | `bucket` (a key derived from the member's id: `ai_search_log._user_bucket`) | Direct (ai_search_log.db) | deleted where `bucket` is the member's key |
 
+**alert_sounds.db** -- a second database, which no statement on auth.db reaches: **1 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`.
+
+| Table | Owner key | Ownership | How the purge deletes it |
+|---|---|---|---|
+| `alert_sounds` | `user_id` | Direct (alert_sounds.db) | `DELETE FROM alert_sounds WHERE user_id = ?` |
+
+**table_tests.db** -- a second database, which no statement on auth.db reaches: **0 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`. **1 columns** keep their rows and lose the member's id (NULL, or '' where the column is NOT NULL).
+
+| Table | Owner key | Ownership | How the purge deletes it |
+|---|---|---|---|
+| `table_tests` | `asked_by` | **Anonymised** (table_tests.db) | `UPDATE table_tests SET asked_by = NULL WHERE asked_by = ?` ('' where NOT NULL); the rest of each row is kept |
+
 **Deleted WITH the account row** -- 4 tables in auth.db, deleted by `auth._cascade_delete_user` in the same transaction as `DELETE FROM users` (`DELETED_WITH_THE_ACCOUNT_ROW`), so they go if and only if the account goes.
 
 | Table | Owner key | Ownership | How the purge deletes it |
