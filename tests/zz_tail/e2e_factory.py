@@ -31,4 +31,19 @@ def build():
             _held = [[i] for i in range(int(float(os.environ.get("E2E_BALLAST", "0")) * 1_000_000))]
     if os.environ.get("E2E_BALLAST"):
         threading.Thread(target=ballast, daemon=True).start()
-    return bam._build_worker_app()
+    app = bam._build_worker_app()
+
+    @app.get("/api/zz-look")
+    def look():
+        """What was set aside and is dead: objects, and the bytes Python itself gets back for them."""
+        import gc
+        import sys
+        from api.services import bars_api_roles
+        gc.collect()                                          # what is not set aside is not the question
+        aside, a0, t0 = gc.get_freeze_count(), sys.getallocatedblocks(), time.perf_counter()
+        gc.unfreeze()
+        freed = gc.collect()
+        ms = (time.perf_counter() - t0) * 1000
+        gc.freeze()
+        return {"pid": os.getpid(), "role": bars_api_roles.role(), "aside": aside, "dead": freed, "blocks": a0 - sys.getallocatedblocks(), "look_ms": round(ms, 1), "rss_mb": bam._rss_mb()}
+    return app

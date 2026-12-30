@@ -111,6 +111,10 @@ for n in NAMES[:12]:
             st, h, body = ask(f"/api/bars/{n}?tf={tf}&bars=600&session={sess}"); have = [b for b in json.loads(body)["bars"] if b["t"] >= day.timestamp()]
             newest = max(want); ok = bool(have) and have[-1]["t"] == newest and all(b["t"] in want and same(b, want[b["t"]]) for b in have); final["same" if ok else "DIFFERENT"] += 1
             if not ok and len(final_bad) < 3: final_bad.append((n, tf, sess, by_of(st, h), have[-2:], [want.get(b["t"]) for b in have[-2:]]))
+looks = {}
+for _ in range(60):
+    if len(looks) >= workers: break
+    j = json.loads(ask("/api/zz-look")[2]); looks.setdefault(j["pid"], j)
 srv.terminate()
 try: srv.wait(15)
 except subprocess.TimeoutExpired: srv.kill()
@@ -151,4 +155,5 @@ res["own-tail lines"] = {"lines": len(lines), **tally, "cases": cases[:5]}
 for role in sorted({p[0] for p in pings}):
     m = [p[1] for p in pings if p[0] == role]; res["health page, " + role] = f"{len(m)} answers, ms 50/90/99/max {q(m, .5)}/{q(m, .9)}/{q(m, .99)}/{q(m, 1)}, over 100 ms {sum(x > 100 for x in m)}, over 200 ms {sum(x > 200 for x in m)}"
 res["collections"] = {f"{j['role']} {p}": {"passes": j["gc"]["passes"], "max_ms": j["gc"]["max_ms"], "freezes": j["gc"]["freezes"], "set_aside": j["gc"]["set_aside"], "relief": j["gc"]["relief"], "rss_mb": j["rss_mb"]} for p, j in last.items()}
+res["set aside and dead at the end"] = list(looks.values())
 json.dump(res, open(out, "w"), indent=1); print(json.dumps(res, indent=1), flush=True)
