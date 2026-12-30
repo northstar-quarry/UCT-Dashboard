@@ -47619,6 +47619,72 @@
     "CRWD",
     "MU"
    ]
+  },
+  {
+   "id": "cloud/52718003881-1/LIVE-m5h1-typed",
+   "at": "2026-12-30T09:16:51+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "PLTR",
+    "AMZN",
+    "MSFT",
+    "AVGO",
+    "IWM",
+    "META",
+    "SPY"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "PLTR",
+    "AMZN",
+    "MSFT",
+    "AVGO",
+    "IWM",
+    "META",
+    "SPY"
+   ]
+  },
+  {
+   "id": "cloud/52718003881-1/LIVE-m5h1-typed-ext",
+   "at": "2026-12-30T09:16:51+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "PLTR",
+    "AMZN",
+    "MSFT",
+    "AVGO",
+    "IWM",
+    "META",
+    "SPY"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "PLTR",
+    "AMZN",
+    "MSFT",
+    "AVGO",
+    "IWM",
+    "META",
+    "SPY"
+   ]
   }
  ]
 }
