@@ -126,7 +126,11 @@ describe('how the strip stands in its card', () => {
   it('a card too short for the line under the figures leaves it out; a phone\'s card, as tall as what it says, never does', () => {
     expect(fit(1326, 103)).toBe('7')
     expect(fit(1326, 53)).toBe('7 brief')
-    expect(fit(644, 103)).toBe('4 brief')
+    expect(fit(644, 103)).toBe('6 brief')
+    // the smallest card (4 x 2): four in its one row, not one figure and an empty row beside it
+    expect(fit(417, 43)).toBe('4 brief')
+    expect(fit(230, 43)).toBe('2 brief')
+    expect(fit(871, 147, [...LONG, ...LONG])).toBe('6 brief')
     expect(fit(644, 160)).toBe('4')
     expect(fit(336, 0)).toBe('2')
     // "19 trades, small sample" on two lines needs a line more
