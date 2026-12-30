@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { createRegistry } from './registry'
+import { createRegistry, EXPECT_MS } from './registry'
 import { deriveStatus, isLegalTransition, TRANSITIONS } from './status'
 import { STATUS, keyOf } from './types'
 import { initialState } from './reducer'
@@ -41,6 +41,33 @@ describe('BarStore registry', () => {
     unsub(); reg.release(k('PIN'))
     reg.dispatch(k('A5'), full(2))
     expect(reg.stats().keys).toBeLessThanOrEqual(3)
+  })
+
+  // (2026-12-30, 4 of 96 answers that had landed before Enter were gone at Enter: a page at its budget dropped them first)
+  it('(red first) the name a member is about to open keeps its rows whatever lands: one name a lane, EXPECT_MS after it was last told', () => {
+    vi.useFakeTimers()
+    const k = (sym) => keyOf({ sym, tf: '5' })
+    const reg = createRegistry({ barBudget: 25, ctx: () => ({ nowMs: NOW }) })
+    const land = (sym, n = 20) => reg.dispatch(k(sym), full(n))
+    const held = () => ['AAA', 'BBB', 'CCC', 'DDD'].filter((sym) => reg.has(k(sym))).join(' ')
+    reg.expect('guess', 'AAA'); land('AAA'); land('BBB')
+    expect(held(), 'over the budget, and nothing to take').toBe('AAA BBB')
+    land('CCC')
+    expect(held(), 'a name no lane is on goes, as before').toBe('AAA CCC')
+    vi.advanceTimersByTime(EXPECT_MS - 100); reg.expect('guess', 'AAA'); vi.advanceTimersByTime(EXPECT_MS - 100)
+    land('BBB')
+    expect(held(), 'told again').toBe('AAA BBB')
+    reg.expect('typed', 'BBB'); land('CCC')
+    expect(held(), 'one name a lane').toBe('AAA BBB CCC')
+    reg.expect('guess', 'CCC'); land('DDD')
+    expect(held(), 'a newer name on its lane').toBe('BBB CCC DDD')
+    vi.advanceTimersByTime(EXPECT_MS); land('DDD', 21)
+    expect(held(), 'its time is over').toBe('DDD')
+    // ...and over the count of entries
+    const few = createRegistry({ maxKeys: 2, ctx: () => ({ nowMs: NOW }) })
+    few.expect('hover', 'AAA')
+    for (const sym of ['AAA', 'BBB', 'CCC', 'DDD']) few.dispatch(k(sym), full(1))
+    expect(few.keys().sort()).toEqual([k('AAA'), k('DDD')])
   })
 
   it('evicts by bar budget and applies per-tf depth caps', () => {

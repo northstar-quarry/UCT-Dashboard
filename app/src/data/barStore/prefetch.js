@@ -2565,6 +2565,8 @@ export function createPrefetch(o = {}) {
     if (earlyLive.has(lane) && earlyLive.get(lane).sym !== T) _endEarly(lane)
     const key = keyFor(T, tf, { showExtended })
     const p = key ? parseKey(key) : null
+    // (2026-12-30, every hour and timeframe) ...and its rows stay in the store meanwhile, whatever else lands (registry `expected`)
+    if (p && S().live?.earlyOn?.()) S().registry?.expect?.(lane, p.sym)
     if (!p || p.window || !isIntradayTf(p.tf) || !sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) return
     if (lane === 'typed' && earlyLive.has('guess') && earlyLive.get('guess').sym !== T) {
       if (passing?.sym !== T) {
@@ -2826,7 +2828,9 @@ export function createPrefetch(o = {}) {
    *  session in view (the step the owner sees). */
   function _lakeAlone(lake, t0, key, tf, showExtended) {
     const never = new Promise(() => {})
-    return lake.then((r) => (r === 'seed'
+    // ⛔ (2026-12-30, review of #6845) ...or had joined before Enter: a typed name's first frame does (network `lakeSeed`), Enter's own
+    // load then adds nothing, and on a slow answer the switch kept the old chart until its 4 s guard
+    return lake.then((r) => (r === 'seed' || S().peek(key)?.lakeOnly === true
       ? new Promise((resolve) => {
         const at = (ms, fn) => setTimer(fn, Math.max(0, t0 + ms - steady()))
         at(LAKE_ALONE_MS, () => {
