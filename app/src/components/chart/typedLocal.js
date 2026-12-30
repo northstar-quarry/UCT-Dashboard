@@ -67,14 +67,13 @@ export function typedLocalList(query, { sym = null, breadthAll = null, k = TYPED
 export const TYPED_MORE_K = 8
 
 /**
- * ⭐ (2026-12-30) THE NAMES THE NEXT LETTER MAY PICK: the first TYPED_MORE_K completions of an undecided text of two letters or more, for
- * the page's memory only (prefetch `typedAhead`: device copies, no server, nothing named). One letter before the end, the ticker
+ * ⭐ (2026-12-30) THE NAMES THE NEXT LETTER MAY PICK: the first TYPED_MORE_K completions of an undecided text, for the page's memory
+ * only (prefetch `typedAhead`: device copies, no server, nothing named). One letter before the end, the ticker
  * being typed is the first completion for about 4 in 10 tickers and among the first eight for about 9 in 10. Null: the switch is off
  * (./pressSwitch), the member saves data, or there is no name beyond the ones the text's own reads carry (`list[0]`, `ahead`).
  */
 export function typedMore(query, list, { sym = null, breadthAll = null, ahead = null } = {}) {
   if (!Array.isArray(list) || list.length < 2 || !pressNameAheadOn()) return null
-  if (String(query || '').trim().length < 2) return null
   try { if (globalThis.navigator?.connection?.saveData === true) return null } catch { /* not said */ }
   const own = new Set([_up(list[0]), _up(ahead)])
   const names = typedLocalList(query, { sym, breadthAll, k: TYPED_MORE_K }).filter((s) => !own.has(_up(s)))

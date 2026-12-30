@@ -17,6 +17,8 @@ describe('SA source.readAhead', () => {
     expect(typeof eth, 'NON-VACUITY').toBe('string')
     src.readAhead([{ syms, tf: '5' }, { syms, tf: eth }, { syms: ['NVDA'], tf: 'W' }, { syms, tf: 'D' }, { syms, tf: '3' }])
     expect(client.readAhead.mock.calls).toEqual([[[{ tf: '5', syms }, { tf: eth, syms }, { tf: 'W', syms: ['NVDA'] }, { tf: 'D', syms }]]])
+    src.readAhead([{ syms, tf: 'W' }])
+    expect(client.readAhead.mock.calls[1], 'a weekly chart alone: its daily copy too').toEqual([[{ tf: 'W', syms }, { tf: 'D', syms }]])
     src.endAhead({ chosen: true })
     expect(client.endAhead).toHaveBeenCalledWith({ chosen: true })
   })
