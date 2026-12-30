@@ -23,6 +23,7 @@ import { installFakeBarsServer, OPEN } from './testing/fakeBarsServer'
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
 const NOW = (OPEN + 32 * 60 + 20) * 1000          // Tue 10:02:20 ET, mid-session
+const RTH_SHARE = 390 / 960                       // the regular session's share of a day's rows (04:00-20:00 ET)
 let fakeDb
 beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => {
@@ -167,8 +168,10 @@ describe('a typed ticker\'s linked intraday keys get their lake depth before Ent
       await tick(80)
       const asks = lake.calls.filter((c) => c.key === key).map((c) => c.bars)
       expect(asks.length, `${showExtended} ${held}`).toBe(1)
-      expect(asks[0]).toBeGreaterThanOrEqual(COVER_ROWS)
-      expect(asks[0]).toBeLessThan(1000)
+      // (2026-12-30) a regular-hours 1h chart draws the regular part of the key's whole days
+      const share = showExtended ? 1 : RTH_SHARE
+      expect(asks[0]).toBeGreaterThanOrEqual(COVER_ROWS / share)
+      expect(asks[0]).toBeLessThan(700 / share)
     }
   })
 
@@ -191,14 +194,15 @@ describe('a typed ticker\'s linked intraday keys get their lake depth before Ent
       expect(bars, `${alsoTfs}`).toEqual([primes[0][1].bars])
       return [bars[0], member]
     }
+    // (2026-12-30) the regular session is a part of the 1h key's whole days too (RTH_SHARE)
     const [plain] = await asked(['60'])
-    expect(plain).toBeGreaterThanOrEqual(600)
-    expect(plain).toBeLessThan(700)
-    expect((await asked(['240']))[0], 'four hours a bar').toBeGreaterThanOrEqual(2400)
-    expect((await asked(['240', '60']))[0], 'the larger of the two').toBeGreaterThanOrEqual(2400)
-    expect((await asked(['60', '240']))[0]).toBeGreaterThanOrEqual(2400)
-    expect((await asked(['240'], 1000, '240'))[0], 'its own view: 1,000 bars across').toBeGreaterThanOrEqual(1400 * 4)
-    expect((await asked(['240'], 1000, '60'))[0], 'another timeframe\'s view says nothing of it').toBeLessThan(3000)
+    expect(plain).toBeGreaterThanOrEqual(600 / RTH_SHARE)
+    expect(plain).toBeLessThan(700 / RTH_SHARE)
+    expect((await asked(['240']))[0], 'four hours a bar').toBeGreaterThanOrEqual(2400 / RTH_SHARE)
+    expect((await asked(['240', '60']))[0], 'the larger of the two').toBeGreaterThanOrEqual(2400 / RTH_SHARE)
+    expect((await asked(['60', '240']))[0]).toBeGreaterThanOrEqual(2400 / RTH_SHARE)
+    expect((await asked(['240'], 1000, '240'))[0], 'its own view: 1,000 bars across').toBeGreaterThanOrEqual(1400 * 4 / RTH_SHARE)
+    expect((await asked(['240'], 1000, '60'))[0], 'another timeframe\'s view says nothing of it').toBeLessThan(3000 / RTH_SHARE)
     expect((await asked(['10']))[0], 'two 5m rows a bar, of which the regular session is a part').toBeGreaterThanOrEqual(2 * 600 / 0.41)
   })
 
