@@ -10,6 +10,7 @@
 //   O4 (red first) a newer likeliest name: the older one's piece is given up and nothing of it joins
 //   O5 a tail that fails joins nothing; Enter reads for itself
 //   O6 (red first) a chart in extended hours the same, at its own rows
+//   O7 (red first) the rows the VIEW draws are counted, not the copy's
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -228,5 +229,17 @@ describe('the older rows of a likely name whose copy here is short', () => {
     expect(w.lake.asked(A)).toEqual(['list', `5/${w.lake.last}`])
     expect(w.drawn(A, '5')).toBeGreaterThanOrEqual(COVER_ROWS)
     expect(await w.enter(A, '5')).toBe('current')
+  })
+
+  it('O7 (red first) the rows the VIEW draws are counted: 1,000 of the day\'s are some 400 of a regular-hours view\'s, and cover an extended one', async () => {
+    const w = boot(), A = nm()
+    await w.copy(A, 1000, ['5'])
+    w.pf.tailAhead(A, '5', w.lane('guess')); await w.run(200)
+    expect(w.held(A, '5').bars.length, 'NON-VACUITY').toBeGreaterThanOrEqual(1000)
+    expect(w.lake.asked(A)).toEqual(['list', `5/${w.lake.last}`])
+    const x = boot({ extended: true }), B = nm()
+    await x.copy(B, 1000, ['5'])
+    x.pf.tailAhead(B, '5', x.lane('guess')); await x.run(200)
+    expect([x.bars(B), x.lake.asked(B)]).toEqual([['5'], []])
   })
 })
