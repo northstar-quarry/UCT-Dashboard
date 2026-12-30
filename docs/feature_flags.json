@@ -4974,6 +4974,35 @@
       "owner": "chart speed",
       "note": "DARK until armed after review and an A/B: the full-depth D pack's second start proof (api/services/ffseed.py THE START PROVED FROM THE SERVED WINDOW). A daily copy no deeper than one first-paint read that the store proof (series_start_proven: routers/bars _history_known_complete on the STORE's first row) refused is packed WHOLE when the SERVED window's first bar is the series' start by every source that knows it (the lake's current-company start in api/data/bars_series_start.json, and the cached listing date), each within 7 days; no source known, or any source elsewhere, stays PARTIAL; so does every symbol the lake STITCHES a predecessor into (bars_series_start `stitched`: RBC, CALY, META, PTC ...: the server never states its first row as the series' start). WHY: build 20261224T0754Z packed 36 reused tickers / spin-offs (SNDK, Q, VSNT ...) PARTIAL for good, so they had no device W / M (M coverage 96.91%, under the 97% floor): their store starts on the vendor's 2003 floor with an earlier holder's rows that the serve formatter trims. A WHOLE copy is one the device never asks older history for, so the rule is strict. Logged per symbol ('the served first bar ... is it (FFSEED_START_FROM_SERVED): packed WHOLE'), counted served_start. ARM: railway variables --service worker --set FFSEED_START_FROM_SERVED=1 and a worker redeploy; compare the next build's D partial list and W / M coverage line against the one before. ROLLBACK: unset (the next build packs them PARTIAL again; a device then joins their history from the server). Rails: tests/test_ffseed_start_from_served.py."
     },
+    "FFSEED_NO_TRADE": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/ffseed_no_trade.py::mode, read per intraday pack (ffseed.build_tf) on the worker",
+      "kind": "gate",
+      "status": "dark",
+      "since": "2026-12-30",
+      "default": "unset = 0 (off: the packs are byte for byte what they were); only \"dry\" and \"1\" arm it",
+      "values": [
+        "dry",
+        "1"
+      ],
+      "where": [],
+      "owner": "chart speed",
+      "note": "DARK until its list is merged and read against the vendor's files (chart speed, 2026-12-30): the regular-session device packs (main and ext, 5 / 15 / 30 / 60 minutes) leave out the candles of a fixed list (api/data/ffseed_no_trade.json, times only): the vendor's minute files hold no trade in the candle's whole time AND bars-api's own answer does not have it. WHY: a device paints its copy first, and about one in six copies of the wider list drew flat candles of 0 to 3 shares that /api/bars does not serve (ESBA, ARTC at 1h, 12-30). None is newer than 2026-12-12. The record fills its depth with older rows; no store is written. dry counts what 1 would leave out and changes nothing. One line a build: '[ffseed-no-trade] build=...: N candles of M copies left out: 5 a/b, ...', the same numbers in the manifest (`no_trade`). A list that is not what it says, or over FFSEED_NO_TRADE_MAX, leaves out nothing and the line says NOTHING IS LEFT OUT. ROLLBACK: 0 TOGETHER WITH ONE_WRITER_CARRY_DAYS=0 on the worker for that one build, then take the second away: the returned candles' days count as changed, one_writer would carry them and bars-api (ONE_WRITER_INSTALL=1) would write the listed candles into its own store. Rails: tests/test_ffseed_no_trade.py."
+    },
+    "FFSEED_NO_TRADE_MAX": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/ffseed_no_trade.py::limit, read per intraday pack on the worker",
+      "kind": "knob",
+      "status": "dark",
+      "since": "2026-12-30",
+      "default": "unset = 600000 (ffseed_no_trade.MAX_CANDLES); a value that is no number = 0, which leaves out nothing",
+      "values": [
+        "600000"
+      ],
+      "where": [],
+      "owner": "chart speed",
+      "note": "The most candles the list of FFSEED_NO_TRADE may hold over all timeframes: a list with more is not used at all and the build's line says so."
+    },
     "FFSEED_ASK_HISTORY_DRAIN_S": {
       "repo": "uct-dashboard",
       "read_at": "api/services/ffseed.py::ask_drain_seconds, read per build (ask_history queues) and per builder-loop turn (drain_due) on the worker",
