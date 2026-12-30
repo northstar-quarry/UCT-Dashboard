@@ -306,6 +306,8 @@ class Reads:
         except ValueError:
             j = None
         if a.ok:
+            if isinstance(j, dict):
+                j["_layer"] = m.group(1) if m else ""     # (how bars-api answered: the daily packs' rule asks it)
             return (None, "stale") if a.stale else (j, "")
         if a.why == "no_rows" and isinstance(j, dict):
             return None, "delisted" if j.get("reason") == "delisted" else "warming" if j.get("warming") else "no_rows"
