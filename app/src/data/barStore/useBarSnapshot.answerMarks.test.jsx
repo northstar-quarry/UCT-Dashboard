@@ -19,13 +19,13 @@ const BARS = Object.freeze([Object.freeze({ t: 1796417700, o: 1, h: 2, l: 0.5, c
 /** The device's copy, as a hidden chart drew it. */
 const DEVICE = Object.freeze({
   key: K, sym: 'SYN', tf: '5', bars: BARS, tailStatus: null, verifiedThrough: null, completeThrough: 1796417100, error: null, status: 'provisional',
-  restSeen: false, deviceRows: true, deviceExt: false, noDataReason: null, grid: 'g', cacheKey: 'k', extGapFrom: null, newestForming: null, developing: null,
+  restSeen: false, deviceRows: true, deviceExt: false, deviceDayOk: null, noDataReason: null, grid: 'g', cacheKey: 'k', extGapFrom: null, newestForming: null, developing: null,
 })
 /** What the server's answer for the same rows moves (StockChart.answeredSwap.test.jsx reads it off the real reducer). */
 const ANSWER = Object.freeze({ tailStatus: 'verified', verifiedThrough: 1796418000, completeThrough: 1796418000, status: 'current', restSeen: true, newestForming: Object.freeze({ t: 1796417700, forming: false }) })
 /** One other value for every field that is no mark of the answer. */
 const OTHER = {
-  sym: 'SYO', tf: '15', error: 'warming', deviceRows: false, deviceExt: true, deviceDayOk: true, noDataReason: 'x', grid: 'h', cacheKey: 'j', extGapFrom: 1796417100,
+  sym: 'SYO', tf: '15', error: 'warming', deviceRows: false, deviceExt: true, deviceDayOk: '2026-12-04', noDataReason: 'x', grid: 'h', cacheKey: 'j', extGapFrom: 1796417100,
   developing: Object.freeze({ t: 1796418000, o: 1, h: 2, l: 0.5, c: 1.6, v: 10 }),
 }
 const snap = (x = {}) => Object.freeze({ ...DEVICE, ...x })

@@ -640,6 +640,13 @@ def test_the_newest_row_of_a_series_from_before_1970_is_its_own_day():
     assert q == {"asof": "2026-11-18", "symbols": 2, "rows": {"OLD": [_day(1), *(old[-1][k] for k in "ohlcv")]}}
 
 
+def test_the_clock_is_asked_when_it_is_needed(monkeypatch):
+    """The builder's loop imports the module late, in the middle of another file's test: a clock taken at import was that
+    test's own, for every file after it in the same process."""
+    monkeypatch.setattr(dk.time, "time", lambda: 1234.5)
+    assert dk._wall() == 1234.5
+
+
 def test_the_reads_go_through_the_builds_own_plain_door_one_in_four_seconds(world, monkeypatch):
     """`ffseed_served._http_get`: no cookie, no login, its own name; and that reader's rules (the hours, the breaker)."""
     monkeypatch.setattr(sv, "_http_get", world.door.fetch)
