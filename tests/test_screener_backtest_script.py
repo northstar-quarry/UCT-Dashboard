@@ -372,6 +372,22 @@ def test_a_saved_program_it_uses_reads_the_same_columns_however_deep(monkeypatch
     assert asked == []
 
 
+def test_a_first_stock_with_no_bars_does_not_blank_the_series_for_the_rest(monkeypatch):
+    """⚰️ (2026-12-30) The formula replay read how a day is spelled off the universe's FIRST stock alone. With no bars for
+    that one, every other stock's days lined up with nothing: a whole backtest of bars counted as not computable."""
+    from api.services import ast_data_supply as fds
+    days = [(r[0], 20.0 + ((i * 5) % 11 - 5) * 0.3) for i, r in enumerate(TAPES["AAA"])]
+    _index(monkeypatch, days)
+    for document in (_data_formula("INDEX:NDX", {"type": "series", "name": "close"}), _data_program("INDEX:NDX", "d > bar.close")):
+        seen = []
+        for universe in (("AAA", "BBB"), ("AA", "AAA", "BBB")):
+            fds.clear_cache()
+            seen.append(_post(_app(monkeypatch, row(document), universe=universe)).json())
+        assert seen[1]["coverage"]["symbols_missing_bars"] == 1
+        assert seen[1]["signals"] == seen[0]["signals"] > 20
+        assert seen[1]["coverage"]["bars_answered"] == seen[0]["coverage"]["bars_answered"] > 0
+
+
 def _count(real, asked):
     """``_script_data_fns`` whose UCT data reads note themselves when they are computed (the used programs' do not)."""
     def build(def_id, definition):

@@ -73,6 +73,15 @@
       "to": "            if False:\n",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_scan_script_data.py",
       "expectRed": "late_market_series"
+    },
+    {
+      "id": "PBD-9",
+      "mutant": "a market series is spelled for one stock's days, whatever the universe's are",
+      "file": "api/services/screener/backtest.py",
+      "from": "                got, refused = _fds.supply(data_reads, bars[:1], tf=\"D\", sweep=True)\n",
+      "to": "                got, refused = _fds.supply(data_reads, [{\"t\": 20000103}], tf=\"D\", sweep=True)\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_backtest_script.py",
+      "expectRed": "first_stock_with_no_bars"
     }
   ]
 }

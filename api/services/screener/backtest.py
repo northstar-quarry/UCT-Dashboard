@@ -996,6 +996,7 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
     # placed on each symbol's own bars in the walk below (`ast_data_supply.SweepSupply`), from what UCT already holds: a
     # symbol whose figures are not held is NOT TESTED, in its own bucket (`symbols_data_not_held`), never a silent drop.
     per_symbol = None
+    data_reads: Tuple[str, ...] = ()
     if column_for is None:
         from api.services import ast_interpret as _lane, ast_data_supply as _fds
         named = _lane.symbols_named(tree)
@@ -1009,13 +1010,10 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
         data_reads = tuple(t for t in _fds.data_reads_in(named)
                            if per_symbol is None or str(t).strip().upper() not in per_symbol.tickers)
         if data_reads:
-            # keyed as THIS universe's bars key a day (the store's `YYYYMMDD`, or an ISO day), read off its first bar
-            first = next((b for s in list(symbols)[:1] for b in (bars_for(s) or [])[:1]), None)
-            got, refused = _fds.supply(data_reads, [first] if isinstance(first, Mapping) else [{"t": 20000103}],
-                                       tf="D", sweep=True)
+            _, refused = _fds.supply(data_reads, [{"t": 20000103}], tf="D", sweep=True)
             if refused:
                 return refuse("data_read", next(iter(refused.values()))[1], names=tuple(sorted(refused)))
-            opts = dict(opts or {}, symbols={**dict((opts or {}).get("symbols") or {}), **got})
+    market_placed = not data_reads
 
     if column_for is None:
         warmup = max_lookback(tree)
@@ -1051,6 +1049,15 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
                 missing_bars += 1
                 continue
             bars = list(bars)
+            if not market_placed:
+                # keyed as THIS universe's bars key a day (the store's `YYYYMMDD`, or an ISO day): read off the first
+                # symbol that HAS bars. ⚰️ (2026-12-30) read off the first symbol of all, one with none left the whole
+                # universe's days lined up with nothing
+                got, refused = _fds.supply(data_reads, bars[:1], tf="D", sweep=True)
+                if refused:
+                    return refuse("data_read", next(iter(refused.values()))[1], names=tuple(sorted(refused)))
+                opts = dict(opts or {}, symbols={**dict((opts or {}).get("symbols") or {}), **got})
+                market_placed = True
             sym_opts = opts
             if per_symbol is not None:
                 got, why = per_symbol.for_symbol(sym, bars)
