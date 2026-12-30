@@ -438,8 +438,10 @@ def test_p9_a_chart_that_carries_an_exchange_says_nothing_of_the_old_company(sur
 
 
 def test_p9_a_receipts_filing_counts_the_shares_at_home():
-    ul = dict(paid=62.84, size=254.9, store=100.97, sure=True, receipt=True, worth=152.2)
-    assert _off(count=2525.0, **ul) == pytest.approx(254.9 * 62.84 / 100.97) == _off(count=None, **ul)
+    ul = dict(paid=62.84, size=254.9, store=100.97, sure=True, receipt=True)
+    assert _off(count=2525.0, worth=152.2, **ul) == pytest.approx(254.9 * 62.84 / 100.97) == _off(count=None, worth=152.2, **ul)
+    assert _off(count=2525.0, worth=85.0, stands=True, **ul) == pytest.approx(254.9 * 62.84 / 100.97)               # years ago: 1.9 times today's
+    assert _off(count=2525.0, worth=75.0, stands=True, **ul) == pytest.approx(75.0)                                 # and twice that is another's
     assert _off(62.84, 20.0, 9000.0, 100.97, receipt=True, worth=152.2, stands=True) == pytest.approx(152.2)        # BHP at a fifth
     assert _off(62.84, 20.0, 9000.0, 100.97, receipt=True, worth=152.2) == 20.0                                     # may not stand in: as it is
     assert _off(26.7, 1.03, 505.8, 6.1, receipt=True, worth=42.66, stands=True) == pytest.approx(26.7 * 0.5058)     # Telefonica Brasil: fewer
@@ -469,9 +471,9 @@ def test_p9_whose_number_it_is():
 
 
 def test_p9_a_rebuilt_day_looks_at_the_price_store(market, monkeypatch):  # noqa: F811
-    """OLDA (stored) and NEWC (new) at 1.6 times the chart's in the store, and their market values with it; LATE has as odd a value, and a store
-    that is right; OLDB's store is off, and its size is the filed number's. The number of today is the filed one."""
-    night = {t: {"price": 10.0, "market_cap": 1e10, "security_type": "Stock"} for t in ("OLDA", "OLDB", "NEWC", "LATE")}
+    """OLDA (stored), NEWC (new) and LATE, a receipt, at 1.6 times the chart's in the store, and their market values with it; OLDB has as odd
+    a value, and a store that is right. The number of today is the filed one. OLDA and LATE have made two shares of one since."""
+    night = {t: {"price": 10.0, "market_cap": 1e10, "security_type": "ADR" if t == "LATE" else "Stock"} for t in ("OLDA", "OLDB", "NEWC", "LATE")}
     h.publish(NIGHT, {**night, "FUND": {"price": 1.0, "security_type": "ETF"}}, "nightly")
     monkeypatch.setattr(B, "_w_fund_metrics", lambda t, by=None: {x: {"shares_outstanding": [_point(1e9, "instant" if x == "NEWC" else "fmp")]} for x in t})
     who, real = [], B._w_chunk
@@ -482,17 +484,20 @@ def test_p9_a_rebuilt_day_looks_at_the_price_store(market, monkeypatch):  # noqa
     monkeypatch.setattr(B, "_w_chunk", chunk)
     monkeypatch.setattr(B, "NAMES_AT_ONCE", 1)
     monkeypatch.setattr(B, "fund_columns", lambda metrics, price, s, mcap=None: {
-        "market_cap": price * 1e9 * {"OLDA": 1.68, "NEWC": 1.9, "LATE": 1.68}.get(who[0], 1.0), "shares_outstanding": 1e9})
-    market.prices.execute("UPDATE ohlcv SET c = c * 1.6 WHERE ticker IN ('OLDA', 'NEWC', 'OLDB')")
+        "market_cap": price * 1e9 * {"OLDA": 1.68, "NEWC": 1.9, "LATE": 3.6, "OLDB": 1.68}.get(who[0], 1.0), "shares_outstanding": 1e9})
+    market.prices.execute("UPDATE ohlcv SET c = c * 1.6 WHERE ticker IN ('OLDA', 'NEWC', 'LATE')")
+    halved = {t: [("2030-01-02", 2.0)] for t in ("OLDA", "LATE")}
+    monkeypatch.setattr(B, "_split_lists", lambda names: {t: halved.get(t, []) for t in names})
+    market.filings_list.update(halved)
+    market.paid.update(OLDA=2.0, LATE=2.0)
     market.as_it_was(monkeypatch)
     for s in (S1, S2, S3):
-        market.change(s, lambda rows: rows["OLDA"].update(market_cap=rows["OLDA"]["price"] * 1.68e9))
-    market.filings_list.update({t: [("2030-01-02", 1.0)] for t in ("OLDA", "NEWC")})
+        market.change(s, lambda rows: [rows[t].update(market_cap=rows[t]["price"] * n) for t, n in (("OLDA", 0.84e9), ("OLDB", 1.68e9))])
     market.run()
     for s in (S1, S2, S3):
         rows = B.rows_of(market.day(s))
         by = {t: rows[t]["market_cap"] / rows[t]["price"] / 1e9 for t in ("OLDA", "NEWC", "LATE", "OLDB")}
-        assert by == {"OLDA": pytest.approx(1.05), "NEWC": pytest.approx(1.0), "LATE": pytest.approx(1.68), "OLDB": pytest.approx(1.0)}, s
+        assert by == {"OLDA": pytest.approx(1.05 / 2), "NEWC": pytest.approx(1.0), "LATE": pytest.approx(1.0 / 2), "OLDB": pytest.approx(1.68)}, s
 
 
 def test_the_columns_a_split_moves_are_all_there():

@@ -506,8 +506,7 @@ def _w_day(session: int, folder: str, held: bool, upload: bool, keep_local: bool
         if t in rows:
             asof_money.own_security(rows[t], own)
     for t, close in chart.items():
-        if t not in _FACTS["beside"]:
-            asof_money.as_both_say(rows[t], close, as_held.get(t), _FACTS["sizes"].get(t) or {})
+        asof_money.as_both_say(rows[t], close, as_held.get(t), _FACTS["sizes"].get(t) or {})
     for t, (first, last, count) in _FACTS["listed"].items():
         if t in chart and first <= session <= last:
             asof_money.just_listed(rows[t], chart[t], count)
