@@ -47,6 +47,11 @@ describe('a closed option trade in its window', () => {
     expect(win()).toHaveTextContent('VCP'); expect(win()).toHaveTextContent('Held for the gap.')
     expect(win()).not.toHaveTextContent(/shares/i)
   })
+  it('says nothing of an opening day that nobody knows', () => {
+    open({ ...CALL, entryEstimated: true, source: 'broker' })
+    expect(screen.getByTestId('option-story')).toHaveTextContent(/^Paid \$1,000\.00, sold for \$1,600\.00 on May 11(, 2026)?\. Fees \$3\.00\.$/)
+    expect(screen.getByRole('button', { name: 'Talk about it' }).dataset.hint).toContain(' · entered at $5.00 · exited May 11')
+  })
 
   it('a spread has its own name and net prices, not its first leg\'s, and shows every leg', () => {
     const row = optionClosedToRow(SPREAD)

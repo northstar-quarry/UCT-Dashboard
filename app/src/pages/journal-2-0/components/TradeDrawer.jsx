@@ -50,7 +50,7 @@ function Story({ trade }) {
   const ended = ENDED[status] || (back == null ? 'closed' : <>{debit ? 'sold' : 'bought back'} for <span data-private>{money(back)}</span></>)
   return (
     <p className={f.facts} data-testid="option-story">
-      {debit ? 'Paid ' : 'Received '}<span data-private>{money(Math.abs(netEntry))}</span> on {dateWord(trade.entryDate)}, {ended} on {dateWord(trade.exitDate)}
+      {debit ? 'Paid ' : 'Received '}<span data-private>{money(Math.abs(netEntry))}</span>{trade.entryDate && ` on ${dateWord(trade.entryDate)}`}, {ended} on {dateWord(trade.exitDate)}
       {trade.fees > 0 && <>. Fees <span data-private>{money(trade.fees)}</span></>}.
     </p>
   )
@@ -92,7 +92,7 @@ function OptionTrade({ trade, accountId, onClose }) {
   const { legs = [], notes } = trade.strategy || {}
   const stock = trade.underlying || trade.symbol       // its label ("NVDA Jan 15 $140C") is no ticker
   const out = outcomeModel(trade, own)
-  const about = `Closed option trade · ${trade.symbol}, ${trade.side} · entered ${dateWord(trade.entryDate)} at ${/* privacy: spoken to the member's own Compass, never drawn */ money(trade.entryPrice)}`
+  const about = `Closed option trade · ${trade.symbol}, ${trade.side} · entered ${trade.entryDate ? `${dateWord(trade.entryDate)} ` : ''}at ${/* privacy: spoken to the member's own Compass, never drawn */ money(trade.entryPrice)}`
     + ` · exited ${dateWord(trade.exitDate)} at ${/* privacy: spoken to the member's own Compass, never drawn */ money(trade.exitPrice)}`
     + ` · ${/* privacy: spoken to the member's own Compass, never drawn */ moneySigned(out.netPnl)} (${percent(out.pnlPct, { signed: true, dp: 1 })})${setup ? ` · setup: ${setup}` : ''}`
 

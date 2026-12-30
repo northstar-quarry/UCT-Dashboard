@@ -100,7 +100,7 @@ POSITION_COLUMNS = (
 #: scanned ids only (`sources._leg_expiry`).
 OPTION_COLUMNS = (
     "o.id, o.account_id, o.underlying, o.strategy_type, o.direction, o.entry_date, o.setup, "
-    "o.status, o.closed_at, o.pnl_dollar, o.r_multiple, o.result, o.trading_day_et, o.source"
+    "o.status, o.closed_at, o.pnl_dollar, o.r_multiple, o.result, o.trading_day_et, o.source, o.external_id"
 )
 #: 2026-12-30: a finished option trade as `closed_trades` counts it, beside the share trades: every column
 #: `option_trades.as_trade` reads, and the side by the trade log's rule.

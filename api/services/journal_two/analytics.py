@@ -1640,7 +1640,7 @@ def _options_section(
         pass
     dte_scatter = []
     for s in strategies:
-        if s["r_multiple"] is None:
+        if s["r_multiple"] is None or option_trades.opened(s) is None:
             continue
         # Days held from entry_date to closed_at (ISO timestamps)
         try:

@@ -83,6 +83,12 @@ def place(day: Any, closed: Any, opened: Any, *, option: bool, ref: str, own_id:
             ref[4:] if ref.startswith("ext:") else "", str(own_id))
 
 
+def opened(s: Any) -> str | None:
+    """When it was opened, or None: one that was only ever seen in the broker's list of holdings carries the moment it was first seen there
+    (options.py `entryEstimated`), and nobody knows since when it was held."""
+    return None if str(s["external_id"] or "").startswith("bkoptpos:") else s["entry_date"]
+
+
 def _held(entry: Any, closed: Any) -> int | None:
     try:
         return hold_days(entry, closed) if entry and closed else None
@@ -102,9 +108,10 @@ def as_trade(s: Any) -> dict[str, Any]:
         "result": s["result"], "net": net, "fees": fees, "pnl_dollar": None if net is None else round(net + fees, 6),
         # a return on nothing paid and nothing received is no return: close_strategy stores 0 there
         "pnl_percent": s["pnl_percent"] if s["net_entry"] else None,
-        "r_multiple": s["r_multiple"], "entry_date": s["entry_date"], "exit_date": s["closed_at"], "trading_day_et": close_day(s),
+        "r_multiple": s["r_multiple"], "entry_date": opened(s), "exit_date": s["closed_at"], "trading_day_et": close_day(s),
+        "first_seen": s["entry_date"],          # its place among trades closed at the same moment (`place`), known or not
         "timed": hour is not None, "hour_et": hour,
-        "hold_days": _held(s["entry_date"], s["closed_at"]), "source": s["source"], "external_id": s["external_id"],
+        "hold_days": _held(opened(s), s["closed_at"]), "source": s["source"], "external_id": s["external_id"],
         "shares": None, "entry_price": None, "exit_price": None, "original_stop": None, "regime": None,
         "mistake_tags": None, "emotion_tags": None, "analytics_excluded": 0,
     }
@@ -155,8 +162,8 @@ def closed(conn: sqlite3.Connection, user_id: str, *, account_id: str | None = N
 
 def _place(r: Any) -> tuple:
     option = is_option(r)
-    return place(r["trading_day_et"] or timeutil.compute_trading_day_et(r["exit_date"]), r["exit_date"], r["entry_date"], option=option,
-                 ref=trade_ref_for_row(r), own_id=r["strategy_id"] if option else r["id"])
+    return place(r["trading_day_et"] or timeutil.compute_trading_day_et(r["exit_date"]), r["exit_date"], r["first_seen" if option else "entry_date"],
+                 option=option, ref=trade_ref_for_row(r), own_id=r["strategy_id"] if option else r["id"])
 
 
 def with_options(shares: list, options: Iterable[dict[str, Any]], *, last_n: int | None = None) -> list:

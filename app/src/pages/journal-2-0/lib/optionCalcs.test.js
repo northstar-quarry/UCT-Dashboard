@@ -35,8 +35,11 @@ describe('an ended option trade in the trade log', () => {
     expect(money(ENDED)).toEqual([300, 2.6, 297.4])
     expect(money({ ...ENDED, fees: 0, exitFees: 0 })).toEqual([297.4, null, 297.4])
   })
-  it('says whether the broker only listed it as held, which decides whether it can be deleted', () => {
-    expect([{}, { entryEstimated: true }, { entryEstimated: false }].map((more) => optionClosedToRow({ ...ENDED, ...more }).entryEstimated)).toEqual([false, true, false])
+  // What the broker only listed as held carries the moment it was first seen there: since when it was held, nobody knows.
+  it('one the broker only listed as held has no opening day and no days held, and can be deleted', () => {
+    const said = (more) => { const r = optionClosedToRow({ ...ENDED, ...more }); return [r.entryEstimated, r.entryDate, r.holdDays, r.firstSeen] }
+    expect(said({ entryEstimated: true })).toEqual([true, null, null, ENDED.entryDate])
+    for (const more of [{}, { entryEstimated: false }]) expect(said(more)).toEqual([false, ENDED.entryDate, 7, ENDED.entryDate])
   })
   it('a result nobody knows stays unknown, before fees as after them', () => {
     expect(money({ ...ENDED, pnlDollar: null })).toEqual([null, 2.6, null])

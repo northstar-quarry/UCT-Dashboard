@@ -521,7 +521,7 @@ def _format_trades_table(trades: list[dict[str, Any]]) -> str:
     ]
     for t in trades:
         lines.append(
-            "| {sym} | {setup} | {side} | {entry} | {exit} | {r} | {pnl} | {hold}d | {ps} | {mt} | {et} | {reg} |".format(
+            "| {sym} | {setup} | {side} | {entry} | {exit} | {r} | {pnl} | {hold} | {ps} | {mt} | {et} | {reg} |".format(
                 sym=f"{t.get('symbol', '-')} (option: {t['option']})" if t.get("option") else t.get("symbol", "-"),
                 setup=t.get("setup", "-") or "-",
                 side=t.get("side", "-"),
@@ -529,7 +529,7 @@ def _format_trades_table(trades: list[dict[str, Any]]) -> str:
                 exit=_money(t.get("exit_price")),
                 r=_signed(t.get("r_multiple")),
                 pnl=_signed_money(t.get("pnl_dollar")),
-                hold=t.get("hold_days", "-"),
+                hold="-" if t.get("hold_days") is None else f"{t['hold_days']}d",
                 ps=t.get("process_score") if t.get("process_score") is not None else "-",
                 mt=", ".join(t.get("mistake_tags") or []) or "-",
                 et=", ".join(t.get("emotion_tags") or []) or "-",

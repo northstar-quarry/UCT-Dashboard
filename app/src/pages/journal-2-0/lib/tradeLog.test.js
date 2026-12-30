@@ -32,6 +32,7 @@ describe('one row', () => {
   it('its days: once for a day trade', () => {
     expect(tradeDays({ entryDate: '2026-10-19', exitDate: '2026-10-23' })).toBe('Oct 19 – Oct 23')
     expect(tradeDays({ entryDate: '2026-10-19', exitDate: '2026-10-19' })).toBe('Oct 19')
+    expect(tradeDays({ entryDate: null, exitDate: '2026-10-23' })).toBe('Oct 23')      // nobody knows when it was opened: it said "— – Oct 23"
   })
 })
 
@@ -50,6 +51,9 @@ describe('the sort', () => {
       { ...at('k', '2026-12-20', day), isOption: true, tradeRef: 'ext:zz' }, { ...at('late', '2026-12-01', '2026-12-28T01:30:00Z'), tradeRef: 'id:late' }, { ...at('b', '2026-12-20', day), tradeRef: 'id:b' },
     ]
     expect(six.sort(closedLast).map((t) => t.id)).toEqual(['m', 'a', 'z', 'b', 'k', 'late'])      // late: the evening of the 27th in New York
+    // one whose opening day is not known stands where it was first seen, as on the server (option_trades.py `first_seen`)
+    const listed = { ...at('m', null, day), isOption: true, firstSeen: '2026-12-21', tradeRef: 'id:m' }
+    expect([six[1], listed].sort(closedLast)[0]).toBe(listed)
     expect(TRADES_SORT.tiebreak({ of: six[1] }, { of: six[2] })).toBeLessThan(0)
     expect(KEYS.filter((k) => TRADES_SORT.defaultDirFor(k) === 'asc')).toEqual(['symbol', 'side', 'account', 'setup', 'result'])
     expect(KEYS.filter((k) => !TRADES_SORT.isNumeric(k))).toEqual(['symbol', 'side', 'account', 'entryDate', 'exitDate', 'setup', 'result'])

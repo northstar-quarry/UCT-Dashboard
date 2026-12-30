@@ -325,12 +325,13 @@ def _exec_analyze_hold_duration(*, user_id, account_id, args, conn=None) -> dict
     losers = [t for t in trades if t.get("result") == "Loss"]
 
     def _stats(group: list[dict]) -> dict:
-        if not group:
+        # an option the broker held before it was connected: how long is not known, and is not 0 days
+        holds = sorted(float(t["hold_days"]) for t in group if t.get("hold_days") is not None)
+        if not holds:
             return {"count": 0, "avg_days": None, "median_days": None}
-        holds = sorted(float(t.get("hold_days") or 0) for t in group)
         avg = sum(holds) / len(holds)
         median = holds[len(holds) // 2]
-        return {"count": len(group), "avg_days": round(avg, 1), "median_days": round(median, 1)}
+        return {"count": len(holds), "avg_days": round(avg, 1), "median_days": round(median, 1)}
 
     w = _stats(winners)
     l = _stats(losers)

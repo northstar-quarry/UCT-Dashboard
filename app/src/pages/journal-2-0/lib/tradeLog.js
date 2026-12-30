@@ -83,7 +83,7 @@ const moment = (iso) => { const at = Date.parse(iso); return Number.isNaN(at) ? 
 const places = new WeakMap()      // worked out once for a row: a sort asks for it again and again
 const placeOf = (t) => {
   if (!places.has(t)) places.set(t, [
-    tradeDay(t.exitDate) || '', moment(t.exitDate), moment(t.entryDate), t.isOption ? 0 : 1, t.tradeRef?.startsWith('ext:') ? t.tradeRef.slice(4) : '', String(t.id),
+    tradeDay(t.exitDate) || '', moment(t.exitDate), moment(t.firstSeen ?? t.entryDate), t.isOption ? 0 : 1, t.tradeRef?.startsWith('ext:') ? t.tradeRef.slice(4) : '', String(t.id),
   ])
   return places.get(t)
 }
@@ -111,10 +111,10 @@ export const TRADES_SORT = Object.freeze({
   tiebreak: (a, b) => closedLast(a.of, b.of),
 })
 
-/** "Oct 26", or "Oct 19 – Oct 23" when it was held over a night. */
+/** "Oct 26", or "Oct 19 – Oct 23" when it was held over a night. Its last day alone, where nobody knows when it was opened. */
 export function tradeDays(t) {
   const [from, to] = [dateWord(t.entryDate), dateWord(t.exitDate)]
-  return from === to ? from : `${from} – ${to}`
+  return from === to || !t.entryDate ? to : `${from} – ${to}`
 }
 
 /** What a list of closed trades comes to. A break-even trade is one of the trades and in the money, and neither won nor lost: the

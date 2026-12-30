@@ -260,7 +260,8 @@ export function optionClosedToRow(s) {
   const face = strategyFace(s)
   // As a share trade is counted. ⚰️ Rounded here, a trade logged with only its days (opened at midnight, closed at noon) was held one
   // day too many, and one opened and closed on the same day "1d".
-  const held = s.entryDate && s.closedAt ? holdDays(s.entryDate, s.closedAt) : null
+  const opened = s.entryEstimated ? null : s.entryDate      // only seen in the broker's list of holdings: nobody knows since when it was held
+  const held = opened && s.closedAt ? holdDays(opened, s.closedAt) : null
   const fees = (s.fees || 0) + (s.exitFees || 0)
   return {
     id: s.id,
@@ -274,8 +275,9 @@ export function optionClosedToRow(s) {
     result: s.result,
     shares: face.contracts,
     entryPrice: face.entryPrice,              // premium per contract
-    entryDate: s.entryDate,
-    entryEstimated: s.entryEstimated === true, // first seen in the broker's list of holdings (hooks/useCanDelete.js)
+    entryDate: opened,
+    entryEstimated: s.entryEstimated === true, // (hooks/useCanDelete.js)
+    firstSeen: s.entryDate,                   // its place among trades closed at the same moment (lib/tradeLog.js), known or not
     exitPrice: face.exitPrice,                // exit premium per contract
     exitDate: s.closedAt,
     pnlDollar: s.pnlDollar,

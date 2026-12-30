@@ -625,6 +625,38 @@ def _broker_held(c, sid, table="j2_option_strategies", **values):
     c.commit()
 
 
+def test_nobody_knows_how_long_an_option_was_held_that_the_broker_only_listed(conn):  # noqa: F811
+    """It carries the moment it was first seen in the broker's list. Ended two days later, it was "held 2 days" on every card, in Compass's
+    words and in the file of the trade log, and its dot stood among the days held."""
+    from api.services.journal_two import trade_log
+    from tests.test_closed_trades_count_options import look
+    from tests.test_widget_options_source import raw as strategies, scan_eval
+    aid = add_account(conn, UID)
+    known = add_opt(conn, UID, entry="2026-10-05T14:00:00Z", closed_at="2026-10-09T18:00:00Z", pnl=50.0, r=0.5, legs=("2026-10-25",), account=aid)
+    listed = add_opt(conn, UID, entry="2026-10-07T14:00:00Z", closed_at="2026-10-09T18:00:00Z", pnl=70.0, r=0.7, underlying="QQQ", legs=("2026-10-25",),
+                     source="broker", account=aid)
+    _broker_held(conn, listed)
+    # closed at one moment, so the one first seen later stands later, as before
+    trades = option_trades.with_options([], option_trades.closed(conn, UID))
+    assert [(t["strategy_id"], t["entry_date"], t["hold_days"]) for t in trades] == [(known, "2026-10-05T14:00:00Z", 4), (listed, None, None)]
+    scan, told = look(conn, raw(("avg_hold_days", "trades")))
+    assert [c.value for c in told.total.cells] == [4.0, 2]
+    assert [(r["_tid"], r["hold_days"], r["hold_bucket"], r["hold_minutes"], r["entry_hour_et"]) for r in scan.rows] == [
+        (listed, None, None, None, None), (known, 4.0, "2-5 days", 4 * 1440 + 240.0, 10.0)]
+    by_expiry, _, _ = scan_eval(conn, strategies())
+    assert {r["_tid"]: r["dte_entry"] for r in by_expiry.rows} == {known: 20.0, listed: None}
+    dots = analytics.get_analytics(UID, account_id=aid, conn=conn)["options"]["dteScatter"]
+    assert [(d["strategyId"], d["daysHeld"]) for d in dots] == [(known, 4)]
+    held = coach_chat_tools._exec_analyze_hold_duration(user_id=UID, account_id=aid, args={"days": 36500}, conn=conn)
+    assert held["winners"] == {"count": 1, "avg_days": 4.0, "median_days": 4.0}
+    table = coach_prompts._format_trades_table(cda._trades_in_range(conn, UID, aid, *cda._et_bounds("2026-10-01", 31)))
+    assert "| 4d |" in table and "| - | - |" in table and "None" not in table
+    for spec in (FilterSpec(), FilterSpec(last_n=2)):
+        assert [(r["id"], r["entryDate"], r["holdDays"]) for r in trade_log.log_rows(UID, account_id=aid, spec=spec)] == [
+            (known, "2026-10-05T14:00:00Z", 4), (listed, None, None)]
+    assert [r["id"] for r in trade_log.log_rows(UID, account_id=aid, spec=FilterSpec(last_n=1))] == [listed]
+
+
 def test_compass_knows_the_option_trades_that_are_open(conn):  # noqa: F811
     from api.services import voice_session_context
     aid = add_account(conn, UID)
