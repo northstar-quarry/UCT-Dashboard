@@ -142,6 +142,13 @@ def live_passes() -> list[dict]:
     for board, sfx, ms in (("m5h1", "", 1000), ("m5h1", "-fast", 500), ("m1", "-scan", 200)):
         add(f"arrows{sfx}", board, ["--pattern=down", "--flips=12", f"--dwell={ms}", "--jump-in-dwell=1"], 13, 0, "arrows")
     add("rest", "four", ["--pattern=typed", "--dwell=60000", *FC], 3, 1, "typed")
+    # (2026-12-30) WHAT CHANGES AFTER THE PICTURE IS THERE (rig.mjs --after-paint, read by after_paint.mjs): every candle of a chart's
+    # first frame against five seconds later, at the boards' own zoom and zoomed all the way out. Reading them costs the page some
+    # ms at the paint, so these passes say nothing about speed
+    after = ["--pattern=typed", "--dwell=5000", "--after-paint=1", *FC]
+    for board in ("m5h1", "m1"):
+        add("after", board, after, 3, 12, "typed")
+        add("after-zo", board, [*after, "--zoom-out-max=1"], 3, 12, "typed")
     return out
 
 
