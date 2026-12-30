@@ -142,6 +142,12 @@ def live_passes() -> list[dict]:
     for board, sfx, ms in (("m5h1", "", 1000), ("m5h1", "-fast", 500), ("m1", "-scan", 200)):
         add(f"arrows{sfx}", board, ["--pattern=down", "--flips=12", f"--dwell={ms}", "--jump-in-dwell=1"], 13, 0, "arrows")
     add("rest", "four", ["--pattern=typed", "--dwell=60000", *FC], 3, 1, "typed")
+    # scratch (2026-12-30): right after the open, two browsers side by side on one account, each four passes of 12 names after one another
+    for i, (board, frm) in enumerate((("m5h1", 0), ("m5h1", 12), ("m1", 0), ("m1", 12))):
+        for x, extra in (("", []), ("-ext", ["--ext-hours=1"])):
+            add(f"open{i + 1}{x}", board, [*typed, *extra, "--not-before=2026-12-30T14:31:05Z", "--not-after=2026-12-30T14:42:30Z"], 3, 12, "typed")
+            for p in out[-3:]:
+                p["from"] = frm
     files["h1m30"] = "h1m30-board"
     add("indexclose", "h1m30", ["--pattern=typed", "--dwell=8000", *FC, "--ext-hours=1", "--more-charts=SPX:60,SPX:30,AAPL:5", "--after-paint=1",
                                 "--not-before=2026-12-30T13:20:20Z", "--stand-until=2026-12-30T14:02:40Z"], 3, 1, "typed")
@@ -351,7 +357,7 @@ def build(args, led: dict) -> tuple[dict, dict]:
         for p in sel:
             if p["name"].startswith("LIVE-"):   # a LIVE pass TYPES the names it is given, or WALKS them
                 names = [t for t in fixed if t not in LIVE_LIST]
-                picks[p["name"]].update(list=list(LIVE_LIST) if p["typed"] else LIVE_LIST[:1] + names, typed=names[:p["typed"]])
+                picks[p["name"]].update(list=list(LIVE_LIST) if p["typed"] else LIVE_LIST[:1] + names, typed=names[p.get("from", 0):p.get("from", 0) + p["typed"]])
         at = L.now()
         for p in sel:
             led.setdefault("runs", []).append({"id": f"cloud/{args.sweep_id}/{p['name']}", "at": at, "source": "cloud", "tickers": list(fixed), "reused": list(fixed)})

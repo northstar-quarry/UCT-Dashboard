@@ -456,6 +456,7 @@ const BUILDS_JS = `(async()=>{const o={at:new Date().toISOString()};try{const j=
 class DryDone extends Error {}
 // scratch (2026-12-30, never merged): one board of index charts stands open over a candle's close, its candles read every minute
 const NOT_BEFORE = arg('not-before', '')
+if (arg('not-after', '') && Date.now() > Date.parse(arg('not-after', ''))) { console.log(`too late: not after ${arg('not-after', '')}`); process.exit(2) }
 if (NOT_BEFORE) { const w = Date.parse(NOT_BEFORE) - Date.now(); console.log(`not before ${NOT_BEFORE}: ${Math.round(w / 1000)} s`); if (w > 0) await sleep(w) }
 const app = await startApp('chrome', PORT, launchArgs, { ...(PROFILE ? { profile: PROFILE } : {}), signIn: !DRY })
 let board = null
