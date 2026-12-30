@@ -604,7 +604,7 @@ def _set_weekly_focus_execute(*, user_id, account_id, args, conn=None) -> dict:
         import uuid as _uuid
         review_id = str(_uuid.uuid4())
         meta = {"week_start": datetime.now(timezone.utc).date().isoformat(),
-                "this_weeks_focus": text, "key_observations": []}
+                "this_weeks_focus": text, "key_observations": [], **coach_data_assembler.COUNTS_ALL}
         c.execute(
             """INSERT INTO j2_coach_outputs
                (id, user_id, account_id, output_type, body, summary, metadata, forgotten, created_at)

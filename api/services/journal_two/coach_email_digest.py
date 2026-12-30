@@ -375,13 +375,13 @@ def send_digest_for_account(
                 metadata = json.loads(metadata)
             except Exception:
                 metadata = {}
-        focus = metadata.get("this_weeks_focus") if isinstance(metadata, dict) else None
+        metadata = metadata if isinstance(metadata, dict) else {}
+        focus = metadata.get("this_weeks_focus")
 
         stats = _fetch_week_stats(_conn, user_id=user_id, account_id=account_id, week_start=ws)
         from api.services.journal_two.coach_data_assembler import counted_shares_only
-        written = {"account_id": account_id, "created_at": (review or {}).get("created_at")}
         note = ("The review below was written when only share trades were counted. Its own figures leave out this week's option trades."
-                if counted_shares_only(_conn, user_id)(written, {"week_start": ws}) else "")
+                if body.strip() and counted_shares_only(_conn, user_id)({"account_id": account_id}, {**metadata, "week_start": ws}) else "")
 
         # Skip dead weeks (no trades + no interventions + no post-mortems)
         if (stats["trade_count"] == 0 and stats["post_mortems"] == 0

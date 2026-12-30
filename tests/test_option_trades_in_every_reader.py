@@ -693,7 +693,7 @@ def test_the_stress_test_says_what_it_leaves_out(conn, monkeypatch):  # noqa: F8
 def test_what_compass_wrote_before_says_that_it_counted_share_trades_alone(conn):  # noqa: F811
     aid = add_account(conn, UID)
     for i, (kind, created, meta) in enumerate((("weekly_review", "2026-12-20T20:00:00+00:00", {"week_start": "2026-12-14"}),
-                                                ("weekly_review", "2027-01-03T20:00:00+00:00", {"week_start": "2026-12-28"}),
+                                                ("weekly_review", "2027-01-03T20:00:00+00:00", {"week_start": "2026-12-28", **cda.COUNTS_ALL}),
                                                 ("eod_recap", "2026-12-29T21:30:00+00:00", {"day": "2026-12-29"}))):
         conn.execute("INSERT INTO j2_coach_outputs (id, user_id, account_id, output_type, body, summary, metadata, created_at)"
                      " VALUES (?, ?, ?, ?, 'b', 'You made $500.', ?, ?)", (f"o{i}", UID, aid, kind, json.dumps(meta), created))
@@ -722,10 +722,12 @@ def test_a_review_of_before_is_not_quoted_beside_figures_it_did_not_have(conn, m
     add_trade(conn, UID, day="2026-10-13", account=aid)
     add_trade(conn, UID, day="2026-10-14", exit_iso="2026-10-14T00:00:00+00:00", account=aid)
 
-    def quote(created):
+    def quote(says):
+        monkeypatch.setattr(review_drafts.coach, "list_weekly_reviews", lambda *_a, **_k: [
+            {"metadata": {"week_start": "2026-10-12", **says}, "body": "A steady week.", "created_at": "2026-12-20T20:00:00+00:00"}])
         rows = review_drafts._fetch_days_trades(conn, UID, aid, "2026-10-12", "2026-10-18")
-        return review_drafts._same_period_or_omit(conn, UID, aid, "weekly", rows, {"createdAt": created}, week_start="2026-10-12", day_iso=None)
-    old, new = "2026-12-20T20:00:00+00:00", "2027-01-03T20:00:00+00:00"
+        return review_drafts._compass_for_draft(conn, UID, aid, "weekly", rows, week_start="2026-10-12")
+    old, new = {}, cda.COUNTS_ALL
     assert quote(old)[1] is None                                                    # the same two trades: it is quoted
     add_opt(conn, UID, closed_at="2026-10-15T18:00:00Z", account=aid)
     assert quote(old)[1]["sentence"] == ("Compass counted share trades alone when it reviewed this week. This note counts 1 option trade as well, "
@@ -734,7 +736,7 @@ def test_a_review_of_before_is_not_quoted_beside_figures_it_did_not_have(conn, m
     said = quote(old)[1]["sentence"]
     assert "Eastern time, and counted share trades alone. This note covers Monday to Friday in Eastern time and the weekend after it." in said
     assert "2 trades are in one and not the other" in said
-    assert quote(new)[1] is None
+    assert quote(new)[1] is None and quote(new)[0]["text"] == "A steady week."
 
 
 def test_the_voice_tells_the_last_trade_of_a_stock_whatever_it_was(conn):  # noqa: F811

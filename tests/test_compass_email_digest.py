@@ -131,15 +131,15 @@ def test_the_strip_counts_the_trades_of_the_week(db_conn):
     assert ">Average R<" in ed._stat_strip_html({"trade_count": 4, "win_rate": 25.0, "avg_r": None, "r_count": 0})
 
 
-@pytest.mark.parametrize("closed, written, told", [
-    ("2026-05-06T18:00:00Z", "2026-05-10T18:00:00+00:00", True), ("2026-05-06T18:00:00Z", "2027-05-10T18:00:00+00:00", False),
-    ("2026-05-13T18:00:00Z", "2026-05-10T18:00:00+00:00", False)])
-def test_a_review_from_before_says_what_its_figures_leave_out(db_conn, closed, written, told):
+@pytest.mark.parametrize("closed, body, says, told", [
+    ("2026-05-06T18:00:00Z", "# Body", {}, True), ("2026-05-06T18:00:00Z", "# Body", {"counts": "shares and options"}, False),
+    ("2026-05-13T18:00:00Z", "# Body", {}, False), ("2026-05-06T18:00:00Z", "", {}, False)])
+def test_a_review_from_before_says_what_its_figures_leave_out(db_conn, closed, body, says, told):
     from api.services.journal_two import coach_email_digest as ed
     from tests.test_widget_options_source import add_opt
     acct = _seed_user_and_account(db_conn)
     add_opt(db_conn, "u_dig", closed_at=closed, account=acct["id"])
-    review = {"body": "# Body", "metadata": {}, "created_at": written}
+    review = {"body": body, "metadata": {"week_start": "2026-05-04", **says}, "created_at": "2026-05-10T18:00:00+00:00"}
     with patch("api.services.journal_two.coach.generate_weekly_review", return_value=review), \
          patch("api.services.email_service.send_email", return_value=True) as send_mock:
         ed.send_digest_for_account(user_id="u_dig", account_id=acct["id"], week_start="2026-05-04", conn=db_conn)

@@ -59,7 +59,6 @@ from typing import Any
 
 from api.services.journal_two import accounts, coach, coach_data_assembler, entry_context, leak_finder, notes
 from api.services.journal_two import option_trades, playbook_stats, sample_size, verdict_scorecard
-from api.services.journal_two.coach_data_assembler import COMPASS_COUNTS_DAYS_SINCE
 from api.services.journal_two.coach_scope import resolve_account_scope
 from api.services.journal_two.filters import _DAY, FilterSpec, close_order  # noqa: PLC2701 -- the ONE trading-day spine
 from api.services.journal_two.note_levels import note_link
@@ -109,7 +108,7 @@ def _month_days(month_iso: str) -> tuple[str, str]:
 #: From this moment on a weekly review counted by New York days (4d885844e2, 2026-12-09); before it by UTC days.
 _COMPASS_WEEKS_IN_ET_SINCE = "2026-12-10"
 
-# ── the windows COMPASS used until COMPASS_COUNTS_DAYS_SINCE ─────────────────────────────
+# ── the windows COMPASS used before it counted by New York days (coach_data_assembler.COUNTS_ALL) ──
 #
 # A draft can quote what Compass said about the period. Compass picks its trades differently:
 #   * weekly review -- `coach_data_assembler.assemble_week`: exit_date in
@@ -119,8 +118,8 @@ _COMPASS_WEEKS_IN_ET_SINCE = "2026-12-10"
 # Both read the instant; a draft reads the trading day. They part for a trade closed in the
 # evening Eastern (weekly, in UTC) and for a date-only trade, stored at UTC midnight (daily, and
 # weekly in Eastern days). And both counted share trades alone. The two functions below are those
-# windows, so `_compass_text` can tell whether Compass was talking about the same trades before
-# quoting it. After COMPASS_COUNTS_DAYS_SINCE both count alike.
+# windows, so `_same_period_or_omit` can tell whether Compass was talking about the same trades before
+# quoting it. A review that says it counted everything counts as a draft does.
 
 def _compass_week_window(week_start: str, written: str) -> tuple[datetime, datetime]:
     if written >= _COMPASS_WEEKS_IN_ET_SINCE:
@@ -143,7 +142,7 @@ def _fetch_period_trades(
     conn: sqlite3.Connection, user_id: str, account_id: str, start_utc: datetime, end_utc: datetime,
 ) -> list[sqlite3.Row]:
     """Every closed equity trade in `[start_utc, end_utc)`, WITH its id: which trades did Compass
-    count for a period in a review it wrote before COMPASS_COUNTS_DAYS_SINCE? (Its predicate of
+    count for a period in a review it wrote before 2026-12-30? (Its predicate of
     then: account scope, exit_date window, analytics_excluded.) No draft selects its own trades
     with it."""
     ids = resolve_account_scope(conn, user_id, account_id)
@@ -493,9 +492,11 @@ def _compass_for_draft(
     """(the quote, or None) and (why there is none, or None). Exactly one of the two is None."""
     candidates, several = _compass_accounts(conn, user_id, account_id)
     for candidate in candidates:
-        text = _compass_text(conn, user_id, candidate, period, day_iso=day_iso, week_start=week_start)
+        text, meta = _compass_text(conn, user_id, candidate, period, day_iso=day_iso, week_start=week_start)
         if text is None:
             continue
+        if coach_data_assembler.counts_all(meta):
+            return text, None        # both count the trades of the same New York days
         # Compared against the trades COMPASS counted for the account the review is filed
         # under, so a one-account member's review is checked against that account's window.
         return _same_period_or_omit(conn, user_id, candidate, period, rows, text,
@@ -515,12 +516,11 @@ def _same_period_or_omit(
     fin-data round 2). Compass's text is quoted only when the trades Compass counted for the
     period are exactly the trades this draft lists. When they differ the quote is left out and
     the payload says so, with how many trades are in one and not the other and which window
-    each uses. Nothing to quote means nothing to explain: (None, None)."""
+    each uses. Nothing to quote means nothing to explain: (None, None). For what Compass wrote before it
+    counted as a draft does (`coach_data_assembler.counts_all`)."""
     if compass is None:
         return None, None
     written = str(compass.get("createdAt") or "")
-    if written >= COMPASS_COUNTS_DAYS_SINCE:
-        return compass, None        # both count the trades of the same New York days
     if period == "weekly" and week_start:
         window = _compass_week_window(week_start, written)
         theirs = ("by the clock time each trade closed, Monday to Friday in Eastern time" if written >= _COMPASS_WEEKS_IN_ET_SINCE
@@ -559,7 +559,8 @@ def _same_period_or_omit(
 def _compass_text(
     conn: sqlite3.Connection, user_id: str, account_id: str, period: str,
     *, day_iso: str | None = None, week_start: str | None = None,
-) -> dict[str, Any] | None:
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """(what Compass wrote about this day or week, or None) and (the metadata it wrote with it)."""
     if period == "daily" and day_iso:
         try:
             recaps = coach.list_eod_recaps(user_id=user_id, account_id=account_id, conn=conn)
@@ -567,7 +568,7 @@ def _compass_text(
             recaps = []
         for r in recaps:
             if (r.get("metadata") or {}).get("day") == day_iso:
-                return _compass_excerpt(r.get("body"), kind="eod_recap", created_at=r.get("created_at"))
+                return _compass_excerpt(r.get("body"), kind="eod_recap", created_at=r.get("created_at")), r["metadata"]
     elif period == "weekly" and week_start:
         try:
             reviews = coach.list_weekly_reviews(user_id, account_id, conn=conn)
@@ -575,8 +576,8 @@ def _compass_text(
             reviews = []
         for r in reviews:
             if (r.get("metadata") or {}).get("week_start") == week_start:
-                return _compass_excerpt(r.get("body"), kind="weekly_review", created_at=r.get("created_at"))
-    return None  # monthly has no Compass surface to quote
+                return _compass_excerpt(r.get("body"), kind="weekly_review", created_at=r.get("created_at")), r["metadata"]
+    return None, {}  # monthly has no Compass surface to quote
 
 
 # ── assembly ─────────────────────────────────────────────────────────────────────────────

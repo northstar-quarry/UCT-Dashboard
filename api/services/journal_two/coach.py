@@ -297,6 +297,7 @@ def _generate_weekly_review_inner(
             "week_start": week_start,
             "key_observations": key_observations,
             "this_weeks_focus": coach_validation.extract_this_weeks_focus(body),
+            **coach_data_assembler.COUNTS_ALL,
         }
     )
 
@@ -608,6 +609,7 @@ def generate_eod_recap(
             "day": day,
             "validation": validation,
             "attempts": len(attempts),
+            **coach_data_assembler.COUNTS_ALL,
         }
         _conn.execute(
             """

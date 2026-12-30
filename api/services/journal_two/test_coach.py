@@ -165,6 +165,7 @@ def test_generate_eod_recap_writes_row(db_conn):
     assert row["output_type"] == "eod_recap"
     meta = json.loads(row["metadata"])
     assert meta.get("day") == "2026-05-11"
+    assert coach.coach_data_assembler.counts_all(meta), "a recap says that it counted option trades too"
 
 
 def test_generate_eod_recap_idempotent_on_same_day(db_conn):
@@ -291,4 +292,5 @@ def test_generate_weekly_review_writes_this_weeks_focus_to_metadata(db_conn):
     ).fetchone()
     meta = json.loads(row["metadata"])
     assert "this_weeks_focus" in meta
+    assert coach.coach_data_assembler.counts_all(meta), "a review says that it counted option trades too"
     assert "Skip Pullback" in meta["this_weeks_focus"]

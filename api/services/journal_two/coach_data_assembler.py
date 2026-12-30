@@ -44,9 +44,14 @@ from api.services.journal_two.timeutil import ET, compute_hour_et, compute_tradi
 from api.services.journal_two.trade_refs import trade_ref_for_row
 
 
-#: From this moment on Compass counts a period as the calendar does: the trades of its New York days, shares and options
-#: (`closed_in_range`). What it wrote before counted share trades alone, and not always by the same days (review_drafts.py).
-COMPASS_COUNTS_DAYS_SINCE = "2026-12-31T00:00:00"
+#: What Compass writes into the metadata of a review or a recap since it counts a period as the calendar does: the trades of its New York
+#: days, shares and options (`closed_in_range`). One without it counted share trades alone, and not always by the same days (review_drafts.py).
+COUNTS_ALL = {"counts": "shares and options"}
+
+
+def counts_all(meta: dict | None) -> bool:
+    """Did Compass count every closed trade of the period when it wrote this (its metadata)?"""
+    return (meta or {}).get("counts") == COUNTS_ALL["counts"]
 
 
 def assemble_week(
@@ -163,7 +168,7 @@ def counted_shares_only(conn, user_id: str) -> Callable[[Any, dict], bool]:
     def left_some_out(row: Any, meta: dict) -> bool:
         nonlocal days
         first = str(meta.get("day") or meta.get("week_start") or "")[:10]
-        if not first or not row["created_at"] or str(row["created_at"]) >= COMPASS_COUNTS_DAYS_SINCE:
+        if not first or counts_all(meta):
             return False
         if days is None:
             days = defaultdict(set)
@@ -186,7 +191,7 @@ def _recent_coach_memory(conn, user_id: str, account_id: str, limit: int) -> lis
     placeholders = ",".join("?" * len(ids))
     rows = conn.execute(
         f"""
-        SELECT account_id, summary, metadata, created_at FROM j2_coach_outputs
+        SELECT account_id, summary, metadata FROM j2_coach_outputs
          WHERE user_id = ? AND account_id IN ({placeholders})
            AND output_type = 'weekly_review' AND forgotten = 0
          ORDER BY created_at DESC LIMIT ?
@@ -729,7 +734,7 @@ def _recent_eod_summaries(
     placeholders = ",".join("?" * len(ids))
     rows = conn.execute(
         f"""
-        SELECT account_id, summary, metadata, created_at FROM j2_coach_outputs
+        SELECT account_id, summary, metadata FROM j2_coach_outputs
          WHERE user_id = ? AND account_id IN ({placeholders})
            AND output_type = 'eod_recap' AND forgotten = 0
            AND json_extract(metadata, '$.day') < ?
@@ -758,7 +763,7 @@ def _last_weekly_summary_and_focus(
     placeholders = ",".join("?" * len(ids))
     row = conn.execute(
         f"""
-        SELECT account_id, summary, metadata, created_at FROM j2_coach_outputs
+        SELECT account_id, summary, metadata FROM j2_coach_outputs
          WHERE user_id = ? AND account_id IN ({placeholders})
            AND output_type = 'weekly_review' AND forgotten = 0
          ORDER BY created_at DESC LIMIT 1
