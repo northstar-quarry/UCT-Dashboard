@@ -49,6 +49,8 @@ import PendingSwitchCue, { usePendingCue } from '../../../components/chart/Pendi
 import { followRange } from './rangeSyncBus'
 import CellChartLayers from './CellChartLayers'
 import { createCellTyping } from './gridTypedLayer'
+import { gridAxisKeepOn } from '../../../components/chart/pressSwitch'
+import { refocusAfterPaint } from './refocusAfterPaint'
 
 // ⛔ Resolved ONCE at module scope: a lookup inside the handler would re-scan the
 // table on every keystroke, and a miss would silently disable the binding.
@@ -175,12 +177,14 @@ function GridChartCell({
   // The member's hand on this chart makes it the one that drives the others (a follower's echo can't pull it back).
   const claimRange = useCallback(() => { rangeBus?.claim?.(cellIdRef.current) }, [rangeBus])
 
+  const cellKeyRef = useRef(null)   // the region's own key handler, for a key pressed before the refocus (refocusAfterPaint)
   const handleSymbolChange = useCallback((s) => {
     if (!s) return
     onChange({ ...cell, sym: String(s).toUpperCase() })
     // Refocus the chart region so pick-ticker → type-next-ticker flows without
     // re-clicking (ChartWidget parity).
-    requestAnimationFrame(() => focusableRef.current?.focus({ preventScroll: true }))
+    if (gridAxisKeepOn()) refocusAfterPaint(() => focusableRef.current, (e) => cellKeyRef.current?.(e))
+    else requestAnimationFrame(() => focusableRef.current?.focus({ preventScroll: true }))
   }, [cell, onChange])
 
   const handleTfChange = useCallback((tf) => {
@@ -323,6 +327,7 @@ function GridChartCell({
     e.stopPropagation()   // typed ticker chars must never reach tool/TF hotkeys
     searchRef.current?.openWith(e.key)
   }, [sym, isFlagged, toggleFlag])
+  cellKeyRef.current = handleCellKeyDown
 
   // ── Right-click menu (clean grid menu — Option B from the design review) ──
   // The default app-root menu's "Chart settings" is unreachable in lite cells

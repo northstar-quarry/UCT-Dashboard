@@ -201,9 +201,11 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   const activeCellRef = useRef(0)
   const [activeIdx, setActiveIdx] = useState(0)
   const setActive = useCallback((i) => {
+    // ⚡ (2026-12-30) the cell that is active already: the grid is not rendered for it (every refocus after a typed ticker said so)
+    if (axisKept && activeCellRef.current === i) return
     activeCellRef.current = i
     setActiveIdx(i)
-  }, [])
+  }, [axisKept])
   // Custom-N×M shrink while a high-index cell is active → clamp back to 0 or
   // no cell would answer true and hotkeys would go dead.
   useEffect(() => {
