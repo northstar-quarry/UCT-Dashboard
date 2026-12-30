@@ -863,6 +863,18 @@ def _held(conn: sqlite3.Connection, user_id: str, account_id: str) -> tuple[int,
     )
 
 
+def _refuse_if_it_holds_trades(conn: sqlite3.Connection, user_id: str, account_id: str) -> None:
+    pos_count, trade_count = _held(conn, user_id, account_id)
+    if pos_count > 0 or trade_count > 0:
+        raise AccountConflictError(
+            "Account has positions or trades — move them first.",
+            payload={
+                "openPositionCount": pos_count,
+                "tradeCount": trade_count,
+            },
+        )
+
+
 def delete_account(
     user_id: str,
     account_id: str,
@@ -905,15 +917,7 @@ def delete_account(
             )
 
         if not purge:
-            pos_count, trade_count = _held(conn, user_id, account_id)
-            if pos_count > 0 or trade_count > 0:
-                raise AccountConflictError(
-                    "Account has positions or trades — move them first.",
-                    payload={
-                        "openPositionCount": pos_count,
-                        "tradeCount": trade_count,
-                    },
-                )
+            _refuse_if_it_holds_trades(conn, user_id, account_id)
 
         from api.services.journal_two.broker import activities_store
         with activities_store.at_rest(_links(conn, user_id, account_id)):      # else a sync puts its trades into an account that is gone
@@ -921,6 +925,10 @@ def delete_account(
                 conn.execute("BEGIN IMMEDIATE")      # it reads first: see broker/activities_store.store_activities
                 if purge:
                     _purge_account_scoped_data(conn, user_id, account_id)
+                else:
+                    # Counted once more: a sync may have written the first trades of a new link while this waited for it.
+                    # Until 2026-12-30 they stayed behind in an account that was gone.
+                    _refuse_if_it_holds_trades(conn, user_id, account_id)
                 _drop_broker_mapping(conn, user_id, account_id)
                 conn.execute(
                     "DELETE FROM j2_accounts WHERE id = ? AND user_id = ?",
