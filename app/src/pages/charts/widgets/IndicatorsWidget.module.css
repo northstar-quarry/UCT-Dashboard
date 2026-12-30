@@ -37,7 +37,7 @@
 
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: baseline;
   column-gap: 10px;
   padding: 6px 6px 6px 10px;
@@ -155,11 +155,40 @@
 
 .tableHead {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   column-gap: 10px;
   margin-bottom: 4px;
 }
+
+/* (2026-12-29) an indicator's settings, open under its row or its table's name */
+.form {
+  grid-column: 1 / -1;
+  margin: 4px 0 6px;
+  padding: 0 8px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.note {
+  margin: 6px 0;
+  font-size: var(--fs-xs, 11px);
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+.formButtons { display: flex; flex-wrap: wrap; gap: 6px; }
+.formButton {
+  min-height: 24px;
+  padding: 0 8px;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+  font-size: var(--fs-xs, 11px);
+  cursor: pointer;
+}
+.formButton:hover:not(:disabled), .formButton:focus-visible { background: var(--bg-hover, rgba(255, 255, 255, 0.06)); }
+.formButton:disabled { color: var(--text-muted); cursor: default; }
 
 /* the chart's own table element sits here, in the flow; a wide one scrolls sideways inside its block */
 .tableHost {

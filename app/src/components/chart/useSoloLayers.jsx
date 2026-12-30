@@ -21,6 +21,7 @@ import { useDoubleBuffer, doubleBufferEligible } from './useDoubleBuffer'
 import { BoardVisibilityContext, boardHiddenNow } from './boardVisibility'
 import { boardLayerProps, useLayerFocusFixup, useLayerRest } from './boardLayer'
 import { LayerFrontFocusContext, LayerPaintContext } from './layerPaint'
+import { LayerChoicesContext, createWidgetChoices } from './widgetChoices'
 import { awaitLayer, LAYER_WAIT_MAX_MS } from './layerAhead'
 import dbStyles from './doubleBuffer.module.css'
 import styles from './SoloLayers.module.css'
@@ -86,9 +87,11 @@ export function useSoloLayers({ sym: shown, member, scope, build = false, watch 
   // layers draw the screen's timeframe; a flip still needs the hidden chart's REPORTED timeframe to be the front's (flipDecision 'tf').
   const heldBefore = useRef(0)
   useLayoutEffect(() => { heldBefore.current = shadowsHeld(scope) }, [scope])
+  // what the member set on this chart is the screen's, on both layers (./widgetChoices.js)
+  const [choices] = useState(() => createWidgetChoices(SLOTS.length))
   const db = useDoubleBuffer({
     eligible, sym: shown, tf: null, settings: prefs?.chart_settings ?? null,
-    scope, member, parentVis: null, panes, layerEls,
+    scope, member, parentVis: null, panes, layerEls, choices,
   })
   // did this chart get one of the screen's hidden layers? The double buffer takes it at mount, in an effect between these two, and does not say.
   const [hasLayer, setHasLayer] = useState(false)
@@ -128,12 +131,12 @@ export function useSoloLayers({ sym: shown, member, scope, build = false, watch 
   const ready = drawn && idleOn === now
   useEffect(() => (waits ? awaitLayer(now, self, ready) : undefined), [waits, now, self, ready])
 
-  return { on: db.on, settled: idleOn !== null, db, reporters, apiSinks, elSinks, paneRefs, rangeSinks }
+  return { on: db.on, settled: idleOn !== null, db, choices, reporters, apiSinks, elSinks, paneRefs, rangeSinks }
 }
 
 /** The two layers, stacked, filling their host's box. `children(at)` draws one: `at` is { sym, nonce, api, pane, onTimeRangeChange, front }. */
 export function SoloLayers({ layers, children }) {
-  const { db, reporters, apiSinks, elSinks, paneRefs, rangeSinks } = layers
+  const { db, choices, reporters, apiSinks, elSinks, paneRefs, rangeSinks } = layers
   return (
     <div className={styles.layers}>
       <div className={dbStyles.slot} data-double-buffer="">
@@ -143,7 +146,9 @@ export function SoloLayers({ layers, children }) {
               <BoardVisibilityContext.Provider value={db.handles[i]}>
                 <LayerSwr vis={db.handles[i]}>
                   <LayerPaintContext.Provider value={reporters[i]}>
-                    {children({ sym: db.syms[i], nonce: db.renderNonces?.[i] || 0, api: apiSinks[i], pane: paneRefs[i], onTimeRangeChange: rangeSinks[i], front: i === db.front })}
+                    <LayerChoicesContext.Provider value={choices.layers[i]}>
+                      {children({ sym: db.syms[i], nonce: db.renderNonces?.[i] || 0, api: apiSinks[i], pane: paneRefs[i], onTimeRangeChange: rangeSinks[i], front: i === db.front })}
+                    </LayerChoicesContext.Provider>
                   </LayerPaintContext.Provider>
                 </LayerSwr>
               </BoardVisibilityContext.Provider>

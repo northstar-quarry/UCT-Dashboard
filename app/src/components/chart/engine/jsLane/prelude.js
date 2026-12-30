@@ -1504,6 +1504,276 @@ function __crossPair(a, b, id) {
   if (!was || was.i !== __i - 1 || was.a === null || was.b === null || na === null || nb === null) return null;
   return [na, nb, was.a, was.b];
 }
+// ⭐⭐⭐ (2026-12-29) A VALUE HANDED TO A HELPER IS THAT CALL'S OWN HISTORY. bar.ta.sma(bar.close, 20) is what a person writes
+// first, and what Pine means by it. ⚰️ A helper reads a series by NAME ('close', or a bar.set name); handed this bar's
+// number it read a constant: the average was the price itself, the RSI 100, the rate of change 0, on every bar, and
+// nothing said so (found 2026-12-29: a "stronger than SPY" screen matched 1,544 days where 1,038 was the answer).
+// Now such a call keeps the values it was handed, one per bar, as a series of its own, and reads that: the same answer as
+// bar.set('x', value) and the name. Which call is which is its PLACE IN THE SOURCE, never the order calls happen to run in
+// (an if / else runs one of two): '__sited' marks the places before the program is evaluated, and only in a program that
+// hands some helper something other than a quoted name, so every other program is evaluated as written.
+//   * the bar's own field, written there (bar.close), is the chart's series itself: whole from the first bar, wherever the
+//     call stands (inside an if, on the last bar only);
+//   * a number typed there (5.5) is that number on every bar, before the first too, as it always was;
+//   * a call inside a loop or a function runs several times a bar: the k-th run of a bar continues the k-th of the last.
+//     Should the number of runs change, which value belongs to which history is not known: refused by name, never guessed;
+//   * a helper called through another name (const avg = bar.ta.sma) has no place to go by: refused by name.
+// Slots: which arguments are a series. The cross helpers keep their own memory (__crossPair), by place too.
+var __SERIES_ARGS = {
+  sma: [0], ema: [0], rma: [0], wma: [0], hma: [0], vwma: [0], sum: [0], highest: [0], lowest: [0], stdev: [0], median: [0],
+  percentile: [0], percentrank: [0], linreg: [0], correlation: [0, 1], change: [0], roc: [0], rsi: [0], macd: [0], bb: [0],
+  vwap: [0], vwapBands: [0], avwap: [1], cum: [0], sumSince: [0, 1], highestSince: [0, 1], lowestSince: [0, 1], barssince: [0],
+  valuewhen: [0, 1], pivothigh: [2], pivotlow: [2], alma: [0], mom: [0], dev: [0], variance: [0], cmo: [0], tsi: [0],
+  rising: [0], falling: [0], swma: [0], cog: [0], range: [0], highestbars: [0], lowestbars: [0], kc: [0], kcw: [0], bbw: [0],
+  eventStats: [0], divergence: [0], zscore: [0], past: [0], cci: [0], mfi: [0], stoch: [0, 1, 2], cross: [], crossover: [], crossunder: []
+};
+// (2026-12-29) these read a series only in Pine's fuller form: cci(src, len), mfi(src, len), stoch(src, high, low, len)
+var __SERIES_FROM = { cci: 2, mfi: 2, stoch: 4 };
+var __siteStack = [], __siteRuns = {};
+// one marked call: its helper's name, its place, the program's bar, and what is written in each argument: a field of that
+// bar ('close'), a number ('#'), or anything else ('')
+function __site(name, id, bar, f0, f1, f2) { __siteStack.push({ name: name, id: id, bar: bar, fields: [f0, f1, f2] }); return name; }
+// the place of the helper call now running: the newest marked one of its name (what is above it never took its own)
+function __siteOf(name) {
+  for (var k = __siteStack.length - 1; k >= 0; k--) if (__siteStack[k].name === name) { var s = __siteStack[k]; __siteStack.length = k; return s; }
+  return null;
+}
+function __siteMoved(r, now) {
+  __refuse("script:helper-value", r.name + " (line " + r.line + ") is handed a value and runs "
+    + r.last + " time" + (r.last === 1 ? "" : "s") + " on one bar and " + now + " on another, so which value belongs to which history cannot be told. Name each value first: "
+    + "bar.set('x', value), then read 'x'.");
+}
+// which run of this place, this bar, this is (0 the first): the number of runs may not change (__siteMoved)
+function __runOf(id, name) {
+  var r = __siteRuns[id];
+  if (!r) r = __siteRuns[id] = { name: name, line: String(id).split(":")[0], bar: -1, n: 0, last: 0 };
+  if (r.bar !== __i) { if (r.last && r.n !== r.last) __siteMoved(r, r.n); r.last = r.n; r.n = 0; r.bar = __i; }
+  return r.n++;
+}
+// ⭐⭐ (2026-12-29) PINE'S x[1], THE VALUE A BAR AGO. bar.close[1] was nothing at all in JavaScript (a number has no [1]), so a
+// condition on it was never true and nothing said why. The bar's own field is read from the chart's series; a helper's
+// answer or a variable of the program (const fast = ...; fast[1]) from the values it had at this place on the bars before.
+// Anything that is not a number, such as a list, a helper's object or a text, is indexed as JavaScript does.
+function __ahead(text, k) {
+  if (k < 0) __refuse("script:past-ahead", text + "[" + k + "] counts " + (-k) + " bars AHEAD: a count is bars BACK, 0 for this bar and 1 for the bar before, never negative");
+  k = Math.floor(k); __longer(k + 1); return k;
+}
+function __back(on, field, k) {
+  if (!on || on !== __handedBar || typeof k !== "number" || !isFinite(k)) return on[field][k];
+  return __at(field, __i - __ahead("bar." + field, k));
+}
+var __listed = {};
+function __was(id, name, v, k) {
+  // a variable that turned out to hold a list or a text: a bar where it is null stops the program, as JavaScript does
+  if (!(v === null || typeof v === "number" || typeof v === "boolean")) {
+    if (__listed[id] === 0) throw new TypeError(name + "[" + k + "] was read on a bar where " + name + " was null");
+    __listed[id] = 1; return v[k];
+  }
+  if (typeof k !== "number" || !isFinite(k) || (v === null && __listed[id] === 1)) return v[k];
+  if (v === null && __listed[id] === undefined) __listed[id] = 0;
+  if (v !== null) __listed[id] = 2;
+  var key = "__w|" + id + "|" + __runOf(id, name);
+  (__S[key] || (__S[key] = []))[__i] = typeof v === "boolean" ? (v ? 1 : 0) : __num(v);
+  return __at(key, __i - __ahead(name, k));
+}
+function __handed(name, slots, fn) {
+  return function () {
+    var site = __siteOf(name), args = arguments, run = null, out = null;
+    if (args.length < (__SERIES_FROM[name] || 0)) return fn.apply(this, args);
+    for (var q = 0; q < slots.length; q++) {
+      var at = slots[q], v = args[at];
+      if (at >= args.length || !(v === null || typeof v === "number" || typeof v === "boolean")) continue;
+      if (out === null) out = Array.prototype.slice.call(args);
+      var field = site ? site.fields[at] : undefined;
+      if (field === "#") continue;
+      if (field && site.bar && site.bar.ta === __handedTa && __S[field] && __at(field, __i) === __num(v)) { out[at] = field; continue; }
+      if (site === null) __refuse("script:helper-value", "bar." + (name === "past" ? "" : "ta.") + name + " was handed a value through another name, so its "
+        + "history cannot be followed. Call it as bar." + (name === "past" ? "" : "ta.") + name + "(...), or name the value first: bar.set('x', value), then read 'x'.");
+      if (run === null) {
+        run = __runOf(site.id, "bar." + (name === "past" ? "" : "ta.") + name);
+      }
+      var key = "__v|" + site.id + "|" + at + "|" + run;
+      (__S[key] || (__S[key] = []))[__i] = typeof v === "boolean" ? (v ? 1 : 0) : __num(v);
+      out[at] = key;
+    }
+    return fn.apply(this, out === null ? args : out);
+  };
+}
+var __handedTa = null, __handedBar = null, __handsValues = true;   // __sited says whether this program may hand a helper a value at all
+function __handSeries(bar) {
+  if (!__handsValues || __portedAnswers()) return;   // a Deepvue program has its own helpers, which take values by their own rules
+  __handedTa = bar.ta; __handedBar = bar; __siteStack = []; __siteRuns = {};
+  for (var k in __SERIES_ARGS) {
+    var on = k === "past" ? bar : bar.ta, d = Object.getOwnPropertyDescriptor(on, k);
+    if (!d || typeof d.value !== "function") continue;
+    var put = __SERIES_ARGS[k].length ? __handed(k, __SERIES_ARGS[k], d.value) : __placed(k, d.value);
+    Object.defineProperty(on, k, { value: put, writable: true, configurable: true, enumerable: d.enumerable });
+  }
+}
+// a cross of this bar's two values remembers its last pair by the call's place, where the program gives it no id of its own
+function __placed(name, fn) {
+  return function (a, b, id) {
+    var site = __siteOf(name);
+    // (2026-12-29) a name and a value (crossover('close', bar.ta.sma('close', 20))): the value was read as one level on both
+    // bars, and stopped the program while it had none. Both are this bar's values, remembered; a level typed there, a
+    // setting or a constant of the program is still a level
+    if (site !== null && (typeof a === "string") !== (typeof b === "string")) {
+      var named = typeof a === "string", other = named ? b : a;
+      if (site.fields[named ? 1 : 0] !== "#" && (other === null || typeof other === "number")) { if (named) a = __at(a, __i); else b = __at(b, __i); }
+    }
+    if (site === null || (id !== undefined && id !== null)) return fn.call(this, a, b, id);
+    var r = __siteRuns[site.id]; if (!r) r = __siteRuns[site.id] = { name: name, line: "", bar: -1, n: 0, last: 0 };
+    if (r.bar !== __i) { r.bar = __i; r.n = 0; }
+    return fn.call(this, a, b, "at " + site.id + "|" + (r.n++));
+  };
+}
+function __handedEnd() {
+  for (var k in __siteRuns) { var r = __siteRuns[k]; if (r.line && r.last && r.n !== r.last) __siteMoved(r, r.n); }
+}
+// The program's text with the place of each helper call marked: X.sma( becomes X[__site("sma", place, bar, ...)]( , which is the
+// same call. Line numbers are kept. Strings, comments and regular expressions are passed over; a program whose helpers are
+// all handed quoted names comes back untouched.
+function __sited(src) {
+  if (/\bdeepvue\s*\(/.test(src)) return src;
+  var all = Object.keys(__SERIES_ARGS), names = all.join("|"), first = [], later = [];
+  all.forEach(function (k) { (__SERIES_ARGS[k].length === 1 && __SERIES_ARGS[k][0] === 0 && !__SERIES_FROM[k] ? first : later).push(k); });
+  var BAR = "(?:open|high|low|close|volume|time|hl2|hlc3|ohlc4)";
+  // read twice, the first time cheaply: a helper reached through another name, or handed something not quoted, or a [n]
+  var aliased = /\bta\b(?!\s*\??\.\s*[A-Za-z]+\s*\()/.test(src);
+  if (!aliased && !new RegExp("\\.\\s*(?:" + first.join("|") + ")\\s*\\(\\s*[^'\"\\s]").test(src)
+    && !new RegExp("\\.\\s*(?:" + later.join("|") + ")\\s*\\(").test(src)
+    && !new RegExp("\\." + BAR + "\\s*\\[|\\)\\s*\\[|[\\w$]\\s*\\[\\s*\\d+\\s*\\]").test(src)) { __handsValues = false; return src; }
+  var n = src.length, i = 0, line = 1, prev = "", word = "", edits = [], needed = false, nth = 0, crosses = 0;
+  var call = new RegExp("^\\.(\\s*)(" + names + ")(?![\\w$])(\\s*)\\("), FIELD = new RegExp("^\\s*([A-Za-z_$][\\w$]*)\\s*\\.\\s*(" + BAR + ")\\s*$");
+  var NUMBER = "[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?", TYPED = new RegExp("^\\s*" + NUMBER + "\\s*$"), QUOTED = /^\s*(['"])[^'"]*\1\s*$/;
+  // the name the program gives the bar: compute(bar), compute: function (b), compute: (b) => or compute: b =>
+  var pm = /\bcompute\s*(?::\s*function\s*[\w$]*\s*)?\(\s*([A-Za-z_$][\w$]*)|\bcompute\s*:\s*(?:\(\s*)?([A-Za-z_$][\w$]*)\s*\)?\s*=>/.exec(src), it = pm ? pm[1] || pm[2] : "";
+  // a level: a number typed there, a setting (bar.input.level), or a name the program gives a typed number
+  var level = function (a) {
+    if (TYPED.test(a)) return true;
+    if (/^\s*[A-Za-z_$][\w$]*\s*\.\s*input\s*\.\s*[A-Za-z_$][\w$]*\s*$/.test(a)) return true;
+    var w = /^\s*([A-Za-z_$][\w$]*)\s*$/.exec(a);
+    return !!w && new RegExp("\\bconst\\s(?:[^;\\n]*,)?\\s*" + w[1].replace(/\$/g, "\\$") + "\\s*=\\s*" + NUMBER + "\\s*(?:[,;\\n]|$)").test(src);
+  };
+  var skip = function (p) {                      // past the string, comment or template that starts at p, or p itself
+    var c = src[p], d = src[p + 1];
+    if (c === "/" && d === "/") { var e = src.indexOf("\n", p); return e < 0 ? n : e; }
+    if (c === "/" && d === "*") { var f = src.indexOf("*/", p + 2); return f < 0 ? n : f + 2; }
+    if (c === "'" || c === '"') { var q = p + 1; while (q < n && src[q] !== c && src[q] !== "\n") q += src[q] === "\\" ? 2 : 1; return Math.min(n, q + 1); }
+    return p;
+  };
+  // the arguments' texts of the call or index opened just before p, and where its closing bracket is (-1: not found)
+  var argsAt = function (p) {
+    var out = [], from = p, depth = 0;
+    while (p < n) {
+      var s = skip(p); if (s > p) { p = s; continue; }
+      var c = src[p], close = c === ")" || c === "]" || c === "}";
+      if (depth === 0 && (c === "," || close)) { out.push(src.slice(from, p)); from = p + 1; if (close) return { texts: out, end: p }; }
+      else if (c === "(" || c === "[" || c === "{") depth++;
+      else if (close) depth--;
+      p++;
+    }
+    return { texts: out, end: -1 };
+  };
+  var after = function (p) { while (p < n && /\s/.test(src[p])) p++; return p; };
+  // x[...] opened at p, as the value it had: 'head' goes before x, which starts at 'from'. Never where it is assigned to.
+  var index = function (from, p, head, typed) {
+    var a = argsAt(p + 1); if (a.end < 0 || src[a.end] !== "]" || a.texts.length !== 1 || !a.texts[0].trim()) return false;
+    if (typed && !/^\s*\d+\s*$/.test(a.texts[0])) return false;
+    var z = after(a.end + 1), op = src.slice(z, z + 3);
+    if (/^(=(?![=>])|\+\+|--|([-+*\/%&|^]|\*\*|<<|>>|&&|\|\||\?\?)=(?!=))/.test(op) || /(\+\+|--|\bdelete|\bnew)\s*$/.test(src.slice(Math.max(0, from - 12), from))) return false;
+    edits.push({ at: from, end: from, text: head }); edits.push({ at: p, end: p + 1, text: "," }); edits.push({ at: a.end, end: a.end + 1, text: ")" });
+    return needed = true;
+  };
+  // is 'name' given a plain value by the program (no list, object, function or text on the right of its '=')
+  var plain = Object.create(null);
+  var plainly = function (name) {
+    if (plain[name] === undefined) {
+      var m = new RegExp("\\b(?:const|let|var)\\s(?:[^;\\n]*,)?\\s*" + name.replace(/\$/g, "\\$") + "\\s*=\\s*([^;\\n]*)").exec(src);
+      plain[name] = !!m && m[1].trim() !== "" && !/(?:^|[?:|&])\s*[\[{]|=>|^\s*(new|function)\b/.test(m[1]);
+      // const { close, high } = bar
+      if (!m && it) plain[name] = new RegExp("\\{[^{}]*\\b" + name.replace(/\$/g, "\\$") + "\\b[^{}]*\\}\\s*=\\s*" + it.replace(/\$/g, "\\$") + "\\s*(?:[,;\\n]|$)").test(src);
+    }
+    return plain[name];
+  };
+  var depths = [], lastWord = "", wordAt = -1, wordFree = false;   // the open braces of each value being read inside a template; the last name
+  while (i < n) {
+    var c = src[i];
+    if (c === "\n") { line++; i++; continue; }
+    if (c === " " || c === "\t" || c === "\r") { i++; continue; }
+    var to = skip(i);
+    if (to > i) { for (var j = i; j < to; j++) if (src[j] === "\n") line++; if (c !== "/") { prev = "'"; word = ""; } i = to; continue; }
+    if (c === "/" && (word ? /^(return|typeof|case|in|of|do|else|void|delete)$/.test(word) : prev === "" || "(,=:[!&|?{};+-*%<>~^".indexOf(prev) >= 0)) {
+      var k = i + 1, set = false;
+      while (k < n && src[k] !== "\n" && (set || src[k] !== "/")) { if (src[k] === "\\") k++; else if (src[k] === "[") set = true; else if (src[k] === "]") set = false; k++; }
+      i = k + 1; prev = ")"; word = ""; continue;
+    }
+    var tpl = c === "\x60", back = c === "}" && depths.length && depths[depths.length - 1] === 0;
+    if (tpl || back) {                           // a template's text, up to its end or its next value
+      if (back) depths.pop();
+      var t = i + 1;
+      while (t < n && src[t] !== "\x60" && !(src[t] === "$" && src[t + 1] === "{")) { if (src[t] === "\n") line++; if (src[t] === "\\") t++; t++; }
+      if (src[t] === "$") { depths.push(0); i = t + 2; prev = "{"; } else { i = t + 1; prev = "'"; }
+      word = ""; continue;
+    }
+    if (depths.length && c === "{") depths[depths.length - 1]++;
+    if (depths.length && c === "}") depths[depths.length - 1]--;
+    if (/[A-Za-z0-9_$]/.test(c)) {
+      var w = i; while (w < n && /[A-Za-z0-9_$]/.test(src[w])) w++;
+      lastWord = src.slice(i, w); word = prev === "." ? "" : lastWord; wordAt = i; wordFree = prev !== "."; prev = "a";
+      var open = after(w);
+      if (word && src[open] === "[" && !/^\d/.test(word) && plainly(word)) index(i, open, "__was(\"" + line + ":" + (nth++) + "\",\"" + word + "\",", true);
+      i = w; continue;
+    }
+    if (c === "." && prev !== ".") {
+      var field = wordFree && it && word === it ? new RegExp("^\\.\\s*(" + BAR + ")\\s*\\[").exec(src.slice(i, i + 80)) : null;
+      if (field) {                               // bar.close[1]
+        var br = i + field[0].length - 1, a0 = argsAt(br + 1);
+        if (index(wordAt, br, "__back(", false)) { edits.pop(); edits.pop(); edits.push({ at: i, end: br + 1, text: ",\"" + field[1] + "\"," }); edits.push({ at: a0.end, end: a0.end + 1, text: ")" }); }
+        i += field[0].length; prev = "["; word = ""; continue;
+      }
+      var m = call.exec(src.slice(i, i + 200));
+      if (m) {
+        var got = argsAt(i + m[0].length), args = got.texts.slice(0, 4), fields = args.slice(0, 3).map(function (a) { return FIELD.exec(a); }), who = null, name = m[2];
+        if (args.length >= (__SERIES_FROM[name] || 0)) __SERIES_ARGS[name].forEach(function (at) { if (at < args.length && args[at].trim() && !QUOTED.test(args[at])) needed = true; });
+        if (__SERIES_ARGS[name].length === 0 && args.length > 1) {
+          // two crosses of this bar's values could trade memories, one inside an if; a lone one cannot. A name against a
+          // value that is no level is remembered too
+          var qa = QUOTED.test(args[0]), qb = QUOTED.test(args[1]);
+          if (!qa && ++crosses > 1) needed = true;
+          if (qa !== qb && !level(args[qa ? 1 : 0])) needed = true;
+        }
+        fields.forEach(function (x) { if (x && who === null) who = x[1]; });
+        // bar.ta.ema(...)[1]: the answer a bar ago
+        var past = got.end >= 0 && src[got.end] === ")" ? after(got.end + 1) : n, head = new RegExp("(^|[^\\w$.])(" + (it || "\\0").replace(/\$/g, "\\$") + "\\s*\\.\\s*ta\\s*)$").exec(src.slice(0, i));
+        if (src[past] === "[" && head) index(i - head[2].length, past, "__was(\"" + line + ":" + (nth++) + "\",\"" + it + ".ta." + name + "(...)\",", true);
+        edits.push({ at: i, end: i + 1 + m[1].length + name.length, text: (prev === "?" ? "." : "") + m[1] + "[__site(\"" + name + "\",\"" + line + ":" + (nth++) + "\"," + (who || "null")
+          + fields.map(function (x, a) { return "," + (x && x[1] === who ? "\"" + x[2] + "\"" : (__SERIES_ARGS[name].length ? TYPED.test(args[a]) : level(args[a])) ? "\"#\"" : "\"\""); }).join("") + ")]" });
+        for (var g = 0; g < m[1].length; g++) if (m[1][g] === "\n") line++;
+        i += 1 + m[1].length + name.length; prev = "a"; word = ""; continue;
+      }
+    }
+    if (c === "[" && lastWord === "ta") {         // bar.ta[bar.input.average](bar.close, 20)
+      var inside = argsAt(i + 1), call0 = inside.end >= 0 && src[inside.end] === "]" ? after(inside.end + 1) : n;
+      if (src[call0] === "(" && inside.texts.length === 1 && inside.texts[0].trim()) {
+        var given = argsAt(call0 + 1).texts.slice(0, 3), whose = null, asked = given.map(function (a) { return FIELD.exec(a); });
+        asked.forEach(function (x) { if (x && whose === null) whose = x[1]; });
+        edits.push({ at: i + 1, end: i + 1, text: "__site(" });
+        edits.push({ at: inside.end, end: inside.end, text: ",\"" + line + ":" + (nth++) + "\"," + (whose || "null")
+          + asked.map(function (x, a) { return "," + (x && x[1] === whose ? "\"" + x[2] + "\"" : TYPED.test(given[a]) ? "\"#\"" : "\"\""); }).join("") + ")" });
+        if (given.length && !QUOTED.test(given[0])) needed = true;
+      }
+    }
+    prev = c; word = ""; i++;
+    lastWord = "";
+  }
+  if (!needed) { __handsValues = aliased; return src; }
+  var made = "", done = 0;
+  edits.forEach(function (x, q) { x.q = q; });
+  edits.sort(function (x, y) { return x.at - y.at || x.q - y.q; });
+  edits.forEach(function (x) { made += src.slice(done, x.at) + x.text; done = Math.max(done, x.end); });
+  return made + src.slice(done);
+}
 // ⭐⭐ (2026-12-24) THE LONGEST WINDOW THIS RUN ASKED FOR THAT IS LONGER THAN THE CHART (a 200-bar average on 120 bars): it has no value on
 // any bar here, whatever the script does. The run says how many bars it takes ('meta.reach'), and the chart asks for them
 // ('olderBars.js'). ⛔ Counted against ALL the bars, never against this one's place: a window that only starts later is not short.
@@ -1678,6 +1948,10 @@ function __recursive(kind, src, len, alpha, j) {
   }
   return __num(m.vals[j]);
 }
+// (2026-12-29) a helper that takes a length alone, handed a price first: the price was taken for the length
+function __lengthOnly(name, args) {
+  if (args.length > 1 && typeof args[0] === "number" && Math.floor(args[0]) !== args[0]) throw new Error("bar.ta." + name + "(len) takes the length alone: it reads the bar's own prices");
+}
 var __ta = {
   sma: function (src, len) { return __sma(src, len, __i); },
   ema: function (src, len) { return __recursive("ema", src, len, 2 / (len + 1), __i); },
@@ -1702,7 +1976,7 @@ var __ta = {
     return 100 - 100 / (1 + u / d);
   },
   tr: function () { var h = __at("high", __i), l = __at("low", __i), pc = __at("close", __i - 1); if (h === null || l === null) return null; return pc === null ? h - l : Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); },
-  atr: function (len) { __series("__tr", function (j) { var h = __at("high", j), l = __at("low", j), pc = __at("close", j - 1); if (h === null || l === null) return null; return pc === null ? h - l : Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); }); return __recursive("rma", "__tr", len, 1 / len, __i); },
+  atr: function (len) { __lengthOnly("atr", arguments); __series("__tr", function (j) { var h = __at("high", j), l = __at("low", j), pc = __at("close", j - 1); if (h === null || l === null) return null; return pc === null ? h - l : Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); }); return __recursive("rma", "__tr", len, 1 / len, __i); },
   crossover: function (a, b, id) { var p = __crossPair(a, b, id); return p !== null && p[0] > p[1] && p[2] <= p[3]; },
   crossunder: function (a, b, id) { var p = __crossPair(a, b, id); return p !== null && p[0] < p[1] && p[2] >= p[3]; },
   macd: function (src, fast, slow, sig) {
@@ -1719,18 +1993,25 @@ var __ta = {
     return { basis: b, upper: b + d, lower: b - d };
   },
   stoch: function (len) {
+    // (2026-12-29) Pine's ta.stoch(source, high, low, length); a price taken for the length answered a wrong number
+    if (arguments.length >= 4) {
+      var top = __extreme(arguments[1], arguments[3], __i, true), low = __extreme(arguments[2], arguments[3], __i, false), at = __at(arguments[0], __i);
+      return top === null || low === null || at === null || top === low ? null : 100 * (at - low) / (top - low);
+    }
+    __lengthOnly("stoch", arguments);
     var hh = __window("high", len, __i), ll = __window("low", len, __i), c0 = __at("close", __i);
     if (!hh || !ll || c0 === null) return null; var hi = Math.max.apply(null, hh), lo = Math.min.apply(null, ll);
     return hi === lo ? null : 100 * (c0 - lo) / (hi - lo);
   },
   wpr: function (len) {
+    __lengthOnly("wpr", arguments);
     var hh = __window("high", len, __i), ll = __window("low", len, __i), c0 = __at("close", __i);
     if (!hh || !ll || c0 === null) return null; var hi = Math.max.apply(null, hh), lo = Math.min.apply(null, ll);
     return hi === lo ? null : -100 * (hi - c0) / (hi - lo);
   },
   cci: function (len) {
-    __series("__hlc3", function (j) { return __at("hlc3", j); });
-    var w = __window("hlc3", len, __i); if (!w) return null; var m = __mean(w);
+    var of = "hlc3"; if (arguments.length >= 2) { of = arguments[0]; len = arguments[1]; }     // (2026-12-29) Pine's cci(source, length)
+    var w = __window(of, len, __i); if (!w) return null; var m = __mean(w);
     var dev = 0; for (var k2 = 0; k2 < w.length; k2++) dev += Math.abs(w[k2] - m); dev /= w.length;
     return dev === 0 ? null : (w[w.length - 1] - m) / (0.015 * dev);
   },
@@ -2931,10 +3212,12 @@ var __lib = (function () {
   }
   // ── TradingView's ta.mfi(hlc3, length): a bar with no bar before it counts its flow on both sides, as TradingView's does
   function mfi(len) {
+    var of = "hlc3"; if (arguments.length >= 2) { of = arguments[0]; len = arguments[1]; }     // (2026-12-29) Pine's mfi(source, length)
+    var up = "__mfiU" + (of === "hlc3" ? "" : "|" + of), dn = "__mfiD" + (of === "hlc3" ? "" : "|" + of);
     len = whole(len === undefined ? 14 : len, "mfi", 1);
-    __series("__mfiU", function (j) { var p = __at("hlc3", j), q = __at("volume", j), p1 = __at("hlc3", j - 1); if (p === null || q === null) return null; return p1 !== null && p - p1 <= 0 ? 0 : q * p; });
-    __series("__mfiD", function (j) { var p = __at("hlc3", j), q = __at("volume", j), p1 = __at("hlc3", j - 1); if (p === null || q === null) return null; return p1 !== null && p - p1 >= 0 ? 0 : q * p; });
-    var u = __total("__mfiU", len, __i), d = __total("__mfiD", len, __i);
+    __series(up, function (j) { var p = __at(of, j), q = __at("volume", j), p1 = __at(of, j - 1); if (p === null || q === null) return null; return p1 !== null && p - p1 <= 0 ? 0 : q * p; });
+    __series(dn, function (j) { var p = __at(of, j), q = __at("volume", j), p1 = __at(of, j - 1); if (p === null || q === null) return null; return p1 !== null && p - p1 >= 0 ? 0 : q * p; });
+    var u = __total(up, len, __i), d = __total(dn, len, __i);
     return u === null || d === null ? null : d === 0 ? 100 : 100 - 100 / (1 + u / d);
   }
   // ── pivot-point levels from the LAST FINISHED period's high, low and close (a New York day 'D', 'W', 'M', 'Q' or 'Y';
@@ -4637,6 +4920,8 @@ function __run(IN) {
     get index() { return __i; }, get count() { __liveRead = true; return __settledRun ? n + __SETTLED_AHEAD : n; },
     get open() { return o[__i]; }, get high() { return h[__i]; }, get low() { return l[__i]; }, get close() { return c[__i]; },
     get volume() { return v[__i]; }, get time() { return t[__i]; },
+    // (2026-12-29) the averages the helpers know by name, on this bar: they were undefined, silently
+    get hl2() { return hl2[__i]; }, get hlc3() { return hlc3[__i]; }, get ohlc4() { return ohlc4[__i]; },
     get isFirst() { return __i === 0; }, get isLast() { __liveRead = true; return !__settledRun && __i === n - 1; },
     get session() { return __session(__i); },
     input: inputs, state: __state, ta: __ta,
@@ -4667,6 +4952,7 @@ function __run(IN) {
     past: function (src, k) {
       var n = k === undefined ? 1 : k;
       if (typeof n === "number" && n < 0) __refuse("script:past-ahead", "bar.past(" + JSON.stringify(src) + ", " + n + ") counts " + (-n) + " bars AHEAD: a count is bars BACK, 0 for this bar and 1 for the bar before, never negative (no look-ahead); " + (-n) + " bars ago is bar.past(" + JSON.stringify(src) + ", " + (-n) + ")");
+      if (typeof n === "number" && isFinite(n)) n = Math.floor(n);      // (2026-12-29) as a helper's length: 1.5 back was no bar at all
       __longer(n + 1);
       return __at(src, __i - n);
     },
@@ -4719,6 +5005,7 @@ function __run(IN) {
   };
   __parts.add(bar, __session, __daily, t);
   __lib.add(bar);
+  __handSeries(bar);
   // ⭐⭐ (2026-12-21, set n N044: a planner for trades the member types in asked "is this trade on this chart" by comparing
   // another symbol's close to this bar's close, 6 of 8 builds, because a program could not read where it runs) bar.ticker:
   // the symbol of the chart, scan row or alert this run is for, upper case, as the host handed it ('IN.ticker'). '' where
@@ -4728,6 +5015,7 @@ function __run(IN) {
   __trades.reset();
   __xs = {};
   for (__i = 0; __i < n; __i++) {
+    __siteStack.length = 0;
     __xn = 0;                     // (2026-12-19) each bar counts its scalar cross calls from the first (__crossPair)
     __trades.step();              // (2026-12-15) the open trade's stop and target, on this bar's own prices, before compute
     var r = __def.compute(bar);
@@ -4748,6 +5036,7 @@ function __run(IN) {
     }
     for (var k4 = 0; k4 < putLate.length; k4++) __put(putLate[k4], r ? r[putLate[k4]] : undefined, true);
   }
+  __handedEnd();
   __parts.flush();               // 'bar.rows': each table drawn once, from its newest call
   __running = false;
   // ⭐⭐ (2026-12-16, capability K027 / K028: "a cloud shifted ahead is cut off at the last bar") THE PART OF A LINE DRAWN AHEAD

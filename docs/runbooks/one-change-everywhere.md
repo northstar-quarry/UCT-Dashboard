@@ -127,7 +127,9 @@ policy):
   `tests/test_x_posts_surfaces.py`; owner decision 2026-12-29, guideline 5.2.2: they reach us through SocialData, an
   independent service). The rule is plain code and must stay that way: a setting or a flag that turned them on inside
   the app would be exactly the "switched on later" case above (guideline 2.3.1). Showing them takes the
-  permission, a new binary and review.
+  permission, a new binary and review. The server holds the same rule for the answers a model writes (UCT Agent,
+  AI Search, Compass): `x_posts_allowed(request)`, `api/services/x_posts.py`, read from the `UCTApp/ios|android`
+  marker in the `User-Agent` header and nothing else (`tests/test_x_posts_server.py`, `tests/test_x_posts_compass.py`).
 
 A deploy during App Review is fine: the shell shows "Updating UCT, back in under 2 minutes" and retries.
 

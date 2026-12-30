@@ -737,7 +737,8 @@ async def _dispatch_interaction(request: Request, background: BackgroundTasks):
     itype = interaction.get("type")
     if itype == 1:
         return {"type": 1}
-    if not di.guild_allowed(interaction):
+    # The one thing answered outside our servers: a trader's own trade buttons, in the bot's messages to them.
+    if not di.guild_allowed(interaction) and not trade_alerts.from_our_dm(interaction):
         log.warning("discord interaction refused: guild=%s context=%s owners=%s",
                     interaction.get("guild_id"), interaction.get("context"),
                     interaction.get("authorizing_integration_owners"))

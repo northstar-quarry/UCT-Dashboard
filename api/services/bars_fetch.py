@@ -7894,6 +7894,10 @@ def _contiguous_tail(ticker_up: str, tf: str, rows):
     return rows
 
 
+#: `0`: `read_newest` reads the night's rows too and drops them after, as before 2026-12-30 (read once, at import).
+_READ_WITHOUT_NIGHT = _os.environ.get("BARS_READ_WITHOUT_NIGHT", "1").strip() != "0"
+
+
 def read_newest(ticker: str, tf: str, n: int, with_raw: bool = False):
     """THE chart read of a series' newest `n` rows: `bars_sqlite.get_bars` cut at the first
     unproven gap (`_contiguous_tail`). Every path that SERVES (or seeds, or caches for serving)
@@ -7919,9 +7923,14 @@ def read_newest(ticker: str, tf: str, n: int, with_raw: bool = False):
             clamp = not _clamp_exempt(t)       # the serve path's own switch (`_fmt_sqlite_bars`): one answer for both
         except Exception:                  # noqa: BLE001 - a clamp that cannot be read: the read as it was
             clamp = False
-    k, cap = n, _READ_NEWEST_CAP(n)
+    read, k, cap = _sqlite.get_bars, n, _READ_NEWEST_CAP(n)
+    if clamp and _READ_WITHOUT_NIGHT and read is _sqlite.ROW_READER:
+        # (2026-12-30) The night's rows stay in the store, so one read is enough: an eighth more than asked covers the
+        # hour a night that only the calendar can judge (one in seventeen). Short all the same (a holiday week): deeper,
+        # below. A swapped-in reader (a test, a host) keeps every row it serves on itself.
+        read, k = _sqlite.get_bars_without_night, n + n // 8 + 8
     while True:
-        raw = _sqlite.get_bars(t, tf, k)
+        raw = read(t, tf, k)
         if not clamp or not raw:
             kept = raw
             break

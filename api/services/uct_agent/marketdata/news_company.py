@@ -21,6 +21,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from api.services import x_posts
 from api.services.uct_agent.marketdata import envelope as env
 
 SOURCE = "uct-news"
@@ -70,17 +71,23 @@ def _ingest_last_ok(store) -> Optional[float]:
     return max(stamps) if stamps else None
 
 
-def read_news_company(params: dict, ctx: dict) -> dict:  # noqa: ARG001 — no per-user state
+def read_news_company(params: dict, ctx: dict) -> dict:
     kind = "news.company"
     why = validate(params)
     if why:
         return env.unavailable(kind, params, SOURCE, why)
     sym = str(params["symbol"]).strip().upper()
     limit = min(params.get("limit", DEFAULT_LIMIT), MAX_LIMIT)
+    # ⛔ Posts from X never go to the iPhone, iPad or Android app (api/services/x_posts.py). The gateway puts the
+    # route's answer in ctx["x_posts"]; False = this read is for a phone app. The store's `social` rows are the posts,
+    # so the read then names every other class and the store sends none (a full page of the rest, not a page with
+    # holes), and a post that came anyway is dropped below. A browser's read is the same call as before.
+    posts = (ctx or {}).get("x_posts", True) is not False
 
     from api.services.news import store
     try:
-        feed = store.feed(sym, limit=limit)
+        feed = (store.feed(sym, limit=limit) if posts
+                else store.feed(sym, limit=limit, source_classes=x_posts.NEWS_CLASSES_NO_POSTS))
         last_ok = _ingest_last_ok(store)
     except Exception:  # noqa: BLE001 — a store failure is an honest unavailable
         return env.unavailable(kind, params, SOURCE, "the news store could not answer")
@@ -88,6 +95,8 @@ def read_news_company(params: dict, ctx: dict) -> dict:  # noqa: ARG001 — no p
     items = []
     for r in (feed.get("items") or [])[:limit]:
         if not isinstance(r, dict):
+            continue
+        if not posts and (r.get("source_class") == x_posts.NEWS_CLASS_OF_POSTS or r.get("provider") in ("x", "twitter")):
             continue
         pub = _utc(r.get("published_at"))
         if not pub:

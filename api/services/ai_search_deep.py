@@ -216,12 +216,21 @@ def _refund_units(user_id) -> None:
 _SUBMIT_LOCK = threading.Lock()
 
 
-def submit(user_id, query: str, source: str = "interactive") -> dict:
+def _posts_kw(x_posts: bool) -> dict:
+    """`{}` for a browser (every call stays the call it was), `{"x_posts": False}` for a report asked for from
+    the iPhone, iPad or Android app: no post from X goes into its desk data (api/services/x_posts.py)."""
+    return {} if x_posts else {"x_posts": False}
+
+
+def submit(user_id, query: str, source: str = "interactive", x_posts: bool = True) -> dict:
     """Queue one report. Caps: per-user/day count (atomic under one lock — the
     check-then-insert raced under concurrent submits) + the global dollar guard
     summed across BOTH ledger surfaces (Anthropic synthesis AND the Perplexity
     sweeps — counting only one under-reported the advertised cap).
-    Returns {ok, job_id} or {ok: False, reason}."""
+    Returns {ok, job_id} or {ok: False, reason}.
+
+    `x_posts`: the route's answer to x_posts.x_posts_allowed(request), handed to the
+    worker as a plain argument (False = asked for from a phone app)."""
     q = (query or "").strip()
     if not user_id or len(q) < 8:
         return {"ok": False, "reason": "Give the researcher a real question."}
@@ -270,7 +279,7 @@ def submit(user_id, query: str, source: str = "interactive") -> dict:
                  source if source in ("interactive", "scheduled") else "interactive"))
             conn.commit()
     try:
-        _DEEP_POOL.submit(_run_job, job_id)
+        _DEEP_POOL.submit(_run_job, job_id, **_posts_kw(x_posts))
     except Exception:
         # NO refund here — the router refunds on every ok:False (refunding in
         # both places double-credited one reservation, 2026-08-28 review).
@@ -391,13 +400,15 @@ def _plan(query: str) -> list[str]:
         return [query]
 
 
-def _desk_block(query: str) -> str:
+def _desk_block(query: str, x_posts: bool = True) -> str:
     """The same grounding the ask box builds — packs by intent + house KB —
-    lazily imported from the router (the accepted cross-module pattern here)."""
+    lazily imported from the router (the accepted cross-module pattern here).
+    `x_posts` False (a report asked for from a phone app): the tape of posts
+    from X is left out, exactly as the ask box leaves it out."""
     parts: list[str] = []
     try:
         from api.routers import ai_search as _router
-        ctx, _salt, meta = _router._uct_context(query)
+        ctx, _salt, meta = _router._uct_context(query, **_posts_kw(x_posts))
         if ctx:
             parts.append("UCT DESK DATA (authoritative for price/regime):\n" + ctx)
         try:
@@ -486,7 +497,7 @@ def _anthropic_available() -> bool:
         return False
 
 
-def _run_job(job_id: str) -> None:
+def _run_job(job_id: str, x_posts: bool = True) -> None:
     _ensure_init()
     with contextlib.closing(_connect()) as conn:
         conn.row_factory = sqlite3.Row
@@ -507,7 +518,7 @@ def _run_job(job_id: str) -> None:
                 "AND status IN ('queued','running')", (_now(), job_id))
             conn.commit()
         subs = _plan(query)
-        desk = _desk_block(query)
+        desk = _desk_block(query, **_posts_kw(x_posts))
         findings: list[dict] = []
         for i, sq in enumerate(subs):
             _set_progress(job_id, "running", f"researching {i + 1}/{len(subs)}")

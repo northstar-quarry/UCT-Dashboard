@@ -243,7 +243,9 @@ def test_k1_absent_cache_is_exactly_the_sec_store(store, monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.delenv("SCREENER_HISTORY_FMP", raising=False)
     assert F.active_root() is None
-    assert asof_backfill._w_fund_metrics(["TEST", "NOPE"]) == {"TEST": _sec_art()["metrics"]}
+    whose = {}
+    assert asof_backfill._w_fund_metrics(["TEST", "NOPE"], whose) == {"TEST": _sec_art()["metrics"]}
+    assert whose == {"TEST": 1234}                                                  # the company they are of
 
 
 def test_k2_kill_switch_ignores_a_present_cache(store, monkeypatch, tmp_path):

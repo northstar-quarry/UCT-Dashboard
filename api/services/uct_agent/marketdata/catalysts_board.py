@@ -276,7 +276,7 @@ def _alt(sym: str) -> str:
     return sym.replace("-", ".") if "-" in sym else sym.replace(".", "-")
 
 
-def read_catalysts_board(params: dict, ctx: dict) -> dict:  # noqa: ARG001 — no per-user state
+def read_catalysts_board(params: dict, ctx: dict) -> dict:  # no per-user state; ctx says only whether posts from X may be counted
     why = validate(params)
     if why:
         return env.unavailable(KIND, params, SOURCE, why)
@@ -319,6 +319,10 @@ def read_catalysts_board(params: dict, ctx: dict) -> dict:  # noqa: ARG001 — n
         else:
             keep = keep[:limit]
         rows.extend(keep)
+
+    if (ctx or {}).get("x_posts", True) is False:
+        # for the iPhone, iPad or Android app (api/services/x_posts.py): not even the COUNT of posts from X goes out
+        rows = [{k: v for k, v in r.items() if k != "social_posts"} for r in rows]
 
     newest = dates[0] if dates else None
     asked_today = end == today

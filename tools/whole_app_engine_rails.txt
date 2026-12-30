@@ -97,6 +97,10 @@
 # trade helper's trigger is held to, shared with tests/test_js_trade_gate_asks.py).
 # 2026-12-22 (#5936): + jsLaneHelperGateAsks.test.js, which reads tests/fixtures/js_helper_gate_asks.json and
 # tests/fixtures/js_trade_gate_asks.json (the asks each helper's trigger is held to, shared with tests/test_js_helper_gate_asks.py).
+# 2026-12-29 (#6879): + jsLaneHandedValues.test.js, which reads tests/fixtures/js_drawings_parity.json (the bars it runs
+# every helper on, handed a value and a name).
+# 2026-12-29: + jsLaneWrittenForms.test.js, which reads the same file (the forms people write first, held against the same
+# program written the long way).
 src/components/chart/engine/__tests__/bindSymbolFields.rail.test.js
 src/components/chart/engine/__tests__/binderSeriesDataSpread.rail.test.js
 src/components/chart/engine/__tests__/controlDoorCensus.test.js
@@ -176,6 +180,7 @@ src/components/chart/engine/jsLaneDailyWalkForming.test.js
 src/components/chart/engine/jsLaneDeepvueBreadth.test.js
 src/components/chart/engine/jsLaneDeepvueDailyInside.test.js
 src/components/chart/engine/jsLaneDrawings.test.js
+src/components/chart/engine/jsLaneHandedValues.test.js
 src/components/chart/engine/jsLaneHelperGateAsks.test.js
 src/components/chart/engine/jsLaneHistogramBase.test.js
 src/components/chart/engine/jsLaneLabelNudge.test.js
@@ -197,6 +202,7 @@ src/components/chart/engine/jsLaneStepColour.test.js
 src/components/chart/engine/jsLaneTimeParity.test.js
 src/components/chart/engine/jsLaneTradeGateAsks.test.js
 src/components/chart/engine/jsLaneWeeksOnDays.test.js
+src/components/chart/engine/jsLaneWrittenForms.test.js
 src/components/chart/engine/nativeRegistry.test.js
 src/components/chart/engine/paneLayout.test.js
 src/components/chart/engine/pineCompareCensus.test.js
