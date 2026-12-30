@@ -21,10 +21,11 @@ const last = (a) => a[a.length - 1]
 let Q
 beforeAll(async () => { Q = await loadSandbox() })
 const ran = {}
+const asked = new Set()      // every other-symbol read the programs made
 const run = (id, inputs, ticker = 'AAPL') => {
   if (!inputs && ran[id]) return ran[id]
   const r = runScript(Q, EXAMPLE_SCRIPTS.find((x) => x.id === id).source, { bars: BARS, inputs, ticker,
-    reads: { symbols: ['SPY', 'QQQ'], timeframes: [], read: (s) => ({ v: ticker === 'SPY' && s === 'SPY' ? C : ticker === 'SPY' ? OTHER.map(() => 600) : OTHER }) } })
+    reads: { symbols: ['SPY', 'QQQ'], timeframes: [], read: (key) => { asked.add(String(key)); return { v: ticker !== 'SPY' ? OTHER : /SPY/.test(String(key)) ? C : OTHER.map(() => 600) } } } })
   if (!inputs) ran[id] = r
   return r
 }
@@ -98,6 +99,7 @@ describe('what each shows', () => {
   it('EX11 on the symbol it compares with, neither example compares it with itself', () => {
     const r = run('relative', {}, 'SPY'), ratio = Array.from(r.columns.ratio)
     expect(last(ratio)).toBeCloseTo(last(C) / 600, 9)
+    expect([...asked].some((k) => /SPY/.test(k)) && [...asked].some((k) => /QQQ/.test(k)), 'the reads name their symbol').toBe(true)
     expect(Object.values(cellsOf(run('dashboard', {}, 'SPY'))).map((row) => row[0].text).filter((t) => t === 'SPY' || t === 'QQQ')).toEqual(['SPY', 'QQQ'])
     expect(Object.values(cellsOf(run('dashboard'))).map((row) => row[0].text).slice(-2)).toEqual(['SPY', 'QQQ'])
   })
