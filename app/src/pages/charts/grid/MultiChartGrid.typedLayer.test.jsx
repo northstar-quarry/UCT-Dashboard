@@ -289,10 +289,16 @@ describe('a ticker typed into a cell of the grid', () => {
 
   it('G7 the pointer crossing the grid', async () => {
     await open()
-    await focus('c0'); await built('c0'); await wait(500)
-    H.renders = []
-    for (const id of ['c1', 'c2', 'c3', 'c0', 'c2']) { for (const el of [cellEl(id).parentElement, cellEl(id)]) { fireEvent.pointerEnter(el); fireEvent.mouseEnter(el) } await wait(30) }
-    expect([H.renders, IDS.filter(id => layer(id, 'shadow'))]).toEqual([[], ['c0']])
+    await focus('c0'); await built('c0')
+    // (about 7 s after it opened every chart of a grid renders once by itself, pointer or none, and on a slow machine that falls into the
+    // crossing: a second one is clean then. A crossing that renders charts does it each time.)
+    for (let n = 0; n < 3 && (n === 0 || H.renders.length); n++) {
+      await wait(500)
+      H.renders = []
+      for (const id of ['c1', 'c2', 'c3', 'c0', 'c2']) { for (const el of [cellEl(id).parentElement, cellEl(id)]) { fireEvent.pointerEnter(el); fireEvent.mouseEnter(el) } await wait(30) }
+      expect(IDS.filter(id => layer(id, 'shadow'))).toEqual(['c0'])
+    }
+    expect(H.renders).toEqual([])
   }, 300_000)
 
   it('G8 the shared price axis', async () => {
