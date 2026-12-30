@@ -240,15 +240,16 @@ def test_a_replacement_is_used_once_and_never_one_of_another_day_size_or_already
     first, second = sorted(_row(), key=lambda r: r["entry_price"])
     _exec("UPDATE j2_trades SET setup='A' WHERE id=?", (first["id"],))
     _exec("UPDATE j2_trades SET setup='B' WHERE id=?", (second["id"],))
-    # one official trade of the same day and size, one of another size: only ONE of the two is carried
+    # one official trade of the same day and size, as near to both; one of another size and price: only ONE of the two is carried, the first
+    # (another size at the same prices is the broker's correction: tests/test_broker_hand_over.py)
     real = [_act("a1", "BUY", "AAPL", 10, 100.5, "2026-04-01"), _act("a2", "SELL", "AAPL", 10, 110.5, "2026-04-02"),
-            _act("a3", "BUY", "AAPL", 7, 101, "2026-04-01"), _act("a4", "SELL", "AAPL", 7, 111, "2026-04-02")]
+            _act("a3", "BUY", "AAPL", 7, 102, "2026-04-01"), _act("a4", "SELL", "AAPL", 7, 112, "2026-04-02")]
     reconstruct.reconstruct_account("u1", "ba1", env["acct_id"], real, env["settings"])
     rows = _row()
     assert sorted(r["shares"] for r in rows) == [7, 10]
     ten = [r for r in rows if r["shares"] == 10][0]
     seven = [r for r in rows if r["shares"] == 7][0]
-    assert ten["id"] in (first["id"], second["id"]) and ten["setup"] in ("A", "B")
+    assert (ten["id"], ten["setup"]) == (first["id"], "A")
     assert seven["id"] not in (first["id"], second["id"]) and not seven["setup"]
     # a placeholder stop (the entry price) never travels: the new row keeps its own
     assert ten["original_stop"] == ten["entry_price"] == 100.5
