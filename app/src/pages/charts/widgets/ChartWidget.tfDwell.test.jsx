@@ -238,6 +238,8 @@ test('(2026-12-30, lib/leftWork.js; red first) the kept timeframe\'s load ends a
     expect(o.signal.aborted, 'ended before the grace').toBe(false)
     act(() => { vi.advanceTimersByTime(200) })
     expect(o.signal.aborted, 'the load of a ticker left goes on').toBe(true)
+    act(() => { ctl.setOpts(optsFor('D')) })
+    act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 50) })
     const later = captured.seeds.filter((x) => /AMD/.test(x.key))
     expect(later.length, 'NON-VACUITY: the next ticker keeps its own').toBeGreaterThan(0)
     expect(later[0].o.signal.aborted).toBe(false)
