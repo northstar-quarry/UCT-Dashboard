@@ -139,7 +139,8 @@ import { lastPress, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { noteDeviceFiles } from './residue'
 import { serverSkewMs, serverNow } from '../../lib/serverClock'
 import { absentClaimUntil } from './sessions'
-import { batchPhase, noteBatchJoin, onBatchClose, answerMayWait, onTypedNames, isTypedTop } from './readSchedule'
+import { batchPhase, noteBatchJoin, onBatchClose, answerMayWait, onTypedNames, isTypedTop, isTypedName } from './readSchedule'
+import { createAheadMemory, AHEAD_TIMEOUT_MS } from './aheadMemory'
 
 /** Where the first-frame seed's manifest lives (the edge, docs/charts/first-frame-seed-format.md section 2:
  *  `latest.json` names the build and each timeframe's url / bytes / sha256). Overridable per browser. */
@@ -577,8 +578,18 @@ export function createDeviceClient({
     cache.delete(k)
   }
 
+  // (2026-12-30, ./aheadMemory) the typed text's first completions, read a letter early; not sent while a read somebody waits for is
+  // out (urgent, and of no name of this typing session)
+  const aheadMem = createAheadMemory({
+    ask: ({ syms, tf }) => _call({ op: 'readMany', syms, tf, ahead: true, ...NO_EXT }, AHEAD_TIMEOUT_MS),
+    holds: (k) => { const c = cache.get(k); return !!c && now() - c.at <= cacheTtlMs },
+    mayAsk: () => { for (const o of sentOf.values()) if (o.u === 1 && !isTypedName(o.sym)) return false; return true },
+    keyOf, now, setTimer, clearTimer,
+  })
+
   function _drop(tf) {
     const tfs = tf === 'D' ? ['D', 'W', 'M'] : [tf]
+    aheadMem.drop(tfs)
     for (const k of [...cache.keys()]) if (tfs.includes(k.slice(0, k.indexOf('|')))) _del(k)
   }
 
@@ -628,6 +639,7 @@ export function createDeviceClient({
     // (2026-12-19, diagnostics) the op's times: this page's send and this delivery around the worker's own (`tm`)
     _noteOp(sentOf.get(m.id), m.tm, at)
     pending.delete(m.id); r(m.ok ? (m.res ?? null) : null)
+    aheadMem.pump()   // (an ask that waited for this read)
   }
 
   /** ⭐ (2026-12-23, ./readSchedule) The batch closed: the urgent reads held in it leave now, in ONE message (a single read
@@ -973,8 +985,15 @@ export function createDeviceClient({
     peekBars(sym, tf) {
       if (!sym || !SERVED.has(String(tf))) return null
       const k = keyOf(sym, tf)
-      const c = cache.get(k)
-      if (!c) return null
+      let c = cache.get(k)
+      if (!c) {
+        // (2026-12-30, ./aheadMemory) read a letter early: from here on a copy like any other, as old as it is
+        const a = aheadMem.take(k)
+        if (!a) return null
+        _put(k, a.cols)
+        c = cache.get(k)
+        c.at = a.at
+      }
       if (now() - c.at > cacheTtlMs) { _del(k); return null }
       cache.delete(k)
       cache.set(k, c)
@@ -1022,6 +1041,15 @@ export function createDeviceClient({
       if (!st.dropped) reads.set(k, p)
       return p
     },
+    /** (2026-12-30, ./aheadMemory) The typed text's first completions, read before the letter that picks one: `list` = [{syms, tf}],
+     *  one worker message each. Nothing is returned: a peek or a read of the key finds the copy. */
+    readAhead(list) {
+      if (dead) return
+      aheadMem.read((list || []).filter((x) => SERVED.has(String(x.tf)))
+        .map((x) => ({ tf: String(x.tf), syms: [...new Set(x.syms.map((s) => String(s).toUpperCase()))] })))
+    },
+    /** The typing is over (`chosen`: on a name). */
+    endAhead(o) { aheadMem.end(o) },
     async warm(syms, tf) {
       tf = String(tf)
       if (!SERVED.has(tf)) return 0
@@ -1156,6 +1184,8 @@ export function createDeviceClient({
     why(sym, tf) { return sym ? _call({ op: 'why', sym: String(sym).toUpperCase(), tf: String(tf), ...NO_EXT }) : Promise.resolve(null) },
     status: () => ({ ...(status || {}), storage: { ...persist } }),
     cacheSize: () => cache.size,
+    /** Diagnostics: the copies read a letter early that nobody took (./aheadMemory). */
+    aheadSize: () => aheadMem.size(),
     /** Diagnostics: the bytes of columns the synchronous cache holds (SYNC_CACHE_MAX_BYTES). */
     cacheBytes: () => cacheBytes,
     /** Stop for good (a kill reached this open page, M9): the worker is terminated and never started again (its leader
@@ -1180,6 +1210,7 @@ export function createDeviceClient({
       batchQ.length = 0
       try { offBatch?.() } catch { /* gone */ } offBatch = null
       try { offTyped?.() } catch { /* gone */ } offTyped = null
+      aheadMem.clear()
       for (const r of pending.values()) r(null)
       pending.clear()
       sentOf.clear()

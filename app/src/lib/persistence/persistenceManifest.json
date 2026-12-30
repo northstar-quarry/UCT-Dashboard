@@ -4698,6 +4698,17 @@
       ]
     },
     {
+      "key": "uct.press.nameAhead",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
       "key": "uct.press.ownDraw",
       "store": "localStorage",
       "scope": "device-local",
