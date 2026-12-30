@@ -138,7 +138,6 @@ def test_the_lifespan_pins_the_loop_then_starts_background_work_off_it(monkeypat
         order.append("thread")
         raise _Stop()
     monkeypatch.setattr(bam, "_tune_interpreter", lambda: order.append("tune"))
-    monkeypatch.setattr(bam, "_watch_collections", lambda: None)
     monkeypatch.setattr(pin, "claim_serving", lambda d=None: order.append("claim") or pin.STATE)
     monkeypatch.setattr(pin, "settle_role", lambda role: order.append("role:" + role) or pin.STATE)
     monkeypatch.setattr(pin, "background_spawning", spawning)

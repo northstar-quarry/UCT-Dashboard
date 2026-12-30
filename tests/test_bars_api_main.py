@@ -88,7 +88,6 @@ def test_the_lifespan_tunes_the_interpreter_before_it_starts_any_thread(monkeypa
         raise _Stop()
 
     monkeypatch.setattr(bam, "_tune_interpreter", tune)
-    monkeypatch.setattr(bam, "_watch_collections", lambda: None)      # the test process keeps its own collections
     monkeypatch.setattr(bam, "threading", types.SimpleNamespace(Thread=thread))
     from api.services import bars_cpu_pin            # the boot threads start through its spawn helper
     monkeypatch.setattr(bars_cpu_pin, "threading", types.SimpleNamespace(Thread=thread))
