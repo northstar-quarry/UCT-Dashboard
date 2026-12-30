@@ -9707,7 +9707,7 @@ function StockChartBody({
   // time an alert was set.
   const boundAlerts = useBoundDrawingAlerts({
     sym, drawings, tf: resolvedTf, etOffset: fromChartTime,
-    getBars: useCallback(() => drawBarsRef.current || [], []),
+    getBars: useCallback(() => canvasBarsRef.current || [], []),
   })
 
   const chartToastRef = useRef(null)            // (showChartToast is declared further down)
@@ -9720,7 +9720,7 @@ function StockChartBody({
     // the path every other drawing alert already takes.
     const level = opts?.level
     const geom = anchorsForDrawing(drawing, {
-      bars: drawBarsRef.current || [], tf: resolvedTf, etOffset: fromChartTime, level,
+      bars: canvasBarsRef.current || [], tf: resolvedTf, etOffset: fromChartTime, level,
     })
     if (!geom) return { ok: false, error: 'This line cannot carry an alert yet. Try again once the chart has loaded.' }
     // FT-032: a position ENTRY alert points toward the entry from wherever
@@ -10824,6 +10824,17 @@ function StockChartBody({
   _ovTailCloseRef.current = _ovLive ? _ovTail.c : null
   // Index-by-bar readers (drawing anchors, jump to date) index the series that is DRAWN.
   if (overnightOn && sessionBars !== _sessionBarsBase) drawBarsRef.current = sessionBars
+  // ⛔⛔ (2026-12-29) WHERE THE POINTER IS ON THE CANVAS IS READ OFF THE ROWS THE CANVAS HOLDS. With extended hours hidden those are
+  // the regular session's only, and `drawBarsRef` above is every row the store has: on a 5-minute chart 192 a day against 78
+  // drawn, so a Ctrl+drag over today made a line days to the left, and Go to date, the custom period and the replay day landed
+  // as far off. The four tools that turn a place on the canvas into a bar (or a date into a place) read these: the drawing
+  // overlay's own rows, slot for slot. The same rows as `bars` wherever nothing is hidden or added (extended hours on, D/W/M).
+  // A line's alert reads them too: a point to the right of the last candle is "that candle plus N bars", counted on the canvas
+  // from the last candle DRAWN. Counted from 19:55 instead of 15:55, the alert's line was flatter than the one on the chart.
+  // ⛔ `drawBarsRef` stays for what asks for the newest PRICE: an alert's side (above or below what it trades at now), which
+  // after the close is an extended-hours price, drawn or not.
+  // (written below, where the overlay's own rows are made: before the open a daily chart holds one candle more, today's)
+  const canvasBarsRef = useRef(null)
 
   // ── Date replay (owner 12-08: the step bar replaced the old index-based Replay / Time Machine bar) ──
   // Replay-cutoff: a live ref so the developing-bar writers freeze the moment a cutoff is set, without re-subscribing
@@ -11921,6 +11932,7 @@ function StockChartBody({
   // so a truncated view hands the overlay the full session-filtered series — whose
   // first N indices are the series' own, so the alignment above still holds.
   const drawingBars = filteredBars === sessionBars ? sessionAppliedBars : sessionBars
+  canvasBarsRef.current = drawingBars
   // ⚡ (2026-11-30, the 40 ms flip program) THE DRAWING OVERLAY STAYS MOUNTED ACROSS A FLIP. It was gated on `bars?.length`,
   // and the bars are null between tickers, so every flip unmounted it and mounted it again: its canvas, listeners, frame
   // loop and the mount's layout read, inside the flip's commit (the 40 ms scoreboard). Through that gap it keeps the last
@@ -19174,7 +19186,7 @@ function StockChartBody({
   const [dateJumpOpen, setDateJumpOpen] = useState(false)
   const jumpToDate = useCallback((dateStr) => {
     const chart = chartRef.current
-    const arr = drawBarsRef.current || []
+    const arr = canvasBarsRef.current || []
     if (!chart || !arr.length || !dateStr) return
     const target = new Date(dateStr + 'T12:00:00').getTime() / 1000
     let bestIdx = 0, bestDiff = Infinity
@@ -19480,7 +19492,7 @@ function StockChartBody({
   // two vertical edges (TC2000-style) and, on release, reports the [start, end] calendar
   // dates (YYYYMMDD ints) so the workspace can rank the whole market over that span.
   // Locks pan/zoom for the drag; maps pixels→dates via the same coordinateToLogical →
-  // drawBarsRef lookup the trendline/measure handlers use.
+  // canvasBarsRef lookup the trendline handler uses.
   useEffect(() => {
     const el = containerRef.current
     if (!el || !chartReady || !periodSelect) return undefined
@@ -19499,7 +19511,7 @@ function StockChartBody({
       const chart = chartRef.current; if (!chart) return null
       let logical = null; try { logical = chart.timeScale().coordinateToLogical(x) } catch { return null }
       if (logical == null) return null
-      const arr = drawBarsRef.current || []
+      const arr = canvasBarsRef.current || []
       if (!arr.length) return null
       const idx = Math.max(0, Math.min(arr.length - 1, Math.round(logical)))
       return arr[idx] || null
@@ -19638,7 +19650,7 @@ function StockChartBody({
       const chart = chartRef.current; if (!chart) return null
       let logical = null; try { logical = chart.timeScale().coordinateToLogical(x) } catch { return null }
       if (logical == null) return null
-      const arr = drawBarsRef.current || []
+      const arr = canvasBarsRef.current || []
       if (!arr.length) return null
       const bar = arr[Math.max(0, Math.min(arr.length - 1, Math.round(logical)))]
       const t = bar?.t
@@ -19721,7 +19733,7 @@ function StockChartBody({
   // trendline drawing on release (clean single undo/redo — no create-then-reshape
   // degenerate-redo). Available wherever drawing is enabled (showDrawingTools).
   // Coordinate mapping matches ChartDrawingOverlay.toChart exactly (same chart
-  // timeScale + the overlay's own `bars` via drawBarsRef) so the point.time
+  // timeScale + the overlay's own `bars` via canvasBarsRef) so the point.time
   // always resolves in the overlay's timeToIndex.
   useEffect(() => {
     const el = containerRef.current
@@ -19735,7 +19747,7 @@ function StockChartBody({
       let price = null; try { price = series.coordinateToPrice(y) } catch { /* disposed */ }
       let logical = null; try { logical = chart.timeScale().coordinateToLogical(x) } catch { /* disposed */ }
       if (price == null || logical == null) return null
-      const arr = drawBarsRef.current || []
+      const arr = canvasBarsRef.current || []
       if (!arr.length) return null
       // Allow the endpoint to extend PAST the last candle, matching the overlay's
       // toChart→fromLogical: a logical index beyond the last bar is stored as the
