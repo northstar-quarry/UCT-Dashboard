@@ -32,10 +32,15 @@ THE PROOF, per name (`plan`), or it is refused, keeps today's state and is named
   row     ...or one of those days is not bars-api's own row (prices to the store's 4 decimals, the volume whole)
   cut     ...or it still starts later (the listing cut, `bars_sanitize._apply_listing_cutoff`)
   rebuilt the ticker has a rebuilt history (`bars_rebuild`): these rows are not what is served
+  step    on the day STEPS names (our first, or one before it) bars-api's own rows change their scale or their company, shown
+          by another source. Once its rows and ours are mended the move is gone, and the ticker is joined
   raced   the same was asked of the STORE after the write and did not hold: the name's days are taken out again
 A name bars-api does not answer (`unread`) gets no new mark and is asked again the next night. A copy once found not to be
 the whole series stays PARTIAL until an answer says otherwise, also when it grows past the 600 rows the older rule asks of.
-⛔ A jump that is in bars-api's OWN series is not seen: members are served it already.
+Any other move of bars-api's own close by more than JUMP at the join is joined, since members are served it already, and
+NAMED in the log with its factor: a person looks (2026-12-29: BLNK, EVRL and FNGR; Yahoo's closes fall the same way).
+⛔ A step inside the added days is not seen here. On 2026-12-30 every close of the 363 tickers to join was held against
+Yahoo's: STEPS is what came of it.
 ⛔ BARS-API CAN START TOO LATE ITSELF, after a change of ticker (SPYM, PTN, SPWR: another vendor has years more):
 `ffseed_starts_late` names the ones found, whose copy stays PARTIAL, so their history goes on being asked for; and the ones
 looked at in vain. A ticker in neither, listed or renamed since, is whole here only where it starts on its listing day. For
@@ -46,8 +51,9 @@ THE WRITE. INSERT OR IGNORE through the store's own door (`bars_sqlite.put_bars`
 a pass cut short leaves no hole. `history_rev` stays: a day before the first stored one changes nothing anybody holds, so no
 chart is read again (`bars_sqlite._history_keys`); where the added days fill a gap inside the stored series it moves, once.
 No stored row is changed or removed. The added days are logged first (`daily_start_log`, in the store itself), and "undo"
-removes a row only while it still is the logged one. A write that was begun and never proven (a kill) is asked again the
-next night, and until then the copy is PARTIAL. The first night adds about 650,000 rows: 40 MB, and 13 MB of log.
+removes a row only while it still is the logged one (after a split of the ticker none is: its days stay, on the scale of
+the rest). A write that was begun and never proven (a kill) is asked again the next night, and until then the copy is
+PARTIAL. The first night adds about 650,000 rows: 40 MB, and 13 MB of log.
 W and M need nothing here: their stored rows are deepened from the daily when they are read
 (`bars_sanitize._deepen_from_daily`), so the W / M packs of the same build hold the added years
 (`ffseed_wm_exceptions.older_rows`).
@@ -56,10 +62,11 @@ so no row is ever in both logs and either can be undone alone. A name whose star
 (`seam`), and joined the night after that repair has mended it.
 
 WHEN. In the nightly build (`ffseed._nightly`), after the hours of intraday passes (bars-api's statement of the evening is
-there by then) and before the packs are read, at most BUDGET_S seconds, the main list first, and only in the hours of the
-other night passes (`bars_vendor_check._must_stop`): turned away, it says so itself, for the line that names the others
-(`ffseed._passes_not_run`) is printed hours before. State: DATA_DIR/ffseed_daily_start.json, which the D build reads
-(`ffseed.daily_starts`). Never raises: the packs are built whatever happened here.
+there by then) and before the packs are read, never in the rebuild before the open (`ffseed_preopen`). At most BUDGET_S
+seconds, the main list first, and only in the hours of the other night passes (`bars_vendor_check._must_stop`): turned
+away, it says so itself, for the line that names the others (`ffseed._passes_not_run`) is printed hours before. State:
+DATA_DIR/ffseed_daily_start.json, which the D build reads (`ffseed.daily_starts`). Never raises: the packs are built
+whatever happened here.
 """
 from __future__ import annotations
 
@@ -86,6 +93,11 @@ SEAM_ROWS = 20
 SEAM_MID = 0.0005
 SEAM_OFF = 0.005
 SEAM_BAD = 1
+JUMP = 2.0
+#: ⛔ {ticker: the day bars-api's own close moves by more than JUMP, and the market did not}. GPUS: its days from there to
+#: 2020-11-20 are at a fifth of the scale of the days before and after them (that day 179,425,696; Yahoo's close:
+#: 897,128,512). DWSN: up to 2003-09-03 TGC Industries' prices (1.198), then the former Dawson's (6.6857); they merged in 2015
+STEPS = {"GPUS": 20061009, "DWSN": 20030911}
 GRAIN = 0.00005001               # half of the store's 4th decimal: two prices the store holds as one
 SLICE = 2000                     # rows a write transaction
 FOUND = ("same", "joined")       # what needs no second look while neither start moves
@@ -165,6 +177,15 @@ def _apart(sym: str, rows: Dict[int, tuple], server: Dict[int, tuple], first: in
     return None if same else "row"
 
 
+def _leap(server: Dict[int, tuple], day: int) -> str:
+    """The factor bars-api's own close moves by, from its last day before `day` to its next one: "x0.37", or "" up to JUMP."""
+    before, then = [d for d in server if d < day], [d for d in server if d >= day]
+    if not before or not then:
+        return ""
+    was, now = server[max(before)][3], server[min(then)][3]
+    return "" if now <= JUMP * was and was <= JUMP * now else f"x{now / was:.2g}" if was else "x?"
+
+
 def plan(sym: str, server: Dict[int, tuple]) -> Tuple[str, int, Dict[int, tuple]]:
     """(what holds of `sym`, the first day of the chart drawn here, the days to add): "same" (it starts where bars-api's
     answer does, or before), "join" (the proof holds), or why it is refused (see the header). `server`: bars-api's whole
@@ -183,6 +204,8 @@ def plan(sym: str, server: Dict[int, tuple]) -> Tuple[str, int, Dict[int, tuple]
     if (first not in server or len(ratios) < min(SEAM_ROWS, len(ours) - SEAM_BAD)
             or abs(ratios[len(ratios) // 2] - 1) > SEAM_MID or sum(abs(r - 1) > SEAM_OFF for r in ratios) > SEAM_BAD):
         return "seam", first, {}
+    if sym in STEPS and _leap(server, STEPS[sym]):
+        return "step", first, {}
     add = {d: (d, *server[d]) for d in server if d < first and d not in own}
     why = _apart(sym, {**own, **add}, server, first)
     return (why, first, {}) if why else ("join", first, add)
@@ -312,7 +335,7 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
             names[s] = r                                 # (until an answer says otherwise)
         if not known and None not in (own, theirs) and (theirs < own or s in begun or short(s)):
             ask.append((r.get("why") not in (None, *FOUND), theirs >= own, n, s))     # a name refused before: last
-    by, rows, fails, ended = {}, 0, 0, "done"
+    by, leaps, rows, fails, ended = {}, [], 0, 0, "done"
     for _again, _short, _n, s in sorted(ask):
         if time.monotonic() - t0 >= BUDGET_S or vc._must_stop(clock()):
             ended = "tonight's time is spent"
@@ -323,7 +346,10 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
             why, day, add = plan(s, server) if server else ("unread", 0, {})
             if why == "join" and how == "on":
                 why = _join(s, server, day, add)
-            rows += len(add) if why in ("join", "joined") else 0
+            if why in ("join", "joined"):
+                rows += len(add)
+                leap = _leap(server, day)
+                leaps += [f"{s} {leap}"] if leap else []
         except Exception as e:  # noqa: BLE001 - one name never ends the pass
             why = "failed"
             _log.warning("[%s] %s: %s: %s", TAG, s, type(e).__name__, e)
@@ -347,6 +373,7 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
            "left": len(ask) - sum(map(len, by.values())), "rows": rows, "secs": round(time.monotonic() - t0, 1),
            "found": {k: len(v) for k, v in sorted(by.items())}}
     _log.warning("[%s] %s", TAG, json.dumps(res, sort_keys=True))
+    by[f"bars-api's own close moves by more than x{JUMP:g} at the join"] = leaps
     by["not whole, the series starts before bars-api's"] = [s for s in late.LATE if s in names]
     by["nobody has looked for older days, the older rules decide"] = [s for s, r in names.items()
                                                                       if r["why"] in FOUND and r["whole"] is None]

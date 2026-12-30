@@ -11,6 +11,8 @@ FFSEED_DAILY_START): the worker's dailies held against the first day bars-api st
   R1 every refusal: no row written, today's mark kept, the ticker named, asked again the next night after the new ones
   R2 one lone print off at the seam joins; a stretch on another scale joins the night after it was mended
   R3 the store did not take every day: all of them are out again
+  R4 bars-api's own close moves by more than x2 at the join: joined and named with the factor; a ticker of STEPS is refused
+     until its rows are mended, wherever in the added days its step is
   U1 no answer, no statement, an old statement: nothing written, no new mark; three silent tickers in a row end the night
   U2 the time budget ends the pass; what is left is counted and asked the next night
   C1 a write cut between two slices leaves no hole, and the next night finishes it
@@ -20,7 +22,7 @@ FFSEED_DAILY_START): the worker's dailies held against the first day bars-api st
   O1 "dry" and "0" write nothing and change no mark; the hours; never an error out of the pass
   O2 "undo" takes out the added rows that are as they were logged, and only those
   X1 bars-api's evening statement: every stored daily's first day; a failed write of it costs no pack
-  X2 where the pass runs in the night
+  X2 where the pass runs in the night, and never in the rebuild before the open
 All data synthetic.
 """
 import inspect
@@ -33,7 +35,7 @@ import pytest
 
 from api.routers import bars as router
 from api.services import bars_rebuild, bars_sanitize, bars_series_start, bars_sqlite as bs, data_sync, ffseed
-from api.services import ffseed_daily_start as ds, ffseed_format as fmt, ffseed_wm_exceptions as wx, wm_served
+from api.services import ffseed_daily_start as ds, ffseed_format as fmt, ffseed_preopen, ffseed_wm_exceptions as wx, wm_served
 from tests.test_ffseed_wm import WED, _resample, _sessions_through, store  # noqa: F401 -- fixture
 
 BUILD = "20261119T0130Z"
@@ -237,12 +239,16 @@ def _off(rows, days, k):
     ("row", _daily(DAYS[200:]), {**_daily(DAYS), DAYS[90]: (54.5, 540.0, 53.5, 55.0, 1090)}, None),   # a wick clamped here
     ("cut", _daily(DAYS[200:]), _daily(DAYS[:130] + DAYS[200:]), ds._iso(DAYS[200])),         # a gap, and listed after it
     ("rebuilt", _daily(DAYS[200:]), _daily(DAYS), None),
+    ("step", _daily(DAYS[200:], 0.2), {**_daily(DAYS), **_daily(DAYS[200:], 0.2)}, None),     # bars-api's own, on our first day
+    ("step", _daily(DAYS[200:]), {**_daily(DAYS), **_daily(DAYS[:90], 0.2)}, None),           # ...or inside the added days
 ])
 def test_R1_a_refused_ticker_keeps_its_rows_and_its_mark(api, monkeypatch, why, ours, theirs, listed):
     if listed:
         monkeypatch.setattr(bars_sanitize, "_meta_cached", lambda s: {"ipo": listed, "splits": [], "spinoffs": []})
     if why == "rebuilt":
         monkeypatch.setattr(bars_rebuild, "active", lambda s: s == "REF")
+    if why == "step":
+        monkeypatch.setattr(ds, "STEPS", {"REF": DAYS[90] if ours == _daily(DAYS[200:]) else DAYS[200]})
     _put("REF", ours)
     _put("XNEW", _daily(DAYS[200:]))
     api["REF"], api["XNEW"] = theirs, _daily(DAYS[200:])
@@ -275,6 +281,24 @@ def test_R3_a_day_the_store_did_not_take_takes_them_all_out_again(api, monkeypat
                         real(s, tf, [b for b in bars if b["t"] != ds._iso(DAYS[77])], **k))
     assert _night(api)["found"] == {"raced": 1} and _rows("REF") == before and _marks() == {"REF": None}
     assert ds.undo() == {"removed": 100, "kept": 0, "tickers": 1}, "the log holds the first night's days alone"
+
+
+def test_R4_a_big_move_at_the_join_is_named_and_a_faulty_step_waits_until_it_is_mended(api, monkeypatch, caplog):
+    assert ds.STEPS == {"GPUS": 20061009, "DWSN": 20030911}
+    monkeypatch.setattr(ds, "STEPS", {"GPUS": DAYS[200]})
+    for s, k in (("DOWN", 0.2), ("GPUS", 0.2), ("LESS", 0.6), ("UP", 2.5)):
+        _put(s, _daily(DAYS[200:], k))
+        api[s] = {**_daily(DAYS), **_daily(DAYS[200:], k)}    # its own close moves by k on the day our series starts
+    moves = "bars-api's own close moves by more than x2 at the join"
+    for how, why in (("dry", "join"), ("on", "joined")):
+        res = _night(api, how)["names"]
+        assert (res[why], res["step"], res[moves]) == (["DOWN", "LESS", "UP"], ["GPUS"], ["DOWN x0.2", "UP x2.5"])
+    assert caplog.text.count(f"{moves} 2: DOWN x0.2,UP x2.5") == 2, "a person reads it, before the switch and after"
+    assert min(_rows("GPUS")) == DAYS[200] and _rows("DOWN") == api["DOWN"]
+    _put("GPUS", _daily(DAYS[200:]))                     # bars-api's rows are mended, and ours
+    api["GPUS"] = _daily(DAYS)
+    res = _night(api)
+    assert res["found"] == {"joined": 1} and res["names"][moves] == [] and _rows("GPUS") == _daily(DAYS)
 
 
 def test_U1_no_answer_and_no_statement_change_nothing(api, monkeypatch):
@@ -451,3 +475,7 @@ def test_X2_the_pass_runs_after_the_intraday_hours_and_before_the_packs():
     at = [src.index(x) for x in ("intraday.run_pass(asof)", "ffseed_daily_start.before_build(asof)",
                                  "ffseed_daily_catchup.before_build(asof)", "build_and_publish(asof=asof)")]
     assert at == sorted(at)
+    # the rebuild before the open has no minutes for it: it calls build_and_publish itself, and that holds no such pass
+    before_the_open = inspect.getsource(ffseed_preopen)
+    assert "ffseed.build_and_publish(" in before_the_open and "nightly(" not in before_the_open.replace("nightly_packs(", "")
+    assert "daily_start" not in before_the_open + inspect.getsource(ffseed.build_and_publish)
