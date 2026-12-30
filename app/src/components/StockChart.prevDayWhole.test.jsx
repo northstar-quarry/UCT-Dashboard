@@ -5,9 +5,12 @@
 //   A, B, B2  a page that begins inside the previous session: no line, and all three once it is whole
 //   F         the same in the regular-hours view of the server's page (extended rows, the regular ones drawn)
 //   G         a thin name whose sessions begin at 09:45: only an older row proves one whole
-//   E, G2, C, D  CONTROLS the session is whole on the page (it begins at 04:00; an older row is held; five sessions of 5m; two of
-//             regular hours): the lines are in the first paint, and stay where they are
-//   H         a listing on its second day: no line until the server says nothing older exists, with the same rows; then all three
+//   E3        a page from 08:00: 09:30 is the first minute of the regular hours alone
+//   E, E2, G2, C, D  CONTROLS the session is whole on the page (it begins at 04:00, in both views; an older row is held; five
+//             sessions of 5m; two of regular hours): the lines are in the first paint, and stay where they are
+//   H, H2     a listing on its second day: no line until the server says nothing older exists, or the history settles with
+//             nothing more, with the same rows; then all three. H3 CONTROL: neither, and none
+//   (every case) the chart waits for nothing once it is gone
 import { describe, it, expect, vi, afterAll, afterEach } from 'vitest'
 import { render, act, cleanup } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
@@ -98,6 +101,13 @@ async function one({ tf, ext, now, page, then, forming = false }) {
   const keyOf = (sym) => M.chartKeyFor({ sym, resolvedTf: tf, showExtended: ext, replayCutoff: null, hasOverride: false })
   const land = (sym, rows, x = {}) => M.store.registry.dispatch(keyOf(sym), { type: M.ACTION.REST_FULL, key: keyOf(sym), gen: M.store.registry.getSnapshot(keyOf(sym)).gen,
     payload: { ticker: sym, sym, tf, bars: rows.map((b) => ({ ...b })), newest_bar_is_forming: forming, ...x } })
+  // (who waits for a key's history to settle: the chart must stop waiting when it goes)
+  const waiting = new Set(), settled = M.store.network.subscribeSettled
+  vi.spyOn(M.store.network, 'subscribeSettled').mockImplementation((k, cb) => {
+    const w = { k, cb }, off = settled(k, cb)
+    waiting.add(w)
+    return () => { waiting.delete(w); off() }
+  })
   M.store.registry.acquire(keyOf('BBB')); M.store.registry.acquire(keyOf('AAA'))
   land('AAA', then.rows)
   land('BBB', page)
@@ -110,11 +120,16 @@ async function one({ tf, ext, now, page, then, forming = false }) {
   await wait(1200)   // (this paint stands while the older rows are on their way)
   const painted = candles().length
   const before = levels(M.rec.drawingOf(S.chart))
-  act(() => { land('BBB', then.rows, then.says) })
+  if (then.settles) {   // (the lake's load found nothing older: no row, no answer, no render of its own)
+    vi.spyOn(M.store, 'historyComplete').mockImplementation((k) => k === keyOf('BBB'))
+    act(() => { for (const w of [...waiting]) if (w.k === keyOf('BBB')) w.cb() })
+  } else act(() => { land('BBB', then.rows, then.says) })
   await settle(() => true, 'the later answer'); await wait(600)
   const after = levels(M.rec.drawingOf(S.chart))
   M.store.registry.release(keyOf('BBB')); M.store.registry.release(keyOf('AAA'))
-  return { painted, drawn: candles().length, before, after }
+  const drawn = candles().length
+  cleanup()
+  return { painted, drawn, before, after, left: waiting.size }
 }
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear() })
@@ -129,19 +144,24 @@ const CASES = {
   'G 1m extended, a thin name from 09:45, 1,000 rows': { lines: 0, tf: '1', ext: true, now: EVENING, ...cut(rowsOf('1', 6, { from: 585 }), 1000) },
   'G2 CONTROL the same with one row of the session before': { lines: 3, tf: '1', ext: true, now: EVENING, ...cut(rowsOf('1', 6, { from: 585 }), 2 * 615 + 1) },
   'E CONTROL 1m extended at 10:47, a page from 04:00 of the day before': { lines: 3, tf: '1', ext: true, now: MORNING, forming: true, ...cut(rowsOf('1', 6, { until: 646 }), 960 + 407) },
+  'E2 CONTROL the same page in the regular-hours view: it begins before 09:30': { lines: 3, tf: '1', ext: false, now: MORNING, forming: true, ...cut(rowsOf('1', 6, { until: 646 }), 960 + 407) },
+  'E3 1m extended at 10:47, a page from 08:00 of the day before': { lines: 0, tf: '1', ext: true, now: MORNING, forming: true, ...cut(rowsOf('1', 6, { until: 646 }), 720 + 407) },
   'C CONTROL 5m extended after the close, 1,000 rows': { lines: 3, tf: '5', ext: true, now: EVENING, ...cut(rowsOf('5', 12), 1000) },
   'D CONTROL 1m regular hours after the close, 1,000 rows': { lines: 3, tf: '1', ext: false, now: EVENING, ...cut(rowsOf('1', 8, { from: 570, to: 960 }), 1000) },
   'H 1m extended, a listing on its second day': { lines: 0, tf: '1', ext: true, now: EVENING, page: young, then: { rows: young, says: { series_from: young[0].t } } },
+  'H2 the same, and the history settles with nothing older': { lines: 0, tf: '1', ext: true, now: EVENING, page: young, then: { rows: young, settles: true } },
+  'H3 CONTROL the same rows again, and no word that they are all': { lines: 0, last: 0, tf: '1', ext: true, now: EVENING, page: young, then: { rows: young } },
 }
 describe("the previous day's lines may come late, they never move", () => {
-  for (const [name, { lines, ...c }] of Object.entries(CASES)) {
+  for (const [name, { lines, last = 3, ...c }] of Object.entries(CASES)) {
     it(name, async () => {
       const x = await one(c)
       const what = JSON.stringify(x)
       expect(x.painted, 'NON-VACUITY: painted from the page alone').toBeLessThanOrEqual(c.page.length)
-      expect(x.after, `all three lines, once the session is whole: ${what}`).toHaveLength(3)
+      expect(x.after, `all three lines, once the session is known to be whole: ${what}`).toHaveLength(last)
       expect(x.before, `the first paint: ${what}`).toHaveLength(lines)
       expect(x.after, `a line moved: ${what}`).toEqual(expect.arrayContaining(x.before))
+      expect(x.left, 'the chart is gone, and still waits for older rows').toBe(0)
       if (c.then.rows === c.page) expect(x.drawn, 'NON-VACUITY: no row was added').toBe(x.painted)
     }, 120_000)
   }
