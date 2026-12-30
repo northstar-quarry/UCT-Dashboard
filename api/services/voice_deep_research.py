@@ -75,9 +75,13 @@ def _safe_call(fn, *args, timeout: float = _FETCH_TIMEOUT, **kwargs):
         return None
 
 
-def _gather_sources(question: str, ticker: str = "") -> dict[str, Any]:
+def _gather_sources(question: str, ticker: str = "", x_posts: bool = True) -> dict[str, Any]:
     """Parallel fan-out across all relevant data sources. Each sub-fetch is
-    timeout-bounded so a single slow source can't block the whole bundle."""
+    timeout-bounded so a single slow source can't block the whole bundle.
+
+    `x_posts` False (the answer is for the iPhone, iPad or Android app,
+    api/services/x_posts.py): the posts from X are not fetched, so none is in
+    the bundle the model reads."""
     bundle: dict[str, Any] = {"question": question}
 
     # Always call: KB lookup + web search.
@@ -147,7 +151,8 @@ def _gather_sources(question: str, ticker: str = "") -> dict[str, Any]:
             futures["quote"] = ex.submit(_quote, t_up)
             futures["fundamentals"] = ex.submit(_fundamentals, t_up)
             futures["news"] = ex.submit(_news, t_up)
-            futures["tweets"] = ex.submit(_tweets, t_up)
+            if x_posts:
+                futures["tweets"] = ex.submit(_tweets, t_up)
 
         for key, fut in futures.items():
             try:
@@ -272,17 +277,23 @@ def _call_claude(bundle_text: str) -> dict[str, Any]:
     }
 
 
-def deep_research(question: str, ticker: str = "") -> dict[str, Any]:
+def deep_research(question: str, ticker: str = "", x_posts: bool = True) -> dict[str, Any]:
     """Multi-source synthesized research answer.
 
     Returns {answer, sources, model, elapsed_ms, cached, error?}.
     Errors returned in-band so voice tools can degrade gracefully.
+
+    `x_posts` False: built without the posts from X (see _gather_sources), and
+    kept apart in the cache, so an answer written for a browser with posts in
+    its bundle is never the one handed to a phone app.
     """
     question = (question or "").strip()
     if not question:
         return {"error": "empty question"}
 
     cache_key = f"deep::{(ticker or '').upper()}::{question.lower()[:300]}"
+    if not x_posts:
+        cache_key = "deep-no-x-posts::" + cache_key
     cached = _CACHE.get(cache_key)
     if cached is not None:
         out = dict(cached)
@@ -290,7 +301,8 @@ def deep_research(question: str, ticker: str = "") -> dict[str, Any]:
         return out
 
     t0 = time.time()
-    bundle = _gather_sources(question, ticker=ticker)
+    bundle = (_gather_sources(question, ticker=ticker) if x_posts
+              else _gather_sources(question, ticker=ticker, x_posts=False))
     bundle_text = _format_bundle_for_claude(bundle)
 
     # Collect citation URLs from web result for the response

@@ -234,8 +234,9 @@ members at the next deploy. That makes the phone a release target for EVERY chan
    **The server has the same rule for the answers a model writes:** `x_posts_allowed(request)`
    (`api/services/x_posts.py`; it reads the `UCTApp/ios|android/<semver>` marker in the `User-Agent` header, nothing
    else). The route that holds the request asks it once and passes `x_posts=` down as a plain argument; a read told
-   `False` leaves the posts out (UCT Agent's `/api/agent/data`, AI Search's ask, stream and deep report).
-   `tests/test_x_posts_server.py` holds each read, and refuses a switch there too.
+   `False` leaves the posts out (UCT Agent's `/api/agent/data`, AI Search's ask, stream and deep report, and
+   Compass's tool list and tool calls: `X_POSTS_ONLY_TOOLS` / `X_POSTS_AMONG_TOOLS` in `api/services/voice_tools.py`).
+   `tests/test_x_posts_server.py` and `tests/test_x_posts_compass.py` hold each read, and refuse a switch there too.
 
 ## Project Overview
 

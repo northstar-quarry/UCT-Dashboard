@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS trade_alert_notes (
 #: Columns newer than the first release: added to a log that was created without them.
 _ADDED = (("trade_alerts", "contract", "TEXT NOT NULL DEFAULT ''"), ("trade_alerts", "under_entry", "REAL"),
           ("trade_alerts", "setup", "TEXT NOT NULL DEFAULT ''"), ("trade_alert_exits", "under", "REAL"),
+          ("trade_alerts", "member", "INTEGER NOT NULL DEFAULT 0"),
           *(("trade_alerts", c, "REAL") for c in ("stop_at", "first_stop", "stop_clear_at", "stop_hit_at", "stop_hit_price")))
 
 #: A stop changed this soon after the entry is a correction, so it is still the risk taken.
@@ -154,6 +155,7 @@ class Trade:
     stop_clear_at: float | None = None      # the day's range was seen clear of the stop after stop_at
     stop_hit_at: float | None = None        # the trader has been told
     stop_hit_price: float | None = None
+    member: int = 0                 # 1: posted by a member, not by a UCT trader
     fills: tuple = ()
     adds: tuple = ()
 
@@ -310,6 +312,16 @@ def open_trades(guild_id: str, user_id: str | None = None) -> list[Trade]:
         return _load(c, c.execute(sql + " ORDER BY opened_at DESC, rowid DESC", args).fetchall())
 
 
+def member_posts(guild_id: str, user_id: str, since: float) -> int:
+    """How many entries and adds a member has posted since then, the closed ones included."""
+    with _lock:
+        return _connect().execute(
+            "SELECT (SELECT COUNT(*) FROM trade_alerts WHERE guild_id = :g AND user_id = :u AND member AND opened_at >= :s)"
+            " + (SELECT COUNT(*) FROM trade_alert_adds a JOIN trade_alerts t ON t.id = a.trade_id"
+            " WHERE t.guild_id = :g AND t.user_id = :u AND t.member AND a.at >= :s)",
+            {"g": guild_id, "u": user_id, "s": since}).fetchone()[0]
+
+
 def exit_trade(trade_id: str, user_id: str, *, price: float, fraction: Fraction | None, note: str = "",
                at: float | None = None, under: float | None = None) -> tuple[Trade, Fill]:
     """Record an exit. `fraction` is a share of everything bought so far; None, or more than is
@@ -396,21 +408,22 @@ def edit_entry(trade_id: str, user_id: str, at: float | None = None, **changes) 
         return _one(c, trade_id)
 
 
-def _used(column: str, user_id: str, most: int) -> list[str]:
+def _used(column: str, guild_id: str, user_id: str, most: int) -> list[str]:
     with _lock:
-        rows = _connect().execute(f"SELECT {column} FROM trade_alerts WHERE user_id = ? AND {column} != '' "
-                                  f"GROUP BY {column} ORDER BY MAX(opened_at) DESC LIMIT ?", (user_id, most)).fetchall()
+        rows = _connect().execute(f"SELECT {column} FROM trade_alerts WHERE guild_id = ? AND user_id = ? AND {column} != '' "
+                                  f"GROUP BY {column} ORDER BY MAX(opened_at) DESC LIMIT ?",
+                                  (guild_id, user_id, most)).fetchall()
     return [r[0] for r in rows]
 
 
-def sizes_used(user_id: str) -> list[str]:
-    """The sizes one trader has posted, the latest first."""
-    return _used("size", user_id, 10)
+def sizes_used(guild_id: str, user_id: str) -> list[str]:
+    """The sizes one trader has posted in this server, the latest first. Tests on another one stay there."""
+    return _used("size", guild_id, user_id, 10)
 
 
-def setups_used(user_id: str) -> list[str]:
+def setups_used(guild_id: str, user_id: str) -> list[str]:
     """The setups one trader has labelled trades with, the latest first."""
-    return _used("setup", user_id, 25)
+    return _used("setup", guild_id, user_id, 25)
 
 
 def undo_entry(trade_id: str, user_id: str) -> Trade:

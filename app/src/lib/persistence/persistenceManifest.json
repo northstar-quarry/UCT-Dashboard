@@ -4643,6 +4643,17 @@
       ]
     },
     {
+      "key": "uct.press.ownDraw",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
       "key": "uct.press.samePicture",
       "store": "localStorage",
       "scope": "device-local",
@@ -4728,6 +4739,17 @@
       "label": "Chart date jump rollout switch",
       "files": [
         "app/src/data/barStore/network.js"
+      ]
+    },
+    {
+      "key": "uct.press.vouch",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/data/barStore/heldVouchSwitch.js"
       ]
     },
     {

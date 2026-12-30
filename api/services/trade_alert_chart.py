@@ -87,6 +87,7 @@ class Spec:
     boxed: bool = False          # box the trade from the first mark to the second, in the mood's colour
     tf: str = "5"
     face: bytes = b""            # the trader's Discord picture; without one, their initial
+    member: bool = False         # a member's own trade: it says so where a UCT trader's card has the brand
     marks: tuple = field(default_factory=tuple)
 
 
@@ -277,7 +278,7 @@ def render(spec: Spec, bars) -> bytes:
     d.line([(0, BAR_H - 1), (W, BAR_H - 1)], fill=RULE, width=2)
     mark, mid = _compass(72), BAR_H // 2
     img.paste(mark, (M - 4, mid - 36), mark)
-    d.text((M + 80, mid), BRAND, font=_font("SemiBold", 44), fill=INK, anchor="lm")
+    d.text((M + 80, mid), "Member trade" if spec.member else BRAND, font=_font("SemiBold", 44), fill=INK, anchor="lm")
     who = drawable(spec.signature)
     if who or spec.face:
         face = _face(spec.face, who[:1].upper())

@@ -1,0 +1,105 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) The Code tab names a field nothing holds (`editor/jsUnknownFields.js`): bar.prevClose, bar.ta.macd(...).histogram. A note, never a refusal.",
+  "mutants": [
+    {
+      "id": "JUF-1",
+      "mutant": "a comment or a text is read as code",
+      "file": "app/src/components/chart/builder/editor/jsUnknownFields.js",
+      "from": "    (m) => m.replace(/[^\\n]/g, ' '))",
+      "to": "    (m) => m)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsUnknownFields.test.js --maxWorkers=2",
+      "expectRed": "are left alone"
+    },
+    {
+      "id": "JUF-2",
+      "mutant": "the program's own field is called unknown",
+      "file": "app/src/components/chart/builder/editor/jsUnknownFields.js",
+      "from": "names.includes(name) || own.has(name)",
+      "to": "names.includes(name)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsUnknownFields.test.js --maxWorkers=2",
+      "expectRed": "are left alone"
+    },
+    {
+      "id": "JUF-3",
+      "mutant": "another bar inside the program is taken for the bar",
+      "file": "app/src/components/chart/builder/editor/jsUnknownFields.js",
+      "from": "return again.test(rest) ? null : name",
+      "to": "return name",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsUnknownFields.test.js --maxWorkers=2",
+      "expectRed": "are left alone"
+    },
+    {
+      "id": "JUF-4",
+      "mutant": "what people write for it is not known",
+      "file": "app/src/components/chart/builder/editor/jsUnknownFields.js",
+      "from": "Object.hasOwn(MEANT, name) ?",
+      "to": "false ?",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsUnknownFields.test.js --maxWorkers=2",
+      "expectRed": "is named with its line"
+    },
+    {
+      "id": "JUF-5",
+      "mutant": "a variable holding a helper's answer is not followed",
+      "file": "app/src/components/chart/builder/editor/jsUnknownFields.js",
+      "from": "    if (uses !== 1 ||",
+      "to": "    if (uses >= 0 ||",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsUnknownFields.test.js --maxWorkers=2",
+      "expectRed": "through a variable"
+    },
+    {
+      "id": "JUF-6",
+      "mutant": "a variable set twice is followed",
+      "file": "app/src/components/chart/builder/editor/jsUnknownFields.js",
+      "from": "    if (uses !== 1 ||",
+      "to": "    if (uses < 1 ||",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsUnknownFields.test.js --maxWorkers=2",
+      "expectRed": "uses twice"
+    },
+    {
+      "id": "JUF-7",
+      "mutant": "an inner function's own name is followed",
+      "file": "app/src/components/chart/builder/editor/jsUnknownFields.js",
+      "from": "uses !== 1 || new RegExp(",
+      "to": "uses !== 1 || false && new RegExp(",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsUnknownFields.test.js --maxWorkers=2",
+      "expectRed": "uses twice"
+    },
+    {
+      "id": "JUF-8",
+      "mutant": "a shorter name is not recognised",
+      "file": "app/src/components/chart/builder/editor/jsUnknownFields.js",
+      "from": "  return names.find((n) =>",
+      "to": "  return names.slice(0, 0).find((n) =>",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsUnknownFields.test.js --maxWorkers=2",
+      "expectRed": "straight off the call"
+    },
+    {
+      "id": "JUF-9",
+      "mutant": "the fields inside a helper's rows are offered as its own",
+      "file": "app/src/components/chart/builder/editor/jsUnknownFields.js",
+      "from": "    if (depth === 1) flat += c",
+      "to": "    flat += c",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsUnknownFields.test.js --maxWorkers=2",
+      "expectRed": "a few at most"
+    },
+    {
+      "id": "JUF-10",
+      "mutant": "the notes are not drawn",
+      "file": "app/src/components/chart/builder/studio/ScriptCodeView.jsx",
+      "from": "...(!shown || shown.state !== 'checking' ? fieldNotes : [])",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptCodeView.test.jsx --maxWorkers=2",
+      "expectRed": "a field the bar does not hold"
+    },
+    {
+      "id": "JUF-11",
+      "mutant": "a half-typed name is called unknown",
+      "file": "app/src/components/chart/builder/studio/ScriptCodeView.jsx",
+      "from": "!shown || shown.state !== 'checking' ? fieldNotes",
+      "to": "true ? fieldNotes",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptCodeView.test.jsx --maxWorkers=2",
+      "expectRed": "a field the bar does not hold"
+    }
+  ]
+}

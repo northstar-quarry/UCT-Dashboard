@@ -35,7 +35,10 @@ def _verdict_to_score(verdict: str | None) -> float:
     return 0.0  # mixed / neutral / no_chatter / etc
 
 
-def aggregate(ticker: str) -> dict[str, Any]:
+def aggregate(ticker: str, x_posts: bool = True) -> dict[str, Any]:
+    """`x_posts` False (the answer is for the iPhone, iPad or Android app,
+    api/services/x_posts.py): the trader feed on X is not read, so no count,
+    verdict or score from it is in the answer; Reddit is read as before."""
     sym = (ticker or "").upper().strip()
     if not sym:
         return {"error": "ticker required"}
@@ -74,8 +77,11 @@ def aggregate(ticker: str) -> dict[str, Any]:
             return None
 
     with ThreadPoolExecutor(max_workers=2) as ex:
-        futures = {"twitter": ex.submit(_twitter),
-                   "reddit":  ex.submit(_reddit)}
+        if x_posts:
+            futures = {"twitter": ex.submit(_twitter),
+                       "reddit":  ex.submit(_reddit)}
+        else:
+            futures = {"reddit": ex.submit(_reddit)}     # the posts store is not opened at all
         results: dict[str, Any] = {}
         for name, fut in futures.items():
             try:
@@ -113,7 +119,7 @@ def aggregate(ticker: str) -> dict[str, Any]:
     else:
         agreement = "mixed_across_sources"
 
-    return {
+    out = {
         "ticker": sym,
         "verdict": overall,
         "agreement": agreement,
@@ -122,3 +128,8 @@ def aggregate(ticker: str) -> dict[str, Any]:
         "twitter": results.get("twitter"),
         "reddit": results.get("reddit"),
     }
+    if not x_posts:
+        # not even an empty slot for the feed that was not read, and the model is told what it has
+        del out["twitter"]
+        out["note"] = "Reddit only: the trader feed is not part of this answer."
+    return out
