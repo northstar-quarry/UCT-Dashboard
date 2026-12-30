@@ -4962,6 +4962,18 @@
       "owner": "chart speed",
       "note": "KILL SWITCH, default ON, NOT SET ANYWHERE. A split or basis repair writes its rescaled rows at 6 decimals and bars_regrain leaves such rows to that repair's undo, so one of them kept a ticker out of a timeframe's packs altogether: GE, DHR, IP and KMB had no daily copy on any device for weeks (10,493 of GE's 16,356 daily rows, the newest of 2003-09-09) and so no weekly or monthly one. On, the pack takes each such price as the store's own write door would keep it (api/services/ffseed_format.py at_grain, price_grain.px); no stored row is touched. Only where no candle can move on a switch: a price from a dollar up (the page keeps the drawn price where the answer's is the same at the grain: reducer.js _asDrawn), or an older one than the 600 rows of the server's first D / W / M answer; never one the rounding moves by over half a percent (reducer.js BASIS_EPS), never a volume that is not whole. Anything else leaves the ticker out as before (skipped.off_grain). ONE LINE A BUILD names them: `[ffseed] build=...: N series hold prices past the store's grain and are packed at the grain (FFSEED_ROUND_TO_GRAIN), largest change ...: D: GE 10493, ...`; W / M: `[ffseed-wm] tf=W v2 N of them hold prices past the store's grain ...` and `grained` in bars-api's `[wm-served]` line. KILL: FFSEED_ROUND_TO_GRAIN=0 on the worker and on bars-api, then a redeploy: the next build leaves those tickers out again. Rails: tests/test_ffseed_round_to_grain.py."
     },
+    "FFSEED_SPLITS_UNMENDED": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/ffseed.py::with_unmended_splits, read per seed build on the worker",
+      "kind": "gate",
+      "status": "dark",
+      "since": "2026-12-30",
+      "default": "unset = off: no line, the split list as before (\"dry\" = the log line alone)",
+      "values": ["1", "dry", "0"],
+      "where": [],
+      "owner": "chart speed",
+      "note": "DARK until armed with the weekend's step D (2026-12-30): the tickers whose split the worker's split check (api/services/split_auto.py) has as waiting, failed or refused join the device packs' split list, so a device refuses all their copies and the server answers: slower, never on two prices. Found with ONCY (1 for 40 on 2026-12-30, refused for 459 days of 2004 to 2006), MTXL (1 for 8 made with a change of name, waiting) and SMX. The vendor's list names a split for its first day alone; from the second day on their copies were painted at the old prices beside the new ones. A refused split older than 7 days that no stored timeframe jumps by keeps its copies (LAB, CZZL, SENEB). A split the vendor does not list is not in that record: name it in FFSEED_SPLITS_EXTRA. One line a build names them all: [ffseed] split list for <session>, FFSEED_SPLITS_UNMENDED=1: N wait for the server: ... Way back: unset; the next build lists them no more."
+    },
     "FFSEED_START_FROM_SERVED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/ffseed.py::start_from_served_enabled, read per D pack (build_tf) on the worker",

@@ -490,6 +490,50 @@ def with_extra_splits(sp: Optional[dict], symbols: Iterable[str]) -> Optional[di
     return {**sp, "symbols": dict(sorted({**sp["symbols"], **more}.items()))} if more else sp
 
 
+#: (2026-12-30) THE SPLITS THIS STORE STILL LACKS (worker): "1" = their tickers join that list, "dry" = the log line alone,
+#: anything else = off. WHY: the split check (`split_auto`) puts a ticker on today's prices whole or leaves it whole on the
+#: old ones, "refused" or "waiting", for as many nights as that takes (ONCY 1 for 40: 459 days of 2004 to 2006 it cannot
+#: place; MTXL 1 for 8, made with a change of name). The vendor's list names such a split for its first day alone: from
+#: the second day on the device painted every day before it at a fortieth of its price, beside the right new ones.
+SPLITS_UNMENDED_ENV = "FFSEED_SPLITS_UNMENDED"
+#: a refused split this young is named even if no stored timeframe jumps by it: its own first day may not have been stored
+#: when the check looked, and a series that ends before it shows no jump yet
+UNMENDED_DAYS = 7
+
+
+def with_unmended_splits(sp: Optional[dict], symbols: Iterable[str], asof: date) -> Optional[dict]:
+    """`sp` with every ticker added whose split the check's own record has as waiting, failed or refused, without a ratio
+    (as the operator's names): devices then refuse all its copies and the server answers. A refused one of UNMENDED_DAYS
+    ago or more that no stored timeframe jumps by keeps them: it could only not be PROVEN (`split_auto.summary`). It ONLY
+    adds, no list stays no list, and a record that cannot be used adds nobody. One line a build names them all."""
+    how = os.environ.get(SPLITS_UNMENDED_ENV, "").strip().lower()
+    if how not in ("1", "dry") or not isinstance(sp, dict):
+        return sp
+    head = f"[ffseed] split list for {sp['session']}, {SPLITS_UNMENDED_ENV}={how}"
+    try:
+        from api.services import split_auto
+        from api.services.massive import to_polygon_symbol
+        record = split_auto._load()
+        tick, seen = record.get("tickers") or {}, split_auto.summary(record)
+        young = (asof - timedelta(days=UNMENDED_DAYS)).isoformat()
+        waits = sorted({*seen["unrepaired"], *seen["waiting"],
+                        *(x for x in seen["unproven"] if tick[x]["ex"] > young)})
+        kept = sorted(set(seen["unproven"]) - set(waits))
+        packed: Dict[str, List[str]] = {}
+        for sym in symbols:
+            packed.setdefault(to_polygon_symbol(sym), []).append(sym)
+        more = {sym: None for x in waits for sym in packed.get(x.upper(), ())}
+        names = ", ".join(f"{x} ({tick[x]['ex']} {tick[x]['state']}{'' if x.upper() in packed else ', not packed'})"
+                          for x in waits)
+    except Exception as e:  # noqa: BLE001 - the build goes on with the list it has
+        log.warning("%s: the split check's record cannot be used (%s): nobody is added", head, type(e).__name__)
+        return sp
+    log.warning("%s: %d %s for the server: %s%s%s", head, len(waits), "wait" if how == "1" else "would wait",
+                names or "none", f"; refused without a jump, copies kept: {', '.join(kept)}" if kept else "",
+                "" if tick else " (the record is empty)")
+    return {**sp, "symbols": dict(sorted({**more, **sp["symbols"]}.items()))} if more and how == "1" else sp
+
+
 def session_ymd_of(bar: dict, tf: str) -> int:
     t = bar.get("t")
     if tf in fmt.DATE_TFS:
@@ -2146,6 +2190,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     # judges EVERY pack by this one list, and it was empty on a day five of their tickers split.
     every = [*symbols, *ext_syms]
     sp = with_extra_splits((splits or next_session_splits)(asof, every), every)
+    sp = with_unmended_splits(sp, every, asof)
     if sp is not None:
         manifest["splits"] = sp
     # the 1m proof (ffseed_onemin THE PROOF): with the default proofs only, as `quiet` in build_tf
