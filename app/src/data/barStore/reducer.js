@@ -295,7 +295,24 @@ function computeDeltaFrom(st) {
   const d = _deltaFromHeld(st)
   // A live gap (below) must be re-read: the delta starts no later than its first missing bucket.
   const g = finite(st.extGapFrom) ? Math.min(st.extGapFrom, st.liveGapFrom ?? Infinity) : st.liveGapFrom
-  return (finite(g) && (d == null || g < d)) ? g : d
+  const from = Math.min(finite(g) ? g : Infinity, _notVouchedFrom(st, d) ?? Infinity)
+  return (finite(from) && (d == null || from < d)) ? from : d
+}
+/**
+ * ⛔ (2026-12-30) A CANDLE NO ANSWER HAS VOUCHED FOR IS ASKED FOR AGAIN. The server has a closed candle some seconds after it ends, so an
+ * answer from just before that comes without it. That answer settles the live gap (applyRest: one read a gap), and the next delta started
+ * at the running candle, the first thing behind the sealed rows. The closed one was never asked for again: the next answer's proof was
+ * read as "nothing traded there", and the chart kept the hole as long as it was open, unless the stream brought that candle itself.
+ * So the next delta starts no later than the first bucket behind the newest sealed row that no answer has vouched for (the bucket the
+ * proof ends inside is not). Only its START moves, over buckets this entry holds nothing of: no request is added, each row it brings is
+ * one that was missing, and it is over as soon as the proof reaches `d`. (A saved copy under a live candle starts there already:
+ * `_gapsUnder`.)
+ */
+function _notVouchedFrom(st, d) {
+  const i = _firstUnsealedAfterSealed(st), vt = numOrNull(st.verifiedThrough)
+  if (!i || d == null || vt == null || vt >= d) return null
+  // (a copy of 1m - 30m has the rows, and the proof, of both sessions)
+  return liveGapStart({ ...st, verifiedThrough: bucketOf(vt, st) }, st.bars[i - 1].t, d, Number(st.tf) < 60 ? 'eth' : undefined)
 }
 // ⭐ PERF (2026-11-30, noon profiles of run 46466791058, one live chart: this walk 0.9 s of CPU a minute) the walk back
 // to the newest sealed row runs on EVERY action (finalize), live ticks included, and on a copy whose newest rows are live
