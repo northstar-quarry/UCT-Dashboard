@@ -144,6 +144,9 @@ ARG VITE_PRESS_LEFT_WORK
 # (2026-12-30, the chart-speed sprint) unset = ON; "0" = a daily, weekly or monthly chart read before the close is shown at once when a
 # member comes back to it after the close, with the old candle, as before that date (app/src/components/chart/pressSwitch.js; docs/feature_flags.json)
 ARG VITE_PRESS_DAY_RETURN
+# (2026-12-30, the chart-speed sprint) unset = ON; "0" = where the device's copy of a chart and one saved in this browser disagree on the
+# prices, the saved one is drawn before the server has answered, as before that date (app/src/components/chart/pressSwitch.js; docs/feature_flags.json)
+ARG VITE_PRESS_PRICE_DISPUTE
 # (2026-12-28, the chart-speed sprint, press design A) unset = OFF; "1" = a press brings a drawn, stale hidden chart
 # current and swaps to it (app/src/components/chart/pressSwitch.js; docs/feature_flags.json)
 ARG VITE_PRESS_FRESHEN
@@ -217,6 +220,7 @@ ENV VITE_BARSTORE=$VITE_BARSTORE \
     VITE_PRESS_LEFT_WORK=$VITE_PRESS_LEFT_WORK \
     VITE_PRESS_INDEX_CLOCK=$VITE_PRESS_INDEX_CLOCK \
     VITE_PRESS_OWN_DRAW=$VITE_PRESS_OWN_DRAW \
+    VITE_PRESS_PRICE_DISPUTE=$VITE_PRESS_PRICE_DISPUTE \
     VITE_PRESS_QUIET_DAILY=$VITE_PRESS_QUIET_DAILY \
     VITE_PRESS_SAME_PICTURE=$VITE_PRESS_SAME_PICTURE \
     VITE_PRESS_SAME_PICTURE_WIDE=$VITE_PRESS_SAME_PICTURE_WIDE \

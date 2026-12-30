@@ -574,8 +574,11 @@ export function useBarSnapshotBars({
   // ── W/M while its own key is empty: the same-frame resample of the held DAILY snapshot ──
   // (or holds the live feed's forming candle alone: no bar, no answer)
   const _loneCandle = !!all?.length && !snap.restSeen && !snap.bars.length && snap.deviceRows !== true
-  const _dSnap = (!_hasOverride && !_dayAgg && (resolvedTf === 'W' || resolvedTf === 'M') && sym && (!all?.length || _loneCandle || _wmShown === 'agg'))
+  const _dHeld = (!_hasOverride && !_dayAgg && (resolvedTf === 'W' || resolvedTf === 'M') && sym && (!all?.length || _loneCandle || _wmShown === 'agg'))
     ? store.peek(keyOf({ sym, tf: 'D' })) : null
+  // ⛔ (2026-12-30) ...but not while two copies of these weeks disagree on the prices (reducer `_disputed`): days copied from one of the
+  // two are that one again. Days the server answered are its own word.
+  const _dSnap = _dHeld && snap.priceDispute === true && !_dHeld.restSeen ? null : _dHeld
   const _aggBars = useMemo(() => {
     const d = _dSnap ? legacyBars(_dSnap) : null
     return d?.length ? deriveWmFromDaily(d, resolvedTf) : null   // filed (customTfRows): the double buffer proves it

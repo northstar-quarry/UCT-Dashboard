@@ -46,6 +46,10 @@
 //     (2026-12-30) In the first seconds after a bar closes no answer can prove it, so a switch to a name that had not printed held the
 //     old chart to its 4 s guard and then showed the very rows it had held (data/barStore/prefetch `_justTurned`). They are shown at
 //     once now; the bar comes when it lands. ⭐ ON FOR EVERYONE, under the server's kill, as the early fit.
+//   TWO COPIES THAT DISAGREE ON THE PRICES WAIT FOR THE SERVER   localStorage 'uct.press.priceDispute'   build VITE_PRESS_PRICE_DISPUTE
+//     (2026-12-30) A chart can be drawn from the device's copy or from one saved in this browser. After a split one of the two can hold
+//     the old prices (ZNB: eight times too high), and nothing here says which: neither is drawn before the server has answered
+//     (data/barStore/reducer `_disputes`). ⭐ ON FOR EVERYONE, with the same ways back as the header's fit.
 //   THE SAME PICTURE FROM OTHER ROWS   localStorage 'uct.press.samePicture'   build VITE_PRESS_SAME_PICTURE
 //     A hidden layer whose rows differ from the store's only in rows its regular-hours view never draws swaps
 //     (chart/samePicture, asked by doubleBuffer flipDecision). ⭐ ON FOR EVERYONE since 2026-12-30, with the early fit's ways back:
@@ -186,6 +190,26 @@ export function pressDayReturnOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressDayReturnForTests(v) { _dayReturn = v === null || v === undefined ? null : !!v }
+
+export const PRESS_PRICE_DISPUTE_KEY = 'uct.press.priceDispute'
+
+let _buildPriceDispute
+try { _buildPriceDispute = import.meta.env.VITE_PRESS_PRICE_DISPUTE } catch { _buildPriceDispute = undefined }
+
+function _storedPriceDispute() {
+  try { return globalThis.localStorage?.getItem(PRESS_PRICE_DISPUTE_KEY) ?? null } catch { return null }
+}
+
+let _priceDispute = null
+/** Does a chart wait for the server when the device's copy and a saved one disagree on the prices? On unless the browser or the build
+ *  turned it off; never under the server's kill (chartSpeedKilled). */
+export function pressPriceDisputeOn() {
+  if (chartSpeedKilled()) return false
+  if (_priceDispute === null) _priceDispute = resolvePressSwitchOn({ stored: _storedPriceDispute(), buildConst: _buildPriceDispute })
+  return _priceDispute
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressPriceDisputeForTests(v) { _priceDispute = v === null || v === undefined ? null : !!v }
 
 export const PRESS_WHOLE_COPY_KEY = 'uct.press.wholeCopy'
 
