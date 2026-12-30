@@ -145,6 +145,11 @@ def live_passes() -> list[dict]:
     tfs = ["--pattern=tf", "--tf-syms=3", "--tf-seq=15,5,60,5,30,5,1,5", "--tf-back=1", "--tf-mouse=1", "--dwell=2500"]
     add("tf", "m5h1", tfs, 3, 0, "tf")
     add("tf-ext", "m5h1", [*tfs, "--ext-hours=1"], 3, 0, "tf")
+    # (2026-12-30) a member's mouse on the list: the pointer onto a row eleven below, a rest of 150 ms, a click
+    click = ["--pattern=jump", "--jump=11", "--hover=150", "--jump-mouse=1", "--flips=12", "--dwell=2500"]
+    add("click", "m5h1", click, 13, 0, "arrows")
+    add("click-ext", "m5h1", [*click, "--ext-hours=1"], 13, 0, "arrows")
+    add("click-m1", "m1", click, 13, 0, "arrows")
     add("rest", "four", ["--pattern=typed", "--dwell=60000", *FC], 3, 1, "typed")
     # scratch (2026-12-30): right after the open and in the last half hour, two browsers side by side on one account, each four typed passes
     # of 12 names and last the timeframe buttons, by hand, on two rows. Each signs in at its hour, whatever the queue does
