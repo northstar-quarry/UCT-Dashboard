@@ -20,7 +20,20 @@ import {
   intradayBarCurrentness, CURRENTNESS, expectedDailyTailForPaintET,
 } from '../../utils/marketSession'
 import { STATUS, isDateTf, unixToDateLabel } from './types'
-import { deviceCopyFresh } from '../deviceStore/fresh'
+import { deviceCopyFresh, deviceDayProven } from '../deviceStore/fresh'
+
+/**
+ * ⭐ (2026-12-29) IS THIS D ENTRY THE SERVER'S WHOLE DAILY THOUGH ITS NEWEST ROW IS BEFORE THE PAINT FRONTIER? It holds a device
+ * copy's rows and no server answer, and the build named that copy (deviceStore/fresh.deviceDayProven): the ticker did not
+ * trade in the last session. Read off the entry as it is: its rows, the copy's stamp (`deviceThrough`, null after a kill)
+ * and the copy's word (`deviceDayOk`, gone when any other copy lands). ⛔ THE ONE FUNCTION for the rules that judge a daily
+ * copy (deriveStatus below, prefetch.dailyCopyRefused, the typed warm, the chart's useBarSnapshotBars): none of them asks
+ * it yet; they do together, in their own change, or two of them would disagree. `nowMs`: the SERVER'S time.
+ */
+export function deviceDayProvenOf(s, nowMs) {
+  if (!s || s.deviceDayOk == null || s.restSeen || s.deviceRows !== true || s.developing || String(s.tf) !== 'D' || !s.bars?.length) return false
+  return deviceDayProven({ tailISO: unixToDateLabel(s.bars[s.bars.length - 1].t), through: s.deviceThrough ?? null, dayOk: s.deviceDayOk }, nowMs)
+}
 
 /**
  * ⭐ (2026-12-05) THE DEVICE'S STAMP IS A PROOF OF ABSENCE. A device copy says what it is COMPLETE up to (`deviceThrough`:

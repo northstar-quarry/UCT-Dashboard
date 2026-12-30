@@ -18,7 +18,7 @@
 
 import { etDateLabel, etMinuteOfDay, fromChartTime } from '../../components/chart/barTime'
 import { earlyCloseOn } from '../../lib/marketClock/nyseCalendar'
-import { DAILY_CLOSE_SETTLE_MS, DAILY_TODAY_MAX_AGE_MS, sessionRunningAt, closedSessionCloseUnix } from '../../utils/marketSession'
+import { DAILY_CLOSE_SETTLE_MS, DAILY_TODAY_MAX_AGE_MS, sessionRunningAt, closedSessionCloseUnix, expectedDailyTailForPaintET } from '../../utils/marketSession'
 import { prevSessionISO, sessionISO } from './sessions'
 
 export const DEVICE_FRESH_MS = 120_000
@@ -133,4 +133,23 @@ export function deviceCopyFresh(through, tf, nowMs, { extended = false } = {}) {
 function dailyEveningFresh(through, closeUnix, nowMs) {
   if (through * 1000 < closeUnix * 1000 + DAILY_CLOSE_SETTLE_MS) return false
   return through * 1000 >= nowMs - Math.min(DEVICE_FRESH_MS, DAILY_TODAY_MAX_AGE_MS)
+}
+
+/**
+ * ⭐ (2026-12-29) IS A D COPY WHOSE NEWEST ROW IS BEFORE THE PAINT FRONTIER THE SERVER'S WHOLE DAILY NOW? A ticker that did not
+ * trade in the last session: its copy lacks no bar, yet its last day is not the one every daily rule expects, so each of
+ * them refused it and the switch waited for the server to send the same rows (5 of 75 cold misses, 2026-12-29).
+ * Only the build's own word proves it (`dayOk`, engine.js `_dayOkOf`): the server was asked for this ticker once the pack of
+ * that session was out, and its newest row was this copy's. ⛔ The pack alone proves nothing (KAZR, LVWR: the server held a
+ * row for a day their packs lacked), and the word is for ONE day: the frontier's. From the next session's open the
+ * frontier is that session's day, and the server answers, as before.
+ * @param {{tailISO:string, through:number|null, dayOk?:string|null}} copy
+ * @param {number} nowMs  the SERVER'S time (lib/serverClock.serverNow); none: false
+ */
+export function deviceDayProven({ tailISO, through, dayOk = null } = {}, nowMs) {
+  if (typeof dayOk !== 'string' || typeof tailISO !== 'string' || tailISO.length < 10) return false
+  if (typeof through !== 'number' || !Number.isFinite(through)) return false
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return false
+  const frontier = expectedDailyTailForPaintET(nowMs)
+  return dayOk === frontier && tailISO.slice(0, 10) < frontier && through >= dayUnix(frontier) + 86400
 }
