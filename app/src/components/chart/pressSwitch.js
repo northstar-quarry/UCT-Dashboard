@@ -73,7 +73,7 @@
 //     again for every ticker, which rendered and redrew all its charts. Read when the grid opens. Off under the server's kill.
 //   THE TICKER TYPED INTO A GRID'S CELL IS DRAWN BEFORE ENTER   localStorage 'uct.grid.typedLayer'   no build variable
 //     (2026-12-30) The Multi Chart cell with the keyboard holds the grid's one hidden chart (charts/grid/gridTypedLayer), as a linked
-//     board's hidden charts do: Enter shows it when the double buffer's own proofs allow. Brings the lasting axis share above with it.
+//     board's hidden charts do: Enter shows it when the double buffer's own proofs allow. Only with the lasting axis share above on.
 //     Read when the grid opens. Off under the server's kill.
 //   (The swap's catch-up after the paint, `uct.press.lateCatchUp`, was deleted on 2026-12-29: it moved 5 swaps of 783.)
 //

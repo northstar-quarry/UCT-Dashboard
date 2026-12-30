@@ -15,7 +15,7 @@
  *   G11 a hidden chart that broke: the cell keeps its chart, and Enter is an ordinary switch
  *   G12 a setting or a timeframe changed: what the hidden chart said before it, or while it still draws the one before, is no reason to flip
  *   G13 each chart has its own ticker's next earnings date, and the cell's header stats are the front chart's
- *   G14 switch off, double buffer off, a touch screen's tier or little memory: one chart a cell, and Enter is an ordinary switch
+ *   G14 switch off, the lasting axis share off, double buffer off, a touch screen's tier or little memory: one chart a cell, and Enter is an ordinary switch
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
@@ -117,7 +117,7 @@ beforeEach(() => {
   localStorage.clear(); lib.charts.length = 0
   Object.assign(H, { prefs: {}, writes: [], cell: {}, went: [], renders: [], broken: null, mute: false, atTf: null, stats: [], moved: [] }); H.given.clear(); H.said.clear(); H.tell.clear(); H.wide.clear(); H.axis.clear(); H.share.clear(); H.registry.current.clear()
   M.nf.__resetScanForTests(); M.nf.__setNeighborFramesForTests(true); M.dbm.__setDoubleBufferForTests(true); M.dbm.__resetDoubleBufferStatsForTests()
-  M.pb.__resetPressBoardForTests(); M.sw.__setGridTypedLayerForTests(true); M.uni.__resetTickerUniverseForTests()
+  M.pb.__resetPressBoardForTests(); M.sw.__setGridAxisKeepForTests(true); M.sw.__setGridTypedLayerForTests(true); M.uni.__resetTickerUniverseForTests()
   for (const [k, value] of Object.entries(box)) Object.defineProperty(at(k), k, { configurable: true, get: () => value })
   globalThis.fetch = vi.fn(async u => {
     const url = String(u), t = /\/api\/bars(?:-history)?\/([A-Z]+)/.exec(url)?.[1]
@@ -129,7 +129,7 @@ beforeEach(() => {
   })
 })
 afterEach(async () => {
-  await wait(300); cleanup(); M.sw.__setGridTypedLayerForTests(null); delete navigator.deviceMemory
+  await wait(300); cleanup(); M.sw.__setGridTypedLayerForTests(null); M.sw.__setGridAxisKeepForTests(null); delete navigator.deviceMemory
   for (const [k, d] of Object.entries(own)) if (d) Object.defineProperty(at(k), k, d); else delete at(k)[k]
 })
 
@@ -400,6 +400,7 @@ describe('a ticker typed into a cell of the grid', () => {
 
   it.each([
     ['its switch off', () => M.sw.__setGridTypedLayerForTests(false)],
+    ['the lasting axis share off', () => M.sw.__setGridAxisKeepForTests(false)],
     ['the double buffer off, or a touch screen', () => M.dbm.__setDoubleBufferForTests(false)],
     ['4 GB of memory', () => { Object.defineProperty(navigator, 'deviceMemory', { configurable: true, value: 4 }) }],
   ])('G14 one chart a cell with %s', async (_, set) => {
