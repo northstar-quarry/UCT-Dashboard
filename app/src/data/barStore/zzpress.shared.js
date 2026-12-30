@@ -27,6 +27,7 @@ export class Stream {
   static open = () => Stream.all.filter((e) => !e.closed)
   static most = 0
   static told = new Map()
+  static just = false
   constructor(url) {
     this.url = url; this.listeners = {}; this.onopen = null; this.onerror = null; this.closed = false; this.at = Date.now()
     Stream.all.push(this)
@@ -48,7 +49,8 @@ export class Stream {
     const grid = { session }
     const pairs = [p.get('bars'), p.get('ahead')].filter(Boolean).join(',').split(',').map((k) => k.split(':'))
     const sent = new Map(), am = new Map()
-    const send = (sym, tf, t, bar, final) => { if (inExtendedSession(t)) this._emit({ sym, tf, rev: Math.round(Date.now()), final, t_s: t, ...(tf === '60' ? { session } : {}), bar: { t: t * 1000, ...bar, ...(final ? { final: true } : {}) } }) }
+    let hello = Stream.first === 'newest'                     // (the first frame of a pair the edge mirrors has no rev: remote_broadcaster.subscribe)
+    const send = (sym, tf, t, bar, final) => { if (inExtendedSession(t)) this._emit({ sym, tf, ...(hello ? {} : { rev: Math.round(Date.now()) }), final, t_s: t, ...(tf === '60' ? { session } : {}), bar: { t: t * 1000, ...bar, trade_ts: Math.min(Date.now() - 20, bucketEndUnix(t, tf, grid) * 1000 - 20), ...(final ? { final: true } : {}) } }) }
     const up = (ms) => Math.max(100, Math.ceil(ms / 100) * 100)
     const look = (first) => {
       if (this.closed) return
@@ -66,6 +68,8 @@ export class Stream {
             for (let t = cur; done.length < 20;) { t = bucketStartUnix(t - 1, tf, grid); if (bucketEndUnix(t, tf, grid) < secs() - 15 * 60) break; done.unshift(t) }
             for (const t of done) if (!quiet(sym, t) && (t !== prev || traded || amDone)) send(sym, tf, t, CLOSED, true)
           }
+          // (`just`: the candle that closed at most 10 s ago comes first, where the edge holds it as final)
+          if (Stream.just && hello && traded && Date.now() - cur * 1000 <= 10_000) send(sym, tf, prev, CLOSED, true)
           if (traded) send(sym, tf, cur, forming(cur, tf), false)
           else if (amDone) send(sym, tf, prev, CLOSED, true)
           else send(sym, tf, prev, forming(prev, tf), false)
@@ -80,6 +84,7 @@ export class Stream {
         if (amDone && am.get(k) !== prev) { am.set(k, prev); send(sym, tf, prev, CLOSED, true) }
         if (traded) send(sym, tf, cur, forming(cur, tf), false)
       }
+      hello = false
       setTimeout(() => look(false), 100 - (Date.now() % 100))
     }
     look(true)

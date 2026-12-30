@@ -12,7 +12,7 @@ export function before(db) {
   vi.stubGlobal('requestAnimationFrame', (cb) => setTimeout(() => cb(0), 16)); vi.stubGlobal('cancelAnimationFrame', (id) => clearTimeout(id))
   for (const p of pools) p._resetForTests()
 }
-export function after() { for (const p of pools) p._resetForTests(); vi.unstubAllGlobals(); vi.useRealTimers(); localStorage.removeItem('barspack.version'); __resetLiveSoonForTests(); Stream.lagOf = null; Real.quiet = null; Real.from = OPEN; Real.cold = false }
+export function after() { for (const p of pools) p._resetForTests(); vi.unstubAllGlobals(); vi.useRealTimers(); localStorage.removeItem('barspack.version'); __resetLiveSoonForTests(); Stream.lagOf = null; Real.quiet = null; Real.from = OPEN; Real.cold = false; Stream.just = false }
 export const save = (name, x) => { fs.mkdirSync('../remote-out', { recursive: true }); fs.writeFileSync(`../remote-out/${name}.json`, JSON.stringify(x, null, 1)) }
 
 /** N random presses (or arrow keys on a row ahead); the same seeds for every version. */
@@ -26,6 +26,7 @@ export async function runReal(V, W, db, N, { ahead = false, seed: s0 = 4711, ask
   const ten = (x) => Math.round(x / 10) * 10
   const pick = (a) => a[Math.floor(rnd() * a.length)]
   const sum = { v: W, ahead, n: 0, painted: {}, asks: {}, forMs: { wrong: 0, missing: 0, lacks: 0, stale: 0, old: 0 }, seen: { wrong: 0, missing: 0, lacks: 0, stale: 0, old: 0 }, notPainted: 0, atOnce: 0, wait: [], bad: [] }
+  Stream.just = V.just === true
   for (let i = 0; i < N; i++) {
     const r0 = rnd(), tf = mid ? (r0 < 0.3 ? '1' : r0 < 0.75 ? '5' : '60') : r0 < 0.6 ? '1' : '5'
     const m = tf === '1' || mid ? 5 + Math.floor(u(0, 40)) : 5 * Math.floor(u(1, 9))
