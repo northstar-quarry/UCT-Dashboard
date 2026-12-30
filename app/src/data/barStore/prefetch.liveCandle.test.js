@@ -9,6 +9,7 @@ import { createPrefetch } from './prefetch'
 import { installSymbolIds } from './types'
 import { LIVE_STATE } from '../../lib/switchSpeed'
 import { viewWindowOfDate } from '../../components/chart/viewWindow'
+import { INDICES_PRESET } from '../../components/chart/symbolSearchModel'
 import * as stream from '../../lib/barsStreamManager'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
@@ -20,7 +21,7 @@ const NOW = (OPEN + 32 * 60 + 20) * 1000                       // Tue 10:02:20 E
 const PRE = (OPEN - 60 * 60) * 1000                            // Tue 8:30 ET: the extended session alone
 const NIGHT = (OPEN + 11 * 3600 + 30 * 60) * 1000              // Tue 21:00 ET: none does
 const OPENS_MS = 180
-let es = [], quiet = false, tradeMs = null
+let es = [], quiet = false, tradeMs = null, answers = 'ok'
 class FakeES {
   constructor(url) {
     const q = new URL(url, 'http://x').searchParams
@@ -28,9 +29,9 @@ class FakeES {
     es.push(this)
     setTimeout(() => { if (!this.closed) { this.onopen?.({}); if (!quiet) for (const p of this.pairs) this.say(p) } }, OPENS_MS)
   }
-  say(p) {
+  say(p, prices = { o: 10, h: 12, l: 1, c: 2 }) {
     const [sym, tf] = p.split(':'), t = Math.floor(Date.now() / (tf * 60_000)) * tf * 60_000
-    for (const fn of this.on.bar || []) fn({ data: JSON.stringify({ sym, tf, rev: Date.now(), bar: { t, o: 10, h: 12, l: 1, c: 2, v: 500, trade_ts: tradeMs ?? Date.now() - 1000 } }) })
+    for (const fn of this.on.bar || []) fn({ data: JSON.stringify({ sym, tf, rev: Date.now(), bar: { t, ...prices, v: 500, trade_ts: tradeMs ?? Date.now() - 1000 } }) })
   }
   addEventListener(type, fn) { (this.on[type] ||= []).push(fn) }
   close() { this.closed = true }
@@ -39,9 +40,9 @@ let server, real
 beforeAll(() => { installFakeIndexedDB() })
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(NOW)
-  es = []; quiet = false; tradeMs = null; real = globalThis.EventSource; globalThis.EventSource = FakeES
+  es = []; quiet = false; tradeMs = null; answers = 'ok'; real = globalThis.EventSource; globalThis.EventSource = FakeES
   localStorage.setItem('uct.barsHistory.enabled', '0')
-  stream._resetForTests(); server = installFakeBarsServer()
+  stream._resetForTests(); server = installFakeBarsServer({ modeFor: () => answers })
 })
 afterEach(async () => { await server.drain(); stream._resetForTests(); globalThis.EventSource = real; vi.useRealTimers(); localStorage.removeItem('uct.barsHistory.enabled') })
 
@@ -76,7 +77,7 @@ describe('where a chart stands with its running candle', () => {
   })
 
   it('open and nothing traded; then the first trade, which came after the press', async () => {
-    quiet = true
+    quiet = true; answers = 'closed'   // (nor has the server's answer a candle for now)
     const p = page(), off = p.show()
     await p.run(20); await server.drain(); await p.run(400)
     questions.length = 0
@@ -84,11 +85,25 @@ describe('where a chart stands with its running candle', () => {
     expect([questions.length > 0, questions.every((look) => look === true)], 'the pool keeps nothing of these').toEqual([true, true])
     await p.run(3000)
     tradeMs = Date.now() - 40
-    es[0].say(`${p.sym}:5`)
+    es[0].say(`${p.sym}:5`, { o: 10, h: 10, l: 10, c: 10 })
     expect(p.at('5', { ago: 3400 }), 'pressed before that trade').toBe(AFTER)
     expect(p.at('5', { ago: 10 }), 'pressed after it').toBe(THERE)
     off()
+    expect(p.at('5', { ago: 3400 }), 'closed, whatever its copy holds').toBe(NOBODY)
   })
+
+  // (⛔ the server's way with a ticker nobody else shows: it waits for the next trade, a second more, and sends the whole candle so far)
+  it.each([['up and down, back where it opened', { o: 10, h: 12, l: 9, c: 10 }], ['one tick up', { o: 10, h: 10.01, l: 10, c: 10.01 }]])(
+    'its first candle comes late, by a trade made after the press, and had traded before (%s): it is late, not new', async (_, prices) => {
+      quiet = true; answers = 'closed'
+      const p = page(), off = p.show()
+      await p.run(20); await server.drain(); await p.run(2400)
+      expect(p.at('5', { ago: 2400 })).toBe(OPENED)
+      tradeMs = Date.now() - 40
+      es[0].say(`${p.sym}:5`, prices)
+      expect(p.at('5', { ago: 2400 })).toBe(THERE)
+      off()
+    })
 
   it('the candle came before the chart\'s bars: it waits for them, and is not there until they are', async () => {
     const p = page(), off = p.show()
@@ -117,7 +132,7 @@ describe('where a chart stands with its running candle', () => {
     off()
   })
 
-  it.each([['a currency pair', 'BTCUSD'], ['a ratio', 'QQQ/SPY'], ['a breadth series', 'NSAD']])('CONTROL %s: no stock stream carries it', (_, sym) => {
+  it.each([['a currency pair', 'BTCUSD'], ['a ratio', 'QQQ/SPY'], ['a breadth series', 'NSAD'], ...INDICES_PRESET.map((x) => ['an index', x.ticker])])('CONTROL %s (%s): no stock stream carries it', (_, sym) => {
     installSymbolIds({ isBreadth: (s) => s === 'NSAD' })
     try { expect([page({ sym }).at(), page().at()], 'it, and a stock').toEqual([null, NOBODY]) } finally { installSymbolIds() }
   })
