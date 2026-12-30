@@ -49241,6 +49241,56 @@
     "TK",
     "ATI"
    ]
+  },
+  {
+   "id": "cloud/52823533084-1/COV-def-dd-arrows",
+   "at": "2026-12-30T19:28:16+00:00",
+   "source": "cloud",
+   "tickers": [
+    "APP",
+    "KODK",
+    "W",
+    "CASY",
+    "BBBY",
+    "ABEO",
+    "CSHR",
+    "AEP",
+    "UFPT",
+    "NDRA",
+    "FIZZ",
+    "PCB",
+    "CLBK"
+   ],
+   "reused": [
+    "APP",
+    "KODK",
+    "W",
+    "CASY",
+    "BBBY",
+    "ABEO",
+    "CSHR",
+    "AEP",
+    "UFPT",
+    "NDRA",
+    "FIZZ",
+    "PCB",
+    "CLBK"
+   ]
+  },
+  {
+   "id": "cloud/52823533084-1/COV-def-tabs",
+   "at": "2026-12-30T19:28:16+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BIXI",
+    "MWG",
+    "BROS"
+   ],
+   "reused": [
+    "BIXI",
+    "MWG",
+    "BROS"
+   ]
   }
  ]
 }
