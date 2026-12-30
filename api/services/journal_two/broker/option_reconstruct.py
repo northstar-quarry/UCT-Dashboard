@@ -32,6 +32,7 @@ from typing import Any
 from api.services.auth_db import get_connection
 from api.services.journal_two import options as opt
 from api.services.journal_two import timeutil
+from api.services.journal_two.broker import hand_over
 # Imported as a MODULE, not `from … import _opt_contract_multiplier`: a
 # from-import binds the function object at import time and severs this module
 # from any patch/redefinition of the authority (lesson_from_import_severs_a_
@@ -642,8 +643,15 @@ def reconcile_option_holdings(
         now = _now_iso()
 
         def _delete(row) -> None:
-            conn.execute("DELETE FROM j2_option_legs WHERE strategy_id = ?", (row["id"],))
-            conn.execute("DELETE FROM j2_option_strategies WHERE id = ?", (row["id"],))
+            hand_over.let_go(conn, user_id, row["id"])      # what the member gave it waits for the closed trade
+
+        def _is_over(c) -> bool:
+            """Its last day has passed and it has been ended here, by its record or by the member ("Close as expired"): the broker's
+            list may name it over the weekend, and adding it again asked the member to end it, and count its loss, a second time."""
+            return str(c["expiration"])[:10] < (timeutil.compute_trading_day_et(now) or "") and conn.execute(
+                "SELECT 1 FROM j2_option_strategies s JOIN j2_option_legs l ON l.strategy_id = s.id WHERE s.user_id = ? AND s.account_id = ? "
+                "AND s.source = 'broker' AND s.status != 'open' AND s.underlying = ? AND l.strike = ? AND l.expiration = ? AND l.contract_type = ? "
+                "LIMIT 1", (user_id, j2_account_id, c["underlying"], c["strike"], c["expiration"], c["contractType"])).fetchone() is not None
 
         def _stamp(row, cv) -> None:
             conn.execute(
@@ -799,7 +807,10 @@ def reconcile_option_holdings(
                 take = min(q, remaining)
                 remaining = round(remaining - take, 10)
                 if take <= 1e-9:
-                    _delete(r)
+                    if _is_carried(r):      # its own opening records are here now
+                        hand_over.from_holdings(conn, user_id, r["id"], [o["id"] for o in ordered if not _is_carried(o)])
+                    else:
+                        _delete(r)
                     removed += 1
                     continue
                 if abs(take - q) > 1e-9:
@@ -820,7 +831,7 @@ def reconcile_option_holdings(
                     r, kept_qty = kept_carried
                     entry = r["leg_entry"] or c["entry_price"] or 0.0
                     _reseed(r, held_side, kept_qty + remaining, entry, mult, mark, sign)
-                else:
+                elif not _is_over(c):
                     stype = _strategy_type(held_side, c["contractType"])
                     s = {
                         "underlying": c["underlying"], "strike": c["strike"],

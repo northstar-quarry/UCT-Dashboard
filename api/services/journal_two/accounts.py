@@ -771,6 +771,7 @@ _ACCOUNT_SCOPED_TABLES = (
     "j2_positions",
     "j2_trades",
     "j2_option_strategies",
+    "j2_broker_trades_aside",
     "j2_notes",
     "j2_coach_outputs",
     "j2_chat_messages",

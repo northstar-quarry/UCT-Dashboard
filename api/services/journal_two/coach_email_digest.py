@@ -190,10 +190,13 @@ def _fetch_week_stats(conn, *, user_id: str, account_id: str, week_start: str) -
     week_end = (date.fromisoformat(week_start) + timedelta(days=6)).isoformat()
     try:
         row = conn.execute(
-            """SELECT COUNT(*) AS n FROM j2_trade_reviews
+            """SELECT COUNT(*) AS n FROM j2_trade_reviews r
                 WHERE user_id = ? AND account_id = ?
                   AND forgotten = 0
-                  AND DATE(created_at) BETWEEN ? AND ?""",
+                  AND DATE(created_at) BETWEEN ? AND ?
+                  -- one of a trade that was deleted since is shown nowhere
+                  AND (EXISTS (SELECT 1 FROM j2_trades t WHERE t.id = r.trade_id AND t.user_id = r.user_id)
+                       OR EXISTS (SELECT 1 FROM j2_option_strategies o WHERE o.id = r.trade_id AND o.user_id = r.user_id))""",
             (user_id, account_id, week_start, week_end),
         ).fetchone()
         if row:

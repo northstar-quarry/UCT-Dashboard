@@ -1,0 +1,159 @@
+"""Which of the broker's records stands for which of the day's fills, and which rebuilt trade takes the place of which.
+
+The look for new fills (recent_orders.py) puts a fill into the ledger within minutes. The broker's own record of it comes later, often the
+next morning: under another id, sometimes with the day alone or the day it settled, sometimes one order in pieces. So one question is asked
+twice, of fills and records and then of the trades built from them (hand_over.py): which of these are the same? It is answered here, once,
+for shares and for options. Each stands for one other, the nearest first; what is left may add up (an order of 10 booked as 6 and 4).
+
+Until 2026-12-30 a record stood for EVERY fill of its size within two days of it, before or after: Monday's record removed Tuesday's trade
+in the same contract, with the setup and the note the member had given it.
+"""
+
+from __future__ import annotations
+
+import math
+from datetime import date
+from typing import Any, Callable, Iterable
+
+from api.services.journal_two import timeutil
+from api.services.journal_two.broker import snaptrade_adapter as adapter
+
+#: A broker dates a trade on its day or on the day it settles, never before it.
+SETTLES_WITHIN_DAYS = 2
+#: One fill, looked up again: the same order may come back with another id, but not with another time.
+SAME_MOMENT_SECONDS = 120
+#: So many sums are tried when pieces are added up.
+_MOST_SUMS = 5000
+
+
+# ── the match ─────────────────────────────────────────────────────────────────
+
+def _adds_up(parts: list[tuple[Any, float]], whole: float) -> list | None:
+    """The parts (nearest first) whose sizes add up to `whole`: two at least."""
+    ways: dict[float, tuple] = {0.0: ()}
+    for part, size in parts:
+        for total, took in list(ways.items()):
+            total = round(total + size, 6)
+            if took and round(total - whole, 4) == 0:
+                return [*took, part]
+            if total < whole and total not in ways:
+                ways[total] = (*took, part)
+        if len(ways) > _MOST_SUMS:
+            break
+    return None
+
+
+def matches(olds: Iterable, news: Iterable, *, same: Callable, size: Callable, apart: Callable,
+            at: Callable = lambda old: None, around: Callable = lambda new: (None,)) -> list[tuple[list, list]]:
+    """[(olds, news)]: one for one, the nearest first; then one and the several that add up to it, either way round.
+
+    `same`: only what is alike in this can match. `apart(old, new)`: how far, a tuple to sort by, or None when the two cannot be the same;
+    pieces belong together only when they are equally far in its first place. `at` and `around` save comparing everything with everything:
+    an old one is compared with the new ones whose `around` holds its `at`."""
+    items = (list(olds), list(news))
+    spots: dict[tuple, list[int]] = {}
+    for j, n in enumerate(items[1]):
+        for spot in {*around(n)}:
+            spots.setdefault((same(n), spot), []).append(j)
+    near: tuple[dict, dict] = ({}, {})      # of each old one {new: how far}, of each new one {old: how far}
+    for i, o in enumerate(items[0]):
+        for j in spots.get((same(o), at(o)), ()):
+            gap = apart(o, items[1][j])
+            if gap is not None:
+                near[0].setdefault(i, {})[j] = near[1].setdefault(j, {})[i] = gap
+    left = (dict(enumerate(items[0])), dict(enumerate(items[1])))
+    out: list[tuple[list, list]] = []
+    for _gap, i, j in sorted((gap, i, j) for i, gaps in near[0].items() for j, gap in gaps.items()
+                             if round(size(items[0][i]) - size(items[1][j]), 4) == 0):
+        if i in left[0] and j in left[1]:
+            out.append(([left[0].pop(i)], [left[1].pop(j)]))
+    for this, other in ((0, 1), (1, 0)):
+        for i in sorted(near[this], key=lambda i: (-size(items[this][i]), i)):
+            by_rank: dict[Any, list] = {}
+            for gap, j in sorted((gap, j) for j, gap in near[this][i].items() if j in left[other]) if i in left[this] else ():
+                by_rank.setdefault(gap[0], []).append((j, size(items[other][j])))
+            took = next((t for parts in by_rank.values() if (t := _adds_up(parts, size(items[this][i])))), None)
+            if took:
+                whole, parts = [left[this].pop(i)], [left[other].pop(j) for j in took]
+                out.append((whole, parts) if this == 0 else (parts, whole))
+    return out
+
+
+# ── fills and records ─────────────────────────────────────────────────────────
+
+def thing(act: dict) -> tuple:
+    """What was traded, and which way: symbol, BUY or SELL, contract (None for shares). An option is read as the trades are built from it
+    (adapter.option_contract): its stock may stand on the contract alone, and a strike is a number, whether the record says 200, "200.00"
+    or, as the fill does, 200.0."""
+    symbol, way, osym = adapter.extract_symbol(act), str(act.get("type") or "").strip().upper(), act.get("option_symbol")
+    if not isinstance(osym, dict):
+        return symbol, way, None
+    c = adapter.option_contract({"option_symbol": {"underlying": symbol, **osym}})
+    return (c["underlying"], way, (c["strike"], c["expiration"], c["contractType"])) if c else (symbol, way, str(osym))
+
+
+def units(act: dict) -> float:
+    try:
+        return abs(float(act.get("units") or 0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def clock_key(act: dict) -> str:
+    """The name under which j2_broker_precise_times keeps the clock of a record that sends the day alone. Most of its rows are older than
+    j2_broker_fill_records, so the name stays as it was: everything as the record writes it."""
+    osym = act.get("option_symbol")
+    contract = "" if not isinstance(osym, dict) else "|".join([
+        str(osym.get("strike_price") or osym.get("strike") or ""), str(osym.get("expiration_date") or osym.get("expiration") or "")[:10],
+        str(osym.get("option_type") or osym.get("type") or "")[:1].upper()])
+    return "|".join([(adapter.extract_symbol(act) or "").upper(), str(act.get("type") or "").upper(), str(round(units(act), 4)),
+                     str(adapter.normalize_date(act) or "")[:10], contract])
+
+
+def ordinal(day: str | None) -> int | None:
+    try:
+        return date.fromisoformat(str(day or "")[:10]).toordinal()
+    except ValueError:
+        return None
+
+
+def days(stamp: str | None) -> list[int]:
+    """The New York day of a stamp, and the day as it is written: a stamp of the day alone may carry an hour that is none."""
+    return [d for d in (ordinal(timeutil.compute_trading_day_et(stamp)), ordinal(stamp)) if d is not None]
+
+
+class Fill:
+    """A fill or a record, read once."""
+    __slots__ = ("key", "act", "same", "size", "days", "at", "price")
+
+    def __init__(self, key: Any, act: dict, stamp: str | None = None):
+        stamp = stamp or adapter.normalize_date(act)
+        self.key, self.act, self.same, self.size, self.days = key, act, thing(act), units(act), days(stamp)
+        at = timeutil.instant(stamp) if "T00:00:00" not in str(stamp) else -math.inf
+        self.at = at if math.isfinite(at) else None      # None: the day alone
+        try:
+            self.price = float(act.get("price") or 0)
+        except (TypeError, ValueError):
+            self.price = 0.0
+
+
+def _apart(fill: Fill, record: Fill) -> tuple | None:
+    """How far a record is from a fill: in days, in minutes, in price, in seconds. None: it cannot be the record of this fill."""
+    later = [d - fill.days[0] for d in record.days if fill.days and 0 <= d - fill.days[0] <= SETTLES_WITHIN_DAYS]
+    if not later:
+        return None
+    seconds = abs(fill.at - record.at) if fill.at is not None and record.at is not None else 0.0
+    return min(later), seconds // 60, round(abs(fill.price - record.price), 6), seconds
+
+
+def records_of(fills: list[Fill], records: list[Fill]) -> list[tuple[list[Fill], list[Fill]]]:
+    """[(fills, records)]: the records that have come for these fills."""
+    return matches(fills, records, same=lambda f: f.same, size=lambda f: f.size, apart=_apart, at=lambda f: next(iter(f.days), None),
+                   around=lambda r: [d - k for d in r.days for k in range(SETTLES_WITHIN_DAYS + 1)])
+
+
+def seen_again(fill: Fill, records: list[Fill], filled_at: str | None) -> bool:
+    """Is `fill` the one, looked up a second time, whose place these records have taken already?"""
+    return (bool(records) and fill.at is not None and fill.same == records[0].same
+            and round(fill.size - sum(r.size for r in records), 4) == 0
+            and abs(fill.at - timeutil.instant(filled_at)) <= SAME_MOMENT_SECONDS)

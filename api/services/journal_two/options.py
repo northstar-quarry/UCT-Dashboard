@@ -27,7 +27,7 @@ from typing import Any
 from api.services.auth_db import get_connection
 from api.services.journal_two.filters import FilterSpec, strategies_where
 from api.services.journal_two.timeutil import compute_trading_day_et
-from api.services.journal_two.trade_refs import forget, trade_ref_for_row
+from api.services.journal_two.trade_refs import comes_back, forget, trade_ref_for_row
 
 
 # ── Allowed strategy types (matches frontend StrategyTemplates.js keys) ──────
@@ -646,8 +646,9 @@ def delete_strategy(
     strategy_id: str,
     conn: sqlite3.Connection | None = None,
 ) -> bool:
-    """Delete one with its legs and what was kept beside it. One that a broker imported stays once it has ended: the next sync would bring it back. (Until
-    2026-12-30 nothing that had ended could be deleted: a trade typed in wrongly, or typed in and imported as well, stayed in every number.)
+    """Delete one with its legs and what was kept beside it. One that has ended and would come back with the next sync stays
+    (`trade_refs.comes_back`). (Until 2026-12-30 nothing that had ended could be deleted: a trade typed in wrongly, or typed in and
+    imported as well, stayed in every number.)
 
     Atomic: the condition stands in the DELETE as well, so a sync or a close between the read and the write can't slip through.
     """
@@ -655,15 +656,14 @@ def delete_strategy(
     conn = conn or get_connection()
     try:
         # "Not found" (404) is told apart from "stays" (400).
-        row = conn.execute("SELECT id, external_id, status, source FROM j2_option_strategies WHERE id = ? AND user_id = ?", (strategy_id, user_id)).fetchone()
+        row = conn.execute("SELECT id, external_id, status, source, account_id FROM j2_option_strategies WHERE id = ? AND user_id = ?",
+                           (strategy_id, user_id)).fetchone()
         if row is None:
             return False
-        if row["status"] != "open" and row["source"] == "broker":
+        back = comes_back(user_id, row, conn)
+        if row["status"] != "open" and back:
             raise OptionValidationError("This trade came from your broker: deleted here, it would come back with the next sync.")
-        cur = conn.execute(
-            "DELETE FROM j2_option_strategies WHERE id = ? AND user_id = ? AND (status = 'open' OR source IS NOT 'broker')",
-            (strategy_id, user_id),
-        )
+        cur = conn.execute("DELETE FROM j2_option_strategies WHERE id = ? AND user_id = ? AND (status = 'open' OR NOT ?)", (strategy_id, user_id, back))
         if cur.rowcount:
             forget(user_id, row, conn)      # no page adds a screenshot to an option trade, so there are no files to remove
         conn.commit()

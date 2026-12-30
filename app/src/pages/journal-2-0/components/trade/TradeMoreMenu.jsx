@@ -13,7 +13,8 @@ import PrivacyShareNote from '../../../../components/a11y/PrivacyShareNote'
 import ContextPopover from '../../../../components/mobile/ContextPopover'
 import { FloorShareForm, useFloorChat } from '../../../../components/community/ShareToFloor'
 import CaptureMenu from '../CaptureMenu'
-import DeleteTrade, { canDelete } from '../DeleteTrade'
+import DeleteTrade from '../DeleteTrade'
+import useCanDelete from '../../hooks/useCanDelete'
 import MenuButton from '../../board/MenuButton'
 import { tradeChartWindow } from './tradePageModel'
 
@@ -29,6 +30,7 @@ export default function TradeMoreMenu({ trade, tf, onSaid, onDeleted, onCustomiz
   const pictures = useFeatureFlag('tradePng')
   const privacy = usePrivacyOn()
   const chat = useFloorChat()
+  const canDelete = useCanDelete(trade)
   const [capture, setCapture] = useState(null)
   const [shareAt, setShareAt] = useState(null)
   const [deleting, setDeleting] = useState(false)
@@ -62,7 +64,7 @@ export default function TradeMoreMenu({ trade, tf, onSaid, onDeleted, onCustomiz
           pictures && !privacy && { label: 'Copy picture', icon: 'copy', run: copyPicture },
           chat && { label: 'Share to the Floor', icon: 'community', run: (el) => setShareAt(under(el)) },
           onCustomize && { label: 'Customize this page', icon: 'sliders', line: true, run: onCustomize },
-          canDelete(trade) && { label: 'Delete trade', icon: 'trash', danger: true, line: true, run: () => setDeleting(true) },
+          canDelete && { label: 'Delete trade', icon: 'trash', danger: true, line: true, run: () => setDeleting(true) },
         ].filter(Boolean)} />
       {deleting && <DeleteTrade trade={trade} onGone={onDeleted} onClose={() => setDeleting(false)} />}
       <CaptureMenu

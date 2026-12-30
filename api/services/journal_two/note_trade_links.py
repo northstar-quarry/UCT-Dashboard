@@ -68,7 +68,8 @@ def _row_id(conn: sqlite3.Connection, user_id: str, trade_ref: str, trade_ref_ty
     if trade_ref_type == "position":
         return None
     find = trade_refs.resolve_option_strategy_by_ref if trade_ref_type == "option_strategy" else trade_refs.resolve_trade_by_ref
-    row = find(user_id, trade_ref, conn)
+    # or a trade whose id was given up for another one's since (trade_refs.rename)
+    row = find(user_id, trade_ref, conn) or find(user_id, f"id:{trade_ref}", conn)
     return row["id"] if row else None
 
 
@@ -112,7 +113,9 @@ def resolve_trade_ref(
     returns that trade instead (kind "equity_trade") rather than the now-
     historical position. Multiple partial closes (>1 resulting trade) never
     guess which one the note "is about" -- same never-guess rule as the
-    legacy-ambiguous case above -- and stay resolved as "position".
+    legacy-ambiguous case above -- and stay resolved as "position", with
+    "closed": True once nothing of it is held any more (until 2026-12-30 the
+    note called that one an open position, and led to the open book).
     """
     if not trade_ref:
         return {"kind": "empty"}
@@ -121,7 +124,8 @@ def resolve_trade_ref(
         return {"kind": "invalid_type"}
 
     if trade_ref_type == "position":
-        if not _exists(conn, "j2_positions", user_id, trade_ref):
+        position = conn.execute("SELECT closed_at FROM j2_positions WHERE id = ? AND user_id = ?", (trade_ref, user_id)).fetchone()
+        if position is None:
             return {"kind": "unresolved"}
         graduated = conn.execute(
             "SELECT id FROM j2_trades WHERE position_id = ? AND +user_id = ?",      # by the position's index, as below
@@ -137,6 +141,7 @@ def resolve_trade_ref(
         return {
             "kind": "position", "id": trade_ref, "legacyInferred": False,
             "symbol": _symbol_for(conn, "position", user_id, trade_ref),
+            **({"closed": True} if position["closed_at"] else {}),
         }
 
     if trade_ref_type is not None:

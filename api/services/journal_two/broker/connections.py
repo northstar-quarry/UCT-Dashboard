@@ -134,7 +134,7 @@ def delete_broker_user(user_id: str, conn: sqlite3.Connection | None = None) -> 
         conn.execute("BEGIN")
         conn.execute("DELETE FROM j2_broker_accounts WHERE user_id = ?", (user_id,))
         conn.execute("DELETE FROM j2_broker_activities WHERE user_id = ?", (user_id,))
-        for table in ("j2_broker_equity_snapshots", "j2_broker_cash_flows"):
+        for table in ("j2_broker_equity_snapshots", "j2_broker_cash_flows", "j2_broker_fill_records"):
             try:
                 conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
             except sqlite3.OperationalError:

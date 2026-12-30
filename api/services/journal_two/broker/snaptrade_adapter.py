@@ -177,7 +177,7 @@ def to_share_adjustment(act: dict, row: int) -> dict | None:
 
 # ── Option events ───────────────────────────────────────────────────────────
 
-def _extract_option_contract(act: dict) -> dict | None:
+def option_contract(act: dict) -> dict | None:
     """Pull underlying / strike / expiration / call-or-put out of the
     option_symbol object. Defensive about field names."""
     osym = act.get("option_symbol")
@@ -213,7 +213,7 @@ def to_option_event(act: dict, row: int) -> dict | None:
     kind = classify(act)
     if kind not in ("option_trade", "option_expiration", "option_assignment", "option_exercise"):
         return None
-    contract = _extract_option_contract(act)
+    contract = option_contract(act)
     if contract is None:
         return None
 

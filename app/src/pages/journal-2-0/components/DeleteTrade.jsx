@@ -14,9 +14,6 @@ import { invalidateJournal } from '../lib/invalidateJournal'
 import { sendJson } from '../lib/sendJson'
 import ConfirmModal from './ConfirmModal'
 
-/** Not one from a broker: it would come back with the next sync. */
-export const canDelete = (trade) => trade?.id != null && trade.source !== 'broker'
-
 export default function DeleteTrade({ trade, onGone, onClose }) {
   const { mutate } = useSWRConfig()
   const remove = async () => {
@@ -33,6 +30,8 @@ export default function DeleteTrade({ trade, onGone, onClose }) {
   }
   return (
     <ConfirmModal title={`Delete this ${trade.symbol} trade?`} confirmLabel="Delete trade" onConfirm={remove} onClose={onClose}
-      body={`This takes the trade, with its notes${trade.isOption ? '' : ' and screenshots'}, out of your journal and out of every number. It can’t be undone.`} />
+      body={trade.isOption
+        ? 'This takes the trade, with its notes, out of your journal and out of every number. It can’t be undone.'
+        : `This takes the trade, with its notes and screenshots, out of your journal and out of every number. Any ${trade.symbol} you still hold stays as it is. It can’t be undone.`} />
   )
 }

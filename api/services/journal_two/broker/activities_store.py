@@ -13,11 +13,12 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any
 
 from api.services.auth_db import get_connection
+from api.services.journal_two.broker import fill_match
 from api.services.journal_two.broker import snaptrade_adapter as adapter
 
 
@@ -46,7 +47,12 @@ def store_activities(
             exists = conn.execute(
                 "SELECT 1 FROM j2_broker_activities WHERE user_id = ? AND external_id = ?",
                 (user_id, ext),
-            ).fetchone()
+            ).fetchone() or (ext.startswith("intraday:") and conn.execute(
+                # a fill whose own record is here already: the look for new fills reads a day back, so it brings yesterday's again
+                "SELECT 1 FROM j2_broker_fill_records f JOIN j2_broker_activities a ON a.user_id = f.user_id AND a.external_id = f.record_id "
+                "WHERE f.user_id = ? AND f.broker_account_id = ? AND f.fill_id = ?",
+                (user_id, broker_account_id, ext),
+            ).fetchone())
             if exists:
                 dup += 1
                 continue
@@ -209,136 +215,104 @@ def prune_provisional(
     max_age_days: int = 3,
     conn: sqlite3.Connection | None = None,
 ) -> int:
-    """Remove provisional intraday fills (from the Recent Orders poll) that
-    are now covered by the broker's real transactions feed — matched on
-    (symbol, type, |units|, trade day, option contract; the contract key is
-    '' for equities and strike|expiry|C-or-P for options, so an equity fill
-    can never satisfy an option provisional or vice versa) — plus any older
-    than `max_age_days`
-    (safety net: by then the real feed has covered that day). Runs during the
-    scheduled sync, right after the real activities land."""
-    from api.services.journal_two.broker import snaptrade_adapter as adapter
+    """The day's fills (the look for new fills, 'intraday:...') leave the ledger once the broker's own records of them are there. Which
+    record stands for which fill is decided in one place (fill_match) and written down (j2_broker_fill_records): a record that has taken
+    the place of a fill is not there for the next one of its size.
 
-    def _day(v) -> str:
-        return str(v or "")[:10]
+    A fill older than `max_age_days` goes as well, when the broker's records have reached its day and it is not among them (it was never
+    booked). Until they have, it stays, a week at most: over a long weekend they come later than that.
 
-    def _day_close(a: str, b: str, tolerance_days: int = 2) -> bool:
-        """|a - b| <= tolerance in calendar days. Brokers disagree on whether
-        trade_date is execution or settlement day — an exact-day match would
-        miss and double-count the fill until the age cap (prod risk #1,
-        2026-07-17 hardening)."""
-        try:
-            da = datetime.fromisoformat(a).date()
-            db_ = datetime.fromisoformat(b).date()
-            return abs((da - db_).days) <= tolerance_days
-        except ValueError:
-            return a == b
-
-    def _contract_key(act: dict) -> str:
-        osym = act.get("option_symbol")
-        if not isinstance(osym, dict):
-            return ""
-        strike = osym.get("strike_price") or osym.get("strike") or ""
-        try:
-            strike = float(strike)      # the day's fill says 200.0, the broker's record may say 200: one strike
-        except (TypeError, ValueError):
-            pass
-        return "|".join([
-            str(strike),
-            str(osym.get("expiration_date") or osym.get("expiration") or "")[:10],
-            str(osym.get("option_type") or osym.get("type") or "")[:1].upper(),
-        ])
-
-    covered: list[tuple[str, str, float, str, str]] = []
-    for act in real_activities:
-        if not isinstance(act, dict):
-            continue
-        try:
-            units = abs(float(act.get("units") or 0))
-        except (TypeError, ValueError):
-            units = 0.0
-        covered.append((
-            (adapter.extract_symbol(act) or "").upper(),
-            str(act.get("type") or "").upper(),
-            round(units, 4),
-            _day(adapter.normalize_date(act)),
-            _contract_key(act),
-        ))
-
+    Runs in every sync, right after the broker's records land, and after each look for new fills."""
     owned = conn is None
     conn = conn or get_connection()
-    removed = 0
     try:
         rows = conn.execute(
             "SELECT id, external_id, raw_json, occurred_at, created_at "
             "FROM j2_broker_activities "
             "WHERE user_id = ? AND broker_account_id = ? "
-            "AND external_id LIKE 'intraday:%'",
+            "AND external_id LIKE 'intraday:%' ORDER BY occurred_at, external_id",
             (user_id, broker_account_id),
         ).fetchall()
         if not rows:
             return 0
-        cutoff = (datetime.now(timezone.utc) - timedelta(days=max_age_days)).isoformat()
-        to_delete = []
-        memo_rows: list[tuple[str, str, str, str]] = []
+        gone: set[str] = set()
+        fills: list[fill_match.Fill] = []
         for r in rows:
             try:
-                act = json.loads(r["raw_json"])
+                fills.append(fill_match.Fill(r, json.loads(r["raw_json"]), r["occurred_at"]))
             except (TypeError, json.JSONDecodeError):
-                to_delete.append(r["id"])
-                continue
-            try:
-                units = abs(float(act.get("units") or 0))
-            except (TypeError, ValueError):
-                units = 0.0
-            sym = (adapter.extract_symbol(act) or "").upper()
-            typ = str(act.get("type") or "").upper()
-            u = round(units, 4)
-            day = _day(r["occurred_at"])
-            ckey = _contract_key(act)
-            match = next(
-                (c for c in covered
-                 if c[0] == sym and c[1] == typ and c[2] == u
-                 and _day_close(c[3], day) and c[4] == ckey),
-                None,
-            )
-            # PRECISE-TIME MEMO: the provisional carries the true execution
-            # time (the orders endpoint has a clock even when the broker's
-            # transaction feed stamps midnight — the whole Schwab family).
-            # Keep it keyed by the REAL side's match key so reconstruction
-            # can re-apply it after this provisional row is deleted.
-            # (Collected here, written inside the delete transaction below —
-            # a mid-loop INSERT would open an implicit transaction and the
-            # explicit BEGIN would then throw.)
-            if match is not None and r["occurred_at"] \
-                    and "T00:00:00" not in str(r["occurred_at"]):
-                memo_rows.append((
-                    user_id, broker_account_id,
-                    "|".join(str(x) for x in match), str(r["occurred_at"]),
-                ))
-            aged_out = (r["occurred_at"] or r["created_at"] or "") < cutoff
-            if match is not None or aged_out:
-                to_delete.append(r["id"])
-        if to_delete:
-            conn.execute("BEGIN")
-            try:
-                if memo_rows:
-                    conn.executemany(
-                        "INSERT OR IGNORE INTO j2_broker_precise_times "
-                        "(user_id, broker_account_id, match_key, precise_ts) "
-                        "VALUES (?, ?, ?, ?)",
-                        memo_rows,
-                    )
-                conn.executemany(
-                    "DELETE FROM j2_broker_activities WHERE id = ?",
-                    [(i,) for i in to_delete],
-                )
-                conn.commit()
-            except Exception:
-                conn.rollback()
-                raise
-            removed = len(to_delete)
-        return removed
+                gone.add(r["id"])
+        ours = {f.same for f in fills}
+        records = {str(act["id"]): fill_match.Fill(str(act["id"]), act) for act in real_activities
+                   if isinstance(act, dict) and act.get("id") and fill_match.thing(act) in ours}
+        settled: dict[str, tuple[str, list[str]]] = {}      # a fill whose records came before -> its clock, their ids
+        for t in conn.execute("SELECT fill_id, record_id, filled_at FROM j2_broker_fill_records WHERE user_id = ? AND broker_account_id = ?",
+                              (user_id, broker_account_id)):
+            settled.setdefault(t["fill_id"], (t["filled_at"], []))[1].append(t["record_id"])
+        taken = {rid for _at, rids in settled.values() for rid in rids}
+
+        pairs = [(f, rec) for fs, recs in fill_match.records_of(fills, [rec for rid, rec in records.items() if rid not in taken])
+                 for f in fs for rec in recs]
+        placed = {f.key["id"] for f, _rec in pairs}
+        for f in fills:      # the same fill once more under another id, after its records came: it is theirs as well
+            for filled_at, rids in settled.values() if f.key["id"] not in placed else ():
+                recs = [records[rid] for rid in rids if rid in records]
+                if fill_match.seen_again(f, recs, filled_at):
+                    pairs += [(f, rec) for rec in recs]
+                    break
+        gone |= {f.key["id"] for f, _rec in pairs}
+
+        now = datetime.now(timezone.utc)
+        old, too_old = ((now - timedelta(days=d)).isoformat() for d in (max_age_days, max(max_age_days, 7)))
+        reached = max((d for act in real_activities if isinstance(act, dict) for d in fill_match.days(adapter.normalize_date(act))), default=0)
+        for f in fills:
+            since = f.key["occurred_at"] or f.key["created_at"] or ""
+            if since < too_old or (since < old and min(f.days, default=0) <= reached):
+                gone.add(f.key["id"])
+        if not gone:
+            return 0
+
+        conn.execute("BEGIN")
+        try:
+            conn.executemany(
+                "INSERT OR IGNORE INTO j2_broker_fill_records (user_id, broker_account_id, fill_id, record_id, filled_at) VALUES (?, ?, ?, ?, ?)",
+                [(user_id, broker_account_id, f.key["external_id"], rec.key, f.key["occurred_at"]) for f, rec in pairs])
+            # the same clock under the record's own words: it survives a broker that sends its history again under new ids
+            conn.executemany(
+                "INSERT OR IGNORE INTO j2_broker_precise_times (user_id, broker_account_id, match_key, precise_ts) VALUES (?, ?, ?, ?)",
+                [(user_id, broker_account_id, fill_match.clock_key(rec.act), f.key["occurred_at"]) for f, rec in pairs if f.at is not None])
+            conn.executemany("DELETE FROM j2_broker_activities WHERE id = ?", [(i,) for i in gone])
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        return len(gone)
+    finally:
+        if owned:
+            conn.close()
+
+
+#: one rebuild of an account at a time (`rebuild_lock`)
+_rebuild_locks: dict[str, threading.RLock] = {}
+_rebuild_guard = threading.Lock()
+
+
+def rebuild_lock(broker_account_id: str) -> threading.RLock:
+    """Held from the ledger's change to the last trade built from it, by the sync and by the look for new fills. Opening the Journal starts
+    both at once; side by side, one deleted by an old list what the other had just made. ⛔ Never on the request loop: it waits."""
+    with _rebuild_guard:
+        return _rebuild_locks.setdefault(broker_account_id, threading.RLock())
+
+
+def recent_records(user_id: str, broker_account_id: str, days: int = 9, conn: sqlite3.Connection | None = None) -> list[dict]:
+    """The broker's own records of the last days, from the ledger."""
+    owned = conn is None
+    conn = conn or get_connection()
+    try:
+        since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        return [json.loads(r["raw_json"]) for r in conn.execute(
+            "SELECT raw_json FROM j2_broker_activities WHERE user_id = ? AND broker_account_id = ? AND occurred_at >= ? "
+            "AND external_id NOT LIKE 'intraday:%' ORDER BY occurred_at, external_id", (user_id, broker_account_id, since))]
     finally:
         if owned:
             conn.close()

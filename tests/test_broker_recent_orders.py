@@ -270,15 +270,20 @@ def test_prune_provisional_on_matching_real_activity(env):
     assert ids == {"real-9"}
 
 
+def _fill(ident, days_ago, how="SELL", units=3, price=20, symbol="F"):
+    return {"id": ident, "type": how, "units": units, "price": price, "symbol": {"symbol": symbol},
+            "trade_date": (NOW - timedelta(days=days_ago)).isoformat()}
+
+
 def test_prune_provisional_age_cap(env):
+    """A fill the broker never booked goes after three days: when its records have come as far as its day, a week at most."""
     ba_id = env["ba"]["id"]
-    old = (NOW - timedelta(days=5)).isoformat()
-    activities_store.store_activities("u1", ba_id, [
-        {"id": "intraday:old", "type": "SELL", "units": 3, "price": 20,
-         "symbol": {"symbol": "F"}, "trade_date": old},
-    ])
-    removed = activities_store.prune_provisional("u1", ba_id, [])
-    assert removed == 1
+    activities_store.store_activities("u1", ba_id, [_fill("intraday:old", 5)])
+    assert activities_store.prune_provisional("u1", ba_id, []) == 0                                       # a long weekend: nothing has come yet
+    assert activities_store.prune_provisional("u1", ba_id, [_fill("r1", 7, symbol="X")]) == 0             # nor has its day
+    assert activities_store.prune_provisional("u1", ba_id, [_fill("r2", 4, symbol="X")]) == 1             # it has, without this fill
+    activities_store.store_activities("u1", ba_id, [_fill("intraday:older", 8)])
+    assert activities_store.prune_provisional("u1", ba_id, []) == 1
 
 
 @pytest.mark.asyncio

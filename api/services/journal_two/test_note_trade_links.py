@@ -250,6 +250,25 @@ def test_position_reference_with_multiple_partial_closes_never_guesses(conn):
     assert r == {"kind": "position", "id": "p1", "legacyInferred": False, "symbol": "NVDA"}
 
 
+def test_a_closed_position_is_not_called_open(conn):
+    """Closed in two goes, or into one trade that was deleted since: no single trade stands for it, and nothing of it is held."""
+    _seed_position(conn, "u1", "p1")
+    conn.execute("UPDATE j2_positions SET closed_at = '2026-12-01T20:00:00Z' WHERE id = 'p1'")
+    closed = {"kind": "position", "id": "p1", "legacyInferred": False, "symbol": "NVDA", "closed": True}
+    assert links.resolve_trade_ref(conn, "u1", "p1", "position") == closed
+    for t in ("t1", "t2"):
+        _seed_trade(conn, "u1", t, position_id="p1")
+    assert links.resolve_trade_ref(conn, "u1", "p1", "position") == closed
+
+
+def test_a_note_finds_the_trade_whose_id_was_given_up_for_another_ones(conn):
+    from api.services.journal_two import trade_refs
+    _seed_trade(conn, "u1", "t2")
+    trade_refs.rename("u1", "id:t1", "id:t2", conn)
+    assert links.resolve_trade_ref(conn, "u1", "t1", "equity_trade")["id"] == "t2"
+    assert links.resolve_trade_ref(conn, "u2", "t1", "equity_trade") == {"kind": "unresolved"}
+
+
 def test_position_reference_never_cross_resolves_another_users_position(conn):
     # j2_positions.id is a single globally-unique PK (unlike the
     # equity_trade/option_strategy pair, which are separate physical tables),

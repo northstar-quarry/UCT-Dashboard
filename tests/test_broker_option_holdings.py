@@ -377,10 +377,10 @@ def test_held_exceeding_ledger_tops_up_with_a_carried_lot_for_remainder(env):
 
 
 def test_prune_never_touches_carried_in_strategies(env):
-    """`_prune_broker_option_strategies` desired-set covers only activity ids
+    """`hand_over.options`' desired-set covers only activity ids
     ('bkopt:...'); carried-in rows belong to reconcile_option_holdings. Pruning
     them re-minted every carried lot each sync (new id, enrichments lost)."""
-    from api.services.journal_two.broker import reconstruct as recon
+    from api.services.journal_two.broker import hand_over
 
     h = _holding(units=2, avg_purchase_price=550.0, price=7.25)
     oro.reconcile_option_holdings("u1", env["ba"], [h])
@@ -388,7 +388,7 @@ def test_prune_never_touches_carried_in_strategies(env):
                          entry_date="2026-08-01T14:00:00Z",
                          underlying="MSFT", strike=410.0)
 
-    pruned = recon._prune_broker_option_strategies("u1", env["j2"], set())
+    pruned = hand_over.options("u1", env["j2"], set(), set())
 
     exts = [r["external_id"] for r in _open_rows()]
     assert pruned == 1                       # the stale activity strategy only

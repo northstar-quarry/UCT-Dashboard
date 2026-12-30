@@ -362,6 +362,7 @@ def _purge_imported(user_id: str, conn) -> dict[str, int]:
     o = conn.execute(
         "DELETE FROM j2_option_strategies WHERE user_id = ? AND source = 'broker'", (user_id,)
     ).rowcount
+    conn.execute("DELETE FROM j2_broker_trades_aside WHERE user_id = ?", (user_id,))      # what waited for a trade's successor
     return {"trades": t, "positions": p, "optionStrategies": o}
 
 

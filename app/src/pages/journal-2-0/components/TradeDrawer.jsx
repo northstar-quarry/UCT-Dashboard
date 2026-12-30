@@ -15,13 +15,14 @@ import UIcon from '../../../components/ui/UIcon'
 import { useIsPaid } from '../../../context/AuthContext'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import { money, moneySigned, percent, rMultiple as fmtR, dateWord } from '../../../lib/journal-2-0'
+import useCanDelete from '../hooks/useCanDelete'
 import useJ2Settings from '../hooks/useJ2Settings'
 import { NO_OPTION_R } from '../lib/tradeLog'
 import { saveSetup } from '../lib/tradeSetup'
 import { useJournalToast, JournalToast } from '../lib/useJournalToast'
 import MenuButton from '../board/MenuButton'
 import CaptureMenu from './CaptureMenu'
-import DeleteTrade, { canDelete } from './DeleteTrade'
+import DeleteTrade from './DeleteTrade'
 import LinkedNotesPanel from './notebook/LinkedNotesPanel'
 import { Field, Figure, NoFigure, Signed } from './pageParts'
 import ResearchMenu from './ResearchMenu'
@@ -80,6 +81,7 @@ function Setup({ trade, setup, onSetup }) {
 
 function OptionTrade({ trade, accountId, onClose }) {
   const isPaid = useIsPaid()
+  const canDelete = useCanDelete(trade)
   const [setup, setSetup] = useState(trade.setup || '')      // here, because the window keeps the trade as it was when it was opened
   const [capture, setCapture] = useState(null)
   const [deleting, setDeleting] = useState(false)
@@ -109,7 +111,7 @@ function OptionTrade({ trade, accountId, onClose }) {
               <UIcon name="journal" size={14} gold={false} />Save to Notebook
             </button>
             <CompassAssistButton className={p.act} pageHint={about} ariaLabel="Talk about this trade" label={<><UIcon name="mic" size={14} gold={false} />Talk about it</>} />
-            {canDelete(trade) && (
+            {canDelete && (
               <MenuButton label="More for this trade" menuLabel="This trade" title="More" testId="trade-menu" className={p.act}
                 items={[{ label: 'Delete trade', icon: 'trash', danger: true, run: () => setDeleting(true) }]} />
             )}

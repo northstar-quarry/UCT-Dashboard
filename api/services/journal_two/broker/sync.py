@@ -531,33 +531,34 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
             connections.record_sync_result(user_id, broker_account_id, ok=False, error=str(e))
             raise
 
-        stored = activities_store.store_activities(user_id, broker_account_id, raw)
+        with activities_store.rebuild_lock(broker_account_id):      # the look for new fills rebuilds the same trades
+            stored = activities_store.store_activities(user_id, broker_account_id, raw)
 
-        # Corrections heal (ledger side): drop any ledger rows the broker no
-        # longer returns within the re-fetched window (voided/amended). Bounded
-        # to the window via `since` so we never delete un-refetched history.
-        present_ids = {str(a["id"]) for a in raw if isinstance(a, dict) and a.get("id")}
-        since = start_date.isoformat() if start_date is not None else None
-        healed = activities_store.heal_window(
-            user_id, broker_account_id, present_ids, since=since
-        )
+            # Corrections heal (ledger side): drop any ledger rows the broker no
+            # longer returns within the re-fetched window (voided/amended). Bounded
+            # to the window via `since` so we never delete un-refetched history.
+            present_ids = {str(a["id"]) for a in raw if isinstance(a, dict) and a.get("id")}
+            since = start_date.isoformat() if start_date is not None else None
+            healed = activities_store.heal_window(
+                user_id, broker_account_id, present_ids, since=since
+            )
 
-        # Provisional intraday fills (Recent Orders poll) whose real
-        # transaction just landed — or that aged out — are replaced here so
-        # the FIFO never double-counts a fill. Best-effort.
-        try:
-            activities_store.prune_provisional(user_id, broker_account_id, raw)
-        except Exception:
-            pass
+            # Provisional intraday fills (Recent Orders poll) whose real
+            # transaction just landed — or that aged out — are replaced here so
+            # the FIFO never double-counts a fill. Best-effort.
+            try:
+                activities_store.prune_provisional(user_id, broker_account_id, raw)
+            except Exception:
+                pass
 
-        # Reconstruct over the FULL (now-healed) ledger (FIFO needs complete
-        # history). reconstruct_account also prunes broker trades/strategies
-        # whose source activity is gone — the trade-side of the heal.
-        all_acts = activities_store.get_activities(user_id, broker_account_id)
-        settings = accounts_service.get_account_settings(user_id, ba["j2AccountId"])
-        recon = reconstruct.reconstruct_account(
-            user_id, broker_account_id, ba["j2AccountId"], all_acts, settings
-        )
+            # Reconstruct over the FULL (now-healed) ledger (FIFO needs complete
+            # history). reconstruct_account also prunes broker trades/strategies
+            # whose source activity is gone — the trade-side of the heal.
+            all_acts = activities_store.get_activities(user_id, broker_account_id)
+            settings = accounts_service.get_account_settings(user_id, ba["j2AccountId"])
+            recon = reconstruct.reconstruct_account(
+                user_id, broker_account_id, ba["j2AccountId"], all_acts, settings
+            )
 
         # Cash-flow ledger: deposits/withdrawals/dividends/interest/fees from the
         # same (ledger-healed) activity history. Powers deposit-adjusted

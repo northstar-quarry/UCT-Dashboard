@@ -821,18 +821,20 @@ export function NoteLinkedTradeChips({ noteId }) {
           )
         }
         if (res.kind === 'position') {
-          // Still open (never graduated to a closed trade -- see
-          // note_trade_links.py's resolve_trade_ref) -- Open positions is
-          // the one always-reachable destination; TradeDetailPage doesn't
-          // exist for a position that hasn't closed.
-          const label = res.symbol ? `${res.symbol} · open position` : 'Linked position'
+          // Never graduated to ONE closed trade -- see note_trade_links.py's
+          // resolve_trade_ref. Still open: Open positions is the one
+          // always-reachable destination. Closed, in several goes (or into a
+          // trade that was deleted since): the symbol's own page, which lists
+          // every trade in it.
+          const over = res.closed && res.symbol
+          const label = res.symbol ? `${res.symbol} · ${over ? 'closed' : 'open'} position` : 'Linked position'
           return (
             <button
               key={key}
               type="button"
               className={styles.chip}
-              onClick={() => navigate('/journal?j2tab=positions')}
-              title="Open your positions. This one hasn't been closed yet."
+              onClick={() => navigate(over ? `/journal-2-0/position/${encodeURIComponent(res.symbol)}` : '/journal?j2tab=positions')}
+              title={over ? `Open your trades in ${res.symbol}.` : "Open your positions. This one hasn't been closed yet."}
             >
               <UIcon name="link" size={16} gold={false} />
               {label}

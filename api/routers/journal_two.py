@@ -1317,7 +1317,7 @@ def delete_trade(
     user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Hard-delete a single trade. 404 if missing or owned by another user."""
-    ok = trades_service.delete_trade(user["id"], trade_id)
+    ok = trades_service.delete_trade(user["id"], trade_id, remove_files=trade_attachments_service.remove_files)
     if not ok:
         raise HTTPException(status_code=404, detail="Trade not found")
     return {"deleted": True}
@@ -1336,7 +1336,7 @@ def delete_all_trades(
             status_code=400,
             detail="Delete all requires body {\"confirm\": \"DELETE\"}",
         )
-    count = trades_service.delete_all_trades(user["id"])
+    count = trades_service.delete_all_trades(user["id"], remove_files=trade_attachments_service.remove_files)
     return {"deleted": count}
 
 

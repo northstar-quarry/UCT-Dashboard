@@ -1782,6 +1782,37 @@ CREATE TABLE IF NOT EXISTS j2_broker_precise_times (
     PRIMARY KEY (user_id, broker_account_id, match_key)
 );
 
+-- Which of the broker's records took the place of which fill of the day (broker/fill_match.py). A record stands for its own fill for
+-- good: it removes no other one, the look for new fills does not store its fill again, and it has the fill's clock where the broker
+-- sends the day alone. `record_id` is j2_broker_activities.external_id, `fill_id` the 'intraday:...' id the fill had there.
+CREATE TABLE IF NOT EXISTS j2_broker_fill_records (
+    user_id            TEXT NOT NULL,
+    broker_account_id  TEXT NOT NULL,
+    fill_id            TEXT NOT NULL,
+    record_id          TEXT NOT NULL,
+    filled_at          TEXT,
+    PRIMARY KEY (user_id, broker_account_id, fill_id, record_id)
+);
+
+-- A broker's trade that went before its successor came, with what the member had given it (broker/hand_over.py): it waits a few weeks.
+CREATE TABLE IF NOT EXISTS j2_broker_trades_aside (
+    id                 TEXT PRIMARY KEY,
+    user_id            TEXT NOT NULL,
+    account_id         TEXT,
+    row_json           TEXT NOT NULL,
+    aside_at           TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_j2_broker_trades_aside_user
+    ON j2_broker_trades_aside(user_id, account_id);
+
+-- The names a trade went by before (trade_refs.rename): a note or a review written meanwhile still finds it.
+CREATE TABLE IF NOT EXISTS j2_trade_former_refs (
+    user_id            TEXT NOT NULL,
+    former_ref         TEXT NOT NULL,
+    trade_ref          TEXT NOT NULL,
+    PRIMARY KEY (user_id, former_ref)
+);
+
 -- Live-composition sentinel (between-sync conservation law): one row per
 -- broker account, latest verdict + the component snapshot that produced it
 -- (the flight recorder — the 2026-08-26 display could not be reconstructed

@@ -228,7 +228,7 @@ def test_the_official_trade_keeps_the_id_and_the_members_work_of_the_provisional
     assert t["id"] == aapl["id"] and t["created_at"] == aapl["created_at"]   # reviews and links still point here
     assert t["external_id"] != aapl["external_id"] and t["exit_price"] == 110.01   # the broker's facts are the new ones
     assert (t["setup"], t["notes"], t["mistake_tags"]) == ("VCP", "held the 10 day", '["late"]')
-    assert (t["original_stop"], t["r_multiple"]) == (97.0, 3.33)
+    assert t["original_stop"] == 97.0 and t["r_multiple"] == pytest.approx((110.01 - 100) / (100 - 97))      # R at the official price
     assert (t["analytics_excluded"], t["analytics_excluded_reason"]) == (1, "manual")
     assert msft["id"] not in {r["id"] for r in rows}
 

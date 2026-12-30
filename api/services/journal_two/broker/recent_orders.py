@@ -192,7 +192,7 @@ def _reference_mark(underlying, strike, expiration, contract_type) -> float | No
 
 def _option_contract_of(order: dict) -> dict | None:
     """underlying/strike/expiration/type/mini from an order's option_symbol,
-    defensively (mirrors snaptrade_adapter._extract_option_contract)."""
+    defensively (mirrors snaptrade_adapter.option_contract)."""
     osym = order.get("option_symbol")
     if not isinstance(osym, dict):
         return None
@@ -338,7 +338,7 @@ def _growth_backlog_due(user_id: str, ba: dict) -> bool:
 
 
 def _apply_orders(user_id: str, ba: dict, orders: list[dict]) -> dict[str, Any]:
-    """DB phase — serialized by the caller (auth.db single-writer)."""
+    """DB phase — serialized by the caller (auth.db single-writer), and with the sync of the same account."""
     provisional = []
     for o in orders or []:
         if not isinstance(o, dict):
@@ -348,9 +348,17 @@ def _apply_orders(user_id: str, ba: dict, orders: list[dict]) -> dict[str, Any]:
             act = order_to_provisional_option_activity(o)
         if act is not None:
             provisional.append(act)
+    with activities_store.rebuild_lock(ba["id"]):      # after the loop: an option's price is checked against the market's
+        return _apply_fills(user_id, ba, orders, provisional)
+
+
+def _apply_fills(user_id: str, ba: dict, orders: list[dict], provisional: list[dict]) -> dict[str, Any]:
     stored = {"new": 0}
     if provisional:
         stored = activities_store.store_activities(user_id, ba["id"], provisional)
+    if stored["new"]:
+        # A fill made outside the hours in which we look comes the next morning, after the broker's own record of it.
+        activities_store.prune_provisional(user_id, ba["id"], activities_store.recent_records(user_id, ba["id"]))
     if stored["new"] == 0 and not _growth_backlog_due(user_id, ba):
         return {"orders": len(orders or []), "new": 0}
 
@@ -416,7 +424,8 @@ async def poll_account(user_id: str, ba: dict) -> dict[str, Any]:
     orders = await _fetch_orders(user_id, ba)
     if orders is None:
         return {"skipped": "no identity"}
-    return _apply_orders(user_id, ba, orders)
+    # off the caller's loop: the rebuild reads the whole ledger, and it may wait for a sync of the same account
+    return await asyncio.to_thread(_apply_orders, user_id, ba, orders)
 
 
 _FETCH_CONCURRENCY = 8

@@ -97,7 +97,7 @@ async def test_the_pictures_of_a_deleted_trade_are_deleted_with_it(env):
     conn.close()
     kept = await env.save_trade_attachment("u1", "id:t2", _FakeUpload(_PNG, "b.png", "image/png"))
     await env.save_trade_attachment("u1", "id:t1", _FakeUpload(_PNG, "a.png", "image/png"))
-    assert trades.delete_trade("u1", "t1") is True
+    assert trades.delete_trade("u1", "t1", remove_files=env.remove_files) is True
     assert env.list_trade_attachments("u1", "id:t1") == []
     assert [f.name for f in env._ATTACHMENT_ROOT.rglob("*.png")] == [f"{kept['id']}.png"]
 

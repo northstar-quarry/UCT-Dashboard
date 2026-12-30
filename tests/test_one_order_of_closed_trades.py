@@ -80,6 +80,7 @@ def test_sql_python_and_the_page_put_the_same_six_trades_in_one_order(conn):  # 
     assert [r["_tid"] for r in rows] == want[::-1] and not {"_exit", "_entry", "_ref"} & set(rows[0])
     assert [r["_tid"] for r in sorted(rows, key=lambda r: (r["day"], r["id"]))] == want        # a streak goes by this
     # and so does "the trade before": the evening of the 19th comes before the 20th
+    sources.place_in_run(conn, UID, None, rows)
     assert [r["_tid"] for r in rows if r["prior_result"] is None] == ["late"]
     for n in (1, 3, 5):
         few = FilterSpec(last_n=n)

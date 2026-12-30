@@ -664,19 +664,24 @@ def delete_trade(
     user_id: str,
     trade_id: str,
     conn: sqlite3.Connection | None = None,
+    *,
+    remove_files=None,
 ) -> bool:
-    """Hard-delete a single Trade with what was kept beside it (`trade_refs.forget`). Returns True if deleted."""
-    from api.services.journal_two import trade_attachments
+    """Hard-delete a single Trade with what was kept beside it (`trade_refs.forget`). Returns True if deleted.
+
+    `remove_files(user_id, ref, names)` takes its screenshots' files once that is committed. The router hands it in
+    (trade_attachments.remove_files): the service that serves the bars runs this module too, and has no screenshots."""
     owned_conn = conn is None
     conn = conn or get_connection()
     try:
-        row = conn.execute("SELECT id, external_id, source FROM j2_trades WHERE id = ? AND user_id = ?", (trade_id, user_id)).fetchone()
+        row = conn.execute("SELECT id, external_id, source, account_id FROM j2_trades WHERE id = ? AND user_id = ?", (trade_id, user_id)).fetchone()
         if row is None:
             return False
         conn.execute("DELETE FROM j2_trades WHERE id = ? AND user_id = ?", (trade_id, user_id))
         pictures = forget(user_id, row, conn)
         conn.commit()
-        trade_attachments.remove_files(user_id, trade_ref_for_row(row), pictures)
+        if pictures and remove_files:
+            remove_files(user_id, trade_ref_for_row(row), pictures)
         return True
     finally:
         if owned_conn:
@@ -949,18 +954,23 @@ def bulk_insert_trades(
 def delete_all_trades(
     user_id: str,
     conn: sqlite3.Connection | None = None,
+    *,
+    remove_files=None,
 ) -> int:
-    """Hard-delete every trade for the user. Returns count deleted.
+    """Hard-delete every trade for the user, each as `delete_trade` does it. Returns count deleted.
     The double-confirmation (type 'DELETE') is enforced at the router
     layer; this function unconditionally deletes if called."""
     owned_conn = conn is None
     conn = conn or get_connection()
     try:
-        cursor = conn.execute(
-            "DELETE FROM j2_trades WHERE user_id = ?", (user_id,)
-        )
+        rows = conn.execute("SELECT id, external_id, source, account_id FROM j2_trades WHERE user_id = ?", (user_id,)).fetchall()
+        conn.executemany("DELETE FROM j2_trades WHERE id = ? AND user_id = ?", [(r["id"], user_id) for r in rows])
+        pictures = [(trade_ref_for_row(r), forget(user_id, r, conn)) for r in rows]
         conn.commit()
-        return cursor.rowcount
+        for ref, names in pictures if remove_files else ():
+            if names:
+                remove_files(user_id, ref, names)
+        return len(rows)
     finally:
         if owned_conn:
             conn.close()

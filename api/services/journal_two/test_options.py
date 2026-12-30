@@ -395,11 +395,13 @@ def test_an_ended_one_can_be_deleted_unless_the_broker_would_bring_it_back(db_co
         "exitDate": "2026-04-25",
     }, conn=db_conn)
     legs = lambda: db_conn.execute("SELECT COUNT(*) FROM j2_option_legs WHERE strategy_id = ?", (s["id"],)).fetchone()[0]  # noqa: E731
-    db_conn.execute("UPDATE j2_option_strategies SET source = 'broker'")
+    db_conn.execute("UPDATE j2_option_strategies SET source = 'broker', account_id = 'acc'")
+    db_conn.execute("INSERT INTO j2_broker_accounts (id, user_id, snaptrade_account_id, j2_account_id, created_at, updated_at)"
+                    " VALUES ('ba', 'u1', 'S1', 'acc', 'x', 'x')")
     with pytest.raises(OptionValidationError, match="came from your broker"):
         delete_strategy("u1", s["id"], conn=db_conn)
     assert legs() == 1
-    db_conn.execute("UPDATE j2_option_strategies SET source = 'manual'")
+    db_conn.execute("UPDATE j2_broker_accounts SET status = 'disabled'")         # the link is gone: no sync brings it back
     assert delete_strategy("u2", s["id"], conn=db_conn) is False                 # another member's
     db_conn.commit()
     db_conn.execute("PRAGMA foreign_keys = ON")                                   # as every connection of the site has it
