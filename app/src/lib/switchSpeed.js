@@ -39,7 +39,8 @@
 // pass: one call that returns at once unless a switch is waiting for it, and then one look at the entry the chart
 // drew (`ethp`, the device store on). The clock is read and the count
 // made in the frame callback, never in the handler. No timer, no listener on the key path. (`live`: one look per chart in that
-// callback; only while a chart's candle is still missing there, one more look per frame, LIVE_WAIT_MS at most.)
+// callback; only while a chart's candle is still missing there, one more look per frame up to the last bucket's edge, then one every
+// LIVE_REST_MS by a timer, LIVE_WAIT_MS at most.)
 //
 // SENT by lib/perfBeacon.js (the existing real-user report, same door, same server switch), which finds this
 // module through `window.__uctSwitchSpeed` and never imports it: the beacon's chunk stays what it was.
@@ -135,6 +136,9 @@ export const LIVE_OPEN_MS = 1500
 /** ...and this long after the picture nothing is waited for any more: `quiet` where the connection stood open all along, else the
  *  candle IS late, and counts in the last bucket. */
 export const LIVE_WAIT_MS = 5000
+/** From the last bucket's edge on (500 ms after the press) a candle has one bucket left to be in: no look a frame any more, which would
+ *  keep the page drawing frames for a ticker nobody trades, but one this often. */
+export const LIVE_REST_MS = 250
 /** (2026-12-09) WHICH RULE HELD A `daily-hold` switch (hooks/useSymbolHandoff dailyHoldWhy). The members' field data
  *  said only `daily-hold`, 2 of 24 within 60 ms; the report now counts each held switch under its rule(s), per trigger:
  *  `holds`, one pair [switches, of them under SWITCH_GOAL_MS] per (trigger, rule), trigger-major, sent only when one is
@@ -238,6 +242,7 @@ const _liveCounts = new Uint32Array(N_TRIG * 2 * N_LIVE * NB)
 const _liveUsed = new Uint8Array(N_TRIG * 2 * N_LIVE)
 /** group -> a counted press whose charts' running candles are not all there yet (`_follow`) */
 const _late = new Map()
+let _restAsked = false
 let _cellsUsed = 0
 let _total = 0
 
@@ -509,17 +514,30 @@ function _askFrame() {
 function _onFrame() {
   _frameAsked = false
   let now = -1
-  if (_late.size) {
-    now = _clock()
-    for (const [g, f] of _late) _look(g, f, now)
-  }
+  if (_late.size) _lookAll(now = _clock())
   for (const [g, p] of _pending) {
     if (!p.ready) continue
     if (now < 0) now = _clock()
     _pending.delete(g)
     _count(g, p, now)
   }
-  if (_late.size) _askFrame()
+  if (_late.size) _lookAgain(now)
+}
+
+function _lookAll(now) { for (const [g, f] of _late) _look(g, f, now) }
+/** Some charts still wait for their candle: the next look, at the next frame while one of them can still make a bucket of its own. */
+function _lookAgain(now) {
+  for (const f of _late.values()) if (now - f.p.t0 < SWITCH_BUCKET_EDGES_MS[NB - 2]) { _askFrame(); return }
+  if (_restAsked) return
+  _restAsked = true
+  setTimeout(_onRest, LIVE_REST_MS)
+}
+function _onRest() {
+  _restAsked = false
+  if (!_late.size) return
+  const now = _clock()
+  _lookAll(now)
+  if (_late.size) _lookAgain(now)
 }
 
 /** Where chart `i` of the press `p` stands with its running candle (a LIVE_STATE), or -1: it has none to wait for. */
@@ -538,7 +556,7 @@ function _stillWaits(f, i, v, now) {
   else if (!(f.open[i] >= 0)) f.open[i] = now
 }
 /** The press `p` was counted just now, its picture in bucket `b`: with the running candle of every chart that has one? Else it waits
- *  for them (`_late`), a look a frame. */
+ *  for them (`_late`, `_lookAgain`). */
 function _follow(g, p, now, b, rth) {
   if (!_live || p.chart === TRIGGER_RANGE) return
   const f = { p, b, rth, at: now, need: 0, asked: 0, open: [], seen: false, slow: false }
@@ -744,7 +762,7 @@ try {
 export function __resetSwitchSpeedForTests() {
   _counts.fill(0); _used.fill(0); _counters.fill(0); _holds.fill(0); _cellsUsed = 0; _total = 0; _dsCounts.fill(0); _dsUsed.fill(0)
   _scrCounts.fill(0); _scrUsed.fill(0); _restCounts.fill(0); _restUsed.fill(0); _ethpCounts.fill(0); _ethpUsed.fill(0)
-  _liveCounts.fill(0); _liveUsed.fill(0); _late.clear()
+  _liveCounts.fill(0); _liveUsed.fill(0); _late.clear(); _restAsked = false
   _pending.clear()
   _hint = -1; _rthAt = -Infinity; _rthVal = 0
   _frameAsked = false; _armed = false

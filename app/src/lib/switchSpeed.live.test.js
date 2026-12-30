@@ -4,7 +4,7 @@
 // `live`, hooks/useSymbolHandoff liveCandleOf). The server's list is pinned equal by tests/test_perf_beacon_live.py.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
-  SWITCH_LIVE, SWITCH_TRIGGER, LIVE_STATE, LIVE_OPEN_MS, LIVE_WAIT_MS, switchObserver, chartPainted, chartPress, viewMoved, setSwitchEnv,
+  SWITCH_LIVE, SWITCH_TRIGGER, LIVE_STATE, LIVE_OPEN_MS, LIVE_WAIT_MS, LIVE_REST_MS, switchObserver, chartPainted, chartPress, viewMoved, setSwitchEnv,
   takeSwitchCounts, peekSwitchCounts, __resetSwitchSpeedForTests, __setSwitchClockForTests,
 } from './switchSpeed'
 import { switchesField } from './perfBeacon'
@@ -16,13 +16,14 @@ let frames, clock
 let at, asked
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   __resetSwitchSpeedForTests()
   frames = []; clock = 0; at = {}; asked = []
   __setSwitchClockForTests(() => clock)
   vi.stubGlobal('requestAnimationFrame', (cb) => { frames.push(cb); return frames.length })
   setSwitchEnv({ live: (key, sym, tf, ago) => { asked.push([key.name, sym, tf, Math.round(ago)]); return at[key.name] } })
 })
-afterEach(() => { vi.unstubAllGlobals(); setSwitchEnv(); __resetSwitchSpeedForTests() })
+afterEach(() => { vi.unstubAllGlobals(); setSwitchEnv(); __resetSwitchSpeedForTests(); vi.useRealTimers() })
 
 const chart = (name, tf = '5') => ({ key: { name }, tf: () => tf })
 function clicking(fn) {
@@ -32,10 +33,11 @@ function clicking(fn) {
   return ev.timeStamp
 }
 const press = (sym, charts, g = G) => clicking(() => switchObserver.press({}, g, sym, new Map(charts.map((c, i) => [i + 1, c]))))
-/** The next frame, `now` on the clock. */
+/** The next frame, `now` on the clock; a look that waited for its timer has it before. */
 async function frame(now) {
   await Promise.resolve(); await Promise.resolve()
   clock = now
+  if (vi.getTimerCount()) vi.advanceTimersByTime(LIVE_REST_MS)
   frames.splice(0).forEach((cb) => cb(now))
 }
 /** A press whose charts are drawn `ms` after it. */
@@ -65,7 +67,7 @@ describe('the picture and its current candle', () => {
     expect(takeSwitchCounts().live).toEqual([row('picture', 1), row('candle', 1), row('picture', 4, { rth: 1 }), row('candle', 4, { rth: 1 })])
   })
 
-  it('after the picture: the frame in which it is there, one look a frame until then', async () => {
+  it('after the picture: the frame in which it is there', async () => {
     at = { a: ASKED }
     const t0 = await drawn('AAA', 21, [chart('a')])
     expect(peekSwitchCounts().live, 'nothing counted yet').toBeUndefined()
@@ -75,6 +77,36 @@ describe('the picture and its current candle', () => {
     expect(asked.map((x) => x[3])).toEqual([21, 40, 57, 130])
     expect(frames).toEqual([])
     expect(takeSwitchCounts().live).toEqual([row('picture', 1), row('candle', 7)])
+  })
+
+  it('a look a frame only while a candle can still make a bucket of its own; then one every LIVE_REST_MS, and none when nothing waits', async () => {
+    at = { a: OPEN }
+    const t0 = await drawn('AAA', 21, [chart('a')])
+    await frame(t0 + 499)
+    expect([frames.length, vi.getTimerCount()]).toEqual([1, 0])
+    await frame(t0 + 500)
+    expect([frames.length, vi.getTimerCount()], 'no frame is asked for any more').toEqual([0, 1])
+    asked = []
+    clock = t0 + 749; vi.advanceTimersByTime(LIVE_REST_MS - 1)
+    expect(asked).toEqual([])
+    clock = t0 + 750; vi.advanceTimersByTime(1)
+    expect([asked.map((x) => x[3]), frames.length, vi.getTimerCount()]).toEqual([[750], 0, 1])
+    // another group's press is looked at a frame again, and the resting one with it: one timer, never two
+    at.b = OPEN
+    const t1 = await drawn('BBB', 10, [chart('b')], 'g2')
+    expect([frames.length, vi.getTimerCount()]).toEqual([1, 1])
+    at.b = THERE; await frame(t1 + 30)
+    expect([frames.length, vi.getTimerCount()]).toEqual([0, 1])
+    at.a = THERE; clock = t0 + 1250; vi.advanceTimersByTime(LIVE_REST_MS)
+    expect([frames.length, vi.getTimerCount()], 'nothing waits: nothing is asked for').toEqual([0, 0])
+    expect(takeSwitchCounts().live).toEqual([(() => { const r = row('picture', 0); r[4] = 1; return r })(), (() => { const r = row('candle', 2); r[3 + LAST] = 1; return r })()])
+    // left while it rests: the timer finds nothing
+    at.a = OPEN
+    const t2 = await drawn('CCC', 21, [chart('a')])
+    await frame(t2 + 600)
+    takeSwitchCounts(); asked = []
+    vi.advanceTimersByTime(2000)
+    expect([asked.length, frames.length, vi.getTimerCount()]).toEqual([0, 0, 0])
   })
 
   it('a group waits for the last of its charts; a chart with no candle to wait for says nothing; none at all: no row', async () => {
