@@ -27,7 +27,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   localStorage.setItem('barspack.version', 'test')
 })
-afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version') })
+afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version'); localStorage.removeItem('uct.press.turn') })
 
 /** A device copy of DEV on 1m: today's minutes from the open, the newest starting at `lastStart` (unix s); complete
  *  through the end of that minute. */
@@ -99,6 +99,8 @@ describe('the tail with the device store on', () => {
   })
 
   it('T3 (the double buffer flip) peekOnly: the same refusal as the entry stands, and nothing else: no device read, no entry change; a current copy and a server answer hold nothing', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.deviceTurn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     vi.setSystemTime(at(10, 1, 1))
     const w = await boot(deviceHit(OPEN + 29 * 60))               // a minute short of 10:01: 'stale'
     const k = w.pf.keyFor('DEV', '1')

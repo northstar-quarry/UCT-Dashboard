@@ -31,7 +31,7 @@ import { et, steady, answerOf } from './testing/quietMarket'
 import { memClear } from '../../utils/barsMemCache'
 import { setViewShowExtended } from '../../utils/viewSession'
 import { __resetChartSpeedForTests } from '../../lib/chartSpeed'
-import { __setPressExtHourForTests } from '../../components/chart/pressSwitch'
+import { __setPressExtHourForTests, __setPressTurnForTests } from '../../components/chart/pressSwitch'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
@@ -42,7 +42,7 @@ let fakeDb
 beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers() })
 afterEach(() => {
-  vi.useRealTimers(); setViewShowExtended(false); __setPressExtHourForTests(null)
+  vi.useRealTimers(); setViewShowExtended(false); __setPressExtHourForTests(null); __setPressTurnForTests(null)
   document.cookie = `${KILL}=; Max-Age=0; path=/`; __resetChartSpeedForTests()
 })
 
@@ -404,6 +404,8 @@ describe('EH11 the other readers of the hour', () => {
     w.store.dispose()
   })
   it('why the newest hour is missing: a name that trades every hour, and the server is late', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    __setPressTurnForTests(false)
     const w = page()
     await w.answered('QQ', '60', et(FRI, 11, 0, 10), { over: { bars: rowsAt(et(FRI, 10, 5)) } })
     expect(w.pf.newestBarWhy('QQ', '60', { showExtended: true })).toBe('active')
