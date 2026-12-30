@@ -147,6 +147,15 @@ def test_the_trade_before_the_first_one_shown_is_looked_up(conn):  # noqa: F811
     assert before(settings={"accountId": acc}) == "After a loss" and before() == "After a breakeven"
 
 
+def test_an_option_trade_of_another_account_is_not_the_one_before(conn):  # noqa: F811
+    acc, other = add_account(conn, UID, name="One"), add_account(conn, UID, name="Two")
+    for day in ("05", "07"):
+        add_trade(conn, UID, day=f"2026-10-{day}", pnl=10.0, account=acc)
+    add_opt(conn, UID, closed_at="2026-10-06T18:00:00Z", pnl=-10.0, account=other)
+    assert _bars(_board({"c": _by("prior_result")}, {"accountId": acc})["c"]) == {"After a win": 1}
+    assert _bars(_board({"c": _by("prior_result")})["c"]) == {"After a win": 1, "After a loss": 1}
+
+
 def test_a_trade_left_out_of_the_statistics_stands_nowhere(book, conn):  # noqa: F811
     busy = {"field": "day_load", "op": "in", "values": ["2 to 3 trades"]}
     rows = look(conn, raw(("net_pnl",), range=OCTOBER, view={"type": "list"}, filters=[busy]))[0].rows
@@ -171,6 +180,14 @@ def test_a_quarter_is_a_quarter_of_the_trades_the_card_shows(book):
     assert list(_bars(everything).values()) == [3, 3, 3, 3]          # twelve share trades in October; the giants of September do not count in
     longs = _board({"c": _by("size_quartile")}, {"scope": {"sides": ["Long"]}})["c"]
     assert list(_bars(longs).values()) == [2, 2, 2, 1]
+
+
+def test_a_card_ranks_copies_of_its_own(book, conn):  # noqa: F811
+    """A board's cards share what was read for them, and each of them ranks other trades."""
+    rows = look(conn, raw(("trades",), range=OCTOBER))[0].rows
+    before = [dict(r) for r in rows]
+    ranked, _found = sources.shown(rows, _by("size_quartile"), None)
+    assert len({r["size_quartile"] for r in ranked} - {None}) == 4 and rows == before
 
 
 def test_a_card_about_the_largest_positions_ranks_before_it_filters(book, conn):  # noqa: F811

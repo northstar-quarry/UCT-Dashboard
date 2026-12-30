@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 from datetime import date
+from functools import lru_cache
 from typing import Any, Callable, Iterable
 
 from api.services.journal_two import timeutil
@@ -86,7 +87,7 @@ def matches(olds: Iterable, news: Iterable, *, same: Callable, size: Callable, a
         for this, other in ((0, 1), (1, 0)):
             def largest_then_nearest(e, this=this):
                 return -sizes[this][e[0]], min(gap for gap in near[this][e[0]].values() if gap[0] == step and gap[1] == e[1]), e
-            for i, kind in sorted(there[this], key=largest_then_nearest):
+            for i, kind in sorted((e for e in there[this] if e[0] in left[this]), key=largest_then_nearest):
                 if i not in left[this]:
                     continue
                 parts = sorted((gap, j) for j, gap in near[this][i].items() if j in left[other] and gap[1] == kind and gap[0] <= step)
@@ -138,6 +139,7 @@ def clock_key(act: dict) -> str:
                      str(adapter.normalize_date(act) or "")[:10], contract])
 
 
+@lru_cache(maxsize=20_000)
 def ordinal(day: str | None) -> int | None:
     try:
         return date.fromisoformat(str(day or "")[:10]).toordinal()
