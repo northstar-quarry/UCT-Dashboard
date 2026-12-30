@@ -167,7 +167,7 @@ import { scanLink } from '../pages/screener/scanLink'
 import { createSessionShadingPrimitive, computeSessionBands } from './chart/sessionShadingPrimitive'
 import { createSwingLabelsPrimitive } from './chart/swingLabelsPrimitive'
 import { createLevelZonesPrimitive } from './chart/levelZonesPrimitive'
-import { createPrevDayLevelsPrimitive, computePrevDayLevels, buildPrevDayLines } from './chart/prevDayLevelsPrimitive'
+import { createPrevDayLines, prevDayOpenMin } from './chart/prevDayLevelsPrimitive'
 import { detectSwingPivots, sensitivityToParams } from './chart/swingPivots'
 import { createBinder } from './chart/engine/binder'
 import { wrapSeriesForBarColours, reapplyBarColours } from './chart/engine/barColours'
@@ -10295,6 +10295,8 @@ function StockChartBody({
   const _panesStand = useCallback(() => {
     try { const h = paneStackHeightPx(chartRef.current); return h > 0 && paneLayoutRef.current?.chartHeight === h } catch { return false }
   }, [])
+  // ...are its previous day's lines the finished ones? (Still missing, for older rows are on their way: no.)
+  const _prevDayStands = useCallback(() => pdlCtlRef.current?.stands() === true, [])
   // ...how many of its newest rows does the library hold at least: the render window this load was given, and the one a view
   // `span` bars wide is given (null: it holds every row)
   const _heldRows = useCallback((span) => {
@@ -13335,6 +13337,25 @@ function StockChartBody({
     try { wmCtrlRef.current.setOptions({ lines: _watermarkLinesOf(_metaNowRef.current().watermarkMeta) }) } catch { /* the next pass */ }
   }, [watermarkName, watermarkSector, watermarkIndustry])  // eslint-disable-line react-hooks/exhaustive-deps -- the names are what changed; the rest is this render's
 
+  // The previous day's lines: this chart's rows, and is there anything older than them? `whole`: the store's proof (a first page
+  // of a listing on its second day begins at no session's first minute), for the rows this chart was handed: the same first one.
+  const _prevDaySource = () => {
+    const window = _anchorViewWindow, ext = !!showExtended
+    return {
+      id: `${sym}|${resolvedTf}|${ext}`,
+      bars: () => __heavy.committed._big.ohlcData,
+      dayShift: _ovDayShiftRef.current,
+      openMin: prevDayOpenMin({ extended: ext, aroundTheClock: roundTheClock || !sessionClampApplies(sym) }),
+      whole: () => {
+        if (!BARSTORE) return intradayDeepLoaded({ store: false, barCount, fullTarget: _fullTarget, validating: !!isValidating, rows: __heavy.committed.bars?.length || 0 })
+        const first = __heavy.committed.bars?.[0]?.t
+        return first != null && storeHoldsWholeSeries(sym, resolvedTf, { showExtended: ext, viewWindow: window })
+          && getBarStore().peek(storeViewKeyFor(sym, resolvedTf, { showExtended: ext, window }))?.bars?.[0]?.t === first
+      },
+      watch: (cb) => (BARSTORE ? getBarStore().network?.subscribeSettled?.(storeViewKeyFor(sym, resolvedTf, { showExtended: ext, window }), cb) : null),
+    }
+  }
+
   // ── Chart update — reuses chart instance, swaps data via setData() ─────────
   const updateChart = useCallback(() => {
     if (!containerRef.current) return
@@ -13670,7 +13691,7 @@ function StockChartBody({
     }
     const _reportLayer = !layerPaint ? null : (() => {
       const report = { sym, tf: resolvedTf, ext: !!showExtended, forced: forceExtendedHours !== null && forceExtendedHours !== undefined, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
-        anchor: reportAnchorRef.current, rowsBack: _rowsBackRef.current, drawingsFrom: typeof __heavy.committed.bars?.[0]?.t === 'string' ? _drawingsFromDate : _drawingsFrom, labelRows: _labelRows, heldRows: _heldRows, panesStand: _panesStand }
+        anchor: reportAnchorRef.current, rowsBack: _rowsBackRef.current, drawingsFrom: typeof __heavy.committed.bars?.[0]?.t === 'string' ? _drawingsFromDate : _drawingsFrom, labelRows: _labelRows, heldRows: _heldRows, panesStand: _panesStand, prevDayStands: _prevDayStands }
       // (N1) the last report, for a date-only re-frame to report again (reReportAtAnchor)
       return () => {
         // ⚡ (2026-12-04) A HIDDEN LAYER WHOSE MEMBER DOCUMENTS ARE STILL IN THE WORKER (hostOffMain, below) IS NOT READY:
@@ -16257,7 +16278,7 @@ function StockChartBody({
     // extends to the current candle (redrawn every frame → grows as bars form).
     // Off (empty draw-list) on D/W/M or when all three are disabled.
     if (candleSeriesRef.current) {
-      if (!pdlCtlRef.current) pdlCtlRef.current = createPrevDayLevelsPrimitive()
+      if (!pdlCtlRef.current) pdlCtlRef.current = createPrevDayLines()
       if (!pdlAttachedRef.current) {
         try {
           candleSeriesRef.current.attachPrimitive(pdlCtlRef.current.primitive)
@@ -16267,12 +16288,8 @@ function StockChartBody({
       const pdl = cs.prevDayLevels
       const pdlIntraday = ['1', '5', '15', '30', '60'].includes(resolvedTf)
       const pdlOn = pdlIntraday && pdl && (pdl.high?.enabled || pdl.low?.enabled || pdl.close?.enabled)
-      if (pdlOn) {
-        const lv = computePrevDayLevels(__heavy.committed._big.ohlcData, _ovDayShiftRef.current)
-        pdlCtlRef.current.setLines(buildPrevDayLines(lv, pdl), lv?.endTime)
-      } else {
-        pdlCtlRef.current.setLines([], null)
-      }
+      // (2026-12-30: only from a whole session, prevDayLevelsPrimitive; the lines may come late, they never move)
+      pdlCtlRef.current.draw(pdlOn ? pdl : null, _prevDaySource())
     }
 
     // ── Session breaks + Pre-market high & low (Chart Settings, owner 11-15; sessionMarks.js) ──
@@ -16941,6 +16958,8 @@ function StockChartBody({
     if (_layoutRanRef.current === updateChart) return
     updateChart()
   }, [updateChart])
+  // (the store's word that nothing older exists can come with the same rows, and no pass runs then: a state read, else nothing)
+  useEffect(() => { if (pdlCtlRef.current?.state() === 'open') pdlCtlRef.current.recheck(_prevDaySource()) })
 
   // ⭐ (B3, 2026-11-28) A TIMEFRAME HOLD THAT ENDS WITH NOTHING TO PAINT CLEARS THE OLD FRAME. While a switch holds, the
   // hook hands the chart no bars and updateChart keeps the previous timeframe's series; at the bound (or a terminal
@@ -22004,6 +22023,7 @@ function StockChartBody({
           sessionShadeAttachedRef.current = false
           sessionShadeVolAttachedRef.current = false
           sessionBreaksAttachedRef.current = false  // the session-breaks primitive goes with the chart
+          pdlCtlRef.current?.rest()                 // …the previous day's lines wait for no more rows
           pmLineRefs.current = []                   // …and so do the PM high/low price lines
           pmLinesKeyRef.current = ''
           lastShadeBandsVolRef.current = null

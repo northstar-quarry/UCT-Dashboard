@@ -59,7 +59,7 @@ function Widget(props) {
   React.useLayoutEffect(() => { last = v })
   return <>{v.syms.map((s, i) => <Layer key={i} i={i} sym={s} />)}</>
 }
-const report = (i, sym, bars, x = {}) => act(() => { last.reporters[i]({ sym, tf: '5', ext: false, bars, cutoff: null, rowsBack: 200, drawingsFrom: () => Infinity, labelRows: () => 12, heldRows: () => Infinity, panesStand: () => true, ...x }) })
+const report = (i, sym, bars, x = {}) => act(() => { last.reporters[i]({ sym, tf: '5', ext: false, bars, cutoff: null, rowsBack: 200, drawingsFrom: () => Infinity, labelRows: () => 12, heldRows: () => Infinity, panesStand: () => true, prevDayStands: () => true, ...x }) })
 const flushFrames = () => act(() => { for (const f of frames.splice(0)) f() })
 const set = (rows) => { store.BBB = Object.freeze([...rows]); rev += 1 }
 

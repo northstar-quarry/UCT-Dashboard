@@ -1026,7 +1026,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       const names = symOk && (iss.symMoved || String(r.tf) === String(iss.tf))
       if (!names) {
         // the old chart's newest pass is kept: it is the layer's report again once the layer is rendered (below)
-        iss.was = { report: { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, labelRows: r.labelRows ?? null, heldRows: r.heldRows ?? null, panesStand: r.panesStand ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }, at: _now() }
+        iss.was = { report: { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, labelRows: r.labelRows ?? null, heldRows: r.heldRows ?? null, panesStand: r.panesStand ?? null, prevDayStands: r.prevDayStands ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }, at: _now() }
         return
       }
       issuedRef.current[i] = null
@@ -1037,7 +1037,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // row's own report (the layer then refuses until its chart happens to pass again) or stood in for it (the lane took
     // the layer for reported). Hidden layers only; a layer set back to that row takes its report again.
     if (i !== bufRef.current.front && reportOfLeftRow(r, leftRowRef.current[i], bufRef.current, i, anchorRef.current)) return
-    reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, labelRows: r.labelRows ?? null, heldRows: r.heldRows ?? null, panesStand: r.panesStand ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
+    reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, labelRows: r.labelRows ?? null, heldRows: r.heldRows ?? null, panesStand: r.panesStand ?? null, prevDayStands: r.prevDayStands ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
     timesRef.current.report[i] = _now()
     // ⭐ (2026-12-29, `uct.press.ownDraw`: pressBoard) a hidden layer a list row aimed drew, in this very task: the frame it
     // makes is the row's own preparation, not a late page; and was this the answer's re-render that rule let through?

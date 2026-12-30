@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computePrevDayLevels, buildPrevDayLines, createPrevDayLevelsPrimitive } from './prevDayLevelsPrimitive'
+import { computePrevDayLevels, buildPrevDayLines, createPrevDayLevelsPrimitive, createPrevDayLines, prevDayOpenMin } from './prevDayLevelsPrimitive'
 
 // Build intraday bars for a given ET day index at 5-min spacing.
 function day(dayIdx, ohlc) {
@@ -18,7 +18,7 @@ describe('computePrevDayLevels', () => {
     const prev = day(100, [[100, 102, 99, 101], [102, 105, 101, 104], [104, 104, 100, 102], [102, 103, 98, 100], [100, 101, 99, 101]])
     const cur = day(101, [[101, 106, 100, 103], [103, 107, 102, 104]])
     const bars = [...prev, ...cur]
-    const lv = computePrevDayLevels(bars)
+    const lv = computePrevDayLevels(bars, 0, 570)   // (its first row is the session's first minute)
     expect(lv.high.price).toBe(105)
     expect(lv.high.startTime).toBe(prev[1].t)
     expect(lv.low.price).toBe(98)
@@ -36,7 +36,7 @@ describe('computePrevDayLevels', () => {
   it('handles lightweight-charts {time,high,low,close} format', () => {
     const prev = day(100, [[100, 110, 90, 105]]).map(b => ({ time: b.t, high: b.h, low: b.l, close: b.c }))
     const cur = day(101, [[105, 106, 104, 105]]).map(b => ({ time: b.t, high: b.h, low: b.l, close: b.c }))
-    const lv = computePrevDayLevels([...prev, ...cur])
+    const lv = computePrevDayLevels([...prev, ...cur], 0, 570)
     expect(lv.high.price).toBe(110)
     expect(lv.low.price).toBe(90)
     expect(lv.close.price).toBe(105)
@@ -179,5 +179,116 @@ describe('the previous session is read, not the history', () => {
     // the newest session, the one before it, and the bar that ends it (plus the first and last bars' reads)
     expect(reads).toBeLessThan(2 * perDay + 10)
     expect(reads).toBeGreaterThan(perDay)                        // control: the counter counts
+  })
+})
+
+// ── ⛔ (2026-12-30) ONLY A WHOLE SESSION HAS A HIGH, A LOW AND A CLOSE ─────────────────────────────────────────────────
+//   W1 whatever row the page begins at, the levels are the whole history's or none: never another price. Seeded: regular and extended
+//      hours, the 24-hour view, a thin name whose sessions begin at any minute. (Red before: a cut session gave its own.)
+//   W2 what proves a session whole, one at a time, each with its control
+//   W3 the 24-hour view: the overnight rows before 04:00 prove it as an older row does; the levels still leave them out
+//   W4 the chart's lines: 'open' draws nothing, a settled history or a render brings them, a drawn line is never moved by either
+describe('only a whole session has levels', () => {
+  const D = 20500
+  const at = (d, min, p = 100) => ({ t: (D + d) * 86400 + min * 60, o: p, h: p + 1, l: p - 1, c: p })
+  const session = (d, from, to, step = 1, price = (m) => 100 + (m % 37) / 10) => { const out = []; for (let m = from; m < to; m += step) out.push(at(d, m, price(m))); return out }
+
+  it('W1 every possible page of a history: the same levels as the whole of it, or none', () => {
+    let s = 7
+    const rnd = () => ((s = (s * 1103515245 + 12345) % 2147483648) / 2147483648)
+    let some = 0, none = 0
+    for (const [openMin, from, to, shift, thin] of [[570, 570, 960, 0, 0], [240, 240, 1200, 0, 0], [240, 240, 1200, 0, 0.6], [570, 570, 960, 0, 0.4], [240, 240, 1200, 4 * 3600, 0.3]]) {
+      const all = []
+      for (let d = 0; d < 4; d++) {
+        if (shift && d) all.push(...session(d, 0, 240, 10))   // (the overnight rows after midnight)
+        all.push(...session(d, from, d === 3 ? from + 200 : to, 5).filter(() => rnd() >= thin).map((b) => ({ ...b, h: b.h + Math.round(rnd() * 9), l: b.l - Math.round(rnd() * 9) })))
+        if (shift && d < 3) all.push(...session(d, 1200, 1440, 10))
+      }
+      const want = computePrevDayLevels(all, shift, openMin)
+      expect(want, 'NON-VACUITY: the whole history has them').not.toBe(null)
+      for (let k = 0; k < all.length - 1; k++) {
+        const got = computePrevDayLevels(all.slice(k), shift, openMin)
+        if (got) { expect(got, `the page from row ${k}`).toEqual(want); some++ } else none++
+      }
+    }
+    expect(some).toBeGreaterThan(100)
+    expect(none).toBeGreaterThan(100)
+  })
+
+  it('W2 an older row, the first minute, or the word that nothing is older; and nothing else', () => {
+    const today = session(1, 240, 300)
+    const cut = [...session(0, 700, 1200), ...today]
+    expect(computePrevDayLevels(cut, 0, 240)).toBe(null)
+    expect(computePrevDayLevels([at(-1, 1199), ...cut], 0, 240)?.high.price, 'a row before the session').toBeCloseTo(104.6)
+    expect(computePrevDayLevels(cut, 0, 240, true)?.close.startTime, 'nothing older exists').toBe(at(0, 1199).t)
+    const full = [...session(0, 240, 1200), ...today]
+    expect(computePrevDayLevels(full, 0, 240), 'a page of exactly the session: 04:00 is its first row').not.toBe(null)
+    expect(computePrevDayLevels(full.slice(1), 0, 240), '04:01 is not').toBe(null)
+    expect(computePrevDayLevels(full.slice(330), 0, 570), '09:30 in regular hours').not.toBe(null)
+    expect(computePrevDayLevels(full.slice(330), 0, 240), '...is not in the extended view').toBe(null)
+    expect(computePrevDayLevels(full.slice(331), 0, 570)).toBe(null)
+    expect(computePrevDayLevels(today, 0, 240, true), 'a listing on its first day has none').toBe(null)
+    expect([prevDayOpenMin({}), prevDayOpenMin({ extended: true }), prevDayOpenMin({ extended: true, aroundTheClock: true }), prevDayOpenMin({ aroundTheClock: true })]).toEqual([570, 240, 0, 0])
+  })
+
+  it('W3 the 24-hour view', () => {
+    const shift = 4 * 3600
+    const today = session(1, 240, 300)
+    const day = session(0, 240, 1200)
+    expect(computePrevDayLevels([...day, ...session(0, 1200, 1440, 60, () => 500), ...today], shift, 240)?.high.price).toBeCloseTo(104.6)
+    expect(computePrevDayLevels([...day.slice(1), ...today], shift, 240)).toBe(null)
+    const thin = [at(0, 200, 500), ...day.slice(55), ...today]   // (a row at 03:20: the store's rows begin before it)
+    expect(computePrevDayLevels(thin, shift, 240)?.high.price).toBeCloseTo(104.6)
+  })
+
+  const CFG = { high: { enabled: true, color: '#fff' }, low: { enabled: true, color: '#fff' }, close: { enabled: true, color: '#fff' } }
+  /** What the primitive draws: the y of each line (price as the coordinate). */
+  const drawn = (ctl) => {
+    const ys = []
+    const ctx = { save() {}, restore() {}, beginPath() {}, setLineDash() {}, moveTo: (x, y) => ys.push(y), lineTo() {}, stroke() {} }
+    ctl.primitive.attached({ chart: { timeScale: () => ({ timeToCoordinate: (t) => (t - D * 86400) / 100 }) }, series: { priceToCoordinate: (p) => p * 100, dataByIndex: () => null }, requestUpdate: () => {} })
+    ctl.primitive.paneViews()[0].renderer().draw({ useMediaCoordinateSpace: (f) => f({ context: ctx, mediaSize: { width: 1000 } }) })
+    return ys
+  }
+  it('W4 one chart\'s lines: none while open, and they come once', () => {
+    const cut = [...session(0, 700, 1200), ...session(1, 240, 300)]
+    let whole = false, told = null, stopped = 0, asked = 0
+    const src = (over = {}) => ({ id: 'AAA|1|true', bars: () => cut, dayShift: 0, openMin: 240, whole: () => { asked++; return whole }, watch: (cb) => { told = cb; return () => { stopped++ } }, ...over })
+    const ctl = createPrevDayLines()
+    expect(ctl.stands(), 'no pass yet: nothing is wanted').toBe(true)
+    ctl.draw(CFG, src())
+    expect([ctl.state(), ctl.stands(), drawn(ctl)]).toEqual(['open', false, []])
+    told()                                             // the history settled, and it is still not whole
+    ctl.recheck(src())
+    expect([ctl.state(), drawn(ctl), stopped]).toEqual(['open', [], 0])
+    whole = true
+    ctl.recheck(src({ id: 'BBB|1|true' }))              // another chart's rows say nothing about these
+    expect(ctl.state()).toBe('open')
+    told()
+    expect([ctl.state(), ctl.stands(), stopped]).toEqual(['whole', true, 1])
+    const ys = drawn(ctl)
+    expect(ys).toHaveLength(3)
+    whole = false                                      // the store takes its word back: a hidden chart's picture stands no more
+    expect(ctl.stands()).toBe(false)
+    ctl.recheck(src())
+    expect(drawn(ctl), 'a drawn line stays').toEqual(ys)
+
+    asked = 0; told = null
+    ctl.draw(CFG, src({ bars: () => [at(-1, 1199), ...cut] }))
+    expect([ctl.state(), ctl.stands(), asked, told]).toEqual(['rows', true, 0, null])   // the rows prove it: the store is not asked
+    ctl.draw(null, src())
+    expect([ctl.state(), ctl.stands(), drawn(ctl)]).toEqual([null, true, []])
+
+    ctl.draw(CFG, src())
+    stopped = 0
+    ctl.draw(CFG, src())                               // the next pass watches anew, once
+    expect(stopped).toBe(1)
+    ctl.rest(); ctl.rest()
+    expect(stopped).toBe(2)
+    whole = true
+    ctl.recheck(src())                                 // a render brings them without the settle
+    expect(ctl.state()).toBe('whole')
+    ctl.draw(CFG, src({ whole: () => { throw new Error('no store') }, watch: () => { throw new Error('no store') } }))
+    expect(ctl.state(), 'a store that cannot say: no line').toBe('open')
   })
 })
