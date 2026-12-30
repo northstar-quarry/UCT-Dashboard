@@ -12,7 +12,7 @@
 //      the join (the typed signal no longer aborts a load someone waits on)
 //   L7 typed start -> aborted -> a later awaited caller starts a NEW load at once and gets the join
 //   L9 (2026-12-10) ...and only the pieces a first frame draws: never the whole depth, which Enter would wait for
-//   L8 (review of #3254) no typed join lands within TYPED_JOIN_QUIET_MS of a keystroke (a text input); an awaited caller
+//   L8 (review of #3254) no typed join a chart would redraw for lands within TYPED_JOIN_QUIET_MS of a keystroke (a text input; L8b: a first frame's of a name no chart holds does); an awaited caller
 //      takes it at once
 // Through the real store and facade, against the fake bars server and a fake lake.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
@@ -23,6 +23,7 @@ import { installFakeBarsServer, OPEN } from './testing/fakeBarsServer'
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
 const NOW = (OPEN + 32 * 60 + 20) * 1000          // Tue 10:02:20 ET, mid-session
+const RTH_SHARE = 390 / 960                       // the regular session's share of a day's rows (04:00-20:00 ET)
 let fakeDb
 beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => {
@@ -167,8 +168,10 @@ describe('a typed ticker\'s linked intraday keys get their lake depth before Ent
       await tick(80)
       const asks = lake.calls.filter((c) => c.key === key).map((c) => c.bars)
       expect(asks.length, `${showExtended} ${held}`).toBe(1)
-      expect(asks[0]).toBeGreaterThanOrEqual(COVER_ROWS)
-      expect(asks[0]).toBeLessThan(1000)
+      // (2026-12-30) a regular-hours 1h chart draws the regular part of the key's whole days
+      const share = showExtended ? 1 : RTH_SHARE
+      expect(asks[0]).toBeGreaterThanOrEqual(COVER_ROWS / share)
+      expect(asks[0]).toBeLessThan(700 / share)
     }
   })
 
@@ -191,14 +194,15 @@ describe('a typed ticker\'s linked intraday keys get their lake depth before Ent
       expect(bars, `${alsoTfs}`).toEqual([primes[0][1].bars])
       return [bars[0], member]
     }
+    // (2026-12-30) the regular session is a part of the 1h key's whole days too (RTH_SHARE)
     const [plain] = await asked(['60'])
-    expect(plain).toBeGreaterThanOrEqual(600)
-    expect(plain).toBeLessThan(700)
-    expect((await asked(['240']))[0], 'four hours a bar').toBeGreaterThanOrEqual(2400)
-    expect((await asked(['240', '60']))[0], 'the larger of the two').toBeGreaterThanOrEqual(2400)
-    expect((await asked(['60', '240']))[0]).toBeGreaterThanOrEqual(2400)
-    expect((await asked(['240'], 1000, '240'))[0], 'its own view: 1,000 bars across').toBeGreaterThanOrEqual(1400 * 4)
-    expect((await asked(['240'], 1000, '60'))[0], 'another timeframe\'s view says nothing of it').toBeLessThan(3000)
+    expect(plain).toBeGreaterThanOrEqual(600 / RTH_SHARE)
+    expect(plain).toBeLessThan(700 / RTH_SHARE)
+    expect((await asked(['240']))[0], 'four hours a bar').toBeGreaterThanOrEqual(2400 / RTH_SHARE)
+    expect((await asked(['240', '60']))[0], 'the larger of the two').toBeGreaterThanOrEqual(2400 / RTH_SHARE)
+    expect((await asked(['60', '240']))[0]).toBeGreaterThanOrEqual(2400 / RTH_SHARE)
+    expect((await asked(['240'], 1000, '240'))[0], 'its own view: 1,000 bars across').toBeGreaterThanOrEqual(1400 * 4 / RTH_SHARE)
+    expect((await asked(['240'], 1000, '60'))[0], 'another timeframe\'s view says nothing of it').toBeLessThan(3000 / RTH_SHARE)
     expect((await asked(['10']))[0], 'two 5m rows a bar, of which the regular session is a part').toBeGreaterThanOrEqual(2 * 600 / 0.41)
   })
 
@@ -266,12 +270,14 @@ describe('a typed ticker\'s linked intraday keys get their lake depth before Ent
     expect(lake.calls.filter((c) => c.key === k30).length).toBe(2)  // its own load, not the aborted one
   })
 
-  it('L8 no typed join lands within TYPED_JOIN_QUIET_MS of a keystroke; an awaited caller takes it at once', async () => {
+  it('L8 no typed join a chart would redraw for lands within TYPED_JOIN_QUIET_MS of a keystroke; an awaited caller takes it at once', async () => {
     const lake = lakeOf()
     const w = await boot({ lake })
     const k30 = w.k('REAL', '30')
     await holdAnswered(w, [w.k('REAL', 'D'), k30])
     const key = () => window.dispatchEvent(new Event('input'))
+    w.store.network.start(k30, { hidden: true })                    // (a hidden layer draws it: a join redraws that chart)
+    await w.server.drain(); await tick(20)
     key()                                                           // the member is typing
     w.pf.warmTypedSymbol('REAL', 'D', { alsoTfs: ['30'] })
     await tick(120); key()                                          // ...and types on
@@ -279,14 +285,30 @@ describe('a typed ticker\'s linked intraday keys get their lake depth before Ent
     expect(w.store.lakePending(k30)).toBe(true)                     // loaded, decoded: not joined while typing
     await tick(60)
     expect(w.store.lakePending(k30)).toBe(false)                    // joined once the input was quiet
+    w.store.network.stop(k30)
     // an awaited caller (the press) does not wait for quiet
     const k5 = w.k('REAL', '5')
     await holdAnswered(w, [k5])
+    w.store.network.start(k5, { hidden: true }); await w.server.drain(); await tick(20)
     key()
     w.pf.warmTypedSymbol('REAL', 'D', { alsoTfs: ['5'] })
     await tick(5)
     const awaited = w.store.lakeSeed(k5, { awaited: true, bars: 2000 })
     await tick(20)
     await expect(awaited).resolves.toBe('join')
+  })
+
+  // (2026-12-30) the join L8 was written for was a whole depth's (21 - 29 ms); a first frame's takes about 1 ms (network.lakeSeed)
+  it('L8b (red first) a name no chart holds: its first frame joins between two letters, for a typist who never pauses', async () => {
+    const lake = lakeOf()
+    const w = await boot({ lake })
+    const k30 = w.k('REAL', '30')
+    await holdAnswered(w, [w.k('REAL', 'D'), k30])
+    const key = () => window.dispatchEvent(new Event('input'))
+    key()
+    w.pf.warmTypedSymbol('REAL', 'D', { alsoTfs: ['30'] })
+    await tick(60)
+    expect(w.store.lakePending(k30)).toBe(false)
+    expect(lake.calls.filter((c) => c.key === k30).map((c) => c.bars > 600), 'NON-VACUITY: a first frame\'s').toEqual([true])
   })
 })

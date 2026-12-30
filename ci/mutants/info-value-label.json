@@ -1,0 +1,24 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) A header value that cannot be read says so once.",
+  "mutants": [
+    {
+      "id": "IVL-1",
+      "mutant": "a missing output says unavailable twice",
+      "file": "app/src/components/chart/engine/infoValueResolve.js",
+      "from": "      'The output this value read is no longer part of the indicator.', label)",
+      "to": "      'The output this value read is no longer part of the indicator.', `${label} · unavailable`)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/__truth__/p1.info.truth.test.js --maxWorkers=2",
+      "expectRed": ""
+    },
+    {
+      "id": "IVL-2",
+      "mutant": "a removed indicator's value says unavailable twice",
+      "file": "app/src/components/chart/engine/infoValueResolve.js",
+      "from": "`Removed indicator · ${ref.plotKey}`",
+      "to": "`Unavailable · ${ref.plotKey}`",
+      "rail": "cd app && npx vitest run src/components/chart/engine/__truth__/p1.info.truth.test.js --maxWorkers=2",
+      "expectRed": ""
+    }
+  ]
+}

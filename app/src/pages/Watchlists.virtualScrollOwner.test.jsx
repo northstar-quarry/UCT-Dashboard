@@ -9,8 +9,9 @@
  *   V2 control: the same selection far down the list still moves it, through ScanRows (centred), so the list is not
  *      left un-scrolled
  *   V3 control: a row of a list rendered outright (no ScanRows) is still scrollIntoView'd, as before
- *   V4 (review of #2982) a CLICK on a virtualized row nudges it into view a frame later (as on a short list), never in
- *      the click's task; an arrow-style selection (the hub symbol) still is not nudged
+ *   V4 (review of #2982) a CLICK on a virtualized row nudges it into view (as on a short list), never in the click's
+ *      task; an arrow-style selection (the hub symbol) still is not nudged. (2026-12-29, red before) nor in the frame
+ *      that shows the press: the observer's answer after it says whether the row was cut off (V4b: one in view is left)
  *   V5 (2026-11-28, the zoomed-out tc flip profile: 8.4 ms of scrollIntoView in the key task) a row of a list rendered
  *      outright is never scrolled in the selection's task: an IntersectionObserver answers after the frame, and only a
  *      row not wholly visible is scrolled (V5b: one in view is not scrolled at all)
@@ -130,6 +131,7 @@ function stubIO() {
 }
 
 test("V1 a selected row of a virtualized list is not scrollIntoView'd (ScanRows placed it)", async () => {
+  const io = stubIO()                               // (the suite's own observer never answers: it would hide a nudge)
   HUB = 'S5'
   render(<Watchlists embedded pickList="user:wl1" pickName="Long List" />)
   await screen.findAllByText('Long List')
@@ -137,6 +139,7 @@ test("V1 a selected row of a virtualized list is not scrollIntoView'd (ScanRows 
   const row = document.querySelector('[data-watch-sym="S5"]')
   expect(row, 'the row never mounted').toBeTruthy()
   expect(row.closest('[data-index]'), 'the row is not in the virtualized window').toBeTruthy()
+  act(() => io.fire(0.4))
   expect(scrolled).toEqual([])
   expect(V.calls).toEqual([])                       // in view: ScanRows moved nothing either
 })
@@ -183,8 +186,9 @@ test('V5b ...a row wholly in view is not scrolled at all', async () => {
   expect(scrolled).toEqual([])
 })
 
-test('V4 a click on a virtualized row nudges it into view after one frame, not in the click task', async () => {
-  render(<Watchlists embedded pickList="user:wl1" pickName="Long List" />)
+test('V4 a click on a virtualized row nudges it into view after the frame that shows the press, not in the click task', async () => {
+  const io = stubIO()
+  const view = render(<Watchlists embedded pickList="user:wl1" pickName="Long List" />)
   await screen.findAllByText('Long List')
   await new Promise((r) => setTimeout(r, 50))
   const row = document.querySelector('[data-watch-sym="S7"]')
@@ -194,9 +198,30 @@ test('V4 a click on a virtualized row nudges it into view after one frame, not i
   act(() => { fireEvent.click(row); inTask = scrolled.slice() })
   expect(inTask).toEqual([])                                   // nothing scrolled inside the click task
   await act(async () => { await new Promise((r) => requestAnimationFrame(() => r())); await new Promise((r) => setTimeout(r, 20)) })
-  expect(scrolled).toContain('S7')                             // nudged a frame later
-  // an arrow-style selection afterwards (no click) is not nudged
+  expect(scrolled, 'scrolled in the press\'s own frame (one more layout of the board)').toEqual([])
+  expect(io.obs.some((o) => !o.off && o.targets.includes(row)), 'NON-VACUITY: the clicked row is observed').toBe(true)
+  act(() => io.fire(0.4))
+  expect(scrolled).toEqual(['S7'])                             // cut off: nudged
+  // an arrow-style selection afterwards (the hub's symbol, no click) is not nudged
   scrolled.length = 0
+  HUB = 'S9'
+  view.rerender(<Watchlists embedded pickList="user:wl1" pickName="Long List" />)
+  await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+  expect(document.querySelector('[data-watch-sym="S9"][class*="listRowSelected"]'), 'NON-VACUITY: S9 is the selected row').toBeTruthy()
+  act(() => io.fire(0.4))
+  expect(scrolled).toEqual([])
+})
+
+test('V4b ...a clicked row wholly in view is not scrolled at all', async () => {
+  const io = stubIO()
+  render(<Watchlists embedded pickList="user:wl1" pickName="Long List" />)
+  await screen.findAllByText('Long List')
   await new Promise((r) => setTimeout(r, 50))
+  const row = document.querySelector('[data-watch-sym="S7"]')
+  scrolled.length = 0
+  act(() => { fireEvent.click(row) })
+  await act(async () => { await new Promise((r) => requestAnimationFrame(() => r())); await new Promise((r) => setTimeout(r, 20)) })
+  expect(io.obs.some((o) => !o.off && o.targets.includes(row)), 'NON-VACUITY: the clicked row is observed').toBe(true)
+  act(() => io.fire(1))
   expect(scrolled).toEqual([])
 })

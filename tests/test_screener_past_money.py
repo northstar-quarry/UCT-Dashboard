@@ -17,7 +17,9 @@
   M13 a night that was lost and rebuilt goes by the money of the night after it
   M14 a company that has since made one share of many was not worth what nobody traded
   M15 in its first months on the exchange a company's size is that day's price times today's count
+  M17 a day no number of shares is known for goes by the nearest ones before and after it, on the chart's shares
 """
+import datetime
 import json
 import sqlite3
 
@@ -443,6 +445,121 @@ def test_m15_a_company_in_its_first_months_counts_as_it_stands_today():
     none = {"price": 5.0}
     asof_money.just_listed(none, 5.0, 1e8)
     assert none == {"price": 5.0}                                                    # no size stays none: the reader has its own rule
+
+
+NEWEST = 20261228
+LARGE = {asof_money.SHARES: 1000.0, asof_money.LARGE: 1}
+SMALL = {asof_money.SHARES: 1000.0}
+
+
+def day(text):
+    return datetime.date.fromisoformat(text).toordinal()
+
+
+def chart(*closes):
+    """[(YYYYMMDD, close)] as the chart's bars."""
+    return [{"t": t, "o": c, "h": c, "l": c, "c": c, "v": 1.0} for t, c in closes]
+
+
+def test_m17_the_datasets_numbers_are_on_the_charts_shares():
+    """A market value over the chart's close of its day, or of the last one in the week before it."""
+    bars = chart((20120601, 10.0), (20120604, 20.0), (20120701, 0.0), (20130102, 50.0))
+    told = asof_money.share_counts("X", bars, ((20120531, 20120603, 20120610, 20120613, 20120701, 20130102), (1.0, 9000.0, 1.0, 1.0, 1.0, 20000.0)), None, SMALL, NEWEST)
+    # every 63rd and the last: here the first, which has no bar before it, and 2013-01-02
+    assert told == [(day("2013-01-02"), 400.0), (day("2026-12-28"), 1000.0)]
+    for at, value, want in ((20120603, 9000.0, 900.0), (20120611, 9000.0, 450.0), (20120612, 9000.0, None), (20120702, 9000.0, None)):
+        got = dict(asof_money.share_counts("X", bars, ((at,), (value,)), None, SMALL, NEWEST))
+        assert got == {day("2026-12-28"): 1000.0, **({asof_money._ordinal(at): want} if want else {})}, at
+    many = [int((datetime.date(2010, 1, 1) + datetime.timedelta(days=i)).strftime("%Y%m%d")) for i in range(200)]
+    held = dict(asof_money.share_counts("X", chart(*((d, 2.0) for d in many)), (many, [2.0 * (i + 1) for i in range(200)]), None, SMALL, NEWEST))
+    assert sorted(held.values()) == [1.0, 64.0, 127.0, 190.0, 200.0, 1000.0] and asof_money.EVERY == 63
+    assert asof_money.share_counts("X", [], None, None, {}, None) == []
+
+
+def test_m17_the_filings_numbers_are_a_large_companys():
+    """MPLX: the dataset has 2012 and 2020, its filings the years between. Within two quarters of the dataset's they are not asked."""
+    bars, caps = chart((20121214, 30.0), (20200102, 25.0)), ((20121214, 20200102), (30.0 * 36, 25.0 * 990))
+    filed = [(20121231, 37.0), (20130614, 40.0), (20140630, 80.0), (20190630, 900.0), (20191231, 991.0)]
+    small = [(day("2012-12-14"), 36.0), (day("2020-01-02"), 990.0), (day("2026-12-28"), 1000.0)]
+    assert asof_money.share_counts("X", bars, caps, filed, SMALL, NEWEST) == small
+    assert asof_money.share_counts("X", bars, caps, filed, LARGE, NEWEST) == sorted(small + [(day("2013-06-14"), 40.0), (day("2014-06-30"), 80.0), (day("2019-06-30"), 900.0)])
+    assert asof_money.share_counts("X", bars, caps, filed, {**LARGE, asof_money.RECEIPT: 1}, NEWEST) == small
+    # one of the receipts the dataset has a part of: today's alone
+    assert asof_money.share_counts("ITUB", bars, caps, filed, LARGE, NEWEST) == small[-1:] and asof_money.share_counts("ITUB", bars, caps, filed, {}, NEWEST) == []
+
+
+def test_m17_numbers_that_are_not_the_companys():
+    def told(known, caps=None, filed=()):
+        return [n for _d, n in asof_money.share_counts("X", chart((20100615, 1.0), (20150615, 1.0)), caps, filed, known, NEWEST)][:-1]
+    # Linde's 25,000 shares before Praxair, a count in thousands, one a hundred times off; MPLX a 27th, AutoZone 9.5 times
+    filed = [(20100630, 0.05), (20110630, 1.0), (20120630, 37.0), (20130630, 9500.0), (20140630, 100000.0), (20150630, None), (20160630, 0.0)]
+    assert told(LARGE, filed=filed) == [37.0, 9500.0]
+    # of a company that isn't large today nobody can tell
+    assert asof_money.may_be(40_000.0, SMALL) and asof_money.may_be(0.01, SMALL) and not asof_money.may_be(40_000.0, LARGE)
+    assert told(LARGE, ((20100615, 20150615), (0.1, 700.0))) == [700.0] and told(SMALL, ((20100615, 20150615), (0.1, 700.0))) == [0.1, 700.0]
+    # Honda: three home shares to a receipt, and the dataset has all of them
+    home = ((20100615, 20150615), (1790.0, 1810.0))
+    assert told({**LARGE, asof_money.RECEIPT: 1}, home) == told({**SMALL, asof_money.RECEIPT: 1}, home) == [1790.0] and told(LARGE, home) == [1790.0, 1810.0]
+    assert told(SMALL, ((20100615, 20150615), (0.0, 700.0))) == [700.0]                       # a market value of nothing counts nobody's shares
+    # Comcast in 2010: a class of it, where the filing of the time says 2.4 times as many; an older or later filing says nothing
+    part = ((20100615,), (480.0,))
+    assert told(LARGE, part, [(20100331, 1170.0)]) == [1170.0] and told(LARGE, part, [(20100804, 1170.0)]) == [1170.0]
+    assert told(LARGE, part, [(20100331, 640.0)]) == [480.0] and told(LARGE, part, [(20090505, 1170.0)]) == [1170.0, 480.0]
+    assert told(LARGE, part, [(20100805, 1170.0)]) == [480.0] and told(LARGE, part, [(20091231, 1170.0), (20100331, 500.0)]) == [480.0]
+    assert told(LARGE, part, [(20100331, 100.0)]) == [480.0]                                 # Brookfield Infrastructure files one partner's units
+
+
+def test_m17_a_few_numbers_come_from_the_companies_reports():
+    """Lloyds before its rescue at a tenth of today's receipts, Praxair (Linde's chart) at half of Linde's shares, Takeda before
+    Shire at half of today's: the dataset begins after all three."""
+    def on(ticker, session, known, caps=None):
+        return asof_money.count_between(asof_money.share_counts(ticker, chart((20181031, 160.0), (20190621, 17.0)), caps, None, known, NEWEST), session, known)
+    receipt = {asof_money.LARGE: 1, asof_money.RECEIPT: 1}
+    lloyds, takeda, linde = {asof_money.SHARES: 14.5e9, **receipt}, {asof_money.SHARES: 3.16e9, **receipt}, {asof_money.SHARES: 466e6, asof_money.LARGE: 1}
+    assert on("LYG", 20080616, lloyds) == 5.973e9 / 4 and on("LYG", 20100615, lloyds) == pytest.approx(15.9e9, rel=0.01)
+    assert on("LIN", 20080616, linde, ((20181031,), (160.0 * 551e6,))) == 307.5e6
+    assert on("LIN", 20161230, linde, ((20181031,), (160.0 * 551e6,))) == pytest.approx(290e6, rel=0.01)
+    assert on("LIN", 20181101, linde, ((20181031,), (160.0 * 551e6,))) == pytest.approx(551e6, rel=0.001)
+    assert on("TAK", 20150615, takeda, ((20190621,), (17.0 * 3.13e9,))) == 2 * 794.7e6
+    assert on("TAK", 20190621, takeda, ((20190621,), (17.0 * 3.13e9,))) == pytest.approx(3.13e9)
+    assert on("X", 20080616, lloyds) == 14.5e9
+
+
+@pytest.mark.parametrize("ticker, part, whole", [("BHP", 0.117, 0.58), ("CHT", 0.51, 1.25), ("BCH", 0.513, 0.8), ("DEO", 0.0, 0.01)])
+def test_m17_receipts_the_dataset_has_a_part_of(ticker, part, whole):
+    """BHP from September 2020 to March 2022, Chunghwa until 2008, Banco de Chile until 2018."""
+    known = {asof_money.SHARES: 1000.0, asof_money.RECEIPT: 1}
+    assert asof_money.recounted(ticker, whole * 1000.0 * 30.0, (30.0,), known) is None
+    assert not part or asof_money.recounted(ticker, part * 1000.0 * 30.0, (30.0,), known) == pytest.approx(30_000.0)
+
+
+def test_m17_between_the_numbers_before_and_after():
+    points = [(day("2012-01-01"), 100.0), (day("2014-01-01"), 400.0), (day("2020-01-01"), 500.0)]
+
+    def on(s, known=LARGE, pts=points):
+        n = asof_money.count_between(pts, s, known)
+        return n and round(n, 1)
+    assert on(20130101) == pytest.approx(200.0, abs=0.3) and on(20140101) == 400.0 and on(20061231) == 100.0 and on(20250101) == 500.0
+    assert on(20120101) == 100.0 and on(20200101) == 500.0 and on(20130101, pts=[]) is None
+    # a company that isn't large today: two that agree, one of them within 800 days
+    assert on(20130101, SMALL) is None and on(20160101, SMALL) == pytest.approx(430.9, abs=0.2) and on(20170101, SMALL) is None
+    assert on(20160311, SMALL) and on(20160312, SMALL) is None                               # 800 and 801 days after 2014-01-01
+    # or one alone within a hundred, and near where they don't agree
+    assert on(20200410, SMALL) == 500.0 and on(20200411, SMALL) is None and on(20110923, SMALL) == 100.0 and on(20110922, SMALL) is None
+    assert on(20120410, SMALL) == pytest.approx(121.0, abs=0.3) and on(20120411, SMALL) is None
+    twice = [(day("2012-01-01"), 100.0), (day("2014-01-01"), 199.0)]
+    assert on(20130101, SMALL, twice) and on(20130101, SMALL, [twice[0], (twice[1][0], 200.0)]) is None
+
+
+def test_m17_a_size_that_is_known_stays():
+    money = {"market_cap": 9e9, "ps": 3.0}
+    blank, held, own = {"price": 10.0, "eps_ttm": 1.0}, {"price": 10.0, "market_cap": 8e9, "ps": 2.0}, filed(10.0, 25_000.0, 1.0, 1e5)
+    parted = {**filed(10.0, 25_000.0, 1.0, 1e5), "market_cap": 8e9}                          # the dataset's, beside a filing's count that is none
+    for row in (blank, held, own, parted):
+        asof_money.uncounted(row, dict(money))
+    assert blank == {"price": 10.0, "eps_ttm": 1.0, **money} and held == {"price": 10.0, "market_cap": 8e9, "ps": 2.0} and parted["market_cap"] == 8e9
+    assert (own["market_cap"], own["ps"], own["eps_ttm"], own["gross_margin"]) == (9e9, 3.0, 1.0, 40.0)
+    assert not {"shares_outstanding", "book_value_ps", "p_fcf", "pb"} & own.keys()
 
 
 def test_m14_todays_count_does_not_stand_in_for_a_company_that_has_made_one_share_of_many():
