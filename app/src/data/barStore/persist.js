@@ -54,7 +54,7 @@ import { ACTION, DEV_SRC, parseKey, isDateTf, isIntradayTf, unixToDateLabel, key
 import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState, deviceBuiltSince } from './reducer'
 import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
-import { deviceCopyFresh, savedWmBehind } from '../deviceStore/fresh'
+import { deviceCopyFresh, deviceCopyOfLastNight, savedWmBehind } from '../deviceStore/fresh'
 import { isRthBar, etDateOf, etMinuteOfDay, RTH_CLOSE_MIN } from '../../components/chart/barTime'
 import { pressDayMarkOn, pressLeftWorkOn, pressWholeCopyOn, pressWholeNameOn } from '../../components/chart/pressSwitch'
 import { deviceTfOf, askerExtended } from '../deviceStore/extHours'
@@ -1712,6 +1712,23 @@ export function createPersist({
       if (!Number.isFinite(f)) return false
       const bars = registry.peek(key)?.bars
       return !!bars?.length && bars[0].t <= f
+    },
+    /**
+     * ⭐ (2026-12-30) WHERE DOES `key`'s SERIES START, AS THE DEVICE'S COPY SAYS IT? The first bar (unix s) of its D / W / M copy when
+     * that copy is the WHOLE series (`wholeFrom`) and last night's (deviceStore/fresh `deviceCopyOfLastNight`); else null. A
+     * number or null where the copy is in memory, a promise of one where it must be read. For a key the SERVER filled first: the
+     * copy never joins it (`_joinRefused` 'answered'), so `deviceWhole` above cannot speak for it. Only the copy's word is
+     * used here, none of its rows (network `_askCopyStart`). Changes nothing; never throws, never rejects.
+     */
+    wholeStart(key, { urgent = false } = {}) {
+      const p = parseKey(key)
+      const tf = p && isDateTf(p.tf) ? _devTf(p, key) : null
+      if (tf == null || deviceStoreKillSeen()) return null
+      const word = (got) => (got && !deviceStoreKillSeen() && Number.isFinite(got.wholeFrom) && deviceCopyOfLastNight(got.through, now()) ? got.wholeFrom : null)
+      let got = null
+      try { got = DEV.peek(p.sym, tf) } catch { got = null }
+      if (got) return word(got)
+      return Promise.resolve().then(() => _devRead(p, tf, urgent)).then(word).catch(() => null)
     },
     /**
      * (2026-12-07) Is `key`'s entry a device copy that holds EVERY regular-session bar the server can serve of its
