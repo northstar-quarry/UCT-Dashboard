@@ -4333,6 +4333,17 @@
       ]
     },
     {
+      "key": "uct.liveOnCopy",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Live candle on a chart drawn from a saved copy, switch",
+      "files": [
+        "app/src/components/chart/liveOnCopy.js"
+      ]
+    },
+    {
       "key": "uct.liveSoon",
       "store": "localStorage",
       "scope": "device-local",
