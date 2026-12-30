@@ -549,12 +549,12 @@ export function createLiveFeed({
           pushOnly.delete(key)
         }
       }
-      let a = attached.get(key), goesOn = false
+      let a = attached.get(key)
       if (!a) { a = _attach(key, session, answerDue, early); attached.set(key, a) } else if (!early && !a.charts) {
         // (an early ask alone held it. The chart's own answer is on its way now; and if its copy has left the store meanwhile
         // it starts as any other chart. No answer due: a chart that was here goes on in another session, as on screen: index
         // `_fitLive`)
-        if (!answerDue) goesOn = a.free = true
+        if (!answerDue) a.free = true
         else if (!a.free) { a.due = true; a.strict = !registry.peek(key)?.bars?.length }
         a.opened?.()
         // ⛔ EVERY CHART ASKS A SECOND TIME, ~1 s after the first, BECAUSE ITS STREAM OPENS (network.kick); this one's was asked for
@@ -565,7 +565,9 @@ export function createLiveFeed({
       }
       a.refs++
       if (!early) a.charts++
-      if (goesOn) _release(a)
+      // ⛔ (2026-12-30, COIN on 4 of 6 boards) What waits is looked at again, by the rules that hold now: a first frame that came
+      // before the browser's copy was read followed nothing then, and stayed with those that wait until the server's answer
+      _release(a)
       let done = false
       return () => {
         if (done) return

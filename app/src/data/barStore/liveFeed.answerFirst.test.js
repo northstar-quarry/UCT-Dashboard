@@ -33,6 +33,7 @@
 //   B17 opened while a candle waits: the chart's own answer, ANSWER_FIRST_MS at most; B21 a tick the same; B24 a press
 //   B20 (red first) a row ahead leaves out what does not follow; B23 one the stream keeps current goes on when its name is told;
 //       B25 (red first) one whose copy is not there yet: a candle alone is no chart
+//   B27 (red first, 2026-12-30) the same for a name still being typed; the chart that takes it over has the candle with its first look
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -43,6 +44,7 @@ import { inExtendedSession } from './extendedSession'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
 import { ANSWER_FIRST_MS } from './liveFeed'
+import { ACTION } from './types'
 import { LIVE_SOON_KEY, __resetLiveSoonForTests } from './liveSoonSwitch'
 import * as pool from '../../lib/barsStreamManager'
 
@@ -863,6 +865,29 @@ describe('B what waits, and until when', () => {
     vi.setSystemTime(at(10, 5, 1)); await tick(0)
     send(10.19, CUR + 60)                                      // the answer brought it up: the stream carries it from there
     expect(w.store.peek(key).developing).toMatchObject({ t: CUR + 60, c: 10.19 })
+    w.store.dispose?.()
+  })
+
+  it('B27 (red first) the first frame of a name being typed came before the browser\'s copy was read: the chart has it at once, no answer needed', async () => {
+    const w = await copy()
+    const closed = (to) => [CUR - 240, CUR - 180, CUR - 120, CUR - 60].filter((t) => t <= to).map((t) => ({ t, ...CLOSED }))
+    const typed = async ({ to, proven, read = true }) => {
+      const sym = name(), key = w.key(sym, '1')
+      w.store.watchEarly(key)
+      w.stream.emit(sym, '1', { sym, tf: '1', rev: Date.now(), final: false, t_s: CUR, bar: { t: CUR * 1000, ...forming(), c: 10.17 } })
+      expect(w.store.peek(key)?.developing ?? null, 'a candle alone is no chart').toBe(null)
+      if (read) w.store.registry.dispatch(key, { type: ACTION.IDB_HIT, payload: { bars: closed(to), saved_at: proven * 1000, verified_through: proven } })
+      w.store.subscribe(key, () => {}, { hidden: true })
+      const got = w.store.peek(key)?.developing ?? null
+      expect(w.store.peek(key).restSeen, 'NON-VACUITY: no answer').toBe(false)
+      await tick(10); await w.answer()
+      expect(w.store.peek(key).developing?.t, 'with the answer').toBe(CUR)
+      expect(faults(w, key, '1')).toMatchObject(WHOLE)
+      return got
+    }
+    expect(await typed({ to: CUR - 60, proven: CUR + 10 })).toMatchObject({ t: CUR, c: 10.17, src: 'push' })
+    expect(await typed({ to: CUR - 120, proven: CUR - 20 }), 'CONTROL: a minute is missing before it').toBe(null)
+    expect(await typed({ read: false }), 'CONTROL: no copy at all').toBe(null)
     w.store.dispose?.()
   })
 
