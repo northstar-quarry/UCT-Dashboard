@@ -49,7 +49,7 @@ function Five({ sym }) {
   seen.family = useChartSingleStockEtfs(sym); seen.snap = useChartSnapshot(sym)
   return null
 }
-function Other({ sym }) { useSWR(`/api/bars/${sym}?tf=D`, (u) => fetch(u)); useSWR(['px', sym], () => fetch(`/api/live-prices?tickers=${sym}`)); return null }
+function Other({ sym }) { useSWR(`/api/bars/${sym}?tf=D`, (u) => fetch(u)); useSWR(`/api/ticker-tags/${sym}`, (u) => fetch(u)); useSWR(['px', sym], () => fetch(`/api/live-prices?tickers=${sym}`)); return null }
 function Layer({ vis, children }) {
   const value = useMemo(() => ({ use: sideAfterDraw(vis) }), [vis])
   return <SWRConfig value={value}>{children}</SWRConfig>
@@ -85,9 +85,9 @@ describe('a hidden chart\'s side reads leave after its drawing', () => {
   it('SD3 the bars, the prices and every other read of a hidden chart leave as they did', () => {
     typed('TSLA')
     render(page()(handle('hidden'), <Other sym="TSLA" />))
-    expect(sentFor('TSLA')).toEqual(['/api/bars/TSLA?tf=D', '/api/live-prices?tickers=TSLA'])
+    expect(sentFor('TSLA')).toEqual(['/api/bars/TSLA?tf=D', '/api/ticker-tags/TSLA', '/api/live-prices?tickers=TSLA'])
     for (const k of KEYS) expect(isSideRead(k('TSLA')), String(k('TSLA'))).toBe(true)
-    for (const k of ['/api/bars/TSLA', '/api/live-prices?tickers=TSLA', '/api/research/snapshot-batch?tickers=TSLA', '/api/quotes', null, ['a']]) expect(isSideRead(k), String(k)).toBe(false)
+    for (const k of ['/api/bars/TSLA', '/api/ticker-tags/TSLA', '/api/live-prices?tickers=TSLA', '/api/research/snapshot-batch?tickers=TSLA', '/api/quotes', null, ['a']]) expect(isSideRead(k), String(k)).toBe(false)
   })
 
   it('SD4 while it waits a read is loading, exactly as one already sent', async () => {
