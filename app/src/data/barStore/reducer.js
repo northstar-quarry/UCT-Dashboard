@@ -406,6 +406,7 @@ function addSpan(spans, a, c) {
 }
 
 const _STREAM_SRC = Object.freeze({ tick: true, push: true, final: true })
+const _streamed = (r) => r.src === 'final' || r.src === 'push'
 /** Should `inc` replace `held` at the same t? */
 function _wins(inc, held, state) {
   // A server row always replaces a LOCAL copy (persisted rows are re-read, never trusted
@@ -434,6 +435,17 @@ function _wins(inc, held, state) {
   if (_STREAM_SRC[inc.src] && held.src === 'rest' && inc.v < held.v) return false
   if (inc.src === 'rest' && _STREAM_SRC[held.src] && inc.v > held.v) return true
   if (inc._sealed) return true
+  // ⛔ (2026-12-30) ...AND UNTIL AN ANSWER IS PROVEN TO THE END OF THE BUCKET, THE ONE COUNTING MORE STANDS, whatever the revs. The
+  // store has a bucket's last minute 1.4-4.2 s after it closed: a server row read before that is the candle without it, under a
+  // `rev` newer than the stream's. (`answerThrough`: the proof of the answer being merged, applyRest; else the newest one held.
+  // What it is sure to hold: `_sureTo`.)
+  if (inc.v !== held.v && isIntradayTf(state.tf) && (inc.src === 'rest' ? _streamed(held) : held.src === 'rest' && _streamed(inc))) {
+    const through = state.answerThrough ?? state.verifiedThrough
+    if (through != null && _sureTo(state, through) < bucketEnd(held.t, state)) return inc.v > held.v
+  }
+  // ⛔ (2026-12-30) ...AND THE CLOSED CANDLE A NEW CONNECTION STARTS WITH CARRIES NO `rev` (remote_broadcaster `subscribe`). Over the
+  // stream's own half-formed one, closed as it stood by an answer or a later candle, it is the newer word unless it counts less.
+  if (inc.src === 'final' && inc.rev == null && held.src === 'push' && inc.v >= held.v) return true
   const ri = revOf(inc.rev), rh = Math.max(revOf(held.rev), revOf(_restatedRev.get(held)))
   if (ri !== rh) return ri > rh
   return RANK[inc.src] >= RANK[held.src]
@@ -848,6 +860,27 @@ function finalize(prev, next, ctx) {
 }
 
 // ── developing helpers ───────────────────────────────────────────────────────
+
+/**
+ * ⛔ (2026-12-30) IS AN ANSWER'S FORMING CANDLE `ans` BEHIND THE STREAM'S `live` OF THE SAME BUCKET? By `rev` alone it was not:
+ * /api/bars builds it from the minutes that have CLOSED, so its close is up to a minute old, while its `rev` is when the row was
+ * written, and a name nobody asked for lately is written at that very moment. So an answer landing behind the stream's first
+ * frame took the current price back until the next trade (rig 52631971173, AVGO 60m: 397.80 over the live 397.3171 for 4.5 s;
+ * 52598632953, META 5m and 60m, in session: 0.3 s), and a frame that had waited for the answer (liveFeed `_answerFirst`) was
+ * refused as the older one. Both of:
+ *   volume  it counts less: a candle's volume only grows as its trades are counted (`_wins` reads closed rows so)
+ *   proof   `live` is of a moment at or after the one the answer is sure to hold (`through`, its verified_through, `_sureTo`): a stream
+ *           that fell silent never holds the answers off. Its moment is when it was written (`rev`), or, for the first frame of a
+ *           connection, which carries no rev (bar-contract.md section 5, the subscribe snapshot), its newest trade's
+ * Intraday only (a day, week or month is folded here from minutes, on another count); without a proof `rev` decides, as before.
+ */
+function _answerBehind(state, ans, live, through) {
+  return through != null && isIntradayTf(state.tf) && ans.v < live.v && Math.max(revOf(live.rev), revOf(live.tradeTs)) >= _sureTo(state, through) * 1000
+}
+/** The moment (unix s) an answer proven to `through` is sure to hold every trade of. A 1m row is its own proof. A longer timeframe's
+ *  takes the newest minute written for the WHOLE MARKET (server bars_live_store.proven_through_s), and for 1-4 s after a minute's
+ *  end that is a minute this name's own candle may still lack. */
+const _sureTo = (state, through) => (state.tf === '1' ? through : through - 60)
 
 /** Close the developing bar into `bars` when a later bucket proves it ended. */
 function closeDeveloping(state, bars) {
@@ -1328,6 +1361,7 @@ function applyRest(state, action, ctx, kind) {
   }
   // A grid the rows were not built on cannot merge (the server owns row identity).
   const working = answerFrame(state, p)
+  if (isIntradayTf(state.tf)) working.answerThrough = numOrNull(p.verified_through)   // (`_wins`; this merge only, never kept)
   const stGrid = working.grid
 
   const nowSec = Math.floor((ctx.nowMs ?? Date.now()) / 1000)
@@ -1523,13 +1557,16 @@ function applyRest(state, action, ctx, kind) {
         // time it was merged as newer and its close replaced the live one until the next tick. The answer's as-of time
         // (`_asOfMs`, utils/prefetchBars _chartLaneFetch) orders it against the bar's last trade (mergePushBar `older`).
         const asOf = numOrNull(p._asOfMs)
-        const m = mergePushBar(toChartBar(dev, state.sym), toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym), ...(asOf != null && finite(dev.tradeTs) ? { tradeTs: asOf } : {}) })
+        // (one that is behind the stream's candle widens its range at most: price, volume, rev and the word of the stream stand)
+        const behind = dev.src === DEV_SRC.PUSH && !dev.provisional && _answerBehind(state, devIn, dev, numOrNull(p.verified_through))
+        const m = mergePushBar(toChartBar(dev, state.sym), toChartBar(behind ? { ...devIn, c: dev.c } : devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym), ...(asOf != null && finite(dev.tradeTs) ? { tradeTs: asOf } : {}) })
         // (review of #2967) `asOf` is serverNow() at the send, an ESTIMATE that can run ahead of the trade clock: it ORDERS
         // the answer and is never kept as the bar's trade time. Left on the bar, a real tick traded between the send and
         // the estimate was judged older and its close dropped. The bar keeps its last REAL trade time (the answer's own, if newer).
         if (m.kind === 'update') {
           const merged = asOf != null && finite(dev.tradeTs) ? { ...m.bar, tradeTs: finite(devIn.tradeTs) ? Math.max(dev.tradeTs, devIn.tradeTs) : dev.tradeTs } : m.bar
-          dev = fromChartDev(merged, Math.max(revOf(dev.rev), revOf(devIn.rev)), DEV_SRC.SERVER)
+          dev = behind ? fromChartDev(merged, dev.rev, dev.src, dev.ticked === true)
+            : fromChartDev(merged, Math.max(revOf(dev.rev), revOf(devIn.rev)), DEV_SRC.SERVER)
         }
       }
       // ⛔ (2026-11-30, close wave run 46506762396: a 5m forming candle's high FELL mid-bucket on NVDA and AEHR) S4 — A
@@ -2297,7 +2334,9 @@ function applyPush(state, action, ctx, isFinal) {
 
   const inc = { time: f.t, open: f.o, high: f.h, low: f.l, close: f.c, volume: f.v }
   if (dev && f.t === dev.t) {
-    if (!dev.provisional && !dev.ticked && dev.src !== DEV_SRC.TICK && f.rev != null && dev.rev != null && f.rev <= dev.rev) {
+    // the candle held is an answer's, written after this frame and still behind it: the stream's goes on from here, on its own revs
+    const ahead = !final && dev.src === DEV_SRC.SERVER && _answerBehind(state, dev, f, state.verifiedThrough)
+    if (!ahead && !dev.provisional && !dev.ticked && dev.src !== DEV_SRC.TICK && f.rev != null && dev.rev != null && f.rev <= dev.rev) {
       if (!final) return state
       // An older FINAL still CLOSES the bucket (the feed moved on); its values compete with
       // the newer observation we hold as closed rows, by rev.
@@ -2307,7 +2346,7 @@ function applyPush(state, action, ctx, isFinal) {
     }
     const m = mergePushBar(toChartBar(dev, sym), inc, { sym, final, tradeTs: f.tradeTs, signed: seriesIsSigned(sym) })
     if (m.kind !== 'update') return state
-    const rev = Math.max(revOf(dev.rev), revOf(f.rev))
+    const rev = ahead ? f.rev : Math.max(revOf(dev.rev), revOf(f.rev))
     if (final) {
       const b = m.bar
       const row = { t: f.t, o: b.open, h: b.high, l: b.low, c: b.close, v: _vol(b.volume), rev: finite(rev) ? rev : null, fin: true, src: 'final' }

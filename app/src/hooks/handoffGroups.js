@@ -91,12 +91,13 @@ export function primeGroupNow(scope, group, sym) {
  * MEMBER'S SWITCH TAIL NOW, for a typed text that IS a ticker (`member.tailAhead(sym)`, optional; a throw is ignored):
  * each chart on the key its own switch reads, a copy behind the clock only, in a running session (prefetch.tailAhead).
  * It decides nothing and shows nothing; the switch's own prepare joins the request or finds its answer held.
+ * (2026-12-29) `guess`: the text is not that ticker yet, only most likely on its way there: a lane of its own.
  */
-export function tailGroup(scope, group, sym) {
+export function tailGroup(scope, group, sym, guess = false) {
   if (!scope || !group || !sym) return
   const members = _groupsOf(scope).get(group)
   if (!members) return
-  for (const m of members.values()) { try { m.tailAhead?.(sym) } catch { /* optional */ } }
+  for (const m of members.values()) { try { m.tailAhead?.(sym, guess) } catch { /* optional */ } }
 }
 
 /**

@@ -871,7 +871,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const handleTypedIntent = useCallback((s) => primeTypedIntent(groupScope, activeColor, s), [groupScope, activeColor])
   // ⭐ (2026-12-14) ...and a typed text that IS a ticker asks the linked group's switch tails now (typedIntentPrime.js
   // tailTypedIntent: a copy behind the clock only, in a running session), so Enter does not race them
-  const handleTypedTail = useCallback((s) => { tailTypedIntent(groupScope, activeColor, s) }, [groupScope, activeColor])
+  const handleTypedTail = useCallback((s, guess) => { tailTypedIntent(groupScope, activeColor, s, guess) }, [groupScope, activeColor])
 
   // ── Detail Dock (Profile / News / Fundamentals as inline chart panels) ──────
   // The three stock-specific widgets, docked into THIS chart instead of floating

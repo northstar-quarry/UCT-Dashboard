@@ -111,6 +111,9 @@ describe('drawingsFrom: the oldest bar the drawings stand on', () => {
 
   it('what stands on no bar does not count: a horizontal line, a point past the last bar, a daily date', () => {
     expect(drawingsFrom([{ type: 'horizontal', points: [{ price: 10 }] }])).toBe(Infinity)
+    // placed by hand it keeps the time of the bar under the pointer; a ray from that bar does stand on it
+    expect(drawingsFrom([{ type: 'horizontal', points: [{ time: t, price: 10 }] }, line(t + 600, t + 900)])).toBe(t + 600)
+    expect(drawingsFrom([{ type: 'hray', points: [{ time: t, price: 10 }] }, line(t + 600, t + 900)])).toBe(t)
     expect(drawingsFrom([line(t, undefined, { points: [{ time: t, price: 1 }, { futureBars: 4, price: 2 }] })])).toBe(t)
     expect(drawingsFrom([line('2025-08-15', '2026-01-02')])).toBe(Infinity)
   })
