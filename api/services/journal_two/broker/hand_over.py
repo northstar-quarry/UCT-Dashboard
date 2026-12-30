@@ -100,8 +100,8 @@ def _twin(o: dict, n: dict) -> tuple | None:
     """The same trade once more, and both were there. Until 2026-12-30 the look read the fills of the day before again, after their records
     had come, and for some hours each trade stood there twice. Any other trade that was there before is another trade."""
     prices = [p for p in ("entry_price", "exit_price", "leg_entry", "leg_exit") if o.get(p) is not None or n.get(p) is not None]
-    if ("set_aside" in o or o.get("status") != n.get("status") or _days(_ended(o), _ended(n)) or _days(_day(o["entry_date"]), _day(n["entry_date"]))
-            or not _same_prices(o, n, *prices)):
+    if ("set_aside" in o or _listed(o) or o.get("status") != n.get("status") or _days(_ended(o), _ended(n))
+            or _days(_day(o["entry_date"]), _day(n["entry_date"])) or not _same_prices(o, n, *prices)):
         return None
     return 0, 0, _prices(o, n, *prices), _seconds(o["entry_date"], n["entry_date"])
 
@@ -143,6 +143,11 @@ def _from_the_list(t: dict) -> bool:
     return str(t.get("external_id") or "").startswith("bkoptpos:")
 
 
+def _listed(t: dict) -> bool:
+    """One of those, and still open: it says only that so many are held. What the broker's records will tell of it is found by `_stood_for`."""
+    return t.get("status") == "open" and _from_the_list(t)
+
+
 def _opened_apart(o: dict, n: dict) -> int | None:
     """So many days between the two purchases. One from the list was bought on the day it was first seen or before; a record with the day
     alone may name the day it settled."""
@@ -160,7 +165,11 @@ def _options_near(o: dict, n: dict) -> tuple[float, float]:
 def _options_apart(o: dict, n: dict) -> tuple | None:
     """Two option trades of one contract and side. Of three kinds: that ended the same way on one New York day, or of which the old one
     was still open and both were opened on one day (0); opened on one day, whatever became of them since (1); both dated up to two days
-    otherwise at about the same prices (2). The nearest have the very same prices, as far as both went, then one of the two."""
+    otherwise at about the same prices (2). The nearest have the very same prices, as far as both went (0). Then comes the same purchase
+    (1), by which an option trade is known: a sale that nobody had seen gives the contracts bought first to another sale, and all that
+    follow. Then the same sale (2), any other (3), and the third kind (4)."""
+    if _listed(o):
+        return None
     held, holds = o["status"] == "open", n["status"] == "open"
     opened, ended, near = _opened_apart(o, n), _days(_ended(o), _ended(n)), _options_near(o, n)
     if opened is None and _from_the_list(o):
@@ -178,8 +187,52 @@ def _options_apart(o: dict, n: dict) -> tuple | None:
     if bought and (sold or held or holds) and max(opened or 0, ended or 0) <= fill_match.SETTLES_WITHIN_DAYS:
         how = 0
     else:
-        how = 3 if kind == 2 else 1 if bought or sold else 2
+        how = 4 if kind == 2 else 1 if bought else 2 if sold else 3
     return ((how, kind, far), kind, *near)
+
+
+def _moment(stamp) -> tuple[float, float]:
+    """When a record's fill happened, at the earliest and at the latest: the day alone may be the day it settled."""
+    if timeutil.compute_hour_et(stamp) is not None:
+        return _instant(stamp), _instant(stamp)
+    start, end = timeutil.day_span(stamp)
+    return start - fill_match.SETTLES_WITHIN_DAYS * 86400, end
+
+
+def _stood_for(o: dict, n: dict) -> tuple | None:
+    """A row from the broker's list and a trade that the records have told of since: is it the one the list had named? Then it was bought
+    when the row was first seen, and had not ended. At the price of the row that is certain (0) or may be (1): the broker writes the day
+    alone, or its list was some days behind. At another price (the list has the average of all that are held) certain (2), may be (3).
+
+    Until 2026-12-30 such a row was compared with open trades alone, and only by the list. Bought and sold in one night's records, the
+    trade came without what the member had written; run out by then, the row stood open beside it, and its loss counted twice."""
+    if not _listed(o):
+        return None
+    (bought, by_then), seen = _moment(n["entry_date"]), _instant(o["entry_date"])
+    if timeutil.compute_hour_et(o["entry_date"]) is None:
+        seen = timeutil.day_span(o["entry_date"])[1]
+    if bought > seen or not math.isfinite(by_then):
+        return None
+    certain = by_then <= seen
+    if n["status"] not in ("open", "expired"):      # one that ran out was held to the end
+        ended, over = _moment(n["closed_at"])
+        if over < seen - LIST_LAGS_DAYS * 86400:
+            return None
+        certain = certain and ended >= seen
+    return (0 if certain else 1) + (0 if _same_prices(o, n, "leg_entry") else 2), 0, *_options_near(o, n)
+
+
+def _surely_stood_for(o: dict, n: dict) -> tuple | None:
+    """So near that no list has to confirm it. (Of one that is set aside a list has said already that it is gone.)"""
+    gap = _stood_for(o, n)
+    return gap if gap and (gap[0] < 3 or "set_aside" in o) else None
+
+
+def _stood_for_fewer(o: dict, n: dict) -> tuple | None:
+    """At the row's price, and more of them: some were sold already, and the list knew it before the records did. Of a trade of fewer the
+    row is not done with: the rest is still held."""
+    gap = _stood_for(o, n)
+    return gap if gap and gap[0] < 2 and (_size(n) >= _size(o) or "set_aside" in o) else None
 
 
 def _one_opening(o: dict, n: dict) -> tuple | None:
@@ -187,7 +240,7 @@ def _one_opening(o: dict, n: dict) -> tuple | None:
     or sold in part so far: only all of its parts together are the one that was there. Not one that had ended before the broker's list
     still named the contract: that was an earlier trade in it."""
     over = _ended(n)
-    if _opened_apart(o, n) != 0 or (_from_the_list(o) and over is not None and over + LIST_LAGS_DAYS < _day(o["entry_date"])):
+    if _listed(o) or _opened_apart(o, n) != 0 or (_from_the_list(o) and over is not None and over + LIST_LAGS_DAYS < _day(o["entry_date"])):
         return None
     return 0, 0, n["status"] == "open", _days(_ended(o), over) or 0, *_options_near(o, n)
 
@@ -316,9 +369,10 @@ def _shares_take(conn, user_id: str, olds: list[dict], news: list[dict], linked_
 
 
 def ended_by_hand(conn, user_id: str, t: dict) -> bool:
-    """Did the member end this option trade, and no record of the broker's? The list of holdings ends none; an R is worked out only when
-    the member closes one (`options.write_end`); and the others are still named as an open one is."""
-    if t["status"] == "open" or _from_the_list(t) or t["r_multiple"] is not None:
+    """Did the member end this option trade, and no record of the broker's? `options.write_end` says so since 2026-12-30. Of one ended
+    before: the list of holdings ends none; an R is worked out only when the member closes one; and the others are still named as an open
+    one is, as long as the broker is not linked again."""
+    if t["status"] == "open" or t.get("ended_by_member") or _from_the_list(t) or t["r_multiple"] is not None:
         return t["status"] != "open"
     from api.services.journal_two.broker import option_reconstruct      # it imports this module
     return option_reconstruct.named_as_open([r["id"] for r in conn.execute("SELECT id FROM j2_broker_accounts WHERE user_id = ?", (user_id,))], t)
@@ -592,8 +646,9 @@ def _contract(t: dict) -> tuple:
 
 
 def options(user_id: str, j2_account_id: str, desired: set, made: set, since: str = "", conn: sqlite3.Connection | None = None, store=None) -> int:
-    """`shares` for option trades. Open ones read from the broker's list of holdings ('bkoptpos:') are option_reconstruct's; of one that the
-    member has ended since, the record may still come."""
+    """`shares` for option trades. An open one from the broker's list of holdings ('bkoptpos:') goes when the trade it stood for is built:
+    after all the others, which have their own successors. Whatever is not certain is left to the next list
+    (option_reconstruct.reconcile_option_holdings)."""
     if _nothing_to_do(user_id, j2_account_id, "j2_option_strategies", desired, made, since, conn):
         return _stored(conn, user_id, store)
 
@@ -602,17 +657,18 @@ def options(user_id: str, j2_account_id: str, desired: set, made: set, since: st
             store(conn)
         rows = [{**dict(r), "made": r["external_id"] in made} for r in conn.execute(
             OPTIONS + "WHERE s.user_id = ? AND s.account_id = ? AND s.source = 'broker' AND s.external_id IS NOT NULL "
-            "AND NOT (s.external_id LIKE 'bkoptpos:%' AND s.status = 'open') ORDER BY s.entry_date, s.rowid", (user_id, j2_account_id))]
+            "ORDER BY s.entry_date, s.rowid", (user_id, j2_account_id))]
         stale, waiting = [r for r in rows if r["external_id"] not in desired], _waiting(conn, user_id, j2_account_id, options=True)
         news = [r for r in rows if r["external_id"] in desired]
         gone, files, found = _settle(
             conn, user_id, stale, waiting, news, news, since,
-            ((True, _size, _options_apart), (True, _size, _one_opening), (True, _any_size, _options_corrected), (False, _size, _twin), (False, _any_size, _twin)),
+            ((True, _size, _options_apart), (True, _size, _one_opening), (True, _any_size, _options_corrected), (False, _size, _twin), (False, _any_size, _twin),
+             (True, _size, _surely_stood_for), (True, _any_size, _stood_for_fewer)),
             table="j2_option_strategies", same=_contract, take=_options_take,
             exactly=lambda t: (_contract(t), t["status"], _size(t), t["leg_entry"], t["leg_exit"], t["entry_date"], t["closed_at"]))
         # a part of a position whose size had been set to what the broker still held: the numbers do not add up, the opening is the same
         matched = {id(n) for _olds, heirs in found for n in heirs}
-        gave = _by(_contract, (o for olds, _heirs in found for o in olds if not _empty(o["setup"])))
+        gave = _by(_contract, (o for olds, _heirs in found for o in olds if not _empty(o["setup"]) and not _listed(o)))
         for n in (n for n in news if n["made"] and id(n) not in matched):
             o = next((o for o in gave.get(_contract(n), ()) if _opened_apart(o, n) == 0 and _same_prices(o, n, "leg_entry")), None)
             if o:
@@ -635,21 +691,22 @@ def let_go(conn, user_id: str, strategy_id: str) -> None:
     conn.execute("DELETE FROM j2_option_strategies WHERE id = ?", (strategy_id,))
 
 
-def from_holdings(conn, user_id: str, carried_id: str, lot_ids: list[str]) -> None:
-    """An option first seen in the broker's list of holdings now has its own opening records: the trade built from them takes its place, with
-    what the member wrote on either. `lot_ids`: the open trades of the contract that no list had been laid beside before; the others were
-    there while the row was, and are other purchases, as one is that was made after it was first seen. (Until 2026-12-30 all of them got its
-    setup, and the largest its id.)"""
-    carried, lots = _option_rows(conn, [carried_id]), [{**t, "made": False} for t in _option_rows(conn, lot_ids)]
+def from_holdings(conn, user_id: str, carried_id: str, lot_ids: list[str], *, stays: bool = False) -> bool:
+    """The broker's list says that a row first seen in it stands for nothing any more: the trade it stood for takes its place, with what the
+    member wrote on either. `lot_ids`: the trades of the contract that the records have told of since; the others were there while the row
+    was, and are other purchases. (Until 2026-12-30 all of them got its setup, and the largest its id.) `stays`: it says nothing of the
+    kind, the option has run out: only a trade of so many takes the row's place. Did it go?"""
+    o, lots = _option_rows(conn, [carried_id])[0], [{**t, "made": False} for t in _option_rows(conn, lot_ids)]
+    found = next((pair for size, apart in ((_size, _stood_for), (_any_size, _stood_for_fewer), (_any_size, _stood_for))
+                  if not (stays and size is _any_size and apart is _stood_for)
+                  for pair in fill_match.matches([o], lots, same=_contract, size=size, apart=apart)), None)
+    if stays and not found:
+        return False
     conn.execute("DELETE FROM j2_option_legs WHERE strategy_id = ?", (carried_id,))
     conn.execute("DELETE FROM j2_option_strategies WHERE id = ?", (carried_id,))
-    for o in carried:
-        if not _written_on(o) and not _is_named(conn, user_id, o):
-            continue
-        found = next((pair for size, apart in ((_size, _options_apart), (_size, _one_opening), (_any_size, _one_opening))
-                      for pair in fill_match.matches([o], lots, same=_contract, size=size, apart=apart)), None)
-        if found:
-            conn.execute("PRAGMA defer_foreign_keys = ON")
-            _options_take(conn, user_id, *found, "")
-        else:
-            _set_aside(conn, user_id, o)
+    if not found:
+        _set_aside(conn, user_id, o)
+    elif _written_on(o) or _is_named(conn, user_id, o):
+        conn.execute("PRAGMA defer_foreign_keys = ON")
+        _options_take(conn, user_id, *found, "")
+    return True
