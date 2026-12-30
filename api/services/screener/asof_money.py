@@ -93,6 +93,7 @@ EVERY, AGREE, FAR, NEAR, LEAST, MOST = 63, 2.0, 800, 100, 0.003, 15.0
 #: company days between two numbers more than twice apart, the nearer one is within 1.3 times the true one in 45 of 100, the one
 #: before in 25 and less than a third of it in 30.
 STANDS = 550
+A_FEW = 3               # quarters in which two sources agree
 #: ... but no later number is one of a day the share cost so many times what it does by then. Of 150,000 company days since December
 #: 2024 whose own number is known, today's is over twice that in 43 to 88 of 100 then, and near it in 9 to 40; where the price is
 #: within twice today's, in 3 and in 91. BDAI stood at $67 billion in July 2025, three reverse splits before that nobody told of.
@@ -128,12 +129,14 @@ REPORTED = {
     "AMC": [(20150213, 97.4e6), (20160930, 98.2e6), (20170630, 131.2e6), (20180913, 128.04e6), (20180914, 103.51e6), (20200331, 104.25e6),
             (20200930, 107.69e6), (20201231, 224.34e6), (20210311, 450.16e6), (20210531, 450.28e6), (20210603, 513.33e6), (20220804, 516.82e6),
             (20230823, 519.19e6)],
+    "AMRX": [(20190221, 298.69e6), (20191031, 299.1e6), (20240301, 306.6e6)],
     "APC": [(20260508, 47.6e6), (20261231, 47.57e6)],
     "ASPS": [(20120131, 23.41e6), (20130719, 22.99e6), (20140719, 21.84e6), (20150720, 18.74e6), (20170210, 18.77e6), (20180420, 17.2e6),
              (20191018, 15.69e6), (20221028, 16.12e6), (20230324, 20.81e6), (20231020, 26.49e6), (20241018, 27.17e6), (20250325, 87.58e6), (20250527, 87.9e6)],
     "BCE": [(20231231, 912.27e6), (20251231, 932.53e6), (20261231, 932.53e6)],
     "BCS": [(20061231, 6535e6 / 4), (20071231, 6534.7e6 / 4), (20091231, 11411.6e6 / 4), (20181231, 17132.8e6 / 4), (20201231, 17359.3e6 / 4),
             (20231231, 15154.6e6 / 4), (20251231, 13866.7e6 / 4)],
+    "BRBR": [(20210930, 137e6), (20220505, 136.4e6)],                                    # with the units Post held
     "BTI": [(20060630, 2079.67e6 / 2), (20061231, 2061.88e6 / 2), (20081231, 1996.07e6 / 2), (20170213, 1864.37e6 / 2), (20170214, 1864.37e6),
             (20170724, 1864.37e6)],                                                         # before Reynolds
     "CCEP": [(20070126, 479.86e6), (20091002, 488.93e6), (20100702, 502.6e6), (20101004, 338.79e6), (20110930, 312.02e6), (20120928, 287.05e6),
@@ -163,6 +166,7 @@ REPORTED = {
     "INR": [(20250321, 60.88e6), (20251105, 60.88e6), (20261231, 63.42e6)],
     "IVZ": [(20081231, 385.9e6)],
     "JBS": [(20251231, 1109.06e6)],
+    "IQ": [(20181231, 724.2e6), (20230228, 6088.67e6 / 7), (20241231, 962.7e6)],
     "LCID": [(20210722, 258.75e6), (20210723, 1618.62e6), (20210813, 1618.62e6)],           # until it merged, the shell's shares
     "LDOS": [(20070131, 404e6), (20080430, 402e6), (20090131, 392e6), (20100827, 371.69e6), (20110325, 357.67e6), (20110812, 341e6),
              (20130927, 342.73e6)],                                                         # SAIC, before its 1 for 4
@@ -179,6 +183,8 @@ REPORTED = {
             (20090414, 56365.7e6 / 20), (20091231, 56365.7e6 / 20), (20151231, 11624.6e6 / 2), (20201231, 12129.2e6 / 2), (20211231, 11468e6 / 2),
             (20221231, 9659e6 / 2)],
     "ODC": [(20240930, 7.29e6), (20250930, 14.64e6), (20260930, 14.48e6), (20261231, 14.42e6)],
+    "OPRA": [(20181231, 109.4e6), (20191231, 118.9e6), (20201231, 114.2e6), (20211231, 115.2e6), (20221231, 89.2e6), (20231231, 87.5e6),
+             (20241231, 88.5e6)],                                                                 # two shares each
     "PHG": [(20061231, 1106.9e6), (20071231, 1064.9e6), (20171231, 926.19e6)],
     "QXO": [(20110713, 8.05e9), (20111109, 4.79e6), (20120320, 116.41e6), (20150217, 118.65e6), (20150331, 4.33e6), (20201109, 4.5e6), (20210324, 5.06e6), (20230227, 5.26e6),
             (20240605, 5.32e6)],                                                            # SilverSun, a software dealer
@@ -203,6 +209,8 @@ REPORTED = {
     "SONM": [(20190601, 20.33e6), (20200323, 20.64e6), (20200731, 65.93e6), (20210305, 66.32e6), (20210730, 85.16e6), (20211029, 16.07e6),
              (20220321, 19.27e6), (20220731, 34.32e6), (20221031, 40.84e6), (20240405, 43.21e6), (20240805, 4.84e6), (20241108, 4.87e6),
              (20250324, 6.32e6), (20250801, 17.74e6), (20251028, 1.03e6)],
+    "STGW": [(20090331, 27.1e6), (20121231, 31.1e6), (20140331, 49.34e6), (20170930, 57.57e6), (20190313, 57.5e6), (20190314, 71.92e6), (20210801, 77.57e6),
+             (20210802, 296.82e6), (20220228, 296.82e6), (20230228, 292.52e6), (20250303, 266.66e6), (20250807, 266.66e6)],
     "TAK": [(20190107, 794.7e6 * 2)],                                                       # before Shire
     "TPST": [(20130131, 14.27e6), (20130503, 18.19e6), (20140131, 18.56e6), (20140502, 24.2e6), (20150228, 26.96e6), (20160502, 27.33e6),
              (20160801, 35.56e6), (20181206, 35.83e6), (20181210, 13.36e6), (20191108, 13.47e6), (20200301, 18.27e6), (20210625, 19.04e6),
@@ -398,6 +406,41 @@ def standing(numbers: list, session: int, close: float, traded: float, known: di
         apart += [(_ordinal(d) - day, n) for d, n, _c in after if _ordinal(d) - day <= (STANDS if apart else NEAR)]
         said = [n for _days, n in sorted(apart) if close * n <= WITNESSED or traded >= CHANGED_HANDS * close * n]
     return next((n for n in said if n < TWO_FOR_ONE * now and traded <= close * n), None)            # nor more of it a day than there is
+
+
+def vouched(session: int, both: list, last, known: dict, split: int) -> bool:
+    """May another vendor's number of a company's shares stand on a `session` its own filings say nothing of? `both`: [(session,
+    filed, theirs)] where there is one of each, oldest first; `last`: their newest one; `split`: the company's last split.
+    Theirs have to end at today's number, or most of a few agree with the filed ones. A receipt's may then: its filings count the
+    shares at home. Else the last two of before that day have to agree: until a merger theirs may be the partner's (PacWest's 120
+    million for Banc of California's 50). Or most of the filed ones are fewer, so of one class (Levi Strauss's 37 million of 400):
+    since the last `split`, as none is left then that one of the two may have missed. ⛔ Where they are more, theirs may be of one
+    class (Intuitive Machines': 15 million of 84)."""
+    alike = [_near(a, b, ONE_COUNT) for _s, a, b in both]
+    if not _near(last or 0.0, known.get(SHARES, 0.0), ONE_COUNT) and not 2 * sum(alike) >= len(both) >= A_FEW:
+        return False
+    if RECEIPT in known or not both or alike[max(bisect.bisect_right([s for s, _a, _b in both], session) - 1, 0)]:
+        return True
+    return session > split and 2 * sum(a < b and not same for (_s, a, b), same in zip(both, alike)) > len(both)
+
+
+def steady(points: list) -> list:
+    """Numbers of shares, [when, number, ...], each as the middle one of three in a row, so that no single quarter's slip is left: of
+    a business year's last one this vendor often has too few (Royal Bank of Canada's 988 million in October 2026, after 1,387). None
+    where it is near neither of the others: Inter & Co's 1,472 million, 2,568 and 418."""
+    at = [i for i, p in enumerate(points) if p[1]]
+    n = [points[i][1] for i in at]
+    if len(n) < 3:
+        return points
+    three = {i: sorted(n[max(0, min(k - 1, len(n) - 3)):][:3]) for k, i in enumerate(at)}
+    middle = {i: b if _near(a, b, MADE_ONE) or _near(b, c, MADE_ONE) else None for i, (a, b, c) in three.items()}
+    return [[p[0], middle.get(i, p[1]), *p[2:]] for i, p in enumerate(points)]
+
+
+def one_class(filed: float, theirs: float, earned: float, known: dict) -> bool:
+    """Is a `filed` number of shares that of one class of a company, which by another vendor has `theirs`? What it `earned` by the
+    year's profit and its earnings per share (`by_profit`) says so: QuantumScape's cover of February 2022 has 95 million of 430."""
+    return RECEIPT not in known and filed < theirs and _near(earned, theirs, ONE_COUNT) and not (_near(filed, theirs, ONE_COUNT) or _near(earned, filed, ONE_COUNT))
 
 
 def told(points: list, session: int, known: dict, filed, close: float, traded: float, merged: bool):

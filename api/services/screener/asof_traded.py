@@ -60,6 +60,9 @@ SPUN = 1.2
 FILLED_IN, LEAVES, STAYS, LEVEL, BESIDE = 8, 1.5, 1.25, 1.35, 250
 #: So many quarters on each side say whether such a number comes back.
 ROUND = 5
+#: ... and a closed-end fund's at twice its number for years, 46 of them from 2019 to 2023: it comes down by half this exactly, which
+#: no fund does without a split, and went up by about as much, with what it sold or took over in that half-year.
+TWICE, DOUBLED = 1.025, (1.65, 2.6)
 #: A step in the market values is a split's own within this, looked for on so many of their days before and after it.
 STEPPED, STEPS = 1.05, 5
 #: So many sessions of a chart that is off for a while lie between days its share was found on: InterContinental in June 2006.
@@ -312,10 +315,17 @@ def _again(this: float, other: float, around: list) -> bool:
     return same > 0 and same >= sum(_near(n, other, STAYS) for n in around)
 
 
-def cleaned(metrics, *lists):
+def _split_near(splits, first: str, last: str) -> bool:
+    """Whether a split fell between two periods' ends, or within `BESIDE` days of them."""
+    a, b = (datetime.date.fromisoformat(d[:10]).toordinal() for d in (first, last))
+    return any(a - BESIDE <= datetime.date.fromisoformat(iso).toordinal() <= b + BESIDE for iso, _r in splits)
+
+
+def cleaned(metrics, *lists, fund: bool = False):
     """`metrics` with the numbers of shares a company can have had, or the very same where all can be. `lists`: its splits, the
     declared ones and the filings'. Before a split only what came down is a slip (one counted twice, or a reverse one never): a small
-    company that makes one share of twenty has often sold twenty times as many by the next quarter (Central Pacific in 2011)."""
+    company that makes one share of twenty has often sold twenty times as many by the next quarter (Central Pacific in 2011).
+    A `fund`'s that stood at twice for years are halved."""
     from api.services.bars_sanitize import price_split
 
     from . import fmp_history
@@ -333,7 +343,8 @@ def cleaned(metrics, *lists):
             del at[k]
         else:
             k += 1
-    for iso, r in sorted({(iso, r) for one in lists for iso, r in one or () if r > 0 and price_split(r) and not _near(r, 1.0, SPUN)}):
+    splits = sorted({(iso, r) for one in lists for iso, r in one or () if r > 0 and price_split(r) and not _near(r, 1.0, SPUN)})
+    for iso, r in splits:
         day, times = datetime.date.fromisoformat(iso), max(r, 1.0 / r)
         level = min(LEVEL, times ** 0.5)                                              # 4 for 3 is less than two levels apart
         for k in range(len(at) - 1):
@@ -345,10 +356,21 @@ def cleaned(metrics, *lists):
                     begins -= 1
                 n.update({i: n[i] / times for i in at[begins:k + 1]})
                 break
+    for k in range(len(at) - 2, 0, -1) if fund else ():
+        if at[k] in others and _near(n[at[k]] / n[at[k + 1]], 2.0, TWICE) and not _split_near(splits, held[at[k]][2], held[at[k + 1]][2]):
+            begins = next((j for j in range(k, 0, -1) if DOUBLED[0] < n[at[j]] / n[at[j - 1]] < DOUBLED[1]), None)
+            if begins and not _split_near(splits, held[at[begins - 1]][2], held[at[begins]][2]):
+                n.update({i: n[i] / 2.0 for i in at[begins:k + 1]})
     if len(at) == len(counted) and n == counted:
         return metrics
     return {**metrics, SERIES[COUNT]: [p if n.get(i) == p[1] or i not in counted else [p[0], n[i], *p[2:]]
                                        for i, p in enumerate(held) if i not in counted or i in set(at)]}
+
+
+def last_split(*lists) -> int:
+    """The session of the last split of these `lists`, or 0."""
+    from api.services.bars_sanitize import price_split
+    return max((int(iso.replace("-", "")) for one in lists for iso, r in one or () if r > 0 and price_split(r) and not _near(r, 1.0, SPUN)), default=0)
 
 
 def _spun(filings, after: str, upto: int) -> float:

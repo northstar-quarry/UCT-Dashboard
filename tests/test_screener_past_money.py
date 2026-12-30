@@ -739,7 +739,7 @@ def test_m20_the_table_says_of_each_when_and_how_many():
         assert all(1e6 < n < 2e10 for _day, n in said) and 20051231 < days[0] and days[-1] <= 20261231, ticker
     many = {t: max(b / a for (_d, a), (_e, b) in zip(said, said[1:])) for t, said in asof_money.REPORTED.items() if len(said) > 1}
     # splits of receipts, two rescues, and those that sold shares or merged
-    assert {t for t, most in many.items() if most > 2.1} == {"HDB", "LYG", "NWG", "AENT", "ASPS", "CTOS", "DRIO", "ERNA", "LCID", "NVA", "QXO", "RUM", "SOFI", "SONM", "XXI"}
+    assert {t for t, most in many.items() if most > 2.1} == {"HDB", "LYG", "NWG", "AENT", "ASPS", "CTOS", "DRIO", "ERNA", "LCID", "NVA", "QXO", "RUM", "SOFI", "SONM", "STGW", "XXI"}
     assert asof_money.REPORTED["HEI"] == asof_money.REPORTED["HEI-A"]
 
 
@@ -767,6 +767,9 @@ def test_m20_what_these_companies_were_worth(ticker, session, splits, price, wor
     ("RUM", 20220915, [], 38.2), ("RUM", 20220916, [], 279.13), ("RUM", 20250305, [], 338.29), ("CWH", 20241031, [], 84.7), ("CWH", 20241101, [], 101.5),
     ("GEF", 20260915, [], 46.17), ("HLNE", 20250930, [], 55.71), ("ODC", 20150916, [("2025-01-06", 2.0)], 14.58), ("ODC", 20251001, [("2025-01-06", 2.0)], 14.64),
     ("INR", 20250916, [], 60.88), ("SDHC", 20240809, [], 51.28), ("APC", 20260508, [], 47.6), ("AENT", 20230209, [], 14.38), ("AENT", 20230213, [], 49.19),
+    ("BRBR", 20210701, [], 137.0), ("BRBR", 20220506, [], None), ("AMRX", 20191115, [], 299.17), ("AMRX", 20180615, [], 298.69), ("STGW", 20210730, [], 77.55),
+    ("STGW", 20210802, [], 296.82), ("STGW", 20230616, [], 288.4), ("STGW", 20120615, [("2013-05-08", 1.5)], 45.77), ("IQ", 20221230, [], 863.5), ("IQ", 20190603, [], 737.8),
+    ("OPRA", 20230616, [], 88.4), ("OPRA", 20250102, [], None),
     # receipts of 60 home shares, then of 12; of 275, until they were one share each
     ("NVA", 20250916, [("2025-10-29", 5.0)], 33.36), ("NVA", 20251103, [("2025-10-29", 5.0)], 33.52), ("MOB", 20240415, [], 5.479), ("MOB", 20251208, [], 11.97),
     ("XXI", 20250916, [], 12.8), ("XXI", 20251209, [], 346.66), ("SIM", 20260630, [], 153.7), ("SKYD", 20261005, [], 1119.17), ("SKYD", 20261006, [], None)])
@@ -902,7 +905,7 @@ def test_m23_a_company_without_a_size_has_the_one_its_merger_made(monkeypatch):
     assert read(rows, statics={})["AAPL"]["market_cap"] is None is read(rows, statics={"AAPL": fallen})["AAPL"]["market_cap"]
     assert asof_money.on_record(20250616) >= {"COF", "RKT", "SKYD"} and not asof_money.on_record(20250616) & {"SNN", "CVE", "BAC"}
     assert "BCS" in asof_money.on_record(20251231) and "BCS" not in asof_money.on_record(20260102)                     # to the last day it says something of
-    assert asof_money.on_record(20261204) == {t for t, said in asof_money.REPORTED.items() if said[-1][0] == 20261231}
+    assert not asof_money.on_record(20270101) and asof_money.on_record(20261231) == {t for t, said in asof_money.REPORTED.items() if said[-1][0] == 20261231}
 
 
 def test_m23_a_day_looks_at_the_companies_that_had_just_merged(monkeypatch):
@@ -928,7 +931,9 @@ def test_m23_a_day_looks_at_the_companies_that_had_just_merged(monkeypatch):
 @pytest.mark.parametrize("ticker, session, millions", [
     ("CVE", 20170405, None), ("CVE", 20170501, 1020.8), ("CVE", 20170517, 1228.8), ("CVE", 20180216, None), ("CVE", 20210701, 2017.4),
     ("BAC", 20090302, 6400), ("BAC", 20090601, 7650), ("BAC", 20090730, 8650), ("BAC", 20090810, None), ("AER", 20211101, 244.9), ("AIG", 20110114, 1795.5),
-    ("BETR", 20240918, 15.136302), ("RZLV", 20240918, 172.182769), ("SUPN", 20261203, 207.7), ("SUPN", 20261204, None), ("AAPL", 20210701, None)])
+    ("BETR", 20240918, 15.136302), ("RZLV", 20240918, 172.182769), ("SUPN", 20261101, None), ("SUPN", 20261207, 207.7),
+    ("UP", 20231114, 166.804525), ("UP", 20231115, 697.321492), ("UP", 20240307, None), ("MCHB", 20250916, 230.966671), ("ABTC", 20251003, 927.604994),
+    ("DRS", 20221128, 260.5), ("KRRO", 20231102, None), ("KRRO", 20231201, 8.02195), ("AAPL", 20210701, None)])
 def test_m23_which_of_its_mergers_a_day_is_after(ticker, session, millions):
     window = asof_money.just_merged(ticker, session)
     assert window is None if millions is None else window[2] == pytest.approx(millions * 1e6, abs=0.5)
@@ -940,7 +945,7 @@ def test_m23_the_file_says_of_each_from_when_to_when_and_how_many():
     date = lambda d: datetime.date(d // 10000, d // 100 % 100, d % 100)
     for ticker, windows in held.items():
         assert ticker == ticker.upper() and windows, ticker
-        assert all(len(w) == 3 and 20060101 < w[0] < w[1] <= 20261204 and 1e6 < w[2] < 2e10 for w in windows), ticker      # from then on our own nights
+        assert all(len(w) == 3 and 20060101 < w[0] < w[1] <= 20261231 and 1e6 < w[2] < 2e10 for w in windows), ticker      # from then on our own nights
         assert all(0 < (date(b) - date(a)).days < 450 for a, b, _n in windows), ticker
         assert all(b <= c for (_a, b, _n), (c, _d, _m) in zip(windows, windows[1:])), ticker
 
@@ -1024,6 +1029,40 @@ def test_m22_between_two_numbers_the_nearer_one_stands():
     assert on(20260705, year[1], (20260930, 5e6, 1.0)) is None and on(20260705, year[1], (20260930, 5e6, None)) == 5e6                 # no chart then
     assert on(20250801, year[1], (20250930, 14000.0, 1.0)) == 9326.0
     assert on(20250729, (20221231, 10.99e6), now=12.99e6, close=5134.0, last=2.7) is None                                           # BDAI, 3,750 for 1 since
+
+
+@pytest.mark.parametrize("pairs, last, receipt, may", [
+    ([(20180101, 100, 101), (20190101, 100, 90), (20200101, 100, 40)], 100, False, {20170601: True, 20180601: True, 20190601: True, 20200101: False, 20210601: False}),
+    ([(20180101, 100, 40), (20190101, 100, 90), (20200101, 100, 101)], 124, False, {20170601: False, 20180601: False, 20190101: True, 20210601: True}),     # until a merger
+    ([], 81, False, {20170601: True}), ([], 79, False, {20170601: False}), ([], 126, False, {20170601: False}), ([], None, False, {20170601: False}),
+    ([(20180101, 37, 370), (20190101, 37, 374), (20200101, 380, 381)], 100, False, {20170601: False, 20190320: False, 20190321: True, 20200601: True}),     # one class, since the last split
+    ([(20180101, 840, 150), (20190101, 840, 150), (20200101, 37, 370)], 100, False, {20190601: False, 20210601: False}),              # theirs may be
+    ([(20180101, 840, 150), (20190101, 37, 370)], 100, False, {20210601: False}), ([(20180101, 99, 100), (20190101, 99, 100), (20200101, 37, 370)], 100, False, {20210601: False}),
+    ([(20180101, 250, 100)] * 3, 100, True, {20170601: True, 20210601: True}), ([(20180101, 250, 100)] * 3, 60, True, {20210601: False}),           # the shares at home
+    ([(20180101, 100, 101)] * 3, 60, False, {20210601: True}), ([(20180101, 100, 101)] * 2, 60, False, {20210601: False}),
+    ([(20180101, 100, 40), (20190101, 100, 101), (20190601, 100, 101)], 60, False, {20210601: True, 20180601: False}), ([(20180101, 37, 370)] * 3, 60, False, {20210601: False})])
+def test_m25_where_another_vendors_number_may_stand(pairs, last, receipt, may):
+    facts = {asof_money.SHARES: 100, **({asof_money.RECEIPT: 1} if receipt else {})}
+    assert {s: asof_money.vouched(s, pairs, last, facts, 20190320) for s in may} == may
+    assert not asof_money.vouched(20210601, pairs[:2], last, {}, 0)                                          # no number of today
+
+
+def test_m25_no_single_quarters_slip_is_left():
+    said = lambda *n: [v for _t, v, _end, _how in asof_money.steady([[i, v, "2026-10-31", "fmp"] for i, v in enumerate(n)])]
+    assert said(1414, 1401, 1393, 1387, 987.7) == [1401, 1401, 1393, 1387, 1387] and said(2, 100, 101, 102) == [100, 100, 101, 101]
+    assert said(100, 100, 200, 200, 210) == [100, 100, 200, 200, 200]                       # a merger stays where it is
+    assert said(100, None, 700, 101, None) == [101, None, 101, 101, None]                   # what is no number is none
+    assert said(100, 700) == [100, 700] and said() == []
+    assert said(401, 404, 1472, 2568, 418, 404, 394) == [404, 404, None, None, 418, 404, 404]             # near neither: of no quarter at all
+    assert said(100, 149, 240) == [149] * 3 and said(100, 151, 240) == [None] * 3
+
+
+@pytest.mark.parametrize("filed, theirs, earned, receipt, is_one", [
+    (95e6, 430e6, 440e6, False, True), (95e6, 430e6, 340e6, False, False), (95e6, 430e6, 0.0, False, False),        # QuantumScape; nothing earned nor lost a share
+    (71.7e6, 131e6, 71.5e6, False, False),                                                   # Columbia Banking, of whose merger partner the other numbers are
+    (840e6, 150e6, 152e6, False, False), (400e6, 430e6, 440e6, False, False), (400e6, 430e6, 520e6, False, False), (345e6, 432e6, 400e6, False, False), (95e6, 430e6, 440e6, True, False)])
+def test_m25_a_filed_number_of_one_class(filed, theirs, earned, receipt, is_one):
+    assert asof_money.one_class(filed, theirs, earned, {asof_money.RECEIPT: 1} if receipt else {}) is is_one
 
 
 def test_m22_a_size_nobody_trades_is_the_other_numbers():

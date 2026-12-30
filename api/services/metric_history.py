@@ -360,6 +360,8 @@ def _settle(column: str, days: List[int], lines: Dict[str, np.ndarray], since: i
     sized = lines if column == "market_cap" or not others else _on(days, others, *_read("market_cap", since))
     closes, recounted = asof_scan._closes(others, days), False
     paid = _paid_over(days, rebuilt, [t for t in others if asof_money.RECEIPT in known[t]])
+    record = [t for t in others if t in asof_money.REPORTED or t in asof_money.mergers()]
+    worth, held = _on_record(days, rebuilt, record, closes, known), {t: (lines[t].copy(), sized[t].copy()) for t in record}
     for t, by in _through(column, days, rebuilt, [t for t in ours if asof_money.RECEIPT not in known[t]], sized, closes).items():
         lines[t] = lines[t] * by
     for t in (t for t in others if asof_money.FUND not in known[t]):
@@ -368,6 +370,16 @@ def _settle(column: str, days: List[int], lines: Dict[str, np.ndarray], since: i
             value = asof_money.recounted(t, float(sized[t][i]), [close * by for by in paid.get(t, (1.0,))] if close else (), known[t])
             if value is not None:
                 lines[t][i], recounted = (value, True) if column == "market_cap" else (np.nan, recounted)
+    for t, right in worth.items():                                        # by the day, as the scan's: a merger is no half-year's matter
+        (was, size), receipt = held[t], asof_money.RECEIPT in known[t]
+        for i in np.flatnonzero(np.isfinite(right)):
+            if asof_money._near(right[i], size[i], asof_money.BY_REPORT) or column != "market_cap" and asof_money.just_merged(t, days[i]) \
+                    and not (t in asof_money.REPORTED and days[i] <= asof_money.REPORTED[t][-1][0]):
+                lines[t][i] = was[i]
+            elif column == "market_cap":
+                lines[t][i], recounted = right[i], True
+            else:
+                lines[t][i] = np.nan if receipt else was[i] * asof_money._by(size=right[i] / size[i]).get(column, 1.0)
     standing = {}
     for t in ours if column == "market_cap" else ():                      # a gap between two values stays one
         held = np.flatnonzero(rebuilt & np.isfinite(lines[t]))
@@ -409,6 +421,22 @@ def _paid_over(days: List[int], rebuilt: np.ndarray, receipts: List[str]) -> Dic
     return out
 
 
+def _on_record(days: List[int], rebuilt: np.ndarray, tickers: List[str], closes: Mapping[tuple, float], known: dict) -> Dict[str, np.ndarray]:
+    """{ticker: what the company was worth on each rebuilt day by its own reports and mergers (`asof_money.recorded`)}, nan on a
+    day they say nothing of. A receipt at the price paid, as the last rebuilt day of that half-year has it over the chart's."""
+    from api.services.screener import asof_money
+    marks, splits = _marks(days, rebuilt), asof_money._declared(tickers) if tickers else {}
+    over = _factors([days[i] for i in marks]) if any(asof_money.RECEIPT in known[t] for t in tickers) else {}
+    out = {t: np.full(len(days), np.nan) for t in tickers}
+    for t in tickers:
+        for i in np.flatnonzero(rebuilt):
+            close, shares = closes.get((t, days[i])), asof_money.recorded(t, days[i], splits.get(t))
+            if close and shares:
+                mark = days[next(m for m in marks if m >= i)]
+                out[t][i] = close * shares * (over[mark][1].get(t, 1.0) if mark in over else 1.0)
+    return out
+
+
 def _factors(sessions: List[int]) -> Dict[int, tuple]:
     """{session: ({TICKER: (size, shares)}, `asof_money.paid_over`)} of those rebuilt days, each worked out once: such a day
     never changes."""
@@ -423,7 +451,8 @@ def _factors(sessions: List[int]) -> Dict[int, tuple]:
                 for s, sess in zip(some, pool.map(store._load_once, some)):
                     if sess is not None:
                         _FACTORS[keys[s]] = ({t: (by["market_cap"], by.get("pe_ttm") or 1.0) for t, by in
-                                              asof_money.corrections(s, sess, known, asof_scan._closes).items()},
+                                              asof_money.corrections(s, sess, known, asof_scan._closes).items()
+                                              if t not in asof_money.on_record(s)},
                                              asof_money.paid_over(s, sess, known, asof_scan._closes))
     return {s: _FACTORS[k] for s, k in keys.items() if k in _FACTORS}
 

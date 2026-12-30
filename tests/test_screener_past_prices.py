@@ -489,6 +489,35 @@ def test_p11_a_slip_in_another_vendors_numbers(counts, splits, right):
     assert _numbers(metrics) == [round(float(c[0] if isinstance(c, tuple) else c), 1) for c in counts]          # what was read is left as it was
 
 
+@pytest.mark.parametrize("counts, splits, right", [
+    ((48, 48, 96, 95, 96, 47.6, 47.7), [], [48.0, 48.0, 48.0, 47.5, 48.0, 47.6, 47.7]),
+    ((50, 48, 96, 96, 48, 48, 95, 94, 47, 47), [], [50.0, 48.0, 48.0, 48.0, 48.0, 48.0, 47.5, 47.0, 47.0, 47.0]),             # Templeton Emerging Markets: twice
+    ((110, 268.5, 268.7, 134.4), [], [110.0, 134.2, 134.3, 134.4]),                               # sold a fifth more that half-year
+    ((30, 63, 100, 160, 166, 83.8), [], [30.0, 31.5, 50.0, 80.0, 83.0, 83.8]),                    # ... or grew all the while
+    ((96, 96, 96, 48, 48), [], None),                                                             # nobody knows since when
+    ((48, 72, 96, 48), [], None),
+    ((48, 96, 96, 50.5, 50.6), [], None),                                                         # not by half
+    ((48, 48, 96, 96, 96, 48, 48), [("2006-06-01", 1.5)], None),                                  # a split
+    ((48, 48, *(96,) * 9, 48, 48), [("2007-10-20", 3.0)], None), ((48, 48, *(96,) * 9, 48, 48), [("2005-08-15", 3.0)], None),        # at either end
+    ((48, 48, *(96,) * 9, 48, 48), [("2006-09-15", 3.0)], [48.0] * 13),                           # in between it says nothing of them
+    ((48, 48, 96, 96, 96, 96, 96, 48, 48), [("2005-08-15", 2.0)], None),
+    ((48, 48, (96, "instant"), (96, "instant"), 48), [], None),                                   # as filed
+])
+def test_p12_a_fund_that_stood_at_twice_its_shares(counts, splits, right):
+    """Forty-six closed-end funds did, most of them from 2020 to 2023; a company may well have halved its own (it bought back a
+    class, or was another one until then)."""
+    metrics = {"shares_outstanding": _held(*counts)}
+    assert T.cleaned(metrics, splits) is metrics
+    got = T.cleaned(metrics, splits, None, fund=True)
+    assert (got is metrics) is (right is None) and (right is None or [round(x, 1) for x in _numbers(got)] == right)
+
+
+def test_p13_a_companys_last_split():
+    assert T.last_split([("2020-08-31", 4.0), ("2014-06-09", 7.0)], None) == 20200831 == T.last_split(None, [("2020-08-31", 4.0)])
+    assert T.last_split([("2014-06-09", 7.0)], [("2020-08-31", 0.05)]) == 20200831 and T.last_split() == T.last_split(None, []) == 0
+    assert T.last_split([("2014-06-09", 7.0), ("2020-08-31", 1.0283), ("2021-01-04", 0.0), ("2021-06-01", 1.0)]) == 20140609          # a spin-off's, and none
+
+
 def test_p11_what_was_withheld_stays_so():
     """No slip, and no neighbour either; a number of none is none."""
     held = {"shares_outstanding": _held(200, None, 202, 0, 104, 105, 106)}

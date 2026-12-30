@@ -70,6 +70,9 @@ PERCENT = 100.0
 SEC_ERA_START = datetime.datetime(2012, 1, 1, tzinfo=ET)   # the old FMP-only stop (kept for callers passing a cutoff)
 METHOD = "fmp"
 GAP = "gap"
+#: Not a series of the store: FMP's own numbers of shares over ALL years, beside the store's, for the days a company's filings say
+#: nothing of (asof_backfill._others). ⛔ Never spliced into `shares_outstanding`, where the SEC's stay the only ones once they begin.
+BESIDE = "shares_beside"
 
 #: trimmed fields per statement (period identity + the primitives below)
 COMMON = ("date", "period", "fiscalYear", "filingDate", "acceptedDate", "cik")
@@ -504,13 +507,17 @@ def splice(sec_metrics: dict, fmp_series: dict, cutoff: Optional[float] = None) 
 def merged(ticker: str, sec_metrics: dict, sec_cik, base: Optional[str], want=None,
            receipt: Optional[dict] = None) -> dict:
     """The series the backfill reads for one ticker: the store's, with FMP spliced in before it. `base` None (the
-    fill off or no cache) or no cached doc: the store's series, untouched."""
+    fill off or no cache) or no cached doc: the store's series, untouched. With BESIDE in `want`, FMP's numbers of
+    shares too, whatever the seam says (a filing that names each class of a company apart gives the store one of them)."""
     if not base:
         return sec_metrics
     doc = load(base, ticker)
     if doc is None:
         return sec_metrics
     fmp = for_ticker(doc, sec_metrics, sec_cik, want, receipt)
+    if want and BESIDE in want:
+        for pts in for_ticker(doc, {}, sec_cik, {"shares_outstanding"}).values():
+            sec_metrics = {**(sec_metrics or {}), BESIDE: pts}
     if not fmp:
         return sec_metrics
     if receipt is not None:

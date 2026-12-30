@@ -129,7 +129,7 @@ def _w_fund_metrics(tickers: list, filed_by: dict | None = None) -> dict:
     with FMP's statements spliced in BEFORE each series' first SEC point (fmp_history; SEC stays authoritative).
     `filed_by` is given {TICKER: cik}, the company whose statements they are."""
     from . import fmp_history, fund_trends
-    want = set(FUND_SERIES) | set(fund_trends.SERIES_NEEDED)
+    want = set(FUND_SERIES) | set(fund_trends.SERIES_NEEDED) | {fmp_history.BESIDE}
     out = {}
     try:
         read, close, _tag = fund_trends.artifact_reader()
@@ -418,7 +418,7 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
         return bars
     rows = asof_scan._w_ticker_block(tickers, sessions, statics, now, more, read=chart)
     mcaps, as_read = asof_mcap.read(mcap_path, tickers), _load(os.path.join(folder, f"statements-{part}"))
-    fund = {t: asof_traded.cleaned(m, splits.get(t), filings.get(t)) for t, m in as_read.items()}
+    fund = {t: asof_traded.cleaned(m, splits.get(t), filings.get(t), fund=bool((statics.get(t) or {}).get("is_etf"))) for t, m in as_read.items()}
     for t in mcaps:
         if splits.get(t):
             mcaps[t] = asof_traded.one_basis(mcaps[t], {b["t"]: b["c"] for b in read(t)}, splits[t], lambda s, m=fund.get(t): _in_force(m, s))
@@ -426,7 +426,7 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
     for t, by_day in charted.items():
         here = [s for s in sessions if t in rows[s] or t in more.get(s, ())]
         got = asof_traded.paid_on(here, days, line, closes, t, by_day, bool((statics.get(t) or {}).get("is_etf")))
-        others = _others(t, here, by_day, read, mcaps.get(t), fund.get(t), statics.get(t) or {}, splits.get(t), filings.get(t))
+        others = _others(t, here, by_day, read, mcaps.get(t), fund.get(t), statics.get(t) or {}, splits.get(t), filings.get(t), got)
         home = (statics.get(t) or {}).get("security_type") == "ADR"                  # its filings count the shares at home
         for s in here:
             f, lists = split_factor(splits.get(t), s), asof_traded.between(splits.get(t), filings.get(t), s)
@@ -502,7 +502,7 @@ def _misfiled(metrics, session: int, price, own, splits, filings, other=None) ->
     return tuple(asof_money.misfiled(said, price, own, shares, other and other[:2]))
 
 
-def _others(t: str, sessions: list, by_day: dict, read, caps, metrics, facts: dict, splits=None, filings=None) -> dict:
+def _others(t: str, sessions: list, by_day: dict, read, caps, metrics, facts: dict, splits=None, filings=None, paid=None) -> dict:
     """{session: (how many shares a company had by its other numbers, how far off that a filed one may be (`asof_money.told`), the
     dollars of it traded a day over the month before)}, for the days the market-cap dataset has nothing of it."""
     todo = [] if facts.get("is_etf") else [s for s in sessions if not asof_mcap.value_at(caps, s)]
@@ -512,12 +512,21 @@ def _others(t: str, sessions: list, by_day: dict, read, caps, metrics, facts: di
     filed = [(int(p[2].replace("-", "")), p[1]) for p in (metrics or {}).get("shares_outstanding") or ()]
     points, days = asof_money.share_counts(t, bars, caps, filed, known, facts.get("counted"), splits), [b["t"] for b in bars]
     then, numbers = lambda day: bars[max(bisect.bisect_right(days, day), 1) - 1]["c"], []
+    theirs = _beside(metrics, known, splits, filings)
     for s in todo:
         i = bisect.bisect_right(days, s)
         traded = sum((b["c"] or 0.0) * (b["v"] or 0.0) for b in bars[max(0, i - MONTH):i]) / MONTH
         merged = (split_factor(splits, s) or 1.0) * asof_money.MADE_ONE <= 1.0
         in_force = _in_force(metrics, s)
         told = asof_money.told(points, s, known, in_force, by_day[s], traded, merged)
+        n = None if asof_money.reported(t, s, splits) else theirs(s)
+        # ... by what was paid over the chart's close, which carries the spin-offs since (Simon Property in 2013); one far under it was
+        # put on fewer shares, as theirs are (SK Telecom)
+        k = max((paid or {}).get(s, 0.0) / (by_day[s] * (split_factor(splits, s) or 1.0)), 1.0)
+        if n and not in_force and not asof_money.count_between(points, s, {}):                                # nothing nearer
+            told = (n * k, math.inf)
+        elif n and in_force and asof_money.one_class(in_force, n, asof_money.by_profit(*(_in_force(metrics, s, c) for c in SAID[:2])), known):
+            told = (n * k, asof_money.ONE_COUNT)
         if not (told or in_force) and facts.get("counted"):
             numbers = numbers or [*((d, n / asof_traded.between(splits, filings, d)[0], then(d)) for d, n in filed if n),      # on the chart's shares
                                   (facts["counted"], facts.get("count"), then(facts["counted"]))]
@@ -526,6 +535,25 @@ def _others(t: str, sessions: list, by_day: dict, read, caps, metrics, facts: di
         if told:
             out[s] = (*told, traded)
     return out
+
+
+def _beside(metrics, known: dict, splits, filings):
+    """What another vendor says of a company's number of shares: a function of the session, as `_in_force`, None where it may not
+    stand for the company's own (`asof_money.vouched`)."""
+    from . import fmp_history
+    theirs = (metrics or {}).get(fmp_history.BESIDE)
+    if not theirs:
+        return lambda session: None
+    theirs = asof_traded.cleaned({"shares_outstanding": theirs}, splits, filings)["shares_outstanding"]
+    theirs, both = {"shares_outstanding": asof_money.steady(theirs)}, []
+    for p in metrics.get("shares_outstanding") or ():
+        day = int(p[2].replace("-", ""))
+        n = _in_force(theirs, day) if p[1] and p[3] != fmp_history.METHOD else None
+        if n:
+            both.append((day, p[1], n))
+    last = next((p[1] for p in reversed(theirs["shares_outstanding"]) if p[1]), None)
+    split = asof_traded.last_split(splits, filings)
+    return lambda session: _in_force(theirs, session) if last and asof_money.vouched(session, both, last, known, split) else None
 
 
 def _uncounted(session: int, close: float, metrics, facts: dict, other, slipped: bool) -> dict:
