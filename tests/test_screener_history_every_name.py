@@ -408,6 +408,9 @@ def test_no_company_is_taken_for_a_note():
     assert B.beside_the_share(names, _of("DHCNI DHCNL")) == {"DHCNI": None, "DHCNL": None}      # the share itself is not listed any more
     assert B.beside_the_share(names, _of("CO COABZ")) == {"COABZ": None}                        # no night has a size of either
     assert B.beside_the_share(names, _of("LBRDA LBRDK")) == {}                                  # nor here, and both are the company's
+    for t in ("INDV", "METCZ"):                                                                 # gone, and no night says what they were
+        names[t] = {"security_type": None, "is_etf": None}
+    assert B.beside_the_share(names, _of("TWO INDV METCZ")) == {"METCZ": None}
 
 
 COMPANY = {"market_cap": 9e11, "shares_outstanding": 4e10, "ps": 9.0, "pb": 8.0, "p_fcf": 30.0, "p_ocf": 20.0, "fcf_yield": 3.0,
