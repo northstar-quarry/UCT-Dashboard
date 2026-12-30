@@ -614,6 +614,16 @@ export function createLiveFeed({
         return { since: st.liveSince, lastBarT: finite(st.lastBarT) ? st.lastBarT : null }
       } catch { return null }
     },
+    /** (2026-12-30, field data only: prefetch `liveCandle`) Where a chart's subscription of `key` stands with its running candle, in
+     *  the words of lib/switchSpeed LIVE_STATE: 0 nobody holds one, 1 its connection is not open, 2 open and no candle yet, 3 the
+     *  stream's candle is in the store (nothing of it waits: `pushState`). null: the push feed is off. */
+    candleState(key, session) {
+      const p = parseKey(key)
+      if (!p || !stream?.getStatus || !pushEnabled()) return null
+      if (!attached.has(key)) return 0
+      if (this.pushState(key, session)) return 3
+      try { return stream.getStatus(p.sym, streamTf(p), streamSession(p, session))?.connected ? 2 : 1 } catch { return 1 }
+    },
     /** The server's no-trade watermark for `key` on its push connection (lib/barsStreamManager `proof`, stream.py
      *  `event: through`): { since, through, lastBarT }, else null. Independent of `delivering`: a quiet name is exactly the
      *  one that sends no frame. prefetch._bucketsBehind rule a's second source. */
