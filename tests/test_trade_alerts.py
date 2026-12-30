@@ -591,6 +591,7 @@ def within(box, place):
     ({"symbol": "TSLA"}, (0, chart.BAR_H, chart.W, chart.FACTS_Y)),
     ({"headline": "$145 call · Jan 15"}, (300, chart.BAR_H, chart.W, chart.FACTS_Y)),
     ({"number": "$100.00"}, (chart.W // 2, chart.BAR_H, chart.W, chart.PLOT[1])),
+    ({"number": "+9.9%", "beside": "+5.3R"}, (chart.W // 2, chart.BAR_H, chart.W, chart.PLOT[1])),
     (with_fact(0, "$101.00"), row(0)),
     (with_fact(1, "25%", "of account"), row(1)),
     (with_fact(2, "$95.00", "5.0% away"), row(2)),
@@ -621,6 +622,12 @@ def test_the_list_is_shaded_by_which_way_it_went():
     (gr, gg, gb), (rr, rg, rb) = shade(chart.UP), shade(chart.DOWN)
     assert gg > gr and gg > gb and rr > rg and rr > rb and shade(None) == chart.PANEL
     assert min(gr, gg, gb, rr, rg, rb) > 200, "a tint, so the words on it stay easy to read"
+
+
+def test_the_risk_multiple_is_drawn_beside_the_number():
+    plain, both = spec(number="+9.9%"), spec(number="+9.9%", beside="+5.3R")
+    box = changed(plain, both)
+    assert box and box[2] < chart.W - chart.M - 200, "beside the number, never over it"
 
 
 def test_words_too_long_for_their_place_are_cut_short():
@@ -721,8 +728,8 @@ def test_the_card_says_the_side_the_number_and_the_time(desk, monkeypatch):
     assert (inn.number, inn.mood, out.number, out.mood) == ("$100.00", chart.UP, "-10.0%", chart.DOWN)
     assert out.number_tone == chart.DOWN and inn.number_tone == chart.INK
     assert [f.label for f in inn.facts] == ["Entry", "Size", "Stop", "Risk", "Setup", "Time"]
-    assert [f.label for f in out.facts] == ["Entry", "Exit", "Held", "Result", "Setup", "Time"]
-    assert (out.facts[3].value, out.facts[3].hint) == ("-10.0%", "-2.0R")
+    assert [f.label for f in out.facts] == ["Entry", "Exit", "Held", "Size", "Setup", "Time"]
+    assert (inn.beside, out.beside) == ("", "-2.0R"), "the result in units of risk, when there was a stop"
 
 
 def test_the_time_on_the_card_is_eastern():

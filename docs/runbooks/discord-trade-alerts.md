@@ -23,8 +23,9 @@ Code: `api/services/trade_alerts.py` (commands), `trade_alert_options.py` (optio
   wrong price is taken down with Undo.
 - The card, top to bottom: brand and trader (with their Discord picture, or their initial when it cannot be loaded);
   stock, side and one big number (the price paid, or the result on an exit); the chart with volume and price tags; then
-  six labels as a list. An entry lists entry, size, stop, risk, setup and time; an exit lists entry, exit, held, result,
-  setup and time. The list is shaded green for a long or a gain and red for a short or a loss. On an exit, a faint box
+  six labels as a list. An entry lists entry, size, stop, risk, setup and time; an exit lists entry, exit, held, size,
+  setup and time, with the R multiple beside the number when there was a stop. On an option's chart the price tags carry
+  the ticker, because the prices on it are the stock's. The list is shaded green for a long or a gain and red for a short or a loss. On an exit, a faint box
   marks the trade from entry to exit.
 - Risk on the card is position size x distance to the stop, as a share of the account. For an option it is its size.
 

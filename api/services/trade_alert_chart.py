@@ -82,6 +82,7 @@ class Spec:
     tone: tuple = INK            # the headline's colour
     number: str = ""             # the one number that matters: the entry's price, the exit's result
     number_tone: tuple = INK
+    beside: str = ""             # a small word before the number ("+5.3R")
     mood: tuple | None = None    # UP or DOWN tints the list; None leaves it white
     boxed: bool = False          # box the trade from the first mark to the second, in the mood's colour
     tf: str = "5"
@@ -287,6 +288,8 @@ def render(spec: Spec, bars) -> bytes:
     title, right = _font("Bold", 108), W - M
     if spec.number:
         right -= _write(d, (right, NAME_Y), spec.number, "Bold", 108, 470, 60, spec.number_tone, "rs") + 36
+        if spec.beside:
+            right -= _write(d, (right + 12, NAME_Y), spec.beside, "SemiBold", 46, 200, 30, MUTED, "rs") + 24
     d.text((M, NAME_Y), spec.symbol, font=title, fill=INK, anchor="ls")
     x = M + d.textlength(spec.symbol, font=title) + 28
     _write(d, (x, NAME_Y), spec.headline, "SemiBold", 64, right - x, 26, spec.tone, "ls")

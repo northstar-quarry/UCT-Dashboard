@@ -133,7 +133,7 @@ def test_an_option_entry_posts_the_option_and_draws_the_stock(desk, vendor, monk
     assert (trade.contract, trade.entry, trade.under_entry) == ("O:NVDA270115C00145000", 2.35, 140.0)
     spec, = drawn
     assert spec.symbol == "NVDA" and spec.headline == "$145 call · Jan 15"
-    assert [(m.label, m.price) for m in spec.marks] == [("Entry", 140.0)], "the level on the stock's chart is the stock's"
+    assert [(m.label, m.price) for m in spec.marks] == [("NVDA", 140.0)], "the level on the stock's chart is the stock's, and says so"
     assert [(f.label, f.value) for f in spec.facts] == [("Entry", "$2.35"), ("Size", "1%"), ("Stop", ""), ("Risk", "1%"),
                                                       ("Setup", ""), ("Time", spec.facts[5].value)]
     assert spec.number == "$2.35", "the big number is what was paid for the option"
@@ -253,8 +253,8 @@ def test_the_result_is_the_options_and_the_picture_the_stocks(desk, vendor, monk
     c = card(desk.exit("nvda"))
     assert c["title"] == "Exit · $NVDA $145 calls · Jan 15" and c["color"] == ta.GREEN
     assert c["description"].startswith("Exit @ $3.90 · +66.0%\nEntry @ $2.35 · Held 0m\nNVDA $140.00 → $143.50")
-    assert [(m.label, m.price) for m in drawn[-1].marks] == [("Entry", 140.0), ("Exit", 143.5)]
-    assert drawn[-1].facts[3].value == drawn[-1].number == "+66.0%"
+    assert [(m.label, m.price) for m in drawn[-1].marks] == [("NVDA", 140.0), ("NVDA", 143.5)]
+    assert drawn[-1].number == "+66.0%" and drawn[-1].beside == ""
 
 
 def test_an_expired_option_can_be_closed_at_nothing(desk, vendor, monkeypatch):                    # noqa: F811
