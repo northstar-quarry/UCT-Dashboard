@@ -42,6 +42,22 @@ describe('1 — the filter: which definitions ask for the listing', () => {
     expect(definitionWithholdsOffListing(def)).toBe(false)
   })
 
+  it('⭐ a program that uses one asks, at any depth; one that uses a plain average does not', () => {
+    const source = JSON.parse(fs.readFileSync(CAP, 'utf8')).source.text
+    const treeOf = (def) => def.compute.ast || Object.values(def.compute.trees)[0]
+    const pine = { recurrenceOrigin: 'pine', pineVersion: 5, doorVersion: 1 }
+    const use = (tree, over = {}) => ({ alias: 'a', def_id: 'u_0123456789ab', version: 1, output: 'v', name: 'A', tree_hash: 'h', tree, semantics: 1, pine, ...over })
+    const program = (uses) => ({ id: 'u_x', compute: { kind: 'script', source: 's', uses }, meta: { name: 'P' }, plots: [] })
+    const stop = treeOf(memberPaneDefinition({ source, id: 'u_b1p-ceyhun3' }).definition)
+    const plain = treeOf(memberPaneDefinition({ source: '//@version=5\nindicator("plain", overlay=true)\nplot(ta.sma(close, 20))\n', id: 'u_b1p-plain2' }).definition)
+    expect(definitionWithholdsOffListing(program([use(stop)]))).toBe(true)
+    expect(definitionWithholdsOffListing(program([use(plain)]))).toBe(false)
+    expect(definitionWithholdsOffListing(program([use(stop, { pine: undefined })]))).toBe(false)       // not Pine's `var`
+    const inside = { alias: 'b', def_id: 'u_0123456789ac', version: 1, output: 'o', name: 'B', tree_hash: 'h', source: 's', settings: {}, uses: [use(stop)] }
+    expect(definitionWithholdsOffListing(program([inside]))).toBe(true)
+    expect(definitionWithholdsOffListing(program([]))).toBe(false)
+  })
+
   it.each([null, undefined, {}, { meta: {} }])('no definition -> no: %j', (d) => {
     expect(definitionWithholdsOffListing(d)).toBe(false)
   })
