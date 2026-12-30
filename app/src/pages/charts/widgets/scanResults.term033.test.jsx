@@ -28,14 +28,14 @@ const LOADING = { data: undefined, error: undefined, mutate: () => {}, isValidat
 beforeEach(() => { swr.mockReset(); hostProps = null })
 
 describe.each([
-  { name: 'ScannerResults', el: () => <ScannerResults scanKey="highest-volume-1y" scanName="Volume" color="A" /> },
-  { name: 'PeriodSortResults', el: () => <PeriodSortResults start="20260101" end="20260301" color="A" /> },
-])('$name (TERM-033)', ({ el }) => {
-  it('a failed read says so and points at Refresh -- not "Loading…"', () => {
+  { name: 'ScannerResults', el: () => <ScannerResults scanKey="highest-volume-1y" scanName="Volume" color="A" />, next: /refresh/i },
+  { name: 'PeriodSortResults', el: () => <PeriodSortResults start="20260101" end="20260301" color="A" />, next: /trying again/i },
+])('$name (TERM-033)', ({ el, next }) => {
+  it('a failed read says so and what happens next -- not "Loading…"', () => {
     swr.mockReturnValue(FAILED)
     render(el())
     expect(hostProps.scanEmptyText).toMatch(/could not be loaded/i)
-    expect(hostProps.scanEmptyText).toMatch(/refresh/i)
+    expect(hostProps.scanEmptyText).toMatch(next)
   })
 
   it('control: still loading with no error reads as loading', () => {

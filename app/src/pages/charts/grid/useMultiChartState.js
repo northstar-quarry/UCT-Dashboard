@@ -56,12 +56,17 @@ export default function useMultiChartState(deviceClass = 'desktop', userId = nul
   const stateRef = useRef(persisted)
   stateRef.current = persisted
 
-  // This window's last switch (above), read once before the first paint; null = never switched here.
-  const [lastMode, setLastMode] = useState(() => readLastMode(deviceClass, userId))
-  const state = useMemo(
-    () => ({ ...persisted, mode: lastMode || readScopedField(persisted, deviceClass, 'mode') }),
-    [persisted, deviceClass, lastMode],
-  )
+  // ⛔ THE VIEW ON SCREEN (owner 2026-12-29: "always open where I left it, and never change by itself"). Decided once per
+  // member and shell, before the paint: the view last switched to here (lastMode.js), else the server copy IF it is
+  // already in hand, else Workspace. From then on ONLY `rememberMode` moves it, and only a deliberate switch calls that:
+  // never the server's late answer, never a change to the cells (a hidden grid's own page fill used to open the grid).
+  const viewKey = `${userId ?? ''}|${deviceClass}`
+  const openView = () => ({ key: viewKey, mode: readLastMode(deviceClass, userId) || readScopedField(persisted, deviceClass, 'mode') })
+  const [view, setView] = useState(openView)
+  let shown = view
+  if (view.key !== viewKey) { shown = openView(); setView(shown) }   // the member became known, or the shell changed
+  const mode = shown.mode
+  const state = useMemo(() => ({ ...persisted, mode }), [persisted, mode])
 
   // The grid's ONE shared ChartSettingsModal — opened from the Multi Charts
   // dropdown or any cell's right-click menu; rendered by MultiChartGrid.
@@ -130,9 +135,15 @@ export default function useMultiChartState(deviceClass = 'desktop', userId = nul
     } catch { return { ok: false, reason: 'not-saved' } }
   }, [setPref])
 
-  // A switch made in THIS window: the server copy (shared, for a device that never switched) and this window's own
-  // memory (lastMode.js), together.
-  const rememberMode = useCallback((mode) => { writeLastMode(deviceClass, userId, mode); setLastMode(mode) }, [deviceClass, userId])
+  // The ONE way the view moves: a switch the member (or the UCT Agent for them) made in this window.
+  const rememberMode = useCallback((next) => {
+    writeLastMode(deviceClass, userId, next)
+    setView({ key: `${userId ?? ''}|${deviceClass}`, mode: next })
+  }, [deviceClass, userId])
+  // A device that never switched keeps the view it opened on, so a later save from another window cannot decide the next open.
+  useEffect(() => {
+    if (hydrated && userId != null && !readLastMode(deviceClass, userId)) writeLastMode(deviceClass, userId, mode)
+  }, [hydrated, userId, deviceClass, mode])
 
   const apply = useCallback((updater) => {
     setState(prev => {
@@ -140,13 +151,9 @@ export default function useMultiChartState(deviceClass = 'desktop', userId = nul
       // scheduleSave reads stateRef, which this render pass updates — schedule
       // on the next microtask so the ref already holds `next` when it fires.
       queueMicrotask(scheduleSave)
-      // Any change made here that moves the view (Undo's verbatim restore, a template, a restore of the cells) is a
-      // switch too. Only the server's copy (the hydration above, never through apply) leaves this window's view alone.
-      const was = readScopedField(prev, deviceClass, 'mode'), now = readScopedField(next, deviceClass, 'mode')
-      if (now !== was) queueMicrotask(() => rememberMode(now))
       return next
     })
-  }, [scheduleSave, deviceClass, rememberMode])
+  }, [scheduleSave])
 
   const enterGrid = useCallback((layoutId) => {
     rememberMode('grid')
@@ -167,7 +174,7 @@ export default function useMultiChartState(deviceClass = 'desktop', userId = nul
       const layout = makeLayout(rows, cols)
       return writeScopedField({ ...prev, layout: layout.id, cells: reconcileCells(prev.cells, layout.cellCount) }, deviceClass, 'mode', 'grid')
     })
-  }, [apply, deviceClass])
+  }, [apply, deviceClass, rememberMode])
 
   // Per-cell updates preserve the identity of every untouched cell so the
   // React.memo'd GridChartCells only re-render the edited one.
@@ -224,9 +231,9 @@ export default function useMultiChartState(deviceClass = 'desktop', userId = nul
       }
       // A group fill (Peer fill) takes the grid over from paging (owner 2026-12-23: the two never fight over the cells).
       const paging = group ? { page: null, deck: null } : {}
-      return writeScopedField({ ...prev, cells, group: group || prev.group || null, ...paging }, deviceClass, 'mode', 'grid')
+      return { ...prev, cells, group: group || prev.group || null, ...paging }   // ⛔ never the view: a fill can land after the member left
     })
-  }, [apply, deviceClass])
+  }, [apply])
 
   // ── Paging (owner 2026-12-23): flip the grid through any list ──
   // ONE apply per page turn: the pinned positions keep their cell (id, ticker, look); every other position takes the
@@ -251,9 +258,9 @@ export default function useMultiChartState(deviceClass = 'desktop', userId = nul
         if (match && !used.has(match.id)) { used.add(match.id); return { ...match, sym } }
         return { id: Math.random().toString(36).slice(2, 8), sym, tf: at0?.tf || 'D', chartType: at0?.chartType || null, ...withSettings(at0) }
       })
-      return writeScopedField({ ...prev, layout: lay.id, cells, page: nextPage, groupsMode: false, group: null }, deviceClass, 'mode', 'grid')
+      return { ...prev, layout: lay.id, cells, page: nextPage, groupsMode: false, group: null }   // ⛔ never the view: the hidden grid runs this too
     })
-  }, [apply, deviceClass])
+  }, [apply])
 
   /** Start flipping through `src` (a new list starts at its first page; a deck run keeps going). */
   const startPaging = useCallback((src, { sort = null, keepDeck = false } = {}) => {
@@ -324,6 +331,7 @@ export default function useMultiChartState(deviceClass = 'desktop', userId = nul
 
   /** Run a deck from `step` (its list, grid size and sort). The grid fills when the pager has resolved the list. */
   const runDeck = useCallback((id, step = 0) => {
+    rememberMode('grid')
     apply(prev => {
       const d = (prev.decks || []).find(x => x.id === id)
       if (!d) return prev
@@ -336,7 +344,7 @@ export default function useMultiChartState(deviceClass = 'desktop', userId = nul
         groupsMode: false, group: null, deck: { id, step: i, auto: prev.deck?.id === id ? prev.deck.auto : 0 },
       }, deviceClass, 'mode', 'grid')
     })
-  }, [apply, deviceClass])
+  }, [apply, deviceClass, rememberMode])
 
   const setDeckAuto = useCallback((sec) => {
     apply(prev => (prev.deck ? { ...prev, deck: { ...prev.deck, auto: AUTO_ADVANCE.includes(sec) ? sec : 0 } } : prev))
@@ -356,20 +364,27 @@ export default function useMultiChartState(deviceClass = 'desktop', userId = nul
         chartType: c?.chartType || null,
         ...withSettings(c),
       }))
-      return writeScopedField({ ...prev, cells: reconcileCells(restored, layout.cellCount), group: group || null }, deviceClass, 'mode', 'grid')
+      return { ...prev, cells: reconcileCells(restored, layout.cellCount), group: group || null }
     })
-  }, [apply, deviceClass])
+  }, [apply])
 
   // ⭐ UCT Agent Undo: the board EXACTLY as persisted (device scoping included), and a verbatim restore of it. Only ever
   // handed a string this hook produced; anything unreadable is ignored.
-  const snapshot = useCallback(() => JSON.stringify(stateRef.current), [])
+  // The view is this window's own, so it is written into the snapshot (the stored copy may name another window's).
+  const viewRef = useRef(mode)
+  viewRef.current = mode
+  const snapshot = useCallback(() => {
+    const cur = stateRef.current, v = viewRef.current
+    return JSON.stringify(readScopedField(cur, deviceClass, 'mode') === v ? cur : writeScopedField(cur, deviceClass, 'mode', v))
+  }, [deviceClass])
   const restoreSnapshot = useCallback((raw) => {
     let next = null
     try { next = JSON.parse(raw) } catch { next = null }
     if (!next || typeof next !== 'object') return false
+    rememberMode(readScopedField(next, deviceClass, 'mode'))
     apply(() => next)
     return true
-  }, [apply])
+  }, [apply, deviceClass, rememberMode])
 
   const setGroup = useCallback((group) => {
     apply(prev => ({ ...prev, group: group || null }))
@@ -413,6 +428,7 @@ export default function useMultiChartState(deviceClass = 'desktop', userId = nul
   const applyGridTemplate = useCallback((tpl) => {
     const l = tpl?.layout
     if (!l || l.kind !== 'multichart') return
+    rememberMode('grid')
     apply(prev => {
       // A grid saved with its setup (option E) brings its sync choices back; an older save keeps the member's current ones.
       const pick = (k) => (typeof l[k] === 'boolean' ? l[k] : prev[k])
@@ -425,7 +441,7 @@ export default function useMultiChartState(deviceClass = 'desktop', userId = nul
       const page = l.page?.src ? sanitizePage({ ...l.page, at: 0 }, parseLayoutId(s.layout).cellCount) : null
       return writeScopedField({ ...prev, ...s, decks: prev.decks || [], page, deck: null, groupsMode: typeof l.groupsMode === 'boolean' ? (l.groupsMode || !!s.group) : !!s.group }, deviceClass, 'mode', 'grid')
     })
-  }, [apply, deviceClass])
+  }, [apply, deviceClass, rememberMode])
 
   return {
     state, hydrated,

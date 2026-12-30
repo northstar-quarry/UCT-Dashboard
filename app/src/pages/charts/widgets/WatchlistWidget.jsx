@@ -58,6 +58,7 @@ const OFFER_BODY = { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'col
 
 const SOURCE_WIDGETS = {
   breadthDrill: lazy(() => import('../../breadth/drill/BreadthDrillList')),
+  etfHoldings: lazy(() => import('./EtfHoldingsResults')),   // View Holdings (EtfHoldingsPanel): `opts.etf` names the fund
 }
 
 /**
@@ -281,6 +282,7 @@ export default function WatchlistWidget({ color, opts, onOptsChange }) {
     return (
       <SourceList
         color={color}
+        sym={opts.etf}
         settingsOverride={wlSettingsOverride}
         onSettingsPersist={persistWlSettings}
       />
