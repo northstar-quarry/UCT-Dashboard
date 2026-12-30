@@ -64,6 +64,24 @@
       "to": "{fix}",
       "rail": "python -m pytest tests/test_short_and_back.py",
       "expectRed": "test_what_the_script_was_reaches_the_writer"
+    },
+    {
+      "id": "SB-8",
+      "mutant": "the open trade says nothing of where it stands",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (o) o.pct = c === null ? null : st.open.banked",
+      "to": "if (false) o.pct = c === null ? null : st.open.banked",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneTradeOpenResult.test.js --maxWorkers=2",
+      "expectRed": "OR1"
+    },
+    {
+      "id": "SB-9",
+      "mutant": "the taught results table leaves the open trade out again",
+      "file": "api/data/js_capability_examples.json",
+      "from": "...(bar.trade.open ? [['Open trade now'",
+      "to": "...(false ? [['Open trade now'",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneTradeOpenResult.test.js --maxWorkers=2",
+      "expectRed": "OR3"
     }
   ]
 }

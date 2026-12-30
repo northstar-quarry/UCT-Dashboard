@@ -62,6 +62,9 @@ export function scriptOfEntry(entry) {
   return null
 }
 
+/** Where the version entry `i` holds was first drawn: an undo's entry stands for the one it went back to. */
+const beganAt = (list, i) => (Number.isInteger(list[i].backOf) && list[i].backOf < i ? list[i].backOf : i)
+
 /** The index of the entry holding the working script, or -1. */
 function carrierIndex(list) {
   let companion = -1
@@ -134,7 +137,7 @@ export function earlierVersions(transcript) {
   const i = carrierIndex(list)
   if (i < 0) return []
   const now = scriptOfEntry(list[i])
-  const from = Number.isInteger(list[i].backOf) && list[i].backOf < i ? list[i].backOf : i
+  const from = beganAt(list, i)
   const had = []
   for (let j = from - 1; j >= 0 && !endsTheScript(list[j]); j -= 1) {
     const s = scriptOfEntry(list[j])
@@ -188,7 +191,7 @@ export function scriptUndoEntry(transcript) {
   const i = carrierIndex(list)
   if (i < 0) return null
   const now = scriptOfEntry(list[i])
-  const from = Number.isInteger(list[i].backOf) && list[i].backOf < i ? list[i].backOf : i
+  const from = beganAt(list, i)
   for (let j = from - 1; j >= 0; j -= 1) {
     const e = list[j]
     if (endsTheScript(e)) break
