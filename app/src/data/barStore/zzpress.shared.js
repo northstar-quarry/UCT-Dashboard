@@ -129,7 +129,8 @@ export function boot({ pool, createBarStore, createPrefetch, extended = false, m
   const held = globalThis.fetch
   // (`real`: the answer is made `built` of its way there: what it holds is older than the moment it lands)
   const made = new Map()
-  globalThis.fetch = (...a) => { const p = held(...a), c = server.calls.at(-1); return p.then((r) => {
+  const log = []
+  globalThis.fetch = (...a) => { const p = held(...a), c = server.calls.at(-1), l = { at: Date.now(), url: String(a[0]).replace('/api/bars/', '') }; log.push(l); return p.then((r) => { l.landed = Date.now()
     if (real && !c.q.history && !['D', 'W', 'M'].includes(c.q.tf)) { const body = made.get(c) ?? realBody(c.q); const o = { ...r, ok: true, status: 200, json: async () => body, clone: () => o }; return o }
     const json = r.json
     const part = (b, tf) => (b && typeof b.t === 'number' && bucketEndUnix(b.t, tf, {}) > secs() ? { ...b, ...forming() } : b)
@@ -145,7 +146,7 @@ export function boot({ pool, createBarStore, createPrefetch, extended = false, m
   const run = async (ms, lat, look) => { for (let t = 0; t < ms; t += 10) { await answer(lat); look?.(); await tick(10) } await answer(lat) }
   const session = extended ? 'eth' : 'rth'
   const make = (c) => { if (real && !made.has(c)) made.set(c, realBody(c.q)) }
-  return { server, store, pf, run, make, session, candle, key: (sym, tf) => pf.keyFor(sym, tf) }
+  return { server, store, pf, run, make, session, candle, log, key: (sym, tf) => pf.keyFor(sym, tf) }
 }
 
 /** The closed candles of the copy that are missing, or that differ from the server's; `lacks`: those after its newest one. */
@@ -235,7 +236,7 @@ export async function arrow(V, { tf = '1', roll, ask = 300, lat = 60, rtt = 100,
   await w.run(watch, lat, () => { if (!painted) return; off ??= w.store.subscribe(key, () => {}, { session: w.session }); const f = faults(w, key, tf); if (f.wrong.length) wrongFor += 10; if (f.missing.length) missingFor += 10; if (f.lacks.length) lacksFor += 10; if (f.stale) staleFor += 10 })
   const mine = Stream.all.filter((e) => e.url.includes(`${sym}:${tf}`))
   un?.(); off?.(); w.store.dispose?.()
-  return { atPress, painted, wrongFor, missingFor, lacksFor, staleFor, streamAt: mine[0]?.up != null ? mine[0].up - roll : null }
+  return { atPress, painted, wrongFor, missingFor, lacksFor, staleFor, streamAt: mine[0]?.up != null ? mine[0].up - roll : null, ...(V.trace ? { asks: w.log.filter((l) => l.url.startsWith(sym)).map((l) => ({ at: l.at - roll, landed: l.landed == null ? null : l.landed - roll, url: l.url })), streams: Stream.all.filter((e) => e.url.includes(`${sym}:${tf}`)).map((e) => ({ at: e.at - roll, up: e.up == null ? null : e.up - roll, url: e.url.slice(0, 160) })) } : {}) }
 }
 
 /** F1: a chart the member flicked past in the minute before the roll (left with a candle the TRADE FEED opened, before the stream's first
