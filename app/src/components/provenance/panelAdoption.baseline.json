@@ -24,7 +24,6 @@
     "app/src/pages/ProvenanceDemo.jsx",
     "app/src/pages/charts/widgets/AiSearchWidget.jsx",
     "app/src/pages/charts/widgets/DockFinancials.jsx",
-    "app/src/pages/charts/widgets/PeriodSortResults.jsx",
     "app/src/pages/charts/widgets/ScannerResults.jsx",
     "app/src/pages/charts/widgets/VolumeScanWidget.jsx",
     "app/src/pages/cot/PositioningRail.jsx",

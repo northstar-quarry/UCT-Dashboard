@@ -43,7 +43,8 @@ export default function useChartTools({ replay, needChart, setTf, listOf, say })
     if (only?.length) setRanking({ start, end, group: null, only, name: list.name })
     else say(UNREAD)
   }
-  const chosen = useCallback((sym, start, end, pct) => { setArming(false); setSpan({ sym, start, end, pct }) }, [])
+  const [pickedOn, setPickedOn] = useState(null)   // the chart the days were highlighted on (charts/chartLink.js)
+  const chosen = useCallback((sym, start, end, pct, chartId = null) => { setArming(false); setPickedOn(chartId); setSpan({ sym, start, end, pct }) }, [])
   const values = useMemo(() => ({ canOpenCompare: true, periodSortMode: arming, onPeriodSelected: chosen, onPeriodCancel: () => setArming(false) }), [arming, chosen])
-  return { values, comparing, arming, span, ranking, compare, arm, sort, close: what => ({ comparing: setComparing, span: setSpan, ranking: setRanking })[what](null) }
+  return { values, comparing, arming, span, ranking, pickedOn, compare, arm, sort, close: what => ({ comparing: setComparing, span: setSpan, ranking: setRanking })[what](null) }
 }

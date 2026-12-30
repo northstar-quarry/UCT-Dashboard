@@ -827,22 +827,15 @@
   margin-right: 10px;
   padding: 3px 9px;
   flex-shrink: 0;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  background: transparent;
-  border: 1px solid var(--border, #2e3127);
-  border-radius: var(--radius-sm);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--widget-row-hover, rgba(255, 255, 255, 0.07));
+  border: none;
+  border-radius: 7px;
   color: var(--widget-text, var(--text-muted, #6b7280));
   cursor: pointer;
-  transition: color 120ms, background 120ms, border-color 120ms;
 }
-.viewHoldingsBtn:hover {
-  color: var(--accent, #dcbb5e);
-  border-color: var(--accent, #dcbb5e);
-  background: color-mix(in srgb, var(--ut-gold) 8%, transparent);
-}
+.viewHoldingsBtn:hover { color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); }
 
 /* Market Cap + Next Earnings labels, in the space right of the timeframes. */
 .chartMeta {
@@ -2435,35 +2428,38 @@
 }
 .symbolActionsCaret svg { transition: transform 0.15s ease; }
 .symbolActionsCaret[aria-expanded='true'] svg { transform: rotate(180deg); }
+/* UCT Signature: the board's graphite menu, a small grey label over each group, plain rows, no gold. */
 .symbolActionsMenu {
   position: fixed;
   z-index: 6000;
-  min-width: 240px;
-  padding: 10px 12px;
+  min-width: 200px;
+  padding: 5px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 4px;
   border-radius: 10px;
-  background: var(--menu-bg, var(--bg-elevated, #1b1c20));
-  border: 1px solid var(--menu-border, var(--border-accent, #383b41));
-  box-shadow: var(--pick-shadow, 0 14px 36px rgba(0, 0, 0, 0.5));
+  background: var(--signature-panel);
+  border: 1px solid var(--signature-outline);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  color-scheme: var(--pick-scheme, dark);
+  font-family: var(--font-sans);
 }
 .symbolActionsMenu[hidden] { display: none; }
-.symActRow { display: flex; flex-direction: column; gap: 4px; }
-.symActLabel {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--menu-text-faint);
+.symActRow { display: flex; flex-direction: column; gap: 1px; }
+.symActLabel { padding: 5px 10px 3px; font-size: 11px; font-weight: 600; background: var(--signature-panel); color: var(--signature-faint); }
+.symActRow > :not(.symActLabel):not(.symActItem) { margin: 0 10px 6px; }
+.symActItem {
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  background: var(--signature-panel);
+  font: 500 13px var(--font-sans);
+  color: var(--signature-text);
+  text-align: left;
+  cursor: pointer;
 }
-.symbolActionsMenu .viewHoldingsBtn {
-  margin: 0;
-  align-self: flex-start;
-  padding: 6px 10px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-}
+.symActItem:hover, .symActItem:focus-visible { background: var(--signature-card); color: var(--signature-bright); outline: none; }
 
 /* Price-scale switch (A · L · %) at the chart's bottom-right, chart widget only: compact
    plain text like the header's timeframes — grey, the active one white with a short gold

@@ -891,6 +891,8 @@ describe('widgets that were in windows of their own when the page was reloaded',
 
 describe('Custom-Period Sort and Compare Symbols, from Tools', () => {
   const tool = name => { fireEvent.click(screen.getByRole('button', { name: 'Tools' })); fireEvent.click(screen.getByRole('button', { name })) }
+  const DOCK = /^Dock/, TAB = /into another widget's tabs/
+  const pick = (dialog, label, option) => { fireEvent.click(dialog.getByRole('button', { name: new RegExp(`^${label}: `) })); fireEvent.click(screen.getByRole('option', { name: option })) }
   const asked = []
   beforeEach(() => {
     asked.length = 0; compared.now = []; pastTable.now = null
@@ -914,16 +916,16 @@ describe('Custom-Period Sort and Compare Symbols, from Tools', () => {
     await ranked()
     expect(asked[0]).toBe('/api/scans/period-change?start=20261120&end=20261204')
     expect([pastTable.now.scanSymbols, pastTable.now.scanCriteria[0]]).toEqual([['ZZZ', 'AMD'], 'Every US Common Stock'])
-    expect(render(pastTable.now.scanFooter).container).toHaveTextContent('5,277 evaluated')
+    expect([pastTable.now.scanCountText, pastTable.now.scanFooter]).toEqual(['2 stocks', undefined]) // how many, and nothing else (owner 12-29)
     fireEvent.click(screen.getByTestId('past-ZZZ'))
     expect(sym()).toBe('ZZZ')
-    fireEvent.click(screen.getByRole('button', { name: 'Dock' }))
+    fireEvent.click(screen.getByRole('button', { name: DOCK }))
     fireEvent.click(await screen.findByRole('button', { name: 'Place' })) // this board is full: it asks first
     const list = await saved(l => l.some(w => w.type === 'periodsort')) // picking days put the chart on daily, which was saved too
     const made = list.find(w => w.type === 'periodsort')
     expect([made.x, made.y, made.h, list.find(w => w.id === 'w-c').x]).toEqual([0, 0, 20, made.w]) // beside the chart, as tall as it
     expect([made.color, made.opts.start, made.opts.end]).toEqual(['A', 20261120, 20261204])
-    expect(screen.queryByRole('button', { name: 'Dock' })).toBeNull()
+    expect(screen.queryByRole('button', { name: DOCK })).toBeNull()
   })
   test('the ranking can be a tab of a widget, on the colour in use', async () => {
     net.prefs = board(TWO_LISTS)
@@ -931,7 +933,7 @@ describe('Custom-Period Sort and Compare Symbols, from Tools', () => {
     fireEvent.click(await rowOf('w-2', 'TSLA'))
     fireEvent.click((await highlight()).getByRole('button', { name: 'Sort' }))
     await ranked()
-    fireEvent.click(screen.getByRole('button', { name: 'Add as tab' }))
+    fireEvent.click(screen.getByRole('button', { name: TAB }))
     fireEvent.click(screen.getByRole('button', { name: TWO.name }))
     const list = await saved(l => l.some(w => w.wtabs))
     expect(list.find(w => w.id === 'w-2').wtabs.map(t => [t.type, t.color, t.opts.start])).toEqual([['periodsort', 'B', 20261120]])
@@ -941,36 +943,34 @@ describe('Custom-Period Sort and Compare Symbols, from Tools', () => {
     open()
     await rowOf('w-2', 'MU')
     const dialog = await highlight()
-    fireEvent.change(dialog.getByLabelText('Sort'), { target: { value: 'list:w-r' } })
+    pick(dialog, 'Sort', ONE.name)
     fireEvent.click(dialog.getByRole('button', { name: 'Sort' }))
     await ranked()
     expect(pastTable.now.scanSymbols).toEqual(['AMD']) // ZZZ is not on it
     expect(pastTable.now.pickName).toContain(ONE.name)
     expect(pastTable.now.scanCriteria[0]).toBe(`The stocks of ${ONE.name}`)
-    const foot = render(pastTable.now.scanFooter)
-    expect(foot.container).toHaveTextContent('1 of 2 stocks· the rest could not be ranked')
-    expect(foot.container).not.toHaveTextContent('evaluated') // that receipt is the whole market's
-    expect(screen.queryByRole('button', { name: 'Dock' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Add as tab' })).toBeNull()
+    expect(pastTable.now.scanCountText).toBe('1 stock')
+    expect(screen.queryByRole('button', { name: DOCK })).toBeNull()
+    expect(screen.queryByRole('button', { name: TAB })).toBeNull()
   })
   test('a list that cannot be read is not ranked, and it says so', async () => {
     open()
     await rowOf('w-r', 'NVDA')
     const dialog = await highlight()
-    fireEvent.change(dialog.getByLabelText('Sort'), { target: { value: 'list:w-r' } })
+    pick(dialog, 'Sort', ONE.name)
     const plain = globalThis.fetch
     globalThis.fetch = vi.fn(async (u, o) => (String(u) === '/api/screener/scan' ? { ok: false, status: 500, json: async () => ({}) } : plain(u, o)))
     fireEvent.click(dialog.getByRole('button', { name: 'Sort' }))
     expect(await screen.findByText(/That list could not be read, so it was not ranked/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Dock' })).toBeNull()
+    expect(screen.queryByRole('button', { name: DOCK })).toBeNull()
   })
   test('it can stop the charts at the last day and mark the first; ending the replay takes both away', async () => {
     open()
     await rowOf('w-r', 'NVDA')
     const dialog = await highlight()
     fireEvent.click(dialog.getByRole('checkbox'))
-    fireEvent.change(dialog.getByLabelText('Mark start'), { target: { value: 'candle' } })
-    fireEvent.change(dialog.getByLabelText('Timeframe'), { target: { value: 'W' } })
+    pick(dialog, 'Mark start', 'Gold start candle')
+    pick(dialog, 'Timeframe', 'Weekly')
     fireEvent.click(dialog.getByRole('button', { name: 'Sort' }))
     const chart = () => { const d = screen.getByTestId('chart-A').dataset; return [d.cut, d.mark, d.tf] }
     expect(chart()).toEqual(['2026-12-04', 'candle 2026-11-20', 'W'])

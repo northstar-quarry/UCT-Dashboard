@@ -28,6 +28,11 @@ export default function useGridAgentControl(mc) {
   live.current = { mc, globalLayouts, myLayouts, saveLayout, deleteLayout }
   return useMemo(() => {
     const m = () => live.current.mc
+    const openAfter = async (work) => {
+      const r = await work
+      if (r?.ok && m().state.mode !== 'grid') m().enterGrid()
+      return r
+    }
     return {
       state: () => m().state,
       maxId: () => m().maxId ?? null,
@@ -64,9 +69,10 @@ export default function useGridAgentControl(mc) {
       // Groups: exactly the menu's functions
       groups: () => fetchGroups(),
       pickGroup: (g) => pickGroup(m(), g),
-      stepGroup: (dir) => stepGroup(m(), dir),
-      switchGroup: (id, name) => switchGroup(m(), id, name, { curName: m().state.group?.name || null }),
-      refreshGroup: () => refreshGroup(m()),
+      // (2026-12-29) a fill never opens the grid by itself: asked for from the workspace, these open it once it filled
+      stepGroup: (dir) => openAfter(stepGroup(m(), dir)),
+      switchGroup: (id, name) => openAfter(switchGroup(m(), id, name, { curName: m().state.group?.name || null })),
+      refreshGroup: () => openAfter(refreshGroup(m())),
       // Saved grids: the multichart rows of the layouts service, as the menu lists them (Prebuilt grids, then My grids)
       savedGrids: () => [
         ...(live.current.globalLayouts || []).filter(isGrid).map(t => ({ id: t.id, name: t.name, scope: 'global', layout: t.layout })),
