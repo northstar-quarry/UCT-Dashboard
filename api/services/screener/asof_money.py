@@ -28,6 +28,8 @@ A rebuilt day is corrected here as it is read, by what the Screener knows of the
     today's count is within a third for nine in ten companies a year back, and within a half to twice for nine in ten large
     ones in 2018. ⛔ Not for a small company years back: a count since grown tenfold makes a giant of it. The rebuild itself does
     better: it goes by the company's nearest counts before and after the day (`share_counts`), so few days are left to this.
+    A fund's size is known on our own nights alone, and is given the same way for the last year (FUNDS_FROM).
+The rebuild leaves out what rests on a slip in a filing (`misfiled`, `impossible`).
 A night's own rows (kept since 2026-12-04) had the ratios right and printed home currency per share as dollars. The build
 stores `reporting_currency` since `listed_share` settles that: a session holding the column is right as it is.
 A night that was LOST and rebuilt goes by the money of the night after it (`of`).
@@ -47,7 +49,7 @@ SETTLED = "reporting_currency"
 READS = (SETTLED, "market_cap", "price", "security_type")
 
 #: What is known of a stock today, under names that are no columns: a past day is never answered with them.
-CURRENCY, SHARES, RECEIPT, LARGE = FACTS = ("_currency", "_shares", "_receipt", "_large")
+CURRENCY, SHARES, RECEIPT, LARGE, FUND = FACTS = ("_currency", "_shares", "_receipt", "_large", "_fund")
 
 PER_SHARE = frozenset({"eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps"})
 SIZED = ("market_cap", "ps", "pb", "p_fcf", "p_ocf", "fcf_yield")
@@ -84,6 +86,10 @@ EVERY, AGREE, FAR, NEAR, LEAST, MOST = 63, 2.0, 800, 100, 0.003, 15.0
 
 LARGE_CAP = 10e9        # of today: its count of today stands in on any rebuilt day that holds no market value ...
 RECENT = 20241203       # ... and any company's from here on, two years before the last rebuilt day
+#: A fund's from here on, for the year "Matches by day" looks back: 1,700 funds over $300 million came in with the first night kept, and
+#: a screen with a floor went from 3,492 matches to 5,142. The nights' own fund sizes are one number of shares times each day's
+#: price. Further back what a fund holds is another number: it grows by the day.
+FUNDS_FROM = 20251201
 
 #: Receipts whose rebuilt days count only a part of them (a class, or home shares for receipts, by the companies' own reports):
 #: {ticker: the part of today's count under which that day's is such a one}.
@@ -96,6 +102,17 @@ REPORTED = {"LYG": [(20081231, 5.973e9 / 4), (20091231, 63.775e9 / 4)], "TAK": [
 #: A split no filing had counted by the last rebuilt day, where the dataset ends before it: SanDisk's of 2026-11-20.
 UNCOUNTED = {"SNDK": 8.0}
 
+#: Slips in the filings (`misfiled`, `impossible`), measured on every stock on 45 days since 2006. No listed company has fewer
+#: shares than FEWEST (Seaboard counts 958,000); Fox and Corteva stood with the 1 and the 100 of the company they were listed as.
+#: A year's EPS under NO_EARNINGS is what adding four quarters leaves of zero. One over the price and over ANOTHER_UNIT times the
+#: profit per share is filed in another unit (Halliburton at -$40,000 a share from 2021 to 2023); a stock in distress loses many
+#: times its price, and its profit says so too. NO_GROWTH, in percent: from a cent a share to $100. MANY: more shares than a
+#: company has whose number is not known.
+FEWEST, MANY, NO_EARNINGS, ANOTHER_UNIT, NO_GROWTH = 100_000, 2e10, 1e-6, 20.0, 1e6
+#: A company worth less than this part of its sales, its equity or its cash flow (0 as it is stored): they are in another unit.
+#: Leslie's in its bankruptcy was at ten times it.
+OF_ITS_SALES = 5e-5
+
 CURRENCY_NOTE = "Price ratios and per-share figures are left blank for companies that report in another currency."
 COUNT_NOTE = ("Where no filing gives the number of shares, or it counts another share than the one listed, the market value is "
               "that day's price times the nearest number known, mostly today's.")
@@ -106,9 +123,11 @@ def facts(row: dict) -> dict:
     out = {}
     if row.get(SETTLED) not in (None, "USD"):
         out[CURRENCY] = row[SETTLED]
-    if row.get("market_cap") and row.get("price") and row.get("security_type") != "ETF":     # a fund's grow by the day
+    if row.get("market_cap") and row.get("price"):
         out[SHARES] = row["market_cap"] / row["price"]
-        if row["market_cap"] >= LARGE_CAP:
+        if row.get("security_type") == "ETF":
+            out[FUND] = 1
+        elif row["market_cap"] >= LARGE_CAP:
             out[LARGE] = 1
     if row.get("security_type") == "ADR":
         out[RECEIPT] = 1
@@ -124,7 +143,7 @@ def of(sess):
 
 def stands_in(session: int, known: dict) -> bool:
     """May today's count of shares give a market value to a rebuilt day that holds none?"""
-    return SHARES in known and (session >= RECENT or LARGE in known)
+    return SHARES in known and (session >= FUNDS_FROM if FUND in known else session >= RECENT or LARGE in known)
 
 
 def _ordinal(session: int) -> int:
@@ -240,6 +259,53 @@ def as_both_say(row: dict, close, held, facts: dict) -> None:
                 row[c] *= by
 
 
+def misfiled(said: dict, price, own, before: tuple) -> set:
+    """The columns of a rebuilt day that rest on a slip in a filing. `said`: the filed figures in force, {series: value}, per share
+    and count on today's shares; `price`: on today's shares too; `own`: the market-cap dataset's number of shares, None where it
+    has none. `before`: how many of today's shares one of that day is, one of a year earlier, and by what percent the count grew.
+
+    A past day sorted by one of them had these first, the rest of the market below: Fox with $11 billion of sales a share in June
+    2019, its count filed as 1; Bath & Body Works with $250,000 of earnings a share in 2014; Matrix Service at 3e17 times earnings."""
+    eps, profit, count = said.get("eps_diluted_ttm"), said.get("net_income_ttm"), said.get("shares_outstanding") or 0.0
+    out, (now, then, grown) = set(), before
+    if count > 0:
+        by_profit = profit / eps if profit and eps and abs(eps) >= NO_EARNINGS else 0.0
+        if count / now < FEWEST or own and not _near(count, own, MISFILED) and not _near(by_profit, count, ANOTHER):
+            out |= OF_THE_COUNT - set(SIZED) | {"shares_chg_1y"} | (set() if own else set(SIZED))
+            count = 0.0
+        elif grown is not None and grown > -100.0 and count / (1.0 + grown / 100.0) / then < FEWEST:
+            out.add("shares_chg_1y")
+    shares, growth = count if count > 0 else own, said.get("eps_growth_yoy_q")
+    if eps is not None and abs(eps) < NO_EARNINGS:
+        out |= {"pe_ttm", "payout_ratio"}
+        if profit and price and abs(profit) > price / 500.0 * (shares or MANY):              # TotalEnergies' 0.00 on $15 billion
+            out |= {"eps_ttm", "earnings_yield"}
+    elif eps and price and abs(eps) > price:
+        if abs(eps) * shares > ANOTHER_UNIT * abs(profit) if profit and shares else abs(eps) > ANOTHER_UNIT * price:
+            out |= {"eps_ttm", "pe_ttm", "earnings_yield", "payout_ratio"}
+            if growth is not None and (growth > 1000.0 or -100.0 <= growth < -95.0):         # one of its two quarters is that one
+                out |= {"eps_growth", "blended_growth"}
+    for series, column in (("eps_growth_yoy_q", "eps_growth"), ("revenue_growth_yoy_q", "rev_growth")):
+        if abs(said.get(series) or 0.0) > NO_GROWTH:
+            out |= {column, "blended_growth"}
+    return out
+
+
+def impossible(row: dict) -> None:
+    """Take out of a rebuilt row, once its price and size are right, what no company can have: a year's dividends over its price
+    (Southwest Gas' $2.38 filed as 2,380; or a payment the price has since fallen by, which nobody buying then would get), and
+    what rests on sales, equity or a cash flow in another unit (OF_ITS_SALES)."""
+    if (row.get("dividend_yield") or 0.0) > 100.0:
+        for c in ("dividend_yield", "payout_ratio"):
+            row.pop(c, None)
+    for ratio, per_share in (("ps", "revenue_ps"), ("pb", "book_value_ps"), ("p_fcf", "fcf_ps"), ("p_ocf", None)):
+        if row.get(ratio) is not None and abs(row[ratio]) < OF_ITS_SALES:
+            for c in (ratio, per_share, *(("fcf_yield",) if ratio == "p_fcf" else ())):
+                row.pop(c, None)
+    if row.get("price") and (row.get("cash_ps") or 0.0) * OF_ITS_SALES > row["price"]:
+        row.pop("cash_ps")
+
+
 def just_listed(row: dict, close, count) -> None:
     """A rebuilt row of a company's first months on the exchange, in place: its size is that day's `close` (on today's shares)
     times today's `count`. Its first reports count the shares of before the listing, or a quarter's average: SpaceX stood at
@@ -295,7 +361,7 @@ def corrections(session: int, sess, statics: dict, closes) -> dict:
     known = [statics.get(t) or {} for t in sess.tickers]
     with np.errstate(all="ignore"):
         apart = np.abs(np.log(price * count / cap))
-        times = cap / price / np.array([k.get(SHARES) or np.nan for k in known])
+        times = cap / price / np.array([FUND not in k and k.get(SHARES) or np.nan for k in known])
         thousands = ps < IN_THOUSANDS if isinstance(ps, np.ndarray) else np.zeros(len(known), dtype=bool)
     odd = {}
     for t, k, gap, x, low in zip(sess.tickers, known, apart.tolist(), times.tolist(), thousands.tolist()):

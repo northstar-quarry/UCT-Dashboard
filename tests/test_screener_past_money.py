@@ -18,6 +18,8 @@
   M14 a company that has since made one share of many was not worth what nobody traded
   M15 in its first months on the exchange a company's size is that day's price times today's count
   M17 a day no number of shares is known for goes by the nearest ones before and after it, on the chart's shares
+  M18 a slip in a filing is no figure of the company's: a count of one share, a profit per share or a dividend in another unit, a
+      rounded zero; what a stock in distress or one that has merged its shares since truly had stays
 """
 import datetime
 import json
@@ -197,7 +199,7 @@ def test_m6_the_facts_of_todays_row():
     assert asof_money.facts(TODAY["TSM"]) == {"_currency": "TWD", "_shares": pytest.approx(5.186 * B), "_receipt": 1, "_large": 1}
     assert asof_money.facts(TODAY["AAPL"]) == {"_shares": pytest.approx(14.5 * B), "_large": 1}
     assert asof_money.facts(TODAY["AGO"]) == {"_shares": pytest.approx(0.045 * B)}
-    assert asof_money.facts({**TODAY["AAPL"], "security_type": "ETF"}) == {}        # what a fund holds grows by the day
+    assert asof_money.facts({**TODAY["AAPL"], "security_type": "ETF"}) == {"_shares": pytest.approx(14.5 * B), "_fund": 1}
     assert asof_money.facts({}) == {} == asof_money.facts({"market_cap": 5.0, "price": None})
     assert not set(asof_money.FACTS) & set(snapshot_db.COLUMNS)              # so none can answer for a column
     assert asof_money.MONEY <= set(snapshot_db.COLUMNS) and asof_money.SETTLED in snapshot_db.COLUMNS
@@ -217,7 +219,7 @@ def test_m6_they_come_with_todays_classification(tmp_path, monkeypatch):
     assert asof_scan.static_columns(plain) == ["sector"]
     assert asof_scan.statics_for(plain) == {"TSM": {"sector": "Technology"}, "AAPL": {"sector": "Technology"}}
     value = {"filters": [{"key": "pe_ttm", "op": "lte", "max": 10}]}
-    assert asof_scan.static_columns(value) == ["_currency", "_shares", "_receipt", "_large"]
+    assert asof_scan.static_columns(value) == ["_currency", "_shares", "_receipt", "_large", "_fund"]
     assert asof_scan.statics_for(value) == {"TSM": {"_currency": "TWD", "_shares": 2.0, "_receipt": 1}, "AAPL": {"_shares": 2.0}}
     # a database from before the column holds what it held
     with sqlite3.connect(path) as c:
@@ -403,10 +405,12 @@ def test_m10_a_day_without_a_market_value():
         asof_money.settle({"market_cap"}, session, sess, known, out, closes)
         return {t: r["market_cap"] for t, r in out.items()}
     recent = day(20261020)
-    assert recent == {"V": pytest.approx(320 * 834e9 / 351), "SMALL": pytest.approx(4e8), "FUND": None, "GONE": None, "HELD": 7e9}
-    assert asked == [["GONE", "SMALL", "V"]]
+    assert recent == {"V": pytest.approx(320 * 834e9 / 351), "SMALL": pytest.approx(4e8), "FUND": pytest.approx(50 * 9e10 / 60), "GONE": None, "HELD": 7e9}
+    assert asked == [["FUND", "GONE", "SMALL", "V"]]
+    # a fund's for the year "Matches by day" looks back, or a screen with a floor would find 1,700 funds on the first night kept
+    assert day(20251201) == recent and day(20251128) == {**recent, "FUND": None}
     # years back only for a company that is large today: a count since grown tenfold makes a giant of a small one
-    assert day(20140616) == {**recent, "SMALL": None} and day(20241202)["SMALL"] is None and day(20241203)["SMALL"] == pytest.approx(4e8)
+    assert day(20140616) == {**recent, "SMALL": None, "FUND": None} and day(20241202)["SMALL"] is None and day(20241203)["SMALL"] == pytest.approx(4e8)
     assert day(20261020, None)["V"] is None                                                 # the runner holds no prices
     assert asof_money.LARGE_CAP == 10e9
 
@@ -445,6 +449,76 @@ def test_m15_a_company_in_its_first_months_counts_as_it_stands_today():
     none = {"price": 5.0}
     asof_money.just_listed(none, 5.0, 1e8)
     assert none == {"price": 5.0}                                                    # no size stays none: the reader has its own rule
+
+
+COUNTED = {"shares_outstanding", "shares_chg_1y", "revenue_ps", "book_value_ps", "cash_ps", "fcf_ps"}
+EARNED = {"eps_ttm", "pe_ttm", "earnings_yield", "payout_ratio"}
+AS_NOW = (1.0, 1.0, None)
+
+
+def said(eps=None, profit=None, count=None, **more):
+    return {"eps_diluted_ttm": eps, "net_income_ttm": profit, "shares_outstanding": count, **more}
+
+
+@pytest.mark.parametrize("who, filing, price, own, before, wrong", [
+    # as the filings had them; `own` is the market-cap dataset's number of shares
+    ("Fox in June 2019", said(2.593, 1.612e9, 1.0), 33.78, 21.12e9 / 33.78, (1.0, 1.0, -100.0), COUNTED),
+    ("Corteva's first days, which the dataset lacks", said(-0.72, -4.72e8, 100.0), 27.0, None, AS_NOW, COUNTED | set(asof_money.SIZED)),
+    ("Santander Chile: home shares", said(1824.0, 8.53e11, 1.884e11), 22.99, 10.83e9 / 22.99, AS_NOW, COUNTED),
+    ("no profit to go by, a hundred times apart", said(None, None, 5e9), 10.0, 4e7, AS_NOW, COUNTED),
+    ("ICE a year after its hundred shares", said(3.4, 4e8, 1.134e8), 180.0, 1.15e8, (1.0, 1.0, 1.134e8), {"shares_chg_1y"}),
+    ("Halliburton from 2021 to 2023", said(-4e4, 1.432e9, 9.069e8, eps_growth_yoy_q=-53.85), 28.19, 25.57e9 / 28.19, AS_NOW, EARNED),
+    ("United States Antimony, no profit known", said(9.104e5, None, 1.084e8), 1.69, 1.08e8, AS_NOW, EARNED),
+    ("Greenpro: no number of its own filed", said(-1280.0, -7.377e6), 5.5, 5.532e6 / 5.5, AS_NOW, EARNED),
+    ("Brady in March 2012: a rounded zero", said(1.11e-16, 9.5e5, 5.245e7), 33.34, None, AS_NOW, {"pe_ttm", "payout_ratio"}),
+    ("BP in March 2026", said(-5.551e-17, 5.5e7, 2.568e9), 42.9, None, AS_NOW, {"pe_ttm", "payout_ratio"}),
+    ("TotalEnergies: 0.00 on fifteen billion", said(0.0, 1.583e10), 63.04, None, AS_NOW, EARNED),
+    ("CKX Lands: 0.00 on 20 cents a share", said(0.0, 3.832e5, 1.942e6), 10.48, 1.942e6, AS_NOW, EARNED),
+    ("Progyny a year after a quarter in another unit", said(-329.0, 6.275e7, 9.028e7, eps_growth_yoy_q=-99.89), 24.31, 9.028e7, AS_NOW,
+     EARNED | {"eps_growth", "blended_growth"}),
+    ("and in that quarter", said(330.2, 4.929e7, 9.541e7, eps_growth_yoy_q=1.666e5), 34.21, 9.541e7, AS_NOW, EARNED | {"eps_growth", "blended_growth"}),
+    ("AIG in 2011: a loss after a profit is no slip", said(-90.49, 7.786e9, 1.796e9, eps_growth_yoy_q=-651.2), 35.59, None, AS_NOW, EARNED),
+    ("Finance of America's growth", said(1.1, 7e6, 6e6, eps_growth_yoy_q=3.3e10), 32.0, None, AS_NOW, {"eps_growth", "blended_growth"}),
+    ("Bit Digital's sales", said(None, None, 3e7, revenue_growth_yoy_q=-3.8e8), 4.0, None, AS_NOW, {"rev_growth", "blended_growth"}),
+])
+def test_m18_a_slip_in_a_filing(who, filing, price, own, before, wrong):
+    assert asof_money.misfiled(filing, price, own, before) == wrong
+
+
+@pytest.mark.parametrize("who, filing, price, own, before", [
+    ("Apple", said(6.1, 9.4e10, 1.51e10, eps_growth_yoy_q=12.0), 235.0, 1.52e10, (1.0, 1.0, -2.6)),
+    ("nothing filed", said(), 10.0, 1e7, AS_NOW),
+    ("two hundred thousand shares in all", said(-40.0, -8e6, 200_000.0), 1500.0, None, AS_NOW),
+    ("a loss of three hundred times the price", said(-20.9, -2.5e8, 1.2e7), 0.07, 1.2e7, AS_NOW),
+    ("a gain a little over the price", said(12.0, 1.1e8, 1e7), 9.0, 1e7, AS_NOW),
+    ("Citizens of Kansas City: its size in the dataset is a thousandth", said(1.01, 1.507e7, 1.459e7), 18.45, 48_000.0, AS_NOW),
+    ("five thousand shares of today, which were fifteen million", said(-4500.0, -2.3e7, 5_000.0), 9000.0, 5_200.0, (1 / 3000, 1 / 3000, 40.0)),
+    ("eight hundred thousand a year ago, on today's shares nine hundred", said(-50.0, -1e6, 20_000.0), 60.0, None, (0.1, 1 / 900, 2100.0)),
+    ("the least that is filed of a share of $100", said(1e-4, 4e3, 2.3e7), 100.0, None, AS_NOW),
+    ("Acacia Research: what its preferred shares took", said(-0.33, 3.7e5, 1e8), 3.66, 1e8, AS_NOW),
+    ("a year ago it was filed ten billion times too high", said(None, None, 2e5), 10.0, None, (1.0, 1.0, -100.0)),
+    ("a million percent", said(1.0, 1e7, 1e7, eps_growth_yoy_q=1e6, revenue_growth_yoy_q=-1e6), 30.0, None, AS_NOW),
+])
+def test_m18_what_a_company_truly_had_stays(who, filing, price, own, before):
+    assert asof_money.misfiled(filing, price, own, before) == set()
+
+
+def test_m18_what_no_company_can_have_goes_once_price_and_size_are_right():
+    gas = {"price": 77.94, "dividend_yield": 3053.6, "payout_ratio": 70206.0, "ps": 1.1, "revenue_ps": 70.0, "cash_ps": 2.0}
+    asof_money.impossible(gas)                                                       # Southwest Gas: $2.38 a year, filed as 2,380
+    assert gas == {"price": 77.94, "ps": 1.1, "revenue_ps": 70.0, "cash_ps": 2.0}
+    cash = {"price": 15.0, "ps": 0.0, "revenue_ps": 2.4e6, "pb": -0.0, "book_value_ps": -9e6, "p_fcf": 0.0, "fcf_ps": 1e6, "fcf_yield": 7e6,
+            "p_ocf": 0.0, "cash_ps": 4e5, "gross_margin": 30.0}
+    asof_money.impossible(cash)
+    assert cash == {"price": 15.0, "gross_margin": 30.0}
+    true = {"price": 0.066, "dividend_yield": 100.0, "payout_ratio": 900.0, "ps": 0.0005, "revenue_ps": 126.0, "pb": -0.0012,
+            "book_value_ps": -52.6, "p_fcf": -0.01, "fcf_ps": -7.0, "fcf_yield": -10000.0, "p_ocf": 0.0001, "cash_ps": 3.0}
+    kept = dict(true)
+    asof_money.impossible(kept)                                                      # Leslie's in its bankruptcy
+    assert kept == true
+    bare = {"cash_ps": 5.0}
+    asof_money.impossible(bare)
+    assert bare == {"cash_ps": 5.0}
 
 
 NEWEST = 20261228
@@ -703,5 +777,5 @@ def test_m8_the_scan_and_the_count_go_by_the_right_size(past, monkeypatch):
     assert got["DHR"]["market_cap"] == pytest.approx(241.3 * 0.727 * B) and got["DHR"]["ps"] == pytest.approx(241.3 * 0.727 / 30)
     found, _, _ = match_days._found(match_days.asked(big), DAY, [DAY])
     assert sorted(found) == sorted(got) and "FIVE" not in got
-    assert match_days.VERSION == 5                                                          # days counted before go by the old sizes
+    assert match_days.VERSION == 6                                                          # days counted before go by the old sizes
 

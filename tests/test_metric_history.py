@@ -377,9 +377,9 @@ def test_earnings_are_left_out_where_the_filings_learn_of_a_split_between_two_lo
 
 def test_a_market_value_no_filing_gives(store, monkeypatch):
     """Visa's was held on no day before the first night kept, NextEra's on none after the dataset's last (2026-10-06)."""
-    held = {"VISA": [None] * 5, "NEXT": [None, 80e9, None, None, None], "TINY": [None] * 5, "KEPT": [3e9] * 5}
-    days, price = [20140630, 20191231, 20241202, 20261020, 20261204], {"VISA": 300.0, "NEXT": 70.0, "TINY": 5.0, "KEPT": 3.0}
-    today = {"VISA": {asof_money.SHARES: 2e9, asof_money.LARGE: 1}, "NEXT": {asof_money.SHARES: 2e9, asof_money.LARGE: 1}, "TINY": {asof_money.SHARES: 1e8}, "KEPT": {asof_money.SHARES: 1e9}}
+    held = {"VISA": [None] * 5, "NEXT": [None, 80e9, None, None, None], "TINY": [None] * 5, "KEPT": [3e9] * 5, "FUND": [None] * 5}
+    days, price = [20140630, 20191231, 20241202, 20261020, 20261204], {"VISA": 300.0, "NEXT": 70.0, "TINY": 5.0, "KEPT": 3.0, "FUND": 50.0}
+    today = {"VISA": {asof_money.SHARES: 2e9, asof_money.LARGE: 1}, "NEXT": {asof_money.SHARES: 2e9, asof_money.LARGE: 1}, "TINY": {asof_money.SHARES: 1e8}, "KEPT": {asof_money.SHARES: 1e9}, "FUND": {asof_money.SHARES: 4e7, asof_money.FUND: 1}}
     rows = {s: {t: {"price": price[t], "market_cap": price[t] * today[t][asof_money.SHARES] if s == 20261204 else held[t][i]} for t in price} for i, s in enumerate(days)}
     monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: {t: dict(k) for t, k in today.items() if tickers is None or t in tickers})
     monkeypatch.setattr(asof_archive, "kept_sessions", lambda: {20261204})
@@ -390,6 +390,7 @@ def test_a_market_value_no_filing_gives(store, monkeypatch):
     assert _drawn("market_cap", "VISA") == [600e9, None, 600e9, 600e9, 600e9]                # no close that day: a gap
     assert _drawn("market_cap", "NEXT") == [None, 80e9, 140e9, 140e9, 140e9]                 # what was held before stands
     assert _drawn("market_cap", "TINY") == [None, None, None, 5e8, 5e8]                      # a small company's count years back is anybody's guess
+    assert _drawn("market_cap", "FUND") == [None, None, None, 2e9, 2e9]                      # and a fund's more than a year back
     said = mh.history("market_cap", ["VISA"], "HISTORY", today=NOW)["notes"]
     assert said == [asof_money.COUNT_NOTE]
 

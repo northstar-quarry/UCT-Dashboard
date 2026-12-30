@@ -391,6 +391,12 @@ class _Spec(NamedTuple):
                     `_ZERO_DENOMINATOR` is float residue of a growth of exactly
                     ZERO -- the same "undefined" an uncorroborated 0 is -- not a
                     very small growth rate. See `value_for`.
+    `no_quotient_from`
+                    the size from which this value is a division by a rounded
+                    zero, where the row does not hold what it was divided by.
+                    Only `pe_ttm` uses it: the least EPS filed is a hundredth
+                    of a cent, so 1e9 takes a share of $100,000 -- and the
+                    residue of a zero (1e-17) makes 1e17.
     """
     field: str
     scale: float
@@ -400,6 +406,7 @@ class _Spec(NamedTuple):
     impossible_above: float | None = None
     requires_positive: tuple = ()
     quotient_of: str = ""
+    no_quotient_from: float | None = None
 
 
 #: Below this |denominator| a quotient's divisor is float residue of a zero.
@@ -433,7 +440,8 @@ RATIO_SPECS = {
     # The DILUTED one (2026-12-29): the EPS (TTM) of our charts and of a past day here is diluted, and so is the P/E a
     # member reads elsewhere. FMP's plain field divides by the basic EPS: Vor Biopharma 0.06 on a basic $299.81, 0.52 on
     # the diluted $36.78. Present on every row the plain one is on.
-    "pe_ttm":         _Spec("priceToEarningsDilutedRatioTTM", 1.0, ()),
+    # Kopin stood at 381,905,248,401,018,050 times earnings on 2026-12-30: its four quarters add up to a rounded zero.
+    "pe_ttm":         _Spec("priceToEarningsDilutedRatioTTM", 1.0, (), no_quotient_from=1e9),
     "ps":             _Spec("priceToSalesRatioTTM", 1.0, ()),
     # ⛔ `same_sign_as` IS NOT A NEGATIVE-BOOK GUARD — read the pb section of
     # "WHAT THE AUDIT ASKED FOR AND DID NOT GET" before assuming it is. It
@@ -708,6 +716,8 @@ def value_for(spec: _Spec, raw_row: dict):
             # Undefined, exactly as an uncorroborated 0 is; NOT a plausibility
             # bound (CURI's real 842.6 publishes).
             return None
+    if spec.no_quotient_from is not None and abs(val) >= spec.no_quotient_from:
+        return None                     # a division by a rounded zero, as above
     if val == 0:
         # An uncorroborated zero is the provider saying "undefined", not "zero".
         if not spec.zero_ok_when and not spec.zero_ok_if_resolves:
