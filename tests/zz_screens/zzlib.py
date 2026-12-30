@@ -72,7 +72,7 @@ def member(admin, who, trades=44, options=12, second=True):
     c = login(who); dice = random.Random(11)
     for path, body in (('/api/auth/admin/comp-access', {'email': mail(who), 'action': 'grant'}), ('/api/auth/admin/verify-email', {'email': mail(who)})): s, b = call(admin, 'POST', path, body); assert s < 400, (path, s, b)
     A = accounts(c)[0]['id']; B = A
-    if second: s, b = call(c, 'POST', '/api/j2/accounts', {'name': 'Swing IRA', 'startingBalance': 50000}); assert s < 400, b; B = b['id']
+    if second: s, b = call(c, 'POST', '/api/j2/accounts', {'name': 'Swing IRA', 'color': 'teal', 'startingBalance': 50000}); assert s < 400, b; B = b['id']
     for a, size, goals in ((A, 80000, {'daily': 500, 'weekly': 1500, 'monthly': 5000, 'yearly': 60000}), (B, 50000, {'monthly': 2500})): settle_account(c, a, size, goals)
     rows = [shares(dice, A if i % 3 else B, dice.choice(['NVDA', 'PLTR', 'AMD', 'META', 'AVGO', 'HOOD', 'RKLB']), int(i * 3.1), i) for i in range(trades)]
     for r in rows: s, b = call(c, 'POST', '/api/j2/trades', r); assert s < 400, (s, b)
