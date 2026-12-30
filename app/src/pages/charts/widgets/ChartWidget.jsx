@@ -1356,6 +1356,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   useEffect(() => () => {
     if (replayPlayIdRef.current != null && replayPlayIdRef.current === widgetIdRef.current) setReplayPlayId?.(null)
   }, [setReplayPlayId])
+  const markDayOf = (s) => (hostOverlay?.markDayFor ? hostOverlay.markDayFor(s) : markDay)   // (F4) this pane's symbol's
   const renderPane = (paneSym, paneRefArg, paneSubscribeCrosshair, layerIdx = null, ai = layerIdx ?? 0, acts = layerActions[ai]) => (
         <ChartPane
           ref={paneRefArg}
@@ -1454,8 +1455,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             startMarker: startMarker && startMarkerStyle === 'line' ? startMarker : null,
             // …else the breadth drill's "Mark day" (workspace `markDay`): the scan day's candle
             // (or session, intraday) in one high-contrast color, body + border + wick.
-            highlightBarTime: startMarker && startMarkerStyle === 'candle' ? startMarker : (markDay || undefined),
-            highlightColor: startMarker && startMarkerStyle === 'candle' ? resolveThemeColor('--ut-gold', '#c9a84c') : (markDay ? markDayColor : undefined),
+            highlightBarTime: startMarker && startMarkerStyle === 'candle' ? startMarker : (markDayOf(paneSym) || undefined),
+            highlightColor: startMarker && startMarkerStyle === 'candle' ? resolveThemeColor('--ut-gold', '#c9a84c') : (markDayOf(paneSym) ? markDayColor : undefined),
             // Gold BODY only — keep the chart's own border + wick colors on the marker candle.
             highlightBodyOnly: startMarker && startMarkerStyle === 'candle' ? true : undefined,
           }}

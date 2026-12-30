@@ -6,6 +6,12 @@ import { Suspense, createContext, createElement, useContext, useSyncExternalStor
 import { activeStop, hasNoRealStop } from '../../../lib/journal-2-0/calculations'
 import lazyChunk from './lazyChunk'
 
+/** What a click hands the chart, its symbol as the chart asks for it; null where that is no symbol. */
+export function asPick(next) {
+  const sym = String(next?.sym || '').trim().toUpperCase()
+  return /^[A-Z0-9][A-Z0-9.:^/-]{0,14}$/.test(sym) ? { sym, id: next.id ?? null, day: next.day || null, lines: next.lines || null } : null
+}
+
 export function createPickStore() {
   let now = null            // { sym, id, day, lines, n }
   let n = 0
@@ -15,10 +21,10 @@ export function createPickStore() {
     subscribe: (fn) => { subs.add(fn); return () => { subs.delete(fn) } },
     // The same row pressed again takes the chart back from a symbol typed into it, so every pick counts.
     pick: (next) => {
-      const sym = String(next?.sym || '').trim().toUpperCase()
-      if (!/^[A-Z0-9][A-Z0-9.:^/-]{0,14}$/.test(sym)) return false
+      const pick = asPick(next)
+      if (!pick) return false
       n += 1
-      now = { sym, id: next.id ?? null, day: next.day || null, lines: next.lines || null, n }
+      now = { ...pick, n }
       for (const fn of [...subs]) fn()
       return true
     },
@@ -33,6 +39,11 @@ export function createPickStore() {
 const Ears = lazyChunk(() => import('../../../components/chart/rowsAheadDoor').then((m) => m.ears()).catch(() => ({ default: () => null })))
 const aheadOn = () => { try { return localStorage.getItem('uct.listPress.trades') === '1' } catch { return false } }
 export const rowsAhead = () => (aheadOn() ? createElement(Suspense, null, createElement(Ears, { name: 'trades' })) : null)
+
+// ...and a row that goes to the board's chart says what its click hands over, whole: data-picks-chart={JSON.stringify(pickOfTrade(t))}, only while a chart
+// follows. The chart hears the pointer on the board and draws that row out of sight (components/chart/boardRows.js; its switch is there, not here).
+// ⛔ WHOLE, AND NOT BY ITS ID: the chart also draws the trade's lines and marks its day ahead of the click, and it holds no trades to look an id up in. These
+// words cost the first load an attribute a list and nothing else, and they are the click's own (the same function of the same row).
 
 /** `{ store, follows }`: `follows` is whether a chart on the open board takes what is picked. */
 export const BoardChartContext = createContext(null)
