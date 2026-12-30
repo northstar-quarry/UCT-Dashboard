@@ -6,13 +6,14 @@ history new numbers. All of it is made up."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import sqlite3
 import threading
 import time
 
 import pytest
 
-from api.services.journal_two.broker import activities_store, connections, option_reconstruct, sync
+from api.services.journal_two.broker import activities_store, balances, connections, option_reconstruct, recent_orders, reconstruct, sync
 from api.services.journal_two.broker import snaptrade_client as snap
 from tests.test_broker_hand_over import CALL, _held, _holding, _trip, at, broker, day, empty_file, order, record, run  # noqa: F401
 
@@ -193,3 +194,55 @@ def test_busy_as_the_date_of_the_brokers_list_is_written_down(broker, monkeypatc
     _busy_once(monkeypatch, connections, "record_holdings_meta")
     broker.syncs()
     assert broker.options() == []
+
+
+@pytest.mark.parametrize("module, name", ((activities_store, "prune_provisional"), (reconstruct, "reconstruct_account")),
+                         ids=("as they make room for their records", "as the trades are written"))
+@pytest.mark.parametrize("option", (True, False))
+def test_the_next_look_makes_up_for_one_that_was_refused(broker, monkeypatch, option, module, name):  # noqa: F811
+    """A look for new fills had stored them, and then the database was busy. The next one found nothing new and built nothing: the trade was
+    missing for the rest of the day."""
+    _busy_once(monkeypatch, module, name)
+    fills = _trip("one", 0, option=option)
+    with contextlib.suppress(sqlite3.OperationalError):
+        broker.looks(*fills)
+    broker.looks(*fills)
+    assert [t["pnl_dollar"] for t in (broker.options if option else broker.shares)()] == [400.0 if option else 4.0]
+    assert broker.ba["id"] not in recent_orders._rebuild_owed
+
+
+def test_the_open_position_follows_a_sale_that_came_with_a_refused_look(broker, monkeypatch):  # noqa: F811
+    """Five were held and three of them are sold. The sale was in the journal, and all five were still held until the night."""
+    async def holds(*_a):
+        return [{"symbol": {"symbol": {"symbol": "NVDA"}}, "units": 5, "price": 11.0, "average_purchase_price": 10.0}]
+    monkeypatch.setattr(snap, "get_positions", holds)
+    broker.syncs(record("b", "BUY", 5, 10.0, at(3)))
+    _busy_once(monkeypatch, balances, "apply_intraday_fifo_to_open_positions")
+    for _ in range(2):
+        broker.looks(order("s", "SELL", 3, 12.0, at(0)))
+    assert [(p["symbol"], p["shares"]) for p in run("SELECT symbol, shares FROM j2_positions WHERE closed_at IS NULL")] == [("NVDA", 2)]
+
+
+def test_an_account_that_is_refused_again_and_again_is_not_built_at_every_look(broker, monkeypatch):  # noqa: F811
+    """Something is wrong with it for good: one look in a quarter of an hour tries it, and new fills do. When it has gone through once, nothing is
+    owed any more."""
+    real, tried = reconstruct.reconstruct_account, []
+
+    def refused(*args, **kw):
+        tried.append(1)
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(reconstruct, "reconstruct_account", refused)
+    fills = _trip("one", 0, option=False)
+    for _ in range(5):
+        broker.looks(*fills)
+    assert len(tried) == 2
+    broker.looks(*fills, *_trip("two", 0, option=False, stock="AMD"))
+    broker.looks(*fills)
+    assert len(tried) == 3
+
+    monkeypatch.setattr(reconstruct, "reconstruct_account", lambda *args, **kw: (tried.append(1), real(*args, **kw))[1])
+    monkeypatch.setattr(recent_orders, "_BACKLOG_RETRY_SECONDS", 0.0)
+    broker.looks()
+    assert {t["symbol"] for t in broker.shares()} == {"NVDA", "AMD"} and len(tried) == 4
+    broker.looks()
+    assert len(tried) == 4

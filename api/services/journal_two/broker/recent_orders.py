@@ -298,9 +298,21 @@ async def _fetch_orders(user_id: str, ba: dict) -> list[dict] | None:
 _BACKLOG_RETRY_SECONDS = 900.0
 _backlog_last_attempt: dict[str, float] = {}
 
+# Fills are in the ledger, and the trades have not been built from it: the database was busy just then, say. How often in a row that has been
+# tried, and when last, per account, until it has gone through. The next look makes up for it although it finds nothing new, and after a second
+# failure one look in _BACKLOG_RETRY_SECONDS does. (Until 2026-12-30 none did: the trade was missing until the night's sync.)
+_rebuild_owed: dict[str, tuple[int, float]] = {}
+
 
 def _reset_backlog_throttle_for_tests() -> None:
     _backlog_last_attempt.clear()
+    _rebuild_owed.clear()
+
+
+def _owed_rebuild_due(account_id: str) -> bool:
+    import time as _time
+    tried, last = _rebuild_owed[account_id]
+    return tried < 2 or _time.monotonic() - last >= _BACKLOG_RETRY_SECONDS
 
 
 def _growth_backlog_due(user_id: str, ba: dict) -> bool:
@@ -353,14 +365,17 @@ def _apply_orders(user_id: str, ba: dict, orders: list[dict]) -> dict[str, Any]:
 
 
 def _apply_fills(user_id: str, ba: dict, orders: list[dict], provisional: list[dict]) -> dict[str, Any]:
+    import time as _time
     stored = {"new": 0}
     if provisional:
         stored = activities_store.store_activities(user_id, ba["id"], provisional)
-    if stored["new"]:
+    owed = stored["new"] > 0 or ba["id"] in _rebuild_owed
+    if stored["new"] == 0 and not (_owed_rebuild_due(ba["id"]) if owed else _growth_backlog_due(user_id, ba)):
+        return {"orders": len(orders or []), "new": 0}
+    if owed:
+        _rebuild_owed[ba["id"]] = (_rebuild_owed.get(ba["id"], (0, 0.0))[0] + 1, _time.monotonic())
         # A fill made outside the hours in which we look comes the next morning, after the broker's own record of it.
         activities_store.prune_provisional(user_id, ba["id"], activities_store.recent_records(user_id, ba["id"]))
-    if stored["new"] == 0 and not _growth_backlog_due(user_id, ba):
-        return {"orders": len(orders or []), "new": 0}
 
     # Local-only rebuild: ledger → FIFO trades/positions. No SnapTrade
     # holdings/activities calls (polling-cap compliance); balances/marks
@@ -412,7 +427,8 @@ def _apply_fills(user_id: str, ba: dict, orders: list[dict], provisional: list[d
                 traded_symbols=traded,
                 fifo_errors=recon.get("fifoErrors") or [])
         historical_equity.invalidate_cache(user_id)
-    except Exception:  # noqa: BLE001 — provisional rows are already stored;
+        _rebuild_owed.pop(ba["id"], None)
+    except Exception:  # noqa: BLE001 — provisional rows are already stored; the next look builds from them (_rebuild_owed)
         logger.exception("local reconstruction after intraday fill failed")
     logger.info("intraday fills: %s new for account %s", stored["new"], ba["id"])
     return {"orders": len(orders), "new": stored["new"]}
