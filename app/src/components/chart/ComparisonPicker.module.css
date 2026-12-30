@@ -191,5 +191,5 @@
   line-height: 1;
 }
 .remove:hover {
-  color: var(--loss, #f55);
+  color: var(--set-bad);
 }

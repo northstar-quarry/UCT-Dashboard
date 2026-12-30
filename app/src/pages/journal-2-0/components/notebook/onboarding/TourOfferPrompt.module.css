@@ -10,43 +10,51 @@
   right: 24px;
   bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   z-index: var(--z-toast);
+  box-sizing: border-box;
   width: min(380px, calc(100vw - 48px));
-  box-shadow: var(--shadow-popover);
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px 14px;
+  gap: var(--space-sm);
   margin: 0;
-  padding: 10px 12px 10px 14px;
-  border: 1px solid var(--border-accent);
-  border-left: 3px solid var(--field-edge);
-  border-radius: var(--radius-md);
-  background: var(--bg-elevated);
-  color: var(--text-bright);
-  font-size: 13px;
-  line-height: 1.45;
+  padding: var(--space-md) var(--space-lg);
+  border: 1px solid var(--set-outline);
+  border-radius: var(--radius-xl);
+  background: var(--set-panel);
+  box-shadow: var(--set-shadow);
+  color: var(--set-text);
+  font-size: var(--text-md);
+  line-height: 1.5;
 }
 .text {
   flex: 1 1 240px;
   min-width: 0;
 }
 .title {
-  margin: 0 0 2px;
-  font-size: 13px;
+  margin: 0;
+  font-size: var(--text-md);
   font-weight: 600;
-  color: var(--text-bright);
+  color: var(--set-bright);
 }
 .body {
   margin: 0;
-  color: var(--text-muted);
+  font-size: var(--text-base);
+  color: var(--set-dim);
 }
 .actions {
   display: flex;
   flex: none;
-  gap: 8px;
+  gap: var(--space-xs);
 }
-/* VIS-3 (audit 2026-11-05): the two actions are on the buttons.css roles (Take the tour secondary, Not now ghost);
-   the gold-outline `.accept` and the bespoke `.later` are retired. */
+.actions > :global(.btn-secondary) {
+  border-color: transparent;
+  background: var(--set-soft);
+  color: var(--set-text);
+}
+.actions > :global(.btn-secondary:hover) {
+  background: var(--set-soft-hi);
+  color: var(--set-bright);
+}
 /* The touch tier is <=1024px (phone AND tablet), never <=640 alone. */
 @media (max-width: 1024px) {
   .actions > button {
@@ -63,8 +71,8 @@
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     width: auto;
     flex-wrap: nowrap;
-    gap: 8px;
-    padding: 4px 6px 4px 10px;
+    gap: var(--space-xs);
+    padding: 4px 4px 4px 12px;
   }
   .text { flex: 1 1 auto; }
   .title {
@@ -76,9 +84,9 @@
   /* The explanation line is still the card's description for a screen reader: an element referenced
      DIRECTLY by aria-describedby counts even when hidden (accname). */
   .body { display: none; }
-  .actions { flex: none; gap: 6px; }
+  .actions { flex: none; gap: 0; }
   .actions > button {
-    padding: 0 10px;
+    padding: 0 8px;
   }
 }
 

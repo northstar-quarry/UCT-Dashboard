@@ -9,7 +9,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest'
 // Same entry the importer's convert.js round-trips through.
 import { generateHTML, generateJSON } from '@tiptap/core'
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import { canvasesLookPainted } from './embedArchive'
 import { RENDER_UNAVAILABLE, RENDER_UNAVAILABLE_SELECTOR, showsUnavailableFrame } from '../../../lib/captureSafety'
 
@@ -80,6 +80,8 @@ import {
   parseMtfSlashArgs, parseCompareSlashArgs, parseDayToken,
 } from './widgetEmbedCore'
 import WidgetEmbedView, { UNKNOWN_BLOCK_SENTENCE } from '../components/notebook/WidgetEmbedView'
+import { pressRow, menuRow, rowNames, closeMenu } from './testing/card.testkit'
+import { CARD_MENU } from '../components/notebook/CardMenu'
 
 const nowSec = Math.floor(Date.now() / 1000)
 
@@ -366,22 +368,23 @@ describe('live-embed budget', () => {
 })
 
 describe('WidgetEmbedView fallback rendering', () => {
+  const NO_PICTURE = /No picture was saved with this card\./
   it('renders the archived image + label when live is impossible', () => {
     const attrs = buildWidgetEmbedAttrs('breadth', {}, { fallback: { url: '/api/x.png', w: 800, h: 400 } })
     render(<WidgetEmbedView node={{ attrs }} selected={false} />)
     const img = screen.getByRole('img')
     expect(img.getAttribute('src')).toBe('/api/x.png')
-    expect(screen.getByText(/archived snapshot/i)).toBeTruthy()
+    expect(screen.getByText(/^Saved picture · Breadth: heatmap · as of \w{3} \d{1,2}, \d{4}$/)).toBeTruthy()
   })
   it('renders a labeled placeholder for an unknown type with no archive', () => {
     render(<WidgetEmbedView node={{ attrs: { widgetId: 'gone', searchText: '[mystery]' } }} selected={false} />)
-    expect(screen.getByText('[mystery]')).toBeTruthy()
+    expect(screen.getByText('mystery')).toBeTruthy()          // the block's own line, without its brackets
     // P1.7(b): the card names the cause and offers the fix; the node is never touched.
     expect(screen.getByText(UNKNOWN_BLOCK_SENTENCE)).toBeTruthy()
     expect(screen.getByRole('button', { name: /^Reload/ })).toBeTruthy()
   })
   // ⛔ Wave 8 final review, M-10: a stranger on a share link or a published page never reads
-  // the author's "snapshot image not captured yet"; the widget's own caption stands in. The
+  // the author's "No picture was saved with this card."; the widget's own caption stands in. The
   // attrs are shaped the way the share reducer hands them over (no searchText, no params).
   it('on a public page, a widget with no archived image shows its own caption, never the author note', () => {
     const attrs = buildWidgetEmbedAttrs('breadth', {}, { capturedAt: '2026-09-18T15:45:00Z' })
@@ -392,15 +395,18 @@ describe('WidgetEmbedView fallback rendering', () => {
     expect(caption.length).toBeGreaterThan(0) // non-vacuity: there IS a caption to show
     const editor = { storage: { uctJournalWidgets: { shareView: true } }, isEditable: false }
     const { container } = render(<WidgetEmbedView node={{ attrs }} selected={false} editor={editor} />)
-    expect(container).toHaveTextContent(caption)
-    expect(container).not.toHaveTextContent(/snapshot image not captured yet/i)
+    // The caption's two facts, each on its own line: what the card is, and the day it shows.
+    expect(caption).toBe('Breadth — heatmap · captured Sep 18, 2026')
+    expect(screen.getByText('Breadth: heatmap')).toBeTruthy()
+    expect(screen.getByText('as of Sep 18, 2026')).toBeTruthy()
+    expect(container).not.toHaveTextContent(NO_PICTURE)
     expect(container).not.toHaveTextContent('[widget]')
   })
-  it("CONTROL: the same embed in the author's own editor still says the snapshot is not captured yet", () => {
+  it("CONTROL: the same embed in the author's own editor still says that no picture was saved", () => {
     const attrs = buildWidgetEmbedAttrs('breadth', {}, { capturedAt: '2026-09-18T15:45:00Z' })
     delete attrs.fallback
     render(<WidgetEmbedView node={{ attrs }} selected={false} />)
-    expect(screen.getByText(/snapshot image not captured yet/i)).toBeTruthy()
+    expect(screen.getByText(NO_PICTURE)).toBeTruthy()
   })
   it('derives the auto-caption from params, never from stored text', () => {
     const attrs = buildWidgetEmbedAttrs('chart', { symbol: 'AMD', tf: '5' }, { capturedAt: '2026-03-13T15:45:00Z' })
@@ -408,18 +414,11 @@ describe('WidgetEmbedView fallback rendering', () => {
   })
 })
 
-// P0.2: the toolbar row holds the timeframe, Draw/Done, Plan and Replay; every other action
-// (Live/Snapshot, Half/Full, Charts, Aftermath, Re-capture, Chart settings, Sync, Freeze,
-// Remove) lives in the "More chart actions" menu. These helpers are the way a test reaches
-// one: open the menu, pick the item by its menuitem name. Picking closes the menu.
-const MORE = { name: 'More chart actions' }
-function pickMore(name) {
-  fireEvent.click(screen.getByRole('button', MORE))
-  fireEvent.click(screen.getByRole('menuitem', { name }))
-}
-function closeMore() {
-  fireEvent.keyDown(document, { key: 'Escape' })
-}
+// The strip on the plot holds Draw/Done, Plan and Replay; every other action lives in the card's own "…"
+// (lib/testing/card.testkit.jsx opens it and presses a row). Picking a row closes the menu.
+const DOTS = { name: CARD_MENU }
+const PEEK = 'Show up to today'
+const SYNC = 'Copy my drawings from Charts'
 
 describe('WidgetEmbedView draw mode', () => {
   const liveChartAttrs = () =>
@@ -442,66 +441,61 @@ describe('WidgetEmbedView draw mode', () => {
   })
   afterAll(() => { globalThis.IntersectionObserver = RealIO })
 
-  it('Aftermath peeks the window through now — view-only, draw-exclusive, never persisted', async () => {
+  it('"Show up to today" peeks the window through now — view-only, draw-exclusive, never persisted', async () => {
     const updateAttributes = vi.fn()
     render(<WidgetEmbedView node={{ attrs: liveChartAttrs() }} selected={false} updateAttributes={updateAttributes} />)
     const stub = await screen.findByTestId('chart-embed-stub')
     expect(stub.getAttribute('data-peek')).toBe('false')
 
-    pickMore('Aftermath')
+    pressRow(PEEK)
     expect(screen.getByTestId('chart-embed-stub').getAttribute('data-peek')).toBe('true')
+    expect(menuRow(PEEK)).toHaveAttribute('aria-checked', 'true')
+    closeMenu()
     // View-only: nothing lands on the node.
     expect(updateAttributes).not.toHaveBeenCalled()
 
     // Draw mode claims the frame — entering it drops the peek (marks go on
-    // the EVIDENCE window) and the More door (Aftermath with it) leaves the strip.
+    // the EVIDENCE window) and the card's "…" (the peek with it) goes away.
     fireEvent.click(screen.getByText('Draw'))
     expect(screen.getByTestId('chart-embed-stub').getAttribute('data-peek')).toBe('false')
-    expect(screen.queryByRole('button', MORE)).toBeNull()
-    expect(screen.queryByRole('menuitem', { name: 'Aftermath' })).toBeNull()
+    expect(screen.queryByRole('button', DOTS)).toBeNull()
     fireEvent.click(screen.getByText('Done'))
 
     // Toggling back restores the frozen window.
-    pickMore('Aftermath')
-    pickMore('Aftermath')
+    pressRow(PEEK)
+    pressRow(PEEK)
     expect(screen.getByTestId('chart-embed-stub').getAttribute('data-peek')).toBe('false')
   })
 
-  it('Aftermath renders only where an anchor exists to peek past', async () => {
+  it('"Show up to today" is offered only where an anchor exists to peek past', async () => {
     // to: null = the explicit rolling window (already tracks now).
     const rolling = buildWidgetEmbedAttrs('chart', { symbol: 'NVDA', tf: 'D', to: null })
     render(<WidgetEmbedView node={{ attrs: rolling }} selected={false} updateAttributes={() => {}} />)
     await screen.findByTestId('chart-embed-stub')
-    fireEvent.click(screen.getByRole('button', MORE))
-    expect(screen.getByRole('menuitem', { name: 'Freeze' })).toBeTruthy()   // the menu IS open
-    expect(screen.queryByRole('menuitem', { name: 'Aftermath' })).toBeNull()
+    expect(rowNames()).toContain('Freeze')   // the menu IS read
+    expect(rowNames()).not.toContain(PEEK)
   })
 
   it('Draw collapses the toolbar to the lone Done button (the chart drawing toolbar owns the top strip)', async () => {
     render(<WidgetEmbedView node={{ attrs: liveChartAttrs() }} selected={false} updateAttributes={() => {}} />)
     await screen.findByTestId('chart-embed-stub')
-    // Full toolbar before drawing: Plan's row and More; the timeframes are in the chart's own header.
-    expect(screen.getByText('Snapshot')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', MORE))
-    expect(screen.getByRole('menuitem', { name: 'Remove embed' })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: 'Re-capture' })).toBeTruthy()
-    closeMore()
+    // Before drawing: the whole strip, and the card's "…"; the timeframes are in the chart's own header.
+    const strip = screen.getByRole('toolbar', { name: 'Chart tools' })
+    const onStrip = () => within(strip).getAllByRole('button').map((b) => b.getAttribute('aria-label') || b.textContent)
+    expect(onStrip()).toEqual(['Draw', CARD_MENU])
+    expect(rowNames()).toEqual(expect.arrayContaining(['Remove', 'Refresh the saved picture', 'Live prices', 'Half width']))
+    closeMenu()
 
     fireEvent.click(screen.getByText('Draw'))
     expect(screen.getByText('Done')).toBeTruthy()
-    // Everything else leaves the strip — including More and, with it, the destructive
+    // Everything else goes away — including the card's "…" and, with it, the destructive
     // Remove, one misclick away from a drawing gesture.
-    expect(screen.queryByRole('button', MORE)).toBeNull()
-    expect(screen.queryByRole('menuitem', { name: 'Remove embed' })).toBeNull()
-    expect(screen.queryByText('Re-capture')).toBeNull()
-    expect(screen.queryByText('Live')).toBeNull()
-    expect(screen.queryByText('Half')).toBeNull()
-    expect(screen.queryByText('Snapshot')).toBeNull()
+    expect(onStrip()).toEqual(['Done'])
+    expect(screen.queryByRole('button', DOTS)).toBeNull()
 
     fireEvent.click(screen.getByText('Done'))
     expect(screen.getByText('Draw')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', MORE))
-    expect(screen.getByRole('menuitem', { name: 'Remove embed' })).toBeTruthy()
+    expect(rowNames()).toContain('Remove')
   })
 
   it('annotate + onAnnotationsChange reach the chart only in draw mode; edits land in attrs.annotations', async () => {
@@ -562,7 +556,8 @@ describe('WidgetEmbedView draw mode', () => {
     expect(updateAttributes.mock.calls.filter(([a]) => a && a.fallback === null)).toHaveLength(0)
 
     // Freezing the annotated live embed re-freezes: mode + fallback together.
-    pickMore('Snapshot')
+    expect(menuRow('Live prices')).toHaveAttribute('aria-checked', 'true')
+    pressRow('Live prices')
     expect(updateAttributes).toHaveBeenCalledWith({ mode: 'snapshot', fallback: null })
   })
 
@@ -778,7 +773,7 @@ describe('buildWidgetEmbedAttrs — drawings ride the chart capture', () => {
 // MERGES the symbol's /charts drawings into the embed's annotations by id —
 // marks the user drew ON the embed survive (review finding: wholesale replace
 // destroyed them and the archive together, reported as success).
-describe('WidgetEmbedView — Sync drawings from my chart', () => {
+describe('WidgetEmbedView — "Copy my drawings from Charts"', () => {
   const RESOLVED = { background: '#abc123', header: { showMarketCap: true } }
   const makeEditor = (stamp = RESOLVED) => ({
     isEditable: true,
@@ -813,7 +808,7 @@ describe('WidgetEmbedView — Sync drawings from my chart', () => {
     render(<WidgetEmbedView node={{ attrs }} selected={false} updateAttributes={updateAttributes} editor={makeEditor()} />)
     await screen.findByTestId('chart-embed-stub')
 
-    pickMore('Sync drawings')
+    pressRow(SYNC)
     expect(updateAttributes).toHaveBeenCalledTimes(1)
     const [patch] = updateAttributes.mock.calls[0]
     expect(patch).not.toHaveProperty('params')
@@ -827,19 +822,18 @@ describe('WidgetEmbedView — Sync drawings from my chart', () => {
     const attrs = { ...liveChartAttrs(), annotations: [{ id: 'embed-mark', type: 'text', points: [{ price: 9 }] }] }
     render(<WidgetEmbedView node={{ attrs }} selected={false} updateAttributes={updateAttributes} editor={makeEditor()} />)
     await screen.findByTestId('chart-embed-stub')
-    pickMore('Sync drawings')
+    pressRow(SYNC)
     expect(updateAttributes).not.toHaveBeenCalled()            // nothing to copy: the marks and the image stay
-    expect(screen.getByText('no drawings on this ticker on your Charts page')).toBeTruthy()
+    expect(screen.getByText('You have no drawings on this ticker in Charts.')).toBeTruthy()
   })
 
   it('renders on chart embeds only — a NON-chart embed on the live render path gets no Sync', async () => {
     render(<WidgetEmbedView node={{ attrs: liveChartAttrs() }} selected={false} updateAttributes={() => {}} editor={makeEditor()} />)
     await screen.findByTestId('chart-embed-stub')
-    fireEvent.click(screen.getByRole('button', MORE))
-    expect(screen.getByRole('menuitem', { name: 'Sync drawings' })).toBeTruthy()
-    closeMore()
+    expect(rowNames()).toContain(SYNC)
+    closeMenu()
     fireEvent.click(screen.getByText('Draw'))
-    expect(screen.queryByRole('menuitem', { name: 'Sync drawings' })).toBeNull()
+    expect(screen.queryByRole('button', DOTS)).toBeNull()      // nor any other row while drawing
     fireEvent.click(screen.getByText('Done'))
 
     // The control must actually REACH decision.kind==='live' or the widgetId
@@ -851,12 +845,10 @@ describe('WidgetEmbedView — Sync drawings from my chart', () => {
       <WidgetEmbedView node={{ attrs: liveBreadth }} selected={false} updateAttributes={() => {}} editor={makeEditor()} />,
     )
     expect(container.querySelector('[data-widget-embed-view="breadth"]')).toBeTruthy()
-    // Open the BREADTH embed's menu (the second More button): it has the generic actions
-    // (non-vacuity: the menu is open and populated) and no Sync -- that is the chart's alone.
-    const [, breadthMore] = screen.getAllByRole('button', MORE)
-    fireEvent.click(breadthMore)
-    expect(screen.getByRole('menuitem', { name: 'Re-capture' })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: 'Sync drawings' })).toBeNull()
+    // The BREADTH embed's own "…" (the second one): it has the generic actions
+    // (non-vacuity: the menu is read and populated) and no Sync -- that is the chart's alone.
+    expect(rowNames({ at: 1 })).toContain('Refresh the saved picture')
+    expect(rowNames({ at: 1 })).not.toContain(SYNC)
   })
 })
 

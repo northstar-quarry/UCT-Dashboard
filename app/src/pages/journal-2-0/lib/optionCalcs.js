@@ -12,6 +12,9 @@
  * Positive net_entry = net debit (paid). Negative = net credit (received).
  */
 
+import { holdDays } from '../../../lib/journal-2-0/calculations'
+import { todayET } from './tradingDay'
+
 export function sideSign(side) {
   return side === 'buy' ? 1 : -1
 }
@@ -91,17 +94,19 @@ export function computeMaxRisk(strategyType, legs, netEntry) {
 }
 
 /**
- * Minimum days-to-expiration across all legs. null if any leg's
- * expiration is malformed.
+ * Days until the first leg expires, counted in New York days: 0 on its last day, when it still
+ * trades. null if any leg's expiration is malformed. (It was counted in hours from midnight UTC, so
+ * from 7 AM New York an option was "expired" on the day it could still be sold.)
  */
 export function computeDaysToExpiration(legs, asOf = new Date()) {
   if (!Array.isArray(legs) || legs.length === 0) return null
+  const today = Date.parse(todayET(asOf))
   let min = Infinity
   for (const leg of legs) {
     if (!leg.expiration || typeof leg.expiration !== 'string') return null
     const exp = new Date(`${leg.expiration}T00:00:00Z`)
     if (Number.isNaN(exp.getTime())) return null
-    const days = Math.round((exp - asOf) / 86_400_000)
+    const days = Math.round((exp.getTime() - today) / 86_400_000)
     if (days < min) min = days
   }
   return min === Infinity ? null : min
@@ -197,6 +202,49 @@ export function prettyStrategyType(type) {
   return map[type] || type
 }
 
+const SINGLE_LEG = new Set(['long_call', 'long_put', 'short_call', 'short_put'])
+
+/**
+ * An option strategy as one row beside share trades: what it is called, its side, how many of it and the price of one. The
+ * open book and the closed trades both ask here, so a strategy reads the same while it is open and after.
+ *   one leg      "CRWV Oct 16 $110C", "Long call", the contracts and the premium of that leg;
+ *   several legs the whole strategy's name, Long when it was paid for and Short when it brought money in, and the net price of
+ *                one of it (a butterfly's two middle contracts belong to one).
+ * ⚰️ Read from the first leg alone, a closed call debit spread was a "Short call" at one leg's price.
+ */
+export function strategyFace(s) {
+  const legs = s.legs || []
+  const leg = legs[0] || {}
+  const type = s.strategyType || ''
+  if (SINGLE_LEG.has(type)) {
+    const long = type.startsWith('long_')
+    const call = type.endsWith('call')
+    const when = leg.expiration ? formatExpShort(leg.expiration) : ''
+    return {
+      symbol: `${s.underlying}${when ? ` ${when}` : ''} $${leg.strike}${call ? 'C' : 'P'}`,
+      side: `${long ? 'Long' : 'Short'} ${call ? 'call' : 'put'}`, long, contracts: leg.qty ?? null, entryPrice: leg.entryPrice ?? null, exitPrice: leg.exitPrice ?? null,
+    }
+  }
+  const long = classifyDebitCredit(s.netEntry) !== 'credit'
+  const contracts = legs.length ? Math.min(...legs.map((l) => Number(l.qty) || 0)) : 0
+  const each = (net) => (Number.isFinite(net) && contracts ? (long ? net : -net) / (contracts * 100) : null)
+  return { symbol: buildStrategyLabel(s), side: long ? 'Long' : 'Short', long, contracts: contracts || null, entryPrice: each(s.netEntry), exitPrice: each(s.netExit) }
+}
+
+/**
+ * Does an option trade pass a filter? By its symbol (the stock's), its side and its setup, as a share trade does. It carries no mistake
+ * and no feeling, so a filter that asks for one leaves it out. The server's own rule for what it adds up: filters.py `strategies_where`.
+ * `symbol` is what a page's filter starts with; a board's is `exact`.
+ */
+export function optionFits(strategy, { symbol, exact = false, sides, setups, tags } = {}) {
+  const want = String(symbol || '').trim().toUpperCase()
+  const own = String(strategy.underlying || '').toUpperCase()
+  if (want && !(exact ? own === want : own.startsWith(want))) return false
+  if (sides?.length && !sides.includes(strategyFace(strategy).long ? 'Long' : 'Short')) return false
+  if (setups?.length && !setups.includes(strategy.setup)) return false
+  return !tags?.length
+}
+
 /**
  * Normalize a CLOSED option strategy (the `_row_to_strategy` shape returned
  * by both `GET /api/j2/option-strategies` and the calendar day-detail
@@ -209,46 +257,37 @@ export function prettyStrategyType(type) {
  * trade-drawer-openable row (Journal / Trade Lifecycle Convergence V1).
  */
 export function optionClosedToRow(s) {
-  const leg = (s.legs && s.legs[0]) || {}
-  const isLong = s.strategyType === 'long_call' || s.strategyType === 'long_put'
-  const isCall = (s.strategyType || '').endsWith('call')
-  let when = ''
-  if (leg.expiration) {
-    const d = new Date(`${leg.expiration}T00:00:00`)
-    if (!Number.isNaN(d.getTime())) {
-      when = `${d.toLocaleString('en-US', { month: 'short' })} ${d.getDate()}`
-    }
-  }
-  let holdDays = null
-  if (s.entryDate && s.closedAt) {
-    const dd = (new Date(s.closedAt) - new Date(s.entryDate)) / 86_400_000
-    if (Number.isFinite(dd)) holdDays = Math.max(0, Math.round(dd))
-  }
+  const face = strategyFace(s)
+  // As a share trade is counted. ⚰️ Rounded here, a trade logged with only its days (opened at midnight, closed at noon) was held one
+  // day too many, and one opened and closed on the same day "1d".
+  const held = s.entryDate && s.closedAt ? holdDays(s.entryDate, s.closedAt) : null
   return {
     id: s.id,
+    accountId: s.accountId,
     isOption: true,
-    symbol: `${s.underlying}${when ? ` ${when}` : ''} $${leg.strike}${isCall ? 'C' : 'P'}`,
+    symbol: face.symbol,
     // The REAL chartable ticker — `symbol` above is a synthesized display
     // label ("SPY Oct 16 $110C"), never a valid chart/bars-API symbol.
     underlying: s.underlying,
-    side: `${isLong ? 'Long' : 'Short'} ${isCall ? 'call' : 'put'}`,
+    side: face.side,
     result: s.result,
-    shares: leg.qty,                          // contracts
-    entryPrice: leg.entryPrice,               // premium per contract
+    shares: face.contracts,
+    entryPrice: face.entryPrice,              // premium per contract
     entryDate: s.entryDate,
-    exitPrice: leg.exitPrice,                 // exit premium per contract
+    exitPrice: face.exitPrice,                // exit premium per contract
     exitDate: s.closedAt,
     pnlDollar: s.pnlDollar,
     pnlDollarNet: s.pnlDollar,                // options P&L is already net of fees
     fees: (s.fees || 0) + (s.exitFees || 0),
     pnlPercent: s.pnlPercent,                 // fraction (same as share trades)
     rMultiple: s.rMultiple,
-    holdDays,
+    holdDays: Number.isFinite(held) ? held : null,
     setup: s.setup,
     originalStop: null,
     source: s.source,
     // Carried straight through from list_strategies — never recomputed
     // client-side (the id:/ext: scheme is a backend-owned identity).
     tradeRef: s.tradeRef,
+    strategy: s,                              // its legs and notes, for the window it opens in
   }
 }

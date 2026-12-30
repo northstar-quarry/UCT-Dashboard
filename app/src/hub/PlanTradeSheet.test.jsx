@@ -121,6 +121,13 @@ describe('door 2 — the Journal, prefilled from the selected position', () => {
     expect(save()).toBeEnabled()
   })
 
+  it('repeats a value beside its name only when it reads differently from what is in the field', () => {
+    openSheet({ symbol: 'AAPL', side: 'Long', entry: 178.10, stop: null, size: 100, settings: null, sourceMode: 'journal' })
+    expect(screen.getByTestId('hub-plan-entry-shown')).toHaveTextContent('178.10')
+    expect(screen.getByTestId('hub-plan-entry-shown')).not.toHaveAttribute('data-same')
+    for (const id of ['stop', 'size']) expect(screen.getByTestId(`hub-plan-${id}-shown`)).toHaveAttribute('data-same')
+  })
+
   it('a short position derives Short from entry-vs-stop, never from a passed-in side', () => {
     openSheet({
       symbol: 'AAPL', side: 'Long', entry: 178.10, stop: 181.00, size: 100,

@@ -46,7 +46,7 @@ export default function NoteTagsField({ tags = [], nodes = [], onAdd, onRemove, 
                 aria-label={`Remove tag ${t}`}
                 title={`Remove tag ${t}`}
               >
-                <UIcon name="x" size={10} gold={false} />
+                <UIcon name="x" size={16} gold={false} />
               </button>
             </li>
           ))}
@@ -54,6 +54,7 @@ export default function NoteTagsField({ tags = [], nodes = [], onAdd, onRemove, 
       )}
       <form className={styles.add} onSubmit={submit}>
         <TagSuggestInput
+          className={styles.quiet}
           value={draft}
           onChange={setDraft}
           nodes={nodes}

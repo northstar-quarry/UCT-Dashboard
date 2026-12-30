@@ -42,7 +42,7 @@ const PAYLOAD = {
 describe('a11y: My Playbook (wave 13, lane 13B)', () => {
   beforeEach(() => {
     latchNotebookFlags({ notebook_playbook_enabled: true })
-    global.fetch = vi.fn((url) => {
+    globalThis.fetch = vi.fn((url) => {
       const u = String(url)
       if (u.startsWith('/api/j2/my-playbook')) return json(PAYLOAD)
       if (u.includes('/playbook')) return json([])
@@ -54,8 +54,9 @@ describe('a11y: My Playbook (wave 13, lane 13B)', () => {
   axeSurface('my-playbook', async () => {
     render(<Providers route="/journal-2-0/playbook"><MyPlaybook onSaveSnapshot={async () => ({ id: 's1' })} /></Providers>)
     const card = await screen.findByRole('article', { name: 'Breakout' })
-    expect(screen.getAllByText('too few to judge').length).toBeGreaterThan(0)
-    expect(screen.getAllByText(/thin sample/).length).toBeGreaterThan(0)
+    expect(screen.getByText('6 trades, too few to judge')).toBeTruthy()
+    expect(screen.getByText('12 trades, thin sample')).toBeTruthy()
+    await userEvent.click(within(screen.getByRole('article', { name: 'EP' })).getByText('Show the figures'))
     await userEvent.click(within(card).getByRole('button', { name: /^Win rate / }))
     expect(within(card).getByTestId('playbook-drill')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: /Show the 1 trade and notes/ }))

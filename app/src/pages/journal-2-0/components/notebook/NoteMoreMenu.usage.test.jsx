@@ -11,9 +11,13 @@ describe('menu_row_used in the note More panel', () => {
     const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true })
     render(
       <NoteMoreMenu>
-        <button type="button" data-row="lock" aria-disabled="true">Lock</button>
-        <button type="button" data-row="export" aria-haspopup="menu" aria-expanded="true">Export</button>
-        <button type="button" data-row="history">History</button>
+        {() => (
+          <>
+            <button type="button" data-row="lock" aria-disabled="true">Lock</button>
+            <button type="button" data-row="export" aria-haspopup="menu" aria-expanded="true">Export</button>
+            <button type="button" data-row="history">History</button>
+          </>
+        )}
       </NoteMoreMenu>,
     )
     fireEvent.click(screen.getByRole('button', { name: MORE_NOTE_ACTIONS }))

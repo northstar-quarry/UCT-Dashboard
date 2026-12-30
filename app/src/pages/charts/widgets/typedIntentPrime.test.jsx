@@ -181,6 +181,13 @@ describe('the typed exact ticker asks the switch tails of the linked charts', ()
     expect(deviceWarm, 'no device read of its own (the prime is the other call of the host)').not.toHaveBeenCalled()
   })
 
+  it('(2026-12-29, red first) a guess (the ticker the text is most likely on its way to): on a lane of its own', () => {
+    const h = linkedPair()
+    tailTypedIntent(scope, 'A', 'BBB', true)
+    expect(tailAhead.mock.calls).toEqual([['BBB', '30', { showExtended: true, lane: 'guess' }]])
+    expect(h.result.current).toEqual(['AAA', 'AAA'])
+  })
+
   it('no board, no symbol, or a colour with no charts: nothing', () => {
     linkedPair()
     tailTypedIntent(null, 'A', 'BBB')
@@ -275,7 +282,7 @@ describe('ChartWidget wires it', () => {
         walk(n.init, (c) => { if (c.type === 'CallExpression' && c.callee?.name === 'tailTypedIntent') calls.push(c.arguments.map((a) => a.name ?? a.type)) })
       }
     })
-    expect(calls).toEqual([['groupScope', 'activeColor', expect.any(String)]])
+    expect(calls).toEqual([['groupScope', 'activeColor', expect.any(String), 'guess']])
   })
 
   it('(review of #2624 2d) hands ChartPane the linked charts\' timeframes: typedIntentTfs from its own group\'s set', () => {

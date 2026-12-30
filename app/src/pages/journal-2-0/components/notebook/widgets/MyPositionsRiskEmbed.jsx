@@ -1,4 +1,5 @@
 import { embedAutoCaption } from '../../../lib/widgetEmbedCore'
+import InAppLink from '../../../../../components/InAppLink'
 import SnapshotFrame, {
   useSnapshotFrame, numCell, NA, own, toneOf, fmtMoneySigned, fmtPrice, fmtPctPlain, accountSourceLine, snapshotStyles as s,
 } from './SnapshotFrame'
@@ -75,7 +76,7 @@ export default function MyPositionsRiskEmbed({ attrs, height = 320, editable = f
                       <>
                         <td>
                           <span>No stop set</span>
-                          <a className={s.link} href={SET_STOP_HREF}>Set it in Journal</a>
+                          <InAppLink className={s.link} href={SET_STOP_HREF}>Set it in the open book</InAppLink>
                         </td>
                         <td><NA reason="No stop set, so there is no distance to it" /></td>
                       </>
@@ -98,7 +99,7 @@ export default function MyPositionsRiskEmbed({ attrs, height = 320, editable = f
         )}
         {rows.length > 0 && usesDefault && (
           <p className={s.empty} data-testid="default-account-note">
-            {`Size % uses the default ${fmtPrice(p.accountSize)} account size. Set yours in Journal settings.`}
+            {`Size % uses the default ${fmtPrice(p.accountSize)} account size. Set yours in Account settings.`}
           </p>
         )}
       </SnapshotFrame>

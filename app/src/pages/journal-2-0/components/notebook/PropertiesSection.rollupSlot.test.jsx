@@ -49,7 +49,7 @@ describe('the rollup editor slot', () => {
     await rollupEditorModule.warm()
     render(<Panel />)
     act(() => { fireEvent.click(screen.getByRole('button', { name: 'Edit' })) })
-    expect(screen.getAllByRole('combobox').length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: /^Summarize: / })).toBeInTheDocument()
   })
 
   it('a failed fetch is said, never thrown, and the next open asks again', async () => {
@@ -61,7 +61,7 @@ describe('the rollup editor slot', () => {
     rollupEditorLoaders.editor = REAL.editor
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
-    await waitFor(() => expect(screen.getAllByRole('combobox').length).toBeGreaterThan(0))
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Summarize: / })).toBeInTheDocument())
   })
 
   // Final fix (B3): an EXISTING complete rollup is ready before its editor is drawn; Save waits for the editor, so a
@@ -79,7 +79,7 @@ describe('the rollup editor slot', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit rollup Linked count' }))
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
     await act(async () => { resolve(await REAL.editor()) })
-    expect(screen.getAllByRole('combobox').length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: /^Summarize: / })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 

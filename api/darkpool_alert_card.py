@@ -68,7 +68,12 @@ def render_alert_card(entries: list[dict], date_text: str = "",
     def s(v):
         return int(v * _SS)
 
-    n = max(1, len(entries))
+    # ⚠️ Height follows the REAL row count. `max(1, …)` reserved a block for a
+    # card with no rows, which is how an all-under-25%-ADV poll shipped a header,
+    # a footer line and 54px of empty panel (12/29). The caller must not hand us
+    # an empty list — the blank card is a bug upstream, not a layout to support —
+    # but drawing nothing is better than framing nothing.
+    n = len(entries)
     H = _HEAD_H + 4 + (15 if note else 0) \
         + n * _BLOCK_H + (20 if footer_note else 0) + _FOOT_H
 

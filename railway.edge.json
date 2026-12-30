@@ -34,6 +34,8 @@
       "api/services/cache_policy.py",
       "api/services/feed_client.py",
       "api/services/feed_protocol.py",
+      "api/services/gc_watch.py",
+      "api/services/gil_tuning.py",
       "api/services/ingest_core.py",
       "api/services/log_redaction.py",
       "api/services/massive.py",

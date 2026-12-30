@@ -13,6 +13,7 @@
  *   P7 the name goes once the chart is on the ticker
  *   P9 the hidden chart is built on a ticker nobody named, once this chart has reported drawing its bars and the browser has been idle after that, not
  *      before; the first ticker the mouse rests on only redraws it; not with the switch off, and never on the ticker shown
+ *   P11 a chart that draws nothing is waited for LAYER_WAIT_MAX_MS and no longer; a new security waits for its own idle moment
  *   P10 two charts on one security: neither is built before both have drawn, then both are; one that leaves is not waited for, and one with no
  *      hidden layer to spare is not either
  *   P8 a list that draws its own button for a ticker says which one on it, as the shared cell does
@@ -66,6 +67,7 @@ import useLoadingRows from '../../../components/terminal/useLoadingRows'
 import { PanelLinkContext, PanelListContext } from '../../../components/terminal/terminalPanel'
 import { soloRowClicked } from '../../../components/chart/soloPrime'
 import { __setListPressForTests } from '../../../components/chart/listPressSwitch'
+import { LAYER_WAIT_MAX_MS } from '../../../components/chart/layerAhead'
 import { nextShadowSym, shadowsHeld, __setDoubleBufferForTests } from '../../../components/chart/doubleBuffer'
 import { __resetScanForTests, __setNeighborFramesForTests, typedNextFor } from '../../../components/chart/neighborFrames'
 import { __resetPressBoardForTests, pressBoardStats } from '../../../components/chart/pressBoard'
@@ -226,6 +228,26 @@ describe("a Terminal list's ticker, before its click", () => {
       await rests(1200)
       expect(drawn(), 'both, one after the other').toEqual(['NVDA', 'NVDA', 'NVDA', 'SPY', 'SPY'])
       expect(nextShadowSym('NVDA'), 'its ticker is gone again').toBe(null)
+    })
+
+    test('P11 a chart that draws nothing holds the other back for a while only', async () => {
+      render(<><ChartPanel sym="NVDA" tf="D" /><ChartPanel sym="NVDA" tf="W" /></>)
+      await settle(30); await drew('NVDA', 'D'); await rests()
+      await settle(LAYER_WAIT_MAX_MS - 2500)
+      expect(drawn(), 'waited for').toEqual(['NVDA', 'NVDA'])
+      await settle(3500); await settle(1200) // (what a timer sets inside one `act` is rendered when that `act` ends)
+      expect(drawn().filter((t) => t === 'SPY').length, 'and no longer').toBeGreaterThan(0)
+    }, 30_000)
+
+    test('P11 a new security waits for an idle moment of its own', async () => {
+      const at = (sym, two) => <><ChartPanel sym={sym} tf="D" />{two ? <ChartPanel sym={sym} tf="W" /> : null}</>
+      const { rerender } = render(at('NVDA', true))
+      await settle(30); await drew('NVDA', 'D'); await rests()
+      rerender(at('AMD', false))
+      await settle(100); await drew('AMD', 'D'); await settle(400)
+      expect(drawn(), 'drawn, and not idle since').toEqual(['AMD'])
+      await rests()
+      expect(drawn()).toEqual(['AMD', 'SPY'])
     })
 
     test('P10 a chart that leaves before it has drawn is not waited for', async () => {

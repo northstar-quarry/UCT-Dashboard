@@ -329,10 +329,10 @@ describe('settings scope rail — an edit is saved where the chart lives (policy
       expect(s).not.toContain('app/src/pages/charts/widgets/WatchlistPicker.jsx')
     })
 
-    it('CONTROL: the scan sees the two floating panels that used to mount without a sink', () => {
+    // (2026-12-29) the two floating windows mount the board's own widgets (FloatingListWindow), whose mounts these are
+    it('CONTROL: the scan sees the widget the Custom-Period Sort window mounts', () => {
       const files = mounts.map((m) => m.file)
-      expect(files).toContain('app/src/pages/charts/widgets/EtfHoldingsPanel.jsx')
-      expect(files).toContain('app/src/pages/charts/PeriodSortPanel.jsx')
+      expect(files).toContain('app/src/pages/charts/widgets/PeriodSortWidget.jsx')
     })
 
     it('no forwarder is mounted without a sink (it would write the GLOBAL watchlist_settings)', () => {

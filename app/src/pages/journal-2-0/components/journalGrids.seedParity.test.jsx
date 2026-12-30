@@ -57,15 +57,25 @@
 // "Stop Dist" -> "Stop dist", "B/E Sell" -> "B/E sell". Read off the snapshot diff line by line; nothing else differs:
 // the per-click digests moved because they hash the whole table. TradesTable and the empty states are untouched.
 //
+// RE-RECORDED ONCE, BY CAUSE, 2026-12-28 (colours that follow every theme). PositionsTable's six gold row icons take their
+// golds from `--icon-gold*` (components/ui/UIcon.jsx), with the old values behind them, read off the snapshot diff tag by tag:
+//     <stop stop-color="#a8823a">  ->  <stop stop-color="var(--icon-gold-1, #a8823a)">   (and the other four, and the icon's glow)
+// A dark theme draws the same gold as before; a light one a darker gold, because the pale one was under 2:1 on a light page.
+// Nothing else differs: the per-click digests moved because they hash the whole table. TradesTable and both empty states
+// are untouched.
+//
+// REDESIGNED 2026-12-28 (the owner: the Journal is "clogged"). Both tables were drawn anew on one table (components/BookTable.jsx):
+// other columns, one menu per row, no empty state of their own. So the two things that proved the MIGRATION and nothing a member needs,
+// the full HTML and a digest of it, are gone from here; what a table says and does is PositionsTable, TradesTable and
+// BookTable.test.jsx. What stays is the seed's own work, recorded again: the order, `aria-sort` and the arrow for every heading.
+// The new record was read against the old one by a script, heading by heading: the same order under every one of them, but for one.
+// A trade without fees reads as a dash now, so under "Fees" it stands with the blanks at the end instead of first as a zero.
+//
 // What it pins, per grid, from ONE fixture built to hit every branch the
 // comparator has (null, '', ties that reach the tiebreak, text vs numeric, the
-// option row, the unstopped row, the unpriced row):
-//   • the full rendered HTML of the default state and of one sorted state —
-//     same elements, same CSS-module class hooks, same attributes;
-//   • for EVERY sortable header, clicked once and then again: the row order,
-//     the `aria-sort` vector across the header row, the caret vector, and a
-//     digest of the whole rendered table;
-//   • the empty state's HTML.
+// option row, the unstopped row, the unpriced row): for EVERY sortable header,
+// clicked once and then again, the row order, the `aria-sort` vector across the
+// header row and the caret vector.
 // And, separately, that column visibility still persists under the SAME
 // localStorage keys the tabs have always used — a renamed key would silently
 // reset every member's column choice.
@@ -77,17 +87,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, fireEvent, act, cleanup } from '@testing-library/react'
 import { Parser } from 'acorn'
 import jsx from 'acorn-jsx'
-
-// TickerPopup pulls in AuthContext via useFlagged; the same inert stand-in
-// PositionsTable.test.jsx uses. It renders its children, so the symbol text is
-// still what the row shows.
-vi.mock('../../../components/TickerPopup', () => ({
-  default: ({ as: Tag = 'span', className, children }) => <Tag className={className}>{children}</Tag>,
-}))
-
-import TradesTable, { buildTradesColumns } from './TradesTable'
-import PositionsTable, { POSITIONS_COLUMNS } from './PositionsTable'
+import { MemoryRouter } from 'react-router-dom'
+import TradesTable from './TradesTable'
+import PositionsTable from './PositionsTable'
 import useJ2ColumnPrefs from '../hooks/useJ2ColumnPrefs'
+import { POSITIONS_COLUMNS } from '../lib/positionColumns'
+import { TRADE_COLUMNS } from '../lib/tradeLog'
 
 beforeEach(() => {
   localStorage.clear()
@@ -96,17 +101,6 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-// A short, dependency-free digest (FNV-1a, 32-bit) so the per-click trace can
-// carry "the whole table" without storing ~50 copies of its HTML.
-function digest(s) {
-  let h = 0x811c9dc5
-  for (let i = 0; i < s.length; i += 1) {
-    h ^= s.charCodeAt(i)
-    h = Math.imul(h, 0x01000193) >>> 0
-  }
-  return h.toString(16).padStart(8, '0')
-}
-
 function snapshotState(container, label) {
   const ths = [...container.querySelectorAll('thead th')]
   const rows = [...container.querySelectorAll('tbody tr')]
@@ -114,8 +108,7 @@ function snapshotState(container, label) {
     after: label,
     order: rows.map((r) => r.querySelector('td')?.textContent ?? ''),
     ariaSort: ths.map((th) => th.getAttribute('aria-sort') ?? '∅'),
-    carets: ths.map((th) => th.querySelector('[aria-hidden="true"]')?.textContent ?? '∅').join('|'),
-    html: digest(container.innerHTML),
+    carets: ths.map((th) => th.querySelector('[aria-hidden="true"]')?.textContent || '∅').join('|'),
   }
 }
 
@@ -172,66 +165,23 @@ const ACCOUNT = 100_000
 
 // ── the grids ───────────────────────────────────────────────────────────────
 
-describe('TradesTable renders identically on the DataGrid seed', () => {
-  const ALL = buildTradesColumns()
+const inRouter = (grid) => render(<MemoryRouter>{grid}</MemoryRouter>)
 
-  it('default render — full HTML', () => {
-    const { container } = render(<TradesTable trades={TRADES} visibleColumns={ALL} />)
-    expect(container.innerHTML).toMatchSnapshot()
-  })
-
-  it('every header, clicked twice — order, aria-sort, carets and the table digest', () => {
-    const { container } = render(<TradesTable trades={TRADES} visibleColumns={ALL} />)
+describe('the order under every heading, clicked twice', () => {
+  it('the trade log', () => {
+    const { container } = inRouter(<TradesTable trades={TRADES} hrefOf={(x) => `/t/${x.id}`} columns={TRADE_COLUMNS} />)
     const trace = walkEveryHeader(container)
-    // CONTROL: the walk really visited every column (15), and sorting really
-    // moved rows — a trace of 31 identical orders would pass vacuously.
-    expect(trace).toHaveLength(1 + 2 * ALL.length)
+    // CONTROL: the walk really visited every column, and sorting really moved rows; a trace of identical orders would pass vacuously.
+    expect(trace).toHaveLength(1 + 2 * TRADE_COLUMNS.length)
     expect(new Set(trace.map((s) => s.order.join(','))).size).toBeGreaterThan(4)
     expect(trace).toMatchSnapshot()
   })
-
-  it('a sorted state — full HTML', () => {
-    const { container } = render(<TradesTable trades={TRADES} visibleColumns={ALL} />)
-    const btn = [...container.querySelectorAll('thead th button')].find((b) => b.textContent.startsWith('P&L $'))
-    act(() => { fireEvent.click(btn) })
-    expect(container.innerHTML).toMatchSnapshot()
-  })
-
-  it('empty state — full HTML', () => {
-    const { container } = render(<TradesTable trades={[]} visibleColumns={ALL} />)
-    expect(container.innerHTML).toMatchSnapshot()
-  })
-})
-
-describe('PositionsTable renders identically on the DataGrid seed', () => {
-  const grid = (positions = POSITIONS) => (
-    <PositionsTable positions={positions} prices={PRICES} accountSize={ACCOUNT} visibleColumns={POSITIONS_COLUMNS} />
-  )
-
-  it('default render — full HTML', () => {
-    const { container } = render(grid())
-    expect(container.innerHTML).toMatchSnapshot()
-  })
-
-  it('every header, clicked twice — order, aria-sort, carets and the table digest', () => {
-    const { container } = render(grid())
+  it('the open book', () => {
+    const { container } = inRouter(<PositionsTable positions={POSITIONS} prices={PRICES} accountSize={ACCOUNT} columns={POSITIONS_COLUMNS} />)
     const trace = walkEveryHeader(container)
-    // 15 sortable columns — Actions has no button.
-    expect(trace).toHaveLength(1 + 2 * (POSITIONS_COLUMNS.length - 1))
+    expect(trace).toHaveLength(1 + 2 * POSITIONS_COLUMNS.length)
     expect(new Set(trace.map((s) => s.order.join(','))).size).toBeGreaterThan(4)
     expect(trace).toMatchSnapshot()
-  })
-
-  it('a sorted state — full HTML', () => {
-    const { container } = render(grid())
-    const btn = [...container.querySelectorAll('thead th button')].find((b) => b.textContent.startsWith('P&L $'))
-    act(() => { fireEvent.click(btn) })
-    expect(container.innerHTML).toMatchSnapshot()
-  })
-
-  it('empty state — full HTML', () => {
-    const { container } = render(grid([]))
-    expect(container.innerHTML).toMatchSnapshot()
   })
 })
 
@@ -281,7 +231,7 @@ const PERSISTED = [
 ]
 
 function Harness({ storageKey, kind }) {
-  const defaults = kind === 'trades' ? TRADE_DEFAULTS : POSITIONS_COLUMNS
+  const defaults = kind === 'trades' ? TRADE_COLUMNS : POSITIONS_COLUMNS
   const { visibleColumns, toggleColumn } = useJ2ColumnPrefs(storageKey, defaults)
   const [, force] = useState(0)
   return (
@@ -289,12 +239,11 @@ function Harness({ storageKey, kind }) {
       <button type="button" data-testid="toggle-a" onClick={() => { toggleColumn(kind === 'trades' ? 'fees' : 'heat'); force((x) => x + 1) }} />
       <button type="button" data-testid="toggle-b" onClick={() => { toggleColumn(kind === 'trades' ? 'setup' : 'side'); force((x) => x + 1) }} />
       {kind === 'trades'
-        ? <TradesTable trades={TRADES} visibleColumns={visibleColumns} />
-        : <PositionsTable positions={POSITIONS} prices={PRICES} accountSize={ACCOUNT} visibleColumns={visibleColumns} />}
+        ? <TradesTable trades={TRADES} hrefOf={(x) => `/t/${x.id}`} columns={visibleColumns} />
+        : <PositionsTable positions={POSITIONS} prices={PRICES} accountSize={ACCOUNT} columns={visibleColumns} />}
     </>
   )
 }
-const TRADE_DEFAULTS = buildTradesColumns()
 const headers = (container) => [...container.querySelectorAll('thead th')].map((th) => th.textContent.replace(/[▲▼]/g, ''))
 
 describe('column visibility persists under the same storage keys', () => {
@@ -306,7 +255,7 @@ describe('column visibility persists under the same storage keys', () => {
     })
 
     it(`a toggled column survives a remount under ${key}`, () => {
-      const first = render(<Harness storageKey={key} kind={Grid} />)
+      const first = inRouter(<Harness storageKey={key} kind={Grid} />)
       const before = headers(first.container)
       act(() => { fireEvent.click(first.getByTestId('toggle-a')) })
       act(() => { fireEvent.click(first.getByTestId('toggle-b')) })
@@ -319,7 +268,7 @@ describe('column visibility persists under the same storage keys', () => {
       expect(Object.keys(stored).sort()).toEqual(['hidden', 'order'])
       expect({ before, toggled, stored }).toMatchSnapshot()
 
-      const second = render(<Harness storageKey={key} kind={Grid} />)
+      const second = inRouter(<Harness storageKey={key} kind={Grid} />)
       expect(headers(second.container)).toEqual(toggled)
     })
   }

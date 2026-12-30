@@ -69,7 +69,7 @@ import { compassScope } from '../journal-2-0/hooks/compassScope'
 // `?j2tab=`), same idiom as `JournalSnapshotTile`'s `/journal?j2tab=positions`.
 // A free member who follows it lands on Positions rather than a blank pane —
 // JournalTwoRoot already falls back for the paid-only Compass tab.
-const COMPASS_LINK = '/journal?j2tab=compass'
+const COMPASS_LINK = '/journal?j2tab=compass&part=week'
 
 function ArticleLink({ article, className }) {
   const { title, slug, has_body, url } = article

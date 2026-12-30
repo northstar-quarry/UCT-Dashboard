@@ -1,11 +1,18 @@
 // The node view for a Notebook trader block (P2a). WidgetEmbedView dispatches here for every widget id
-// the registry marks `block: true`; a block has no embed toolbar, no archive and no resize. Its state is
-// its params, changed only through useBlockParams (one editor transaction per change).
+// the registry marks `block: true`; a block has no archive and no resize. Its state is its params, changed only
+// through useBlockParams (one editor transaction per change). Its one "…" holds what the block inside can do (the
+// block puts its rows there, lib/cardMenu.js), where it stands in the note, and Remove. Its title row is the block's
+// name, or what the block calls itself, with one small line beside it (blockHead.js).
 import { Component, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { NodeViewWrapper } from '@tiptap/react'
 import { lazyLeaf } from '../../../lib/lazyChunk'
 import { isChunkLoadError } from '../../../../../utils/lazyWithRetry'
+import { useIsTouch } from '../../../../../hooks/useBreakpoint'
 import { blockLabel } from '../../../lib/journalBlocks'
+import { CardMenuContext } from '../../../lib/cardMenu'
+import CardMenu from '../CardMenu'
+import { etDateTime, etShort } from '../captureStamp'
+import { BlockHeadContext } from './blockHead'
 import { useBlockParams } from './useBlockParams'
 import { BlockError, BlockLoading } from './blockStates'
 import styles from './Blocks.module.css'
@@ -59,7 +66,7 @@ function LoadedMark({ onLoaded }) {
   return null
 }
 
-export default function BlockNodeView({ node, editor, updateAttributes, deleteNode, selected }) {
+export default function BlockNodeView({ node, editor, updateAttributes, deleteNode, selected, getPos }) {
   const attrs = node?.attrs || {}
   // A public share page renders the block's line only: nothing a block body reads is a stranger's.
   const shareView = !!editor?.storage?.uctJournalWidgets?.shareView
@@ -70,6 +77,10 @@ export default function BlockNodeView({ node, editor, updateAttributes, deleteNo
   const [attempt, setAttempt] = useState(0)       // the lazy's cache key: only ever counts up
   const [retried, setRetried] = useState(false)   // a retry is in flight, not yet loaded (R-T6-3, N-5)
   const markLoaded = useCallback(() => setRetried(false), [])
+  const [rows, setRows] = useState(null)          // what the block inside can do
+  const [head, setHead] = useState(null)          // what the block inside calls itself, and its small line
+  const touch = useIsTouch()
+  const kept = attrs.params?.snapshot?.capturedAt // a block that holds a day's reading says when it was taken
   // One lazy component per (body, attempt): a retry asks for the chunk again instead of re-reading
   // the remembered failure.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- I-1: the lazy is rebuilt per retry attempt ON PURPOSE (React.lazy remembers a rejected load forever; `attempt` is the cache key). Hoisting it out of render reverts the fix. (This also stands for react-hooks/static-components on <Body/>: the compiler-based rules skip a component that carries this suppression.)
@@ -79,17 +90,22 @@ export default function BlockNodeView({ node, editor, updateAttributes, deleteNo
       data-widget-embed-view={attrs.widgetId} contentEditable={false}>
       <div role="group" aria-label={label} className={styles.inner}>
         <div className={styles.head}>
-          <span className={styles.title}>{label}</span>
-          {editable && deleteNode && (
-            <button type="button" className={`btn btn-ghost ${styles.tap}`} aria-label={`Remove ${label}`} onClick={() => deleteNode()}>
-              Remove
-            </button>
-          )}
+          <div className={styles.titles}>
+            <span className={styles.title}>{head?.title || label}</span>
+            {head?.aside ? <span className={styles.asOf}>{head.aside}</span>
+              : etShort(kept) && <span className={styles.asOf} title={etDateTime(kept)}>{`as of ${etShort(kept)}`}</span>}
+          </div>
+          <CardMenu rows={rows || []} editor={editor} getPos={getPos} move={editable && touch}
+            onRemove={editable && deleteNode ? () => deleteNode() : null} className={styles.menu} />
         </div>
         {shareView || !Body ? <p className={styles.muted}>{attrs.searchText || label}</p> : (
           <BlockBoundary retried={retried} label={label} onRetry={() => { setAttempt((n) => n + 1); setRetried(true) }}>
             <Suspense fallback={<BlockLoading />}>
-              <Body params={attrs.params || {}} setParams={setParams} editable={editable} editor={editor} attrs={attrs} />
+              <CardMenuContext.Provider value={setRows}>
+                <BlockHeadContext.Provider value={setHead}>
+                  <Body params={attrs.params || {}} setParams={setParams} editable={editable} editor={editor} attrs={attrs} />
+                </BlockHeadContext.Provider>
+              </CardMenuContext.Provider>
               <LoadedMark onLoaded={markLoaded} />
             </Suspense>
           </BlockBoundary>

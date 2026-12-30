@@ -37,7 +37,7 @@ import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { ERROR_RETRY_MS, ERROR_RETRY_MAX_MS } from '../../data/barStore/network'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf, newestBarUnconfirmedOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed, vouchedBy } from '../../data/barStore/prefetch'
 import { fullBarsFor } from '../../utils/barsBackfill'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
@@ -65,8 +65,8 @@ const PRIOR_SESSION_S = 8 * 3600
 const PAINTS = new Set([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UPDATING])
 // (2026-11-28) how the timeframe presses' right edges were settled, for the speed rig (`window.__uctTfEdge`): counted once
 // per press (per key a timeframe switch lands on): `current` (no hold: the copy was current), `closed` / `live` (released by
-// proof, prefetch edgeSettled), `asked` (held for the answer)
-const _tfEdge = { current: 0, closed: 0, live: 0, asked: 0 }
+// proof, prefetch edgeSettled), `vouched` (a witness's word, prefetch vouchedBy), `asked` (held for the answer)
+const _tfEdge = { current: 0, closed: 0, live: 0, vouched: 0, asked: 0 }
 if (typeof window !== 'undefined') window.__uctTfEdge = _tfEdge
 function _noteTfEdge(seen, key, wait, proof) {
   if (!key) { seen.current = null; return }
@@ -75,6 +75,7 @@ function _noteTfEdge(seen, key, wait, proof) {
   if (!wait) _tfEdge.current += 1
   else if (proof === 'closed') _tfEdge.closed += 1
   else if (proof === 'live') _tfEdge.live += 1
+  else if (proof) _tfEdge.vouched += 1
   else _tfEdge.asked += 1
 }
 // (2026-12-02) the timeframe presses whose hold RAN TO ITS BOUND (TF_SWITCH_EMPTY_HOLD_MS), for the speed rig and a member's
@@ -784,7 +785,7 @@ export function useBarSnapshotBars({
     () => (key ? (store.network.answeredAt?.(key) ?? null) : null),
     () => null,
   )
-  const _behindForming = _fromOtherTf && isIntraday && !_isCustomTf && !!snap && (() => {
+  const _behindHeld = _fromOtherTf && isIntraday && !_isCustomTf && !!snap && (() => {
     const tail = snap.developing?.t ?? (snap.bars.length ? snap.bars[snap.bars.length - 1].t : null)
     const f = expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' })
     return keptCopyHeldOnPress({ tail, forming: f, step: PERIOD_SEC[String(resolvedTf)], answered: _answeredRows,
@@ -796,6 +797,14 @@ export function useBarSnapshotBars({
       // second, identical read. A read, never an ask; any doubt (a store without it) holds as before.
       && !(() => { try { return tailWarmed(sym, resolvedTf, { showExtended, viewWindow }) === true } catch { return false } })()
   })()
+  // ⭐ (2026-12-29, `uct.press.vouch`, data/barStore/heldVouch.js; 12 of 14 such holds in two scoreboard runs) ...NOR A HELD SERVER
+  // COPY A WITNESS SAYS NOTHING TRADED SINCE. What these holds prevent is a bar that appends right after the paint (reviews of
+  // #3063 and #4456). Here the copy is proven complete through the newest closed bucket, no bar is known to be forming, and no
+  // other timeframe of the ticker on this page, the chart being left among them, shows a later trade. Without that word (and
+  // always with the switch off) every rule above and below decides as before.
+  const _vouched = _behindHeld || (_isTfSwitch && !!snap && !_answered && _edgeProvisional)
+    ? (() => { try { return vouchedBy(sym, resolvedTf, { showExtended, viewWindow }) ?? null } catch { return null } })() : null
+  const _behindForming = _behindHeld && !_vouched
   function _behindUnanswered(snap, tail, f) {
     // ⛔ (review of #4456) THE SESSION CLOCK FIRST, for every copy, the device's included: rows that stop short of the forming
     // bucket in session are behind whatever the copy's stamp vouches (a 1m copy two minutes short paints, then the server's
@@ -997,9 +1006,9 @@ export function useBarSnapshotBars({
   // proof reaches its close, or the push stream has fed the key without a break since before the rows' first missing
   // bucket (prefetch `edgeSettled`). Without that proof the press holds for its answer, as before.
   const _edgeWait = _isTfSwitch && !!snap && !_answered && _edgeProvisional
-  const _edgeProof = _edgeWait && !!key ? edgeSettled(key, { showExtended }) : null
+  const _edgeProof = _edgeWait && !!key ? (edgeSettled(key, { showExtended }) ?? _vouched) : null
   const _tfEdgeSeenRef = useRef(null)
-  _noteTfEdge(_tfEdgeSeenRef, _isTfSwitch && !!snap && !!key ? key : null, _edgeWait, _edgeProof)
+  _noteTfEdge(_tfEdgeSeenRef, _isTfSwitch && !!snap && !!key ? key : null, _edgeWait || !!_vouched, _edgeProof ?? _vouched)
   const _tfSwitchHold = (_isTfSwitch && !!snap && ((_edgeWait && !_edgeProof) || _lakeHold)) || _emptyHold || _sessHold
   tfSwitchHoldRef.current = _tfSwitchHold
   // ⛔ (review of #3063) PAST THE BOUND, STILL BEHIND AND UNANSWERED: the honest loading state (no bars: the skeleton), never
@@ -1092,7 +1101,7 @@ export function useBarSnapshotBars({
     cur.rec.outcome = 'shown'
     cur.rec.painted = _pressSource(snap)
     cur.rec.reason = v?.reason ?? cur.rec.reason
-    cur.rec.hold = cur.hold
+    cur.rec.hold = _vouched ? [cur.hold, `vouched:${_vouched}`].filter(Boolean).join('|') : cur.hold   // (as the handoff's record says it)
     try { cur.rec.join = deviceTrailOf(sym, resolvedTf, { showExtended, viewWindow }) ?? null } catch { cur.rec.join = null }
   })
   // ⛔⛔ (follow-up of #3380) A PRESS WHOSE HOLD RAN OUT STILL SHORT OF THE VIEW IS NEVER SHOWN AS COMPLETE. Past
@@ -1420,6 +1429,19 @@ export function useBarSnapshotBars({
     _deepArmRef.current = { k: `${sym}|${resolvedTf}`, at: Date.now() + DEEP_ARM_MS }
   }, [sym, resolvedTf])
   const _histHasBase = !!snap && (snap.bars.length > 0 || !!snap.developing)
+  // ⚡ (2026-12-27) THE BACKFILL BELOW, AS A RANGE PRESS SEES IT: { key, inflight, kick } while it runs. A range press whose
+  // frame reaches past the rows drawn (StockChart holdRangeForWindow, rangeNav.rangeWindowHold) takes the window it would
+  // read: the one in flight, or the first one begun NOW (`kick` ends the rest early). One read, never a second beside it.
+  const _backfillRef = useRef(null)
+  /** The next older window of the chart's key, for a range press: the backfill's (in flight, or begun now), else one asked
+   *  at `urgent` rank (a chart the backfill does not run on: a grid cell, a finished backfill). Resolves with its answer
+   *  (`_loadOlder`'s shape) or null. */
+  const _olderNow = useCallback(() => {
+    const b = _backfillRef.current
+    // (its first window answered and none in flight: it rests before a retry, and `kick` would hand out that old answer again)
+    if (b && b.key === _histRef.current?.key && (b.inflight || !b.answered)) return b.inflight || b.kick()
+    return _loadOlder(false)
+  }, [_loadOlder])
   useEffect(() => {
     if (!_intradayDeepBackfillEnabled()) return undefined
     if (!isIntraday || !sym || _isCustomTf) return undefined
@@ -1431,14 +1453,25 @@ export function useBarSnapshotBars({
     const wait = (ms) => new Promise((resolve) => { waitId = setTimeout(resolve, ms) })
     const arm = _deepArmRef.current
     const armLeft = arm.k === `${sym}|${resolvedTf}` ? Math.max(0, arm.at - Date.now()) : DEEP_ARM_MS
+    // (the range press's view of this run: `kick` ends the rest now and answers with the first window; see _olderNow)
+    let kick = () => {}, firstDone = () => {}
+    const kicked = new Promise((resolve) => { kick = resolve })
+    const first = new Promise((resolve) => { firstDone = resolve })
+    const me = { key, inflight: null, answered: false, kick: () => { kick(); return first } }
+    _backfillRef.current = me
     ;(async () => {
-      if (armLeft > 0) await wait(armLeft)
+      if (armLeft > 0) await Promise.race([wait(armLeft), kicked])
       if (cancelled) return
       let tries = 0
       for (let i = 0; i < PREFETCH_WINDOWS && !cancelled;) {
         // deeper where the lake carries the key (historyPrepend.prefetchTargetBars)
         if ((store.peek(key)?.depth || 0) >= prefetchTargetBars(!!store.lakeCarries?.(key), parseKey(key)?.tf)) break
-        const res = await _loadOlder(true, { dwell: true })
+        const p = _loadOlder(true, { dwell: true })
+        me.inflight = p
+        const res = await p
+        me.inflight = null
+        me.answered = true
+        firstDone(res)
         if (cancelled) break
         // A failed or still-filling window is asked again (at most DEEP_RETRIES times per
         // window, the legacy loader's count), never taken as "this symbol has no more history".
@@ -1451,8 +1484,8 @@ export function useBarSnapshotBars({
         if (!res.added || res.exhausted) break
         i++; tries = 0
       }
-    })()
-    return () => { cancelled = true; if (waitId != null) clearTimeout(waitId) }
+    })().finally(() => { firstDone(null); if (_backfillRef.current === me) _backfillRef.current = null })
+    return () => { cancelled = true; if (waitId != null) clearTimeout(waitId); firstDone(null); if (_backfillRef.current === me) _backfillRef.current = null }
   }, [_histPrependOn, _histHasBase, key, _loadOlder, backgroundWarm, deepWarm, sym, resolvedTf, isIntraday, _isCustomTf])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── background warm of the other timeframes: store prefetches at background rank ──
@@ -1528,7 +1561,7 @@ export function useBarSnapshotBars({
     bars, data, error, mutate, retry, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
-    _histPrependOn, _loadOlder, _symU, _idbBasisMismatch: false, _staleContext, _tfSwitchHold, _historyStaging,
+    _histPrependOn, _loadOlder, _olderNow, _symU, _idbBasisMismatch: false, _staleContext, _tfSwitchHold, _historyStaging,
     _historyPartial, _historyUnavailable, _studyHold,
   }
 }

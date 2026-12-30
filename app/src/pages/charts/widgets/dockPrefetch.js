@@ -27,6 +27,7 @@ import { SWRGlobalState, cache } from 'swr/_internal'
 import { isPairShaped } from '../../../lib/pairShape'
 import { feedQuery } from './newsFeedModel'
 import { sectionFetcher } from '../../../components/research/sections/sectionFetch'
+import { showXPosts } from '../../../lib/xPosts'
 
 // TERM-033: the preload fetcher THROWS on a failed read, like the panels' own fetchers. It
 // used to resolve a 502 to `null`, and SWR hands a preloaded result to the panel as its
@@ -50,9 +51,19 @@ export function panelKeys(sym) {
   ]
 }
 
+/** Every class the company news feed shows except `social`, which is the curated X posts (api/services/news/sources.py). */
+export const NEWS_CLASSES_NO_POSTS = 'primary,wire,journalism'
+
+/**
+ * What every company-news read carries inside the phone apps: the route's own `source_class` filter, so the server
+ * sends no post from X at all (lib/xPosts.js). '' in a browser and the desktop app: the address they always asked for.
+ * DockNews adds it to its own address too, because the head start below is keyed by that exact address.
+ */
+export const newsClassFilter = () => (showXPosts() ? '' : `&source_class=${NEWS_CLASSES_NO_POSTS}`)
+
 /** The exact first-page URL DockNews requests with default filters. */
 export function newsKey(sym, { limit = 25 } = {}) {
-  return `/api/company-news/${enc(sym)}?${feedQuery({ limit })}`
+  return `/api/company-news/${enc(sym)}?${feedQuery({ limit })}${newsClassFilter()}`
 }
 
 const newsInflight = new Map()

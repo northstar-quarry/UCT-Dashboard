@@ -60,7 +60,7 @@ describe('folder sidebar', () => {
     const input = await screen.findByPlaceholderText('Search notes…')
     fireEvent.change(input, { target: { value: 'thesis' } })
     fireEvent.click(screen.getByRole('button', { name: 'Search filters' }))
-    await screen.findByText('Note created from')
+    await screen.findByLabelText('Note created from')
     await settle(400)
   })
 })

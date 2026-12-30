@@ -4,7 +4,6 @@
 // load and lazy-loads this file only when `show` is true, so a member with nothing to recover
 // never fetches this chunk. Both buttons hand back to NotebookTab, which posts the dismiss: either
 // way the notice never shows again.
-import UIcon from '../../../../components/ui/UIcon'
 import styles from './ImportRepairNotice.module.css'
 
 export const REPAIR_NOTICE_HEADING = 'Some imported notes are missing pictures'
@@ -13,33 +12,19 @@ export const REPAIR_NOTICE_HEADING = 'Some imported notes are missing pictures'
 // exports, the generic Files importer for Markdown, Word and HTML, Keep, Logseq), so the copy names
 // no single app: it must be true for every member it is shown to.
 export function repairNoticeBody(lossNotes) {
-  if (lossNotes === 1) {
-    return 'When you imported notes from another app or from files, 1 note lost a picture or file on the way in. '
-      + "Where we could, we've marked the spot in the note. "
-      + 'Import the same files again with Re-import to recover turned on to bring it back. '
-      + "Notes you've changed since importing are never touched."
-  }
-  return `When you imported notes from another app or from files, ${lossNotes} notes lost a picture or file on the way in. `
-    + "Where we could, we've marked the spot in each note. "
-    + 'Import the same files again with Re-import to recover turned on to bring them back. '
-    + "Notes you've changed since importing are never touched."
+  const lost = lossNotes === 1 ? '1 imported note' : `${lossNotes} imported notes`
+  return `${lost} lost a picture or a file on the way in. Import the same files again to bring `
+    + `${lossNotes === 1 ? 'it' : 'them'} back. Notes you have changed since are left as they are.`
 }
 
 export default function ImportRepairNotice({ lossNotes, onRecover, onDismiss }) {
   return (
     <section className={styles.notice} aria-labelledby="import-repair-notice-heading" data-testid="import-repair-notice">
-      <UIcon name="info" size={18} gold={false} className={styles.icon} />
-      <div className={styles.text}>
-        <h2 id="import-repair-notice-heading" className={styles.heading}>{REPAIR_NOTICE_HEADING}</h2>
-        <p className={styles.body}>{repairNoticeBody(lossNotes)}</p>
-        <div className={styles.actions}>
-          <button type="button" className="btn btn-primary btn-sm" onClick={onRecover}>
-            Re-import to recover
-          </button>
-          <button type="button" className="btn btn-sm" onClick={onDismiss}>
-            Dismiss
-          </button>
-        </div>
+      <h2 id="import-repair-notice-heading" className={styles.heading}>{REPAIR_NOTICE_HEADING}</h2>
+      <p className={styles.body}>{repairNoticeBody(lossNotes)}</p>
+      <div className={styles.actions}>
+        <button type="button" className="btn btn-primary btn-sm" onClick={onRecover}>Import them again</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onDismiss}>Dismiss</button>
       </div>
     </section>
   )

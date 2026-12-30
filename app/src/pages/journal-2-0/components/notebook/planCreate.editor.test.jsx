@@ -103,7 +103,7 @@ describe('/plan in an ordinary note', () => {
     NOTE = textNote({ locked: true })
     const ed = await renderEditor()
     await firePlan(ed, 'NVDA')
-    expect(await screen.findByText('This note is locked — unlock it in the Notebook first')).toBeTruthy()
+    expect(await screen.findByText('This note is locked. Unlock it first.')).toBeTruthy()
     expect(createPlanNoteMock).not.toHaveBeenCalled()
     expect(linkIds(ed)).toEqual([])
   })

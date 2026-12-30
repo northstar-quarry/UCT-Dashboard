@@ -20,6 +20,13 @@
  * the geometry does, so the server's own anchors go through `geometrySignature`
  * unchanged: if they already agree with the drawing, the baseline is adopted
  * silently and nothing is sent. Only a real MOVE reaches the network.
+ *
+ * ⛔ A LINE THAT ENDS PAST THE LAST CANDLE IS WRITTEN ONLY WHEN SOMEBODY MOVED IT (2026-12-29). That end is "a candle
+ * plus N bars", so its time differs with the chart: N five-minute bars or N days, counted from this chart's newest
+ * candle. Every chart of the ticker, a hidden layer too, wrote its own answer, and the read after a write started the
+ * others again: 73 writes in 3 seconds, the alert's price jumping between two lines. The server's row stands until the
+ * line itself changes. ⛔ And a chart nobody sees (a hidden layer) sends nothing. It does note what it sees: beside a
+ * list it holds the NEXT ticker, and nothing makes it look again when it is shown.
  */
 import { useEffect, useMemo } from 'react'
 import { mutate as globalMutate } from 'swr'
@@ -27,6 +34,7 @@ import { mutate as globalMutate } from 'swr'
 // halves there, stops while hidden (`hooks/pollingSites.rail.test.js`).
 import useMobileSWR from '../../hooks/useMobileSWR'
 import { anchorsForDrawing, alertKindFor, geometrySignature, parseBoundId } from './drawingAlertAnchors'
+import { boardHiddenNow, useLayerBoard } from './boardVisibility'
 
 // ⛔ MODULE-LEVEL ON PURPOSE. N charts on one symbol mount N copies of this hook
 // and see the SAME store snapshot, so per-instance state would send N identical
@@ -35,9 +43,21 @@ import { anchorsForDrawing, alertKindFor, geometrySignature, parseBoundId } from
 const _lastPushed = new Map()   // drawing_id -> the geometry signature the server holds
 const _seen = new Set()         // drawing_ids this session has positively observed
 const _inflight = new Set()     // drawing_ids with a request in the air
+const _line = new Map()         // alert id -> the line (its own points) the server's row was counted for; null: another line
 
 export function _resetBoundAlertSync() {
-  _lastPushed.clear(); _seen.clear(); _inflight.clear()
+  _lastPushed.clear(); _seen.clear(); _inflight.clear(); _line.clear()
+}
+
+/** The line's own points, the same on every chart: what changes when somebody moves it. */
+const lineOf = (d) => JSON.stringify((d.points || []).map((p) => [p?.time ?? null, p?.price ?? null, p?.futureBars || 0]))
+/** The anchor times that depend on the chart: a trend line's ends past the last candle. None: every chart gives one answer. */
+const chartTimes = (d, geom) => (geom.alert_type !== 'trendline' ? []
+  : ['anchor_t1', 'anchor_t2'].filter((_, i) => d.points?.[i]?.futureBars > 0))
+/** Are the server's row and this chart's answer one line, but for those times? */
+const oneLine = (a, geom, times) => {
+  const but = Object.fromEntries(times.map((k) => [k, null]))
+  return geometrySignature({ ...a, ...but }) === geometrySignature({ ...geom, ...but })
 }
 
 // ⛔ EACH CALLER RECONCILES ONLY ITS OWN IDS. A bound id is either a bare chart
@@ -73,6 +93,7 @@ export default function useBoundDrawingAlerts({ sym, drawings, getBars, tf, etOf
     dedupingInterval: 30000,
   })
   const alerts = Array.isArray(data) ? data : []
+  const board = useLayerBoard()   // (a handle: asked at the write itself, a layer may be hidden after this render)
 
   useEffect(() => {
     if (!symU || !alerts.length) return
@@ -95,7 +116,7 @@ export default function useBoundDrawingAlerts({ sym, drawings, getBars, tf, etOf
 
       if (!d) {
         // Only a seen→absent transition counts as a delete (see the header).
-        if (!_seen.has(did)) continue
+        if (!_seen.has(did) || boardHiddenNow(board)) continue
         _inflight.add(did)
         fetch(`/api/watchlist-alerts/bound/${encodeURIComponent(did)}`, { method: 'DELETE' })
           .then(() => { _seen.delete(did); _lastPushed.delete(did); revalidateAlerts() })
@@ -107,11 +128,16 @@ export default function useBoundDrawingAlerts({ sym, drawings, getBars, tf, etOf
       _seen.add(did)
       const geom = anchorsForDrawing(d, { bars, tf, etOffset, level })
       if (!geom) continue
-      const sig = geometrySignature(geom)
+      const sig = geometrySignature(geom), line = lineOf(d), times = chartTimes(d, geom)
+      if (!_line.has(a.id)) _line.set(a.id, oneLine(a, geom, times) ? line : null)
       if (_lastPushed.get(did) === sig) continue
       // The server's row speaks the same shape — if it already agrees, adopt the
       // baseline instead of writing. This is what makes a page load silent.
-      if (geometrySignature(a) === sig) { _lastPushed.set(did, sig); continue }
+      if (geometrySignature(a) === sig) { _lastPushed.set(did, sig); _line.set(a.id, line); continue }
+      // Counted differently, moved by nobody (see the header); or no candle here yet to count from (the Notebook's panel,
+      // the one caller with a `namespace`, never has any).
+      if (times.length && (_line.get(a.id) === line || (!bars.length && !namespace))) continue
+      if (boardHiddenNow(board)) continue
 
       _inflight.add(did)
       fetch(`/api/watchlist-alerts/bound/${encodeURIComponent(did)}`, {
@@ -119,11 +145,16 @@ export default function useBoundDrawingAlerts({ sym, drawings, getBars, tf, etOf
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(geom),
       })
-        .then((r) => { if (r && r.ok) { _lastPushed.set(did, sig); revalidateAlerts() } })
+        .then((r) => {
+          if (!r || !r.ok) return
+          _lastPushed.set(did, sig)
+          for (const b of alerts) if (b?.drawing_id === did) _line.set(b.id, line)   // (one write moves every alert on the line)
+          revalidateAlerts()
+        })
         .catch(() => { /* non-fatal — retried on the next snapshot */ })
         .finally(() => { _inflight.delete(did) })
     }
-  }, [symU, drawings, alerts, getBars, tf, etOffset, namespace])
+  }, [symU, drawings, alerts, getBars, tf, etOffset, namespace, board])
 
   return alerts
 }

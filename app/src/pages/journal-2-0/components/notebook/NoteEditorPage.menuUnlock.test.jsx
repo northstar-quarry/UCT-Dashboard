@@ -15,9 +15,8 @@
  * Same wire-level harness as `NoteEditorPage.unlock.test.jsx` (the editor's
  * OWN unlock button's rail) — real page, real durable layer over an
  * in-memory IndexedDB, a server that does compare-and-set exactly as
- * `update_note` does — driving the MENU's Unlock instead, scoped via the
- * menu's own `role="group"` so it cannot be confused with the editor's own
- * inline Unlock button.
+ * `update_note` does — driving the MENU's Unlock instead, scoped to the note's
+ * options so it cannot be confused with the editor's own inline Unlock button.
  */
 import { render, screen, act, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -28,6 +27,7 @@ import { OFFLINE_FLAG_KEY } from '../../lib/offline/offlineFlag'
 import { dbNameFor } from '../../lib/offline/notebookDb'
 import { landedKeyFor } from '../../lib/offline/inFlight'
 import NoteMenuActions from './NoteMenuActions'
+import { noteOption, noteOptions } from '../../lib/testing/note.testkit'
 
 Range.prototype.getClientRects = () => []
 Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
@@ -131,12 +131,10 @@ async function renderLockedEditorWithMenu() {
   return editor
 }
 
-/** The MENU's own Unlock button, scoped to its group so it is never
+/** The MENU's own Unlock button, scoped to the options so it is never
  *  confused with the editor's own inline Unlock button (both render here). */
 async function unlockViaMenu(editor) {
-  fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))   // K2 (D-3)
-  const menu = screen.getByRole('group', { name: 'Organise this note' })
-  fireEvent.click(within(menu).getByRole('button', { name: 'Unlock' }))
+  fireEvent.click(noteOption('Unlock'))
   await waitFor(() => expect(editor.isEditable).toBe(true))
   await act(async () => { await settleIdb(6) })
 }
@@ -185,8 +183,7 @@ describe('N-a (wave 6 fix round 3, from M2) — a FAILED menu Unlock reads as fa
     })
     const editor = await renderLockedEditorWithMenu()
 
-    fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))   // K2 (D-3)
-    const menu = screen.getByRole('group', { name: 'Organise this note' })
+    const menu = noteOptions()
     fireEvent.click(within(menu).getByRole('button', { name: 'Unlock' }))
 
     expect(await within(menu).findByText("Couldn't unlock this note. It is still locked.")).toBeInTheDocument()

@@ -39,7 +39,7 @@ const group = () => within(menu()).getByRole('group', { name: 'Saved views' })
 describe('the group lists the saved views as menu items', () => {
   it('one menuitemradio per view, in a group named "Saved views", in the order served', () => {
     openGroup()
-    expect(within(group()).getAllByRole('menuitemradio').map((el) => el.textContent.trim()))
+    expect(within(group()).getAllByRole('menuitemradio').map((el) => el.getAttribute('title')))
       .toEqual(['Active Theses', 'Watching'])
   })
 
@@ -56,7 +56,7 @@ describe('the group lists the saved views as menu items', () => {
     expect(within(group()).getByRole('menuitemradio', { name: 'Active Theses' })).toHaveAttribute('aria-checked', 'false')
   })
 
-  it('the row icon follows each view\'s own type (VIEW_MODES), never a list/table binary', () => {
+  it('the word at the row\'s end follows each view\'s own type (VIEW_MODES), never a list/table binary', () => {
     render(<Harness views={[
       { id: 'a', name: 'A Board', viewType: 'board' },
       { id: 'b', name: 'A Calendar', viewType: 'calendar' },
@@ -66,13 +66,28 @@ describe('the group lists the saved views as menu items', () => {
       { id: 'f', name: 'From a newer client', viewType: 'mystery' },
     ]} />)
     fireEvent.click(screen.getByRole('button', { name: 'View' }))
-    const iconFor = (name) => screen.getByTitle(name).querySelector('svg[data-view-icon]').getAttribute('data-view-icon')
-    expect(iconFor('A Board')).toBe('board')
-    expect(iconFor('A Calendar')).toBe('calendar')
-    expect(iconFor('A Graph')).toBe('graph')
-    expect(iconFor('A List')).toBe('rows')
-    expect(iconFor('A Table')).toBe('columns')
-    expect(iconFor('From a newer client')).toBe('rows')
+    const kindFor = (name) => screen.getByTitle(name).querySelector('[data-view-kind]').textContent
+    for (const [name, kind] of [['A Board', 'Board'], ['A Calendar', 'Calendar'], ['A Graph', 'Graph'], ['A List', 'List'],
+      ['A Table', 'Table'], ['From a newer client', 'List']]) {
+      expect(kindFor(name), name).toBe(kind)
+      // said after the name, never run into it
+      expect(screen.getByRole('menuitemradio', { name })).toHaveAttribute('aria-description', kind)
+    }
+  })
+
+  it('"Save this view" is the group\'s last row, and only where there is something to save', () => {
+    const onSaveView = vi.fn()
+    openGroup({ onSaveView })
+    const rows = within(group()).getAllByRole('menuitem')
+    expect(rows.at(-1)).toHaveTextContent('Save this view')
+    fireEvent.click(rows.at(-1))
+    expect(onSaveView).toHaveBeenCalledTimes(1)
+    expect(menu()).toBeNull()
+  })
+
+  it('CONTROL: without that door there is no such row', () => {
+    openGroup()
+    expect(within(group()).queryByRole('menuitem', { name: 'Save this view' })).toBeNull()
   })
 })
 

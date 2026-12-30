@@ -100,8 +100,8 @@ SEARCH_KEY_DELAY_MS = 40
 # H8: '+ New note' must open a note -- the URL names it -- within CREATE_TIMEOUT_S, or the op is
 # INCONCLUSIVE with that sentence (setup, never inside a timed span: a paste's t0 is its Control+V).
 CREATE_TIMEOUT_S = 15.0
-# H8 leaves a pasted note by the sidebar's "All notes" row (FolderSidebar.jsx:1638-1644, the
-# button holding `<span>All notes</span>`), NEVER browser Back. A PRODUCT DEFECT, measured with no
+# H8 leaves a pasted note by the sidebar's "All notes" row (FolderSidebar.jsx, the button of
+# `<StandingRow name="All notes">`), NEVER browser Back. A PRODUCT DEFECT, measured with no
 # probe in the page (evidence wave9-9a-2f24a64fd/experiment6 X1/X2, experiment7b Y1-Y5): after
 # Back from a note made with '+ New note', focus lands on the pane heading (NotebookTab.jsx:1623,
 # Wave 8 8A; measured, experiment6 X1 `active`), and the next '+ New note' click lands on the

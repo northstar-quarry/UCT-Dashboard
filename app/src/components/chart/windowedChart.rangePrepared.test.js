@@ -108,6 +108,7 @@ describe('a range prepared before its press', () => {
     const cur = b.ts.getVisibleLogicalRange()
     return cur.to - cur.from
   }
+  // (2026-12-28: with `uct.chart.originPlace` = '0'. On, the pointer hands nothing and the press moves the window: jump.test J7)
   it('R4 Origin prepared on the pointer: its press hands the library nothing and frames the first bar at the centre', async () => {
     const b = board()
     const W = await originView(b)

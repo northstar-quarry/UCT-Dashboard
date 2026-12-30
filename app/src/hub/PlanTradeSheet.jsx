@@ -141,6 +141,9 @@ export default function PlanTradeSheet({
     return n === null ? DASH : formatPrice(n, { tick })
   }
 
+  // Beside a field's name: what was typed as this stock's prices are written, when that reads differently.
+  const echo = (typed, text) => ({ className: styles.confirmEcho, 'data-same': text === DASH || text === typed ? '' : undefined })
+
   const oneR = planOneR(nums)
   const complete = nums.entry !== null && nums.stop !== null && nums.size !== null
   const sameLevel = complete && nums.entry === nums.stop
@@ -194,7 +197,7 @@ export default function PlanTradeSheet({
           placeholder={DASH}
           onChange={(e) => setEntryValue(e.target.value)}
         />
-        <span data-testid="hub-plan-entry-shown">{showPrice(entryValue)}</span>
+        <span data-testid="hub-plan-entry-shown" {...echo(entryValue, showPrice(entryValue))}>{showPrice(entryValue)}</span>
       </div>
 
       <div className={styles.confirmField}>
@@ -209,7 +212,7 @@ export default function PlanTradeSheet({
           placeholder={DASH}
           onChange={(e) => setStopValue(e.target.value)}
         />
-        <span data-testid="hub-plan-stop-shown">{showPrice(stopValue)}</span>
+        <span data-testid="hub-plan-stop-shown" {...echo(stopValue, showPrice(stopValue))}>{showPrice(stopValue)}</span>
       </div>
 
       <div className={styles.confirmField}>
@@ -223,7 +226,7 @@ export default function PlanTradeSheet({
           placeholder={DASH}
           onChange={(e) => setSizeValue(e.target.value)}
         />
-        <span data-testid="hub-plan-size-shown">{show(sizeValue)}</span>
+        <span data-testid="hub-plan-size-shown" {...echo(sizeValue, show(sizeValue))}>{show(sizeValue)}</span>
       </div>
 
       {sameLevel && (
@@ -232,16 +235,18 @@ export default function PlanTradeSheet({
         </p>
       )}
 
-      <button
-        type="button"
-        data-testid="hub-plan-save"
-        className={styles.confirmPrimary}
-        disabled={!canSave}
-        onClick={save}
-      >
-        Save plan
-      </button>
-      <button type="button" data-testid="hub-plan-cancel" onClick={onClose}>Cancel</button>
+      <div className={styles.confirmFoot}>
+        <button type="button" data-testid="hub-plan-cancel" className={styles.confirmCancel} onClick={onClose}>Cancel</button>
+        <button
+          type="button"
+          data-testid="hub-plan-save"
+          className={styles.confirmPrimary}
+          disabled={!canSave}
+          onClick={save}
+        >
+          Save plan
+        </button>
+      </div>
     </Sheet>
   )
 }

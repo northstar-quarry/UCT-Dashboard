@@ -16,7 +16,6 @@ const json = (body, status = 200) => ({ ok: status < 400, status, json: async ()
 // `__fixtures__/contract`, written by tools/notebook_contract_fixtures.py).
 const SAVED = contract('entry-context.why.saved')
 const SENT = SAVED._contract.requestBody            // { symbol, entryDay, text }
-const HINT_KEY = 'voice.dictation.hintSeen'
 
 // Same capability stub VoiceInputButton.test.jsx installs: both MediaRecorder AND
 // navigator.mediaDevices.getUserMedia must exist for the button to render the real
@@ -34,7 +33,6 @@ let originalNav
 beforeEach(() => {
   originalMR = global.MediaRecorder
   originalNav = global.navigator.mediaDevices
-  try { localStorage.setItem(HINT_KEY, '1') } catch { /* ignore */ }
 })
 afterEach(() => {
   global.MediaRecorder = originalMR

@@ -79,25 +79,26 @@ export default function ModelBookEmbed({ attrs, height = 320 }) {
     ? <p className={styles.annotation} data-testid="modelbook-embed-annotation">{p.annotation}</p>
     : null
 
+  const head = (
+    <div className={styles.head}>
+      <span className={styles.title}>{title}</span>
+      <span className={styles.sub}>Model Book</span>
+    </div>
+  )
+
   let body
   if (state.kind === STATE.REMOVED) {
-    body = (
-      <>
-        <p className={styles.tombstone} data-testid="modelbook-embed-tombstone">
-          This Model Book entry was removed.
-        </p>
-        <p className={styles.note}>Captured as: {title}</p>
-      </>
-    )
+    body = <>{head}<p className={styles.empty} data-testid="modelbook-embed-tombstone">This Model Book entry was removed.</p></>
   } else if (state.kind === STATE.UNREACHABLE) {
     body = (
-      <p className={styles.note} data-testid="modelbook-embed-unreachable">
-        The Model Book could not be reached just now, so {title} is not shown. The entry was not
-        {' '}reported removed — try again later.
-      </p>
+      <>{head}
+        <p className={styles.empty} data-testid="modelbook-embed-unreachable">
+          The Model Book could not be reached just now. The entry was not reported removed: open the note again later.
+        </p>
+      </>
     )
   } else if (state.kind === STATE.LOADING) {
-    body = <p className={styles.note}>Loading {title} from the Model Book…</p>
+    body = <>{head}<p className={styles.empty}>Loading…</p></>
   } else {
     const { stock, setup } = state
     body = (
@@ -109,6 +110,7 @@ export default function ModelBookEmbed({ attrs, height = 320 }) {
           {Number.isFinite(stock.gain_pct) && (
             <span className={styles.sub}>{stock.gain_pct >= 0 ? '+' : ''}{Math.round(stock.gain_pct)}% that year</span>
           )}
+          <span className={styles.sub}>Model Book</span>
         </div>
         {setup && (
           <dl className={styles.dl} data-testid="modelbook-embed-setup">
@@ -120,8 +122,8 @@ export default function ModelBookEmbed({ attrs, height = 320 }) {
             {/* privacy: price */ price(setup.target_price) ? <><dt>Target</dt><dd>{price(setup.target_price)}</dd></> : null}
           </dl>
         )}
-        {setup?.notes ? <p className={styles.note}>{setup.notes}</p> : null}
-        {!setup && stock.thesis ? <p className={styles.note}>{stock.thesis}</p> : null}
+        {setup?.notes ? <p className={styles.words}>{setup.notes}</p> : null}
+        {!setup && stock.thesis ? <p className={styles.words}>{stock.thesis}</p> : null}
       </>
     )
   }

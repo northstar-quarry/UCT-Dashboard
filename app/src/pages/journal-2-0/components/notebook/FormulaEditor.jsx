@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, useState } from 'react'
 import {
   STARTER_FORMULAS, checkFormula, evaluateFormula, formatComputedNumber,
 } from '../../lib/formula/computed'
+import UIcon from '../../../../components/ui/UIcon'
 import styles from './FormulaEditor.module.css'
 
 /**
@@ -97,6 +98,7 @@ export default function FormulaEditor({
             <span id={`${id}-st-${s.id}`} className={styles.starterHint} aria-hidden="true">
               {s.hint} Uses {s.needs.join(', ')}.
             </span>
+            <span className={styles.starterOn}><UIcon name="check" size={16} gold={false} /></span>
           </button>
         ))}
       </fieldset>

@@ -1,13 +1,16 @@
 // A board's filter bar: what the member chose (kept in the workspace settings, so it survives a
 // reload) and what that asks of the engine. Pure.
 import { DEFAULT_RANGE, RANGE_KEYS } from './widgetRegistry'
+import tagWords from '../lib/tagWords'
 
 export const SIDES = Object.freeze([['all', 'All sides'], ['Long', 'Long'], ['Short', 'Short']])
-// settings key -> the engine's scope key, for the three lists a member ticks.
+// settings key -> the engine's scope key, for the three lists a member ticks. `words`: how one of its values is written
+// (a mistake and a feeling are tags, "early_exit"; a setup is the member's own name for it).
+const asWritten = v => v
 export const LISTS = Object.freeze([
-  { key: 'setups', scope: 'setups', field: 'setup', label: 'Setup', all: 'All setups' },
-  { key: 'mistakes', scope: 'mistakes', field: 'mistake', label: 'Mistake', all: 'Any mistake' },
-  { key: 'emotions', scope: 'emotions', field: 'emotion', label: 'Feeling', all: 'Any feeling' },
+  { key: 'setups', scope: 'setups', field: 'setup', label: 'Setup', all: 'All setups', words: asWritten },
+  { key: 'mistakes', scope: 'mistakes', field: 'mistake', label: 'Mistake', all: 'Any mistake', words: tagWords },
+  { key: 'emotions', scope: 'emotions', field: 'emotion', label: 'Feeling', all: 'Any feeling', words: tagWords },
 ])
 const texts = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x) : [])
 export const cleanSymbol = v => String(v || '').trim().toUpperCase().replace(/[^A-Z0-9.-]/g, '').slice(0, 12)
@@ -41,6 +44,6 @@ export function chosenFilters(settings) {
   if (st.side === 'Long' || st.side === 'Short') out.push({ key: 'side', value: st.side, label: st.side, off: ['side', undefined] })
   const sym = cleanSymbol(st.symbol)
   if (sym) out.push({ key: 'symbol', value: sym, label: sym, off: ['symbol', undefined] })
-  for (const l of LISTS) for (const v of texts(st[l.key])) out.push({ key: l.key, value: v, label: `${l.label}: ${v}`, off: [l.key, toggled(st[l.key], v)] })
+  for (const l of LISTS) for (const v of texts(st[l.key])) out.push({ key: l.key, value: v, label: `${l.label}: ${l.words(v)}`, off: [l.key, toggled(st[l.key], v)] })
   return out
 }

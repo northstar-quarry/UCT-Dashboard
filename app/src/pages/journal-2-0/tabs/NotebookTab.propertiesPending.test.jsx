@@ -22,6 +22,7 @@ vi.mock('../components/connectors/NoteConnectorsTrustStrip', () => ({ default: (
 
 import NotebookTab from './NotebookTab'
 import { chooseSavedView } from './__tests__/toolbarDoors'
+import { choiceBtn, chosen } from './__tests__/menuDoors'
 
 const DEFS = [
   { id: 'builtin:thesis_status', name: 'Thesis status', type: 'select', source: 'builtin', options: [{ id: 'o1', label: 'Watching' }] },
@@ -62,7 +63,7 @@ describe('a view that draws from the property list waits for that list', () => {
     expect(screen.getByRole('status', { name: `Loading ${mode}` })).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/has\s+none yet/)
     land()
-    expect(await screen.findByRole('option', { name })).toBeInTheDocument()
+    expect(await screen.findByText(name)).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/has\s+none yet/)
   })
 
@@ -79,7 +80,7 @@ describe('a view that draws from the property list waits for that list', () => {
     await chooseSavedView('Reviews by quarter')
     await settle()
     land()
-    const option = await screen.findByRole('option', { name: 'Review date' })
-    await waitFor(() => expect(option.closest('select')).toHaveValue('builtin:review_date'))
+    await waitFor(() => expect(choiceBtn('Place notes by')).toBeInTheDocument())
+    expect(chosen('Place notes by')).toBe('Review date')
   })
 })

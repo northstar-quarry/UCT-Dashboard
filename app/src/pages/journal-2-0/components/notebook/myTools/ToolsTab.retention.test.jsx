@@ -5,6 +5,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, within, cleanup } from '@testing-library/react'
 import MyToolsSheet from './MyToolsSheet'
 import { installToolsFetch } from './__fixtures__/toolsFixtures'
+import { choose } from '../../../tabs/__tests__/menuDoors'
 
 vi.mock('../routines/toolEditorLib', async (importOriginal) => ({ ...(await importOriginal()), RECENTLY_DELETED_DAYS: 14 }))
 vi.mock('../routines/openRoutineEditor.js', () => ({ openRoutineEditor: vi.fn(() => () => {}) }))
@@ -17,14 +18,14 @@ describe('the tools tab words the tools’ retention, not the widgets’', () =>
     const net = installToolsFetch()
     render(<MyToolsSheet onClose={() => {}} uid="u1" tab="routines" />)
     await screen.findByRole('heading', { name: '3 routines' })
-    fireEvent.click(screen.getByRole('button', { name: 'Recently deleted', pressed: false }))
+    choose('Show', 'Recently deleted')
     await screen.findByRole('heading', { name: '1 recently deleted' })
     const row = screen.getAllByTestId('my-tools-tool-row')[0]
     expect(row).toHaveTextContent('Kept until Feb 3, 2025')        // Jan 20 + 14 days
-    fireEvent.click(screen.getByRole('button', { name: 'Archived', pressed: false }))
+    choose('Show', 'Archived')
     await screen.findByRole('heading', { name: '1 archived' })
-    fireEvent.click(within(screen.getAllByTestId('my-tools-tool-row')[0]).getByRole('button', { name: 'Actions for Old routine' }))
-    const del = await screen.findByRole('menuitem', { name: 'Delete permanently' })
+    fireEvent.click(within(screen.getAllByTestId('my-tools-tool-row')[0]).getByRole('button', { name: 'Options for Old routine' }))
+    const del = await screen.findByRole('menuitem', { name: 'Delete' })
     expect(del.getAttribute('aria-description') || del.getAttribute('title')).toBe('Needs the name typed. Kept in Recently deleted for 14 days.')
     expect(net.calls.length).toBeGreaterThan(0)
   })
@@ -33,7 +34,7 @@ describe('the tools tab words the tools’ retention, not the widgets’', () =>
     installToolsFetch([['GET', 'routines?filter=deleted', () => ({ routines: [] })]])
     render(<MyToolsSheet onClose={() => {}} uid="u1" tab="routines" />)
     await screen.findByRole('heading', { name: '3 routines' })
-    fireEvent.click(screen.getByRole('button', { name: 'Recently deleted', pressed: false }))
+    choose('Show', 'Recently deleted')
     expect(await screen.findByTestId('my-tools-empty')).toHaveTextContent('Nothing deleted in the last 14 days.')
   })
 })

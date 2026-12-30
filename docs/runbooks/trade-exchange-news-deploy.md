@@ -117,7 +117,8 @@ W3. `TXN_ENABLED=1` + `TXN_SYNTHETIC_ONLY=1` for the synthetic stage
     permission, and then `TXN_SYNTHETIC_ONLY` is removed). One web redeploy (the known 82–119 s web window; receiver keeps
     journaling through it). Check `GET /api/admin/trade-exchange-news`
     → `enabled:true, started:true, ready:true`, journal `s3`, backlog 0.
-W4. Optional, separate step: `ALERT_NEWS_MATCH_ENABLED=1` (admin-only alert routes).
+W4. Optional, separate step: `ALERT_NEWS_MATCH_ENABLED=1` (news alerts for every signed-in member since
+    2026-12-29, on the UNEWS panel; the headline's words go to the bell only, never to email or push).
 
 ## 5. Arm the receiver (synthetic stage) — S1–S4
 

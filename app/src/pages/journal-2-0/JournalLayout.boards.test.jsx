@@ -5,6 +5,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 const flag = vi.hoisted(() => ({ on: true }))
+const phone = vi.hoisted(() => ({ on: false }))
+vi.mock('../../hooks/useBreakpoint', async (orig) => ({ ...(await orig()), useIsPhone: () => phone.on }))
 vi.mock('./board/workspaceFlag', () => ({ useJournalWorkspace: () => flag.on, BOARDS_PATH: '/journal/boards' }))
 vi.mock('./board/JournalWorkspace', () => ({ default: function Boards({ page, menu, moreRef, settings }) {
   return (
@@ -41,7 +43,7 @@ const at = url => render(
     </Routes>
   </MemoryRouter>,
 )
-beforeEach(() => { flag.on = true; globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) })) })
+beforeEach(() => { flag.on = true; phone.on = false; globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) })) })
 
 describe('the Journal, all of it on boards', () => {
   it('has no page tabs and no header of its own, and hands the page to the boards', async () => {
@@ -62,6 +64,13 @@ describe('the Journal, all of it on boards', () => {
       expect(await screen.findByText(shows)).toBeTruthy()
     }
     expect(screen.getByRole('button', { name: 'Help' })).toBeTruthy()
+  })
+  it('on a phone, which has no keyboard, the menu has no keyboard shortcuts; everything else is there', async () => {
+    phone.on = true
+    at('/journal')
+    await screen.findByTestId('boards')
+    expect(screen.queryByRole('button', { name: 'Keyboard shortcuts' })).toBeNull()
+    for (const name of ['All insights', 'Accounts', 'Community', 'Generate report', 'Account settings', 'Help']) expect(screen.getByRole('button', { name })).toBeTruthy()
   })
   it('the Notebook\'s own way to the Journal\'s tools opens that menu', async () => {
     at('/journal')

@@ -75,7 +75,10 @@ function barsOf(n, seed) {
 }
 /** Run `body` on every bar with REFERENCE beside it: {bad, first, valued, kinds}. */
 function compare(body, bars) {
+  // (2026-12-29) the helpers themselves, handed what each ask says: a program's own calls keep the values they are handed
+  // (`jsLaneHandedValues.test.js`), and these asks go through one dispatcher
   const src = `${REFERENCE}
+    __handsValues = false;
     var seed = 77; function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
     indicator({ pane: 'own', outputs: { x: {} }, compute(bar) { ${body}
       if (bar.isLast) throw new Error("RESULT" + JSON.stringify({ bad: bad, first: first, valued: valued, kinds: Object.keys(kinds).sort() }) + "END");

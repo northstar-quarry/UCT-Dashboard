@@ -1,7 +1,6 @@
 /**
- * Strategy templates — scaffolds the Add option strategy modal prefills
- * a list of leg slots with the right side/contract_type, leaving strike,
- * expiration, qty, and entry_price for the user to fill in.
+ * Strategy templates: the legs each strategy of the option form is made of, with the right side and
+ * contract type; strike, expiration and entry price are for the member to fill in.
  *
  * The 14+ templates below mirror VALID_STRATEGY_TYPES in options.py.
  * Keep in sync.
@@ -12,7 +11,7 @@
  *  - `direction` (default — user can override)
  *  - `legs` (template scaffolds — `strike`/`expiration`/`qty`/`entry_price`
  *    start as '' for the user to fill in)
- *  - `hints` (short coaching lines shown in the modal)
+ *  - `hint` (which strike goes where, or what it can lose: one line over the legs)
  */
 
 const mk = (side, contractType, overrides = {}) => ({
@@ -32,11 +31,7 @@ export const STRATEGY_TEMPLATES = {
     label: 'Long call',
     direction: 'bullish',
     category: 'Single-leg',
-    hints: [
-      'Max risk = debit paid.',
-      'Break-even = strike + debit.',
-      'Unlimited upside; loses to theta + IV crush.',
-    ],
+    hint: 'The most it can lose is what you pay.',
     legs: [mk('buy', 'call')],
   },
   long_put: {
@@ -44,35 +39,23 @@ export const STRATEGY_TEMPLATES = {
     label: 'Long put',
     direction: 'bearish',
     category: 'Single-leg',
-    hints: [
-      'Max risk = debit paid.',
-      'Break-even = strike − debit.',
-      'Hedge or outright bearish bet.',
-    ],
+    hint: 'The most it can lose is what you pay.',
     legs: [mk('buy', 'put')],
   },
   short_call: {
     type: 'short_call',
-    label: 'Short call (naked)',
+    label: 'Short call',
     direction: 'bearish',
     category: 'Single-leg',
-    hints: [
-      'UNDEFINED max risk — broker will require margin.',
-      'Max reward = credit received.',
-      'Only for margin-approved accounts with underlying conviction.',
-    ],
+    hint: 'Its loss has no limit.',
     legs: [mk('sell', 'call')],
   },
   short_put: {
     type: 'short_put',
-    label: 'Short put (naked / cash-secured)',
+    label: 'Short put',
     direction: 'bullish',
     category: 'Single-leg',
-    hints: [
-      'Max risk = strike × 100 × qty − credit (if assigned).',
-      'Cash-secured: set aside full strike × 100 × qty.',
-      'Willing to own shares at the strike? Good setup.',
-    ],
+    hint: 'If it is assigned, you buy the shares at the strike.',
     legs: [mk('sell', 'put')],
   },
 
@@ -82,11 +65,7 @@ export const STRATEGY_TEMPLATES = {
     label: 'Call debit spread (bull call)',
     direction: 'bullish',
     category: 'Vertical',
-    hints: [
-      'Buy lower strike, sell higher strike — net debit.',
-      'Max risk = debit. Max reward = width − debit.',
-      'Direction + defined risk; reduced theta vs long call.',
-    ],
+    hint: 'Buy the lower strike, sell the higher one.',
     legs: [mk('buy', 'call'), mk('sell', 'call')],
   },
   vertical_credit_call: {
@@ -94,11 +73,7 @@ export const STRATEGY_TEMPLATES = {
     label: 'Call credit spread (bear call)',
     direction: 'bearish',
     category: 'Vertical',
-    hints: [
-      'Sell lower strike, buy higher strike — net credit.',
-      'Max risk = width − credit.',
-      'Wins on stall or downside; theta-positive.',
-    ],
+    hint: 'Sell the lower strike, buy the higher one.',
     legs: [mk('sell', 'call'), mk('buy', 'call')],
   },
   vertical_debit_put: {
@@ -106,11 +81,7 @@ export const STRATEGY_TEMPLATES = {
     label: 'Put debit spread (bear put)',
     direction: 'bearish',
     category: 'Vertical',
-    hints: [
-      'Buy higher strike, sell lower strike — net debit.',
-      'Max risk = debit. Max reward = width − debit.',
-      'Defined-risk bearish bet.',
-    ],
+    hint: 'Buy the higher strike, sell the lower one.',
     legs: [mk('buy', 'put'), mk('sell', 'put')],
   },
   vertical_credit_put: {
@@ -118,11 +89,7 @@ export const STRATEGY_TEMPLATES = {
     label: 'Put credit spread (bull put)',
     direction: 'bullish',
     category: 'Vertical',
-    hints: [
-      'Sell higher strike, buy lower strike — net credit.',
-      'Max risk = width − credit.',
-      'High-probability bullish bet at support.',
-    ],
+    hint: 'Sell the higher strike, buy the lower one.',
     legs: [mk('sell', 'put'), mk('buy', 'put')],
   },
 
@@ -132,11 +99,7 @@ export const STRATEGY_TEMPLATES = {
     label: 'Long straddle',
     direction: 'neutral',
     category: 'Volatility',
-    hints: [
-      'Buy call + put at the same strike, same exp.',
-      'Profits from large moves in either direction.',
-      'Max risk = total debit. Needs big move to beat theta.',
-    ],
+    hint: 'A call and a put at the same strike.',
     legs: [mk('buy', 'call'), mk('buy', 'put')],
   },
   strangle: {
@@ -144,11 +107,7 @@ export const STRATEGY_TEMPLATES = {
     label: 'Long strangle',
     direction: 'neutral',
     category: 'Volatility',
-    hints: [
-      'Buy OTM call + OTM put at same exp.',
-      'Cheaper than straddle; needs bigger move.',
-      'Max risk = total debit.',
-    ],
+    hint: 'A call above the price and a put below it.',
     legs: [mk('buy', 'call'), mk('buy', 'put')],
   },
   calendar: {
@@ -156,11 +115,7 @@ export const STRATEGY_TEMPLATES = {
     label: 'Calendar spread',
     direction: 'neutral',
     category: 'Time',
-    hints: [
-      'Sell near-term, buy further-dated same strike.',
-      'Profits from stability around strike + back-month IV rise.',
-      'Max risk = debit paid (usually).',
-    ],
+    hint: 'One strike: sell the near month, buy the later one.',
     legs: [
       mk('sell', 'call'),   // near-month
       mk('buy', 'call'),    // back-month (same strike, later exp)
@@ -171,11 +126,7 @@ export const STRATEGY_TEMPLATES = {
     label: 'Diagonal spread',
     direction: 'bullish',
     category: 'Time',
-    hints: [
-      'Different strike AND different expiration.',
-      'Poor-man\'s covered call: buy deep ITM long-dated + sell OTM short-dated.',
-      'Max risk ≈ debit; back-month can be rolled.',
-    ],
+    hint: 'Two strikes: sell the near month, buy the later one.',
     legs: [
       mk('sell', 'call'),
       mk('buy', 'call'),
@@ -188,11 +139,7 @@ export const STRATEGY_TEMPLATES = {
     label: 'Iron condor',
     direction: 'neutral',
     category: 'Four-leg',
-    hints: [
-      'Sell OTM call spread + sell OTM put spread — net credit.',
-      'Max risk = wider wing width − credit.',
-      'Theta-positive range-bound play.',
-    ],
+    hint: 'Sell a put spread below the price and a call spread above it.',
     legs: [
       mk('sell', 'put'),    // short lower put
       mk('buy', 'put'),     // long further-OTM put
@@ -205,11 +152,7 @@ export const STRATEGY_TEMPLATES = {
     label: 'Iron butterfly',
     direction: 'neutral',
     category: 'Four-leg',
-    hints: [
-      'Short ATM straddle + long OTM call + long OTM put.',
-      'Higher reward than condor; narrower profit range.',
-      'Max risk = wing width − credit.',
-    ],
+    hint: 'Sell a put and a call at one strike, buy one of each further out.',
     legs: [
       mk('sell', 'put'),   // short ATM put
       mk('buy', 'put'),    // long lower put
@@ -222,11 +165,7 @@ export const STRATEGY_TEMPLATES = {
     label: 'Call butterfly',
     direction: 'neutral',
     category: 'Four-leg',
-    hints: [
-      '1-2-1 call spread: buy, sell 2x at middle, buy higher.',
-      'Low-cost pinning play at middle strike.',
-      'Max risk = net debit.',
-    ],
+    hint: 'Buy one, sell two at the middle strike, buy one higher.',
     legs: [
       mk('buy', 'call'),
       mk('sell', 'call', { qty: 2 }),
@@ -238,11 +177,7 @@ export const STRATEGY_TEMPLATES = {
     label: 'Put butterfly',
     direction: 'neutral',
     category: 'Four-leg',
-    hints: [
-      '1-2-1 put spread: buy high, sell 2x middle, buy low.',
-      'Low-cost pinning play.',
-      'Max risk = net debit.',
-    ],
+    hint: 'Buy one, sell two at the middle strike, buy one lower.',
     legs: [
       mk('buy', 'put'),
       mk('sell', 'put', { qty: 2 }),
@@ -255,10 +190,7 @@ export const STRATEGY_TEMPLATES = {
     label: 'Custom',
     direction: 'neutral',
     category: 'Other',
-    hints: [
-      'Build your own. No template structure enforced.',
-      'Max risk cannot be auto-computed → R-multiple will be null.',
-    ],
+    hint: 'Any legs you like. Its max risk and its R are not worked out.',
     legs: [mk('buy', 'call')],
   },
 }

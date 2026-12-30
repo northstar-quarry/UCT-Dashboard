@@ -60,7 +60,7 @@ async function renderTab() {
 }
 const bar = () => screen.getByRole('toolbar', { name: 'Notes list tools' })
 const openMore = async () => {
-  fireEvent.click(within(bar()).getByRole('button', { name: 'More notebook actions' }))
+  fireEvent.click(within(bar()).getByRole('button', { name: 'Options for the Notebook' }))
   await settle()
   return screen.getByRole('menu')
 }

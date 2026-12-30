@@ -2,7 +2,7 @@
 // said in place, the recap after 16:05 ET, and nothing that shifts.
 // Simplify pass 2 (B1 to B5): the read is make=0 always (it never makes today's note); a card with nothing to show is
 // not drawn; the two first-run asks are compact; one quiet line when nothing else is drawn; the header's one button is
-// today's note (Start / Open / the Trash pair).
+// "Today's note", which opens that note in every state (made by the press when there is none), or the Trash pair.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,9 +17,8 @@ const runNoteBatch = vi.fn()
 vi.mock('../../lib/noteBatch', () => ({ runNoteBatch: (...a) => runNoteBatch(...a) }))
 
 import TodayHome, {
-  CARD_ORDER, FRESH_ACTION, NAMES_ASK_LINE, NOTE_ACTION, NOTHING_YET, OPEN_ACTION, RECAP_ACTION, RECAP_WRITTEN,
-  RESTORE_ACTION, SKELETON_ORDER, START_ACTION, STARTED_STATUS, STARTING_ACTION, TRASHED_NOTE, cardOrder, headerLine,
-  msUntilET,
+  CARD_ORDER, FRESH_ACTION, NAMES_ASK_LINE, NOTE_ACTION, NOTHING_YET, OPENING_ACTION, RECAP_ACTION, RECAP_WRITTEN,
+  RESTORE_ACTION, SKELETON_ORDER, TRASHED_NOTE, cardOrder, headerLine, msUntilET, splitAt,
 } from './TodayHome'
 import { TODAY_READ_URL } from '../../lib/todayHome'
 import { FROM_DAILY_BRIEF } from '../../lib/setupsBoardLink'
@@ -100,23 +99,21 @@ const EMPTY = () => ({
 const header = () => document.querySelector('[data-today-home] header')
 
 describe('one read, the M1 layout', () => {
-  it('draws the greeting line, the five cards in pre-market order, from ONE request', async () => {
+  it('draws one line about the day, the five cards in pre-market order, from ONE request', async () => {
     renderToday()
     await screen.findByTestId('today-plan')
     expect(cards()).toEqual(CARD_ORDER.premarket)
     expect(todayReads()).toHaveLength(1)
-    // Simplify pass 2 (A1): the page is titled by its panel row's name; the greeting leads the date line under it.
+    // Simplify pass 2 (A1): the page is titled by its panel row's name; under it the day, and nothing else.
     expect(screen.getByRole('heading', { level: 2, name: 'Daily brief' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: /^Good (morning|afternoon|evening)/ })).toBeNull()
-    expect(document.querySelector('[data-today-line]').textContent).toMatch(
-      /^Good (morning|afternoon|evening) · Thursday, Nov 5 · Pre-market · Green regime · 61% above the 50-day · 1 h 12 m to the open$/)
-    expect(screen.getByText('Started from “Daily prep”')).toBeInTheDocument()
+    expect(document.querySelector('[data-today-line]').textContent).toBe(
+      'Thursday, November 5 · Pre-market · Green regime · 61% of stocks above the 50-day · 1 h 12 m to the open')
     // B4: the header's one button is today's note.
-    expect(within(header()).getAllByRole('button').map((b) => b.textContent)).toEqual([OPEN_ACTION])
+    expect(within(header()).getAllByRole('button').map((b) => b.textContent)).toEqual([NOTE_ACTION])
     const setups = screen.getByTestId('today-setups')
     expect(within(setups).getByText('1.2% away')).toBeInTheDocument()
-    expect(within(setups).getByText('below stop')).toBeInTheDocument()
-    expect(within(setups).getByText('Review →')).toBeInTheDocument()
+    expect(within(setups).getByText('0.6R · entry 206')).toBeInTheDocument()
+    expect(within(setups).getByText('Below the stop')).toBeInTheDocument()
     const names = screen.getByTestId('today-names')
     expect(within(names).getByText('Earnings today AMC')).toBeInTheDocument()
     expect(within(names).getByText('exp. move ±7.8%')).toBeInTheDocument()
@@ -124,6 +121,36 @@ describe('one read, the M1 layout', () => {
     expect(within(names).getByText('3 mentions')).toBeInTheDocument()
     expect(screen.getByText('“NVDA flag after earnings”')).toBeInTheDocument()
     expect(screen.getByText('1 year ago')).toBeInTheDocument()
+    expect(screen.getByText('From NVDA thesis, Nov 5, 2025')).toBeInTheDocument()
+  })
+
+  it('a line of the plan, or one left from yesterday, opens the note it is in; a task is ticked there', async () => {
+    const onOpenNote = vi.fn()
+    renderToday({ onOpenNote })
+    const plan = await screen.findByTestId('today-plan')
+    const rows = within(plan).getAllByRole('button')
+    expect(rows.map((b) => b.textContent)).toEqual(['Check the market (done)', 'Review the 2 setups within 3% of entry (open)'])
+    fireEvent.click(rows[1])
+    expect(onOpenNote).toHaveBeenLastCalledWith({ id: 'n-today', title: NOTE.title })
+    fireEvent.click(screen.getByRole('button', { name: /^Move the stop on CRWD to breakeven/ }))
+    expect(onOpenNote).toHaveBeenLastCalledWith({ id: 'n-y' })
+    expect(document.querySelector('[data-today-home] input[type="checkbox"]')).toBeNull()
+  })
+
+  it('a task that was due says when, and the lists say how much more there is', async () => {
+    const item = (over) => ({ noteId: 'n-y', noteTitle: 'yesterday', index: 0, text: 'Move the stop', due: null, from: 'yesterday', ...over })
+    S.today = payload({
+      openFromYesterday: { count: 6, more: 3, priorDaily: null, items: [
+        item(), item({ index: 1, text: 'Size NVDA', due: '2026-11-03', from: 'overdue' }), item({ index: 2, text: 'Review AMD', due: '2026-11-05', from: 'today' })] },
+      names: { ...payload().names, more: 4 },
+      setups: { ...payload().setups, more: 2 },
+    })
+    renderToday()
+    const open = await screen.findByTestId('today-yesterday')
+    expect(within(open).getAllByRole('button').map((b) => b.textContent)).toEqual(['Move the stop', 'Size NVDADue Nov 3', 'Review AMDDue today'])
+    expect(within(open).getByText('3 more in your tasks.')).toBeInTheDocument()
+    expect(within(screen.getByTestId('today-names')).getByText('4 more on your lists.')).toBeInTheDocument()
+    expect(within(screen.getByTestId('today-setups')).getByRole('link')).toHaveTextContent('2 more in Setups')
   })
 
   // Simplify pass 2, fix round 1: the answer's card count is unknown until it lands (B2 hides empty cards), so the read
@@ -143,14 +170,14 @@ describe('one read, the M1 layout', () => {
     expect(cards()).toEqual(CARD_ORDER[phase])
   })
 
-  it('A1: a member with a name is greeted by first name, as the first part of the date line', async () => {
+  it('no greeting: the page says its name and the day, whoever is signed in', async () => {
     render(
       <AuthContext.Provider value={{ user: { display_name: 'Pat Smith' } }}>
         <MemoryRouter><TodayHome onOpenNote={vi.fn()} onOpenToday={vi.fn()} /></MemoryRouter>
       </AuthContext.Provider>)
     await screen.findByTestId('today-plan')
-    expect(screen.getByRole('heading', { level: 2, name: 'Daily brief' })).toBeInTheDocument()
-    expect(document.querySelector('[data-today-line]').textContent).toMatch(/^Good (morning|afternoon|evening), Pat · Thursday, Nov 5 · /)
+    expect(document.querySelector('[data-today-line]').textContent).toMatch(/^Thursday, November 5 · /)
+    expect(document.querySelector('[data-today-home]').textContent).not.toMatch(/Good (morning|afternoon|evening)|Pat\b/)
   })
 
   it('the inline first-run ask sits BELOW the cards, never above them', async () => {
@@ -173,11 +200,24 @@ describe('the session orders the cards', () => {
 
   it('the header line drops what is not held', () => {
     expect(headerLine({ day: '2026-11-05', session: { phase: 'open' }, market: { held: false } }))
-      .toBe('Thursday, Nov 5 · Market open')
+      .toBe('Thursday, November 5 · Market open')
+  })
+
+  it('two columns are about as tall as each other, in the order the cards are read', () => {
+    expect(splitAt([4, 4, 4, 3, 3])).toBe(2)                 // 8 beside 10, never 12 beside 6
+    expect(splitAt([10, 2, 2, 2])).toBe(1)                   // one long card stands alone
+    expect(splitAt([3])).toBe(1)
+    expect(splitAt([])).toBe(0)
+    for (const rows of [[4, 4, 4, 3, 3], [10, 2, 2, 2], [2, 9, 3], [5, 5]]) {
+      const at = splitAt(rows)
+      const sum = (a) => a.reduce((x, y) => x + y, 0)
+      const gap = (k) => Math.abs(sum(rows.slice(0, k)) - sum(rows.slice(k)))
+      for (let k = 1; k <= rows.length; k += 1) expect(gap(at), `${rows} at ${k}`).toBeLessThanOrEqual(gap(k))
+    }
   })
 })
 
-describe('B1: the read never makes today’s note; the header button says which it is', () => {
+describe('B1: the read never makes today’s note; the header’s one button opens it in every state', () => {
   it('(a) mounting issues exactly ONE today read, with make=0, and no POST', async () => {
     renderToday()
     await screen.findByTestId('today-plan')
@@ -187,50 +227,37 @@ describe('B1: the read never makes today’s note; the header button says which 
     expect(S.calls.filter((c) => c.method !== 'GET' && c.url !== '/api/j2/telemetry')).toEqual([])
   })
 
-  it('(b) no note yet: "Start today’s note" calls the create path once, reads busy while it runs, and makes nothing itself', async () => {
+  it('(b) no note yet: the button calls the create path once, reads busy while it runs, and makes nothing itself', async () => {
     S.today = payload({ todayNote: EMPTY().todayNote })
     let done
-    // Final fix I4: Start is the stay-on-the-brief door (`onStartToday`), never the one that opens the note.
+    // Its own door for a first note of the day (`onStartToday`: NotebookTab makes the note and opens it).
     const onStartToday = vi.fn(() => new Promise((r) => { done = r }))
     const onOpenToday = vi.fn()
     renderToday({ onStartToday, onOpenToday })
-    const start = await within(header()).findByRole('button', { name: START_ACTION })
+    const start = await within(header()).findByRole('button', { name: NOTE_ACTION })
     expect(screen.queryByTestId('today-plan')).toBeNull()                 // no plan lines: no plan card (B2)
     fireEvent.click(start)
     fireEvent.click(start)                                                  // a second press while the first runs
     expect(onStartToday).toHaveBeenCalledTimes(1)
     expect(onOpenToday).not.toHaveBeenCalled()
     expect(start).toBeDisabled()
-    expect(start).toHaveTextContent(STARTING_ACTION)
+    expect(start).toHaveTextContent(OPENING_ACTION)
     expect(start.getAttribute('aria-busy')).toBe('true')
     await act(async () => { done(false) })                                  // the press failed (NotebookTab said so)
     expect(start).not.toBeDisabled()
-    expect(start).toHaveTextContent(START_ACTION)
-    expect(document.querySelector('[data-today-actions] [role="status"]').textContent).toBe('')
+    expect(start).toHaveTextContent(NOTE_ACTION)
     expect(S.calls.some((c) => c.method === 'POST' && c.url.startsWith('/api/j2/notes'))).toBe(false)
   })
 
-  it('I4: a Start that made the note says so in the polite status, which is in the page before it speaks', async () => {
-    S.today = payload({ todayNote: EMPTY().todayNote })
-    const onStartToday = vi.fn(async () => true)
-    renderToday({ onStartToday })
-    const start = await within(header()).findByRole('button', { name: START_ACTION })
-    const status = document.querySelector('[data-today-actions] [role="status"]')
-    expect(status.getAttribute('role')).toBe('status')
-    expect(status.textContent).toBe('')
-    fireEvent.click(start)
-    await waitFor(() => expect(status.textContent).toBe(STARTED_STATUS))
-    expect(document.querySelector('[data-today-actions] [role="status"]')).toBe(status)       // the same live region, never remounted
-  })
-
-  it('(c) a note today: "Open today’s note" opens it', async () => {
+  it('(c) a note today: the same button opens it, and asks nobody to make one', async () => {
     const onOpenNote = vi.fn()
     const onOpenToday = vi.fn()
-    renderToday({ onOpenNote, onOpenToday })
-    fireEvent.click(await within(header()).findByRole('button', { name: OPEN_ACTION }))
+    const onStartToday = vi.fn()
+    renderToday({ onOpenNote, onOpenToday, onStartToday })
+    fireEvent.click(await within(header()).findByRole('button', { name: NOTE_ACTION }))
     expect(onOpenNote).toHaveBeenCalledWith({ id: 'n-today', title: NOTE.title })
     expect(onOpenToday).not.toHaveBeenCalled()
-    expect(within(header()).queryByRole('button', { name: START_ACTION })).toBeNull()
+    expect(onStartToday).not.toHaveBeenCalled()
   })
 
   it('I3: a trashed day note puts Restore and Start a fresh one in the header, and makes nothing by itself', async () => {
@@ -238,8 +265,7 @@ describe('B1: the read never makes today’s note; the header button says which 
     const onOpenToday = vi.fn()
     renderToday({ dailyTemplateId: 'tpl1', onOpenToday })
     expect(await within(header()).findByText(TRASHED_NOTE)).toBeInTheDocument()
-    expect(within(header()).queryByRole('button', { name: START_ACTION })).toBeNull()
-    expect(within(header()).queryByRole('button', { name: OPEN_ACTION })).toBeNull()
+    expect(within(header()).queryByRole('button', { name: NOTE_ACTION })).toBeNull()
     expect(screen.queryByTestId('today-plan')).toBeNull()
     expect(S.calls.some((c) => c.method === 'POST' && c.url.startsWith('/api/j2/notes'))).toBe(false)
     runNoteBatch.mockResolvedValue({ results: [{ id: 'n-old', status: 'changed' }] })
@@ -267,7 +293,7 @@ describe('B1: the read never makes today’s note; the header button says which 
     renderToday()
     await waitFor(() => expect(document.querySelector('[data-today-skeleton]')).not.toBeNull())
     expect(within(header()).queryAllByRole('button')).toEqual([])
-    expect(header().querySelector('[data-today-actions] [aria-hidden="true"]').textContent).toBe(START_ACTION)
+    expect(header().querySelector('[data-today-actions] [aria-hidden="true"]').textContent).toBe(NOTE_ACTION)
   })
 })
 
@@ -286,7 +312,7 @@ describe('B2 to B5: only what it has', () => {
     expect(cards()).toEqual(['setups', 'names'])                          // the session's order, empty ones skipped
     expect(document.body.textContent).not.toMatch(/shows here tomorrow|comes back here next year|Nothing on today/)
     expect(screen.queryByText(NOTHING_YET)).toBeNull()                    // setups and names have content
-    expect(within(header()).getByRole('button', { name: OPEN_ACTION })).toBeTruthy()
+    expect(within(header()).getByRole('button', { name: NOTE_ACTION })).toBeTruthy()
   })
 
   it('CONTROL: the same cards draw when they have rows, in the session’s order', async () => {
@@ -305,7 +331,7 @@ describe('B2 to B5: only what it has', () => {
     const h3s = [...document.querySelectorAll('[data-today-home] h3')]
     expect(h3s).toHaveLength(2)
     for (const h3 of h3s) expect(h3.closest('[data-today-card]').querySelector('input')).not.toBeNull()
-    expect(within(header()).getByRole('button', { name: START_ACTION })).toBeTruthy()
+    expect(within(header()).getByRole('button', { name: NOTE_ACTION })).toBeTruthy()
   })
 
   it('(f) the compact asks: a heading, one sentence and the field; no ordered list, no suggestions', async () => {
@@ -324,7 +350,6 @@ describe('B2 to B5: only what it has', () => {
     }
     expect(within(document.querySelector('[data-today-card="names"]')).getByText(NAMES_ASK_LINE)).toBeTruthy()
     expect(screen.queryByText(NAMES_ASK)).toBeNull()
-    expect(screen.queryByText(FIRST_PLAN.title)).toBeNull()
     expect(screen.getByText(FIRST_PLAN.line)).toBeInTheDocument()
   })
 
@@ -487,7 +512,7 @@ describe('the evening loop (S18)', () => {
     await screen.findByText(RECAP_WRITTEN)
     expect(screen.queryByRole('button', { name: RECAP_ACTION })).toBeNull()
     // Final fix M3: the card says where the recap is; the header's button is the ONE door to the note.
-    const opens = screen.getAllByRole('button', { name: /open today.s note/i })
+    const opens = screen.getAllByRole('button', { name: /today.s note/i })
     expect(opens).toHaveLength(1)
     expect(header().contains(opens[0])).toBe(true)
   })
@@ -542,10 +567,10 @@ describe('the Daily brief', () => {
   })
 })
 
-// Follow-up B, item 1c: the brief's "Open the setups board" says where the member came from, in router state, so the
-// board's way back returns to the brief (SetupsBoard.test.jsx holds the other half).
+// Follow-up B, item 1c: the brief's "Open Setups" says where the member came from, in router state, so the board's way
+// back returns to the brief (SetupsBoard.test.jsx holds the other half).
 describe('the setups board link carries where the member came from', () => {
-  it('"Open the setups board" moves to the board with the Daily brief in router state, and no URL parameter', async () => {
+  it('"Open Setups" moves to the board with the Daily brief in router state, and no URL parameter', async () => {
     function Spy() {
       const l = useLocation()
       return <div data-testid="loc">{`${l.pathname}${l.search}|${JSON.stringify(l.state)}`}</div>
@@ -554,7 +579,7 @@ describe('the setups board link carries where the member came from', () => {
       <MemoryRouter initialEntries={['/journal/notebook?view=today']}>
         <TodayHome onOpenNote={vi.fn()} onOpenToday={vi.fn()} /><Spy />
       </MemoryRouter>)
-    fireEvent.click(await screen.findByRole('link', { name: 'Open the setups board →' }))
+    fireEvent.click(await screen.findByRole('link', { name: 'Open Setups' }))
     expect(screen.getByTestId('loc').textContent).toBe(`/journal/notebook/setups|${JSON.stringify({ from: FROM_DAILY_BRIEF })}`)
   })
 })
@@ -622,7 +647,7 @@ describe('fix round 1 minors', () => {
     expect(seen).not.toHaveBeenCalled()
   })
 
-  it('M4: the greeting is an h2 under the Journal’s h1, and each card an h3', async () => {
+  it('M4: the page’s name is an h2 under the Journal’s h1, and each card an h3', async () => {
     renderToday()
     await screen.findByTestId('today-plan')
     expect(document.querySelector('[data-today-home] h1')).toBeNull()
@@ -645,8 +670,8 @@ describe('fix round 1 minors', () => {
   it('M5: a row is named with its facts', async () => {
     renderToday()
     await screen.findByTestId('today-plan')
-    expect(screen.getByRole('button', { name: 'NVDA, Flag, 1.2% away, 0.6R, entry 206' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'ANET, Pullback, below stop, review' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'NVDA, Flag, 1.2% away, 0.6R · entry 206' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'ANET, Pullback, Below the stop' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Move the stop on CRWD to breakeven/ })).toBeInTheDocument()
   })
 })

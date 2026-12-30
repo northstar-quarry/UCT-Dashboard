@@ -1,7 +1,8 @@
-import { useEffect, useId, useState } from 'react'
-import { PickerHead } from './Section'
+import { useEffect, useId, useRef, useState } from 'react'
+import { PickerHead, PickRow } from './Section'
 import { refQuestion, reasonOf } from '../builderCatalog'
 import { loadVocabulary } from '../../../../lib/builtWidgets'
+import p from '../../library/parts.module.css'
 import styles from '../WidgetBuilderSheet.module.css'
 
 /**
@@ -10,12 +11,12 @@ import styles from '../WidgetBuilderSheet.module.css'
  * open so a routine made in My tools since is there.
  *
  * A widget can look at one routine and one tracker (plan.py `_one_ref_per_kind`): when the plan already names one of
- * this kind (`taken`), every other is aria-disabled with the engine's own sentence. ⛔ aria-disabled, never
- * `disabled`: a disabled button cannot take focus, so the reason would be unreadable from the keyboard exactly when
- * the member asks why.
+ * this kind (`taken`), every other is aria-disabled with the engine's own sentence.
  */
 export default function RefPicker({ cat, kind, taken = null, current = null, onLoaded, onPick, onBack }) {
   const reasonId = useId()
+  // "Try again" goes with the failure it stands beside, so it hands focus to the heading.
+  const rootRef = useRef(null)
   const [state, setState] = useState(null)        // null while loading, then {list, failed}
   const [tick, setTick] = useState(0)
   useEffect(() => {
@@ -40,36 +41,35 @@ export default function RefPicker({ cat, kind, taken = null, current = null, onL
   const blocked = (id) => !!taken && taken !== id
   const anyBlocked = !!state?.list.some((r) => blocked(r.id))
   return (
-    <div>
+    <div ref={rootRef} className={styles.page}>
       <PickerHead title={refQuestion(kind)} onBack={onBack} />
-      {state === null && <p className={styles.sectionHint} role="status">{`Loading your ${noun}…`}</p>}
+      {state === null && <p className={p.note} role="status">{`Loading your ${noun}…`}</p>}
       {state?.failed && (
-        <div>
-          <p className={styles.reason} role="alert">{`Couldn't load your ${noun}.`}</p>
-          <button type="button" className={styles.btn} onClick={() => setTick((n) => n + 1)}>Try again</button>
+        <div className={p.actions}>
+          <p className={p.error} role="alert">{`Couldn't load your ${noun}.`}</p>
+          <button type="button" className={p.btn}
+            onClick={() => { rootRef.current?.querySelector('[data-picker-heading]')?.focus(); setTick((n) => n + 1) }}>
+            Try again
+          </button>
         </div>
       )}
       {state && !state.failed && state.list.length === 0 && (
-        <p className={styles.sectionHint}>{`You don't have a ${kind} yet. Make one in My tools.`}</p>
+        <p className={p.note}>{`You don't have a ${kind} yet. Make one in My tools.`}</p>
       )}
+      {anyBlocked && <p className={p.note} id={reasonId}>{reasonOf(cat, 'one_ref')}</p>}
       {state && state.list.length > 0 && (
-        <ul className={styles.pickerList} aria-label={kind === 'tracker' ? 'Trackers' : 'Routines'}>
+        <ul className={p.list} aria-label={kind === 'tracker' ? 'Trackers' : 'Routines'}>
           {state.list.map((r) => {
             const off = blocked(r.id)
-            const on = current === r.id
             return (
               <li key={r.id}>
-                <button type="button" className={`${styles.option} ${on ? styles.optionOn : ''}`} aria-pressed={on}
-                  aria-disabled={off || undefined} aria-describedby={off ? reasonId : undefined}
-                  onClick={() => { if (!off) onPick(r.id, r.name) }}>
-                  <span className={styles.optionLabel}>{r.name}</span>
-                </button>
+                <PickRow on={current === r.id} off={off} label={r.name} why={off ? reasonId : undefined}
+                  onClick={() => { if (!off) onPick(r.id, r.name) }} />
               </li>
             )
           })}
         </ul>
       )}
-      {anyBlocked && <p className={styles.reason} id={reasonId}>{reasonOf(cat, 'one_ref')}</p>}
     </div>
   )
 }

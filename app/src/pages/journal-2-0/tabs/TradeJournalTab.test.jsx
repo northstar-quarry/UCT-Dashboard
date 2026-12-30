@@ -1,418 +1,333 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+// The trade log as a piece of a board and on the Trades page: which trades are asked for and which options are added to them, what the
+// figures over them say, the menu of its card, a setup that is changed on its row, an option trade named in the address, and what is said
+// when there is nothing or a read failed. The rows are TradesTable.test.jsx, the sums lib/tradeLog.test.js.
+import { useState } from 'react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useSearchParams } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { SWRConfig } from 'swr'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// ── mocks (mock-prefixed so vi.mock hoisting can reference them) ──────────────
-let mockAccountId = null
-const mockSetAccount = vi.fn()
-let mockAccounts = []
-
-vi.mock('../hooks/useJ2SelectedAccount', () => ({
-  default: () => ({
-    accountId: mockAccountId,
-    account: null,
-    accounts: mockAccounts,
-    setAccount: mockSetAccount,
-    isLoading: false,
-  }),
-}))
-
-// Closed option strategies union — configurable per test.
-let mockStrategies = []
-vi.mock('../hooks/useJ2OptionStrategies', () => ({
-  default: () => ({ strategies: mockStrategies, isLoading: false, error: null }),
-}))
-
-vi.mock('../hooks/useReviewedTradeIds', () => ({
-  default: () => ({ reviewedIds: new Set() }),
-}))
-vi.mock('../hooks/useBrokerWarming', () => ({
-  default: () => ({ warming: false, broker: null }),
-}))
-vi.mock('../hooks/useJ2ColumnPrefs', () => ({
-  default: () => ({
-    columns: [],
-    visibleColumns: [],
-    hiddenKeys: [],
-    toggleColumn: vi.fn(),
-    reorderColumns: vi.fn(),
-    resetColumns: vi.fn(),
-  }),
-}))
-vi.mock('react-hotkeys-hook', () => ({ useHotkeys: () => {} }))
-
-// Heavy children stubbed to keep the test about the tab's own wiring.
-vi.mock('../components/StatsGrid', () => ({ default: () => null }))
-vi.mock('../components/ColumnsPicker', () => ({ default: () => null }))
-vi.mock('../components/AddTradeModal', () => ({ default: () => null }))
-vi.mock('../components/DeleteAllModal', () => ({ default: () => null }))
-vi.mock('../components/ImportCsvModal', () => ({ default: () => null }))
-vi.mock('../components/Toast', () => ({ default: () => null }))
-vi.mock('../components/BrokerImportingBanner', () => ({ default: () => null }))
-vi.mock('../components/TradeDrawer', () => ({ default: () => null }))
-
-vi.mock('../components/TradesTable', () => ({
-  default: ({ trades }) => (
-    <div data-testid="trades-table">{trades.length} rows</div>
-  ),
-  buildTradesColumns: () => [],
-}))
-
-// ScopeBar stubbed — asserts the tab mounts it with the right props (the real
-// ScopeBar has its own test). Rendering the counts lets us assert the "N of M"
-// wiring (resultCount / totalCount).
-vi.mock('../components/scope/ScopeBar', () => ({
-  default: ({ surface, resultCount, totalCount }) => (
-    <div
-      data-testid="scope-bar"
-      data-surface={surface}
-      data-result={String(resultCount)}
-      data-total={String(totalCount)}
-    />
-  ),
-}))
+const world = vi.hoisted(() => ({ phone: false, accountId: null, all: false, exported: [], modes: [] }))
+vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: world.accountId, account: null, accounts: (world.all ? BOTH : BOTH.slice(0, 1)).map((a, i) => ({ ...a, tradingMode: world.modes[i] })), isAllAccounts: world.all, setAccount: vi.fn(), isLoading: false }) }))
+vi.mock('../hooks/useReviewedTradeIds', () => ({ default: () => ({ reviewedIds: new Set() }) }))
+vi.mock('../hooks/useBrokerWarming', () => ({ default: () => ({ warming: false, broker: null }) }))
+vi.mock('../../../hooks/useBreakpoint', async (real) => ({ ...(await real()), useIsPhone: () => world.phone }))
+vi.mock('../lib/exportTrades', () => ({ triggerExport: (...args) => world.exported.push(args) }))
+vi.mock('../components/scope/ScopeBar', () => ({ default: () => <div data-testid="filter-bar" /> }))
+vi.mock('../components/TradeDrawer', () => ({ default: ({ trade, onClose }) => (trade ? <div role="dialog" aria-label="option trade" data-option={String(trade.isOption)}>{trade.symbol}<button type="button" onClick={onClose}>Close</button></div> : null) }))
 
 import TradeJournalTab from './TradeJournalTab'
+import MenuButton from '../board/MenuButton'
+import { BoardFiltersContext } from '../lib/boardScope'
+import { CardMenuContext } from '../lib/cardMenu'
 
-// Capture the SWR fetch URL + drive the envelope response.
-// The tab now issues TWO reads: the PAGED table fetch (carries limit/offset) and
-// a separate UNPAGED summary fetch (no limit/offset — feeds the full-book
-// StatsGrid, the B5 pagination-leak fix). `capturedUrls` holds every URL;
-// `lastPagedUrl` is the most recent paginated fetch (the only one with offset=)
-// so paging assertions stay precise regardless of fetch ordering; `capturedUrl`
-// stays the last-overall URL for the facet assertions that both reads share.
-let capturedUrl = null
-let capturedUrls = []
-let lastPagedUrl = null
-let mockEnvelope = { trades: [], total: 0, limit: 500, offset: 0 }
+const BOTH = [{ id: 'acc1', name: 'Robinhood' }, { id: 'acc2', name: 'Swing IRA' }]
+const share = (id, symbol, more) => ({ id, symbol, side: 'Long', shares: 10, entryPrice: 10, exitPrice: 11, entryDate: '2026-06-01', exitDate: '2026-06-02', pnlDollar: 10, pnlDollarNet: 9, fees: 1, pnlPercent: 0.1, rMultiple: 1, holdDays: 1, result: 'Win', originalStop: 9, setup: 'VCP', ...more })
+const option = (id, underlying, closedAt, more) => ({
+  id, underlying, status: 'closed', strategyType: 'long_call', result: 'Win', entryDate: '2026-05-01', closedAt, netEntry: 500, netExit: 800, pnlDollar: 296, fees: 4, pnlPercent: 0.59, rMultiple: null,
+  legs: [{ legIndex: 0, side: 'buy', contractType: 'call', expiration: '2026-12-18', strike: 200, qty: 1, entryPrice: 5, exitPrice: 8 }], ...more,
+})
+const ok = (body) => ({ ok: true, status: 200, json: async () => body })
+const no = (status) => ({ ok: false, status, json: async () => ({ detail: 'boom' }) })
 
+let trades, strategies, days, asked, sent, answer
 beforeEach(() => {
-  mockAccountId = null
-  mockSetAccount.mockClear()
-  mockAccounts = [{ id: 'acc1', name: 'Robinhood' }]
-  mockStrategies = []
-  capturedUrl = null
-  capturedUrls = []
-  lastPagedUrl = null
-  mockEnvelope = { trades: [], total: 0, limit: 500, offset: 0 }
-  global.fetch = vi.fn((url) => {
-    const u = String(url)
-    capturedUrl = u
-    capturedUrls.push(u)
-    if (u.includes('offset=')) lastPagedUrl = u
-    return Promise.resolve({
-      ok: true,
-      json: () => Promise.resolve(mockEnvelope),
-    })
+  Object.assign(world, { phone: false, accountId: null, all: false, exported: [], modes: [] })
+  localStorage.clear()
+  trades = [share('t1', 'AAPL'), share('t2', 'NVDA')]
+  strategies = []
+  days = null
+  asked = []
+  sent = []
+  answer = {}
+  globalThis.fetch = vi.fn(async (url, opts) => {
+    const u = new URL(String(url), 'http://x')
+    if (opts?.method && opts.method !== 'GET') { sent.push([opts.method, u.pathname, JSON.parse(opts.body)]); return answer.write?.(u, opts) ?? ok({}) }
+    asked.push(u)
+    if (u.pathname === '/api/j2/options') return answer.options?.() ?? ok({ strategies })
+    if (u.pathname !== '/api/j2/trades') return ok({})
+    if (answer.trades) return answer.trades(u)
+    return ok({ trades: u.searchParams.get('limit') === '1' ? trades.slice(0, 1) : trades, total: answer.total ?? trades.length, window: days })
   })
 })
+afterEach(() => vi.restoreAllMocks())
 
-const SETTINGS = { tradingMode: 'both', setups: ['VCP', 'Breakout'] }
-
-function renderTab({ route = '/journal', settings = SETTINGS } = {}) {
-  return render(
-    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      <MemoryRouter initialEntries={[route]}>
-        <TradeJournalTab settings={settings} />
-      </MemoryRouter>
-    </SWRConfig>,
-  )
+const Where = () => { const l = useLocation(); return <output data-testid="where">{l.pathname + l.search}</output> }
+const at = () => screen.getByTestId('where').textContent
+function Card({ children }) {
+  const [items, setItems] = useState(null)
+  return <section><Where />{items?.length > 0 && <MenuButton label="Card options" items={items} />}<CardMenuContext.Provider value={setItems}>{children}</CardMenuContext.Provider></section>
 }
+function log({ route = '/journal/trades?seg=closed', settings = { tradingMode: 'both', setups: ['VCP', 'Flag'] }, view = null, clear = vi.fn() } = {}) {
+  const tab = <TradeJournalTab settings={settings} />
+  render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><MemoryRouter initialEntries={[route]}>
+      <Card>{view ? <BoardFiltersContext.Provider value={{ view, clear }}>{tab}</BoardFiltersContext.Provider> : tab}</Card>
+    </MemoryRouter></SWRConfig>)
+  return { clear }
+}
+const names = () => [...document.querySelectorAll('tbody tr')].map((tr) => tr.querySelector('td a, td button').textContent)
+const loaded = () => screen.findByRole('table', { name: 'Trades' })
+const figure = (name) => screen.getByText(name).nextSibling.textContent
+const reads = (path) => asked.filter((u) => u.pathname === path)
+const menu = async () => { await userEvent.setup().click(screen.getByRole('button', { name: 'Card options' })); return screen.getAllByRole('menuitem') }
 
-describe('TradeJournalTab — ScopeBar replaces the old filter chrome', () => {
-  it('renders <ScopeBar surface="journal"> and NOT the old Period pills / Filters button', async () => {
-    mockEnvelope = {
-      trades: [{ id: 't1', symbol: 'AAPL', side: 'Long', entryDate: '2026-06-01' }],
-      total: 1,
-    }
-    renderTab()
-    const bar = await screen.findByTestId('scope-bar')
-    expect(bar).toHaveAttribute('data-surface', 'journal')
-    // old chrome gone
-    expect(screen.queryByText('Period')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Filters/ })).not.toBeInTheDocument()
+describe('which trades', () => {
+  it('every one that matches, in one read without a page', async () => {
+    log({ route: '/journal/trades?seg=closed&sc_sym=NV&sc_side=Long' })
+    await loaded()
+    const [first] = reads('/api/j2/trades')
+    expect(Object.fromEntries(first.searchParams)).toEqual({ symbol: 'NV', sides: 'Long' })
+    expect(screen.queryByRole('button', { name: /next|prev/i })).toBeNull()
   })
-
-  it('passes resultCount/totalCount to ScopeBar (the "N of M" span)', async () => {
-    mockEnvelope = {
-      trades: [
-        { id: 't1', symbol: 'AAPL', side: 'Long', entryDate: '2026-06-01' },
-        { id: 't2', symbol: 'MSFT', side: 'Long', entryDate: '2026-06-02' },
-      ],
-      total: 7,
-    }
-    renderTab()
-    const bar = await screen.findByTestId('scope-bar')
-    expect(bar).toHaveAttribute('data-result', '2')
-    expect(bar).toHaveAttribute('data-total', '7')
+  it('the closed options with them, once each, newest first', async () => {
+    strategies = [option('o1', 'TSLA', '2026-06-03'), option('o2', 'NVDA', '2026-06-01')]
+    log()
+    await loaded()
+    expect(names()).toEqual([expect.stringMatching(/^TSLA /), 'AAPL', 'NVDA', expect.stringMatching(/^NVDA /)])      // by the day it was closed
+    expect(figure('Trades')).toBe('4')
+  })
+  // The log asked for the ones a member closed by hand. One that ran out worthless was in the calendar's day and not here.
+  it('an option that expired, was assigned or was rolled is over too; an open one is not', async () => {
+    trades = []
+    strategies = ['closed', 'expired', 'assigned', 'rolled', 'open'].map((status, i) => option(`o${i}`, `S${i}`, '2026-06-03', { status }))
+    log()
+    await loaded()
+    expect(names().map((n) => n.slice(0, 2)).sort()).toEqual(['S0', 'S1', 'S2', 'S3'])
+    expect(reads('/api/j2/options')[0].searchParams.get('status')).toBeNull()
+  })
+  it.each([['shares', ['AAPL', 'NVDA']], ['options', ['TSLA']]])('a member who trades %s sees those', async (tradingMode, want) => {
+    strategies = [option('o1', 'TSLA', '2026-06-03')]
+    log({ settings: { tradingMode } })
+    await loaded()
+    expect(names()).toEqual(want.map((n) => expect.stringContaining(n)))
+  })
+  it("on a board: the board's own filter, and the options held to the days the server says it came to", async () => {
+    days = { from: '2026-06-02', to: '2026-06-30' }
+    strategies = [option('in', 'NVDA', '2026-06-15'), option('early', 'NVDA', '2026-05-15'), option('other', 'NVDL', '2026-06-15')]
+    log({ view: { range: '30d', scope: { symbol: 'NVDA' } } })
+    await loaded()
+    expect(Object.fromEntries(reads('/api/j2/trades')[0].searchParams)).toEqual({ range: '30d', symbol: 'NVDA', symbol_exact: 'true' })
+    await waitFor(() => expect(names()).toHaveLength(3))      // the two shares the server answered with, and the one option
+  })
+  // Two accounts in one table, and no row said whose it was.
+  it.each([[false, 'one account: nothing to tell apart'], [true, 'all of them: each row says which it is in, options too']])('all accounts %s, %s', async (all) => {
+    Object.assign(world, { all })
+    trades = [share('t1', 'AAPL', { accountId: 'acc1' }), share('t2', 'NVDA', { accountId: 'acc2' })]
+    strategies = [option('o1', 'TSLA', '2026-06-03', { accountId: 'acc2' })]
+    log()
+    const heads = [...(await loaded()).querySelectorAll('thead th')].map((th) => th.textContent.replace(/[▲▼]/g, ''))
+    expect(heads.slice(0, 4)).toEqual(all ? ['Symbol', 'Side', 'Account', 'Entry date'] : ['Symbol', 'Side', 'Entry date', 'Exit date'])
+    if (all) expect([...document.querySelectorAll('tbody tr')].map((tr) => tr.children[2].textContent)).toEqual(['Swing IRA', 'Robinhood', 'Swing IRA'])
+  })
+  it('All accounts: every trade goes by its own account, not by the settings of the first one', async () => {
+    world.all = true
+    world.modes = ['options', 'both']
+    trades = [share('t1', 'AAPL', { accountId: 'acc1' }), share('t2', 'NVDA', { accountId: 'acc2' })]
+    strategies = [option('o1', 'TSLA', '2026-06-03', { accountId: 'acc1' })]
+    log({ settings: { tradingMode: 'options' } })
+    await loaded()
+    expect(names()).toEqual([expect.stringMatching(/^TSLA /), 'NVDA'])
+  })
+  it('"last 3 trades" are the newest three of shares and options together, and a trade opens among those', async () => {
+    days = { lastN: 3, from: null, to: null }
+    trades = [share('t1', 'AAPL', { exitDate: '2026-06-10' }), share('t2', 'NVDA', { exitDate: '2026-06-05' }), share('t3', 'MSFT', { exitDate: '2026-06-01' })]
+    strategies = [option('in', 'TSLA', '2026-06-06'), option('out', 'AMD', '2026-06-04')]
+    log({ view: { range: 'last3' } })
+    await loaded()
+    await waitFor(() => expect(names()).toEqual(['AAPL', expect.stringMatching(/^TSLA /), 'NVDA']))
+    expect(figure('Trades')).toBe('3')
+    await userEvent.setup().click(screen.getByRole('link', { name: 'AAPL' }))
+    expect(new URLSearchParams(at().split('?')[1]).get('sc_from')).toBe('2026-06-05')
+  })
+  it('a share trade opens on its own page, carrying the filter it was found under', async () => {
+    log({ route: '/journal/trades?seg=closed&sc_sym=AA' })
+    await loaded()
+    await userEvent.setup().click(screen.getByRole('link', { name: 'AAPL' }))
+    expect(at()).toBe('/journal-2-0/trade/t1?seg=closed&sc_sym=AA')
   })
 })
 
-describe('TradeJournalTab — server-side FilterSpec fetch', () => {
-  it('threads the scope apiParams into the fetch URL (encode ONCE, URLSearchParams)', async () => {
-    mockEnvelope = {
-      trades: [{ id: 't1', symbol: 'AAPL', side: 'Long', entryDate: '2026-06-01', setup: 'VCP' }],
-      total: 1,
-    }
-    renderTab({ route: '/journal?sc_setup=VCP&sc_v=1' })
-    await screen.findByTestId('trades-table')
-    expect(capturedUrl).toContain('/api/j2/trades?')
-    expect(capturedUrl).toContain('setups=VCP')
-  })
+it('the figures are of the trades listed, after fees; under ten there is no percent', async () => {
+  trades = [share('t1', 'AAPL', { pnlDollarNet: 100 }), share('t2', 'NVDA', { pnlDollarNet: -40, result: 'Loss', rMultiple: null })]
+  strategies = [option('o1', 'TSLA', '2026-06-03', { pnlDollar: 1200 })]
+  log()
+  await loaded()
+  expect([figure('Trades'), figure('Won'), figure('Average R')]).toEqual(['3', '2 of 3', '+1.0Rof 1'])
+  expect(screen.getByText('+$1,260')).toHaveAttribute('data-private')
+})
 
-  it('single-encodes a literal comma in a setup name (%2C survives as %252C on the wire)', async () => {
-    // sc_setup=A%252CB → codec decodes to ONE setup "A,B" → apiParams.setups
-    // "A%2CB" → URLSearchParams re-encodes the % once → "setups=A%252CB".
-    renderTab({ route: '/journal?sc_setup=A%252CB&sc_v=1' })
-    await screen.findByTestId('scope-bar')
-    expect(capturedUrl).toContain('setups=A%252CB')
+describe('the menu of its card', () => {
+  const words = (items) => items.map((m) => m.textContent)
+  it('on the page: the columns and deleting; the filter bar there has the export', async () => {
+    log()
+    await loaded()
+    expect(words(await menu())).toEqual(['Choose columns', 'Delete all trades'])
+  })
+  it('on a board: the same trades as a file too', async () => {
+    log({ view: { range: '30d' } })
+    await loaded()
+    expect(words(await menu())).toEqual(['Choose columns', 'Export as CSV', 'Export as JSON', 'Delete all trades'])
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Export as CSV' }))
+    expect(world.exported).toEqual([['csv', { range: '30d' }, 'both']])      // the file holds what this account's log holds
+  })
+  it('on a phone there are no columns to choose', async () => {
+    world.phone = true
+    log()
+    await screen.findByRole('list', { name: 'Trades' })
+    expect(words(await menu())).toEqual(['Delete all trades'])
+  })
+  it('with nothing listed there is nothing to export or delete', async () => {
+    trades = []
+    log({ view: { range: '30d' } })
+    await screen.findByText('No closed trades yet.', { exact: false })
+    for (const item of (await menu()).slice(1)) expect(item).toBeDisabled()
+  })
+  // The window used to say how many the filter showed, and deleted all of them.
+  it('deleting says how many there are in ALL, wants the word typed, and tells what it did', async () => {
+    answer = { total: 236, write: () => ok({ deleted: 236 }) }
+    log({ route: '/journal/trades?seg=closed&sc_sym=AA' })
+    await loaded()
+    await menu()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete all trades' }))
+    const ask = await screen.findByRole('dialog')
+    await waitFor(() => expect(ask).toHaveTextContent('236'))
+    expect(Object.fromEntries(reads('/api/j2/trades').at(-1).searchParams)).toEqual({ limit: '1' })      // no filter in that count
+    const go = within(ask).getByRole('button', { name: 'Delete all trades' })
+    expect(go).toBeDisabled()
+    await userEvent.setup().type(within(ask).getByRole('textbox'), 'DELETE')
+    fireEvent.click(go)
+    expect(await screen.findByText('Deleted 236 trades')).toBeInTheDocument()
+    expect(sent).toEqual([['DELETE', '/api/j2/trades', { confirm: 'DELETE' }]])
   })
 })
 
-describe('TradeJournalTab — scoped-empty trust state', () => {
-  it('0 trades + active filter → designed "No trades match this scope" + Clear (NOT a bare table)', async () => {
-    mockEnvelope = { trades: [], total: 0 }
-    renderTab({ route: '/journal?sc_setup=ZZZ&sc_v=1' })
-    expect(await screen.findByText(/No trades match this scope/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Clear/i })).toBeInTheDocument()
-    expect(screen.queryByTestId('trades-table')).not.toBeInTheDocument()
-  })
-
-  it('clicking Clear in the scoped-empty state wipes the scope facets from the URL', async () => {
-    mockEnvelope = { trades: [], total: 0 }
+describe('the setup, changed on its row', () => {
+  const pick = async (name) => {
     const user = userEvent.setup()
-    renderTab({ route: '/journal?sc_setup=ZZZ&sc_v=1' })
-    await screen.findByText(/No trades match this scope/i)
-    // Before clear: fetch carried the facet.
-    expect(capturedUrl).toContain('setups=ZZZ')
-    await user.click(screen.getByRole('button', { name: /Clear/i }))
-    // After clear: a refetch drops the facet (scope wiped).
-    expect(capturedUrl).not.toContain('setups=ZZZ')
-  })
-
-  it('0 trades + NO filter → the plain "No trades yet" empty state (not the scoped one)', async () => {
-    mockEnvelope = { trades: [], total: 0 }
-    renderTab({ route: '/journal' })
-    expect(await screen.findByText(/No trades yet/i)).toBeInTheDocument()
-    expect(screen.queryByText(/No trades match this scope/i)).not.toBeInTheDocument()
-  })
-})
-
-describe('TradeJournalTab — non-empty renders the table', () => {
-  it('renders TradesTable when the scoped fetch returns rows', async () => {
-    mockEnvelope = {
-      trades: [{ id: 't1', symbol: 'AAPL', side: 'Long', entryDate: '2026-06-01' }],
-      total: 1,
-    }
-    renderTab()
-    const table = await screen.findByTestId('trades-table')
-    expect(table).toHaveTextContent('1 rows')
-  })
-})
-
-describe('TradeJournalTab — closed-option scope match (A4 parity: symbol + date only)', () => {
-  // The closed-options union is client-scoped (shares are server-scoped). Per
-  // the A4 LOCKED rule, option strategies filter by SYMBOL (underlying prefix)
-  // ONLY — side has no strategy analog, and setups/tags are NOT applied. The
-  // Calendar day P&L unions these same strategies WITHOUT side/setup/tag, so a
-  // side/setup/tag scope must NOT make an option row vanish from the journal
-  // (it would still count in the Calendar day total = trust violation). The
-  // trades envelope is empty in every case, so a rendered table = the OPTION
-  // survived; "No trades match this scope" = it was dropped.
-  //
-  // row.side = "Long Call", row.setup = "Breakout" (deliberately DIFFERENT from
-  // the side/setup facets below) so the pre-fix code — which honored those
-  // facets — WOULD have dropped the row; the fix keeps it.
-  const OPTION = {
-    id: 'opt1',
-    strategyType: 'long_call',
-    underlying: 'AAPL',
-    result: 'win',
-    entryDate: '2026-06-01',
-    closedAt: '2026-06-15',
-    pnlDollar: 250,
-    pnlPercent: 0.25,
-    rMultiple: 1.5,
-    setup: 'Breakout',
-    source: 'manual',
-    legs: [{ strike: 150, qty: 1, entryPrice: 2, exitPrice: 4.5, expiration: '2026-07-18' }],
+    await user.click(screen.getByRole('button', { name: /^Setup for AAPL/ }))
+    await user.click(screen.getByRole('option', { name }))
   }
-
-  it('a MATCHING symbol scope keeps the option row', async () => {
-    mockStrategies = [OPTION]
-    renderTab({ route: '/journal?sc_sym=AAPL&sc_v=1' })
-    const table = await screen.findByTestId('trades-table')
-    expect(table).toHaveTextContent('1 rows')
+  const now = () => screen.getByRole('button', { name: /^Setup for AAPL/ }).textContent
+  it('is written on the row before the server has answered, and saved', async () => {
+    let done
+    answer.write = () => new Promise((r) => { done = () => { trades = [share('t1', 'AAPL', { setup: 'Flag' }), trades[1]]; r(ok(trades[0])) } })
+    log()
+    await loaded()
+    await pick('Flag')
+    await waitFor(() => expect(now()).toBe('Flag'))
+    expect(sent).toEqual([['PATCH', '/api/j2/trades/t1', { setup: 'Flag' }]])
+    await act(async () => { done(); await new Promise((r) => setTimeout(r, 30)) })
+    expect(now()).toBe('Flag')      // and still there once everything was read again
   })
-
-  it('a NON-matching symbol scope drops the option row', async () => {
-    mockStrategies = [OPTION]
-    renderTab({ route: '/journal?sc_sym=TSLA&sc_v=1' })
-    expect(await screen.findByText(/No trades match this scope/i)).toBeInTheDocument()
-    expect(screen.queryByTestId('trades-table')).not.toBeInTheDocument()
-  })
-
-  it('a SIDE scope does NOT drop the option row (strategies ignore side)', async () => {
-    mockStrategies = [OPTION] // row.side = "Long Call"
-    renderTab({ route: '/journal?sc_side=Short&sc_v=1' })
-    const table = await screen.findByTestId('trades-table')
-    expect(table).toHaveTextContent('1 rows')
-  })
-
-  it('a SETUP scope does NOT drop the option row (strategies ignore setup)', async () => {
-    mockStrategies = [OPTION] // row.setup = "Breakout"
-    renderTab({ route: '/journal?sc_setup=VCP&sc_v=1' })
-    const table = await screen.findByTestId('trades-table')
-    expect(table).toHaveTextContent('1 rows')
-  })
-
-  it('a TAG scope does NOT drop the option row (strategies carry no tags)', async () => {
-    mockStrategies = [OPTION]
-    renderTab({ route: '/journal?sc_tag=fomo&sc_v=1' })
-    const table = await screen.findByTestId('trades-table')
-    expect(table).toHaveTextContent('1 rows')
-  })
-
-  it('an out-of-range DATE scope drops the option row (exit-date spine IS honored)', async () => {
-    mockStrategies = [OPTION] // closedAt = 2026-06-15
-    renderTab({ route: '/journal?sc_from=2026-07-01&sc_v=1' })
-    expect(await screen.findByText(/No trades match this scope/i)).toBeInTheDocument()
-    expect(screen.queryByTestId('trades-table')).not.toBeInTheDocument()
+  it('goes back to what it was when it could not be saved, and says so without the code', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    answer.write = () => no(500)
+    log()
+    await loaded()
+    await pick('Flag')
+    expect(await screen.findByText('The setup of AAPL could not be saved. It is as it was.')).toBeInTheDocument()
+    expect(now()).toBe('VCP')
+    expect(document.body.textContent).not.toMatch(/500|boom/)
   })
 })
 
-// ── B5: server-side pagination ──────────────────────────────────────────────
-// A full page of server (share) trades with `total` > page size (50). The mock
-// returns the SAME envelope for every URL, so the "Showing X–Y" indicator is
-// driven by the tab's local page state (not the envelope's echoed offset), and
-// the fetch URL's `offset=` proves the page advanced/reset.
-const PAGE = 50
-const makePage = (n) =>
-  Array.from({ length: n }, (_, i) => ({
-    id: `t${i}`, symbol: 'AAA', side: 'Long', entryDate: '2026-06-01',
-  }))
-
-// A sibling that mutates the URL scope so we can prove offset resets on a filter
-// change (ScopeBar is stubbed, so the tab can't change its own scope in-test).
-function FilterButton() {
-  const [, setSearchParams] = useSearchParams()
-  return (
-    <button type="button" onClick={() => setSearchParams({ sc_sym: 'ZZZ', sc_v: '1' })}>
-      apply-filter
-    </button>
-  )
-}
-
-describe('TradeJournalTab — page controls', () => {
-  it('renders "Showing X–Y of M" + Prev/Next when total exceeds the page size', async () => {
-    mockEnvelope = { trades: makePage(PAGE), total: 120, limit: PAGE, offset: 0 }
-    renderTab()
-    expect(await screen.findByText(/of 120/)).toBeInTheDocument()
-    // page 1: showing 1–50, Prev disabled, Next enabled
-    expect(screen.getByText(/Showing 1/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Prev' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled()
+// Wave 3 (Thesis-Trade Link): a note's linked option trade names it in the address. A share trade and a strategy are two tables with ids of
+// their own, and can carry the same one: matching by id alone opened the wrong trade.
+describe('an option trade named in the address', () => {
+  it('opens in its window, and is taken out of the address so Back does not ask for it again', async () => {
+    trades = [share('123', 'NVDA')]
+    strategies = [option('123', 'TSLA', '2026-06-03')]
+    log({ route: '/journal/trades?openTrade=123' })
+    const box = await screen.findByRole('dialog', { name: 'option trade' })
+    expect(box).toHaveTextContent(/^TSLA/)
+    expect(box).toHaveAttribute('data-option', 'true')
+    await waitFor(() => expect(at()).toBe('/journal/trades?seg=closed'))      // and the page stays on the log
+    fireEvent.click(within(box).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
-
-  it('hides the pager when the whole result set fits on one page', async () => {
-    mockEnvelope = { trades: makePage(3), total: 3, limit: PAGE, offset: 0 }
-    renderTab()
-    await screen.findByTestId('trades-table')
-    expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
+  it('on a board, whatever the board is filtered to, and the address keeps nothing of it', async () => {
+    strategies = [option('o9', 'TSLA', '2020-06-03')]
+    days = { from: '2026-06-01', to: '2026-06-30' }
+    log({ route: '/journal?board=b1&openTrade=o9', view: { range: '30d', scope: { symbol: 'AAPL' } } })
+    expect(await screen.findByRole('dialog', { name: 'option trade' })).toHaveTextContent('TSLA')
+    await waitFor(() => expect(at()).toBe('/journal?board=b1'))
   })
-
-  it('reads an UNPAGED summary set (full book) for the StatsGrid, distinct from the paged table fetch', async () => {
-    // B5 pagination leak: the codec always emits limit=50&offset=0, correct for
-    // the TABLE but wrong for the KPI summary. The tab issues a SEPARATE read
-    // with paging stripped so the StatsGrid summarizes ALL 120 closed trades
-    // (not just the 50-row page). Prove BOTH reads happen: one paged, one not.
-    mockEnvelope = { trades: makePage(PAGE), total: 120, limit: PAGE, offset: 0 }
-    renderTab()
-    await screen.findByText(/of 120/)
-    // the paged TABLE fetch carries limit + offset…
-    expect(
-      capturedUrls.some((u) => u.includes('limit=50') && u.includes('offset=')),
-    ).toBe(true)
-    // …and a distinct SUMMARY fetch carries neither (full match set → StatsGrid).
-    expect(
-      capturedUrls.some(
-        (u) =>
-          u.includes('/api/j2/trades') &&
-          !u.includes('limit=') &&
-          !u.includes('offset='),
-      ),
-    ).toBe(true)
-  })
-
-  it('clicking Next advances the offset and refetches', async () => {
-    mockEnvelope = { trades: makePage(PAGE), total: 120, limit: PAGE, offset: 0 }
-    const user = userEvent.setup()
-    renderTab()
-    await screen.findByText(/of 120/)
-    expect(lastPagedUrl).toContain('offset=0')
-
-    await user.click(screen.getByRole('button', { name: 'Next' }))
-    // page 2: refetch carried offset=50 and the indicator advanced to 51–100
-    expect(await screen.findByText(/Showing 51/)).toBeInTheDocument()
-    expect(lastPagedUrl).toContain('offset=50')
-    expect(screen.getByRole('button', { name: 'Prev' })).toBeEnabled()
-  })
-
-  it('disables Next on the last page', async () => {
-    // total 60 → page 1 is rows 1–50, page 2 is rows 51–60 (last).
-    mockEnvelope = { trades: makePage(PAGE), total: 60, limit: PAGE, offset: 0 }
-    const user = userEvent.setup()
-    renderTab()
-    await screen.findByText(/of 60/)
-    // Page 2 returns the tail (10 rows) → Next disabled (50 + 10 >= 60).
-    mockEnvelope = { trades: makePage(10), total: 60, limit: PAGE, offset: 50 }
-    await user.click(screen.getByRole('button', { name: 'Next' }))
-    await screen.findByText(/Showing 51/)
-    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
-  })
-
-  it('a scope/filter change resets paging back to page 0', async () => {
-    mockEnvelope = { trades: makePage(PAGE), total: 120, limit: PAGE, offset: 0 }
-    const user = userEvent.setup()
-    render(
-      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-        <MemoryRouter initialEntries={['/journal']}>
-          <FilterButton />
-          <TradeJournalTab settings={SETTINGS} />
-        </MemoryRouter>
-      </SWRConfig>,
-    )
-    await screen.findByText(/of 120/)
-    // advance to page 2
-    await user.click(screen.getByRole('button', { name: 'Next' }))
-    await screen.findByText(/Showing 51/)
-    // change a filter → offset snaps back to page 0 (never strand on page 2). The
-    // reset effect fires the render after apiParams changes, so wait for BOTH the
-    // new facet AND the reset offset to settle on the final fetch URL.
-    await user.click(screen.getByRole('button', { name: 'apply-filter' }))
-    await waitFor(() => {
-      expect(lastPagedUrl).toContain('symbol=ZZZ')
-      expect(lastPagedUrl).toContain('offset=0')
-    })
+  it('a share trade is never opened by it', async () => {
+    log({ route: '/journal/trades?seg=closed&openTrade=t1' })
+    await loaded()
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
 
-describe('TradeJournalTab — a read that failed', () => {
-  const fails = () => Promise.resolve({ ok: false, status: 429, json: () => Promise.resolve({}) })
-  it('never read: words and Try again with the filters still there, no code, no empty table; Try again brings the trades', async () => {
-    globalThis.fetch = vi.fn(fails)
-    renderTab()
+describe('when there is nothing to list', () => {
+  it('no trade at all: how to add one, in one line', async () => {
+    trades = []
+    log()
+    expect(await screen.findByText(/^No closed trades yet\./)).toHaveAttribute('data-nothing')
+    expect(screen.queryByText('Average R')).toBeNull()
+  })
+  // The list had answered "none on these days" and the count over all of them failed: the log then said there were none at all.
+  it('whether there is any trade at all is not known: only these days are spoken of', async () => {
+    answer.trades = (u) => (u.searchParams.get('limit') === '1' ? no(500) : ok({ trades: [], total: 0, window: days }))
+    log({ view: { range: '30d', scope: {} } })
+    expect(await screen.findByText('No trade was closed on these days.')).toBeInTheDocument()
+    expect(screen.queryByText(/No closed trades yet/)).toBeNull()
+  })
+  it('none that matches the filter: that, and the way out of it', async () => {
+    trades = []
+    answer.total = 12
+    const { clear } = log({ view: { range: '30d', scope: { symbol: 'ZZZ' } } })
+    expect(await screen.findByText('No closed trades match these filters.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the filters' }))
+    expect(clear).toHaveBeenCalledTimes(1)
+  })
+  it('an account that shows one kind only: the other kind is said to be hidden, not to be none', async () => {
+    log({ settings: { tradingMode: 'options' } })
+    expect(await screen.findByText(/^2 share trades are hidden: only options are shown\. .*Account settings\.$/)).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/no closed trades/i)
+  })
+  it('none on these days, with no filter to blame', async () => {
+    trades = []
+    answer.total = 12
+    log({ view: { range: '7d' } })
+    expect(await screen.findByText('No trade was closed on these days.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Clear the filters' })).toBeNull()
+  })
+})
+
+it('nothing is added up before shares and options have both answered', async () => {
+  let arrive
+  answer.options = () => new Promise((done) => { arrive = () => done(ok({ strategies: [option('o1', 'TSLA', '2026-06-03')] })) })
+  log()
+  await waitFor(() => expect(reads('/api/j2/trades')).toHaveLength(1))
+  await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
+  expect(screen.queryByRole('table', { name: 'Trades' })).toBeNull()
+  await act(async () => { arrive() })
+  await loaded()
+  expect(figure('Trades')).toBe('3')
+})
+
+describe('when a read fails', () => {
+  it('never read: words and Try again with the filters still there, no code and no "no trades"; Try again brings them', async () => {
+    answer.trades = () => no(429)
+    log()
     expect(await screen.findByText("Couldn't load your trades.")).toBeInTheDocument()
-    expect(document.body.textContent).not.toMatch(/429/)
-    expect(document.body.textContent).not.toMatch(/No trades yet|No trades match/)
-    expect(screen.queryByTestId('trades-table')).toBeNull()
-    expect(screen.getByTestId('scope-bar')).toBeInTheDocument()
-    mockEnvelope = { trades: [{ id: 't1', symbol: 'AAPL', side: 'Long', entryDate: '2026-06-01' }], total: 1 }
-    globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve(mockEnvelope) }))
-    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByTestId('trades-table')).toHaveTextContent('1 rows')
+    expect(document.body.textContent).not.toMatch(/429|No closed trades?/)
+    expect(screen.getByTestId('filter-bar')).toBeInTheDocument()
+    answer.trades = null
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await loaded()
+    expect(names()).toEqual(['AAPL', 'NVDA'])
     expect(screen.queryByText("Couldn't load your trades.")).toBeNull()
+  })
+  it('the options alone: said, and the share trades stay', async () => {
+    answer.options = () => no(500)
+    log()
+    await loaded()
+    expect(await screen.findByText("Couldn't load your closed options.")).toBeInTheDocument()
+    expect(names()).toEqual(['AAPL', 'NVDA'])
   })
 })

@@ -49,6 +49,47 @@ export function toRawUnixView(drawings) {
   return changed ? out : drawings
 }
 
+/** The time (unix seconds) of the oldest bar these drawings stand on, on an INTRADAY chart: Infinity when none stands on a bar.
+ *  Asked by a press that may hand such a chart other rows (samePicture.js). Left out: a hidden drawing, a horizontal line (it
+ *  is drawn from its price alone, edge to edge; ⛔ one placed by hand still carries the time of the bar under the pointer, so
+ *  it is left out by its type, not by a missing time), and a point at a D / W / M date, which no intraday bar matches whatever
+ *  the rows are. A callout not placed yet stands on its day. -Infinity for a time that is none of these (older than any bar:
+ *  the caller refuses). */
+export function drawingsFrom(drawings) {
+  let from = Infinity
+  const take = (t, d) => {
+    if (t == null || typeof t === 'string') return
+    const u = pointUnixTime(t, d)
+    from = Math.min(from, typeof u === 'number' && Number.isFinite(u) ? u : -Infinity)
+  }
+  for (const d of Array.isArray(drawings) ? drawings : []) {
+    if (!d || d.hidden || d.type === 'horizontal') continue
+    for (const p of d.points || []) take(p?.time, d)
+    take(d.rightBoundTime, d)
+    if (d.calloutAnchorTime != null && !d.points?.length) take(typeof d.calloutAnchorTime === 'string' ? Date.parse(`${d.calloutAnchorTime.slice(0, 10)}T00:00:00Z`) / 1000 : d.calloutAnchorTime, d)
+  }
+  return from
+}
+
+/** The same on a D / W / M chart: the oldest date ('YYYY-MM-DD') they stand on, '~' (after every date) when none does, '' (before every
+ *  date: the caller refuses) for one nobody can read. There an intraday point (a number) matches no bar and is not drawn. */
+export function drawingsFromDate(drawings) {
+  let from = '~'
+  const take = (t) => {
+    if (t == null || typeof t === 'number') return
+    const day = String(t).slice(0, 10)
+    const u = /^\d{4}-\d\d-\d\d$/.test(day) ? day : ''
+    if (u < from) from = u
+  }
+  for (const d of Array.isArray(drawings) ? drawings : []) {
+    if (!d || d.hidden || d.type === 'horizontal') continue
+    for (const p of d.points || []) take(p?.time)
+    take(d.rightBoundTime)
+    if (d.calloutAnchorTime != null && !d.points?.length) take(typeof d.calloutAnchorTime === 'number' ? '?' : d.calloutAnchorTime)
+  }
+  return from
+}
+
 /** Stamp a create/update payload whose points carry numeric (intraday) times. */
 export function stampTimeBase(obj) {
   if (!obj || !Array.isArray(obj.points) || obj.tb === 'unix') return obj

@@ -288,6 +288,10 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
       const c = current()
       try { return c?.packOf ? c.packOf(sym, String(tf)) : null } catch { return null }
     },
+    /** (2026-12-29) What the device's copies of `syms` end on (client.tails), or null; never loads the store. */
+    tails(syms, tf) {
+      try { return Promise.resolve(current()?.tails?.(syms, String(tf)) ?? null) } catch { return Promise.resolve(null) }
+    },
     /** Diagnostics: the leader's minute feed, timed (client.liveTiming), or null; never loads the store. */
     liveTiming() {
       const c = current()

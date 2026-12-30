@@ -39,7 +39,7 @@ describe('lane W14-D surface (the get started checklist)', () => {
       </Providers>,
     )
     await screen.findByRole('heading', { name: 'Get started' })
-    screen.getByRole('button', { name: 'Open the sample notebook' })
+    screen.getByRole('button', { name: /^Open the sample notebook\s?Optional$/ })
     screen.getByRole('button', { name: 'Hide the get started list' })
   })
 

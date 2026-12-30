@@ -15,6 +15,7 @@
 //   * It never says what the market will do next, and it never ranks a match as good or bad. Green
 //     and red mark the sign of a return only.
 import { useMemo, useState } from 'react'
+import { formatNumber } from '../../../lib/presentation/presentationPrimitives'
 import {
   PanelCommand, PanelSkeleton, PanelState, panelAsOf, useInTerminalPanel, usePanelFreshness,
 } from '../../../components/terminal'
@@ -23,7 +24,7 @@ import Select from '../../../components/ui/Select'
 import { canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import { usePanelWriteBack } from './commandWriteBack'
 import {
-  ANLG_CODE, ANLG_COUNT_MAX, ANLG_COUNT_MIN, ANLG_POLL_MS, ANLG_RECORD_LINE, ANLG_SOURCE, ANLG_WHAT, ANLG_WINDOWS, anlgCommandArgs, anlgRead, anlgUrl,
+  ANLG_CODE, ANLG_COUNT_MAX, ANLG_COUNT_MIN, ANLG_POLL_MS, ANLG_RECORD_LINE, ANLG_SOURCE, ANLG_WHAT, ANLG_WINDOWS, againstNormal, anlgCommandArgs, anlgMethod, anlgRead, anlgUrl,
   cellFor, countLine, dayWithYear, matchText, normAnlgCount, summaryFor,
 } from './analoguesModel'
 import { dayWords } from './tideHistoryModel'
@@ -106,7 +107,7 @@ function AnaloguesRead({ code, count, pick }) {
   if (view.state === 'thin') {
     return wrap('thin', (
       <PanelState kind="empty" role="status" testId="terminal-anlg-thin" title="There is not enough breadth history stored yet to compare days.">
-        The comparison needs at least 20 stored sessions. Today&apos;s breadth is on{' '}
+        The comparison needs at least 60 stored sessions. Today&apos;s breadth is on{' '}
         <PanelCommand cmd="BRD" label="Breadth">Breadth (BRD)</PanelCommand>
       </PanelState>
     ))
@@ -118,14 +119,16 @@ function AnaloguesRead({ code, count, pick }) {
         {picker}
         <PanelState kind="empty" role="status" testId="terminal-anlg-nomatch"
           title={`No past session came back as similar to ${dayWords(view.reference)}.`}>
-          Either too many of that day&apos;s breadth measures are missing to compare it, or nothing in the last 500
-          trading days is close enough to report. That is an answer, not a failed read.
+          Either too many of that day&apos;s breadth measures are missing to compare it, or nothing in our breadth
+          history is close enough to report. That is an answer, not a failed read.
         </PanelState>
       </>
     ))
   }
 
   const sums = summaryFor(view.rows)
+  const normal = againstNormal(read.body)
+  const how = anlgMethod(read.body)
   return wrap('ok', (
     <>
       {read.error ? <p className={styles.note} role="status" data-testid="terminal-anlg-stale-read">{failureText(read.error, ANLG_WHAT)} Showing the last read.</p> : null}
@@ -158,10 +161,35 @@ function AnaloguesRead({ code, count, pick }) {
           </tbody>
         </table>
       </div>
+      {normal.length ? (
+        <div className={styles.tableBox}>
+          <table className={styles.table} data-testid="terminal-anlg-normal"
+            aria-label={`How often the S&P 500 was higher after the ${normal[0].n} closest sessions, beside every session`}>
+            <thead>
+              <tr>
+                <th scope="col">S&amp;P 500 higher after</th>
+                <th scope="col">{normal[0].n} closest</th>
+                <th scope="col">Any session</th>
+              </tr>
+            </thead>
+            <tbody>
+              {normal.map((w) => (
+                <tr key={w.key} data-testid={`terminal-anlg-normal-${w.key}`}>
+                  <td>{w.days} days</td>
+                  <td>{w.similar} <span className={styles.muted}>median {w.similarMedian}</span></td>
+                  <td>{w.normal} <span className={styles.muted}>median {w.normalMedian}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
       <p className={styles.muted} data-testid="terminal-anlg-method">
-        A match of 100% would be an identical day: closeness is measured over 16 weighted breadth measures. The search
-        covers the last 500 trading days of our own breadth history, leaves out the 5 newest sessions and keeps matches
-        at least 10 trading days apart. Returns are the S&amp;P 500 close, counted in trading days. &quot;Not yet&quot;
+        A match of 100% would be an identical day: closeness is measured over {how.measures ? `${how.measures} ` : ''}weighted breadth
+        measures. The search covers {how.sessions ? `${formatNumber(how.sessions, { decimals: 0 })} sessions` : 'every session'} of our own breadth
+        history{how.since ? ` since ${how.since}` : ''}
+        {how.recent ? `, leaves out the ${how.recent} newest sessions` : ''}{how.gap ? ` and keeps matches at least ${how.gap} trading days apart` : ''}.
+        Returns are the {how.basis || 'S&P 500 close'}, counted in trading days. &quot;Not yet&quot;
         means the calendar has not reached that window, so that session is left out of that window&apos;s count. Green
         and red mark the sign of a return only. In a narrow panel the 10-day column is hidden; its summary line stays.
       </p>

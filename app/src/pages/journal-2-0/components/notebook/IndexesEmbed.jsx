@@ -2,8 +2,9 @@ import { useMemo } from 'react'
 import { WorkspaceContext } from '../../../charts/WorkspaceContext'
 import IndexesWidget from '../../../charts/widgets/IndexesWidget'
 import { frozenWorkspaceValue } from './frozenWorkspace'
-import { embedAutoCaption } from '../../lib/widgetEmbedCore'
+import EmbedCard from './EmbedCard'
 import useBoardWidgetLook from './useBoardWidgetLook'
+import { etShort, pageStamp } from './captureStamp'
 
 /**
  * The indexes journal renderer: the REAL IndexesWidget under the frozen
@@ -24,9 +25,7 @@ export default function IndexesEmbed({ attrs, height = 320 }) {
     updated: params.updated || null,
   }), [params.rows, params.updated])
   return (
-    // Wave 8 (8A): a figure named by the embed's own caption -- the same
-    // words its archived image uses for alt (embedAutoCaption).
-    <div style={{ height, overflow: 'hidden' }} role="figure" aria-label={embedAutoCaption(attrs)}>
+    <EmbedCard attrs={attrs} height={height} title="Indexes" stamp={`as of ${pageStamp(params.updated) || etShort(attrs?.capturedAt)}`}>
       <WorkspaceContext.Provider value={value}>
         <IndexesWidget
           opts={opts}
@@ -36,6 +35,6 @@ export default function IndexesEmbed({ attrs, height = 320 }) {
           journalDoor={false}
         />
       </WorkspaceContext.Provider>
-    </div>
+    </EmbedCard>
   )
 }

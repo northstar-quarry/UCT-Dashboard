@@ -24,6 +24,7 @@ vi.mock('../hooks/useJ2Settings', () => ({
 vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: 'a1' }) }))
 vi.mock('../hooks/useJournalRules', () => ({ default: () => ({ rules: [] }) }))
 import TradeReviewBlock from '../components/notebook/blocks/TradeReviewBlock'
+import { choices } from '../lib/testing/card.testkit'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -49,13 +50,13 @@ axeSurface('trader-block-review', async () => {
   )
   const area = (name) => within(screen.getByRole('region', { name }))
 
-  const picker = await area('picker').findByRole('combobox', { name: 'Trade to review' })
-  expect([...picker.options].map((o) => o.textContent)).toEqual(['Pick a trade', 'NVDA · closed Oct 2 · Win', 'AMD · closed Sep 30 · Loss'])
+  await area('picker').findByRole('button', { name: 'Trade to review: Pick a trade' })
+  expect(choices('Trade to review', area('picker'))).toEqual(['Pick a trade', 'NVDA · closed Oct 2 · Win', 'AMD · closed Sep 30 · Loss'])
 
   expect(await area('graded').findByText('Plan vs execution')).toBeTruthy()
   expect(area('graded').getByRole('list', { name: 'Plan checks' }).querySelectorAll('li')).toHaveLength(4)
-  expect(area('graded').getByText('Mistakes: chased')).toBeTruthy()
-  expect(area('graded').getByText('Emotions: calm')).toBeTruthy()
+  expect(area('graded').getByText('Mistakes: Chased')).toBeTruthy()
+  expect(area('graded').getByText('Emotions: Calm')).toBeTruthy()
   expect(area('graded').getByText('Not ticked before entry: Tight closes')).toBeTruthy()
   expect(area('graded').getByRole('link', { name: 'Open the trade' })).toBeTruthy()
 

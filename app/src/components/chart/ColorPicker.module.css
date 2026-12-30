@@ -17,7 +17,7 @@
   width: 22px;
   height: 22px;
   border-radius: var(--radius-sm);
-  border: 1.5px solid rgba(255, 255, 255, 0.15);
+  border: 1.5px solid var(--pick-edge, rgba(255, 255, 255, 0.15));
   cursor: pointer;
   padding: 0;
   flex-shrink: 0;
@@ -30,7 +30,7 @@
 }
 
 .swatch:hover {
-  border-color: rgba(255, 255, 255, 0.35);
+  border-color: var(--pick-ring, rgba(255, 255, 255, 0.35));
   transform: scale(1.1);
 }
 
@@ -45,10 +45,10 @@
      module.css) — the right-click menu's "+ Add to Portfolio" flow should
      still win if both are somehow open. See TickerPopup.zorder.test.js. */
   z-index: 8650;
-  background: #1a1c17;
-  border: 1px solid #2e3127;
+  background: var(--menu-bg);
+  border: 1px solid var(--menu-border);
   border-radius: var(--radius-md);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--pick-shadow, 0 6px 24px rgba(0, 0, 0, 0.6));
   padding: 8px;
   width: 160px;
 }
@@ -71,11 +71,11 @@
 }
 .cell:hover {
   transform: scale(1.15);
-  border-color: rgba(255, 255, 255, 0.3);
+  border-color: var(--menu-text-faint);
 }
 .cell.cellActive {
-  border-color: #fff;
-  box-shadow: 0 0 6px rgba(255, 255, 255, 0.3);
+  border-color: var(--menu-text);
+  box-shadow: 0 0 0 1px var(--menu-bg);
 }
 
 .hexRow {
@@ -85,34 +85,36 @@
 
 .hexInput {
   flex: 1;
+  min-width: 0;   /* a field's own least width pushed OK out of the panel */
   height: 24px;
-  background: rgba(30, 32, 26, 0.9);
-  border: 1px solid #2e3127;
+  background: var(--menu-input-bg);
+  border: 1px solid var(--menu-border);
   border-radius: 3px;
-  color: var(--text-bright);
+  color: var(--menu-text);
   font-family: var(--font-sans);
   font-size: 10px;
   padding: 0 6px;
   outline: none;
 }
 .hexInput:focus {
-  border-color: #dcbb5e;
+  outline: 2px solid var(--pick-ring, rgba(255, 255, 255, 0.35));
+  outline-offset: -1px;
 }
 
 .hexOk {
   height: 24px;
   padding: 0 8px;
-  background: rgba(220, 187, 94, 0.2);
-  border: 1px solid rgba(220, 187, 94, 0.4);
+  background: var(--menu-hover);
+  border: 1px solid var(--menu-border);
   border-radius: 3px;
-  color: var(--accent);
+  color: var(--menu-text);
   font-size: 10px;
   font-family: var(--font-sans);
   cursor: pointer;
   transition: background 0.12s;
 }
 .hexOk:hover {
-  background: rgba(220, 187, 94, 0.35);
+  background: var(--pick-fill-hi, rgba(248, 247, 243, 0.11));
 }
 
 /* The opacity row (`withOpacity`): a colour is hue AND alpha, as TradingView's style colour. */
@@ -125,7 +127,7 @@
 .opacityLabel,
 .opacityValue {
   font-size: 10px;
-  color: var(--text);
+  color: var(--menu-text-dim);
   white-space: nowrap;
 }
 .opacityValue {
@@ -135,5 +137,5 @@
 .opacityRange {
   flex: 1;
   min-width: 0;
-  accent-color: #dcbb5e;
+  accent-color: var(--menu-accent);
 }

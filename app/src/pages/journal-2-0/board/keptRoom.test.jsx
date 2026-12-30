@@ -46,6 +46,14 @@ describe('the room a piece took last time', () => {
     expect(roomOf('lead')).toBe(0)
     expect(JSON.parse(window.localStorage.getItem(ROOM_KEY))).toEqual({})
   })
+  it('a piece that shows a failure keeps the height it had when it last loaded', () => {
+    keepRoom('card:w-1', 640); own = 36
+    render(<Piece id="card:w-1" />)
+    screen.getByTestId('p').append(Object.assign(document.createElement('p'), { textContent: "Couldn't load." }))
+    screen.getByTestId('p').firstChild.setAttribute('data-load-failed', '')
+    act(() => settleNow())
+    expect([min(), roomOf('card:w-1')]).toEqual(['', 640])
+  })
   it('another tab in the same slot is never held at the first one\'s height', () => {
     keepRoom('card:a', 640); keepRoom('card:b', 90)
     const v = render(<Piece id="card:a" />)

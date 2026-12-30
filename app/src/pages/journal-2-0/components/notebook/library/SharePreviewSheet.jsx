@@ -7,7 +7,7 @@
 // PREFILLS the author's own name, description, field names, routine items, tracker name and unit, so leaving a field
 // as it is shares it, and clearing or unticking it keeps it home.
 //
-// ⛔ This sheet never builds the payload. "Exactly what travels" renders the server's `travels`, nothing else; the
+// ⛔ This sheet never builds the payload. "What will be shared" renders the server's `travels`, nothing else; the
 //    fields only say what to ASK for. Every edit re-asks the server, 600 ms after the last keystroke, with at most one
 //    request in flight (a newer edit waits for the answer, then asks once with the latest fields). Send is offered only
 //    while the answer on screen is the answer for the fields on screen.
@@ -18,7 +18,7 @@
 //    stand at the top and Send stays off.
 // ⛔ LAZY. Reached only through `openSharePreview` (its own root) and the styles chunk's ShareStyleForm.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import Sheet from '../../../../../components/mobile/Sheet'
+import ChoiceMenu from '../../../../../components/chart/ChoiceMenu'
 import Switch from '../../../../../components/ui/Switch'
 import { publishTemplate, publishTool, sharePreview } from '../../../lib/templateLibrary'
 import { TYPE_LABELS, bindWords, familyLabel, outlineWithBlockNames, slotFamily, slotLabel } from '../../../lib/templateSlots'
@@ -28,16 +28,18 @@ import { SCHEDULES, TRACKER_DAYS, WEEKDAYS, kindWords } from '../routines/toolEd
 import { VIEW_LABELS } from '../widgetBuilder/builderCatalog'
 // The template picker's read-only outline renderer (TemplateDetailSheet draws listed outlines with it too).
 import { DocBody } from '../TemplatePreview'
+import Window from './Window'
 import styles from './library.module.css'
 
 export const TITLE = 'Share to library'
-export const HEADING = 'What will be shared'
-export const TRAVELS_LABEL = 'Exactly what travels'
+/** The author's own fields, as a group (its name is for a screen reader: the fields say what they are). */
+export const HEADING = 'What you share'
+export const TRAVELS_LABEL = 'What will be shared'
 export const NOT_SHARED_LABEL = 'Not shared'
-export const SEND_LABEL = 'Send for review'
+export const SEND_LABEL = 'Submit for review'
 export const SENT_SENTENCE = "Sent. UCT reviews every item before it's listed."
 export const LOADING_SENTENCE = 'Checking what will be shared…'
-// The server's own limits and sentences, shown beside each field. Each is pinned to the server's source text by
+// The server's own limits and sentences: a field says its limit once it is full. Each is pinned to the server's source text by
 // SharePreviewSheet.server.test.js: share.NAME_MAX / S_NAME_LONG, DESCRIPTION_MAX / S_DESCRIPTION_LONG,
 // ITEM_TEXT_MAX / S_ITEM_LONG, UNIT_MAX / S_UNIT_LONG, and a widget's field names widget_formula.NAME_MAX /
 // plan.S_FORMULA_NAME_LONG (the cap share_plan applies to a formula's name).
@@ -155,7 +157,7 @@ export function editsOf(kind, fields) {
 
 const sigOf = (edits, keep) => JSON.stringify([edits ?? null, [...keep].sort()])
 
-// ── "Exactly what travels" (read-only, plain words, never JSON) ────────────────────────────────────
+// ── "What will be shared" (read-only, plain words, never JSON) ─────────────────────────────────────
 
 function Row({ label, children }) {
   return (
@@ -292,7 +294,7 @@ function OutlineTravels({ answer }) {
   return (
     <div className={styles.group} data-outline-travels="">
       <h4 className={styles.subheading}>{OUTLINE_LABEL}</h4>
-      {/* m-4: under the sheet's h2 title, the h3 "Exactly what travels" and this h4, the author's headings are h5-h6. */}
+      {/* m-4: under the sheet's h2 title, the h3 "What will be shared" and this h4, the author's headings are h5-h6. */}
       <DocBody body={outlineWithBlockNames(o, answer?.travels?.blocks, inlineOf(answer?.travels).names)} headingBase={5} />
     </div>
   )
@@ -312,14 +314,15 @@ function Travels({ kind, answer }) {
 
 function TextField({ id, label, value, max, hint, multiline = false, placeholder, onChange }) {
   const Tag = multiline ? 'textarea' : 'input'
+  const full = value.length >= max
   return (
     <div className={styles.field}>
       <label className={styles.label} htmlFor={id}>{label}</label>
       <Tag id={id} className={multiline ? styles.textarea : styles.input} value={value} maxLength={max}
-        placeholder={placeholder} aria-describedby={hint ? `${id}-hint` : undefined}
+        placeholder={placeholder} aria-describedby={full ? `${id}-hint` : undefined}
         {...(multiline ? { rows: 3 } : { type: 'text' })}
         onChange={(e) => onChange(e.target.value)} />
-      {hint && <p className={styles.hint} id={`${id}-hint`}>{hint}</p>}
+      {full && <p className={styles.hint} id={`${id}-hint`} role="status">{hint}</p>}
     </div>
   )
 }
@@ -381,7 +384,7 @@ function ToolFields({ uid, kind, f, set, numbers, keep, onToggle, named = true }
               )
             })}
           </ul>
-          <p className={styles.hint}>{ITEM_HINT}</p>
+          {f.items.some((it) => it.text.length >= ITEM_MAX) && <p className={styles.hint} role="status">{ITEM_HINT}</p>}
         </fieldset>
       )}
       {kind === 'tracker' && (
@@ -521,7 +524,18 @@ export default function SharePreviewSheet({ kind, id, onClose, onDone }) {
   }
 
   return (
-    <Sheet open onClose={onClose} title={TITLE} labelledByTitle variant="auto" maxWidth={600}>
+    <Window open onClose={onClose} title={TITLE} maxWidth={600} footer={sent ? null : (
+      <>
+        {sendProblem && <p className={`${styles.notice} ${styles.footSaid}`} role="alert">{sendProblem}</p>}
+        <button type="button" className={styles.btn} onClick={onClose}>Cancel</button>
+        {problem && !blocked && (
+          <button type="button" className={styles.btn} onClick={() => ask()}>Try again</button>
+        )}
+        <button type="button" className={styles.btnPrimary} disabled={!canSend || blocked} onClick={send}>
+          {sending ? 'Sending…' : SEND_LABEL}
+        </button>
+      </>
+    )}>
       <div className={styles.sheet} data-share-preview={kind}>
         {problem && (
           <p className={styles.notice} role="alert" data-refusal={problem.code} ref={alertRef} tabIndex={-1}>{problem.message}</p>
@@ -535,7 +549,6 @@ export default function SharePreviewSheet({ kind, id, onClose, onDone }) {
           </>
         ) : (
           <>
-            <h2 className={styles.heading}>{HEADING}</h2>
             {!fields && !problem && <p className={styles.hint} role="status">{LOADING_SENTENCE}</p>}
             {fields && !blocked && (
               <div className={styles.section} role="group" aria-label={HEADING}>
@@ -556,22 +569,17 @@ export default function SharePreviewSheet({ kind, id, onClose, onDone }) {
                       </section>
                     ))}
                     <div className={styles.field}>
-                      <label className={styles.label} htmlFor={`${uid}-cat`}>{CATEGORY_LABEL}</label>
-                      <select id={`${uid}-cat`} className={styles.select} value={category} required
-                        aria-describedby={category ? undefined : `${uid}-cat-hint`}
-                        onChange={(e) => setCategory(e.target.value)}>
-                        <option value="">Choose a category</option>
-                        {GALLERY_CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-                      </select>
+                      <div className={styles.setting}>
+                        <span>{CATEGORY_LABEL}</span>
+                        <ChoiceMenu value={category} ariaLabel={CATEGORY_LABEL} onChange={setCategory}
+                          options={[{ value: '', label: 'Choose a category' }, ...GALLERY_CATEGORIES.map((c) => ({ value: c.key, label: c.label }))]} />
+                      </div>
                       {!category && <p className={styles.hint} id={`${uid}-cat-hint`}>{CATEGORY_HINT}</p>}
                     </div>
-                    <div className={styles.field}>
-                      <label className={styles.label} htmlFor={`${uid}-ts`}>Trading style (optional)</label>
-                      <select id={`${uid}-ts`} className={styles.select} value={tradingStyle}
-                        onChange={(e) => setTradingStyle(e.target.value)}>
-                        <option value="">No trading style</option>
-                        {TRADING_STYLES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-                      </select>
+                    <div className={styles.setting}>
+                      <span>Trading style (optional)</span>
+                      <ChoiceMenu value={tradingStyle} ariaLabel="Trading style" onChange={setTradingStyle}
+                        options={[{ value: '', label: 'None' }, ...TRADING_STYLES.map((t) => ({ value: t.key, label: t.label }))]} />
                     </div>
                   </>
                 ) : (
@@ -597,19 +605,9 @@ export default function SharePreviewSheet({ kind, id, onClose, onDone }) {
                 </div>
               </section>
             )}
-            {sendProblem && <p className={styles.notice} role="alert">{sendProblem}</p>}
-            <div className={styles.actions}>
-              <button type="button" className={styles.btn} onClick={onClose}>Cancel</button>
-              {problem && !blocked && (
-                <button type="button" className={styles.btn} onClick={() => ask()}>Try again</button>
-              )}
-              <button type="button" className={styles.btnPrimary} disabled={!canSend || blocked} onClick={send}>
-                {sending ? 'Sending…' : SEND_LABEL}
-              </button>
-            </div>
           </>
         )}
       </div>
-    </Sheet>
+    </Window>
   )
 }

@@ -1,5 +1,5 @@
 // Wave 10 (Task 10.15): Prop-firm rules -- a daily loss limit and a trailing max drawdown the member types, with the
-// room left under each (shelf_discipline.my_prop_firm, ruling W10-R9). One 44 px bar per limit set (used against
+// room left under each (shelf_discipline.my_prop_firm, ruling W10-R9). One bar per limit set (used against
 // left, HATCHED past the limit), the server's sentences, notices and footnotes verbatim, and "Show as table".
 import { snapshotStyles as s } from './SnapshotFrame'
 import { DedicatedShell, LimitBar, Lines, isNum, moneyCell, useTableToggle } from './DedicatedParts'

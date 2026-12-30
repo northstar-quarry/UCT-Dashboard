@@ -58,7 +58,35 @@ describe('TickerResearchWorkspace', () => {
 
   it('shows the honest empty state for a security with zero research', () => {
     renderWorkspace()
-    expect(screen.getByText('No research on NVDA yet.')).toBeTruthy()
+    const card = document.querySelector('[data-research-page] p')
+    expect(card).toHaveTextContent('Nothing about NVDA yet. Write a note and it shows here.')
+    fireEvent.click(within(card).getByRole('button', { name: 'Write a note' }))
+    expect(createNoteViaApi).toHaveBeenCalledWith({ ticker: 'NVDA' })
+  })
+
+  it('while it loads, and when it failed, the page keeps its name, its way back and its buttons', () => {
+    const refresh = vi.fn()
+    hookResult = { summary: null, isLoading: false, error: Object.assign(new Error('x'), { status: 500 }), refresh }
+    renderWorkspace()
+    expect(screen.getByRole('heading', { name: 'NVDA' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Back to Notebook' })).toHaveAttribute('href', '/journal/notebook')
+    expect(screen.getByRole('button', { name: 'New note' })).toBeEnabled()
+    expect(screen.getByText(/Couldn't load your research on NVDA/)).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/500/)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('an action that failed says so with a way to put the message away', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    createNoteViaApi.mockRejectedValue(new Error('boom'))
+    renderWorkspace()
+    fireEvent.click(screen.getByRole('button', { name: 'New note' }))
+    const said = await screen.findByRole('alert')
+    expect(said).toHaveTextContent("Couldn't create that note. Nothing was saved")
+    fireEvent.click(within(said).getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    err.mockRestore()
   })
 
   it('shows the company name when the entity resolves one', () => {
@@ -107,10 +135,21 @@ describe('TickerResearchWorkspace', () => {
     expect(onOpenNote).toHaveBeenCalledWith({ id: 'new1' })
   })
 
+  it('"New note" is the one main button; every other way to start is a row of "Add"', () => {
+    renderWorkspace()
+    expect(document.querySelectorAll('[data-research-page] header button').length).toBe(3)       // Ask, Add, New note
+    expect(screen.queryByRole('menu')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    const menu = screen.getByRole('menu', { name: 'Add' })
+    // With every capability off only the thesis is there; the others join as their gates open.
+    expect(within(menu).getAllByRole('menuitem').map((r) => r.textContent.trim())).toEqual(['New thesis'])
+  })
+
   it('New Thesis reuses the shared thesis template creation path, pre-filling the symbol', async () => {
     const onOpenNote = vi.fn()
     renderWorkspace({ onOpenNote })
-    fireEvent.click(screen.getByRole('button', { name: /New thesis/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New thesis' }))
     await waitFor(() => expect(createNoteFromTemplateViaApi).toHaveBeenCalledWith('thesis', { ticker: 'NVDA' }))
     expect(onOpenNote).toHaveBeenCalledWith({ id: 'new2' })
   })
@@ -194,13 +233,14 @@ describe('TickerResearchWorkspace', () => {
 
   it('shows a back link to Notebook by default, hides it when embedded (Company Page bridge)', () => {
     const { rerender } = renderWorkspace()
-    expect(screen.getByText('Notebook')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Back to Notebook' })).toBeTruthy()
     rerender(
       <MemoryRouter>
         <TickerResearchWorkspace symbol="NVDA" showBackLink={false} />
       </MemoryRouter>,
     )
-    expect(screen.queryByText('Notebook')).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Back to Notebook' })).toBeNull()
+    expect(document.querySelector('[data-research-page]')).toHaveAttribute('data-embedded')
   })
 })
 

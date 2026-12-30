@@ -6,6 +6,7 @@
 // view's `width` prop.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useIsTouch } from '../../../../../../hooks/useBreakpoint'
+import { watchSize } from '../../../../lib/watchers'
 import { registerShortcuts } from '../../../../../command/shortcutRegistry'
 
 export const W = 600
@@ -105,19 +106,18 @@ export function useChartWidth(forced) {
     }
   }, [take])
   const ref = useCallback((el) => {
-    if (ro.current) { ro.current.disconnect(); ro.current = null }
+    ro.current?.()
+    ro.current = null
     box.current = el
     if (!el || forced > 0) return
     read(el.clientWidth)
-    if (typeof ResizeObserver === 'undefined') return
-    ro.current = new ResizeObserver((entries) => {
+    ro.current = watchSize(el, (entries) => {
       const e = entries && entries[0]
       read(e && e.contentRect ? e.contentRect.width : el.clientWidth)
     })
-    ro.current.observe(el)
   }, [forced, read])
   useEffect(() => () => {
-    if (ro.current) ro.current.disconnect()
+    ro.current?.()
     if (timer.current) clearTimeout(timer.current)
   }, [])
   const width = forced > 0 ? forced : (measured > 0 ? measured : W)
@@ -175,6 +175,16 @@ export function clipName(text, maxW, px = 12) {
   return `${all.slice(0, n).join('').trimEnd()}…`
 }
 
+/** A name on one line when it fits, else on two at the word that leaves them most even (the row has room for `lines`). Each line
+ *  is cut only when it alone is too wide. */
+export function nameLines(text, maxW, lines = 1, px = 12) {
+  const words = String(text ?? '').split(' ')
+  if (lines < 2 || words.length < 2 || nameW(text, px) <= maxW) return [clipName(text, maxW, px)]
+  const cuts = words.slice(1).map((_, i) => [words.slice(0, i + 1).join(' '), words.slice(i + 1).join(' ')])
+  const wide = (pair) => Math.max(...pair.map((t) => nameW(t, px)))
+  return cuts.reduce((best, pair) => (wide(pair) < wide(best) ? pair : best)).map((t) => clipName(t, maxW, px))
+}
+
 /** `n` evenly spaced positions across [a, b] (one in the middle when there is one). */
 export function spread(n, a, b) {
   if (n <= 1) return [(a + b) / 2]
@@ -220,14 +230,24 @@ export function axisText(v, fmt, step = 0) {
   }
 }
 
-/** Which of `n` periods get their name on the axis: the last, and back from it at one even step, as many as `width` has
- *  room for at `each` px a name. */
-export function axisPicks(n, width, each = 76) {
-  if (n <= 1) return n === 1 ? [0] : []
-  const step = Math.max(1, Math.ceil((n - 1) / Math.max(1, Math.floor(width / each) - 1)))
-  const out = []
-  for (let i = n - 1; i >= 0; i -= step) out.unshift(i)
-  return out
+/** Which periods get their name under a chart, and where it stands: the last, and back from it at one even step, one in `each` px
+ *  at most, as many as have room. `xs`: each period's place, `lo` and `hi`: the edges a name keeps inside. `[{ i, x, side }]`: `side` 'start' or 'end' is a
+ *  name that begins or ends at `x` (it would have crossed the edge), else `x` is its middle. Such a name leans in towards the next
+ *  one, so two of them need more room than two middles: counted by its width alone "Jun 30, 2026" touched "Aug 26, 2026". */
+export function axisNames(names, xs, lo, hi, each = 76, gap = 10, px = 11) {
+  const n = names.length
+  if (!n) return []
+  const wide = nameW(names.reduce((a, b) => (b.length > a.length ? b : a)), px)
+  const tight = hi - lo < wide
+  const most = Math.max(2, Math.floor((hi - lo) / each))
+  const place = (i) => (tight || (xs[i] - wide / 2 >= lo && xs[i] + wide / 2 <= hi) ? { i, x: xs[i], side: null, mid: xs[i] }
+    : xs[i] - wide / 2 < lo ? { i, x: lo, side: 'start', mid: lo + wide / 2 } : { i, x: hi, side: 'end', mid: hi - wide / 2 })
+  for (let step = 1; step < n && !tight; step += 1) {
+    const out = []
+    for (let i = n - 1; i >= 0; i -= step) out.unshift(place(i))
+    if (out.length <= most && out.every((p, k) => !k || p.mid - out[k - 1].mid >= wide + gap)) return out
+  }
+  return [place(n - 1)]
 }
 
 /** An id safe inside `url(#...)` (React's useId carries colons). */

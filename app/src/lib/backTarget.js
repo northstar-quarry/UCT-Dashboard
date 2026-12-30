@@ -38,3 +38,17 @@ export function canGoBackInApp(win = typeof window !== 'undefined' ? window : nu
   const idx = win?.history?.state?.idx
   return typeof idx === 'number' && idx > 0
 }
+
+/**
+ * The Back chevron's name (it is an icon, so this is what a screen reader says and what a long press shows).
+ *
+ * ⛔ 2026-12-29 (phone UX audit #13): it always said "Back to <parent>" ("Back to Charts" on a stock page) while the
+ * press walked history, so Today -> search NVDA -> Back said Charts and went to Today. The name follows the ACTION:
+ *   · the press walks the member's own history  -> plain "Back" (history does not say where the entry before is, and
+ *     a guess is how the name came to be wrong);
+ *   · the press goes to the parent (no history) -> "Back to <parent>", the one case where the place is known.
+ */
+export function backLabelFor(target, walksHistory) {
+  if (!target) return null
+  return walksHistory ? 'Back' : `Back to ${target.label}`
+}

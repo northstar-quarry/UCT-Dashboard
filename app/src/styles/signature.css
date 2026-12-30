@@ -1,9 +1,13 @@
 /* UCT Signature surface colours (docs/uct-signature-style.md): the --set-* names every Signature page reads.
-   Put the class `uct-sig` on a page's root to give it these names: Settings, Support and Admin do.
+   They are on <html>, so every page, and every window that hangs on <body>, has them: the Journal reads them everywhere.
+   The class `uct-sig` (Settings, Support, Admin) derives them again at a page's own root.
    They are derived from the member's APP THEME tokens (styles/tokens.css + styles/appThemes.js), so a Signature page
    matches Graphite, OLED, every UCT App Theme and Light; on Graphite they resolve to the spec's own values.
-   One authority: a page never re-declares these, it reads them. */
+   One authority: a page never re-declares these, it reads them. (One exception: a card the member gave its own colour,
+   whose whole set is worked out from that colour: pages/journal-2-0/board/widgetColours.js.)
+   Rail: styles/signatureSurfaces.test.js measures every ink on every surface in every theme. */
 
+:root,
 .uct-sig {
   --set-panel: var(--bg);
   --set-card: var(--bg-surface);
@@ -17,7 +21,7 @@
   --set-bright: #f8f7f3;
   --set-dim: #a9a59b;
   --set-rest: #c9c6be;
-  --set-faint: #93939a;
+  --set-faint: #97979e;     /* the spec's #93939a, a step lighter: that read under 4.5:1 on a selected row in Nord */
   --set-soft: rgba(248, 247, 243, .06);
   --set-soft-hi: rgba(248, 247, 243, .11);
   --set-soft-top: rgba(248, 247, 243, .09);
@@ -27,34 +31,139 @@
   --set-square-hover: rgba(248, 247, 243, .5);
   --set-square-on: rgba(248, 247, 243, .28);
   --set-good: #3fbf9a;
-  --set-bad: #e8665a;
+  --set-bad: #ed766b;     /* the spec's #e8665a, a step lighter: that read under 4.5:1 on a soft fill and on its own wash in the tinted themes */
   --set-bad-soft: rgba(232, 102, 90, .1);
   --set-bad-soft-hi: rgba(232, 102, 90, .18);
   --set-warn: #e0a84e;
+  /* kinds of things (a note's type, a tag, a pin), where good, bad and warn would say something they do not mean */
+  --set-blue: #6ea8fe;
+  --set-violet: #b79cfb;
+  --set-teal: #2dd4bf;
+  --set-orange: #fb923c;
+  /* a word on a patch filled with one of the colours above or below */
+  --set-on-fill: #000000;
+  /* a gain and a loss: the member's own up/down pair (below), where good and bad are not about money */
+  --set-up: #3fbf9a;
+  --set-down: #ed766b;
+  /* what a wash is made of, for a strength the steps above do not have */
+  --set-tint: #f8f7f3;
+  /* what a window lays over the page behind it */
+  --set-scrim: rgba(4, 6, 10, .72);
   --set-shadow: 0 14px 36px rgba(0, 0, 0, .55);
   --set-shadow-window: 0 24px 60px rgba(0, 0, 0, .6);
+  --set-shadow-card: 0 1px 2px rgba(0, 0, 0, .35), 0 10px 26px rgba(0, 0, 0, .28);
+  /* the small arrow of a drop-down (a data: picture cannot read a colour name, so each theme family has its own) */
+  --set-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23a9a59b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
 }
+[data-theme='light'],
 [data-theme='light'] .uct-sig {
   --set-line: rgba(0, 0, 0, .07);
   --set-text: var(--text);
   --set-bright: var(--text-bright);
   --set-dim: var(--text-muted);
   --set-rest: var(--text-muted);
-  --set-faint: #6b7280;
+  --set-faint: var(--text-muted);   /* #6b7280 read 3.4:1 on a hovered row of the tinted light themes */
   --set-soft: rgba(0, 0, 0, .045);
-  --set-soft-hi: rgba(0, 0, 0, .085);
+  --set-soft-hi: rgba(0, 0, 0, .072);   /* a chosen or pointed-at row: any darker and its quiet line fell under 4.5:1 on the tinted light themes */
   --set-soft-top: rgba(0, 0, 0, .07);
   --set-soft-top-hi: rgba(0, 0, 0, .11);
   --set-ring: rgba(0, 0, 0, .45);
   --set-square-ring: rgba(0, 0, 0, .28);
   --set-square-hover: rgba(0, 0, 0, .55);
   --set-square-on: rgba(0, 0, 0, .3);
-  --set-selected: #e6e8eb;
-  --set-good: var(--gain);
-  --set-bad: var(--loss);
+  --set-selected: color-mix(in srgb, var(--border) 75%, var(--bg-surface));   /* the line colour itself took gains and gold under 4.5:1 on the sandy themes */
+  --set-good: #1a703f;              /* its own green: --success-ink follows the member's up/down pick, so with red for up "good" was the red of "bad" */
+  --set-bad: var(--error-ink);
+  --set-warn: var(--warn);          /* the dark amber read 1.5:1 on white */
+  --set-blue: #1c5dbf;
+  --set-violet: #6b46c1;
+  --set-teal: #0f6b63;
+  --set-orange: #9d4808;
+  --set-up: var(--success-ink);
+  --set-down: var(--danger-ink);
+  --set-on-fill: #ffffff;
+  --set-tint: #000000;
   --set-bad-soft: rgba(177, 47, 47, .08);
   --set-bad-soft-hi: rgba(177, 47, 47, .14);
   --set-well: #ffffff;
+  --set-scrim: rgba(18, 22, 28, .46);
   --set-shadow: var(--shadow-popover);
   --set-shadow-window: var(--shadow-modal);
+  --set-shadow-card: 0 1px 2px rgba(0, 0, 0, .05);
+  --set-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%2357606a' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
+}
+/* The member's up/down colours (Settings, Appearance: lib/displayPrefs.js). Good and bad do not follow: an error stays red. */
+:root[data-updown],
+:root[data-updown] .uct-sig {
+  --set-up: var(--success-ink);
+  --set-down: var(--danger-ink);
+}
+/* A pop-up is dark on every theme (tokens.css, --menu-*). On a page marked data-menus="theme" (the Journal) and in the lists
+   opened from it (components/chart/menusOf.js) it wears the page's theme instead. */
+[data-menus='theme'] {
+  --menu-bg: var(--set-raised);
+  --menu-bg-top: var(--set-card);
+  --menu-input-bg: var(--set-well);
+  --menu-border: var(--set-outline);
+  --menu-divider: var(--set-line);
+  --menu-text: var(--set-text);
+  --menu-text-dim: var(--set-dim);
+  --menu-text-faint: var(--set-faint);
+  --menu-accent: var(--ut-gold);
+  --menu-accent-bg: var(--ut-gold-dim);
+  --menu-hover: var(--set-soft);
+  --menu-shadow: rgba(0, 0, 0, .35);
+  --menu-up: var(--set-up);
+  --menu-down: var(--set-down);
+  /* the pieces those pop-ups share: ChoiceMenu, ColorPicker, the board look page */
+  --pick-ink: var(--set-text);
+  --pick-bright: var(--set-bright);
+  --pick-dim: var(--set-dim);
+  --pick-hint: var(--set-faint);
+  --pick-fill: var(--set-soft);
+  --pick-fill-hi: var(--set-soft-hi);
+  --pick-hi: var(--set-soft-hi);
+  --pick-on: var(--set-soft-hi);
+  --pick-list: var(--set-raised);
+  --pick-well: var(--set-well);
+  --pick-edge: var(--set-outline);
+  --pick-ring: var(--set-ring);
+  --pick-shadow: var(--set-shadow);
+  --pick-scheme: dark;
+  --pick-main: var(--set-soft-top);
+  --pick-main-hi: var(--set-soft-top-hi);
+  --pick-main-ink: var(--set-bright);
+  --pick-scrim: var(--set-scrim);
+  --pick-switch-on: var(--set-text);
+  --pick-solid-hi: var(--set-text);   /* a button filled with the brightest ink, under the pointer */
+  --pick-up: var(--set-up);
+  --pick-down: var(--set-down);
+  --pick-swatch-edge: color-mix(in srgb, var(--set-bright) 14%, transparent);   /* a white swatch keeps an edge on a white panel */
+  --pick-check-a: #2a2c31;   /* the checker under a see-through colour */
+  --pick-check-b: #1d1e22;
+  /* and the older graphite names (tokens.css), for a window those pages share with the Charts board (its picture button) */
+  --signature-panel: var(--set-raised);
+  --signature-card: var(--set-card);
+  --signature-raised: var(--set-raised);
+  --signature-well: var(--set-well);
+  --signature-sel: var(--set-selected);
+  --signature-line: var(--set-line);
+  --signature-row: var(--set-line);
+  --signature-outline: var(--set-outline);
+  --signature-text: var(--set-text);
+  --signature-bright: var(--set-bright);
+  --signature-rest: var(--set-rest);
+  --signature-dim: var(--set-dim);
+  --signature-faint: var(--set-faint);
+  --signature-down: var(--set-bad);
+  --signature-warn: var(--set-warn);
+  --signature-on: var(--set-good);
+}
+/* `inherit` would be the custom property's own keyword, not the word: it took the parent's empty value, and a list opened
+   on a light page had a dark scroll bar. */
+[data-theme='light'] [data-menus='theme'],
+[data-theme='light'][data-menus='theme'] {
+  --pick-scheme: light;
+  --pick-check-a: #ffffff;
+  --pick-check-b: #d5d8dc;
 }

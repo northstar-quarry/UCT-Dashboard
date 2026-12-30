@@ -46,10 +46,11 @@ describe('TagSuggestions', () => {
     render(
       <TagSuggestions suggestions={SUGGESTIONS} currentMistakes={[]} currentEmotions={[]} />,
     )
-    expect(screen.getByRole('button', { name: /no_stop/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^revenge$/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /revenge-driven/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /no_stop/ })).toHaveAttribute(
+    // in words, as on the tags themselves: never the code
+    expect(screen.getByRole('button', { name: 'No stop' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Revenge' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Revenge driven' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'No stop' })).toHaveAttribute(
       'title', 'No stop was logged on this trade.',
     )
   })
@@ -66,10 +67,10 @@ describe('TagSuggestions', () => {
         onAcceptEmotion={onAcceptEmotion}
       />,
     )
-    fireEvent.click(screen.getByRole('button', { name: /no_stop/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'No stop' }))
     expect(onAcceptMistake).toHaveBeenCalledWith('no_stop')
 
-    fireEvent.click(screen.getByRole('button', { name: /revenge-driven/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Revenge driven' }))
     expect(onAcceptEmotion).toHaveBeenCalledWith('revenge-driven')
   })
 
@@ -81,10 +82,10 @@ describe('TagSuggestions', () => {
         currentEmotions={['revenge-driven']}
       />,
     )
-    expect(screen.queryByRole('button', { name: /no_stop/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /revenge-driven/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'No stop' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Revenge driven' })).not.toBeInTheDocument()
     // The still-unapplied mistake remains.
-    expect(screen.getByRole('button', { name: /^revenge$/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Revenge' })).toBeInTheDocument()
   })
 
   it('the dismiss button hides the whole row', () => {

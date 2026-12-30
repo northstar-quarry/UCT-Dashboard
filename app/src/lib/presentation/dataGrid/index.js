@@ -10,8 +10,8 @@
 //   gridSort.js     the pure pieces (nextSort, ariaSortFor, sortCaretFor,
 //                   sortRows, compareCells, isBlankCell)
 //
-// Consumers today: `journal-2-0/components/TradesTable.jsx`,
-// `PositionsTable.jsx`, and the screener's `shell/VirtualResults.jsx` (header
+// Consumers today: the Journal's trade log and open book (`journal-2-0/lib/useBookRows.js` and
+// `components/BookTable.jsx`), and the screener's `shell/VirtualResults.jsx` (header
 // decisions) + `shell/liveSort.js` (the live re-sort comparator); and, for
 // their header decisions only, `CatalystTable`, `CalendarWidget`, `LiveFlow`,
 // `ModelBook` and `UCT20` (`pageGrids.seedParity.test.js`). `dataGridSeed.rail.test.js` keeps the list of grids

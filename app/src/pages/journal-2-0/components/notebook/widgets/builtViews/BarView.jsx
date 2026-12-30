@@ -1,6 +1,6 @@
 import { tableModelOf, measuresOf, cellSpeech, countNoun, signedValue, SMALL_SAMPLE, boardModel } from './builtModel'
 import { useCellGroup, drillFor } from './cellGroup'
-import { useChartWidth, useHitFloor, clipName, clipText, clamp, nameW, textW } from './svg'
+import { useChartWidth, useHitFloor, nameLines, clipText, clamp, nameW, textW } from './svg'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s } from '../SnapshotFrame'
 
@@ -113,7 +113,7 @@ export default function BarView({ params, onDrill, width: forced, height: tall, 
   const p = params || {}
   const raw = tableModelOf(p)
   const asked = measuresOf(p)
-  const { model, ms } = board ? countsAside(boardModel(raw), asked) : { model: raw, ms: asked }
+  const { model, ms } = board ? countsAside(boardModel(raw, p), asked) : { model: raw, ms: asked }
   const [boxRef, width] = useChartWidth(forced)
   const floor = useHitFloor()
   const group = useCellGroup()
@@ -170,8 +170,10 @@ export default function BarView({ params, onDrill, width: forced, height: tall, 
             <g key={r.key} className={styles.mark} {...group.itemProps(i, drillFor(onDrill, r, what), speech)}>
               <title>{speech}</title>
               <rect x={0} y={y} width={width} height={rowH} className={styles.hit} data-hit="" />
-              <text x={board ? 2 : labelW} y={y + rowH / 2 - (r.flagged ? 6 : 0)} className={styles.label} textAnchor={board ? 'start' : 'end'}
-                dominantBaseline="middle">{(board ? clipName : clipText)(what, labelW)}</text>
+              {(board ? nameLines(what, labelW, !r.flagged && rowH >= LINE_H * 2 ? 2 : 1) : [clipText(what, labelW)]).map((t, j, all) => (
+                <text key={`n${j}`} x={board ? 2 : labelW} y={y + rowH / 2 - (r.flagged ? 6 : 0) + (j - (all.length - 1) / 2) * LINE_H} className={styles.label}
+                  textAnchor={board ? 'start' : 'end'} dominantBaseline="middle">{t}</text>
+              ))}
               {r.flagged && (
                 <text x={board ? 2 : labelW} y={y + rowH / 2 + 8} className={styles.flagText} textAnchor={board ? 'start' : 'end'}
                   dominantBaseline="middle">Flagged</text>

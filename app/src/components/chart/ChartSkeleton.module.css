@@ -1,8 +1,11 @@
+/* The ground is the canvas the bars will be drawn on: `--chart-panel-bg` is that colour at 88% (StockChart's panelVars, on the
+   chart's own frame). `--widget-canvas` is known on a /charts widget only: everywhere else a member with a white chart saw a dark
+   block first (2026-12-29). The band is the frame's own hover tint, so it shows on a white ground as well. */
 .skeleton {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background: var(--color-bg-elevated, #0e1117);
+  background: var(--widget-canvas, #17181a);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -13,9 +16,9 @@
   inset: 0;
   background: linear-gradient(
     100deg,
-    rgba(255, 255, 255, 0) 30%,
-    rgba(255, 255, 255, 0.05) 50%,
-    rgba(255, 255, 255, 0) 70%
+    transparent 30%,
+    var(--chart-panel-hover, rgba(255, 255, 255, 0.05)) 50%,
+    transparent 70%
   );
   background-size: 200% 100%;
   animation: chartSkeletonShimmer 1.4s ease-in-out infinite;
@@ -24,8 +27,11 @@
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
 }
+@supports (color: rgb(from white r g b)) {
+  .skeleton { background: rgb(from var(--chart-panel-bg, var(--widget-canvas, #17181a)) r g b / 1); }   /* `/ 1`: else its 88% stays, and white is grey */
+}
 @media (prefers-reduced-motion: reduce) {
-  .shimmer { animation: none; }
+  .shimmer { animation: none; background: none; }   /* standing still, the band is a grey smear at the right edge */
 }
 .srOnly {
   position: absolute;

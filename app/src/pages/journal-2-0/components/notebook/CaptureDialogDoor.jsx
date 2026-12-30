@@ -33,7 +33,7 @@ let loadedDialog = null
 const loadDialog = () => importWithOneRetry(() => captureDialogLoaders.dialog(), RETRY_WAIT_MS)
   .then((m) => { loadedDialog = m.default; return loadedDialog })
 
-export const CAPTURE_UNAVAILABLE = 'Capture couldn’t load. Nothing was saved. Try again, or reload the page.'
+export const CAPTURE_UNAVAILABLE = 'Save to Notebook could not be loaded. Nothing was saved. Try again, or reload the page.'
 
 /** `onShown` (the door's own prop, not the dialog's): called once the dialog is MOUNTED and open. CaptureHost takes a
  *  parked share only then, so a chunk that fails cannot lose it (review of #2624). */

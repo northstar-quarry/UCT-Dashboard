@@ -43,6 +43,8 @@ const wrap = () => render(
     <MemoryRouter><PassedSetups /></MemoryRouter>
   </SWRConfig>)
 const cellsOf = (li) => [...li.querySelectorAll('[data-outcome]')].map((c) => [c.dataset.outcome, c.textContent])
+/** A name's row: its ticker is the way to its research. */
+const rowOf = async (symbol) => (await screen.findByRole('link', { name: `${symbol} research` })).closest('li')
 
 describe('the recorded list holds one name in each state (non-vacuity)', () => {
   it('scored, pending, a short store, and no bars; one traded name counted', () => {
@@ -76,18 +78,19 @@ describe('PassedSetups', () => {
   it('words a scored horizon as a signed percentage and a missing one by the server\'s label', async () => {
     const calls = installFetch(() => [200, LIST])
     wrap()
-    const scored = (await screen.findByText('$PSNV')).closest('li')
+    const scored = (await rowOf('PSNV'))
     expect(cellsOf(scored)).toEqual([
       ['r1', '+1 day+1.0%'], ['r5', '+5 days+5.0%'], ['r10', '+10 days+10.0%'],
       ['r20', '+20 days+20.0%'], ['best20', 'Best in 20+20.5%'],
     ])
-    expect(within(scored).getByText(/Saved Aug 31 · from the Aug 31 close/)).toBeTruthy()
+    // The day it was saved is on the row; the close it is measured from is one hover away.
+    expect(within(scored).getByText('Saved Aug 31')).toHaveAttribute('title', 'Measured from the Aug 31 close')
     expect(within(scored).getByText('Added by you')).toBeTruthy()
     expect(scored.dataset.status).toBe('scored')
 
     // The store holds two sessions after the save; the market has had more. One real number,
     // then the server's own label for the gap, never 0.0%.
-    const short = screen.getByText('$PSSH').closest('li')
+    const short = await rowOf('PSSH')
     const shortCells = Object.fromEntries([...short.querySelectorAll('[data-outcome]')].map((c) => [c.dataset.outcome, c]))
     expect(shortCells.r1.textContent).toBe('+1 day+2.5%')
     expect(shortCells.r5.textContent).toBe('+5 daysBars missing from the store')
@@ -96,7 +99,7 @@ describe('PassedSetups', () => {
     expect(short.textContent).not.toMatch(/0\.0%/)
 
     // Saved three sessions ago: later horizons have not happened yet.
-    const pending = screen.getByText('$PSPD').closest('li')
+    const pending = await rowOf('PSPD')
     const pendingCells = Object.fromEntries([...pending.querySelectorAll('[data-outcome]')].map((c) => [c.dataset.outcome, c]))
     expect(pendingCells.r1.textContent).toBe('+1 day+1.4%')
     expect(pendingCells.r20.textContent).toBe('+20 daysNot yet')
@@ -107,13 +110,13 @@ describe('PassedSetups', () => {
   it('a name with no stored bars says so, and traded names are counted', async () => {
     installFetch(() => [200, LIST])
     wrap()
-    const z = (await screen.findByText('$PSZZ')).closest('li')
+    const z = await rowOf('PSZZ')
     expect(z.querySelector('[data-no-bars]').textContent).toBe(`${row('PSZZ').noBarsLabel}.`)
     expect(z.querySelector('[data-no-bars]').textContent).toBe('No stored daily bars for this name on or before the save.')
     expect(z.querySelectorAll('[data-outcome]').length).toBe(0)
-    expect(within(z).getByText('Saved Aug 31')).toBeTruthy()                    // no base close to cite
+    expect(within(z).getByText('Saved Aug 31')).not.toHaveAttribute('title')    // no base close to cite
     // The name the member went on to trade is not a row, and is counted out loud.
-    expect(screen.queryByText('$PSTR')).toBeNull()
+    expect(screen.queryByText('PSTR')).toBeNull()
     expect(screen.getByRole('note').textContent).toBe('1 name you traded within 10 sessions of saving is not listed.')
   })
 
@@ -122,16 +125,16 @@ describe('PassedSetups', () => {
     const items = LIST.items.map((i, n) => ({ ...i, source: ['scanner', 'watchlist'][n] || i.source }))
     installFetch(() => [200, { ...LIST, items, tradedCount: 2 }])
     wrap()
-    await screen.findByText('$PSNV')
+    await rowOf('PSNV')
     expect(screen.getByText('Scanner')).toBeTruthy()
     expect(screen.getByText('Watchlist')).toBeTruthy()
     expect(screen.getByRole('note').textContent).toBe('2 names you traded within 10 sessions of saving are not listed.')
   })
 
-  it('an empty list has its help line, and is not an error', async () => {
+  it('an empty list says in one line what belongs there, and is not an error', async () => {
     installFetch(() => answer('passed-setups.empty'))
     wrap()
-    expect(await screen.findByText(/Nothing here yet\. Names you save from a scanner or add to a watchlist show up here/)).toBeTruthy()
+    expect(await screen.findByText('Nothing here yet. Save a name from a scanner, or add one below.')).toBeTruthy()
     expect(screen.queryByRole('note')).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -154,20 +157,20 @@ describe('PassedSetups', () => {
       return [200, list]
     })
     wrap()
-    await screen.findByText('$PSZZ')
+    await rowOf('PSZZ')
     const sent = added._contract.requestBody
     fireEvent.change(screen.getByLabelText('Ticker you passed on'), { target: { value: `$${sent.symbol.toLowerCase()}` } })
     fireEvent.change(screen.getByLabelText('Day you passed on it'), { target: { value: sent.savedOn } })
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
-    await screen.findByText('$PSNV')
+    await rowOf('PSNV')
     const post = calls.find((c) => c.method === 'POST')
     expect(post.url).toBe(added._contract.path)
     expect(post.body).toEqual(sent)                              // exactly the recorded request body
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove PSZZ from passed setups' }))
-    await waitFor(() => expect(screen.queryByText('$PSZZ')).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'PSZZ research' })).toBeNull())
     expect(calls.find((c) => c.method === 'DELETE').url).toBe(`${BASE}/${first.id}`)
-    expect(screen.getByText('$PSNV')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'PSNV research' })).toBeTruthy()
   })
 
   it.each([
@@ -182,7 +185,10 @@ describe('PassedSetups', () => {
     await screen.findByText(/Nothing here yet/)
     fireEvent.change(screen.getByLabelText('Ticker you passed on'), { target: { value: 'PSNV' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
-    expect((await screen.findByRole('alert')).textContent).toBe(sentence)
+    const said = await screen.findByRole('alert')
+    expect(within(said).getByText(sentence)).toBeTruthy()
+    fireEvent.click(within(said).getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })
 
@@ -201,7 +207,7 @@ describe('PassedSetups — the follow-up read after a queued refresh', () => {
       return [200, { ...LIST, refreshQueued: n === 1 }]
     })
     wrap()
-    await screen.findByText(`$${LIST.items[0].symbol}`)   // a recorded name, whichever is first
+    await rowOf(LIST.items[0].symbol)   // a recorded name, whichever is first
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2), { timeout: 5000 })
     await new Promise((r) => setTimeout(r, 2800))
     expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2)
@@ -210,7 +216,7 @@ describe('PassedSetups — the follow-up read after a queued refresh', () => {
   it('reads once when no refresh was queued', async () => {
     const calls = installFetch(() => [200, { ...LIST, refreshQueued: false }])
     wrap()
-    await screen.findByText(`$${LIST.items[0].symbol}`)   // a recorded name, whichever is first
+    await rowOf(LIST.items[0].symbol)   // a recorded name, whichever is first
     await new Promise((r) => setTimeout(r, 2800))
     expect(calls.filter((c) => c.method === 'GET')).toHaveLength(1)
   }, 8000)

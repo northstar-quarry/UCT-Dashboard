@@ -55,11 +55,11 @@ describe('TradeRecapEmbed', () => {
     expect(document.body.textContent).not.toContain('tr-9f1c')
   })
 
-  it('an unknown figure is n/a with a reason, never 0, and no bars is said in words', () => {
+  it('an unknown figure is a dash with a reason, never 0, and no bars is said in words', () => {
     render(<TradeRecapEmbed attrs={attrsOf({
       ...PAYLOAD, r: null, pnl: null, setup: null, holdDays: null, mistakes: [], bars: [],
     })} />)
-    const nas = screen.getAllByText('n/a')
+    const nas = screen.getAllByText('—')
     expect(nas).toHaveLength(4)
     for (const n of nas) expect(n.getAttribute('title')).toMatch(/\w/)
     expect(screen.getByText('None tagged')).toBeInTheDocument()

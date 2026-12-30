@@ -202,6 +202,13 @@ describe('the contract', () => {
     expect(() => validateSectionConfig(cfg(), 'journalSection')).not.toThrow()
   })
 
+  it('with nothing held it registers nothing, so a chart on the same board can offer its own actions', () => {
+    data.positions = []
+    openTab()
+    expect(cfg().id).toBe('journal')
+    expect(cfg().onTap, 'this is the page\'s default, not the section').toBeUndefined()
+  })
+
   it('⛔ the registry mode is spread in, so the chip and fanFor survive', () => {
     // A BARE `HubSectionConfig` — exactly the shape contracts.js documents — blanks the chip and
     // throws inside `fanFor` (`mode.fan.filter`). `validateSectionConfig` cannot catch it.

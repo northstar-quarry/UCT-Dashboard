@@ -39,13 +39,13 @@ axeSurface('trader-block-sizing', async () => {
 
   const a = within(screen.getByRole('region', { name: 'A sized trade' }))
   for (const name of ['Entry', 'Stop']) expect(a.getByRole('spinbutton', { name })).toBeTruthy()
-  expect(a.getByRole('combobox', { name: 'Setup grade' })).toBeTruthy()
+  expect(a.getByRole('button', { name: 'Setup grade: A+' })).toBeTruthy()
   const list = a.getByRole('list', { name: 'Position size' })
   expect(within(list).getAllByRole('listitem').length).toBeGreaterThanOrEqual(4)
   expect(a.getByRole('button', { name: "Use today's regime (Green)" })).toBeTruthy()
 
   const b = within(screen.getByRole('region', { name: 'The placeholder account' }))
-  expect(b.getByText('Set your account size in Settings.')).toBeTruthy()
+  expect(b.getByText('Set it in Account settings.')).toBeTruthy()
   expect(b.getByRole('spinbutton', { name: 'Account size for this note' })).toBeTruthy()
   expect(b.queryByRole('list', { name: 'Position size' })).toBeNull()
 

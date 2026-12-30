@@ -88,33 +88,33 @@ function Calculator({ params, setParams, editable }) {
 
   return (
     <div className={blockStyles.empty}>
-      <div className={styles.fields}>
-        <div className={styles.field}>
-          <label htmlFor={ids.symbol}>Symbol</label>
-          <input id={ids.symbol} className={`${styles.input} ${styles.symbol}`} type="text" autoComplete="off"
+      <div className={blockStyles.fields}>
+        <div className={blockStyles.field}>
+          <label className={blockStyles.fieldName} htmlFor={ids.symbol}>Symbol</label>
+          <input id={ids.symbol} className={`${blockStyles.input} ${styles.symbol}`} type="text" autoComplete="off"
             spellCheck={false} disabled={!editable} value={params.symbol ?? ''}
             onChange={(e) => write({ symbol: e.target.value })} />
         </div>
-        <div className={styles.field}>
-          <label htmlFor={ids.entry}>Entry</label>
-          <input id={ids.entry} className={styles.input} type="number" inputMode="decimal" step="any" disabled={!editable}
+        <div className={blockStyles.field}>
+          <label className={blockStyles.fieldName} htmlFor={ids.entry}>Entry</label>
+          <input id={ids.entry} className={blockStyles.input} type="number" inputMode="decimal" step="any" disabled={!editable}
             value={params.entry ?? ''} onChange={(e) => write({ entry: num(e.target.value) })} />
         </div>
-        <div className={styles.field}>
-          <label htmlFor={ids.stop}>Stop</label>
-          <input id={ids.stop} className={styles.input} type="number" inputMode="decimal" step="any" disabled={!editable}
+        <div className={blockStyles.field}>
+          <label className={blockStyles.fieldName} htmlFor={ids.stop}>Stop</label>
+          <input id={ids.stop} className={blockStyles.input} type="number" inputMode="decimal" step="any" disabled={!editable}
             value={params.stop ?? ''} onChange={(e) => write({ stop: num(e.target.value) })} />
         </div>
-        <div className={styles.field}>
-          <label htmlFor={ids.risk}>Risk per trade (%)</label>
-          <input id={ids.risk} className={styles.input} type="number" inputMode="decimal" step="any" min="0" max="10"
+        <div className={blockStyles.field}>
+          <label className={blockStyles.fieldName} htmlFor={ids.risk}>Risk per trade (%)</label>
+          <input id={ids.risk} className={blockStyles.input} type="number" inputMode="decimal" step="any" min="0" max="10"
             disabled={!editable} placeholder={maxRisk != null ? String(maxRisk) : undefined}
             value={params.riskPct ?? ''} onChange={(e) => write({ riskPct: num(e.target.value) })} />
         </div>
         {showNoteSize && (
-          <div className={styles.field}>
-            <label htmlFor={ids.account}>Account size for this note</label>
-            <input id={ids.account} className={styles.input} type="number" inputMode="decimal" step="any" disabled={!editable}
+          <div className={blockStyles.field}>
+            <label className={blockStyles.fieldName} htmlFor={ids.account}>Account size for this note</label>
+            <input id={ids.account} className={blockStyles.input} type="number" inputMode="decimal" step="any" disabled={!editable}
               value={params.accountSize ?? ''} onChange={(e) => write({ accountSize: num(e.target.value) })}
               onFocus={() => setNoteFieldFocused(true)} onBlur={() => setNoteFieldFocused(false)} />
           </div>
@@ -123,15 +123,15 @@ function Calculator({ params, setParams, editable }) {
 
       {loading && <p className={blockStyles.muted}>Reading your account size…</p>}
       {accountsReadFailed && (
-        <div className={styles.notice}>
+        <div className={blockStyles.empty}>
           <p className={blockStyles.muted}>Your accounts could not be loaded just now.</p>
-          <button type="button" className={`btn btn-ghost ${styles.tap}`} onClick={retryAccounts}>Try again</button>
+          <button type="button" className={blockStyles.btn} onClick={retryAccounts}>Try again</button>
         </div>
       )}
       {readFailed && (
-        <div className={styles.notice}>
+        <div className={blockStyles.empty}>
           <p className={blockStyles.muted}>Your account size could not be read just now.</p>
-          <button type="button" className={`btn btn-ghost ${styles.tap}`} onClick={retrySettings}>Try again</button>
+          <button type="button" className={blockStyles.btn} onClick={retrySettings}>Try again</button>
         </div>
       )}
       {r.ok ? (

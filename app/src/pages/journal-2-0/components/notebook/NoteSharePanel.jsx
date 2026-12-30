@@ -1,24 +1,26 @@
-// The Share sheet's content (wave 8 lane 8B; audit 2026-11-05, S19 "Share in two clicks"). A LAZY chunk: the editor
-// carries only the Share button (NoteShareControls.jsx), and this file is fetched the first time the sheet opens.
+// The Share window (wave 8 lane 8B; audit 2026-11-05, S19 "Share in two clicks"). A LAZY chunk: the editor carries only
+// the Share button (NoteShareControls.jsx), and this file is fetched the first time the window opens.
 //
 // ⛔ TWO TABS (M5): "Private link" first and by default, "Publish to the web" second. A private link and a public
 // page are different things, so they are never two stacked lists of buttons again.
 //   * Private link: what a link does, the expiry (7 days by default, 30 days, Never), "Hide my P&L and position
 //     size" (ON by default: the server then shows every account figure as the private line, whatever the widget's
 //     own share switch says -- api/services/journal_two/note_shares.py `hide_pnl`), a preview of exactly what a
-//     reader will see (the server's own share reducer over this note, GET .../share/preview), then Cancel and
-//     "Create link and copy". Two clicks: Share, then Create link and copy.
+//     reader will see (the server's own share reducer over this note, GET .../share/preview), and at the foot Cancel
+//     and "Create link and copy". Two clicks: Share, then Create link and copy.
 //   * ⛔ NO "Show live charts" SWITCH. M5 draws one; the server cannot honour it -- a price chart on a public page is
 //     a Massive-sourced item, and the owner's vendor ruling (public_note_payload.VENDOR_VERDICT, L3) keeps it the
-//     neutral line on every share link. A switch that does nothing is never shown; the line under the lede says so.
-//   * Publish to the web: unchanged from Tier 0 -- the first press only ASKS (S1's PublishConfirmSheet, below).
+//     neutral line on every share link. A switch that does nothing is never shown; a line of words says so.
+//   * Publish to the web: the first press only ASKS (S1's PublishConfirm, below).
+// At the foot stands what this tab is for (make the link, copy it, publish), and at its left the way to undo it.
 //
 // ⛔ THE PUBLISH CALL LIVES IN lib/notePublishLink.js (wave 9, lane 9D, ruling D-9D2): this door and the sidebar's
 // folder door (PublishFolderSheet) publish through the ONE `publishTarget`, find an existing page with the ONE
 // `findLivePublication`, and say what becomes public in the SAME sentences. Nothing here restates them.
 import { Component, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
-import Sheet from '../../../../components/mobile/Sheet'
-import Switch from '../../../../components/ui/Switch'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
+import UIcon from '../../../../components/ui/UIcon'
+import { PanelTabs } from '../../board/panelKit'
 import { NOTEBOOK_EVENTS, trackNotebookEvent } from '../../lib/notebookTelemetry'
 import { lazyLeaf } from '../../lib/lazyChunk'
 import { noteShareEndpoint, noteSharePreviewEndpoint, sharedNoteUrl } from '../../lib/noteShareLink'
@@ -28,6 +30,8 @@ import {
   publishConfirmNoteSentence, publishTarget, publishedSentence, publishedUrl, publishUndoneMs, requestJson,
 } from '../../lib/notePublishLink'
 import LoadFailed from '../LoadFailed'
+import { CancelButton, DangerButton, FormWindow, MainButton, PlainButton } from '../formParts'
+import f from '../formParts.module.css'
 import SendToPhone from '../../../../components/SendToPhone'
 import styles from './NoteShareControls.module.css'
 
@@ -35,18 +39,17 @@ import styles from './NoteShareControls.module.css'
 // lazyLeaf, never lazyChunk: it sits inside its own boundary (PreviewCatch), so a stale chunk costs the preview, never a reload.
 const ReadOnlyNote = lazyLeaf(() => import('../../public/ReadOnlyNote'))
 
-/** M5's words, verbatim. */
 export const SHARE_COPY = Object.freeze({
   privateTab: 'Private link',
   publishTab: 'Publish to the web',
   lede: "Anyone with the link can read this note. They don't need an account.",
-  charts: 'Price charts are not shown on a shared page.',
+  charts: 'Charts and most market cards are left out of a shared page.',
   expiresIn: 'Expires in',
   // Tier 3a fix round 1 (review I2): the switch names exactly what it hides -- P&L widgets (every account figure a
   // widget carries) and images (a broker screenshot is the obvious leak). Text the member typed is never rewritten.
   hidePnl: 'Hide P&L widgets and images',
   typed: 'Text you typed is shared as written.',
-  preview: "Preview: see exactly what they'll see →",
+  preview: 'See what they will see',
   previewHide: 'Hide the preview',
   previewLabel: 'Preview of the shared page',
   previewLoading: 'Loading the preview…',
@@ -82,14 +85,19 @@ function whenText(expiresAt) {
   return `It stops working on ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}.`
 }
 
+/** The page's address, to select and copy by hand. */
+function Address({ value, label }) {
+  return <input className={f.input} readOnly value={value} aria-label={label} onFocus={(e) => e.target.select()} />
+}
+
 /** A preview that fails to render says one line; it never takes the sheet down. */
 class PreviewCatch extends Component {
   constructor(props) { super(props); this.state = { failed: false } }
   static getDerivedStateFromError() { return { failed: true } }
-  render() { return this.state.failed ? <p className={styles.caption}>{SHARE_COPY.previewFailed}</p> : this.props.children }
+  render() { return this.state.failed ? <p className={f.facts}>{SHARE_COPY.previewFailed}</p> : this.props.children }
 }
 
-export default function SharePanel({ noteId, noteTitle, shareOn, publishOn, onMessage, onClose }) {
+export default function SharePanel({ title, noteId, noteTitle, shareOn, publishOn, onMessage, onClose }) {
   const [loading, setLoading] = useState(true)
   const [share, setShare] = useState(null)
   const [pubs, setPubs] = useState([])
@@ -100,10 +108,10 @@ export default function SharePanel({ noteId, noteTitle, shareOn, publishOn, onMe
   const [previewOpen, setPreviewOpen] = useState(false)
   const [preview, setPreview] = useState({ status: 'idle', note: null })
   const [busy, setBusy] = useState(false)
-  const [status, setStatus] = useState('')
+  const [status, setStatus] = useState({ text: '', bad: false })
   // ⛔ Audit 2026-11-05, spec S1 (bug: one press published). "Publish this note" and "Publish
-  // folder" each open a confirm step -- a nested Sheet, the same component the sidebar uses, which owns Escape (the
-  // topmost sheet answers, and only it), the Tab trap and focus return -- and nothing is sent until its Publish
+  // folder" each open a confirm step -- a window of its own, which owns Escape (the topmost one answers, and only it),
+  // the Tab trap and focus return -- and nothing is sent until its Publish
   // button. `confirm` is 'note' | 'folder' | null; `confirmStatus` is the step's own line (busy, refusal).
   const [confirm, setConfirm] = useState(null)
   const [confirmStatus, setConfirmStatus] = useState('')
@@ -114,17 +122,7 @@ export default function SharePanel({ noteId, noteTitle, shareOn, publishOn, onMe
   const [reload, setReload] = useState(0)
   // M-3: ids from useId, never fixed strings -- split view mounts two editors, so two of these
   // popovers can exist at once, and a fixed id would be a duplicate the moment both open.
-  const uid = useId()
-  const ids = {
-    linkTab: `${uid}-tab-link`,
-    publishTab: `${uid}-tab-publish`,
-    linkPanel: `${uid}-panel-link`,
-    publishPanel: `${uid}-panel-publish`,
-    expiry: `${uid}-expiry`,
-    hide: `${uid}-hide`,
-    preview: `${uid}-preview`,
-    revokeCaption: `${uid}-revoke-caption`,
-  }
+  const previewId = `${useId()}-preview`
   // ⛔ Final review M-1: every action below swaps the control that was pressed for another
   // (Create link -> the address and Copy link; Revoke -> Create link; Publish -> Copy page link;
   // Unpublish -> Publish). The pressed button leaves the DOM, and focus with it. So the action names where focus goes
@@ -137,7 +135,6 @@ export default function SharePanel({ noteId, noteTitle, shareOn, publishOn, onMe
     publishFolder: useRef(null),
     copyFolder: useRef(null),
   }
-  const tabRefs = { link: useRef(null), publish: useRef(null) }
   const focusNextRef = useRef(null)
   useEffect(() => {
     if (busy || !focusNextRef.current) return
@@ -147,9 +144,9 @@ export default function SharePanel({ noteId, noteTitle, shareOn, publishOn, onMe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy, share, pubs])
 
-  const say = useCallback((msg) => {
-    setStatus(msg)
-    onMessage?.(msg)
+  const say = useCallback((text, bad = false) => {
+    setStatus({ text, bad })
+    onMessage?.(text)
   }, [onMessage])
 
   useEffect(() => {
@@ -215,7 +212,7 @@ export default function SharePanel({ noteId, noteTitle, shareOn, publishOn, onMe
       const kept = hides && !hidePnl ? ` ${SHARE_COPY.kept}` : ''
       say(`${head} ${hides ? SHARE_COPY.hidden : SHARE_COPY.shown}${kept}`)
     } catch (e) {
-      say(memberDetail(e, 'Could not create the link. Try again.'))
+      say(memberDetail(e, 'Could not create the link. Try again.'), true)
     }
   })
 
@@ -233,7 +230,7 @@ export default function SharePanel({ noteId, noteTitle, shareOn, publishOn, onMe
       focusNextRef.current = 'create'
       say('Link revoked. It no longer works.')
     } catch (e) {
-      say(memberDetail(e, 'Could not revoke the link. Try again.'))
+      say(memberDetail(e, 'Could not revoke the link. Try again.'), true)
     }
   })
 
@@ -263,7 +260,7 @@ export default function SharePanel({ noteId, noteTitle, shareOn, publishOn, onMe
       // A refusal keeps the step open with its sentence, so the member can retry or cancel.
       const msg = memberDetail(e, PUBLISH_FAILED_SENTENCE)
       setConfirmStatus(msg)
-      say(msg)
+      say(msg, true)
     }
   })
 
@@ -284,80 +281,76 @@ export default function SharePanel({ noteId, noteTitle, shareOn, publishOn, onMe
       focusNextRef.current = pub.kind === 'folder' ? 'publishFolder' : 'publishNote'
       say('Unpublished. The page no longer works.')
     } catch (e) {
-      say(memberDetail(e, 'Could not unpublish. Try again.'))
+      say(memberDetail(e, 'Could not unpublish. Try again.'), true)
     }
   })
 
-  // The ARIA tabs pattern: arrows move between the two tabs, and the selected one takes focus.
-  const tabs = [shareOn && 'link', publishOn && 'publish'].filter(Boolean)
-  const onTabKey = (e) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return
-    e.preventDefault()
-    const at = tabs.indexOf(tab)
-    const next = e.key === 'Home' ? tabs[0] : e.key === 'End' ? tabs[tabs.length - 1]
-      : tabs[(at + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]
-    setTab(next)
-    tabRefs[next]?.current?.focus()
-  }
+  const tabs = [shareOn && ['link', SHARE_COPY.privateTab], publishOn && ['publish', SHARE_COPY.publishTab]].filter(Boolean)
+  // One of two tabs, or the whole window where the member has only one of the two.
+  const part = (name) => (tabs.length > 1 ? { role: 'tabpanel', 'aria-label': name } : { role: 'region', 'aria-label': name })
+  const archived = ctx?.publishable === false && ctx?.exists // `=== false`: a server that predates the field sends nothing
+  const toTab = (next) => { setTab(next); setStatus({ text: '', bad: false }) }
 
-  if (loading) {
-    return <div className={styles.panel} role="status" aria-live="polite">Loading…</div>
+  let foot = <CancelButton onClick={() => onClose?.()} />
+  let aside = null
+  if (!loading && tab === 'link' && !share) {
+    foot = (
+      <>
+        <CancelButton onClick={() => onClose?.()} disabled={busy} />
+        <MainButton ref={focusRefs.create} onClick={createLink} disabled={busy}>{SHARE_COPY.create}</MainButton>
+      </>
+    )
+  } else if (!loading && tab === 'link') {
+    aside = <DangerButton onClick={revokeLink} disabled={busy} title="It stops working immediately.">Revoke link</DangerButton>
+    foot = <MainButton ref={focusRefs.copyLink} onClick={copyLink} disabled={busy}>Copy link</MainButton>
+  } else if (!loading && notePub) {
+    aside = <DangerButton onClick={() => unpublish(notePub)} disabled={busy}>Unpublish</DangerButton>
+    foot = <MainButton ref={focusRefs.copyPage} onClick={() => copyPage(notePub)} disabled={busy}>Copy page link</MainButton>
+  } else if (!loading && !archived) {
+    foot = (
+      <>
+        <CancelButton onClick={() => onClose?.()} disabled={busy} />
+        <MainButton ref={focusRefs.publishNote} onClick={() => askPublish('note')} disabled={busy}>Publish this note</MainButton>
+      </>
+    )
   }
 
   return (
-    <div className={styles.panel}>
-      <LoadFailed compact failures={[
-        { what: "this note's share link", error: shareLoadError, retry: () => setReload((n) => n + 1) },
-        { what: "this note's published pages", error: publishLoadError, retry: () => setReload((n) => n + 1) },
-      ]} />
-      {tabs.length > 1 && (
-        <div className={styles.tabs} role="tablist" aria-label="How to share">
-          <button type="button" role="tab" id={ids.linkTab} ref={tabRefs.link} className={styles.tab}
-            aria-selected={tab === 'link'} aria-controls={tab === 'link' ? ids.linkPanel : undefined} tabIndex={tab === 'link' ? 0 : -1}
-            onClick={() => setTab('link')} onKeyDown={onTabKey}>{SHARE_COPY.privateTab}</button>
-          <button type="button" role="tab" id={ids.publishTab} ref={tabRefs.publish} className={styles.tab}
-            aria-selected={tab === 'publish'} aria-controls={tab === 'publish' ? ids.publishPanel : undefined} tabIndex={tab === 'publish' ? 0 : -1}
-            onClick={() => setTab('publish')} onKeyDown={onTabKey}>{SHARE_COPY.publishTab}</button>
-        </div>
-      )}
+    <FormWindow title={title} onClose={() => onClose?.()} width={460} aside={aside} foot={foot}>
+      {loading && <p className={f.facts} role="status">Loading…</p>}
+      {!loading && (
+        <>
+          {(shareLoadError || publishLoadError) && (
+            <LoadFailed compact failures={[
+              { what: "this note's share link", error: shareLoadError, retry: () => setReload((n) => n + 1) },
+              { what: "this note's published pages", error: publishLoadError, retry: () => setReload((n) => n + 1) },
+            ]} />
+          )}
+          {tabs.length > 1 && <div className={styles.tabs}><PanelTabs label="How to share" tabs={tabs} value={tab} onChange={toTab} /></div>}
 
-      {shareOn && tab === 'link' && (
-        <section className={styles.section} id={ids.linkPanel}
-          {...(tabs.length > 1 ? { role: 'tabpanel', 'aria-labelledby': ids.linkTab } : { 'aria-label': SHARE_COPY.privateTab })}>
-          {!share ? (
-            <>
-              <p className={styles.lede}>{SHARE_COPY.lede}</p>
-              <fieldset className={styles.choices}>
-                <legend className={styles.label}>{SHARE_COPY.expiresIn}</legend>
-                {SHARE_EXPIRY_OPTIONS.map((c) => (
-                  <label key={c.value} className={styles.choice}>
-                    <input type="radio" name={ids.expiry} value={c.value} checked={expiry === c.value}
-                      onChange={() => setExpiry(c.value)} disabled={busy} />
-                    {c.label}
-                  </label>
-                ))}
-              </fieldset>
-              <div className={styles.switchRow}>
-                <label htmlFor={ids.hide}>{SHARE_COPY.hidePnl}</label>
-                <Switch id={ids.hide} className={styles.switch} checkedClassName={styles.switchOn} knobClassName={styles.switchKnob}
-                  checked={hidePnl} onClick={() => setHidePnl((v) => !v)} disabled={busy} />
-                <span className={styles.switchState} aria-hidden="true">{hidePnl ? 'On' : 'Off'}</span>
+          {shareOn && tab === 'link' && !share && (
+            <section className={styles.part} {...part(SHARE_COPY.privateTab)}>
+              <p className={styles.lede}>{SHARE_COPY.lede} {SHARE_COPY.charts}</p>
+              <div className={styles.line}>
+                <span className={f.name}>{SHARE_COPY.expiresIn}</span>
+                <ChoiceMenu ariaLabel={SHARE_COPY.expiresIn} value={expiry} options={SHARE_EXPIRY_OPTIONS} onChange={setExpiry} disabled={busy} btnClassName={styles.choice} />
               </div>
-              <p className={styles.caption}>{SHARE_COPY.typed} {SHARE_COPY.charts}</p>
-              <div className={styles.row}>
-                <button type="button" className={styles.link} aria-expanded={previewOpen} aria-controls={ids.preview}
-                  onClick={() => setPreviewOpen((v) => !v)}>
-                  {previewOpen ? SHARE_COPY.previewHide : SHARE_COPY.preview}
-                </button>
-              </div>
-              <div id={ids.preview}>
+              <label className={f.tick}>
+                <input type="checkbox" checked={hidePnl} onChange={() => setHidePnl((v) => !v)} disabled={busy} />
+                <span className={f.tickWords}>{SHARE_COPY.hidePnl}<small>{SHARE_COPY.typed}</small></span>
+              </label>
+              <button type="button" className={styles.quiet} aria-expanded={previewOpen} aria-controls={previewId} onClick={() => setPreviewOpen((v) => !v)}>
+                <UIcon name={previewOpen ? 'eyeOff' : 'eye'} size={16} gold={false} />
+                {previewOpen ? SHARE_COPY.previewHide : SHARE_COPY.preview}
+              </button>
+              <div id={previewId} hidden={!previewOpen}>
                 {previewOpen && (
                   <div className={styles.preview} role="region" aria-label={SHARE_COPY.previewLabel}>
-                    {preview.status === 'loading' && <p className={styles.caption} role="status">{SHARE_COPY.previewLoading}</p>}
-                    {preview.status === 'failed' && <p className={styles.caption}>{SHARE_COPY.previewFailed}</p>}
+                    {preview.status === 'loading' && <p className={f.facts} role="status">{SHARE_COPY.previewLoading}</p>}
+                    {preview.status === 'failed' && <p className={f.facts}>{SHARE_COPY.previewFailed}</p>}
                     {preview.status === 'ok' && (
                       <PreviewCatch>
-                        <Suspense fallback={<p className={styles.caption}>{SHARE_COPY.previewLoading}</p>}>
+                        <Suspense fallback={<p className={f.facts}>{SHARE_COPY.previewLoading}</p>}>
                           <ReadOnlyNote note={preview.note} />
                         </Suspense>
                       </PreviewCatch>
@@ -365,163 +358,81 @@ export default function SharePanel({ noteId, noteTitle, shareOn, publishOn, onMe
                   </div>
                 )}
               </div>
-              <div className={styles.row}>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => onClose?.()} disabled={busy}>
-                  {SHARE_COPY.cancel}
-                </button>
-                <button type="button" ref={focusRefs.create} className="btn btn-primary btn-sm" onClick={createLink} disabled={busy}>{SHARE_COPY.create}</button>
-              </div>
-            </>
-          ) : (
-            <>
-              <input
-                className={styles.field}
-                readOnly
-                value={sharedNoteUrl(share.token)}
-                aria-label="Share link address"
-                onFocus={(e) => e.target.select()}
-              />
-              <p className={styles.caption}>{whenText(share.expiresAt)}</p>
-              <p className={styles.caption}>{share.hidePnl === true ? SHARE_COPY.hidden : SHARE_COPY.shown}</p>
-              <div className={styles.row}>
-                <button type="button" ref={focusRefs.copyLink} className="btn btn-secondary btn-sm" onClick={copyLink} disabled={busy}>Copy link</button>
-                <button
-                  type="button"
-                  className="btn btn-danger btn-sm"
-                  onClick={revokeLink}
-                  disabled={busy}
-                  aria-describedby={ids.revokeCaption}
-                >
-                  Revoke link
-                </button>
-              </div>
-              <p id={ids.revokeCaption} className={styles.caption}>It stops working immediately.</p>
-            </>
+            </section>
           )}
-        </section>
-      )}
 
-      {publishOn && tab === 'publish' && (
-        <section className={styles.section} id={ids.publishPanel}
-          {...(tabs.length > 1 ? { role: 'tabpanel', 'aria-labelledby': ids.publishTab } : { 'aria-label': SHARE_COPY.publishTab })}>
-          <p className={styles.lede}>{PUBLISH_PUBLIC_SENTENCE}</p>
-          {notePub ? (
-            <>
-              <input
-                className={styles.field}
-                readOnly
-                value={publishedUrl(notePub.slug)}
-                aria-label="Published page address"
-                onFocus={(e) => e.target.select()}
-              />
-              <div className={styles.row}>
-                <button type="button" ref={focusRefs.copyPage} className="btn btn-secondary btn-sm" onClick={() => copyPage(notePub)} disabled={busy}>Copy page link</button>
-                <button type="button" className="btn btn-danger btn-sm" onClick={() => unpublish(notePub)} disabled={busy}>
-                  Unpublish
-                </button>
-              </div>
-            </>
-          ) : ctx?.publishable === false && ctx?.exists ? (
-            // Wave-8 backend M-3: the server refuses to publish an ARCHIVED note, and says so in
-            // `publishable`. `=== false` on purpose: a server that predates the field sends nothing, and
-            // the button stays (its refusal sentence still reaches the member).
-            <p className={styles.caption}>This note is archived. Unarchive it from the note menu to publish it.</p>
-          ) : (
-            <div className={styles.row}>
-              <button type="button" ref={focusRefs.publishNote} className="btn btn-outline btn-sm" onClick={() => askPublish('note')} disabled={busy}>Publish this note</button>
-            </div>
+          {shareOn && tab === 'link' && share && (
+            <section className={styles.part} {...part(SHARE_COPY.privateTab)}>
+              <Address value={sharedNoteUrl(share.token)} label="Share link address" />
+              <p className={styles.lede}>{whenText(share.expiresAt)} {share.hidePnl === true ? SHARE_COPY.hidden : SHARE_COPY.shown}</p>
+            </section>
           )}
-          {ctx?.folderId && (
-            folderPub ? (
-              <>
-                <input
-                  className={styles.field}
-                  readOnly
-                  value={publishedUrl(folderPub.slug)}
-                  aria-label={`Published folder address, ${ctx.folderName}`}
-                  onFocus={(e) => e.target.select()}
-                />
-                <div className={styles.row}>
-                  <button type="button" ref={focusRefs.copyFolder} className="btn btn-secondary btn-sm" onClick={() => copyPage(folderPub)} disabled={busy}>Copy folder link</button>
-                  <button type="button" className="btn btn-danger btn-sm" onClick={() => unpublish(folderPub)} disabled={busy}>
-                    Unpublish folder
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className={styles.row}>
-                  <button type="button" ref={focusRefs.publishFolder} className="btn btn-outline btn-sm" onClick={() => askPublish('folder')} disabled={busy}>
-                    {`Publish folder "${ctx.folderName}"`}
-                  </button>
-                </div>
-                <p className={styles.caption}>{FOLDER_PUBLISH_SCOPE_SENTENCE}</p>
-              </>
-            )
-          )}
-        </section>
-      )}
 
-      {/* Send to my phone (Lane P, X8): this note on the member's OWN phone. Not a share: nobody else can open it.
-          Below both tabs, so the sheet's first focus and tab order are unchanged; nothing on a phone. */}
-      {noteId && <SendToPhone path={`/journal/notebook?note=${encodeURIComponent(noteId)}`} title={noteTitle} testId="note-send-to-phone" />}
-      <p className={styles.status} role="status" aria-live="polite">{status}</p>
-      {publishOn && (
-        <PublishConfirmSheet
+          {publishOn && tab === 'publish' && (
+            <section className={styles.part} {...part(SHARE_COPY.publishTab)}>
+              {notePub && <Address value={publishedUrl(notePub.slug)} label="Published page address" />}
+              <p className={styles.lede}>{PUBLISH_PUBLIC_SENTENCE}</p>
+              {/* Wave-8 backend M-3: the server refuses to publish an ARCHIVED note, and says so in `publishable`. */}
+              {!notePub && archived && <p className={f.facts}>This note is archived. Take it out of the archive to publish it.</p>}
+              {ctx?.folderId && (
+                <div className={styles.folder}>
+                  <h3 className={styles.folderName}>The folder "{ctx.folderName}"</h3>
+                  {folderPub && <Address value={publishedUrl(folderPub.slug)} label={`Published folder address, ${ctx.folderName}`} />}
+                  <p className={styles.lede}>{FOLDER_PUBLISH_SCOPE_SENTENCE}</p>
+                  <div className={styles.line}>
+                    {folderPub ? (
+                      <>
+                        <button type="button" ref={focusRefs.copyFolder} className={styles.soft} onClick={() => copyPage(folderPub)} disabled={busy}>Copy folder link</button>
+                        <PlainButton onClick={() => unpublish(folderPub)} disabled={busy}>Unpublish folder</PlainButton>
+                      </>
+                    ) : (
+                      <button type="button" ref={focusRefs.publishFolder} className={styles.soft} onClick={() => askPublish('folder')} disabled={busy}>Publish the folder</button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Send to my phone (Lane P, X8): this note on the member's OWN phone. Not a share: nobody else can open it.
+              Below both tabs, so the window's first focus and tab order are unchanged; nothing on a phone. */}
+          {noteId && <SendToPhone path={`/journal/notebook?note=${encodeURIComponent(noteId)}`} title={noteTitle} testId="note-send-to-phone" className={styles.quiet} />}
+        </>
+      )}
+      <p className={styles.status} role="status" aria-live="polite" data-bad={status.bad ? '' : undefined}>{status.text}</p>
+      {publishOn && confirm && (
+        <PublishConfirm
           kind={confirm}
           noteTitle={noteTitle}
           folderName={ctx?.folderName}
           folderNoteCount={ctx?.folderNoteCount}
           busy={busy}
-          status={confirmStatus}
+          problem={confirmStatus}
           onCancel={cancelPublish}
           onPublish={() => publish(confirm)}
         />
       )}
-    </div>
+    </FormWindow>
   )
 }
 
-// S1's confirm step. Initial focus is Cancel, the safe default. Escape closes this sheet only -- the Share sheet underneath
+// S1's confirm step. Focus opens on Cancel, the safe default. Escape closes this window only -- the Share window underneath
 // stays open, because the Sheet answers Escape on the topmost panel alone.
-function PublishConfirmSheet({ kind, noteTitle, folderName, folderNoteCount, busy, status, onCancel, onPublish }) {
-  const uid = useId()
-  const bodyId = `${uid}-body`
-  const open = kind === 'note' || kind === 'folder'
-  const cancelRef = useRef(null)
-  // Cancel takes focus once the sheet has mounted (a frame later: the Sheet focuses its panel
-  // on the next frame when nothing inside holds focus, and this must land after that).
-  useEffect(() => {
-    if (!open) return undefined
-    const t = requestAnimationFrame(() => requestAnimationFrame(() => cancelRef.current?.focus()))
-    return () => cancelAnimationFrame(t)
-  }, [open])
-  const title = kind === 'folder'
-    ? publishConfirmFolderTitle(folderName || 'this folder', folderNoteCount)
-    : PUBLISH_CONFIRM_NOTE_TITLE
+function PublishConfirm({ kind, noteTitle, folderName, folderNoteCount, busy, problem, onCancel, onPublish }) {
+  const bodyId = `${useId()}-body`
   return (
-    <Sheet open={open} onClose={onCancel} title={title} ariaLabel={title} maxWidth={420}>
-      {open && (
-        <div className={styles.panel} data-publish-confirm={kind}>
-          <p id={bodyId} className={styles.lede}>
-            {kind === 'folder' ? PUBLISH_PUBLIC_SENTENCE : publishConfirmNoteSentence(noteTitle)}
-          </p>
-          {kind === 'folder' && <p className={styles.caption}>{FOLDER_PUBLISH_SCOPE_SENTENCE}</p>}
-          <div className={styles.row}>
-            <button type="button" ref={cancelRef} className="btn btn-secondary btn-sm" onClick={onCancel} disabled={busy}>Cancel</button>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={onPublish}
-              disabled={busy}
-              aria-describedby={bodyId}
-            >
-              {busy ? 'Publishing…' : 'Publish'}
-            </button>
-          </div>
-          <p className={styles.status} role="status" aria-live="polite">{status}</p>
-        </div>
-      )}
-    </Sheet>
+    <FormWindow
+      title={kind === 'folder' ? publishConfirmFolderTitle(folderName || 'this folder', folderNoteCount) : PUBLISH_CONFIRM_NOTE_TITLE}
+      onClose={onCancel} width={420} problem={problem}
+      foot={<>
+        <CancelButton autoFocus onClick={onCancel} disabled={busy} />
+        <MainButton onClick={onPublish} disabled={busy} aria-describedby={bodyId}>{busy ? 'Publishing…' : 'Publish'}</MainButton>
+      </>}
+    >
+      <div id={bodyId} className={f.words} data-publish-confirm={kind}>
+        <p>{kind === 'folder' ? PUBLISH_PUBLIC_SENTENCE : publishConfirmNoteSentence(noteTitle)}</p>
+        {kind === 'folder' && <p>{FOLDER_PUBLISH_SCOPE_SENTENCE}</p>}
+      </div>
+    </FormWindow>
   )
 }

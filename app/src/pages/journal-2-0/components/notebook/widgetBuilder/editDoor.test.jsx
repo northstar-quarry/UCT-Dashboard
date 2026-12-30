@@ -1,10 +1,11 @@
-// Wave 8 (Task 8.15 fix 1, I-9): the placed widget's "Edit widget" door hands the builder the ⋯ button as the place
+// Wave 8 (Task 8.15 fix 1, I-9): the placed widget's "Edit widget" door hands the builder its card's "…" as the place
 // focus returns to, so closing the builder without placing anything lands the member back where they were.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
 import BuiltWidgetEmbed from '../widgets/BuiltWidgetEmbed'
 import { widgetEmbedNode } from '../../../lib/notebookWidgets'
 import { openWidgetBuilder } from './openWidgetBuilder.js'
+import { menuButton, pressRow } from '../../../lib/testing/card.testkit'
 
 vi.mock('./openWidgetBuilder.js', () => ({ openWidgetBuilder: vi.fn(() => () => {}) }))
 vi.mock('../../../lib/notebookWidgetsFlags', async (orig) => ({ ...(await orig()), widgetsWaveOn: (w) => w === 8 }))
@@ -24,14 +25,13 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('the Edit widget door', () => {
-  it('passes the ⋯ button as returnFocus', async () => {
+  it("passes the card's … as returnFocus", async () => {
     const editor = { id: 'editor' }
     const getPos = () => 7
     render(<BuiltWidgetEmbed attrs={widgetEmbedNode('builtWidget', PARAMS).attrs} editable onUpdateParams={() => true}
       editor={editor} getPos={getPos} />)
-    const more = screen.getByRole('button', { name: 'More for this widget' })
-    fireEvent.click(more)
-    fireEvent.click(screen.getByRole('button', { name: 'How this is made' }))
+    const more = menuButton()
+    pressRow('How this is made')
     const sheet = await screen.findByRole('dialog', { name: 'How this is made' })
     fireEvent.click(within(sheet).getByRole('button', { name: 'Edit widget' }))
     await waitFor(() => expect(openWidgetBuilder).toHaveBeenCalledTimes(1))

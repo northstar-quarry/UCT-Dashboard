@@ -6,6 +6,7 @@
  * (`docs/notebook/perf-budgets.json`).
  */
 import { notebookFlag } from './offline/notebookFlags'
+import { showXPosts } from '../../../lib/xPosts'
 
 export const TWEET_IMPORT_FLAG = 'notebook_tweet_import_enabled'
 
@@ -18,6 +19,9 @@ export const TWEET_EVENT = 'uct-notebook:tweet-import'
 // Notebook's first open and that file would pull the terminal's panel code into the Notebook chunk.
 const twitterUiEnabled = () => (import.meta.env.VITE_TWITTER_UI_ENABLED ?? '1') !== '0'
 
+// Inside the phone apps a post from X is never brought in (lib/xPosts.js): the toolbar button, /tweet, the ticker
+// page's button and the sheet all ask here, so there they are absent and nothing is fetched. The rule is one more
+// function in nativeBridge, which this chunk already holds, so the first open pays nothing for it.
 export function tweetImportEnabled() {
-  return twitterUiEnabled() && notebookFlag(TWEET_IMPORT_FLAG) === true
+  return twitterUiEnabled() && showXPosts() && notebookFlag(TWEET_IMPORT_FLAG) === true
 }

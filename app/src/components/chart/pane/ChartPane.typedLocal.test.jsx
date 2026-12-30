@@ -237,13 +237,22 @@ test('a settled-text intent for another symbol made meanwhile wins: the older de
   expect(published.filter(([, t]) => t === 'AMZN')).toEqual([])
 })
 
-test('the device store off: the search is not offered the lane (CONTROL: on, it is)', () => {
+// (2026-12-30) the lane carries the live guess in every browser (ChartPane.typedTail.test T8); its device half stays the store's own
+test('the device store off: the lane reads nothing of the device and names nothing (CONTROL: on, it does both)', async () => {
+  heldRows.mockImplementation(() => 5000)
+  const tell = async () => {
+    chartSearch().onTypedLocal(['AMZN', 'AMD']); await wait(SETTLE)
+    return [deviceWarm.mock.calls.length + deviceAhead.mock.calls.length, published.length]
+  }
   pane()
-  expect(typeof chartSearch().onTypedLocal).toBe('function')
-  cleanup(); search.props.length = 0
+  expect(await tell(), 'CONTROL').toEqual([2, 1])
+  cleanup(); search.props.length = 0; deviceWarm.mockClear(); deviceAhead.mockClear(); published.length = 0; standing.v = null
   deviceOn.v = false
   pane()
-  expect(chartSearch().onTypedLocal).toBeNull()
+  expect(typeof chartSearch().onTypedLocal).toBe('function')
+  expect(await tell()).toEqual([0, 0])
+  chartSearch().onTypedLocal(null)
+  expect(published, 'nor takes a name back that it never gave').toEqual([])
 })
 
 // ⭐ (2026-12-11, the typed-ticker render probe: 31 of 198 typed Enters on four linked charts found the hidden layers on

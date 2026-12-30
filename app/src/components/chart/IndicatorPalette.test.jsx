@@ -101,6 +101,11 @@ describe('keyboard and actions', () => {
     expect(definitionVisibility(next, 'macd', ENGINE_OWNED).state).toBe('shown')
     expect(screen.getByTestId('indicator-palette-note').textContent).toMatch(/added to the chart/)
   })
+  it('Escape in the box closes the window: its list is always open, so the window around it leaves the key to the box', async () => {
+    const { props } = await mount()
+    fireEvent.keyDown(input(), { key: 'Escape' })
+    expect(props.onClose).toHaveBeenCalledTimes(1)
+  })
   it('on a row on the chart: Enter edits it, Delete removes it', async () => {
     const { props, id } = await mount()
     type('rsi')

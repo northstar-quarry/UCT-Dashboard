@@ -22,8 +22,8 @@ LAYOUT_PHASES = ("premarket", "market", "postclose")
 LAYOUT_PANEL_IDS = {
     "today": ("coachStrip", "weekStrip", "goalProgress", "quickActions", "checklistToday", "myRules", "regime",
               "todayNote", "notices"),
-    "trade": ("linkedNotes", "entryContext", "planGrade", "outcome", "chart", "beforeAfter", "story",
-              "executions", "review"),
+    "trade": ("outcome", "chart", "planGrade", "story", "linkedNotes", "executions", "beforeAfter",
+              "review", "entryContext"),
 }
 
 

@@ -76,6 +76,6 @@ describe('the phone shell actually passes the handler', () => {
   it('NON-VACUITY · the same read finds the LAYOUTS door too', () => {
     // If this probe were matching nothing, this would fail as well.
     expect(app).toContain('<MobileLayoutsSheet')
-    expect(app).toContain("onOpenLayouts={() => setSheet('layouts')}")
+    expect(app).toMatch(/onOpenLayouts=\{embedded \? undefined : \(\) => setSheet\('layouts'\)\}/)   // not in a Journal card (`embedded`): that is one chart, not a layout
   })
 })

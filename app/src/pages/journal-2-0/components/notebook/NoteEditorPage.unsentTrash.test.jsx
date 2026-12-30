@@ -14,6 +14,7 @@
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { noteOption } from '../../lib/testing/note.testkit'
 
 Range.prototype.getClientRects = () => []
 Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
@@ -81,12 +82,7 @@ async function renderEditor() {
     return el.editor
   })
 }
-// Wave 10 lane K2 (D-3): the page-level actions (Duplicate, Lock, Archive, Save as template,
-// Open beside, Delete) sit behind the note's "More note actions" door -- open it first.
-const openMoreNoteActions = (scope = screen) => {
-  const more = scope.getByRole('button', { name: 'More note actions' })
-  if (more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more)
-}
+const UNSAVED = { name: 'Some of this note is not saved yet' }
 
 // Words the server does not have, put in WITHOUT an update event: no autosave
 // is scheduled, so only an explicit send can deliver them (the rail below must
@@ -96,8 +92,7 @@ const typeUnsentWords = (editor) => act(() => {
     { type: 'text', text: 'Original body plus my new line' }] }] }, { emitUpdate: false })
 })
 const confirmDelete = async () => {
-  openMoreNoteActions()
-  fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+  fireEvent.click(noteOption('Move to Trash'))
   const modal = await screen.findByRole('dialog', { name: 'Move this note to Trash?' })
   fireEvent.click(within(modal).getByRole('button', { name: 'Move to Trash' }))
 }
@@ -108,23 +103,23 @@ describe('Delete with unsent words (the 404 path)', () => {
     const editor = await renderEditor()
     typeUnsentWords(editor)
     await confirmDelete()
-    const dialog = await screen.findByRole('dialog', { name: /words the server doesn.t have yet/ })
-    expect(dialog.textContent).toContain('Not on the server yet: the note’s text.')
+    const dialog = await screen.findByRole('dialog', UNSAVED)
+    expect(dialog.textContent).toContain('Not saved yet: the note’s text.')
     expect(server.log).not.toContain('DELETE')
-    // ⛔ Focus moves to Send first in the dialog's MOUNT EFFECT, which React runs after the commit that put the dialog
+    // ⛔ Focus moves to Save first in the dialog's MOUNT EFFECT, which React runs after the commit that put the dialog
     // in the DOM. `findByRole` resolves on that commit, so under load this read could land between the two and see
     // the focus still on the page behind. Wait for the focus itself: the same assertion, now read once it has settled.
-    await waitFor(() => expect(document.activeElement.textContent).toBe('Send first'))
+    await waitFor(() => expect(document.activeElement.textContent).toBe('Save first'))
     expect(dialog.contains(document.activeElement)).toBe(true)
   })
 
-  it('Send first: the words land (PUT 200) BEFORE the trash -- no 404, nothing stranded', async () => {
+  it('Save first: the words land (PUT 200) BEFORE the trash -- no 404, nothing stranded', async () => {
     // Unsent until a PUT has landed -- the store's own answer once the save settles.
     verdicts.mockImplementation(async () => (server.log.includes('PUT 200') ? CLEAN : QUEUED))
     const editor = await renderEditor()
     typeUnsentWords(editor)
     await confirmDelete()
-    fireEvent.click(await screen.findByRole('button', { name: 'Send first' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Save first' }))
     await waitFor(() => expect(server.log).toContain('DELETE'))
     const del = server.log.indexOf('DELETE')
     expect(server.log.slice(0, del)).toContain('PUT 200')
@@ -133,13 +128,13 @@ describe('Delete with unsent words (the 404 path)', () => {
     expect(onBack).toHaveBeenCalled()
   })
 
-  it('still unsent after sending: it says so and does NOT trash', async () => {
+  it('still unsaved after that: it says so and does NOT trash', async () => {
     verdicts.mockResolvedValue(QUEUED)
     const editor = await renderEditor()
     typeUnsentWords(editor)
     await confirmDelete()
-    fireEvent.click(await screen.findByRole('button', { name: 'Send first' }))
-    expect(await screen.findByText('Still sending — try again in a moment.', {}, { timeout: 4000 })).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Save first' }))
+    expect(await screen.findByText('Still saving. Try again in a moment.', {}, { timeout: 4000 })).toBeTruthy()
     expect(server.log).not.toContain('DELETE')
   })
 
@@ -157,7 +152,7 @@ describe('Delete with unsent words (the 404 path)', () => {
     verdicts.mockResolvedValue({ unsent: false, why: 'guard-unknown-only' })
     await renderEditor()
     await confirmDelete()
-    expect(await screen.findByRole('dialog', { name: /words the server doesn.t have yet/ })).toBeTruthy()
+    expect(await screen.findByRole('dialog', UNSAVED)).toBeTruthy()
     expect(server.log).not.toContain('DELETE')
   })
 
@@ -165,7 +160,7 @@ describe('Delete with unsent words (the 404 path)', () => {
     verdicts.mockResolvedValue({ unsent: true, why: 'unreadable' })
     await renderEditor()
     await confirmDelete()
-    const dialog = await screen.findByRole('dialog', { name: /words the server doesn.t have yet/ })
+    const dialog = await screen.findByRole('dialog', UNSAVED)
     expect(dialog.textContent).toContain('could not check')
   })
 
@@ -187,12 +182,12 @@ describe('Delete with unsent words (the 404 path)', () => {
     updateMock.mockImplementation(async (patch) => { await putsHeld; return landPut(patch) })
     act(() => { editor.commands.insertContentAt(editor.state.doc.content.size - 1, ' and a thought') })
     await confirmDelete()
-    const dialog = await screen.findByRole('dialog', { name: /words the server doesn.t have yet/ })
+    const dialog = await screen.findByRole('dialog', UNSAVED)
     expect(server.log, 'control: no PUT has landed; the typed words are not on the server').toEqual([])
-    expect(dialog.textContent).toContain('Not on the server yet: the note’s text.')
+    expect(dialog.textContent).toContain('Not saved yet: the note’s text.')
     expect(server.log, 'the note was trashed with the member\'s words still in the editor').not.toContain('DELETE')
     releasePuts() // the network answers from here on
-    fireEvent.click(screen.getByRole('button', { name: 'Send first' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save first' }))
     await waitFor(() => expect(server.log).toContain('DELETE'))
     expect(server.log.slice(0, server.log.indexOf('DELETE'))).toContain('PUT 200')
     expect(server.body).toContain('and a thought')
@@ -245,7 +240,7 @@ describe('Delete with unsent words (the 404 path)', () => {
     await renderEditor()
     await confirmDelete()
     await waitFor(() => expect(server.log).toEqual(['DELETE']))
-    expect(screen.queryByRole('dialog', { name: /words the server doesn.t have yet/ })).toBeNull()
+    expect(screen.queryByRole('dialog', UNSAVED)).toBeNull()
     expect(verdicts.mock.calls[0][0]).toBe('n1')
   })
 })
@@ -253,8 +248,8 @@ describe('Delete with unsent words (the 404 path)', () => {
 /**
  * ⛔⛔ FX2 (wave 10, proof-walk item 3): a note holding a table, code block,
  * block-math node, callout or task list -- never edited, just opened -- used
- * to fail `unsentInEditor()`'s comparison and show the SAME "words the server
- * doesn't have yet" dialog as the real cases above, purely because
+ * to fail `unsentInEditor()`'s comparison and show the SAME "not saved
+ * yet" dialog as the real cases above, purely because
  * `editorRef.current.getJSON()` fills in each node's declared attribute
  * defaults (a table cell's `colspan`/`rowspan`/`colwidth`) that the RAW,
  * minimally-specified server JSON never carried. Reproduced live in a
@@ -284,7 +279,7 @@ describe('⛔⛔ FX2 — a rich, UN-edited body never reads as unsent text (proo
       await renderEditor()
       await confirmDelete()
       await waitFor(() => expect(server.log).toEqual(['DELETE']))
-      expect(screen.queryByRole('dialog', { name: /words the server doesn.t have yet/ })).toBeNull()
+      expect(screen.queryByRole('dialog', UNSAVED)).toBeNull()
     })
   }
 })

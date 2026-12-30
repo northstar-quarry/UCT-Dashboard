@@ -23,7 +23,8 @@ Pack layout (all integers little-endian), identical framing to the lake's UBHPAC
 
 Prices are exact integers at the smallest power of ten (<= 1e9) that reproduces every served
 price of the symbol bit for bit (`int / pscale == price` in IEEE doubles); volume likewise at
-`vscale`. A series that no such scale can hold is refused (SeedError), never rounded.
+`vscale`. A series that no such scale can hold is refused (SeedError), never rounded; a price past the store's own
+grain is the one exception (`at_grain`, 2026-12-29), and only for a builder that asks for it (`to_grain`).
 
 This module is pure (numpy + stdlib): no app imports, so the builder, tests and tools share it.
 """
@@ -86,7 +87,7 @@ class OffGrainError(SeedError):
     other store may hold it at the grain, and a device that paints 0.30995 from the pack and then 0.31 from the server
     redraws the candle. The symbol is left out of that timeframe's pack (counted `off_grain`); the server answers it
     until `bars_regrain` (BARS_REGRAIN) re-grains the store. Never shortened like an InexactError: newer rows would not
-    help."""
+    help. (2026-12-29) Raised only for what `at_grain` does not take, by a builder with `to_grain`."""
 
 
 def max_price_scale() -> int:
@@ -216,6 +217,53 @@ def newest_exact(bars: List[dict], tf: str, floor: int) -> List[dict]:
         else:
             hi = mid - 1
     return bars[-lo:]
+
+
+# ⭐ A PRICE PAST THE GRAIN IS PACKED AT THE GRAIN (2026-12-29; ffseed.ROUND_TO_GRAIN_ENV switches it). A split or basis
+# repair writes its rescaled rows at 6 decimals and `bars_regrain` leaves them to that repair's undo, so one such row kept
+# the WHOLE ticker out of a timeframe's packs until a night pass reached it: GE, DHR, IP and KMB (10,493 of GE's 16,356
+# daily rows, the newest of 2003-09-09) had no daily copy on any device for weeks, and so no weekly or monthly one. The
+# store is not touched: the pack takes each such price as the store's own write door would keep it (`price_grain.px`),
+# which is the row the store will hold once it is re-grained.
+# WHY NO CANDLE MOVES. bars-api may still answer the longer price after the device painted this one:
+#   * from a dollar up the page keeps the drawn price where the answer's is the same at the grain (app/src/data/barStore/
+#     reducer.js `_asDrawn`; its rounding is the same function bit for bit, deviceStore/price.js), so nothing is redrawn;
+#   * under a dollar it compares the two as they are. So a price under a dollar is taken only in a bar older than the
+#     server's first answer reaches (`compared_from`), which no switch compares;
+#   * and a price the rounding moves by more than the page's own "another basis" step (BASIS_EPS, half a percent: under a
+#     cent, the rows `bars_regrain.SUBPENNY` leaves as stored) is never taken, at any age. ("Within 0.00005 of its value at
+#     4 decimals" would refuse nothing: every number is.)
+# Whole volumes only: a part of a share is no repair's rounding, so such a series stays refused, as before. A series that breaks
+# any of it is left out of the pack whole.
+DRAWN_KEPT_FROM = 1.0             # reducer.js `_asDrawn`: `a >= 1 && b >= 1`
+GRAIN_MOVE_MAX = 0.005            # reducer.js BASIS_EPS
+
+
+def at_grain(bars: List[dict], compared_from=None) -> Optional[Tuple[List[dict], int, float]]:
+    """(`bars` with every price at the store's grain, how many bars that changed, the largest change), or None when one of
+    them may not be rounded (see above). `compared_from`: the `t` of the oldest bar the server's first answer reaches
+    (None: every bar)."""
+    from api.services.price_grain import px
+    out, changed, most = [], 0, 0.0
+    for b in bars:
+        if b["v"] != int(b["v"]):
+            return None
+        new = {}
+        for k in "ohlc":
+            x = float(b[k])
+            r = px(x)
+            if r == x:
+                continue
+            move = abs(r - x)
+            if move > GRAIN_MOVE_MAX * x:                    # (a price that would be 0 too)
+                return None
+            if x < DRAWN_KEPT_FROM and (compared_from is None or b["t"] >= compared_from):
+                return None
+            new[k] = r
+            most = max(most, move)
+        changed += bool(new)
+        out.append({**b, **new} if new else b)
+    return out, changed, most
 
 
 def ints_to_served(cols: dict, tf: str) -> List[dict]:
@@ -360,7 +408,7 @@ class PackBuilder:
 
     def __init__(self, tf: str, *, asof: str, build: str, depth: int, comp: str = "gzip",
                  whole: bool = False, partial: Iterable[str] = (), rth_whole: Iterable[str] = (),
-                 series_from: Optional[Dict[str, int]] = None):
+                 series_from: Optional[Dict[str, int]] = None, to_grain: bool = False):
         if tf not in T_UNIT:
             raise SeedError(f"unknown timeframe {tf!r}")
         if comp not in COMPRESSIONS:
@@ -391,6 +439,10 @@ class PackBuilder:
         # T_BASE (2026-12-19): symbol -> its time base, for a D / W / M series that starts before 1970 (`time_base_for`).
         # Named at all: the pack is version 2.
         self.t_base: Dict[str, int] = {}
+        # TO_GRAIN (2026-12-29, `at_grain`): `add_served` packs a price past the store's grain at the grain. `grained`: symbol
+        # -> (how many of its bars that changed, the largest change). Counting only: no trailer key.
+        self.to_grain = bool(to_grain)
+        self.grained: Dict[str, Tuple[int, float]] = {}
 
     def mark_series_from(self, symbol: str, t: int) -> None:
         """The server's stated oldest row of `symbol`'s stored series (unix s)."""
@@ -414,9 +466,20 @@ class PackBuilder:
             raise SeedError("rth_whole is an intraday key")
         self.rth_whole.add(symbol)
 
-    def add_served(self, symbol: str, bars: List[dict]) -> dict:
-        """Encode one symbol's served bars. Raises SeedError (the symbol is then not in the pack)."""
-        return self.add_ints(symbol, served_to_ints(bars, self.tf))
+    def add_served(self, symbol: str, bars: List[dict], compared_from=None) -> dict:
+        """Encode one symbol's served bars. Raises SeedError (the symbol is then not in the pack). With `to_grain` a series
+        refused for a price past the store's grain is packed at the grain where `at_grain` takes it (`compared_from`:
+        its)."""
+        try:
+            return self.add_ints(symbol, served_to_ints(bars, self.tf))
+        except (OffGrainError, InexactError):
+            got = at_grain(bars, compared_from) if self.to_grain else None
+            if got is None:
+                raise
+        rows, changed, most = got
+        facts = self.add_ints(symbol, served_to_ints(rows, self.tf))
+        self.grained[symbol] = (changed, most)
+        return facts
 
     def add_ints(self, symbol: str, cols: dict) -> dict:
         if not isinstance(symbol, str) or not symbol or not symbol.isascii():

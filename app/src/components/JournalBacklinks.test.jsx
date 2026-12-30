@@ -4,7 +4,8 @@
 // TickerPopup, which renders a hover preview on every ticker chip in the
 // app. A backlinks fetch that isn't gated on "the surface is actually open"
 // fires one request per mouse-over, app-wide.
-import { render, screen, cleanup, waitFor } from '@testing-library/react'
+import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { SWRConfig } from 'swr'
@@ -47,6 +48,39 @@ describe('JournalBacklinks', () => {
     expect(link.closest('a').getAttribute('href')).toBe('/journal/notebook?note=n1')
     // count > rows returned → say so rather than silently truncating.
     expect(screen.getByText('+1 more')).toBeInTheDocument()
+  })
+
+  it('an entry opens inside the app, and tells the window it stands in', async () => {
+    const Where = () => <output data-testid="where">{useLocation().pathname}</output>
+    const onLeave = vi.fn()
+    render(
+      <MemoryRouter initialEntries={['/journal/trades']}>
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><JournalBacklinks symbol="AMD" onLeave={onLeave} /></SWRConfig>
+        <Where />
+      </MemoryRouter>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: /3 entries/i }))
+    fireEvent.click(await screen.findByText('AMD post-mortem'))
+    expect(screen.getByTestId('where').textContent).toBe('/journal/notebook')
+    expect(onLeave).toHaveBeenCalledTimes(1)
+  })
+
+  it('the list goes with Escape (which stops there) and with a press outside', async () => {
+    const outer = vi.fn()
+    render(
+      <div onKeyDown={outer}>
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><JournalBacklinks symbol="AMD" /></SWRConfig>
+      </div>,
+    )
+    const chip = await screen.findByRole('button', { name: /3 entries/i })
+    fireEvent.click(chip)
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(outer).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(chip)
+    fireEvent.click(chip)
+    fireEvent.mouseDown(document.body)
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('⛔ does NOT fetch until the host surface is open (the hover trap)', async () => {

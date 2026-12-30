@@ -1,193 +1,163 @@
+/* The grid's card ("Cards" in the View menu). */
 .card {
   display: flex;
   align-items: center;
   gap: 12px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  background: var(--set-card);
+  border: 1px solid var(--set-edge);
+  border-radius: var(--radius-lg);
   cursor: pointer;
   text-align: left;
-  padding: 12px 14px;
+  padding: 12px 16px;
   color: inherit;
   font: inherit;
-  transition: transform var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+  transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
 }
-.card:hover {
-  transform: translateY(-2px);
-  border-color: var(--border-accent);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
-}
+.card:hover { background: var(--set-raised); border-color: var(--set-outline); }
 .body {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 .title {
-  font-size: var(--text-xl);
+  font-size: var(--text-lg);
   font-weight: 600;
-  line-height: 1.25;
-  color: var(--text-bright);
+  line-height: 1.35;
+  color: var(--set-bright);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 .subtitle {
-  font-size: 13px;
-  color: var(--text-muted);
+  font-size: var(--text-base);
+  color: var(--set-dim);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .metaRow {
-  margin-top: 2px;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px 8px;
   align-items: center;
-  font-size: 11px;
+  font-size: var(--text-sm);
 }
-.date { color: var(--text-muted); }
-.ticker {
-  color: var(--text-bright);
-  font-weight: 600;
-  font-family: var(--font-mono);
-  letter-spacing: 0.5px;
-}
-/* The "this note is holding words the server does not have" badge moved to
-   the shared BlockedBadge.jsx/.module.css (UX #15, 2026-09-22) -- this rule
-   is gone, not renamed; `--color-warning`'s own tokens.css declaration and
-   the hold-not-danger reasoning both live there now. */
-.tag {
-  color: var(--info);
-  background: rgba(147, 197, 253, 0.08);
-  padding: 1px 6px;
-  border-radius: var(--radius-sm);
-  font-size: 10px;
-}
+.date { color: var(--set-faint); }
+.ticker { color: var(--set-dim); font-weight: 600; }
+/* The "this note is holding words the server does not have" badge is the shared BlockedBadge.jsx/.module.css. */
+.tag { color: var(--set-faint); }
 .thumb {
   flex: 0 0 auto;
-  width: 58px;
-  height: 58px;
-  border-radius: var(--radius-lg);
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-md);
   overflow: hidden;
-  background: var(--bg);
-  border: 1px solid var(--border);
+  background: var(--set-well);
 }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
-.card[data-trashed='true'] {
-  cursor: default;
-  opacity: 0.8;
-}
-.card[data-trashed='true']:hover {
-  transform: none;
-  border-color: var(--border);
-  box-shadow: none;
-}
-.restoreBtn {
+.card[data-trashed='true'] { cursor: default; color: var(--set-dim); }
+.card[data-trashed='true']:hover { background: var(--set-card); border-color: var(--set-edge); }
+.restoreBtn,
+.shelfBtn {
   align-self: flex-start;
-  margin-top: 4px;
-  padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-bright);
-  background: color-mix(in srgb, var(--text) 10%, transparent);
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm, 6px);
+  min-height: 28px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 500;
+  color: var(--set-text);
+  background: var(--set-soft);
+  border: none;
+  border-radius: var(--radius-md);
   cursor: pointer;
 }
-.restoreBtn:hover {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
-}
+.restoreBtn { margin-top: 4px; }
+.restoreBtn:hover,
+.shelfBtn:hover { background: var(--set-soft-hi); color: var(--set-bright); }
 
-/* Wave 5 bulk operations — the checkbox sits BESIDE the card (a checkbox
-   inside a <button> is invalid), overlaid on space the card reserves so the
-   title never jumps when a selection starts. Always visible, quieter until
-   hovered, focused or checked: a hover-only control does not exist on touch. */
+/* Wave 5 bulk operations: the tick box sits BESIDE the note's own button (a checkbox inside a <button> is invalid). It
+   is drawn only when it is wanted: the note is hovered, something in it has keyboard focus, it is selected, or anything
+   in the list is (`.selectingAny`). It stands in the list's margin (a row) or in the card's corner, so nothing moves
+   when it comes. On touch, where nothing hovers, "Select" above the list turns it on (NotebookTab.jsx). */
 .selectWrap {
   position: relative;
   display: flex;
   min-width: 0;
 }
 .selectWrap > .card,
-.selectWrap > .row {
-  flex: 1;
-  min-width: 0;
-  padding-left: 40px;
-}
+.selectWrap > .row { flex: 1; min-width: 0; }
+/* A row's button reaches as far as the row's highlight does (tabs/NotebookTab.module.css, `.rows`), so a focus ring or the
+   joystick's marker stands beside the words, not on them. */
+.selectWrap > .row,
+.shelfRow > .row { margin-inline: -8px; padding-inline: 8px; }
 .selectBox {
   position: absolute;
-  left: 4px;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 1;
+  right: 4px;
+  top: 4px;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  background: var(--set-raised);
   cursor: pointer;
-  opacity: 0.55;
+  opacity: 0;
   transition: opacity var(--duration-fast) var(--ease-out); /* VIS-6 (issue 23) */
 }
-/* Wave 10 lane DR-F (design finding D-8): 16x16 at 1200 -- under WCAG 2.5.8's
-   24px floor with no exception to excuse it (this IS the focusable control a
-   keyboard/switch/screen-reader user lands on; its 32px `.selectBox` wrapper
-   is a bigger POINTER hit area, not a substitute target). 24px at every
-   width; the touch tier below used to carry its own copy of the same 24px
-   value -- now redundant and removed, not two authorities over one number. */
+/* Wave 10 lane DR-F (design finding D-8): 24 px at every width -- WCAG 2.5.8's floor for the control itself, which a
+   keyboard, switch or screen-reader user lands on; the square a member sees is drawn at 16 px inside it. */
 .selectBox input {
   width: 24px;
   height: 24px;
   margin: 0;
   cursor: pointer;
-  accent-color: var(--text-bright);
 }
 .selectWrap:hover .selectBox,
-.selectBox:focus-within,
-.selectWrapOn .selectBox { opacity: 1; }
-.selectWrapOn > .card {
-  border-color: var(--ut-gold);
-  box-shadow: 0 0 0 1px var(--ut-gold);
+.selectWrap:focus-within .selectBox,
+.selectWrapOn .selectBox,
+.selectingAny .selectBox { opacity: 1; }
+.selectWrapOn > .card { background: var(--set-selected); border-color: var(--set-outline); }
+.selectRow .selectBox {
+  left: -28px;
+  right: auto;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
 }
-/* Notebook simplify, Task 3: in a ROW the tick box is not drawn until it is wanted -- the row is hovered, something
-   in it has keyboard focus, it is selected, or anything in the list is selected (`.selectingAny`, so a selection in
-   progress shows every box). It keeps its space (the row's left padding), so the title never moves. The touch tier
-   below always shows it: there is no hover there. Cards keep the rules above, unchanged. */
-.selectRow .selectBox { opacity: 0; }
-.selectRow:hover .selectBox,
-.selectRow:focus-within .selectBox,
-.selectRow.selectWrapOn .selectBox,
-.selectRow.selectingAny .selectBox { opacity: 1; }
-/* Go-live wave 1 (D5): a selected row's tint is the list's (NotebookTab.module.css, `.rows > [data-note-row]`), on the
-   accent token, so the hover rule there cannot paint over it. */
 
-/* Touch tier (phone AND tablet): the whole box is a 44px finger target and
-   it is never dimmed — there is no hover to reveal it. */
-@media (max-width: 1024px) {
+/* Touch (a phone, a tablet, also a wide one on its side): no tick boxes until "Select" is on; then each is a 44 px finger
+   target of its own, and the notes make room for it. Rail: a11y/targetFloors.test.js. */
+@media (max-width: 1024px), (hover: none) {
+  .selectBox { display: none; }
+  .selectingAny .selectBox {
+    display: inline-flex;
+    left: 0;
+    right: auto;
+    top: 50%;
+    transform: translateY(-50%);
+    background: transparent;
+    opacity: 1;
+  }
   .selectBox {
     min-width: var(--tap-min);
     min-height: var(--tap-min);
-    left: 0;
-    opacity: 1;
   }
-  /* Wave 10 follow-up F5 (keyboard review A2R-10): the checkbox ITSELF measured 16x16
-     at 820 -- the 44 px label around it takes the tap, but the control a screen
-     reader and a switch user land on was under WCAG 2.5.8's 24. It grows to 24; its
-     44 px label is unchanged. Rail: a11y/targetFloors.test.js. Restated (not just
-     inherited) here on purpose: this is what A2R-10's own rail reads at the touch
-     media query. The base rule above now carries the SAME 24px floor for 1200
-     (D-8 -- it was also missing there), which is what D-8's own rail reads. */
   .selectBox input {
     width: 24px;
     height: 24px;
   }
-  .selectWrap > .card,
-  .selectWrap > .row { padding-left: 48px; }
-  .selectRow .selectBox { opacity: 1; }
+  .selectingAny > .card,
+  .selectingAny > .row,
+  .selectingAny > .shelfWrap { padding-left: var(--tap-min); }
+  .selectingAny > .row { margin-left: 0; }
+  .restoreBtn,
+  .shelfBtn { min-height: var(--tap-min); }
 }
 
 /* Wave 6 archive — an archived note still OPENS (archive is not trash), so its
@@ -198,25 +168,7 @@
   gap: 4px;
   min-width: 0;
 }
-.selectWrap > .shelfWrap {
-  flex: 1;
-  min-width: 0;
-  padding-left: 40px;
-}
-.shelfBtn {
-  align-self: flex-start;
-  padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-bright);
-  background: color-mix(in srgb, var(--text) 10%, transparent);
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm, 6px);
-  cursor: pointer;
-}
-.shelfBtn:hover {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
-}
+.selectWrap > .shelfWrap { flex: 1; min-width: 0; }
 /* Notebook simplify, Task 3: in a row, Unarchive sits at the row's end rather than under it. */
 .shelfRow {
   flex-direction: row;
@@ -224,41 +176,38 @@
   gap: 12px;
 }
 .shelfRow > .row { flex: 1; min-width: 0; }
-.shelfRow > .shelfBtn { align-self: center; margin-right: 12px; }
-@media (max-width: 1024px) {
-  .shelfBtn { min-height: var(--tap-min); }
-  .selectWrap > .shelfWrap { padding-left: 48px; }
-}
+.shelfRow > .shelfBtn { align-self: center; }
 
 /* Wave 11 (lane 11B): formula + rollup values on the card. */
-.computed {
-  margin-top: 4px;
-}
+.computed { margin-top: 4px; }
 
-/* Notebook simplify, Task 3 (2026-11-11): the notes list's default, one note per ROW. No border, no background, no
-   lift on hover: the list draws a hairline between rows and the row highlight (NotebookTab.module.css, `.rows`), so the
-   highlight covers the tick box too. Line one is the title, line two the quiet meta line. */
+/* Notebook simplify, Task 3 (2026-11-11): the notes list's default, one note per ROW. No border, no background: the
+   list draws the hairline and the row's highlight (NotebookTab.module.css, `.rows`). Line one is the title with the
+   date at the end, line two the quiet facts. */
 .row {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
   width: 100%;
   min-width: 0;
-  padding: 8px 12px;
+  min-height: 52px;
+  padding: 8px 0;
   background: transparent;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-md);
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 .row:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: -2px;
 }
 .row[data-trashed='true'] { cursor: default; }
-.row .restoreBtn { align-self: center; margin-top: 0; }
+.row .restoreBtn { align-self: center; margin-top: 0; order: 3; }
 .rowBody {
   flex: 1;
   min-width: 0;
@@ -268,10 +217,10 @@
 }
 .rowTitle {
   display: block;
-  font-size: var(--text-xl); /* 16px, on every tier (the phone comfort scale lifts only xs..md) */
+  font-size: var(--text-lg);
   font-weight: 600;
-  line-height: 1.35;
-  color: var(--text-bright);
+  line-height: 1.4;
+  color: var(--set-bright);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -283,19 +232,20 @@
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--text-base);
   line-height: 1.4;
-  color: var(--text-muted);
+  color: var(--set-faint);
 }
+.rowMeta:empty { display: none; }
 .rowMeta > * { flex: 0 0 auto; }
-.rowDate { color: var(--text-muted); }
-.rowTicker {
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-weight: 600;
-  letter-spacing: 0.3px;
+.rowDate {
+  flex: 0 0 auto;
+  font-size: var(--text-base);
+  color: var(--set-faint);
+  font-variant-numeric: tabular-nums;
 }
-.rowTag { color: var(--text-muted); }
+.rowTicker { color: var(--set-dim); font-weight: 600; }
+.rowTag { color: var(--set-faint); }
 .rowSubtitle {
   flex: 0 1 auto;
   min-width: 0;

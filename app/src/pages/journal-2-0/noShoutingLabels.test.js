@@ -12,9 +12,8 @@ const CAPITALS_ALLOWED = new Set([
   'EmptyNamesAsk.module.css .input',
   'FirstRunSheet.module.css .input',
   'NoteEditorPage.module.css .tickerInput',
-  'SetupsBoard.module.css .firstPlanInput',
+  'PassedSetups.module.css .ticker',
   'SizeCalcBlock.module.css .symbol',
-  'OptionStrategiesSection.module.css .entryTag',
 ])
 
 function capitals(css, file) {

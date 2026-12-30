@@ -14,7 +14,7 @@
  * the right module deterministically.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 // Spies shared with the hoisted module mocks below.
@@ -41,6 +41,7 @@ let overview = {
   this_weeks_focus: 'Cut losers faster',
 }
 let recaps = []
+const generateSpy = vi.fn()
 let disciplineState = null
 let scopeActive = false
 // Controls the isLoading flag of the three fetches behind useTodayState's
@@ -75,7 +76,7 @@ vi.mock('../hooks/useScope', () => ({
   default: () => ({ isActive: true, scope: scopeActive ? { acct: 'acc1', symbol: 'NVDA', sides: [], setups: [], tags: [] } : { acct: 'acc1', sides: [], setups: [], tags: [] }, activeCount: 1 }),
 }))
 vi.mock('../hooks/useJ2EODRecaps', () => ({
-  default: () => ({ recaps, isLoading: false, error: null, generate: vi.fn(), refresh: vi.fn() }),
+  default: () => ({ recaps, isLoading: false, error: null, generate: generateSpy, refresh: vi.fn() }),
 }))
 vi.mock('../hooks/useJ2DisciplineState', () => ({
   default: () => ({ state: disciplineState, isLoading: false, error: null, refresh: vi.fn() }),
@@ -215,6 +216,31 @@ describe('TodaySurface — session leads (concrete account with data)', () => {
     renderToday()
     expect(screen.getByTestId('today-postclose')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /generate today.s recap/i })).toBeInTheDocument()
+  })
+
+  it('post-close → a recap that was not written says why, in words', async () => {
+    market = { isOpen: false, isPremarket: false, isExtended: true }
+    const ask = async (answer) => {
+      generateSpy.mockReset().mockImplementation(answer)
+      const { unmount } = renderToday()
+      fireEvent.click(screen.getByRole('button', { name: /generate today.s recap/i }))
+      const lead = within(screen.getByTestId('today-postclose'))
+      const line = await waitFor(() => lead.queryByRole('alert') || lead.getByRole('status'))
+      const out = [line.getAttribute('role'), line.textContent]
+      unmount()
+      return out
+    }
+    const failed = (status) => async () => { throw Object.assign(new Error('Compass is disabled for this account'), { status }) }
+    expect(await ask(async () => ({ skipped: true, reason: 'no_activity' }))).toEqual(['status', 'There is nothing to recap: you closed no trade today and hold no position.'])
+    expect(await ask(failed(403))).toEqual(['alert', 'Compass is turned off for this account. Turn it on in Account settings.'])
+    expect(await ask(failed(429))).toEqual(['alert', 'You have used today’s recaps. There are more after midnight, New York time.'])
+    expect(await ask(failed(503))).toEqual(['alert', 'Couldn’t write today’s recap. Try again.'])
+  })
+
+  it('post-close → the way to the notes is the page of that day', () => {
+    market = { isOpen: false, isPremarket: false, isExtended: true }
+    renderToday()
+    expect(screen.getByRole('link', { name: 'Write today’s notes' })).toHaveAttribute('href', '/journal-2-0/calendar/2026-07-10')
   })
 
   it('post-close → the recap renders when one exists for today', () => {
@@ -460,27 +486,40 @@ describe('TodaySurface — First Edge Report lead (P0 First-Insight)', () => {
   })
 })
 
-describe('TodaySurface — premarket lock is informational (no dead override)', () => {
-  it('renders a read-only lock summary with NO Override button when locked', () => {
+describe('TodaySurface — a trading lock before the open', () => {
+  it('is left to the strip right under the lead: the lead does not say it a second time, and there is NO Override button', () => {
     market = { isOpen: false, isPremarket: true, isExtended: false }
     disciplineState = {
       locked: true,
       reasons: [{ type: 'daily_loss', message: 'Daily loss cap hit', unlockAt: null }],
     }
     renderToday()
-    expect(screen.getByTestId('today-premarket')).toBeInTheDocument()
-    expect(screen.getByTestId('premarket-lock-note')).toBeInTheDocument()
-    expect(screen.getByText(/daily loss cap hit/i)).toBeInTheDocument()
-    // the dead override affordance must be gone from Today's informational card
+    const lead = screen.getByTestId('today-premarket')
+    expect(lead).not.toHaveTextContent(/daily loss cap hit|locked/i)
+    // the strip (a stub here) comes right after it; what it says of a lock is in CoachStrip.test.jsx
+    expect(lead.nextElementSibling).toBe(screen.getByTestId('coach-strip-stub'))
     expect(screen.queryByRole('button', { name: /override/i })).not.toBeInTheDocument()
   })
 
-  it('renders no lock summary when discipline state is unlocked/absent', () => {
+  it('says the day, what is carried into it and the way to its plan', () => {
     market = { isOpen: false, isPremarket: true, isExtended: false }
     disciplineState = null
+    positions = [{ id: 'p1', symbol: 'NVDA' }, { id: 'p2', symbol: 'AMD' }]
     renderToday()
-    expect(screen.getByTestId('today-premarket')).toBeInTheDocument()
-    expect(screen.queryByTestId('premarket-lock-note')).not.toBeInTheDocument()
+    const lead = screen.getByTestId('today-premarket')
+    expect(lead).toHaveTextContent('You carry 2 positions into today. Check their stops.')
+    expect(within(lead).getByRole('link', { name: 'Write today’s plan' }).getAttribute('href')).toMatch(/^\/journal-2-0\/calendar\/\d{4}-\d{2}-\d{2}$/)
+  })
+
+  // ⚰️ It counted shares only: "You carry no position into today", with an option trade open.
+  it('counts an open option trade as something carried', () => {
+    market = { isOpen: false, isPremarket: true, isExtended: false }
+    disciplineState = null
+    positions = []
+    optionStrategies = [{ id: 's1', underlying: 'NVDA', status: 'open' }]
+    renderToday()
+    const lead = screen.getByTestId('today-premarket')
+    expect(lead).toHaveTextContent('You carry 1 position into today. Check its stop.')
   })
 })
 

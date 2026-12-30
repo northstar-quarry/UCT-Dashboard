@@ -156,6 +156,17 @@ describe('the info row', () => {
     expect(screen.getByTitle('Market Cap').textContent).toBe('Cap')
   })
 
+  it('a figure nobody has is neither up nor down: its dash has no sign and no tint, also with a colour of the member\'s own', () => {
+    // "3-Month % —" stood in a gain's green beside "Market Cap —" in the row's own ink
+    const missing = headerStatItems(['gap', 'ytd', 'mcap'], {}, { 'gap:pos': '#010203' }, {})
+    expect(missing.map((i) => [i.value, i.color, i.sign])).toEqual([[null, null, null], [null, null, null], [null, null, null]])
+    const styles = { chartMeta: 'm', chartMetaItem: 'i', chartMetaLabel: 'l', chartMetaVal: 'v' }
+    const { container } = render(<ChartMetaRow items={missing} styles={styles} />)
+    for (const v of container.querySelectorAll('.v')) expect([v.textContent, v.style.color, v.dataset.sign]).toEqual(['—', '', undefined])
+    // a zero is a value
+    expect(headerStatItems(['gap'], {}, {}, { quote: { price: 100, day_open: 100, prev_close: 100 } })[0]).toMatchObject({ sign: 'pos' })
+  })
+
   it('narrow mode keeps the rename (it is already short)', () => {
     const items = headerStatItems(['mcap'], { mcap: 'Cap' }, {}, ctx)
     const styles = { chartMeta: 'm', chartMetaItem: 'i', chartMetaLabel: 'l', chartMetaVal: 'v' }

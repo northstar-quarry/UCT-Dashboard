@@ -99,7 +99,10 @@ function __uctX(now, a, b) {
     var c = def && def.compute;
     if (typeof c === "function") def.compute = function (bar) {
       var out = c.apply(this, arguments);
-      if (bar && bar.isLast) {
+      // (2026-12-29) the recorder's own read of the last bar is not the program's: the run's mark ('meta.live') is left as it was
+      var read = __liveRead, last = bar && bar.isLast;
+      __liveRead = read;
+      if (last) {
         var s = JSON.stringify(__uctP);
         for (var k = 0; k < s.length; k += 400) bar.alert("\u0001uct:" + s.slice(k, k + 400));
       }

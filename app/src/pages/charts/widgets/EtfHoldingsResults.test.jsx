@@ -42,12 +42,12 @@ test('forwards sector/industry from the holdings payload into metaOverride', () 
 })
 
 // TERM-033: a failed holdings read used to read as "Loading…" forever (the fetcher swallowed
-// the failure into null). It now says the read failed and points at the footer's Refresh.
+// the failure into null). It now says the read failed and is tried again.
 test('a failed holdings read says so, and is not "Loading…" or "No holdings"', () => {
   swrOverride.current = { data: undefined, error: new Error('Request failed (502)'), mutate: vi.fn(), isValidating: false }
   render(<EtfHoldingsResults sym="SPY" />)
   expect(capturedProps.scanEmptyText).toMatch(/could not load the holdings for SPY/i)
-  expect(capturedProps.scanEmptyText).toMatch(/refresh/i)
+  expect(capturedProps.scanEmptyText).toMatch(/trying again/i)
 })
 
 test('control: still loading with no error reads as loading', () => {

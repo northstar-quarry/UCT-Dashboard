@@ -1,5 +1,5 @@
-// Follow-up C (one room for templates): the manager's Plain templates group, the member's "Save as template" copies
-// (`/api/j2/note-templates`), below the per-note-type lists. The REAL manager and the real clients over a faked
+// Follow-up C (one room for templates): the manager's plain templates, the member's "Save as template" copies
+// (`/api/j2/note-templates`), the last rows of "Your templates". The REAL manager and the real clients over a faked
 // network; the share form (lazy, dark behind the gallery switch) is a stand-in that shows what it was handed.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, within, fireEvent, waitFor, cleanup } from '@testing-library/react'
@@ -8,6 +8,7 @@ import { __resetNotebookFlags, latchNotebookFlags } from '../../../lib/offline/n
 import { AuthContext } from '../../../../../context/AuthContext'
 import { BUILTIN_NOTE_KINDS } from '../../../lib/noteKinds'
 import { __resetOfferApplied } from './offerApplied'
+import { choiceBtn, choicesOf, choose, optionsOf, optionsOffered, pressOption } from '../../../tabs/__tests__/menuDoors'
 
 const setPref = vi.fn()
 let prefsNow = {}
@@ -28,6 +29,7 @@ import StylesManager from './StylesManager'
 const KINDS = BUILTIN_NOTE_KINDS.map((k, i) => ({ ...k, builtin: true, sortOrder: i }))
 const STYLE_LIST = { kinds: KINDS, styles: [{ id: 'builtin:trade_plan', name: 'Trade plan', kindId: 'trade_plan', builtin: true, isDefault: true, version: 1, blocks: [], properties: {} }], blockKinds: [] }
 const PLAIN = [{ id: 't1', name: 'Morning plan', title: 'Plan', createdAt: '2' }, { id: 't2', name: 'Weekly wrap', title: '', createdAt: '1' }]
+const EMPTY = "None of your own yet. Make one here, or open a note's options and choose Save as template."
 const BODY = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Levels to watch' }] }] }
 
 const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body })
@@ -70,35 +72,34 @@ const tree = (props = {}) => (
     </SWRConfig>
   </AuthContext.Provider>
 )
-const group = async () => (await screen.findByRole('heading', { name: 'Plain templates', level: 3 })).closest('section')
+const group = () => screen.findByRole('group', { name: 'Plain templates' })
 const item = (name) => document.querySelector(`[data-plain-template="${PLAIN.find((t) => t.name === name).id}"]`)
+/** The button that shows a plain template, once the list is there. */
+const shownBy = (name) => screen.findByRole('button', { name: `Show ${name}` })
+const yours = () => screen.findByRole('heading', { name: 'Your templates', level: 3 })
+/** The note types' own list has arrived. */
+const builtInsArrived = () => screen.findByRole('heading', { name: 'Built-in templates', level: 3 })
 
-describe('Manage templates: the Plain templates group', () => {
-  it('sits below the per-note-type lists, says what a plain template is, and lists each one with its actions', async () => {
+describe('Manage templates: the plain templates', () => {
+  it('are the last rows of "Your templates", above the built-in ones; a press shows one, its "…" holds the rest', async () => {
     render(tree({ onUsePlain: vi.fn() }))
+    await shownBy('Morning plan')
     const g = await group()
-    expect(g).toHaveTextContent('Copies of a note made with Save as template. They start a note as plain text, without live blocks or a note type.')
-    // below the per-note-type lists (the last note type's section comes first in the document)
-    const lastKind = screen.getByRole('heading', { name: KINDS[KINDS.length - 1].name, level: 3 })
-    expect(lastKind.compareDocumentPosition(g) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    await waitFor(() => expect(item('Morning plan')).toBeTruthy())
-    const row = item('Morning plan')
-    for (const name of ['Use Morning plan', 'Preview Morning plan', 'Rename Morning plan', 'Delete Morning plan',
-      'Share Morning plan to the Template library']) {
-      expect(within(row).getByRole('button', { name })).toBeInTheDocument()
-    }
-    expect(item('Weekly wrap')).toBeTruthy()
+    expect((await yours()).closest('section')).toContainElement(g)
+    expect(g.compareDocumentPosition(await builtInsArrived()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(optionsOffered('Morning plan')).toEqual(['Use', 'Rename', 'Share to the Template library', 'Delete'])
+    expect(await shownBy('Weekly wrap')).toBeInTheDocument()
     cleanup()
     installFetch()
     render(tree())                                                          // no door to make a note: no Use
-    await waitFor(() => expect(item('Morning plan')).toBeTruthy())
-    expect(within(item('Morning plan')).queryByRole('button', { name: 'Use Morning plan' })).toBeNull()
+    await shownBy('Morning plan')
+    expect(optionsOffered('Morning plan')).toEqual(['Rename', 'Share to the Template library', 'Delete'])
   })
 
   it('Rename sends the new name and says so', async () => {
     render(tree())
-    await group()
-    fireEvent.click(await screen.findByRole('button', { name: 'Rename Morning plan' }))
+    await shownBy('Morning plan')
+    pressOption('Morning plan', 'Rename')
     const field = screen.getByRole('textbox', { name: 'New name for Morning plan' })
     fireEvent.change(field, { target: { value: 'Opening plan' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -108,8 +109,8 @@ describe('Manage templates: the Plain templates group', () => {
 
   it('Delete asks once, says it cannot be undone, and only then deletes', async () => {
     render(tree())
-    await group()
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete Morning plan' }))
+    await shownBy('Morning plan')
+    pressOption('Morning plan', 'Delete')
     const ask = screen.getByRole('group', { name: 'Delete Morning plan?' })
     expect(ask).toHaveTextContent("Delete “Morning plan”? This can't be undone.")
     expect(sent('DELETE', '/api/j2/note-templates/t1')).toHaveLength(0)
@@ -120,9 +121,9 @@ describe('Manage templates: the Plain templates group', () => {
 
   it('Share opens the Template library form for that template', async () => {
     render(tree())
-    await group()
-    fireEvent.click(await screen.findByRole('button', { name: 'Share Morning plan to the Template library' }))
-    expect(await screen.findByText('Sharing Morning plan')).toBeInTheDocument()
+    await shownBy('Morning plan')
+    pressOption('Morning plan', 'Share to the Template library')
+    expect(await within(await screen.findByRole('dialog', { name: 'Share “Morning plan”' })).findByText('Sharing Morning plan')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByText('Sent for review.')).toBeInTheDocument()
   })
@@ -131,69 +132,65 @@ describe('Manage templates: the Plain templates group', () => {
     const onUsePlain = vi.fn()
     const onClose = vi.fn()
     render(tree({ onUsePlain, onClose }))
-    await group()
-    fireEvent.click(await screen.findByRole('button', { name: 'Use Morning plan' }))
+    await shownBy('Morning plan')
+    pressOption('Morning plan', 'Use')
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(onUsePlain).toHaveBeenCalledWith(expect.objectContaining({ id: 't1', name: 'Morning plan' }))
   })
 
-  it('Preview opens the body, and its Use makes the note from that same read', async () => {
+  it('a press shows the body, and Use there makes the note from that same read', async () => {
     const onUsePlain = vi.fn()
     render(tree({ onUsePlain }))
-    await group()
-    fireEvent.click(await screen.findByRole('button', { name: 'Preview Morning plan' }))
+    fireEvent.click(await shownBy('Morning plan'))
     const sheet = await screen.findByRole('dialog', { name: 'Morning plan' })
     expect(await within(sheet).findByText('Levels to watch')).toBeInTheDocument()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Use' }))
     await waitFor(() => expect(onUsePlain).toHaveBeenCalledWith(expect.objectContaining({ id: 't1', bodyJson: BODY })))
   })
 
-  it('the daily control is at the top of the group and writes the preference', async () => {
+  it('the daily choice stands under the rows, offers a blank page and each plain template, and writes the preference', async () => {
     render(tree())
-    const g = await group()
-    const select = await within(g).findByRole('combobox', { name: 'Daily notes start from' })
-    expect(select).toHaveAccessibleDescription('Daily notes can start from a plain template.')
-    const first = within(g).getAllByRole('button')[0]
-    expect(select.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()   // above every row
-    fireEvent.change(select, { target: { value: 't2' } })
+    await shownBy('Weekly wrap')
+    const btn = choiceBtn('Daily notes start from', within(await group()))
+    expect(item('Weekly wrap').compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(choicesOf('Daily notes start from')).toEqual(['A blank page', 'Morning plan', 'Weekly wrap'])
+    choose('Daily notes start from', 'Weekly wrap')
     expect(setPref).toHaveBeenCalledWith('notebook_daily_template', 't2')
   })
 
-  it('empty: one line that says where plain templates come from, and no daily control', async () => {
+  it('with no template of their own at all: one line that says where they come from, and no daily choice', async () => {
     installFetch({ plain: [] })
     render(tree())
-    const g = await group()
-    expect(await within(g).findByText("No plain templates yet. Open a note's More menu and choose Save as template.")).toBeInTheDocument()
-    expect(within(g).queryByRole('combobox')).toBeNull()
+    expect(await within(await group()).findByText(EMPTY)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Daily notes start from/ })).toBeNull()
   })
 
-  it('show "plain" opens Active at the group (its heading takes focus); show "daily" lands on the control', async () => {
+  it('show "plain" opens Active on the first plain template (it takes focus); show "daily" lands on the choice', async () => {
     render(tree({ show: 'plain', showKey: 1 }))
-    const head = await screen.findByRole('heading', { name: 'Plain templates', level: 3 })
-    await waitFor(() => expect(head).toHaveFocus())
+    const first = await shownBy('Morning plan')
+    await waitFor(() => expect(first).toHaveFocus())
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
     cleanup()
     installFetch()
     render(tree({ show: 'daily', showKey: 1 }))
-    const select = await screen.findByRole('combobox', { name: 'Daily notes start from' })
-    await waitFor(() => expect(select).toHaveFocus())
+    await shownBy('Morning plan')
+    await waitFor(() => expect(choiceBtn('Daily notes start from')).toHaveFocus())
   })
 
   it('CONTROL: opened with no place, focus goes to the dialog\'s Close button, not the group', async () => {
     render(tree())
-    const head = await screen.findByRole('heading', { name: 'Plain templates', level: 3 })
-    await waitFor(() => expect(item('Morning plan')).toBeTruthy())
+    await shownBy('Morning plan')
     await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole('button', { name: 'Close' })[0]))
-    expect(head).not.toHaveFocus()
+    expect(await group()).not.toContainElement(document.activeElement)
   })
 
   // ── fix round 1 ──────────────────────────────────────────────────────────────────────────────────
   it('(2c) the group reads its own list: with the note-type templates read failing, it still lists and manages', async () => {
     installFetch({ styles: () => json(500, {}) })
     render(tree())
-    expect(await screen.findByRole('alert')).toBeInTheDocument()            // the other list's failure line
-    await waitFor(() => expect(item('Morning plan')).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: 'Rename Morning plan' }))
+    expect(await screen.findByText("Couldn't load your templates.")).toBeInTheDocument()   // the other list's failure line
+    await shownBy('Morning plan')
+    pressOption('Morning plan', 'Rename')
     fireEvent.change(screen.getByRole('textbox', { name: 'New name for Morning plan' }), { target: { value: 'Opening plan' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByText('Renamed to “Opening plan”.')).toBeInTheDocument()
@@ -204,19 +201,19 @@ describe('Manage templates: the Plain templates group', () => {
     const gate = new Promise((r) => { release = r })
     installFetch({ styles: async () => { await gate; return json(200, STYLE_LIST) } })
     render(tree({ show: 'plain', showKey: 1 }))
-    const head = await screen.findByRole('heading', { name: 'Plain templates', level: 3 })
-    await waitFor(() => expect(head).toHaveFocus())
+    const first = await shownBy('Morning plan')
+    await waitFor(() => expect(first).toHaveFocus())
     release()
-    await screen.findByRole('heading', { name: 'Trade plan', level: 3 })
-    expect(screen.getByRole('heading', { name: 'Plain templates', level: 3 })).toBe(head)   // the same element
-    expect(head).toHaveFocus()
+    await builtInsArrived()
+    expect(await shownBy('Morning plan')).toBe(first)                        // the same element
+    expect(first).toHaveFocus()
   })
 
   it('(2a) deleting the template daily notes start from says so first, then clears the preference', async () => {
     prefsNow = { notebook_daily_template: 't1' }
     render(tree())
-    await group()
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete Morning plan' }))
+    await shownBy('Morning plan')
+    pressOption('Morning plan', 'Delete')
     expect(screen.getByRole('group', { name: 'Delete Morning plan?' }))
       .toHaveTextContent("Delete “Morning plan”? This can't be undone. Daily notes start from this template. After deleting it they start from a blank page.")
     fireEvent.click(within(screen.getByRole('group', { name: 'Delete Morning plan?' })).getByRole('button', { name: 'Delete' }))
@@ -228,15 +225,15 @@ describe('Manage templates: the Plain templates group', () => {
   it('(2a) CONTROL: deleting another template says nothing of daily notes and leaves the preference alone', async () => {
     prefsNow = { notebook_daily_template: 't1' }
     render(tree())
-    await group()
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete Weekly wrap' }))
+    await shownBy('Weekly wrap')
+    pressOption('Weekly wrap', 'Delete')
     expect(screen.getByRole('group', { name: 'Delete Weekly wrap?' })).not.toHaveTextContent('Daily notes')
     fireEvent.click(within(screen.getByRole('group', { name: 'Delete Weekly wrap?' })).getByRole('button', { name: 'Delete' }))
     await screen.findByText('Deleted “Weekly wrap”. Notes made from it are unchanged.')
     expect(setPref).not.toHaveBeenCalled()
   })
 
-  it('(2b) deleting the LAST plain template keeps its line and puts focus on the group heading', async () => {
+  it('(2b) deleting the LAST plain template keeps its line and puts focus on the list\'s heading', async () => {
     // The app's own cache (the list re-reads after a delete through it), cleared first so no other test's answer shows.
     await swrMutate(() => true, undefined, { revalidate: false })
     installFetch({ plain: [PLAIN[0]] })
@@ -247,7 +244,8 @@ describe('Manage templates: the Plain templates group', () => {
         </SWRConfig>
       </AuthContext.Provider>,
     )
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete Morning plan' }))
+    await shownBy('Morning plan')
+    pressOption('Morning plan', 'Delete')
     fireEvent.click(within(screen.getByRole('group', { name: 'Delete Morning plan?' })).getByRole('button', { name: 'Delete' }))
     // the list re-read empty: the row is gone, the empty line shows, and the line and focus are still here
     // 2026-11-17 (fix/master-nb-screener-reds): wait for the LINE, the delete's last step, not the empty list.
@@ -256,38 +254,38 @@ describe('Manage templates: the Plain templates group', () => {
     // GitHub runners (red on master at 22cc0680b1; the same run waiting 100 ms more showed the line present).
     // The end state is what is pinned: all three hold together once the delete has finished.
     expect(await screen.findByText('Deleted “Morning plan”. Notes made from it are unchanged.')).toBeInTheDocument()
-    expect(screen.getByText("No plain templates yet. Open a note's More menu and choose Save as template.")).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Plain templates', level: 3 })).toHaveFocus()
+    expect(screen.getByText(EMPTY)).toBeInTheDocument()
+    expect(await yours()).toHaveFocus()
     await swrMutate(() => true, undefined, { revalidate: false })
   })
 
-  // Round 2, B2: jsdom has no layout, so these hold WHEN the heading is scrolled into view (after the note-type lists
-  // above it arrived, once per ask, not after the member moved on); that it ends up on screen at 390 px is the
-  // controller's browser look.
-  const headScrolls = () => Element.prototype.scrollIntoView.mock.contexts
-    .filter((el) => el?.id === 'js-plain-templates').length
-  it('(round 2 B2) opened at the group, the heading is scrolled into view again once the lists above it have arrived, and only once', async () => {
+  // Round 2, B2: jsdom has no layout, so these hold WHEN the template that took focus is scrolled into view (after the
+  // templates above it arrived, once per ask, not after the member moved on); that it ends up on screen at 390 px is
+  // the controller's browser look.
+  const groupScrolls = () => Element.prototype.scrollIntoView.mock.contexts
+    .filter((el) => el?.closest?.('[data-plain-templates]')).length
+  it('(round 2 B2) opened at the group, its first template is scrolled into view again once what is above it has arrived, and only once', async () => {
     let release
     const gate = new Promise((r) => { release = r })
     installFetch({ styles: async () => { await gate; return json(200, STYLE_LIST) } })
     const { rerender } = render(tree({ show: 'plain', showKey: 1 }))
-    const head = await screen.findByRole('heading', { name: 'Plain templates', level: 3 })
-    await waitFor(() => expect(head).toHaveFocus())
-    expect(headScrolls()).toBe(1)                                            // the group's own landing, lists not in yet
+    const first = await shownBy('Morning plan')
+    await waitFor(() => expect(first).toHaveFocus())
+    expect(groupScrolls()).toBe(1)                                           // the group's own landing, the rest not in yet
     release()
-    await screen.findByRole('heading', { name: 'Trade plan', level: 3 })
-    await waitFor(() => expect(headScrolls()).toBe(2))                       // after the lists above it rendered
-    expect(head).toHaveFocus()
+    await builtInsArrived()
+    await waitFor(() => expect(groupScrolls()).toBe(2))                      // after what is above it rendered
+    expect(first).toHaveFocus()
     rerender(tree({ show: 'plain', showKey: 1 }))                            // later renders of the same ask: no more
     await swrMutate(() => true, undefined, { revalidate: false })
     await new Promise((r) => setTimeout(r, 20))
-    expect(headScrolls()).toBe(2)
+    expect(groupScrolls()).toBe(2)
     // the same ask seen again (hidden and shown with the same `showKey`): still once; a door's new ask is a new key
     rerender(tree({ open: false, show: 'plain', showKey: 1 }))
     rerender(tree({ show: 'plain', showKey: 1 }))
-    await screen.findByRole('heading', { name: 'Trade plan', level: 3 })
+    await builtInsArrived()
     await new Promise((r) => setTimeout(r, 20))
-    expect(headScrolls()).toBe(2)
+    expect(groupScrolls()).toBe(2)
   })
 
   it('(round 2 B2) when focus has left the group before the lists arrive, the page is left where the member put it', async () => {
@@ -295,44 +293,49 @@ describe('Manage templates: the Plain templates group', () => {
     const gate = new Promise((r) => { release = r })
     installFetch({ styles: async () => { await gate; return json(200, STYLE_LIST) } })
     render(tree({ show: 'plain', showKey: 1 }))
-    const head = await screen.findByRole('heading', { name: 'Plain templates', level: 3 })
-    await waitFor(() => expect(head).toHaveFocus())
+    const first = await shownBy('Morning plan')
+    await waitFor(() => expect(first).toHaveFocus())
     screen.getAllByRole('button', { name: 'Close' })[0].focus()               // the member moved on
     release()
-    await screen.findByRole('heading', { name: 'Trade plan', level: 3 })
+    await builtInsArrived()
     await new Promise((r) => setTimeout(r, 20))
-    expect(headScrolls()).toBe(1)
+    expect(groupScrolls()).toBe(1)
   })
 
-  it('(round 2 B2) CONTROL: opened with no place, the heading is never scrolled into view', async () => {
+  it('(round 2 B2) CONTROL: opened with no place, the group is never scrolled into view', async () => {
     render(tree())
-    await screen.findByRole('heading', { name: 'Trade plan', level: 3 })
-    await waitFor(() => expect(item('Morning plan')).toBeTruthy())
+    await builtInsArrived()
+    await shownBy('Morning plan')
     await new Promise((r) => setTimeout(r, 20))
-    expect(headScrolls()).toBe(0)
+    expect(groupScrolls()).toBe(0)
   })
 
-  it('(final M2) deleting a plain template that is NOT the last one puts focus on the group heading', async () => {
+  it('(final M2) deleting a plain template that is NOT the last one puts focus on the list\'s heading', async () => {
     render(tree())
-    await group()
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete Morning plan' }))
+    await shownBy('Morning plan')
+    pressOption('Morning plan', 'Delete')
     fireEvent.click(within(screen.getByRole('group', { name: 'Delete Morning plan?' })).getByRole('button', { name: 'Delete' }))
     await screen.findByText('Deleted “Morning plan”. Notes made from it are unchanged.')
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Plain templates', level: 3 })).toHaveFocus())
+    const head = await yours()
+    await waitFor(() => expect(head).toHaveFocus())
     expect(sent('DELETE', '/api/j2/note-templates/t1')).toHaveLength(1)        // what is sent is unchanged
   })
 
-  it("(final M2) Rename's Save and Cancel put focus back on that row's Rename button", async () => {
+  it("(final M2) Rename's Save and Cancel, and \"Keep it\", put focus back on that row's \"…\"", async () => {
     render(tree())
-    await group()
-    fireEvent.click(await screen.findByRole('button', { name: 'Rename Weekly wrap' }))
+    await shownBy('Weekly wrap')
+    pressOption('Weekly wrap', 'Rename')
     fireEvent.click(within(item('Weekly wrap')).getByRole('button', { name: 'Cancel' }))
-    await waitFor(() => expect(within(item('Weekly wrap')).getByRole('button', { name: 'Rename Weekly wrap' })).toHaveFocus())
-    fireEvent.click(within(item('Morning plan')).getByRole('button', { name: 'Rename Morning plan' }))
+    await waitFor(() => expect(optionsOf('Weekly wrap')).toHaveFocus())
+    pressOption('Weekly wrap', 'Delete')
+    fireEvent.click(within(item('Weekly wrap')).getByRole('button', { name: 'Keep it' }))
+    await waitFor(() => expect(optionsOf('Weekly wrap')).toHaveFocus())
+    expect(sent('DELETE', '/api/j2/note-templates/t2')).toHaveLength(0)
+    pressOption('Morning plan', 'Rename')
     fireEvent.change(screen.getByRole('textbox', { name: 'New name for Morning plan' }), { target: { value: 'Opening plan' } })
     fireEvent.click(within(item('Morning plan')).getByRole('button', { name: 'Save' }))
     await screen.findByText('Renamed to “Opening plan”.')
-    await waitFor(() => expect(within(item('Morning plan')).getByRole('button', { name: /^Rename / })).toHaveFocus())
+    await waitFor(() => expect(within(item('Morning plan')).getByRole('button', { name: /^Options for / })).toHaveFocus())
   })
 
   it('(2g) closing after the opener went away (a link in the New note sheet) puts focus on "+ New", not the page', async () => {
@@ -350,7 +353,7 @@ describe('Manage templates: the Plain templates group', () => {
   })
 
   // Final fix I1: jsdom draws no CSS, so these hold the ORDER of the fallbacks; that "+ New" is `display: none` on a
-  // phone (and the More button is not) is the controller's browser look.
+  // phone (and the "…" is not) is the controller's browser look.
   const closeAfterOpenerLeft = async (html) => {
     document.querySelectorAll('[data-i1-page]').forEach((el) => el.remove())   // a failed case never leaks into the next
     const page = document.createElement('div')
@@ -365,9 +368,9 @@ describe('Manage templates: the Plain templates group', () => {
     rerender(tree({ open: false }))
     return page
   }
-  it('(final I1) with the More button and "+ New" both on the page, closing puts focus on the More button (drawn at every width)', async () => {
+  it('(final I1) with the "…" and "+ New" both on the page, closing puts focus on the "…" (drawn at every width)', async () => {
     const page = await closeAfterOpenerLeft('<button type="button" data-start-note="">+ New</button>'
-      + '<button type="button" data-tour="styles-button" aria-label="More notebook actions">More</button>')
+      + '<button type="button" data-tour="styles-button" aria-label="Options for the Notebook">…</button>')
     await waitFor(() => expect(document.activeElement).toBe(page.querySelector('[data-tour="styles-button"]')))
     page.remove()
   })

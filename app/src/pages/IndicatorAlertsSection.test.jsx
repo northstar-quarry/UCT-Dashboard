@@ -15,6 +15,7 @@ vi.mock('../hooks/useIndicatorAlerts', () => ({
 
 import AlertsCenter from './AlertsCenter'
 import { indicatorRows } from './IndicatorAlertsSection'
+import { FAULT_PAUSED } from '../components/chart/alertState'
 
 const RSI = { id: 7, sym: 'nvda', indicator: 'rsi', instance_label: 'RSI 14', condition: 'crosses_above', threshold: 70, tf: '1D', active: true, created_at: 1766400000 }
 const SMA = { id: 8, sym: 'AMD', indicator: 'sma', condition: 'crosses_below', threshold: null, tf: '1h', active: false, state: 'needs_attention', state_detail: 'No stored bars for AMD on 1h.', created_at: 1766300000 }
@@ -66,4 +67,23 @@ test('none (or signed out): no section at all', async () => {
 test('indicatorRows keeps the server order and drops rows with no id or symbol', () => {
   expect(indicatorRows([SMA, RSI, null, { id: 9 }, { sym: 'X' }]).map((a) => a.id)).toEqual([8, 7])
   expect(indicatorRows(undefined)).toEqual([])
+})
+
+// (UX audit 2026-12-27, finding 2) What the audit photographed on a member's phone: the alert listed by its address,
+// "u_88083e00787b.value above @ 0·D", and the sweep's engine text in red under it.
+const OWN = { id: 9, sym: 'SPY', indicator: 'u_88083e00787b.value', instance_label: 'u_88083e00787b.value', condition: 'above', threshold: 0, tf: 'D', active: true, state: 'needs_attention',
+  state_detail: 'Withheld: runtime:server-engine-mismatch — the server engine is not this indicator\u2019s (a deploy is in progress), so nothing is computed) [gate:server-run]. This alert resumes when the value is computable.', created_at: 1766200000 }
+
+test('a member reads no address and no engine text on /alerts; an admin still reads the server text', async () => {
+  m.alerts = [OWN]
+  ui({ id: 1, role: 'member' })
+  const section = await screen.findByTestId('alerts-indicator')
+  expect(screen.getByRole('link', { name: /^SPY: Your indicator above @ 0 · D\. Open on the chart/ })).toBeTruthy()
+  expect(section.textContent).toContain(FAULT_PAUSED)
+  // not on screen, and not in a name a screen reader says
+  expect(section.innerHTML).not.toMatch(/u_88083e00787b|runtime:|gate:|Withheld/)
+  cleanup()
+  ui({ id: 1, role: 'admin' })
+  expect((await screen.findByTestId('alert-state-raw')).textContent).toBe(OWN.state_detail)
+  expect(screen.getByTestId('alerts-indicator').textContent).toContain(FAULT_PAUSED)
 })

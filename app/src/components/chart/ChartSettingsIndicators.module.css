@@ -6,9 +6,12 @@
    and the UCT Agent can find it; the LOOK comes only from the hashed classes in this file. */
 
 .indTab {
-  --ci-panel: #111214; --ci-card: #1a1b1f; --ci-card-hi: #222327; --ci-sel: #2c2e33; --ci-well: #0f1012;
-  --ci-border: #383b41; --ci-line: #26282c; --ci-text: #ededed; --ci-bright: #f8f7f3; --ci-dim: #a9a59b;
-  --ci-label: #c9c6be; --ci-faint: #93939a; --ci-gold: var(--ut-gold, #dcbb5e);
+  /* the window's own colours (ChartSettingsModal.module.css, --cs-*); by itself, as in a test, the graphite they stand for */
+  --ci-panel: var(--cs-panel, var(--signature-panel)); --ci-card: var(--cs-card, var(--signature-card)); --ci-sel: var(--cs-sel, var(--signature-sel));
+  --ci-well: var(--cs-well, var(--signature-well)); --ci-border: var(--cs-outline, var(--signature-outline)); --ci-line: var(--cs-line, var(--signature-row));
+  --ci-text: var(--cs-text, var(--signature-text)); --ci-bright: var(--cs-bright, var(--signature-bright)); --ci-dim: var(--cs-dim, var(--signature-dim));
+  --ci-label: var(--cs-rest, var(--signature-rest)); --ci-faint: var(--cs-faint, var(--signature-faint)); --ci-gold: var(--ut-gold, #dcbb5e);
+  --ci-square: var(--cs-square, rgba(248, 247, 243, 0.22)); --ci-scheme: var(--cs-scheme, dark); --ci-tick: var(--cs-tick, none);
   display: flex; flex-direction: column; height: 100%; min-height: 0; position: relative;
   color: var(--ci-text); font-size: 13px; font-family: var(--font-sans, inherit);
 }
@@ -21,18 +24,18 @@
 .indTab > .headSlot { flex: 0 0 auto; padding: 0 22px 8px; }
 .addPrim {
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 0; border-radius: 7px;
-  background: rgba(248, 247, 243, 0.08); color: #f8f7f3; font: 600 12.5px var(--font-sans, inherit); cursor: pointer; white-space: nowrap;
+  background: rgb(var(--csm-ink, 248 247 243) / 0.08); color: var(--cs-bright, var(--signature-bright)); font: 600 12.5px var(--font-sans, inherit); cursor: pointer; white-space: nowrap;
 }
-.addPrim:hover { background: rgba(248, 247, 243, 0.13); }
+.addPrim:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.13); }
 .addPrim:focus-visible, .iconBtn:focus-visible, .pill:focus-visible, .footBtn:focus-visible, .insBack:focus-visible,
 .insRowPrimary:focus-visible, .resTitleRow:focus-visible, .insTab:focus-visible, .soft:focus-visible, .toggle:focus-visible {
-  outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 1px;
+  outline: 2px solid rgb(var(--csm-ink, 248 247 243) / 0.4); outline-offset: 1px;
 }
 
 /* ── the list: one card per pane ── */
 .insStructure {
   flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 2px 22px 14px; display: flex; flex-direction: column; gap: 10px;
-  scrollbar-width: thin; scrollbar-color: rgba(248, 247, 243, 0.2) transparent;
+  scrollbar-width: thin; scrollbar-color: rgb(var(--csm-ink, 248 247 243) / 0.2) transparent;
 }
 .insGroup { background: var(--ci-card); border-radius: 9px; flex: 0 0 auto; }
 .paneHead { display: flex; align-items: center; gap: 4px; min-height: 34px; padding: 4px 8px 4px 4px; }
@@ -47,26 +50,26 @@
   display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 6px 0 4px; border-top: 1px solid var(--ci-line);
   cursor: pointer; position: relative;
 }
-.insRow:hover { background: rgba(248, 247, 243, 0.03); }
-.insRowSel { background: rgba(248, 247, 243, 0.05); }
+.insRow:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.03); }
+.insRowSel { background: rgb(var(--csm-ink, 248 247 243) / 0.05); }
 .insRowHeld { opacity: 0.4; }
 .insRowDropBefore { box-shadow: inset 0 2px 0 var(--ci-bright); }
 .insRowDropAfter { box-shadow: inset 0 -2px 0 var(--ci-bright); }
 .insRowLanded { animation: ciLand 1.3s ease-out; }
-@keyframes ciLand { from { background: rgba(248, 247, 243, 0.12); } to { background: transparent; } }
+@keyframes ciLand { from { background: rgb(var(--csm-ink, 248 247 243) / 0.12); } to { background: transparent; } }
 .insRowGripSlot { order: 0; flex: 0 0 14px; width: 14px; display: inline-flex; justify-content: center; }
 .insRowGrip {
   width: 14px; height: 22px; padding: 0; border: 0; background: none; color: var(--ci-faint); cursor: grab;
   font-size: 12px; line-height: 22px; border-radius: 4px; user-select: none;
 }
 .insRowGrip[data-grip-inert] { cursor: default; opacity: 0.45; }
-.insRowGrip:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); }
+.insRowGrip:focus-visible { outline: 2px solid rgb(var(--csm-ink, 248 247 243) / 0.4); }
 /* the vertical colour bar (matches the chart legend) — the swatch button sits invisibly over it */
 .rowBar {
   order: 1; position: relative; flex: 0 0 14px; width: 14px; height: 22px; border-radius: 5px;
   display: inline-flex; align-items: center; justify-content: center;
 }
-.rowBar.hasPick:hover { background: rgba(248, 247, 243, 0.08); }
+.rowBar.hasPick:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.08); }
 .rowBar > button { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
 .insRail { display: block; width: 3px; height: 16px; border-radius: 2px; background: transparent; flex: 0 0 auto; pointer-events: none; }
 .bigBar { width: 16px; height: 34px; flex-basis: 16px; order: 0; }
@@ -77,17 +80,17 @@
   padding: 0 2px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 5px;
 }
 .insRowName { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.insRowOff .insRowName { color: var(--ci-faint); text-decoration: line-through; text-decoration-color: rgba(147, 147, 154, 0.6); }
+.insRowOff .insRowName { color: var(--ci-faint); text-decoration: line-through; text-decoration-color: currentColor; }
 .insRowOffTag {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
-.tfTag { flex: 0 0 auto; font-size: 11px; color: var(--ci-dim); background: rgba(248, 247, 243, 0.06); border-radius: 5px; padding: 2px 7px; white-space: nowrap; }
+.tfTag { flex: 0 0 auto; font-size: 11px; color: var(--ci-dim); background: rgb(var(--csm-ink, 248 247 243) / 0.06); border-radius: 5px; padding: 2px 7px; white-space: nowrap; }
 .rowActs { order: 3; display: flex; gap: 1px; margin-left: auto; flex: 0 0 auto; }
 .iconBtn {
   width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ci-dim);
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: 0 0 auto;
 }
-.iconBtn:hover:not(:disabled) { background: rgba(248, 247, 243, 0.07); color: var(--ci-text); }
+.iconBtn:hover:not(:disabled) { background: rgb(var(--csm-ink, 248 247 243) / 0.07); color: var(--ci-text); }
 .iconBtn:disabled { opacity: 0.3; cursor: default; }
 .iconBtn svg { display: block; }
 .rowActs .iconBtn, .paneActs .iconBtn { opacity: 0; transition: opacity 0.12s; }
@@ -106,11 +109,11 @@
 /* soft square (UCT Signature on/off) — also what the inspector's own switches wear */
 .soft, .toggle {
   width: 18px; height: 18px; flex: 0 0 18px; padding: 0; border: 0; border-radius: 5px; background: none; cursor: pointer;
-  box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, 0.22); display: inline-flex; align-items: center; justify-content: center; color: var(--ci-bright);
+  box-shadow: inset 0 0 0 1.5px var(--ci-square); display: inline-flex; align-items: center; justify-content: center; color: var(--ci-bright);
 }
-.soft:hover:not(:disabled), .toggle:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, 0.5); }
-.softOn, .toggleOn { background: var(--ci-sel); box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.28); }
-.softOn:hover:not(:disabled), .toggleOn:hover:not(:disabled) { box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.4); }
+.soft:hover:not(:disabled), .toggle:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px rgb(var(--csm-ink, 248 247 243) / 0.5); }
+.softOn, .toggleOn { background: var(--ci-sel); box-shadow: inset 0 0 0 1px rgb(var(--csm-ink, 248 247 243) / 0.28); }
+.softOn:hover:not(:disabled), .toggleOn:hover:not(:disabled) { box-shadow: inset 0 0 0 1px rgb(var(--csm-ink, 248 247 243) / 0.4); }
 .softKnob, .toggleKnob { display: none; }
 .softOn .softKnob, .toggleOn .toggleKnob {
   display: block; width: 9px; height: 5px; border-left: 1.8px solid currentColor; border-bottom: 1.8px solid currentColor;
@@ -124,18 +127,18 @@
   width: 26px; height: 26px; padding: 0; border: 0 !important; border-radius: 6px; background: none; color: var(--ci-dim);
   font-size: 15px; display: inline-flex; align-items: center; justify-content: center;
 }
-.tfoot [data-guide="indicators.history"] button:hover:not(:disabled) { background: rgba(248, 247, 243, 0.07); color: var(--ci-text); }
-.tfoot [data-guide="indicators.history"] button:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); }
+.tfoot [data-guide="indicators.history"] button:hover:not(:disabled) { background: rgb(var(--csm-ink, 248 247 243) / 0.07); color: var(--ci-text); }
+.tfoot [data-guide="indicators.history"] button:focus-visible { outline: 2px solid rgb(var(--csm-ink, 248 247 243) / 0.4); }
 .sp { flex: 1 1 auto; }
 .footBtn, .pill, .insAction, .insPresetReset, .insTfDone, .resAction {
   display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border: 0; border-radius: 7px;
-  background: rgba(248, 247, 243, 0.06); color: var(--ci-text); font: 600 12px var(--font-sans, inherit); cursor: pointer; white-space: nowrap;
+  background: rgb(var(--csm-ink, 248 247 243) / 0.06); color: var(--ci-text); font: 600 12px var(--font-sans, inherit); cursor: pointer; white-space: nowrap;
 }
 .pill { height: 28px; padding: 0 11px; }
 .footBtn:hover:not(:disabled):not([aria-disabled="true"]), .pill:hover, .insAction:hover:not(:disabled),
-.insPresetReset:hover:not(:disabled), .insTfDone:hover, .resAction:hover { background: rgba(248, 247, 243, 0.11); }
+.insPresetReset:hover:not(:disabled), .insTfDone:hover, .resAction:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.11); }
 .footBtn[aria-disabled="true"], .insAction:disabled, .insPresetReset:disabled { opacity: 0.55; cursor: default; }
-.insActionDanger { color: #e8665a; }
+.insActionDanger { color: var(--set-bad); }
 .footBtn svg, .pill svg { color: var(--ci-dim); }
 .spark { color: var(--ci-gold); flex: 0 0 auto; }
 .pill .spark { color: var(--ci-gold); }
@@ -165,7 +168,7 @@
   display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--ci-dim); cursor: pointer;
   font: 600 12.5px var(--font-sans, inherit); padding: 4px 6px; border-radius: 6px;
 }
-.insBack:hover { background: rgba(248, 247, 243, 0.07); color: var(--ci-text); }
+.insBack:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.07); color: var(--ci-text); }
 .insHead { display: flex; align-items: center; gap: 10px; padding: 4px 14px 10px 16px; position: relative; }
 .insHeadText { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .insHeadName { font-size: 16px; font-weight: 700; color: var(--ci-bright); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -174,10 +177,10 @@
 .tacts { display: flex; gap: 2px; flex: 0 0 auto; }
 .insVis { composes: iconBtn; }
 .insVis.toggleOn, .insVis { box-shadow: none; background: none; width: 26px; height: 26px; flex-basis: 26px; }
-.insVis:hover { background: rgba(248, 247, 243, 0.07); color: var(--ci-text); }
+.insVis:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.07); color: var(--ci-text); }
 .aiBar {
   display: flex; align-items: center; gap: 8px; margin: 0 18px 10px; height: 36px; padding: 0 4px 0 12px; border-radius: 9px;
-  background: var(--ci-card); color: var(--ci-dim); box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.06); flex: 0 0 auto;
+  background: var(--ci-card); color: var(--ci-dim); box-shadow: inset 0 0 0 1px rgb(var(--csm-ink, 248 247 243) / 0.06); flex: 0 0 auto;
 }
 .aiBar input { flex: 1 1 auto; min-width: 0; border: 0; background: none; color: var(--ci-text); font: 500 12.5px var(--font-sans, inherit); outline: none; }
 .aiBar input::placeholder { color: var(--ci-faint); }
@@ -186,7 +189,7 @@
 .aiBar input { text-overflow: ellipsis; padding-right: 6px; }
 .edBody {
   flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 18px 18px; display: flex; flex-direction: column; gap: 6px;
-  scrollbar-width: thin; scrollbar-color: rgba(248, 247, 243, 0.2) transparent;
+  scrollbar-width: thin; scrollbar-color: rgb(var(--csm-ink, 248 247 243) / 0.2) transparent;
 }
 .insSection { display: flex; flex-direction: column; }
 .insSectionLabel { font-size: 11.5px; font-weight: 600; color: var(--ci-label); padding: 10px 4px 6px; }
@@ -197,27 +200,27 @@
 .drawnTitle { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 /* the words at the section title's own size; the menu itself lies over them unseen (a phone holds a menu's text at 16px) */
 .drawnLook { position: relative; display: inline-flex; align-items: center; flex: 0 0 auto; min-height: 28px; padding: 0 6px; border-radius: 6px; color: var(--ci-gold); font-size: 12px; font-weight: 500; }
-.drawnLook:hover { background: rgba(248, 247, 243, 0.07); }
-.drawnLook:focus-within { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: -2px; }
+.drawnLook:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.07); }
+.drawnLook:focus-within { outline: 2px solid rgb(var(--csm-ink, 248 247 243) / 0.4); outline-offset: -2px; }
 .drawnLook .insFieldCtl { position: absolute; inset: 0; max-width: none; }
 .drawnLook .indSelect { width: 100%; height: 100%; min-width: 0; opacity: 0; cursor: pointer; }
 .drawn { display: flex; flex-direction: column; }
 .drawnHead { display: flex; align-items: center; min-height: 42px; padding-left: 6px; }
-.drawn[data-open="true"] > .drawnHead { background: rgba(248, 247, 243, 0.035); }
+.drawn[data-open="true"] > .drawnHead { background: rgb(var(--csm-ink, 248 247 243) / 0.035); }
 .drawn:first-child[data-open="true"] > .drawnHead { border-radius: 9px 9px 0 0; }
 .drawnEye {
   flex: 0 0 32px; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none;
   color: var(--ci-dim); cursor: pointer; padding: 0;
 }
-.drawnEye:hover { background: rgba(248, 247, 243, 0.07); color: var(--ci-text); }
+.drawnEye:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.07); color: var(--ci-text); }
 .drawnOpen {
   flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; align-self: stretch; border: 0; background: none;
   padding: 6px 12px 6px 6px; color: var(--ci-dim); text-align: left; font: inherit;
 }
 button.drawnOpen { cursor: pointer; }
 button.drawnOpen:hover .drawnName { color: var(--ci-bright); }
-.drawnEye:focus-visible, .drawnOpen:focus-visible, .drawnMore:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: -2px; border-radius: 7px; }
-.drawnSample { flex: 0 0 48px; width: 48px; height: 22px; border-radius: 6px; background: var(--ci-well); box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.07); }
+.drawnEye:focus-visible, .drawnOpen:focus-visible, .drawnMore:focus-visible { outline: 2px solid rgb(var(--csm-ink, 248 247 243) / 0.4); outline-offset: -2px; border-radius: 7px; }
+.drawnSample { flex: 0 0 48px; width: 48px; height: 22px; border-radius: 6px; background: var(--cs-canvas, var(--ci-well)); box-shadow: inset 0 0 0 1px rgb(var(--csm-ink, 248 247 243) / 0.07); }
 .drawnName { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.3; color: var(--ci-text); overflow-wrap: anywhere; }
 .drawn[data-hidden="true"] .drawnSample, .drawn[data-hidden="true"] .drawnName { opacity: 0.45; }
 .drawnBody { padding: 2px 0 6px 38px; border-top: 1px solid var(--ci-line); }
@@ -248,24 +251,24 @@ button.drawnOpen:hover .drawnName { color: var(--ci-bright); }
 /* a dropdown that looks like the window's other dropdowns (ChoiceMenu) */
 .indSelect {
   appearance: none; -webkit-appearance: none; height: 28px; min-width: 96px; max-width: 230px; padding: 0 26px 0 10px; border: 0; border-radius: 7px;
-  background: rgba(248, 247, 243, 0.06) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='6' viewBox='0 0 9 6'%3E%3Cpath d='M1 1l3.5 3.5L8 1' fill='none' stroke='%23a9a59b' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 10px center;
-  color: var(--ci-text); font: 600 12px var(--font-sans, inherit); cursor: pointer; color-scheme: dark; text-overflow: ellipsis;
+  background: rgb(var(--csm-ink, 248 247 243) / 0.06) var(--set-chevron) no-repeat right 10px center;
+  color: var(--ci-text); font: 600 12px var(--font-sans, inherit); cursor: pointer; color-scheme: var(--ci-scheme); text-overflow: ellipsis;
 }
-.indSelect:hover:not(:disabled) { background-color: rgba(248, 247, 243, 0.11); }
-.indSelect:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 1px; }
+.indSelect:hover:not(:disabled) { background-color: rgb(var(--csm-ink, 248 247 243) / 0.11); }
+.indSelect:focus-visible { outline: 2px solid rgb(var(--csm-ink, 248 247 243) / 0.4); outline-offset: 1px; }
 .indSelect:disabled { opacity: 0.45; cursor: default; }
-.indSelect option { background: #111214; color: #ededed; }
+.indSelect option { background: var(--ci-panel); color: var(--ci-text); }
 .indNum, .insText {
-  height: 28px; border: 1px solid rgba(248, 247, 243, 0.08); border-radius: 7px; background: rgba(248, 247, 243, 0.05);
-  color: var(--ci-text); padding: 0 8px; font: 500 12.5px var(--font-sans, inherit); color-scheme: dark;
+  height: 28px; border: 1px solid rgb(var(--csm-ink, 248 247 243) / 0.08); border-radius: 7px; background: rgb(var(--csm-ink, 248 247 243) / 0.05);
+  color: var(--ci-text); padding: 0 8px; font: 500 12.5px var(--font-sans, inherit); color-scheme: var(--ci-scheme);
 }
 .indNum { width: 70px; text-align: right; font-variant-numeric: tabular-nums; }
 .insText { width: min(180px, 100%); }
-.indNum:focus, .insText:focus { outline: none; border-color: rgba(248, 247, 243, 0.3); }
+.indNum:focus, .insText:focus { outline: none; border-color: rgb(var(--csm-ink, 248 247 243) / 0.3); }
 .indNum:disabled { opacity: 0.45; }
 .insTextCell { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 3px; min-width: 0; }
-.insTextMiss { font-size: 11px; color: #e8665a; }
-.insSeg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: rgba(248, 247, 243, 0.06); }
+.insTextMiss { font-size: 11px; color: var(--set-bad); }
+.insSeg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: rgb(var(--csm-ink, 248 247 243) / 0.06); }
 .insSegBtn { height: 24px; padding: 0 10px; border: 0; border-radius: 5px; background: none; color: var(--ci-dim); font: 600 12px var(--font-sans, inherit); cursor: pointer; }
 .insSegBtnOn { background: var(--ci-sel); color: var(--ci-bright); }
 .insNote { font-size: 11.5px; color: var(--ci-faint); padding: 6px 12px 8px; line-height: 1.4; }
@@ -280,11 +283,11 @@ button.drawnOpen:hover .drawnName { color: var(--ci-bright); }
 .insTfEditor { display: flex; flex-direction: column; }
 .insTfEditor > .insTfGroup + .insTfGroup { border-top: 1px solid var(--ci-line); }
 .insTfChip { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; color: var(--ci-dim); cursor: pointer; padding: 2px 0; font: 500 12.5px var(--font-sans, inherit); text-align: left; }
-.insTfChip::before { content: ""; width: 18px; height: 18px; flex: 0 0 18px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, 0.22); }
+.insTfChip::before { content: ""; width: 18px; height: 18px; flex: 0 0 18px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--ci-square); }
 .insTfChipOn { color: var(--ci-text); }
 .insTfChipOn::before {
-  background: var(--ci-sel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='%23f8f7f3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center;
-  box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.28);
+  background: var(--ci-sel) var(--ci-tick) center / 11px no-repeat;
+  box-shadow: inset 0 0 0 1px rgb(var(--csm-ink, 248 247 243) / 0.28);
 }
 .insTfDone { margin: 0 12px 10px; align-self: flex-start; }
 .insActions { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0 0; }
@@ -293,7 +296,7 @@ button.drawnOpen:hover .drawnName { color: var(--ci-bright); }
 /* ⋯ / Indicator sets menus */
 .menu {
   position: absolute; z-index: 30; min-width: 210px; padding: 5px; display: flex; flex-direction: column; gap: 1px;
-  background: var(--ci-panel); border: 1px solid var(--ci-border); border-radius: 10px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  background: var(--ci-panel); border: 1px solid var(--ci-border); border-radius: 10px; box-shadow: var(--set-shadow);
 }
 .menuItem {
   display: flex; align-items: center; gap: 10px; border: 0; background: none; border-radius: 6px; padding: 7px 10px; text-align: left;
@@ -311,8 +314,9 @@ button.drawnOpen:hover .drawnName { color: var(--ci-bright); }
   background: rgba(0, 0, 0, 0.45);
 }
 .pickWin {
-  position: relative; width: min(720px, 100%); height: min(600px, 92vh); display: flex; flex-direction: column;
-  background: var(--ci-panel); border: 1px solid var(--ci-border); border-radius: 12px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  /* A little larger than Chart settings (700 by 620), which stands behind it: the same size or smaller left its edges showing. */
+  position: relative; width: min(720px, 100%); height: min(640px, 92vh); display: flex; flex-direction: column;
+  background: var(--ci-panel); border: 1px solid var(--ci-border); border-radius: 12px; box-shadow: var(--set-shadow-window);
   overflow: hidden; color: var(--ci-text); font-size: 13px; font-family: var(--font-sans, inherit); cursor: default;
 }
 .insAdd { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
@@ -327,18 +331,18 @@ button.drawnOpen:hover .drawnName { color: var(--ci-bright); }
 .describeAlt { margin: 8px 18px 10px; color: var(--ci-faint); font: 500 12px var(--font-sans, inherit); }
 .describeAlt button { border: 0; background: none; padding: 2px 0; color: var(--ci-label); font: inherit; cursor: pointer; }
 .describeAlt button:hover { color: var(--ci-bright); text-decoration: underline; }
-.describeAlt button:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 2px; border-radius: 3px; }
+.describeAlt button:focus-visible { outline: 2px solid rgb(var(--csm-ink, 248 247 243) / 0.4); outline-offset: 2px; border-radius: 3px; }
 .winClose {
   position: absolute; top: 15px; right: 14px; z-index: 2; width: 26px; height: 26px; display: grid; place-items: center; border: 0;
-  border-radius: 7px; background: rgba(248, 247, 243, 0.06); color: var(--ci-dim); cursor: pointer; padding: 0;
+  border-radius: 7px; background: rgb(var(--csm-ink, 248 247 243) / 0.06); color: var(--ci-dim); cursor: pointer; padding: 0;
 }
-.winClose:hover { background: rgba(248, 247, 243, 0.11); color: var(--ci-text); }
+.winClose:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.11); color: var(--ci-text); }
 .insSearchRow { padding: 0 18px 10px; }
 .indSearchWrap {
   display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 6px 0 10px; border-radius: 8px;
-  background: var(--ci-well); border: 1px solid rgba(248, 247, 243, 0.07); color: var(--ci-faint);
+  background: var(--ci-well); border: 1px solid rgb(var(--csm-ink, 248 247 243) / 0.07); color: var(--ci-faint);
 }
-.indSearchWrap:focus-within { border-color: rgba(248, 247, 243, 0.22); }
+.indSearchWrap:focus-within { border-color: var(--ci-square); }
 .indSearchIcon { display: inline-flex; color: var(--ci-faint); }
 .indSearch { flex: 1 1 auto; min-width: 0; border: 0; background: none; outline: none; color: var(--ci-text); font: 500 13px var(--font-sans, inherit); }
 .indSearch::placeholder { color: var(--ci-faint); }
@@ -349,21 +353,20 @@ button.drawnOpen:hover .drawnName { color: var(--ci-bright); }
 .insTabs::-webkit-scrollbar { display: none; }
 .insTab {
   position: relative; flex: 0 0 auto; border: 0; background: none; padding: 8px 0 9px; color: var(--ci-dim);
-  font: 600 12.5px var(--font-sans, inherit); cursor: pointer; white-space: nowrap;
+  font: 500 12.5px var(--font-sans, inherit); cursor: pointer; white-space: nowrap;
 }
 .insTab:hover { color: var(--ci-text); }
-.insTabOn { color: var(--ci-bright); }
-.insTabOn::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--ci-gold); }
+.insTabOn { color: var(--ci-bright); font-weight: 600; }
 .insAddBody {
   flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 18px 16px;
-  scrollbar-width: thin; scrollbar-color: rgba(248, 247, 243, 0.2) transparent;
+  scrollbar-width: thin; scrollbar-color: rgb(var(--csm-ink, 248 247 243) / 0.2) transparent;
 }
 .insAddGroup .insSectionLabel { padding: 12px 4px 6px; }
 .resList { list-style: none; margin: 0; padding: 0; background: var(--ci-card); border-radius: 9px; }
 .insAddGroup:first-child .resList:first-child { margin-top: 8px; }
 .resRow { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 8px 0 12px; cursor: pointer; }
 .resRow + .resRow { border-top: 1px solid var(--ci-line); }
-.resRow:hover { background: rgba(248, 247, 243, 0.025); }
+.resRow:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.025); }
 .resGlyph { display: inline-flex; flex: 0 0 auto; color: var(--ci-dim); }
 .resGlyph svg { width: 16px; height: 16px; }
 .resRow:hover .resGlyph, .resRow:focus-within .resGlyph { color: var(--ci-gold); } /* §2b-6: the action list's hovered icon */
@@ -378,7 +381,7 @@ button.drawnOpen:hover .drawnName { color: var(--ci-bright); }
 .resName { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .resShort { color: var(--ci-faint); font-size: 11px; font-weight: 500; white-space: nowrap; }
 .resMine, .resPill, .resTier, .resRepaint {
-  font-size: 10px; font-weight: 600; color: var(--ci-dim); background: rgba(248, 247, 243, 0.06); border-radius: 5px; padding: 1px 6px; white-space: nowrap;
+  font-size: 10px; font-weight: 600; color: var(--ci-dim); background: rgb(var(--csm-ink, 248 247 243) / 0.06); border-radius: 5px; padding: 1px 6px; white-space: nowrap;
 }
 .resSub { color: var(--ci-faint); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resMeta { color: var(--ci-faint); font-size: 11.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -405,10 +408,10 @@ button.drawnOpen:hover .drawnName { color: var(--ci-bright); }
 /* Rename and Delete, asked in the row (`YourIndicatorManage`): the new name, the question, and a line that says when
    one of them did not happen. */
 .resNameInput {
-  flex: 1 1 140px; min-width: 0; max-width: 260px; height: 24px; padding: 0 7px; border: 1px solid rgba(248, 247, 243, 0.18);
-  border-radius: 7px; background: rgba(248, 247, 243, 0.04); color: var(--ci-text); font: 500 12px var(--font-sans, inherit);
+  flex: 1 1 140px; min-width: 0; max-width: 260px; height: 24px; padding: 0 7px; border: 1px solid rgb(var(--csm-ink, 248 247 243) / 0.18);
+  border-radius: 7px; background: rgb(var(--csm-ink, 248 247 243) / 0.04); color: var(--ci-text); font: 500 12px var(--font-sans, inherit);
 }
-.resNameInput:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 0; }
+.resNameInput:focus-visible { outline: 2px solid rgb(var(--csm-ink, 248 247 243) / 0.4); outline-offset: 0; }
 .resAsk { flex: 1 1 100%; font-size: 11.5px; line-height: 1.4; color: var(--color-warning, var(--ci-text)); }
 .resProblem { flex: 1 1 100%; font-size: 11.5px; line-height: 1.4; color: var(--color-warning, var(--ci-text)); }
 /* what the board answered to "Show on my board" (`YourIndicatorActions`): a line of its own under the doors */
@@ -421,16 +424,16 @@ button.drawnOpen:hover .drawnName { color: var(--ci-bright); }
   flex: 0 0 auto; margin-left: auto; height: 26px; padding: 0 9px; border-radius: 6px; color: var(--ci-dim);
   font-weight: 600; font-size: 12px; display: inline-flex; align-items: center; white-space: nowrap;
 }
-.resRow:hover .resAdd { background: rgba(248, 247, 243, 0.08); color: var(--ci-bright); }
+.resRow:hover .resAdd { background: rgb(var(--csm-ink, 248 247 243) / 0.08); color: var(--ci-bright); }
 .indEmpty { color: var(--ci-faint); padding: 24px 4px; text-align: center; }
 /* ── "Not quite it?" — the UCT Agent row under a search (UCT Signature R2, owner Option 1).
    ⛔ Gold on the ✦ only (`.spark`); the row, its arrow and the links are neutral. */
 .agentRow {
   display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; padding: 12px 14px; text-align: left;
-  border: 1px solid #2a2c31; border-radius: 9px; background: #16171a; color: var(--ci-text); font: inherit; cursor: pointer;
+  border: 1px solid var(--ci-line); border-radius: 9px; background: rgb(var(--csm-ink, 248 247 243) / 0.022); color: var(--ci-text); font: inherit; cursor: pointer;
 }
-.agentRow:hover { background: #1b1c20; border-color: var(--ci-border); }
-.agentRow:focus-visible, .agentAltLink:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 1px; }
+.agentRow:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.043); border-color: var(--ci-border); }
+.agentRow:focus-visible, .agentAltLink:focus-visible { outline: 2px solid rgb(var(--csm-ink, 248 247 243) / 0.4); outline-offset: 1px; }
 .agentRow .spark { font-size: 15px; }
 .agentMain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .agentName { font-size: 13px; font-weight: 600; color: var(--ci-bright); overflow-wrap: anywhere; }

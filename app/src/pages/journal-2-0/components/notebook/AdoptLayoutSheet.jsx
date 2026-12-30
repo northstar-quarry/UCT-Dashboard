@@ -16,7 +16,6 @@
 // ⛔ The success line and its Undo go to the gallery's message host (`onMessage`), which outlives this sheet; Undo
 //    goes through the same door, replacing exactly the captured lists with what they were.
 import { useEffect, useRef, useState } from 'react'
-import Sheet from '../../../../components/mobile/Sheet'
 import usePreferences, { mergeIntoPreferenceCache, refreshPreferences } from '../../../../hooks/usePreferences'
 import { beginPrefsOp } from '../../../../lib/prefsSession'
 import { LAYOUT_UNSUPPORTED_SENTENCE, adoptLayout } from '../../lib/styleLibrary'
@@ -25,6 +24,8 @@ import {
 } from '../../lib/pageLayouts'
 import { refusalSentence } from './StyleLibraryCard'
 import { withStop } from './useHelpfulToggle'
+import Window from './library/Window'
+import p from './library/parts.module.css'
 import styles from './TemplateGallery.module.css'
 
 export const CHANGE_FAILED = "Couldn't change your layout. Nothing was changed."
@@ -54,10 +55,20 @@ const PAGE_SUBJECTS = { today: 'Today', trade: 'The trade page' } // "Today now 
 
 const labels = (list) => (list.length ? list.join(', ') : 'no panels')
 
-/** One diff row's sentence: `<phase>: now <labels> · after <labels>`, or `<phase>: stays the same`. */
-function diffSentence(page, row) {
+/** One list of the page: what it shows now and what it will show, or that it stays the same. */
+function DiffRow({ page, row }) {
   const name = page === 'trade' ? 'The trade page' : PHASE_LABELS[row.list]
-  return row.changed ? `${name}: now ${labels(row.now)} · after ${labels(row.after)}` : `${name}: stays the same`
+  return (
+    <li className={styles.diffRow} data-changed={row.changed ? 'true' : 'false'}>
+      <span className={styles.diffName}>{name}</span>
+      {row.changed ? (
+        <dl className={styles.diff}>
+          <div><dt>Now</dt><dd>{labels(row.now)}</dd></div>
+          <div><dt>After</dt><dd>{labels(row.after)}</dd></div>
+        </dl>
+      ) : <span>Stays the same</span>}
+    </li>
+  )
 }
 
 export default function AdoptLayoutSheet({ item, version, layout, onClose, onMessage }) {
@@ -187,7 +198,7 @@ export default function AdoptLayoutSheet({ item, version, layout, onClose, onMes
     onClose()
     onMessage?.({
       tone: 'ok',
-      text: `${PAGE_SUBJECTS[page]} now uses "${item.title}".${credit}`,
+      text: `${PAGE_SUBJECTS[page]} now uses “${item.title}”.${credit}`,
       action: { label: 'Undo', run: undo(captured, op) },
     })
   }
@@ -226,45 +237,39 @@ export default function AdoptLayoutSheet({ item, version, layout, onClose, onMes
   }
 
   const footer = (
-    <div className={styles.adoptFooter}>
-      {cantRead && <p role="alert" className={styles.error}>{LOAD_FAILED}</p>}
+    <>
+      {cantRead && <p role="alert" className={p.error}>{LOAD_FAILED}</p>}
       {error && (
-        <p role="alert" className={styles.error}>
-          <span>{error}</span>
+        <p role="alert" className={p.error}>
+          <span>{error} </span>
           {retry && !refreshing && (
-            <button type="button" className={styles.btn} onClick={tryAgain} disabled={working || cantRead}>Try again</button>
+            <button type="button" className={p.btn} onClick={tryAgain} disabled={working || cantRead}>Try again</button>
           )}
         </p>
       )}
-      <div className={styles.actions}>
-        <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={use}
-          disabled={working || cantRead || loading || Boolean(retry)}>
-          {working ? 'Working…' : 'Use this layout'}
-        </button>
-        <button type="button" className={styles.btn} onClick={dismiss} disabled={working}>Cancel</button>
-      </div>
-    </div>
+      <button type="button" className={p.btn} onClick={dismiss} disabled={working}>Cancel</button>
+      <button type="button" className={`${p.btn} ${p.main}`} onClick={use}
+        disabled={working || cantRead || loading || Boolean(retry)}>
+        {working ? 'Working…' : 'Use this layout'}
+      </button>
+    </>
   )
 
   return (
-    <Sheet open onClose={dismiss} title={TITLES[page]} footer={footer} dismissOnBackdrop={false} maxWidth={520} labelledByTitle>
-      <div className={styles.adoptBody}>
-        <p className={styles.note}>
+    <Window open onClose={dismiss} title={TITLES[page]} footer={footer} dismissOnBackdrop={false} maxWidth={520}>
+      <div className={p.stack}>
+        <p className={p.note}>
           Your current {PAGE_WORDS[page]} layout is replaced for the parts listed below. Nothing else changes.
         </p>
         {loading ? (
-          <p className={styles.note} role="status">Loading your layout…</p>
+          <p className={p.note} role="status">Loading your layout…</p>
         ) : (
           <ul className={styles.diffList} aria-label="What changes">
-            {rows.map((row) => (
-              <li key={row.list} className={styles.diffRow} data-changed={row.changed ? 'true' : 'false'}>
-                {diffSentence(page, row)}
-              </li>
-            ))}
+            {rows.map((row) => <DiffRow key={row.list} page={page} row={row} />)}
           </ul>
         )}
-        <p className={styles.note}>{STANDING_LINE}</p>
+        <p className={p.note}>{STANDING_LINE}</p>
       </div>
-    </Sheet>
+    </Window>
   )
 }

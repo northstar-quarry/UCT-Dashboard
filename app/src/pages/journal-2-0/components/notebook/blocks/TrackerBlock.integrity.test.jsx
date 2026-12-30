@@ -8,6 +8,7 @@ import { Editor } from '@tiptap/core'
 import { EditorContent } from '@tiptap/react'
 import { buildExtensions } from '../../../lib/tiptap'
 import { buildWidgetEmbedAttrs } from '../../../lib/widgetEmbedCore'
+import { pressRow } from '../../../lib/testing/card.testkit'
 
 Range.prototype.getClientRects = () => []
 Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
@@ -154,8 +155,7 @@ describe('⛔⛔ the tracker block never writes the note', () => {
     const { ed, changes } = mounted()
     editors.push(ed)
     await waitFor(() => expect(screen.getByText('Archived tracker, history only')).toBeTruthy(), { timeout: 4000 })
-    fireEvent.click(screen.getByRole('button', { name: 'Tracker options' }))
-    fireEvent.click(screen.getByText('Restore').closest('button'))
+    pressRow('Restore this tracker')
     await waitFor(() => expect(box()).toBeTruthy())
     expect(calls.some((c) => c.method === 'POST' && c.url === '/api/j2/trackers/t1/unarchive')).toBe(true)
     expect(changes).toHaveLength(0)
@@ -167,8 +167,7 @@ describe('⛔⛔ the tracker block never writes the note', () => {
     const { ed, changes } = mounted()
     editors.push(ed)
     await waitFor(() => expect(box()).toBeTruthy(), { timeout: 4000 })
-    fireEvent.click(screen.getByRole('button', { name: 'Tracker options' }))
-    fireEvent.click(screen.getByText('Follow today').closest('button'))
+    pressRow('Follow today')
     await waitFor(() => expect(changes).toHaveLength(1))
     await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
     expect(changes).toHaveLength(1)
@@ -189,10 +188,10 @@ describe('⛔⛔ the tracker block never writes the note', () => {
     editors.push(ed)
     await waitFor(() => expect(box()).toBeTruthy(), { timeout: 4000 })
     const before = JSON.stringify(trackerAttrs(ed))
-    const flip = () => screen.getByRole('button', { name: 'Compare with P&L' })
-    fireEvent.click(flip())
+    const flip = () => pressRow('Compare with P&L')
+    flip()
     await waitFor(() => expect(calls.some((c) => c.url === '/api/j2/trackers/t1/vs-pnl' && c.method === 'GET')).toBe(true))
-    fireEvent.click(flip())
+    flip()
     await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
     expect(changes).toHaveLength(0)
     expect(toNotes()).toEqual([])
@@ -205,8 +204,10 @@ describe('⛔⛔ the tracker block never writes the note', () => {
     const { ed, changes } = mounted()
     editors.push(ed)
     await waitFor(() => expect(box()).toBeTruthy(), { timeout: 4000 })
-    fireEvent.click(screen.getByRole('button', { name: 'Tracker options' }))
-    fireEvent.click(screen.getByText('Show the P&L comparison first').closest('button'))
+    pressRow('Compare with P&L')                                                                       // the row comes with the comparison
+    await waitFor(() => expect(document.querySelector('[data-vs-pnl]')).toBeTruthy())
+    expect(changes).toHaveLength(0)
+    pressRow('Show the P&L comparison first')
     await waitFor(() => expect(changes).toHaveLength(1))
     await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
     expect(changes).toHaveLength(1)

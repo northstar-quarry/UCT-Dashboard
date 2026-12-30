@@ -16,13 +16,16 @@ import json
 import os
 import sqlite3
 import uuid
-from datetime import date as Date, datetime, timezone, timedelta
+from datetime import datetime, timezone, timedelta
 from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import accounts as accounts_service
-from api.services.journal_two.calendar import _row_et_day, et_today
+from api.services.journal_two import coach_words
+from api.services.journal_two.account_results import closed_results, newest_loss_at
+from api.services.journal_two.calendar import et_today
 from api.services.journal_two.coach_scope import is_unified, resolve_account_scope
+from api.services.journal_two.timeutil import ET
 
 
 COOLDOWNS_MIN = {
@@ -125,24 +128,26 @@ def _check_rapid_fire(conn, *, user_id, account_id) -> dict | None:
 # calendar) already buckets on the ET trading-session day; this was the
 # holdout.
 #
-# ⛔ The fix is NOT simply comparing against an ET date in SQL. A row without
-# the stamped `trading_day_et` spine (legacy rows predating it) still yields
-# its UTC prefix, so comparing that to an ET day mismatches for the same four
-# hours -- a half-conversion, worse than either whole one.
-# `calendar._row_et_day` is this codebase's answer and resolves both cases:
-# the stamped column when present, a DST-correct `to_et_date()` conversion
-# when not. accounts.py:931 filters exactly this way. SQL narrows to a
-# generous UTC window; Python decides.
-def _rows_on_et_day(rows, day: str) -> list:
-    """The rows whose ET trading-session day is `day`, spine-aware."""
-    return [r for r in rows if _row_et_day(r, "exit_date") == day]
+# Since 2026-12-29 the day and the money are `account_results.closed_results`, the rule of the daily loss limit's lock:
+# shares and options, after fees. Before, a member who trades options was never warned here, and a trade's fees were not
+# in "You're down $540 today".
+def _closed_today(conn, user_id: str, account_ids: list[str]) -> list[dict]:
+    """What was closed today in these accounts, the newest first."""
+    today = et_today()
+    rows = [r for a in account_ids for r in closed_results(conn, user_id, a, since=today, money=True) if r["day"] == today]
+    return sorted(rows, key=lambda r: r["closed_at"] or "", reverse=True)
 
 
-def _utc_lower_bound(day: str) -> str:
-    """A safe lexicographic floor for a UTC-ISO `exit_date` when looking for
-    ET day `day`. ET is behind UTC, so one calendar day back always covers
-    it, and `_rows_on_et_day` does the exact filtering afterwards."""
-    return (Date.fromisoformat(day) - timedelta(days=1)).isoformat()
+def _losses_in_a_row(rows: list[dict]) -> int:
+    """How many of today's newest trades lost. One closed with its date only has no place in the row."""
+    n = 0
+    for r in rows:
+        if not r["timed"]:
+            continue
+        if r["result"] != "Loss":
+            break
+        n += 1
+    return n
 
 
 def _check_daily_loss_approach(conn, *, user_id, account_id) -> dict | None:
@@ -153,20 +158,14 @@ def _check_daily_loss_approach(conn, *, user_id, account_id) -> dict | None:
     if limit_pct is None or account_size <= 0:
         return None
     threshold_dollar = -0.75 * float(limit_pct) * account_size / 100.0
-    today_iso = et_today()
-    rows = _rows_on_et_day(conn.execute(
-        """SELECT pnl_dollar, exit_date, trading_day_et FROM j2_trades
-           WHERE user_id = ? AND account_id = ? AND exit_date >= ?""",
-        (user_id, account_id, _utc_lower_bound(today_iso)),
-    ).fetchall(), today_iso)
-    net = sum(float(r["pnl_dollar"] or 0) for r in rows)
+    net = sum(r["net"] for r in _closed_today(conn, user_id, [account_id]))
     if net <= threshold_dollar:
         return {
             "severity": "danger",
-            "message": f"You're down ${abs(net):.0f} today — past 75% of your {limit_pct}% daily loss limit. Compass strongly recommends stepping away.",
+            "message": f"You're down ${abs(net):,.0f} today — past 75% of your {coach_words.number(limit_pct)}% daily loss limit. Compass strongly recommends stepping away.",
             "factors": [
-                f"today realized {net:.0f}",
-                f"75% threshold = {threshold_dollar:.0f}",
+                f"down ${abs(net):,.0f} today",
+                f"75% of the limit is ${abs(threshold_dollar):,.0f}",
             ] + _default_size_factor(size_is_default),
         }
     return None
@@ -182,19 +181,7 @@ def _default_size_factor(is_default: bool) -> list[str]:
 
 def _check_loss_streak(conn, *, user_id, account_id) -> dict | None:
     """3+ consecutive losses today (no winner since the streak started)."""
-    today_iso = et_today()
-    rows = _rows_on_et_day(conn.execute(
-        """SELECT result, exit_date, trading_day_et FROM j2_trades
-           WHERE user_id = ? AND account_id = ? AND exit_date >= ?
-           ORDER BY exit_date DESC""",
-        (user_id, account_id, _utc_lower_bound(today_iso)),
-    ).fetchall(), today_iso)
-    streak = 0
-    for r in rows:
-        if r["result"] == "Loss":
-            streak += 1
-        else:
-            break
+    streak = _losses_in_a_row(_closed_today(conn, user_id, [account_id]))
     if streak >= 3:
         return {
             "severity": "danger",
@@ -210,22 +197,21 @@ def _check_cooling_off_active(conn, *, user_id, account_id) -> dict | None:
     cooling_min = settings.get("coolingOffMinutesAfterLoss")
     if cooling_min is None or int(cooling_min) <= 0:
         return None
-    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=int(cooling_min))).isoformat()
-    row = conn.execute(
-        """SELECT exit_date FROM j2_trades
-           WHERE user_id = ? AND account_id = ? AND result = 'Loss'
-             AND exit_date >= ?
-           ORDER BY exit_date DESC LIMIT 1""",
-        (user_id, account_id, cutoff),
-    ).fetchone()
-    if row is None:
+    # The lock's own rule for the newest loss (discipline), an option trade's too.
+    at = newest_loss_at(conn, user_id, account_id)
+    try:
+        lost = datetime.fromisoformat(str(at).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    lost = lost if lost.tzinfo else lost.replace(tzinfo=timezone.utc)
+    if lost < datetime.now(timezone.utc) - timedelta(minutes=int(cooling_min)):
         return None
     # Cooling-off ALWAYS fires while a recent loss is within window (no cooldown).
     # We deliberately bypass _active_firing for this rule.
     return {
         "severity": "warning",
         "message": f"Cooling-off active — you took a loss in the last {cooling_min} minutes. Pause before the next entry.",
-        "factors": [f"last loss at {row['exit_date'][:16]}"],
+        "factors": [f"last loss at {lost.astimezone(ET):%H:%M} New York time"],
     }
 
 
@@ -286,21 +272,14 @@ def _check_portfolio_daily_loss(conn, *, user_id, account_id) -> dict | None:
             total_threshold += -0.75 * float(lim) * acct_size / 100.0
     if not have_any_limit:
         return None
-    ph = ",".join("?" * len(ids))
-    today_iso = et_today()
-    rows = _rows_on_et_day(conn.execute(
-        f"""SELECT pnl_dollar, exit_date, trading_day_et FROM j2_trades
-            WHERE user_id = ? AND account_id IN ({ph}) AND exit_date >= ?""",
-        [user_id, *ids, _utc_lower_bound(today_iso)],
-    ).fetchall(), today_iso)
-    net = sum(float(r["pnl_dollar"] or 0) for r in rows)
+    net = sum(r["net"] for r in _closed_today(conn, user_id, ids))
     if net <= total_threshold:
         return {
             "severity": "danger",
-            "message": f"You're down ${abs(net):.0f} across your accounts today — past 75% of your combined daily loss limits. Compass strongly recommends stepping away.",
+            "message": f"You're down ${abs(net):,.0f} across your accounts today — past 75% of your combined daily loss limits. Compass strongly recommends stepping away.",
             "factors": [
-                f"portfolio realized today {net:.0f}",
-                f"combined 75% threshold = {total_threshold:.0f}",
+                f"down ${abs(net):,.0f} today, all accounts together",
+                f"75% of their limits is ${abs(total_threshold):,.0f}",
             ] + _default_size_factor(any_default),
         }
     return None
@@ -312,20 +291,7 @@ def _check_portfolio_loss_streak(conn, *, user_id, account_id) -> dict | None:
     ids = resolve_account_scope(conn, user_id, account_id)
     if not ids:
         return None
-    ph = ",".join("?" * len(ids))
-    today_iso = et_today()
-    rows = _rows_on_et_day(conn.execute(
-        f"""SELECT result, exit_date, trading_day_et FROM j2_trades
-            WHERE user_id = ? AND account_id IN ({ph}) AND exit_date >= ?
-            ORDER BY exit_date DESC""",
-        [user_id, *ids, _utc_lower_bound(today_iso)],
-    ).fetchall(), today_iso)
-    streak = 0
-    for r in rows:
-        if r["result"] == "Loss":
-            streak += 1
-        else:
-            break
+    streak = _losses_in_a_row(_closed_today(conn, user_id, ids))
     if streak >= 4:
         return {
             "severity": "danger",

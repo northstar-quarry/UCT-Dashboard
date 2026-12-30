@@ -98,7 +98,7 @@ describe('DocumentPreviewSheet — an image document', () => {
     const img = screen.getByRole('img', { name: 'Attached image' })
     expect(img.getAttribute('src')).toBe(IMG)
     expect(await screen.findByTestId('image-document-text')).toHaveTextContent('Q3 revenue $9,242')
-    expect(screen.getByText('Read from the image — check exact figures against the image itself.'))
+    expect(screen.getByText('Read from the image. Check exact figures against the image itself.'))
       .toBeInTheDocument()
     expect(screen.queryByTestId('pdf-viewer-stub')).not.toBeInTheDocument()
   })

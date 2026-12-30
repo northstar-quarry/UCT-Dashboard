@@ -27,9 +27,13 @@ export function columnOutputOf(doc) {
   return pick ? pick.key : null
 }
 
+/** The outputs of a document that hold a column (a level guide holds none): `scan_script.scan_plots`. */
+const programOutputs = (doc) => ((doc && Array.isArray(doc.plots)) ? doc.plots : [])
+  .filter((p) => p && typeof p.key === 'string' && p.key && p.style !== 'hlines')
+
 /**
  * @param {object|null} storedDoc  the stored definition (`conversationSave.storeConversation`)
- * @returns {{defId: string, defHash: string|null, column: string|null}|null}  null: no stored id to ask about
+ * @returns {{defId: string, defHash: string|null, column: string|null, program?: true}|null}  null: no stored id to ask about
  */
 export function insightOf(storedDoc) {
   const defId = storedDoc && typeof storedDoc.id === 'string' && DEF_ID.test(storedDoc.id) ? storedDoc.id : null
@@ -41,7 +45,11 @@ export function insightOf(storedDoc) {
   }
   const out = columnOutputOf(storedDoc)
   const column = out && isIndicatorColumnKey(`ind:${defId}.${out}`) ? `ind:${defId}.${out}` : null
-  return { defId, defHash: defHash || null, column }
+  // (2026-12-29) a JavaScript indicator with exactly one output is a screen the server replays
+  // (`api/services/screener/script_replay.py`, the authority: any other program is refused there, by name). Its
+  // receipt is filed under a hash of the stored document, which is the server's to state, so none is derived here.
+  const program = compute.kind === 'script' && programOutputs(storedDoc).length === 1
+  return { defId, defHash: defHash || null, column, ...(program ? { program: true } : null) }
 }
 
 /** (2026-12-29) The door's one name, on the save receipt and on the indicator's row in Your indicators. */

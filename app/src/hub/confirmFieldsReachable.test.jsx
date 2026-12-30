@@ -460,6 +460,7 @@ describe('a section payload, field by field, through the same HubRoot', () => {
     // A text field is not a numeric one wearing a label: no numeric affordances follow it.
     expect(input).not.toHaveAttribute('step')
     expect(input).not.toHaveAttribute('inputmode')
+    expect(screen.queryByLabelText('Increase note'), 'a step on words is arithmetic on a name').toBeNull()
     expect(input.value).toBe('watch the open')
 
     fireEvent.change(input, { target: { value: 'gap and go' } })

@@ -1,135 +1,94 @@
-/* Wave 13 lane 13B — My Playbook. Tokens as the discipline record uses them. */
-.page {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 16px;
-  box-sizing: border-box;
-  color: var(--text, #e8e6e1);
-}
-.back { color: var(--text-muted, #a9a59b); font-size: 13px; text-decoration: none; display: inline-flex; align-items: center; }
-.back:hover { color: var(--text, #e8e6e1); }
-.head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 8px 0 14px; }
-.title { margin: 0; font-size: 20px; font-weight: 600; }
-.sub { margin: 6px 0 0; font-size: 13px; color: var(--text-muted, #8a8a8a); max-width: 70ch; line-height: 1.5; }
-.muted { color: var(--text-muted, #8a8a8a); font-size: 13px; }
-p.muted { margin: 0 0 12px; }
-.caption { margin: 4px 0 10px; font-size: 13px; color: var(--text-muted, #8a8a8a); }
-
-.primaryBtn {
-  border: 0;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
-  color: var(--text, #e8e6e1);
-  border-radius: var(--radius-md, 8px);
-  padding: 7px 14px;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.primaryBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 16%, transparent); }
-.primaryBtn:disabled { opacity: 0.6; cursor: default; }
-
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 12px;
-}
-.card {
-  border: 1px solid var(--border, #2a2a2e);
-  border-radius: var(--radius-md, 8px);
-  background: var(--bg-surface, #101013);
-  padding: 14px 16px;
-  min-width: 0;
-}
-.cardHead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
-.setupName { margin: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
-
-.stats { display: grid; grid-template-columns: 1fr; gap: 2px; margin-top: 10px; }
-.stat {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 10px;
-  padding: 4px 0;
-  border-top: 1px solid var(--border, #2a2a2e);
-  font-size: 13px;
-}
-.statLabel { color: var(--text-muted, #8a8a8a); }
-.statValue { text-align: right; font-variant-numeric: tabular-nums; }
-.valueBtn {
-  background: none;
-  border: 0;
-  padding: 0;
-  font: inherit;
-  font-weight: 600;
-  color: var(--text, #e8e6e1);
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.valueBtn:hover { text-decoration-style: solid; }
-/* A signed figure wears the up or down colour; a rate or a ratio does not. */
-.valueBtn[data-tone='up'] { color: var(--gain); }
-.valueBtn[data-tone='down'] { color: var(--danger-ink); }
-.thin, .range { color: var(--text-muted, #8a8a8a); }
-.n { display: inline-block; min-width: 34px; color: var(--text-muted, #8a8a8a); font-size: 12px; margin-left: 4px; }
-.reveal { display: inline-block; }
-.summary { cursor: pointer; color: var(--text-muted, #8a8a8a); }
-.reveal[open] .valueBtn { margin-left: 6px; }
-
-.drill { margin-top: 10px; border-top: 1px solid var(--border, #2a2a2e); padding-top: 8px; overflow-x: auto; }
-.drillHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.drillTitle { margin: 0; font-size: 13px; font-weight: 600; }
-.table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
-.table th, .table td { text-align: left; padding: 4px 6px 4px 0; border-top: 1px solid var(--border, #2a2a2e); font-variant-numeric: tabular-nums; }
-.table thead th { border-top: 0; color: var(--text-muted, #8a8a8a); font-weight: 600; }
-
-.notes { margin-top: 10px; }
-.subTitle { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
-.noteList { margin: 0; padding-left: 18px; font-size: 13px; }
-/* Links sit inside muted sentences: colour alone does not tell them apart, so they are underlined at rest
-   (review R4, M-10). */
-.link { color: var(--text, #e8e6e1); text-decoration: underline; text-underline-offset: 2px; }
-.link:hover { text-decoration-thickness: 2px; }
-.linkBtn {
-  background: none;
-  border: 0;
-  padding: 0;
-  color: var(--text, #e8e6e1);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.statusLine { margin: 0 0 12px; }
-.statusLine:empty { margin: 0; }
-.drillTitle:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; border-radius: var(--radius-sm, 4px); }
-
-.patterns {
-  margin-top: 16px;
-  border: 1px solid var(--border, #2a2a2e);
-  border-radius: var(--radius-md, 8px);
-  background: var(--bg-surface, #101013);
-  padding: 14px 16px;
-}
-.sectionTitle { margin: 0; font-size: 15px; font-weight: 600; }
-.findings { list-style: none; margin: 0; padding: 0; }
-.finding { padding: 8px 0; border-top: 1px solid var(--border, #2a2a2e); }
-.findingText { margin: 0 0 4px; font-size: 13px; }
-.leanLoss, .leanWin { color: var(--text-muted, #8a8a8a); }
-.citations { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
-
-/* Touch (phone AND tablet, <= 1024): every control meets the 44 px floor. */
+/* My Playbook: one card with a row to a setup, its figures in columns, and a card for what was written before the trades. */
+.page { container-type: inline-size; max-width: 1200px; margin: 0 auto; padding: 12px 16px 24px; box-sizing: border-box; color: var(--set-text); font-family: var(--font-sans); font-size: 13px; }
+.head { display: flex; align-items: center; gap: 6px; min-height: 40px; margin-bottom: 4px; }
+.title { display: inline-flex; align-items: center; gap: 8px; }
+.title h2 { margin: 0; color: var(--set-bright); font-size: 15px; font-weight: 700; }
+.save { margin-left: auto; }
 @media (max-width: 1024px) {
-  .back, .primaryBtn, .valueBtn, .linkBtn, .link {
-    min-height: var(--tap-min, 44px);
-    display: inline-flex;
-    align-items: center;
-  }
-  /* The disclosure keeps display: list-item so its marker stays; min-height applies to it as is. */
-  .summary { min-height: var(--tap-min, 44px); line-height: var(--tap-min, 44px); }
-  .valueBtn, .linkBtn { min-width: var(--tap-min, 44px); justify-content: center; }
-  .grid { grid-template-columns: 1fr; }
+  .head { margin-bottom: 10px; }            /* a finger-sized button fills the row's height */
+  .head .back { display: none; }            /* the site's own bar has the way back */
+}
+.status { margin: 0 0 10px; color: var(--set-dim); }
+.status:empty { margin: 0; }
+.card { padding: 12px 18px 16px; border: 1px solid var(--set-edge); border-radius: 10px; background: var(--set-card); }
+.card + .card { margin-top: 12px; }
+
+/* ── The setups: the names of the figures stand once, above the first of them ── */
+.columns, .setup { display: grid; grid-template-columns: minmax(160px, 1.4fr) minmax(0, 5fr); gap: 0 20px; }
+.columns { padding-bottom: 6px; color: var(--set-faint); font-size: 11.5px; font-weight: 500; }
+.columns > .stats { grid-column: 2; }
+.setup { padding: 11px 0; border-top: 1px solid var(--set-line); }
+.setupHead { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.setupHead h3 { margin: 0; color: var(--set-bright); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.setupHead h3:focus-visible, .drillHead h4:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 3px; border-radius: 4px; }
+.stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px 20px; min-width: 0; }
+.stat { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.note { color: var(--set-faint); font-size: 11.5px; line-height: 1.4; }
+.none { color: var(--set-faint); }
+.value { position: relative; margin: 0 -5px; padding: 0 5px; border: 0; border-radius: 5px; background: none; color: var(--set-bright); font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+.value:hover, .value[aria-expanded='true'] { background: var(--set-soft-hi); }
+.value:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+.value[data-tone='up'] { color: var(--set-up); }
+.value[data-tone='down'] { color: var(--set-down); }
+
+/* Too few trades to judge: the figures come when they are asked for. */
+.few > summary, .reveal > summary { position: relative; display: flex; align-items: flex-start; gap: 4px; width: max-content; max-width: 100%; color: var(--set-dim); font-size: 12px; list-style: none; cursor: pointer; }
+:is(.few, .reveal) > summary::-webkit-details-marker { display: none; }
+:is(.few, .reveal) > summary svg { flex: none; margin-top: 3px; }
+:is(.few, .reveal)[open] > summary svg { transform: rotate(90deg); }
+.few > summary:hover, .reveal > summary:hover { color: var(--set-bright); }
+.few > summary:focus-visible, .reveal > summary:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; border-radius: 4px; }
+.few > .stats { margin-top: 8px; }
+.reveal { max-width: 100%; margin: 3px 0 2px; line-height: 1.35; }   /* its words, and the note under them, stand on the lines of the numbers beside them */
+.few .value, .reveal .value { color: var(--set-dim); }
+
+/* Links sit inside quiet sentences: colour alone does not tell them apart, so they are underlined at rest (review R4, M-10). */
+.link { color: var(--set-text); text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--set-outline); }
+.link:hover { color: var(--set-bright); text-decoration-color: currentColor; }
+.link:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; border-radius: 3px; }
+.notes { grid-column: 1 / -1; margin: 8px 0 0; color: var(--set-faint); font-size: 12px; line-height: 1.5; }
+.setup + .notes { margin: 0; padding-top: 10px; border-top: 1px solid var(--set-line); }
+
+/* The trades behind a number. */
+.drill { grid-column: 1 / -1; margin-top: 12px; padding: 4px 12px 8px; border-radius: 8px; background: var(--set-soft); }
+.drillHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
+.drillHead h4 { margin: 0; color: var(--set-bright); font-size: 12.5px; font-weight: 600; }
+/* The last row that fits is cut in half: there is more below it. */
+.trades { max-height: 350px; overflow-y: auto; }
+
+/* ── What was written before the trades ── */
+.findings { margin: 0; padding: 0; list-style: none; }
+.finding { padding: 6px 0; border-top: 1px solid var(--set-line); }
+.findingHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.findingHead .note { white-space: nowrap; }
+.citations { margin: 4px 0 6px; padding: 0 0 0 16px; list-style: none; color: var(--set-dim); font-size: 12.5px; line-height: 1.8; }
+
+/* Narrow columns: "Too few to judge" keeps to one line. */
+@container (max-width: 860px) {
+  .stats { column-gap: 12px; }
+  .reveal > summary { gap: 1px; font-size: 11.5px; }
+}
+/* A narrow page: a setup's name, and its figures with their own names under it. */
+@container (max-width: 760px) {
+  .columns { display: none; }
+  .columns + .setup { padding-top: 2px; border-top: 0; }
+  .setup { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .label { position: static; width: auto; height: auto; clip-path: none; color: var(--set-dim); font-size: 11.5px; }
+  .setupHead { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+  .notes { margin: 0; }
+}
+@media (max-width: 1024px) {
+  .page { padding-inline: 0; }   /* the page around it has its margin */
+  :is(.value, .few > summary, .reveal > summary)::after { content: ''; position: absolute; inset: -14px -6px; }   /* one line high, pressed as 44 */
+  /* Several links in a run wrap onto lines of their own: those keep a finger apart. */
+  .citations .link, .notes:not(.sentence) .link { display: inline-flex; align-items: center; min-height: var(--tap-min, 44px); }
+  /* One link in a sentence: the line stays as high as its words, the finger's room lies over it. */
+  .sentence .link { position: relative; }
+  .sentence .link::after { content: ''; position: absolute; inset: -14px -6px; }
+}
+@media (max-width: 640px) {
+  .page { padding-block: 8px 20px; }
+  .card { padding: 10px 14px 14px; }
 }

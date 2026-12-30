@@ -65,7 +65,7 @@ describe('the Timeline view mode', () => {
     chooseView('Timeline')
     await screen.findByTestId('note-timeline')
     timelineProps.onSettingsChange({ timeBy: 'created', zoom: 'week', groupBy: 'tag' })
-    pressSaveView()
+    await pressSaveView()
     const name = await screen.findByLabelText('Name')
     fireEvent.change(name, { target: { value: 'This week by tag' } })
     fireEvent.keyDown(name, { key: 'Enter' })

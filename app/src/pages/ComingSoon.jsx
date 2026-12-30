@@ -9,21 +9,34 @@ import styles from './ComingSoon.module.css'
 // Scans — linking "today's Morning Wire" would send people somewhere it isn't.
 const SUBSTACK_URL = 'https://unchartedterritoryy.substack.com'
 
-// Launch target: Fri Jan 1 2027, 9am ET (owner's date — pushed back from
-// Dec 5, which was itself pushed back from Nov 14, Oct 16 and Sep 19).
-// Still deliberately NOT labelled "opening bell": Jan 1 is New Year's Day, a
-// market holiday, so there is no session that day, and the first Morning Wire
-// members receive is Mon Jan 4. EST, so the offset is -05:00.
-// Override without a code change via VITE_LAUNCH_DATE (ISO-8601 with offset).
-const FALLBACK_LAUNCH = '2027-01-01T09:00:00-05:00'
-const LAUNCH_ISO = import.meta.env.VITE_LAUNCH_DATE || FALLBACK_LAUNCH
+// Launch target: NONE until the owner picks one (2026-12-29: "show no date
+// until I pick one"). The date has moved five times: Sep 19, Oct 16, Nov 14,
+// Dec 5, then Jan 1 2027, and each one was a default written here. There is
+// no default now, so the page can never count down to a day nobody chose.
+//
+// To bring the clock, the date label and the moving seam back, set
+// VITE_LAUNCH_DATE on the frontend build and redeploy. No code change. It must
+// be the full moment with its offset from UTC, for example
+//   2027-02-01T09:00:00-05:00   (9am Eastern in winter; -04:00 in summer time)
+// Anything else is treated as "no date": an empty value, plain words, a day
+// with no time, a time with no offset (that would be a different moment in
+// every visitor's time zone). Showing no date is the safe way to be wrong.
+// Still deliberately NOT labelled "opening bell": the doors open at 9am.
+const LAUNCH_MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/
 
+/** The launch moment, or null while there is none. Read here, not at module
+ *  load, so a test can set the value; Vite inlines it at build time either way. */
 function launchDate() {
-  const d = new Date(LAUNCH_ISO)
-  return Number.isNaN(d.getTime()) ? new Date(FALLBACK_LAUNCH) : d
+  const raw = String(import.meta.env.VITE_LAUNCH_DATE ?? '').trim()
+  if (!LAUNCH_MOMENT.test(raw)) return null
+  const d = new Date(raw)
+  return Number.isNaN(d.getTime()) ? null : d
 }
 
-// Short "JAN 1" label for the terminus annotation on the curve.
+// What the end of the curve is called while there is no date to put there.
+const TERMINUS_NO_DATE = 'Launch'
+
+// Short month-and-day label ("FEB 1") for the terminus annotation on the curve.
 function terminusLabel(d) {
   return new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/New_York', month: 'short', day: 'numeric',
@@ -84,6 +97,11 @@ const END = { x: 1450, y: 176 }
 // label on the right. Verified at both ends in a browser.
 const SEAM_MIN = 0.56
 const SEAM_MAX = 0.74
+
+// Where the seam rests while there is no launch date: the middle of its
+// travel. With no end day there is no honest "how far along", so it does not
+// move, and it claims neither "just started" nor "almost there".
+const SEAM_NO_DATE = (SEAM_MIN + SEAM_MAX) / 2
 
 // Where the seam sits if the browser can't measure the path (jsdom, ancient
 // engines). Roughly the SEAM_MIN point — the marker shows in a sane place
@@ -205,7 +223,7 @@ function Curve({ still, seam, pathRef }) {
 /* The two annotations on the curve. Plain HTML so the type stays true while
    the curve beneath it stretches. Coordinates come from the same constants
    the path is drawn from. */
-function CurveMarks({ still, terminus, herePoint }) {
+function CurveMarks({ still, terminus, dated, herePoint }) {
   return (
     <div className={`${styles.marks} ${still ? styles.marksStill : ''}`} aria-hidden="true">
       <div
@@ -226,8 +244,10 @@ function CurveMarks({ still, terminus, herePoint }) {
         <span className={styles.endLead} />
         <span className={styles.endLabel}>
           <span className={styles.endDate}>{terminus}</span>
-          {/* NOT "opening bell" — the doors open at 9am, before the 9:30 bell. */}
-          <span className={styles.endSub}>Doors open</span>
+          {/* NOT "opening bell" — the doors open at 9am, before the 9:30 bell.
+              Only beside a real date: on its own, under "Launch", it could be
+              read as "the doors are open". */}
+          {dated && <span className={styles.endSub}>Doors open</span>}
         </span>
       </div>
     </div>
@@ -379,17 +399,20 @@ export default function ComingSoon() {
   const pathRef = useRef(null)
   const [herePoint, setHerePoint] = useState(SEAM_FALLBACK)
 
+  // The clock and the seam are the only things that read the time, and both
+  // need a launch date. With none, nothing on the page ticks.
   useEffect(() => {
+    if (!target) return undefined
     const id = setInterval(() => setNow(Date.now()), 30_000)
     return () => clearInterval(id)
-  }, [])
+  }, [target])
 
   // One view event per mount, so join-rate has a denominator.
   useEffect(() => { track('coming_soon_view') }, [])
 
-  const left = remaining(target, now)
-  const terminus = useMemo(() => terminusLabel(target), [target])
-  const seam = seamFraction(target, now)
+  const left = target ? remaining(target, now) : null
+  const terminus = useMemo(() => (target ? terminusLabel(target) : TERMINUS_NO_DATE), [target])
+  const seam = target ? seamFraction(target, now) : SEAM_NO_DATE
 
   // Ask the rendered path where the seam actually falls, rather than keeping a
   // second hardcoded copy of the geometry in sync by hand. getPointAtLength
@@ -421,7 +444,7 @@ export default function ComingSoon() {
       </div>
 
       <div className={styles.vignette} aria-hidden="true" />
-      <CurveMarks still={still} terminus={terminus} herePoint={herePoint} />
+      <CurveMarks still={still} terminus={terminus} dated={!!target} herePoint={herePoint} />
 
       <header className={styles.top}>
         {/* Stacked two-up, the way the real lockup sets it. The mark carries the
@@ -483,7 +506,17 @@ export default function ComingSoon() {
           <span className={styles.proofArrow} aria-hidden="true">→</span>
         </a>
 
-        {!left && (
+        {/* No launch date (the default): the clock's slot says so in plain
+            words and promises no time. Label first in the markup so it reads
+            "Launch date to be announced" aloud; static, so nothing shifts. */}
+        {!target && (
+          <p className={styles.tba} data-cs-no-date>
+            <span className={styles.tbaLab}>Launch date</span>{' '}
+            <span className={styles.tbaVal}>To be announced</span>
+          </p>
+        )}
+
+        {target && !left && (
           <p className={styles.opening} role="status">{passedLabel(target, now)}</p>
         )}
 

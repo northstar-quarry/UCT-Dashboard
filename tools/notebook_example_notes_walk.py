@@ -71,6 +71,7 @@ for _p in (REPO / "tools", REPO / "scripts"):
 
 import notebook_perf_harness as h  # noqa: E402
 import notebook_fin_walk as fw  # noqa: E402  -- flag_sets, settle_first_run, BENIGN, VIEWPORTS
+import notebook_walk_doors as doors  # noqa: E402  -- which menu or window holds what, read from the product
 
 VIEWPORTS = fw.VIEWPORTS
 HUB_PORT = 8077     # the hub sandbox owns it (CLAUDE.md); this walk refuses it
@@ -540,7 +541,7 @@ def story(browser, base: str, vp: str, run: str) -> None:
 
     def s6(st):
         lib = open_library(mpg, base)
-        lib.get_by_role("group", name="Filter by trading style").get_by_role("button", name="Swing").click(timeout=T)
+        doors.library_filter(lib, "Trading style", "Swing")
         card = lib.locator(f'[data-library-style][data-gallery-id="{S["gid"]}"]')
         card.wait_for(timeout=T)
         card.get_by_role("button", name=f"Preview {name}").click(timeout=T)

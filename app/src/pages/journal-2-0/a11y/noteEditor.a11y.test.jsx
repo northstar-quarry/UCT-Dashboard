@@ -1,20 +1,22 @@
 // app/src/pages/journal-2-0/a11y/noteEditor.a11y.test.jsx
 //
 // A1: the note editor, and the editor with each of its popups OPEN (slash menu,
-// find bar with replace, outline, colour menu, table toolbar, emoji menu, note-
-// link menu, link-paste menu, writing-help panel, history with its version
-// preview, the widget palette). The real NoteEditorPage over a real TipTap
+// find bar with replace, outline, colour picker, table bar, emoji menu, note-
+// link menu, link-paste menu, the link window, the AI window on writing help,
+// history with its version preview, the Insert panel). The real NoteEditorPage over a real TipTap
 // editor; only the network is faked. Each popup is opened through the same
 // door a member uses (a button, a typed trigger, a caret in a table), and the
 // recipe asserts it is on screen before axe runs.
-import { describe, beforeEach, vi } from 'vitest'
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { describe, beforeEach, expect } from 'vitest'
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import { TextSelection } from '@tiptap/pm/state'
 import { installFetch, landPendingAutosave, latchWave8Flags, Providers } from './fixtures'
 import { axeSurface } from './surface'
 import NoteEditorPage from '../components/notebook/NoteEditorPage'
 import NoteMenuActions from '../components/notebook/NoteMenuActions'
 import { linkPasteKey } from '../lib/linkPasteOffer'
+import { pressRow } from '../lib/testing/card.testkit'
+import { noteOption, noteOptions, openAi, optionGroups, pressFormat } from '../lib/testing/note.testkit'
 
 // jsdom performs no layout: a caret measured for a popup needs a Range box.
 if (!Range.prototype.getClientRects) Range.prototype.getClientRects = () => []
@@ -62,11 +64,10 @@ for (const flagsOn of [true, false]) {
     axeSurface(`editor${flagsOn ? '' : ':flags-off'}`, async () => {
       await renderEditor()
       screen.getByRole('toolbar', { name: 'Editor toolbar' })
-      // Wave 10 lane K2 (D-3): the page-level actions sit behind "More note actions"; it is
+      // Wave 10 lane K2 (D-3): the page-level actions sit behind "Options for this note"; it is
       // OPENED here so axe reads everything inside it, not only the closed button.
-      fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))
-      screen.getByRole('group', { name: 'More note actions' })
-      screen.getByRole('group', { name: 'Organise this note' })
+      noteOptions()
+      expect(optionGroups().map((g) => g.name)).toEqual(['This note', 'Share and export', 'Tools'])
       await screen.findByText('Sym')   // the note's table rendered
     })
   })
@@ -85,26 +86,24 @@ describe('note editor popups', () => {
 
   axeSurface('editor-find', async () => {
     await renderEditor()
-    // S10 (audit 2026-11-05, M4): Find and Outline are items in "More note actions" now.
-    fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Find in note' }))
+    fireEvent.click(noteOption('Find in note'))
     const bar = await screen.findByRole('search', { name: 'Find in note' })
-    fireEvent.click(screen.getByRole('button', { name: 'Show replace' }))
+    pressRow('Replace', { name: 'Find options' })
     await waitFor(() => expect(bar.querySelectorAll('input').length).toBeGreaterThan(1))
   })
 
   axeSurface('editor-outline', async () => {
     await renderEditor()
-    fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Outline' }))
+    fireEvent.click(noteOption('Outline'))
     await screen.findAllByText('Setup')
     await settle()
   })
 
   axeSurface('editor-color', async () => {
     await renderEditor()
-    fireEvent.click(screen.getByRole('button', { name: 'Text color and highlight' }))
-    await waitFor(() => expect(document.querySelector('[id^="text-color-menu"], [role="group"][aria-label*="olor"]')).not.toBeNull())
+    pressFormat('Text color and highlight')
+    const picker = await screen.findByRole('group', { name: 'Text color and highlight' })
+    expect(within(picker).getAllByRole('button').length).toBeGreaterThan(10)
   })
 
   axeSurface('editor-table', async () => {
@@ -168,26 +167,45 @@ describe('note editor popups', () => {
   axeSurface('editor-writing-help', async () => {
     const editor = await renderEditor()
     caretAtText(editor, 'Intro line')
-    fireEvent.click(screen.getByRole('button', { name: 'Writing help' }))
-    await waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull())
+    const win = await openAi('Writing help')
+    within(win).getByRole('button', { name: 'Write it' })
+    await settle()
+  })
+
+  // The AI window's first part: the question field, what it reads, and its example questions.
+  axeSurface('editor-ask', async () => {
+    await renderEditor()
+    const win = await openAi('Ask this note')
+    within(win).getByRole('textbox')
+    expect(screen.getByTestId('ai-reads').textContent).toMatch(/^Reads this note only\./)   // then its "?"
+    await settle()
+  })
+
+  axeSurface('editor-link', async () => {
+    const editor = await renderEditor()
+    caretAtText(editor, 'Intro line')
+    fireEvent.click(screen.getByRole('button', { name: 'Insert link' }))
+    const win = await screen.findByRole('dialog', { name: 'Add a link' })
+    const field = within(win).getByRole('textbox', { name: 'Address' })
+    fireEvent.change(field, { target: { value: 'not an address' } })
+    fireEvent.click(within(win).getByRole('button', { name: 'Add' }))
+    await within(win).findByRole('alert')      // read with its problem said, the state with the most to read
+    expect(field.getAttribute('aria-invalid')).toBe('true')
     await settle()
   })
 
   axeSurface('editor-history', async () => {
     await renderEditor()
-    fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))   // K2 (D-3): History is in the panel
-    fireEvent.click(screen.getByRole('button', { name: 'Version history' }))
+    fireEvent.click(noteOption('Version history'))   // K2 (D-3): History is in the options
     await screen.findByTestId('note-version-preview')
     await settle()
   })
 
   axeSurface('editor-palette', async () => {
     await renderEditor()
-    fireEvent.click(screen.getByRole('button', { name: 'Insert widget' }))
-    await settle()
-    expect(document.body.textContent).toMatch(/chart/i)
+    fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
+    const panel = await screen.findByRole('dialog', { name: 'Insert into this note' })
+    const list = await within(panel).findByRole('listbox', { name: 'What to insert' })
+    expect(within(list).getAllByRole('option').length).toBeGreaterThan(20)
   })
 })
-
-// Keep the linter from treating the vi import as unused on a future edit.
-void vi

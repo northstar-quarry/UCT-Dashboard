@@ -14,11 +14,14 @@ import { SWRConfig } from 'swr'
 import { MemoryRouter } from 'react-router-dom'
 import PageLayoutEditorSlot from './PageLayoutEditorSlot'
 import LayoutLibraryDoor, { LIBRARY_TITLE } from './LayoutLibraryDoor'
-import { SAVE_FIRST_HINT } from './PageLayoutEditor'
+import { SAVE_FIRST_LABEL, SHARE_LABEL } from './PageLayoutEditor'
 import { SHARE_LAYOUT_NOTE, LAYOUT_SENT_SENTENCE, LAYOUT_REVISION_SENT_SENTENCE } from './ShareLayoutForm'
 import { __resetRevisionStateForTests } from '../../../../hooks/usePreferences'
+import { tradingStyleLabel } from '../../lib/styleLibrary'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
 import { DEFAULT_LAYOUT, LAYOUT_PREF } from '../../lib/pageLayouts'
+import { categoryLabel } from '../../lib/templateGallery'
+import { choose, libraryFiltered, openOptions, optionsOf, optionsOffered, pressOption } from '../../tabs/__tests__/menuDoors'
 import { contract, contractBody } from '../../__fixtures__/contract'
 
 const NONE = contractBody('template-gallery.layouts.status.none')
@@ -99,6 +102,25 @@ async function editorDialog(page = 'trade') {
   return screen.getByRole('dialog', { name: TITLES[page] })
 }
 
+const FIND = 'Find shared layouts'
+const RESET = 'Reset to default'
+/** The "…" once the status answered that sharing is on. */
+async function sharingOffered() {
+  await waitFor(() => {
+    const menu = openOptions('this layout')
+    if (!within(menu).queryByRole('menuitem', { name: SHARE_LABEL })) throw new Error('sharing is not offered')
+  })
+  fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+}
+/** The share form, opened from the "…"; the window is the same element under another title. */
+async function openShareForm(dialog) {
+  await sharingOffered()
+  pressOption('this layout', SHARE_LABEL)
+  return within(dialog).getByRole('form', { name: SHARE_LABEL })
+}
+const chooseCategory = (form, key) => choose('Category', categoryLabel(key), within(form))
+const submitBtn = (form) => within(form).getByRole('button', { name: 'Submit for review' })
+
 describe('the recorded answers hold what these rails read (non-vacuity)', () => {
   it('nothing shared is null for both pages; the pending share is the trade page, pending; publish answers a summary', () => {
     expect(NONE.shared).toEqual({ today: null, trade: null })
@@ -118,8 +140,7 @@ describe('1. layout sharing off (the status read is a 404)', () => {
       const dialog = await editorDialog(page)
       await waitFor(() => expect(calls.some((c) => c.path === '/api/j2/template-gallery/layouts/status')).toBe(true))
       await settle()
-      expect(within(dialog).queryByRole('button', { name: 'Share this layout' })).not.toBeInTheDocument()
-      expect(within(dialog).queryByRole('button', { name: 'Find shared layouts' })).not.toBeInTheDocument()
+      expect(optionsOffered('this layout')).toEqual([RESET])
       expect(within(dialog).getByRole('button', { name: 'Save' })).toBeInTheDocument()   // the editor itself is there
     })
   }
@@ -129,15 +150,16 @@ describe('1. layout sharing off (the status read is a 404)', () => {
     renderEditor('trade')
     const dialog = await editorDialog()
     await settle()
-    expect(within(dialog).queryByRole('button', { name: 'Share this layout' })).not.toBeInTheDocument()
+    expect(optionsOffered('this layout')).toEqual([RESET])
     expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('control: with sharing on, both buttons are there', async () => {
+  it('control: with sharing on, the "…" offers both', async () => {
     renderEditor('trade')
-    const dialog = await editorDialog()
-    expect(await within(dialog).findByRole('button', { name: 'Share this layout' })).toBeEnabled()
-    expect(within(dialog).getByRole('button', { name: 'Find shared layouts' })).toBeEnabled()
+    await editorDialog()
+    await sharingOffered()
+    expect(optionsOffered('this layout')).toEqual([SHARE_LABEL, FIND, RESET])
+    for (const name of [SHARE_LABEL, FIND]) expect(screen.getByRole('menuitem', { name })).toBeEnabled()
   })
 })
 
@@ -147,20 +169,20 @@ describe('2. sharing a page that is not shared yet', () => {
     const { user } = renderEditor('trade')
     const dialog = await editorDialog()
     expect(within(dialog).queryByText('Shared, waiting for review.')).not.toBeInTheDocument()   // not shared: no line
-    await user.click(await within(dialog).findByRole('button', { name: 'Share this layout' }))
-    const form = within(dialog).getByRole('form', { name: 'Share this layout' })
-    expect(screen.getAllByRole('dialog')).toHaveLength(1)                                     // not a second sheet
+    const form = await openShareForm(dialog)
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)                                     // not a second window
+    expect(screen.getByRole('dialog', { name: SHARE_LABEL })).toBe(dialog)                    // the same one says what it is now
     expect(within(form).getByText(SHARE_LAYOUT_NOTE)).toBeInTheDocument()
     expect(SHARE_LAYOUT_NOTE).toBe('An admin reviews it before it is listed. Only which panels show, and their order, are shared.')
     const title = within(form).getByLabelText('Title in the library')
     expect(title).toHaveValue('My trade page layout')
-    expect(within(form).getByRole('button', { name: 'Submit' })).toBeDisabled()               // a category is required
+    expect(submitBtn(form)).toBeDisabled()                                                    // a category is required
     await user.clear(title)
     await user.type(title, 'Story first')
     await user.type(within(form).getByLabelText("What it's for (optional)"), 'The story, then the outcome.')
-    await user.selectOptions(within(form).getByLabelText('Category'), 'journal')
-    await user.selectOptions(within(form).getByLabelText('Trading style (optional)'), 'swing')
-    await user.click(within(form).getByRole('button', { name: 'Submit' }))
+    chooseCategory(form, 'journal')
+    choose('Trading style', tradingStyleLabel('swing'), within(form))
+    await user.click(submitBtn(form))
     expect(await within(dialog).findByText(`${LAYOUT_SENT_SENTENCE} 2 panels this version doesn't show were left out.`)).toBeInTheDocument()
     expect(LAYOUT_SENT_SENTENCE).toBe('Sent for review. It is listed once an admin approves it.')
     expect(sharePosts()).toHaveLength(1)
@@ -169,19 +191,18 @@ describe('2. sharing a page that is not shared yet', () => {
     }))
     expect(writes()).toHaveLength(1)                                                          // no preference, no note
     expect(within(dialog).queryByRole('form')).not.toBeInTheDocument()                        // back to the editor
-    // the editor puts focus back on Share in the next frame (requestAnimationFrame): wait for it, never sample it
-    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Share this layout' })).toHaveFocus())
+    // the editor puts focus back on the "…" in the next frame (requestAnimationFrame): wait for it, never sample it
+    await waitFor(() => expect(optionsOf('this layout')).toHaveFocus())
   })
 
   it('Today: the title starts as My Today layout, and one dropped panel is said in the singular', async () => {
     server.publish = { ...PUBLISH.body, template: { ...PUBLISH.body.template, layoutPage: 'today' }, droppedPanels: 1 }
     const { user } = renderEditor('today')
     const dialog = await editorDialog('today')
-    await user.click(await within(dialog).findByRole('button', { name: 'Share this layout' }))
-    const form = within(dialog).getByRole('form', { name: 'Share this layout' })
+    const form = await openShareForm(dialog)
     expect(within(form).getByLabelText('Title in the library')).toHaveValue('My Today layout')
-    await user.selectOptions(within(form).getByLabelText('Category'), 'review')
-    await user.click(within(form).getByRole('button', { name: 'Submit' }))
+    chooseCategory(form, 'review')
+    await user.click(submitBtn(form))
     expect(await within(dialog).findByText(`${LAYOUT_SENT_SENTENCE} 1 panel this version doesn't show was left out.`)).toBeInTheDocument()
     expect(sharePosts()[0].body).toEqual({ page: 'today', title: 'My Today layout', description: '', category: 'review', tradingStyle: '' })
   })
@@ -192,10 +213,9 @@ describe('2. sharing a page that is not shared yet', () => {
     server.publishCode = refused._contract.status
     const { user } = renderEditor('trade')
     const dialog = await editorDialog()
-    await user.click(await within(dialog).findByRole('button', { name: 'Share this layout' }))
-    const form = within(dialog).getByRole('form', { name: 'Share this layout' })
-    await user.selectOptions(within(form).getByLabelText('Category'), 'journal')
-    await user.click(within(form).getByRole('button', { name: 'Submit' }))
+    const form = await openShareForm(dialog)
+    chooseCategory(form, 'journal')
+    await user.click(submitBtn(form))
     expect(await within(form).findByRole('alert')).toHaveTextContent(refused.body.detail)
     await user.click(within(form).getByRole('button', { name: 'Cancel' }))
     expect(within(dialog).queryByRole('form')).not.toBeInTheDocument()
@@ -210,10 +230,9 @@ describe('2b. a share in flight cannot be escaped', () => {
     server.publishGate = new Promise((r) => { release = r })
     const { user } = renderEditor('trade')
     const dialog = await editorDialog()
-    await user.click(await within(dialog).findByRole('button', { name: 'Share this layout' }))
-    const form = within(dialog).getByRole('form', { name: 'Share this layout' })
-    await user.selectOptions(within(form).getByLabelText('Category'), 'journal')
-    await user.click(within(form).getByRole('button', { name: 'Submit' }))
+    const form = await openShareForm(dialog)
+    chooseCategory(form, 'journal')
+    await user.click(submitBtn(form))
     expect(within(form).getByRole('button', { name: 'Cancel' })).toBeDisabled()
     fireEvent.keyDown(document, { key: 'Escape' })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
@@ -226,10 +245,9 @@ describe('2b. a share in flight cannot be escaped', () => {
   })
 
   it('control: with no share in flight, Escape closes the form back to the editor', async () => {
-    const { user } = renderEditor('trade')
+    renderEditor('trade')
     const dialog = await editorDialog()
-    await user.click(await within(dialog).findByRole('button', { name: 'Share this layout' }))
-    expect(within(dialog).getByRole('form', { name: 'Share this layout' })).toBeInTheDocument()
+    expect(await openShareForm(dialog)).toBeInTheDocument()
     fireEvent.keyDown(document, { key: 'Escape' })
     await settle()
     expect(within(dialog).queryByRole('form')).not.toBeInTheDocument()
@@ -242,10 +260,9 @@ describe('2b. a share in flight cannot be escaped', () => {
     server.publishCode = refused._contract.status
     const { user } = renderEditor('trade')
     const dialog = await editorDialog()
-    await user.click(await within(dialog).findByRole('button', { name: 'Share this layout' }))
-    const form = within(dialog).getByRole('form', { name: 'Share this layout' })
-    await user.selectOptions(within(form).getByLabelText('Category'), 'journal')
-    await user.click(within(form).getByRole('button', { name: 'Submit' }))
+    const form = await openShareForm(dialog)
+    chooseCategory(form, 'journal')
+    await user.click(submitBtn(form))
     await within(form).findByRole('alert')
     fireEvent.keyDown(document, { key: 'Escape' })
     await settle()
@@ -254,42 +271,39 @@ describe('2b. a share in flight cannot be escaped', () => {
 })
 
 describe('3. Share waits for the draft to be saved', () => {
-  it('an unsaved toggle disables Share with the hint; Save, reopen Customize, and Share is enabled', async () => {
+  it('an unsaved toggle turns Share off and says why; Save, reopen Customize, and Share is on', async () => {
     const { user } = renderEditor('trade')
     let dialog = await editorDialog()
-    const share = await within(dialog).findByRole('button', { name: 'Share this layout' })
-    expect(share).toBeEnabled()
-    expect(within(dialog).queryByText(SAVE_FIRST_HINT)).not.toBeInTheDocument()
+    await sharingOffered()
+    const share = (name) => within(openOptions('this layout')).getByRole('menuitem', { name })
+    expect(share(SHARE_LABEL)).toBeEnabled()
     await user.click(within(dialog).getAllByRole('checkbox')[0])                               // an unsaved toggle
-    expect(within(dialog).getByRole('button', { name: 'Share this layout' })).toBeDisabled()
-    const hint = within(dialog).getByText(SAVE_FIRST_HINT)
-    expect(SAVE_FIRST_HINT).toBe('Save your changes first, then share.')
-    expect(within(dialog).getByRole('button', { name: 'Share this layout' }).getAttribute('aria-describedby')).toBe(hint.id)
+    expect(SAVE_FIRST_LABEL).toBe('Share this layout (save your changes first)')
+    expect(share(SAVE_FIRST_LABEL)).toBeDisabled()
     await user.click(within(dialog).getAllByRole('checkbox')[0])                               // undone: not an edit
-    expect(within(dialog).getByRole('button', { name: 'Share this layout' })).toBeEnabled()
+    expect(share(SHARE_LABEL)).toBeEnabled()
     await user.click(within(dialog).getAllByRole('checkbox')[0])
     await user.click(within(dialog).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(prefPosts()).toHaveLength(1)
     await user.click(screen.getByRole('button', { name: 'Customize' }))                       // X10: reopen
     dialog = await editorDialog()
-    expect(await within(dialog).findByRole('button', { name: 'Share this layout' })).toBeEnabled()
-    expect(within(dialog).queryByText(SAVE_FIRST_HINT)).not.toBeInTheDocument()
+    await sharingOffered()
+    expect(share(SHARE_LABEL)).toBeEnabled()
     expect(sharePosts()).toHaveLength(0)
   })
 })
 
 describe('4. a page whose layout is already shared', () => {
-  it('approved: the status line reads Listed. Version 1. and a new share says the listed version stays', async () => {
+  it('approved: the status line says it is in the library, and a new share says the listed version stays', async () => {
     server.status = APPROVED
     server.publish = { ...PUBLISH.body, template: { ...PUBLISH.body.template, status: 'approved', hasRevision: true } }
     const { user } = renderEditor('trade')
     const dialog = await editorDialog()
-    expect(await within(dialog).findByText('Listed. Version 1.')).toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: 'Share this layout' }))
-    const form = within(dialog).getByRole('form', { name: 'Share this layout' })
-    await user.selectOptions(within(form).getByLabelText('Category'), 'journal')
-    await user.click(within(form).getByRole('button', { name: 'Submit' }))
+    expect(await within(dialog).findByText('Shared in the Template library.')).toBeInTheDocument()
+    const form = await openShareForm(dialog)
+    chooseCategory(form, 'journal')
+    await user.click(submitBtn(form))
     expect(await within(dialog).findByText(LAYOUT_REVISION_SENT_SENTENCE)).toBeInTheDocument()
     expect(LAYOUT_REVISION_SENT_SENTENCE).toBe('Sent for review. The version listed now stays listed until an admin approves this update.')
   })
@@ -305,32 +319,33 @@ describe('4. a page whose layout is already shared', () => {
     server.status = { shared: { ...APPROVED.shared, trade: { ...APPROVED.shared.trade, hasRevision: true } } }
     renderEditor('trade')
     const dialog = await editorDialog()
-    expect(await within(dialog).findByText('Listed. Your update is waiting for review.')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Shared in the Template library. Your update is waiting for review.')).toBeInTheDocument()
   })
 
   it('the status line is the page’s own: Today says nothing while only the trade page is shared', async () => {
     server.status = PENDING
     renderEditor('today')
     const dialog = await editorDialog('today')
-    await within(dialog).findByRole('button', { name: 'Share this layout' })
+    await sharingOffered()
     expect(within(dialog).queryByText('Shared, waiting for review.')).not.toBeInTheDocument()
   })
 })
 
 describe('5. Find shared layouts, and the door', () => {
   it('Find calls the page’s onFindLayouts and writes nothing', async () => {
-    const { user, onFind } = renderEditor('trade')
-    const dialog = await editorDialog()
-    await user.click(await within(dialog).findByRole('button', { name: 'Find shared layouts' }))
+    const { onFind } = renderEditor('trade')
+    await editorDialog()
+    await sharingOffered()
+    pressOption('this layout', FIND)
     expect(onFind).toHaveBeenCalledTimes(1)
     expect(writes()).toHaveLength(0)
   })
 
-  it('no onFindLayouts: no Find button (Share still offered)', async () => {
+  it('no onFindLayouts: no Find row (Share still offered)', async () => {
     renderEditor('trade', null)
-    const dialog = await editorDialog()
-    await within(dialog).findByRole('button', { name: 'Share this layout' })
-    expect(within(dialog).queryByRole('button', { name: 'Find shared layouts' })).not.toBeInTheDocument()
+    await editorDialog()
+    await sharingOffered()
+    expect(optionsOffered('this layout')).toEqual([SHARE_LABEL, RESET])
   })
 
   it('the door opens the library at Page layouts in one sheet, and renders nothing while closed', async () => {
@@ -353,8 +368,7 @@ describe('5. Find shared layouts, and the door', () => {
     const sheet = await screen.findByRole('dialog', { name: LIBRARY_TITLE })
     expect(LIBRARY_TITLE).toBe('Shared page layouts')
     expect((await within(sheet).findAllByRole('heading', { name: LIST.templates[0].title })).length).toBeGreaterThan(0)
-    const types = within(sheet).getByRole('group', { name: 'Filter by type' })
-    expect(within(types).getByRole('button', { name: 'Page layouts' }).getAttribute('aria-pressed')).toBe('true')
+    expect(libraryFiltered('Type', within(sheet))).toBe('Page layouts')
     expect(calls.some((c) => c.path === '/api/j2/template-gallery' && c.search.includes('type=page_layout'))).toBe(true)
     expect(screen.getAllByRole('dialog')).toHaveLength(1)
   })
@@ -362,16 +376,16 @@ describe('5. Find shared layouts, and the door', () => {
 
 describe('7. names', () => {
   it('every new control has an accessible name', async () => {
-    const { user } = renderEditor('trade')
+    renderEditor('trade')
     const dialog = await editorDialog()
-    expect(await within(dialog).findByRole('button', { name: 'Share this layout' })).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: 'Find shared layouts' })).toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: 'Share this layout' }))
-    const form = within(dialog).getByRole('form', { name: 'Share this layout' })
-    for (const label of ['Title in the library', "What it's for (optional)", 'Category', 'Trading style (optional)']) {
+    const form = await openShareForm(dialog)
+    for (const label of ['Title in the library', "What it's for (optional)"]) {
       expect(within(form).getByLabelText(label)).toBeInTheDocument()
     }
-    expect(within(form).getByRole('button', { name: 'Submit' })).toBeInTheDocument()
+    for (const label of ['Category: Choose a category', 'Trading style: None']) {
+      expect(within(form).getByRole('button', { name: label })).toBeInTheDocument()
+    }
+    expect(submitBtn(form)).toBeInTheDocument()
     expect(within(form).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
     expect(within(form).getByLabelText('Title in the library')).toHaveFocus()                // focus moves into the form
   })

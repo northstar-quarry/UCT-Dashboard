@@ -47,7 +47,7 @@
  *   LK15 (red first, F2-a) two layer switches to new boards in one frame, then back to the first: its grid carries no
  *        mark (the second switch's mark took it off), and after the frames no grid does
  */
-import { render, act, cleanup, waitFor } from '@testing-library/react'
+import { render, act, cleanup, screen, waitFor } from '@testing-library/react'
 import { useSyncExternalStore } from 'react'
 import { vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
@@ -192,7 +192,7 @@ import ChartsWorkspace from './ChartsWorkspace'
 let swrSeq = 0
 beforeEach(() => {
   Object.assign(hosts, { created: {}, effects: {}, cleanups: {}, renders: [], ws: {}, swr: {}, vis: {}, swrKey: null, fetches: 0, menuFor: null, swrFor: {}, byKey: {}, grids: [], gridProps: {} })
-  try { localStorage.clear() } catch { /* */ }
+  try { localStorage.clear(); sessionStorage.clear() } catch { /* */ }
   warms.calls.length = 0
   warms.answer = (keys) => (keys || []).map(() => ({ gen: 1 }))
   globalThis.fetch = vi.fn(async (url) => {
@@ -408,7 +408,9 @@ describe('LK12 every way a kept layer board is dropped unmounts it with its hand
   test('a third board', async () => { const { vis } = await kept(); await go('Intraday Pair'); dropped(vis) })
   test('grid mode', async () => {
     const { vis } = await kept()
-    await act(async () => { prefStore.write('multichart_state', JSON.stringify({ mode: 'grid', layout: '1x2', cells: [] })) })
+    // a real switch: the server's copy no longer moves the view (owner 2026-12-29)
+    await act(async () => { screen.getByRole('button', { name: 'Mode: Workspace' }).click() })
+    await act(async () => { screen.getByRole('menuitemradio', { name: /^Multi Chart/ }).click() })
     await settle()
     expect(hosts.cleanups['watchlist-1']).toBe(1)
     expect(vis.state).toBe('disposed')

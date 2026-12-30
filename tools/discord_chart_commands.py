@@ -79,13 +79,14 @@ def command_named(name: str) -> dict | None:
     return None
 
 
-def add_command(client: httpx.Client, app_id: str, guild_id: str | None, name: str) -> dict:
+def add_command(client: httpx.Client, app_id: str, guild_id: str | None, name: str, *, admins_only: bool = False) -> dict:
     """POST ONE command. Discord creates it (or overwrites the one of that name) and leaves every other
-    registered command as it is, which a PUT of the set does not. ValueError for a name the app does not have."""
+    registered command as it is, which a PUT of the set does not. ValueError for a name the app does not have.
+    `admins_only`: Discord shows it to administrators alone, until it is added again without that."""
     command = command_named(name)
     if command is None:
         raise ValueError(f"no command named {name.lstrip('/')}")
-    r = client.post(_commands_path(app_id, guild_id), json=command)
+    r = client.post(_commands_path(app_id, guild_id), json={**command, "default_member_permissions": "0"} if admins_only else command)
     r.raise_for_status()
     return r.json()
 
@@ -183,6 +184,7 @@ def main(argv=None, *, transport=None) -> int:
     add.add_argument("name", help="the command's name, for example report")
     add.add_argument("--guild", default=None, help="add it to ONE server (instant)")
     add.add_argument("--global", dest="global_", action="store_true", help="add it globally")
+    add.add_argument("--admins-only", action="store_true", help="show it to the server's administrators alone, for a first try")
     ep = sub.add_parser("endpoint")
     ep.add_argument("--url", required=True)
     sub.add_parser("invite")
@@ -224,7 +226,7 @@ def main(argv=None, *, transport=None) -> int:
         if not ok:
             return 2
         try:
-            out = add_command(client, app_id, guild, args.name)
+            out = add_command(client, app_id, guild, args.name, admins_only=args.admins_only)
         except ValueError as e:
             print(f"{e}. Nothing was changed.", file=sys.stderr)
             return 2
@@ -240,8 +242,12 @@ def main(argv=None, *, transport=None) -> int:
             print(f"Discord did not answer ({type(e).__name__}), so /{args.name.lstrip('/')} may or may not have"
                   " been added. Run list to see. Nothing else was changed.", file=sys.stderr)
             return 1
-        print(f"Added /{out.get('name') or args.name.lstrip('/')} {'globally' if guild is None else 'to ' + _place(guild)}."
-              " Nothing else was changed.")
+        hidden = out.get("default_member_permissions") == "0"       # what Discord says it stored, not what was asked
+        print(f"Added /{out.get('name') or args.name.lstrip('/')} {'globally' if guild is None else 'to ' + _place(guild)}"
+              f"{', shown to administrators alone' if hidden else ''}. Nothing else was changed.")
+        if args.admins_only and not hidden:
+            print("Discord did not hide it: everyone in the server can see it.", file=sys.stderr)
+            return 1
     elif args.cmd == "register":
         guild, ok = _where(args)
         if not ok:

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 /**
@@ -58,6 +58,7 @@ vi.mock('../lib/offline/useDurableNote', async (importOriginal) => ({
 }))
 
 import NotebookTab from './NotebookTab'
+import { pressBulk } from './__tests__/menuDoors'
 import { recordLandedRevision } from '../lib/offline/useDurableNote'
 import { setCurrentAccountId } from '../lib/offline/currentAccount'
 import { preloadLazyChunks, NOTEBOOK_TAB_CHUNKS } from '../../../testing/lazyChunks'
@@ -121,9 +122,12 @@ describe('the Archived entry', () => {
     expect(lastMainListArgs().tag).toBeUndefined()
     expect(lastMainListArgs().savedViewId).toBeUndefined()
     expect(lastMainListArgs().deleted).toBe(false)
-    expect(screen.getByText('Archived')).toBeInTheDocument()
-    // A shelf lists as cards: the view-mode switcher is not offered there.
-    expect(screen.queryByRole('button', { name: 'Board view' })).not.toBeInTheDocument()
+    // the bar names the shelf (and the pane's heading says it to a reader)
+    const bar = screen.getByRole('toolbar', { name: 'Notes list tools' })
+    expect(within(bar).getAllByText('Archived').length).toBeGreaterThan(0)
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Archived')
+    // A shelf is a list only: the View menu is not offered there.
+    expect(within(bar).queryByRole('button', { name: /^View:/ })).toBeNull()
   })
 
   it('an archived card still opens, and its Unarchive brings the note back and settles', async () => {
@@ -148,7 +152,8 @@ describe('the bulk bar', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select First note' }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Second note' }))
     // Task 7.3: the bar's chunk is fetched on the first selection, so the bar arrives a tick later.
-    fireEvent.click(await screen.findByRole('button', { name: /^Archive$/ }))
+    await screen.findByRole('group', { name: 'Actions for the selected notes' })
+    pressBulk('Archive')
     await waitFor(() => expect(batchCalls).toHaveLength(1))
     expect(batchCalls[0]).toMatchObject({ op: 'archive', ids: ['n1', 'n2'] })
     expect(await screen.findByText('Archived 2 notes. They are under Archived, in the sidebar.')).toBeInTheDocument()
@@ -162,7 +167,7 @@ describe('the bulk bar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'go to archive' }))
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select First note' }))
     expect(await screen.findByRole('button', { name: /^Unarchive$/ })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Move' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Move to/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Tags/ })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /^Unarchive$/ }))
     await waitFor(() => expect(batchCalls[0]).toMatchObject({ op: 'unarchive', ids: ['n1'] }))

@@ -7,8 +7,8 @@
 //   • Unpinned entries are evicted least-recently-used first whenever the registry holds
 //     more than `maxKeys` entries or more than `barBudget` bars in total (the page budget's
 //     registry share, lib/barBudget.js); the entries of the `recentSymbols` most recently
-//     SHOWN symbols go last. Every eviction is announced (`noteKeyEvicted`): the caches keyed
-//     by the same key let it go with it.
+//     SHOWN symbols go last, and those of a name about to be opened (`expect`) stay. Every
+//     eviction is announced (`noteKeyEvicted`): the caches keyed by the same key let it go with it.
 //   • Every dispatch passes the tf's depth cap to the reducer (it trims the OLDEST bars).
 //   • `invalidate(key | predicate, reason)` resets matching entries (S2's only exception);
 //     subscribers stay attached and are notified.
@@ -104,6 +104,8 @@ export const DEFAULT_DEPTH_CAPS = Object.freeze({
   '1': 20000, '5': 32000, '15': 32000, '30': 40000, '60': 50000, D: 12000, W: 4000, M: 1200,
 })
 export const DEFAULT_MAX_KEYS = 200
+/** How long the name a member is about to open keeps its rows after a lane last told it (`expect`). */
+export const EXPECT_MS = 5000
 /** ⛔ (2026-11-27, the heap check) was 2,500,000: it never bound on a 1m + 15m board, so every symbol pressed stayed decoded
  *  (133.7 MB of rows after 50 presses on production's build). Now the page budget's registry share (lib/barBudget.js: its
  *  arithmetic); the app's store passes the tier's (the touch tier keeps less). */
@@ -166,6 +168,21 @@ export function createRegistry({
     if (i > 0) recent.splice(i, 1)
     recent.unshift(sym)
     if (recent.length > recentSymbols) recent.length = recentSymbols
+  }
+
+  /**
+   * ⭐⭐ (2026-12-30, 48 typed presses, a 5m and a 60m chart beside a list) THE NAME A MEMBER IS ABOUT TO OPEN KEEPS ITS ROWS:
+   * lane ('guess', 'typed', 'hover': prefetch `liveAhead`) -> { sym, until }. 4 of 96 answers that had LANDED before Enter were
+   * gone at Enter and read again in full, the picture ~100 ms late: no chart shows such an entry and nothing pins it, so on a
+   * page at its bar budget (a list and three or four tickers fill it) the next landing dropped it before all others (AAP's
+   * answer took AAPL's out, a letter before Enter). No eviction takes an idle entry of a name a lane is on. One name a lane,
+   * EXPECT_MS after it was last told at most; then its entries are idle ones like any other.
+   */
+  const expected = new Map()
+  function _expectedSyms() {
+    let syms = null
+    for (const [lane, e] of [...expected]) { if (_clockMs() < e.until) (syms ??= new Set()).add(e.sym); else expected.delete(lane) }
+    return syms
   }
 
   // ⛔⛔ (2026-11-29, speed rig 46342483609 and the arrow-flip sweep: a 1m chart dropped 70 of its oldest rows while gaining
@@ -277,11 +294,12 @@ export function createRegistry({
   function _evict(keep = null) {
     if (entries.size <= maxKeys && totalBars <= barBudget) return
     const idle = []
+    const coming = _expectedSyms()
     let shown = null
     for (const [key, e] of entries) {
       const p = parseKey(key)
       if (e.subs.size) (shown ??= new Set()).add(p?.sym)
-      if (e.refs === 0 && e.subs.size === 0) idle.push({ key, e, sym: p?.sym, daily: isDateTf(p?.tf), rank: 1 })
+      if (e.refs === 0 && e.subs.size === 0 && !coming?.has(p?.sym)) idle.push({ key, e, sym: p?.sym, daily: isDateTf(p?.tf), rank: 1 })
     }
     // (each entry ranked once per pass, never inside the sort's comparator: a full registry evicts on every landing now)
     const gone = new Set()
@@ -363,6 +381,8 @@ export function createRegistry({
       return end
     },
     refs(key) { return entries.get(key)?.refs ?? 0 },
+    /** `sym` is the name `lane` is about to open: its rows stay for EXPECT_MS (`expected`). */
+    expect(lane, sym) { expected.set(lane, { sym, until: _clockMs() + EXPECT_MS }) },
     /** Where `sym`'s intraday series starts, as the server stated it (`{ own, from }`, seriesStart.js), or null. */
     seriesStart(sym) { return seriesStarts.size() ? seriesStarts.get(sym) : null },
     /** Subscribe to one key's snapshot changes (`wake`: 'all' | 'base' | 'dev', see header).

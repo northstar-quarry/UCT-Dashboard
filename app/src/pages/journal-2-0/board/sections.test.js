@@ -56,6 +56,17 @@ describe('the board for a page', () => {
     expect(boardFor(two, 'trades', '?seg=open')).toBe(null)
     expect(boardFor(two, 'trades').widget).toBe(null)
   })
+  it('Compass opens the part the address names: its tab, else the page that has them all', () => {
+    const st = fresh()
+    const got = boardFor(st, 'compass', '?part=day')
+    expect([got.board.preset, got.widget.type]).toEqual(['compass', 'day-recap'])
+    const host = currentBoard(openAt(st, got.board.id, got.widget.id)).widgets.find(w => w.type === 'week-review')
+    expect(host.opts.tab).toBe(got.widget.id)
+    expect(boardFor(st, 'compass', '?part=week').widget.type).toBe('week-review')
+    expect(boardFor(st, 'compass', '?part=nonsense').widget).toBe(null)
+    expect(boardFor(S([B('b-a', 'compass', [W('w-1', 'compass-page')])]), 'compass', '?part=day').widget.id).toBe('w-1')
+    expect(boardFor(S([B('b-a', 'compass', [W('w-1', 'coach-chat')])]), 'compass', '?part=day')).toBe(null)      // then the page itself is shown
+  })
   it('opens the tab the address names, without marking the board as changed', () => {
     const st = fresh()
     const got = boardFor(st, 'trades', '?seg=closed')

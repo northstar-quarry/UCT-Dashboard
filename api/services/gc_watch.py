@@ -26,6 +26,13 @@ Two parts:
   a freeze past the 1,000 ms that pages Discord, for a heap that had grown from 1.20 to 1.34 million objects, on a
   server using 6 of its 32 GB.
 
+  stream-ingest and stream-edge (2026-12-29) carry prices whenever a session trades, the overnight one included, so
+  their deep pass waits for an hour without one (``start(deep_ok=session_over)``: 20:00 to 21:00 ET, a weekend, a
+  holiday): at 16:05 ET, where web's may run, it would stop every live price of the hour in which companies report.
+  While prices move theirs runs for one reason only: ``GC_DEEP_RSS_MB`` more memory in use than at the last look. That
+  bounds what dead cycles can pile up in 23 hours (a normal day adds 1.1 GB of live rows to the ingest, and nothing to
+  the edge; each has 32 GB).
+
   ⛔ Setting aside alone made it worse (live 2026-12-23, 17:43-17:57Z). Python starts a full collection when the objects
   that joined since the last one pass a QUARTER of those it walked then, and what is set aside no longer counts: 19 full
   collections a minute of 0.4 s each, about 8 s of every minute, where there had been about 2 of 1.3 s. On a test heap
@@ -95,6 +102,18 @@ def _market_hours(et: datetime | None = None) -> bool:
     return et.weekday() < 5 and (9, 25) <= (et.hour, et.minute) < (16, 5)
 
 
+def session_over(ts: float | None = None) -> bool:
+    """No US session trades at `ts` (unix seconds, default now): neither the extended one (04:00 to 20:00 ET, 17:00 on a
+    half day) nor the overnight one on the tape (21:00 to 04:00 ET, the nights before a trading day)."""
+    from api.services import extended_session, overnight_session
+    ts = time.time() if ts is None else ts
+    return not (extended_session.inside(ts) or overnight_session.on_tape(ts))
+
+
+#: is this an hour for a deep pass (`start`)? None: outside market hours, as on web
+_deep_ok = None
+
+
 def _rss_mb() -> float:
     """Memory this process has in use; 0 where the system does not say (a workstation)."""
     try:
@@ -104,11 +123,25 @@ def _rss_mb() -> float:
         return 0.0
 
 
+def _memory_grew() -> bool:
+    return _rss_mb() >= _looked[1] + _num("GC_DEEP_RSS_MB", 3000)
+
+
 def _worth_a_look() -> bool:
     """Has enough been set aside, or enough memory taken, since the last look for dead cycles to matter?"""
-    count, mb = _looked
-    return (gc.get_freeze_count() >= count * _num("GC_DEEP_GROWTH", 1.5)
-            or _rss_mb() >= mb + _num("GC_DEEP_RSS_MB", 3000))
+    return gc.get_freeze_count() >= _looked[0] * _num("GC_DEEP_GROWTH", 1.5) or _memory_grew()
+
+
+def _may_look() -> bool:
+    """May a deep pass that is due run now? Outside the hours that belong to prices when there is something to win; within
+    them on a server that carries prices (`_deep_ok`) only when memory itself grew, on web never."""
+    if _deep_ok is None:
+        return not _market_hours() and _worth_a_look()
+    try:
+        free = _deep_ok()
+    except Exception:                          # noqa: BLE001 - an hour nobody can tell belongs to prices; the short passes go on
+        free = False
+    return _worth_a_look() if free else _memory_grew()
 
 
 def _full(now: float) -> list:
@@ -120,7 +153,7 @@ def _full(now: float) -> list:
     if now < _next_full:
         return []
     _next_full = now + _num("GC_FULL_EVERY_S", 120)
-    deep = now >= _next_deep and not _market_hours() and _worth_a_look()
+    deep = now >= _next_deep and _may_look()
     if deep:
         _next_deep = now + _num("GC_DEEP_EVERY_S", 3600)
         gc.unfreeze()
@@ -162,13 +195,14 @@ def stats() -> dict:
             "set_aside": gc.get_freeze_count(), "relief": relief_on()}
 
 
-def start() -> bool:
-    """Once per process. False when it already runs."""
-    global _started, _LOG_MS
+def start(deep_ok=None) -> bool:
+    """Once per process. False when it already runs. `deep_ok()`: is this an hour for a deep pass (`_may_look`; None: web's)."""
+    global _started, _LOG_MS, _deep_ok
     with _lock:
         if _started:
             return False
         _started = True
+    _deep_ok = deep_ok
     _LOG_MS = _num("GC_LOG_MS", 200)
     gc.callbacks.append(_note)
     if relief_on():

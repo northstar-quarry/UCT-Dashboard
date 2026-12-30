@@ -16,6 +16,7 @@ import { AuthContext } from '../../context/AuthContext'
 import usePreferences from '../../hooks/usePreferences'
 import { useFlagged } from '../../hooks/useFlagged'
 import useRealtimePrices from '../../hooks/useRealtimePrices'
+import { useIsTouch } from '../../hooks/useBreakpoint'
 import { USER_LISTS_URL, userListsFetcher, userListRows } from '../../hooks/useUserTickerSet'
 import jsonFetcher from '../../utils/jsonFetcher'
 import { relativeTime } from '../../lib/presentation/relativeTime'
@@ -32,6 +33,7 @@ import ErrorState from '../../components/ErrorState'
 import useSessionState from '../dashboard/useSessionState'
 import PickUpCard, { pickUpUnknownHere } from './PickUpCard'
 import NewsWidget, { NEWS_URL } from './NewsWidget'
+import { showXPosts } from '../../lib/xPosts'
 import {
   TODAY_LAYOUT_KEY, TODAY_WIDGETS, normalizeTodayLayout, moveWidget, setWidgetShown, visibleWidgets, DEFAULT_TODAY_LAYOUT,
   FLAGGED_CHOICE, setTodayWatchlist,
@@ -126,7 +128,7 @@ function AlertsWidget() {
   // The chart menus' key (hooks/useWatchlistAlerts.js): one request between them.
   const { data: watching, mutate: mutateWatching } = useSWR(userId ? '/api/watchlist-alerts' : null, jsonFetcher)
   const active = Array.isArray(watching) ? watching.filter((x) => x && x.is_active) : []
-  const fired = Array.isArray(data) ? data.slice(0, active.length ? 3 : 4) : []
+  const fired = Array.isArray(data) ? data.filter((x) => !x?.data?.tweet_url || showXPosts()).slice(0, active.length ? 3 : 4) : []
   if (error && !data && !active.length) {
     return <ErrorState compact testId="today-alerts-error" message="Your alerts could not be read right now." onRetry={() => Promise.all([mutate(), mutateWatching()])} />
   }
@@ -226,7 +228,16 @@ export function primaryWatchlist(lists) {
   return { id: best.id, name: String(best.name || 'Watchlist'), syms: [...new Set(symsOf(best))] }
 }
 
-const FLAG_HINT = 'Flag a ticker on any chart (the flag button) and it shows here with its price.'
+// ⛔ (phone UX audit #16, 2026-12-29) THE HINT NAMES A CONTROL THAT IS REALLY THERE. It said "(the flag button)" and no
+// chart has one: a phone chart's bottom bar has a STAR (it opens the watchlist) and flagging is a row in its ⋯ sheet;
+// the desktop chart flags with Shift+F. The one flag control every touch screen shows is the star beside a ticker in
+// search (components/search/SearchRowActions.jsx StarButton, "Add NVDA to Flagged"), so touch names that, and a
+// keyboard gets its key (the same words as the Watchlists page).
+export const FLAG_HINT_TOUCH = 'Flag a ticker and it shows here with its price: tap the star beside it in search.'
+export const FLAG_HINT_KEYS = 'Flag a ticker on any chart (Shift+F) and it shows here with its price.'
+function FlagHint() {
+  return useIsTouch() ? FLAG_HINT_TOUCH : FLAG_HINT_KEYS
+}
 
 const listSyms = (wl) => [...new Set((Array.isArray(wl?.items) ? wl.items : [])
   .map((it) => String(it?.sym || it?.ticker || '').toUpperCase()).filter(Boolean))]
@@ -289,7 +300,7 @@ function WatchlistWidget({ choice = null, onChoose, onShown }) {
     return <ErrorState compact testId="today-watchlist-error" message="Your watchlists could not be read right now." onRetry={() => mutateLists()} />
   }
   if (auth?.user && lists === undefined) return <div className={styles.skeleton} aria-busy="true" />
-  if (!shown) return <QuoteRows syms={[]} empty={FLAG_HINT} />
+  if (!shown) return <QuoteRows syms={[]} empty={<FlagHint />} />
   return <ListBody shown={shown} options={options} onChoose={onChoose} syms={syms} />
 }
 
@@ -307,7 +318,7 @@ function ListBody({ shown, options, onChoose, syms }) {
           </select>
         ) : <span>{shown.name}</span>}
       </div>
-      <QuoteRows syms={syms} empty={flaggedList ? FLAG_HINT
+      <QuoteRows syms={syms} empty={flaggedList ? <FlagHint />
         : `${shown.name} has no tickers yet. Add some from Watchlists, or flag one on any chart.`} />
     </div>
   )

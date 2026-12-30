@@ -20,6 +20,7 @@ if str(REPO / "tools") not in sys.path:
 
 import notebook_perf_harness as h  # noqa: E402
 import notebook_w14_onboarding_walk as w  # noqa: E402
+import notebook_walk_doors as doors  # noqa: E402  -- which menu or window holds what, read from the product
 
 MAIN_TEXT_JS = "() => (document.querySelector('[class*=\"_main_\"]') || document.body).innerText.trim().replace(/\\s+/g, ' ').slice(0, 500)"
 PAID_ROUTES = ["/journal/notebook", "/journal/notebook?view=all", "/journal/notebook/setups", "/journal/insights",
@@ -164,24 +165,24 @@ def run_live(C, browser, admin, base, fs, vp: str) -> None:
         if touch:
             def order_now():
                 return [c.get("type") for c in ((stored(n["id"]).get("bodyJson") or {}).get("content") or [])]
-            ba = pg.get_by_role("button", name="Block actions", exact=True).filter(visible=True)
+            ba = pg.get_by_role("button", name=doors.CARD_MENU, exact=True).filter(visible=True)
             small_tb = pg.evaluate("() => [...document.querySelectorAll('[data-widget-embed-view] button')].filter(b => { const r = b.getBoundingClientRect(); return r.width > 0 && (r.width < 43.5 || r.height < 43.5) }).map(b => [(b.getAttribute('aria-label') || b.innerText || '').trim().slice(0, 24), Math.round(b.getBoundingClientRect().width), Math.round(b.getBoundingClientRect().height)])")
             before = order_now()
             moved, removed, berr, menu = None, False, None, None
             try:
                 press(ba.first)
                 pg.wait_for_timeout(500)
-                menu = [t.strip()[:30] for t in pg.locator("[role=dialog] button, [role=menu] button, [role=menuitem]").all_inner_texts()][:10]
-                press(pg.get_by_role("button", name="Move up", exact=True).filter(visible=True).first)
+                menu = [t.strip()[:30] for t in pg.get_by_role("menu", name=doors.CARD_MENU).get_by_role("menuitem").all_inner_texts()]
+                press(pg.get_by_role("menuitem", name="Move up", exact=True).filter(visible=True).first)
                 for _ in range(25):
                     moved = order_now()
                     if moved != before:
                         break
                     pg.wait_for_timeout(400)
-                if not pg.get_by_role("button", name="Remove block", exact=True).filter(visible=True).count():
-                    press(pg.get_by_role("button", name="Block actions", exact=True).filter(visible=True).first)
+                if not pg.get_by_role("menuitem", name="Remove", exact=True).filter(visible=True).count():
+                    press(pg.get_by_role("button", name=doors.CARD_MENU, exact=True).filter(visible=True).first)
                     pg.wait_for_timeout(500)
-                press(pg.get_by_role("button", name="Remove block", exact=True).filter(visible=True).first)
+                press(pg.get_by_role("menuitem", name="Remove", exact=True).filter(visible=True).first)
                 for _ in range(25):
                     if "widgetEmbed" not in order_now():
                         removed = True
@@ -189,7 +190,7 @@ def run_live(C, browser, admin, base, fs, vp: str) -> None:
                     pg.wait_for_timeout(400)
             except Exception as e:  # noqa: BLE001
                 berr = str(e)[:300]
-            C.step(pg, inst, "live: chart block", "touch widths: Block actions moves the chart (Move up) and removes it (Remove block); every toolbar control is at least 44 by 44",
+            C.step(pg, inst, "live: chart block", "touch widths: the card's … moves the chart (Move up) and removes it (Remove); every toolbar control is at least 44 by 44",
                    "PASS" if ba.count() is not None and moved and moved != before and removed and not small_tb else "FAIL", order_before=before,
                    order_after_move=moved, removed=removed, menu=menu, toolbar_controls_under_44=small_tb, reach_error=berr, scope=["[data-widget-embed-view]"])
             return
@@ -201,9 +202,9 @@ def run_live(C, browser, admin, base, fs, vp: str) -> None:
                      viewClass: v ? v.className.slice(0, 120) : null, ariaSelected: v ? v.getAttribute('aria-selected') || v.getAttribute('data-selected') : null } }""")
         C.step(pg, inst, "live: chart block", "clicking a chart in a note selects it", "PASS" if sel["selectedIsEmbed"] or sel["ariaSelected"] else "FAIL",
                **sel, scope=["[data-widget-embed-view]"])
-        actions = pg.get_by_role("button", name="Block actions", exact=True).filter(visible=True).count()
+        actions = pg.get_by_role("button", name=doors.CARD_MENU, exact=True).filter(visible=True).count()
         if touch:
-            C.step(pg, inst, "live: chart block", "touch widths: the chart block has a Block actions button and a toolbar that is always there",
+            C.step(pg, inst, "live: chart block", "touch widths: the chart block has its … and a toolbar that is always there",
                    "PASS" if actions else "FAIL", block_actions=actions,
                    toolbar_buttons=pg.evaluate("() => [...document.querySelectorAll('[data-widget-embed-view] button')].filter(b => b.getBoundingClientRect().width > 0).map(b => (b.getAttribute('aria-label') || b.innerText || '').trim().slice(0, 24))"),
                    scope=["[data-widget-embed-view]"])
@@ -227,7 +228,7 @@ def run_live(C, browser, admin, base, fs, vp: str) -> None:
         C.step(pg, inst, "live: chart block", "Delete removes the selected chart, and the note is saved without it", "PASS" if gone else "FAIL",
                embeds_on_page=pg.locator("[data-widget-embed-view]").count())
         if touch:
-            return   # drag is a mouse gesture; touch widths move a block with Block actions (lane FE's own walk)
+            return   # drag is a mouse gesture; touch widths move a block from its … (lane FE's own walk)
         n2 = note(f"Chart drag {vp}", [x.chart_block("NVDA", [], f"e-drag-{vp}"), x.para("Paragraph A."), x.para("Paragraph B.")])
         C.goto(pg, base, f"/journal/notebook?note={n2['id']}", ".ProseMirror")
         b2 = pg.locator("[data-widget-embed-body]").first

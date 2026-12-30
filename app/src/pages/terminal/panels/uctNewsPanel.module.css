@@ -107,3 +107,36 @@
     max-width: calc(100% - 2 * var(--space-sm));
   }
 }
+
+/* News alerts: the one-press alert, and the member's list behind "My news alerts". */
+.alerts {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.alertBox {
+  display: grid;
+  gap: var(--space-sm);
+  padding: var(--space-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.alertBox p {
+  margin: 0;
+}
+
+.alertList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-xs);
+}
+
+.alertList li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: 2px 0;
+}

@@ -30,12 +30,17 @@ from typing import Iterable
 from api.services.auth_db import get_connection
 
 # Bump when the providers or what is sent to them change materially: an older yes no longer counts.
+# ⛔ NOT bumped on 2026-12-29, when the Anthropic line gained the names of three features its routes already guarded
+# (UCT Agent, the Terminal's command box handing a request to UCT Agent, the Screener's Create): the same companies
+# receive the same kinds of content, so a member who said yes is not asked again. A new company, or a new kind of
+# content, is what bumps this.
 CONSENT_VERSION = "2026-12-19"
 
 PROVIDERS = (
     {"name": "Anthropic", "what": "Your questions and the notes, journal entries, trades, scripts or images the "
-                                  "AI feature needs to answer (Compass, Ask Notebook, writing help, trade "
-                                  "reviews, the indicator builder, AI Search)."},
+                                  "AI feature needs to answer (Compass, UCT Agent, including a request you type "
+                                  "in the Terminal's command box, Ask Notebook, writing help, trade reviews, the "
+                                  "indicator builder, Create in the Screener, AI Search)."},
     {"name": "OpenAI", "what": "Voice: what you record or dictate is transcribed, voice conversations with "
                                "Compass, read-aloud, and the text of notes and memories used for search."},
     {"name": "Perplexity", "what": "Web research questions you ask Compass or AI Search."},
