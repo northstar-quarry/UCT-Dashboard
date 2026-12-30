@@ -305,6 +305,19 @@ def test_c2_a_past_day_reads_the_charts_close(pod):
     assert closes(["AAPL"], [20120615]) == {("AAPL", 20120615): 20.0}
 
 
+def lacking(pod, day):
+    """Of two stocks the store has no such day: one's symbol is new since, the other's chart begins on it."""
+    with contextlib.closing(sqlite3.connect(pod.path)) as c, c:
+        c.executemany("INSERT INTO days VALUES (?, ?, ?, 9, 9, 9, 9, 500)", [("SLTE", day, cp.LACKS), ("ANT", day, cp.BEGINS)])
+
+
+def test_c2_no_stock_is_answered_for_that_was_not_asked_for(pod):
+    go()
+    lacking(pod, 20120615)
+    assert closes(["IHG"], [20120615]) == {("IHG", 20120615): 35.80}
+    assert closes(["IHG", "SLTE", "ANT"], [20120615]) == {("IHG", 20120615): 35.80, ("SLTE", 20120615): 9.0, ("ANT", 20120615): 9.0}
+
+
 def test_c2_once_the_store_holds_another_close_the_store_is_right(pod):
     go()
     store(pod.db, "IHG", [(20120615, 35.79), (20160615, 169.5)])
@@ -329,21 +342,36 @@ def test_c2_without_the_database_or_with_a_broken_one_the_stores_prices(pod):
 
 # ── C3 ──────────────────────────────────────────────────────────────
 
-def test_c3_the_past_day_shows_the_charts_price_and_its_returns(pod, monkeypatch):
-    go()
-    rows = {"IHG": {"price": 24.0, "adr_pct": 5.0, "avg_volume_30d": 1000.0}, "AAPL": {"price": 560.0, "adr_pct": 5.0}}
-    sess = asof_archive.Session(asof_archive.encode_session(20120615, rows, "backfill"))
+def past_day(monkeypatch, sess, statics, spec, day):
     monkeypatch.setattr(asof_archive, "available_sessions", lambda force=False: [20120615])
     monkeypatch.setattr(asof_archive, "load", lambda d: sess)
     monkeypatch.setattr(asof_scan, "latest_session", lambda: 20261228)
     monkeypatch.setattr(asof_scan, "resolve_session", lambda req: 20120615)
     monkeypatch.setattr(asof_scan, "_calendar_after", lambda s, n: [])
-    monkeypatch.setattr(asof_scan, "_today_statics", lambda: {"IHG": {}, "AAPL": {}})
-    got = asof_scan.run({"filters": [{"key": "adr_pct", "op": "gte", "min": 4}]}, "2012-06-15")
+    monkeypatch.setattr(asof_scan, "_today_statics", lambda: statics)
+    return asof_scan.run(spec, day)
+
+
+def test_c3_the_past_day_shows_the_charts_price_and_its_returns(pod, monkeypatch):
+    go()
+    rows = {"IHG": {"price": 24.0, "adr_pct": 5.0, "avg_volume_30d": 1000.0}, "AAPL": {"price": 560.0, "adr_pct": 5.0}}
+    sess = asof_archive.Session(asof_archive.encode_session(20120615, rows, "backfill"))
+    got = past_day(monkeypatch, sess, {"IHG": {}, "AAPL": {}}, {"filters": [{"key": "adr_pct", "op": "gte", "min": 4}]}, "2012-06-15")
     ihg = next(r for r in got["rows"] if r["ticker"] == "IHG")
     assert ihg["close_then"] == ihg["price"] == pytest.approx(35.80)
     assert ihg["entry_move_pct"] == round((36.0 / 35.80 - 1) * 100, 2)
     assert ihg["since_pct"] == round((174.12 / 36.0 - 1) * 100, 2)
+
+
+@pytest.mark.parametrize("since", [{}, {"price": 9.0, "market_cap": 18e9}], ids=["no size today either", "with a size today"])
+def test_c3_a_past_day_with_a_market_value_does_not_fail_on_a_stock_that_was_not_there(pod, monkeypatch, since):
+    """2026-12-30: "This past-date scan could not be run", for every scan with a market value on nearly every day of the year."""
+    go()
+    lacking(pod, 20120615)
+    sess = asof_archive.Session(asof_archive.encode_session(20120615, {"IHG": {"price": 24.0}, "AAPL": {"price": 560.0, "market_cap": 5e11}}, "backfill"))
+    statics = {"IHG": asof_money.facts({"price": 174.12, "market_cap": 174.12 * 0.15e9}), "SLTE": asof_money.facts(since), "ANT": asof_money.facts(since)}
+    got = past_day(monkeypatch, sess, statics, {"filters": [{"key": "market_cap", "op": "gte", "min": 1e9}]}, "2012-06-15")
+    assert {r["ticker"]: r["market_cap"] for r in got["rows"]} == {"AAPL": 5e11, "IHG": pytest.approx(35.80 * 0.15e9)}
 
 
 def test_c3_a_day_the_store_has_lost_since_costs_no_other_stock_its_price(pod):
