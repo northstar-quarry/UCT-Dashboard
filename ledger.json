@@ -48781,6 +48781,23 @@
     "RPID",
     "HD"
    ]
+  },
+  {
+   "id": "cloud/52790850000-1/LIVE-m5h1-apilot",
+   "at": "2026-12-30T16:31:14+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "SOXL",
+    "TSLA",
+    "TQQQ"
+   ],
+   "reused": [
+    "NVDA",
+    "SOXL",
+    "TSLA",
+    "TQQQ"
+   ]
   }
  ]
 }
