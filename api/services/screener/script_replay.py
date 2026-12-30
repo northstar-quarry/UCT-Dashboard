@@ -1,0 +1,134 @@
+"""A stored JavaScript indicator replayed as a screen over past sessions: the screen backtest's program lane
+(``POST /api/screener/backtest`` with the ``def_id`` of a program).
+
+⚰️ (2026-12-29) Before this the door answered every program "carries no `compute.ast` tree to replay": a formula's screen
+and a pasted Pine indicator's could be backtested, a program's could not.
+
+WHAT IS REPLAYED IS WHAT THE SCREEN RUNS. The door is the scan's own (`scan_script.script_scan_spec`: one output, a
+true / false condition, daily bars), the run is the alert lane's own value function (`alert_user_series.
+_make_script_value_fn`, the chart's prelude under QuickJS), and the receipt is filed under the screen's own handle
+(`scan_script.handle`). One run per symbol over the bars the backtest read, so a bar's answer is computed from that bar
+and the bars before it. A plot that reads where the chart ends (`bar.isLast`, `bar.count`) would answer differently on a
+past bar than it did that day: the lane measures it on these bars and refuses it by name (`script:chart-end`).
+
+REFUSED BY NAME, NEVER AN EMPTY RECEIPT (a refusal that reads as "the screen never matched" is the defect):
+  * a program that is not a screen: the scan's own sentence (`script:replay-screen`);
+  * one that reads another symbol or UCT data (`script:replay-reads`): both are read as of TODAY by the lanes that
+    supply them, so on a past window they would line up nothing, or today's figure;
+  * a plot holding a number that is not 0 / 1 (`script:replay-condition`);
+  * a run a symbol's bars stop (the lane's own guard, with the symbol);
+  * more work than the budget (`script:replay-budget`): a backtest has no partial answer.
+"""
+from __future__ import annotations
+
+import time
+from typing import Any, Callable, List, Mapping, Optional, Sequence
+
+from api.services import scan_definition
+from api.services.screener import scan_script
+
+GUARD_SCREEN = "script:replay-screen"
+GUARD_READS = "script:replay-reads"
+GUARD_CONDITION = "script:replay-condition"
+GUARD_BUDGET = "script:replay-budget"
+
+#: The bars read before the window so the program's own state (an average, a running count) is warm by its first bar:
+#: a trading year, which a 200-bar average fits inside. A program has no tree to measure a lookback from, so the lead is
+#: fixed. ⚠️ NOT the 500 a pasted Pine indicator's replay is handed: the door's memory ceiling is symbols x bars
+#: (`screener_backtest.max_cells`, 1.2M by default), and at 500 a symbol no window at all fits the whole universe
+#: (3,742 x 541 = 2.0M), so the default study would refuse every program. A program that needs more history than this
+#: answers nothing until it has it, and those bars are counted as not computable, never as "no".
+HISTORY_LEAD = 250
+
+#: Seconds of running the whole replay may spend. MEASURED 2026-12-29 (QuickJS, a three-average condition): 30 ms a
+#: symbol at 750 bars, 41 ms at 1,500, 68 ms at 3,000, so the whole universe at the bars the ceiling allows it (about
+#: 320 a symbol) is roughly 100 s. The door runs one background replay at a time (`screener_backtest._POOL`), the engine
+#: releases Python's lock while a program runs (measured: a Python loop beside a running eval kept its full speed), and
+#: a finished receipt is reused by job id.
+BUDGET_S = 180.0
+
+
+class ReplayRefused(Exception):
+    """The whole replay cannot honestly proceed: ``guard`` (a name a caller branches on) and the member's sentence."""
+
+    def __init__(self, guard: str, sentence: str) -> None:
+        super().__init__(f"{guard}: {sentence}")
+        self.guard = guard
+        self.sentence = sentence
+
+
+def spec(definition: Any) -> dict:
+    """``{"handle", "plot"}`` of a program a backtest can replay, or ``ReplayRefused``. Pure: it runs nothing."""
+    from api.services import script_server_lane as ssl
+    try:
+        screen = scan_script.script_scan_spec(definition)
+    except scan_definition.ScanRefused as exc:
+        raise ReplayRefused(GUARD_SCREEN, f"a backtest replays a screen, and this is not one: {exc}") from exc
+    symbols = list(ssl.script_reads(definition)[0])
+    if symbols:
+        raise ReplayRefused(
+            GUARD_READS,
+            "this JavaScript indicator reads %s. Another symbol's bars are read as of today, so on a window in the past "
+            "they would not line up with the bars being replayed. Nothing is replayed; the same indicator works as a "
+            "saved scan and on a chart." % ", ".join(symbols))
+    data = scan_script.data_ids(definition)
+    if data:
+        raise ReplayRefused(
+            GUARD_READS,
+            "this JavaScript indicator reads UCT data (%s), which a replay over past sessions does not read yet. Nothing "
+            "is replayed; the same indicator works as a saved scan and on a chart." % ", ".join(data))
+    return {"handle": screen["def_hash"], "plot": screen["plot"]}
+
+
+def store_key(t: Any) -> Any:
+    """A daily bar's ``t`` as the bar store keys it (``20240102``), from the ``"2024-01-02"`` a backtest reads: the
+    spelling the alert lane's own bars carry, so the program is handed the times it is handed everywhere else. Anything
+    else is returned unchanged."""
+    if isinstance(t, str) and len(t) >= 10 and t[4] == "-" and t[7] == "-":
+        try:
+            return int(t[0:4]) * 10_000 + int(t[5:7]) * 100 + int(t[8:10])
+        except ValueError:
+            return t
+    return t
+
+
+class Replay:
+    """One program's columns for a backtest, a symbol at a time. ``column(sym, bars)`` is that symbol's plot, one value
+    per bar (``None`` where the program answered nothing), or ``ReplayRefused``."""
+
+    def __init__(self, definition: Mapping[str, Any], handle: str, plot: str, tf: str, *,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        from api.services import alert_user_series as aus
+        self.plot, self.tf, self._clock = plot, tf, clock
+        self._fn = aus._make_script_value_fn(handle, plot, definition)
+        self.spent = 0.0
+        self.symbols = 0
+
+    def column(self, sym: str, bars: Sequence[Mapping[str, Any]]) -> List[Optional[float]]:
+        from api.services import script_server_lane as ssl
+        if not bars:
+            return []
+        if self.spent >= BUDGET_S:
+            raise ReplayRefused(
+                GUARD_BUDGET,
+                "replaying this JavaScript indicator took more than %.0f s (%d symbols done before %s). A backtest has "
+                "no partial answer, so nothing is reported. Narrow the universe or shorten the window."
+                % (BUDGET_S, self.symbols, sym))
+        rows = [{**b, "t": store_key(b.get("t"))} for b in bars]
+        began = self._clock()
+        try:
+            column = list(self._fn.column(rows, None, self.tf, sym))
+        except ssl.ScriptRefused as exc:
+            raise ReplayRefused(exc.guard, f"on {sym}: {exc.sentence}") from exc
+        except AssertionError as exc:
+            raise ReplayRefused(ssl.GUARD_RUN, f"on {sym}: {exc}") from exc
+        finally:
+            self.spent += self._clock() - began
+        odd = next((x for x in column if x is not None and x not in (0.0, 1.0)), None)
+        if odd is not None:
+            raise ReplayRefused(
+                GUARD_CONDITION,
+                f"plot `{self.plot}` is not a true / false condition (it holds {odd!r} on {sym}). A backtest replays a "
+                "screen: return a comparison, like `bar.close > average`.")
+        self.symbols += 1
+        return column

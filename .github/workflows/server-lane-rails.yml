@@ -60,6 +60,8 @@ on:
       - 'api/services/picture_compare.py'
       - 'api/services/screener/scan_evaluator.py'
       - 'api/services/screener/scan_script.py'
+      - 'api/services/screener/script_replay.py'
+      - 'api/routers/screener_backtest.py'
       - 'api/services/script_js_conversation.py'
       # this job's own definition, tooling and environment (requirements.txt pins quickjs, the lane's JavaScript engine)
       - '.github/workflows/server-lane-rails.yml'
