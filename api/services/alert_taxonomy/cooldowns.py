@@ -89,7 +89,7 @@ def _rating_change() -> dict[str, Any]:
 
 
 def _news_match() -> dict[str, Any]:
-    """Trade Exchange News (dark). Event-driven: evaluated the moment a headline
+    """Trade Exchange News. Event-driven: evaluated the moment a headline
     arrives, one alert per member per headline, never re-armed for that headline."""
     from api.services.alert_taxonomy import news_match as _nm
     checking = _nm.is_enabled()

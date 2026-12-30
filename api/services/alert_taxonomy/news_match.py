@@ -28,6 +28,15 @@ THE RULES (each one is a test in tests/test_alert_news_match.py):
     stock added today counts today. If they cannot be read, that rule stays
     silent for that headline; rules with typed tickers still fire.
 
+  * ⛔ THE HEADLINE'S WORDS STAY INSIDE UCT (2026-12-29). Trade Exchange's OK to
+    email or push its text is a separate question from showing it in the product
+    (docs/trade-exchange-news/first-live-test.md section 2) and no answer is on
+    record, so the bell quotes the headline and every channel that leaves UCT
+    says `outside_words` instead: what matched, in our words, with a link back.
+
+OPEN TO EVERY SIGNED-IN MEMBER since 2026-12-29 (the wire itself has been since
+November); a member's rules are made and removed on the UNEWS panel.
+
 TWEETS (2026-12-22, `ALERT_NEWS_MATCH_TWEETS_ENABLED`, a second switch on top
 of the one below). `tweet_poller` hands each new tweet of the followed accounts
 to `on_tweet`; the same rules and the same delivery apply, plus three of its own:
@@ -38,7 +47,7 @@ to `on_tweet`; the same rules and the same delivery apply, plus three of its own
   * a tweet read again (the poller re-reads the last minutes) is not evaluated
     again, and one first seen late is stale, as for a headline.
 
-DARK: `ALERT_NEWS_MATCH_ENABLED` (default off, read per call). Off: the routes
+SWITCH: `ALERT_NEWS_MATCH_ENABLED` (default off, read per call). Off: the routes
 404 and `on_headline` does nothing. Not registered at boot (no CP3 entry is
 signed); the routes register the type on demand, as rating-change does.
 """
@@ -191,6 +200,16 @@ def _texts(d: dict[str, Any]) -> tuple[str, str]:
     return title, message
 
 
+def outside_words(d: dict[str, Any]) -> str:
+    """What an email, a phone notice or a webhook says: what matched, never the
+    headline's own words (see THE RULES)."""
+    kind = "tweet" if d.get("tweet_url") else "headline"
+    ts, kws = d.get("matched_tickers") or [], [f'"{k}"' for k in d.get("matched_keywords") or []]
+    parts = [*([f"names {', '.join(ts)}"] if ts else []), *([f"contains {', '.join(kws)}"] if kws else [])]
+    return (f"A new {kind} {' and '.join(parts) or 'matches one of your news alerts'}. "
+            "Open UCT to read it: it is in your alert bell and on the news wire (UNEWS).")
+
+
 def _followed(active: list[dict]) -> dict[str, set]:
     """Own-watchlist symbols of the members whose rules ask for them: one read
     for all, none when nobody asks. Unreadable = nobody follows anything."""
@@ -259,7 +278,8 @@ def _evaluate(headline: dict[str, Any], now_ms: int | None = None) -> dict[str, 
         if sym:
             extra["research_url"] = _view_urls.hub_url(sym) or f"/research/{sym}"
         report = _delivery.deliver(fire_id, user_id, sym, title, message, source=SOURCE,
-                                   extra_data=extra, severity="info")
+                                   extra_data=extra, severity="info",
+                                   outside_message=outside_words(detail))
         fired += 1
         results.append({"user_id": user_id, "outcome": "fired", "fire_id": fire_id, "delivery": report})
     _ops.record_sweep(TYPE_ID, evaluated=len(active), fired=fired, could_not_evaluate=0)
