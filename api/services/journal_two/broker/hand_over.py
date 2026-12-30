@@ -344,6 +344,24 @@ def _at_its_very_price(o: dict, n: dict) -> bool:
     return _same_prices(o, n, "leg_entry", same=fill_match.same_cent)
 
 
+def _bought_by_then(o: dict, n: dict) -> tuple | None:
+    """Of a row that is set aside, and of a trade that nothing nearer has claimed: one that was surely bought by the day the row was first
+    seen, whatever it cost and however many they are. A list that was behind had named some with it that were sold: then neither the
+    number nor the price of the row was that of any purchase. (Until 2026-12-30 its words waited for one like it, and were lost.)"""
+    gap = _stood_for({**o, "explained": True}, n) if "set_aside" in o else None
+    return gap if gap and moment(n["entry_date"])[1] <= first_seen(o) else None
+
+
+def _none_other_came(o: dict, n: dict) -> tuple | None:
+    """`_bought_by_then`, of one that was there before. Told of as well, only later: the records had some days to tell of another."""
+    return _bought_by_then(o, n) if _overdue(o) else None
+
+
+def _overdue(t: dict) -> bool:
+    """Has this row from the list been set aside for so long that no record will come for it any more?"""
+    return "set_aside" in t and _listed(t) and _instant(t["set_aside"]) < datetime.now(timezone.utc).timestamp() - LIST_LAGS_DAYS * 86400
+
+
 def _one_opening(o: dict, n: dict) -> tuple | None:
     """Two option trades opened on one day, whatever became of them. A position the member closed as one may have been sold on two days,
     or sold in part so far: only all of its parts together are the one that was there. Not one that had ended before the broker's list
@@ -604,9 +622,9 @@ def _set_aside(conn, user_id: str, t: dict) -> None:
 
 
 def _waiting(conn, user_id: str, j2_account_id: str, options: bool) -> list[dict]:
-    rows = [json.loads(r["row_json"]) for r in conn.execute(
-        "SELECT row_json FROM j2_broker_trades_aside WHERE user_id = ? AND account_id = ? ORDER BY aside_at, rowid", (user_id, j2_account_id))]
-    return [{**r, "set_aside": True} for r in rows if ("leg_qty" in r) == options]
+    rows = [{**json.loads(r["row_json"]), "set_aside": r["aside_at"]} for r in conn.execute(
+        "SELECT row_json, aside_at FROM j2_broker_trades_aside WHERE user_id = ? AND account_id = ? ORDER BY aside_at, rowid", (user_id, j2_account_id))]
+    return [r for r in rows if ("leg_qty" in r) == options]
 
 
 @contextlib.contextmanager
@@ -727,14 +745,14 @@ def _replaced(user_id: str, j2_account_id: str, desired: set, new: dict[str, dic
                              "AND source = 'broker' AND external_id IS NOT NULL", (user_id, j2_account_id)).fetchall()
         old = [dict(r) for r in there if r["external_id"] not in desired]
         waiting = _waiting(conn, user_id, j2_account_id, options="leg_side" in asks)
-        if not (old or waiting) if new else all(_from_the_list(t) or (t["created_at"] or "") < since for t in old):
+        if not (old or waiting) if new else all(_from_the_list(t) or (t["created_at"] or "") < since for t in old) and not any(map(_overdue, waiting)):
             for part in activities_store.in_portions(new):
                 with activities_store.writing(conn):
                     store(conn, part)
             return 0
 
         groups = [g for g in _apart([*map(dict, there), *waiting, *({**dict(zip(asks, looks(t))), "external_id": ext} for ext, t in new.items())], key, day)
-                  if any("id" not in t or ("set_aside" not in t and t["external_id"] not in desired) for t in g)]
+                  if any("id" not in t or ("set_aside" not in t and t["external_id"] not in desired) or _overdue(t) for t in g)]
         gone = 0
         for part in activities_store.in_portions(groups, len):
             ts = [t for g in part for t in g]
@@ -787,6 +805,11 @@ def options(user_id: str, j2_account_id: str, desired: set, new: dict[str, dict]
     after all the others, which have their own successors. Whatever is not certain is left to the next list
     (option_reconstruct.reconcile_option_holdings)."""
     def settle(conn, stale, waiting, news):
+        def told_of_first(_step, _rows, ts):
+            """Purchases that no trade knew before. (A part of one that was known is no sign that the row's own will not come.)"""
+            return not any(_opened_apart(o, n) == 0 and _same_prices(o, n, "leg_entry") for n in ts
+                           for o in (*stale, *(k for k in news if not k["made"])) if not _from_the_list(o))
+
         gone, files, found = _settle(
             conn, user_id, stale, waiting, news, since,
             ((True, _size, _round_trip), (True, _size, _one_lot, None, _one_again), (True, _any_size, _round_trip), (True, _size, _one_lot),
@@ -794,7 +817,8 @@ def options(user_id: str, j2_account_id: str, desired: set, new: dict[str, dict]
              (False, _size, _left_of_two), (True, _size, _options_apart), (True, _size, _one_opening), (True, _any_size, _options_corrected),
              (True, _size, _stood_for_until_ended, None, _at_its_average),
              (False, _size, _twin), (False, _any_size, _twin),
-             (True, _size, _surely_stood_for), (True, _any_size, _stood_for_fewer)),
+             (True, _size, _surely_stood_for), (True, _any_size, _stood_for_fewer),
+             (True, _any_size, _bought_by_then, None, told_of_first), (False, _any_size, _none_other_came)),
             table="j2_option_strategies", same=_contract, take=_options_take,
             exactly=lambda t: (_contract(t), t["status"], _size(t), t["leg_entry"], t["leg_exit"], t["entry_date"], t["closed_at"]))
         # a part of a position whose size had been set to what the broker still held: the numbers do not add up, the opening is the same
@@ -859,7 +883,7 @@ def _makes_room(conn, user_id: str, o: dict, found) -> None:
     conn.execute("DELETE FROM j2_option_legs WHERE strategy_id = ?", (o["id"],))
     conn.execute("DELETE FROM j2_option_strategies WHERE id = ?", (o["id"],))
     if not found:
-        _set_aside(conn, user_id, o)
+        _set_aside(conn, user_id, {k: v for k, v in o.items() if k != "explained"})      # that was said of this one list
     elif _written_on(o) or _is_named(conn, user_id, o):
         conn.execute("PRAGMA defer_foreign_keys = ON")
         _options_take(conn, user_id, *found, "")

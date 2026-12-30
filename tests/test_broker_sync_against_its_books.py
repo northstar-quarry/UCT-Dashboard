@@ -8,12 +8,14 @@ with the day alone, or with the day it settles. Its list of options is some hour
 may go on naming for some days what was sold or has expired. The member writes on trades, and closes an option by hand whose end nobody saw,
 all of it or the lot they think was sold. After EVERY step the journal holds what the broker's books make of the orders it has been told of:
 first in, first out, each at its own prices, none twice and none missing, and what was written on a trade stands on that trade; what was
-written on a row from the list, on a trade of that contract which had been bought by then. At the end every fee is paid once, and no row from
-the list is left. Every order has a price of its own, so a trade is known by its prices. In every other case only what can replace each other
+written on a row from the list, on a trade of that contract which had been bought by then, or it waits for one, for some days at most. At the
+end every fee is paid once, and no row from the list is left. Every order has a price of its own, so a trade is known by its prices. In every other case only what can replace each other
 is written in one go (activities_store.PORTION), as with a member who has thousands of trades. Some members write their options: sold first,
 and bought back."""
 from __future__ import annotations
 
+import json
+import math
 import random
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
@@ -88,6 +90,7 @@ class Books:
         self.whole = set()      # and as the end of all that was held, while an order of it was still unknown
         self.words = {}      # a text the member wrote -> (what, bought, sold) of the trade it stands on
         self.on_listed = {}  # one they wrote on a row from the broker's list -> (what, when that row was first seen)
+        self.waited = set()     # those of these texts that stood on no trade for a while
         self.listed_ended = set()      # the sales they put down as the end of such a row
         self.story = []      # what happened, for whoever has to find out why a case fails
 
@@ -218,7 +221,7 @@ class Books:
             if o.buys:
                 lots[o.what].append([o.price, o.units])
                 continue
-            left = o.units
+            left = o.units if o.price else math.inf      # what is still open on the last day has run out, whatever number the record names
             while left and lots[o.what]:      # of a sale whose purchase nobody has seen yet, nothing can be said
                 lot = lots[o.what][0]
                 took = min(left, lot[1])
@@ -241,7 +244,7 @@ class Books:
     def _from_the_list(r):
         return str(r.row["external_id"]).startswith("bkoptpos:")
 
-    def agree(self, step, at_last=False):
+    def agree(self, step, at_last=False, days_later=False):
         # All that was held has ended: once every order before it is known, there was nothing to guess.
         for n in [*self.guessed & self.whole]:
             if not any(o.what == self.orders[n].what and o.n not in self.told for o in self.orders[:n]):
@@ -278,9 +281,13 @@ class Books:
         self.words = {text: t for text, t in self.words.items() if t[0] in apart or any(self._is(t, k) for k in there)}
         gone = {text: t for text, t in self.words.items() if t[0] not in unsure | apart and not any(r.row["setup"] == text and self._is(t, r) for r in rows)}
         assert gone == {}, step
+        waits = {json.loads(a["row_json"]).get("notes") for a in self.broker.aside()}
         for text, (what, seen) in self.on_listed.items():
             if what not in unsure | apart:
                 on = [r for r in rows if r.what == what and text in (r.row["notes"] or "")]
+                if not on and text in waits and not days_later:
+                    self.waited.add(text)
+                    continue
                 bought = {o.price: _moment(o.ago, o.minute) for o in self.orders if o.what == what and o.buys}
                 assert len(on) == 1 and bought[on[0].bought] <= seen, f"{text} stands on {[(r.bought, r.sold) for r in on]}, first seen {seen}\n{step}"
 
@@ -315,7 +322,9 @@ MISSES = {(0.0, 0.0): "every fill seen", (0.3, 0.0): "some sales missed", (0.3, 
 #: of the hundreds that were run, the ones that had found the most
 SEEDS = {"every fill seen": (3, 6, 19, 57), "some sales missed": (3, 6, 19, 57, 224),
          "some purchases missed too": (0, 3, 6, 9, 18, 19, 38, 43, 44, 57, 116, 128, 142, 155, 180, 206, 210, 211, 234, 264, 286, 298, 301, 342, 349, 355,
-                                       418)}
+                                       418, 452, 491, 509, 579)}
+#: in which a row from the list had stood for some that were sold, and what was written on it had to wait for a trade
+WAITED = (452, 491, 509)
 #: and some of them for a member who writes options
 WRITTEN = {"every fill seen": (3, 57), "some sales missed": (6, 19), "some purchases missed too": (0, 57, 142, 211, 286)}
 
@@ -354,3 +363,7 @@ def test_after_every_step_the_journal_holds_what_the_broker_books(broker, monkey
     books.agree("one sync more")
     assert books.rows() == was
     assert books.results()[0] == books.results()[1]
+    assert not books.waited or seed in WAITED
+    Clock.stands = _moment(LAST - 1 - hand_over.LIST_LAGS_DAYS - 1, 20 * 60 + 30)
+    broker.syncs()
+    books.agree("some days later", at_last=True, days_later=True)

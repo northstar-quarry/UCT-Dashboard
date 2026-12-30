@@ -144,6 +144,10 @@ class Broker:
         return self._rows("SELECT s.*, l.qty, l.strike, l.entry_price, l.exit_price FROM j2_option_strategies s JOIN j2_option_legs l ON l.strategy_id = s.id "
                           "WHERE s.user_id = ? AND s.account_id = ? ORDER BY s.entry_date, s.closed_at IS NULL, s.closed_at, l.qty DESC")
 
+    def aside(self):
+        """What has words of the member's and waits for its successor."""
+        return self._rows("SELECT * FROM j2_broker_trades_aside WHERE user_id = ? AND account_id = ? ORDER BY aside_at")
+
 
 @pytest.fixture(scope="module")
 def empty_file(tmp_path_factory):
