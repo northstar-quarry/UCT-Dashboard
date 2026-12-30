@@ -58,8 +58,9 @@ outside the device packs' main list (BARS_GAP_SWEEP_SCOPE=ext; `all` sweeps the 
     local fault) is counted apart, BREAKER in a row of series, as before.
   * `undo`: the leader takes back everything logged under BARS_GAP_SWEEP_RUN (`bars_hole_fill.undo`: the spans, then
     the rows still as written), once a token, at any hour, in this process (so its memory copies of the proofs go too).
-    A ticker taken back BY NAME (`python -m api.services.bars_hole_fill undo <run> TICKER ...`) stays out of every later
-    token (`refused`: `undone`) until `... back TICKER`; the line names them all (`stays_out`).
+    A ticker taken back BY NAME (BARS_HOLE_FILL_UNDO at the start, before anything is swept, or `python -m
+    api.services.bars_hole_fill undo <run> TICKER ...`) stays out of every later token (`refused`: `undone`) until
+    `... back TICKER`; the line names them all (`stays_out`).
 
 COST. One index read a series (about 13,000 tickers x 5 timeframes): seconds of processor time in all, spread by the
 rests. `1` costs the vendor reads it counts: at most the day's share, at the hole fill's BARS_HOLE_FILL_PER_MIN (20).
@@ -597,15 +598,35 @@ def _loop() -> None:
         bf.set_background_caller(True)
     except Exception:  # noqa: BLE001
         pass
+    named = False
     while True:
+        named = named or _named_undo()     # first: the stage of the same start leaves those tickers out
+        if named and mode() == "off":
+            return
         time.sleep(LOOP_S)
-        step()
+        if named:
+            step()
+
+
+def _named_undo() -> bool:
+    """BARS_HOLE_FILL_UNDO (`bars_hole_fill.undo_named`): True when nothing of it is left to do here. False: it failed,
+    and nothing is swept before it went through (the next look tries again)."""
+    try:
+        from api.services import bars_hole_fill as hf
+        if hf.undo_asked() and leader():
+            hf.undo_named()
+        return True
+    except Exception:  # noqa: BLE001
+        log.exception("[gap-sweep] BARS_HOLE_FILL_UNDO failed: nothing is swept before it goes through")
+        return False
 
 
 def start() -> bool:
-    """bars-api's start (`bars_live_store.start`): the sweep's own thread, ONLY when BARS_GAP_SWEEP is not off. Once a
+    """bars-api's start (`bars_live_store.start`): the sweep's own thread, ONLY when BARS_GAP_SWEEP is not off or an
+    undo by name is asked for (BARS_HOLE_FILL_UNDO: done first; with the sweep off the thread ends there). Once a
     process; True when this call started it."""
-    if mode() == "off" or _started.is_set():
+    from api.services import bars_hole_fill as hf
+    if (mode() == "off" and not hf.undo_asked()) or _started.is_set():
         return False
     _started.set()
     from api.services import bars_cpu_pin as cpu_pin
