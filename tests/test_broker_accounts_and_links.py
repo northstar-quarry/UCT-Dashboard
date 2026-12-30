@@ -184,13 +184,13 @@ def test_moved_in_two_goes_nothing_is_there_twice(broker):  # noqa: F811
     """A sync writes a trade between the move and the deletion: the account stays, and the member is asked to try again. The broker is still
     linked then, and its records name what was moved: it is not brought once more, and stays as it was moved."""
     main = another("Main")
-    broker.looks(*_trip("a", 4, option=False, stock="AMD"), *_trip("o", 4))
+    broker.looks(*_trip("a", 5, option=False, stock="AMD"), *_trip("o", 5))
     _holds(broker, ("TSLA", 10, 100.0))
     accounts.move_all_to("u1", broker.account, main)
-    broker.looks(*_trip("late", 3, option=False, stock="AMD"))      # this one is not booked in time, so it goes and waits
+    broker.looks(*_trip("late", 4, option=False, stock="AMD"))      # not booked within three days: it goes, and waits for its record
     write_on(broker.shares()[0], notes="about the other one")
-    broker.syncs(*_trip("a", 4, option=False, what=record, when=day, stock="AMD", fee=1.0), *_trip("o", 4, what=record, when=day, fee=1.0),
-                 *_trip("n", 2, option=False, what=record))
+    broker.syncs(*_trip("a", 5, option=False, what=record, when=day, stock="AMD", fee=1.0), *_trip("o", 5, what=record, when=day, fee=1.0),
+                 *_trip("n", 3, option=False, what=record))
     _holds(broker, ("TSLA", 12, 101.0))
     with pytest.raises(accounts.AccountConflictError) as said:
         accounts.delete_account("u1", broker.account)
