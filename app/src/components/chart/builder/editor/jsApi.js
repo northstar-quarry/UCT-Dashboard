@@ -45,7 +45,7 @@ const BAR_BASE = Object.freeze([
   ['label', '(id, x, y, text, {color, textColor, style, size})', 'id', 'a text callout at a bar and a price'],
   ['line', '(id, x1, y1, x2, y2, {color, width, style, extend})', 'id', 'a line between two points'],
   ['box', '(id, x1, y1, x2, y2, {border, bg, width, style, extend, text})', 'id', 'a rectangle between two points'],
-  ['table', '(id, position, rows, {bg, border, frame})', 'id', 'a table in a corner of the pane'],
+  ['table', '(id, position, rows, {bg, border, frame})', 'id', 'a table in a corner of the pane; a cell is a text, a number, or { text, color, bg, span, spark: [values], meter: 0 to 100 }'],
   ['linefill', '(id, line1, line2, {color, wedge})', 'id', 'shading between two lines you drew'],
   ['polyline', '(id, [[x, y], ...], {color, fill, width, closed, curved})', 'id', 'a path through several points'],
   ['remove', '(id)', '', 'delete a drawing by its id'],
