@@ -31,9 +31,11 @@ const LANDED_MAX = 1000
  * ⛔ THE NEWER SAVE OF A SERIES NEVER LOSES TO THIS PAGE'S OWN OLDER ONE (review of #6923). The store's one write rule (barsIDB): a record
  * saved after a write's `startedAt` (when its answer changed) is another writer's newer one, and its rows win. An older save that
  * stood in the line, or stood still while it ran, lands AFTER the answer changed again: the newer save would take it for that
- * other writer, and lose its last candle to it. So each save knows its place (`order`), and `run(floor)` is told when the last
- * OLDER save of its series ended here (0: none): its `startedAt` is that moment at the earliest. One that was running
- * when an older one ended runs once more.
+ * other writer, and lose its last candle to it. So `run(floor)` is told when the last OLDER save of its series ended here (0: none,
+ * or a newer one has ended): its `startedAt` is that moment at the earliest. One that was running when an older one ended
+ * runs once more, unless a newer one has landed by then.
+ * OLDER is the rule's own word: an earlier `since` (the write's `startedAt`), at the same moment the one asked for first. Never the
+ * order they come in: a warm answer's save waits out its debounce, an older one's encode can take longer.
  *
  * @param {object} [o]
  * @param {(key:string) => (null | Promise<{done:Function}>)} [o.hold]  the input-quiet gate: null = go now
@@ -42,20 +44,22 @@ const LANDED_MAX = 1000
  * @param {() => number} [o.now]  the clock of a write's `startedAt`
  */
 export function createSaveLine({ hold = () => null, shown = () => false, spare = () => false, now = () => Date.now(), runMax = SAVE_RUN_MAX, maxRows = SAVE_WAIT_MAX_ROWS } = {}) {
-  /** the saves waiting, the oldest place first: { key, n: rows, first: the oldest row's time, order, run, again } */
+  /** the saves waiting, the oldest place first: { key, n: rows, first: the oldest row's time, since, order, run, again } */
   let waiting = []
   /** the saves running or about to (held for input quiet) */
   const running = new Set()
-  /** key -> { order, at }: the save of it that ended last */
+  /** key -> { since, order, end }: the newest save of it that ended, and when the last one of all did */
   const landed = new Map()
   let orders = 0
   const stats = { saved: 0, waited: 0, replaced: 0, letGo: 0, letGoSpare: 0 }
   const _yes = (fn, key) => { try { return fn(key) === true } catch { return false } }
   const _busy = (key) => { for (const e of running) if (e.key === key) return true; return false }
   const _rows = () => waiting.reduce((a, e) => a + e.n, 0)
-  /** Does `e`, asked for later, hold everything `w` does? */
-  const _covers = (e, w) => w.key === e.key && w.order < e.order && !(w.first < e.first)
-  const _floor = (e) => { const l = landed.get(e.key); return l && l.order < e.order ? l.at : 0 }
+  const _older = (a, b) => a.since < b.since || (a.since === b.since && a.order < b.order)
+  /** Does `e`, the newer one, hold everything `w` does? */
+  const _covers = (e, w) => w.key === e.key && _older(w, e) && !(w.first < e.first)
+  const _floor = (e) => { const l = landed.get(e.key); return l && _older(l, e) ? l.end : 0 }
+  const _beaten = (e) => { const l = landed.get(e.key); return !!l && _older(e, l) }
 
   /** Run `e`, its first step in this very task; the promise of its end (never rejects: a save is best-effort). */
   async function _run(e) {
@@ -65,14 +69,14 @@ export function createSaveLine({ hold = () => null, shown = () => false, spare =
       e.again = false
       try { await e.run(floor) } catch { /* derived data */ }
       floor = now()                           // (once more: later than whatever the first run left there)
-    } while (e.again)
+    } while (e.again && !_beaten(e))
     stats.saved += 1
     running.delete(e)
-    const order = Math.max(e.order, landed.get(e.key)?.order ?? 0)
+    const { since, order } = _beaten(e) ? landed.get(e.key) : e
     landed.delete(e.key)
-    landed.set(e.key, { order, at: now() })
+    landed.set(e.key, { since, order, end: now() })
     if (landed.size > LANDED_MAX) landed.delete(landed.keys().next().value)
-    for (const r of running) if (r.key === e.key && r.order > e.order) r.again = true
+    for (const r of running) if (r.key === e.key && _older(e, r)) r.again = true
     _next()
   }
   /** A save has ended: fill the free places. (A place stays free only while everything that waits is of a series now running.) */
@@ -96,7 +100,7 @@ export function createSaveLine({ hold = () => null, shown = () => false, spare =
       for (const e of waiting) {
         if (_yes(shown, e.key)) continue
         const s = _yes(spare, e.key)
-        if (!pick || (s && !pickSpare) || (s === pickSpare && e.order < pick.order)) { pick = e; pickSpare = s }
+        if (!pick || (s && !pickSpare) || (s === pickSpare && _older(e, pick))) { pick = e; pickSpare = s }
       }
       if (!pick) return                       // only series on screen: a handful at most
       waiting = waiting.filter((e) => e !== pick)
@@ -107,14 +111,13 @@ export function createSaveLine({ hold = () => null, shown = () => false, spare =
   }
 
   return {
-    /** The place of a save asked for now. Taken with its snapshot: what comes before `put` (the quiet gate, the encode) can take
-     *  longer for an older one. */
+    /** The place of a save asked for now, among those of the same moment. Taken with its snapshot, before the quiet gate and the encode. */
     order() { return ++orders },
-    /** Save `rows` of `key` by `run(floor)`. With a free place it runs NOW, in this very task, and the promise of its end comes back;
+    /** Save `rows` of `key`, as they were at `since`, by `run(floor)`. With a free place it runs NOW, in this very task, and the promise of its end comes back;
      *  otherwise it waits (or takes the waiting one's place) and null comes back: the caller goes on, holding nothing for it.
      *  `atOnce` (the page is hidden or going away): it runs now whatever runs. */
-    put(key, rows, run, { order = ++orders, atOnce = false } = {}) {
-      const e = { key, n: rows.length, first: rows[0]?.t, order, run, again: false }
+    put(key, rows, run, { since = now(), order = ++orders, atOnce = false } = {}) {
+      const e = { key, n: rows.length, first: rows[0]?.t, since, order, run, again: false }
       const older = waiting.filter((w) => _covers(e, w))
       stats.replaced += older.length
       if (atOnce || (running.size < runMax && !_busy(key))) {
@@ -124,7 +127,7 @@ export function createSaveLine({ hold = () => null, shown = () => false, spare =
       if (waiting.some((w) => _covers(w, e))) { stats.replaced += 1; return null }   // (its encode took longer than a newer one's)
       stats.waited += 1
       // its place: the first one it covers; else before a newer one of its series, which reaches less far back; else the end
-      const at = waiting.findIndex((w) => older.includes(w) || (w.key === key && w.order > order))
+      const at = waiting.findIndex((w) => older.includes(w) || (w.key === key && _older(e, w)))
       waiting.splice(at < 0 ? waiting.length : at, 0, e)
       waiting = waiting.filter((w) => !older.includes(w))
       _letGo()

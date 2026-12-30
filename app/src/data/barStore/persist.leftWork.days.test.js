@@ -1,8 +1,9 @@
 // (2026-12-30, review of #6923; the days and the slow database are the reviewer's) RANDOM DAYS ON A BOARD, THE LINE OF SAVES AGAINST NO LINE.
 // Tickers changed, answers, rows warmed, presses, the page hidden and shown, a database that takes up to 2.7 s a write.
-//   D1 (red first) the page goes away: every series ON A CHART is stored exactly as with the switch off (22 of the reviewer's 90 days had an
-//      older candle: a newer save had lost to this page's own older one, landed late); at most two saves run while the page is shown;
-//      nothing waits for ever; what is missing or older belongs to tickers on no chart, and only when saves were let go
+//   D1 (red first) the page goes away: every series ON A CHART is stored with the newest candle the page had (22 of the reviewer's 90 days
+//      had an older one: a newer save had lost to this page's own older one, landed late), and no copy is older or shorter than without
+//      the line unless saves were let go; at most two saves run while the page is shown; nothing waits for ever.
+//      (Not "the same as without the line": there two saves of a series can run at once, and the newer one loses now and then.)
 //   D2 (red first) a chart that rests: the same without the page ever going away
 //   D3 NON-VACUITY: in these days saves waited, took places and were let go
 // All prices are synthetic.
@@ -130,11 +131,21 @@ const boardOf = (w) => [...w.onBoard.keys()]
 
 const LONG = 400000                                                // (longer than any day's saves take)
 const after = async (w) => { await vi.advanceTimersByTimeAsync(LONG); await settle(); return stored(w.d) }
-const older = (off, sa, on, sb) => Object.keys(sa).filter((k) => sa[k] !== sb[k])
-  .map((k) => ({ k, off: sa[k], on: sb[k], onChart: boardOf(off).includes(off.K(...k.split('|').slice(1))) }))
+const keyOfStored = (w, k) => w.K(...k.split('|').slice(1))
+/** the newest candle of a stored series, or of what the store itself holds: its time, close and volume */
+const newest = (text) => text.split(' ').slice(2).join(' ')
+const held = (w, k) => { const b = w.registry.peek(keyOfStored(w, k)).bars.at(-1); return `${b.t} ${b.c} ${b.v}` }
+/** the series on charts whose stored copy lacks the newest candle the page had */
+const behind = (w, copy) => Object.keys(copy).filter((k) => boardOf(w).includes(keyOfStored(w, k)) && newest(copy[k]) !== held(w, k)).map((k) => [k, copy[k], held(w, k)])
+/** the series whose copy is missing or older than without the line (a later candle, or a later state of the same one: its volume) */
+const older = (without, line) => Object.keys(without).filter((k) => {
+  if (!line[k]) return true
+  const [n, , t, , v] = without[k].split(' '), [n2, , t2, , v2] = line[k].split(' ')
+  return Number(n2) < Number(n) || t2 < t || (t2 === t && Number(v2) < Number(v))
+})
 
 describe('random days on a board: what is stored, with the line and without', () => {
-  it.each(Array.from({ length: 40 }, (_, i) => 500 + i))('D1 day %i: the page goes away', async (seed) => {
+  it.each(Array.from({ length: 60 }, (_, i) => 500 + i))('D1 day %i: the page goes away', async (seed) => {
     const day = script(seed, 60)
     const off = await live(false, day)
     doc.hidden = true; off.persist.flush()
@@ -145,23 +156,25 @@ describe('random days on a board: what is stored, with the line and without', ()
     const sb = await after(on)
     const l = on.persist.saveLine()
     for (const k of Object.keys(seen)) seen[k] += l[k]
-    const diff = older(off, sa, on, sb)
-    expect(Object.keys(sa).length, 'NON-VACUITY: series were stored').toBeGreaterThan(3)
+    expect(boardOf(on).length, 'NON-VACUITY: charts are open').toBeGreaterThan(0)
     expect(l, 'something waits for ever').toMatchObject({ waiting: 0, running: 0 })
-    expect(diff.filter((x) => x.onChart), 'a series on a chart was not stored as without the line').toEqual([])
-    if (diff.length) expect(l.letGo, 'a save is missing though none was let go').toBeGreaterThan(0)
+    expect(behind(on, sb), 'a series on a chart was stored without its newest candle').toEqual([])
+    const lost = older(sa, sb)
+    expect(lost.filter((k) => boardOf(on).includes(keyOfStored(on, k))), 'a series on a chart has less than without the line').toEqual([])
+    if (!l.letGo) expect(lost, 'a copy is older or missing though no save was let go').toEqual([])
     if (!day.ops.some((o) => o.hide)) expect(most, 'more than two saves ran at once').toBeLessThanOrEqual(2)
     expect(Object.keys(sb).filter((k) => !(k in sa)), 'something was stored that is not without the line').toEqual([])
   }, 60000)
 
-  it.each(Array.from({ length: 25 }, (_, i) => 900 + i))('D2 day %i: a chart that rests', async (seed) => {
+  it.each(Array.from({ length: 40 }, (_, i) => 900 + i))('D2 day %i: a chart that rests', async (seed) => {
     const day = script(seed, 45)
     const off = await live(false, day)
     const sa = await after(off)
     const on = await live(true, day)
     const sb = await after(on)
     expect(on.persist.saveLine()).toMatchObject({ waiting: 0, running: 0 })
-    expect(older(off, sa, on, sb).filter((x) => x.onChart)).toEqual([])
+    expect(behind(on, sb)).toEqual([])
+    expect(older(sa, sb).filter((k) => boardOf(on).includes(keyOfStored(on, k)))).toEqual([])
   }, 60000)
 
   it('D3 NON-VACUITY: saves waited, took places and were let go', () => {

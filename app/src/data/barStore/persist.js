@@ -1149,7 +1149,7 @@ export function createPersist({
       IO.memPutMonotonic(p.sym, p.cacheTf, rows, opts)
       const stamp = _deepStampOf(s, p, rows)
       if (!pressLeftWorkOn()) await _putDevice(key, stamp, p, rows, opts)
-      else await line.put(key, rows, _deviceSave(key, stamp, p, rows, opts), { order, atOnce: sync || _pageHidden() })   // (null: it waits its turn, and this save is over)
+      else await line.put(key, rows, _deviceSave(key, stamp, p, rows, opts), { since: startedAt, order, atOnce: sync || _pageHidden() })   // (null: it waits its turn, and this save is over)
     } finally { ticket?.done() }
   }
   /** (its own function: what the line keeps must never hold the store's snapshot, only the written rows.) `floor`: when the last

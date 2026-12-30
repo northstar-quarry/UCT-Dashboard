@@ -11,10 +11,10 @@
 //   S10 (red first) a series the device has no copy of goes first
 //   (review of #6923: a newer save took this page's own older one, landed late, for another writer's newer record, and lost to it)
 //   S11 (red first) a save is told when the last older one of its series ended here; the first, and another series', are told 0
-//   S12 (red first) the order is the one of the asking, not of the arrival: an older one that arrives late is told nothing, never takes a
+//   S12 (red first) older is what the answers' times say, not the arrival: an older one that arrives late is told nothing, never takes a
 //       newer one's place, and goes before it where it reaches further back
 //   S13 (red first) at once (the page goes): beside whatever runs, in the place of what it covers; and once more when an older one of its
-//       series ended meanwhile, told the time of now
+//       series ended meanwhile, told the time of now; never over a newer one that has landed by then
 import { describe, it, expect } from 'vitest'
 import { createSaveLine, SAVE_RUN_MAX, SAVE_WAIT_MAX_ROWS } from './saveLine'
 
@@ -167,6 +167,30 @@ describe('the line of saves', () => {
     r.put('C')
     await r.end('B')
     expect(r.floors.slice(3), 'asked after the older one had ended').toEqual([['A3', 1700]].concat([['C', 0]]))
+  })
+  it('S12b the older answer, asked for later (a warm answer\'s save after its debounce)', async () => {
+    const r = rig()
+    r.put('A', 10, { name: 'new', since: 900 })
+    await r.end('new')
+    r.put('A', 10, { name: 'old', since: 800 })
+    expect(r.floors, 'an older answer was written over a newer one').toEqual([['new', 0], ['old', 0]])
+    r.clock.t = 1600
+    await r.end('old')
+    r.put('A', 10, { name: 'newest', since: 950 })
+    expect(r.floors[2], 'the last landing of all, for one newer than both').toEqual(['newest', 1600])
+  })
+  it('S13b no second run over a newer one that has landed', async () => {
+    const r = rig()
+    r.put('A', 10, { name: 'A1' })
+    r.put('A', 10, { name: 'A2', atOnce: true })
+    await r.end('A1')                                            // A2 is to run once more...
+    r.put('A', 10, { name: 'A3', atOnce: true })
+    await r.end('A3')                                            // ...but A3 is there now
+    await r.end('A2')
+    expect(r.started, 'an older one was written over the newest').toEqual(['A1', 'A2', 'A3'])
+    r.clock.t = 1800
+    r.put('A', 10, { name: 'A4' })
+    expect(r.floors[3][0]).toBe('A4')
   })
   it('S12 the order of the asking, whatever arrives first', async () => {
     const r = rig({ runMax: 1 })
