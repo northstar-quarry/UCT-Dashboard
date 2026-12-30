@@ -593,15 +593,16 @@ describe('B what waits, and until when', () => {
   })
 
   it('C4 a daily chart keeps its one second', async () => {
-    const w = await copy({ tf: 'D' })
+    const w = await copy({ tf: 'D', now: at(24 + 10, 5) })     // its copy ends with yesterday: today's bar does not follow it
     w.stream.st.delivering = false                             // the price ticks move the day until the stream does
     w.store.subscribe(w.key, () => {})
-    const c = w.last().c
+    const yesterday = w.last()
     w.prices.set(w.sym, 10.4, { trade_ts: Date.now() })
-    expect(w.last().c, 'it waits').toBe(c)
+    expect(w.last(), 'it waits').toEqual(yesterday)
     await tick(ANSWER_FIRST_MS)
     w.prices.set(w.sym, 10.41, { trade_ts: Date.now() })
-    expect(w.last().c).toBe(10.41)
+    expect(w.last().c, 'one second, no more').toBe(10.41)
+    expect(w.last().t).toBeGreaterThan(yesterday.t)
     w.store.dispose?.()
   })
 
@@ -952,7 +953,7 @@ describe('B what waits, and until when', () => {
   // a name being typed: the stream's first frame, THEN the browser's copy, then the chart that takes it over. -> the candle it has at once
   async function frameBeforeCopy(w, { to, proven, read = true }) {
     const closed = [CUR - 240, CUR - 180, CUR - 120, CUR - 60].filter((t) => t <= to).map((t) => ({ t, ...CLOSED }))
-    const sym = name(), key = w.key(sym, '1')
+    const sym = name(), key = w.pf.keyFor(sym, '1')
     w.store.watchEarly(key)
     w.stream.emit(sym, '1', { sym, tf: '1', rev: Date.now(), final: false, t_s: CUR, bar: { t: CUR * 1000, ...forming(), c: 10.17 } })
     expect(w.store.peek(key)?.developing ?? null, 'a candle alone is no chart').toBe(null)

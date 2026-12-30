@@ -20,6 +20,8 @@ import { renderHook, act } from '@testing-library/react'
 import { createBarStore } from '../../data/barStore/index'
 import { keyOf } from '../../data/barStore/types'
 import { fakeCandle, fakePrices } from '../../data/barStore/testing/fakeFeeds'
+import { LATER_FIRST_MS } from '../../data/barStore/liveFeed'
+import { WHOLE_FIRST_KEY, __resetLiveSoonForTests } from '../../data/barStore/liveSoonSwitch'
 
 const S = vi.hoisted(() => ({ store: null }))
 vi.mock('../../data/barStore/index', async (orig) => {
@@ -67,11 +69,11 @@ const NO_IO = {
   memPutMonotonic: () => {}, idbPutMonotonic: async () => {}, idbPutHistory: async () => {},
 }
 
-function world({ feedLagMs = 0, serverLagMs = 0, restDelayMs = 300, fail = () => false } = {}) {
+function world({ feedLagMs = 0, serverLagMs = 0, restDelayMs = 300, fail = () => false, status = 503 } = {}) {
   const prices = fakePrices()
   const request = vi.fn((url) => new Promise((resolve, reject) => {
     const tf = Number(/[?&]tf=(\w+)/.exec(url)?.[1])
-    setTimeout(() => (fail(url) ? reject(Object.assign(new Error('503'), { status: 503 })) : resolve(answer(tf, Date.now(), { dataLagMs: serverLagMs }))), restDelayMs)
+    setTimeout(() => (fail(url) ? reject(Object.assign(new Error(String(status)), { status })) : resolve(answer(tf, Date.now(), { dataLagMs: serverLagMs }))), restDelayMs)
   }))
   const store = createBarStore({
     request, candle: fakeCandle(), prices, pushEnabled: () => false,
@@ -131,7 +133,7 @@ async function mountAndSwitch(w, { print = true, beforeSwitch = null } = {}) {
 }
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(SWITCH - 120_000) })
-afterEach(() => { S.store?.dispose(); vi.useRealTimers() })
+afterEach(() => { S.store?.dispose(); vi.useRealTimers(); localStorage.removeItem(WHOLE_FIRST_KEY); __resetLiveSoonForTests() })
 
 describe('F1 — the 1m feed is live from the switch; a lagging feed is silent exactly for its lag', () => {
   it.each([[62_000], [45_000], [20_000]])('feed lag %i ms: no gate — the bar moves on the first print that reaches its bucket', async (lag) => {
@@ -214,14 +216,21 @@ describe('H1 — a switch never paints a right edge the server has not vouched f
     expect(frames.at(-1).tail).toBeTruthy()
   })
 
-  it('this life\'s ERROR ends the hold (never an endless hold)', async () => {
-    const w = world({ restDelayMs: 500, fail: (url) => /tf=1\b/.test(url) })
+  // ⛔ A plain error is an answer, and ends it at once. A busy server's 503 is asked again (network RATE_LIMIT_HOLD_ROUNDS); meanwhile
+  // the live candle ends it, which does not follow yesterday's copy: LATER_FIRST_MS after the switch (liveFeed `_atMost`; until
+  // 2026-12-30, and with `uct.wholeFirst` = '0', after one second: today's 09:50 drawn right behind yesterday's 15:18).
+  it.each([
+    ['a plain error', 500, 1, null], ['a busy server', 503, LATER_FIRST_MS / 1000, null], ['a busy server, uct.wholeFirst = 0', 503, 3, '0'],
+  ])('this life\'s ERROR ends the hold (never an endless hold): %s', async (_, status, seconds, whole) => {
+    if (whole != null) localStorage.setItem(WHOLE_FIRST_KEY, whole)
+    __resetLiveSoonForTests()
+    const w = world({ restDelayMs: 500, fail: (url) => /tf=1\b/.test(url), status })
     vi.setSystemTime(utc(12, 20, 18, 30))
     w.store.registry.dispatch(K1, { type: 'rest-full', key: K1, gen: 0, payload: answer(1, Date.now(), { day: 12 }) })
     vi.setSystemTime(SWITCH - 120_000)
     const { step, frames } = await mountAndSwitch(w)
     expect(frames[0].hold).toBe(true)
-    for (let i = 0; i < 3; i++) await step()
+    for (let i = 0; i < seconds; i++) await step()
     expect(frames.at(-1).hold).toBe(false)
   })
 

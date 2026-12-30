@@ -307,11 +307,12 @@ export function createLiveFeed({
       _release(a)
     }), () => { a.later = null; if (a.timer != null) clearTimer(a.timer) })
   }
-  /** What waits lands now, in its order; what still does not follow goes on waiting. */
+  /** What waits lands now, in its order; what still does not follow goes on waiting. ⛔ Each is judged on its own (`more`): the copy's
+   *  own candle, told again, does not let in the one behind it, whose own closing nobody here has heard. */
   function _release(a) {
     const kept = a.later   // [{ t, final, land }], oldest first
     a.later = null
-    if (kept) for (const f of kept) a.take(f)
+    if (kept) kept.forEach((f, i) => a.take(f, i < kept.length - 1))
   }
   /**
    * How long `a` waits from now, whatever the network does: ANSWER_FIRST_MS for a candle that follows its copy (and for a chart
@@ -437,10 +438,10 @@ export function createLiveFeed({
       : at === 'first' ? !a.charts                     // (nobody but an early ask holds it: a candle alone is not a chart)
         : at === 'later' && !a.joined && (a.due || !a.free))
     const { day } = a
-    a.take = (f) => {
+    a.take = (f, more = false) => {
       const at = day ? (a.strict ? 'later' : 'same') : a.strict || !a.joined || !a.charts ? _place(key, f.t) : 'same'
       if (waits(at)) { _keep(a.later ??= [], f); return }
-      if ((at === 'same' || at === 'next') && !a.later) a.joined = true   // (while others wait, something is still missing)
+      if ((at === 'same' || at === 'next') && !a.later && !more) a.joined = true   // (while others wait, something is still missing)
       f.land()
       if (a.later && !a.strict) _release(a)            // (a final can be what the others waited for)
     }
