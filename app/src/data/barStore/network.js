@@ -3170,8 +3170,14 @@ export function createNetwork({
           try { await turn(); await preIngestLocal(got.bars, cur, turn, null, 'lake') } catch { /* built in the dispatch instead */ }
           return got
         })
-        .then((got) => (typedLoad && !own ? quiet().then(() => got)
-          : lakeAwaited.has(key) ? got : nextTask().then(() => quiet(pressOrInput)).then(() => got)))
+        // ⭐⭐ (2026-12-30, the regular-hours view, 24 liquid tickers typed: rows and pieces landed 200 - 450 ms before Enter and the
+        // picture came 110 - 350 ms after it) A FIRST FRAME'S PIECES OF A NAME NO CHART HOLDS JOIN AS SOON AS THEIR ROWS ARE
+        // BUILT (above, in tasks of their own). A regular-hours view is short without them (468 of a 5m answer's 1,152 rows),
+        // so the name was told, and its hidden charts drawn, only once this join landed: a typist never pauses 220 ms before
+        // Enter. No chart redraws for it, and the merge is 1 ms (5m, 12,000 rows; 3 at most), not the whole depth's 21 - 29.
+        .then((got) => (bounded && !(keys.get(key)?.refs > 0) ? got
+          : typedLoad && !own ? quiet().then(() => got)
+            : lakeAwaited.has(key) ? got : nextTask().then(() => quiet(pressOrInput)).then(() => got)))
         .then((got) => { if (aborted()) throw new Error('aborted'); return got })
         .then((got) => {
           complete = got?.complete === true
