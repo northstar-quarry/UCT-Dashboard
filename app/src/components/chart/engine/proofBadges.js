@@ -37,7 +37,8 @@
 
 import { repaintLabel, NOT_CHECKED, CLEAN } from './repaintVerdict.js'
 import { freshnessFor } from './ast/freshness.js'
-import { declaredInputs } from './ast/lint.js'
+import { astReach, declaredInputs, UNBOUNDED } from './ast/lint.js'
+import { scriptUsesOf, usesOfUse, isProgramCopy, nameOfUse } from './jsLane/scriptUses.js'
 import { formulaDataReadOf, TABLE } from './ast/parse.js'
 import { symTickersOf, isPineOriginDoc } from './otherSymbols.js'
 import { computeLaneOf, COMPUTE_LANE } from './computeLane.js'
@@ -159,8 +160,31 @@ function familiesOf(def) {
 
 // ─── point in time ───────────────────────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * The first saved formula a program uses that reads bars after its own, at any depth: `{name, forward}`, or null.
+ * ⭐⭐ (2026-12-30) The program sees no later bar, but a used formula's column is computed whole and handed to it, so one
+ * that marks a pivot tells it that many bars early (`definition_uses.used_ahead`, the server's twin).
+ */
+export function usedAhead(uses) {
+  for (const use of uses) {
+    if (isProgramCopy(use)) {
+      const inner = usedAhead(usesOfUse(use))
+      if (inner) return inner
+      continue
+    }
+    const { forward } = astReach(use.tree)
+    if (forward === UNBOUNDED || forward > 0) return { name: nameOfUse(use), forward }
+  }
+  return null
+}
+
 function pointInTimeOf(def, repaint) {
   const lane = computeLaneOf(def)
+  const ahead = lane === COMPUTE_LANE.SCRIPT ? usedAhead(scriptUsesOf(def)) : null
+  if (ahead) {
+    const far = ahead.forward === UNBOUNDED ? 'every bar after it' : ahead.forward === 1 ? 'the bar after it' : `up to ${ahead.forward} bars after it`
+    return { state: PIT.NO, why: `${ahead.name}, which it uses, reads ${far}, so on a past bar it can show information that was not public yet. Read it that many bars later in ${ahead.name} itself.` }
+  }
   if (repaint.mode === 'preview-repaints' || repaint.mode === 'repaints') {
     const names = repaint.plots.map((p) => p.label)
     return { state: PIT.NO, why: `${names.length ? names.join(', ') : 'A value'} reads bars after the one it is drawn on, so on a past bar it shows information that was not public yet.` }

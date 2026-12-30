@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import copy
 import math
-from typing import Any, Callable, Dict, List, Mapping, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
 USES_KEY = "uses"
 MAX_USES = 8
@@ -240,6 +240,22 @@ COPY_SEMANTICS = "semantics"
 #: 36, and armed an alert, where an alert on the saved formula itself is refused.
 COPY_PINE = "pine"
 _COPY_KEYS = (COPY_TREE, COPY_SOURCE, COPY_SETTINGS, COPY_READS, COPY_USES, COPY_SEMANTICS, COPY_PINE)
+
+
+def used_ahead(uses: Sequence[Mapping[str, Any]]) -> Optional[tuple]:
+    """``(name, how far)`` of the first used formula that reads bars after its own (`ast_lint.later_bars`), the copies
+    inside a program's copy included; None when none does. ⭐⭐ (2026-12-30) A program sees no bar after its own, but a
+    used formula's column is computed whole and handed to it: one that marks a pivot tells it that many bars early. The
+    chart's twin is ``proofBadges.usedAhead``."""
+    from api.services.ast_lint import later_bars
+    for use in uses:
+        tree = use.get(COPY_TREE)
+        reach = later_bars(tree) if isinstance(tree, Mapping) else None
+        found = (str(use.get("name") or use.get("alias")), reach) if reach \
+            else used_ahead([u for u in use.get(COPY_USES) or [] if isinstance(u, Mapping)])
+        if found:
+            return found
+    return None
 
 
 def pine_facts(definition: Any) -> Optional[dict]:
