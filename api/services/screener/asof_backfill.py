@@ -348,12 +348,18 @@ def _first_days(statics: dict, beside: dict) -> dict:
 SAME_COUNT = 1.1
 
 
+def _known(facts: dict) -> dict:
+    """`asof_money.facts` of a company, by what the nights know of it (`todays_names`)."""
+    count, large = facts.get("count"), (facts.get("size") or 0.0) >= asof_money.LARGE_CAP
+    return {**({asof_money.SHARES: count} if count else {}), **({asof_money.LARGE: 1} if large else {}),
+            **({asof_money.RECEIPT: 1} if facts.get("security_type") == "ADR" else {})}
+
+
 def _by_todays_count(session: int, facts: dict, close):
     """For `asof_traded._told`, by the chart's `close` that day: (what the company was worth by today's number of shares, or None,
     whether that may stand in for its size, whether the stock is a receipt)."""
-    count, large = facts.get("count"), (facts.get("size") or 0.0) >= asof_money.LARGE_CAP
-    known = {**({asof_money.SHARES: count} if count else {}), **({asof_money.LARGE: 1} if large else {})}
-    return close * count if close and count else None, asof_money.stands_in(session, known), facts.get("security_type") == "ADR"
+    count, known = facts.get("count"), _known(facts)
+    return close * count if close and count else None, asof_money.stands_in(session, known), asof_money.RECEIPT in known
 
 
 def _believable(row: dict, facts: dict, close) -> bool:
@@ -421,14 +427,39 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
             ours = asof_traded.filed(fund.get(t), s, filings.get(t)) if off or stray or abs(lists[0] - 1.0) > asof_traded.SAME else {}
             if off or stray or ours:
                 paid.setdefault(s, {})[t] = (got[s] if off else None, lists, ours, stray and (stray * f, asof_traded.by_itself(fund.get(t), s)))
+    uncounted = {t: _uncounted(t, [s for s in sessions if t in rows[s] or t in more.get(s, ())], by_day, read, mcaps.get(t), fund.get(t),
+                               statics.get(t) or {}) for t, by_day in charted.items()}
     for s, by_t in rows.items():
         for t, r in by_t.items():
             r.update(fund_columns(fund.get(t), r.get("price"), s, mcap=asof_mcap.value_at(mcaps.get(t), s)))
             as_traded(r, split_factor(splits.get(t), s))
             built += 1
         if by_t or more.get(s):
-            _save(os.path.join(folder, str(s), str(part)), {"rows": by_t, "more": more.get(s) or {}, "paid": paid.get(s) or {}})
+            _save(os.path.join(folder, str(s), str(part)), {"rows": by_t, "more": more.get(s) or {}, "paid": paid.get(s) or {},
+                                                            "sized": {t: got[s] for t, got in uncounted.items() if s in got}})
     return built
+
+
+def _uncounted(t: str, sessions: list, by_day: dict, read, caps, metrics, facts: dict) -> dict:
+    """{session: what rests on its market value (`asof_money.SIZED`)} of a company on the days neither the dataset has one nor a
+    filing its number of shares, by the nearest numbers known (`asof_money.count_between`)."""
+    from api.services import group_stats_calc
+    from api.services.fundamentals_pit import asof
+    known, series, out, counts = _known(facts), (metrics or {}).get("shares_outstanding"), {}, None
+    if facts.get("is_etf"):
+        return out
+    for s in sessions:
+        day = datetime.date(s // 10000, s // 100 % 100, s % 100)
+        filed = group_stats_calc.in_force(series, asof.close_utc(day).timestamp(), day)
+        if asof_mcap.value_at(caps, s) or filed and filed > 0 and asof_money.may_be(filed, known):
+            continue
+        if counts is None:
+            counts = asof_money.share_counts(t, read(t), caps, [(int(p[2].replace("-", "")), p[1]) for p in series or ()], known, facts.get("counted"))
+        n = asof_money.count_between(counts, s, known)
+        if n:
+            got = fund_columns(metrics, by_day[s], s, mcap=by_day[s] * n)
+            out[s] = {c: got[c] for c in asof_money.SIZED if got.get(c) is not None}
+    return out
 
 
 def _stored(session: int, upload: bool):
@@ -490,11 +521,12 @@ def _w_day(session: int, folder: str, held: bool, upload: bool, keep_local: bool
     for r in rows.values():
         asof_columns.unrank(r)
         asof_columns.pivot_distance(r)
-    place, paid = os.path.join(folder, str(session)), {}
+    place, paid, sized = os.path.join(folder, str(session)), {}, {}
     for part in os.listdir(place):
         got = _load(os.path.join(place, part))
         new.update(got["rows"])
         paid.update(got["paid"])
+        sized.update(got["sized"])
         for t, r in got["more"].items():
             rows[t].update(r)
     left_out = _came_later(rows, new) if held else set()
@@ -509,6 +541,9 @@ def _w_day(session: int, folder: str, held: bool, upload: bool, keep_local: bool
                if t in chart and asof_traded.differs(lists[0], 1.0) and (n := rows[t].get(asof_traded.COUNT))}
     for t, (close, lists, ours, stray) in paid.items():
         asof_traded.put_right(rows[t], close, lists, ours, stray and (*stray, *_by_todays_count(session, _FACTS["sizes"].get(t) or {}, chart.get(t))))
+    for t, money in sized.items():
+        if t in asked:
+            asof_money.uncounted(rows[t], money)
     for t, own in _FACTS["beside"].items():
         if t in asked:
             asof_money.own_security(rows[t], own)
@@ -672,7 +707,7 @@ def todays_names(strict: bool) -> dict:
                 if isinstance(vals, list) and vals[i]:
                     facts[c] = vals[i]
             if size is not None and price is not None and size[i] > 0 and price[i] > 0:
-                facts["size"], facts["count"] = float(size[i]), float(size[i] / price[i])
+                facts["size"], facts["count"], facts["counted"] = float(size[i]), float(size[i] / price[i]), s
             if isinstance(report, list) and report[i]:
                 facts.setdefault("coming", []).append((s, report[i], when[i] if isinstance(when, list) else None))
     if strict and not nights:
@@ -838,23 +873,35 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
              len(todo), todo[0], todo[-1], len(universe), len(rs_targets), workers)
     folder = _run_folder()
     parts = _chunks(universe, NAMES_AT_ONCE)
-    pool = _Paced(workers)
+    pool, rating = _Paced(workers), threading.Lock()
 
-    def held_prices(s: int):
-        """{TICKER: price} of the rows the day has already, of a build that knew what this one does; None: build all of it."""
+    def before(s: int):
+        """What the day has already: ({TICKER: price} of the rows of a build that knew what this one does, or None: build all of
+        it; what goes into the index of a day that is finished, else None).
+        ⛔ A run that is stopped (a deploy) has written days it had no time to index. Built again they would be put right twice."""
+        sess = None if force else _stored(s, upload)
+        if sess is None or sess.source != "backfill":
+            return None, None
+        if sess.version >= asof_columns.ROW_VERSION and not only:
+            return None, {"n": len(sess.tickers), "cols": len(sess.columns), "uploaded": upload}
         e = stored.get(s) or {}
         if int(e.get("v") or 1) < asof_columns.KEEPS or not e.get("at") or e["at"] - _noon(s) < asof_columns.SETTLED_S:
-            return None
-        sess = _stored(s, upload)
-        if sess is None or sess.source != "backfill":
-            return None
+            return None, None
         price = sess.col("price")
-        return {t: None if price is None or price[i] != price[i] else float(price[i]) for i, t in enumerate(sess.tickers) if not only or t not in only}
+        return {t: None if price is None or price[i] != price[i] else float(price[i]) for i, t in enumerate(sess.tickers)
+                if not only or t not in only}, None
 
     def build(blk: list) -> dict:
         t0, sessions = time.time(), sorted(blk)
         with ThreadPoolExecutor(max_workers=8) as io:
-            held = {s: h for s, h in zip(sessions, io.map(held_prices, sessions)) if h}
+            seen = dict(zip(sessions, io.map(before, sessions)))
+        finished = {s: rec for s, (_held, rec) in seen.items() if rec}
+        if finished:
+            log.info("[asof-backfill] %d days were finished before they were indexed: %s", len(finished), sorted(finished))
+        sessions = [s for s in sessions if s not in finished]
+        if not sessions:
+            return finished
+        held = {s: seen[s][0] for s in sessions if seen[s][0]}
         for s in sessions:
             os.makedirs(os.path.join(folder, str(s)), exist_ok=True)
         # RS: windows ending at each session of the block, plus 20 sessions earlier for the changes
@@ -873,10 +920,11 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
         series = {}
         for f in reads:
             series.update(f.result())
-        for s in rs_sessions:
-            path = os.path.join(folder, f"rs-{s}")
-            if not os.path.exists(path):                       # the block after this one asks for its first 20 again
-                _save(path, ratings_at(series, etfs, s))
+        with rating:                                           # the block after this one asks for its first 20 again
+            for s in rs_sessions:
+                path = os.path.join(folder, f"rs-{s}")
+                if not os.path.exists(path):
+                    _save(path, ratings_at(series, etfs, s))
         del series
         built = sum(f.result() for f in rows)
         days = {s: pool.submit(_w_day, s, folder, s in held, upload, keep_local) for s in sessions}
@@ -889,16 +937,11 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
                 out[s] = {"n": 0, "failed": True}
             shutil.rmtree(os.path.join(folder, str(s)), ignore_errors=True)
         os.remove(traded)
-        for s in calendar[calendar.index(sessions[0]):calendar.index(sessions[-1]) + 1]:      # no older block reads these
-            try:
-                os.remove(os.path.join(folder, f"rs-{s}"))
-            except FileNotFoundError:
-                pass
         log.info("[asof-backfill] block %s..%s: %d sessions in %.0fs (%d rows built, %d in all, %.0f min elapsed)%s",
                  sessions[0], sessions[-1], len(sessions), time.time() - t0, built, sum(d.get("n") or 0 for d in out.values()),
                  (time.time() - t_start) / 60,
                  "; left out, the stored rows have none: %s" % sorted({c for d in out.values() for c in d.get("left_out") or ()}))
-        return out
+        return {**out, **finished}
 
     try:
         _fmp_prefetch([t for t in universe if not statics[t]["is_etf"]])      # a fund files no statements
@@ -919,9 +962,17 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
             "sizes": {t: {c: f.get(c) for c in ("size", "count", "security_type")} for t, f in statics.items() if f.get("size")},
             "only": set(only) if only else None})
         # two blocks at a time: the one behind fills the processes while the one ahead is put together
+        cleared = len(calendar)
         with ThreadPoolExecutor(max_workers=2) as ahead:
             for out in ahead.map(build, _blocks(todo, block)):
-                idx = {}
+                # ⚰️ 2026-12-30: an older block took them away when it was done, while the days of the one ahead were still to come.
+                # The blocks are handed over in order: no newer one is at work now, and no older one reads these.
+                for s in calendar[calendar.index(min(out)):cleared]:
+                    try:
+                        os.remove(os.path.join(folder, f"rs-{s}"))
+                    except FileNotFoundError:
+                        pass
+                cleared, idx = calendar.index(min(out)), {}
                 for s, got in out.items():
                     receipt["rows"] += got.get("n") or 0
                     if got.get("night"):
