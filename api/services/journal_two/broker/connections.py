@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import sqlite3
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from api.services.auth_db import get_connection
@@ -119,7 +119,7 @@ def has_broker_user(user_id: str, conn: sqlite3.Connection | None = None) -> boo
             conn.close()
 
 
-def delete_broker_user(user_id: str, conn: sqlite3.Connection | None = None) -> None:
+def delete_broker_user(user_id: str, conn: sqlite3.Connection | None = None, *, fills_wait: bool = True) -> None:
     """Remove the SnapTrade identity + every broker-account mapping + the
     per-connection derived ledgers (raw activities, daily equity snapshots,
     cash flows) for this user. Does NOT delete imported trades — that's a
@@ -127,15 +127,26 @@ def delete_broker_user(user_id: str, conn: sqlite3.Connection | None = None) -> 
 
     The derived ledgers are keyed on `broker_account_id`, so once the mapping
     rows go they can never be read again (a reconnect mints fresh ids) — they
-    are dead weight that accumulates on every disconnect/reconnect cycle."""
+    are dead weight that accumulates on every disconnect/reconnect cycle.
+
+    `fills_wait`: all but the fills of this last week that the broker has not booked yet. They wait under the account for its next link
+    (`map_snaptrade_account`): that one's history has them tomorrow at the earliest, and nobody looks for fills after the close. Until
+    2026-12-30 they went too. Linked again on the evening of a sale, what was sold that day was open again; and the two parts of a
+    position, sold one by one, were one trade with the words of both."""
     owned = conn is None
     conn = conn or get_connection()
     try:
         conn.execute("BEGIN IMMEDIATE")      # it reads first: see activities_store.store_activities
         for link in conn.execute("SELECT * FROM j2_broker_accounts WHERE user_id = ?", (user_id,)).fetchall():
             _keep_label(conn, link["j2_account_id"], link)
+            if fills_wait:
+                conn.execute("UPDATE j2_broker_activities SET broker_account_id = ? WHERE user_id = ? AND broker_account_id = ? "
+                             "AND external_id LIKE 'intraday:%'", (link["j2_account_id"], user_id, link["id"]))
         conn.execute("DELETE FROM j2_broker_accounts WHERE user_id = ?", (user_id,))
-        conn.execute("DELETE FROM j2_broker_activities WHERE user_id = ?", (user_id,))
+        conn.execute(
+            "DELETE FROM j2_broker_activities WHERE user_id = ? AND NOT (? AND external_id LIKE 'intraday:%' AND COALESCE(occurred_at, '') >= ? "
+            "AND broker_account_id IN (SELECT id FROM j2_accounts WHERE user_id = ?))",
+            (user_id, fills_wait, (datetime.now(timezone.utc) - timedelta(days=7)).isoformat(), user_id))
         for table in ("j2_broker_equity_snapshots", "j2_broker_cash_flows", "j2_broker_fill_records"):
             try:
                 conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
@@ -439,6 +450,8 @@ def map_snaptrade_account(
              summary["account_number_masked"], summary["account_type"],
              summary["currency"], j2_id, now, now),
         )
+        # the fills that waited for this link (`delete_broker_user`)
+        conn.execute("UPDATE j2_broker_activities SET broker_account_id = ? WHERE user_id = ? AND broker_account_id = ?", (new_id, user_id, j2_id))
         conn.commit()
         return _row_to_broker_account(
             conn.execute("SELECT * FROM j2_broker_accounts WHERE id = ?", (new_id,)).fetchone()

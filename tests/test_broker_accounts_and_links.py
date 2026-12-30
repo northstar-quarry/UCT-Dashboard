@@ -22,8 +22,8 @@ from api.services.journal_two import trades as trades_service
 from api.services.journal_two.broker import activities_store, balances, connections, dedup, option_marks, sync
 from api.services.journal_two.widget_engine import plan as board_plan
 from api.services.journal_two.widget_engine import sources as board_sources
-from tests.test_broker_hand_over import (CALL, Broker, _held, _holding, _lists, _trip, broker, day, empty_file, on, record, review,  # noqa: F401
-                                         reviews, run, write_on)
+from tests.test_broker_hand_over import (CALL, Broker, _held, _holding, _lists, _trip, at, broker, day, empty_file, on, order, record,  # noqa: F401
+                                         review, reviews, run, write_on)
 
 
 def another(name="Another"):
@@ -383,6 +383,52 @@ def test_the_fills_of_the_day_come_again_too(broker):  # noqa: F811
     broker.link()
     broker.looks(*_trip("o", 1))
     assert len(broker.options()) == 1
+
+
+@pytest.mark.parametrize("option", (True, False), ids=("options", "shares"))
+@pytest.mark.parametrize("parts", (1, 2), ids=("in one go", "in two parts"))
+@pytest.mark.parametrize("dated", (at, day), ids=("with the time", "with the day alone"))
+def test_linked_again_on_the_evening_of_a_sale(broker, option, parts, dated):  # noqa: F811
+    """What was sold that day, in one go or in two parts, has the member's words and a review. They disconnect that evening, keep the trades, and
+    link the broker again: its history has the purchase, and the sales come in the night. Until then all of it was open again, and of the two
+    parts one had the words of both for good."""
+    first, then = ("OPEN", "CLOSE") if option else ("BUY", "SELL")
+    rows = broker.options if option else broker.shares
+    broker.syncs(record("b", first, 2, 3.0, dated(3)))
+    sales = [(then, 2 // parts, 5.0 + i) for i in range(parts)]
+    broker.looks(*[order(f"o{i}", *sale, at(1, f"1{i}:00")) for i, sale in enumerate(sales)])
+    for t, (setup, notes) in zip(rows(), (("Flag", "sold too early"), ("Breakout", "let it run"))):
+        write_on(t, setup=setup, notes=notes)
+        review(t, f"a review: {notes}")
+
+    def all_of_it():
+        said = dict(reviews())
+        return [(t["exit_price"], t["setup"], t["notes"], said.get(t["id"])) for t in rows()]
+    was = all_of_it()
+    assert [w[0] for w in was] == [5.0, 6.0][:parts] and None not in {x for w in was for x in w}
+    history = broker.links_again()
+    broker.syncs(*history, full=True)
+    assert all_of_it() == was
+    broker.syncs(*[record(f"r{i}", *sale, dated(1, f"1{i}:00") if dated is at else day(1)) for i, sale in enumerate(sales)])
+    assert all_of_it() == was
+    assert run("SELECT 1 FROM j2_broker_activities WHERE external_id LIKE 'intraday:%'") == []
+
+
+def test_the_fills_that_wait_are_those_of_a_week_and_go_with_the_imported_trades(broker):  # noqa: F811
+    """And another account of the member's does not get them."""
+    def waiting():
+        return [r["units"] for r in run("SELECT json_extract(raw_json, '$.units') AS units FROM j2_broker_activities")]
+    broker.looks(*_trip("o", 1), *_trip("p", 1, units=3))
+    run("UPDATE j2_broker_activities SET occurred_at = ? WHERE json_extract(raw_json, '$.units') = 3", at(9))
+    broker.disconnects()
+    assert waiting() == [2, 2]
+    connections.save_broker_user("u1", "snap-again", "secret")
+    other = connections.map_snaptrade_account("u1", {"id": "S7", "name": "Schwab", "number": "7", "institution_name": "Schwab"})
+    assert other["j2AccountId"] != broker.account and activities_store.get_activities("u1", other["id"]) == []
+    broker.link()
+    assert len(activities_store.get_activities("u1", broker.ba["id"])) == 2
+    broker.disconnects(purge_trades=True)
+    assert waiting() == []
 
 
 def test_what_came_over_a_link_that_is_still_there_stays_with_it(broker):  # noqa: F811

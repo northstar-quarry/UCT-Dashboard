@@ -181,7 +181,7 @@ def _forget_at_rest(user_id: str, purge_trades: bool) -> dict[str, Any]:
     finally:
         conn.close()
 
-    connections.delete_broker_user(user_id)
+    connections.delete_broker_user(user_id, fills_wait=not purge_trades)
     unlinked = _unlink_broker_accounts(user_id, linked_j2_ids)
     return {"disconnected": True, "purged": purged, **unlinked}
 
