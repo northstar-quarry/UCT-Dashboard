@@ -18,6 +18,7 @@ import logging
 import os
 import threading
 
+from types import SimpleNamespace
 import pytest
 
 from api.services import ffseed, ffseed_format as fmt, ffseed_left_out as lo, ffseed_served as sv, ffseed_short_copies as sc
@@ -161,7 +162,7 @@ def test_N1_the_short_copies_nobody_calls_whole_and_no_other():
     asked = list(dict.fromkeys(c[1] for c in door.calls))
     assert asked == sorted({*SHORT, "PACK"} - {"NOLK"}, reverse=True), "not FULL, not NAMD, not one no listing has"
     assert run.report["5"]["short"] == 7
-    assert sc.Run(ASOF, "B", ["5"], how="on", reads=object(), lake=object())._order is sv._popular   # the most traded first
+    assert sc.Run(ASOF, "B", ["5"], how="on", reads=SimpleNamespace(), lake=object())._order is sv._popular   # the most traded first
 
 
 def test_N2_the_line_is_600_rows():

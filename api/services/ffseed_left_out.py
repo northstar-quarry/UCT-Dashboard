@@ -19,7 +19,8 @@ WHAT IS TAKEN (`intraday`). Only a copy the page paints at once:
     priced as the page does it (`ffseed_lake_rows`), and the same two lines are drawn on the whole (`_below`). Never
     where the two do not share the answer's first bar, or are not proven on one price scale.
 A copy that would wait is no copy: that name stays out, and the reason is counted. Never taken: an answer marked stale
-or still filling, one whose end nobody verified (`tail_status`), rows that do not show a known split
+(unless the vendor had nothing newer after the session: `heard_out`) or still filling, one whose end nobody verified
+(`tail_status`), rows that do not show a known split
 (`ffseed.unapplied_splits`), rows on the known-wrong list, rows a pack cannot hold exactly.
 
 THE RECORD IS THE ANSWER. Its server rows are compared with the answer's rows as they came by a second cut of its own
@@ -58,7 +59,7 @@ import os
 import threading
 import time
 from collections import Counter, deque
-from datetime import date
+from datetime import date, datetime
 from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
 from api.services import ffseed_format as fmt
@@ -252,6 +253,23 @@ def rules() -> Dict[str, Rule]:
 # the reads
 # --------------------------------------------------------------------------------------------
 
+def session_end(asof: date) -> float:
+    """20:00 ET of the as-of session's day (unix s): the end of its extended hours."""
+    from zoneinfo import ZoneInfo
+    return datetime(asof.year, asof.month, asof.day, 20, tzinfo=ZoneInfo("America/New_York")).timestamp()
+
+
+def heard_out(key: str, j, closed: Optional[float]) -> bool:
+    """IS AN INTRADAY ANSWER MARKED STALE THE WHOLE SESSION ALL THE SAME? The mark says that bars-api asks the vendor once
+    more behind the answer. Of a name that seldom trades it says so at every read, for no read brings a newer bar.
+    `verified_through` is the proof (bars_fetch, TAIL CURRENTNESS: the vendor was asked, answered, and its rows were
+    stored; the bar contract reads it before the rows it stands with). Where it reaches `closed`, the end of the as-of
+    session, no bar of that session is missing. The daily packs have a rule of their own for the mark."""
+    vt = j.get("verified_through") if isinstance(j, dict) else None
+    return (closed is not None and served.tf_of(key) != "D" and is_number(vt) and vt >= closed
+            and j.get("tail_status") in TAIL_PROVEN)
+
+
 class _TooLate(Exception):
     """This read's wait would end after the time its caller has (`Reads.until`)."""
 
@@ -269,6 +287,7 @@ class Reads:
         self._get = fetch or (lambda path: served._http_get(path))
         self.now, self.mono, self.sleep = now, mono, sleep
         self.until: Optional[float] = None
+        self.closed: Optional[float] = None           # (set by `Run`) the end of the as-of session: `heard_out`
         self._gap = 1.0 / max(0.01, float(vendor_pace))
         self._not_before = 0.0                        # (monotonic) the next read begins no earlier, for the vendor's sake
         self._tl, self._lock = threading.local(), threading.Lock()
@@ -304,7 +323,8 @@ class Reads:
 
     def read(self, key: str, sym: str, path: str, front=contextlib.nullcontext) -> Tuple[Optional[dict], str]:
         """(the answer's payload, "") or (None, why there is none: a reason of `ffseed_served.Answer`, `delisted`,
-        `stale` for an answer behind which the server is asking for newer rows, or `not_reached`: `until`). `front()`: held
+        `stale` for an answer behind which the server is asking for newer rows (but `heard_out`), or `not_reached`:
+        `until`). `front()`: held
         while the door is asked, never while this read waits for the vendor's sake."""
         self._tl.path, self._tl.got = path, None
         try:
@@ -332,7 +352,7 @@ class Reads:
         if a.ok:
             if isinstance(j, dict):
                 j["_layer"] = m.group(1) if m else ""     # (how bars-api answered: the daily packs' rule asks it)
-            return (None, "stale") if a.stale else (j, "")
+            return (None, "stale") if a.stale and not heard_out(key, j, self.closed) else (j, "")
         if a.why == "no_rows" and isinstance(j, dict):
             return None, "delisted" if j.get("reason") == "delisted" else "warming" if j.get("warming") else "no_rows"
         return None, a.why
@@ -525,6 +545,7 @@ class Run:
         self._rules = rules() if rule_of is None else dict(rule_of)
         self._named = packs()
         self._reads, self._lake = reads or Reads(), lake or LakeIndex()
+        self._reads.closed = session_end(asof)
         self._order = order or served._popular
         self._secs = self.budget = budget_s()
         self.reads_s = 0.0                            # what the reads took of the build's own thread
