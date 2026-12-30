@@ -49,7 +49,7 @@ _QUEUE_MAX = 64
 #: (`RemoteBroadcaster._just_closed`). /api/bars has a candle's last minute 1.4-4.2 s after its close, so a chart opened in
 #: between stood with it short, or without it, until its next ask: this mirror holds it from ~0.2 s after the close. Seconds;
 #: past them the answers are complete. 0 = the running candle alone, as before.
-JUST_CLOSED_S = float(os.environ.get("STREAM_JUST_CLOSED_S", "10"))
+JUST_CLOSED_S = float(os.environ.get("STREAM_JUST_CLOSED_S") or 10)   # (set but empty: the default)
 
 
 class _BarQueue(asyncio.Queue):
