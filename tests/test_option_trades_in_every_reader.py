@@ -643,7 +643,7 @@ def test_nobody_knows_how_long_an_option_was_held_that_the_broker_only_listed(co
     assert [c.value for c in told.total.cells] == [4.0, 2]
     assert [(r["_tid"], r["hold_days"], r["hold_bucket"], r["hold_minutes"], r["entry_hour_et"]) for r in scan.rows] == [
         (listed, None, None, None, None), (known, 4.0, "2-5 days", 4 * 1440 + 240.0, 10.0)]
-    by_expiry, _, _ = scan_eval(conn, strategies())
+    _, by_expiry, _ = scan_eval(conn, strategies())
     assert {r["_tid"]: r["dte_entry"] for r in by_expiry.rows} == {known: 20.0, listed: None}
     dots = analytics.get_analytics(UID, account_id=aid, conn=conn)["options"]["dteScatter"]
     assert [(d["strategyId"], d["daysHeld"]) for d in dots] == [(known, 4)]

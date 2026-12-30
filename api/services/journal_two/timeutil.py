@@ -72,6 +72,17 @@ def instant(iso: str | None) -> float:
     return dt.timestamp() if dt is not None else float("-inf")
 
 
+def place_in_day(iso: str | None, unknown: int) -> tuple[str, int, float]:
+    """Where a broker's record stands when trades are built from all of them: its New York day, then its moment. A stamp of the day alone
+    names no moment, and stands beside others of that day that do (the look for new fills saw them): `unknown` puts it before them (below
+    0) or after them (above 0). Midnight in New York is no moment either: nothing trades then."""
+    dt = _parse(iso)
+    if dt is None:
+        return str(iso or ""), unknown, 0.0
+    no_moment = _is_date_only(iso, dt) or f"{dt.astimezone(ET):%H%M%S}" == "000000"
+    return compute_trading_day_et(iso) or "", *((unknown, 0.0) if no_moment else (0, dt.timestamp()))
+
+
 # 09:30 ET, in minutes past ET midnight — the regular-session OPEN.
 _OPEN_MINUTES_ET = 9 * 60 + 30
 

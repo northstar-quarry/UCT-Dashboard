@@ -3,7 +3,8 @@
 The look for new fills (recent_orders.py) puts a fill into the ledger within minutes. The broker's own record of it comes later, often the
 next morning: under another id, sometimes with the day alone or the day it settled, sometimes one order in pieces. So one question is asked
 twice, of fills and records and then of the trades built from them (hand_over.py): which of these are the same? It is answered here, once,
-for shares and for options. Each stands for one other, the nearest first; what is left may add up (an order of 10 booked as 6 and 4).
+for shares and for options. Each stands for one other, or for several that add up to it (an order of 10 booked as 6 and 4), the nearest
+first.
 
 Until 2026-12-30 a record stood for EVERY fill of its size within two days of it, before or after: Monday's record removed Tuesday's trade
 in the same contract, with the setup and the note the member had given it.
@@ -20,7 +21,7 @@ from api.services.journal_two.broker import snaptrade_adapter as adapter
 
 #: A broker dates a trade on its day or on the day it settles, never before it.
 SETTLES_WITHIN_DAYS = 2
-#: One fill, looked up again: the same order may come back with another id, but not with another time.
+#: One fill, looked up again or in the broker's own record: the id may be another one, but not the time.
 SAME_MOMENT_SECONDS = 120
 #: So many sums are tried when pieces are added up.
 _MOST_SUMS = 5000
@@ -45,11 +46,13 @@ def _adds_up(parts: list[tuple[Any, float]], whole: float) -> list | None:
 
 def matches(olds: Iterable, news: Iterable, *, same: Callable, size: Callable, apart: Callable,
             at: Callable = lambda old: None, around: Callable = lambda new: (None,)) -> list[tuple[list, list]]:
-    """[(olds, news)]: one for one, the nearest first; then one and the several that add up to it, either way round.
+    """[(olds, news)]: the nearest first; among the equally near one for one, then one and the several that add up to it, either way round.
 
-    `same`: only what is alike in this can match. `apart(old, new)`: how far, a tuple to sort by, or None when the two cannot be the same;
-    pieces belong together only when they are equally far in its first place. `at` and `around` save comparing everything with everything:
-    an old one is compared with the new ones whose `around` holds its `at`."""
+    `same`: only what is alike in this can match. `apart(old, new)`: how far, a tuple to sort by, or None when the two cannot be the same.
+    Its first two places say what is equally near; pieces belong together only when the first is the same. `at` and `around` save comparing
+    everything with everything: an old one is compared with the new ones whose `around` holds its `at`.
+
+    Step by step outwards: the sale of two booked as one and one is these two records, not one of them and yesterday's sale of one."""
     items = (list(olds), list(news))
     spots: dict[tuple, list[int]] = {}
     for j, n in enumerate(items[1]):
@@ -61,22 +64,35 @@ def matches(olds: Iterable, news: Iterable, *, same: Callable, size: Callable, a
             gap = apart(o, items[1][j])
             if gap is not None:
                 near[0].setdefault(i, {})[j] = near[1].setdefault(j, {})[i] = gap
+    sizes = ([size(o) for o in items[0]], [size(n) for n in items[1]])
+    steps: dict[tuple, tuple[list, set, set]] = {}      # of each step the pairs of one size, and all that have something there
+    for i, gaps in near[0].items():
+        for j, gap in gaps.items():
+            alike, *there = steps.setdefault(gap[:2], ([], set(), set()))
+            there[0].add(i)
+            there[1].add(j)
+            if round(sizes[0][i] - sizes[1][j], 4) == 0:
+                alike.append((gap, i, j))
     left = (dict(enumerate(items[0])), dict(enumerate(items[1])))
     out: list[tuple[list, list]] = []
-    for _gap, i, j in sorted((gap, i, j) for i, gaps in near[0].items() for j, gap in gaps.items()
-                             if round(size(items[0][i]) - size(items[1][j]), 4) == 0):
-        if i in left[0] and j in left[1]:
-            out.append(([left[0].pop(i)], [left[1].pop(j)]))
-    for this, other in ((0, 1), (1, 0)):
-        for i in sorted(near[this], key=lambda i: (-size(items[this][i]), i)):
-            by_rank: dict[Any, list] = {}
-            for gap, j in sorted((gap, j) for j, gap in near[this][i].items() if j in left[other]) if i in left[this] else ():
-                by_rank.setdefault(gap[0], []).append((j, size(items[other][j])))
-            took = next((t for parts in by_rank.values() if (t := _adds_up(parts, size(items[this][i])))), None)
-            if took:
-                whole, parts = [left[this].pop(i)], [left[other].pop(j) for j in took]
-                out.append((whole, parts) if this == 0 else (parts, whole))
+    for step in sorted(steps):
+        alike, *there = steps[step]
+        for _gap, i, j in sorted(alike):
+            if i in left[0] and j in left[1]:
+                out.append(([left[0].pop(i)], [left[1].pop(j)]))
+        for this, other in ((0, 1), (1, 0)):
+            for i in sorted(there[this] & left[this].keys(), key=lambda i: (-sizes[this][i], i)):
+                parts = sorted((gap, j) for j, gap in near[this][i].items() if j in left[other] and gap[0] == step[0] and gap[:2] <= step)
+                took = _adds_up([(j, sizes[other][j]) for _gap, j in parts], sizes[this][i])
+                if took:
+                    whole, pieces = [left[this].pop(i)], [left[other].pop(j) for j in took]
+                    out.append((whole, pieces) if this == 0 else (pieces, whole))
     return out
+
+
+def same_price(a: float, b: float) -> bool:
+    """The same to the cent, or to half a thousandth."""
+    return abs(a - b) <= max(0.01, abs(a) * 0.0005) + 1e-9
 
 
 # ── fills and records ─────────────────────────────────────────────────────────
@@ -138,12 +154,13 @@ class Fill:
 
 
 def _apart(fill: Fill, record: Fill) -> tuple | None:
-    """How far a record is from a fill: in days, in minutes, in price, in seconds. None: it cannot be the record of this fill."""
+    """How far a record is from a fill: in days, whether it tells the same moment and price, in minutes, in price, in seconds. None: it
+    cannot be the record of this fill."""
     later = [d - fill.days[0] for d in record.days if fill.days and 0 <= d - fill.days[0] <= SETTLES_WITHIN_DAYS]
     if not later:
         return None
-    seconds = abs(fill.at - record.at) if fill.at is not None and record.at is not None else 0.0
-    return min(later), seconds // 60, round(abs(fill.price - record.price), 6), seconds
+    seconds, price = abs(fill.at - record.at) if fill.at is not None and record.at is not None else 0.0, round(abs(fill.price - record.price), 6)
+    return min(later), seconds > SAME_MOMENT_SECONDS or not same_price(fill.price, record.price), seconds // 60, price, seconds
 
 
 def records_of(fills: list[Fill], records: list[Fill]) -> list[tuple[list[Fill], list[Fill]]]:

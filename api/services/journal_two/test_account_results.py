@@ -10,6 +10,7 @@ import pytest
 from api.services.journal_two import accounts, calendar, discipline, options, overview
 from api.services.journal_two.account_results import closed_results, day_net, newest_loss_at
 from api.services.journal_two.filters import FilterSpec
+from api.services.journal_two.timeutil import compute_trading_day_et
 
 ET = ZoneInfo("America/New_York")
 
@@ -238,7 +239,7 @@ def test_the_pause_after_a_loss_sees_an_option_trade(db_conn, acc):
     sid = _option(db_conn, acc, date(2026, 11, 5), 1.0)
     assert newest_loss_at(db_conn, "u_res", acc)[:10] == "2026-11-04", "closed by hand: stored at noon, which is not when it was"
     moment = datetime.now(timezone.utc).isoformat()
-    db_conn.execute("UPDATE j2_option_strategies SET closed_at = ? WHERE id = ?", (moment, sid))
+    db_conn.execute("UPDATE j2_option_strategies SET closed_at = ?, trading_day_et = ? WHERE id = ?", (moment, compute_trading_day_et(moment), sid))
     db_conn.commit()
     assert newest_loss_at(db_conn, "u_res", acc) == moment
     st = accounts.get_account_settings("u_res", acc, conn=db_conn)

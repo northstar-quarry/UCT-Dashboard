@@ -73,6 +73,19 @@ def test_pieces_add_up_to_the_whole_either_way_round():
     assert pairs([act("one", 10), act("two", 4)], [act("a", 6), act("b", 4), act("c", 4)]) in ([("one", "a+b"), ("two", "c")], [("one", "a+c"), ("two", "b")])
 
 
+@pytest.mark.parametrize("sold_one", ("2026-12-28T15:30:00Z", "2026-12-29T15:20:00Z"), ids=("yesterday", "the same morning"))
+@pytest.mark.parametrize("booked", ("2026-12-29T19:30:20Z", "2026-12-29T00:00:00Z"), ids=("with the time", "with the day alone"))
+def test_a_sale_booked_in_pieces_is_not_the_smaller_sale_before_it(booked, sold_one):
+    """One sold, which the broker has not booked yet, and two sold later, booked as one and one: a piece is not the record of the first."""
+    fills = [act("one", 1, sold_one, price=3.05), act("two", 2, "2026-12-29T19:30:00Z", price=3.07)]
+    pieces = [act("a", 1, booked, price=3.07), act("b", 1, booked, price=3.07)]
+    assert pairs(fills, pieces) == [("two", "a+b")]
+    assert pairs(fills, [*pieces, act("c", 1, booked, price=3.05)]) == [("one", "c"), ("two", "a+b")]
+    # an order filled at two prices is known by its average: its pieces stand further away, and are still the nearest there are
+    assert pairs([act("three", 3, "2026-12-29T19:30:00Z", price=3.1)], [act(k, 1, booked, price=p) for k, p in (("a", 3.0), ("b", 3.1), ("c", 3.2))]) == [
+        ("three", "b+a+c")]
+
+
 def test_nothing_is_used_twice_whatever_comes(seed=7):
     dice = random.Random(seed)
     for _ in range(200):
