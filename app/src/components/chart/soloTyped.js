@@ -46,16 +46,23 @@ export function onTypedText(sym) {
   const s = _up(sym)
   if (!s || !BARSTORE) return
   const gen = _gen
-  _timer = setTimeout(() => { _timer = 0; if (gen === _gen) _run(s, gen) }, TYPED_LOCAL_SETTLE_MS)
+  _timer = setTimeout(() => { _timer = 0; if (gen === _gen) _run(s, _charts, () => gen === _gen) }, TYPED_LOCAL_SETTLE_MS)
+}
+
+/** One chart's own search names `sym` for that chart alone (a Multi Chart cell): `entry` as registerTypedChart's, `newest()` while this is
+ *  still what is typed there. */
+export function nameTypedOn(entry, sym, newest) {
+  const s = _up(sym)
+  if (s && BARSTORE) _run(s, [entry], newest)
 }
 
 function _now(e) {
   try { const n = e.now(); return n && n.sym && n.tf ? { ...n, tf: String(n.tf) } : null } catch { return null }
 }
 
-function _run(s, gen) {
+function _run(s, entries, newest) {
   const charts = []
-  for (const e of _charts) { const n = _now(e); if (n && _up(n.sym) !== s) charts.push({ e, ...n, ext: isPairShaped(s) ? true : n.ext }) }   // (a coin: every hour)
+  for (const e of entries) { const n = _now(e); if (n && _up(n.sym) !== s) charts.push({ e, ...n, ext: isPairShaped(s) ? true : n.ext }) }   // (a coin: every hour)
   if (!charts.length) return
   const cover = (c) => { try { return viewNeed(c.member, c.tf) } catch { return 0 } }
   const lead = charts[0]
@@ -68,16 +75,16 @@ function _run(s, gen) {
     prepared.add(c.tf)
     try { Promise.resolve(prepareTypedDaily(s, c.tf, { cover: cover(c) })).catch(() => {}) } catch { /* a warm only */ }
   }
-  for (const c of charts) _nameWhenCovered(c, s, gen, warm)
+  for (const c of charts) _nameWhenCovered(c, s, newest, warm)
 }
 
-function _nameWhenCovered(c, s, gen, warm) {
+function _nameWhenCovered(c, s, newest, warm) {
   const center = _up(c.sym)
   const tf = c.tf
   const ext = c.ext
   // the newest text, and the chart still on the symbol and timeframe it had when the text held
   const live = () => {
-    if (gen !== _gen) return false
+    if (!newest()) return false
     const n = _now(c.e)
     return !!n && _up(n.sym) === center && n.tf === tf
   }

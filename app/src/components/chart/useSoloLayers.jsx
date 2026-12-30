@@ -33,7 +33,7 @@ const GROUP = 'solo'
 const SETTINGS_KEYS = ['chart_settings']
 
 /** May a chart of `scope` be drawn twice on this device (not on the touch tier, nor with the double buffer's switch off)? */
-export const soloLayersHere = (scope) => doubleBufferEligible({ scope, color: GROUP, parentVis: null })
+export const soloLayersHere = (scope, vis = null) => doubleBufferEligible({ scope, color: GROUP, parentVis: vis })
 
 // A hidden layer's SWR readers stay quiet while it is hidden (ChartWidget's LayerSwrConfig, the same rule).
 function LayerSwr({ vis, children }) {
@@ -50,11 +50,16 @@ function LayerSwr({ vis, children }) {
  * @param {object} o.scope        the screen's own hidden-layer budget (doubleBuffer.acquireShadow): at most MAX_SHADOWS of its charts have one
  * @param {boolean} [o.build]     build the hidden chart ahead of any name, on a ticker of its own (layerAhead.js)
  * @param {boolean} [o.watch]     tell `settled`, for a host that names its own next ticker once this chart is up
+ * @param {object|null} [o.vis]   the host's board handle (boardVisibility): the layers are hidden with it, and its hidden layers are counted on it
+ * @param {boolean|null} [o.has]  the host lends its hidden layer to one of its charts at a time: has this one it now (null: first come, first served)
+ * @param {object} [o.look]       what the host draws its chart with, a new object when any of it changes: a hidden chart that reported under
+ *   another one is not flipped to (left out: the member's chart settings alone)
+ * @param {(i: number) => boolean} [o.counts]  does what hidden layer `i` just drew count (a host whose hidden chart follows a change later)?
  * @returns {{ on: boolean, settled: boolean }} and what <SoloLayers> needs. `settled`: this chart has drawn its bars and the browser has been idle since,
  *   once and for good: a name given sooner is built in front of the first paint (the double buffer does not hold a name for that).
  */
-export function useSoloLayers({ sym: shown, member, scope, build = false, watch = false }) {
-  const [eligible] = useState(() => soloLayersHere(scope))
+export function useSoloLayers({ sym: shown, member, scope, build = false, watch = false, vis = null, has = null, look = undefined, counts = null }) {
+  const [eligible] = useState(() => soloLayersHere(scope, vis))
   // (read only where the layers are: StockChart's own reader asks the same cached key)
   const { prefs } = usePreferences(eligible, { keys: SETTINGS_KEYS })
   // each layer's chart, read by the double buffer as /charts reads its pane's handle: a ChartPane's own (`pane`), or a StockChart's api (onDateNavApi)
@@ -90,11 +95,12 @@ export function useSoloLayers({ sym: shown, member, scope, build = false, watch 
   // what the member set on this chart is the screen's, on both layers (./widgetChoices.js)
   const [choices] = useState(() => createWidgetChoices(SLOTS.length))
   const db = useDoubleBuffer({
-    eligible, sym: shown, tf: null, settings: prefs?.chart_settings ?? null,
-    scope, member, parentVis: null, panes, layerEls, choices,
+    eligible, sym: shown, tf: null, settings: look !== undefined ? look : prefs?.chart_settings ?? null,
+    scope, member, parentVis: vis, panes, layerEls, choices,
   })
   // did this chart get one of the screen's hidden layers? The double buffer takes it at mount, in an effect between these two, and does not say.
-  const [hasLayer, setHasLayer] = useState(false)
+  const [gotLayer, setHasLayer] = useState(false)
+  const hasLayer = has === null ? gotLayer : has
   const looks = build || watch
   useLayoutEffect(() => { if (looks) setHasLayer(shadowsHeld(scope) > heldBefore.current) }, [scope, looks])
   useLayerFocusFixup(db.on ? db.front : -1, layerEls, db.focusFront)
@@ -111,9 +117,10 @@ export function useSoloLayers({ sym: shown, member, scope, build = false, watch 
   const wants = hasLayer && !!now && !built && looks
   const [drew, setDrew] = useState(null)   // the security this chart last reported drawing, while its hidden one is still to be built
   const seesRef = useRef(null)
-  seesRef.current = { front: db.front, reporters: db.reporters, listens: looks && !built }
+  seesRef.current = { front: db.front, reporters: db.reporters, listens: looks && !built, counts }
   const [reporters] = useState(() => SLOTS.map((i) => (r) => {
     const s = seesRef.current
+    if (s.counts && i !== s.front && !s.counts(i)) return
     s.reporters[i](r)
     if (s.listens && i === s.front && r?.bars?.length) setDrew(String(r.sym || '').toUpperCase())
   }))
@@ -134,7 +141,7 @@ export function useSoloLayers({ sym: shown, member, scope, build = false, watch 
   return { on: db.on, settled: idleOn !== null, db, choices, reporters, apiSinks, elSinks, paneRefs, rangeSinks }
 }
 
-/** The two layers, stacked, filling their host's box. `children(at)` draws one: `at` is { sym, nonce, api, pane, onTimeRangeChange, front }. */
+/** The two layers, stacked, filling their host's box. `children(at, i)` draws layer `i`: `at` is { sym, nonce, api, pane, onTimeRangeChange, front }. */
 export function SoloLayers({ layers, children }) {
   const { db, choices, reporters, apiSinks, elSinks, paneRefs, rangeSinks } = layers
   return (
@@ -147,7 +154,7 @@ export function SoloLayers({ layers, children }) {
                 <LayerSwr vis={db.handles[i]}>
                   <LayerPaintContext.Provider value={reporters[i]}>
                     <LayerChoicesContext.Provider value={choices.layers[i]}>
-                      {children({ sym: db.syms[i], nonce: db.renderNonces?.[i] || 0, api: apiSinks[i], pane: paneRefs[i], onTimeRangeChange: rangeSinks[i], front: i === db.front })}
+                      {children({ sym: db.syms[i], nonce: db.renderNonces?.[i] || 0, api: apiSinks[i], pane: paneRefs[i], onTimeRangeChange: rangeSinks[i], front: i === db.front }, i)}
                     </LayerChoicesContext.Provider>
                   </LayerPaintContext.Provider>
                 </LayerSwr>
