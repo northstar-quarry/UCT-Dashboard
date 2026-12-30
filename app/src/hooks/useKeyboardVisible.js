@@ -58,9 +58,10 @@
 //      "keyboard". Nothing resized again when the orientation value caught up and this hook listened to nothing
 //      else, so the answer stayed. Turning back then wrote portrait's height into the LANDSCAPE baseline, which only
 //      ever grew: from the second turn on, landscape was wrong until a reload.
-//      Ruled out: "the visual viewport resizes before `innerHeight` has changed". Both are read from the same frame
-//      view when the handler runs (LocalDOMWindow.cpp `innerHeight`, VisualViewport.cpp `update`); only a keyboard
-//      that overlays the page makes them differ. The rail holds that order anyway.
+//      Not the cause, as far as the source shows: "the visual viewport resizes before `innerHeight` has changed".
+//      Both are read off the page's one frame view (LocalDOMWindow.cpp `innerHeight`, VisualViewport.cpp `update`),
+//      and the late orientation value explains what was seen without it. The rail holds that order anyway, and
+//      `innerHeight` is no longer read at all.
 //   2. there is no initial sync — mount with the keyboard already up and this reports false until
 //      the next `resize` event, which may never come. STILL TRUE for the keyboard itself (2026-12-30): the page is
 //      now read once at mount, but that reading can only learn the window's shape. A keyboard is known by a drop.
@@ -108,7 +109,7 @@ export function canType(doc = typeof document !== 'undefined' ? document : null)
 }
 
 /** One reading of the page: who holds focus, the window's width and the visible height (both in points). */
-export function readKeyboardView(win = window) {
+function readKeyboardView(win = window) {
   const vv = win.visualViewport
   const scale = Number(vv.scale) > 0 ? Number(vv.scale) : 1
   return { typing: canType(win.document), w: (Number(vv.width) || 0) * scale, h: (Number(vv.height) || 0) * scale }

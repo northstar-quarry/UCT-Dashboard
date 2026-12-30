@@ -225,6 +225,25 @@ describe('a real soft keyboard still moves the bars out of the way', () => {
     expect(result.current).toBe(false)
   })
 
+  it('the hook starts while a field already has focus: the page is read at once, and the drop after it is a keyboard', () => {
+    shape(390, 844); inner(844)
+    field()
+    const { result } = renderHook(() => useKeyboardVisible())
+    expect(result.current).toBe(false)
+    view(390, 844 - 336)
+    expect(result.current).toBe(true)
+  })
+
+  it('a visual viewport that gives no scale (older engines) reads as scale 1', () => {
+    vv.width = 390
+    vv.height = 844
+    const { result } = renderHook(() => useKeyboardVisible())
+    field()
+    vv.height = 844 - 336
+    resized()
+    expect(result.current).toBe(true)
+  })
+
   it('CONTROL: the short bar a hardware keyboard leaves on screen is under the line', () => {
     orient = 'landscape'
     pad('landscape')
