@@ -475,6 +475,8 @@ export const TURN_ANSWERED_MS = 15_000
 export const TURN_ANSWER_AGE_MS = 1000
 /** ...and how long a copy answered before the press may. ⛔ Under 3 s: from there on the server has most of these bars. */
 export const TURN_HELD_MS = 2500
+/** ...and how long the chart itself draws the device's (deviceRefusalOf `turnMs`): what the switch has just shown is not refused there. */
+export const TURN_DRAWN_MS = TURN_HELD_MS + 500
 /** Entry fields that say more is amiss than one bar: a repair due, a gap, local rows kept (heldVouch's list, less the forming candle). */
 const TURN_REFUSES = Object.freeze(['needsFull', 'error', 'pendingHistoryRev', 'stagedRise', 'liveGapFrom', 'extGapFrom', 'localHoleFrom', 'keptFrom'])
 /** The no-trade watermark's `since` must precede the first missing bucket's open by this much (review of #4354, N1). */
@@ -514,9 +516,11 @@ const SHORT_FULL_MAX = 4000
  *               copy short of the bucket that just rolled is the same case, which a separate 'rolling' rule used to
  *               catch: this one covers it (the push-closed short row included: its bucket ended at the current
  *               bucket's start, after the stamp), so 'rolling' is gone.
+ *               ⭐ (2026-12-30, `uct.press.turn`) ...but for the first `turnMs` after a bucket ends: then complete through
+ *               the minute BEFORE that end is enough (_deviceTurn; the server's answers: createPrefetch _justTurned).
  * `nowMs`: the SERVER'S time (lib/serverClock.serverNow), named by every caller; none named reads 'stale' (fresh.js).
  */
-export function deviceRefusalOf(s, { extended = false, through = null, nowMs, killed = false, ethOff = ethOffSeen(), overnight = viewShowOvernight() } = {}) {
+export function deviceRefusalOf(s, { extended = false, through = null, nowMs, killed = false, ethOff = ethOffSeen(), overnight = viewShowOvernight(), turnMs = TURN_HELD_MS } = {}) {
   if (!s || s.deviceRows !== true || s.restSeen) return null
   // ⛔ A KILL SEEN ON THIS PAGE (review of #2565, P6-L2): the device's rows stop painting with its worker. The rollback for
   // wrong device data must reach the rows an open page already holds, not only its next reload. `killed`: the caller's
@@ -530,9 +534,22 @@ export function deviceRefusalOf(s, { extended = false, through = null, nowMs, ki
   const ext = intraday && (p.session === 'eth' || (p.session == null && extended === true))
   if (ext && (s.deviceExt !== true || overnight || viewShowOvernight())) return 'ext-hours'
   if (!deviceCopyFresh(through, p.tf, nowMs, { extended: ext })) return 'stale'
-  if (intraday && (ext ? sessionRunningAt(Math.floor(nowMs / 1000), true) : inRegularSession(nowMs)) && !(through >= bucketOf(Math.floor(nowMs / 1000), s))) return 'stale'
+  if (intraday && (ext ? sessionRunningAt(Math.floor(nowMs / 1000), true) : inRegularSession(nowMs))) {
+    const start = bucketOf(Math.floor(nowMs / 1000), s)
+    if (!(through >= start) && !_deviceTurn(through, start, s, ext, nowMs, turnMs)) return 'stale'
+  }
   return null
 }
+/**
+ * ⭐ (2026-12-30, `uct.press.turn`) THE DEVICE'S COPY IN THE FIRST SECONDS AFTER A BAR CLOSES. The device has a minute 7 to 10 s after it
+ * ends, so on a 1m chart its copy was refused for that long in every minute: of 43 presses in the first 6 s none was shown from it, of 100 later
+ * in the minute about 14; with the server's answer, only 21 of 100 of the first 2.5 s' presses were in time (the runs of that day).
+ * The candle that closed less than 3 s ago is not one the chart must have yet. It is allowed when it is ALL that is missing:
+ * complete through the minute before `start`, and the bar that just closed not the session's first (it can rescale the chart).
+ * ⛔ The guard is there for WRONG pictures (a copy minutes old, a hole, yesterday's), and there it stands, as it does from `turnMs` on.
+ */
+const _deviceTurn = (through, start, s, ext, nowMs, turnMs) => pressTurnOn() && nowMs - start * 1000 < turnMs && through >= start - 60
+  && etMinuteOfDay(bucketOf(start - 1, s)) > (ext ? 240 : 570)
 
 /** The refusals of a delta answer that only a full read repairs (reducer.applyRest), and that prefetch.ensure repairs. */
 export const FULL_READ_FOR = Object.freeze(new Set(['history_rev', 'cache_key', 'adj_basis', 'restored_seal']))

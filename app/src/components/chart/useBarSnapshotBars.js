@@ -37,7 +37,7 @@ import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { ERROR_RETRY_MS, ERROR_RETRY_MAX_MS } from '../../data/barStore/network'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf, newestBarUnconfirmedOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed, quietDailyPaints, vouchedBy, dayAnswerBehind, askForDisplay } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, TURN_DRAWN_MS, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed, quietDailyPaints, vouchedBy, dayAnswerBehind, askForDisplay } from '../../data/barStore/prefetch'
 import { QUIET_GAPS } from '../../data/barStore/quietDaily'
 import { fullBarsFor } from '../../utils/barsBackfill'
 import { pressLeftWorkOn, pressQuietDaily, pressDayReturnOn } from './pressSwitch'
@@ -594,7 +594,7 @@ export function useBarSnapshotBars({
   const _deviceRefused = snap?.deviceRows === true && _intradayLike && !_hasOverride && !replayCutoff
     && _devicePaintedRef.current !== _deviceView
     // eslint-disable-next-line react-hooks/purity
-    && !!deviceRefusalOf(snap, { extended: !!showExtended, overnight: !!showOvernight, through: store.persist?.deviceThroughOf?.(key) ?? null, nowMs: serverNow(), killed: deviceStoreKillSeen() })
+    && !!deviceRefusalOf(snap, { extended: !!showExtended, overnight: !!showOvernight, through: store.persist?.deviceThroughOf?.(key) ?? null, nowMs: serverNow(), killed: deviceStoreKillSeen(), turnMs: TURN_DRAWN_MS })
   // ⛔⛔ (review of #3034, the owner's decision: a short chart must be impossible) A CUT SHORT IS NEVER PAINTED. A D/W/M key
   // whose tail was cut to EDGE_TAIL_BARS while its deep history (and the cover page that stands in for it) is still out
   // (network.cutShort) shows the chart's loading state, never 30 rows; it paints the moment the rows land. Still short
