@@ -111,9 +111,10 @@ class Broker:
         snap.configure(_Group(authentication=_Group(delete_snap_trade_user=lambda **_kw: _Say({}))))
         return asyncio.run(service.disconnect(self.user, **kw))
 
-    def links_again(self):
-        """Disconnected with the trades kept, and connected again: every trade gets another name. Returns what the broker has sent so far."""
-        history, self.history = self.history, []
+    def links_again(self, snap_id=None):
+        """Disconnected with the trades kept, and connected again: every trade gets another name. Returns what the broker has sent so far.
+        `snap_id`: the id the account has at SnapTrade now."""
+        history, self.history, self.snap_id = self.history, [], snap_id or self.snap_id
         self.disconnects()
         connections.save_broker_user(self.user, f"snap-{self.user}-again", "secret")
         self.link()
@@ -1094,6 +1095,17 @@ def test_a_fill_the_broker_never_booked_goes_and_what_was_written_waits_a_while(
 
 
 # ── linked again ──────────────────────────────────────────────────────────────
+
+def test_linked_again_under_another_id_nothing_counts_twice(broker):
+    """SnapTrade forgets who disconnects: the same account comes back under another id. It was a second account with all trades once more."""
+    broker.syncs(*_trip("a", 8, what=record), *_trip("b", 9, what=record, option=False), full=True)
+    write_on(broker.options()[0], setup="VCP", notes="mine"), write_on(broker.shares()[0], setup="Breakout")
+    before, ids = broker.account, [t["id"] for t in broker.options() + broker.shares()]
+    broker.syncs(*broker.links_again("S2"), full=True)
+    assert broker.account == before and run("SELECT COUNT(*) AS n FROM j2_accounts WHERE user_id = 'u1' AND snaptrade_account_ref IS NOT NULL")[0]["n"] == 1
+    assert [t["id"] for t in broker.options() + broker.shares()] == ids
+    assert (broker.options()[0]["setup"], broker.options()[0]["notes"], broker.shares()[0]["setup"]) == ("VCP", "mine", "Breakout")
+
 
 def test_a_new_link_takes_nothing_away_before_it_knows_better(broker):
     """Disconnected with the trades kept, and connected again: the broker's first answer may be empty, or short."""
