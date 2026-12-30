@@ -4115,6 +4115,8 @@ def _pinned(step: Callable[[], object]) -> None:
 
 def _loop() -> None:
     time.sleep(_BOOT_DELAY)
+    from api.services import ffseed_eth_older
+    ffseed_eth_older.start_dry()           # (2026-12-30, FFSEED_ETH_OLDER=dry; off by default) its comparison, once a process
     while True:
         _pinned(_loop_once)
         from api.services import ffseed_eth
@@ -4127,6 +4129,7 @@ def _loop() -> None:
         one_writer.publish_eth_due()
         _pinned(share_steps)
         drain_due()                        # (2026-12-24, FFSEED_ASK_HISTORY_DRAIN_S; dark) the build's queued history asks
+        ffseed_eth_older.run_due()         # (2026-12-30, FFSEED_ETH_OLDER) the server's pages for the extended packs: last
         _rest(_SLEEP_SECONDS)
 
 
