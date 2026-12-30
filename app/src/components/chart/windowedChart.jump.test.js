@@ -21,6 +21,8 @@
 //   J10-J12 (review of build 2) back at the present after Origin, by scrollToRealTime (J10) or a pan (J11), or after a LOAD at a date
 //      in the first bars (J12), and the candles set again (the same rows, then older ones joined): the newest bar stays in. J13 the
 //      same with older rows joining as the first set after the way back
+//   J14 a position whose view lies inside the cut keeps the cut and hands the library nothing; the view it lands on is the one a chart
+//      with every row lands on. J15 one that reaches the cut, or the present, drops it, as before
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { createChart, CandlestickSeries, HistogramSeries, LineSeries } from 'lightweight-charts'
 import { createWindowedChart, rawOf, renderWindowRows, RENDER_WINDOW_OFF_KEY } from './windowedChart'
@@ -266,6 +268,51 @@ describe('a view clear of the render window re-places it', () => {
     expect(b.chart.window.windowEnd(), 'NON-VACUITY: cut on the right').not.toBeNull()
     await back(b)
     await again(b, 'a dated load')
+  }, 30_000)
+
+  // (the same chart with the window off holds every row: where a position lands there is where it must land here)
+  const whole = async (r) => {
+    localStorage.setItem(RENDER_WINDOW_OFF_KEY, '1')
+    try { const a = board(); await open(a); a.ts.setVisibleLogicalRange(r); await frame(); return a } finally { localStorage.removeItem(RENDER_WINDOW_OFF_KEY) }
+  }
+  const range = (b) => { const r = b.ts.getVisibleLogicalRange(); return [Math.round(r.from * 100) / 100, Math.round(r.to * 100) / 100] }
+  for (const [name, at] of [['Origin', ORIGIN], ['a date', AT_DATE]]) {
+    it(`J14 ${name}: a position inside the cut keeps the cut, hands nothing, and lands where the whole chart lands`, async () => {
+      const a = await whole(at)
+      const b = board(); await open(b); anchorFrame(b, at); await frame()
+      const end = b.chart.window.windowEnd()
+      expect(end, 'NON-VACUITY: cut on the right').not.toBeNull()
+      expect(b.ts.scrollPosition(), 'NON-VACUITY: the same place').toBeCloseTo(a.ts.scrollPosition(), 3)
+      const held = rawOf(b.candles).data()
+      for (const move of [0, 40, -25]) {
+        a.ts.scrollToPosition(a.ts.scrollPosition() + move, false); b.ts.scrollToPosition(b.ts.scrollPosition() + move, false)
+        await frame()
+        expect(range(b), `moved by ${move}`).toEqual(range(a))
+        expect(b.chart.window.windowEnd(), `moved by ${move}: the cut`).toBe(end)
+      }
+      expect(rawOf(b.candles).data().length, 'rows were handed for it').toBe(held.length)
+      // older rows join and the view is put back by its position, as the chart does it: still nothing handed
+      // (not with the first bar at the centre: there the rows that join belong into the blank half)
+      if (at === ORIGIN) return
+      const pos = b.ts.scrollPosition(), seen = b.ts.getVisibleRange()
+      setAll(b, [...OLDER, ...BARS], [...OLDER.map((x) => ({ time: x.time, value: 5 })), ...VOL], [...OLDER.map((x) => ({ time: x.time, value: 101 })), ...MA])
+      b.ts.scrollToPosition(pos, false)
+      expect(b.ts.getVisibleRange(), 'the view between the join and the draw').toEqual(seen)
+      await frame()
+      expect(b.ts.getVisibleRange(), 'the view after the draw').toEqual(seen)
+      expect(rawOf(b.candles).data().length, 'the join handed rows').toBeLessThanOrEqual(1500)
+    }, 30_000)
+  }
+  it('J15 a position that reaches the cut, or the present, drops it as before', async () => {
+    for (const to of ['the cut', 'the present']) {
+      const b = board(); await open(b); anchorFrame(b, AT_DATE); await frame()
+      const end = b.chart.window.windowEnd()
+      const pos = to === 'the cut' ? end - 2 - (N - 1) : 4
+      b.ts.scrollToPosition(pos, false); await frame()
+      expect(b.chart.window.windowEnd(), to).toBeNull()
+      expect(range(b)[1], to).toBeCloseTo(N - 1 + pos, 1)
+      expect(rawOf(b.candles).data().at(-1).time, `${to}: the newest bar`).toBe(T(N - 1))
+    }
   }, 30_000)
 
   it('J6 a range set without the anchor frame\'s ask still extends: the window end stays', async () => {

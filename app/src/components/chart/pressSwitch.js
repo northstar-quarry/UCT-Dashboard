@@ -53,6 +53,11 @@
 //   A HOVER'S OWN DRAWING IS NOT A BUSY PAGE   localStorage 'uct.press.ownDraw'   build VITE_PRESS_OWN_DRAW
 //     On a board of up to three linked charts, the long frame that drew a hovered row's hidden charts no longer holds the
 //     server's answer for them back past the click (chart/pressBoard `noteRowDrawn`). Under the same kill.
+//   WORK FOR A TICKER THE MEMBER HAS LEFT   localStorage 'uct.press.leftWork'   build VITE_PRESS_LEFT_WORK
+//     (2026-12-30, the dates lane) Background work for tickers already left no longer piles up: the saves to the device stand in
+//     one bounded line (data/barStore/saveLine), and the loads and saved-copy reads of a ticker's history end 5 s after the last
+//     chart left it (lib/leftWork). Memory, not press time: on a slow PC the page grew from 750 to 2,140 MB over 200 clicks.
+//     ⭐ ON FOR EVERYONE, with the early fit's ways back: '0' in the key, VITE_PRESS_LEFT_WORK=0, the server's kill.
 //   (The swap's catch-up after the paint, `uct.press.lateCatchUp`, was deleted on 2026-12-29: it moved 5 swaps of 783.)
 //
 // ⛔ OFF UNLESS ASKED FOR, every switch here but the ones marked ON: no member gets a change until its count test and the
@@ -298,3 +303,23 @@ export function pressOwnDrawOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressOwnDrawForTests(v) { _ownDraw = v === null || v === undefined ? null : !!v }
+
+export const PRESS_LEFT_WORK_KEY = 'uct.press.leftWork'
+
+let _buildLeftWork
+try { _buildLeftWork = import.meta.env.VITE_PRESS_LEFT_WORK } catch { _buildLeftWork = undefined }
+
+function _storedLeftWork() {
+  try { return globalThis.localStorage?.getItem(PRESS_LEFT_WORK_KEY) ?? null } catch { return null }
+}
+
+let _leftWork = null
+/** Is background work for tickers the member has left bounded (saves) and ended (loads, reads): lib/leftWork.js? On unless the
+ *  browser or the build turned it off; never under the server's kill (chartSpeedKilled). Off: every save, load and read as before. */
+export function pressLeftWorkOn() {
+  if (chartSpeedKilled()) return false
+  if (_leftWork === null) _leftWork = resolvePressSwitchOn({ stored: _storedLeftWork(), buildConst: _buildLeftWork })
+  return _leftWork
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressLeftWorkForTests(v) { _leftWork = v === null || v === undefined ? null : !!v }

@@ -195,6 +195,36 @@ describe('the chunked intraday tail', () => {
 })
 
 describe('the chunked @hist segment', () => {
+  // (2026-12-30, lib/leftWork.js: 55 such reads stood still at once on a slow PC, for tickers long left)
+  it('CH9b (red first) a reader that has left gets nothing and does not wait for the pause; one that stays reads the whole segment', async () => {
+    const deep = series(T0, 12000)
+    await IDB.idbPutHistory('HL', '5', deep, { returnRows: false })
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'scheduler')
+    const turns = []
+    try {
+      Object.defineProperty(globalThis, 'scheduler', { configurable: true, value: { yield: () => new Promise((r) => { turns.push(r) }) } })
+      const read = (signal) => { const r = { over: false, got: undefined }; IDB.idbGetHistoryEntry('HL', '5', signal ? { signal } : undefined).then((v) => { r.over = true; r.got = v }); return r }
+      const settle = async () => { for (let i = 0; i < 400; i++) await Promise.resolve() }
+      const ctl = new AbortController()
+      const left = read(ctl.signal)
+      await settle()
+      expect(turns.length, 'NON-VACUITY: it stands at its first pause').toBe(1)
+      expect(left.over).toBe(false)
+      const readBefore = fake._rowsRead()
+      ctl.abort()
+      await settle()
+      expect(left, 'a read nobody wants still waits for its turn').toEqual({ over: true, got: null })
+      turns.splice(0).forEach((r) => r())
+      await settle()
+      expect(fake._rowsRead(), 'it read on after it was left').toBe(readBefore)
+      for (const signal of [new AbortController().signal, null]) {
+        const stays = read(signal)
+        for (let i = 0; i < 60 && !stays.over; i++) { await settle(); turns.splice(0).forEach((r) => r()) }
+        expect(stays.got?.bars.length, 'a reader that stays lost rows').toBe(12000)
+      }
+    } finally { if (had) Object.defineProperty(globalThis, 'scheduler', had); else delete globalThis.scheduler }
+  })
+
   it('CH9 a deep segment is chunked: a write that grows it reads no stored row; the reader gets it whole; its birth carries', async () => {
     const deep = series(T0, 12000)
     await IDB.idbPutHistory('HS', '5', deep, { returnRows: false })

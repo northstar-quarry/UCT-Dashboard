@@ -8,7 +8,7 @@
 //   S2 pressFreshenOn reads its own key, once (a later write is not seen until the page loads again)
 //   S3 the test override forces it, and null reads the key again
 //   S4 each switch reads its OWN key: one turned on turns no other on
-//   S8 the server's kill (CHART_SPEED_ENABLED=0, the cookie it writes) turns `uct.press.samePicture`, `samePictureWide`, `ownDraw` and `wholeName` off over their own '1'
+//   S8 the server's kill (CHART_SPEED_ENABLED=0, the cookie it writes) turns `uct.press.samePicture`, `samePictureWide`, `ownDraw`, `wholeName` and `leftWork` off over their own '1'
 //   S9 the quiet daily has two rules: '1' (or the build) the word and a witness, 'word' this browser only
 //   S11 a typed text's first completions: on by itself; each of the two kills turns it off over a '1'
 //   S10 the day mark: on by itself; the server's kill turns it off over a '1', at the page's load or when it is seen on the open page
@@ -23,6 +23,7 @@ import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN
   pressQuietDaily, PRESS_QUIET_DAILY_KEY, __setPressQuietDailyForTests,
   pressDayMarkOn, PRESS_DAY_MARK_KEY, __setPressDayMarkForTests,
   pressNameAheadOn, PRESS_NAME_AHEAD_KEY, __setPressNameAheadForTests,
+  pressLeftWorkOn, PRESS_LEFT_WORK_KEY, __setPressLeftWorkForTests,
   pressSamePictureWideOn, PRESS_SAME_PICTURE_WIDE_KEY, __setPressSamePictureWideForTests,
   pressOwnDrawOn, PRESS_OWN_DRAW_KEY, __setPressOwnDrawForTests } from './pressSwitch'
 
@@ -37,6 +38,7 @@ const SWITCHES = [
   ['quietDaily', PRESS_QUIET_DAILY_KEY, 'uct.press.quietDaily', () => pressQuietDaily() !== 'off', __setPressQuietDailyForTests, false],
   ['nameAhead', PRESS_NAME_AHEAD_KEY, 'uct.press.nameAhead', pressNameAheadOn, __setPressNameAheadForTests, false],
   ['dayMark', PRESS_DAY_MARK_KEY, 'uct.press.dayMark', pressDayMarkOn, __setPressDayMarkForTests, true],
+  ['leftWork', PRESS_LEFT_WORK_KEY, 'uct.press.leftWork', pressLeftWorkOn, __setPressLeftWorkForTests, true],
   ['samePictureWide', PRESS_SAME_PICTURE_WIDE_KEY, 'uct.press.samePictureWide', pressSamePictureWideOn, __setPressSamePictureWideForTests, false],
   ['ownDraw', PRESS_OWN_DRAW_KEY, 'uct.press.ownDraw', pressOwnDrawOn, __setPressOwnDrawForTests, false],
 ]
@@ -190,6 +192,7 @@ describe('the press switches', () => {
     ['the extended view and D / W / M', PRESS_SAME_PICTURE_WIDE_KEY, pressSamePictureWideOn, __setPressSamePictureWideForTests],
     ['a hover\'s own drawing', PRESS_OWN_DRAW_KEY, pressOwnDrawOn, __setPressOwnDrawForTests],
     ['wholeName', PRESS_WHOLE_NAME_KEY, pressWholeNameOn, __setPressWholeNameForTests],
+    ['work for tickers left', PRESS_LEFT_WORK_KEY, pressLeftWorkOn, __setPressLeftWorkForTests],
   ])('S8 the server\'s kill turns a switch off over the browser\'s own 1: %s', (_, key, on, reset) => {
     const page = () => { __resetChartSpeedForTests(); reset(null) }
     localStorage.setItem(key, '1')

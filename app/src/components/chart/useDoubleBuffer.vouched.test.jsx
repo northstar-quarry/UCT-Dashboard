@@ -69,7 +69,7 @@ const Layer = React.memo(function Layer({ i, sym, report }) {
   const bars = snap?.bars?.length ? legacyBars(snap, '5') : null
   React.useLayoutEffect(() => {
     page.drawn[i] = { sym, bars }
-    if (sym && bars) report({ sym, tf: '5', ext: page.ext, bars, cutoff: null, rowsBack: 200, drawingsFrom: () => Infinity, labelRows: () => 12, heldRows: () => Infinity, panesStand: () => true })
+    if (sym && bars) report({ sym, tf: '5', ext: page.ext, bars, cutoff: null, rowsBack: 200, drawingsFrom: () => Infinity, labelRows: () => 12, heldRows: () => Infinity, panesStand: () => true, prevDayStands: () => true })
   })
   return null
 })

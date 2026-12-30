@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, fireEvent, act, cleanup } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 
 const pane = { last: null, api: { frameRange: vi.fn(() => true) } }
@@ -132,5 +132,34 @@ describe('the stock page sections', () => {
     wrap(<StockSections sym="NVDA" row={null} />)
     expect(screen.queryByTestId('stock-share')).toBeNull()
     expect(screen.queryByText(/Lock Screen/)).toBeNull()
+  })
+})
+
+// (2026-12-30) CoinGecko's plan wants its credit visible beside its price. The hub draws a coin's price for a finger
+// (no hover), and a coin has no session, so its one-line slot under the price carries the credit: nothing moves.
+describe('the session line of a coin CoinGecko prices carries its credit', () => {
+  const slot = () => document.querySelector('[data-stock-session]')
+  const credit = () => screen.queryByTestId('coingecko-credit')
+  it('shows the credit in the slot, linked to CoinGecko, and the slot is still one element (its own height)', () => {
+    wrap(<SessionLine sym="ZZZUSD" row={{ price: 0.0123, change_pct: 4, source: 'CoinGecko' }} />)
+    expect(credit()).not.toBeNull()
+    expect(slot().contains(credit())).toBe(true)
+    expect(slot().textContent).toBe('Data provided by CoinGecko')
+    expect(credit().getAttribute('href')).toBe('https://www.coingecko.com')
+    expect(document.querySelectorAll('[data-stock-session]')).toHaveLength(1)
+  })
+  it('CONTROL: a coin another source prices, and a stock, keep the empty slot and no credit', () => {
+    wrap(<SessionLine sym="BTCUSD" row={{ price: 90000, change_pct: 1, source: 'FMP' }} />)
+    expect(credit()).toBeNull()
+    expect(slot().textContent.trim()).toBe('')
+    cleanup()
+    wrap(<SessionLine sym="NVDA" row={{ price: 180 }} />)
+    expect(credit()).toBeNull()
+    expect(slot().textContent.trim()).toBe('')
+  })
+  it('CONTROL: before the price lands (no row) there is no credit', () => {
+    wrap(<SessionLine sym="ZZZUSD" row={null} />)
+    expect(credit()).toBeNull()
+    expect(slot()).not.toBeNull()
   })
 })

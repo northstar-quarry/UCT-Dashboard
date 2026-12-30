@@ -731,6 +731,11 @@ window cannot build them). The D pack now holds every symbol's WHOLE served seri
 **Whole.** A symbol whose store read returned fewer than `n` rows holds nothing older: its window starts at the
 series' first served bar. The trailer says `whole: true` and lists any other symbol in `partial` (section 3). A symbol whose
 oldest prices cannot be held exactly beside its newest (huge reverse splits) is packed from where they can, as `partial`.
+(2026-12-30, `FFSEED_DAILY_START` on the worker, off until armed) Fewer rows than asked for says only what THIS store holds:
+368 whole copies of build `20261229T0754Z` started later than the daily `/api/bars` answers. So `ffseed_daily_start.py` holds
+every start against the one bars-api states (`wm-served/daily-ends.json`, written each evening) before the packs are read, and
+adds the missing days where each one is proven to be bars-api's own row. A copy of up to 600 rows whose start nothing else
+proves is whole when it starts where bars-api's answer does; one found to start later is `partial`, however long it is.
 On the device a whole copy carries `whole` (engine.js), the bar store records its first bar (`wholeFrom`,
 source.js / persist.js) and asks no deep history join for an entry that still starts there
 (`network.deepPending`); its tail asks only the newest 30 rows. An entry the server's answer rebuilds onto
@@ -763,6 +768,13 @@ packs: `overlay-daily-hole`, `error-OffGrainError` (since 2026-12-29 only a pric
 grain" above), `ended:ended-unsettled`, `no-completed` ...). From outside:
 `python tools/ffseed_wm_parity.py --packs --symbols KO,XOM` prints the same count and compares the device's answer
 (this build's D pack record with the pack's bars laid over, through the shipped `resample.js`) with what a chart holds.
+
+(2026-12-30, `FFSEED_WM_LEFT_OUT`, off until armed) A name bars-api's export left out for a session without a trade in the
+period in progress may still have a record: the export states the rows `/api/bars` answers of it apart
+(`wm-served/<tf>.left-out.ffs`), and the W / M step proves them like the others (`api/services/ffseed_wm_left_out.py`). Nothing
+in the format changes and a device cannot tell such a record from the others: its `series_from` is the `history_rev` bars-api
+stated with those rows. The period holding the as-of session is never in it, as in every record: the device draws it from its
+daily, also when that session was its last one (`resample.yearend.test.js`: 2026-12-31 read on the days after).
 
 **The daily delta** is one merged row per symbol per night (the new session's bar, plus any bar the serve path
 changed: a corrections-ledger edit, a healed split); a symbol named in the base manifest's `splits` is a whole
@@ -831,3 +843,14 @@ manifest says `"session": "eth"`, and its 60 is the extended clock grid, the cha
   morning run (about 07:49 ET) its rows end the session before, so the copy shares no bar with them and the page would
   draw it alone. No format, manifest entry or device rule changes; the manifest's `counts` name `1m_quiet`, `1m_cut` and
   `1m_short`. `FFSEED_ETH_1M_PARTS=0` on the worker = as before.
+- (2026-12-30) THE OLDER ROWS ARE THE SERVER'S OWN PAGE, `FFSEED_ETH_OLDER` (worker; dark;
+  `api/services/ffseed_eth_older.py`): the junk floor leaves most copies under the 600 rows a chart paints at once. With `1`
+  a copy holds, below the worker's rows, the answer the chart itself asks for first (`bars=960&session=eth`, 600 rows at
+  60m) through the last closed session, read once on a closed day and kept on the worker's volume; under a short one go the
+  history lake's rows, joined as the page joins them. The build of that very session packs the page alone, a later one adds
+  the worker's rows of the sessions after it, so no closed session of a copy has two sources; such a copy is never longer
+  than that first answer, whatever `depth` says. A page is used for 21 days at most. The junk floor holds as before for the
+  worker's own rows. A page with nothing older on the server and in the lake states `series_from` (its first
+  row). The manifest entry names the sessions of the pages in a pack (`older`: {session: records}); a pack of which at least
+  half is pages of its own session carries `served` too (`older: true` in it), and the one writer then publishes none of the
+  worker's rows for its symbols. No format or device rule changes.

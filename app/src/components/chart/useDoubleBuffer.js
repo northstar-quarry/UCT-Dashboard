@@ -50,7 +50,7 @@ import { swapLayerDom, LAYER_REST_ATTR } from './boardLayer'
 import { heldRows, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
-  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
+  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteSwapLines, noteRetarget,
   requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain, noteFreshen, noteFreshenHeld, noteFreshenThrew, freshenAllowed, doubleBufferStats } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 import { ratioBarsNowFor } from './ratioSource'
@@ -774,6 +774,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         const now = _now()
         const tm = timesRef.current
         noteDecision(m.out.d, s, { ...clocks(tm, h, now), press: 'sym', view: null, pend: hasPendingCurrent(handles[h]), swap: true, fresh: freshenedNow(s) })
+        noteSwapLines(report)
         if (handles[h].ownDrawn) { handles[h].ownDrawn = false; noteOwnDrawReady() }
         tm.press = now
         recordPaint(s, report?.tf, report?.bars?.length || 1, 'flip', member, false, rested)
@@ -907,6 +908,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     noteDecision(p.d, p.press === 'tf' ? `${p.sym}@${p.tf ?? '?'}` : p.sym,
       { sinceSet: p.sinceSet, sinceReport: p.sinceReport, sinceAsk: p.sinceAsk, sinceSched: p.sinceSched, sincePress: p.sincePress, press: p.press, view: p.view, pend: !!p.pend, fresh: !!p.fresh })
     if (!p.d.flip) return
+    noteSwapLines(reportsRef.current[f])
     if (handles[f].ownDrawn) { handles[f].ownDrawn = false; noteOwnDrawReady() }
     // (2026-12-29) was the layer this flip shows at rest? Read here: useLayerRest's own effect, later in this commit, takes
     // the mark off it
@@ -1028,6 +1030,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // chart is still committed and still ticks; its late pass would write the old row's report back and make the layer
     // flippable to the old row while its component has already rendered the new one (the F1 hole, by another door).
     // The hold ends when the issued row is reported or the re-target commits; never by time, never by the plan's end.
+    // (one copy of what it said, whichever it is kept as: a field left out of one of two is a press refused for nothing)
+    const said = { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, labelRows: r.labelRows ?? null, heldRows: r.heldRows ?? null, panesStand: r.panesStand ?? null, prevDayStands: r.prevDayStands ?? null, prevDayLate: r.prevDayLate ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
     const iss = issuedRef.current[i]
     if (iss) {
       // (reviewer, Edge A) a chart reports its RESOLVED timeframe, which can differ from the code it was set to (an
@@ -1036,7 +1040,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       const names = symOk && (iss.symMoved || String(r.tf) === String(iss.tf))
       if (!names) {
         // the old chart's newest pass is kept: it is the layer's report again once the layer is rendered (below)
-        iss.was = { report: { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, labelRows: r.labelRows ?? null, heldRows: r.heldRows ?? null, panesStand: r.panesStand ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }, at: _now() }
+        iss.was = { report: said, at: _now() }
         return
       }
       issuedRef.current[i] = null
@@ -1047,7 +1051,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // row's own report (the layer then refuses until its chart happens to pass again) or stood in for it (the lane took
     // the layer for reported). Hidden layers only; a layer set back to that row takes its report again.
     if (i !== bufRef.current.front && reportOfLeftRow(r, leftRowRef.current[i], bufRef.current, i, anchorRef.current)) return
-    reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, labelRows: r.labelRows ?? null, heldRows: r.heldRows ?? null, panesStand: r.panesStand ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
+    reportsRef.current[i] = said
     timesRef.current.report[i] = _now()
     // ⭐ (2026-12-29, `uct.press.ownDraw`: pressBoard) a hidden layer a list row aimed drew, in this very task: the frame it
     // makes is the row's own preparation, not a late page; and was this the answer's re-render that rule let through?

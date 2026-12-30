@@ -166,6 +166,10 @@
 .down { color: var(--m-down-ink, var(--danger-ink)); }
 /* A quote the stream reports stale is dimmed (top-tier audit #5): no flash, it simply reads as old until it ticks. */
 .row[data-stale] .px, .row[data-stale] .chg { opacity: 0.45; }
+/* CoinGecko's credit (components/attribution/CoinGeckoCredit.jsx) under a card's quote rows: one small quiet line, one
+   fixed height whether the credit is in it yet or not (a list that names a coin holds it from the start). */
+.credit { min-height: 18px; padding-top: 4px; }
+.credit > a { margin-top: 0; font-size: 11px; line-height: 14px; }
 .skeleton { height: 64px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
 /* The two cards at the top of Today hold about what they will draw: the Wire's date, five lines and a row of chips; the
    alerts card's heading and three rows. A shorter or longer answer still moves the page a little, never a card's height. */

@@ -155,6 +155,7 @@ def test_the_serving_tier_starts_the_index_warm_loop_over_the_daily_series(monke
     started: list = []
     monkeypatch.delenv("BARSPACK_WEB_INGEST_ENABLED", raising=False)
     monkeypatch.delenv("BARS_API_PUSH_HOTSET", raising=False)
+    monkeypatch.setattr(bam, "_watch_collections", lambda role: None)      # the test process keeps its own collections
     monkeypatch.setattr(bam, "_ensure_local_db_installed", lambda: started.append("install"))
     monkeypatch.setattr(bam, "_start_periodic_pull", lambda: started.append("pull"))
     monkeypatch.setattr(bam, "_start_hotset_push", lambda: started.append("hotset"))

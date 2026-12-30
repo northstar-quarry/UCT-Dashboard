@@ -8,6 +8,9 @@
 import { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import usePreferences from '../../../hooks/usePreferences'
 import useFollowMainChart from '../../../components/chart/pane/useFollowMainChart'
+import BoardRowsLane from '../../../components/chart/BoardRowsLane'
+import { boardRowsOf } from '../../../components/chart/boardRows'
+import { listPressOn } from '../../../components/chart/listPressSwitch'
 import { WorkspaceContext } from '../../charts/WorkspaceContext'
 import { widgetOwnChrome, chartTypeCanvasEntry } from '../../charts/widgetChrome'
 import WidgetHost from '../../charts/WidgetHost'
@@ -15,7 +18,7 @@ import { ChartHostOverlayContext } from '../../charts/widgets/chartHostOverlay'
 import useDrillWorkspace from '../../breadth/drill/drillWorkspace'
 import useJ2Positions from '../hooks/useJ2Positions'
 import lazyChunk from '../lib/lazyChunk'
-import { BoardChartContext, inked, positionLines } from '../lib/boardChart'
+import { BoardChartContext, asPick, inked, positionLines } from '../lib/boardChart'
 import useTradeInk from '../lib/useTradeInk'
 import { keepChart, largestHolding, readChart } from './chartPrefs'
 import Waiting from './Waiting'
@@ -58,6 +61,12 @@ export default function JournalChart({ id, pinned = false, chrome = null, phone 
   useEffect(() => { if (first && !groupSymsStore.get()[GROUP]) setGroupSym(GROUP, first) }, [first, groupSymsStore, setGroupSym])
   const pick = pinned ? null : picked
   useEffect(() => { if (pick) setGroupSym(GROUP, pick.sym) }, [pick, setGroupSym])
+  // The row a mouse rests on is drawn ahead of its click, with that trade's lines (components/chart/boardRows.js; off until its switch is on). A chart
+  // that is pinned, and a phone's, is named nothing.
+  const [named] = useState(() => listPressOn('journal'))
+  const rows = named && !phone && !pinned && store !== EMPTY ? boardRowsOf(store) : null
+  const marked = useSyncExternalStore(rows ? rows.subscribe : EMPTY.subscribe, rows ? rows.version : EMPTY.get)
+  useEffect(() => rows?.follow(store, () => groupSymsStore.get()[GROUP], (sym) => setGroupSym(GROUP, sym)), [rows, store, groupSymsStore, setGroupSym])
 
   // Saved: this chart's own options (timeframe, tabs), and the symbol of a pinned one. Nothing is written until the
   // member changes something; the last change is flushed when the chart goes.
@@ -82,14 +91,20 @@ export default function JournalChart({ id, pinned = false, chrome = null, phone 
 
   const mark = pick && pick.sym === shown ? pick : null
   const ink = useTradeInk((widgetCanvasById[widget.id] || widgetCanvasByType.chart)?.canvas)
-  const overlay = useMemo(() => ({
-    priceLinesFor: (sym) => {
-      const lines = mark?.lines && sym === mark.sym ? mark.lines : (positions || []).filter(p => p.symbol === sym && !p.isOption).flatMap(positionLines)
-      return lines.length ? inked(lines, ink) : null
-    },
-    symbolDebounceMs: 0,
-    newsPeek: true,
-  }), [mark, positions, ink])
+  const front = rows ? shown : null
+  const overlay = useMemo(() => {
+    // (`marked`: what the rows' marks read says has changed) any stock but the one shown is the hidden chart's: what a click would hand it
+    const markOf = (sym) => (rows && sym !== front ? rows.marksOf(sym, marked) : mark && sym === mark.sym ? mark : null)
+    return {
+      priceLinesFor: (sym) => {
+        const lines = markOf(sym)?.lines || (positions || []).filter(p => p.symbol === sym && !p.isOption).flatMap(positionLines)
+        return lines.length ? inked(lines, ink) : null
+      },
+      ...(rows ? { markDayFor: (sym) => markOf(sym)?.day || null } : null),
+      symbolDebounceMs: 0,
+      newsPeek: true,
+    }
+  }, [mark, positions, ink, rows, front, marked])
   const value = useMemo(() => ({ ...workspace, markDay: mark?.day || null, markDayColor: ink.entry }), [workspace, mark, ink])
 
   const onUp = chrome?.onUp
@@ -103,6 +118,7 @@ export default function JournalChart({ id, pinned = false, chrome = null, phone 
           {phone
             ? <Suspense fallback={<Waiting kind="chart" />}><MobileChartsApp embedded widgets={[widget]} onOptsChange={(_id, opts) => onOptsChange(opts)} onColorChange={noop} onRemove={noop} onAddWidget={noop} /></Suspense>
             : <WidgetHost widget={widget} onOptsChange={onOptsChange} onReplaceWidget={onReplaceWidget} onColorChange={noop} noTabs uctFrame integratedChartHeader hostChrome={chrome} />}
+          {rows && <BoardRowsLane rows={rows} workspace={workspace} group={GROUP} shown={shown} read={asPick} />}
         </div>
       </ChartHostOverlayContext.Provider>
     </WorkspaceContext.Provider>

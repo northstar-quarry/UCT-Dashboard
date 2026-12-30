@@ -9,10 +9,14 @@ was short, and the switch waited for the lake's depth join (~80 ms on the 12-09 
 
 WHAT. `rth_rows=N` (rounded UP onto the client's ladder, RTH_ROWS_LADDER: never a value per pane width, so the edge's
 copies are not fragmented) asks for the stored rows from the regular open of the session that completes N regular-session
-buckets, counted on the CALENDAR back from the newest stored session (that session is not counted: it may be today's,
-still forming), extended-hours rows in between included: `bars` becomes that count.
+buckets and a few to spare (SPARE_OF), counted on the CALENDAR back from the newest stored session (that session is not
+counted: it may be today's, still forming), extended-hours rows in between included: `bars` becomes that count.
   * ONE INDEX READ, NO ROW READ (review of #4438): the series' bounds (MIN/MAX ts) and a COUNT(*) over the index range;
     the serve's own read then reads the rows once.
+  * ⚰️ (2026-12-30) COUNTED AS THE SERVE READS: without the night. A name that trades overnight has rows from 20:00 to
+    04:00 ET that no answer carries (`bars_fetch.read_newest`). Counted in, they were made up for with older rows nobody
+    asked for: AAPL's 5m answered 2,230 rows for a window of about 1,600 (production, 12-30), and a store that ends just
+    behind the window counted as short of the ask, which on this path is a vendor fetch the first paint waits for.
   * FROM STORED ROWS ONLY: the store holds every row it counts (its oldest row is at or before the window's start), so
     the serve reads a window the store already has: `_depth_n >= bars`, never `is_partial`, so never the synchronous
     deep fetch (bars_fetch, `is_partial and _is_deep_request(bars)`) or a background backfill.
@@ -36,9 +40,13 @@ from api.services import rth_calendar as cal
 
 #: Minutes per bucket of each timeframe an `rth_rows` ask counts (the stored intraday grids the client's RTH filter draws).
 PERIOD_MIN = {"1": 1, "5": 5, "15": 15, "30": 30, "60": 60}
-#: ⛔ THE CLIENT'S LADDER (app/src/data/barStore/barsUrl.js RTH_ROWS_LADDER; tests/test_bars_rth_rows_first_ask.py pins
-#: the two equal): an N is rounded UP onto it, and past its top capped there.
+#: ⛔ THE CLIENT'S LADDER (app/src/data/barStore/drawnRows.js RTH_ROWS_LADDER; tests/test_bars_rth_rows_ladder_parity.py
+#: pins the two equal): an N is rounded UP onto it, and past its top capped there.
 RTH_ROWS_LADDER = (600, 800, 1000, 1200, 1600, 2000)
+#: One bucket in this many on top of N. The calendar can meet an N to the row: 600 at 15m is exactly the 24 sessions before
+#: 2026-12-30, both half days of the season among them. A name with one empty quarter of an hour in five weeks was then a row
+#: short of its view (1 of 218 of the main names that morning) and waited for the lake as if it had asked for nothing.
+SPARE_OF = 50
 #: The most sessions the calendar walk takes (a 1m view of 2000 rows is ~6 sessions; 60m ~290).
 MAX_SESSIONS = 400
 
@@ -59,17 +67,17 @@ def _buckets(tf: str, d: date) -> int:
 
 def window_start(tf: str, newest_ts: int, n: int) -> Optional[int]:
     """The regular open (unix s) of the session that, with every session after it up to (not including) the newest
-    stored row's session, holds `n` regular-session buckets of `tf`; None when the calendar cannot say."""
+    stored row's session, holds `n` regular-session buckets of `tf` and one in SPARE_OF more; None when the calendar cannot say."""
     if cal.ET is None:
         return None
     d = datetime.fromtimestamp(int(newest_ts), cal.ET).date()
-    have = 0
+    have, want = 0, n + n // SPARE_OF
     for _ in range(MAX_SESSIONS):
         d -= timedelta(days=1)
         while not cal.is_trading_day(d):
             d -= timedelta(days=1)
         have += _buckets(tf, d)
-        if have >= n:
+        if have >= want:
             o = cal.RTH_OPEN_MIN
             return int(datetime(d.year, d.month, d.day, o // 60, o % 60, tzinfo=cal.ET).timestamp())
     return None
@@ -93,12 +101,14 @@ def first_paint_bars(ticker: str, tf: str, bars: int, rth_rows, *, since: str = 
             from api.services import bars_sqlite
             bounds = bounds or bars_sqlite.ts_bounds
             count_from = count_from or bars_sqlite.count_from
-        b = bounds(str(ticker).upper(), tf)
+        sym = str(ticker).upper()
+        b = bounds(sym, tf)
         if not b:
             return bars
         start = window_start(tf, int(b[1]), ladder(n))
         if start is None or int(b[0]) > start:      # the store does not reach the window: today's ask
             return bars
-        return max(bars, int(count_from(str(ticker).upper(), tf, start)))
+        from api.services import extended_session
+        return max(bars, int(count_from(sym, tf, start, without_night=extended_session.applies(sym))))
     except Exception:  # noqa: BLE001 -- any doubt: today's ask
         return bars

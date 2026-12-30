@@ -766,6 +766,47 @@ def served_start_proven(sym: str, first_t) -> bool:
         return False
 
 
+# ⭐ (2026-12-30, FFSEED_DAILY_START; off until armed) THE START HELD AGAINST BARS-API'S OWN ANSWER. Both proofs above ask
+# this worker's store and what is known of the listing. What a device can ever be given is the daily bars-api serves and
+# the history THIS store answers (/api/bars-history); so a copy that starts on the first day of bars-api's answer, or
+# before it, has nothing older to ask for, whatever a listing date says (a SPAC's common, a reused ticker). And a copy
+# that starts later lacks days members are served, however many rows it has: 368 of the 12,816 whole copies of build
+# 20261229T0754Z (QQQ from 2006 against 1999, KO from 1976 against 1962). `ffseed_daily_start` (the worker, before the
+# packs) reads bars-api's answer for the names in question, adds the days this store lacks, and leaves its findings in
+# DAILY_START_FILE; the D build only reads that file.
+DAILY_START_ENV = "FFSEED_DAILY_START"
+DAILY_START_FILE = "ffseed_daily_start.json"
+#: findings older than this many days are none
+DAILY_START_DAYS = 10
+
+
+def daily_start_mode() -> str:
+    """"off" (the default) | "dry" | "on" | "undo". Only the exact values arm it."""
+    return {"1": "on", "dry": "dry", "undo": "undo"}.get(os.environ.get(DAILY_START_ENV, "0").strip().lower(), "off")
+
+
+def daily_starts(asof: date) -> Optional[Callable[[str, object], Optional[bool]]]:
+    """What the pass found, as `said(symbol, its copy's first bar's t)`: True, the daily bars-api answers starts no earlier
+    (the copy is the whole series); False, it starts earlier, or the name must wait for a deeper history (never whole);
+    None, nothing found (the other rules decide). None instead of a function where it is not armed or left nothing."""
+    if daily_start_mode() != "on":
+        return None
+    try:
+        with open(os.path.join(os.environ.get("DATA_DIR", "/data"), DAILY_START_FILE), encoding="utf-8") as f:
+            rec = json.load(f)
+        if not 0 <= (asof - date.fromisoformat(rec["asof"])).days <= DAILY_START_DAYS:
+            return None
+        names = {str(s): (date.fromisoformat(r["first"]), bool(r["whole"])) for s, r in rec["names"].items()
+                 if r["whole"] is not None}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+    def said(sym: str, first_t) -> Optional[bool]:
+        r, day = names.get(str(sym).upper()), _bar_day(first_t)
+        return None if r is None or day is None else r[1] and day <= r[0]
+    return said
+
+
 # ⭐ (2026-12-24) EVERY ASK IS A WARM THAT STARTED, AND THE REST WAIT THEIR TURN. `kick_history_deep_warm` returned True
 # whatever happened to the job, and the deep-fill pool holds 2 slots taken with no wait: the build's loop of 70 asks
 # started ~2 and dropped the rest silently, while the log said "asked for 70" (the whole store held 3 history proofs).
@@ -1526,6 +1567,10 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         stats["served_start_names"] = []
         stats["unproven"] = 0
         stats["unproven_names"] = []                # WHO, for the deep warm the build asks for (`ask_history`)
+    starts = daily_starts(asof) if tf == "D" and full and complete is None and read is store_read else None
+    if starts is not None:
+        stats["served_same_names"] = []              # whole because bars-api's daily starts no earlier (daily_starts)
+        stats["starts_late_names"] = []              # not whole because it does
     recent = None
     if wm:
         stats["underived"] = 0
@@ -1615,6 +1660,13 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                     continue
             elif full:
                 bars, whole = daily_full_window(sym, n, asof_ymd, read=read)
+                said = starts(sym, bars[0].get("t")) if starts is not None and whole and bars else None
+                if said is False:
+                    whole = False
+                    stats["starts_late_names"].append(str(sym).upper())
+                    if whole_proof is not None:              # (its older days are asked for: `ask_history`)
+                        stats["unproven"] += 1
+                        stats["unproven_names"].append(str(sym).upper())
                 if whole and whole_proof is not None and 0 < len(bars) <= FIRST_PAINT_READ["D"]:
                     try:
                         proven = bool(whole_proof(sym))
@@ -1631,6 +1683,9 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                             log.warning("[ffseed] %s tf=D: %d bars, the store is not known to reach the series' start, "
                                         "the served first bar %s is it (FFSEED_START_FROM_SERVED): packed WHOLE",
                                         sym, len(bars), bars[0].get("t"))
+                    if not proven and said:
+                        proven = True
+                        stats["served_same_names"].append(str(sym).upper())
                     if not proven:
                         whole = False
                         stats["unproven"] += 1
@@ -1779,6 +1834,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             stats["reach_last"] += 1
     if tf == "1" and complete_1m is not None:
         stats["proven"] = True
+    for key, how in (("served_same_names", "WHOLE, the daily bars-api answers starts no earlier"),
+                     ("starts_late_names", "PARTIAL, it starts earlier or its history is still to come")):
+        if stats.get(key):
+            log.warning("[ffseed] tf=D: %d copies packed %s (FFSEED_DAILY_START): %s", len(stats[key]), how,
+                        ",".join(sorted(stats[key])))
     stats["depth"] = n
     stats["last_bucket"] = last_bucket
     set_totals(stats, len(pb))
@@ -1842,6 +1902,12 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
         # that differed from the worker's (`replaced`), of how many (`of`). Set by `ffseed_served.Run.apply` alone; the
         # one writer reads it (`one_writer.stood_down`): none of the worker's rows is published for such a pack
         entry["served"] = dict(stats["served"])
+    if stats.get("left_out"):
+        # (2026-12-29, FFSEED_LEFT_OUT=1) the names this build left out whose records are the server's answers: `taken`,
+        # `whole` of them (nothing older exists), `lake` of them with the history lake's rows below the server's, and
+        # `names`. Set by `ffseed_left_out.Run.fill` alone; the one writer reads the names (`one_writer.packed_symbols`):
+        # this worker's own rows of them are the ones the build refused
+        entry["left_out"] = dict(stats["left_out"])
     if "partial" in stats:
         # the full-depth daily pack: every symbol's whole series but `partial` of them (devices read the trailer)
         entry["whole"] = {"partial": stats["partial"]}
@@ -2059,7 +2125,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
           reference: Optional[Callable[[], Optional[dict]]] = None,
           workers: Optional[int] = None,
           no_rows: Optional[Callable[[date, Optional[dict], set], Optional[List[str]]]] = None,
-          served: Optional[Callable[[date, str, Dict[str, List[str]]], Optional[object]]] = None) -> dict:
+          served: Optional[Callable[[date, str, Dict[str, List[str]]], Optional[object]]] = None,
+          left_out: Optional[Callable[[date, str, Dict[str, List[str]], Iterable[str]], Optional[object]]] = None) -> dict:
     """Build every timeframe. Returns {"manifest": {...}, "packs": {tf: bytes}} (or, with
     `on_pack`, hands each pack over as it is finished and keeps no bytes).
 
@@ -2067,6 +2134,11 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     {pack key: its symbols})` (a main pack's key is its timeframe, an ext pack's `ext/<tf>`) -> None (FFSEED_SERVED
     off: the default, nothing changes) or the run whose `apply` gives each fit pack it was asked for the rows the
     server serves, where every check holds (see `_build_loop`). Which packs: FFSEED_SERVED_PACKS (default `main`).
+
+    `left_out` (2026-12-29, `ffseed_left_out.begin`, passed by the nightly path alone): `left_out(asof, build, {pack key:
+    the names it is built for}, the names only this store knows)` -> None (FFSEED_LEFT_OUT off: the default, nothing
+    changes) or the run whose `fill` adds to each fit pack the names it lacks that the server answers whole or deep enough
+    to paint (see `_build_loop`).
 
     A pack that is `unfit` (under its symbol floor; a gated timeframe also under its completeness
     floor) is never published. For D and 1m that raises SeedBuildError, so a broken store never
@@ -2170,13 +2242,22 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         except Exception:  # noqa: BLE001 - never a reason for a build not to run: every pack is the worker's own
             log.exception("[ffseed] the served rows could not begin (the packs are built as before)")
             run = None
+    rest = None
+    if left_out is not None:
+        try:
+            rest = left_out(asof, bid, {key: list(spec[0][1]) for key, spec in specs.items()}, stored_only or ())
+        except Exception:  # noqa: BLE001 - never a reason for a build not to run: the names stay out, as before
+            log.exception("[ffseed] the left-out names could not be asked for (the packs are built as before)")
+            rest = None
     try:
         _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, bid, min_symbols, on_pack,
-                    on_ext, refuse_wm, basis, run, grained)
+                    on_ext, refuse_wm, basis, run, rest, grained)
     finally:
         pool.finish()
         if run is not None:
             run.close()
+        if rest is not None:
+            rest.close()
     _say_grained(bid, grained)
     _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, delisted, no_provider_data, reference,
                 dead, no_rows)
@@ -2193,13 +2274,15 @@ def _note_basis(basis: Optional[Dict[str, set]], tf: str, stats: Optional[dict])
 
 
 def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, bid, min_symbols, on_pack, on_ext,
-                refuse_wm, basis: Optional[Dict[str, set]] = None, served=None,
+                refuse_wm, basis: Optional[Dict[str, set]] = None, served=None, left_out=None,
                 grained: Optional[Dict[str, list]] = None) -> None:
     """`build`'s pack loop, in the serial build's order (see `build`). `basis` (when given) collects the symbols each
     intraday pack left out as `basis` (`_note_basis`), main and ext, whether or not the pack was fit to publish.
     `served` (an `ffseed_served.Run`, or None): each main pack that is fit to publish, and each ext pack beside it,
     passes its `apply` before it is named, uploaded or diffed (the run takes only the packs FFSEED_SERVED_PACKS names:
-    every other comes back as it went in); the W / M packs never do. `grained` (when given) collects each pack's series
+    every other comes back as it went in); the W / M packs never do. `left_out` (an `ffseed_left_out.Run`, or None): after
+    that, the listed names the pack lacks are added from the server's own answers (`fill`); at a timeframe of the
+    `absent` claim they count as packed, so the claim never names one. `grained` (when given) collects each pack's series
     packed at the store's grain (`_note_grained`)."""
     for tf in tfs:
         t0 = time.time()
@@ -2266,6 +2349,10 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
             # (2026-12-28, FFSEED_SERVED) the same pack with each symbol's record as the server serves it, where every
             # check of ffseed_served holds; else, and in dry, these very objects. Never raises.
             data, stats = served.apply(tf, data, stats)
+        if left_out is not None:
+            data, stats, more = left_out.fill(tf, data, stats, served)       # (FFSEED_LEFT_OUT) never raises
+            if tf in absent_tfs():
+                packed |= more
         entry = manifest_entry(tf, bid, data, stats)
         v2e, data, entry = _dual(pool, tf, data, stats, entry, bid, served=served)
         manifest["tfs"][tf] = entry
@@ -2297,6 +2384,10 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
                 if served is not None:
                     # (slice A) the ext pack through the same step, when FFSEED_SERVED_PACKS names it. Never raises.
                     xdata, xstats = served.apply(f"{EXT_DIR}/{tf}", xdata, xstats)
+                if left_out is not None:
+                    xdata, xstats, more = left_out.fill(f"{EXT_DIR}/{tf}", xdata, xstats, served)
+                    if tf in absent_tfs():
+                        packed |= more
                 xe = ext_entry(tf, bid, xdata, xstats)
                 xv2, xdata, xe = _dual(pool, f"{EXT_DIR}/{tf}", xdata, xstats, xe, bid, ext=True, served=served)
                 manifest.setdefault("ext", {})[tf] = xe
@@ -2740,6 +2831,13 @@ def build_and_publish(**kw) -> dict:
         kw.setdefault("served", ffseed_served.begin)
     else:
         kw.setdefault("served", lambda a, b, by_tf: ffseed_served.begin(a, b, by_tf, room_s=float(room)))
+    # (2026-12-29, ffseed_preopen THE PUBLISHES' CLOCK) `waits`: a caller that measures this build is told the seconds it
+    # spent on what is not the build: the served rows' step, the left-out names' reads and the W / M exceptions its
+    # manifest waited for
+    waits = kw.pop("waits", None)
+    begin, runs = kw["served"], []
+    if waits is not None and begin is not None:
+        kw["served"] = lambda a, b, by_tf: runs.append(begin(a, b, by_tf)) or runs[-1]
     asof = kw.pop("asof", None) or last_closed_session()
     rebuild = published is not None and published.get("asof") == asof.isoformat()
     first_base = _read_delta_base(asof) if rebuild else None
@@ -2820,9 +2918,23 @@ def build_and_publish(**kw) -> dict:
         if tf == "D" and wm_exceptions_enabled():               # for the W / M exceptions below
             _cache_pack(entry["key"].split("/")[1], f"{V2_DIR}-ext-D" if is_v2_entry(entry) else "ext-D", data)
 
+    from api.services import ffseed_left_out
+    # (FFSEED_LEFT_OUT, off by default: `begin` then answers None) `left_out_room_s` (the pre-open pass): the most seconds
+    # the night leaves that step's reads
+    names_room = kw.pop("left_out_room_s", None)
+    kw.setdefault("left_out", ffseed_left_out.begin if names_room is None else
+                  lambda *a: ffseed_left_out.begin(*a, room_s=float(names_room)))
+    names, names_runs = kw["left_out"], []
+    if waits is not None and names is not None:
+        kw["left_out"] = lambda *a: names_runs.append(names(*a)) or names_runs[-1]
     wm_first = kw.pop("wm_first", None)
     wm_reserve_s = float(kw.pop("wm_reserve_s", 0.0) or 0.0)
     built = build(on_pack=on_pack, on_ext=on_ext, asof=asof, splits=splits, absent=absent, **kw)
+    if waits is not None:
+        waits["served_s"] = sum(run.spent_s for run in runs if run is not None)
+        read = [run.reads_s for run in names_runs if run is not None]
+        if read:
+            waits["left_out_s"] = sum(read)
     # every pack of the build is up: a restart from here on publishes THIS manifest, it builds nothing again
     # (`resume_pending`, from `_nightly`)
     _write_pending(asof, built)
@@ -2860,8 +2972,11 @@ def build_and_publish(**kw) -> dict:
             _write_held(asof, built, published, keep, d_ready)
         if budget > 0:
             from api.services import ffseed_wm_exceptions
+            began = time.time()
             named = ffseed_wm_exceptions.before_publish(built["manifest"], *_wm_dailies(built["manifest"]),
                                                         deadline=time.monotonic() + budget)
+            if waits is not None:
+                waits["wm_s"] = time.time() - began
         if not named:
             why = why or "they could not be built in time or at all: see [ffseed-wm]"
         # ⭐ (2026-12-25) A REBUILD NEVER TAKES W / M AWAY (`hold_due`): devices keep the published build of this
@@ -3324,6 +3439,7 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
         return _night_done(asof, resumed, forced)
     from api.services import split_auto
     split_auto.finish_first()          # the evening's packs are built from rows on today's scale
+    looked = datetime.now(ET)          # (the hour the passes below find: `_passes_not_run` judges by it, not by its own)
     from api.services import bars_regrain
     bars_regrain.before_build(asof)    # (BARS_REGRAIN, off) and at the store's grain: the packs carry what it re-grains
     from api.services import bars_d_basis_served
@@ -3340,7 +3456,7 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     bars_junk_remove.before_build(asof)    # (BARS_JUNK_REMOVE_WORKER, off) the fallback vendor's bars Massive never printed
     from api.services import bars_derive_backfill
     bars_derive_backfill.before_build(asof)    # (BARS_DERIVE_FROM_BASE, off) each derived bar its stored base's
-    _passes_not_run(asof)              # an armed pass the clock turned away is said, by name and hour
+    _passes_not_run(asof, now=looked)  # an armed pass the clock turned away is said, by name and hour
     # (2026-12-23, FFSEED_D_FIRST, off by default) THE SESSION'S DAILY FIRST: once bars-api's own daily of the session is
     # final, the D pack is built and published BEFORE the hours of intraday passes below, so every device's daily copy is
     # fresh from ~20:30 ET instead of from this build's publish. Never raises; on any doubt it publishes nothing.
@@ -3366,6 +3482,8 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     else:
         log.warning("[ffseed] FFSEED_INTRADAY_BACKFILL=0: nothing proves 5m/15m/30m/60m complete, "
                     "those timeframes will be refused")
+    from api.services import ffseed_daily_start
+    ffseed_daily_start.before_build(asof)    # (FFSEED_DAILY_START, off) the days before a daily's start that members are served
     from api.services import ffseed_daily_catchup
     ffseed_daily_catchup.before_build(asof)    # (FFSEED_DAILY_CATCHUP) dailies the D pack would call stale: asked once
     from api.services import ffseed_daily_quiet
@@ -3997,6 +4115,8 @@ def _pinned(step: Callable[[], object]) -> None:
 
 def _loop() -> None:
     time.sleep(_BOOT_DELAY)
+    from api.services import ffseed_eth_older
+    ffseed_eth_older.start_dry()           # (2026-12-30, FFSEED_ETH_OLDER=dry; off by default) its comparison, once a process
     while True:
         _pinned(_loop_once)
         from api.services import ffseed_day_ok
@@ -4012,6 +4132,7 @@ def _loop() -> None:
         one_writer.publish_eth_due()
         _pinned(share_steps)
         drain_due()                        # (2026-12-24, FFSEED_ASK_HISTORY_DRAIN_S; dark) the build's queued history asks
+        ffseed_eth_older.run_due()         # (2026-12-30, FFSEED_ETH_OLDER) the server's pages for the extended packs: last
         _rest(_SLEEP_SECONDS)
 
 
@@ -4189,6 +4310,8 @@ def start_ffseed_builder() -> bool:
     except Exception as e:  # noqa: BLE001
         log.warning("[ffseed] derive peer start failed: %s", e)
     threading.Thread(target=_loop, daemon=True, name="ffseed-builder").start()
+    from api.services import ffseed_served
+    ffseed_served.clock_start()        # (ONE SOURCE, dark) the confirmations of the night's packs begin at their own hour
     log.info("[ffseed] builder started (tfs=%s)", ",".join(publish_tfs()))
     return True
 

@@ -2150,7 +2150,9 @@ def _script_data_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
                 raise AdmissionRefused(exc.gate, f"{def_id!r} uses {use.get('name') or alias}: {exc}") from exc
             continue
         # (2026-12-29) under the comparison rule its source is computed under (`definition_uses.COPY_SEMANTICS`)
-        synth = {"id": def_id, "name": alias, "version": 1, "meta": {"semantics": definition_uses.semantics_of_copy(use)},
+        # (2026-12-30) and, for one that came from a Pine script, as a Pine document (`definition_uses.COPY_PINE`)
+        synth = {"id": def_id, "name": alias, "version": 1,
+                 "meta": {"semantics": definition_uses.semantics_of_copy(use), **(use.get(definition_uses.COPY_PINE) or {})},
                  "plots": [{"key": "v", "style": "line"}],
                  "compute": {"kind": "ast", "fn": f"script-use:{alias}", "ast": use["tree"]}}
         try:
@@ -2158,21 +2160,6 @@ def _script_data_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
         except AdmissionRefused as exc:
             raise AdmissionRefused(exc.gate, f"{def_id!r} uses {use.get('name') or alias}: {exc}") from exc
     return out
-
-
-#: The UCT data columns a scan or a backtest placed for the program being computed, for the saved programs it uses.
-_PLACED_DATA: contextvars.ContextVar = contextvars.ContextVar("script_placed_data", default=None)
-
-
-@contextlib.contextmanager
-def _placed_data(data: Optional[Mapping[str, list]]):
-    """The saved programs computed inside read ``data`` (the caller's columns on these same bars) and ask nothing for
-    what it holds: a used program's reads are among its user's (``definition_uses.reads_not_listed``)."""
-    held = _PLACED_DATA.set(data)
-    try:
-        yield
-    finally:
-        _PLACED_DATA.reset(held)
 
 
 def _used_only(data_fns: Mapping[str, Any]) -> dict:
@@ -2611,13 +2598,9 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
                 # ⭐⭐ (2026-12-29) a caller that placed the UCT data itself (a scan) placed no saved indicator the
                 # program uses: those are computed here on these bars whoever calls. ⚰️ Handed ``data`` alone, a
                 # screen over a program that uses one read it empty on every symbol, and said nothing.
-                if data is None:
-                    # a saved program used by one whose data was placed: those columns, and its own supply for the rest
-                    given = {k: v for k, v in (_PLACED_DATA.get() or {}).items() if k in own}
-                    placed = {**given, **_script_data_supply({k: f for k, f in own.items() if k not in given}, rows, tf, sym)}
-                else:
-                    with _placed_data(data):
-                        placed = {**data, **_script_data_supply(_used_only(own), rows, tf, sym)}
+                # (those read the caller's own series: `ast_data_supply.placed_series`)
+                placed = (_script_data_supply(own, rows, tf, sym) if data is None
+                          else {**data, **_script_data_supply(_used_only(own), rows, tf, sym)})
                 r = ssl.run(source, rows, script_inputs_for(definition, params), supply, placed, ticker=ticker or sym)
                 # ⭐⭐ (2026-12-29) a run that read where the chart ends is run once more, settled: a value that differs
                 # there is one the chart will not show on this bar once a newer one arrives, and is never handed on
