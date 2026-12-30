@@ -402,11 +402,12 @@ def test_a_banks_note_among_the_funds_is_not_the_bank():
 
 def test_no_company_is_taken_for_a_note():
     names = _night(ONE=(None, 10.0), TWO=(5.0, 10.0), DHCNI=(None, 25.0), DHCNL=(None, 25.0), CO=(None, 9.0), COABZ=(None, 25.0),
-                   ALONE=(None, 8.0), iauxx=(None, 40.0), RDI=(0.0401, 1.89), RDIB=(0.33, 14.3))
+                   ALONE=(None, 8.0), iauxx=(None, 40.0), RDI=(0.0401, 1.89), RDIB=(0.33, 14.3), LBRDA=(None, 48.2), LBRDK=(None, 48.0))
     assert B.beside_the_share(names, {"ONE": 1, "TWO": 2, "GONE": 2, "ALONE": 3, "IAUXX": 4}) == {}      # alone in its company, whatever it lacks
     assert B.beside_the_share(names, _of("RDI RDIB")) == {}                                     # 21.2 and 23.1 million: a quarter apart in time
     assert B.beside_the_share(names, _of("DHCNI DHCNL")) == {"DHCNI": None, "DHCNL": None}      # the share itself is not listed any more
     assert B.beside_the_share(names, _of("CO COABZ")) == {"COABZ": None}                        # no night has a size of either
+    assert B.beside_the_share(names, _of("LBRDA LBRDK")) == {}                                  # nor here, and both are the company's
 
 
 COMPANY = {"market_cap": 9e11, "shares_outstanding": 4e10, "ps": 9.0, "pb": 8.0, "p_fcf": 30.0, "p_ocf": 20.0, "fcf_yield": 3.0,

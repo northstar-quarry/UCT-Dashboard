@@ -297,6 +297,10 @@ def _w_statements(tickers: list, folder: str, part: int) -> tuple:
 SAME_SHARE = 1.5
 
 
+#: The fifth letters Nasdaq gives to classes of the common share (Liberty Broadband's LBRDA and LBRDK, gone from the nights).
+CLASSES = "ABK"
+
+
 def beside_the_share(names: dict, filed_by: dict) -> dict:
     """{TICKER: its own count, None where no night has one} of what companies have listed beside their common share: notes,
     preferred shares, a bank's notes that trade as a fund. `names`: `todays_names`. `filed_by`: {TICKER: cik}.
@@ -305,7 +309,7 @@ def beside_the_share(names: dict, filed_by: dict) -> dict:
     $525 billion and STRC $37 billion on every past day (12-30), first in any list by size and rated among the companies.
     A second class of the common share has the company's count in the nights' table (GOOG and GOOGL, FOX and FOXA), and so
     has every symbol written with its class (BRK-B, BH.A); the largest of the others is the company's share. Where no night
-    has a size of any, a fifth letter tells (Nasdaq's, for what is no common share). A fund that is not alone in its company
+    has a size of any, a fifth letter tells (Nasdaq's, for what is no common share, but for CLASSES). A fund that is not alone in its company
     is a bank's note (VXX at $120 billion, Barclays' own shares) or one of several under one trust's count, unless it is the
     only one of them with a size (Diversified Healthcare, a company the nights take for a fund, and its two notes)."""
     families: dict = {}
@@ -322,7 +326,7 @@ def beside_the_share(names: dict, filed_by: dict) -> dict:
         its = names[max(shares, key=lambda t: names[t].get("size") or 0.0)].get("count") if shares else None
         for t in shares:
             own = names[t].get("count")
-            if not 1 / SAME_SHARE < own / its < SAME_SHARE if own and its else its or len(t) == 5:
+            if not 1 / SAME_SHARE < own / its < SAME_SHARE if own and its else its or len(t) == 5 and t[-1] not in CLASSES:
                 out[t] = own
     return out
 
