@@ -89,6 +89,7 @@ describe('where a chart stands with its running candle', () => {
     expect(p.at('5', { ago: 3400 }), 'pressed before that trade').toBe(AFTER)
     expect(p.at('5', { ago: 10 }), 'pressed after it').toBe(THERE)
     off()
+    expect(p.at('5', { ago: 3400 }), 'closed, whatever its copy holds').toBe(NOBODY)
   })
 
   // (⛔ the server's way with a ticker nobody else shows: it waits for the next trade, a second more, and sends the whole candle so far)
