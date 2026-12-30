@@ -48898,6 +48898,84 @@
     "GYRO",
     "FOR"
    ]
+  },
+  {
+   "id": "cloud/52799628131-1/LIVE-m5h1-ahead",
+   "at": "2026-12-30T17:18:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "SOXL"
+   ],
+   "reused": [
+    "NVDA",
+    "SOXL"
+   ]
+  },
+  {
+   "id": "cloud/52799628131-1/LIVE-m1-ahead",
+   "at": "2026-12-30T17:18:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "SOXL"
+   ],
+   "reused": [
+    "NVDA",
+    "SOXL"
+   ]
+  },
+  {
+   "id": "cloud/52799628131-1/LIVE-m5h1-ahead-ext",
+   "at": "2026-12-30T17:18:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "SOXL"
+   ],
+   "reused": [
+    "NVDA",
+    "SOXL"
+   ]
+  },
+  {
+   "id": "cloud/52799628131-1/LIVE-m5h1-ahaft",
+   "at": "2026-12-30T17:18:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "SOXL"
+   ],
+   "reused": [
+    "NVDA",
+    "SOXL"
+   ]
+  },
+  {
+   "id": "cloud/52799628131-1/LIVE-m1-ahaft",
+   "at": "2026-12-30T17:18:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "SOXL"
+   ],
+   "reused": [
+    "NVDA",
+    "SOXL"
+   ]
+  },
+  {
+   "id": "cloud/52799628131-1/LIVE-m5h1-ahaft-ext",
+   "at": "2026-12-30T17:18:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "SOXL"
+   ],
+   "reused": [
+    "NVDA",
+    "SOXL"
+   ]
   }
  ]
 }
