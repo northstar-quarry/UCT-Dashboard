@@ -230,6 +230,12 @@ already hold it a year: `immutable`). The earnings pack's version is a content h
 * `/api/hist/v1/<series>/<s-SYMBOL>/<period>.ubh?c=<crc>&o=<off>&n=<bytes>` — one piece, read as ONE
   ranged read of `packs/<series>/<period>.pack`. The bytes must be a whole piece whose own header
   names this symbol, series, period and CRC, or the answer is 409 (the client re-reads the index).
+  A piece the pack does not hold is first looked for at the same place in `<pack>.prev`, the pack a
+  publish just replaced (2026-12-30: a publish refused every symbol whose new index was not up yet, for
+  12 minutes). Found there it is checked, kept and answered like any other (`X-Bars-Edge: history-prev`,
+  or `history-tier` through `LakePiece`). **Turn-on:** the publisher first (it writes `.prev` from its next
+  run on), then `npx wrangler@4.166.0 deploy` from here. **Undo:** `npx wrangler@4.166.0 rollback <previous
+  version id>`: the answer is 409 again; nothing to purge (a kept piece is keyed by its content).
   Sent with `Content-Encoding: br` and the piece header in `X-Ubh-Header`, so the browser inflates
   it natively; `immutable` for a year (the URL names one exact content). The header comment in
   `history.js` has the details.
@@ -382,7 +388,8 @@ exact content, so it is never stale).
 
 * **Lake pieces** (`/api/hist/v1/<series>/...`): this data center's Cache API copy first (as before), then
   `LakePiece` behind Workers Cache (tiered: a piece read once at ANY data center is an upper-tier hit at the
-  others), then R2. Answer header `X-Bars-Edge: history-edge | history-tier | history`.
+  others), then R2, then the pack a publish just replaced. Answer header `X-Bars-Edge: history-edge |
+  history-tier | history | history-prev`.
 * **The shared tail** (`/api/bars/<sym>`, entitled GETs only): see tail.js's header for the rules and the
   client contract. `X-Bars-Edge: tail-cache` (a copy, with `X-Tail-Age-Ms`), `tail-fill`, or `tier` (the
   tier's own answer, not cacheable: no_data, an unverified tail, a Retry-After). Unentitled reads, `warm=1`,

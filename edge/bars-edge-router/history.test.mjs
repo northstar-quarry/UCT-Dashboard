@@ -15,7 +15,7 @@ import { brotliDecompressSync } from "node:zlib";
 import worker from "./worker.js";
 import {
   parseHistoryPath, splitPiece, handleHistory, crc32, encodeSymbol, HEADER_NAME, COLUMNS_TYPE, PIECE_TYPE, MAX_PIECE_BYTES,
-  HIST_PREFIX, edgeCacheKey, readObject,
+  HIST_PREFIX, edgeCacheKey, readObject, PREV,
 } from "./history.js";
 import { decodeColumns, decodePiece, encodeSymbol as appEncodeSymbol } from "../../app/src/data/historyLake/piece.js";
 
@@ -471,4 +471,84 @@ test("other paths are untouched by the history branch", async () => {
   const other = await ask("/api/histogram", { cookie: false });
   assert.equal(other.origins.length, 1);
   assert.equal(await other.res.text(), "origin");
+});
+
+// ── THE PACK BEFORE THIS ONE: `<key>.prev` (2026-12-30) ───────────────────────────────────────────
+// The middle of a publish: every pack is the new one (its pieces moved, as a refold leaves them), the pack it replaced is
+// at `.prev`, and the symbol's live index still names the old places.
+const SHIFT = 7;
+function moved(v, by = SHIFT) {
+  const out = new Uint8Array(v.length + by);
+  out.set(v, by);
+  return out;
+}
+const midPublish = (extra = {}) => bucket({
+  ...Object.fromEntries([...PACKS].map(([k, v]) => [k, moved(v)])),
+  ...Object.fromEntries([...PACKS].map(([k, v]) => [k + PREV, v])), ...extra,
+});
+
+test("mid-publish: a piece the new pack moved comes out of the pack it replaced, with the same reply as before", async () => {
+  for (const c of CASES) {
+    const pl = PLACE.get(c.name);
+    const env = { CHART_EDGE_SECRET: SECRET, HISTORY: midPublish() };
+    const { res } = await ask(pathOf(c), { env });
+    assert.equal(res.status, 200, c.name);
+    assert.equal(res.headers.get("x-bars-edge"), "history-prev");
+    assert.deepEqual(env.HISTORY.asked, [`${pl.key}@${pl.off}+${pl.n}`, `${pl.key}.prev@${pl.off}+${pl.n}`], "the live pack first");
+    const before = (await ask(pathOf(c))).res;
+    for (const h of ["content-type", "content-encoding", "cache-control", "vary", HEADER_NAME]) {
+      assert.equal(res.headers.get(h), before.headers.get(h), h);
+    }
+    assert.deepEqual(new Uint8Array(await res.arrayBuffer()), new Uint8Array(await before.arrayBuffer()));
+
+    const now = { CHART_EDGE_SECRET: SECRET, HISTORY: midPublish() };
+    const fresh = await ask(pathOf(c, { off: pl.off + SHIFT }), { env: now });
+    assert.equal(fresh.res.headers.get("x-bars-edge"), "history");
+    assert.deepEqual(now.HISTORY.asked, [`${pl.key}@${pl.off + SHIFT}+${pl.n}`], "the new index's reads never ask for .prev");
+  }
+});
+
+test("mid-publish: what the replaced pack does not hold either is a 409, and so is one that is absent or cannot be read", async () => {
+  const [a, b] = CASES.filter((c) => c.series === "1" && c.period === "2026-11");
+  const pa = PLACE.get(a.name), pb = PLACE.get(b.name);
+  const prev = pa.key + PREV;
+  for (const [why, path, extra] of [
+    ["another CRC", pathOf(a, { crc: a.header.crc + 1 }), {}],
+    ["B's bytes under A's name and CRC", pathOf(a, { off: pb.off, n: pb.n }), {}],
+    ["a short read", pathOf(b, { n: pb.n + 100000 }), {}],
+    ["an index two publishes old", pathOf(a), { [prev]: moved(PACKS.get(pa.key), 3) }],
+    ["no .prev", pathOf(a), { [prev]: undefined }],
+    [".prev cannot be read", pathOf(a), { [prev]: new Error("r2 down") }],
+  ]) {
+    const { res } = await ask(path, { env: { CHART_EDGE_SECRET: SECRET, HISTORY: midPublish(extra) } });
+    assert.equal(res.status, 409, why);
+    assert.equal(res.headers.get("cache-control"), "no-store", why);
+  }
+  // no pack at all is still a 404: `.prev` never stands in for a pack that is not there
+  const gone = { CHART_EDGE_SECRET: SECRET, HISTORY: midPublish({ [pa.key]: undefined }) };
+  assert.equal((await ask(pathOf(a), { env: gone })).res.status, 404);
+  assert.equal(gone.HISTORY.asked.length, 1);
+});
+
+test("mid-publish: the piece is kept in this data center under its content, like any other", async () => {
+  const c = CASES[1];
+  const cache = fakeCache();
+  const env = { CHART_EDGE_SECRET: SECRET, HISTORY: midPublish() };
+  const first = await askEdge(pathOf(c), cache, { env });
+  assert.equal(first.res.headers.get("x-bars-edge"), "history-prev");
+  assert.equal(env.HISTORY.asked.length, 2);
+  // the next read by the old index, and one by the new index (another place, the same content): no R2 at all
+  for (const off of [PLACE.get(c.name).off, PLACE.get(c.name).off + SHIFT]) {
+    const next = await askEdge(pathOf(c, { off }), cache, { env });
+    assert.equal(next.res.headers.get("x-bars-edge"), "history-edge");
+    assert.equal(next.res.headers.get(HEADER_NAME), first.res.headers.get(HEADER_NAME));
+  }
+  assert.equal(env.HISTORY.asked.length, 2);
+});
+
+test("no client path names a .prev pack", () => {
+  for (const p of ["2026-11.pack.prev", "2026-11.prev", "2026-11.pack"]) {
+    assert.equal(parseHistoryPath(`/api/hist/v1/1/s-ZZTEST/${p}.ubh`), null, p);
+    assert.equal(parseHistoryPath(`/api/hist/v1/1/s-ZZTEST/${p}`), null, p);
+  }
 });

@@ -429,6 +429,38 @@ def _gap_line(stats: dict, replaced: Dict[tuple, float], todo: List[tuple], done
             f"the {len(named)} that name a replaced pack at {stats['named_s']:.1f} s, the last at {stats['gap_s']:.1f} s")
 
 
+#: ⛔ THE PACK A PUBLISH REPLACES STAYS READABLE at `<key>.prev` (2026-12-30): a ticker whose new index is not up yet has
+#: one that names places in it, and the edge looks there before it answers 409 (edge/bars-edge-router/history.js
+#: PREV). One per period, overwritten by the next publish. No listing takes it for a pack: `pack_key_of`,
+#: `refuse_lost_history` and lake_state.pack_keys all ask for a key that ENDS in `.pack`.
+PREV = ".prev"
+
+
+def keep_replaced(client, bucket: str, keys: Iterable[str], *, log=print, clock: Callable[[], float] = time.monotonic) -> int:
+    """Copy the bucket's pack at each of `keys` to `<key>.prev`, on the server, and say how many. One that fails is
+    logged and nothing else: the edge then answers 409 for it until the indexes are up, as before. A pack the bucket
+    does not have yet (a new month's first day) has nothing to keep.
+    One CopyObject per pack (under 1 GB each; the limit is 5): boto3's managed `copy` sends
+    `x-amz-copy-source-if-match` with every part, which R2 does not support."""
+    def one(key: str) -> Optional[str]:
+        try:
+            client.copy_object(Bucket=bucket, Key=key + PREV, CopySource={"Bucket": bucket, "Key": key})
+            return "kept"
+        except Exception as exc:              # noqa: BLE001 — never stops the publish
+            code = str((getattr(exc, "response", None) or {}).get("Error", {}).get("Code", ""))
+            return "new" if code in ("NoSuchKey", "404", "NotFound") else type(exc).__name__
+    keys, began = sorted(keys), clock()
+    if not keys:
+        return 0
+    with ThreadPoolExecutor(max_workers=min(8, len(keys))) as ex:
+        got = list(ex.map(one, keys))
+    kept, failed = got.count("kept"), sorted(g for g in got if g not in ("kept", "new"))
+    log(f"{kept} of {len(keys)} packs kept as {PREV} before they are replaced ({got.count('new')} not in the bucket yet), "
+        f"{clock() - began:.1f} s" + (f"; {len(failed)} FAILED ({', '.join(sorted(set(failed)))}): refused at the edge "
+                                      f"until the indexes are up" if failed else ""))
+    return kept
+
+
 def bucket_index_etags(client, bucket: str, prefix: str) -> Dict[str, str]:
     """key -> ETag of every index the bucket holds. Raises when any page cannot be read."""
     out, token = {}, None
@@ -449,8 +481,14 @@ def send(client, index_client, bucket: str, prefix: str, packs: Dict[tuple, Path
     """`upload` to a bucket, the ONE way both lake writers send (main() on the PC, cloud_daily.py on the runner).
     Right before the first pack: `hold()` true raises lake_state.Postponed (a repeat in market hours), then the lease is
     renewed (`renew`; again before the indexes) and `state` (lake_state.LakeState) notes that a publish is open. It is
-    closed after the last index: one that died in between is finished by the next run at any hour (publish_open)."""
+    closed after the last index: one that died in between is finished by the next run at any hour (publish_open).
+    The packs it replaces are copied to `<key>.prev` before the first of them goes (`keep_replaced`), but not by a run
+    that finishes another's: the indexes that one never sent name the pack that is in `.prev` already."""
+    keep = state is None or not state.publish_open()
+
     def put_file(key, path, ctype):
+        if keep and key not in (force or ()):      # the bucket's is absent or another size: not known before now
+            keep_replaced(index_client, bucket, [key], log=log)
         client.upload_file(str(path), bucket, key, ExtraArgs={"ContentType": ctype})
 
     def put_bytes(key, data, ctype):
@@ -459,6 +497,10 @@ def send(client, index_client, bucket: str, prefix: str, packs: Dict[tuple, Path
     def before_packs():
         if hold is not None and hold():
             raise lake_state.Postponed("built, not sent")
+        if keep:
+            keep_replaced(index_client, bucket, force or (), log=log)
+        else:
+            log(f"a publish began and never finished: its {PREV} packs stay as they are")
         if renew is not None:
             renew()
         if state is not None:

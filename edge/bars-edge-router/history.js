@@ -12,7 +12,8 @@
  * gives each piece's offset (`off`) and length (`bytes`); the client sends them as `o` and `n`, and
  * the piece is ONE ranged read of the pack. Nothing from the client is trusted: the bytes read must
  * be a whole piece whose own header names this symbol, series and period (and `c`, its CRC), or the
- * answer is 409 (the client's index is older than the pack: it re-reads the index).
+ * answer is 409 (the client's index is older than the pack: it re-reads the index). A piece the pack no longer
+ * holds is looked for in the pack it replaced first ("THE PACK BEFORE THIS ONE", below).
  *
  * HOW A PIECE IS SENT. A piece is a small plain header followed by ONE Brotli stream of columns.
  * Page code in Chrome cannot inflate Brotli (`new DecompressionStream('brotli')` throws, measured on
@@ -165,6 +166,28 @@ export function edgeCacheKey(origin, key, range) {
   return `${origin}${EDGE_KEY_PATH}${encodeURI(key)}?${who}&n=${range.length}&c=${range.crc}`;
 }
 
+// ── THE PACK BEFORE THIS ONE (2026-12-30) ─────────────────────────────────────────────────────────
+// A publish replaces the current periods' packs in place and then sends one index per symbol (36,902). Until a
+// symbol's new index is up its live one names places in the pack that was just replaced, and each of those reads was
+// a 409: for 12 minutes on 2026-12-30, in market hours. The publisher (tools/history_lake/publish.py `send`) now
+// leaves the pack it replaces at `<key>.prev`, and a read that would be a 409 looks for the same bytes there first.
+//  - ASKED ONLY WHERE R2'S BYTES WOULD BE A 409. A piece the live pack holds never costs a second read.
+//  - NO MORE TRUSTED THAN THE LIVE PACK: the bytes must be this symbol's whole piece of that series and period with
+//    that CRC. They are then the exact content the client named, so they are kept and answered like any other piece.
+//  - No `.prev`, one that cannot be read, or one without the piece (an index two publishes old): 409, as before.
+//  - No client can name it: a period never holds ".pack" (parseHistoryPath, LAKE_PATH_RE).
+export const PREV = ".prev";
+
+/** The bytes at the range's place in the pack this one replaced, or null. Never throws. */
+async function previousBytes(bucket, key, range) {
+  try {
+    const obj = await bucket.get(key + PREV, { range: { offset: range.offset, length: range.length } });
+    return obj ? new Uint8Array(await obj.arrayBuffer()) : null;
+  } catch (_e) {
+    return null;
+  }
+}
+
 function defaultCache() {
   try { return typeof caches !== "undefined" && caches.default ? caches.default : null; } catch (_e) { return null; }
 }
@@ -241,12 +264,16 @@ export async function serveLakePiece(request, env) {
     return lakeRefusal(503, "history_unavailable");
   }
   if (!obj) return lakeRefusal(404, "no_such_piece");
-  const bytes = new Uint8Array(await obj.arrayBuffer());
-  const piece = bytes.length === what.range.length ? splitPiece(bytes) : null;
-  const h = piece && piece.header;
-  if (!h || h.series !== what.series || h.period !== what.period || h.crc !== what.range.crc
-      || encodeSymbol(h.symbol) !== what.range.enc) {
-    return lakeRefusal(409, "piece_changed");
+  const isThePiece = (b) => {
+    const piece = b && b.length === what.range.length ? splitPiece(b) : null;
+    const h = piece && piece.header;
+    return !!h && h.series === what.series && h.period === what.period && h.crc === what.range.crc
+      && encodeSymbol(h.symbol) === what.range.enc;
+  };
+  let bytes = new Uint8Array(await obj.arrayBuffer());
+  if (!isThePiece(bytes)) {
+    bytes = await previousBytes(bucket, what.key, what.range);
+    if (!isThePiece(bytes)) return lakeRefusal(409, "piece_changed");
   }
   return new Response(request.method === "HEAD" ? null : bytes, {
     status: 200,
@@ -269,7 +296,7 @@ export function lakeTier(env, ctx) {
 }
 
 /** The bytes for (key, range): a piece through this data center's copy, an index (range null) from R2
- *  always. `keep()` stores a piece's bytes once the caller has validated them. Null: R2 has no object.
+ *  always. `keep(good)` stores a piece's bytes once the caller has validated them. Null: R2 has no object.
  *  A cache that fails (or is absent) is simply not used. `lake`: the tiered copy (lakeTier), asked on a
  *  data-center miss; anything but a 200 from it is a plain R2 read. */
 export async function readObject(bucket, key, range, { origin, ctx, cache = defaultCache(), lake = null } = {}) {
@@ -299,9 +326,9 @@ export async function readObject(bucket, key, range, { origin, ctx, cache = defa
     if (!obj) return null;
     bytes = new Uint8Array(await obj.arrayBuffer());
   }
-  const keep = () => {
+  const keep = (good = bytes) => {
     if (!ck) return;
-    const put = Promise.resolve().then(() => cache.put(ck, new Response(bytes, {
+    const put = Promise.resolve().then(() => cache.put(ck, new Response(good, {
       headers: { "cache-control": `public, max-age=${PIECE_EDGE_TTL}`, "content-type": "application/octet-stream" },
     }))).catch(() => {});
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(put);
@@ -362,13 +389,21 @@ export async function handleHistory(request, env, entitled, ctx) {
     const p2 = direct && !direct.cached ? thisPiece(direct.bytes) : null;
     if (p2) { got = direct; bytes = direct.bytes; piece = p2; }
   }
+  let prev = false;
+  if (!piece && !got.cached) {
+    // R2's live pack does not hold it: the pack it replaced may (the symbol's new index is not up yet).
+    const old = await previousBytes(bucket, key, range);
+    piece = old && thisPiece(old);
+    if (piece) { bytes = old; prev = true; }
+  }
   if (!piece) return plain(409, "piece_changed");
-  got.keep();
+  got.keep(bytes);
   // history-edge: this data center's copy; history-tier: the network's copy (Workers Cache, a fill or a
-  // hit); history: R2 itself. `x-lake-filled` says when the network's copy was made (a measurement aid).
-  const via = got.cached ? "history-edge" : got.tier ? "history-tier" : "history";
+  // hit); history: R2 itself; history-prev: R2, out of the pack that was replaced. `x-lake-filled` says when the
+  // network's copy was made (a measurement aid).
+  const via = prev ? "history-prev" : got.cached ? "history-edge" : got.tier ? "history-tier" : "history";
   const base = { "cache-control": FOREVER, "x-bars-edge": via, vary: "Accept-Encoding" };
-  if (got.tier && got.tier.filled != null) base["x-lake-filled"] = String(got.tier.filled);
+  if (!prev && got.tier && got.tier.filled != null) base["x-lake-filled"] = String(got.tier.filled);
   if (url.searchParams.get("raw") === "1" || !acceptsBrotli(request)) {
     return new Response(head ? null : bytes, { status: 200, headers: { ...base, "content-type": PIECE_TYPE } });
   }
