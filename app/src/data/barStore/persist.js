@@ -61,6 +61,7 @@ import { deviceTfOf, askerExtended } from '../deviceStore/extHours'
 import { extBandEnd, sharedSessionKey, legacyBandRow } from './extBand'
 import { deviceDiagOn } from '../deviceStore/diag'
 import { onDeviceStoreKill, deviceStoreKillSeen } from '../../lib/chartSpeed'
+import { onEthOff, ethOffSeen } from '../deviceStore/ethSwitch'
 import { serverSkewMs } from '../../lib/serverClock'
 import { registerBarHolder } from '../../lib/barBudget'
 import { lastPress, ensurePressClock, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
@@ -801,6 +802,14 @@ export function createPersist({
     newerMiss.set(key, { through, at: steady() })
     if (newerMiss.size > 1000) newerMiss.delete(newerMiss.keys().next().value)
   }
+  /** ⛔ (2026-12-30) THE EXTENDED COPIES' OWN OFF SEEN ON THIS PAGE (deviceStore/ethSwitch.onEthOff, told once by the device
+   *  client's beat): what a kill does below, for the entries that hold THEIR rows alone (`deviceExt`). Nothing is blanked,
+   *  and every other device copy goes on. */
+  const offEth = DEV ? onEthOff(() => {
+    const keys = registry.keys().filter((k) => { const s = registry.peek(k); return !!s?.deviceRows && s.deviceExt === true })
+    for (const k of keys) registry.dispatch(k, { type: ACTION.DEVICE_KILLED, key: k })
+    try { onDeviceKill?.(keys) } catch { /* a re-ask is a speed-up only */ }
+  }) : null
   /** ⛔ A KILL SEEN ON THIS PAGE (review of #2565, P6-L2; lib/chartSpeed.onDeviceStoreKill, told once by the device client's
    *  beat). Every entry holding device rows: its stamp vouches for nothing (DEVICE_KILLED: a first answer keeps none of
    *  them newer than itself), and the store re-asks the server for it now (`onDeviceKill`: the network's kick, which only a
@@ -896,8 +905,10 @@ export function createPersist({
     // ⛔ NOTHING JOINS ONCE THE PAGE HAS SEEN A KILL (review of #2615, item 2). The kill marks only the entries holding
     // device rows at that moment (onDeviceStoreKill above); a copy read before it whose join waited for idle would join
     // after it, unmarked, and its rows would read as vouched.
-    if (deviceStoreKillSeen()) { _note(key, 'killed', got); return false }
+    // (2026-12-30) The extended copies' own OFF: nothing of theirs joins, and no other copy joins rows of theirs that no
+    // server answer has replaced yet: the join would take their mark away, and with it the refusal.
     const before = registry.peek(key)
+    if (deviceStoreKillSeen() || (ethOffSeen() && (got.eth === true || (before?.deviceExt === true && !before.restSeen)))) { _note(key, 'killed', got); return false }
     // ⛔⛔ (2026-12-12, the 12-11 production sweep: 340 device copies in 280 of 1,605 switches landed `kept:null`) A COPY READ
     // FOR A KEY THE REGISTRY HAS SINCE DROPPED IS NEVER DISPATCHED. Every caller made the entry before its read left
     // (`getSnapshot`, the gen it carries), so no entry now means the LRU / bar budget evicted it while the read was out. The
@@ -1594,6 +1605,7 @@ export function createPersist({
     /** Stop listening for a kill (the store's dispose). */
     dispose() {
       try { offKill?.() } catch { /* gone */ }
+      try { offEth?.() } catch { /* gone */ }
       try { offSubscribe?.() } catch { /* gone */ }
       try { offAcquire?.() } catch { /* gone */ }
       try { gate.wakeAll() } catch { /* nothing held */ }

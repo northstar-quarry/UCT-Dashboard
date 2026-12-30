@@ -132,6 +132,7 @@ import { askPersistOnce } from '../../lib/storagePersist'
 import { deviceStoreKeyNow, deviceStoreKeyState } from './switch'
 import { WORKER_SERVED_TFS, FIRST_SEED_TFS, FIRST_SEED_D, FIRST_SEED_NEEDS_D, ETH_SLOTS, DEVICE_WM_STORAGE_KEY, isEthSlot, setDeviceWmNamed } from './tfs'
 import { ethPacksWanted, onEthPacksWanted, accountHoursPending } from './extHours'
+import { ethSwitchOffNow } from './ethSwitch'
 import { ethFirstWait, noteEthHeld } from './ethFirst'
 import { morningFirst } from './morningFirst'
 import { viewShowExtended } from '../../utils/viewSession'
@@ -304,7 +305,7 @@ export function createDeviceClient({
   expiredDNow = _expiredDNow,
   morning = morningFirst, extendedView = viewShowExtended,
   extPacks = _extPacks,
-  ethPacks = ethPacksWanted, ethPending = accountHoursPending, keepToday = _keepToday,
+  ethPacks = ethPacksWanted, ethPending = accountHoursPending, ethOff = ethSwitchOffNow, keepToday = _keepToday,
   onEthPacks = onEthPacksWanted,
   ethFirst = ethFirstWait,
   ethHeld = noteEthHeld,
@@ -893,13 +894,15 @@ export function createDeviceClient({
 
   /** On every visible beat (and on becoming visible): a kill read fresh stops this client for good (M9), and so does the
    *  member's Off read fresh (Z-1); else a re-check that is due is asked at idle (M2). Never while hidden: the callers
-   *  ask only when visible. */
+   *  ask only when visible. (2026-12-30) Between them the extended copies' own OFF (ethSwitch.js): this client goes on, and
+   *  `_eth()` answers no from there on, so its asks and reports name them no more. */
   function _whileVisible() {
     if (dead) return
     let k = false
     try { k = killed() === true } catch { k = false }
     if (k) { api.shutdown(); return }
     if (_memberOff()) { _stopForOff(); return }
+    try { ethOff() } catch { /* the next beat looks again */ }
     if (recheckQueued || now() - lastIngestAt < recheckMs) return
     recheckQueued = true
     idle(() => {
