@@ -480,6 +480,12 @@ def said(eps=None, profit=None, count=None, **more):
     ("and in that quarter", said(330.2, 4.929e7, 9.541e7, eps_growth_yoy_q=1.666e5), 34.21, 9.541e7, AS_NOW, EARNED | {"eps_growth", "blended_growth"}),
     ("AIG in 2011: a loss after a profit is no slip", said(-90.49, 7.786e9, 1.796e9, eps_growth_yoy_q=-651.2), 35.59, None, AS_NOW, EARNED),
     ("Finance of America's growth", said(1.1, 7e6, 6e6, eps_growth_yoy_q=3.3e10), 32.0, None, AS_NOW, {"eps_growth", "blended_growth"}),
+    ("Republic Services in June 2012: no share at all", said(1.53, 5.67e8, 0.0), 25.78, 3.7e8, AS_NOW, COUNTED),
+    ("Haverty's, which the dataset lacks", said(0.97, 2.1e7, 0.0), 11.39, None, AS_NOW, COUNTED | set(asof_money.SIZED)),
+    ("Halliburton, with none filed", said(-4e4, 1.432e9, 0.0), 28.19, 25.57e9 / 28.19, AS_NOW, COUNTED | EARNED),
+    ("Qualcomm in June 2012: a thousand times as many a year before", said(3.32, 5.7e9, 1.714e9), 56.5, None, (1.0, 1.0, -99.9), {"shares_chg_1y"}),
+    ("a year ago it was filed ten billion times too high", said(None, None, 2e5), 10.0, None, (1.0, 1.0, -100.0), {"shares_chg_1y"}),
+    ("a hundred times as many", said(None, None, 2e5), 10.0, None, (1.0, 1.0, -99.0), {"shares_chg_1y"}),
     ("Bit Digital's sales", said(None, None, 3e7, revenue_growth_yoy_q=-3.8e8), 4.0, None, AS_NOW, {"rev_growth", "blended_growth"}),
 ])
 def test_m18_a_slip_in_a_filing(who, filing, price, own, before, wrong):
@@ -497,7 +503,7 @@ def test_m18_a_slip_in_a_filing(who, filing, price, own, before, wrong):
     ("eight hundred thousand a year ago, on today's shares nine hundred", said(-50.0, -1e6, 20_000.0), 60.0, None, (0.1, 1 / 900, 2100.0)),
     ("the least that is filed of a share of $100", said(1e-4, 4e3, 2.3e7), 100.0, None, AS_NOW),
     ("Acacia Research: what its preferred shares took", said(-0.33, 3.7e5, 1e8), 3.66, 1e8, AS_NOW),
-    ("a year ago it was filed ten billion times too high", said(None, None, 2e5), 10.0, None, (1.0, 1.0, -100.0)),
+    ("Lucid in July 2021: fifty times as many before the merger", said(None, None, 3.265e7), 27.72, None, (1.0, 1.0, -98.9)),
     ("a million percent", said(1.0, 1e7, 1e7, eps_growth_yoy_q=1e6, revenue_growth_yoy_q=-1e6), 30.0, None, AS_NOW),
 ])
 def test_m18_what_a_company_truly_had_stays(who, filing, price, own, before):
@@ -577,6 +583,27 @@ def test_m18_what_no_company_can_have_goes_once_price_and_size_are_right():
     bare = {"cash_ps": 5.0}
     asof_money.impossible(bare)
     assert bare == {"cash_ps": 5.0}
+
+
+def test_m18_a_price_over_a_rounded_zero_is_no_multiple():
+    left = lambda **row: (asof_money.impossible(row), row)[1]
+    assert left(pb=1.348e11, book_value_ps=0.0, ps=1.2) == {"ps": 1.2}                # Amcor's shell in June 2019
+    assert left(p_fcf=-1e6, fcf_ps=-1e-5, fcf_yield=-1e-4, p_ocf=1.0) == {"p_ocf": 1.0} and left(p_ocf=1e6, ps=1e6, revenue_ps=1e-5) == {}
+    most = {"ps": 999_999.0, "revenue_ps": 1e-5, "pb": -999_999.0, "book_value_ps": -1e-5, "p_fcf": 999_999.0, "fcf_ps": 1e-5, "fcf_yield": 1e-4}
+    assert left(**most) == most                                                      # VirnetX: 546,000 times the $1,000 it sold
+
+
+def test_m18_no_more_is_left_of_the_sales_than_there_were():
+    left = lambda **row: (asof_money.impossible(row), row)[1]
+    mills = {"gross_margin": 294.6, "net_margin": 106.9, "op_margin": 140.0, "ps": 16.7, "revenue_ps": 3.61}
+    assert left(**mills, roe=24.0) == {"roe": 24.0}                                   # General Mills in July 2021
+    assert left(gross_margin=1352.0, net_margin=-6.4, op_margin=3.0, ps=9.5, revenue_ps=2.0) == {}                              # Caleres in June 2019
+    trust = {"net_margin": 23.4, "ps": 6.34, "revenue_ps": 6.5}                       # EPR Properties in June 2012: only the one is off
+    assert left(gross_margin=171.5, op_margin=52.0, **trust) == {"op_margin": 52.0, **trust} == left(gross_margin=1000.0, op_margin=52.0, **trust)
+    assert left(gross_margin=100.1, net_margin=100.0, ps=2.0) == {"net_margin": 100.0, "ps": 2.0}
+    assert left(op_margin=100.1, net_margin=480.0, ps=2.0) == {"net_margin": 480.0, "ps": 2.0}                                  # a gain beside the sales
+    whole = {"gross_margin": 100.0, "op_margin": 100.0, "net_margin": 150.0, "ps": 2.0, "revenue_ps": 1.0}
+    assert left(**whole) == whole
 
 
 NEWEST = 20261228

@@ -116,9 +116,13 @@ UNCOUNTED = {"SNDK": 8.0}
 #: times its price, and its profit says so too. NO_GROWTH, in percent: from a cent a share to $100. MANY: more shares than a
 #: company has whose number is not known.
 FEWEST, MANY, NO_EARNINGS, ANOTHER_UNIT, NO_GROWTH = 100_000, 2e10, 1e-6, 20.0, 1e6
+#: By how many percent a number of shares falls in a year only on paper: American Electric Power and Qualcomm in June 2012 by 99.9,
+#: the number of the year before a thousand times too high.
+BOUGHT_BACK = -99.0
 #: A company worth less than this part of its sales, its equity or its cash flow (0 as it is stored): they are in another unit.
-#: Leslie's in its bankruptcy was at ten times it.
-OF_ITS_SALES = 5e-5
+#: Leslie's in its bankruptcy was at ten times it. And a price so many times one of them (OVER_NOTHING) is over a rounded zero: Amcor
+#: before it took over Bemis, 135 billion times the equity of its shell.
+OF_ITS_SALES, OVER_NOTHING = 5e-5, 1e6
 
 CURRENCY_NOTE = "Price ratios and per-share figures are left blank for companies that report in another currency."
 COUNT_NOTE = ("Where no filing gives the number of shares, or it counts another share than the one listed, the market value is "
@@ -300,17 +304,17 @@ def misfiled(said: dict, price, own, before: tuple, other=None) -> set:
 
     A past day sorted by one of them had these first, the rest of the market below: Fox with $11 billion of sales a share in June
     2019, its count filed as 1; Bath & Body Works with $250,000 of earnings a share in 2014; Matrix Service at 3e17 times earnings."""
-    eps, profit, count = said.get("eps_diluted_ttm"), said.get("net_income_ttm"), said.get("shares_outstanding") or 0.0
+    eps, profit, count = said.get("eps_diluted_ttm"), said.get("net_income_ttm"), said.get("shares_outstanding")
     out, (now, then, grown), (known, off) = set(), before, (own, MISFILED) if own else other or (None, MISFILED)
-    if count > 0:
+    if count is not None:
         by_profit = profit / eps if profit and eps and abs(eps) >= NO_EARNINGS else 0.0
         sides = _near(by_profit, count, ANOTHER) and known and abs(math.log(by_profit / count)) < abs(math.log(by_profit / known))
         if count / now < FEWEST or known and not _near(count, known, off) and not sides:
             out |= OF_THE_COUNT - set(SIZED) | {"shares_chg_1y"} | (set() if own else set(SIZED))
             count = 0.0
-        elif grown is not None and grown > -100.0 and count / (1.0 + grown / 100.0) / then < FEWEST:
+        elif grown is not None and (grown <= BOUGHT_BACK or count / (1.0 + grown / 100.0) / then < FEWEST):
             out.add("shares_chg_1y")
-    shares, growth = count if count > 0 else own, said.get("eps_growth_yoy_q")
+    shares, growth = count or own, said.get("eps_growth_yoy_q")
     if eps is not None and abs(eps) < NO_EARNINGS:
         out |= {"pe_ttm", "payout_ratio"}
         if profit and price and abs(profit) > price / 500.0 * (shares or MANY):              # TotalEnergies' 0.00 on $15 billion
@@ -328,17 +332,26 @@ def misfiled(said: dict, price, own, before: tuple, other=None) -> set:
 
 def impossible(row: dict) -> None:
     """Take out of a rebuilt row, once its price and size are right, what no company can have: a year's dividends over its price
-    (Southwest Gas' $2.38 filed as 2,380; or a payment the price has since fallen by, which nobody buying then would get), and
-    what rests on sales, equity or a cash flow in another unit (OF_ITS_SALES)."""
+    (Southwest Gas' $2.38 filed as 2,380; or a payment the price has since fallen by, which nobody buying then would get), what
+    rests on sales, equity or a cash flow in another unit or of nothing (OF_ITS_SALES), and a gross or operating margin over 100%,
+    as on the live Screener (`fundamentals_bulk`). Where the profit is over the sales as well, or the gross one ten times them, the
+    sales are below zero or a slip, and all that rests on them goes: General Mills at 16.7 times its sales in July 2021 for two."""
     if (row.get("dividend_yield") or 0.0) > 100.0:
         for c in ("dividend_yield", "payout_ratio"):
             row.pop(c, None)
     for ratio, per_share in (("ps", "revenue_ps"), ("pb", "book_value_ps"), ("p_fcf", "fcf_ps"), ("p_ocf", None)):
-        if row.get(ratio) is not None and abs(row[ratio]) < OF_ITS_SALES:
+        if row.get(ratio) is not None and not OF_ITS_SALES <= abs(row[ratio]) < OVER_NOTHING:
             for c in (ratio, per_share, *(("fcf_yield",) if ratio == "p_fcf" else ())):
                 row.pop(c, None)
     if row.get("price") and (row.get("cash_ps") or 0.0) * OF_ITS_SALES > row["price"]:
         row.pop("cash_ps")
+    gross = row.get("gross_margin") or 0.0
+    if gross > 1000.0 or gross > 100.0 and (row.get("net_margin") or 0.0) > 100.0:
+        for c in ("gross_margin", "op_margin", "net_margin", "ps", "revenue_ps"):
+            row.pop(c, None)
+    for c in ("gross_margin", "op_margin"):
+        if (row.get(c) or 0.0) > 100.0:
+            row.pop(c)
 
 
 def just_listed(row: dict, close, count) -> None:
