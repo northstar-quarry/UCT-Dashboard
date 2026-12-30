@@ -636,7 +636,7 @@ def apply_intraday_growth(
     conn = conn or get_connection()
     created = grown = 0
     try:
-        conn.execute("BEGIN")
+        conn.execute("BEGIN IMMEDIATE")      # it reads first: see activities_store.store_activities
         now = _now_iso()
         for p in fifo_open_positions or []:
             sym = normalize_symbol(p.get("symbol"))
@@ -792,7 +792,7 @@ def apply_intraday_fifo_to_open_positions(
     trimmed = 0
     closed = 0
     try:
-        conn.execute("BEGIN")
+        conn.execute("BEGIN IMMEDIATE")      # it reads first: see activities_store.store_activities
         rows = conn.execute(
             "SELECT id, external_id, shares FROM j2_positions "
             "WHERE user_id = ? AND account_id = ? AND source = 'broker' "

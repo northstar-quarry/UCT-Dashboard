@@ -33,18 +33,21 @@ def store_activities(
     conn: sqlite3.Connection | None = None,
 ) -> dict[str, int]:
     """Insert new activities, skipping any whose external id we've already
-    stored. Returns {"new": n, "dup": m, "invalid": k}."""
+    stored. Returns {"new": n, "dup": m, "invalid": k}.
+
+    Read first, then locked to write: a transaction that begins by reading is refused at once when anybody else has saved something since
+    ("database is locked"), however long it is allowed to wait. Until 2026-12-30 a look for new fills was lost that way."""
     owned = conn is None
     conn = conn or get_connection()
+    rows: dict[str, tuple] = {}
     new = dup = invalid = 0
     try:
-        conn.execute("BEGIN")
         for act in raw_activities:
             if not isinstance(act, dict) or not act.get("id"):
                 invalid += 1
                 continue
             ext = str(act["id"])
-            exists = conn.execute(
+            exists = ext in rows or conn.execute(
                 "SELECT 1 FROM j2_broker_activities WHERE user_id = ? AND external_id = ?",
                 (user_id, ext),
             ).fetchone() or (ext.startswith("intraday:") and conn.execute(
@@ -56,27 +59,32 @@ def store_activities(
             if exists:
                 dup += 1
                 continue
-            conn.execute(
-                """
-                INSERT INTO j2_broker_activities
-                    (id, user_id, broker_account_id, external_id, activity_type,
-                     symbol, occurred_at, raw_json, processed, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
-                """,
-                (
-                    str(uuid.uuid4()), user_id, broker_account_id, ext,
-                    str(act.get("type") or ""),
-                    adapter.extract_symbol(act),
-                    adapter.normalize_date(act),
-                    json.dumps(act),
-                    _now_iso(),
-                ),
+            rows[ext] = (
+                str(uuid.uuid4()), user_id, broker_account_id, ext,
+                str(act.get("type") or ""),
+                adapter.extract_symbol(act),
+                adapter.normalize_date(act),
+                json.dumps(act),
+                _now_iso(),
             )
-            new += 1
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
+        if rows:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for row in rows.values():
+                    new += conn.execute(
+                        """
+                        INSERT OR IGNORE INTO j2_broker_activities
+                            (id, user_id, broker_account_id, external_id, activity_type,
+                             symbol, occurred_at, raw_json, processed, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+                        """,
+                        row,
+                    ).rowcount
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            dup += len(rows) - new
     finally:
         if owned:
             conn.close()
