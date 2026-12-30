@@ -41,6 +41,8 @@
 //      mounts or unmounts none of their controls; a leverage pick from the front's menu switches the front pane
 //   W22b a holdings panel open on the front closes in the commit of the flip that hides it; the Agent's door is the
 //      front layer's control, before and after
+//   W22c (2026-12-30) on a widget without hidden charts a switch runs the body once a commit, to a stock and to a fund; only an
+//      open holdings list that follows the chart to another fund runs it once more
 //   W23 (2026-12-19, THE IMPERATIVE SWAP: useDoubleBuffer setFlipSwap, handoffGroups decideGroupShow `swap`, groupSymsStore
 //      createAheadWrites) a board press whose every chart proved a flip SWAPS the layers in the press: no write, no render
 //      before the frame; the write after it; React's catch-up never shows the old layer again, even for one DOM write
@@ -84,7 +86,7 @@ vi.mock('../../../utils/prefetchBars', () => ({
 // state is directly observable rather than inferred.
 // (W24) `feedOf`: each feed callback's chart, by the props it holds now; `widget` / `pane`: renders of ChartWidget and of each
 // ChartPane (counted in a hook each calls once a render: useWatchlistAlerts, useThemeIndexBars)
-const renders = vi.hoisted(() => ({ bySym: {}, props: {}, storeBars: {}, unmounts: 0, mounts: 0, meta: null, feed: new Set(), feedOf: new Map(), reports: [], joined: new Set(), widget: 0, pane: {} }))
+const renders = vi.hoisted(() => ({ bySym: {}, props: {}, storeBars: {}, unmounts: 0, mounts: 0, meta: null, feed: new Set(), feedOf: new Map(), reports: [], joined: new Set(), widget: 0, widgetCommits: 0, pane: {} }))
 // The chart: shows its symbol, and like StockChart REPORTS each committed pass to its layer (chart/layerPaint.js) with the
 // bars the store gives its key at that commit, and publishes a date-nav API (a frame at the right edge, default zoom)
 vi.mock('../../../components/StockChart', async () => {
@@ -173,7 +175,14 @@ vi.mock('./ChartDayGain', () => ({ default: () => <span>gain</span> }))
 vi.mock('./AiSearchWidget', () => ({ default: () => null }))
 vi.mock('./TimeframeMenu', () => ({ default: () => null }))
 vi.mock('../../../hooks/useFlagged', () => ({ useFlagged: () => ({ isFlagged: () => false, toggle: () => {} }) }))
-vi.mock('../../../hooks/useWatchlistAlerts', () => ({ default: () => { renders.widget += 1; return { alerts: [], createAlert: () => {}, deleteAlert: () => {} } } }))
+vi.mock('../../../hooks/useWatchlistAlerts', async () => {
+  const { useLayoutEffect } = await import('react')
+  return { default: () => {
+    renders.widget += 1
+    useLayoutEffect(() => { renders.widgetCommits += 1 })   // (once a commit, however often the body ran for it)
+    return { alerts: [], createAlert: () => {}, deleteAlert: () => {} }
+  } }
+})
 vi.mock('../../../hooks/useFundamentalSnapshot', () => ({ default: () => ({ data: null, isLoading: false }) }))
 vi.mock('../../../hooks/usePreferences', () => ({ default: () => ({ prefs: {}, setPref: () => {}, loading: false }) }))
 vi.mock('../../../hooks/useThemeIndexBars', () => ({ default: (sym) => { renders.pane[sym] = (renders.pane[sym] || 0) + 1; return { isIndex: false, bars: null, name: null, sector: null, loading: false } } }))
@@ -977,6 +986,35 @@ test('W22b the holdings window is the widget\'s: a flip keeps it, it follows the
   act(() => { setGroup('CCC') })   // a stock: the list it was picked from stays
   await settle()
   expect([...win()].map((w) => w.textContent)).toEqual(['BBB'])
+})
+
+test('W22c a widget without hidden charts runs its body once a commit when the symbol changes; an open list that follows a fund, once more', async () => {
+  await import('./EtfHoldingsPanel')
+  acts.funds = new Set(['AAA', 'BBB'])
+  dbm.__setDoubleBufferForTests(false)   // (with them the hook's own press state, set while drawing too, runs it again anyway)
+  render(<Wrap chrome />)
+  await settle()
+  expect(layer('shadow'), 'NON-VACUITY: no hidden chart').toBe(null)
+  /** The body's runs beyond its commits while the widget takes the new symbol (after the press's own render). */
+  const extra = async (sym) => {
+    act(() => { setGroup(sym) })
+    const runs = renders.widget, commits = renders.widgetCommits
+    await settle()
+    expect(document.querySelector('[data-testid="chart-sym"]')?.textContent).toBe(sym)
+    expect(renders.widgetCommits - commits, `NON-VACUITY: ${sym} rendered the widget`).toBeGreaterThan(0)
+    return (renders.widget - runs) - (renders.widgetCommits - commits)
+  }
+  expect(await extra('BBB'), 'to a fund').toBe(0)
+  expect(await extra('CCC'), 'to a stock').toBe(0)
+  expect(await extra('AAA'), 'back to a fund').toBe(0)
+  await act(async () => { acts.doors.AAA.set(true); await vi.dynamicImportSettled() })
+  const win = () => [...document.querySelectorAll('[data-testid="holdings-window"]')].map((w) => w.textContent)
+  for (let i = 0; i < 5 && !win().length; i += 1) await settle()
+  expect(win(), 'NON-VACUITY: the list is open').toEqual(['AAA'])
+  expect(await extra('CCC'), 'open, to a stock').toBe(0)
+  expect(win(), 'the list stays').toEqual(['AAA'])
+  expect(await extra('BBB'), 'CONTROL open, to another fund').toBe(1)
+  expect(win(), 'it follows').toEqual(['BBB'])
 })
 
 // ── W23 the imperative swap ─────────────────────────────────────────────────────────────────────────────────────────────

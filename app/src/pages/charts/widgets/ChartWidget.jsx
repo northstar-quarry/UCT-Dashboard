@@ -1091,11 +1091,9 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const [holdings, setHoldings] = useState(null)
   const isFund = (s) => typeof s === 'string' && (s.startsWith('$IDX:') || isEtf(s))
   const symIsFund = isFund(sym)
-  const [holdingsSym, setHoldingsSym] = useState(sym)
-  if (holdingsSym !== sym) {   // state adjusted in render: the list and the chart change together
-    setHoldingsSym(sym)
-    if (holdings && symIsFund) setHoldings(sym)
-  }
+  // state adjusted in render: the list and the chart change together. ⚡ (2026-12-30) Only when an open list has a fund to follow:
+  // a symbol remembered beside it, to see the change by, ran this whole body twice at every switch of a widget without hidden charts
+  if (holdings && symIsFund && holdings !== sym) setHoldings(sym)
   const [toggleHoldings] = useState(() => (s) => setHoldings((h) => (h ? null : s)))
   const [closeHoldings] = useState(() => () => setHoldings(null))
   // a board that goes behind another board closes its window (the whole workspace behind another page keeps it)
