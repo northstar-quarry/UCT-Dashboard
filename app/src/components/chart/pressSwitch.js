@@ -17,6 +17,13 @@
 //     '0' in the browser's key turns it off there; VITE_PRESS_EARLY_FIT=0 turns it off for every browser that has not
 //     set the key; and THE SERVER'S KILL turns it off everywhere, over a member's own '1': CHART_SPEED_ENABLED=0
 //     (lib/chartSpeed.js, the cookie `uct_chart_speed=0`), from the next page load, with no deploy.
+//   THE EXTENDED 1h CHART'S HOURS ARE COUNTED   localStorage 'uct.press.extHour'   build VITE_PRESS_EXT_HOUR
+//     (2026-12-30) That chart's candles are the clock's hours (04:00 ... 19:00 ET). Every other intraday chart's copy is counted
+//     against the clock before a switch shows it; this one's was not, so a copy the page had read three hours earlier was
+//     shown with three closed candles missing (utils/marketSession, data/barStore/prefetch `_bucketsBehind`).
+//     ⭐ ON FOR EVERYONE, with the same ways back as the header's fit: '0' in the key, VITE_PRESS_EXT_HOUR=0, the server's kill.
+//     'all' (the key or the build; off): a hidden chart's copy of today is asked the clock at every intraday timeframe, not at
+//     that one alone (prefetch `savedHold`).
 //   THE DEVICE'S WHOLE COPY ENDS THE DAILY HOLD   localStorage 'uct.press.wholeCopy'   build VITE_PRESS_WHOLE_COPY
 //     (the dates lane) A D / W / M switch held for its bars is shown when a device copy lands that says it is the ticker's
 //     WHOLE series, however short of the view, instead of at the hold's 400 ms timer (hooks/useSymbolHandoff `ready`; the
@@ -101,6 +108,34 @@ export function pressEarlyFitOn() {
 }
 /** Tests: force the switch (null re-reads it). */
 export function __setPressEarlyFitForTests(v) { _earlyFit = v === null || v === undefined ? null : !!v }
+
+export const PRESS_EXT_HOUR_KEY = 'uct.press.extHour'
+
+let _buildExtHour
+try { _buildExtHour = import.meta.env.VITE_PRESS_EXT_HOUR } catch { _buildExtHour = undefined }
+
+function _storedExtHour() {
+  try { return globalThis.localStorage?.getItem(PRESS_EXT_HOUR_KEY) ?? null } catch { return null }
+}
+
+/** Pure: '1' (on, the default) | 'all' | null (off), from the browser's stored value and the build's constant. */
+export function resolvePressExtHour({ stored = null, buildConst } = {}) {
+  if (stored === '1' || stored === 'all') return stored
+  if (!resolvePressSwitchOn({ stored, buildConst })) return null
+  return buildConst === 'all' ? 'all' : '1'
+}
+
+let _extHour
+/** This page's value: '1' | 'all', or null: off (the browser, the build, or the server's kill, which wins over both). */
+export function pressExtHourMode() {
+  if (chartSpeedKilled()) return null
+  if (_extHour === undefined) _extHour = resolvePressExtHour({ stored: _storedExtHour(), buildConst: _buildExtHour })
+  return _extHour
+}
+/** Are the closed candles a held copy lacks counted on the clock's hours for the extended 1h chart? */
+export function pressExtHourOn() { return pressExtHourMode() !== null }
+/** Tests: force the key's value ('0' | '1' | 'all'; null reads it again); the kill still wins. */
+export function __setPressExtHourForTests(v) { _extHour = v === null || v === undefined ? undefined : resolvePressExtHour({ stored: v }) }
 
 export const PRESS_WHOLE_COPY_KEY = 'uct.press.wholeCopy'
 
