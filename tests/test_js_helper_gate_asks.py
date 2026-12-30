@@ -38,7 +38,7 @@ TRADE_ASKS = json.loads((Path(__file__).parent / "fixtures" / "js_trade_gate_ask
 
 
 def test_the_lists_are_big_enough_to_mean_something():
-    assert set(ROWS) == {"trade.stop", "seasonality", "swings", "eventStats", "divergence"}
+    assert set(ROWS) == {"trade.stop", "seasonality", "swings", "eventStats", "divergence", "uses", "cells", "placed"}
     for row, asks in ROWS.items():
         assert len(asks["yes"]) >= 8 and len(asks["no"]) >= 8, row
         assert not set(asks["yes"]) & set(asks["no"]), row

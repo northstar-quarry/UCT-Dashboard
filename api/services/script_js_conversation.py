@@ -17,7 +17,7 @@ import os
 import pathlib
 import re
 import time
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
@@ -39,6 +39,7 @@ from api.services import door_edit_propagation               # (2026-12-22) a ru
 from api.services import door_reply_facts                    # (2026-12-22) the door's own lines, true and in plain words
 from api.services import ask_parts, kept_build
 from api.services import door_table_blanks
+from api.services import door_saved_uses                     # (2026-12-30) a program built on their own saved indicators
 from api.services import door_in_view                       # (2026-12-22) nothing it draws is in view: said first
 from api.services import door_in_view_repair                # (2026-12-23) ...and its two machine-named causes repaired
 from api.services import door_last_bar_drawing              # (2026-12-24) a newest-bar drawing never drawn
@@ -228,15 +229,18 @@ def gated_tools(named: Optional[str]) -> List[str]:
             if re.search(g["when"], re.sub(g["unless"], " ", low) if g.get("unless") else low)]
 
 
-def gated_tools_text(named: Optional[str]) -> Tuple[str, Tuple[str, ...]]:
-    """(the block for this conversation's named tools or '', the build rules those tools stand in for)."""
+def gated_tools_text(named: Optional[str], also: Sequence[str] = (), notes: Sequence[str] = ()) -> Tuple[str, Tuple[str, ...]]:
+    """(the block for this conversation's named tools or '', the build rules those tools stand in for). ``also``: rows opened by
+    something other than their words (`door_saved_uses.keys`), first; ``notes``: lines for the saved-indicators row."""
     keys = gated_tools(named)
+    keys = [k for k in also if tool_gate_on() and k not in keys] + keys
     if not keys:
         return "", ()
     doc = _helper_doc()
     gated = doc["gated"]
     rows = [row for key, row in _helper_rows(doc) if key in keys]
     said = [f"- {gated[k]['say']}" for k in keys if gated[k].get("say")]
+    said += list(notes) if door_saved_uses.GUIDE in keys else []
     from api.services import door_trade_sizing   # noqa: PLC0415 -- (2026-12-25) a size from risk reaches the results
     said += door_trade_sizing.contract_lines(keys, named)
     text = TOOLS_HEAD + "\n| helper | returns | |\n|---|---|---|\n" + "\n".join(rows + said)
@@ -861,6 +865,9 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
     from api.services import script_server_lane as ssl
     if not isinstance(source, str) or not source.strip() or not ssl.available():
         return None, None
+    theirs = door_saved_uses.problem(source)               # (2026-12-30) a saved indicator it names that is not there
+    if theirs:
+        return theirs, None
     import quickjs
     if declared_symbols(source) or declared_timeframes(source):
         try:
@@ -873,10 +880,12 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
             return NO_OUTPUT_PROBLEM, None
         return None, None
     bars = _probe_bars()
+    source = door_saved_uses.placed(source, bars[-1]["c"])      # (2026-12-30) a price the member sets on the chart, set
     # ⭐⭐ (2026-12-07 exam: "not a function", "toFixed of undefined", "unknown series 'comm'") A PROGRAM ON UCT DATA IS
     # RUN TOO, never only compiled: each declared read is supplied as a release-like probe column (blank for its first
     # bars, as a short history is, then a value held for 5 bars at a time), so a throw on a data read is repaired here.
-    columns = _probe_data_columns(declared_data(source), len(bars))
+    # (2026-12-30) and each saved indicator it uses, as a column of the same shape
+    columns = _probe_data_columns([*declared_data(source), *door_saved_uses.probe_keys(source)], len(bars))
     try:
         result = ssl.run(source, bars, data_columns=columns, ticker=PROBE_TICKER) if columns else \
             ssl.run(source, bars, ticker=PROBE_TICKER)
@@ -2233,7 +2242,10 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     # ⭐⭐ (2026-12-16, capability set K32: offered in the system text beside three retrieved hand-written programs, the
     # backtest, gap and event-stats tools were used 0 times in 14 asks that named them) A NAMED TOOL RIDES BESIDE THE
     # REQUEST, with its own program IN PLACE OF the retrieved ones (which show the job done by hand)
-    tools = gated_tools_text(_NAMED.get())[0]
+    # ⭐⭐ (2026-12-30) and the member's own saved indicators, when their words name one
+    mine = door_saved_uses.keys(message, turns, prior, picture)
+    notes = door_saved_uses.lines(message, turns, prior) if mine or door_saved_uses.GUIDE in gated_tools(_NAMED.get()) else []
+    tools = gated_tools_text(_NAMED.get(), mine, notes)[0]
     if not prior and code_paste.kind_of(message) not in (code_paste.PINE, code_paste.DEEPVUE) and not tools:
         out[0]["content"] += js_examples.facts(message)
     out[0]["content"] += tools

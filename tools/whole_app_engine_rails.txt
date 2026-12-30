@@ -92,6 +92,7 @@
 # read tests/fixtures/js_drawings_parity.json (and jsLaneAxisLabel api/data/script_lane_contract.md); they landed
 # unlisted and the equivalence rail went red on master.
 # 2026-12-20: + ast/memberNoteText.test.js, which reads app/src/components/chart/pane/AttachedPineDisclosures.jsx (landed unlisted with #5565).
+# 2026-12-30: + jsLaneAbilitiesTold.test.js, which reads api/data/script_lane_contract.md (what the assistant is told).
 # 2026-12-22: + jsLaneBases.test.js and jsLaneMarketCycle.test.js, which read api/data/js_capability_examples.json, and jsLaneWeeksOnDays.test.js, which reads tests/fixtures/deepvue/periods_inside.json; they landed unlisted (#5599, #5580, #5671) and the equivalence rail went red on master.
 # 2026-12-22 (#5909): + jsLaneTradeGateAsks.test.js, which reads tests/fixtures/js_trade_gate_asks.json (the asks the
 # trade helper's trigger is held to, shared with tests/test_js_trade_gate_asks.py).
@@ -171,6 +172,7 @@ src/components/chart/engine/heldSpanFollowsChart.test.js
 src/components/chart/engine/heldWithholds.savedCopies.test.js
 src/components/chart/engine/hostKnownDivergence.test.js
 src/components/chart/engine/inputActive.test.js
+src/components/chart/engine/jsLaneAbilitiesTold.test.js
 src/components/chart/engine/jsLaneAxisLabel.test.js
 src/components/chart/engine/jsLaneBarcolorChar.test.js
 src/components/chart/engine/jsLaneBases.test.js

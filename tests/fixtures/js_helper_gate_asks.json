@@ -123,6 +123,78 @@
     "obv diverged from price twice this month, mark both",
     "macd histogram on the higher timeframe as a stepped line"
    ]
+  },
+  "uses": {
+   "yes": [
+    "plot my saved indicator as a histogram with a signal line",
+    "use one of my saved scripts inside a new one",
+    "build on an indicator i made last week and add arrows where it turns",
+    "combine my other indicator with a volume filter",
+    "take the formula i saved and mark each time it crosses zero",
+    "make a table of the last value of each of my saved indicators",
+    "color the candles by a saved formula of mine",
+    "use the script i built as the trend filter for this one",
+    "average two of my existing indicators into one line"
+   ],
+   "no": [
+    "make my indicator red",
+    "can you save this indicator when it is done",
+    "my indicator should show the 50-day average",
+    "add an alert to my script",
+    "indicator that saves the high of each day as a line",
+    "which indicators work best with rsi",
+    "an indicator like the one tradingview has for volume",
+    "rename my indicator to trend helper",
+    "does this script repaint"
+   ]
+  },
+  "cells": {
+   "yes": [
+    "a table with a sparkline of the last 30 closes for spy and qqq",
+    "show rsi as a gauge in the corner",
+    "add a spark line next to each symbol",
+    "a dashboard with a small chart of volume in each row",
+    "put a mini chart of the last 20 days in the table",
+    "show how far price is through its range as a progress bar",
+    "a meter from 0 to 100 for trend strength",
+    "tiny graphs of each average beside its value"
+   ],
+   "no": [
+    "a table of rsi for spy and qqq",
+    "small cap stocks above their 50 day average",
+    "chart the rsi in its own pane",
+    "bars colored by volume",
+    "a histogram of daily gains",
+    "draw a little arrow under each breakout bar",
+    "measure the distance from the 20 ema",
+    "show the chart's trend in a label",
+    "make the lines smaller on the price chart"
+   ]
+  },
+  "placed": {
+   "yes": [
+    "let me click a price on the chart and draw a line there",
+    "a stop line i can drag up and down",
+    "draggable entry, stop and target with the shares to buy",
+    "anchor the vwap to a bar i click",
+    "i want to set my entry on the chart and see the risk",
+    "a level i can drag with the distance to price in percent",
+    "let me place two prices on the chart and shade between them",
+    "click the day to start counting from and show the return since that day",
+    "a target line that i can move on the chart and an alert when price tags it"
+   ],
+   "no": [
+    "draw a line at yesterday's high",
+    "place a dot above bars with double volume",
+    "position size from a 1% risk and a stop at 2 atr",
+    "mark the day of each earnings report on the chart",
+    "add a price line at 150",
+    "put the table in the top right of the chart",
+    "an indicator i can add with one click to any chart",
+    "show when price drags on the 20 day line",
+    "where in the chart the biggest volume traded",
+    "move the line two bars to the right"
+   ]
   }
  },
  "held": {
