@@ -37,7 +37,8 @@ stored). Nothing is claimed of them here: the seed build proves each against its
 (ffseed_wm_left_out, FFSEED_WM_LEFT_OUT, off), and nobody else reads this pack. Every other reason stays without rows: a stored
 candle past the daily's cannot be its candle, and a series that ended before a correction was written is answered as stored
 first and corrected after. Best effort too: whatever goes wrong with it is counted (`apart` in the log line, with the seconds
-it took) and costs the two packs above nothing.
+it took) and costs the two packs above nothing. They wait for it, so it ends after APART_SECS of work, a quarter of an hour with
+the pauses; whoever has not had a turn by then is `late`.
 
 ⭐ (2026-12-30) BOTH ENDS OF EVERY STORED DAILY (`ENDS_KEY`, `wm-served/daily-ends.json`: {asof, first: {ticker: YYYYMMDD},
 last: {ticker: YYYYMMDD}}), written before anything else: two index seeks a ticker. `last` names only the dailies that end
@@ -63,6 +64,7 @@ ENDS_KEY = "wm-served/daily-ends.json"     # both ends of every stored daily (se
 APART_KEY = "wm-served/{tf}.left-out.ffs"  # the rows /api/bars answers of those left out as `ANSWERED` (see the header)
 ANSWERED = "overlay-daily-hole"
 APART_NAMED = 40                       # the log line names so many a reason
+APART_SECS = 300.0
 DEEPEST = {"W": 4000, "M": 1200}      # as deep as a view asks (`bars=`): a longer series is read at both depths (`answered`)
 READY_MIN = 20 * 60 + 45          # ET: the live daily poll's window has closed, and the split pass begun at 20:00 is over
 SPLITS_UNTIL_MIN = 23 * 60 + 30   # ...waited for until then, no longer (the seed build leaves every split ticker in doubt out)
@@ -234,7 +236,7 @@ def _add_apart(pb, sym: str, tf: str, apart: dict) -> None:
     t0 = time.monotonic()
     apart["tried"] += 1
     try:
-        rows, said = answered(sym, tf)
+        rows, said = answered(sym, tf) if apart["secs"] < APART_SECS else (None, "late")
         if rows:
             pb.add_served(sym, rows)
             pb.mark_series_from(sym, said)
