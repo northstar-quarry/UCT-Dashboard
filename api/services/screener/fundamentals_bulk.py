@@ -330,8 +330,9 @@ _TIMEOUT = 300
 _GAP_SECONDS = 1.5
 _RETRY_429 = 2
 
-# Companies asked for one by one (`_ask_by_name`): 34 of ours on 2026-12-29. A file that calls the whole market stopped
-# must not cost the night's requests.
+# Companies asked for one by one (`_ask_by_name`): some thirty that an exchange lists, and since the list of names is renewed
+# every night 400 more that left theirs, whose rows nobody sees. A file that calls the whole market stopped must not cost the
+# night's requests.
 _BY_NAME_MAX = 150
 _BY_NAME_S = 240
 _BY_NAME_TIMEOUT = 30
@@ -390,6 +391,12 @@ class _Spec(NamedTuple):
                     `_ZERO_DENOMINATOR` is float residue of a growth of exactly
                     ZERO -- the same "undefined" an uncorroborated 0 is -- not a
                     very small growth rate. See `value_for`.
+    `no_quotient_from`
+                    the size from which this value is a division by a rounded
+                    zero, where the row does not hold what it was divided by.
+                    Only `pe_ttm` uses it: the least EPS filed is a hundredth
+                    of a cent, so 1e9 takes a share of $100,000 -- and the
+                    residue of a zero (1e-17) makes 1e17.
     """
     field: str
     scale: float
@@ -399,6 +406,7 @@ class _Spec(NamedTuple):
     impossible_above: float | None = None
     requires_positive: tuple = ()
     quotient_of: str = ""
+    no_quotient_from: float | None = None
 
 
 #: Below this |denominator| a quotient's divisor is float residue of a zero.
@@ -432,7 +440,8 @@ RATIO_SPECS = {
     # The DILUTED one (2026-12-29): the EPS (TTM) of our charts and of a past day here is diluted, and so is the P/E a
     # member reads elsewhere. FMP's plain field divides by the basic EPS: Vor Biopharma 0.06 on a basic $299.81, 0.52 on
     # the diluted $36.78. Present on every row the plain one is on.
-    "pe_ttm":         _Spec("priceToEarningsDilutedRatioTTM", 1.0, ()),
+    # Kopin stood at 381,905,248,401,018,050 times earnings on 2026-12-30: its four quarters add up to a rounded zero.
+    "pe_ttm":         _Spec("priceToEarningsDilutedRatioTTM", 1.0, (), no_quotient_from=1e9),
     "ps":             _Spec("priceToSalesRatioTTM", 1.0, ()),
     # ⛔ `same_sign_as` IS NOT A NEGATIVE-BOOK GUARD — read the pb section of
     # "WHAT THE AUDIT ASKED FOR AND DID NOT GET" before assuming it is. It
@@ -707,6 +716,8 @@ def value_for(spec: _Spec, raw_row: dict):
             # Undefined, exactly as an uncorroborated 0 is; NOT a plausibility
             # bound (CURI's real 842.6 publishes).
             return None
+    if spec.no_quotient_from is not None and abs(val) >= spec.no_quotient_from:
+        return None                     # a division by a rounded zero, as above
     if val == 0:
         # An uncorroborated zero is the provider saying "undefined", not "zero".
         if not spec.zero_ok_when and not spec.zero_ok_if_resolves:
@@ -994,11 +1005,17 @@ def _ask_by_name(held: dict, failures: dict) -> None:
     that is): put under `listed_share.LATE` beside what the profile says, never into a column, until our price vouches.
 
     Three requests each for some thirty companies, through the shared client. While its budget of requests is empty (the
-    analyst pass may still be spending it) this waits; at most `_BY_NAME_S` in all."""
+    analyst pass may still be spending it) this waits; at most `_BY_NAME_S` in all.
+
+    ⛔ Who is still listed comes first. In the build of 2026-12-30 it went by the alphabet, 421 of the 442 names had left
+    their exchange, and the limit cut Sunoco, USA Compression and International Bancshares off."""
     from api.services import fmp_client, provider_errors
+    from . import screener_universe
 
     names = sorted(sym for sym, kept in held.items() if kept.get("stopped") and "equity" not in kept
                    and not (len(sym) == 5 and sym[4] in listed_share.PAPER))            # a note's P/E is no answer
+    gone = set(screener_universe.left(names))
+    names.sort(key=gone.__contains__)
     until = time.monotonic() + _BY_NAME_S
     answered = 0
 
@@ -1026,7 +1043,8 @@ def _ask_by_name(held: dict, failures: dict) -> None:
             continue
         held[sym][listed_share.LATE] = {**fields.get(sym, {}), listed_share.COLUMNS: columns.get(sym, {})}
         answered += 1
-    log.info("[screener] fmp companies asked by name: %s of %s answered", answered, len(names))
+    log.info("[screener] fmp companies asked by name: %s of %s answered, %s of them still listed", answered, len(names),
+             len(names) - len(gone))
 
 
 # ── the entry point ──────────────────────────────────────────────────────────
@@ -1087,9 +1105,10 @@ def fetch_bulk(wanted, failures: dict | None = None, force: bool = False) -> dic
     _ask_by_name(held, failures)
     if out:
         currencies, rates = _reporting_currencies(wanted, failures), _dollar_rates(failures)
-        one_time = _one_time_payouts(failures)
+        one_time, company = _one_time_payouts(failures), listed_share.worth(held)
         for sym, row in out.items():
-            row[listed_share.CARRIER] = listed_share.carried(sym, held, currencies.get(sym), rates, one_time.get(sym, ()))
+            row[listed_share.CARRIER] = listed_share.carried(sym, held, currencies.get(sym), rates, one_time.get(sym, ()),
+                                                             company.get(sym))
         out = {t: out[t.replace(".", "-")] for t in ours if t.replace(".", "-") in out}
 
     log.info("[screener] fmp bulk fundamentals: %s/%s universe symbols answered",
