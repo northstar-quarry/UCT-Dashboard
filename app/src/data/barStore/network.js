@@ -2300,16 +2300,19 @@ export function createNetwork({
       }
       return res
     })
-    // ⛔ Only for a chart on screen ('urgent' its reader or a press, 'grid' its own backfill, whose window a press takes over): a
-    // prepare reports on this answer (prefetch _olderForView), and nobody waits on a list's warm. The next asker is told the short wait.
-    if (same || (opts.priority !== 'urgent' && opts.priority !== 'grid')) return out
-    return out.then((res) => (res?.filling && !(res.added > 0) ? _askFillSoon(r, opts, res) : res))
+    // ⛔ Only for a chart on screen: 'urgent' (its reader, a press) and its own backfill, 'grid', whose window a press takes over. A list's
+    // rows are read ahead at 'grid' too (prefetch `deepen`, one row after the other): one of those, like a prepare (_olderForView) and a
+    // warm, reports on this answer. The next asker is told the short wait.
+    if (same) return out
+    return out.then((res) => (res?.filling && !(res.added > 0) && _fillSoonFor(r, opts) ? _askFillSoon(r, opts, res) : res))
   }
 
-  /** The early second ask of a window that said it is still filling: its answer, or the first one when the key is gone or it failed. */
+  /** Does a chart on screen wait on this window? (Asked at each of the two asks: the member may have moved on between them.) */
+  const _fillSoonFor = (r, opts) => opts.priority === 'urgent' || (opts.priority === 'grid' && _onScreen(r.key))
+  /** The early second ask of a window that said it is still filling: its answer, or the first one when nobody waits any more or it failed. */
   async function _askFillSoon(r, opts, first) {
     await new Promise((resolve) => { setTimer(resolve, OLDER_FILL_SOON_MS) })
-    if (keys.get(r.key) !== r) return first
+    if (keys.get(r.key) !== r || !_fillSoonFor(r, opts)) return first
     const run = () => _serverScrollJob(r, { ...opts, soon: true })
     const res = await (r.inflight || r.back ? new Promise((resolve) => { r.queue.push({ run, resolve }) }) : run())
     return !res || res.error ? first : res
