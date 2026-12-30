@@ -186,13 +186,15 @@ def counted_shares_only(conn, user_id: str) -> Callable[[Any, dict], bool]:
 
 
 def _recent_coach_memory(conn, user_id: str, account_id: str, limit: int) -> list[dict]:
+    """The last weekly reviews: of the newest weeks, and of one week the coach's own before those of single accounts. A focus that was set
+    before the first review is filed as a review without words, and is none."""
     ids = filed_under(conn, user_id, account_id)
     placeholders = ",".join("?" * len(ids))
     rows = conn.execute(
         f"""
         SELECT account_id, summary, metadata FROM j2_coach_outputs
          WHERE user_id = ? AND account_id IN ({placeholders})
-           AND output_type = 'weekly_review' AND forgotten = 0
+           AND output_type = 'weekly_review' AND forgotten = 0 AND body != ''
          ORDER BY json_extract(metadata, '$.week_start') DESC, account_id = ? DESC, created_at DESC LIMIT ?
         """,
         [user_id, *ids, account_id, limit],

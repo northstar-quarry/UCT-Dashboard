@@ -1059,6 +1059,7 @@ def test_a_focus_set_before_the_first_review_hides_no_review(conn):  # noqa: F81
     coach_chat_tools._set_weekly_focus_execute(user_id=UID, account_id=ALL, args={"text": "Only A+ setups."}, conn=conn)
     last = cda._last_weekly_summary_and_focus(conn, UID, ALL)
     assert (last["this_weeks_focus"], last["summary"]) == ("Only A+ setups.", "Main alone")
+    assert [m["summary"] for m in cda._recent_coach_memory(conn, UID, ALL, limit=3)] == ["Main alone"]
 
 
 def test_the_coach_of_all_accounts_reads_its_own_recaps_and_what_was_said_of_them(conn):  # noqa: F811
