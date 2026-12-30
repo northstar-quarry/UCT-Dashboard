@@ -351,8 +351,9 @@ export function subscribe(sym, tf, { onBar, onReconnect, onStatus, session, ahea
  * - healthy: connected AND a bar/heartbeat arrived within the watchdog window
  * - delivering: healthy AND at least one real bar for THIS key has arrived
  *   (so the consumer only suppresses the Finnhub writers once push is proven live)
+ * `look` (2026-12-30): the same answer, and nothing kept of the question (an instrument's: data/barStore/liveFeed candleState).
  */
-export function getStatus(sym, tf, session) {
+export function getStatus(sym, tf, session, look = false) {
   const key = _pairKey(sym, tf, session)
   if (_killed()) return { connected: false, healthy: false, delivering: false, liveSince: null }
   const bucket = _carrierOf(key)
@@ -378,8 +379,8 @@ export function getStatus(sym, tf, session) {
   const wasDelivering = !!(ks && ks.delivering)
   const fresh = recent < (wasDelivering ? BARS_LIVE_DISENGAGE_MS : BARS_LIVE_STALE_MS)
   const delivering = connected && !bucket.vendorDown && !!(ks && ks.everDelivered) && fresh
-  if (ks) ks.delivering = delivering   // persist for next call's hysteresis
-  if (ks && !fresh) ks.liveSince = null   // gone stale: a break
+  if (ks && !look) ks.delivering = delivering   // persist for next call's hysteresis
+  if (ks && !look && !fresh) ks.liveSince = null   // gone stale: a break
   // `liveSince` (2026-11-25): when this pair started delivering without a break (see _keyState); null while not delivering
   // and while a rebuilt connection's first frame for it has not decided whether delivery continued (`rejoin`).
   // `lastBarT`: the bucket start (ms) of the newest frame the stream delivered for it (prefetch: a bucket with no frame).

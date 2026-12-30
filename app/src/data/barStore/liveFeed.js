@@ -601,15 +601,16 @@ export function createLiveFeed({
       return this.pushState(key, session)?.since ?? null
     },
     /** { since, lastBarT } of `key`'s push stream while it delivers without a break, else null. `lastBarT`: the bucket
-     *  start (ms) of the newest frame the stream delivered (null: none) — a bucket after it had NO frame (prefetch rule a). */
-    pushState(key, session) {
+     *  start (ms) of the newest frame the stream delivered (null: none) — a bucket after it had NO frame (prefetch rule a).
+     *  `look`: the pool keeps nothing of the question (`candleState`). */
+    pushState(key, session, look = false) {
       const p = parseKey(key)
       if (!p || p.window || !isIntradayTf(p.tf) || !stream?.getStatus || !pushEnabled()) return null
       // (frames of it wait, or were left out: whatever the stream delivers, it has not kept this copy current: `_answerFirst`)
       const a = attached.get(key)
       if ((a ? a.later : pushOnly.get(key)?.left) != null) return null
       try {
-        const st = stream.getStatus(p.sym, streamTf(p), streamSession(p, session))
+        const st = stream.getStatus(p.sym, streamTf(p), streamSession(p, session), look)
         if (!(st?.delivering && finite(st.liveSince))) return null
         return { since: st.liveSince, lastBarT: finite(st.lastBarT) ? st.lastBarT : null }
       } catch { return null }
@@ -621,8 +622,8 @@ export function createLiveFeed({
       const p = parseKey(key)
       if (!p || !stream?.getStatus || !pushEnabled()) return null
       if (!attached.has(key)) return 0
-      if (this.pushState(key, session)) return 3
-      try { return stream.getStatus(p.sym, streamTf(p), streamSession(p, session))?.connected ? 2 : 1 } catch { return 1 }
+      if (this.pushState(key, session, true)) return 3
+      try { return stream.getStatus(p.sym, streamTf(p), streamSession(p, session), true)?.connected ? 2 : 1 } catch { return 1 }
     },
     /** The server's no-trade watermark for `key` on its push connection (lib/barsStreamManager `proof`, stream.py
      *  `event: through`): { since, through, lastBarT }, else null. Independent of `delivering`: a quiet name is exactly the

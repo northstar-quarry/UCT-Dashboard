@@ -11,6 +11,8 @@ import { viewWindowOfDate } from '../../components/chart/viewWindow'
 import * as stream from '../../lib/barsStreamManager'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
+const noted = vi.hoisted(() => [])
+vi.mock('../deviceStore/extHours', async (original) => { const real = await original(); return { ...real, noteChartSession: (key, ext) => { noted.push(key); return real.noteChartSession(key, ext) } } })
 vi.mock('../../utils/afterPaint', async (original) => ({ ...(await original()), afterPaint: (fn) => { fn(); return () => false } }))
 
 const NOW = (OPEN + 32 * 60 + 20) * 1000                       // Tue 10:02:20 ET: both sessions run
@@ -43,10 +45,10 @@ beforeEach(() => {
 afterEach(async () => { await server.drain(); stream._resetForTests(); globalThis.EventSource = real; vi.useRealTimers(); localStorage.removeItem('uct.barsHistory.enabled') })
 
 let nth = 0
-function page({ ext = false, push = true } = {}) {
+function page({ ext = false, push = true, sym = null } = {}) {
   const store = createBarStore({ stream, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => push, history: null, device: null, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn() })
   const pf = createPrefetch({ store, tickerMeta: () => {}, quoteAhead: () => {}, extended: () => ext, visible: () => true })
-  const sym = `LC${String.fromCharCode(65 + nth++)}`
+  if (!sym) sym = `LC${String.fromCharCode(65 + nth++)}`
   return {
     pf, sym, run: (ms) => vi.advanceTimersByTimeAsync(ms),
     show: (tf = '5', showExtended = ext) => store.subscribe(pf.keyFor(sym, tf, { showExtended }), () => {}, { session: showExtended ? 'eth' : 'rth', shown: true }),
@@ -97,6 +99,28 @@ describe('where a chart stands with its running candle', () => {
     for (const off of offs) off()
     const q = page({ push: false }), off = q.show()
     expect(q.at()).toBeNull()
+    off()
+  })
+
+  it.each([['a currency pair', 'BTCUSD'], ['a ratio', 'QQQ/SPY'], ['a breadth series', 'NSAD']])('CONTROL %s: no stock stream carries it', async (_, sym) => {
+    const p = page({ sym }), off = p.show()
+    await p.run(20); await server.drain(); await p.run(400)
+    expect(p.at()).toBeNull()
+    off()
+  })
+
+  it('it leaves nothing behind: no chart\'s session is noted, the store and the stream are asked for nothing', async () => {
+    const p = page({ ext: true }), off = p.show('60')
+    await p.run(20); await server.drain(); await p.run(400)
+    noted.length = 0
+    const before = [es.length, server.calls?.length]
+    for (const tf of ['1', '5', '60', 'D']) for (const showExtended of [true, false]) p.at(tf, { showExtended })
+    await p.run(1500)
+    expect(noted).toEqual([])
+    expect([es.length, server.calls?.length]).toEqual(before)
+    // CONTROL naming the key the chart's way notes it
+    p.pf.keyFor(p.sym, '5', { showExtended: true })
+    expect(noted).toHaveLength(1)
     off()
   })
 })
