@@ -17,6 +17,7 @@ import contextlib
 import gzip
 import io
 import json
+import math
 import pathlib
 import sqlite3
 import threading
@@ -213,6 +214,63 @@ def test_c1_a_large_move_on_the_very_day_changes_nothing():
     assert (len(got.days), got.since) == (0, D[60])
 
 
+def climbing(first, days, factor):
+    """1/factor of the price up to day `first`, and up to the price in `days` even steps from there."""
+    return [factor ** -min(max(1 - (i - first) / days, 0), 1) for i in range(120)]
+
+
+def test_c1_where_ours_climbs_to_the_price_over_weeks_the_chart_is_right():
+    """Darden in November 2015: ours stood at a third of the price and reached it in ten days. The chart moved further than
+    ours on some of them, and nothing from before was taken: $8.55 for June 2012 beside a chart at $51.46."""
+    chart = list(CALM)
+    for i in (55, 58):
+        chart[i] = chart[i - 1] * (0.93 if i == 55 else 1.09)
+    ours = [c * k for c, k in zip(chart, climbing(50, 10, 3.0))]
+    ours[55], ours[58] = ours[54], ours[57]                                # (and ours stood still on those)
+    got = lines(chart, ours)
+    assert got.since == 0 and set(D[:50]) <= set(days_of(got)) and got.high == max(chart) * 1.01
+
+
+@pytest.mark.parametrize("first", [50, 3])
+def test_c1_where_the_chart_comes_to_the_price_over_weeks_nothing_before_the_end_of_it_is_taken(first):
+    """AvalonBay's chart around New Year 2013: from six times the price down to it in twelve days."""
+    got = lines([c / k for c, k in zip(CALM, climbing(first, 12, 5.7))], CALM)
+    assert got == (None, None, None, D[first + 12], ())
+
+
+def test_c1_where_ours_were_another_companys_days_the_chart_is_right():
+    """Coherent until 2022: ours are those of the company that had the symbol before. How far each went on the day the two
+    meet says nothing; the days before it do."""
+    other = [57.0 + 0.7 * (i * 7 % 11) for i in range(60)] + CALM[60:]
+    fell = [c * 1.6 for c in CALM[:60]] + CALM[60:]                        # the stock itself fell on the very day
+    got = lines(fell, other)
+    assert got.since == 0 and days_of(got) == D[:60] and [d[5] for d in got.days] == fell[:60]
+    # one company: it is the chart that jumped
+    assert lines(fell, CALM).since == D[60]
+    # an odd close of ours now and then, one of them in the same week, makes no other company of it
+    assert lines(fell, [c * 1.1 if i % 5 == 1 else c for i, c in enumerate(CALM)]).since == D[60]
+
+
+def test_c1_a_fall_of_the_stock_on_the_way_is_not_the_charts_doing():
+    """Enovix, 13 November 2026: down 11% on the day on which ours, a fifth too low until then, came to the price."""
+    got = lines([c / 0.8 for c in CALM[:60]] + CALM[60:], [c * 0.95 for c in CALM[:60]] + CALM[60:])
+    assert got.since == 0 and days_of(got) == D[:60]
+
+
+def test_c1_a_day_of_rest_does_not_hide_the_charts_first_step():
+    """12% on three of four days, and ours slips by 6% on the last."""
+    up = [0.12, 0.0, 0.12, 0.12]
+    got = lines([50 * math.exp(-sum(up[max(i - 57, 0):])) for i in range(120)], [50 * math.exp(0.06 if i < 61 else 0) for i in range(120)])
+    assert got.since == D[61] and got.days == ()
+
+
+def test_c1_an_odd_close_beside_a_dividend_is_no_other_scale():
+    """Ours without a dividend of 5% on day 60, and the chart's close of the day after is odd."""
+    odd = [c * 1.5 if i == 61 else c for i, c in enumerate(CALM)]
+    got = lines(odd, [c * 1.05 for c in CALM[:60]] + CALM[60:])
+    assert got.since == 0 and days_of(got) == [*D[:60], D[61]]
+
+
 @pytest.mark.parametrize("beside_it", [40, 58, 59, 60, 61])
 def test_c1_an_odd_close_is_no_other_scale(beside_it):
     odd = [c * 1.5 if i == beside_it else c for i, c in enumerate(CALM)]
@@ -222,7 +280,7 @@ def test_c1_an_odd_close_is_no_other_scale(beside_it):
     got = lines(odd, [c * 6.6 for c in CALM[:60]] + CALM[60:])
     assert got.since == 0 and set(D[:60]) <= set(days_of(got))
     got = lines([c / 8 for c in odd[:60]] + odd[60:], CALM)
-    assert got.since in D[58:62] and set(days_of(got)) <= {D[beside_it]}
+    assert got.since in D[60:63] and days_of(got) == []                    # (nor is the odd close taken)
 
 
 def test_c1_on_another_scale_today_nothing_is_said():
