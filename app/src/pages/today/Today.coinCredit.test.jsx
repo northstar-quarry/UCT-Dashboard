@@ -1,6 +1,6 @@
 // (2026-12-30) CoinGecko's plan wants its credit VISIBLE beside its price. Today's watchlist card draws a coin's price
 // for a finger, which has no hover: the card shows the credit under its rows while one of them is a CoinGecko price.
-// (Harness copied from Today.staleQuotes.test.jsx.)
+// (Harness: Today.staleQuotes.test.jsx's quotes and Today.watchlist.test.jsx's flagged set.)
 import { waitFor } from '@testing-library/react'
 import { renderWithProviders } from '../../test-utils'
 import Today from './Today'
@@ -8,6 +8,8 @@ import Today from './Today'
 vi.mock('../../components/tiles/MarketBreadth', () => ({ default: () => <div /> }))
 vi.mock('../../components/MoversSidebar', () => ({ default: () => <div /> }))
 vi.mock('../../components/tiles/CatalystTable', () => ({ default: () => <div /> }))
+// The flagged set is a local store (hooks/useFlagged) that outlives a test: each test sets it directly.
+vi.mock('../../hooks/useFlagged', () => ({ useFlagged: () => ({ flagged: globalThis.__todayCreditFlagged || [] }) }))
 let quotes = {}
 vi.mock('../../hooks/useRealtimePrices', () => ({
   default: (syms) => ({
@@ -18,16 +20,14 @@ vi.mock('../../hooks/useRealtimePrices', () => ({
   }),
 }))
 
-let flagged = []
 beforeEach(() => {
   quotes = {}
-  flagged = ['NVDA', 'ZZZUSD']
+  globalThis.__todayCreditFlagged = ['NVDA', 'ZZZUSD']
   localStorage.clear()
   global.fetch = vi.fn(async (url) => {
     const u = String(url)
     if (u.includes('/api/auth/me')) return new Response(JSON.stringify({ user: { id: 7, email: 'm@t.test', role: 'user' } }), { status: 200 })
     if (u.includes('/api/auth/preferences')) return new Response('{}', { status: 200 })
-    if (u.includes('/api/watchlists/flagged')) return new Response(JSON.stringify({ items: flagged.map((sym) => ({ sym })) }), { status: 200 })
     return new Response('[]', { status: 200 })
   })
 })
@@ -56,7 +56,7 @@ test('CONTROL: a coin another source prices draws no credit, and its line is hel
 })
 
 test('CONTROL: a list of stocks has no credit and no line for one', async () => {
-  flagged = ['NVDA', 'AAPL']
+  globalThis.__todayCreditFlagged = ['NVDA', 'AAPL']
   quotes = { NVDA: { price: 181.2, change_pct: 2.3 }, AAPL: { price: 100, change_pct: -1.25 } }
   renderWithProviders(<Today />)
   await waitFor(() => expect(row('AAPL')).toBeTruthy())
