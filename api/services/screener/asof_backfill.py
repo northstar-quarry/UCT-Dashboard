@@ -419,6 +419,13 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
     rows = asof_scan._w_ticker_block(tickers, sessions, statics, now, more, read=chart)
     mcaps, as_read = asof_mcap.read(mcap_path, tickers), _load(os.path.join(folder, f"statements-{part}"))
     fund = {t: asof_traded.cleaned(m, splits.get(t), filings.get(t), fund=bool((statics.get(t) or {}).get("is_etf"))) for t, m in as_read.items()}
+    told, filings = set(), dict(filings)
+    for t, facts in ((t, statics.get(t) or {}) for t in fund):
+        if facts.get("security_type") != "ADR":                                      # its filings count the shares at home
+            fund[t], lists = asof_traded.told_of(fund[t], splits.get(t), filings.get(t), facts.get("count"))
+            if lists is not filings.get(t):
+                told.add(t)
+                filings[t] = lists
     for t in mcaps:
         if splits.get(t):
             mcaps[t] = asof_traded.one_basis(mcaps[t], {b["t"]: b["c"] for b in read(t)}, splits[t], lambda s, m=fund.get(t): _in_force(m, s))
@@ -435,18 +442,21 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
             off = s in got and asof_traded.differs(got[s], by_day[s] * f)
             stray, late = asof_traded.strayed(stored.get((t, s)), by_day[s]), asof_traded.just_spun(filings.get(t), s)
             ours = asof_traded.filed(fund.get(t), s, filings.get(t), None if home else splits.get(t), got[s] / (by_day[s] * f) if off else 1.0) \
-                if off or stray or late or abs(lists[0] - 1.0) > asof_traded.SAME else {}
+                if off or stray or late or t in told or abs(lists[0] - 1.0) > asof_traded.SAME else {}
             slip, its = (None, None) if fund.get(t) is as_read.get(t) else (_in_force(m, s) for m in (as_read[t], fund[t]))
-            if slip and its and slip != its:                                         # a stored row goes by the one that was a slip
+            if slip and its and slip != its:                                         # a stored row goes by the one that was a slip,
                 ours = {asof_traded.COUNT: its / f, **ours}
+                late = late or slip / its                                            # and so may its size
             if off or stray or late or ours:
-                near = _nearest(fund.get(t), s, splits.get(t), filings.get(t)) if off else None
+                near = _nearest(fund.get(t), s, splits.get(t), filings.get(t)) if off or stray else None
                 paid.setdefault(s, {})[t] = (got[s] if off else None, lists, ours, stray and (stray * f, asof_traded.by_itself(fund.get(t), s)), late, near)
             for since, p in news:
-                own = _until_said(fund.get(t), s, since, p)
+                own = _until_said(fund.get(t), s, since, p, splits.get(t), filings.get(t), (statics.get(t) or {}).get("count"))
                 if own is not None:
                     first.setdefault(s, {})[t] = (_of_the_day(p, s, splits.get(t), filings.get(t)), own)
             size, was = asof_mcap.value_at(mcaps.get(t), s), stored.get((t, s))
+            if slip and slip != its and size and was and asof_traded._near(size / was, slip, asof_traded.TOLD):
+                size = size * its / slip if its else None                            # the dataset goes by the same filings
             wrong = _misfiled(fund.get(t), s, got[s] / f if off and f else by_day[s], size / was if size and was else None, splits.get(t),
                               filings.get(t), others.get(s))
             if slip and not its:
@@ -523,15 +533,27 @@ def _first_said(t: str, metrics, facts: dict) -> list:
     return sorted((day, p) for day, p in said if p)
 
 
-def _until_said(metrics, session: int, listed: int, p):
-    """On a `session` from the day a company `listed` (or a shell became it) to the one `p` was known: does the company itself say both
-    that number and the one in force? None on any other day."""
+def _until_said(metrics, session: int, listed: int, p, splits=None, filings=None, now=None):
+    """On a `session` from the day a company `listed` (or a shell became it) to the one `p` was known: may `p` be the smaller number?
+    Where the company itself says both that one and the one in force; and against another vendor's where its next report says as
+    much and either today's, `now`, is nearer to it (Science Applications, 49 million in September 2013 for the 329 of the company
+    it left), or the other was never put on fewer shares by the reverse splits since. None on any other day."""
     from api.services.fundamentals_pit import asof
 
     from . import fmp_history
-    if session < listed or p[0] <= asof.close_utc(datetime.date(session // 10000, session // 100 % 100, session % 100)).timestamp():
+    ref = asof.close_utc(datetime.date(session // 10000, session // 100 % 100, session % 100)).timestamp()
+    if session < listed or p[0] <= ref:
         return None
-    return p[3] != fmp_history.METHOD and asof_traded.by_itself(metrics, session)
+    if p[3] == fmp_history.METHOD or asof_traded.by_itself(metrics, session):
+        return p[3] != fmp_history.METHOD
+    points = [q for q in (metrics or {}).get("shares_outstanding") or () if q[1]]
+    after, stands = next((q for q in points if q[2] > p[2]), None), [q for q in points if q[0] <= ref][-1:]
+    if not (after and stands and asof_traded._near(after[1], p[1], asof_money.MADE_ONE)):
+        return False
+    ours, theirs = (_of_the_day(q, 99991231, splits, filings) for q in (p, stands[0]))
+    since = split_factor(splits, int(p[2].replace("-", ""))) or 1.0
+    return bool(now and abs(math.log(ours / now)) < abs(math.log(theirs / now))
+                or theirs >= asof_traded.ONE_OF * ours and since * theirs <= asof_traded.BEGINS * ours)
 
 
 def _grown(metrics, session: int):

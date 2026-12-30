@@ -59,6 +59,9 @@ SPUN = 1.2
 #: a quarter this far off both the one before and the one after, where those agree; the quarters before a split at so many times
 #: those after it, each on its own level, both sides within so many days of it (Suncor's stepped five months early).
 FILLED_IN, LEAVES, STAYS, LEVEL, BESIDE = 8, 1.5, 1.25, 1.35, 250
+#: ... or further off both, where those agree less: (how near they are, how far it is). TechnipFMC filed 1 share, INDUS Holdings a
+#: thousand times its own; a company that grows by half between two reports has not had a third or three times as many in between.
+ALONE = ((STAYS, LEAVES), (LEAVES, 3.0), (math.inf, 100.0))
 #: Where one share was made of so many or more, the years before may never have been put on today's shares, and the step is less than
 #: the split for what was sold in that quarter: Wallbox's 189 million and 14, for its 1 for 20 of 2025 (it stood at $52 billion). No
 #: company takes back that many of its shares: a fall by the split's root or more, both sides within so many days of it, is no other.
@@ -87,7 +90,7 @@ COUNT = "shares_outstanding"
 #: half for one in September 2024, when Cybin (Helus today) made one share of 38; the one for 275 of Mobilicom's home shares left its
 #: receipts as they were.
 KNOWN = ({"MSI": {"2011-01-04": 1 / 7}, "VOD": {"2014-02-24": 6 / 11}, "MT": {"2014-10-02": None}, "J": {"2017-02-15": None},
-          "RYAAY": {"2024-09-30": 2.5}, "HELP": {"2024-09-19": 1 / 38}, "MOB": {"2025-10-10": None}},
+          "RYAAY": {"2024-09-30": 2.5}, "HELP": {"2024-09-19": 1 / 38}, "MOB": {"2025-10-10": None}, "NNDM": {"2020-06-29": None}},
          {"MSI": {"2011-01-04": 1 / 7, "2008-01-29": None}, "HON": {"2026-06-29": 0.5}, "XRX": {"2026-02-09": None},
           "MT": {"2017-05-26": None}, "RYAAY": {"2007-02-26": None}, "HELP": {"2024-09-19": 1 / 38}})
 #: What a company files for each share, and their number: the column that rests on it, and the store's series.
@@ -352,7 +355,8 @@ def cleaned(metrics, *lists, fund: bool = False):
     k = 1
     while k < len(at) - 1:
         before, this, after = (n[i] for i in at[k - 1:k + 2])
-        if _near(before, after, STAYS) and not _near(this, before, LEAVES) and not _near(this, after, LEAVES) \
+        off = max(min(this / before, this / after), min(before / this, after / this))
+        if any(_near(before, after, apart) and off >= far for apart, far in ALONE) \
                 and not _again(this, before, [n[i] for i in (*at[max(0, k - ROUND):k - 1], *at[k + 2:k + ROUND + 1])]):
             del at[k]
         else:
@@ -395,6 +399,39 @@ def cleaned(metrics, *lists, fund: bool = False):
         return metrics
     return {**metrics, SERIES[COUNT]: [p if n.get(i) == p[1] or i not in counted else [p[0], n[i], *p[2:]]
                                        for i, p in enumerate(held) if i not in counted or i in set(at)]}
+
+
+def told_of(metrics, declared, filings, now=None) -> tuple:
+    """(`metrics`, `filings`) with the declared splits a company's own numbers tell of and the filings' list lacks, or the very same.
+    The store puts what was filed on today's shares by that list, so one missing there left the number of before it standing until
+    the next report: IDR at $1.8 billion in March 2022 for 0.13, Chesapeake at 200 times its size for two weeks. The first number
+    counted since says whether there was one, `now`, today's, where none was: it is nearer to what the split made of the last one
+    of before, or well under that (a small company often sells as many shares again in that quarter). What is earned on a share and paid
+    on it was filed for the old ones too. ⛔ Not of a receipt: its filings count the shares at home."""
+    from api.services.bars_sanitize import price_split
+    from api.services.fundamentals_pit import asof
+
+    from . import fmp_history
+    lists, own = list(filings or ()), lambda p: p[1] and p[3] != fmp_history.METHOD
+    of = lambda iso: datetime.date.fromisoformat(iso).toordinal()
+    for iso, r in sorted(declared or ()):
+        if not price_split(r) or _near(r, 1.0, SPUN) or any(_near(q, r, BEGINS) and abs(of(d) - of(iso)) <= BESIDE for d, q in lists):
+            continue
+        counted = [p for p in (metrics or {}).get(SERIES[COUNT]) or () if own(p)]
+        known = asof.close_utc(datetime.date.fromisoformat(iso)).timestamp()
+        since = next((p[1] for p in counted if p[2] >= iso), now)
+        last = [p for p in counted if p[2] < iso and p[0] <= known][-1:]
+
+        def of_before(p) -> bool:
+            step = since / p[1]
+            return abs(math.log(step / r)) < abs(math.log(step)) or r < 1.0 and step * LEAVES < 1.0
+        if not since or not last or of(iso) - of(last[0][2]) > ABOUT or not of_before(last[0]):
+            continue
+        put = {SERIES[COUNT]: lambda p: r if p[2] < iso and (p[0] <= known or of_before(p)) else 1.0,
+               **{SERIES[c]: lambda p: 1.0 / r if p[0] <= known else 1.0 for c in ("eps_ttm", "dividend_yield")}}
+        metrics = {**metrics, **{s: [[p[0], p[1] * by(p), *p[2:]] if own(p) else p for p in metrics[s]] for s, by in put.items() if metrics.get(s)}}
+        lists.append((iso, r))
+    return (metrics, sorted(lists)) if len(lists) > len(filings or ()) else (metrics, filings)
 
 
 def last_split(*lists) -> int:
@@ -482,8 +519,9 @@ def put_right(row: dict, close, lists: tuple, ours: dict, strayed=None, late=Non
     """A rebuilt row at that day's `close` as it was traded (None: not known, or the one it has), in place, with all that rests
     on the price. `lists`: `between`; `ours`: `filed`. A row that has been put right already stays as it is.
     `strayed`: where the price store has another close than the chart, that close on the shares of the day, whether the filed
-    number of shares is the company's own, and what `_told` needs of today. `late`: `just_spun`.
-    `near`: where no number of shares is in force, the nearest known, on the shares of the day."""
+    number of shares is the company's own, and what `_told` needs of today. `late`: `just_spun`, or how many times its shares the number
+    was that is a slip.
+    `near`: where no number of shares is in force, the nearest known, on the shares of the day; it goes before today's."""
     price = row.get("price")
     if not price:
         return
@@ -513,6 +551,8 @@ def put_right(row: dict, close, lists: tuple, ours: dict, strayed=None, late=Non
             bigger = worth / size if COUNT in ours else k
     if strayed and size and not own:
         (stored, sure, *today), was_paid = strayed, close if k != 1.0 else price
+        if not count and near and not today[2]:                        # nearer in time than today's: Thomson Reuters before it bought a third back
+            today[0] = was_paid * near
         by_count = (was_paid * count / n, *([price * count] if differs(apart, 1.0) else [])) if count else None
         bigger = _told((size * bigger, size, size * was_paid / stored), by_count, sure, *today) / size
     if late and count and size and not own and _near(size * bigger, late * (close if k != 1.0 else price) * count / n, asof_money.TOO_SMALL ** 0.5):

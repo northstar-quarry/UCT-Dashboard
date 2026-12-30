@@ -791,7 +791,8 @@ def test_m20_the_table_says_of_each_when_and_how_many():
         assert all(1e6 < n < 2e10 for _day, n in said) and 20051231 < days[0] and days[-1] <= 20261231, ticker
     many = {t: max(b / a for (_d, a), (_e, b) in zip(said, said[1:])) for t, said in asof_money.REPORTED.items() if len(said) > 1}
     # splits of receipts, two rescues, and those that sold shares or merged
-    assert {t for t, most in many.items() if most > 2.1} == {"HDB", "LYG", "NWG", "AENT", "ARKO", "ASPS", "CDLR", "GRNT", "CSAN", "VIV", "CTOS", "DRIO", "ERNA", "LCID", "NVA", "QXO", "RUM", "SOFI", "SONM", "STGW", "XXI"}
+    assert {t for t, most in many.items() if most > 2.1} == {"HDB", "LYG", "NWG", "AENT", "ARKO", "ASPS", "CDLR", "GRNT", "CSAN", "VIV", "CTOS", "DRIO", "ERNA", "LCID", "NVA", "QXO", "RUM", "SOFI", "SONM", "STGW", "XXI",
+                                                              "BIP", "BMNR", "CD", "NNDM", "QS", "SVRN"}
     assert asof_money.REPORTED["HEI"] == asof_money.REPORTED["HEI-A"]
 
 
@@ -804,13 +805,20 @@ def test_m20_the_table_says_of_each_when_and_how_many():
     ("TPST", 20150916, [("2018-12-10", 1 / 15), ("2021-06-28", 1 / 15), ("2025-04-09", 1 / 13)], 16.96, 0.46), ("DRIO", 20210701, [("2025-08-28", 0.05)], 21.16, 0.337),
     ("ERNA", 20210701, [("2022-10-17", 0.05), ("2025-06-12", 1 / 15), ("2026-05-04", 0.04)], 17.05, 0.834), ("SONM", 20190603, [("2021-09-16", 0.1), ("2024-07-18", 0.1), ("2025-10-27", 1 / 18)], 14.8, 0.301),
     ("CPOP", 20210701, [("2023-10-27", 0.1), ("2026-07-13", 0.1), ("2026-09-14", 1 / 15)], 59.9, 1.44),
+    ("TTE", 20120615, [], 44.16, 104.5), ("VALE", 20100615, [], 27.0, 140.8), ("FTI", 20080616, [("2011-04-01", 2.0)], 75.48, 9.72), ("FTI", 20120615, [], 41.9, 10.0),
+    ("CRON", 20191115, [], 8.2, 2.83), ("QS", 20201215, [], 62.98, 22.2), ("QS", 20220715, [], 11.2, 4.86), ("BIP", 20080616, [], 19.1, 0.442), ("BIP", 20100615, [], 16.0, 1.316),
+    ("NNDM", 20171016, [("2019-10-22", 0.1)], 5.6, 0.07), ("NNDM", 20200221, [("2019-10-22", 0.1)], 1.8, 0.0128), ("ZLAB", 20171016, [], 32.0, 1.618), ("GTM", 20211015, [], 65.0, 26.0),
+    ("CD", 20180615, [("2018-07-31", 0.1), ("2020-05-19", 0.5), ("2023-02-28", 0.9)], 0.4, 0.033), ("CD", 20210512, [("2023-02-28", 0.9)], 6.49, 0.066), ("LEA", 20091116, [], 63.0, 2.69),
+    ("NEUP", 20230616, [("2024-12-24", 1 / 12)], 3.2, 0.0263), ("SVRN", 20211215, [("2022-12-22", 0.1), ("2023-06-08", 0.05), ("2025-08-25", 0.04), ("2026-03-30", 0.05)], 2.29, 0.0202),
+    ("BMNR", 20250827, [], 46.7, 10.6), ("FMS", 20120615, [("2012-07-17", 2.0)], 66.7, 19.9), ("VC", 20110615, [], 60.0, None), ("KALU", 20060815, [], 39.5, 0.811), ("VATE", 20091116, [], 6.7, 0.0657),
     ("QXO", 20230616, [("2024-06-06", 0.125)], 3.05, 0.016), ("QXO", 20120615, [("2015-02-18", 1 / 30), ("2024-06-06", 0.125)], 0.29, 0.034)])
 def test_m20_what_these_companies_were_worth(ticker, session, splits, price, worth):
     """In billions, by the price paid that day and the splits since."""
     since = 1.0
     for day, r in splits:
         since *= r if int(day.replace("-", "")) > session else 1.0
-    assert asof_money.reported(ticker, session, splits) / since * price / 1e9 == pytest.approx(worth, rel=0.015)
+    said = asof_money.reported(ticker, session, splits)
+    assert said is None if worth is None else said / since * price / 1e9 == pytest.approx(worth, rel=0.015)
 
 
 @pytest.mark.parametrize("ticker, session, splits, millions", [
@@ -1332,7 +1340,7 @@ def test_m11_a_count_filed_in_thousands():
     assert told("FCEL", 20160615, 53.5, 52.39, 1.022, stock(32, 1147), ps=0.9) is None      # a thousandth of today's shares, before it sold the rest
     assert told("X", 20160615, 53.5, 52.39, 1.022, stock(32, 11_470), ps=0.0027) is None
     # and a hundred times too many (Total in June 2019) are no thousand
-    assert told("TTE", 20190614, 12_870_000, 52.0, 247_500, stock(80, 2330))["market_cap"] == 1 / 100
+    assert told("X", 20190614, 12_870_000, 52.0, 247_500, stock(80, 2330))["market_cap"] == 1 / 100
 
 
 def test_m11_the_day_finds_each_of_them(monkeypatch):
