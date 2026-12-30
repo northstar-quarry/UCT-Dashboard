@@ -70,17 +70,21 @@ describe('the chart on the device\'s copy, before the server has answered', () =
       StockChart: (await import('./StockChart')).default,
       index: await import('../data/barStore/index'),
       types: await import('../data/barStore/types'),
+      chartKeyFor: (await import('./chart/useBarSnapshotBars')).chartKeyFor,
     }))
   })
 
-  /** The device's copy of `sym` 5m joins the store (persist.hydrate's dispatch), then its chart is drawn. */
-  async function chartOn(sym, copy, props = {}) {
+  /** The device's copy of `sym` 5m joins the store (persist.hydrate's dispatch), then its chart is drawn. `ext`: extended hours. */
+  async function chartOn(sym, copy, ext = false) {
     log.ops.length = 0; log.volume.length = 0
     const store = M.index.getBarStore()
-    const key = M.types.keyOf({ sym, tf: '5' })
-    store.registry.dispatch(key, { type: M.types.ACTION.DEVICE_HIT, key, payload: { sym, saved_at: copy.through * 1000, ...copy } })
-    render(<M.StockChart sym={sym} tf="5" backgroundWarm={false} {...props} />)
-    await wait(300)
+    const key = M.chartKeyFor({ sym, resolvedTf: '5', showExtended: ext, replayCutoff: null, hasOverride: false })
+    vi.spyOn(store.persist, 'deviceThroughOf').mockReturnValue(copy.through)
+    store.registry.acquire(key)
+    store.registry.dispatch(key, { type: M.types.ACTION.DEVICE_HIT, key, gen: store.registry.getSnapshot(key).gen, payload: { sym, saved_at: copy.through * 1000, ...copy } })
+    render(<M.StockChart sym={sym} tf="5" backgroundWarm={false} forceExtendedHours={ext} />)
+    for (let i = 0; i < 100 && !log.ops.some((o) => o.op === 'setData'); i++) await wait(50)
+    await wait(200)
     const push = async (t, b) => {
       await act(async () => { store.registry.dispatch(key, { type: M.types.ACTION.PUSH_BAR, key, event: { sym, bar: { t: t * 1000, ...b }, rev: Date.now() } }) })
       await wait(80)
@@ -91,7 +95,7 @@ describe('the chart on the device\'s copy, before the server has answered', () =
   it('SL1 (red before) the stream\'s candle is written at once, and the chart is not drawn again', async () => {
     const c = await chartOn('DCX', { bars: rows(et(9, 30), et(13, 15)), through: et(13, 17), forming_t: et(13, 15) })
     expect(log.ops.some((o) => o.op === 'setData'), 'NON-VACUITY: the copy is drawn').toBe(true)
-    expect(c.store.peek?.(c.key)?.restSeen ?? c.store.registry.peek(c.key).restSeen, 'NON-VACUITY: no answer').toBe(false)
+    expect(c.store.registry.peek(c.key).restSeen, 'NON-VACUITY: no answer').toBe(false)
     const drawn = log.ops.filter((o) => o.op === 'setData').length
     await c.push(et(13, 15), { o: 10, h: 11.3, l: 9, c: 11.2, v: 180 })
     expect(written().at(-1)).toMatchObject({ time: toChartTime(et(13, 15)), open: 10, high: 11.3, low: 9, close: 11.2 })
@@ -104,7 +108,7 @@ describe('the chart on the device\'s copy, before the server has answered', () =
     clock.retarget('2026-09-22T20:06:00Z')                             // 16:06 ET
     const POST = { o: 10.5, h: 10.8, l: 10.4, c: 10.7, v: 60 }
     const both = { bars: rows(et(9, 30), et(16, 0)), through: et(16, 5), eth: true }
-    const ext = await chartOn('DCE', both, { showExtended: true })
+    const ext = await chartOn('DCE', both, true)
     expect(log.ops.some((o) => o.op === 'setData'), 'NON-VACUITY: the copy is drawn').toBe(true)
     await ext.push(et(16, 5), POST)
     expect(ext.store.registry.peek(ext.key).restSeen).toBe(false)
