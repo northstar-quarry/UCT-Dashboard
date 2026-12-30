@@ -15,8 +15,9 @@ import contextlib
 import json
 import sqlite3
 import threading
+import time
 import uuid
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime, timedelta, timezone
 
 from api.services.auth_db import get_connection
@@ -28,6 +29,41 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+#: So many trades in one write transaction. The database has one writer: beside the site's other work every row takes about half a
+#: millisecond and a trade some of them, and whoever has waited three seconds to save something is refused.
+PORTION = 100
+#: Between two of them. Whoever finds the database locked asks again after a tenth of a second: a shorter gap lets nobody in.
+_LETS_OTHERS_IN = 0.12
+
+
+def in_portions(items: Iterable, size: Callable = lambda _item: 1, most: int = 0) -> Iterator[list]:
+    """The items, as many at once as go into one write transaction. What has to be written together is one item, and `size` says how many
+    trades it holds."""
+    part, n = [], 0
+    for item in items:
+        if part and n + size(item) > (most or PORTION):
+            yield part
+            time.sleep(_LETS_OTHERS_IN)
+            part, n = [], 0
+        part.append(item)
+        n += size(item)
+    if part:
+        yield part
+
+
+@contextlib.contextmanager
+def writing(conn: sqlite3.Connection) -> Iterator[None]:
+    """One write transaction. Locked from its beginning: one that begins by reading is refused at once when anybody else has saved something
+    since ("database is locked"), however long it is allowed to wait. Until 2026-12-30 a look for new fills was lost that way."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+
+
 def store_activities(
     user_id: str,
     broker_account_id: str,
@@ -35,10 +71,7 @@ def store_activities(
     conn: sqlite3.Connection | None = None,
 ) -> dict[str, int]:
     """Insert new activities, skipping any whose external id we've already
-    stored. Returns {"new": n, "dup": m, "invalid": k}.
-
-    Read first, then locked to write: a transaction that begins by reading is refused at once when anybody else has saved something since
-    ("database is locked"), however long it is allowed to wait. Until 2026-12-30 a look for new fills was lost that way."""
+    stored. Returns {"new": n, "dup": m, "invalid": k}. Read first, then locked to write (`writing`)."""
     owned = conn is None
     conn = conn or get_connection()
     rows: dict[str, tuple] = {}
@@ -69,10 +102,9 @@ def store_activities(
                 json.dumps(act),
                 _now_iso(),
             )
-        if rows:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                for row in rows.values():
+        for part in in_portions(rows.values(), most=5 * PORTION):      # a record is one row
+            with writing(conn):
+                for row in part:
                     new += conn.execute(
                         """
                         INSERT OR IGNORE INTO j2_broker_activities
@@ -82,11 +114,7 @@ def store_activities(
                         """,
                         row,
                     ).rowcount
-                conn.commit()
-            except Exception:
-                conn.rollback()
-                raise
-            dup += len(rows) - new
+        dup += len(rows) - new
     finally:
         if owned:
             conn.close()

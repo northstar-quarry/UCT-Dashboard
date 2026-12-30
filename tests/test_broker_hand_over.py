@@ -11,6 +11,7 @@ import shutil
 import sqlite3
 import threading
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -626,6 +627,75 @@ def test_linked_again_no_trade_is_laid_beside_all_the_others(broker, monkeypatch
     broker.syncs(*broker.links_again(), full=True)
     assert {t["id"]: t["notes"] for t in rows()} == was and len(was) == 12
     assert not compared
+
+
+class _Counted:
+    """A connection that counts what is done in each of its transactions."""
+
+    def __init__(self, counts):
+        self._conn, self._counts = auth_db.get_connection(), counts
+
+    def _did(self, n):
+        if self._conn.in_transaction:
+            self._counts[-1] += n
+
+    def execute(self, sql, *args):
+        self._did(1)
+        if sql.startswith("BEGIN"):
+            self._counts.append(0)
+        return self._conn.execute(sql, *args)
+
+    def executemany(self, sql, rows):
+        rows = list(rows)
+        self._did(len(rows))
+        return self._conn.executemany(sql, rows)
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+
+@pytest.mark.parametrize("option", (True, False))
+def test_a_large_account_is_linked_again_and_the_others_can_save(broker, monkeypatch, option):
+    """The database has one writer, and whoever has waited three seconds to save something is refused. On a busy server each statement takes
+    about half a millisecond, so they are counted: there were nineteen for each of the member's trades, all of them in one go."""
+    counts, gaps = [], []
+
+    def somebody_saves(seconds):
+        gaps.append(seconds)
+        other = sqlite3.connect(auth_db._DB_PATH, timeout=0)      # refused at once if it has to wait
+        other.execute("UPDATE j2_broker_accounts SET brokerage_name = brokerage_name")
+        other.commit()
+        other.close()
+    monkeypatch.setattr(activities_store, "PORTION", 10)
+    monkeypatch.setattr(activities_store, "time", SimpleNamespace(sleep=somebody_saves))
+    for module in (hand_over, option_reconstruct):
+        monkeypatch.setattr(module, "get_connection", lambda: _Counted(counts))
+    rows = broker.options if option else broker.shares
+    broker.syncs(*(r for n in range(40) for r in _trip(f"t{n}", 10 + n, option=option, what=record, stock="ABCDEFGH"[n % 8] * 3,
+                                                        contract={**CALL, "strike_price": 200.0 + n % 8})), full=True)
+    assert len(counts) >= 4 and max(counts) <= 10 * 3
+    was = rows()
+    for n, t in enumerate(was):
+        write_on(t, notes=f"note {n}")
+    counts.clear()
+    broker.syncs(*broker.links_again(), full=True)
+    now = rows()
+    assert [(t["id"], t["notes"]) for t in now] == [(t["id"], f"note {n}") for n, t in enumerate(was)] and len(now) == 40
+    assert not {t["external_id"] for t in now} & {t["external_id"] for t in was}
+    assert len(counts) >= 8 and max(counts) <= 10 * 8
+    assert len(gaps) >= 12 and min(gaps) > 0.1      # SQLite asks again after a tenth of a second at the latest
+
+
+@pytest.mark.parametrize("option", (True, False))
+def test_what_the_member_writes_while_the_trades_are_compared_is_not_lost(broker, monkeypatch, option):
+    """They are read before the database is locked, and once more when it is."""
+    broker.looks(*_trip("o", 1, option=option))
+    was, = broker.options() if option else broker.shares()
+    real = hand_over._apart
+    monkeypatch.setattr(hand_over, "_apart", lambda *args: write_on(was, setup="Flag") or real(*args))
+    broker.syncs(*_trip("r", 1, option=option, what=record, when=day))
+    now, = broker.options() if option else broker.shares()
+    assert (now["id"], now["setup"]) == (was["id"], "Flag") and now["external_id"] != was["external_id"]
 
 
 def test_closed_by_hand_it_is_measured_by_what_the_broker_booked(broker):

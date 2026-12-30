@@ -388,7 +388,7 @@ def test_prune_never_touches_carried_in_strategies(env):
                          entry_date="2026-08-01T14:00:00Z",
                          underlying="MSFT", strike=410.0)
 
-    pruned = hand_over.options("u1", env["j2"], set(), set())
+    pruned = hand_over.options("u1", env["j2"], set(), {})
 
     exts = [r["external_id"] for r in _open_rows()]
     assert pruned == 1                       # the stale activity strategy only

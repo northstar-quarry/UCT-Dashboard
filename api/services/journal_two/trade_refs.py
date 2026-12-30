@@ -80,6 +80,8 @@ REVIEWED_TRADE_IS_THERE = """(EXISTS (SELECT 1 FROM j2_trades t WHERE t.id = r.t
 
 #: what is kept beside a trade, filed under its lasting name
 _KEPT_BESIDE = ("j2_trade_attachments", "j2_trade_plan_links", "j2_trade_plan_misses", "j2_trade_adherence", "j2_trade_excursions")
+#: what `rename` has to know: (table, column, which of the two names)
+_ASKED = (*((table, "trade_ref", "was") for table in _KEPT_BESIDE), ("j2_trade_former_refs", "trade_ref", "was"), ("j2_trade_former_refs", "former_ref", "now"))
 
 
 def rename(user_id: str, was: str, now: str, conn: sqlite3.Connection) -> bool:
@@ -91,14 +93,19 @@ def rename(user_id: str, was: str, now: str, conn: sqlite3.Connection) -> bool:
     Commits nothing. True: screenshots moved, so the caller moves their files once it has committed (`trade_attachments.relocate_ref_dir`)."""
     if was == now:
         return False
-    pictures = conn.execute("SELECT 1 FROM j2_trade_attachments WHERE user_id = ? AND trade_ref = ? LIMIT 1", (user_id, was)).fetchone()
-    for table in _KEPT_BESIDE:
+    # Asked in one go: of the thousands of trades of a broker that is linked again few have anything, and everybody else waits meanwhile
+    has = conn.execute("SELECT " + ", ".join(f"EXISTS (SELECT 1 FROM {table} WHERE user_id = ? AND {column} = ?)" for table, column, _name in _ASKED),
+                       [v for _table, _column, name in _ASKED for v in (user_id, was if name == "was" else now)]).fetchone()
+    *beside, called_so, in_use_again = map(bool, has)
+    for table in (t for t, some in zip(_KEPT_BESIDE, beside) if some):
         conn.execute(f"UPDATE OR IGNORE {table} SET trade_ref = ? WHERE user_id = ? AND trade_ref = ?", (now, user_id, was))
         conn.execute(f"DELETE FROM {table} WHERE user_id = ? AND trade_ref = ?", (user_id, was))
-    conn.execute("DELETE FROM j2_trade_former_refs WHERE user_id = ? AND former_ref = ?", (user_id, now))      # in use again
-    conn.execute("UPDATE j2_trade_former_refs SET trade_ref = ? WHERE user_id = ? AND trade_ref = ?", (now, user_id, was))
+    if in_use_again:
+        conn.execute("DELETE FROM j2_trade_former_refs WHERE user_id = ? AND former_ref = ?", (user_id, now))
+    if called_so:
+        conn.execute("UPDATE j2_trade_former_refs SET trade_ref = ? WHERE user_id = ? AND trade_ref = ?", (now, user_id, was))
     conn.execute("INSERT OR REPLACE INTO j2_trade_former_refs (user_id, former_ref, trade_ref) VALUES (?, ?, ?)", (user_id, was, now))
-    return pictures is not None
+    return beside[_KEPT_BESIDE.index("j2_trade_attachments")]
 
 
 def forget_measured(user_id: str, ref: str, conn: sqlite3.Connection) -> None:

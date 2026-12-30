@@ -11,21 +11,25 @@ after them). A trade nobody replaces is deleted: the fill was voided at the brok
 stays until the new link's records know about it (`_stays`), and one that carries something of the member's is set aside for a while, in
 case its successor comes later (`_set_aside`).
 
-⛔ Under activities_store.rebuild_lock, in one write transaction: the new trades stored, read, matched and written as one. Until 2026-12-30
-they were stored first, by themselves: when the database was busy then, the sync ran again, took them for known ones and gave them nothing.
+⛔ Under activities_store.rebuild_lock, and what can replace each other in one write transaction: the new trades stored, read, matched and
+written as one. Until 2026-12-30 they were stored first, by themselves: when the database was busy then, the sync ran again, took them for
+known ones and gave them nothing. What cannot (`_apart`) goes in portions, so that a member with thousands of trades who links the broker
+again keeps nobody from saving.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import sqlite3
+from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import calculations, options as options_service, timeutil, trade_refs
-from api.services.journal_two.broker import fill_match
+from api.services.journal_two.broker import activities_store, fill_match
 from api.services.placeholder_stop import had_no_stop
 
 #: what the MEMBER added to a trade (everything else on the row is the broker's fact)
@@ -38,7 +42,7 @@ LIST_LAGS_DAYS = 4
 _WAITS_DAYS = 35
 
 #: an option trade with its leg. `leg_record_qty`: the number in the broker's records, while its list of holdings has cut the trade to fewer
-OPTIONS = ("SELECT s.*, l.side AS leg_side, l.contract_type AS leg_type, l.strike AS leg_strike, l.expiration AS leg_expiration, "
+OPTIONS = ("SELECT s.rowid AS row_no, s.*, l.side AS leg_side, l.contract_type AS leg_type, l.strike AS leg_strike, l.expiration AS leg_expiration, "
            "l.qty AS leg_qty, l.record_qty AS leg_record_qty, l.entry_price AS leg_entry, l.exit_price AS leg_exit "
            "FROM j2_option_strategies s JOIN j2_option_legs l ON l.strategy_id = s.id AND l.leg_index = 0 ")
 
@@ -525,16 +529,21 @@ def _waiting(conn, user_id: str, j2_account_id: str, options: bool) -> list[dict
     return [{**r, "set_aside": True} for r in rows if ("leg_qty" in r) == options]
 
 
+@contextlib.contextmanager
+def _on(conn: sqlite3.Connection | None) -> Iterator[sqlite3.Connection]:
+    """The caller's connection, or one of our own."""
+    if conn is not None:
+        yield conn
+        return
+    with contextlib.closing(get_connection()) as own:
+        yield own
+
+
 def linked_at(broker_account_id: str, conn: sqlite3.Connection | None = None) -> str:
     """When this link to the broker was made."""
-    owned = conn is None
-    conn = conn or get_connection()
-    try:
+    with _on(conn) as conn:
         r = conn.execute("SELECT created_at FROM j2_broker_accounts WHERE id = ?", (broker_account_id,)).fetchone()
-        return (r["created_at"] if r else None) or ""
-    finally:
-        if owned:
-            conn.close()
+    return (r["created_at"] if r else None) or ""
 
 
 def keep_one(conn, user_id: str, typed: dict, kept: dict) -> tuple[str, list[tuple[str, str]]]:
@@ -559,13 +568,13 @@ def keep_one(conn, user_id: str, typed: dict, kept: dict) -> tuple[str, list[tup
 
 # ── the two of them ───────────────────────────────────────────────────────────
 
-def _settle(conn, user_id: str, stale: list[dict], waiting: list[dict], news: list[dict], known: list[dict], since: str, rules: tuple, *,
+def _settle(conn, user_id: str, stale: list[dict], waiting: list[dict], news: list[dict], since: str, rules: tuple, *,
             table: str, same, exactly, take, at=lambda t: None, around=lambda t: (None,)) -> tuple[int, list[tuple[str, str]], list]:
-    """(how many went, the names whose files have to move, what was matched). `known`: what the broker's records hold now. `rules`: (may
+    """(how many went, the names whose files have to move, what was matched). `news`: what the broker's records hold now. `rules`: (may
     only trades made by this rebuild take the place, or only others; the number compared; how near two are; how to read the old ones, given
-    what is left of both), each asked about what the ones before it left over. Of two equally near the one that was stored first is taken (the lists come in that order; by their ids it
-    was one or the other). Before all of them, two that agree in `exactly`, everything the first rule compares: nothing is nearer, and a
-    broker linked again gives every trade another name, so that nothing else has to be laid beside thousands of them under the lock."""
+    what is left of both), each asked about what the ones before it left over. Of two equally near the one that was stored first is taken
+    (the lists come in that order; by their ids it was one or the other). Before all of them, two that agree in `exactly`, everything the
+    first rule compares: nothing is nearer, and a broker linked again gives every trade another name."""
     olds, alike = sorted(stale + waiting, key=lambda t: not _written_on(t)), _by(exactly, (n for n in news if n["made"]))
     twins = {key: iter(ts) for key, ts in alike.items()}
     found = [([o], [n]) for o in olds for n in [next(twins.get(exactly(o), iter(())), None)] if n]
@@ -576,7 +585,7 @@ def _settle(conn, user_id: str, stale: list[dict], waiting: list[dict], news: li
             found.append(pair)
             used.update(t["id"] for side in pair for t in side)
     replaced = {o["id"] for them, _heirs in found for o in them}
-    contracts, endings = {same(k) for k in known}, {(same(k), _ended(k)) for k in known}
+    contracts, endings = {same(k) for k in news}, {(same(k), _ended(k)) for k in news}
 
     def _stays(t: dict) -> bool:
         """The member kept this trade when an earlier link to the broker was cut. The new link's first answer may be empty or short, so
@@ -589,8 +598,9 @@ def _settle(conn, user_id: str, stale: list[dict], waiting: list[dict], news: li
         if t["id"] not in replaced:
             _set_aside(conn, user_id, t)
     conn.executemany(f"DELETE FROM {table} WHERE id = ?", [(t["id"],) for t in gone])
+    waited = [(o["id"],) for them, _heirs in found for o in them if "set_aside" in o]
     files = [f for them, heirs in found for f in take(conn, user_id, them, heirs, since)]
-    conn.executemany("DELETE FROM j2_broker_trades_aside WHERE id = ?", [(i,) for i in replaced])
+    conn.executemany("DELETE FROM j2_broker_trades_aside WHERE id = ?", waited)
     conn.execute("DELETE FROM j2_broker_trades_aside WHERE user_id = ? AND aside_at < ?",
                  (user_id, (datetime.now(timezone.utc) - timedelta(days=_WAITS_DAYS)).isoformat()))
     return len(gone), files, found
@@ -604,111 +614,99 @@ def move_files(user_id: str, names: list[tuple[str, str]]) -> None:
             trade_attachments.relocate_ref_dir(user_id, was, now)
 
 
-def _in_one(conn, user_id: str, work) -> int:
-    """`work(conn)` in one write transaction (what the member saves meanwhile waits, and is not lost), then the screenshots' files."""
-    owned = conn is None
-    conn = conn or get_connection()
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        try:
-            conn.execute("PRAGMA defer_foreign_keys = ON")      # a leg names its trade: both have the old id again before the commit
-            gone, files = work(conn)
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-    finally:
-        if owned:
-            conn.close()
-    move_files(user_id, files)
+def _apart(ts: list[dict], key: Callable, day: Callable = lambda _t: 0) -> list[list[dict]]:
+    """The trades in groups, so that none can take the place of one in another group: two that replace each other are alike in `key`, and
+    ended (`day`) two days apart at most."""
+    groups: list[list[dict]] = []
+    for alike in _by(key, ts).values():
+        last = -math.inf
+        for t in sorted(alike, key=day):
+            if day(t) - last > fill_match.SETTLES_WITHIN_DAYS:
+                groups.append([])
+            groups[-1].append(t)
+            last = day(t)
+    return groups
+
+
+def _in(conn, select: str, names: list, *first) -> list[dict]:
+    """The rows of `select`, which ends in "IN", for these names."""
+    return [dict(r) for i in range(0, len(names), 400) for part in (names[i:i + 400],)
+            for r in conn.execute(f"{select} ({','.join('?' * len(part))})", (*first, *part))]
+
+
+def _replaced(user_id: str, j2_account_id: str, desired: set, new: dict[str, dict], since: str, conn, store, *, select: str, order: Callable,
+              asks: tuple, looks: Callable, key: Callable, day: Callable = lambda _t: 0, settle: Callable) -> int:
+    """The trades the rebuilt history does not hold go, and the new ones that replace them take over. Returns how many went.
+
+    `key` and `day` say which can replace each other (`_apart`), from the columns in `asks`; `looks(trade)`: those of a new one.
+    `settle(conn, stale, waiting, news)`: `_settle` for some of them. Read first, without the write lock: at most syncs no trade has to go.
+    One that stays from an earlier link was settled when it stayed, and is looked at again only when there is something new."""
+    with _on(conn) as conn:
+        there = conn.execute(f"SELECT id, external_id, created_at, {', '.join(asks)} FROM ({select}) WHERE user_id = ? AND account_id = ? "
+                             "AND source = 'broker' AND external_id IS NOT NULL", (user_id, j2_account_id)).fetchall()
+        old = [dict(r) for r in there if r["external_id"] not in desired]
+        waiting = _waiting(conn, user_id, j2_account_id, options="leg_side" in asks)
+        if not (old or waiting) if new else all(_from_the_list(t) or (t["created_at"] or "") < since for t in old):
+            for part in activities_store.in_portions(new):
+                with activities_store.writing(conn):
+                    store(conn, part)
+            return 0
+
+        groups = [g for g in _apart([*map(dict, there), *waiting, *({**dict(zip(asks, looks(t))), "external_id": ext} for ext, t in new.items())], key, day)
+                  if any("id" not in t or ("set_aside" not in t and t["external_id"] not in desired) for t in g)]
+        gone = 0
+        for part in activities_store.in_portions(groups, len):
+            ts = [t for g in part for t in g]
+            waits, comes = [t for t in ts if "set_aside" in t], [t["external_id"] for t in ts if "id" not in t]
+            with activities_store.writing(conn):
+                conn.execute("PRAGMA defer_foreign_keys = ON")      # a leg names its trade: both have the old id again before the commit
+                if comes:
+                    store(conn, comes)
+                rows = _in(conn, f"{select} WHERE id IN", [t["id"] for t in ts if "id" in t and "set_aside" not in t])      # as they are by now
+                rows += _in(conn, f"{select} WHERE user_id = ? AND external_id IN", comes, user_id)
+                rows = [{**t, "made": t["external_id"] in new} for t in sorted(rows, key=order)]
+                went, files = settle(conn, [t for t in rows if t["external_id"] not in desired], waits, [t for t in rows if t["external_id"] in desired])
+            gone += went
+            move_files(user_id, files)
     return gone
 
 
-def _nothing_to_do(user_id: str, j2_account_id: str, table: str, desired, made, since: str, conn) -> bool:
-    """Read first, without the write lock: at most syncs no trade has to go. One that stays from an earlier link was settled when it
-    stayed, and is looked at again only when there is something new."""
-    owned = conn is None
-    conn = conn or get_connection()
-    try:
-        if made and any(conn.execute(f"SELECT 1 FROM {other} LIMIT 1", (user_id, j2_account_id)).fetchone() for other in (
-                "j2_broker_trades_aside WHERE user_id = ? AND account_id = ?",
-                f"{table} WHERE user_id = ? AND account_id = ? AND external_id LIKE 'bkoptpos:%'")):
-            return False
-        return not any(made or (r["created_at"] or "") >= since for r in conn.execute(
-            f"SELECT external_id, created_at FROM {table} WHERE user_id = ? AND account_id = ? AND source = 'broker' AND external_id IS NOT NULL "
-            "AND external_id NOT LIKE 'bkoptpos:%'", (user_id, j2_account_id)) if r["external_id"] not in desired)
-    finally:
-        if owned:
-            conn.close()
-
-
-def _stored(conn, user_id: str, store) -> int:
-    """Nothing is replaced: only the new trades are written."""
-    return _in_one(conn, user_id, lambda c: (store(c), (0, []))[1]) if store else 0
-
-
-def shares(user_id: str, j2_account_id: str, desired: set, made: set, since: str = "", conn: sqlite3.Connection | None = None, store=None) -> int:
+def shares(user_id: str, j2_account_id: str, desired: set, new: dict[str, dict], since: str = "", conn: sqlite3.Connection | None = None, store=None) -> int:
     """The account's share trades that the rebuilt history does not hold go; the ones that replace them take over. `desired`: the external
-    ids the history holds now, `made`: the ones this rebuild adds, `store(conn)`: writes those, `since`: when this link to the broker was
-    made. Returns how many went."""
-    if _nothing_to_do(user_id, j2_account_id, "j2_trades", desired, made, since, conn):
-        return _stored(conn, user_id, store)
-    mine = "user_id = ? AND account_id = ? AND source = 'broker' AND external_id IS NOT NULL"
+    ids the history holds now, `new`: the trades this rebuild adds, by theirs, `store(conn, ids)`: writes some of those, `since`: when this
+    link to the broker was made. Returns how many went."""
+    reach = fill_match.SETTLES_WITHIN_DAYS
 
-    def work(conn):
-        if store:
-            store(conn)
-        slim = [dict(r) for r in conn.execute(
-            f"SELECT id, external_id, symbol, side, exit_date, trading_day_et FROM j2_trades WHERE {mine}", (user_id, j2_account_id))]
-        waiting = _waiting(conn, user_id, j2_account_id, options=False)
-        stale_ids = [r["id"] for r in slim if r["external_id"] not in desired]
-        ends = [d for d in map(_ended, waiting + [r for r in slim if r["external_id"] not in desired]) if d is not None]
-        reach = fill_match.SETTLES_WITHIN_DAYS
-        first, last = (min(ends) - reach, max(ends) + reach) if ends else (1, 0)
-        near_ids = [r["id"] for r in slim if r["external_id"] in desired and first <= (_ended(r) or 0) <= last]
+    def turned(olds, news):
+        fresh = _by(_symbol_side_day, news)
+        return [_turned(t, fresh) for t in olds]
 
-        def full(ids):
-            return [dict(r) for i in range(0, len(ids), 400) for r in conn.execute(
-                f"SELECT * FROM j2_trades WHERE id IN ({','.join('?' * len(ids[i:i + 400]))}) ORDER BY exit_date, entry_date, rowid", ids[i:i + 400])]
-
-        def turned(olds, news):
-            fresh = _by(_symbol_side_day, news)
-            return [_turned(t, fresh) for t in olds]
-
-        news = [{**t, "made": t["external_id"] in made} for t in full(near_ids)]
-        gone, files, _found = _settle(
-            conn, user_id, full(stale_ids), waiting, news, [r for r in slim if r["external_id"] in desired], since,
+    def settle(conn, stale, waiting, news):
+        return _settle(
+            conn, user_id, stale, waiting, news, since,
             ((True, _size, _shares_apart), (True, _any_size, _shares_corrected), (True, _size, _shares_apart, turned), (True, _any_size, _shares_corrected, turned),
              (True, _any_size, _shares_one_sale), (False, _size, _twin), (False, _any_size, _twin)),
             table="j2_trades", same=lambda t: (t["symbol"], t["side"]), take=_shares_take,
             exactly=lambda t: (t["symbol"], t["side"], _size(t), t["entry_price"], t["exit_price"], t["entry_date"], t["exit_date"]),
-            at=_ended, around=lambda t: [(_ended(t) or 0) + k for k in range(-reach, reach + 1)])
-        return gone, files
+            at=_ended, around=lambda t: [(_ended(t) or 0) + k for k in range(-reach, reach + 1)])[:2]
 
-    return _in_one(conn, user_id, work)
+    return _replaced(user_id, j2_account_id, desired, new, since, conn, store, select="SELECT rowid AS row_no, * FROM j2_trades",
+                     order=lambda t: (t["exit_date"] or "", t["entry_date"] or "", t["row_no"]), settle=settle,
+                     asks=("symbol", "exit_date", "trading_day_et"), looks=lambda t: (t["symbol"], t["exitDate"], None),
+                     key=lambda t: t["symbol"], day=lambda t: _ended(t) or 0)      # not by the side: see `_turned`
 
 
 def _contract(t: dict) -> tuple:
     return t["underlying"], t["strategy_type"], t["leg_side"], t["leg_type"], t["leg_strike"], t["leg_expiration"]
 
 
-def options(user_id: str, j2_account_id: str, desired: set, made: set, since: str = "", conn: sqlite3.Connection | None = None, store=None) -> int:
+def options(user_id: str, j2_account_id: str, desired: set, new: dict[str, dict], since: str = "", conn: sqlite3.Connection | None = None, store=None) -> int:
     """`shares` for option trades. An open one from the broker's list of holdings ('bkoptpos:') goes when the trade it stood for is built:
     after all the others, which have their own successors. Whatever is not certain is left to the next list
     (option_reconstruct.reconcile_option_holdings)."""
-    if _nothing_to_do(user_id, j2_account_id, "j2_option_strategies", desired, made, since, conn):
-        return _stored(conn, user_id, store)
-
-    def work(conn):
-        if store:
-            store(conn)
-        rows = [{**dict(r), "made": r["external_id"] in made} for r in conn.execute(
-            OPTIONS + "WHERE s.user_id = ? AND s.account_id = ? AND s.source = 'broker' AND s.external_id IS NOT NULL "
-            "ORDER BY s.entry_date, s.rowid", (user_id, j2_account_id))]
-        stale, waiting = [r for r in rows if r["external_id"] not in desired], _waiting(conn, user_id, j2_account_id, options=True)
-        news = [r for r in rows if r["external_id"] in desired]
+    def settle(conn, stale, waiting, news):
         gone, files, found = _settle(
-            conn, user_id, stale, waiting, news, news, since,
+            conn, user_id, stale, waiting, news, since,
             ((True, _size, _options_apart), (True, _size, _one_opening), (True, _any_size, _options_corrected), (False, _size, _twin), (False, _any_size, _twin),
              (True, _size, _surely_stood_for), (True, _any_size, _stood_for_fewer)),
             table="j2_option_strategies", same=_contract, take=_options_take,
@@ -720,10 +718,13 @@ def options(user_id: str, j2_account_id: str, desired: set, made: set, since: st
             o = next((o for o in gave.get(_contract(n), ()) if _opened_apart(o, n) == 0 and _same_prices(o, n, "leg_entry")), None)
             if o:
                 conn.execute("UPDATE j2_option_strategies SET setup = ?, linked_playbook_id = ? WHERE id = ?", (o["setup"], o["linked_playbook_id"], n["id"]))
-        _not_twice(conn, user_id, j2_account_id, [r for r in rows if not r["made"]], found)
+        _not_twice(conn, user_id, j2_account_id, stale + [n for n in news if not n["made"]], found)
         return gone, files
 
-    return _in_one(conn, user_id, work)
+    return _replaced(user_id, j2_account_id, desired, new, since, conn, store, select=f"SELECT * FROM ({OPTIONS})",
+                     order=lambda t: (t["entry_date"] or "", t["row_no"]), settle=settle, key=_contract,
+                     asks=("underlying", "strategy_type", "leg_side", "leg_type", "leg_strike", "leg_expiration"),
+                     looks=lambda s: (s["underlying"], s["strategy_type"], s["side"], s["contractType"], float(s["strike"]), s["expiration"]))
 
 
 def _option_rows(conn, ids: list[str]) -> list[dict]:

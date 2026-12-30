@@ -34,7 +34,7 @@ from typing import Any, Iterable
 from api.services.auth_db import get_connection
 from api.services.journal_two import options as opt
 from api.services.journal_two import timeutil
-from api.services.journal_two.broker import fill_match, hand_over
+from api.services.journal_two.broker import activities_store, hand_over
 # Imported as a MODULE, not `from … import _opt_contract_multiplier`: a
 # from-import binds the function object at import time and severs this module
 # from any patch/redefinition of the authority (lesson_from_import_severs_a_
@@ -363,7 +363,7 @@ def _mk_open_strategy(key, side_label, lot) -> dict:
 
 def _persist(user_id, broker_account_id, j2_account_id, strategies, conn, since=None) -> dict[str, Any]:
     """Store the ones that are not there yet and let the others' fees follow the records. The names are read first, without the write lock:
-    at most syncs nothing is new. With `since` the new ones are stored by the hand-over, in its one transaction."""
+    at most syncs nothing is new. With `since` the new ones are stored by the hand-over, in one transaction with what they replace."""
     owned = conn is None
     conn = conn or get_connection()
     seen: dict[str, int] = {}
@@ -381,24 +381,22 @@ def _persist(user_id, broker_account_id, j2_account_id, strategies, conn, since=
         fees = [(there[ext]["id"], s) for ext, s in named.items() if ext in there and _fees_differ(there[ext], s)]
         new = {ext: s for ext, s in named.items() if ext not in there and not s.get("held_back")}
 
-        def write(c, follow: list, store: dict) -> None:
-            for strategy_id, s in follow:
-                _follow_fees(c, user_id, j2_account_id, strategy_id, s)
-            for ext, s in store.items():
-                _insert_strategy(c, user_id, j2_account_id, s, ext)
+        near = opt.breakeven_range(conn, user_id, j2_account_id) if fees or new else {}
 
-        now = new if since is None else {}
-        if fees or now:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                write(conn, fees, now)
-                conn.commit()
-            except Exception:
-                conn.rollback()
-                raise
+        def store(c, ids) -> None:
+            for ext in ids:
+                _insert_strategy(c, user_id, j2_account_id, new[ext], ext, near=near)
+
+        for part in activities_store.in_portions(fees):
+            with activities_store.writing(conn):
+                for strategy_id, s in part:
+                    _follow_fees(conn, strategy_id, s, near)
         if since is not None:
-            pruned = hand_over.options(user_id, j2_account_id, set(named), set(new), since, conn=conn,
-                                       store=(lambda c: write(c, [], new)) if new else None)
+            pruned = hand_over.options(user_id, j2_account_id, set(named), new, since, conn=conn, store=store)
+        else:
+            for part in activities_store.in_portions(new):
+                with activities_store.writing(conn):
+                    store(conn, part)
     finally:
         if owned:
             conn.close()
@@ -413,7 +411,7 @@ def _fees_differ(known, s) -> bool:
     return any(fees) and known["status"] == s["status"] and fees != (round(known["fees"] or 0, 2), round(known["exit_fees"] or 0, 2))
 
 
-def _follow_fees(conn, user_id, account_id, strategy_id, s) -> None:
+def _follow_fees(conn, strategy_id, s, near: dict) -> None:
     """The fees of a trade that is known already are the ones in the broker's record, and its result is the one after them.
 
     The fills caught on the day name no fees. At a broker that sends the day alone they and the record give one and the same trade, so it
@@ -430,17 +428,18 @@ def _follow_fees(conn, user_id, account_id, strategy_id, s) -> None:
     conn.execute(
         "UPDATE j2_option_strategies SET fees = ?, exit_fees = ?, pnl_dollar = ?, pnl_percent = ?, result = ?, updated_at = ? WHERE id = ?",
         (entry, exit_, pnl, round(pnl / abs(net_entry), 4) if net_entry else None,
-         opt.result_of(opt.breakeven_range(conn, user_id, account_id), pnl, net_entry), _now_iso(), known["id"]))
+         opt.result_of(near, pnl, net_entry), _now_iso(), known["id"]))
 
 
 def _insert_strategy(conn, user_id, account_id, s, external_id, *,
-                     multiplier: float = opt.STANDARD_CONTRACT_MULTIPLIER) -> None:
+                     multiplier: float = opt.STANDARD_CONTRACT_MULTIPLIER, near: dict | None = None) -> None:
     """Persist one single-leg strategy + its leg.
 
     `multiplier` is the contract size the BROKER reported for this contract
     (10 for a mini option). The activity path leaves it at the standard 100 —
     SnapTrade's activity events carry no mini flag — while the holdings path
     threads through the value `_holding_contract` read from `balances`.
+    `near`: `opt.breakeven_range`, for one that has ended.
     """
     leg = {
         "side": s["side"], "contract_type": s["contractType"], "strike": s["strike"],
@@ -469,7 +468,7 @@ def _insert_strategy(conn, user_id, account_id, s, external_id, *,
         exit_fee = round(s.get("exit_fee", 0.0), 2)
         pnl = opt.compute_pnl(net_entry, net_exit or 0.0, entry_fee, exit_fee)
         pnl_pct = round(pnl / abs(net_entry), 4) if net_entry else None
-        result = opt.result_of(opt.breakeven_range(conn, user_id, account_id), pnl, net_entry)
+        result = opt.result_of(near or {}, pnl, net_entry)
         # DAY SPINE (2026-08-27 books-audit finding): broker strategies never
         # stamped trading_day_et, so every calendar surface fell back to
         # tz-converting closed_at — and Schwab stamps activities at MIDNIGHT

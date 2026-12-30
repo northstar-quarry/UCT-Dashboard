@@ -24,7 +24,7 @@ from typing import Any
 from api.services.auth_db import get_connection
 from api.services.journal_two import timeutil
 from api.services.journal_two import trades as trades_service
-from api.services.journal_two.broker import fill_match, hand_over
+from api.services.journal_two.broker import activities_store, fill_match, hand_over
 from api.services.journal_two.broker import snaptrade_adapter as adapter
 from api.services.journal_two import fifo
 
@@ -181,8 +181,8 @@ def _fees_follow(user_id: str, j2_account_id: str, trades: list[dict], conn: sql
             (user_id, j2_account_id))}
         booked = {t["externalId"]: round(float(t.get("fees") or 0), 2) for t in trades}
         late = [(fees, user_id, ext) for ext, fees in booked.items() if fees and fees != there.get(ext, fees)]
-        if late:
-            conn.executemany("UPDATE j2_trades SET fees = ? WHERE user_id = ? AND external_id = ?", late)
+        for part in activities_store.in_portions(late):
+            conn.executemany("UPDATE j2_trades SET fees = ? WHERE user_id = ? AND external_id = ?", part)
             conn.commit()
         return set(there)
     finally:
@@ -239,18 +239,18 @@ def reconstruct_account(
     # the new ones are stored there, so that both happen or neither does.
     desired = {t["externalId"] for t in trades}
     had = _fees_follow(user_id, j2_account_id, trades, conn)
-    new = [t for t in trades if t["externalId"] not in had]
+    new = {t["externalId"]: t for t in trades if t["externalId"] not in had}
     since = hand_over.linked_at(broker_account_id, conn)
     how = {"account_id": j2_account_id, "source": "broker"}
     if new:      # read before the lock is taken
         how["regime_for_day"] = trades_service._import_regime_lookup("broker")
     ins = {"imported": 0, "skipped": len(trades) - len(new)}
 
-    def store(c) -> None:
-        for k, n in trades_service.bulk_insert_trades(user_id, new, settings, conn=c, **how).items():
+    def store(c, ids) -> None:
+        for k, n in trades_service.bulk_insert_trades(user_id, [new[ext] for ext in ids], settings, conn=c, **how).items():
             ins[k] += n
 
-    pruned_trades = hand_over.shares(user_id, j2_account_id, desired, desired - had, since, conn=conn, store=store if new else None)
+    pruned_trades = hand_over.shares(user_id, j2_account_id, desired, new, since, conn=conn, store=store)
 
     # Single-leg option strategies (incl. expiration/assignment/exercise), the same way.
     from api.services.journal_two.broker import option_reconstruct

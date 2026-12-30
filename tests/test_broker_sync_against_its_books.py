@@ -2,14 +2,15 @@
 
 tests/test_broker_hand_over.py holds the cases somebody thought of. Here a member trades two stocks and three contracts for ten days, in few
 sizes, so that many orders look alike. One contract has its last day in between. The look for new fills sees the orders during the day, more
-than once, and misses some sales, or some purchases of options too: those are first seen in the broker's list. The broker books a day's orders in one stock or contract that night or up to two nights later, whole or in
-pieces, with the time, with the time as New York writes it, with the day alone, or with the day it settles. Its list of options is some
-hours old or of the evening before, does not always say so, and may go on naming for some days what was sold or has expired. The member
-writes on trades, and closes an option by hand whose end nobody saw, all of it or the lot they think was sold. After EVERY step the journal
-holds what the broker's books make of the orders it has been told of: first in, first out, each at its own prices, none twice and none
-missing, and what was written on a trade stands on that trade; what was written on a row from the list, on a trade of that contract which had
-been bought by then. At the end every fee is paid once, and no row from the list is left. Every order has a price of its own, so a trade is
-known by its prices."""
+than once, and misses some sales, or some purchases of options too: those are first seen in the broker's list. The broker books a day's
+orders in one stock or contract that night or up to two nights later, whole or in pieces, with the time, with the time as New York writes it,
+with the day alone, or with the day it settles. Its list of options is some hours old or of the evening before, does not always say so, and
+may go on naming for some days what was sold or has expired. The member writes on trades, and closes an option by hand whose end nobody saw,
+all of it or the lot they think was sold. After EVERY step the journal holds what the broker's books make of the orders it has been told of:
+first in, first out, each at its own prices, none twice and none missing, and what was written on a trade stands on that trade; what was
+written on a row from the list, on a trade of that contract which had been bought by then. At the end every fee is paid once, and no row from
+the list is left. Every order has a price of its own, so a trade is known by its prices. In every other case only what can replace each other
+is written in one go (activities_store.PORTION), as with a member who has thousands of trades."""
 from __future__ import annotations
 
 import random
@@ -298,13 +299,16 @@ class Books:
 
 
 MISSES = {(0.0, 0.0): "every fill seen", (0.3, 0.0): "some sales missed", (0.3, 0.7): "some purchases missed too"}
+#: of the hundreds that were run, the ones that had found the most
+SEEDS = {"every fill seen": (3, 6, 19, 57), "some sales missed": (3, 6, 19, 57), "some purchases missed too": (0, 3, 6, 9, 18, 19, 38, 43, 44, 57)}
 
 
 #: of an order that nobody saw, and that comes under the day it settles, nobody can say on which day it was
-@pytest.mark.parametrize("dates, misses", [(dates, misses) for dates in DATES for misses in MISSES if dates != SETTLED or misses == (0.0, 0.0)],
-                         ids=lambda v: v if isinstance(v, str) else MISSES[v])
-@pytest.mark.parametrize("seed", (3, 6, 19, 57))      # of the ninety that were run, the ones that had found the most
-def test_after_every_step_the_journal_holds_what_the_broker_books(broker, monkeypatch, seed, misses, dates):  # noqa: F811
+@pytest.mark.parametrize("dates, misses, seed", [(dates, misses, seed) for dates in DATES for misses, name in MISSES.items() for seed in SEEDS[name]
+                                                 if dates != SETTLED or misses == (0.0, 0.0)], ids=lambda v: MISSES[v] if isinstance(v, tuple) else str(v))
+def test_after_every_step_the_journal_holds_what_the_broker_books(broker, monkeypatch, dates, misses, seed):  # noqa: F811
+    monkeypatch.setattr(activities_store, "PORTION", 1 if seed % 2 else 100)
+    monkeypatch.setattr(activities_store, "_LETS_OTHERS_IN", 0)
     for module in (activities_store, balances, connections, dedup, hand_over, option_reconstruct, options_service, recent_orders, sync, timeutil,
                    trades_service):
         monkeypatch.setattr(module, "datetime", Clock)
