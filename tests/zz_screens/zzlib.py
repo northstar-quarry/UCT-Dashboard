@@ -13,7 +13,7 @@ def prepare(page=True, browser=True):
         if browser: jobs.append(ex.submit(lambda: (sh('playwright', [sys.executable, '-m', 'pip', 'install', '--quiet', 'playwright==1.58.0']), sh('chromium', [sys.executable, '-m', 'playwright', 'install', '--with-deps', 'chromium']))))
         if page: jobs.append(ex.submit(sh, 'page build', ['npm', 'run', 'build'], REPO / 'app', {'NODE_OPTIONS': '--max-old-space-size=6144'}))
     for j in jobs: j.result()
-    log = open(OUT / 'server.log', 'w'); p = subprocess.Popen([sys.executable, str(HERE / 'boot.py'), str(DATA), PORT, str(TMP)], cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
+    log = open(OUT / 'server.log', 'w'); p = subprocess.Popen([sys.executable, str(HERE / 'boot.py'), str(DATA), PORT, str(TMP)], cwd=REPO, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)      # its end sends a stop to its whole group
     for _ in range(150):
         if p.poll() is not None: break
         try:
