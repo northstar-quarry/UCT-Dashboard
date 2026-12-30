@@ -2565,6 +2565,8 @@ export function createPrefetch(o = {}) {
     if (earlyLive.has(lane) && earlyLive.get(lane).sym !== T) _endEarly(lane)
     const key = keyFor(T, tf, { showExtended })
     const p = key ? parseKey(key) : null
+    // (2026-12-30, every hour and timeframe) ...and its rows stay in the store meanwhile, whatever else lands (registry `expected`)
+    if (p && S().live?.earlyOn?.()) S().registry?.expect?.(lane, p.sym)
     if (!p || p.window || !isIntradayTf(p.tf) || !sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) return
     if (lane === 'typed' && earlyLive.has('guess') && earlyLive.get('guess').sym !== T) {
       if (passing?.sym !== T) {

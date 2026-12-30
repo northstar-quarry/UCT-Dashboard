@@ -16,11 +16,13 @@
 //   G11 (red first) GUESS_READS_MAX reads a minute at most, tails and first rows together; the member's own go on
 //   G12 (red first) a copy being read here already: asked the moment that read ends without rows, never 120 ms later
 //   G13 (red first) a linked chart's older history joins behind its answer, never before it
+//   G14 (red first) on a page that holds all it may, no other landing takes the rows of the name being typed (registry `expect`)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { installFakeBarsServer, intradayRows, OPEN } from './testing/fakeBarsServer'
 import { createBarStore } from './index'
+import { createRegistry, EXPECT_MS } from './registry'
 import { createPrefetch, TAIL_AHEAD_MAX, GUESS_READS_MAX, GUESS_QUIET_MS } from './prefetch'
 import { __resetPressureForTests } from './serverPressure'
 import { idbPutMonotonic } from '../../utils/barsIDB'
@@ -50,11 +52,12 @@ afterEach(async () => {
 
 let nth = 0
 const nm = () => `G${String.fromCharCode(65 + Math.floor(nth / 26) % 26)}${String.fromCharCode(65 + nth++ % 26)}X`
-function boot(server = {}) {
+function boot(server = {}, { barBudget = null } = {}) {
   const srv = installFakeBarsServer(server)
   servers.push(srv)
   const stream = fakeStream()
-  const store = createBarStore({ stream, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => true, history: null, device: null, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn() })
+  const full = barBudget ? { registry: createRegistry({ ctx: () => ({ nowMs: Date.now() }), barBudget }) } : null
+  const store = createBarStore({ ...full, stream, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => true, history: null, device: null, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn() })
   const pf = createPrefetch({ store, tickerMeta: () => {}, quoteAhead: () => {}, extended: () => false, visible: () => true })
   const run = async (ms) => { for (let i = 0; i < ms; i += 10) { await vi.advanceTimersByTimeAsync(10); await srv.flush(10) } }
   const serve = async (ms = 50) => { await run(20); await srv.drain(); await run(ms) }
@@ -205,6 +208,29 @@ describe('the first rows of a typed name this browser has never opened', () => {
     joins.length = 0
     w.pf.warmTypedSymbol(B, '5', { alsoTfs: ['5', '60'] }); await w.run(100)
     expect(joins.some(([k]) => k === w.key(B, '60'))).toBe(true)
+  })
+
+  it('G14 (red first) on a page that holds all it may, the rows of the name being typed stay whatever lands, and are never read twice', async () => {
+    const w = boot({}, { barBudget: 1 }), [A, ON, C] = [nm(), nm(), nm()], tfs = ['5', '60']
+    const held = (s) => tfs.map((tf) => !!w.store.peek(w.key(s, tf))?.restSeen)
+    for (const tf of tfs) w.pf.tailAhead(A, tf, guess)
+    await w.serve()
+    expect(held(A), 'one chart\'s answer never takes the other\'s').toEqual([true, true])
+    for (const tf of tfs) { w.pf.tailAhead(ON, tf, typed); w.pf.tailAhead(A, tf, guess) }       // a ticker on the way (AAP, to AAPL)
+    w.pf.warmTypedSymbol(ON, '5', { alsoTfs: tfs }); await w.run(100); await w.serve()
+    expect([held(ON), held(A)]).toEqual([[true, true], [true, true]])
+    for (const tf of tfs) w.pf.tailAhead(A, tf, typed)
+    w.pf.warmTypedSymbol(A, '5', { alsoTfs: tfs }); await w.run(200); await w.serve()
+    expect(w.asked().filter((x) => x.startsWith(A)).sort()).toEqual([`${A}:5`, `${A}:60`])
+    expect(held(ON), 'CONTROL a name no lane is on any more goes first, as before').toEqual([false, false])
+    await w.run(EXPECT_MS)
+    w.pf.warmTypedSymbol(C, '5'); await w.run(100); await w.serve()
+    expect([w.asked().includes(`${C}:5`), held(A)], 'CONTROL and so does this one, once nobody typed it for a while').toEqual([true, [false, false]])
+    localStorage.setItem(LIVE_SOON_KEY, '0'); __resetLiveSoonForTests()
+    const off = boot({}, { barBudget: 1 }), told = vi.spyOn(off.store.registry, 'expect')
+    for (const l of [typed, guess, lane('hover')]) off.pf.tailAhead(nm(), '5', l)
+    await off.run(50)
+    expect(told, 'CONTROL switched off: as before').not.toHaveBeenCalled()
   })
 
   it('G8 (red first) a failed read is asked again with the next letter; a name the server has nothing of is not', async () => {
