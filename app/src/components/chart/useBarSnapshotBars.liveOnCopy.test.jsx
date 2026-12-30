@@ -11,7 +11,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createBarStore } from '../../data/barStore/index'
-import { ANSWER_FIRST_MS } from '../../data/barStore/liveFeed'
+import { ANSWER_FIRST_MS, LATER_FIRST_MS } from '../../data/barStore/liveFeed'
 import { __resetLiveSoonForTests } from '../../data/barStore/liveSoonSwitch'
 import { keyOf, DEV_SRC } from '../../data/barStore/types'
 import { fakeCandle, fakePrices, fakeStream } from '../../data/barStore/testing/fakeFeeds'
@@ -203,7 +203,7 @@ describe('a chart drawn from the device\'s copy, before the server has answered'
     vi.setSystemTime(et(10, 11, 2) * 1000)                             // 10:05 is missing
     const B = { o: 51, h: 51.2, l: 50.9, c: 51.1, v: 30 }
     await emit(w, et(10, 10), B)
-    await act(async () => { await vi.advanceTimersByTimeAsync(ANSWER_FIRST_MS + 50) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(LATER_FIRST_MS + 50) })
     c.h.rerender()
     expect(w.store.peek(K).developing, 'NON-VACUITY: it reached the store').toMatchObject({ t: et(10, 10), src: DEV_SRC.PUSH })
     expect(w.store.peek(K).liveGapFrom, 'NON-VACUITY: marked').toBe(et(10, 5))

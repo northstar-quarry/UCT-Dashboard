@@ -5631,6 +5631,17 @@
       ]
     },
     {
+      "key": "uct.wholeFirst",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "A live candle that does not follow the chart's copy waits for the server's answer, switch",
+      "files": [
+        "app/src/data/barStore/liveSoonSwitch.js"
+      ]
+    },
+    {
       "key": "uct.wire.indicator.*",
       "store": "localStorage",
       "scope": "device-local",

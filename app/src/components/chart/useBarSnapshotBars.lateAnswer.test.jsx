@@ -1,13 +1,13 @@
 // (2026-12-30) A CHART DRAWN FROM A COPY SAVED IN THE MIDDLE OF THE CANDLE BEFORE, ITS SERVER ANSWER OVER A SECOND LATE. Such a copy holds
-// no 10:00 candle (a forming one is not saved) and is proven to 10:03. The stream's 10:05 candle waits for the answer a second at
-// most (data/barStore/liveFeed `_answerFirst`); then it lands on the copy, and the chart was drawn with 9:55 and 10:05 side by side.
+// no 10:00 candle (a forming one is not saved) and is proven to 10:03. The stream's 10:05 candle waited for the answer a second at
+// most (data/barStore/liveFeed `_atMost`; 4 s now); then it lands on the copy, and the chart was drawn with 9:55 and 10:05 side by side.
 //   LA1 (red before) the chart is never handed the live candle while the one before it is missing; with the answer it has both
 //   LA2 CONTROL: a copy that is whole up to the live candle has it a second after the press, no answer needed
 // Through the real hook over a real store: a saved copy, a fake live stream, a server that answers when told to.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createBarStore } from '../../data/barStore/index'
-import { ANSWER_FIRST_MS } from '../../data/barStore/liveFeed'
+import { ANSWER_FIRST_MS, LATER_FIRST_MS } from '../../data/barStore/liveFeed'
 import { __resetLiveSoonForTests } from '../../data/barStore/liveSoonSwitch'
 import { META_VERSION } from '../../data/barStore/persist'
 import { keyOf, DEV_SRC } from '../../data/barStore/types'
@@ -81,7 +81,7 @@ describe('a chart drawn from a copy saved in the middle of the candle before, it
     expect(c.drawn().length, 'NON-VACUITY: the copy is drawn').toBeGreaterThan(0)
     await frame(w)
     const seen = []
-    for (let ms = 0; ms < ANSWER_FIRST_MS + 1500; ms += 100) {
+    for (let ms = 0; ms < LATER_FIRST_MS + 1500; ms += 100) {
       await wait(100)
       const t = c.drawn()
       if (t.includes(et(10, 5)) && !t.includes(et(10, 0))) seen.push(ms + 100)

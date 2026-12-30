@@ -7,9 +7,14 @@
 // ON by default. Per browser: localStorage 'uct.liveSoon' = '0' turns it off, from the next page load. The server's chart speed
 // kill (lib/chartSpeed, CHART_SPEED_ENABLED=0) turns it off in every browser, and on a page left open too: it opens streams on
 // the server, so once every KILL_REREAD_MS an asking chart reads the cookie again, and a kill it sees holds for the page.
+//
+// ⭐ (2026-12-30) AND A SECOND ONE, of one rule of it: a live candle that does not follow the chart's copy waits for the server's
+// answer for LATER_FIRST_MS after the press (liveFeed `_atMost`), not only ANSWER_FIRST_MS. ON by default; per browser:
+// localStorage 'uct.wholeFirst' = '0' goes back to ANSWER_FIRST_MS for every candle, from the next page load.
 import { chartSpeedKilled, cookieKillsChartSpeed } from '../../lib/chartSpeed'
 
 export const LIVE_SOON_KEY = 'uct.liveSoon'
+export const WHOLE_FIRST_KEY = 'uct.wholeFirst'
 export const KILL_REREAD_MS = 60_000
 
 let _on = null       // this page's answer (null: not read yet)
@@ -29,5 +34,12 @@ export function liveSoonOn() {
   return _on
 }
 
+let _whole = null    // this page's answer for the second one
+/** Does a live candle that does not follow the chart's copy wait on for the server's answer? Never throws. */
+export function wholeFirstOn() {
+  if (_whole === null) { try { _whole = globalThis.localStorage?.getItem(WHOLE_FIRST_KEY) !== '0' } catch { _whole = true } }
+  return _whole
+}
+
 /** Tests: a new page load. */
-export function __resetLiveSoonForTests() { _on = null; _readAt = 0 }
+export function __resetLiveSoonForTests() { _on = null; _readAt = 0; _whole = null }
