@@ -1,0 +1,78 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) A program's weekly and monthly reads. The read-ahead (`script_server_lane.with_reads_ahead`, `jsWorkerClient.js::withReadsAhead`) starts only from a read already k > 0 periods back: before it `bar.tf('W', 'close')` computed 31 earlier weeks nobody asked for, 95% of the run. And a table or rule scan of any size computes a program's own weeks and months (`definition_recheck.compute_columns` own_frames), as it always did a formula's; another symbol, UCT data, a timeframe a setting chooses and the nightly re-check are named as before.",
+  "mutants": [
+    {
+      "id": "PWR-1",
+      "mutant": "the newest finished week brings the 31 before it",
+      "file": "api/services/script_server_lane.py",
+      "from": "        if back == 0:\n            continue\n        for k in range(back + 1",
+      "to": "        for k in range(back + 1",
+      "rail": "tests/test_indicator_columns_own_weeks.py",
+      "expectRed": "one_weekly_read_is_one_read"
+    },
+    {
+      "id": "PWR-2",
+      "mutant": "no read is ever read ahead, so a loop names one week a round",
+      "file": "api/services/script_server_lane.py",
+      "from": "        if back == 0:\n            continue\n        for k in range(back + 1",
+      "to": "        if back >= 0:\n            continue\n        for k in range(back + 1",
+      "rail": "tests/test_indicator_columns_own_weeks.py",
+      "expectRed": "loop_over_weeks_still"
+    },
+    {
+      "id": "PWR-3",
+      "mutant": "a larger table refuses a program's own weeks",
+      "file": "api/services/indicator_scan.py",
+      "from": "    more[\"own_frames\"] = True ",
+      "to": "    more[\"own_frames\"] = False ",
+      "rail": "tests/test_indicator_columns_own_weeks.py",
+      "expectRed": "larger_table_computes"
+    },
+    {
+      "id": "PWR-4",
+      "mutant": "the own weeks are computed on weekly bars too",
+      "file": "api/services/definition_recheck.py",
+      "from": "        own = own_frames and tf == \"D\" and not any(",
+      "to": "        own = own_frames and not any(",
+      "rail": "tests/test_indicator_columns_own_weeks.py",
+      "expectRed": "still_named"
+    },
+    {
+      "id": "PWR-5",
+      "mutant": "a timeframe a setting chooses counts as the row's own weeks",
+      "file": "api/services/definition_recheck.py",
+      "from": "x.get(\"scriptRead\")\n                                                   for x in (definition.get(\"inputs\") or []))",
+      "to": "False\n                                                   for x in (definition.get(\"inputs\") or []))",
+      "rail": "tests/test_indicator_columns_own_weeks.py",
+      "expectRed": "still_named"
+    },
+    {
+      "id": "PWR-6",
+      "mutant": "an hour is computed from daily bars",
+      "file": "api/services/definition_recheck.py",
+      "from": "if not (own and t in (\"W\", \"M\"))]",
+      "to": "if not own]",
+      "rail": "tests/test_indicator_columns_own_weeks.py",
+      "expectRed": "still_named"
+    },
+    {
+      "id": "PWR-7",
+      "mutant": "the nightly re-check computes them",
+      "file": "api/services/definition_recheck.py",
+      "from": "name_blanks: bool = False, own_frames: bool = False)",
+      "to": "name_blanks: bool = False, own_frames: bool = True)",
+      "rail": "tests/test_indicator_columns_own_weeks.py",
+      "expectRed": "nightly_recheck_still"
+    },
+    {
+      "id": "PWR-8",
+      "mutant": "the page: the newest finished week brings the 31 before it",
+      "file": "app/src/components/chart/engine/jsLane/jsWorkerClient.js",
+      "from": "    if (back === 0) continue\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneReadAhead.test.js --maxWorkers=2",
+      "expectRed": "the days ahead are the same field"
+    }
+  ]
+}

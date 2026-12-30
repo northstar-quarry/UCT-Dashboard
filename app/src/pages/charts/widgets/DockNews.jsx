@@ -15,7 +15,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { forwardWhileShown, useLayerBoard } from '../../../components/chart/boardVisibility'
 import UIcon from '../../../components/ui/UIcon'
-import { takeNewsPrefetch } from './dockPrefetch'
+import { newsClassFilter, takeNewsPrefetch } from './dockPrefetch'
+import { showXPosts } from '../../../lib/xPosts'
 import styles from './dockPanels.module.css'
 import {
   categoryLabel, descLines, emptyHint, emptyMessage, exactTime,
@@ -23,6 +24,9 @@ import {
 } from './newsFeedModel'
 
 const PAGE = 25
+// Inside the phone apps no post from X is drawn (lib/xPosts.js). The feed is asked for without them (newsClassFilter);
+// this is the second net over what came back, and the only one for "Also covered by", whose route has no filter.
+const withoutPosts = (rows) => (showXPosts() ? rows : rows.filter((r) => r?.source_class !== 'social'))
 const FILTERS = [
   { key: 'all', label: 'All' },
   { key: 'bullish', label: 'Bullish' },
@@ -60,7 +64,7 @@ function Story({ item, open, onToggle, lines, now }) {
     let alive = true
     fetch(`/api/company-news/${encodeURIComponent(item._sym)}/related/${item.id}`)
       .then(r => (r.ok ? r.json() : { items: [] }))
-      .then(d => { if (alive) setRelated(d.items || []) })
+      .then(d => { if (alive) setRelated(withoutPosts(d.items || [])) })
       .catch(() => { if (alive) setRelated([]) })
     return () => { alive = false }
   }, [open, related, item.event_key, item.id, item._sym])
@@ -229,7 +233,7 @@ export default function DockNews({ sym, sentiment: sentimentProp, onSentiment })
       const qs = feedQuery({
         limit: PAGE, cursor: opts.cursor || '', sentiment, q: query,
       })
-      const url = `/api/company-news/${encodeURIComponent(sym)}?${qs}`
+      const url = `/api/company-news/${encodeURIComponent(sym)}?${qs}${newsClassFilter()}`
       // The panel may already have asked for this exact URL when the symbol
       // was opened (see dockPrefetch). Take that in-flight response rather
       // than issuing a second identical request.
@@ -254,7 +258,8 @@ export default function DockNews({ sym, sentiment: sentimentProp, onSentiment })
       if (!r.ok) throw new Error(`http ${r.status}`)
       const d = await r.json()
       if (id !== reqId.current) return       // a newer request already won
-      setItems(prev => (paging ? mergePage(prev, d.items) : (d.items || [])))
+      const rows = withoutPosts(d.items || [])
+      setItems(prev => (paging ? mergePage(prev, rows) : rows))
       setCursor(d.next_cursor || null)
       setHasMore(!!d.has_more)
       setState('ready')

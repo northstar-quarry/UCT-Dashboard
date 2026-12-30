@@ -11,7 +11,8 @@ A source file under app/src whose CODE (comments taken out) names
   * a posts hook:             useTweetFeed, useTickerTweets, useBatchTweetCounts, useTapeFeed
   * a feed that carries posts among other rows: /api/news-catalysts (the curated wire), /api/company-news and
     /api/research/news-desk (the store's `social` rows), the mention series' /polarity (its X posts), the Notebook's
-    /api/j2/research-capture/tweets, and the hook useNewsCatalysts
+    /api/j2/research-capture/tweets, the hook useNewsCatalysts, and the UCT Agent's gateway read of the news store
+    (readData('news.company', ...))
 
 must import app/src/lib/xPosts.js, or be listed below with its reason:
 
@@ -43,7 +44,7 @@ READS = (
     ("a posts hook", re.compile(r"\b(?:useTweetFeed|useTickerTweets|useBatchTweetCounts|useTapeFeed)\b")),
     ("a feed that carries posts", re.compile(
         r"/api/news-catalysts\b|/api/company-news\b|/api/research/news-desk\b|mention-series/\S*?/polarity\b"
-        r"|/api/j2/research-capture/tweets\b|\buseNewsCatalysts\b")),
+        r"|/api/j2/research-capture/tweets\b|\buseNewsCatalysts\b|readData\(\s*['\"]news\.company['\"]")),
 )
 RULE_IMPORT = re.compile(r"""from\s+['"](?:\.{1,2}/)+(?:lib/)?xPosts['"]""")
 
@@ -52,23 +53,17 @@ EXEMPT: dict[str, str] = {
     "app/src/pages/journal-2-0/lib/tweetImportHelpers.js":
         "its fetches are called only by the Import a tweet sheet, and every door to that sheet asks "
         "tweetImportEnabled() (lib/tweetImport.js), which asks the rule",
+    "app/src/agent/capabilities/marketDataFacts.js":
+        "its gateway news read (answerNewsServed) is called only by agent/capabilities/news.js, which asks the rule "
+        "first and never takes the gateway inside the phone apps",
 }
 
 #: path -> the surface that STILL shows posts from X inside the app, and why it was left. Not a permission.
 STILL_OPEN: dict[str, str] = {
-    "app/src/pages/charts/widgets/DockNews.jsx":
-        "the company news list (the Charts dock and the phone stock page's News): the store's `social` rows are still "
-        "drawn. Under app/src/pages/charts, held for the chart-speed sprint when the rule landed",
-    "app/src/pages/charts/widgets/dockPrefetch.js":
-        "warms the same company news read as DockNews.jsx",
-    "app/src/pages/charts/widgets/NewsWidget.jsx":
-        "the Charts News & Catalysts widget: the curated wire rows are still drawn. Held with DockNews.jsx",
-    "app/src/hooks/useNewsCatalysts.js":
-        "the read behind NewsWidget.jsx, its only caller",
-    "app/src/pages/charts/widgets/captures/newsCapture.js":
-        "the picture of the News & Catalysts widget a member sends to the Notebook: the same feed",
-    "app/src/agent/capabilities/news.js":
-        "the UCT Agent's news answers read the company news store, X rows included",
+    "app/src/agent/capabilities/catalysts.js":
+        "the UCT Agent's answer to 'why is X moving' for a stock that is not on the catalyst board reads up to three "
+        "stored headlines through the gateway (readData('news.company')), whose read has no class filter: an X row "
+        "can be among them",
 }
 
 _SUFFIXES = {".js", ".jsx", ".ts", ".tsx"}
@@ -181,8 +176,8 @@ def test_the_scan_is_not_vacuous():
     assert len(files) > 1000, "the scan did not walk app/src"
     readers = {p for p, t in files.items() if what_it_reads(t)}
     asking = {p for p, t in files.items() if asks_the_rule(t)}
-    assert len(readers) >= 18, sorted(readers)
-    assert len(asking) >= 15, sorted(asking)
+    assert len(readers) >= 20, sorted(readers)
+    assert len(asking) >= 22, sorted(asking)
     # each kind of read is found in the real tree, in the file known to make it
     assert what_it_reads(files["app/src/hooks/useTweetFeed.js"])[0] == "a posts route"
     assert "a posts hook" in what_it_reads(files["app/src/components/MoversSidebar.jsx"])
@@ -202,6 +197,10 @@ def test_the_surfaces_known_to_draw_posts_all_ask_the_rule():
         "app/src/pages/research/depth/SocialPolarity.jsx", "app/src/pages/research/depth/NewsDeskPanel.jsx",
         "app/src/components/research/sections/CatalystsSection.jsx",
         "app/src/components/provenance/AbsenceReceipt.jsx",
+        # the company news list, the News & Catalysts widget and its capture, and the UCT Agent's news answer
+        "app/src/pages/charts/widgets/DockNews.jsx", "app/src/pages/charts/widgets/dockPrefetch.js",
+        "app/src/pages/charts/widgets/NewsWidget.jsx", "app/src/hooks/useNewsCatalysts.js",
+        "app/src/pages/charts/widgets/captures/newsCapture.js", "app/src/agent/capabilities/news.js",
     ):
         assert path in files, path
         assert asks_the_rule(files[path]), f"{path} no longer imports lib/xPosts"
@@ -268,6 +267,8 @@ def test_rail_refuses_a_new_reader_that_ignores_the_rule():
         ("const u = `/api/research/mention-series/${encodeURIComponent(s)}/polarity`", "a feed that carries posts"),
         ("call('/api/j2/research-capture/tweets/recent')", "a feed that carries posts"),
         ("const { events } = useNewsCatalysts(sym)", "a feed that carries posts"),
+        ("const env = await readData('news.company', { symbol: sym, limit: 3 }, { purpose: 'answer', turnId })",
+         "a feed that carries posts"),
     ):
         assert offenders({"app/src/pages/New.jsx": planted}) == [
             f"app/src/pages/New.jsx: reads {kind} without importing lib/xPosts"], planted
