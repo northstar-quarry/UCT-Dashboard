@@ -4474,6 +4474,14 @@
       "default": "1",
       "note": "2026-12-01: the 'full history fetched' marker (bars_fetch._mark_history_complete) is also kept in bars.db (table histfull_marker: depth, when, the store's first row then), so a restart and every process of the pod see it. Before, each of bars-api's 14 processes re-ran the full deep vendor fetch of a series on its first deep ask after every deploy, and that fetch rewrote the whole stored range. Trusted for the same 6 h as the memory marker and only while the series still starts at the marked first row. Off under pytest unless a test turns it on (conftest.py). Rails: tests/test_histfull_marker.py."
     },
+    "BARS_READ_WITHOUT_NIGHT": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/bars_fetch.py::_READ_WITHOUT_NIGHT (read once, at import, in every service that serves or builds charts from the store). `0` reads the night's rows too and drops them after, as before; anything else or unset leaves them in the store",
+      "kind": "config",
+      "status": "armed",
+      "default": "1",
+      "note": "2026-12-30: a name that trades overnight stores rows a chart never draws (20:00 to 04:00 ET). read_newest read the newest N rows, dropped those, came up short and read twice as many from the start: three rows read for each one drawn, on every intraday answer of the names members look at most. bars_sqlite.get_bars_without_night leaves out the rows keyed 01:00 to 08:00 UTC inside sqlite (outside every extended session, summer and winter), and an eighth more than asked covers the hour that only the calendar can judge: one read. The answer is the newest N in-session rows either way, row for row. Crypto, D/W/M and a swapped-in reader read as before. The default IS the decision: on, set on no service. Measured on Linux, the whole chart read of 2,404 rows on one CPU, together with BARS_READ_ONE_PAUSE (GitHub run 52682065079), p50/p90 ms: alone 10.7/10.9 -> 4.2/4.2, 4 at once 139/153 -> 12/18, 8 at once 261/305 -> 15/29. Set 0 to go back (a restart applies it). Rails: tests/test_bars_read_without_night.py, tests/test_bars_read_newest_session.py."
+    },
     "BARS_SPLIT_READ": {
       "repo": "uct-dashboard",
       "read_at": "api/services/split_read_scale.py::enabled (web's jobs process: at start and per pass) and api/services/bars_corrections.py::split_scales (every process that reads bars.db, once a minute; only web has the file). `0`/false/no/off = off: no factors are worked out or applied, and web's daily rows read exactly as stored. Anything else or unset = on",
