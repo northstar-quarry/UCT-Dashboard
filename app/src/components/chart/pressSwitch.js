@@ -23,7 +23,9 @@
 //     mark is readable in the landing's own wake: data/barStore/persist `_deviceHit`).
 //   THE SAME PICTURE FROM OTHER ROWS   localStorage 'uct.press.samePicture'   build VITE_PRESS_SAME_PICTURE
 //     A hidden layer whose rows differ from the store's only in rows its regular-hours view never draws swaps
-//     (chart/samePicture, asked by doubleBuffer flipDecision). Under the server's chart-speed kill (lib/chartSpeed).
+//     (chart/samePicture, asked by doubleBuffer flipDecision). ⭐ ON FOR EVERYONE since 2026-12-30, as the early fit is:
+//     '0' in the browser's key turns it off there, VITE_PRESS_SAME_PICTURE=0 for every browser that has not set the key,
+//     and the server's kill (lib/chartSpeed) everywhere, over a member's own '1'.
 //   THE SAME, FOR EXTENDED HOURS AND D / W / M   localStorage 'uct.press.samePictureWide'   build VITE_PRESS_SAME_PICTURE_WIDE
 //     (chart/samePicture). Under the same kill.
 //   A HOVER'S OWN DRAWING IS NOT A BUSY PAGE   localStorage 'uct.press.ownDraw'   build VITE_PRESS_OWN_DRAW
@@ -31,7 +33,7 @@
 //     server's answer for them back past the click (chart/pressBoard `noteRowDrawn`). Under the same kill.
 //   (The swap's catch-up after the paint, `uct.press.lateCatchUp`, was deleted on 2026-12-29: it moved 5 swaps of 783.)
 //
-// ⛔ OFF UNLESS ASKED FOR, every switch here but the one marked ON: no member gets a change until its count test and the
+// ⛔ OFF UNLESS ASKED FOR, every switch here but the ones marked ON: no member gets a change until its count test and the
 // scoreboard say so. Per browser: localStorage '<key>' = '1' turns it on, '0' turns it off, and either wins over the
 // build. Build time: VITE_... = '1' turns it on for every browser that has not set the key. Anything else: off. Read
 // once a page.
@@ -128,7 +130,7 @@ let _samePicture = null
  *  the server's kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1' and the build's. */
 export function pressSamePictureOn() {
   if (chartSpeedKilled()) return false
-  if (_samePicture === null) _samePicture = resolvePressSwitch({ stored: _storedSamePicture(), buildConst: _buildSamePicture })
+  if (_samePicture === null) _samePicture = resolvePressSwitchOn({ stored: _storedSamePicture(), buildConst: _buildSamePicture })
   return _samePicture
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
