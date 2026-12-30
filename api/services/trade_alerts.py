@@ -88,6 +88,7 @@ DEFAULT_ROLE_IDS = frozenset({"1000761575910674432", "1112808703389872188"})
 DEFAULT_VIEW_ROLE_IDS = frozenset({"1001324657804325046"})
 #: The private dev server has none of those roles; everyone in it is staff.
 STAFF_GUILDS = frozenset({"1524909611054792786"})
+SEND_MESSAGES_BIT = 1 << 11
 
 #: The firm's setup names, as the Model Book's Setup Library has them (setupCatalog.js; a test holds
 #: this list to it). A trader can also type any other name, and is offered it from then on.
@@ -1650,15 +1651,37 @@ def _long_board(people: dict[str, list[Trade]], priced: set, prices: dict, now: 
 ALL = "all"
 
 
-def make_board(interaction: dict, who: str = ALL) -> Answer:
-    """The UCT traders' open trades, for whoever may see those. A member's own come first, and only to them.
-    `who` is one person picked under it."""
+def board_is_shared(interaction: dict) -> bool:
+    """Whether /trades answers the whole channel. Open trades are paid content, so only where alerts are posted (channels
+    just members can see), and only for someone who may write there. Anywhere else the board is theirs alone."""
+    listed = {x.partition(":")[0].strip() for x in (os.environ.get("TRADE_ALERT_CHANNEL_IDS") or "").split(",")}
+    here = (str(interaction.get("channel_id") or "") in listed - {""} or member_place(interaction)
+            or str(interaction.get("guild_id") or "") in STAFF_GUILDS)
+    may = str((interaction.get("member") or {}).get("permissions") or "0")
+    return here and may.isdigit() and bool(int(may) & (di.ADMINISTRATOR_BIT | SEND_MESSAGES_BIT))
+
+
+def make_board(interaction: dict, who: str = ALL, shared: bool = False) -> Answer:
+    """The UCT traders' open trades, for whoever may see those. `who` is one person picked under it. A member's own
+    trades are only for them: first on a private board, in a private note under a shared one."""
     uid, all_ = trader(interaction)[0], store.open_trades(str(interaction.get("guild_id") or ""))
     desk = [t for t in all_ if not t.member] if can_view(interaction) else []
-    rows = [t for t in all_ if t.member and t.user_id == uid] + desk
+    own = [t for t in all_ if t.member and t.user_id == uid]
+    shared = shared and bool(desk)
+    rows = desk if shared else own + desk
     if not rows:
         none = private("Nobody has an open trade right now." if can_view(interaction) else "You have no open trade.")
         return replace(none, data={**none.data, "embeds": [], "components": []})
+    ans = _board(rows, uid, who)
+    if not shared:
+        return ans
+    del ans.data["flags"]
+    if own:
+        ans.after = lambda app_id, token: _call("POST", f"/webhooks/{app_id}/{token}", json=_board(own, uid, ALL).data)
+    return ans
+
+
+def _board(rows: list[Trade], uid: str, who: str) -> Answer:
     people = _people(rows, uid)
     who = who if who in people else ALL
     asked = {who: people[who]} if who != ALL else people
@@ -1669,7 +1692,8 @@ def make_board(interaction: dict, who: str = ALL) -> Answer:
         text = _long_board(asked, {t.id for t in priced}, prices, now)
     title = f"Open trades · {len(rows)}" if who == ALL else f"Open trades · {people[who][0].user_name}"
     ans = private("")
-    ans.data["embeds"] = [{"title": title, "description": text, "color": GREY}]
+    at = dt.datetime.fromtimestamp(now, chart.ET).strftime("%I:%M %p").lstrip("0")
+    ans.data["embeds"] = [{"title": title, "description": text, "color": GREY, "footer": {"text": f"Prices at {at} ET"}}]
     ans.data["components"] = people_menu(people, uid, who) if len(people) > 1 else []
     return ans
 
@@ -1959,7 +1983,9 @@ async def handle(interaction: dict, bars_fn: Callable) -> tuple[dict, Callable |
     if itype == 2 and data.get("name") == TRADES:
         if not can_view(interaction) and not member_place(interaction):
             return refuse("The open trades board is for VIP members.")
-        return await answer(lambda: make_board(interaction), app_id, token, DEFER_PRIVATE)
+        shared = board_is_shared(interaction)
+        return await answer(lambda: make_board(interaction, shared=shared), app_id, token,
+                            DEFER_PUBLIC if shared else DEFER_PRIVATE)
     if itype == 2:
         if not may_post(interaction):
             there = sorted(_ids("TRADE_ALERT_MEMBER_CHANNEL_IDS"))
@@ -1980,14 +2006,20 @@ async def handle(interaction: dict, bars_fn: Callable) -> tuple[dict, Callable |
     if len(parts) != 4:
         return refuse("That button is no longer in use.")
     _, action, row_id, owner = parts
+    picked = str((data.get("values") or [""])[0])
+    if itype == 3 and re.fullmatch(r"board\d", action):       # make_board shows only what its presser may see
+        if uid != owner:                    # the board is whoever asked for it's to change; this is a copy of their own
+            return await answer(lambda: make_board(interaction, picked), app_id, token, DEFER_PRIVATE)
+        shared = not int((interaction.get("message") or {}).get("flags") or 0) & di.EPHEMERAL
+        return await answer(lambda: replace(make_board(interaction, picked, shared), kind="update", after=None), app_id, token,
+                            DEFER_UPDATE)
     if uid != owner:
         return refuse("Only the trader who posted this can use these buttons.")
     if action == "add" and not may_post(interaction):
         return refuse("Trade alerts are posted by UCT traders. You can still exit what you have on.")
     by_message, trade = from_our_dm(interaction), None
     if itype == 3 and action == "close":            # picked from the end-of-day list
-        action, row_id = "exit", str((data.get("values") or [""])[0])
-    picked = str((data.get("values") or [""])[0])
+        action, row_id = "exit", picked
     if itype == 3 and action in ("tagsetup", "tagsize") and picked != OTHER:
         return await answer(lambda: make_tag(interaction, row_id, uid, action[3:], picked, bars_fn, now), app_id, token,
                             DEFER_UPDATE)
@@ -2005,8 +2037,6 @@ async def handle(interaction: dict, bars_fn: Callable) -> tuple[dict, Callable |
             return {"type": 7, "data": {"content": text, "embeds": [], "components": []}}, None
         return await answer(lambda: replace(private(text), after=lambda *_: _drop_nag(interaction)), app_id, token,
                             DEFER_PRIVATE)
-    if itype == 3 and re.fullmatch(r"board\d", action):       # make_board shows only what its presser may see
-        return await answer(lambda: replace(make_board(interaction, picked), kind="update"), app_id, token, DEFER_UPDATE)
     if itype == 3 and (tapped := re.fullmatch(r"(tf|atf|xtf)(D|60|30|5)", action)):
         kind = next(k for k, v in _TF_ACTION.items() if v == tapped[1])
         return await answer(lambda: make_chart(interaction, kind, tapped[2], row_id, uid, bars_fn, now), app_id, token,

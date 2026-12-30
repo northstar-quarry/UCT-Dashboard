@@ -54,7 +54,10 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
   the ticker, because the prices on it are the stock's. The list is shaded green for a long or a gain and red for a short or a loss. On an exit, a faint box
   marks the trade from entry to exit.
 - **`/trades`** groups the open trades by who posted them (by Discord account, never by name): yours first, then whoever
-  traded last. A menu under it shows one person's. When it is too much for one message, the first people are shown in
+  traded last. It is a message for the whole channel where alerts are posted (`TRADE_ALERT_CHANNEL_IDS`,
+  `TRADE_ALERT_MEMBER_CHANNEL_IDS`, the dev server), when who asks may write there; anywhere else only they see it, because
+  open trades are paid content and other channels may be free ones. Never list a channel there that free members can see.
+  A menu under it shows one person's: whoever asked turns the shared board, anybody else gets a private copy. When it is too much for one message, the first people are shown in
   full and everyone else keeps a line with their tickers, so nobody with a trade on is missing.
 - Risk on the card is position size x distance to the stop, as a share of the account. For an option it is its size.
 
@@ -62,8 +65,8 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
 
 - In those channels every member who can see them may use `/entry` and `/exit`. Anywhere else they are pointed there.
 - Their card says **Member trade** where a trader's has the brand, and the text says `Name · Member`. It never pings.
-- `/trades` stays the traders' board, for whoever could see it before. A member also sees their own trades there, and
-  nobody else's.
+- `/trades` stays the traders' board, for whoever could see it before. A member also sees their own trades, and no other
+  member's: in a private note under a shared board, first on a private one.
 - A member can post 10 entries (adds included) in 24 hours (`MEMBER_POSTS`). Exits and edits are never limited.
 - A UCT trader posting there is still a trader: the usual card, and their ping if they have one.
 
