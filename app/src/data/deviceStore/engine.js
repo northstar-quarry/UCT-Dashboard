@@ -635,6 +635,18 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     if (S.includes('.') && L.index.row.has(S.replace(/\./g, '-'))) return S.replace(/\./g, '-')
     return null
   }
+  /** (2026-12-30) The first day ('YYYY-MM-DD') of `sym`'s WHOLE daily series: the index of the D pack held, else of its ext pack
+   *  (no row is decoded). Null when neither holds it whole. */
+  function _firstDailyDay(sym) {
+    for (const L of [live.get('D'), live.get(extSlot('D'))]) {
+      const name = L ? _rowName(L, sym) : null
+      if (name == null) continue
+      if (!isWhole(L.index, name)) return null
+      const i = L.index.row.get(name)
+      return new Date((L.index.first[i] + (L.index.rowBase?.[i] || 0)) * 1000).toISOString().slice(0, 10)
+    }
+    return null
+  }
   /** The ONE decision behind read() and why(): the columns, and the rule that decided them. */
   function _lookup(sym, tf, { ext = true } = {}) {
     // ⭐ W / M: THEIR OWN PACK when one is held (tfs.PACK_TFS, 2026-12-02): the rows as the file holds them, marked
@@ -719,6 +731,12 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     // RTH_WHOLE (codec.rthWholeOf): the copy is every regular-session bar the server can serve of the symbol. Said only
     // of a copy handed out complete (never a cut or behind one below); today's overlay only appends, so it survives.
     const rthWhole = L.index.rthWhole?.has(S) === true
+    // ⭐ RTH_LISTED (2026-12-30): ...and the symbol's whole DAILY series begins on the day of that copy's first bar: it was
+    // listed that day, so nothing older exists anywhere. ⛔ `rthWhole` alone says no more than what the SERVER can serve
+    // (about 13 months at 5m); the history lake may hold older bars. All 7,226 names of the packs of 2026-12-30 against the
+    // lake's own index: older bars for 1,124 of 2,583 names at 5m and 1 to 2% at 15m, 30m and 1h; of the names listed that
+    // day 49 of 1,311 and under 1%. No D pack held, or the symbol not whole in one: not said.
+    const rthListed = rthWhole && seed.t.length > 0 && _firstDailyDay(S) === etDateLabel(seed.t[0])
     // SERIES_FROM (codec.seriesFromOf): the server's stated oldest row of the series (source.js `seriesFrom`). Said only of a
     // copy handed out complete, like `rthWhole`; today's overlay only appends, so it survives.
     const seriesFrom = L.index.seriesFrom?.get(S)
@@ -745,6 +763,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     }
     if (whole) seed.whole = true
     if (rthWhole) seed.rthWhole = true
+    if (rthListed) seed.rthListed = true
     if (Number.isSafeInteger(seriesFrom)) seed.seriesFrom = seriesFrom
     if (PACK_TFS.includes(String(tf))) {
       seed.pack = true
@@ -771,6 +790,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     out.through = Math.max(seed.through, add.through)
     if (whole) out.whole = true
     if (rthWhole) out.rthWhole = true
+    if (rthListed) out.rthListed = true
     if (Number.isSafeInteger(seriesFrom)) out.seriesFrom = seriesFrom
     // today's forming bar is the copy's last row (forming.js): said so, for W / M and the reader
     if (add.forming && add.cols) out.forming = add.forming
