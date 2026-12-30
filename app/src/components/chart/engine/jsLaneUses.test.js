@@ -21,6 +21,7 @@ import { scriptUsesOf, definitionOfUse, keyOfUse, nameOfUse, usesShapeError, sem
   isProgramCopy, columnOfUse, settingsOfUse, readsOfUse, withCopyReads, READ_KINDS, MAX_COPY_READS, usesOfUse, MAX_USE_DEPTH } from './jsLane/scriptUses.js'
 import { symTickersOf } from './otherSymbols.js'
 import { HOST_PENDING_KEY } from './hostLaneAsync.js'
+import { FINANCIAL_KEY } from './pineFinancial'
 import { resolveUses, forgetResolvedUses, askedOf, heldUsableIndicators, USES_GUARD, USES_UNREACHABLE, USES_ROUTE } from '../builder/authoring/usedIndicators.js'
 import { validateDefinition } from './defSchema'
 import { columnErrors } from './astColumns.js'
@@ -677,6 +678,24 @@ describe('U13b a used FORMULA may read UCT data and the last closed bar of a hig
     expect(got.filter((v) => v !== null).length).toBeGreaterThan(20)
     // every week it was divided by is a close some EARLIER bar had, never this bar's own week still forming
     ratio.forEach((w, i) => { if (w !== null) expect(BARS.slice(0, i).some((b) => Math.abs(b.c - w) < 1e-6), `bar ${i}`).toBe(true) })
+  })
+
+  it('⭐ a copy that reads a company figure is vouched for as the program\'s own read of it is, and reads the same number', () => {
+    const REVENUE = { type: 'sym', value: 'EV-FRV-Q0', args: [C] }
+    const figure = copy(REVENUE, { data: ['EV-FRV-Q0'] })
+    const day = (i) => new Date(BARS[i].t * 1000).toISOString().slice(0, 10)
+    const point = (publicAt, i, periodEnd, v) => ({ publicAt, knownFrom: day(i), periodEnd, v, method: 'direct', staleFrom: '2027-01-01' })
+    const FIELD = { state: 'ok', knownFrom: day(0), points: [point(1, 0, '2023-09-30', 100), point(2, 20, '2023-12-31', 150)] }
+    const ctx = { ...ctxWith(), secondary: new Map([[FINANCIAL_KEY, { status: 'available', symbol: 'AAPL', rev: '1',
+      financial: { schema: 'uct.pine-financial/v1', symbol: 'AAPL', family: 'financial', familyState: 'ok', state: 'ready',
+        refreshedAt: 1, fields: { 'TOTAL_REVENUE:FQ': FIELD } } }]]) }
+    const itself = defOf(wrap(''), [])
+    itself.compute.data = ['EV-FRV-Q0']
+    const direct = scriptSupplyFor(itself, BARS, {}, ctx, shipped.computeFor).data['EV-FRV-Q0']
+    expect([direct[10], direct[39]]).toEqual([100, 150])                    // CONTROL: the program's own read of it
+    const got = scriptSupplyFor(defOf(OVER, [figure]), BARS, {}, ctx, shipped.computeFor)
+    expect(got.refused).toBe(undefined)
+    expect(got.data['use:rel']).toEqual(direct)
   })
 
   it('while the series is still loading the run is held', () => {

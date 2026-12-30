@@ -112,9 +112,13 @@ export function definitionOfUse(def, use) {
   // ⚰️ This document carried no rule, so the chart computed every copy under 1 while the server computed it under 2:
   // where a used `close > sma(close, 50)` had no average yet, the chart handed the program 0 and an alert handed it
   // nothing. A copy stored before this carries none and is computed under 2 by both.
+  // ⭐⭐ (2026-12-30) the UCT data it lists is vouched for as the program's own is (`scriptColumns.dataReadDefinition`), or
+  // the formula lane takes a company figure's name for a symbol somebody typed and refuses it
+  const vouched = readsOfUse(use).data
   return { schemaVersion: 1, id: `__script-use:${def && def.id}:${use.alias}`, version: 1,
     compute: { kind: 'ast', fn: `script-use:${use.alias}:${use.tree_hash || ''}`, rev: 1, ast: use.tree },
-    meta: { name: label, ...(semanticsOfUse(use) === 2 ? { semantics: 2 } : {}) }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
+    meta: { name: label, ...(semanticsOfUse(use) === 2 ? { semantics: 2 } : {}),
+      ...(vouched.length ? { formulaDataReads: vouched } : {}) }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
     plots: [{ key: 'v', label, style: 'line', role: 'primary' }] }
 }
 
