@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS trade_alert_notes (
 #: Columns newer than the first release: added to a log that was created without them.
 _ADDED = (("trade_alerts", "contract", "TEXT NOT NULL DEFAULT ''"), ("trade_alerts", "under_entry", "REAL"),
           ("trade_alerts", "setup", "TEXT NOT NULL DEFAULT ''"), ("trade_alert_exits", "under", "REAL"),
+          ("trade_alerts", "member", "INTEGER NOT NULL DEFAULT 0"),
           *(("trade_alerts", c, "REAL") for c in ("stop_at", "first_stop", "stop_clear_at", "stop_hit_at", "stop_hit_price")))
 
 #: A stop changed this soon after the entry is a correction, so it is still the risk taken.
@@ -153,6 +154,7 @@ class Trade:
     stop_clear_at: float | None = None      # the day's range was seen clear of the stop after stop_at
     stop_hit_at: float | None = None        # the trader has been told
     stop_hit_price: float | None = None
+    member: int = 0                 # 1: posted by a member, not by a UCT trader
     fills: tuple = ()
     adds: tuple = ()
 
@@ -307,6 +309,16 @@ def open_trades(guild_id: str, user_id: str | None = None) -> list[Trade]:
     with _lock:
         c = _connect()
         return _load(c, c.execute(sql + " ORDER BY opened_at DESC, rowid DESC", args).fetchall())
+
+
+def member_posts(guild_id: str, user_id: str, since: float) -> int:
+    """How many entries and adds a member has posted since then, the closed ones included."""
+    with _lock:
+        return _connect().execute(
+            "SELECT (SELECT COUNT(*) FROM trade_alerts WHERE guild_id = :g AND user_id = :u AND member AND opened_at >= :s)"
+            " + (SELECT COUNT(*) FROM trade_alert_adds a JOIN trade_alerts t ON t.id = a.trade_id"
+            " WHERE t.guild_id = :g AND t.user_id = :u AND t.member AND a.at >= :s)",
+            {"g": guild_id, "u": user_id, "s": since}).fetchone()[0]
 
 
 def exit_trade(trade_id: str, user_id: str, *, price: float, fraction: Fraction | None, note: str = "",

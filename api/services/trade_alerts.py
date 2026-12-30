@@ -117,17 +117,39 @@ def can_post(interaction: dict) -> bool:
             or _has_role(interaction, _ids("TRADE_ALERT_ROLE_IDS") or DEFAULT_ROLE_IDS))
 
 
+#: What one member may post in 24 hours. Exits and changes to what they have on are never counted.
+MEMBER_POSTS = 10
+
+
+def member_place(interaction: dict) -> bool:
+    """A channel where every member who can see it may post their own trades (TRADE_ALERT_MEMBER_CHANNEL_IDS;
+    unset, there is none). Their alerts say Member, never ping, and stay off the traders' board."""
+    return str(interaction.get("channel_id") or "") in _ids("TRADE_ALERT_MEMBER_CHANNEL_IDS")
+
+
+def may_post(interaction: dict) -> bool:
+    return can_post(interaction) or member_place(interaction)
+
+
+def _member_limit(interaction: dict, now: float) -> None:
+    gid, uid = str(interaction.get("guild_id") or ""), trader(interaction)[0]
+    if not can_post(interaction) and store.member_posts(gid, uid, now - 24 * 3600) >= MEMBER_POSTS:
+        raise TradeError(f"That is {MEMBER_POSTS} entries in 24 hours, the most a member can post. "
+                         "You can still exit and edit what you have on.")
+
+
 def can_view(interaction: dict) -> bool:
     return can_post(interaction) or _has_role(interaction, _ids("TRADE_ALERT_VIEW_ROLE_IDS") or DEFAULT_VIEW_ROLE_IDS)
 
 
 def channel_refusal(interaction: dict) -> str | None:
-    """Why an alert may not be posted here, or None. TRADE_ALERT_CHANNEL_IDS unset = anywhere;
-    the first id listed is the one a trader is pointed to."""
+    """Why an alert may not be posted here, or None. TRADE_ALERT_CHANNEL_IDS unset = anywhere for a trader,
+    who may also post where members do. The dev server is for trying things out, so it has no such list."""
     raw = [x.strip() for x in (os.environ.get("TRADE_ALERT_CHANNEL_IDS") or "").split(",") if x.strip()]
-    if not raw or str(interaction.get("channel_id") or "") in raw:
+    if (not raw or str(interaction.get("channel_id") or "") in raw or member_place(interaction)
+            or str(interaction.get("guild_id") or "") in STAFF_GUILDS):
         return None
-    return f"Trade alerts go in <#{raw[0]}>."
+    return f"Trade alerts go in {' or '.join(f'<#{c}>' for c in raw[:6])}."
 
 
 def ping_role(user_id: str) -> str | None:
@@ -451,7 +473,8 @@ def _color(v: float) -> int:
 
 
 def _embed(trade: Trade, title: str, lines: list, color: int) -> dict:
-    return {"author": {"name": trade.user_name, "icon_url": trade.avatar_url}, "title": title,
+    who = f"{trade.user_name} · Member" if trade.member else trade.user_name
+    return {"author": {"name": who, "icon_url": trade.avatar_url}, "title": title,
             "description": "\n".join(x for x in lines if x), "color": color}
 
 
@@ -587,7 +610,8 @@ def entry_chart(trade: Trade, tf: str = "5", at: float | None = None) -> chart.S
         marks.append(chart.Mark("Stop", trade.stop, color=chart.DOWN))
     mood = chart.DOWN if trade.side == "short" else chart.UP
     return chart.Spec(
-        symbol=trade.instrument, headline=_picture_words(trade), signature=trade.user_name, facts=entry_facts(trade),
+        symbol=trade.instrument, headline=_picture_words(trade), signature=trade.user_name,
+        member=bool(trade.member), facts=entry_facts(trade),
         tone=chart.INK if trade.contract else mood, mood=mood, number=money(trade, trade.entry), tf=tf,
         marks=tuple(m for m in marks if m.price))
 
@@ -603,7 +627,8 @@ def add_chart(trade: Trade, more: Add, tf: str) -> chart.Spec:
     word = _picture_words(trade)
     return chart.Spec(
         symbol=trade.instrument, headline=f"Add {word.lower() if word in ('Long', 'Short') else word}",
-        signature=trade.user_name, tone=chart.INK if trade.contract else mood, mood=mood, number=money(trade, more.price), tf=tf,
+        signature=trade.user_name, member=bool(trade.member),
+        tone=chart.INK if trade.contract else mood, mood=mood, number=money(trade, more.price), tf=tf,
         facts=(chart.Fact("Added", money(trade, more.price)), _size_fact(size_now(trade)),
                chart.Fact("Average", cost(trade), "" if sized else "if equal shares"), _stop_fact(trade, trade.average),
                _setup_fact(trade), _time_fact(more.at)),
@@ -621,7 +646,7 @@ def exit_chart(trade: Trade, fill: Fill, tf: str) -> chart.Spec:
     marks = (chart.Mark(_tag(trade, _cost_word(trade)), start or 0, trade.opened_at),
              chart.Mark(_tag(trade, verb.split()[0]), end or 0, fill.at, mood or chart.MUTED, line=False))
     return chart.Spec(
-        symbol=trade.instrument, headline=f"{verb} {word}", signature=trade.user_name, tf=tf,
+        symbol=trade.instrument, headline=f"{verb} {word}", signature=trade.user_name, member=bool(trade.member), tf=tf,
         number=fmt_pct(pct), number_tone=mood or chart.INK, beside=f"{r:+.1f}R" if r is not None else "", mood=mood, boxed=True,
         facts=(chart.Fact(_cost_word(trade), cost(trade)), chart.Fact(verb.split()[0], money(trade, fill.price)),
                chart.Fact("Held", fmt_held(fill.at - trade.opened_at)), _size_fact(full_size(trade)),
@@ -1013,6 +1038,7 @@ def read_line(o: dict, uid: str, now: float) -> dict:
 
 
 def make_entry(interaction: dict, bars_fn: Callable, now: float) -> Answer:
+    _member_limit(interaction, now)
     o = read_line(_options(interaction), trader(interaction)[0], now)
     ticker = o["ticker"]
     fields, double_check = (_option_entry(o, ticker, bars_fn, now) if str(o.get("contract") or "").strip()
@@ -1027,7 +1053,7 @@ def make_entry(interaction: dict, bars_fn: Callable, now: float) -> Answer:
         id=store.new_id(), guild_id=gid,
         channel_id=str(interaction.get("channel_id") or ""), user_id=uid, user_name=name, avatar_url=avatar,
         size=parse_size(o.get("size")), note=parse_note(o.get("note")), setup=parse_setup(o.get("setup")), opened_at=now,
-        **fields))
+        member=int(not can_post(interaction)), **fields))
     data = _entry_message(trade)
 
     def late() -> tuple[dict, chart.Spec]:
@@ -1151,6 +1177,7 @@ def _add_answer(held: Trade, uid: str, bars_fn: Callable, now: float, *, price: 
 
 def make_add(interaction: dict, trade_id: str, uid: str, v: dict, bars_fn: Callable, now: float) -> Answer:
     """The Add form, under an alert."""
+    _member_limit(interaction, now)
     trade = _still_open(trade_id)
     price, stock, double_check = _price_now(trade, parse_price(v.get("price")), now, bars_fn)
     stop = _form_stop(trade, v)
@@ -1443,9 +1470,12 @@ def board_line(t: Trade, price: float | None, now: float) -> str:
 
 
 def make_board(interaction: dict) -> Answer:
-    rows = store.open_trades(str(interaction.get("guild_id") or ""))
+    """The UCT traders' open trades, for whoever may see those. A member's own come first, and only to them."""
+    uid, all_ = trader(interaction)[0], store.open_trades(str(interaction.get("guild_id") or ""))
+    desk = [t for t in all_ if not t.member] if can_view(interaction) else []
+    rows = [t for t in all_ if t.member and t.user_id == uid] + desk
     if not rows:
-        return private("Nobody has an open trade right now.")
+        return private("Nobody has an open trade right now." if can_view(interaction) else "You have no open trade.")
     now = time.time()
     prices = board_prices(rows[:BOARD_MAX])
     by_trader: dict = {}
@@ -1646,7 +1676,7 @@ def suggest(interaction: dict, bars_fn: Callable) -> list[dict]:
     candles fetched now, so they are waiting when the command arrives."""
     name = (interaction.get("data") or {}).get("name")
     option, typed = di.focused_option(interaction)
-    if not can_post(interaction):
+    if not may_post(interaction):
         return []
     face(trader(interaction)[2])
     now = time.time()
@@ -1748,12 +1778,14 @@ async def handle(interaction: dict, bars_fn: Callable) -> tuple[dict, Callable |
         return refuse("Discord did not say who you are. Please try again.")
 
     if itype == 2 and data.get("name") == TRADES:
-        if not can_view(interaction):
+        if not can_view(interaction) and not member_place(interaction):
             return refuse("The open trades board is for VIP members.")
         return await answer(lambda: make_board(interaction), app_id, token, DEFER_PRIVATE)
     if itype == 2:
-        if not can_post(interaction):
-            return refuse("Trade alerts are posted by UCT traders. `/trades` shows what they have on.")
+        if not may_post(interaction):
+            there = sorted(_ids("TRADE_ALERT_MEMBER_CHANNEL_IDS"))
+            return refuse(f"Members can post their trades in {' or '.join(f'<#{c}>' for c in there)}." if there else
+                          "Trade alerts are posted by UCT traders. `/trades` shows what they have on.")
         elsewhere = channel_refusal(interaction)
         if elsewhere:
             return refuse(elsewhere)
@@ -1771,7 +1803,7 @@ async def handle(interaction: dict, bars_fn: Callable) -> tuple[dict, Callable |
     _, action, row_id, owner = parts
     if uid != owner:
         return refuse("Only the trader who posted this can use these buttons.")
-    if action == "add" and not can_post(interaction):
+    if action == "add" and not may_post(interaction):
         return refuse("Trade alerts are posted by UCT traders. You can still exit what you have on.")
     by_message, trade = from_our_dm(interaction), None
     if itype == 3 and action == "close":            # picked from the end-of-day list
