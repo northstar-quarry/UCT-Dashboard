@@ -89,7 +89,11 @@ _lock = threading.RLock()
 _busy = threading.Event()                    # the reads are under way
 _quiet: Dict[str, dict] = {}                 # {sha256 of a D pack: {"asof", "symbols", "rows": {SYM: its newest row}}}
 _held: Optional[dict] = None                 # the answers: {"asof": iso, "rows": {SYM: [asked at, row or None, layer]}}
-_wall = time.time
+
+
+def _wall() -> float:
+    """The clock, asked when it is needed: bound at import it was whatever clock stood there then (a test's, for good)."""
+    return time.time()
 
 
 def mode() -> str:
