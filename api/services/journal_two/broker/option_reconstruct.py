@@ -117,6 +117,14 @@ def _same_day_rank(ev: dict) -> int:
     return 1  # unlabeled buy/sell — keep arrival order between the two
 
 
+def _traded_on(ev: dict) -> str | None:
+    """A broker that dates by settlement writes what was traded on an option's last day under the day after it: it was traded by then.
+    Until 2026-12-30 the expiry stood before that purchase, and the trade stayed open; or it ended what had been sold as well."""
+    when, last = ev.get("date"), str(ev.get("expiration") or "")[:10]
+    late = ev.get("eventKind") == "option_trade" and last and timeutil.compute_hour_et(when) is None and str(when or "")[:10] > last
+    return last if late else when
+
+
 def reconstruct_options(
     user_id: str,
     broker_account_id: str,
@@ -138,7 +146,7 @@ def reconstruct_options(
     # the day of the purchase, stood before the purchase and closed nothing.
     # The trade was missing.
     events = sorted(option_events, key=lambda e: (
-        e.get("date") is None, *timeutil.place_in_day(e.get("date"), _same_day_rank(e) - 1.5), _same_day_rank(e), e.get("row", 0)))
+        e.get("date") is None, *timeutil.place_in_day(_traded_on(e), _same_day_rank(e) - 1.5), _same_day_rank(e), e.get("row", 0)))
 
     # Per-contract state: open lots (all same side) + side label.
     lots: dict[tuple, deque] = {}

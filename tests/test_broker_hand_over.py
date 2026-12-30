@@ -1505,6 +1505,22 @@ def test_on_its_last_day_only_what_the_list_drops_before_the_close_was_sold(brok
     assert len(broker.options()) == over
 
 
+def _runs_out(ident, units, when):
+    return {**record(ident, "CLOSE", units, 0, when, contract=LAST_DAY), "type": "OPTIONEXPIRATION", "option_type": None}
+
+
+@pytest.mark.parametrize("settles", (0, 1), ids=("dated by the day", "dated by settlement"))
+@pytest.mark.parametrize("booked", (0, 1), ids=("its end that day", "its end the day after"))
+@pytest.mark.parametrize("sold", (0, 1), ids=("nothing sold", "one of them sold"))
+def test_bought_and_run_out_on_its_last_day(broker, settles, booked, sold):
+    """A broker that dates by settlement writes the purchase under the day after, and the expiry under the day itself: it stood first, and ended
+    nothing. The trade was open for good; with one sold that day, both had run out."""
+    broker.syncs(record("b", "OPEN", 1 + sold, 3.2, day(5 - settles), contract=LAST_DAY), _runs_out("x", 1, day(5 - booked)),
+                 *[record("s", "CLOSE", 1, 5.0, day(5 - settles), contract=LAST_DAY)][:sold], full=True)
+    assert sorted((o["entry_price"], o["exit_price"], o["qty"], o["status"]) for o in broker.options()) == [
+        (3.2, 0.0, 1, "expired"), *[(3.2, 5.0, 1, "closed")][:sold]]
+
+
 def test_closed_as_expired_it_is_not_added_once_more_while_the_broker_still_lists_it(broker):
     """Over the weekend the list still names it: added again, its loss was counted twice for good."""
     option_reconstruct.reconcile_option_holdings("u1", broker.ba, [_holding(LAST_DAY)])
@@ -1722,6 +1738,27 @@ def test_linked_again_under_another_id_nothing_counts_twice(broker):
     assert broker.account == before and run("SELECT COUNT(*) AS n FROM j2_accounts WHERE user_id = 'u1' AND snaptrade_account_ref IS NOT NULL")[0]["n"] == 1
     assert [t["id"] for t in broker.options() + broker.shares()] == ids
     assert (broker.options()[0]["setup"], broker.options()[0]["notes"], broker.shares()[0]["setup"]) == ("VCP", "mine", "Breakout")
+
+
+@pytest.mark.parametrize("first", (0, 1))
+@pytest.mark.parametrize("looks", (False, True), ids=("the history alone", "then the look"))
+def test_linked_again_before_the_sales_are_booked_each_part_keeps_its_review(broker, looks, first):
+    """Sold in two parts, a review on each, and linked again that evening: for the new link it is one trade, still held, and that has one review."""
+    broker.syncs(record("r-b", "OPEN", 2, 3.0, at(2)))
+    sales = [order(f"s{i}", "CLOSE", 1, 5.0 + i, at(1, f"1{i}:00")) for i in range(2)]
+    broker.looks(*sales)
+    write_on(broker.options()[first], notes="the plan")
+    for t in broker.options():
+        review(t, f"sold at {t['exit_price']}")
+    was = sorted((t["id"], t["exit_price"]) for t in broker.options())
+    broker.syncs(*broker.links_again(), full=True)
+    assert [(o["qty"], o["status"], o["notes"]) for o in broker.options()] == [(2, "open", "the plan")]
+    broker.looks(*sales[:2 * looks])
+    broker.syncs(*[record(f"r-s{i}", "CLOSE", 1, 5.0 + i, at(1, f"1{i}:00")) for i in range(2)])
+    assert sorted((t["id"], t["exit_price"]) for t in broker.options()) == was
+    assert reviews() == {(ident, f"sold at {price}") for ident, price in was}
+    assert sum((t["notes"] or "").count("the plan") for t in broker.options()) == 1
+    assert run("SELECT COUNT(*) AS n FROM j2_broker_trades_aside")[0]["n"] == 0
 
 
 def test_a_new_link_takes_nothing_away_before_it_knows_better(broker):

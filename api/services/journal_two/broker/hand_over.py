@@ -445,6 +445,9 @@ def _rename(conn, user_id: str, olds: list[dict], given: dict, heir: dict, own_r
     others = [o for o in olds if o["id"] != given["id"]]
     for o in others:      # a trade has one review: the kept one's stays
         conn.execute("UPDATE OR IGNORE j2_trade_reviews SET trade_id = ? WHERE user_id = ? AND trade_id = ?", (given["id"], user_id, o["id"]))
+        if conn.execute("SELECT 1 FROM j2_trade_reviews WHERE user_id = ? AND trade_id = ?", (user_id, o["id"])).fetchone():
+            # The other's waits for a trade of its own: linked again before the sales are booked, two parts are one until they are.
+            _set_aside(conn, user_id, {**o, **dict.fromkeys(c for c in _WORDS if c in o)})
     names = [(f"ext:{o['external_id']}", f"ext:{heir['external_id']}") for o in olds if o["external_id"]]
     names += [(f"id:{o['id']}", own_ref) for o in olds if o in others or o["source"] != "broker"]      # one that is no broker's is filed under its id
     heir["id"] = given["id"]
@@ -671,9 +674,8 @@ def _settle(conn, user_id: str, stale: list[dict], waiting: list[dict], news: li
         if t["id"] not in replaced:
             _set_aside(conn, user_id, t)
     conn.executemany(f"DELETE FROM {table} WHERE id = ?", [(t["id"],) for t in gone])
-    waited = [(o["id"],) for them, _heirs in found for o in them if "set_aside" in o]
+    conn.executemany("DELETE FROM j2_broker_trades_aside WHERE id = ?", [(o["id"],) for them, _heirs in found for o in them if "set_aside" in o])
     files = [f for them, heirs in found for f in take(conn, user_id, them, heirs, since)]
-    conn.executemany("DELETE FROM j2_broker_trades_aside WHERE id = ?", waited)
     conn.execute("DELETE FROM j2_broker_trades_aside WHERE user_id = ? AND aside_at < ?",
                  (user_id, (datetime.now(timezone.utc) - timedelta(days=_WAITS_DAYS)).isoformat()))
     return len(gone), files, found
