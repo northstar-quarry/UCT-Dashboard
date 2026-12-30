@@ -444,6 +444,30 @@ def test_an_option_is_named_in_black_and_the_shading_says_which_way(kw, tone, mo
     assert (spec.tone, spec.mood) == (tone, mood)
 
 
+def test_two_processes_can_upgrade_the_log_at_once(tmp_path, monkeypatch):
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.executescript(store._SCHEMA)
+
+    class Late(tuple):                          # between our look and our change, the other process makes it
+        def __iter__(self):
+            for table, column, kind in tuple.__iter__(self):
+                yield table, Taken(column), kind
+
+    class Taken(str):
+        def __format__(self, spec):
+            if str(self) not in {r[1] for r in old.execute("PRAGMA table_info(trade_alerts)")}:
+                old.execute(f"ALTER TABLE trade_alerts ADD COLUMN {str(self)} REAL")
+                old.commit()
+            return str(self)
+    monkeypatch.setattr(store, "_ADDED", Late(x for x in store._ADDED if x[0] == "trade_alerts"))
+    monkeypatch.setenv("TRADE_ALERTS_DB_PATH", str(path))
+    store.reset_for_tests()
+    assert store.open_trades("1") == []
+    old.close()
+    store.reset_for_tests()
+
+
 def test_a_log_from_the_first_release_gains_the_new_columns_and_keeps_its_trades(tmp_path, monkeypatch):
     path = tmp_path / "old.db"
     old = sqlite3.connect(path)

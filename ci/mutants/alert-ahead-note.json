@@ -1,0 +1,24 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "An alert on a program that uses a formula settled by later bars says it may never fire, and the Code tab names a field bar.session does not hold (2026-12-30).",
+  "mutants": [
+    {
+      "id": "SAN-1",
+      "mutant": "the alert says nothing",
+      "file": "api/services/alert_user_series.py",
+      "from": "    return ssl.AHEAD_NOTE.format(name=found[0], reach=found[1]) if found else None",
+      "to": "    return None",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_script_start_note.py",
+      "expectRed": "SETTLED_BY_LATER_BARS"
+    },
+    {
+      "id": "SAN-2",
+      "mutant": "bar.session is not read",
+      "file": "app/src/components/chart/builder/editor/jsUnknownFields.js",
+      "from": "['day', 'session']",
+      "to": "['day']",
+      "rail": "npx vitest run src/components/chart/builder/editor/jsUnknownFields.test.js",
+      "expectRed": "straight off the call"
+    }
+  ]
+}

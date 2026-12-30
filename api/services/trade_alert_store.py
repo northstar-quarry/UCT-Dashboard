@@ -219,8 +219,13 @@ def _connect() -> sqlite3.Connection:
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(_SCHEMA)
         for table, column, kind in _ADDED:
-            if column not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
+            if column in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
+                continue
+            try:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+            except sqlite3.OperationalError as e:       # web and its jobs process both open the log
+                if "duplicate column" not in str(e):
+                    raise
         _conn = c
     return _conn
 

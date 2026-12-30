@@ -70,6 +70,9 @@ GUARD_READS_UNDECLARED = "script:reads-undeclared"
 
 #: ⭐⭐ (2026-12-12, lane V) what an alert says of a script whose answer depends on where the history starts: the chart runs it
 #: over every bar it loads (up to 12,500 daily bars), an alert over the newest ``MAX_BARS``
+#: (2026-12-30) what an alert says of a program that uses a saved formula settled by later bars (`definition_uses.used_ahead`)
+AHEAD_NOTE = ("it uses {name}, which reads {reach}: on the newest bar, the one an alert looks at, {name} has no final value yet, "
+              "so this alert may never fire. To be told when it is known, read it that many bars later in {name} itself")
 STARTS_NOTE = ("this indicator's value depends on how far back the history goes (a running total, or a first or highest bar "
                "ever): the alert runs it over the newest 5,000 bars, so on a chart holding more its number can differ")
 

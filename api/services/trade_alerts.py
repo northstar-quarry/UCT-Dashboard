@@ -144,24 +144,30 @@ def can_view(interaction: dict) -> bool:
 
 def channel_refusal(interaction: dict) -> str | None:
     """Why an alert may not be posted here, or None. TRADE_ALERT_CHANNEL_IDS unset = anywhere for a trader,
-    who may also post where members do. The dev server is for trying things out, so it has no such list."""
-    raw = [x.strip() for x in (os.environ.get("TRADE_ALERT_CHANNEL_IDS") or "").split(",") if x.strip()]
-    if (not raw or str(interaction.get("channel_id") or "") in raw or member_place(interaction)
-            or str(interaction.get("guild_id") or "") in STAFF_GUILDS):
+    who may also post where members do. "channelId:userId" is that one trader's own channel; a channel alone
+    is open to every trader. The dev server is for trying things out, so it has no such list."""
+    listed = [tuple(p.strip() for p in x.partition(":")[::2])
+              for x in (os.environ.get("TRADE_ALERT_CHANNEL_IDS") or "").split(",") if x.strip()]
+    if not listed or member_place(interaction) or str(interaction.get("guild_id") or "") in STAFF_GUILDS:
         return None
-    return f"Trade alerts go in {' or '.join(f'<#{c}>' for c in raw[:6])}."
+    uid = trader(interaction)[0]
+    yours = [c for c, who in listed if who == uid] + [c for c, who in listed if not who]
+    if str(interaction.get("channel_id") or "") in yours:
+        return None
+    if not yours:
+        return "There is no channel set up for your trade alerts yet."
+    return f"Trade alerts go in {' or '.join(f'<#{c}>' for c in yours[:6])}."
 
 
 def ping_role(trade: Trade) -> str | None:
-    """The role to notify for this trader's alerts, from TRADE_ALERT_PINGS ("userid:roleid,…").
-    Unset, nobody is ever pinged; nor by a member's trade, nor by a test on the dev server."""
+    """The role to notify for this trader's alerts, from TRADE_ALERT_PINGS ("userid:roleid,…"). It follows
+    the person, not the channel; "*:roleid" is for a trader with no role of their own. Unset, nobody is
+    ever pinged; nor by a member's trade, nor by a test on the dev server."""
     if trade.member or trade.guild_id in STAFF_GUILDS:
         return None
-    for pair in _ids("TRADE_ALERT_PINGS"):
-        who, _, role = pair.partition(":")
-        if who.strip() == trade.user_id and role.strip().isdigit():
-            return role.strip()
-    return None
+    roles = {who.strip(): role.strip() for who, _, role in (p.partition(":") for p in _ids("TRADE_ALERT_PINGS"))
+             if role.strip().isdigit()}
+    return roles.get(trade.user_id) or roles.get("*")
 
 
 def trader(interaction: dict) -> tuple[str, str, str]:

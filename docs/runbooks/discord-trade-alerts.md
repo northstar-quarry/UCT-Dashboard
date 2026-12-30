@@ -80,9 +80,9 @@ After changing a command's options, register that command again in each server t
 |---|---|---|
 | `TRADE_ALERT_ROLE_IDS` | ADMIN and Contributor may post | role ids, comma-separated; `*` = everyone |
 | `TRADE_ALERT_VIEW_ROLE_IDS` | VIP (and anyone who may post) may open `/trades` | role ids; `*` = everyone |
-| `TRADE_ALERT_CHANNEL_IDS` | traders may post in any channel | channel ids; anywhere else they are pointed to these (the dev server is exempt) |
+| `TRADE_ALERT_CHANNEL_IDS` | traders may post in any channel | channel ids. `channelId:userId` is one trader's own channel, where nobody else's alerts go; a channel alone is open to every trader. Anywhere else they are pointed to theirs (the dev server is exempt) |
 | `TRADE_ALERT_MEMBER_CHANNEL_IDS` | members cannot post | channel ids where every member can post their own trades |
-| `TRADE_ALERT_PINGS` | nobody is pinged | `traderUserId:roleId,...`: the role notified by that trader's alerts (never by a member's, nor on the dev server) |
+| `TRADE_ALERT_PINGS` | nobody is pinged | `traderUserId:roleId,...`: the role notified by that trader's alerts, in whichever channel; `*:roleId` for a trader with no role of their own (never by a member's, nor on the dev server) |
 | `TRADE_ALERT_WATCH` | stops are watched and the note is sent | `off` stops both; `DISCORD_BOT_TOKEN` unset does too |
 | `TRADE_ALERTS_DB_PATH` | `/data/trade_alerts.db` | another file (tests) |
 
@@ -94,10 +94,13 @@ Deploying the code shows nobody a command. A person registers each one, per serv
 
     python tools/discord_chart_commands.py add entry --guild <GUILD_ID>     (then exit, then trades)
 
-`--admins-only` shows a command to the server's administrators alone, for a first try. Add it again without that to open it.
+`--admins-only` shows a command to the server's administrators alone. Add it again without that to open it to everyone.
+To open it to one role instead, leave it administrators-only and add the role in Discord: Server Settings, Integrations,
+UCT Intelligence, the command, Add Roles or Members. Whoever is not an administrator also needs Use Application Commands
+in the channel.
 
-The app needs Attach Files in the channel, or alerts post without their chart. Pinging a role that is not
-mentionable needs Mention Everyone.
+In each channel the app's own role needs Send Messages, Embed Links and Attach Files (without the last, alerts post
+without their chart), and Mention Everyone to ping a role that is not mentionable.
 
 ## Turning it off
 
