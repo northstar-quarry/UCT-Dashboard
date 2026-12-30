@@ -353,7 +353,7 @@ def _hold_back_broker_closed(
         ck, pinned = m["contract_key"], timeutil.instant(m["updated_at"])
         old, row = [s for s in lots.get(ck, ()) if _bought_from(s) <= pinned], rows.get(ck)
         total = sum(s["qty"] if s["side"] == "buy" else -s["qty"] for s in old)
-        again = row is not None and (not row["leg_entry"] or _cost_so(row["leg_entry"], [{"leg_entry": s["entry_price"]} for s in old], _ABOUT))
+        again = row is not None and (not row["leg_entry"] or _cost_so(row["leg_entry"], [{"leg_entry": s["entry_price"], "leg_qty": s["qty"]} for s in old], _ABOUT))
         if old and abs(total - float(m["ledger_total"])) <= 1e-9 and not again:
             for s in old:
                 s["held_back"] = True
@@ -720,10 +720,16 @@ def _order(t) -> tuple:
     return t["entry_date"] or "", t["status"] == "open", t["created_at"] or "", t["row_no"]
 
 
-def _cost_so(price: float, ts: list, give: float) -> bool:
-    """Is that a price at which these trades were bought, or one between them?"""
-    paid = [t["leg_entry"] or 0.0 for t in ts]
-    return bool(paid) and min(paid) - give <= price <= max(paid) + give
+def _cost_so(price: float, ts: list, give: float, many: float = 1e-9) -> bool:
+    """Is that a price at which these trades were bought, or one between them? And can so `many` of their contracts have cost that on average?"""
+    lots = sorted((t["leg_entry"] or 0.0, abs(float(t["leg_qty"]))) for t in ts if t["leg_qty"])
+
+    def first(lots: list) -> float:      # what the first so many cost
+        took = cost = 0.0
+        for paid, qty in lots:
+            took, cost = took + min(qty, many - took), cost + min(qty, many - took) * paid
+        return cost / took
+    return bool(lots) and first(lots) - give <= price <= first(lots[::-1]) + give
 
 
 def _is_all_it_names(held: dict, ts: list) -> bool:
@@ -1067,8 +1073,8 @@ def reconcile_option_holdings(
             LEDGER total changes (the sale finally delivered, or a genuine
             new fill arrived via activities / the Recent Orders rail), so
             real trades still apply instantly. More than that, at an average
-            price that none of the ledger's lots had, is no flapping: one was
-            bought since, and nobody has told us of it yet. Nor is it when one
+            price that so many of the ledger's lots cannot have, is no flapping:
+            one was bought since, and nobody has told us of it yet. Nor is it when one
             of the lots was bought since: the sale has been delivered, and as
             many bought again leave the total as it was. (Until 2026-12-30
             three were shown as the two of the day before.)"""
@@ -1093,7 +1099,7 @@ def reconcile_option_holdings(
                 (user_id, broker_account_id, ckey),
             ).fetchone()
             price, lots = held[key]["entry_price"], [r for r in group if not _is_carried(r)]
-            if (row is not None and abs(float(row["ledger_total"]) - ledger_total) <= 1e-9 and (not price or _cost_so(price, lots, _ABOUT))
+            if (row is not None and abs(float(row["ledger_total"]) - ledger_total) <= 1e-9 and (not price or _cost_so(price, lots, _ABOUT, abs(units)))
                     and all(_bought_from(r) <= timeutil.instant(row["updated_at"]) for r in lots)):
                 pinned = min(abs(units), abs(float(row["min_held"])))
             else:

@@ -94,6 +94,28 @@ def test_one_more_after_a_sale_and_nobody_saw_either(desk):
     assert sum(units for _price, units, _status in trades(desk, status="open")) == 5
 
 
+@BOTH_WAYS
+def test_two_more_after_a_sale_at_a_price_that_some_had_cost(desk, way, sign):
+    """Four at 5.00 and two at 3.00, three are sold, and the next day two more are bought at 3.00. Of the six that are known no five can have cost
+    3.40 on average, so the list does not flicker: they are five, and not the three of the day before."""
+    night(desk, 9, way(record("a", "OPEN", 4, 5.0, at(9, "10:00"))), way(record("b", "OPEN", 2, 3.0, at(9, "11:00"))), holds=[_holding(CALL, 6 * sign, 26 / 6)])
+    night(desk, 4, holds=[_holding(CALL, 3 * sign, 11 / 3)])
+    assert trades(desk) == [(3.0, 2, "open"), (5.0, 1, "open")]
+    five = [(3.0, 2, "open"), (3.0, 2, "open"), (5.0, 1, "open")]
+    night(desk, 3, holds=[_holding(CALL, 5 * sign, 3.4)])
+    assert trades(desk) == five
+    night(desk, 2, way(record("s", "CLOSE", 3, 6.0, at(4, "11:00"))), way(record("c", "OPEN", 2, 3.0, at(3, "11:00"))), holds=[_holding(CALL, 5 * sign, 3.4)])
+    assert trades(desk, status="open") == five
+
+
+def test_a_list_that_flickers_between_two_numbers(desk):
+    """The sale of three is not booked yet, and the broker answers with three and five by turns: the lowest counts, whatever they cost."""
+    night(desk, 9, record("a", "OPEN", 4, 5.0, at(9, "10:00")), record("b", "OPEN", 2, 3.0, at(9, "11:00")), holds=[_holding(CALL, 6, 26 / 6)])
+    for ago, units, average in ((5, 5, 4.2), (4, 3, 11 / 3), (3, 5, 4.2), (2, 5, 26 / 6), (1, 3, 11 / 3)):
+        night(desk, ago, holds=[_holding(CALL, units, average)])
+        assert trades(desk, status="open") == ([(3.0, 2, "open"), (5.0, 3, "open")] if ago == 5 else [(3.0, 2, "open"), (5.0, 1, "open")])
+
+
 # ── a row from the list, until its record comes ───────────────────────────────
 
 @BOTH_WAYS
