@@ -16,8 +16,8 @@ import { useIsPaid } from '../../../context/AuthContext'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import { money, moneySigned, percent, rMultiple as fmtR, dateWord } from '../../../lib/journal-2-0'
 import useJ2Settings from '../hooks/useJ2Settings'
-import { saveOptionSetup } from '../lib/optionSetup'
 import { NO_OPTION_R } from '../lib/tradeLog'
+import { saveSetup } from '../lib/tradeSetup'
 import { useJournalToast, JournalToast } from '../lib/useJournalToast'
 import CaptureMenu from './CaptureMenu'
 import LinkedNotesPanel from './notebook/LinkedNotesPanel'
@@ -53,24 +53,20 @@ function Story({ trade }) {
   )
 }
 
-/** The setup, from the member's own list. Held here as well: the window keeps the trade as it was when it was opened. */
-function Setup({ trade }) {
+/** The setup, from the member's own list. */
+function Setup({ trade, setup, onSetup }) {
   const { mutate } = useSWRConfig()
   const { settings } = useJ2Settings()
-  const [setup, setSetup] = useState(trade.setup || '')
   const [failed, setFailed] = useState(false)
   const setups = settings?.setups || []
   const names = !setup || setups.includes(setup) ? setups : [setup, ...setups]      // one taken off the list since
   const pick = async (next) => {
-    setSetup(next)
+    onSetup(next)
     setFailed(false)
-    try {
-      await saveOptionSetup(mutate, { ...trade, setup: setup || null }, next || null)
-    } catch (e) {
-      console.error('[journal] update setup failed', e)
-      setSetup((now) => (now === next ? setup : now))
-      setFailed(true)
-    }
+    const { saved, setup: has } = await saveSetup(mutate, { ...trade, setup: setup || null }, next || null)
+    if (saved) return
+    onSetup(has || '')
+    setFailed(true)
   }
   return (
     <Field label="Setup">
@@ -82,6 +78,7 @@ function Setup({ trade }) {
 
 function OptionTrade({ trade, accountId, onClose }) {
   const isPaid = useIsPaid()
+  const [setup, setSetup] = useState(trade.setup || '')      // here, because the window keeps the trade as it was when it was opened
   const [capture, setCapture] = useState(null)
   const [said, setSaid] = useJournalToast()
   // How the option itself moved, when its own daily prices are known; the stock's say nothing about what it could be sold for.
@@ -92,7 +89,7 @@ function OptionTrade({ trade, accountId, onClose }) {
   const out = outcomeModel(trade, own)
   const about = `Closed option trade · ${trade.symbol}, ${trade.side} · entered ${dateWord(trade.entryDate)} at ${/* privacy: spoken to the member's own Compass, never drawn */ money(trade.entryPrice)}`
     + ` · exited ${dateWord(trade.exitDate)} at ${/* privacy: spoken to the member's own Compass, never drawn */ money(trade.exitPrice)}`
-    + ` · ${/* privacy: spoken to the member's own Compass, never drawn */ moneySigned(out.netPnl)} (${percent(out.pnlPct, { signed: true, dp: 1 })})${trade.setup ? ` · setup: ${trade.setup}` : ''}`
+    + ` · ${/* privacy: spoken to the member's own Compass, never drawn */ moneySigned(out.netPnl)} (${percent(out.pnlPct, { signed: true, dp: 1 })})${setup ? ` · setup: ${setup}` : ''}`
 
   return (
     <>
@@ -149,7 +146,7 @@ function OptionTrade({ trade, accountId, onClose }) {
             </table>
           )}
           <div className={p.fields}>
-            <Setup trade={trade} />
+            <Setup trade={trade} setup={setup} onSetup={setSetup} />
             {notes && <Field label="Notes"><p className={s.words}>{notes}</p></Field>}
           </div>
           {trade.id != null && <LinkedNotesPanel tradeRef={String(trade.id)} tradeRefType={trade.isOption ? 'option_strategy' : 'equity_trade'} />}

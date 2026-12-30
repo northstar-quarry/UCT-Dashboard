@@ -505,3 +505,13 @@ def test_prune_matching_is_contract_aware(env):
                    "trade_date": NOW.isoformat()}
     removed = activities_store.prune_provisional("u1", ba["id"], [option_real])
     assert removed == 1        # the true replacement lands → provisional gone
+
+
+@pytest.mark.parametrize("strike,removed", [(250, 1), ("250", 1), ("250.00", 1), (255.0, 0), (None, 0)])
+def test_prune_matching_reads_a_strike_as_a_number(env, strike, removed):
+    """The day's fill says 250.0. Compared as text, a record that says 250 left it standing, and the trade counted twice."""
+    ba = env["ba"]
+    activities_store.store_activities("u1", ba["id"], [recent_orders.order_to_provisional_option_activity(_opt_order())])
+    real = {"id": "real-opt", "type": "BUY", "units": 3, "price": 11.5, "symbol": {"symbol": "BA"}, "trade_date": NOW.isoformat(),
+            "option_symbol": {"strike_price": strike, "expiration_date": "2027-01-15", "option_type": "CALL"}}
+    assert activities_store.prune_provisional("u1", ba["id"], [real]) == removed

@@ -18,10 +18,12 @@ module only writes equity/short round-trip trades.
 from __future__ import annotations
 
 import hashlib
+import math
 import sqlite3
 from typing import Any
 
 from api.services.auth_db import get_connection
+from api.services.journal_two import timeutil
 from api.services.journal_two import trades as trades_service
 from api.services.journal_two.broker import snaptrade_adapter as adapter
 from api.services.journal_two import fifo
@@ -234,7 +236,8 @@ def reconstruct_account(
     desired_trade_exts = {t["externalId"] for t in trades}
     pruned_trades = _prune_broker_trades(user_id, j2_account_id, desired_trade_exts, conn=conn)
     pruned_options = _prune_broker_option_strategies(
-        user_id, j2_account_id, opt_res.get("desiredExternalIds", set()), conn=conn
+        user_id, j2_account_id, opt_res.get("desiredExternalIds", set()),
+        opt_res.get("newExternalIds", set()), conn=conn
     )
 
     return {
@@ -339,8 +342,78 @@ def _hand_over_then_delete(conn, user_id, j2_account_id, stale_ids, desired_exts
     return handed
 
 
-def _prune_broker_option_strategies(user_id, j2_account_id, desired_exts, conn=None) -> int:
-    """Delete broker-sourced option strategies (legs cascade) no longer desired."""
+def _hand_over_options_then_delete(conn, user_id, j2_account_id, stale_ids, new_exts) -> int:
+    """`_hand_over_then_delete` for option trades: the one that REPLACES a trade takes its id, its setup and its notes, so a review,
+    a note or a link that names the trade still finds it. Returns how many were handed over. (Until 2026-12-30 an option trade was
+    deleted and made anew: once a broker's option trade could be given a setup, the setup was gone after the next sync.)
+
+    An heir is a trade THIS sync made, of the same contract, side and number: for a finished trade one that ended the same way on
+    the same New York day; for an open one a trade opened on the same New York day, still open (its opening fill became official) or
+    finished since (a close by hand keeps the id too). Of several, the nearest in price, then in time, and each only once. No heir:
+    deleted, as before (the fill was voided at the broker)."""
+    day = timeutil.compute_trading_day_et
+
+    def apart(a, b):
+        gap = a - b if a is not None and b is not None else 0.0
+        return abs(gap) if math.isfinite(gap) else 0.0      # a stamp that cannot be read says nothing about how near the two are
+
+    def how_far(o, n):
+        price = apart(o["leg_entry"], n["leg_entry"]) + apart(o["leg_exit"], n["leg_exit"])
+        return round(price, 6), sum(apart(timeutil.instant(o[c]), timeutil.instant(n[c])) for c in ("closed_at", "entry_date"))
+
+    conn.execute("BEGIN IMMEDIATE")      # read and written as one: a setup picked meanwhile waits, and is not lost
+    try:
+        conn.execute("PRAGMA defer_foreign_keys = ON")      # a leg names its trade: both have the old id again before the commit
+        rows = [dict(r) for r in conn.execute(
+            "SELECT s.*, l.side AS leg_side, l.contract_type AS leg_type, l.strike AS leg_strike, l.expiration AS leg_expiration, "
+            "l.qty AS leg_qty, l.entry_price AS leg_entry, l.exit_price AS leg_exit "
+            "FROM j2_option_strategies s JOIN j2_option_legs l ON l.strategy_id = s.id AND l.leg_index = 0 "
+            "WHERE s.user_id = ? AND s.account_id = ? AND s.source = 'broker'", (user_id, j2_account_id))]
+        stale_set = set(stale_ids)
+        old = [r for r in rows if r["id"] in stale_set]
+        new = [r for r in rows if r["external_id"] in new_exts and r["id"] not in stale_set]
+
+        def contract(r):
+            return (r["underlying"], r["strategy_type"], r["leg_side"], r["leg_type"], r["leg_strike"], r["leg_expiration"], r["leg_qty"])
+
+        def as_it_stands(r):
+            return contract(r) + (r["status"], day(r["entry_date"]) if r["status"] == "open" else r["trading_day_et"] or day(r["closed_at"]))
+
+        def as_opened(r):
+            return contract(r) + (day(r["entry_date"]),)
+
+        heir_of: dict[str, dict] = {}
+        taken: set[str] = set()
+        for key, olds, news in (
+            (as_it_stands, old, new),
+            (as_opened, [r for r in old if r["status"] == "open"], [r for r in new if r["status"] != "open"]),
+        ):
+            by_key: dict[tuple, list[dict]] = {}
+            for n in news:
+                by_key.setdefault(key(n), []).append(n)
+            pairs = sorted(((how_far(o, n), o["id"], n["id"], n) for o in olds for n in by_key.get(key(o), ())), key=lambda p: p[:3])
+            for _far, oid, nid, n in pairs:
+                if oid not in heir_of and nid not in taken:
+                    heir_of[oid] = n
+                    taken.add(nid)
+        conn.executemany("DELETE FROM j2_option_strategies WHERE id = ?", [(i,) for i in stale_ids])
+        for o in old:
+            n = heir_of.get(o["id"])
+            if n is None:
+                continue
+            conn.execute("UPDATE j2_option_strategies SET id = ?, created_at = ?, setup = ?, notes = ?, linked_playbook_id = ? WHERE id = ?",
+                         (o["id"], o["created_at"], o["setup"], o["notes"], o["linked_playbook_id"], n["id"]))
+            conn.execute("UPDATE j2_option_legs SET strategy_id = ? WHERE strategy_id = ?", (o["id"], n["id"]))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return len(heir_of)
+
+
+def _prune_broker_option_strategies(user_id, j2_account_id, desired_exts, new_exts=frozenset(), conn=None) -> int:
+    """Delete broker-sourced option strategies (legs cascade) no longer desired. `new_exts`: what this sync made, one of which may
+    replace one of these."""
     owned = conn is None
     conn = conn or get_connection()
     try:
@@ -361,8 +434,7 @@ def _prune_broker_option_strategies(user_id, j2_account_id, desired_exts, conn=N
             and not str(r["external_id"]).startswith("bkoptpos:")
         ]
         if stale:
-            conn.executemany("DELETE FROM j2_option_strategies WHERE id = ?", [(i,) for i in stale])
-            conn.commit()
+            _hand_over_options_then_delete(conn, user_id, j2_account_id, stale, new_exts)
         return len(stale)
     finally:
         if owned:

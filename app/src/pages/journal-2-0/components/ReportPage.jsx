@@ -17,7 +17,7 @@ import { fmtSignedDollar, fmtSignedPct, tradeDay } from '../lib/calendar'
 import { optionClosedToRow } from '../lib/optionCalcs'
 import { REPORT_PARTS, REPORT_PERIODS } from '../lib/reportParts'
 import { WORDING } from '../lib/sampleSize'
-import { netOf, RESULTS } from '../lib/tradeLog'
+import { closedLast, netOf, RESULTS } from '../lib/tradeLog'
 import LoadFailed from './LoadFailed'
 import WrappedDoor from './WrappedDoor'
 import PaperLine from './analytics/PaperLine'
@@ -48,7 +48,7 @@ export default function ReportPage() {
   const trades = useMemo(() => [...(shares.data?.trades ?? []), ...(options.data?.strategies ?? []).filter((s) => s.status !== 'open').map(optionClosedToRow)]
     .map((t) => ({ ...t, day: tradeDay(t.exitDate) || '' }))
     .filter((t) => t.day && (!from || t.day >= from) && (!to || t.day <= to))
-    .sort((a, b) => a.day.localeCompare(b.day) || a.exitDate.localeCompare(b.exitDate)), [shares.data, options.data, from, to])
+    .sort((a, b) => closedLast(b, a)), [shares.data, options.data, from, to])
   const log = {
     error: (!shares.data && shares.error) || (!options.data && options.error) || null,
     waiting: (!shares.data && !shares.error) || (!options.data && !options.error),

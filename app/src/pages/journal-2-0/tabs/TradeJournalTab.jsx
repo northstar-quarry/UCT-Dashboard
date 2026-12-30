@@ -30,10 +30,10 @@ import { triggerExport } from '../lib/exportTrades'
 import useFitColumns from '../lib/fitColumns'
 import { invalidateJournal } from '../lib/invalidateJournal'
 import { optionClosedToRow } from '../lib/optionCalcs'
-import { saveOptionSetup } from '../lib/optionSetup'
 import { positionPage } from '../lib/positionChoices'
 import { sendJson } from '../lib/sendJson'
 import { FORMER_TRADE_DEFAULTS, SPARE_TRADE_COLUMNS, TRADE_COLUMNS, closedLast, everyMatch, optionInScope } from '../lib/tradeLog'
+import { saveSetup } from '../lib/tradeSetup'
 import { leftOutWords } from '../lib/tradingMode'
 import BrokerImportingBanner from '../components/BrokerImportingBanner'
 import ColumnsPicker from '../components/ColumnsPicker'
@@ -65,7 +65,7 @@ export default function TradeJournalTab({ settings }) {
   // ── The trades ──
   const { scope: ownScope, apiParams, clearScope, isActive, onBoard = false } = useScope()
   const params = useMemo(() => everyMatch(apiParams), [apiParams])
-  const { trades, window: days, isLoading, error, failed, refresh, mutate: mutateTrades } = useJ2Trades(params)
+  const { trades, window: days, isLoading, error, failed, refresh } = useJ2Trades(params)
   const { strategies, isLoading: optionsLoading, error: optionsError, failed: optionsFailed, refresh: refreshOptions } = useJ2OptionStrategies({ status: 'ended' })
   const { mode, showsShare, showsOption } = useTradingMode(settings)
   const withShares = mode !== 'options'
@@ -84,11 +84,12 @@ export default function TradeJournalTab({ settings }) {
     const both = [...trades.filter(showsShare), ...ended.filter(showsOption)]
     const shown = lastN ? both.sort(closedLast).slice(0, lastN) : both
     // What an account that shows one kind only leaves out here. The figures of the Journal count both kinds: "12 trades" there are
-    // fewer here, and the log says why. Beside "the last 20" only a trade as new as those 20 is left out.
-    const oldest = lastN && shown.length === lastN ? shown[lastN - 1] : null
-    const hidden = (rows, shows) => rows.filter((r) => !shows(r) && !(oldest && closedLast(oldest, r) < 0)).length
-    return { all: shown, leftOut: leftOutWords({ shares: hidden(trades, showsShare), options: hidden(ended, showsOption) }, 'trade') }
-  }, [showsShare, showsOption, trades, options, scope, lastN])
+    // fewer here, and the log says why. "The last 20" there are the newest 20 of both kinds, whatever is hidden here.
+    const counted = lastN ? [...trades, ...ended].sort(closedLast).slice(0, lastN) : [...trades, ...ended]
+    const hidden = counted.filter((r) => !(r.isOption ? showsOption : showsShare)(r))
+    const ofOptions = hidden.filter((r) => r.isOption).length
+    return { all: shown, leftOut: leftOutWords({ shares: hidden.length - ofOptions, options: ofOptions }, 'trade', mode) }
+  }, [mode, showsShare, showsOption, trades, options, scope, lastN])
   // Shares and options are two answers: the figures over the list wait for both.
   const waiting = (withShares && isLoading) || (withOptions && optionsLoading)
   const none = !waiting && !isLoading && !optionsLoading && !failed && !all.length
@@ -145,24 +146,10 @@ export default function TradeJournalTab({ settings }) {
     withShares && { label: 'Delete all trades', icon: 'trash', danger: true, line: true, off: empty, run: () => setDeleting(true) },
   ].filter(Boolean), [isPhone, onBoard, withShares, empty, params, mode]))
 
-  // Written on the row at once; a save that fails puts the row back.
   const pickSetup = useCallback(async (trade, setup) => {
-    const unsaved = (e) => {
-      console.error('[journal] update setup failed', e)
-      say(`The setup of ${trade.symbol} could not be saved. It is as it was.`, 'error')
-    }
-    if (trade.isOption) { await saveOptionSetup(mutate, trade, setup).catch(unsaved); return }
-    const write = (to) => mutateTrades((cur) => (cur ? { ...cur, trades: cur.trades.map((t) => (t.id === trade.id ? to(t) : t)) } : cur), { revalidate: false })
-    write((t) => ({ ...t, setup }))
-    try {
-      const saved = await sendJson(`/api/j2/trades/${trade.id}`, 'PATCH', { setup })
-      write(() => saved)
-      invalidateJournal(mutate)      // every number by setup
-    } catch (e) {
-      write((t) => ({ ...t, setup: trade.setup }))
-      unsaved(e)
-    }
-  }, [mutateTrades, mutate, say])
+    const { saved } = await saveSetup(mutate, trade, setup)
+    if (!saved) say(`The setup of ${trade.symbol} could not be saved. It is as it was.`, 'error')
+  }, [mutate, say])
 
   const deleteAll = async () => {
     const { deleted } = await sendJson('/api/j2/trades', 'DELETE', { confirm: 'DELETE' })

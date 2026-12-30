@@ -238,8 +238,13 @@ def prune_provisional(
         osym = act.get("option_symbol")
         if not isinstance(osym, dict):
             return ""
+        strike = osym.get("strike_price") or osym.get("strike") or ""
+        try:
+            strike = float(strike)      # the day's fill says 200.0, the broker's record may say 200: one strike
+        except (TypeError, ValueError):
+            pass
         return "|".join([
-            str(osym.get("strike_price") or osym.get("strike") or ""),
+            str(strike),
             str(osym.get("expiration_date") or osym.get("expiration") or "")[:10],
             str(osym.get("option_type") or osym.get("type") or "")[:1].upper(),
         ])

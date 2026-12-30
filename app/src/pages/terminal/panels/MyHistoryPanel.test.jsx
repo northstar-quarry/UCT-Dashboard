@@ -44,7 +44,7 @@ import { shareClassOf, shareDecision } from '../share/shareRule'
 import { BY_CODE } from '../functions'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 import {
-  CLOSED_CALL, EXPIRED_PUT, NOTES_BODY, NO_OPTIONS_BODY, NVDA_TRADES, ONE_ACCOUNT, OPEN_CALL, POSITIONS_BODY, TRADES_BODY, TWO_ACCOUNTS,
+  CLOSED_CALL, EXPIRED_PUT, NOTES_BODY, NO_OPTIONS_BODY, NVDA_TRADES, ONE_ACCOUNT, OPEN_CALL, OPEN_SPREAD, POSITIONS_BODY, TRADES_BODY, TWO_ACCOUNTS,
   note, position, trade,
 } from './__fixtures__/myHistoryFixture'
 
@@ -135,11 +135,11 @@ describe('MYH: the record on one stock', () => {
     // the numbers
     expect(statText('trades')).toBe('Closed trades53 wins, 1 loss, 1 breakeven')
     expect(statText('winRate')).toBe('Win rate75.0%Small sample: 4 wins and losses, 10 needed.')
-    expect(statText('total')).toBe('Total result+$1,590.00Before fees.')
-    expect(statText('average')).toBe('Average result per trade+$318.00Small sample: 5 trades, 10 needed.')
+    expect(statText('total')).toBe('Total result+$1,583.00After fees.')
+    expect(statText('average')).toBe('Average result per trade+$316.60Small sample: 5 trades, 10 needed.')
     expect(statText('averageR')).toBe('Average R+0.80RSmall sample: 4 trades with a known R, 10 needed.')
-    expect(statText('best')).toBe('Best trade+$1,000.00')
-    expect(statText('worst')).toBe('Worst trade-$350.00')
+    expect(statText('best')).toBe('Best trade+$998.00')
+    expect(statText('worst')).toBe('Worst trade-$352.00')
     expect(statText('hold')).toBe('Average hold4.0 daysSmall sample: 5 trades, 10 needed.')
     expect(stat('winRate').getAttribute('data-state')).toBe('thin')
     expect(screen.getByTestId('terminal-myh-r-coverage').textContent).toBe('R is known for 4 of 5 trades. 1 stock trade has no stop logged (a broker import carries none), so it has no R and is left out of the average, never counted as zero.')
@@ -148,10 +148,10 @@ describe('MYH: the record on one stock', () => {
     expect(screen.getByTestId('terminal-myh-trades-table').getAttribute('aria-label')).toBe('Your closed trades on NVDA, 5 trades')
     expect(tradeCells()).toEqual([
       ['11/12/26opened 11/08/26', 'Long, 40 shares$160.00 to $171.00', '+$440.00', 'No stop logged', 'No setup tag'],
-      ['11/06/26opened 11/05/26', 'Long, 60 shares$150.00 to $150.00', '$0.00', '0.0R', 'No setup tag'],
-      ['11/03/26opened 10/29/26', 'Long, 80 shares$125.00 to $131.25', '+$500.00', '+2.6R', 'Breakout'],
-      ['10/20/26opened 10/17/26', 'Long, 50 shares$140.00 to $133.00', '-$350.00', '-1.4R', 'Pullback'],
-      ['10/08/26opened 10/01/26', 'Long, 100 shares$120.00 to $130.00', '+$1,000.00', '+2.0R', 'Breakout'],
+      ['11/06/26opened 11/05/26', 'Long, 60 shares$150.00 to $150.00', '-$1.00', '0.0R', 'No setup tag'],
+      ['11/03/26opened 10/29/26', 'Long, 80 shares$125.00 to $131.25', '+$498.00', '+2.6R', 'Breakout'],
+      ['10/20/26opened 10/17/26', 'Long, 50 shares$140.00 to $133.00', '-$352.00', '-1.4R', 'Pullback'],
+      ['10/08/26opened 10/01/26', 'Long, 100 shares$120.00 to $130.00', '+$998.00', '+2.0R', 'Breakout'],
     ])
     expect(screen.queryByTestId('terminal-myh-trades-all')).toBeNull()
 
@@ -172,8 +172,8 @@ describe('MYH: the record on one stock', () => {
     serve({ ...FULL, [O1]: { strategies: [CLOSED_CALL] } })
     renderPanel()
     await screen.findByTestId('terminal-myh-trades-table')
-    // the union as tabs/TradeJournalTab.jsx builds it: the stock trades of the ticker, then its closed strategies
-    const union = [...NVDA_TRADES, ...[CLOSED_CALL].map(optionClosedToRow)]
+    // the union as tabs/TradeJournalTab.jsx builds it: the stock trades of the ticker, after fees, then its closed strategies
+    const union = [...NVDA_TRADES.map((t) => ({ ...t, pnlDollar: t.pnlDollarNet })), ...[CLOSED_CALL].map(optionClosedToRow)]
     const want = summaryStats(union)
     expect(want.totalTrades).toBe(6)
     expect(stat('trades').querySelector('span').textContent).toBe(String(want.totalTrades))
@@ -192,12 +192,13 @@ describe('MYH: the record on one stock', () => {
       expect(cells[3]).toBe(t.rMultiple === null ? 'No stop logged' : journalR(t.rMultiple))
     }
     expect(screen.getByTestId('terminal-myh-mix').textContent).toContain('1 of the 6 is an option trade')
-    expect(statText('total')).toContain('Stock trades before fees, option trades after.')
+    expect(statText('total')).toContain('After fees.')
   })
 
   // Privacy mode hides what carries `data-private` (styles/tokens.css). Until 2026-12-30 nothing here carried it.
   it('privacy mode can hide the member\'s own money and sizes; a price is the market\'s and stays', async () => {
-    serve({ ...FULL, [O1]: { strategies: [OPEN_CALL, CLOSED_CALL] } })
+    const spread = { ...OPEN_SPREAD, id: 's-over', status: 'closed', closedAt: '2026-11-01T16:00:00+00:00', pnlDollar: 120.0, result: 'Win' }
+    serve({ ...FULL, [O1]: { strategies: [OPEN_CALL, CLOSED_CALL, EXPIRED_PUT, spread] } })
     renderPanel()
     await screen.findByTestId('terminal-myh-trades-table')
     const masked = (box) => [...box.querySelectorAll('[data-private]')].map((x) => x.textContent)
@@ -206,8 +207,8 @@ describe('MYH: the record on one stock', () => {
     expect(masked(option)).toContain('2 contracts')
     for (const id of ['entry', 'stop']) expect(within(shares).getByTestId(`terminal-myh-holding-${id}`).querySelector('[data-private]')).toBeNull()
     const rows = screen.getAllByTestId('terminal-myh-trade-row').map(masked)
-    expect(rows).toHaveLength(6)
-    for (const row of rows) expect(row).toEqual([expect.stringMatching(/^[\d.,]+ (shares|contracts)$/), expect.stringMatching(/^[+-]?\$[\d,.]+$/)])
+    expect(rows).toHaveLength(8)
+    for (const row of rows) expect(row).toEqual([expect.stringMatching(/^[\d.,]+ (shares|contracts?)$/), expect.stringMatching(/^[+-]?\$[\d,.]+$/)])
     for (const key of ['total', 'average', 'best', 'worst']) expect(masked(stat(key))).toHaveLength(1)
     for (const key of ['trades', 'winRate', 'averageR', 'hold']) expect(masked(stat(key))).toEqual([])
   })
@@ -302,9 +303,9 @@ describe('MYH: no stop logged, no fake date, no invented result', () => {
     expect(screen.getByTestId('terminal-myh-options-result').textContent).toContain('its current result is on the Journal\'s Open Positions tab')
     // no stock position, so no live price is asked for
     expect(registered.flat()).toEqual([])
-    // an option that expired is not in the Journal's trade list: it is said, never silently counted or dropped
-    expect(statText('trades')).toContain('Closed trades5')
-    expect(screen.getByTestId('terminal-myh-options-other').textContent).toContain('1 option trade on NVDA expired, was assigned or was rolled.')
+    // an option that ran out worthless is over: it is a trade and a loss, as in the Journal's trade log
+    expect(statText('trades')).toBe('Closed trades63 wins, 2 losses, 1 breakeven')
+    expect(tradeCells().at(-1)).toEqual([expect.stringMatching(/^08\/21\/26/), expect.stringContaining('NVDA'), '-$151.30', '-1.0R', 'No setup tag'])
   })
 })
 
@@ -445,7 +446,7 @@ describe('MYH: honest states', () => {
     renderPanel()
     await screen.findByTestId('terminal-myh-trades-table')
     expect(statText('winRate')).toBe('Win rate100.0%Small sample: 1 win or loss, 10 needed.')
-    expect(statText('average')).toBe('Average result per trade+$1,000.00Small sample: 1 trade, 10 needed.')
+    expect(statText('average')).toBe('Average result per trade+$998.00Small sample: 1 trade, 10 needed.')
     expect(statText('averageR')).toBe('Average R+2.00RSmall sample: 1 trade with a known R, 10 needed.')
     expect(statText('worst')).toBe('Worst tradeNo losing trade yet.')
     expect(stat('worst').getAttribute('data-state')).toBe('none')

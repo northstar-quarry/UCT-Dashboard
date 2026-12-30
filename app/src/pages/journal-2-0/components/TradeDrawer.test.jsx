@@ -14,6 +14,7 @@ vi.mock('../../../components/chart/SymbolSearch', () => ({
   default: ({ sym, onSymbolChange, displayLabel }) => <button data-sym={sym == null ? '' : String(sym)} onClick={() => onSymbolChange('amd')}>{displayLabel || sym || 'search'}</button>,
 }))
 vi.mock('../../../hooks/useMobileSWR', () => ({ default: () => ({ data: swr.moves }) }))
+vi.mock('../../../components/voice/CompassAssistButton', () => ({ default: ({ pageHint }) => <button data-hint={pageHint}>Talk about it</button> }))
 vi.mock('../../../context/AuthContext', () => ({ useIsPaid: () => paid.on }))
 vi.mock('../hooks/useJ2Settings', () => ({ default: () => ({ settings: { setups: ['VCP', 'Flag'] } }) }))
 
@@ -75,11 +76,19 @@ describe('a closed option trade in its window', () => {
     expect(screen.getByRole('button', { name: /^Setup/ })).toHaveTextContent('Flag')
     const put = globalThis.fetch.mock.calls.filter(([, o]) => o?.method === 'PUT')
     expect(put.map(([u, o]) => [u, JSON.parse(o.body)])).toEqual([['/api/j2/options/strat_7', { setup: 'Flag' }]])
+    // Compass is told the setup that stands here, not the one from when the window was opened
+    const told = () => screen.getByRole('button', { name: 'Talk about it' }).dataset.hint
+    expect(told()).toMatch(/ · setup: Flag$/)
     vi.spyOn(console, 'error').mockImplementation(() => {})
     globalThis.fetch = vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ detail: 'boom' }) }))
     await pick('VCP')
     expect(await screen.findByRole('alert')).toHaveTextContent('That was not saved. Nothing is lost: try again.')
     expect(screen.getByRole('button', { name: /^Setup/ })).toHaveTextContent('Flag')
+    expect(told()).toMatch(/ · setup: Flag$/)
+    globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }))
+    await pick('No setup')
+    expect(told()).not.toMatch(/setup/)
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('a figure that is not known is a dash that says why; the option\'s own figures only when its prices are known', () => {

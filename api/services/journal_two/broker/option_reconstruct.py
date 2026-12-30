@@ -327,6 +327,7 @@ def _persist(user_id, broker_account_id, j2_account_id, strategies, conn) -> dic
     imported = skipped = 0
     seen: dict[str, int] = {}
     desired: set[str] = set()
+    new: set[str] = set()
     try:
         conn.execute("BEGIN")
         for s in strategies:
@@ -342,6 +343,7 @@ def _persist(user_id, broker_account_id, j2_account_id, strategies, conn) -> dic
                 skipped += 1
                 continue
             _insert_strategy(conn, user_id, j2_account_id, s, ext)
+            new.add(ext)
             imported += 1
         conn.commit()
     except Exception:
@@ -351,7 +353,7 @@ def _persist(user_id, broker_account_id, j2_account_id, strategies, conn) -> dic
         if owned:
             conn.close()
     return {"imported": imported, "skipped": skipped, "built": len(strategies),
-            "desiredExternalIds": desired}
+            "desiredExternalIds": desired, "newExternalIds": new}
 
 
 def _insert_strategy(conn, user_id, account_id, s, external_id, *,

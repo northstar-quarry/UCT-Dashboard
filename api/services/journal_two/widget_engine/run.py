@@ -81,8 +81,10 @@ S_UNKNOWN_EXAMPLE = "That example isn't available."
 RUNS_SCOPE = "notebook_widget_runs"
 #: How long a SingleFlight waiter waits for the leader's answer before computing its own.
 _WAIT_S = DEADLINE_S + 1.0
-#: The SQLite progress handler fires every this many virtual-machine instructions.
-_PROGRESS_STEPS = 1000
+#: The SQLite progress handler fires every this many virtual-machine instructions: about every 3 ms. Each time the
+#: database waits for its turn on Python's one lock, so at 1,000 a big member's board spent most of its time waiting
+#: whenever another request was calculating (measured 2026-12-30: twice as long as at 20,000, and no gain when quiet).
+_PROGRESS_STEPS = 20_000
 
 Lane = Literal["run", "drill", "preview", "example", "board"]
 _LANES = ("run", "drill", "preview", "example", "board")
@@ -741,7 +743,8 @@ def sample_today() -> date:
 
 def _sample_closed(book: dict) -> list[dict]:
     names = {a["id"]: a["name"] for a in book["accounts"]}
-    recs = sorted(book["closed_trades"], key=lambda t: (t["day"], t["exit_at"], t["id"]), reverse=True)
+    recs = sorted(book["closed_trades"], reverse=True, key=lambda t: option_trades.place(      # the one order, as a real scan's
+        t["day"], t["exit_at"], t["entry_at"], option=False, ref="", own_id=t["id"]))
     n = len(recs)
     out: list[dict] = []
     for i, t in enumerate(recs):

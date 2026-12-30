@@ -8,7 +8,7 @@ vi.mock('./PlaybookSection', () => ({ default: () => <div>Playbook mounted</div>
 vi.mock('../analytics/AnalyticsSection', () => ({ default: () => <div>Analytics mounted</div> }))
 vi.mock('../metrics/MetricsDashboard', () => ({ default: ({ apiParams }) => <div>Metrics mounted for {JSON.stringify(apiParams)}</div> }))
 vi.mock('../analytics/RiskExitsSection', () => ({ default: ({ data, risk, rFrom }) => <div>Exits mounted with {JSON.stringify([data, risk, rFrom])}</div> }))
-vi.mock('./EdgeScoreCard', () => ({ default: ({ edge }) => <div>Edge mounted with {edge.score}</div> }))
+vi.mock('./EdgeScoreCard', () => ({ default: ({ edge, tradeCount }) => <div>Edge mounted with {edge.score} of {tradeCount}</div> }))
 vi.mock('./PsychologySection', () => ({ default: ({ accountId }) => <div>Psychology mounted for {String(accountId)}</div> }))
 vi.mock('./DisciplineRecord', () => ({ default: ({ accountId }) => <div>Discipline mounted for {String(accountId)}</div> }))
 vi.mock('./RegimeSection', () => ({ default: () => <div>Backdrop mounted</div> }))
@@ -75,7 +75,7 @@ describe('InsightsHub, the list of sections', () => {
     ['Analytics', 'Analytics mounted'],
     ['My metrics', 'Metrics mounted for {"setups":"VCP"}'],
     ['Exits and risk', 'Exits mounted with [{"a":1},{"b":2},{"trueR":3,"maxRisk":4}]'],
-    ['Edge score', 'Edge mounted with 1.234'],
+    ['Edge score', 'Edge mounted with 1.234 of 42'],
     ['Psychology', 'Psychology mounted for acc1'],
     ['Market backdrop', 'Backdrop mounted'],
     ['Compass verdicts', 'Verdicts mounted for acc1'],
@@ -91,7 +91,7 @@ describe('InsightsHub, the list of sections', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Insights section: Playbook' }))
     expect(screen.getAllByRole('option').map((o) => o.textContent.replace('✓', ''))).toEqual(names())
     fireEvent.click(screen.getByRole('option', { name: 'Edge score' }))
-    expect(mounted()).toBe('Edge mounted with 1.234')
+    expect(mounted()).toBe('Edge mounted with 1.234 of 42')
     expect(screen.getByRole('button', { name: 'Insights section: Edge score' })).toBeInTheDocument()
   })
 

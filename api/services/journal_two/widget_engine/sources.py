@@ -345,7 +345,8 @@ def _sequence(rows: list[dict]) -> None:
         per_day[r.get("day")] = per_day.get(r.get("day"), 0) + 1
     seen: set = set()
     prev = None
-    for r in sorted(rows, key=lambda x: (x.get("day") or "", x["id"])):       # as the streaks go (`measures._ordered`)
+    # As the streaks go (`measures._ordered`): by day, then by moment. One whose day is not known comes last.
+    for r in sorted(rows, key=lambda x: (x.get("day") is None, x.get("day") or "", x["id"])):
         r["prior_result"] = (None if prev is None else
                              {"Win": PRIOR_RESULTS[0], "Loss": PRIOR_RESULTS[1]}.get(prev, PRIOR_RESULTS[2]))
         prev = r.get("result")

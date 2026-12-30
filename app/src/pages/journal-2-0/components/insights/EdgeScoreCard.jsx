@@ -35,14 +35,16 @@ function shareUrl(scope) {
   return `${window.location.origin}/journal?${params.toString()}`
 }
 
-export default function EdgeScoreCard({ edge }) {
+/** `tradeCount`: the trades counted. The score comes without its parts, and so without their number, while none was won or lost. */
+export default function EdgeScoreCard({ edge, tradeCount: counted = 0 }) {
   const { scope } = useScope()
   const imagesOn = useFeatureFlag('tradePng')
   const privacy = usePrivacyOn()
   const [said, setSaid] = useState(null)
   const [link, setLink] = useState(null)
   const score = edge?.score ?? null
-  const { winRate, profitFactor, rConsistency, tradeCount = 0 } = edge?.components || {}
+  const parts = edge?.components
+  const { winRate, profitFactor, rConsistency, tradeCount = counted } = parts || {}
   const few = tooFew(tradeCount)
   const images = imagesOn && score != null
 
@@ -82,10 +84,11 @@ export default function EdgeScoreCard({ edge }) {
           <Nothing>
             {few
               ? `The score needs ${NEEDED} closed trades. You have ${tradeCount}.`
+              : !parts ? `All of your ${tradeCount} trades broke even. The score needs some that were won or lost.`
               : 'The score needs your results in R. A share trade has one when it had a stop, an option trade when you closed it in the Journal and its loss is limited.'}
           </Nothing>
         )}
-        {(score != null || tradeCount > 0) && (
+        {(score != null || (parts && tradeCount > 0)) && (
           <Figures>
             {score != null && <Figure label="Score" value={score.toFixed(3)} lead />}
             <Figure label="Win rate" value={share(winRate)} few={few} />

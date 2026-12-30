@@ -154,6 +154,12 @@ describe('ReportPage: the paper', () => {
     expect(part('Every trade').textContent).toContain('1 trade in this list is not counted in the results above.')
   })
 
+  it('trades of one day stand in the order they were closed in, however the broker writes the time', async () => {
+    list = { trades: [trade('b', { symbol: 'LATE', exitDate: '2026-12-02T10:30:00-05:00' }), trade('a', { symbol: 'EARLY' })] }      // 15:30 and 15:00 in Greenwich
+    await read()
+    expect(lines('Every trade').map((r) => r[1])).toEqual(['EARLY', 'LATE'])
+  })
+
   // The sums hold both kinds (2026-12-30), so the lists under them do too.
   it('option trades stand in the list and in the groups under their stock, by the New York day they ended on', async () => {
     const option = (id, closedAt, over = {}) => ({

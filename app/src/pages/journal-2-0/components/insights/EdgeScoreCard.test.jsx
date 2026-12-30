@@ -58,6 +58,15 @@ describe('EdgeScoreCard', () => {
     expect(figures()).not.toHaveProperty('Score')
   })
 
+  // The server sends no parts while no trade was won or lost, and the section said "You have 0" to a member with twelve.
+  it('all of them broke even: how many there are, and why there is no score', () => {
+    const { rerender } = render(<EdgeScoreCard edge={{ score: null, components: null, trend: [] }} tradeCount={12} />)
+    expect(screen.getByText('All of your 12 trades broke even. The score needs some that were won or lost.')).toBeInTheDocument()
+    expect(document.querySelector('dl')).toBeNull()
+    rerender(<EdgeScoreCard edge={{ score: null, components: null, trend: [] }} tradeCount={6} />)
+    expect(screen.getByText('The score needs 10 closed trades. You have 6.')).toBeInTheDocument()
+  })
+
   it('no trades at all: no row of dashes', () => {
     render(<EdgeScoreCard edge={{ score: null, components: null, trend: [] }} />)
     expect(screen.getByText('The score needs 10 closed trades. You have 0.')).toBeInTheDocument()

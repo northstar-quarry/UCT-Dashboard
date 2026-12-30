@@ -15,7 +15,7 @@ export const TRADE_COLUMNS = [
   { key: 'entryPrice', label: 'Entry', align: 'right', tooltip: 'Your average entry price' },
   { key: 'exitPrice', label: 'Exit', align: 'right', tooltip: 'Your average exit price' },
   { key: 'pnlDollarNet', label: 'P&L', align: 'right', tooltip: 'What it made, after fees' },
-  { key: 'pnlPercent', label: 'P&L %', align: 'right', tooltip: 'The same as a percent of what you paid, before fees' },
+  { key: 'pnlPercent', label: 'P&L %', align: 'right', tooltip: 'The same as a percent of what you paid, before fees. For an option trade: of the premium, after fees' },
   { key: 'rMultiple', label: 'R', align: 'right', tooltip: 'What it made against what you risked: the way from your entry to your first stop, or the most an option trade could lose' },
   { key: 'holdDays', label: 'Held', align: 'right', tooltip: 'Days from entry to exit' },
   { key: 'setup', label: 'Setup', align: 'left' },
@@ -54,6 +54,14 @@ export const RESULTS = { Win: 'Win', Loss: 'Loss', BE: 'Breakeven' }
 /** Why an option trade has no R. A broker says what it made and not what it could have lost, and a call sold bare could lose without end. */
 export const NO_OPTION_R = 'An option trade has an R when you closed it in the Journal and its loss was limited.'
 
+/** Why none of these trades has an R, for the kinds they are. */
+export function noRWords(trades) {
+  const options = trades.filter(t => t.isOption).length
+  if (!options) return 'None of them had a stop, so there is nothing to compare them with.'
+  return options === trades.length ? NO_OPTION_R
+    : 'A share trade has an R when it had a stop, an option trade when you closed it in the Journal and its loss was limited.'
+}
+
 /** After fees. A trade from before fees were kept has only the one number. */
 export const netOf = t => num(t.pnlDollarNet) ?? num(t.pnlDollar)
 
@@ -69,7 +77,7 @@ export function tradeFigures(t, accountNames = null) {
 }
 
 const WORDS = new Set(['symbol', 'side', 'account', 'setup', 'result'])
-const DAYS = new Set(['entryDate', 'exitDate'])      // ISO days: in the order of their letters
+const DAYS = new Set(['entryDate', 'exitDate'])
 const later = (a, b) => (a === b ? 0 : a < b ? 1 : -1)
 const moment = (iso) => { const at = Date.parse(iso); return Number.isNaN(at) ? -Infinity : at }
 const places = new WeakMap()      // worked out once for a row: a sort asks for it again and again
@@ -89,13 +97,16 @@ export const closedLast = (a, b) => {
   const at = x.findIndex((v, i) => v !== y[i])
   return at < 0 ? 0 : later(x[at], y[at])
 }
+// A column of days goes by the day in New York and then by the moment, as closedLast does. It went by the letters of the stamp, so one
+// moment written in two ways ("16:00-04:00", "20:00Z") was no tie, and the two stood the other way round than everywhere else.
+const stamp = iso => (iso ? `${tradeDay(iso) || ''} ${String(Math.max(moment(iso), 0)).padStart(16, '0')}` : null)
 /** The table's sort, for the grid's one rule (useGridSort.js). Each row carries its figures as `is`. */
 export const TRADES_SORT = Object.freeze({
   initialKey: 'exitDate',
   initialDir: 'desc',
   // the first press on a word goes A to Z, on a figure or a date the biggest or newest first
   defaultDirFor: key => (WORDS.has(key) ? 'asc' : 'desc'),
-  valueOf: (key, row) => row.is[key],
+  valueOf: (key, row) => (DAYS.has(key) ? stamp(row.is[key]) : row.is[key]),
   isNumeric: key => !WORDS.has(key) && !DAYS.has(key),
   tiebreak: (a, b) => closedLast(a.of, b.of),
 })

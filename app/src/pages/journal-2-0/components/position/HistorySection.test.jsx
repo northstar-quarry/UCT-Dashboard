@@ -63,6 +63,13 @@ describe('HistorySection -- its rows', () => {
     expect(second).toMatch(/May 1(?! –)/)
   })
 
+  it('trades of one day stand as they do in the trade log: by the moment, then the one opened later', () => {
+    render(<HistorySection sym="AAPL" trades={[
+      closed('early', { exitDate: '2026-05-10T14:30:00Z' }), closed('late', { exitDate: '2026-05-10T12:00:00-04:00' }), closed('later-opened', { exitDate: '2026-05-10T16:00:00Z', entryDate: '2026-05-02' }),
+    ]} positions={[]} />)
+    expect(screen.getAllByRole('link').map((a) => a.getAttribute('href').split('/').pop())).toEqual(['later-opened', 'late', 'early'])
+  })
+
   it('shows the newest five, and the rest on request', () => {
     const many = Array.from({ length: 12 }, (_, i) => closed(`t${i}`, { exitDate: `2026-05-${String(10 + i)}` }))
     render(<HistorySection sym="AAPL" trades={many} positions={[OPEN]} />)

@@ -130,6 +130,17 @@ describe('which trades', () => {
     log({ settings: { tradingMode: 'options' } })
     await loaded()
     expect(names()).toEqual([expect.stringMatching(/^TSLA /), 'NVDA'])
+    expect(screen.getByText('1 share trade is hidden, but still counts in your results: some of your accounts show one kind only. Change it in the menu at the top, under Account settings.')).toBeInTheDocument()
+  })
+  // "The last 3" of the figures are the newest three of both kinds: two of them are options, and the third option is in no figure.
+  it('"last 3 trades" of an account that shows shares only: how many of the three that count are hidden', async () => {
+    days = { lastN: 3, from: null, to: null }
+    trades = [share('t1', 'AAPL', { exitDate: '2026-06-10' }), share('t2', 'NVDA', { exitDate: '2026-06-05' }), share('t3', 'MSFT', { exitDate: '2026-06-01' })]
+    strategies = [option('a', 'TSLA', '2026-06-09'), option('b', 'AMD', '2026-06-06'), option('c', 'META', '2026-06-03')]
+    log({ view: { range: 'last3' }, settings: { tradingMode: 'shares' } })
+    await loaded()
+    expect(names()).toEqual(['AAPL', 'NVDA', 'MSFT'])
+    expect(await screen.findByText(/^2 option trades are hidden, but still count in your results: only shares are shown\./)).toBeInTheDocument()
   })
   it('"last 3 trades" are the newest three of shares and options together, and a trade opens among those', async () => {
     days = { lastN: 3, from: null, to: null }
@@ -241,6 +252,22 @@ describe('the setup, changed on its row', () => {
     await user.click(screen.getByRole('option', { name: 'VCP' }))
     expect(await screen.findByText(/^The setup of TSLA .* could not be saved\. It is as it was\.$/)).toBeInTheDocument()
     expect(cell()).toBe('Flag')
+  })
+  // Sent side by side, the first of two quick picks could reach the server last and be the one that stayed.
+  it('two quick picks are saved one after the other, and the row shows the newest all along', async () => {
+    const done = []
+    answer.write = () => new Promise((r) => { done.push(() => r(ok({}))) })
+    log()
+    await loaded()
+    await pick('Flag')
+    await pick('No setup')
+    expect(sent.map((x) => x[2].setup)).toEqual(['Flag'])
+    await act(async () => { done[0](); await new Promise((r) => setTimeout(r, 30)) })
+    expect(sent.map((x) => x[2].setup)).toEqual(['Flag', null])
+    expect(now()).not.toMatch(/Flag|VCP/)
+    trades = [share('t1', 'AAPL', { setup: null }), trades[1]]
+    await act(async () => { done[1](); await new Promise((r) => setTimeout(r, 30)) })
+    expect(now()).not.toMatch(/Flag|VCP/)
   })
   it('goes back to what it was when it could not be saved, and says so without the code', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})

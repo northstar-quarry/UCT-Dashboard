@@ -268,3 +268,82 @@ def test_a_trade_of_another_day_or_one_the_member_already_wrote_on_is_never_the_
     assert len(rows) == 2 and old["id"] not in {r["id"] for r in rows.values()}
     assert (rows["2026-04-02"]["id"], rows["2026-04-02"]["setup"]) == (kept["id"], "KEEP")
     assert not rows["2026-04-06"]["setup"]
+
+
+# ── the same for an option trade (2026-12-30: until then it was deleted and made anew, and its setup was gone) ──
+
+def _opt(aid, how, units, price, date, strike=200):
+    return {"id": aid, "type": how.split("_")[0], "option_type": how, "units": units, "price": price, "fee": 0, "trade_date": date, "currency": "USD",
+            "symbol": {"symbol": "NVDA"},
+            "option_symbol": {"underlying_symbol": {"symbol": "NVDA"}, "strike_price": strike, "expiration_date": "2026-06-19", "option_type": "CALL"}}
+
+
+def _options():
+    conn = auth_db.get_connection()
+    try:
+        return [dict(r) for r in conn.execute(
+            "SELECT s.*, l.qty, l.entry_price, l.exit_price FROM j2_option_strategies s LEFT JOIN j2_option_legs l ON l.strategy_id = s.id "
+            "WHERE s.user_id = 'u1' ORDER BY l.entry_price, s.id")]
+    finally:
+        conn.close()
+
+
+def _run(env, acts, broker_account="ba1"):
+    return reconstruct.reconstruct_account("u1", broker_account, env["acct_id"], acts, env["settings"])
+
+
+BOUGHT = _opt("o1", "BUY_TO_OPEN", 2, 3.0, "2026-04-01T14:00:00Z")
+
+
+@pytest.mark.parametrize("sold,broker_account", [
+    (_opt("o2", "SELL_TO_CLOSE", 2, 5.005, "2026-04-10T19:31:04Z"), "ba1"),            # its own clock
+    (_opt("o2", "SELL_TO_CLOSE", 2, 5.01, "2026-04-10T00:00:00Z"), "ba1"),              # the day alone, the price to the cent
+    (_opt("o2", "SELL_TO_CLOSE", 2, 5.005, "2026-04-10T19:31:04.512000Z"), "ba2"),      # the broker was linked again
+])
+def test_the_official_option_trade_keeps_the_id_and_the_members_work(env, sold, broker_account):
+    _run(env, [BOUGHT, _opt("i2", "SELL_TO_CLOSE", 2, 5.005, "2026-04-10T19:31:04.512000Z")])
+    was, = _options()
+    _exec("UPDATE j2_option_strategies SET setup='Breakout', notes='sold into strength', linked_playbook_id='pb1' WHERE id=?", (was["id"],))
+    out = _run(env, [BOUGHT, sold], broker_account)
+    assert out["prunedOptions"] == 1
+    now, = _options()                                                                    # one trade, with its leg
+    assert (now["id"], now["created_at"]) == (was["id"], was["created_at"])               # notes, reviews and links still find it
+    assert (now["setup"], now["notes"], now["linked_playbook_id"]) == ("Breakout", "sold into strength", "pb1")
+    assert now["external_id"] != was["external_id"] and now["closed_at"] == sold["trade_date"] and now["exit_price"] == sold["price"]
+    assert _run(env, [BOUGHT, sold], broker_account)["prunedOptions"] == 0 and _options() == [now]      # and the next sync leaves it alone
+
+
+def test_two_option_trades_of_one_contract_and_day_each_keep_their_own_setup(env):
+    def day(ids, cent, stamp):
+        return [_opt(ids + "1", "BUY_TO_OPEN", 1, 3.0, "2026-04-10T14:00:00Z"), _opt(ids + "2", "SELL_TO_CLOSE", 1, 4.0 + cent, stamp or "2026-04-10T15:00:00Z"),
+                _opt(ids + "3", "BUY_TO_OPEN", 1, 3.5, "2026-04-10T16:00:00Z"), _opt(ids + "4", "SELL_TO_CLOSE", 1, 5.0 + cent, stamp or "2026-04-10T17:00:00Z")]
+    _run(env, day("i", 0.004, None))
+    first, second = _options()
+    _exec("UPDATE j2_option_strategies SET setup='Early' WHERE id=?", (first["id"],))
+    _exec("UPDATE j2_option_strategies SET setup='Late' WHERE id=?", (second["id"],))
+    _run(env, day("a", 0.0, None))
+    assert [(r["id"], r["setup"], r["exit_price"]) for r in _options()] == [(first["id"], "Early", 4.0), (second["id"], "Late", 5.0)]
+
+
+def test_a_voided_option_fill_hands_its_setup_to_nobody(env):
+    kept = [_opt("k1", "BUY_TO_OPEN", 1, 3.0, "2026-04-10T14:00:00Z"), _opt("k2", "SELL_TO_CLOSE", 1, 4.0, "2026-04-10T15:00:00Z")]
+    gone = [_opt("g1", "BUY_TO_OPEN", 1, 3.5, "2026-04-10T16:00:00Z"), _opt("g2", "SELL_TO_CLOSE", 1, 5.0, "2026-04-10T17:00:00Z")]
+    _run(env, kept + gone)
+    stays, voided = _options()
+    _exec("UPDATE j2_option_strategies SET setup='Late' WHERE id=?", (voided["id"],))
+    # the second round trip was voided; the first, of the same contract, number and day, was there before and is not its heir. Another day is not either
+    later = [_opt("n1", "BUY_TO_OPEN", 1, 3.5, "2026-04-13T16:00:00Z"), _opt("n2", "SELL_TO_CLOSE", 1, 5.0, "2026-04-13T17:00:00Z")]
+    _run(env, kept + later)
+    rows = _options()
+    assert len(rows) == 2 and voided["id"] not in {r["id"] for r in rows}
+    assert rows[0]["id"] == stays["id"] and [r["setup"] for r in rows] == [None, None]
+
+
+def test_an_open_option_trade_stays_itself_when_the_broker_closes_it(env):
+    _run(env, [BOUGHT])
+    held, = _options()
+    _exec("UPDATE j2_option_strategies SET notes='why I am in' WHERE id=?", (held["id"],))
+    _run(env, [BOUGHT, _opt("o2", "SELL_TO_CLOSE", 2, 5.0, "2026-04-10T19:31:04Z")])
+    now, = _options()
+    assert (held["status"], now["status"]) == ("open", "closed")
+    assert (now["id"], now["notes"], now["pnl_dollar"]) == (held["id"], "why I am in", 400.0)

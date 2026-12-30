@@ -178,8 +178,8 @@ function HoldingList({ sym: s, rows, accountNames }) {
 const TRADE_COLUMNS = [
   { key: 'closed', label: 'Closed', type: 'text', firstDir: 'desc', sort: (r) => r.closed, required: true, title: 'The day the trade was closed, and under it the day it was opened' },
   { key: 'trade', label: 'Trade', phoneHide: true, thClass: styles.wrapCell, title: 'The side and size, and under them your entry price and your exit price' },
-  { key: 'result', label: 'Result', sort: (r) => r.result, title: "Profit or loss as the Journal's trade list shows it: before fees for a stock trade, after fees for an option trade" },
-  { key: 'r', label: 'R', sort: (r) => r.r, title: 'The result against the stop you logged. A trade with no stop logged has no R.' },
+  { key: 'result', label: 'Result', sort: (r) => r.result, title: "Profit or loss after fees, as the Journal's trade log shows it" },
+  { key: 'r', label: 'R', sort: (r) => r.r, title: 'The result against what you risked: the stop you logged, or the most an option trade could lose. Without one of them there is no R.' },
   { key: 'setup', label: 'Setup', type: 'text', sort: (r) => r.setup, phoneHide: true, thClass: styles.wrapCell },
 ]
 
@@ -318,7 +318,7 @@ function HistoryBody({ sym: s, code, pick, rawAccount, several, accountNames }) 
   }
 
   const allRead = answered.length === reads.length
-  const nothing = allRead && !held.length && !rows.length && !n.total && !o.other && !t.unreadable
+  const nothing = allRead && !held.length && !rows.length && !n.total && !t.unreadable
   if (nothing) {
     return (
       <PanelState kind="empty" role="status" testId="terminal-myh-empty" title={`You have no trades or notes on ${s} yet.`}>
@@ -396,13 +396,6 @@ function HistoryBody({ sym: s, code, pick, rawAccount, several, accountNames }) 
             {oState === 'ok' ? '' : ` Your option trades on ${s} could not be read.`}
           </p>
         )}
-        {oState === 'ok' && o.other > 0 ? (
-          <p className={styles.muted} data-testid="terminal-myh-options-other">
-            {count(o.other)} option {o.other === 1 ? 'trade' : 'trades'} on {s} expired, {o.other === 1 ? 'was' : 'were'} assigned or{' '}
-            {o.other === 1 ? 'was' : 'were'} rolled. The Journal&apos;s trade list does not include those, so they are not in the numbers
-            here; they are in the <PanelCommand cmd="JRNL" label="Open the Journal">Journal (JRNL)</PanelCommand>.
-          </p>
-        ) : null}
         {tState === 'ok' && t.unreadable > 0 ? (
           <p className={styles.note} role="status" data-testid="terminal-myh-unreadable">
             {count(t.unreadable)} closed {t.unreadable === 1 ? 'trade' : 'trades'} on {s} came back with no result number and{' '}
@@ -443,10 +436,10 @@ function HistoryBody({ sym: s, code, pick, rawAccount, several, accountNames }) 
 
       <p className={styles.muted} data-testid="terminal-myh-method">
         These are your own records, read from your Journal ({pick.mode === 'one' ? where : 'all your accounts together'}). Closed
-        trades are the ones the Journal&apos;s Trade Journal tab lists for {s}, and the numbers are that tab&apos;s own: win rate is wins
-        divided by wins and losses, so breakeven trades are left out; a stock trade&apos;s result is before fees and an option
-        trade&apos;s is after fees. R is a trade&apos;s result against the stop you logged, so a trade with no stop logged has no R. A
-        number from fewer than {count(CONFIDENCE_MIN)} trades is marked a small sample. A sign (+/-) marks every gain and loss, so
+        trades are the ones the Journal&apos;s trade log lists for {s}, stock trades and option trades, and each result is after
+        fees, as it is there. Win rate is wins divided by wins and losses, so breakeven trades are left out. R is a trade&apos;s
+        result against the stop you logged, so a stock trade with no stop logged has no R; an option trade has one when you closed
+        it in the Journal and its loss was limited. A number from fewer than {count(CONFIDENCE_MIN)} trades is marked a small sample. A sign (+/-) marks every gain and loss, so
         color is never the only signal. Notes are your Notebook notes that carry {s} (as the note&apos;s ticker, in a chart, or
         as a {`$${s}`} mention), whatever the account, with the sample notebook&apos;s examples left out; a note opens in the
         Notebook, outside the terminal. For your trading

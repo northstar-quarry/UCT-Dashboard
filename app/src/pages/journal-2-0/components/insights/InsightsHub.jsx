@@ -50,7 +50,7 @@ export default function InsightsHub({ analytics }) {
     { key: 'analytics', label: 'Analytics', draw: () => <AnalyticsSection analytics={analytics} /> },
     { key: 'metrics', label: 'My metrics', draw: () => <MetricsDashboard apiParams={apiParams} /> },
     { key: 'exit', label: 'Exits and risk', draw: () => <RiskExitsSection data={analytics?.exitQuality} risk={analytics?.risk} rFrom={analytics?.rSources} /> },
-    { key: 'edge', label: 'Edge score', draw: () => <EdgeScoreCard edge={analytics?.edgeScore} /> },
+    { key: 'edge', label: 'Edge score', draw: () => <EdgeScoreCard edge={analytics?.edgeScore} tradeCount={analytics?.tradeCount} /> },
     psychologyOn && { key: 'psychology', label: 'Psychology', draw: () => <PsychologySection analytics={analytics} accountId={accountId} /> },
     planGradingEnabled() && { key: 'discipline', label: 'Discipline', draw: () => <DisciplineRecord accountId={accountId} /> },
     regimeOn && { key: 'regime', label: 'Market backdrop', draw: () => <RegimeSection analytics={analytics} /> },

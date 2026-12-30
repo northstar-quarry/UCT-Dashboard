@@ -131,6 +131,17 @@ describe('buildDraftBlocks — structure', () => {
     expect(allText(buildDraftBlocks(MONTHLY()))).toContain('Plan rate: 6% (thin sample, 95% range 1%–27%)')
   })
 
+  it('option trades are checked against no plan: the section says so, or its counts would not add up to the trades above', () => {
+    const text = (optionTrades, trade_count = 4) => allText(buildDraftBlocks(fixturePayload({ optionTrades, aggregates: { ...WEEKLY().aggregates, trade_count } })))
+    expect(text(0)).not.toMatch(/option trade/)
+    expect(text(1)).toContain('1 option trade is not graded.')
+    expect(text(3)).toContain('3 option trades are not graded.')
+    expect(text(3)).toContain('Plan rate')
+    expect(text(4)).toContain('A plan is checked against share trades, and all of these are option trades.')
+    expect(text(4)).not.toContain('Plan rate')
+    expect(text(1, 1)).toContain('A plan is checked against share trades, and this is an option trade.')
+  })
+
   it('renders setup changes with the period AND the all-time baseline side by side', () => {
     const blocks = buildDraftBlocks(fixturePayload())
     const text = allText(blocks)
