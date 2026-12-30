@@ -152,6 +152,9 @@ def live_passes() -> list[dict]:
             add(f"open{i + 1}{x}", board, [*typed, *extra, "--not-before=2026-12-30T14:31:05Z", "--not-after=2026-12-30T14:42:30Z"], 3, 12, "typed")
             for p in out[-3:]:
                 p["from"] = frm
+    # ...and last the timeframe buttons, by hand, on two rows
+    for x, extra in (("", []), ("-ext", ["--ext-hours=1"])):
+        add(f"open5{x}", "m5h1", ["--pattern=tf", "--tf-syms=2", "--tf-seq=15,5,60,5,30,5,1,5", "--tf-back=1", "--tf-mouse=1", "--dwell=2500", *extra, "--not-before=2026-12-30T14:31:05Z", "--not-after=2026-12-30T14:42:50Z"], 3, 0, "typed")   # (kind: its place in the lane, last)
     files["h1m30"] = "h1m30-board"
     add("indexclose", "h1m30", ["--pattern=typed", "--dwell=8000", *FC, "--ext-hours=1", "--more-charts=SPX:60,SPX:30,AAPL:5", "--after-paint=1",
                                 "--not-before=2026-12-30T13:20:20Z", "--stand-until=2026-12-30T14:02:40Z"], 3, 1, "typed")
