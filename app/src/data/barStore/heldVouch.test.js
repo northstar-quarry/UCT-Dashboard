@@ -155,7 +155,8 @@ describe.each(HOURS)('W2 60m with extended hours, %s (the clock\'s hours)', (_, 
       if (mode === 'device') await w.minute(Math.floor(at / 60) * 60)
       await w.go(at)
       expect([w.shows('QQ', '60'), w.pf.edgeSettled('QQ_60e', { showExtended: true }), w.who('QQ', '60')]).toEqual([true, null, mode])
-      expect(w.pf.vouchedBy('QQ', '60', { showExtended: true, ending: true }), 'the word is what ends its wait').toBe(mode)
+      // (the server's proof ends that wait without this switch too: prefetch `_hoursKnownEmpty`)
+      expect(w.pf.vouchedBy('QQ', '60', { showExtended: true, ending: true }), 'the word is what ends its wait').toBe(mode === 'device' ? mode : null)
     }
   })
   it('an hour that did trade since the copy was read: nobody vouches', async () => {
