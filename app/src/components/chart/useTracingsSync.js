@@ -164,6 +164,10 @@ function useTracingsSyncViaPreferences() {
     pushTimerRef.current = setTimeout(flushPush, PUSH_DEBOUNCE_MS)
   }, [flushPush])
 
+  // Until the account's boards are read, a line this browser lacks may still be on one of them (`idsOnBoards`). ⛔ Leaving the
+  // page before that does not make them known.
+  useEffect(() => { drawingsStore.awaitBoards(!hydratedRef.current) }, [])
+
   // Hydrate from the server exactly once, newer-wins.
   useEffect(() => {
     // ⛔ (Lane M1, 2026-12-20) NOT ON A REFUSED READ. A refused read is served as `{}`: "no server copy" is then a
@@ -173,6 +177,7 @@ function useTracingsSyncViaPreferences() {
     // ⛔ (Lane O1) storage recorded as another account's: nothing is adopted over it or pushed from it
     if (liveSheetsAreForeign()) return
     hydratedRef.current = true
+    drawingsStore.awaitBoards(false)
     const server = parsePref(prefs[PREF_KEY], null)   // { updatedAt, doc } | null
     const serverUsable = !!(server && server.doc && typeof server.updatedAt === 'number')
     // the unclaimed sheets this account's server copy names are this account's (before the mark is read: they bring it)
@@ -328,6 +333,8 @@ function useTracingsSyncViaStore() {
     pushTimerRef.current = setTimeout(flushPush, PUSH_DEBOUNCE_MS)
   }, [flushPush])
 
+  useEffect(() => { drawingsStore.awaitBoards(true) }, [])   // (as above)
+
   // Hydrate from the server exactly once, newer-wins by revision.
   useEffect(() => {
     if (hydratedRef.current) return
@@ -336,6 +343,7 @@ function useTracingsSyncViaStore() {
     ;(async () => {
       const server = await fetchTracings()
       if (cancelled || liveSheetsAreForeign()) return
+      if (server) drawingsStore.awaitBoards(false)
       let parsedDoc = null
       if (server && server.doc) {
         try { parsedDoc = JSON.parse(server.doc) } catch { parsedDoc = null }

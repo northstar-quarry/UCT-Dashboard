@@ -2,6 +2,12 @@
 
 Run with: python -m api.flow_worker_main  (Railway: FLOW_WORKER_ENABLED=1)
 
+Redeploy trigger 2026-12-29 (the alert on a sloped line, counted in candles): watchlist_alert_service, auth_db and the new
+candle_count change modules this worker reaches but does not watch. ADDITIVE ONLY -- three nullable columns and one trigger on
+`watchlist_alerts`, one new stdlib-only module, and a switch (ALERT_CANDLE_COUNT_ENABLED) that is off; this worker checks no
+price alerts and calls none of it. `tests/test_flow_worker_watch_coverage.py` named it; this header edit is the trigger it
+prescribes. Merge and deploy after the close only: a restart leaves a gap in the options tape.
+
 Redeploy trigger 2026-12-22 (PR #6038, the bars store write lock in slices): bars_api_roles, bars_sqlite,
 bars_fetch, bars_live_store and rth_write_budget change modules this worker reaches but does not watch. A long
 bars store write now commits in bounded slices at every hour, and the lock goes to a waiting writer between

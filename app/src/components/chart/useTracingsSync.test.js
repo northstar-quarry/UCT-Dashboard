@@ -70,6 +70,24 @@ describe('useTracingsSync', () => {
     expect(setPref.mock.calls.some(([, v]) => JSON.stringify(v).includes('"price":11'))).toBe(false)
   })
 
+  it("which lines are on a board is not known until the account's boards are read; a refused read leaves it so", () => {
+    drawingsStore.subscribe('NVDA', () => {})
+    const here = drawingsStore.addDrawing('NVDA', hz(11))
+    expect(drawingsStore.idsOnBoards(), "a page without the sync: this browser's own").toEqual(new Set([here]))
+    mockLoading = true
+    const { rerender, unmount } = renderHook(() => useTracingsSync())
+    expect(drawingsStore.idsOnBoards()).toBeNull()
+    mockLoading = false; mockReadFailed = true; rerender()
+    expect(drawingsStore.idsOnBoards()).toBeNull()
+    unmount()
+    expect(drawingsStore.idsOnBoards(), 'leaving the page does not make them known').toBeNull()
+    mockReadFailed = false; mockPrefs = { tracings_doc: JSON.stringify({ updatedAt: 5000, doc: serverBlob(42) }) }
+    const next = renderHook(() => useTracingsSync())
+    expect(drawingsStore.idsOnBoards()).toEqual(new Set(['d']))
+    next.unmount()
+    expect(drawingsStore.idsOnBoards()).toEqual(new Set(['d']))
+  })
+
   it('adopts the server copy when it is newer than the highwatermark', () => {
     mockPrefs = { tracings_doc: JSON.stringify({ updatedAt: 5000, doc: serverBlob(42) }) }
     renderHook(() => useTracingsSync())

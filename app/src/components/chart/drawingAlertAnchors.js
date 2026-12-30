@@ -18,7 +18,7 @@
 
 import { fibLevelPrice, isFib as isFibType } from './drawingFib'
 import { isTradingDay } from '../../lib/marketClock/sessionCalendar'
-import { futureSlot, pointUnixTime, spanOf } from './drawingTimeBase'
+import { chartOf, everyDay, futureSlot, placeOf, pointUnixTime, spanOf } from './drawingTimeBase'
 import { NATIVE_TFS, parseTf } from './timeframes'
 
 // Bar spacing for a timeframe, in seconds. Matches how the chart lays out its
@@ -147,11 +147,6 @@ export function toUtcSec(t, etOffset) {
 const DAY_MS = 86400000
 const isDay = (t) => typeof t === 'string'
 const dayMs = (t) => Date.parse(`${t.slice(0, 10)}T00:00:00Z`)
-/** Does this ticker trade seven days a week (coins)? Read off its own daily candles: seven of them make a week. */
-const everyDay = (bars) => {
-  const a = bars[bars.length - 8]?.t, b = bars[bars.length - 1]?.t
-  return isDay(a) && isDay(b) && dayMs(b) - dayMs(a) === 7 * DAY_MS
-}
 
 /** `n` bars of `tf` after the candle at `t`: a unix time (intraday), or true UTC seconds of a day (D/W/M). NaN: unreadable. */
 function barsAfter(t, n, tf, bars, etOffset) {
@@ -200,9 +195,31 @@ export function futureTimesStand(alert, drawing, { bars = [], tf = 'D', etOffset
 }
 
 /**
+ * WHERE THE LINE STANDS on this chart, for the server (api/services/candle_count.py): the newest candle, the line's price
+ * there and what it gains per candle, as the drawing layer places it (`futureSlot`, `placeOf`). The server counts on from
+ * that candle: a night, a weekend and a holiday have none. Nothing when this chart is of another kind than the line, or
+ * has no candles yet.
+ */
+function markOf(a, b, drawing, { bars, tf }) {
+  const day = isDay(a.time), chart = chartOf(bars, tf)
+  if (!bars.length || !chart || day !== isDay(b.time) || day === spanOf(tf).intraday) return {}
+  const indexOf = (t) => {
+    let lo = 0, hi = bars.length - 1
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (bars[mid].t <= t) lo = mid; else hi = mid - 1 }
+    return lo
+  }
+  const place = (t) => placeOf(day ? t : pointUnixTime(t, drawing), bars, indexOf, tf)
+  const at = (p) => futureSlot(p, bars, place, tf) ?? place(p.time)
+  const last = bars.length - 1, gain = (b.price - a.price) / (at(b) - at(a))
+  if (!Number.isFinite(gain)) return {}
+  const say = (n) => String(+n.toPrecision(12))
+  return { candle_mark: `${chart} ${Math.round(toUtcSec(bars[last].t, 0))} ${say(a.price + gain * (last - at(a)))} ${say(gain)}` }
+}
+
+/**
  * The alert body a drawing describes, or `null` when it cannot describe one.
  *
- * Returns only the GEOMETRY — `{ alert_type, target_price, anchor_* }`. The
+ * Returns only the GEOMETRY — `{ alert_type, target_price, anchor_*, candle_mark }`. The
  * caller owns `sym`, `direction` and whether the alert is bound, because those
  * are decisions rather than measurements.
  */
@@ -262,6 +279,7 @@ export function anchorsForDrawing(drawing, { bars = [], tf = 'D', etOffset = 0, 
     target_price: b.price,
     anchor_t1: Math.round(t1), anchor_p1: a.price,
     anchor_t2: Math.round(t2), anchor_p2: b.price,
+    ...markOf(a, b, drawing, { bars, tf }),
   }
 }
 
@@ -273,7 +291,7 @@ export function geometrySignature(body) {
   // ⛔ ROUNDED, because one side of the comparison has been through SQLite REAL.
   // `114.26` can come back as `114.25999999999999`, and an unrounded signature
   // would read that as "the line moved" on every single poll — a PATCH storm off
-  // a chart nobody touched.
+  // a chart nobody touched. (`candle_mark` is no part of it: it moves with every candle, the line does not.)
   const n = (v) => (v == null || !Number.isFinite(+v) ? '' : String(Math.round(+v * 1e6) / 1e6))
   return [body.alert_type, n(body.target_price), n(body.anchor_t1), n(body.anchor_p1),
     n(body.anchor_t2), n(body.anchor_p2)].join('|')

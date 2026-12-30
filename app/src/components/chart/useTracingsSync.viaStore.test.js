@@ -65,6 +65,15 @@ describe('useTracingsSync — via the dedicated store (CP4, flag mocked true)', 
     expect(localStorage.getItem('uct-tracings-sync-rev')).toBe('3')
   })
 
+  it.each([['answered', 200, true], ['refused', 503, false]])('which lines are on a board is known once the read is %s (%s): %s', async (_, status, known) => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(status, { doc: JSON.stringify(blob(42)), revision: 3, updatedAt: 'x' }))
+    drawingsStore.addDrawing('NVDA', hz(11))
+    renderHook(() => useTracingsSync())
+    expect(drawingsStore.idsOnBoards()).toBeNull()
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
+    expect(drawingsStore.idsOnBoards() !== null).toBe(known)
+  })
+
   it('a correct baseline push advances the local revision', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { doc: null, revision: null, updatedAt: null }))
     drawingsStore.importTracings(blob(10))
