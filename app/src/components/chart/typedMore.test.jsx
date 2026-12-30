@@ -49,17 +49,16 @@ describe('TM the names the next letter may pick', () => {
     expect([typedMore('c', ['C', 'CRM']), typedMore('crw', ['CRWD'])]).toEqual([null, null])
   })
 
-  it('TM3 (negative) not switched on, or the browser saves data: the list alone, as before', async () => {
+  it('TM3 (negative) switched off, or the browser saves data: the list alone, as before; no stored value is on', async () => {
     const s = await open()
     expect((await s.type('cr'))[1]?.more?.length, 'CONTROL: on').toBeGreaterThan(3)
     saver = { saveData: true }
     expect(typedMore('cr', ['CRM', 'CRWD'])).toBe(null)
     saver = { saveData: false }
     expect(typedMore('cr', ['CRM', 'CRWD'])).not.toBe(null)
-    for (const off of [null, '0']) {
-      if (off) localStorage.setItem(PRESS_NAME_AHEAD_KEY, off); else localStorage.removeItem(PRESS_NAME_AHEAD_KEY)
-      __setPressNameAheadForTests(null)
-      expect(typedMore('cr', ['CRM', 'CRWD']), `stored ${off}`).toBe(null)
-    }
+    localStorage.setItem(PRESS_NAME_AHEAD_KEY, '0'); __setPressNameAheadForTests(null)
+    expect(typedMore('cr', ['CRM', 'CRWD']), 'a stored 0').toBe(null)
+    localStorage.removeItem(PRESS_NAME_AHEAD_KEY); __setPressNameAheadForTests(null)
+    expect(typedMore('cr', ['CRM', 'CRWD']), 'off without a stored value').not.toBe(null)
   })
 })
