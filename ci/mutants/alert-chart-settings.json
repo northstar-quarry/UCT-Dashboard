@@ -1,0 +1,132 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) An alert on a member's own indicator is set at the settings of the chart it is set on.",
+  "mutants": [
+    {
+      "id": "AC-1",
+      "mutant": "the alert is sent only the boxes",
+      "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+      "from": "const sent = useMemo(() => ({ ...chartSettings, ...params }), [chartSettings, params])",
+      "to": "const sent = params",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.chartSettings.test.jsx --maxWorkers=2",
+      "expectRed": "AC1"
+    },
+    {
+      "id": "AC-2",
+      "mutant": "a box the member changed is put back to the chart's",
+      "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+      "from": "({ ...chartSettings, ...params })",
+      "to": "({ ...params, ...chartSettings })",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.chartSettings.test.jsx --maxWorkers=2",
+      "expectRed": "AC2"
+    },
+    {
+      "id": "AC-3",
+      "mutant": "the boxes start at the author's settings",
+      "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+      "from": "return [k, chartSettings[k] ?? (choicesOf(spec) ? spec.default : v)]",
+      "to": "return [k, choicesOf(spec) ? spec.default : v]",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.chartSettings.test.jsx --maxWorkers=2",
+      "expectRed": "AC1"
+    },
+    {
+      "id": "AC-4",
+      "mutant": "a choice is sent as its place in the list",
+      "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+      "from": "(choicesOf(spec) ? spec.default : v)]",
+      "to": "v]",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.chartSettings.test.jsx --maxWorkers=2",
+      "expectRed": "AC5"
+    },
+    {
+      "id": "AC-5",
+      "mutant": "another copy keeps the first one's boxes",
+      "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+      "from": "const seedKey = `${plot}|${fromChart ? chosen.instanceId : ''}`",
+      "to": "const seedKey = plot",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.chartSettings.test.jsx --maxWorkers=2",
+      "expectRed": "AC4"
+    },
+    {
+      "id": "AC-6",
+      "mutant": "the value asked for is at the author's settings",
+      "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+      "from": "indicator: plot, params: sent }",
+      "to": "indicator: plot, params }",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.chartSettings.test.jsx --maxWorkers=2",
+      "expectRed": "AC1"
+    },
+    {
+      "id": "AC-7",
+      "mutant": "a price that is not set is not said",
+      "file": "app/src/components/chart/engine/alertSets.js",
+      "from": "typeof ((inst && inst.inputs) || {})[s.key] !== 'number'",
+      "to": "false",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.chartSettings.test.jsx --maxWorkers=2",
+      "expectRed": "AC3"
+    },
+    {
+      "id": "AC-8",
+      "mutant": "a builtin's settings are copied under the chart's names",
+      "file": "app/src/components/chart/engine/alertSets.js",
+      "from": "typeof def.id === 'string' && def.id.startsWith('u_')",
+      "to": "typeof def.id === 'string'",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.chartSettings.test.jsx --maxWorkers=2",
+      "expectRed": "AC7"
+    },
+    {
+      "id": "AC-9",
+      "mutant": "a setting the program no longer declares is sent",
+      "file": "app/src/components/chart/engine/alertSets.js",
+      "from": "    out[spec.key] = v\n  }\n  return out",
+      "to": "    out[spec.key] = v\n  }\n  return { ...inst.inputs, ...out }",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.chartSettings.test.jsx --maxWorkers=2",
+      "expectRed": "AC7"
+    },
+    {
+      "id": "AC-10",
+      "mutant": "a weekly line is watched on daily bars",
+      "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+      "from": "if (calcTf) setTf(calcTf)",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.chartSettings.test.jsx --maxWorkers=2",
+      "expectRed": "AC8"
+    },
+    {
+      "id": "AC-11",
+      "mutant": "the assistant sends only the numbers",
+      "file": "app/src/agent/capabilities/indicatorAlerts.js",
+      "from": "p.inputs[k])])), ...own }",
+      "to": "p.inputs[k])])) }",
+      "rail": "cd app && npx vitest run src/agent/qa/chartsOutcome/indicatorAlertOptions.outcome.test.jsx --maxWorkers=2",
+      "expectRed": "every setting its chart copy holds"
+    },
+    {
+      "id": "AC-12",
+      "mutant": "the assistant refuses a member's own indicator over a setting it now carries",
+      "file": "app/src/agent/capabilities/indicatorAlerts.js",
+      "from": "  if (isMemberMade(def)) return null\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/agent/qa/chartsOutcome/indicatorAlertOptions.outcome.test.jsx --maxWorkers=2",
+      "expectRed": "every setting its chart copy holds"
+    },
+    {
+      "id": "AC-13",
+      "mutant": "a script's messages are offered rules the server refuses",
+      "file": "app/src/components/chart/engine/triggerPolicy.js",
+      "from": "endsWith('.__alert') ? MESSAGE_POLICIES : POLICY_OPTIONS",
+      "to": "endsWith('.__alert') ? POLICY_OPTIONS : POLICY_OPTIONS",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.chartSettings.test.jsx --maxWorkers=2",
+      "expectRed": "AC9"
+    },
+    {
+      "id": "AC-14",
+      "mutant": "the rule sent is not the one shown",
+      "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+      "from": "policies.some((p) => p.value === pickedPolicy) ? pickedPolicy : policies[0].value",
+      "to": "pickedPolicy",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.chartSettings.test.jsx --maxWorkers=2",
+      "expectRed": "AC9"
+    }
+  ]
+}
