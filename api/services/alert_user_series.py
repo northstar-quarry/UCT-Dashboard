@@ -2150,7 +2150,9 @@ def _script_data_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
                 raise AdmissionRefused(exc.gate, f"{def_id!r} uses {use.get('name') or alias}: {exc}") from exc
             continue
         # (2026-12-29) under the comparison rule its source is computed under (`definition_uses.COPY_SEMANTICS`)
-        synth = {"id": def_id, "name": alias, "version": 1, "meta": {"semantics": definition_uses.semantics_of_copy(use)},
+        # (2026-12-30) and, for one that came from a Pine script, as a Pine document (`definition_uses.COPY_PINE`)
+        synth = {"id": def_id, "name": alias, "version": 1,
+                 "meta": {"semantics": definition_uses.semantics_of_copy(use), **(use.get(definition_uses.COPY_PINE) or {})},
                  "plots": [{"key": "v", "style": "line"}],
                  "compute": {"kind": "ast", "fn": f"script-use:{alias}", "ast": use["tree"]}}
         try:
@@ -2596,6 +2598,7 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
                 # ⭐⭐ (2026-12-29) a caller that placed the UCT data itself (a scan) placed no saved indicator the
                 # program uses: those are computed here on these bars whoever calls. ⚰️ Handed ``data`` alone, a
                 # screen over a program that uses one read it empty on every symbol, and said nothing.
+                # (those read the caller's own series: `ast_data_supply.placed_series`)
                 placed = (_script_data_supply(own, rows, tf, sym) if data is None
                           else {**data, **_script_data_supply(_used_only(own), rows, tf, sym)})
                 r = ssl.run(source, rows, script_inputs_for(definition, params), supply, placed, ticker=ticker or sym)
