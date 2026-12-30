@@ -5,7 +5,7 @@
 // The two readers already built for the formula editor (`BuilderSheet.jsx`), offered where the member now builds:
 //   • a FORMULA indicator (`compute.kind === 'ast'`): `inspect/WhyFiredPanel.jsx`, the newest bars it fired on (and the
 //     newest bar), a bar by its date, and every clause's value on the picked bar (`engine/ast/whyFired.js`);
-//   • a JAVASCRIPT program (`compute.kind === 'script'`, 2026-12-30): `inspect/WhyProgramPanel.jsx`, the same question,
+//   • a JAVASCRIPT program the conversation is about (2026-12-30): `inspect/WhyProgramPanel.jsx`, the same question,
 //     answered from the program's own conditions (`inspect/whyProgram.js`);
 //   • a PINE script the conversation is about (`workingScript.lane === 'pine'`): `inspect/InspectBarPanel.jsx`, each
 //     named variable's value on one bar.

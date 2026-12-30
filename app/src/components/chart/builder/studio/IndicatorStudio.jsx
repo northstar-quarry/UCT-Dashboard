@@ -1365,10 +1365,6 @@ function StudioBody({
         <DockInsight lane="formula" definition={previewDefinition || state.working} bars={bars} tf={tf} sym={sym}
           className={styles.insight} buttonClassName={styles.linkBtn} />
       )}
-      {insight === 'script' && (
-        <DockInsight lane="script" source={state.working.compute.source} look={conv.lookScript} bars={bars} tf={tf}
-          className={styles.insight} buttonClassName={styles.linkBtn} />
-      )}
       {codeOpen && (
         <div className={styles.codeBox} data-testid="create-indicator-code">
           <pre className={styles.code}>{code.join('\n') || 'No formula to show.'}</pre>
@@ -1613,6 +1609,10 @@ function StudioBody({
           </ol>
         )}
         {state.working && !buildEntry && card}
+        {insight === 'script' && (
+          <DockInsight lane="script" source={conv.workingScript.source} look={conv.lookScript} bars={bars} tf={tf}
+            className={styles.insight} buttonClassName={styles.linkBtn} />
+        )}
         {insight === 'pine' && (
           <DockInsight lane="pine" source={conv.workingScript.source} bars={bars} tf={tf} sym={sym}
             className={styles.insight} buttonClassName={styles.linkBtn} />

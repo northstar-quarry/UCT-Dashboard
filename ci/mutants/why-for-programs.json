@@ -60,8 +60,8 @@
       "id": "WP-7",
       "mutant": "a program is offered no explanation",
       "file": "app/src/components/chart/builder/studio/insightLane.js",
-      "from": "&& working.compute.kind === 'script' &&",
-      "to": "&& working.compute.kind === 'none' &&",
+      "from": "workingScript.lane === 'js' ? 'script' : null",
+      "to": "null",
       "rail": "cd app && npx vitest run src/components/chart/builder/inspect/WhyProgramPanel.test.jsx src/components/chart/builder/studio/DockInsight.test.jsx --maxWorkers=2",
       "expectRed": "the same question as a formula"
     },
@@ -82,6 +82,15 @@
       "to": "setWhy(w)",
       "rail": "cd app && npx vitest run src/components/chart/builder/inspect/WhyProgramPanel.test.jsx src/components/chart/builder/studio/DockInsight.test.jsx --maxWorkers=2",
       "expectRed": "WPP4"
+    },
+    {
+      "id": "WP-10",
+      "mutant": "the dock never shows the reader it decided on",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "{insight === 'script' && (",
+      "to": "{insight === 'none' && (",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.insight.test.jsx --maxWorkers=2",
+      "expectRed": "a saved JavaScript program opened in the conversation"
     }
   ]
 }
