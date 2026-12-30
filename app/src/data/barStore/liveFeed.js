@@ -35,9 +35,8 @@ import * as priceStream from '../../lib/priceStreamManager'
 import { realtimeBarsEnabled } from '../../lib/realtimeBarsGate'
 import { isRthBar, computeBarTime } from '../../components/chart/barTime'
 import { ACTION, parseKey, isDateTf, isIntradayTf, DEV_SRC, dateLabelToUnix } from './types'
-import { bucketOf, bucketEnd, liveGapStart, tickAdmission } from './reducer'
+import { bucketOf, bucketEnd, liveGapStart, provenTo, tickAdmission } from './reducer'
 import { liveSoonOn } from './liveSoonSwitch'
-import { TAIL_LAG_WINDOW_MS, TAIL_STATUS_UNPROVEN } from '../../utils/marketSession'
 
 /** Client↔exchange clock margin for the fold's volume anchor (one minute). */
 export const FOLD_SKEW_MARGIN_S = 60
@@ -328,8 +327,7 @@ export function createLiveFeed({
    * Nothing is missing when the copy's newest candle is complete and no bucket lies in between but one the server vouched for
    * (reducer liveGapStart). Complete: a closed row; a forming one written at or after its bucket's end (prefetch
    * `_devHoldsFrontier`). ⛔ Not a row a later live candle closed as it stood. ⛔ And the server's proof is read as the paint reads
-   * it (prefetch `_bucketsBehind`): never of a tail marked `unverified`, only TAIL_LAG_WINDOW_MS short of its end, and the bucket
-   * it then ends inside may still be missing.
+   * it (reducer `provenTo`, the store's own mark of a gap too).
    */
   function _place(key, t) {
     const s = registry.peek(key)
@@ -342,9 +340,8 @@ export function createLiveFeed({
     const whole = dev ? finite(dev.rev) && dev.rev >= bucketEnd(dev.t, s) * 1000
       : last.fin === true || (!d && last.src !== 'push' && last.src !== 'tick')
     if (!whole) return 'later'
-    const vt = s.tailStatus !== TAIL_STATUS_UNPROVEN && finite(s.verifiedThrough) ? bucketOf(s.verifiedThrough - TAIL_LAG_WINDOW_MS / 1000, s) : null
     // (a copy of 1m - 30m has the rows, and the proof, of both sessions)
-    return liveGapStart({ ...s, verifiedThrough: vt }, held.t, t, Number(s.tf) < 60 ? 'eth' : undefined) == null ? 'next' : 'later'
+    return liveGapStart({ ...s, verifiedThrough: provenTo(s) }, held.t, t, Number(s.tf) < 60 ? 'eth' : undefined) == null ? 'next' : 'later'
   }
 
   /** The live-price feed's cumulative day volume for `sym` (or null). */
