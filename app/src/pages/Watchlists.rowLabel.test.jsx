@@ -134,3 +134,45 @@ test('CONTROL: a live symbol is not marked', () => {
   expect(row().getAttribute('title')).toBe(null)
   expect(row().getAttribute('aria-label')).not.toMatch(/delayed/)
 })
+
+// (2026-12-30) A finger has no hover: the list itself shows the credit, on the page, while a row ON SCREEN has a
+// CoinGecko price. It sits under the scrolling list (never inside it, so it cannot be scrolled away), links to
+// CoinGecko, and is not a footer a board setting can hide.
+const credit = () => screen.queryByTestId('coingecko-credit')
+
+test('a list that shows a CoinGecko price shows the credit on the page, linked, pinned under the list', () => {
+  mockTouch = true
+  mockPrices = { AAPL: { price: 2, change_pct: 1, source: 'CoinGecko' } }
+  show()
+  expect(credit()).not.toBeNull()
+  expect(credit().textContent).toBe('Data provided by CoinGecko')
+  expect(credit().getAttribute('href')).toBe('https://www.coingecko.com')
+  const scroller = document.querySelector('[data-scan-scroller]')
+  expect(scroller).not.toBeNull()
+  expect(scroller.contains(credit())).toBe(false)                              // pinned: not a row of the scroller
+  expect(scroller.parentElement.contains(credit())).toBe(true)                 // and in the list's own panel
+  expect(credit().closest('[data-chrome="footer"]')).toBeNull()                // never hidden with the footers
+})
+
+test('a mouse layout shows it too (the hover title stays on the row)', () => {
+  mockPrices = { AAPL: { price: 2, change_pct: 1, source: 'CoinGecko' } }
+  show()
+  expect(credit()).not.toBeNull()
+  expect(row().getAttribute('title')).toBe('Data provided by CoinGecko')
+})
+
+test('CONTROL: a price from another source draws no credit', () => {
+  mockTouch = true
+  mockPrices = { AAPL: { price: 181.2, change_pct: 2.3, source: 'FMP' } }
+  show()
+  expect(row()).not.toBeNull()
+  expect(credit()).toBeNull()
+})
+
+test('CONTROL: a CoinGecko price in the store with its list closed (no row on screen) draws no credit', () => {
+  mockTouch = true
+  mockPrices = { AAPL: { price: 2, change_pct: 1, source: 'CoinGecko' } }
+  render(<Watchlists />)                                                       // the list is not expanded
+  expect(row()).toBeNull()
+  expect(credit()).toBeNull()
+})

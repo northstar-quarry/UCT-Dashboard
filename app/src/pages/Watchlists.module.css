@@ -252,6 +252,21 @@
 }
 .wlCountText { font-weight: 600; color: var(--wl-sym, var(--text-bright)); }
 
+/* CoinGecko's credit (components/attribution/CoinGeckoCredit.jsx), one small quiet line pinned under the scrolling
+   list while a row on screen shows a CoinGecko price. Its plan wants the words visible beside the price, and a finger
+   has no hover for the row's title. Never hidden with the footers (no `data-chrome`). */
+.wlCredit {
+  flex: 0 0 auto;
+  padding: 2px 16px 3px;
+  background: var(--wl-bg-solid, var(--wl-bg, var(--bg)));
+}
+.wlCredit > a { margin-top: 0; }
+/* On a touch screen (a phone, a tablet at any width) the words are read at arm's length: the phone chart's own credit
+   size (MobileCharts .symName). */
+@media (max-width: 1024px), (hover: none) {
+  .wlCredit > a { font-size: 11px; }
+}
+
 /* Scanner criteria popover — read-only list of what the preset filters on. */
 .criteriaPop {
   position: absolute;
