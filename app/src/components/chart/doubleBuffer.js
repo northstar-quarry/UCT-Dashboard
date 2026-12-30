@@ -804,10 +804,12 @@ _stats.lines = { missing: 0, late: 0 }
 export function noteSwapLines(report) {
   if (typeof report?.prevDayLate !== 'function') return
   const at = _perfNow()
-  const u = String(report.sym || '').toUpperCase()
-  const on = [_stats.log[_stats.log.length - 1], _stats.retargetLog.findLast((r) => String(r.sym || '').toUpperCase() === u && r.tf === String(report.tf))].filter(Boolean)
+  let on = []
   try {
     if (report.prevDayLate(() => { _stats.lines.late += 1; for (const e of on) { e.lines = 'late'; e.linesMs = Math.round(_perfNow() - at) } }) !== true) return
+    const u = String(report.sym || '').toUpperCase()
+    // (never findLast: a browser we still serve lacks it, and this runs in the press)
+    on = [_stats.log[_stats.log.length - 1], [..._stats.retargetLog].reverse().find((r) => String(r.sym || '').toUpperCase() === u && r.tf === String(report.tf))].filter(Boolean)
   } catch { return }
   _stats.lines.missing += 1
   for (const e of on) e.lines = 'missing'
