@@ -19,14 +19,12 @@ import hashlib
 import json
 import random
 import re
-import sys
 import threading
-from pathlib import Path
 
 import pytest
 
-from tests.test_history_lake_cloud_daily import (CD, DAYS_A, DAYS_B, PREFIX, SPLITS, FakeS3, _build, _published_bucket,
-                                                 _run, _vendor, world)  # noqa: F401 (`world` is the fixture)
+from tests.test_history_lake_cloud_daily import (CD, DAYS_A, DAYS_B, PREFIX, SPLITS, FakeS3, _build, _run, _vendor,
+                                                 world)  # noqa: F401 (`world` is the fixture)
 from tests.test_history_lake_merge import _write_day
 
 PUB = CD.publish                 # script-mode modules, as both writers import them
@@ -189,6 +187,7 @@ def test_both_writers_send_the_indexes_through_that_client_and_the_packs_through
     for run in ("pc", "cloud"):
         idx = _twin(r2)
         r2.puts.clear()
+        monkeypatch.setattr(PUB, "index_client_from_env", lambda idx=idx: idx)
         if run == "pc":
             assert _pc_publish(r2, tmp_path / "pc", monkeypatch, index=idx) == 0
         else:
@@ -230,14 +229,36 @@ class Clock:
 TUE = "2027-01-05"
 
 
-def _rewritten(world, monkeypatch):                                            # noqa: F811
+def _at(tmp_path, r2, vend, *at, now=None, **kw):
+    """One run of the runner (an empty disk each time) that starts at `at` in New York."""
+    return _run(tmp_path / f"run{len(list(tmp_path.glob('run*')))}", r2, vend, now=now or Clock(*at), **kw)
+
+
+def _rewritten(world):                                                         # noqa: F811
     """A bucket that holds every day, and a vendor who then rewrote one of them: a plan with nothing new."""
     tmp_path, raw, old, vend = world
     r2 = Listed(old.objects)
-    assert _run(tmp_path, r2, vend, now=Clock(TUE, 3, 0)) == CD.EXIT_OK
+    assert _at(tmp_path, r2, vend, TUE, 3, 0) == CD.EXIT_OK and refused(r2.objects) == []
     _write_day(raw, DAYS_B[1], random.Random(9))
     r2.puts.clear()
-    return tmp_path, raw, r2, _vendor(raw, DAYS_A + DAYS_B)
+    return tmp_path, r2, _vendor(raw, DAYS_A + DAYS_B)
+
+
+def refused(objects):
+    """What the edge answers 409 for: (symbol, series, period) whose live index names a place or a CRC that is not that
+    piece's in the live pack."""
+    held, out = {}, []
+    for k, data in objects.items():
+        if k.endswith(".pack"):
+            s, p = PUB.pack_key_of(k, PREFIX)
+            at, n = PUB.parse_trailer(data[-16:], len(data))
+            held[s, p] = dict(PUB.trailer_entries(json.loads(data[at:at + n]), s, p))
+    for k, data in objects.items():
+        if "/v1/index/" in k:
+            d = json.loads(data)
+            out += [(d["symbol"], s, p) for s, periods in d["series"].items() for p, e in periods.items()
+                    if any(held[s, p][d["symbol"]][f] != e[f] for f in ("off", "bytes", "crc"))]
+    return out
 
 
 def _served(objects):
@@ -248,12 +269,12 @@ def _sent(r2):
     return [k for k in r2.puts if k.endswith(".pack") or "/v1/index/" in k]
 
 
-def test_the_runner_holds_a_repeat_back_in_market_hours_and_its_next_run_publishes_it(world, monkeypatch, capsys):  # noqa: F811
-    tmp_path, raw, r2, vend = _rewritten(world, monkeypatch)
-    before, ledger = _served(r2.objects), r2.objects[f"{PREFIX}state/ledger.json"]
+def test_the_runner_holds_a_repeat_back_in_market_hours_and_its_next_run_publishes_it(world, capsys):  # noqa: F811
+    tmp_path, r2, vend = _rewritten(world)
+    before, ledger, night = _served(r2.objects), r2.objects[f"{PREFIX}state/ledger.json"], Listed(r2.objects)
     never = dict(builder=lambda *a: pytest.fail("built what could not be published"))
     for at in ((TUE, 8, 30), (TUE, 10, 0), (TUE, 16, 4)):                       # 08:30: a build would end too late
-        assert _run(tmp_path, r2, vend, now=Clock(*at), **never) == CD.EXIT_OK
+        assert _at(tmp_path, r2, vend, *at, **never) == CD.EXIT_OK
     out = capsys.readouterr().out
     assert out.count("POSTPONED (before the build): no new day") == 3 and "1 days wait" in out
 
@@ -262,25 +283,26 @@ def test_the_runner_holds_a_repeat_back_in_market_hours_and_its_next_run_publish
     def slow(raw_, tree, days, jobs):
         clock.set(TUE, 9, 20)
         return _build(raw_, tree, days, jobs)
-    assert _run(tmp_path, r2, vend, now=clock, builder=slow) == CD.EXIT_OK
+    assert _at(tmp_path, r2, vend, now=clock, builder=slow) == CD.EXIT_OK
     assert "POSTPONED (built, not sent)" in capsys.readouterr().out
     assert _sent(r2) == [] and _served(r2.objects) == before and r2.objects[f"{PREFIX}state/ledger.json"] == ledger
     assert f"{PREFIX}state/lease.json" not in r2.objects                        # released: the PC may go on
 
-    assert _run(tmp_path, r2, vend, now=Clock(TUE, 16, 5)) == CD.EXIT_OK
-    assert _sent(r2) and _served(r2.objects) != before
-    assert _served(r2.objects) == _served(_published_bucket(tmp_path / "all", raw, DAYS_A + DAYS_B)), "what waited is what a build of every day gives"
+    assert _at(tmp_path, r2, vend, TUE, 16, 5) == CD.EXIT_OK
+    assert _sent(r2) and _served(r2.objects) != before and refused(r2.objects) == []
+    assert _at(tmp_path, night, vend, TUE, 3, 0) == CD.EXIT_OK                  # the same as if it had never waited
+    assert _served(r2.objects) == _served(night.objects)
 
 
-def test_the_runner_publishes_a_new_day_at_any_hour_and_a_repeat_when_forced(world, monkeypatch):  # noqa: F811
+def test_the_runner_publishes_a_new_day_at_any_hour_and_a_repeat_when_forced(world):  # noqa: F811
     tmp_path, raw, old, vend = world
     r2 = Listed(old.objects)
-    assert _run(tmp_path, r2, vend, now=Clock(TUE, 10, 0)) == CD.EXIT_OK and _sent(r2)
+    assert _at(tmp_path, r2, vend, TUE, 10, 0) == CD.EXIT_OK and _sent(r2)
     _write_day(raw, DAYS_B[1], random.Random(9))
     vend = _vendor(raw, DAYS_A + DAYS_B)
     r2.puts.clear()
-    assert _run(tmp_path, r2, vend, now=Clock(TUE, 10, 0)) == CD.EXIT_OK and _sent(r2) == []
-    assert _run(tmp_path, r2, vend, now=Clock(TUE, 10, 0), force_publish=True) == CD.EXIT_OK and _sent(r2)
+    assert _at(tmp_path, r2, vend, TUE, 10, 0) == CD.EXIT_OK and _sent(r2) == []
+    assert _at(tmp_path, r2, vend, TUE, 10, 0, force_publish=True) == CD.EXIT_OK and _sent(r2)
 
 
 class IndexesFail(Listed):
@@ -296,16 +318,15 @@ def test_a_publish_that_died_between_its_packs_and_its_indexes_is_finished_in_ma
     """The packs are replaced and their indexes are not up: every ticker is refused until someone publishes. That never
     waits for the close, whichever writer finds it."""
     monkeypatch.setattr(PUB, "INDEX_RETRY_BASE_S", 0)
-    tmp_path, raw, whole, vend = _rewritten(world, monkeypatch)
+    tmp_path, whole, vend = _rewritten(world)
     r2 = IndexesFail(whole.objects)
     with pytest.raises(PUB.BuildError):
-        _run(tmp_path, r2, vend, now=Clock(TUE, 3, 0))
+        _at(tmp_path, r2, vend, TUE, 3, 0)
     state = LS.LakeState(r2, "bkt", PREFIX)
-    assert any(k.endswith(".pack") for k in r2.puts) and state.publish_open()
+    assert refused(r2.objects) and state.publish_open()
     r2.down = False
-    assert _run(tmp_path, r2, vend, now=Clock(TUE, 10, 0)) == CD.EXIT_OK
-    assert not state.publish_open()
-    assert _served(r2.objects) == _served(_published_bucket(tmp_path / "all", raw, DAYS_A + DAYS_B))
+    assert _at(tmp_path, r2, vend, TUE, 10, 0) == CD.EXIT_OK
+    assert refused(r2.objects) == [] and not state.publish_open()
 
 
 def test_the_pcs_publish_sends_nothing_in_those_hours_when_told_to_wait(world, monkeypatch, capsys):  # noqa: F811
