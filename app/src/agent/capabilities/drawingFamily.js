@@ -372,7 +372,7 @@ export function registerDrawingFamily(common, h) {
         const time = drawingTimeFor(r.day, tf)
         if (time == null) return { why: `I couldn't place ${dayWord(r.day)} on that ${name}.` }
         p.time = time
-        delete p.futureBars
+        delete p.futureBars; delete p.futureTf
       }
       next[i] = p
     }

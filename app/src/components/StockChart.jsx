@@ -20,8 +20,9 @@ import { heldStudies } from './chart/studyHold'
 import { LayerPaintContext } from './chart/layerPaint'
 import { useWidgetChoice, useStoredMoved, useLayerHand, useLayerOpen } from './chart/widgetChoices'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
-import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
+import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel, etDateOf } from './chart/barTime'
 import { chartReportItem, markersCarryAmounts, pickReportBar, withReportRow } from './chart/barReport'
+import { closeDayOf } from './chart/candleDay'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
 import { keepNewestOnWheelZoom } from './chart/wheelZoomKeepsNewest'
 import ChartMarginArrows from './chart/ChartMarginArrows'
@@ -34,6 +35,7 @@ import { createPortal } from 'react-dom'
 import isModalOpen from '../utils/modalOpen'
 import { uid } from '../utils/uid'
 import { anchorsForDrawing, boundIdFor, positionLevelDirection } from './chart/drawingAlertAnchors'
+import { futureFields } from './chart/drawingTimeBase'
 import useBoundDrawingAlerts from './chart/useBoundDrawingAlerts'
 // Marks the frames this chart renders INSTEAD of a chart, so anything that
 // rasterizes it as durable evidence (the journal embed's self-archive) refuses
@@ -19757,7 +19759,7 @@ function StockChartBody({
       const lastIdx = arr.length - 1
       if (rounded > lastIdx) {
         const t = arr[lastIdx]?.t
-        return t == null ? null : { time: t, price, futureBars: Math.min(500, rounded - lastIdx) }
+        return t == null ? null : { time: t, price, ...futureFields(Math.min(500, rounded - lastIdx), resolvedTf) }
       }
       const idx = Math.max(0, rounded)
       const t = arr[idx]?.t
@@ -19846,7 +19848,7 @@ function StockChartBody({
     return () => { el.removeEventListener('pointerdown', onDown); end() }
     // addDrawing is read via addDrawingRef (stable) so a mid-drag re-render can't
     // tear this down; cs.drawingDefaults is memoized so it won't churn on ticks.
-  }, [chartReady, showDrawingTools, activeTool, frozen, canvasTheme, cs.drawingDefaults])
+  }, [chartReady, showDrawingTools, activeTool, frozen, canvasTheme, cs.drawingDefaults, resolvedTf])
 
   // ── Track deliberate user view interaction ────────────────────────────────
   // LWC exposes no "the user panned" event (its range-change subscription fires
@@ -21031,15 +21033,24 @@ function StockChartBody({
       // Prefer the currently-hovered bar (from crosshair tracking). Falls
       // back to coordinateToLogical if crosshair hasn't fired yet (edge
       // case: user right-clicks immediately without moving the mouse).
-      let closest = hoveredBarRef.current
+      // ⛔ (2026-12-29) Off the rows the canvas draws, with their real prices. ⚰️ It was every row: with extended hours hidden
+      // the blank space beside the newest candle named one of days earlier, and "Add to Portfolio" took its price and day.
+      const drawnRows = __heavy.committed.sessionAppliedBars || []
+      const pointed = hoveredBarRef.current
+      let closest = pointed
+      if (pointed && (cs.heikinAshi || pointed.c == null)) {   // (Heikin Ashi draws averages, a line or an area only the close)
+        const real = drawnRows.find((r) => (typeof r.t === 'number' ? r.t : Date.parse(`${r.t}T00:00:00Z`) / 1000) === pointed.t)
+        if (real) closest = { t: pointed.t, o: real.o, h: real.h, l: real.l, c: real.c }
+      }
       if (!closest) {
         let logical = null
         try { logical = chart.timeScale().coordinateToLogical(px) } catch { return }
         if (logical == null) return
-        const idx = Math.max(0, Math.min(__heavy.committed.bars.length - 1, Math.round(logical)))
-        closest = __heavy.committed.bars[idx]
+        closest = drawnRows[Math.max(0, Math.min(drawnRows.length - 1, Math.round(logical)))]
       }
       if (!closest) return
+      let barDay = null                                        // the trading day its close is from
+      try { barDay = closeDayOf(closest.t, resolvedTf, etDateOf(serverNow() / 1000)) } catch { /* (the menu still opens) */ }
 
       // Only block the browser default menu once we know we have a bar.
       e?.preventDefault?.()
@@ -21167,6 +21178,7 @@ function StockChartBody({
         onBarContextMenu({
           sym,   // the ticker `clickPrice` and `bar` belong to
           bar: closest,
+          barDay,
           reportItem,
           clientX,
           clientY,
@@ -21188,7 +21200,7 @@ function StockChartBody({
           // Location-aware: true when the click's price sits within the nearest
           // bar's high–low (i.e. on a candle) vs blank plot space.
           onCandle: (() => {
-            const b = closest
+            const b = pointed || closest   // (as drawn)
             return !!(b && Number.isFinite(clickPrice) && Number.isFinite(b.l) && Number.isFinite(b.h) && clickPrice >= b.l && clickPrice <= b.h)
           })(),
           resetView: () => {
@@ -21237,6 +21249,7 @@ function StockChartBody({
             sym,
             tf: resolvedTf,
             bar: closest,
+            barDay,
             clientX,
             clientY,
             getScreenshotBlob,
@@ -25914,6 +25927,7 @@ function StockChartBody({
       {showSavedDrawings && !showDrawingTools && !cs.hideDrawings && bars?.length > 0 && drawings.length > 0 && (
         <div style={overlayWrapStyle({ zIndex: 4, pointerEvents: 'none' })}>
           <ChartDrawingOverlay
+            tf={resolvedTf}
             chartRef={chartRef}
             seriesRef={candleSeriesRef}
             volumeSeriesRef={volumeSeriesRef}
@@ -25940,6 +25954,7 @@ function StockChartBody({
               fast switch" (an unmount→remount replays the .toolbar opacity fade-in). */}
           {overlayBars?.length > 0 && (
           <ChartDrawingOverlay
+            tf={resolvedTf}
             chartRef={chartRef}
             seriesRef={candleSeriesRef}
             volumeSeriesRef={volumeSeriesRef}
@@ -26140,6 +26155,7 @@ function StockChartBody({
           })}
         >
           <ChartDrawingOverlay
+            tf={resolvedTf}
             readOnly={!annotationsEditable}
             chartRef={chartRef}
             seriesRef={candleSeriesRef}
@@ -26237,6 +26253,7 @@ function StockChartBody({
       {staticAnnotations != null && staticAnnotations.length > 0 && bars?.length > 0 && (!indexPaneSymbol || overlayBounds) && (
         <div style={overlayWrapStyle({ zIndex: 4, pointerEvents: 'none' })}>
           <ChartDrawingOverlay
+            tf={resolvedTf}
             readOnly
             chartRef={chartRef}
             seriesRef={candleSeriesRef}
@@ -26269,6 +26286,7 @@ function StockChartBody({
         && (indexAnnotationsEditable || indexAnnotations.length > 0) && (
         <div style={indexOverlayWrapStyle({ zIndex: 4, pointerEvents: indexAnnotationsEditable ? 'auto' : 'none' })}>
           <ChartDrawingOverlay
+            tf={resolvedTf}
             readOnly={!indexAnnotationsEditable}
             chartRef={chartRef}
             seriesRef={indexPaneSeriesRef}
