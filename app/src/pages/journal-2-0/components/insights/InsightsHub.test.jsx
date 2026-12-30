@@ -7,7 +7,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 vi.mock('./PlaybookSection', () => ({ default: () => <div>Playbook mounted</div> }))
 vi.mock('../analytics/AnalyticsSection', () => ({ default: () => <div>Analytics mounted</div> }))
 vi.mock('../metrics/MetricsDashboard', () => ({ default: ({ apiParams }) => <div>Metrics mounted for {JSON.stringify(apiParams)}</div> }))
-vi.mock('../analytics/RiskExitsSection', () => ({ default: ({ data, risk, trueR }) => <div>Exits mounted with {JSON.stringify([data, risk, trueR])}</div> }))
+vi.mock('../analytics/RiskExitsSection', () => ({ default: ({ data, risk, rFrom }) => <div>Exits mounted with {JSON.stringify([data, risk, rFrom])}</div> }))
 vi.mock('./EdgeScoreCard', () => ({ default: ({ edge }) => <div>Edge mounted with {edge.score}</div> }))
 vi.mock('./PsychologySection', () => ({ default: ({ accountId }) => <div>Psychology mounted for {String(accountId)}</div> }))
 vi.mock('./DisciplineRecord', () => ({ default: ({ accountId }) => <div>Discipline mounted for {String(accountId)}</div> }))
@@ -41,7 +41,7 @@ import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/note
 function LocationProbe() {
   return <div data-testid="loc">{useLocation().search}</div>
 }
-const analytics = { tradeCount: 42, edgeScore: { score: 1.234 }, exitQuality: { a: 1 }, risk: { b: 2 }, rSources: { trueR: 3 } }
+const analytics = { tradeCount: 42, edgeScore: { score: 1.234 }, exitQuality: { a: 1 }, risk: { b: 2 }, rSources: { trueR: 3, maxRisk: 4 } }
 const page = (route = '/journal') => (
   <MemoryRouter initialEntries={[route]}>
     <InsightsHub analytics={analytics} />
@@ -74,7 +74,7 @@ describe('InsightsHub, the list of sections', () => {
   it.each([
     ['Analytics', 'Analytics mounted'],
     ['My metrics', 'Metrics mounted for {"setups":"VCP"}'],
-    ['Exits and risk', 'Exits mounted with [{"a":1},{"b":2},3]'],
+    ['Exits and risk', 'Exits mounted with [{"a":1},{"b":2},{"trueR":3,"maxRisk":4}]'],
     ['Edge score', 'Edge mounted with 1.234'],
     ['Psychology', 'Psychology mounted for acc1'],
     ['Market backdrop', 'Backdrop mounted'],

@@ -855,7 +855,8 @@
   :global([data-jboard]) .listRow { min-height: max(30px, var(--jb-row, 30px)); }
 }
 @container (max-width: 300px) {
-  :global([data-jboard]) .listTrack {
+  :global([data-jboard]) .listTrack,
+  :global([data-jboard]) .listKind {
     display: none;
   }
   :global([data-jboard]) .list[data-bars] {

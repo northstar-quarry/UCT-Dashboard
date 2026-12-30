@@ -18,7 +18,7 @@ export const METRIC_HELP = {
   risk_ratios: 'What your account returned for the ups and downs it took, worked out for a year. Sharpe counts every swing, Sortino only the losing ones, Calmar the deepest drawdown.',
   payoff_kelly: 'Payoff is your average win divided by your average loss. Kelly is the share of the account that your record would put at risk; many traders use half of it or less.',
   time_intel: 'Your results by the hour and the weekday you got out, and by how long you held.',
-  risk_per_trade: 'The dollars between your entry and your stop. For a trade without a stop it is worked out from its result in R, where that is known.',
+  risk_per_trade: 'The dollars between your entry and your stop. For a trade without a stop it is worked out from its result in R, where that is known. For an option trade it is the most it could lose.',
   period_compare: 'Each period beside the one before it. The dates you choose for the page do not change this card.',
   fees_drag: 'What commissions and fees took from your results.',
   size_buckets: 'Your trades in four groups of the same number of trades, from the smallest to the largest at entry.',

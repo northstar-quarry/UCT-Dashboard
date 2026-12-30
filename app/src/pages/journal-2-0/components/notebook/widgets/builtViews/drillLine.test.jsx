@@ -21,6 +21,13 @@ describe('one row behind a figure, in the columns every kind shares', () => {
     expect(drillLine('notes', { noteId: 'n1', label: '', day: '2026-12-18' }, ASOF)).toMatchObject({ name: 'Untitled note', last: 'Dec 18', href: '/journal/notebook?note=n1' })
     expect(drillLine('routine_history', { day: '2026-12-18', label: 'Morning', stateLabel: 'Done' }, ASOF)).toMatchObject({ name: 'Dec 18', part: 'Done', why: 'Morning' })
   })
+  it('an option trade among closed trades: what it was in place of its side, and its own window', () => {
+    const O = { id: null, strategyId: 't-1', strategy: 'Call debit spread', symbol: 'NVDA', side: 'Long', day: '2026-12-24', net: -20, r: -0.5, setup: 'VCP' }
+    expect(drillLine('closed_trades', O, ASOF)).toMatchObject({ name: 'NVDA', tag: 'Call debit spread', part: 'Dec 24', why: 'VCP', net: -20, last: '-0.5R', sym: 'NVDA' })
+    expect(drillLine('closed_trades', { ...O, strategy: undefined }, ASOF).tag).toBe('Option trade')
+    // the two tables number their rows apart: the share trade t-1 is another trade
+    expect(drillLines('closed_trades', [O, TRADE], ASOF).map(l => l.href)).toEqual(['/journal?j2tab=journal&openTrade=t-1', '/journal-2-0/trade/t-1'])
+  })
   it('a row with nothing in it still has its columns, and no way to a page that is not there', () => {
     for (const source of ['closed_trades', 'trading_days', 'open_positions', 'options_strategies', 'notes', 'routine_history', 'tracker_history']) {
       const line = drillLine(source, {}, ASOF)

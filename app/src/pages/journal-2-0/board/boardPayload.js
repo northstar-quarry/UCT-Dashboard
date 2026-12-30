@@ -70,12 +70,13 @@ const ONE = Object.freeze({
 /** Splits with no order of their own: a row with nothing to say has no place to keep. (A weekday or an hour does.) */
 const NAMES = new Set(['setup', 'symbol', 'account', 'mistake', 'emotion', 'strategy', 'underlying', 'folder', 'origin'])
 /** Why no trade at all has the figure, by the measure's key: "not enough trades yet (63)" would be untrue. */
-const NO_PATH = 'None of these trades has a price path yet, so there is nothing to measure.'
-const NO_STOP = 'None of these trades has a stop, and R needs one.'
+// (True of both kinds: only a share trade gets a price path, and only a share trade can be given a stop.)
+const NO_PATH = 'None of these trades has a price path yet. A share trade gets its own overnight.'
+const NO_R = 'None of these trades has an R. A share trade needs a stop for it.'
 export const WHY_NONE = Object.freeze({
   avg_mfe_r: NO_PATH, avg_mae_r: NO_PATH, avg_exit_efficiency: NO_PATH,
   avg_adherence: 'None of these trades has had its rules checked yet.',
-  expectancy_r: NO_STOP, total_r: NO_STOP, r_spread: NO_STOP, sqn: NO_STOP, avg_risk: 'None of these trades has a stop, so the risk is not known.',
+  expectancy_r: NO_R, total_r: NO_R, r_spread: NO_R, sqn: NO_R, avg_risk: 'None of these trades has a stop to measure the risk by.',
 })
 const NAMED = 3
 

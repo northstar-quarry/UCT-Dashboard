@@ -14,10 +14,13 @@ import { dateWord, money, percent } from '../../../../lib/journal-2-0'
 import { withAlpha } from '../../../../lib/theme'
 import MenuButton from '../../board/MenuButton'
 import Waiting from '../../board/Waiting'
+import useJ2OptionMarks from '../../hooks/useJ2OptionMarks'
+import useJ2OptionStrategies from '../../hooks/useJ2OptionStrategies'
 import useJ2Positions from '../../hooks/useJ2Positions'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useSpyBenchmark, { closeAtOrBefore } from '../../hooks/useSpyBenchmark'
 import { fmtSignedDollar, fmtSignedPct, todayET } from '../../lib/calendar'
+import { optionToRow } from '../../lib/openBook'
 import LoadFailed from '../LoadFailed'
 import PerformancePanel from '../PerformancePanel'
 import Chart from './Chart'
@@ -66,6 +69,8 @@ function ClosedTrades({ equity, performance, tradeCount, menu }) {
   const { accountId } = useJ2SelectedAccount()
   const { positions } = useJ2Positions()
   const openNow = show.open && accountId != null
+  const { strategies } = useJ2OptionStrategies({ status: 'open', enabled: openNow })
+  const { marks } = useJ2OptionMarks({ enabled: openNow && strategies.length > 0 })
   const symbols = useMemo(() => (openNow ? positions.map((p) => p.symbol) : []), [positions, openNow])
   const { prices } = useRealtimePrices(symbols)
 
@@ -81,8 +86,9 @@ function ClosedTrades({ equity, performance, tradeCount, menu }) {
       const gain = (price - p.entryPrice) * p.shares
       sum += p.side === 'Short' ? -gain : gain
     }
+    for (const s of strategies) sum += optionToRow(s, marks).optPnlDollar || 0
     return sum
-  }, [openNow, positions, prices])
+  }, [openNow, positions, prices, strategies, marks])
 
   const option = useMemo(() => {
     const dates = curve.map((d) => d.date)
@@ -158,7 +164,7 @@ function ClosedTrades({ equity, performance, tradeCount, menu }) {
         <Figure label="Max drawdown" value={fmtSignedDollar(kpis.maxDrawdown)} sign={kpis.maxDrawdown} money note={fmtSignedPct(kpis.maxDrawdownPct, 1)} />
         <Figure label="Drawdown now" value={fmtSignedDollar(kpis.currentDrawdown)} sign={kpis.currentDrawdown} money />
         <Figure label="Longest drawdown" value={plural(kpis.longestUnderwaterDays, 'day')} />
-        {unrealized != null && <Figure label="Open positions" value={fmtSignedDollar(unrealized)} sign={unrealized} money note={plural(positions.length, 'position')} />}
+        {unrealized != null && <Figure label="Open positions" value={fmtSignedDollar(unrealized)} sign={unrealized} money note={plural(positions.length + strategies.length, 'position')} />}
       </Figures>
       {curve.length > 1 && (
         <div className={s.under}>

@@ -18,6 +18,7 @@ const NONE = []
  * @param {'open'|'ended'|'closed'|'expired'|'assigned'|'rolled'} [opts.status] - filter by status. ⛔ 'closed' is only what was sold or
  *   bought back; 'ended' is every one that is over, however it ended. The trade log asked for 'closed', so an option that expired was in
  *   the calendar's day and not in the log (2026-12-28).
+ * @param {boolean} [opts.enabled=true] - false: nothing is asked for
  * @param {string}  [opts.dateFrom] - YYYY-MM-DD inclusive
  * @param {string}  [opts.dateTo]   - YYYY-MM-DD inclusive
  */
@@ -34,7 +35,7 @@ export default function useJ2OptionStrategies(opts = {}) {
 
   // Live option-P&L cadence: 15s market hours; marketHoursOnly slows it 10x
   // off-hours + pauses on a hidden tab. Mirrors useJ2Positions. (P0 hardening)
-  const { data, error, isLoading, mutate } = useMobileSWR(url, fetcher, {
+  const { data, error, isLoading, mutate } = useMobileSWR(opts.enabled === false ? null : url, fetcher, {
     refreshInterval: 15_000,
     marketHoursOnly: true,
     revalidateOnFocus: false,

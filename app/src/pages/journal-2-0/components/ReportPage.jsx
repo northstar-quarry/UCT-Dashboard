@@ -14,13 +14,14 @@ import { formatETFull } from '../../../utils/timeAgo'
 import Waiting from '../board/Waiting'
 import useJ2Accounts from '../hooks/useJ2Accounts'
 import { fmtSignedDollar, fmtSignedPct, tradeDay } from '../lib/calendar'
+import { optionClosedToRow } from '../lib/optionCalcs'
 import { REPORT_PARTS, REPORT_PERIODS } from '../lib/reportParts'
 import { WORDING } from '../lib/sampleSize'
 import { netOf, RESULTS } from '../lib/tradeLog'
 import LoadFailed from './LoadFailed'
 import WrappedDoor from './WrappedDoor'
 import PaperLine from './analytics/PaperLine'
-import { factorText, hourWord, plural, rateText, rText, sentence, tooFew, toneOf, weekdayWord } from './analytics/partWords'
+import { factorText, hourWord, noTimeText, plural, rateText, rText, sentence, tooFew, toneOf, weekdayWord } from './analytics/partWords'
 import { Figure, Figures } from './analytics/parts'
 import p from './analytics/parts.module.css'
 import s from './ReportPage.module.css'
@@ -39,13 +40,20 @@ export default function ReportPage() {
   const parts = search.has('sections') ? search.get('sections').split(',') : REPORT_PARTS.map(([key]) => key)
   const inAccount = accountId ? { account_id: accountId } : {}
   const results = useSWR(`/api/j2/analytics?${new URLSearchParams({ ...inAccount, ...(from && { date_from: from }), ...(to && { date_to: to }) })}`, fetcher, READ)
-  const log = useSWR(`/api/j2/trades?${new URLSearchParams(inAccount)}`, fetcher, READ)
+  // The trades themselves stand in two lists: shares, and the option trades that are over. The sums hold both.
+  const shares = useSWR(`/api/j2/trades?${new URLSearchParams(inAccount)}`, fetcher, READ)
+  const options = useSWR(`/api/j2/options?${new URLSearchParams(inAccount)}`, fetcher, READ)
   const { accounts } = useJ2Accounts()
 
-  const trades = useMemo(() => (log.data?.trades ?? [])
+  const trades = useMemo(() => [...(shares.data?.trades ?? []), ...(options.data?.strategies ?? []).filter((s) => s.status !== 'open').map(optionClosedToRow)]
     .map((t) => ({ ...t, day: tradeDay(t.exitDate) || '' }))
-    .filter((t) => (!from || t.day >= from) && (!to || t.day <= to))
-    .sort((a, b) => a.exitDate.localeCompare(b.exitDate)), [log.data, from, to])
+    .filter((t) => t.day && (!from || t.day >= from) && (!to || t.day <= to))
+    .sort((a, b) => a.day.localeCompare(b.day) || a.exitDate.localeCompare(b.exitDate)), [shares.data, options.data, from, to])
+  const log = {
+    error: (!shares.data && shares.error) || (!options.data && options.error) || null,
+    waiting: (!shares.data && !shares.error) || (!options.data && !options.error),
+    again: () => { shares.mutate(); options.mutate() },
+  }
 
   if (!results.data) {
     return (
@@ -56,16 +64,10 @@ export default function ReportPage() {
   }
   const account = accountId ? accounts.find((a) => a.id === accountId)?.name : 'All accounts'
   const period = REPORT_PERIODS.find(([key]) => key === (search.get('period') || 'month'))?.[1]
-  // The sheet adds up share trades. A member who trades options too reads how many it leaves out, and what they made.
-  const options = results.data.options?.headline
-  const left = options?.count > 0 && (
-    <p className={s.left}>{`${plural(options.count, 'option trade')} in this period ${options.count === 1 ? 'is' : 'are'} not in this report: `}<span data-private>{fmtSignedDollar(options.totalPnl)}</span>{' in all.'}</p>
-  )
   return (
     <Paper accountId={accountId} about={[account, period, from && to && `${long(from)} to ${long(to)}`].filter(Boolean)}>
-      {left}
       {results.data.tradeCount === 0
-        ? <p className={s.none}>{left ? 'No share trades in this period.' : 'No trades in this period.'}</p>
+        ? <p className={s.none}>No trades in this period.</p>
         : <Parts a={results.data} parts={parts} trades={trades} log={log} />}
     </Paper>
   )
@@ -184,6 +186,8 @@ function Parts({ a, parts, trades, log }) {
     return [...byDay.values()].sort((x, y) => x.day.localeCompare(y.day))
   }, [a, curve, asCurve, asDays])
   const hours = a.performance.hourly.filter((h) => h.tradeCount > 0)
+  const noTime = a.tradeCount - hours.reduce((n, h) => n + h.tradeCount, 0)
+  const quantity = trades.some((t) => t.isOption) ? 'Quantity' : 'Shares'      // an option trade's are contracts
   const { bySetup = [], bySymbol = [] } = a.attribution
 
   return (
@@ -209,13 +213,14 @@ function Parts({ a, parts, trades, log }) {
       {parts.includes('hourly') && hours.length > 0 && (
         <Section name="By hour" hint="New York time, by when the trade was closed">
           <Table rows={hours} keyOf={(h) => h.hour} columns={[['Hour', (h) => hourWord(h.hour), { text: true }], TRADES, PNL((h) => h.pnl)]} />
+          {noTime > 0 && <p className={s.note}>{noTimeText(noTime)}</p>}
         </Section>
       )}
       {parts.includes('bySetup') && bySetup.length > 0 && (
         <Groups title="By setup" name="Setup" of={(r) => r.setup} rows={bySetup} trades={trades} columns={[['Average R', (r) => rText(r.avgR), { sign: (r) => r.avgR }]]} />
       )}
       {parts.includes('bySymbol') && bySymbol.length > 0 && (
-        <Groups title="By symbol" name="Symbol" of={(r) => r.symbol} rows={bySymbol} trades={trades} columns={[
+        <Groups title="By symbol" name="Symbol" of={(r) => r.underlying ?? r.symbol} rows={bySymbol} trades={trades} columns={[
           ['Average P&L', (r) => (r.avgPnl == null ? '—' : fmtSignedDollar(r.avgPnl)), { money: true, sign: (r) => r.avgPnl }],   // privacy: a money column (Table)
         ]} />
       )}
@@ -231,12 +236,12 @@ function Parts({ a, parts, trades, log }) {
       )}
       {parts.includes('trades') && (
         <Section name="Every trade" hint={trades.length ? plural(trades.length, 'trade') : null}>
-          {log.error && !log.data && <LoadFailed what="the list of trades" error={log.error} onRetry={() => log.mutate()} />}
-          {log.isLoading && <Waiting kind="table" n={6} />}
+          {log.error && <LoadFailed what="the list of trades" error={log.error} onRetry={log.again} />}
+          {log.waiting && !log.error && <Waiting kind="table" n={6} />}
           {trades.length > 0 && (
-            <Table rows={trades} keyOf={(t) => t.id} columns={[
+            <Table rows={trades} keyOf={(t) => (t.isOption ? `option ${t.id}` : t.id)} columns={[
               ['Closed', (t) => long(t.day), { text: true }], ['Symbol', (t) => t.symbol, { text: true, top: true }], ['Side', (t) => t.side, { text: true, top: true }],
-              ['Shares', (t) => t.shares?.toLocaleString('en-US') ?? '—'],
+              [quantity, (t) => t.shares?.toLocaleString('en-US') ?? '—'],
               ['Entry', (t) => money(t.entryPrice)],   // privacy: a price, not an amount of the member's
               ['Exit', (t) => money(t.exitPrice)],     // privacy: a price, not an amount of the member's
               ['Setup', (t) => t.setup || '—', { text: true, low: true }], ['R', (t) => rText(t.rMultiple), { low: true }], PNL(netOf), ['Result', (t) => RESULTS[t.result] || '—', { text: true, low: true }],

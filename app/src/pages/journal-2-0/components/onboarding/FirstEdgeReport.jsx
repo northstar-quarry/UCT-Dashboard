@@ -92,7 +92,7 @@ export default function FirstEdgeReport({ accountId, onDismiss }) {
               {leak && <Figure label={leak.label} value={money(leak.amount)} sign={leak.amount} note={leak.note} money data-testid="stat-leak" />}
             </Figures>
           </div>
-          {score == null && <p className={p.foot}>Your edge score shows once your trades have a stop: it needs your results in R.</p>}
+          {score == null && <p className={p.foot}>Your edge score needs your results in R, and for that a share trade needs a stop.</p>}
         </>
       )}
       <div className={styles.actions}>

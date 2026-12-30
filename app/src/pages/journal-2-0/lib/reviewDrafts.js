@@ -30,6 +30,7 @@ import { todayET } from './calendar'
 import { buildAskInsertNode } from './askInsert'
 import { widgetSlotNode } from './widgetEmbedCore'
 import { settleNoteWrite } from './offline/settleNoteWrite'
+import { closedHref } from './tradeLinks'
 import { noteHasUnsentWork, STILL_SYNCING_MESSAGE } from './offline/noteHasUnsentWork'
 import { openNotebookDb } from './offline/notebookDb'
 import { notebookSchemaHeaders } from './notebookSchema'
@@ -137,7 +138,8 @@ function wordedMean(stat) {
   return base
 }
 
-const tradeLink = (t) => `/journal-2-0/trade/${encodeURIComponent(t.id)}`
+/** "SPY", or "SPY call debit spread": an option trade (`strategyId`) says what it was. */
+const tradeName = (t) => (t.strategyId ? `${t.symbol} ${(t.strategy || 'Option trade').toLowerCase()}` : t.symbol)
 
 // ── sections (each pure: payload in, TipTap blocks out) ─────────────────────────────
 
@@ -239,8 +241,10 @@ function frozenTradeChart(trade, label) {
     'chart',
     { symbol: trade.symbol, tf: 'D', to: Number.isFinite(toSec) ? toSec : undefined },
     {
-      tradeRef: trade.tradeRef, tradeRefType: 'equity_trade', annotations: [],
-      caption: `${label} — ${trade.symbol} ${fmtR(trade.rMultiple)} (${fmtDollar(trade.pnlDollar)})`,
+      // The trade's own id, as every link in a note has it (note_trade_links.py). ⚰️ `trade.tradeRef` ("id:…", "ext:…") is another
+      // system's: over both charts stood "Linked trade: not found", of a trade that was there (until 2026-12-29).
+      tradeRef: trade.strategyId || trade.id, tradeRefType: trade.strategyId ? 'option_strategy' : 'equity_trade', annotations: [],
+      caption: `${label} — ${tradeName(trade)} ${fmtR(trade.rMultiple)} (${fmtDollar(trade.pnlDollar)})`,
     },
   )
 }
@@ -277,7 +281,7 @@ function leakToggle(finding) {
     h(3, 'The trades'),
     bullets(
       (finding.trades || []).map(
-        (t) => `${t.symbol} · ${fmtR(t.rMultiple)} · ${fmtDollar(t.pnlDollar)}`,
+        (t) => `${tradeName(t)} · ${fmtR(t.rMultiple)} · ${fmtDollar(t.pnlDollar)}`,
       ),
     ),
   ]
@@ -287,7 +291,7 @@ function leakToggle(finding) {
     type: 'bulletList',
     content: (finding.trades || []).map((t) => ({
       type: 'listItem',
-      content: [linkP(`Open ${t.symbol}`, tradeLink(t))],
+      content: [linkP(`Open ${tradeName(t)}`, closedHref(t))],
     })),
   }
   return toggle(summary, [...body, linkList], { open: !tooFew })

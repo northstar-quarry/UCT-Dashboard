@@ -179,6 +179,8 @@ describe('buildDraftBlocks — structure', () => {
       [bestTrade.exitDate, worstTrade.exitDate].map((iso) => Math.floor(Date.parse(iso) / 1000)))
     // frozen, never the live/rolling window
     expect(charts.every((c) => c.attrs.mode === 'snapshot')).toBe(true)
+    // each names its trade as every link in a note does: by the trade's own id (the server's note_trade_links.py)
+    expect(charts.map((c) => [c.attrs.tradeRef, c.attrs.tradeRefType])).toEqual([[bestTrade.id, 'equity_trade'], [worstTrade.id, 'equity_trade']])
     // no live-workspace drawings bleed into a frozen review chart
     expect(charts.every((c) => Array.isArray(c.attrs.annotations) && c.attrs.annotations.length === 0)).toBe(true)
   })
@@ -294,6 +296,20 @@ describe('buildDraftBlocks — leaks: the reveal, and the dollars', () => {
     const cited = leak(WEEKLY(), 'revenge_reentry').trades
     expect(cited.map((t) => t.id)).toEqual(['rd-reentry'])
     for (const t of cited) expect(json).toContain(`/journal-2-0/trade/${t.id}`)
+  })
+
+  it('an option trade says what it was, and is named and opened as one, never as the share trade with the same number', () => {
+    const option = { id: null, strategyId: '7', strategy: 'Call debit spread', tradeRef: 'id:7', symbol: 'SPY', exitDate: '2026-09-29T19:00:00+00:00', pnlDollar: 640, rMultiple: 1.28 }
+    const [finding] = WEEKLY().leaks
+    const blocks = buildDraftBlocks(fixturePayload({ bestTrade: option, leaks: [{ ...finding, trades: [option, mkTrade({ id: '7' })] }] }))
+    const best = blocks.find((b) => b.type === 'widgetEmbed')
+    expect(best.attrs).toMatchObject({ tradeRef: '7', tradeRefType: 'option_strategy', params: { symbol: 'SPY' } })
+    expect(best.attrs.caption).toContain('SPY call debit spread +1.28R')
+    const links = []
+    const walk = (n) => { for (const m of n.marks || []) if (m.type === 'link') links.push([n.text, m.attrs.href]); (n.content || []).forEach(walk) }
+    walk(blocks.find((b) => b.type === 'toggle'))
+    expect(links).toEqual(expect.arrayContaining([['Open SPY call debit spread', '/journal?j2tab=journal&openTrade=7'], ['Open NVDA', '/journal-2-0/trade/7']]))
+    expect(allText(blocks)).toContain('SPY call debit spread · +1.28R · $640.00')
   })
 })
 

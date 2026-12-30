@@ -21,7 +21,8 @@ import NumberView from './NumberView'
 import TableAlt from './TableAlt'
 import W10 from './__fixtures__/w10Payloads.json'
 import { MemoryRouter, useLocation } from 'react-router-dom'
-import DrillPanel, { optionHref, drillNoteHref } from './DrillPanel'
+import { optionHref } from '../../../../lib/tradeLinks'
+import DrillPanel, { drillNoteHref } from './DrillPanel'
 import { pressRow } from '../../../../lib/testing/card.testkit'
 
 const ASOF = '2026-10-24T14:00:00Z'
@@ -135,6 +136,15 @@ describe('built widget views', () => {
     expect(screen.getByText('of +$1,000.00')).toBeInTheDocument()
     expect(screen.getByText('25%')).toBeInTheDocument()
     r.unmount()
+  })
+
+  it('a list says which rows are option trades: beside the name, and in the words of the row', () => {
+    const rows = SEVEN.list.rows.map((r, i) => (i === 0 ? { ...r, option: true } : r))
+    render(<BuiltWidgetEmbed attrs={attrsOf({ ...SEVEN.list, rows })} />)
+    const items = within(screen.getByTestId('built-list-view')).getAllByRole('listitem')
+    expect(within(items[0]).getByText('Option')).toBeInTheDocument()
+    expect(items[0].title).toContain(', option trade: ')
+    for (const li of items.slice(1)) { expect(within(li).queryByText('Option')).toBeNull(); expect(li.title).not.toMatch(/option/) }
   })
 
   // ── R-31: real pixels ─────────────────────────────────────────────────────────────────────────────────────
@@ -602,13 +612,13 @@ describe('built widget views', () => {
     const coverage = [{ have: 9, total: 47, hint: 'Add stops to see R for more trades' }]
     const r = render(<BuiltWidgetEmbed attrs={attrsOf({ view: 'number', measures: [M('Expectancy (R)', 'r', 'trades', 'average')],
       value: { v1: 0.4, n1: 9, s1: 'small', n: 47 }, coverage })} />)
-    expect(screen.getByText('9 of 47 trades, 38 have no stop, small sample')).toBeInTheDocument()
+    expect(screen.getByText('9 of 47 trades, 38 have no R, small sample')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Add stops to see R for more trades' })).toHaveAttribute('href', '/journal/trades?seg=closed')
     r.unmount()
     render(<BuiltWidgetEmbed attrs={attrsOf({ view: 'bar', measures: [M('Expectancy (R)', 'r', 'trades', 'average')],
       value: { v1: 0.4, n1: 9, n: 47 }, coverage, rows: [{ label: 'Flag', v1: 0.4, n1: 9, s1: '', n: 20 }] })} />)
     const note = screen.getByTestId('built-coverage')
-    expect(note.textContent).toContain('9 of 47 trades, 38 have no stop')
+    expect(note.textContent).toContain('9 of 47 trades, 38 have no R')
     expect(within(note).getByRole('link', { name: 'Add stops to see R for more trades' })).toBeInTheDocument()
     expect(countText({ n1: 47 }, 1, M('Net P&L', 'money'), [{ have: 47, total: 47, hint: null }]))
       .toEqual({ text: 'from 47 trades', hint: null })
@@ -1559,6 +1569,19 @@ describe('drilled options strategies and notes (Task 10.17)', () => {
     const { onClose } = await openDrill('closed_trades', inRouter)
     fireEvent.click(within(screen.getByTestId('built-drill-rows')).getByRole('link', { name: 'NVDA' }))
     expect(screen.getByTestId('where').textContent).toBe('/journal-2-0/trade/t-1')
+    expect(onClose).toHaveBeenCalledWith(false)
+  })
+
+  it('an option trade behind a figure of closed trades says what it was and opens in its own window', async () => {
+    drillAnswer([{ id: null, strategyId: '7', strategy: 'Call debit spread', symbol: 'SPY', side: 'Long', day: '2026-10-20', net: 640, r: 1.28 }, { id: '7', symbol: 'AMD', side: 'Long', day: '2026-10-22', net: -3 }])
+    const { onClose } = await openDrill('closed_trades', inRouter)
+    const rows = within(screen.getByTestId('built-drill-rows'))
+    expect(rows.getAllByRole('listitem')[0].textContent).toContain('SPY Call debit spread')
+    expect(rows.getByRole('link', { name: 'AMD Long' })).toHaveAttribute('href', '/journal-2-0/trade/7')
+    const option = rows.getByRole('link', { name: 'SPY Call debit spread' })
+    expect(option).toHaveAttribute('href', optionHref('7'))
+    fireEvent.click(option)
+    expect(screen.getByTestId('where').textContent).toBe('/journal?j2tab=journal&openTrade=7')
     expect(onClose).toHaveBeenCalledWith(false)
   })
 

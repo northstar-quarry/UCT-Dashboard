@@ -146,13 +146,11 @@ function PerformanceBody({ pick, registry, code, several }) {
   }
 
   const trades = aState === 'ok' ? a.trades : mState === 'ok' ? m.trades : null
-  const strategies = aState === 'ok' ? a.strategies : 0
   if (trades === 0) {
     return (
       <PanelState kind="empty" role="status" testId="terminal-perf-empty"
         title={pick.mode === 'one' ? `No closed trades in ${name} yet.` : 'No closed trades in any of your accounts yet.'}>
-        Your stats start with your first closed trade. Open positions are not counted
-        {strategies > 0 ? `, and neither are option strategies (${count(strategies)} here; they are in the Journal)` : ''}.
+        Your stats start with your first closed trade. Open positions are not counted.
         {several ? ' Pick another account above, or ' : ' '}
         {several ? 'log' : 'Log'} a closed trade in the{' '}
         <PanelCommand cmd="JRNL" label="Open the Journal">Journal (JRNL)</PanelCommand>.
@@ -255,8 +253,8 @@ function PerformanceBody({ pick, registry, code, several }) {
       ) : null}
 
       <p className={styles.muted} data-testid="terminal-perf-method">
-        These are your own numbers, read from your Journal: closed stock trades only, and only the trades the Journal
-        counts in its stats. Open positions and option strategies are not in them. Win rate is wins divided by wins and
+        These are your own numbers, read from your Journal: closed trades, shares and options, and only the trades the
+        Journal counts in its stats. Open positions are not in them. Win rate is wins divided by wins and
         losses, so breakeven trades are left out. Average win, Average loss and Expectancy per trade are dollars after
         fees; the Journal does not work out an average win or loss in R. Profit factor is the dollars won divided by the
         dollars lost, after fees. Expectancy in R is the average result per trade, in units of the risk taken. Edge score

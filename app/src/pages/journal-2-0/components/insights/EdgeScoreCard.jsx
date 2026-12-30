@@ -82,7 +82,7 @@ export default function EdgeScoreCard({ edge }) {
           <Nothing>
             {few
               ? `The score needs ${NEEDED} closed trades. You have ${tradeCount}.`
-              : 'The score needs your results in R, and those need a stop. Add a stop to your trades and it shows here.'}
+              : 'The score needs your results in R. A share trade has one when it had a stop, an option trade when its loss is limited.'}
           </Nothing>
         )}
         {(score != null || tradeCount > 0) && (

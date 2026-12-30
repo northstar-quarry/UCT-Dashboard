@@ -38,9 +38,9 @@ describe('RiskExitsSection', () => {
     expect(headings()).toEqual(['Risk', 'How much of the move you kept'])
   })
 
-  it('no closed stock trade: says what will be here', () => {
+  it('no closed share trade: says what will be here', () => {
     render(<RiskExitsSection data={NO_TRADES} />)
-    expect(screen.getByText('No closed stock trades yet. Once you close one, this shows how much of the move you kept.')).toBeInTheDocument()
+    expect(screen.getByText('No closed share trades yet. Once you close one, this shows how much of the move you kept.')).toBeInTheDocument()
     expect(screen.queryByTestId('echart')).toBeNull()
   })
 
@@ -75,9 +75,9 @@ describe('RiskExitsSection', () => {
 
   it('says which trades it stands on and which it leaves out', () => {
     const { rerender } = render(<RiskExitsSection data={READY} />)
-    expect(screen.getByText('From 20 of 20 closed trades. 2 trades never moved your way and are not in the average. 2 option trades are not in it.')).toBeInTheDocument()
+    expect(screen.getByText('From 20 of 20 closed share trades. 2 trades never moved your way and are not in the average. 2 option trades are not in it.')).toBeInTheDocument()
     rerender(<RiskExitsSection data={{ ...READY, efficiencyExcludedNoFavorable: 1, coverage: { eligible: 12, computed: 11, optionsExcluded: 1 } }} />)
-    expect(screen.getByText('From 11 of 12 closed trades. 1 trade never moved your way and is not in the average. 1 option trade is not in it.')).toBeInTheDocument()
+    expect(screen.getByText('From 11 of 12 closed share trades. 1 trade never moved your way and is not in the average. 1 option trade is not in it.')).toBeInTheDocument()
     rerender(<RiskExitsSection data={{ ...READY, efficiencyExcludedNoFavorable: 0, coverage: { eligible: 12, computed: 12, optionsExcluded: 0 } }} />)
     expect(screen.getByText('From 12 of 12 closed trades.')).toBeInTheDocument()
   })

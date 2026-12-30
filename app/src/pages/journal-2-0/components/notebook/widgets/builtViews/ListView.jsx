@@ -7,7 +7,7 @@ import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
 /**
  * Built widgets (wave 8, Task 8.14): the List view. Each row the widget read (a trade, a position, a day), newest
  * first, with its values and a small inline-SVG bar for the first one (`<rect>`). A flagged trade is listed and
- * says "Flagged". Never a fetch; Enter or a click on a row opens the rows behind it.
+ * says "Flagged", an option trade "Option". Never a fetch; Enter or a click on a row opens the rows behind it.
  */
 const BAR_W = 60
 const BAR_H = 8
@@ -39,12 +39,13 @@ export default function ListView({ params, onDrill, height: tall, board = false,
         const v = r.values[0]?.value
         return (
           <li key={r.key} className={`${styles.listRow} ${onDrill ? styles.drillable : ''}`}
-            title={`${what}: ${r.values.map((c, k) => `${measures[k]?.label || ''} ${cellSpeech(c, measures[k])}`.trim()).join('; ')}`}
+            title={`${what}${r.option ? ', option trade' : ''}: ${r.values.map((c, k) => `${measures[k]?.label || ''} ${cellSpeech(c, measures[k])}`.trim()).join('; ')}`}
             {...group.itemProps(i, drillFor(onDrill, r, what), what, { native: true })}>
             <span className={styles.listLabel}>
               {board ? <span className={r.label2 ? styles.listName : undefined}>{r.label}</span> : r.label}
               {r.label2 && <span className={styles.listSub}>{r.label2}</span>}
               {r.flagged && <span className={styles.flagged}>Flagged</span>}
+              {r.option && <span className={`${styles.flagged} ${styles.listKind}`}>Option</span>}
             </span>
             {/* On a board every row's bar starts at one place and has the room between the name and the figures. */}
             {board && bars && (

@@ -20,6 +20,7 @@ const TRADES = [
 ]
 const RESULTS = {
   tradeCount: 3,
+  strategyCount: 0,
   equity: { kpis: { peakPnl: 100, maxDrawdown: -50, maxDrawdownPct: -0.005 }, curve: [{ date: '2026-12-02', equity: 10100, drawdown: 0 }, { date: '2026-12-03', equity: 10050, drawdown: -50 }] },
   distribution: { longVsShort: { long: { totalPnl: 50 }, short: null } },
   risk: { decisiveCount: 2 },
@@ -37,15 +38,17 @@ const RESULTS = {
 
 let results
 let list
+let optionList
 const asked = []
 beforeEach(() => {
   results = RESULTS
   list = { trades: TRADES }
+  optionList = { strategies: [] }
   asked.length = 0
   document.title = 'UCT'
   globalThis.fetch = vi.fn(async (url) => {
     asked.push(String(url))
-    const body = String(url).startsWith('/api/j2/trades') ? list : results
+    const body = String(url).startsWith('/api/j2/trades') ? list : String(url).startsWith('/api/j2/options') ? optionList : results
     return body ? { ok: true, json: async () => body } : { ok: false, status: 503, json: async () => ({ detail: 'boom' }) }
   })
 })
@@ -87,22 +90,6 @@ describe('ReportPage: before there is a report', () => {
     expect(screen.queryByRole('table')).toBeNull()
   })
 
-  it('a member who trades options reads how many are not in it, and what they made', async () => {
-    const said = () => screen.queryByText(/not in this report/)
-    results = { ...RESULTS, options: { headline: { count: 0, totalPnl: 0 } } }
-    const { unmount } = await read()
-    expect(said()).toBeNull()
-    unmount()
-    results = { ...RESULTS, options: { headline: { count: 6, totalPnl: 1419.2 } } }
-    const second = await read()
-    expect(said().textContent).toBe('6 option trades in this period are not in this report: +$1,419.20 in all.')
-    expect(within(said()).getByText('+$1,419.20')).toHaveAttribute('data-private')
-    second.unmount()
-    results = { ...RESULTS, tradeCount: 0, options: { headline: { count: 1, totalPnl: -20 } } }
-    await read()
-    expect(said().textContent).toBe('1 option trade in this period is not in this report: -$20.00 in all.')
-    expect(screen.getByText('No share trades in this period.')).toBeInTheDocument()
-  })
 })
 
 describe('ReportPage: the paper', () => {
@@ -164,6 +151,47 @@ describe('ReportPage: the paper', () => {
       ['Dec 2, 2026', 'NVDA', '+$100.00', 'Win'], ['Dec 2, 2026', 'AMD', '$0', 'Breakeven'], ['Dec 2, 2026', 'GME', '+$100.00', 'Win'], ['Dec 3, 2026', 'NVDA', '-$50.00', 'Loss'],
     ])
     expect(part('Every trade').textContent).toContain('1 trade in this list is not counted in the results above.')
+  })
+
+  // The sums hold both kinds (2026-12-30), so the lists under them do too.
+  it('option trades stand in the list and in the groups under their stock, by the New York day they ended on', async () => {
+    const option = (id, closedAt, over = {}) => ({
+      id, tradeRef: `id:${id}`, underlying: 'NVDA', status: 'closed', strategyType: 'long_call', result: 'Win', entryDate: '2026-11-30', closedAt, netEntry: 500, netExit: 700,
+      pnlDollar: 200, fees: 0, pnlPercent: 0.4, rMultiple: 0.4, setup: 'VCP', legs: [{ legIndex: 0, side: 'buy', contractType: 'call', expiration: '2026-12-18', strike: 200, qty: 2, entryPrice: 2.5, exitPrice: 3.5 }], ...over,
+    })
+    optionList = { strategies: [
+      option('t1', '2026-12-03T00:30:00Z'),                                                  // the evening of December 2, and the number of a share trade
+      option('o2', '2026-12-04', { status: 'expired', pnlDollar: -500, result: 'Loss' }),     // only its day is known
+      option('open', null, { status: 'open', result: null }), option('old', '2026-11-20T15:00:00Z'),
+    ] }
+    await read()
+    const rows = lines('Every trade')
+    expect(rows.map((r) => [r[0], r[1].replace(/^(NVDA).*/, '$1'), r[8]])).toEqual([
+      ['Dec 2, 2026', 'NVDA', '+$100.00'], ['Dec 2, 2026', 'AMD', '$0'], ['Dec 2, 2026', 'GME', '+$100.00'], ['Dec 2, 2026', 'NVDA', '+$200.00'],
+      ['Dec 3, 2026', 'NVDA', '-$50.00'], ['Dec 4, 2026', 'NVDA', '-$500.00'],
+    ])
+    expect(rows[3][1]).toMatch(/\$200C/)
+    expect(within(part('Every trade')).getByRole('columnheader', { name: 'Quantity' })).toBeInTheDocument()
+    expect(asked).toContain('/api/j2/options?')
+  })
+
+  it('says how many trades have no hour, when some have none', async () => {
+    const { unmount } = await read()
+    expect(part('By hour').textContent).not.toMatch(/no time of exit/)
+    unmount()
+    results = { ...RESULTS, tradeCount: 5 }
+    await read()
+    expect(part('By hour').textContent).toContain('2 trades have no time of exit and are not in the hours.')
+  })
+
+  it('option trades that did not load: the share trades stand, and it is said, with Try again', async () => {
+    optionList = null
+    await read()
+    expect(lines('Every trade')).toHaveLength(4)
+    expect(within(part('Every trade')).getByText("Couldn't load the list of trades.")).toBeInTheDocument()
+    optionList = { strategies: [] }
+    fireEvent.click(within(part('Every trade')).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(within(part('Every trade')).queryByText("Couldn't load the list of trades.")).toBeNull())
   })
 
   it('a list of trades that did not load is said on the paper, with Try again', async () => {

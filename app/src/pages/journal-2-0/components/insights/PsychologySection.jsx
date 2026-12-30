@@ -3,7 +3,8 @@
  * /api/j2/analytics): how it felt, what went wrong and what that cost, and the same symbol bought back right after a loss.
  * Under them the member's rules and what each changed, and the days' check-ins.
  *
- *   - Feelings and mistakes need tags. Without any, one line says so, with the button that starts tagging.
+ *   - Feelings and mistakes need tags. Without any, one line says so, with the button that starts tagging. Only a share trade
+ *     can carry one: a member with option trades alone reads that, and has nothing to press.
  *   - A quick re-entry needs the time of the trades. Where most carry only a date, it says that and never "none".
  *   - A re-entry marked as not revenge is remembered on this computer (`uct.j2.revengeDismissed`) and can be brought back.
  */
@@ -51,6 +52,7 @@ export default function PsychologySection({ analytics, accountId }) {
   const psy = analytics?.psychology || {}
   const tagged = (psy.taggedTradeCount || 0) > 0
   const mistakes = psy.costOfMistakes?.byMistake || []
+  const onlyOptions = analytics?.shareTradeCount === 0 && analytics?.strategyCount > 0
   const tagButton = <button type="button" className={p.btn} data-main={!tagged || undefined} onClick={() => setTagging(true)}>{tagged ? 'Tag trades' : 'Tag my last 20 trades'}</button>
   const done = () => {
     mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/analytics'))
@@ -67,7 +69,9 @@ export default function PsychologySection({ analytics, accountId }) {
         )
         : (
           <Part title="Feelings and mistakes">
-            <Nothing action={tagButton}>Say how a trade felt and what went wrong with it, and this shows what each of them costs you. It takes about two minutes.</Nothing>
+            {onlyOptions
+              ? <Nothing>Feelings and mistakes are kept with share trades, and all of these are option trades.</Nothing>
+              : <Nothing action={tagButton}>Say how a trade felt and what went wrong with it, and this shows what each of them costs you. It takes about two minutes.</Nothing>}
           </Part>
         )}
       <Reentries revenge={psy.revenge} />

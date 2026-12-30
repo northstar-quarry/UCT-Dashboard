@@ -46,6 +46,7 @@ beforeEach(() => {
     if (opts?.method && opts.method !== 'GET') { sent.push([opts.method, u.pathname, JSON.parse(opts.body)]); return answer.write?.(u, opts) ?? ok({}) }
     asked.push(u)
     if (u.pathname === '/api/j2/options') return answer.options?.() ?? ok({ strategies })
+    if (u.pathname.startsWith('/api/j2/options/')) return answer.one?.(u) ?? no(404)
     if (u.pathname !== '/api/j2/trades') return ok({})
     if (answer.trades) return answer.trades(u)
     return ok({ trades: u.searchParams.get('limit') === '1' ? trades.slice(0, 1) : trades, total: answer.total ?? trades.length, window: days })
@@ -259,6 +260,44 @@ describe('an option trade named in the address', () => {
     await loaded()
     await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+  // The list is of the selected account. Until 2026-12-29 the log opened, nothing else happened, and the address went on asking.
+  it('one of another account is read by itself, once, and opens', async () => {
+    answer.one = () => ok(option('far', 'IWM', '2026-06-03'))
+    log({ route: '/journal/trades?openTrade=far' })
+    const box = await screen.findByRole('dialog', { name: 'option trade' })
+    expect(box).toHaveTextContent(/^IWM/)
+    expect(reads('/api/j2/options/far')).toHaveLength(1)
+    await waitFor(() => expect(at()).toBe('/journal/trades?seg=closed'))
+    fireEvent.click(within(box).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(names()).toEqual(['AAPL', 'NVDA'])      // it is of another account: it is in no row and in no sum here
+  })
+  it('nothing is read by itself for one that is in the list', async () => {
+    strategies = [option('o9', 'TSLA', '2026-06-03')]
+    log({ route: '/journal/trades?openTrade=o9' })
+    await screen.findByRole('dialog', { name: 'option trade' })
+    expect(asked.filter((u) => u.pathname.startsWith('/api/j2/options/'))).toEqual([])
+  })
+  it('one that is gone: it is said, and the address does not ask again', async () => {
+    log({ route: '/journal?board=b1&openTrade=gone', view: { range: '30d', scope: {} } })
+    expect(await screen.findByText('That option trade is no longer in your Journal.')).toBeInTheDocument()
+    await waitFor(() => expect(at()).toBe('/journal?board=b1'))
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByText('That option trade is no longer in your Journal.')).toBeNull()
+  })
+  it('one that is still open is in no log: its stock\'s page opens', async () => {
+    answer.one = () => ok(option('live', 'SPY', null, { status: 'open' }))
+    log({ route: '/journal/trades?openTrade=live' })
+    await waitFor(() => expect(at()).toBe('/journal-2-0/position/SPY'))
+  })
+  it('one that could not be read: it is said, and Try again reads it', async () => {
+    answer.one = () => no(500)
+    log({ route: '/journal/trades?openTrade=far' })
+    expect(await screen.findByText("Couldn't load that option trade.")).toBeInTheDocument()
+    answer.one = () => ok(option('far', 'IWM', '2026-06-03'))
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('dialog', { name: 'option trade' })).toHaveTextContent(/^IWM/)
   })
 })
 

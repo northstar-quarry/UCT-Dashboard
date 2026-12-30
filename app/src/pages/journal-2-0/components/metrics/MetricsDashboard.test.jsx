@@ -89,6 +89,18 @@ describe('MetricsDashboard', () => {
     expect(within(card('Payoff and Kelly')).getByText('Too few to judge')).toBeInTheDocument()
   })
 
+  it.each([
+    [{ stop: 5, trueR: 0, maxRisk: 0, unknown: 0 }, 'From the stop of 5 trades.'],
+    [{ stop: 1200, trueR: 3, maxRisk: 1500, unknown: 1 }, 'From the stop of 1,200 trades, the R of 3 trades and the most that 1,500 option trades could lose. 1 trade has no stop and no R.'],
+    [{ stop: 0, trueR: 2, maxRisk: 1, unknown: 0 }, 'From the R of 2 trades and the most that 1 option trade could lose.'],
+  ])('risk per trade says what it is worked out from: %o', async (sources, words) => {
+    prefs.value = JSON.stringify({ cards: ['consistency', 'risk_per_trade'], kpis: [] })
+    metrics = { ...METRICS, metrics: { ...METRICS.metrics, risk_per_trade: { median: 300, mean: 320, p90: 500, max: 900, sources } } }
+    await shown()
+    expect(screen.getByText(words)).toBeInTheDocument()
+    expect(figures(card('Risk per trade'))).toMatchObject({ 'Half of your trades risk less than': '$300.00', Largest: '$900.00' })
+  })
+
   it('masks every amount in privacy mode, a KPI made of dollars too', async () => {
     prefs.value = JSON.stringify({ ...CHOSEN, kpis: [{ name: 'edge', expr: 'net_pnl / trades' }, { name: 'hit rate', expr: 'win_rate * 100' }] })
     metrics = { ...METRICS, custom: [...METRICS.custom, { name: 'hit rate', expr: 'win_rate * 100', value: 55, error: null }] }

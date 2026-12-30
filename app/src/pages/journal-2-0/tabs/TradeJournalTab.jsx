@@ -10,7 +10,7 @@
  * in the bar.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useSearchParams } from 'react-router-dom'
+import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useSWRConfig } from 'swr'
 import { useIsPhone } from '../../../hooks/useBreakpoint'
 import { scopeToSearchParams } from '../../../lib/journal-2-0/scope'
@@ -18,6 +18,7 @@ import useAccountNames from '../hooks/useAccountNames'
 import useBrokerWarming from '../hooks/useBrokerWarming'
 import useJ2ColumnPrefs from '../hooks/useJ2ColumnPrefs'
 import useJ2OptionStrategies from '../hooks/useJ2OptionStrategies'
+import useJ2OptionStrategy from '../hooks/useJ2OptionStrategy'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import useJ2Trades from '../hooks/useJ2Trades'
 import useReviewedTradeIds from '../hooks/useReviewedTradeIds'
@@ -29,6 +30,7 @@ import { triggerExport } from '../lib/exportTrades'
 import useFitColumns from '../lib/fitColumns'
 import { invalidateJournal } from '../lib/invalidateJournal'
 import { optionClosedToRow } from '../lib/optionCalcs'
+import { positionPage } from '../lib/positionChoices'
 import { sendJson } from '../lib/sendJson'
 import { FORMER_TRADE_DEFAULTS, SPARE_TRADE_COLUMNS, TRADE_COLUMNS, closedLast, everyMatch, optionInScope } from '../lib/tradeLog'
 import { leftOutWords } from '../lib/tradingMode'
@@ -98,19 +100,24 @@ export default function TradeJournalTab({ settings }) {
   const [search, setSearch] = useSearchParams()
   const inAddress = search.get('openTrade')
   if (inAddress && inAddress !== asked) setAsked(inAddress)
-  const named = asked ? options.find((r) => String(r.id) === asked) : null
+  const listed = asked ? options.find((r) => String(r.id) === asked) : null
+  // The list is of the selected account. A note, a review or a card can name an option trade of another one: that is read by itself.
+  // ⚰️ Until 2026-12-29 the log opened and nothing else happened, and the address went on asking.
+  const { strategy: other, gone, error: otherError, retry: readOther } = useJ2OptionStrategy(asked && !listed && !optionsLoading ? asked : null)
+  const unlisted = useMemo(() => (other && other.status !== 'open' ? optionClosedToRow(other) : null), [other])
+  const named = listed || unlisted
   // Out of the address as soon as it is found, before the window puts its own step into the history: closing it goes one step back,
-  // and that step must not ask for it again.
-  const found = Boolean(named && inAddress)
+  // and that step must not ask for it again. One that is gone is not asked for again either.
+  const answered = Boolean(inAddress && (named || gone))
   useEffect(() => {
-    if (!found) return
+    if (!answered) return
     setSearch((was) => {
       const next = new URLSearchParams(was)
       next.delete('openTrade')
       if (!onBoard) next.set('seg', 'closed')      // the Trades page shows the log because the address named a trade: it stays there
       return next
     }, { replace: true })
-  }, [found, onBoard, setSearch])
+  }, [answered, onBoard, setSearch])
 
   // A trade's own page walks to the one before and after it, among the same trades: it reads the filter from its address.
   const query = useMemo(() => {
@@ -159,6 +166,9 @@ export default function TradeJournalTab({ settings }) {
     say(`Deleted ${deleted} ${deleted === 1 ? 'trade' : 'trades'}`, 'success')
   }
 
+  // Still open: it is in its stock's page, and in no log.
+  if (other?.status === 'open') return <Navigate to={positionPage({ isOption: true, underlying: other.underlying })} replace />
+
   // Only a log that was never read is replaced by the notice (the filters stay: one of them may be what failed). A refresh that
   // failed leaves the trades already read where they are.
   return (
@@ -167,6 +177,7 @@ export default function TradeJournalTab({ settings }) {
       <LoadFailed failures={[
         { what: 'your trades', error, retry: refresh, stale: !failed },
         { what: 'your closed options', error: optionsError, retry: refreshOptions, stale: !optionsFailed },
+        { what: 'that option trade', error: otherError, retry: readOther },
       ]} />
       {warming && <BrokerImportingBanner broker={broker} />}
       {waiting && <HoldingsListSkeleton rows={6} list={isPhone} what="trades" />}
@@ -185,7 +196,7 @@ export default function TradeJournalTab({ settings }) {
       <OutOfCard>
         {deleting && <DeleteEverything optionsStay={options.length > 0} onConfirm={deleteAll} onClose={() => setDeleting(false)} />}
         <TradeDrawer trade={opened || named} accountId={accountId} onClose={() => { setOpened(null); setAsked(null) }} />
-        <Toast message={toast?.message} tone={toast?.tone} onDismiss={() => setToast(null)} />
+        <Toast message={toast?.message ?? (gone ? 'That option trade is no longer in your Journal.' : null)} tone={toast?.tone} onDismiss={() => { setToast(null); if (gone) setAsked(null) }} />
       </OutOfCard>
     </div>
   )
