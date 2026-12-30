@@ -2830,6 +2830,18 @@ export function createPrefetch(o = {}) {
     if (S().network?.filling?.(key) || S().deepPending?.(key) || S().deepUnavailable?.(key)) return null
     return s.bars
   }
+  /** (2026-12-30) The days of `sym`, asked for a chart that must know whether it traded at a date while no daily chart is on the page
+   *  (StockChart's date note): the server's own answer and the history behind it, as `settledRows` needs them. Nothing where they are held
+   *  so already. Resolves when that settled, whatever came; never rejects. */
+  async function askDays(sym) {
+    const key = keyFor(sym, 'D')
+    if (!key || settledRows(sym, 'D')) return
+    try {
+      await ensure(key, { until: DISPLAYABLE, priority: 'visible', local: false })
+      if (S().peek(key)?.bars?.length && S().deepPending?.(key)) S().deepPrime?.(key, { priority: 'visible', want: true })
+      await deepJoinedFor(sym, 'D')
+    } catch { /* the note stays unsaid */ }
+  }
   /** (2026-12-28) SYNCHRONOUS, D / W / M: does the store hold a copy of (sym, tf) that a DEVICE copy named the symbol's whole
    *  series (persist.deviceWhole: the entry still starts at that copy's first bar)? Then nothing older exists, however few
    *  bars it holds. ⛔ The pack's own proof, never "nothing is due" (deepPending is false after a failed read too). */
@@ -4440,7 +4452,7 @@ export function createPrefetch(o = {}) {
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
     prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, createNeighborHold, abortUrgentFamily, edgeWarmList,
     releaseRefusedCopy, tailAhead, keepTails, tailWarmed,
-    settledRows,
+    settledRows, askDays,
     /** @internal */ _stats: () => ({ asked: asked.size, preparing: preparing.size, urgent: urgentCtl.size }),
   }
 }
@@ -4492,6 +4504,7 @@ export function historyComplete(sym, tf, opts = {}) { return _f().historyComplet
 /** D / W / M: is the copy held the symbol's whole series, by the device's own mark (createPrefetch `deviceWhole`)? */
 export function deviceWhole(sym, tf) { return _f().deviceWhole(sym, tf) }
 export function settledRows(sym, tf, opts = {}) { return _f().settledRows(sym, tf, opts) }
+export function askDays(sym) { return _f().askDays(sym) }
 export function holdsWholeSeries(sym, tf, opts = {}) { return _f().holdsWholeSeries(sym, tf, opts) }
 /** (diagnostics, 2026-12-19) What the whole-series proof said for (sym, tf), named (createPrefetch `wholeSeriesWhy`). */
 export function wholeSeriesWhy(sym, tf, opts = {}) { return _f().wholeSeriesWhy(sym, tf, opts) }

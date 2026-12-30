@@ -6,6 +6,8 @@
 // history lake or the held rows give it (no word on its tail, so by today's clock it reads UPDATING: prefetch settledRows), a daily
 // (or weekly) chart of the same symbol beside it, as on a board. Which bars are drawn never changes.
 //   G1 a daily chart beside it: the note, naming the last bar before the date (red without the rule); G2 a weekly one: the same
+//   G5 (2026-12-30, GOAL1229N: LWACU, BBBB) NO other chart on the board: the chart asks the days itself, once, and says the note; G6 silent
+//      where those days run through the date; G7 no day is asked for a date the window has bars at
 //   G3 silent: the symbol's own days run through the date (a quiet name whose minutes we lack); G4 silent: a gap under 150 days
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
@@ -45,6 +47,7 @@ const weekdays = (a, b, step = 1) => {
 const OLD = ['2007-08-06', '2007-08-07', '2007-08-08', '2007-08-09'].flatMap(session)   // the earlier company's last days
 const note = () => document.querySelector('[data-view-date-note]')
 let M, minutes, days
+const asks = []
 
 async function board(tf) {
   Object.assign(S, { calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [] })
@@ -57,18 +60,19 @@ async function board(tf) {
     if (u.includes('/api/ticker-ipo/BRR')) return Promise.resolve(json({ symbol: 'BRR', list_date: null, first_trade_date: null, first_trade_final: false }))
     if (!/\/api\/bars(-history)?\/BRR\?/.test(u)) return Promise.resolve(json({}))
     const k = /[?&]tf=([0-9A-Z]+)/.exec(u)?.[1]
+    asks.push(`${u.includes('bars-history') ? 'h' : ''}${k}${/[?&]to=/.test(u) ? '@' : ''}`)
     if (k === '1') return Promise.resolve(json({ ticker: 'BRR', tf: '1', bars: /[?&]to=/.test(u) ? minutes : [], newest_bar_is_forming: false }))
     return Promise.resolve(json({ ticker: 'BRR', tf: k, bars: days, newest_bar_is_forming: false }))
   }))
   M = await loadWithBarStore(true, async () => ({ StockChart: (await import('./StockChart')).default, pf: await import('../data/barStore/prefetch'), vw: await import('./chart/viewWindow'), store: (await import('../data/barStore')).getBarStore() }))
   installRecordingCanvas()
   render(<>
-    <M.StockChart sym="BRR" tf={tf} backgroundWarm={false} />
+    {tf && <M.StockChart sym="BRR" tf={tf} backgroundWarm={false} />}
     <M.StockChart sym="BRR" tf="1" backgroundWarm={false} forceExtendedHours={false} anchorDate={DATE} anchorWidth={200} onAnchorRelease={() => {}} />
   </>)
   const drawn = () => [...S.live.values()].filter((x) => x.kind === 'candle').map((x) => x.s.data())
-  expect(await until(() => drawn().filter((d) => d.length > 0).length >= 2, 20_000), 'both charts are up').toBe(true)
-  expect(await until(() => !!M.pf.settledRows('BRR', tf), 6000), `NON-VACUITY: the ${tf} rows are settled`).toBe(true)
+  expect(await until(() => drawn().filter((d) => d.length > 0).length >= (tf ? 2 : 1), 20_000), 'the charts are up').toBe(true)
+  if (tf) expect(await until(() => !!M.pf.settledRows('BRR', tf), 6000), `NON-VACUITY: the ${tf} rows are settled`).toBe(true)
   const own = () => M.pf.settledRows('BRR', '1', { showExtended: false, viewWindow: M.vw.viewWindowOfDate(DATE, '1'), pastWindow: true })
   const key = `BRR_1@to=${M.vw.viewWindowOfDate(DATE, '1').to}`
   const said = () => { const e = M.store.peek(key) || {}; return JSON.stringify({ status: e.status, rest: e.restSeen, full: e.needsFull, err: String(e.error), n: e.bars?.length, rev: e.pendingHistoryRev, hole: e.localHoleFrom, gap: e.liveGapFrom, filling: M.store.network?.filling?.(key) }) }
@@ -77,7 +81,7 @@ async function board(tf) {
   // the bars drawn at the date are the ones they always were
   expect(drawn().map((d) => d.length), 'NON-VACUITY: the 1m chart draws its window').toContain(minutes.length)
 }
-beforeEach(() => { minutes = OLD; days = weekdays('2025-07-31', '2026-12-22') })
+beforeEach(() => { asks.length = 0; minutes = OLD; days = weekdays('2025-07-31', '2026-12-22') })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('a date between two companies of one symbol says so, its listing not final', () => {
@@ -89,6 +93,26 @@ describe('a date between two companies of one symbol says so, its listing not fi
     days = weekdays('2025-08-01', '2026-12-18', 7)
     await board('W')
     expect(note()?.textContent).toBe('No 1m bars at 9/11/2015: showing the last before it, 8/9/2007')
+  }, 60_000)
+  it('G5 no other chart on the board: the days are asked, once, and the note comes', async () => {
+    await board(null)
+    expect(note()?.textContent).toBe('No 1m bars at 9/11/2015: showing the last before it, 8/9/2007')
+    await wait(600)
+    expect(asks.filter((k) => k === 'D').length, asks.join()).toBe(1)
+  }, 60_000)
+  it('G6 the same, and its own days run through the date: asked, and silent', async () => {
+    days = weekdays('2014-01-02', '2026-12-22')
+    await board(null)
+    expect(asks, 'NON-VACUITY: the days were asked').toContain('D')
+    expect(await until(() => !!M.pf.settledRows('BRR', 'D'), 6000), 'NON-VACUITY: and settled').toBe(true)
+    await wait(300)
+    expect(note()).toBeNull()
+  }, 60_000)
+  it('G7 bars at the date: no day is asked for a note nobody needs', async () => {
+    minutes = ['2015-09-09', '2015-09-10'].flatMap(session)
+    await board(null)
+    expect(note()).toBeNull()
+    expect(asks, asks.join()).not.toContain('D')
   }, 60_000)
   it('G3 silent: its own days run through the date', async () => {
     days = weekdays('2014-01-02', '2026-12-22')
