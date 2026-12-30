@@ -47322,6 +47322,39 @@
     "FIVE",
     "TXRH"
    ]
+  },
+  {
+   "id": "cloud/52671133777-1/LIVE-m5h1-typed",
+   "at": "2026-12-30T03:41:20+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "PLTR",
+    "AMZN",
+    "MSFT",
+    "AVGO",
+    "IWM",
+    "META",
+    "SPY"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "PLTR",
+    "AMZN",
+    "MSFT",
+    "AVGO",
+    "IWM",
+    "META",
+    "SPY"
+   ]
   }
  ]
 }
