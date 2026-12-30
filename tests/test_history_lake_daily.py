@@ -103,7 +103,7 @@ def test_refold_folds_held_days_of_any_year_again_and_publishes_them_like_a_new_
     calls = []
     code = D.run(root, "packs-7", "bkt", "hist/", runner=_runner(calls), today=dt.date(2026, 11, 17),
                  read_index=lambda b, p, s: {"series": {"1": {"2026-11": {"last": MON_EVENING}}}}, log=lambda *_: None,
-                 refold=D.expand_days("2025-03-01..2025-03-04, 2024-01-02"))
+                 refold=D.expand_days("2025-03-01..2025-03-04, 2024-01-02"), force_publish=True)
     assert code == D.EXIT_OK
     build = next(c for c in calls if any(x.endswith("build.py") for x in c))
     assert build[build.index("--days") + 1] == "2025-03-03" and "--rebuild" in build   # not held / no file: left out
@@ -394,7 +394,7 @@ def test_a_run_drops_the_backups_older_than_the_keep_days_and_keeps_the_newer_on
     calls = []
     code = D.run(root, "packs-7", "bkt", "hist/", runner=_runner(calls), today=dt.date(2026, 11, 17),
                  read_index=lambda b, p, s: {"series": {"1": {"2026-11": {"last": MON_EVENING}}}}, log=lambda *_: None,
-                 refold=D.expand_days("2025-03-03"))
+                 refold=D.expand_days("2025-03-03"), force_publish=True)
     assert code == D.EXIT_OK
     assert not old.exists() and fresh.exists()
     made = [b for b in root.glob("backup-*") if b not in (old, fresh)]

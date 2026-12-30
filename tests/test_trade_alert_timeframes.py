@@ -59,7 +59,8 @@ def test_a_timeframe_next_to_a_comment_is_the_charts(text, tf, note):
 
 
 @pytest.mark.parametrize("text", [
-    "held it 30m into the close", "sold it all after 30m", "nice reclaim on the 5m", "looks strong daily", "clean 30m range break"])
+    "held it 30m into the close", "sold it all after 30m", "nice reclaim on the 5m", "looks strong daily",
+    "clean 30m range break"])
 def test_a_length_of_time_or_a_sentence_is_not_the_chart(text):
     assert "chart" not in ln.read_exit(text).fields and "chart" not in read(f"nvda {text}").fields
 
@@ -246,7 +247,7 @@ def choose(d, message, who, uid="1", roles=(CONTRIBUTOR,)):
 
 def blocks(message):
     parts = message["embeds"][0]["description"].split("\n\n")
-    return {p.split("**")[1]: p for p in parts if p.startswith("**")}
+    return {p.split("**")[1]: p for p in parts if p.startswith("**") and not p.startswith(("**Record**", "**Last closed**"))}
 
 
 def test_everyones_trades_are_their_own(d):
@@ -269,7 +270,7 @@ def test_a_name_under_the_board_shows_that_persons_trades(d):
     d.entry("amd", uid="2")
     first = board(d, uid="9", roles=(VIP,))
     one = choose(d, first, "2", uid="9", roles=(VIP,))
-    assert one["type"] == 7 and list(blocks(one["data"])) == ["Trader 2"] and "Trader 2" in one["data"]["embeds"][0]["title"]
+    assert one["type"] == 7 and list(blocks(one["data"])) == ["Trader 2"] and "**Record**" in json.dumps(one)
     everyone = choose(d, one["data"], "all", uid="9", roles=(VIP,))
     assert everyone["data"]["embeds"][0]["description"] == first["embeds"][0]["description"]
     assert "NVDA" not in json.dumps(choose(d, first, "2", uid="9", roles=())), "VIP ended since"

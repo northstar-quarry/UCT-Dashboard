@@ -351,6 +351,7 @@ def test_a_refused_publish_writes_no_local_index(tmp_path, monkeypatch):
     monkeypatch.setattr(P, "collect_packs", lambda roots: {("1", "2024-03"): Path("x")})
     monkeypatch.setattr(P, "build_indexes", lambda packs, **k: qqq_lake())
     monkeypatch.setattr(P, "s3_client_from_env", lambda: object())
+    monkeypatch.setattr(P, "index_client_from_env", lambda: object())
     written = []
     monkeypatch.setattr(P, "write_indexes", lambda indexes, out: written.append(out) or len(indexes))
 
