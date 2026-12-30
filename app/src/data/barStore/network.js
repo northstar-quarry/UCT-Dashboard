@@ -139,6 +139,10 @@ export const OLDER_DONE_MAX = 500
 /** A window answered `filling` with nothing added this many times running at one oldest bar is taken as nothing older
  *  (2026-12-06, production: the 5m window at a ticker's first-ever session answered `filling` every time, for good). */
 export const OLDER_FILLING_TRIES = 3
+/** ⚡ (2026-12-30, the range board: VBIL 15m Origin 1,305 ms after the press) THE FIRST SUCH ANSWER IS ASKED AGAIN THIS SOON, for a chart
+ *  on screen inside the same read. The server's 3 s is what a long fill may take; the window at a young ticker's first days is ready
+ *  almost at once (six of six said `filling`, and were whole when asked again 0.45 to 0.51 s later), and a press waited out the 3 s. */
+export const OLDER_FILL_SOON_MS = 400
 /** A terminal `no_data` key is re-asked this rarely (a listing can start trading). */
 export const NO_DATA_POLL_MS = 300_000
 /**
@@ -2265,11 +2269,12 @@ export function createNetwork({
     // poll, its oldest bar alternating between two sessions, and asked 60 windows over 100 switches)
     const noteKey = `${r.key}@${oldest}`
     const same = olderDone.get(noteKey) || null
-    if (same && steady() < same.until) {
+    // (`early`: said `filling` once, and its one early second ask, OLDER_FILL_SOON_MS, is still to come)
+    if (same && !(opts.soon && same.early) && steady() < same.until) {
       return Promise.resolve(same.final ? { ok: true, added: 0, refused: true }
         : { ok: true, added: 0, filling: true, retryAfterMs: Math.max(1, same.until - steady()) })
     }
-    return _send(r, 'scroll', url, opts.priority || 'urgent', async (json) => {
+    const out = _send(r, 'scroll', url, opts.priority || 'urgent', async (json) => {
       if (!json || !Array.isArray(json.bars)) return { error: true }
       const res = await _landBackground(r, opts.priority || 'urgent', () => _joinServerWindow(r, gen, json, oldest))
       // ⭐ (2026-12-10) BOTH SIDES SAID SO: the lake had nothing older than this bar (`lakeDoneAt`: or than a newer one), and the
@@ -2285,14 +2290,32 @@ export function createNetwork({
       else if (res?.ok && (res.refused || res.filling)) {
         // a window still filling that added nothing is not asked again before its Retry-After, and after
         // OLDER_FILLING_TRIES such answers at one oldest bar it is taken as nothing older (for OLDER_DONE_MS)
-        const fills = res.filling ? (same?.fills || 0) + 1 : 0
+        // (the early second ask is the same try as the first, so the tries still span the time they did)
+        const fills = res.filling ? (same?.fills || 0) + (same?.early ? 0 : 1) : 0
+        const early = !same && !!res.filling
         const final = !res.filling || fills >= OLDER_FILLING_TRIES
         olderDone.delete(noteKey)
-        olderDone.set(noteKey, { fills, final, until: steady() + (final ? OLDER_DONE_MS : (res.retryAfterMs || 3000)) })
+        olderDone.set(noteKey, { fills, final, early, until: steady() + (final ? OLDER_DONE_MS : early ? OLDER_FILL_SOON_MS : (res.retryAfterMs || 3000)) })
         if (olderDone.size > OLDER_DONE_MAX) olderDone.delete(olderDone.keys().next().value)
       }
       return res
     })
+    // ⛔ Only for a chart on screen: 'urgent' (its reader, a press) and its own backfill, 'grid', whose window a press takes over. A list's
+    // rows are read ahead at 'grid' too (prefetch `deepen`, one row after the other): one of those, like a prepare (_olderForView) and a
+    // warm, reports on this answer. The next asker is told the short wait.
+    if (same) return out
+    return out.then((res) => (res?.filling && !(res.added > 0) && _fillSoonFor(r, opts) ? _askFillSoon(r, opts, res) : res))
+  }
+
+  /** Does a chart on screen wait on this window? (Asked at each of the two asks: the member may have moved on between them.) */
+  const _fillSoonFor = (r, opts) => opts.priority === 'urgent' || (opts.priority === 'grid' && _onScreen(r.key))
+  /** The early second ask of a window that said it is still filling: its answer, or the first one when nobody waits any more or it failed. */
+  async function _askFillSoon(r, opts, first) {
+    await new Promise((resolve) => { setTimer(resolve, OLDER_FILL_SOON_MS) })
+    if (keys.get(r.key) !== r || !_fillSoonFor(r, opts)) return first
+    const run = () => _serverScrollJob(r, { ...opts, soon: true })
+    const res = await (r.inflight || r.back ? new Promise((resolve) => { r.queue.push({ run, resolve }) }) : run())
+    return !res || res.error ? first : res
   }
 
   /** A server window's join (the store's SCROLL_BACK), read against the entry as it is when it lands. */
