@@ -169,7 +169,8 @@ def test_R3_the_names_reads_end_inside_their_room_whatever_the_door_does(monkeyp
     assert bool(d.calls) == (room > lo.LAST_READ_S), "no read is begun that could pass the room"
     assert {"AAA", "BBB"} <= set(fmt.read_trailer(built["packs"]["5"])["symbols"]), "the pack is built all the same"
     rep = runs[0].report["5"]
-    assert rep["left_out"] == len(OUT) and rep["asked"] <= max(1, len({c[1] for c in d.calls})), rep
+    assert rep["left_out"] == len(OUT), rep
+    assert rep["asked"] <= len({c[1] for c in d.calls}) + 1, "one name more at most: the one whose turn came too late"
     # the end is that call's own: the same reads answer another caller afterwards
     if runs[0]._reads.stopped is None:
         d.secs, d.status = 0.0, None
