@@ -73,10 +73,13 @@ COUNT = "shares_outstanding"
 #: What the lists have wrong of a few large companies' splits, by their own announcements: (the declared ones, the filings'),
 #: {TICKER: {day: the split, or None where there was none}}. Motorola made one share of seven the day it spun off its phones,
 #: Honeywell one of two with its aerospace business; Vodafone's six for eleven came with a payment; what Xerox gave out were
-#: warrants, one for two shares; ArcelorMittal had one split and not two, and Jacobs none in 2017.
-KNOWN = ({"MSI": {"2011-01-04": 1 / 7}, "VOD": {"2014-02-24": 6 / 11}, "MT": {"2014-10-02": None}, "J": {"2017-02-15": None}},
+#: warrants, one for two shares; ArcelorMittal had one split and not two, and Jacobs none in 2017. Ryanair's receipts became two and a
+#: half for one in September 2024, when Cybin (Helus today) made one share of 38; the one for 275 of Mobilicom's home shares left its
+#: receipts as they were.
+KNOWN = ({"MSI": {"2011-01-04": 1 / 7}, "VOD": {"2014-02-24": 6 / 11}, "MT": {"2014-10-02": None}, "J": {"2017-02-15": None},
+          "RYAAY": {"2024-09-30": 2.5}, "HELP": {"2024-09-19": 1 / 38}, "MOB": {"2025-10-10": None}},
          {"MSI": {"2011-01-04": 1 / 7, "2008-01-29": None}, "HON": {"2026-06-29": 0.5}, "XRX": {"2026-02-09": None},
-          "MT": {"2017-05-26": None}})
+          "MT": {"2017-05-26": None}, "RYAAY": {"2007-02-26": None}, "HELP": {"2024-09-19": 1 / 38}})
 #: What a company files for each share, and their number: the column that rests on it, and the store's series.
 SERIES = {COUNT: "shares_outstanding", "eps_ttm": "eps_diluted_ttm", "dividend_yield": "dividends_per_share_ttm"}
 

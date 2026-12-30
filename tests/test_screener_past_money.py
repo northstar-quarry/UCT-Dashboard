@@ -738,8 +738,8 @@ def test_m20_the_table_says_of_each_when_and_how_many():
         assert days == sorted(set(days)) and all(datetime.date(d // 10000, d // 100 % 100, d % 100) for d in days), ticker
         assert all(1e6 < n < 2e10 for _day, n in said) and 20051231 < days[0] and days[-1] <= 20261231, ticker
     many = {t: max(b / a for (_d, a), (_e, b) in zip(said, said[1:])) for t, said in asof_money.REPORTED.items() if len(said) > 1}
-    # a split of its receipts, two rescues, and those that sold shares or merged
-    assert {t for t, most in many.items() if most > 2.1} == {"HDB", "LYG", "NWG", "AENT", "ASPS", "CTOS", "DRIO", "ERNA", "LCID", "QXO", "RUM", "SOFI", "SONM", "XXI"}
+    # splits of receipts, two rescues, and those that sold shares or merged
+    assert {t for t, most in many.items() if most > 2.1} == {"HDB", "LYG", "NWG", "AENT", "ASPS", "CTOS", "DRIO", "ERNA", "LCID", "NVA", "QXO", "RUM", "SOFI", "SONM", "XXI"}
     assert asof_money.REPORTED["HEI"] == asof_money.REPORTED["HEI-A"]
 
 
@@ -767,6 +767,8 @@ def test_m20_what_these_companies_were_worth(ticker, session, splits, price, wor
     ("RUM", 20220915, [], 38.2), ("RUM", 20220916, [], 279.13), ("RUM", 20250305, [], 338.29), ("CWH", 20241031, [], 84.7), ("CWH", 20241101, [], 101.5),
     ("GEF", 20260915, [], 46.17), ("HLNE", 20250930, [], 55.71), ("ODC", 20150916, [("2025-01-06", 2.0)], 14.58), ("ODC", 20251001, [("2025-01-06", 2.0)], 14.64),
     ("INR", 20250916, [], 60.88), ("SDHC", 20240809, [], 51.28), ("APC", 20260508, [], 47.6), ("AENT", 20230209, [], 14.38), ("AENT", 20230213, [], 49.19),
+    # receipts of 60 home shares, then of 12; of 275, until they were one share each
+    ("NVA", 20250916, [("2025-10-29", 5.0)], 33.36), ("NVA", 20251103, [("2025-10-29", 5.0)], 33.52), ("MOB", 20240415, [], 5.479), ("MOB", 20251208, [], 11.97),
     ("XXI", 20250916, [], 12.8), ("XXI", 20251209, [], 346.66), ("SIM", 20260630, [], 153.7), ("SKYD", 20261005, [], 1119.17), ("SKYD", 20261006, [], None)])
 def test_m20_a_company_of_several_classes_is_all_of_them(ticker, session, splits, millions):
     """Rocket's filings count the 140 million shares the public has, of two billion."""
@@ -926,10 +928,10 @@ def test_m23_a_day_looks_at_the_companies_that_had_just_merged(monkeypatch):
 @pytest.mark.parametrize("ticker, session, millions", [
     ("CVE", 20170405, None), ("CVE", 20170501, 1020.8), ("CVE", 20170517, 1228.8), ("CVE", 20180216, None), ("CVE", 20210701, 2017.4),
     ("BAC", 20090302, 6400), ("BAC", 20090601, 7650), ("BAC", 20090730, 8650), ("BAC", 20090810, None), ("AER", 20211101, 244.9), ("AIG", 20110114, 1795.5),
-    ("SUPN", 20261203, 207.7), ("SUPN", 20261204, None), ("AAPL", 20210701, None)])
+    ("BETR", 20240918, 15.136302), ("RZLV", 20240918, 172.182769), ("SUPN", 20261203, 207.7), ("SUPN", 20261204, None), ("AAPL", 20210701, None)])
 def test_m23_which_of_its_mergers_a_day_is_after(ticker, session, millions):
     window = asof_money.just_merged(ticker, session)
-    assert window is None if millions is None else window[2] == millions * 1e6
+    assert window is None if millions is None else window[2] == pytest.approx(millions * 1e6, abs=0.5)
 
 
 def test_m23_the_file_says_of_each_from_when_to_when_and_how_many():

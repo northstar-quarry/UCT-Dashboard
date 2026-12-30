@@ -378,6 +378,10 @@ def test_p7_what_the_lists_have_wrong_of_a_split():
     assert T.announced(filings, names, 1) == {
         "MSI": [("2011-01-04", 1 / 7)], "MT": [("2017-05-22", 1 / 3)], "HON": [("2025-10-30", 1.061), ("2026-06-29", 0.5), ("2031-01-02", 2.0)],
         "XRX": [("2017-06-15", 0.25)]}
+    # Ryanair's receipts, which the filings' list has right for 2024 and twice for 2007; Cybin in neither; Mobilicom's home shares alone
+    names, twice = ["RYAAY", "HELP", "MOB"], [("2007-02-28", 2.0), ("2024-09-30", 2.5)]
+    assert T.announced({"RYAAY": twice[:1], "HELP": [], "MOB": [("2025-10-10", 1 / 275)]}, names, 0) == {"RYAAY": twice, "HELP": [("2024-09-19", 1 / 38)], "MOB": []}
+    assert T.announced({"RYAAY": [("2007-02-26", 2.0), *twice]}, names, 1) == {"RYAAY": twice, "HELP": [("2024-09-19", 1 / 38)]}
     assert T.announced({"MSI": None}, ["MSI", "VOD"], 0) == {"MSI": None}                     # not read, never asked for: unknown
     assert T.announced({}, ["AAPL"], 1) == {} == T.announced({}, [], 1) and declared["J"][0] == ("2017-02-15", 2.0)
     assert T.announced({"MSI": [["2000-06-02", 3.0]]}, ["MSI"], 0) == {"MSI": [["2000-06-02", 3.0], ("2011-01-04", 1 / 7)]}      # as a file has them
