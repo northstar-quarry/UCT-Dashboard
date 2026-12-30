@@ -170,6 +170,8 @@ def _cache_flags_in_worker(snapshot_builder) -> None:
             val = fn()
             setattr(snapshot_builder, name, (lambda v=val: v))
     _remember_dates()
+    from . import asof_remember
+    asof_remember.install()
     snapshot_builder._asof_flags_cached = True
 
 
@@ -705,8 +707,9 @@ def _block_context(sessions: tuple) -> dict:
     ⚰️ Until 12-29 each chunk of 60 names worked it all out again, and SPY's weekly bars were made anew for every ROW (the
     nightly build keeps them, `rs_weekly_cache`): half of a rebuild's time."""
     if _BLOCK.get("sessions") != sessions:
-        from . import asof_columns
+        from . import asof_columns, asof_remember
         _BLOCK.clear()                       # before the next lists are made: `rs_weekly_cache` knows SPY's by their id
+        asof_remember.another_block()
         last = sessions[-1]
         spy_all, rsp_all = _bars_upto("SPY", last), _bars_upto("RSP", last)
         spy = {s: _cut(spy_all, s)[-DEEP_BARS:] for s in sessions}
@@ -747,7 +750,7 @@ def _w_ticker_block(tickers: list, sessions: list, statics: dict, held: dict = N
     row stays while the chart has that price on that day, and only what it lacks is worked out, into `more` ({session: {TICKER:
     {column: value}}}, `asof_columns.added`). With another price (a split list or a price corrected since) it is built anew. A
     day the chart has no longer says nothing against the row."""
-    from . import asof_columns, snapshot_builder, technicals
+    from . import asof_columns, asof_remember, snapshot_builder, technicals
     _cache_flags_in_worker(snapshot_builder)
     sessions, held, more = sorted(int(s) for s in sessions), held or {}, {} if more is None else more
     last = sessions[-1]
@@ -767,6 +770,7 @@ def _w_ticker_block(tickers: list, sessions: list, statics: dict, held: dict = N
             allbars = [b for b in (read or served_daily)(t) if b["t"] <= last][-(DEEP_BARS + len(sessions) + 10):]
         except Exception:                                              # noqa: BLE001
             continue
+        asof_remember.stock(allbars)
         st = statics.get(t) or {}
         for s in sessions:
             try:
