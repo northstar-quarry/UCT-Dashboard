@@ -158,7 +158,7 @@ export default function CellChartLayers({
     const layerTf = at.front ? tf : lateTf
     return (
       <LayerChart sym={at.sym} headerCs={headerCs} share={shares[i]} fallback={fallback} mark={<DrawnAt tf={layerTf} at={drawnAt} i={i} />}
-        onError={() => { if (isFront(i)) noteChartFault(cellId); else layers.reporters[i]({ sym: '', tf: '', bars: null }) }}
+        onError={() => { if (isFront(i)) noteChartFault(cellId) }}   // (a hidden one that broke has no view to compare: the double buffer refuses it)
         chart={{
           ...chart, tf: layerTf, layerRenderNonce: at.nonce || undefined, noticeScope: `${chart.noticeScope}|${i}`,
           toolbarApiRef: toolbarApiRef ? o.toolbar : null,

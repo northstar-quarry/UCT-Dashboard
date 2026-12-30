@@ -291,7 +291,7 @@ describe('a ticker typed into a cell of the grid', () => {
     await open()
     await focus('c0'); await built('c0'); await wait(500)
     H.renders = []
-    for (const id of ['c1', 'c2', 'c3', 'c0', 'c2']) { fireEvent.pointerEnter(cellEl(id).parentElement); await wait(30) }
+    for (const id of ['c1', 'c2', 'c3', 'c0', 'c2']) { for (const el of [cellEl(id).parentElement, cellEl(id)]) { fireEvent.pointerEnter(el); fireEvent.mouseEnter(el) } await wait(30) }
     expect([H.renders, IDS.filter(id => layer(id, 'shadow'))]).toEqual([[], ['c0']])
   }, 300_000)
 
@@ -340,8 +340,9 @@ describe('a ticker typed into a cell of the grid', () => {
     expect(doors()).toEqual([keyOf(layer('c0', 'front')), true])
     const was = keyOf(layer('c0', 'front'))
     expect((await typed('c0', 'TSLA')).front, why()).toBe(true)
+    expect(doors(), 'in the flip itself').toEqual([keyOf(layer('c0', 'front')), true])
     await wait(300)
-    expect(doors()).toEqual([keyOf(layer('c0', 'front')), true])
+    expect(doors(), 'and after it').toEqual([keyOf(layer('c0', 'front')), true])
     expect(H.went.at(-1), 'NON-VACUITY: the other layer').not.toBe(was)
   }, 300_000)
 
