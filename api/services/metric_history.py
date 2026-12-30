@@ -256,8 +256,8 @@ def start_worker_job(boot_delay: float = 1800.0) -> bool:
 
 _MANIFEST: dict = {"at": 0.0, "m": None}
 _GROUP_CACHE: Dict[tuple, dict] = {}
-#: {(session, when its copy was published): {TICKER: (size, shares)}}, `asof_money`'s factors of the stocks that need any.
-_FACTORS: Dict[tuple, dict] = {}
+#: {(session, when its copy was published): `_factors` of it}, of the stocks that need any.
+_FACTORS: Dict[tuple, tuple] = {}
 _LOCK = threading.Lock()
 
 
@@ -359,18 +359,29 @@ def _settle(column: str, days: List[int], lines: Dict[str, np.ndarray], since: i
     others = [t for t in ours if column in asof_money.OF_THE_COUNT | {"market_cap"} or asof_money.RECEIPT in known[t]]
     sized = lines if column == "market_cap" or not others else _on(days, others, *_read("market_cap", since))
     closes, recounted = asof_scan._closes(others, days), False
+    paid = _paid_over(days, rebuilt, [t for t in others if asof_money.RECEIPT in known[t]])
     for t, by in _through(column, days, rebuilt, [t for t in ours if asof_money.RECEIPT not in known[t]], sized, closes).items():
         lines[t] = lines[t] * by
     for t in others:
         for i in np.flatnonzero(rebuilt & np.isfinite(sized[t])):
-            value = asof_money.recounted(t, float(sized[t][i]), closes.get((t, days[i])), known[t])
+            close = closes.get((t, days[i]))
+            value = asof_money.recounted(t, float(sized[t][i]), [close * by for by in paid.get(t, (1.0,))] if close else (), known[t])
             if value is not None:
                 lines[t][i], recounted = (value, True) if column == "market_cap" else (np.nan, recounted)
+    standing = {}
     for t in ours if column == "market_cap" else ():                      # a gap between two values stays one
         held = np.flatnonzero(rebuilt & np.isfinite(lines[t]))
         for i in np.flatnonzero(rebuilt)[np.flatnonzero(rebuilt) > (held[-1] if held.size else -1)]:
             if asof_money.stands_in(days[i], known[t]) and closes.get((t, days[i])):
-                lines[t][i], recounted = closes[t, days[i]] * known[t][asof_money.SHARES], True
+                standing.setdefault(t, {})[i] = closes[t, days[i]] * known[t][asof_money.SHARES]
+    doubted = [t for t, sizes in standing.items() if asof_money.LARGE not in known[t] and max(sizes.values()) > asof_money.WITNESSED]
+    traded, splits = (_on(days, doubted, *_read("dollar_vol_30d", since)), asof_money._declared(doubted)) if doubted else ({}, {})
+    for t, sizes in standing.items():
+        for i, size in sizes.items():
+            close = closes[t, days[i]]
+            price = close * math.prod(ratio for day, ratio in splits.get(t) or () if day > days[i])
+            if t not in traded or asof_money.believable(size, traded[t][i], price, close, known[t]):
+                lines[t][i], recounted = size, True
     said = [asof_money.COUNT_NOTE] if recounted else []
     named = [t for t in abroad if np.isfinite(lines[t]).any()]
     if named:
@@ -384,8 +395,23 @@ def _settle(column: str, days: List[int], lines: Dict[str, np.ndarray], since: i
 FILES_AT_ONCE = 4
 
 
-def _factors(sessions: List[int]) -> Dict[int, dict]:
-    """{session: {TICKER: (size, shares)}} of those rebuilt days, each worked out once: such a day never changes."""
+def _marks(days: List[int], rebuilt: np.ndarray) -> List[int]:
+    """The last rebuilt day of each half-year, by its place among `days`."""
+    return sorted({(d // 10000, d // 100 % 100 > 6): i for i, d in enumerate(days) if rebuilt[i]}.values())
+
+
+def _paid_over(days: List[int], rebuilt: np.ndarray, receipts: List[str]) -> Dict[str, set]:
+    """{ticker: how many times the chart's the price paid was, 1 and what it was on any of the `_marks`}, of these receipts."""
+    out = {}
+    for _by, over in _factors([days[i] for i in _marks(days, rebuilt)]).values() if receipts else ():
+        for t in over.keys() & set(receipts):
+            out.setdefault(t, {1.0}).add(over[t])
+    return out
+
+
+def _factors(sessions: List[int]) -> Dict[int, tuple]:
+    """{session: ({TICKER: (size, shares)}, `asof_money.paid_over`)} of those rebuilt days, each worked out once: such a day
+    never changes."""
     from api.services.screener import asof_archive, asof_money, asof_scan
     keys = {s: (s, asof_archive.published_at(s)) for s in sessions}
     left = [s for s in sessions if keys[s] not in _FACTORS]
@@ -396,8 +422,9 @@ def _factors(sessions: List[int]) -> Dict[int, dict]:
                 some = left[g:g + FILES_AT_ONCE]
                 for s, sess in zip(some, pool.map(store._load_once, some)):
                     if sess is not None:
-                        _FACTORS[keys[s]] = {t: (by["market_cap"], by.get("pe_ttm") or 1.0) for t, by in
-                                             asof_money.corrections(s, sess, known, asof_scan._closes).items()}
+                        _FACTORS[keys[s]] = ({t: (by["market_cap"], by.get("pe_ttm") or 1.0) for t, by in
+                                              asof_money.corrections(s, sess, known, asof_scan._closes).items()},
+                                             asof_money.paid_over(s, sess, known, asof_scan._closes))
     return {s: _FACTORS[k] for s, k in keys.items() if k in _FACTORS}
 
 
@@ -408,12 +435,11 @@ def _through(column: str, days: List[int], rebuilt: np.ndarray, tickers: List[st
     Its shares run evenly from one such day to the next, on the filings' count; a day whose value stands for a fifth fewer is
     on the wrong count and goes onto theirs. (So the four weeks in which the dataset let go of Danaher's need no day of their
     own.) What is filed per share follows the days on either side; where the two differ, the line is left out between them."""
-    last = {(d // 10000, d // 100 % 100 > 6): i for i, d in enumerate(days) if rebuilt[i]}
-    marks = sorted(last.values())
+    marks = _marks(days, rebuilt)
     each, size = column in ("pe_ttm", "dividend_yield"), column in ("market_cap", "ps", "pb", "p_fcf", "fcf_yield")
     if not marks or not tickers or not (each or size):
         return {}
-    by_day, out = _factors([days[i] for i in marks]), {}
+    by_day, out = {s: by for s, (by, _over) in _factors([days[i] for i in marks]).items()}, {}
     for t in tickers:
         at = {i: by_day[days[i]].get(t, (1.0, 1.0)) for i in marks if days[i] in by_day}
         if each and any(shares != 1.0 for _, shares in at.values()):

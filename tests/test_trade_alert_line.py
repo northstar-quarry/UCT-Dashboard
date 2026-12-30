@@ -14,7 +14,7 @@ from api.services import trade_alert_store as store
 from api.services import trade_alerts as ta
 from tests.discord_harness import UT_GUILD
 from tests.test_trade_alert_options import row, vendor  # noqa: F401 — a fixture
-from tests.test_trade_alerts import NOON, base, buttons, desk, is_private  # noqa: F401 — a fixture
+from tests.test_trade_alerts import DEV_GUILD, NOON, base, buttons, command, desk, is_private  # noqa: F401 — a fixture
 
 CALL = "O:NVDA270115C00145000"
 WEEKLY = "O:NVDA261231C00145000"
@@ -363,6 +363,13 @@ def test_picking_a_setup_and_a_size_puts_both_on_the_alert(nvda):
     assert (latest().setup, latest().size) == ("Launchpad", "10%")
     drawn = nvda.discord.of("PATCH", image=True)[-1]
     assert "Launchpad" in str(drawn["json"]) and "10%" in str(drawn["json"])
+
+
+def test_what_was_tried_on_the_dev_server_is_not_offered_on_the_real_one(nvda):
+    nvda.send(command("entry", guild=DEV_GUILD, trade="nvda", setup="Zebra test", size="69%"))
+    nvda.entry("nvda")
+    offered = [o["value"] for m in menus(receipt(nvda)).values() for o in m["options"]]
+    assert "Zebra test" not in offered and "69%" not in offered
 
 
 def test_the_menus_start_with_the_traders_own_and_fit(nvda):

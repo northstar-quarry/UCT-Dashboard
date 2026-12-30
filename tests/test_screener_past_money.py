@@ -15,6 +15,8 @@
   M11 receipts counted in part, SanDisk's split, a count filed in thousands
   M12 the declared splits come from the ratings job's table in one step
   M13 a night that was lost and rebuilt goes by the money of the night after it
+  M14 a company that has since made one share of many was not worth what nobody traded
+  M15 in its first months on the exchange a company's size is that day's price times today's count
 """
 import json
 import sqlite3
@@ -407,6 +409,55 @@ def test_m10_a_day_without_a_market_value():
     assert asof_money.LARGE_CAP == 10e9
 
 
+@pytest.mark.parametrize("who,size,traded,price,close,known,stands", [
+    ("FuelCell Energy, June 2012", 193.36e9, 2.1e6, 31.2, 4493.0, {}, False),
+    ("Kustom Entertainment, June 2008", 16379.5e9, 0.0, 8.93, 428_640_000.0, {}, False),
+    ("nothing is known of its trading", 5e9, None, 1.0, 10.0, {}, False),
+    ("Lucid, June 2025", 6.56e9, 302e6, 2.15, 21.5, {}, True),
+    ("agilon, June 2021", 16.19e9, 27.4e6, 41.42, 1035.5, {}, True),
+    ("no reverse split since", 4.48e9, 0.6e6, 13.22, 13.22, {}, True),
+    ("a spin-off since", 4.48e9, 0.6e6, 13.22, 13.22 * 1.4, {}, True),
+    ("a size nobody sorts by", 2.9e8, 0.0, 1.0, 100.0, {}, True),
+    ("Citigroup, June 2008: large today", 105.9e9, 1e6, 20.0, 200.0, {asof_money.LARGE: 1}, True),
+    ("no price of that day", 5e9, 0.0, None, 10.0, {}, True)])
+def test_m14_a_size_nobody_traded_is_not_believed(who, size, traded, price, close, known, stands):
+    assert asof_money.believable(size, traded, price, close, known) is stands
+
+
+def test_m15_a_company_in_its_first_months_counts_as_it_stands_today():
+    row = filed(147.79, 5.864 * B, 0.5, 20 * B, gross_margin=40.0)                   # SpaceX on 2026-10-20: the quarter's average
+    was = dict(row)
+    asof_money.just_listed(row, 147.79, 13.5811 * B)
+    x = 13.5811 / 5.864
+    assert row["market_cap"] == pytest.approx(147.79 * 13.5811 * B) and row["shares_outstanding"] == pytest.approx(13.5811 * B)
+    assert row["ps"] == pytest.approx(was["ps"] * x) and row["fcf_yield"] == pytest.approx(was["fcf_yield"] / x)
+    assert row["revenue_ps"] == pytest.approx(was["revenue_ps"] / x)
+    assert {c: row[c] for c in ("eps_ttm", "pe_ttm", "earnings_yield", "dividend_yield", "gross_margin", "price")} == \
+        {c: was[c] for c in ("eps_ttm", "pe_ttm", "earnings_yield", "dividend_yield", "gross_margin", "price")}
+    ten = {"market_cap": 28.45 * 363.5e6}                                            # Lincoln International after its third quarter
+    asof_money.just_listed(ten, 28.45, 36.4e6)
+    assert ten == {"market_cap": pytest.approx(28.45 * 36.4e6)}
+    near = {"market_cap": 116.77 * 238.9e6}                                          # Cerebras: a quarter's worth of new shares
+    asof_money.just_listed(near, 116.77, 243.0e6)
+    assert near == {"market_cap": 116.77 * 238.9e6}
+    none = {"price": 5.0}
+    asof_money.just_listed(none, 5.0, 1e8)
+    assert none == {"price": 5.0}                                                    # no size stays none: the reader has its own rule
+
+
+def test_m14_todays_count_does_not_stand_in_for_a_company_that_has_made_one_share_of_many():
+    rows = {"GIBO": {"price": 1.53, "dollar_vol_30d": 530_655.0}, "TRADES": {"price": 1.5, "dollar_vol_30d": 4e7}, "LARGE": {"price": 3.0, "dollar_vol_30d": 1e6},
+            "TINY": {"price": 1.0, "dollar_vol_30d": 1e4}, "SAME": {"price": 15.0, "dollar_vol_30d": 1e4}}
+    now = {"GIBO": (1.615e8, 62.0), "TRADES": (4e8, 4.0), "LARGE": (3e10, 30.0), "TINY": (2e7, 2.0), "SAME": (4e8, 4.0)}
+    chart = {"GIBO": 7650.0, "TRADES": 15.0, "LARGE": 30.0, "TINY": 10.0, "SAME": 15.0}
+    known = {t: asof_money.facts({"market_cap": c, "price": p, "security_type": "Stock"}) for t, (c, p) in now.items()}
+    sess = asof_archive.Session(asof_archive.encode_session(20250616, rows, "backfill"))
+    out = {t: {"market_cap": None} for t in rows}
+    asof_money.settle({"market_cap"}, 20250616, sess, known, out, lambda t, s: {(x, s[0]): chart[x] for x in t})
+    assert {t: r["market_cap"] for t, r in out.items()} == {"GIBO": None, "TRADES": pytest.approx(1.5e9), "LARGE": pytest.approx(3e10), "TINY": pytest.approx(1e8),
+                                                            "SAME": pytest.approx(1.5e9)}
+
+
 def test_m10_a_scan_that_reads_no_size_asks_for_none():
     sess = asof_archive.Session(asof_archive.encode_session(20261020, {"V": {"price": 320.0, "ps": 20.0}}, "backfill"))
     out = {"V": {"ps": 20.0}}
@@ -429,9 +480,51 @@ def test_m11_a_receipt_counted_in_part():
     assert told("NWG", 20230615, 60_600, 12.4, 2426, known) is None                         # 1.24 times today's count then: right
     assert told("SE", 20180615, 30_800, 15.5, 1987, known) is None                          # half of today's may be all there were
     assert told("NWG", 20230615, 200_000, 12.4, 2426, known) is None                        # a value that is not the filing's count
-    assert asof_money.recounted("NWG", 30.8e9, None, known) is None                         # no price to count it at
+    assert asof_money.recounted("NWG", 30.8e9, (), known) is None                           # no price to count it at
     part = stock(12.6, 431, **{asof_money.RECEIPT: 1})
     assert told("TEO", 20070615, 2482, 12.6, 197, part) is None and told("TEO", 20240614, 1086, 12.6, 86.2, part) is not None
+
+
+def test_m16_a_size_is_set_against_the_price_paid_as_well():
+    """The chart's past prices carry the spin-offs since; a rebuilt row has the price paid (asof_traded)."""
+    receipt = {asof_money.RECEIPT: 1}
+    # Santander in June 2020: $2.44, on the chart $1.41 on today's shares; twice today's receipts only by the chart
+    santander, since = (42_310, 2.44, 17_340.6, stock(11.0, 14_600, **receipt)), [(20201112, 1.043)]
+    assert told("SAN", 20200615, *santander, since, close=1.409) is None
+    assert told("SAN", 20200615, *santander, None, close=1.409)["market_cap"] == pytest.approx(1.409 * 14_600 / 42_310)      # its list was never asked for
+    assert told("SAN", 20200615, 80_000, 2.44, 32_787, stock(11.0, 14_600, **receipt), since, close=1.409) is not None      # too many by either
+    # InterContinental in June 2016: $36.65, $188 on a chart that is wrong; the filing's count is right
+    assert told("IHG", 20160615, 6_640, 36.65, 181.2, stock(150.0, 155, **receipt), [(20190114, 0.949)], close=188.1) is None
+    # Labcorp in June 2016: $126.39 for $15.08; held at a sixth of the filing's 101.6 million shares
+    got = told("LH", 20160615, 2_090, 126.39, 101.6, stock(250.0, 82), [(20230703, 1.164)], close=15.08)
+    assert got["market_cap"] == pytest.approx(126.39 * 101.6 / 2_090) and got["shares_outstanding"] == 1.0
+    assert asof_money.on_todays(2.44, 1.41, since, 20200615) == (1.41, pytest.approx(2.44 / 1.043))
+    assert asof_money.on_todays(2.44, 1.41, since, 20201112) == (1.41, 2.44)                  # from that day on it is counted
+    assert asof_money.on_todays(1.47, 1.409, since, 20200615) == (1.409,) == asof_money.on_todays(9.0, 1.409, None, 20200615)
+
+
+def test_m16_the_receipts_whose_price_was_another():
+    rows = {"SAN": {"price": 2.44}, "BABA": {"price": 200.0}, "GE": {"price": 7.24}, "LOST": {"price": 3.0}, "NONE": {"eps_ttm": 1.0}}
+    sess = asof_archive.Session(asof_archive.encode_session(20200615, rows, "backfill"))
+    known = {t: stock(10, 100, **({} if t == "GE" else {asof_money.RECEIPT: 1})) for t in rows}
+    chart = {"SAN": 1.409, "BABA": 200.0, "GE": 4.5, "NONE": 1.0}
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(asof_money, "_declared", lambda ts: {t: [(20201112, 1.043)] if t == "SAN" else [] for t in ts})
+        got = asof_money.paid_over(20200615, sess, known, lambda ts, days: {(t, s): chart[t] for t in ts for s in days if t in chart})
+        assert got == {"SAN": pytest.approx(2.44 / 1.043 / 1.409, rel=1e-4)}
+        assert asof_money.paid_over(20200615, sess, {}, lambda ts, days: pytest.fail("asked for a price")) == {}
+
+
+def test_m16_a_days_receipts_are_asked_for_their_splits():
+    # the same day as a scan reads it: Santander's count was right, Diageo's counts four shares to a receipt
+    rows = {"SAN": {"price": 2.44, "shares_outstanding": 17.3e9, "market_cap": 2.44 * 17.3e9, "ps": 1.0},
+            "DEO": {"price": 100.0, "shares_outstanding": 2.4e9, "market_cap": 2.4e11, "ps": 12.0}}
+    sess = asof_archive.Session(asof_archive.encode_session(20200615, rows, "backfill"))
+    known = {"SAN": stock(11.0, 14_600, **{asof_money.RECEIPT: 1}), "DEO": stock(100.0, 580, **{asof_money.RECEIPT: 1})}
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(asof_money, "_declared", lambda ts: {t: [(20201112, 1.043)] if t == "SAN" else [] for t in ts})
+        got = asof_money.corrections(20200615, sess, known, lambda ts, days: {(t, s): {"SAN": 1.15, "DEO": 100.0}[t] for t in ts for s in days})
+    assert got.keys() == {"DEO"} and got["DEO"]["market_cap"] == pytest.approx(580 / 2400, rel=1e-4)
 
 
 def test_m11_sandisk_after_the_dataset_ends():

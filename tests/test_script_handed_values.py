@@ -42,6 +42,9 @@ def test_a_condition_on_it_is_a_condition_and_not_rounding_noise():
     ("bar.ta.roc(bar.close, 10)", "bar.ta.roc('close', 10)"),
     ("bar.ta.rsi(bar.close, 14)", "bar.ta.rsi('close', 14)"),
     ("bar.past(bar.high, 1)", "bar.past('high', 1)"),
+    ("bar.close[1]", "bar.past('close', 1)"),
+    ("bar.ta.ema(bar.hl2, 9)[2]", "(bar.set('x', bar.ta.ema('hl2', 9)), bar.past('x', 2))"),
+    ("bar.ta['wma'](bar.close, 9)", "bar.ta.wma('close', 9)"),
     ("bar.ta.ema(bar.close * 2 - bar.low, 9)", "(bar.set('x', bar.close * 2 - bar.low), bar.ta.ema('x', 9))"),
     ("bar.ta.ema(bar.ta.ema(bar.close, 9), 9)", "(bar.set('x', bar.ta.ema('close', 9)), bar.ta.ema('x', 9))"),
 ])

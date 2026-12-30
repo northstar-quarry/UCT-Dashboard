@@ -44,7 +44,8 @@ from api.services import request_body_cap as body_cap
 from urllib.parse import quote as _urlquote
 from api.services.voice_openai import transcribe_audio, cleanup_transcript, MAX_AUDIO_BYTES, audio_too_big_sentence
 from api.services.voice_intent import run_oneshot
-from api.services.voice_tools import get_schema_for_context
+from api.services.voice_tools import get_schema_for_context, posts_kw
+from api.services.x_posts import x_posts_allowed
 from api.services.voice_usage import (
     record_mode_b_call, is_within_mode_b_cap, MODE_B_DEFAULT_CAP_CALLS,
     record_mode_c_seconds, is_within_mode_c_cap, MODE_C_DEFAULT_CAP_SECONDS,
@@ -355,9 +356,12 @@ def usage_get(user: dict = Depends(requires_voice_access)):
 # ── Slice 2: One-Shot (Mode B) ──────────────────────────────────────────────
 
 @router.get("/tools")
-def tools_get(context: str = "global", user: dict = Depends(requires_voice_access)):
-    """Return the tool catalog visible from the given page context."""
-    return {"context": context, "tools": get_schema_for_context(context)}
+def tools_get(context: str = "global", user: dict = Depends(requires_voice_access), request: Request = None):
+    """Return the tool catalog visible from the given page context.
+
+    ⛔ Posts from X never reach the iPhone, iPad or Android app (api/services/x_posts.py, a plain rule: no switch):
+    asked from there, the tools whose whole answer is posts are not in the catalog."""
+    return {"context": context, "tools": get_schema_for_context(context, **posts_kw(x_posts_allowed(request)))}
 
 
 @router.get("/agents")
@@ -813,7 +817,8 @@ def oneshot(
         _log.exception("Whisper failed")
         raise HTTPException(status_code=502, detail=f"Transcription failed: {e}")
 
-    pipeline = run_oneshot(transcript=transcript, context=context, user=user)
+    # x_posts.py: asked from a phone app, no tool that reads posts from X is offered or run
+    pipeline = run_oneshot(transcript=transcript, context=context, user=user, **posts_kw(x_posts_allowed(request)))
     narration = pipeline["narration"]
 
     voice_name = settings["voice"]
@@ -1037,7 +1042,8 @@ def session_token(
     if ctx not in _SPECIALIST_CTXS:
         ctx = "compass"
 
-    tools_schema = get_schema_for_context(ctx)
+    # x_posts.py: a session opened from a phone app is not given the tools whose whole answer is posts from X
+    tools_schema = get_schema_for_context(ctx, **posts_kw(x_posts_allowed(request)))
     _log.info("[session_token] +%.0fms %d tools loaded (ctx=%s)",
               (_time.time() - _t0) * 1000, len(tools_schema), ctx)
 
@@ -1301,6 +1307,7 @@ def exec_tool(
         user_id=user["id"],
         tool_name=body.tool,
         args=body.args or {},
+        **posts_kw(x_posts_allowed(request)),   # x_posts.py: a phone app's call gets no post from X
     )
 
 
