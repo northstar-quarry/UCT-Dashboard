@@ -126,11 +126,12 @@ def _resampled(kind: str, bars, ticker, sessions_only):
     """The candles ask with the same bars, each a copy with its day as text. Copies are equal when all they hold is."""
     s = _now[0]
     if s is not None and ticker is None and sessions_only and len(bars) > 60:
-        if s.text is None:
+        if s.text is None or len(s.text[0]) < min(len(s.bars), len(bars) + 100):      # the weeks ask for two years, the months for five
             from . import candles
-            first = max(0, len(s.bars) - len(bars) - 100)
-            text = [{**b, "t": candles._iso_date(b["t"])} for b in s.bars[first:]]
+            text = [{**b, "t": candles._iso_date(b["t"])} for b in s.bars[max(0, len(s.bars) - len(bars) - 100):]]
             s.text = text, {b["t"]: i for i, b in enumerate(text)}
+            for k in ("_resample_weekly_iso", "_resample_monthly_iso"):
+                s.buckets.pop(k, None)
         text, at = s.text
         i = at.get(bars[0]["t"])
         if i is not None and bars == text[i:i + len(bars)]:

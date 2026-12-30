@@ -533,8 +533,8 @@ describe('the pure halves, in isolation', () => {
   it('formatScrubReadout and restChipText render an em dash rather than a fabricated R', () => {
     expect(formatScrubReadout({ stop: 178.1, r: 1.6 })).toBe('stop 178.10 → 1.6R')
     expect(formatScrubReadout({ stop: 178.1, r: null })).toBe('stop 178.10 · R —')
-    expect(restChipText({ symbol: 'AAPL', r: 0.4, stop: 178.1 })).toBe('AAPL · +0.4R · stop 178.10')
-    expect(restChipText({ symbol: 'AAPL', r: null, stop: null })).toBe('AAPL · — · stop —')
+    expect(restChipText({ symbol: 'AAPL', r: 0.4, stop: 178.1 })).toBe('AAPL · stop 178.10 · +0.4R')
+    expect(restChipText({ symbol: 'AAPL', r: null, stop: null })).toBe('AAPL · stop — · —')
   })
 
   it('buildCursorItems drops a row that matches neither a position nor a strategy', () => {

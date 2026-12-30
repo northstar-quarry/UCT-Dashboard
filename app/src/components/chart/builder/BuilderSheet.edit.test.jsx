@@ -506,6 +506,21 @@ describe('🔴 an edit does not draw the same formula twice', () => {
   })
 })
 
+describe('⭐ (2026-12-30) an edit never leaves the chart holding a copy it refuses', () => {
+  it('a value for a setting the saved formula does not have is let go, on every copy; the rest is kept', async () => {
+    H.rows = [storedRow()]
+    const copy = (n) => ({ instanceId: `inst:${DEF_ID}:${n}`, defId: DEF_ID, inputs: { lineWidth: 3, gone: 5 }, hidden: false })
+    const { writes } = mount({ settings: { indicators: {}, indicatorInstances: [copy(1), copy(2)] } })
+    await flush()
+    await clickEdit()
+    await typeFormula('sma(close, 5)')
+    await clickSave()
+    expect(writes).toHaveLength(1)
+    expect(writes[0].indicatorInstances.map((i) => i.inputs)).toEqual([{ lineWidth: 3 }, { lineWidth: 3 }])
+    expect(normalizeInstances(writes[0].indicatorInstances, engineRegistry).dropped).toEqual([])
+  })
+})
+
 // ═══ 6. THE READ-BACK CAN NAME A DECLARED INPUT — BOTH DIRECTIONS ═══════════
 
 describe('🔴 a formula may reference one of its own declared inputs', () => {

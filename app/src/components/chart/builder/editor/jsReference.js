@@ -49,7 +49,8 @@ const SETTINGS = Object.freeze([
   ['source', "src: { type: 'source', default: 'close', label: 'Source' },", 'Which price to read: close, open, high, low, hl2, hlc3, ohlc4 or volume.'],
   ['symbol', "versus: { type: 'symbol', default: 'SPY', label: 'Compare with' },", 'A ticker. Read it with bar.symbol(bar.input.versus).'],
   ['session', "hours: { type: 'session', default: '0930-1600', label: 'Session' },", 'Trading hours as HHMM-HHMM. Test a bar with bar.inSession(bar.input.hours).'],
-  ['date', "start: { type: 'date', default: '2025-01-02', label: 'Start date' },", 'A calendar day the member picks, as YYYY-MM-DD.'],
+  ['date', "start: { type: 'date', default: '2025-01-02', label: 'Start date' },", 'A calendar day, as YYYY-MM-DD: typed, or set by clicking a bar on the chart. Compare it with bar.session.day.'],
+  ['price', "level: { type: 'price', label: 'Level' },", 'A price set by clicking the chart. It is null until it is set.'],
   ['text', "caption: { type: 'text', default: '', label: 'Caption' },", 'Words the member types, up to 64 characters.'],
 ])
 

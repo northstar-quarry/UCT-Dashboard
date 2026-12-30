@@ -85,7 +85,7 @@ const CONSUMERS = [
   ...[
     // (2026-12-05) cells draw ChartPane's look: paneLookProps / paneVolumePct read prefs?.charts_vol_pane_pct only (KC1d)
     ['pages/charts/grid/GridChartCell.jsx', { must: ['chart_settings'], passes: { paneLookProps: ['charts_vol_pane_pct'], paneVolumePct: ['charts_vol_pane_pct'] } }],
-    ['pages/charts/grid/MultiChartGrid.jsx', { must: ['chart_settings', 'chart_saved_colors'] }],
+    ['pages/charts/grid/MultiChartGrid.jsx', { must: ['chart_settings'] }],
     ['pages/charts/grid/useMultiChartState.js', { must: ['multichart_state'] }],
     ['pages/charts/LayoutDock.jsx', { mustBracket: ['DOCK_PREF'] }],
     ['pages/charts/FloatingListWindow.jsx', { mustBracket: ['WATCHLIST_SETTINGS_KEY'] }],

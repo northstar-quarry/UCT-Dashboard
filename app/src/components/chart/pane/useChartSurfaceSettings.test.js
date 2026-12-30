@@ -648,3 +648,17 @@ describe('own-chart writes land on the main /charts chart', () => {
     expect(result.current.write).toBe(first)
   })
 })
+
+test('(2026-12-30) a chart of a ticker reads and saves that ticker’s placed prices; without one the settings are as stored', () => {
+  const onStore = vi.fn()
+  const stored = { indicatorInstances: [{ instanceId: 'p', defId: 'u_a1b2c3d4e5f6', inputs: {}, hidden: false, prices: { SPY: { entry: 7 } } }] }
+  const read = (sym) => renderHook(() => useChartSurfaceSettings({ stored, onStore, sym })).result.current
+  const of = (cs) => cs.indicatorInstances.find((i) => i.instanceId === 'p')
+  expect(of(read('SPY').cs).inputs).toEqual({ entry: 7 })
+  expect(of(read('NVDA').cs).inputs).toEqual({})
+  expect(of(read(null).cs).inputs).toEqual({})
+  const { cs, write } = read('SPY')
+  act(() => { write({ ...cs, indicatorInstances: cs.indicatorInstances.map((i) => (i.instanceId === 'p' ? { ...i, inputs: { entry: 8 } } : i)) }) })
+  expect(of(onStore.mock.calls[0][0])).toMatchObject({ inputs: {}, prices: { SPY: { entry: 8 } } })
+  expect(of(onStore.mock.calls[0][0])).not.toHaveProperty('pricesFor')
+})

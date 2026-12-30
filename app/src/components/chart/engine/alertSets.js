@@ -124,6 +124,48 @@ export function instancesForAddress(csOrList, address) {
   })
 }
 
+// ─── what an alert takes from the chart's copy ──────────────────────────────
+
+/** A member's own indicator (`u_…`): its alert is computed from the settings its document declares, under their own keys. */
+export const isMemberMade = (def) => !!def && typeof def.id === 'string' && def.id.startsWith('u_')
+
+/** An enum setting's stored values, in order, or null for any other setting. */
+export function choicesOf(spec) {
+  if (!spec || spec.type !== 'enum' || !Array.isArray(spec.options)) return null
+  return spec.options.map((o) => (Array.isArray(o) ? o[0] : isPlainObject(o) ? o.value : o))
+}
+
+/**
+ * ⭐⭐ (2026-12-30) THE SETTINGS AN ALERT TAKES FROM THE CHART IT IS SET ON: `{key: value}`, each declared setting this copy
+ * holds at another value than the author's.
+ *
+ * ⚰️ The form sent the boxes the catalog serves, which are the NUMBERS, at their DEFAULTS. An alert on a program with a date,
+ * a symbol, a choice or a placed price moved on the chart watched the author's settings instead, and one on a price placed on
+ * the chart (which has no default) watched nothing and never fired. The server has read all of them since 12-12
+ * (`alert_user_series.script_inputs_for`, `runtime_inputs_for`, `_inputs_for`); nothing sent them.
+ *
+ * ⛔ A member's own indicator only: a builtin's alert has its own knobs under its own names (`k_period`), which is not a
+ * question of copying a key.
+ */
+export function chartSettingsForAlert(def, inst) {
+  const out = {}
+  if (!isMemberMade(def) || !isPlainObject(inst) || !isPlainObject(inst.inputs)) return out
+  for (const spec of Array.isArray(def.inputs) ? def.inputs : []) {
+    const v = spec && typeof spec.key === 'string' ? inst.inputs[spec.key] : undefined
+    if (v === undefined || v === null || v === spec.default) continue
+    out[spec.key] = v
+  }
+  return out
+}
+
+/** The prices this program asks for that are not set on the chart: `[label]`. An alert armed now runs without them. */
+export function pricesNotSet(def, inst) {
+  if (!isMemberMade(def)) return []
+  return (Array.isArray(def.inputs) ? def.inputs : [])
+    .filter((s) => s && s.pick === 'price' && typeof ((inst && inst.inputs) || {})[s.key] !== 'number')
+    .map((s) => s.label || s.key)
+}
+
 // ─── which indicators does THIS chart draw ──────────────────────────────────
 
 /**

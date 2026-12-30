@@ -10,6 +10,7 @@ is done. Everything here lives under `<prefix>state/`, which the edge never serv
   state/ref.json              {"files": {name: {"sha256", "bytes", "by", "at"}}}: the reference manifest
   state/splits.json           the split reference, last fetched by either writer
   state/ticker_events.jsonl   identity input (the PC's ref/, refreshed by hand there)
+  state/publishing.json       {"open", "by", "at"}: open from the first pack a publish sends to its last index
 
 THE LEASE is a conditional PUT: `If-None-Match: *` creates it only when nobody holds it; an EXPIRED lease is
 replaced only with `If-Match: <its ETag>`, so of two writers that both see it expired exactly one wins. A
@@ -34,10 +35,17 @@ STATE = "state/"
 LEASE = "lease.json"
 REF = "ref.json"
 LEDGER = "ledger.json"
+PUBLISHING = "publishing.json"
+#: publish.py's exit code when it held a repeat back (bucketing.MARKET_HOURS_MIN); 2 is its failure and the lock's
+EXIT_POSTPONED = 4
 
 
 class LeaseBusy(RuntimeError):
     """Another writer holds the lake."""
+
+
+class Postponed(RuntimeError):
+    """A publish of days the bucket already holds, in market hours (bucketing.MARKET_HOURS_MIN): nothing was sent."""
 
 
 class RefMismatch(RuntimeError):
@@ -160,6 +168,15 @@ class LakeState:
     def put_json(self, name: str, doc: dict) -> None:
         self.s3.put_object(Bucket=self.bucket, Key=self.key(name), Body=json.dumps(doc).encode(),
                            ContentType="application/json")
+
+    def mark_publish(self, is_open: bool) -> None:
+        """Open: packs are about to be replaced. Closed: every index that names them is up."""
+        self.put_json(PUBLISHING, {"open": is_open, "by": holder_kind(self.holder), "at": self.now()})
+
+    def publish_open(self) -> bool:
+        """Did a publish of either writer begin and never finish? Its packs then lack their indexes, so the tickers
+        not sent yet are refused at the edge until somebody publishes again: that never waits for the market's close."""
+        return bool((self.get_json(PUBLISHING) or {}).get("open"))
 
     def put_digest(self, day: str, blob: bytes) -> None:
         """The arbiter's day digest (day_digest.py) at `state/digests/<day>.json.gz`: never served (the edge reads only

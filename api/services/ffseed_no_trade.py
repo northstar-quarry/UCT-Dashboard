@@ -3,8 +3,8 @@
 WHY. On 12-30 two charts painted from their device copy (ESBA, ARTC at 1h) drew candles `/api/bars` does not have: flat,
 0 to 3 shares. The vendor's minute files hold no trade in the whole time of any of them: this worker once stored them from
 the live tape (trades of a few shares, or of part of one), and bars-api's rows of those days were made from the vendor's
-bars since. About 400 of the 14,490 main copies and one in six of the wider list's hold such a candle at 5, 15, 30 or 60
-minutes. None is newer than 2026-12-12, so a fixed list is the whole answer.
+bars since. The list names 411 of the 14,494 main copies at 5, 15, 30 or 60
+minutes, and 5,050 of the wider list's. None is newer than 2026-12-12, so a fixed list is the whole answer.
 
 THE LIST (`api/data/ffseed_no_trade.json`, times only, no price and no volume) names a candle when BOTH hold:
   * the vendor's minute files have no trade of the ticker in the candle's whole time (and have one within 30 days on
@@ -18,7 +18,8 @@ would be the wrong one.
 WHAT IT DOES. `ffseed.build_tf` reads a listed series through `LeaveOut.read`, which hands on the rows without the listed
 ones. So the record is cut from what is left and fills its depth with older rows; what says whether every stored row was
 read (`raw`) stays as it was. No store is written, no row is deleted, and nothing but the regular-session packs (main and
-ext) at 5, 15, 30 and 60 minutes is touched: the extended copies begin after the last listed day.
+ext) at 5, 15, 30 and 60 minutes is touched. (The extended copies hold only the newest sessions,
+and the last listed day, 2026-12-11, is about to leave them.)
 
 ALL OR NOTHING. A list that cannot be read, that holds another number of candles than it says, a candle off the 5-minute
 grid, out of order or past `END_T`, or more candles than FFSEED_NO_TRADE_MAX: nothing is left out and the build's line

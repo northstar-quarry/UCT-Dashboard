@@ -21,6 +21,8 @@ bars a device cannot build from its daily, published beside the seed build.
       (`_get_bars_inner` itself, field by field), and daily + exceptions is that answer for EVERY period through its last
       session, the ticker marked `ended`; its rows only when the serve path would correct none; never the delisted branch;
       a worker daily that moved, or a served row after the end, is not proven; trading again drops the mark
+  E12 a completed period stored without days the daily holds (2026-12-29): /api/bars asks the provider before it answers it
+      (`bars_fetch._wm_short_since`), so no device may hold it: the ticker is in no pack and the reason says so
 All data synthetic.
 """
 import json
@@ -464,6 +466,13 @@ def test_E10_a_recent_split_needs_both_stores(r2, monkeypatch):
     whole = _daily(160)
     _seed("OLDER", daily=whole[110:], stored_from=whole)                       # bars inside the span no daily confirms
     all_ = ["BASIS", "FAR", "NEAR", "OLDER"]
+    # (2026-12-29) a period on another scale than its daily: the server asks the provider first (`_wm_short_since`, E12).
+    # Here it was asked, and what is stored is what it has.
+    monkeypatch.setattr(bf, "_wm_asked", type(bf._wm_asked)(max_size=100))
+    assert names(_run(r2, all_)) == ["BASIS", "NEAR", "OLDER"], "not asked yet: FAR's week is in no pack"
+    for tf in TFS:
+        for sym in ("BASIS", "FAR"):
+            bf._wm_note_asked(sym, tf, bf._wm_back_start(tf, WED_YMD), True)
     assert names(_run(r2, all_)) == all_, "CONTROL: no split listed"
     listed = [frozenset(all_)]
     monkeypatch.setattr(ffseed, "wm_recent_splits", lambda asof, rows=None: listed[0])
@@ -595,6 +604,35 @@ def test_E11_a_worker_daily_that_moved_or_a_served_row_after_the_end_is_not_prov
         assert (rows, why) == (None, "ended-ahead"), tf
         assert wx.exceptions("AHEAD", tf, fmt.decode_symbol_fast(dpack, fmt.read_trailer(dpack), "AHEAD"), cols,
                              wx._label(tf, WED.isoformat()), ended=fmt._day_seconds(NOV04.isoformat()))[1] == "ok", "CONTROL"
+
+
+@pytest.mark.parametrize("last,reason", [(WED, "short"), (NOV04, "ended:ended-unsettled")])
+def test_E12_a_half_week_the_server_asks_for_first_is_in_no_pack(r2, store, clock, monkeypatch, last, reason):  # noqa: F811
+    """10-28 had no trade, and HALF's week (and October) was stored after 10-27; GOOD's is whole."""
+    bf._wm_asked.clear()
+    days = [b for b in _daily(130, last) if b["t"] != "2026-10-28"]
+    for sym, through in (("GOOD", "2026-10-31"), ("HALF", "2026-10-27")):
+        bs.put_bars(sym, "D", days, date_tf=True)
+        for tf, label in (("W", "2026-10-30"), ("M", "2026-10-01")):
+            then = next(p for p in _resample(tf, [b for b in days if b["t"] <= through]) if p["t"] == label)
+            bs.put_bars(sym, tf, [then if p["t"] == label else p for p in _resample(tf, days)], date_tf=True)
+    monkeypatch.setenv("BARS_WM_TURN", "0")
+    _export(["GOOD", "HALF"])
+    assert all(set(fmt.read_trailer(r2[f"wm-served/{tf}.ffs"])["symbols"]) == {"GOOD", "HALF"} for tf in TFS), "what it was"
+    monkeypatch.delenv("BARS_WM_TURN")
+    before = list(bs._conn().iterdump())
+    _export(["GOOD", "HALF"])
+    left = json.loads(r2[wm_served.LEFT_KEY])
+    for tf in TFS:
+        assert set(fmt.read_trailer(r2[f"wm-served/{tf}.ffs"])["symbols"]) == {"GOOD"} and left[tf] == {"HALF": reason}, tf
+    assert list(bs._conn().iterdump()) == before and store == [], "no write, no background job"
+    for name in ("_recent_daily_iso", "_delta_weekly", "_delta_monthly", "_delta_daily"):
+        monkeypatch.setattr(bf, name, lambda *a, **k: [])
+    clock(2026, 11, 18, 21, 0)
+    for sym in ("GOOD", "HALF"):
+        for tf in TFS if last == WED else ("M",):           # (any week of a series that ended waits: `_is_cold_stale_weekly`)
+            _answer(sym, tf)
+            assert (bf.get_serve_layer() == "fetch") == (sym == "HALF"), (sym, tf, "the pack and /api/bars by one rule")
 
 
 def test_E11_trading_again_drops_the_mark_at_the_next_build(r2, store):  # noqa: F811

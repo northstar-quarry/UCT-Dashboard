@@ -726,7 +726,7 @@ Fans below are the real ones. Anything the spec once promised that Wave 0 found 
 - Draw, Indicator and Alert-at-crosshair are deferred.
 
 ### journal — `/journal/trades`
-- Primary: next open position. Reverse: previous. Chip shows "NVDA · +1.4R · stop 176.40".
+- Primary: next open position. Reverse: previous. Chip shows "NVDA · stop 176.40 · +1.4R" (the stop before the R since 2026-12-29: a phone has room for two parts, and a part without room is left out whole, never cut).
 - Scrub: adjust the selected position's stop; readout shows new stop and resulting R; release opens a
   one-button confirm sheet ("Set stop 178.10 → 1.6R").
 - Outer: Chart it · Move stop · Breakeven · Close. Inner: Add trade · Note · Voice · Home.

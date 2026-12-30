@@ -653,6 +653,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     stored: activeStoredSettings,
     onStore: persistActiveSettings,
     chartsTheme,
+    sym: groupSym,
   })
   // StockChart's own rule (utils/viewSession.resolveShowExtended — the one derivation) on the settings the
   // canvas itself draws with (`canvasCs`: the widget's blob over the ACCOUNT's settings, not the defaults).

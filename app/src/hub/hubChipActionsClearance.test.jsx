@@ -200,4 +200,18 @@ describe('the chip keeps a ceiling, and it moves with the anchor', () => {
     expect(block('.chipHint')).toMatch(/text-overflow:\s*ellipsis/)
     expect(block('.chipHint')).toMatch(/min-width:\s*0/)
   })
+
+  // 2026-12-29, 390 px: "JOURNAL PLTR · -1.0R · stop …" named no price at all, and a little wider it would have named a wrong one.
+  it('a hint in parts yields part by part: a price is shown whole or not at all', () => {
+    const { container } = render(<HubChip label="Journal" tapHint="PLTR · stop 74.10 · -1.0R" />)
+    const chip = container.querySelector('[data-testid="hub-chip"]')
+    expect(chip.textContent).toBe('JournalPLTR · stop 74.10 · -1.0R')
+    expect([...chip.lastElementChild.children].map((e) => e.textContent)).toEqual(['PLTR', ' · stop 74.10', ' · -1.0R'])
+    // jsdom lays nothing out: the line that lets a part fall under it, and the part that keeps itself together, are read here.
+    const css = readFileSync(path.join(HERE, 'hub.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const rule = (sel) => css.slice(css.indexOf(`${sel} {`), css.indexOf('}', css.indexOf(`${sel} {`)))
+    expect(rule('.chipHint')).toMatch(/flex-wrap:\s*wrap/)
+    expect(rule('.chipHint')).toMatch(/height:\s*1\.5em[\s\S]*line-height:\s*1\.5/)
+    expect(rule('.chipPart')).toMatch(/white-space:\s*pre/)
+  })
 })

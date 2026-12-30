@@ -84,6 +84,8 @@ export default function HubChip({
     ? ringName
     : (scrubbing ? scrubReadout || 'Scrub' : tapHint)
   if (!label && !hint) return null   // it was an empty bubble beside the buttons
+  // "PLTR · stop 74.10 · -1.0R": a part shows whole or not at all (`.chipPart`). Cut in the middle, "stop 74…" is another price.
+  const parts = String(hint ?? '').split(' · ')
   const verticalOffset = PAD_PX / 2 - CHIP_HEIGHT_PX / 2
 
   /* ⛔⛔ WHILE THE FAN IS OPEN THE CHIP LIFTS CLEAR OF IT. R8 critique pass 1, finding F2.
@@ -124,14 +126,16 @@ export default function HubChip({
          * one would leave **-2px** — it would have clipped, and at 360px it would clip by 35.
          * So the chip gets a real ceiling, derived from the same `inset` rather than typed, with
          * `EDGE_OFFSET_PX` reused as the far gutter so no new spacing constant enters the file.
-         * `.chipHint` ellipsises inside it and `.chipMode` does not shrink (`hub.module.css`) —
+         * `.chipHint` yields inside it, part by part, and `.chipMode` does not shrink (`hub.module.css`) —
          * the mode name is the part that must survive, the tap hint is the part that may yield. */
         maxWidth: `calc(100vw - ${inset + EDGE_OFFSET_PX}px)`,
         bottom: `calc(var(--m-hub-base, env(safe-area-inset-bottom)) + ${BOTTOM_OFFSET_PX + verticalOffset + openLift}px)`,
       }}
     >
       <b className={styles.chipMode}>{label}</b>
-      <span className={styles.chipHint}>{hint}</span>
+      <span className={styles.chipHint}>
+        {parts.map((part, i) => <span key={i} className={styles.chipPart}>{i > 0 ? ` · ${part}` : part}</span>)}
+      </span>
     </div>
   )
 }

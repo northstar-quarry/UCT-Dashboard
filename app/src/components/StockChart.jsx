@@ -220,7 +220,9 @@ import { prepareArrangement, settleArrangement } from './chart/engine/paneRealiz
 // `@<self>`, and never kept the legacy `volumeOverlayIndicators` mirror in step.
 // The canonical writer does all four. See `instanceControls.setInstanceDisplayTarget`.
 // ⭐⭐ PICK ON THE CHART (Pine `confirm = true`) — the chart's pure half
-import { pickTimeMsOf, pickPriceOf, pickBannerText, pickInputsOf, pickMenuRows, firstAwaitingPick } from './chart/pinePick'
+import { pickTimeMsOf, pickDayOf, pickPriceOf, pickBannerText, pickInputsOf, pickMenuRows, firstAwaitingPick, placedPricesOf } from './chart/pinePick'
+import PlacedPriceHandles from './chart/PlacedPriceHandles'
+import { isVisibleOnTimeframe } from './chart/engine/instanceTimeframe'
 import {
   setIndicatorEnabled, isIndicatorEnabled, findInstance, definitionVisibility,
   setInstanceHidden, setInstancePaneHidden, removeInstance, duplicateInstance,
@@ -228,7 +230,7 @@ import {
   // ⭐ Phase 2a (A6) — the chip menu's Preset page reads the dialog's own three helpers.
   presetsOf, detectPreset, applyPresetInputs,
   // ⭐ UCT RS 3-09 — a readout row's pick-a-date / reset writes ONE string input.
-  setInstanceInput,
+  setInstanceInput, clearInstanceInputs,
 } from './chart/engine/instanceControls'
 // ⭐ `legendChips`, NOT `engineChips` (chart-UX-walls Task 3). `engineChips`
 // walks BINDINGS and `planBindings` drops a hidden instance, so a hidden
@@ -263,8 +265,9 @@ import { createRsInstanceTracker, noteRsCard, noteRsLearn } from '../lib/rsTelem
 import { Link, useInRouterContext } from 'react-router-dom'
 import { rendererPaneIndexOf, reservedEmptyPaneIndex, paneGroupOf } from './chart/engine/paneReadoutPlacement'
 import { cotFollowOf, resolveCotFollow } from './chart/cotFollow'
+import { pricesOn, pricesShared, storedPrices } from './chart/tickerPrices'
 // ⭐ P2 Track B — Create Indicator's ephemeral live-chart preview (a READ VIEW).
-import { withPreviewInstance, stripPreview } from './chart/builder/studio/chartPreview'
+import { withPreviewInstance, stripPreview, isPreviewInstanceId } from './chart/builder/studio/chartPreview'
 import * as engineRegistry from './chart/engine/nativeRegistry'
 import { expandPaneParts, parsePartId, hiddenPanesOf } from './chart/engine/paneParts'
 import IndicatorChip from './chart/legend/IndicatorChip'
@@ -344,7 +347,7 @@ import { useInstalledUserDefinitions, startUserDefinitionsBootRequest } from '..
 import { useIsPaid } from '../context/AuthContext'
 import useHistoryUserId from './chart/useHistoryUserId'
 import IndicatorUndoToast from './chart/IndicatorUndoToast'
-import { recordIndicatorChange, indicatorHistoryKey as historyKeyFor } from './chart/indicatorHistoryStore'
+import { recordIndicatorChange, undoIndicatorChange, redoIndicatorChange, indicatorHistoryKey as historyKeyFor } from './chart/indicatorHistoryStore'
 import { noteDateFrame } from './chart/dateFrameDiag'
 import { applyShareIndicators, liveInstanceList } from './chart/indicatorPreservation'
 import { claimShareState } from '../lib/chartDeepLink'
@@ -4755,7 +4758,7 @@ function StockChartBody({
   // ⚠️ THE MEMBER'S STORED TYPE IS NOT REWRITTEN. This is a reading of the setting
   // at a source, exactly like the plot-style clamp — chart a security again and
   // their Candles come straight back.
-  const cs = useMemo(() => {
+  const csRead = useMemo(() => {
     // ⛔⛔ AN ECONOMIC PRIMARY IS A SCALAR, ALWAYS — `canonicalFamily` classifies
     // `ECON:*` as `economic` (never `security`, never `unknown`), so this branch
     // cannot fail open to candles. The series draws through its derived
@@ -4809,6 +4812,8 @@ function StockChartBody({
     // away removes them with no cleanup. Same discipline as the clamp above.
     return withPrimaryProduct(typed, _primaryProduct)
   }, [csMerged, sym, miReady, _econId, econPrimary.symbol, econPrimary.meta])
+  // ⭐ (2026-12-30) …with this ticker's placed prices laid in (`chart/tickerPrices.js`); `handleUpdateChartSettings` files them back
+  const cs = pricesOn(csRead, sym)
   // ⭐⭐ "SCALE PRICE CHART ONLY" (owner, 2026-11-28: Fred RS should scale like his TradingView chart). TradingView's
   // chart-wide setting of that name fits the price axis to the CANDLES only; an overlay (Fred's RS line, an average)
   // runs off the pane instead of squashing the bars. MEASURED on the owner's own chart: scalesProperties.scaleSeriesOnly
@@ -7920,11 +7925,11 @@ function StockChartBody({
     if (!suppressHistoryRef.current && newSettings && (_named || !Object.is(newSettings.indicatorInstances, cs.indicatorInstances))) {
       try {
         recordIndicatorChange(historyKey, cs, newSettings, _named
-          ? { userId: historyUserId, label: _named.historyLabel, kind: _named.historyKind || 'bulk', origin: chartId }
-          : { userId: historyUserId, labelOf: anyLabelFor, origin: chartId })
+          ? { userId: historyUserId, sym, label: _named.historyLabel, kind: _named.historyKind || 'bulk', origin: chartId }
+          : { userId: historyUserId, sym, labelOf: anyLabelFor, origin: chartId })
       } catch { /* recording never blocks a write */ }
     }
-    if (onSettingsPersist) { onSettingsPersist(newSettings); return }
+    if (onSettingsPersist) { onSettingsPersist(storedPrices(newSettings, sym)); return }
     // Every settings write site spreads {...cs}, which carries any per-instance
     // settingsOverride — restore overridden top-level keys from the
     // un-overridden base so an override never leaks into the GLOBAL blob.
@@ -7949,8 +7954,8 @@ function StockChartBody({
         if (k in csBase && Object.is(newSettings[k], cs[k])) persisted[k] = csBase[k]
       }
     }
-    setPref('chart_settings', JSON.stringify(persisted))
-  }, [setPref, settingsOverride, csBase, cs, onSettingsPersist, _econId, csMerged, historyKey, historyUserId, chartId])
+    setPref('chart_settings', JSON.stringify(storedPrices(persisted, sym)))
+  }, [setPref, settingsOverride, csBase, cs, sym, onSettingsPersist, _econId, csMerged, historyKey, historyUserId, chartId])
   updateSettingsRef.current = handleUpdateChartSettings
   // The Undo toast's sink: the chart's own writer, with recording suppressed.
   const writeFromHistory = useCallback((next) => {
@@ -8138,7 +8143,7 @@ function StockChartBody({
   // input's pattern rejects, an instance that has gone) comes back by identity and
   // `writeInstance` persists nothing.
   const handleReadoutInput = useCallback((instanceId, key, value) => {
-    writeInstance(setInstanceInput(cs, instanceId, key, value, engineRegistry))
+    writeInstance(value === null ? clearInstanceInputs(cs, instanceId, [key]) : setInstanceInput(cs, instanceId, key, value, engineRegistry))
   }, [cs, writeInstance])
   const readoutInputRef = useRef(handleReadoutInput)
   readoutInputRef.current = handleReadoutInput
@@ -8179,6 +8184,12 @@ function StockChartBody({
     setPineDeclined((s) => (s.has(instanceId) ? new Set([...s].filter((id) => id !== instanceId)) : s))
     setPinePick({ instanceId, input: input.key, kind: input.kind, label: input.label, sym, tf: resolvedTf })
   }, [cs, sym, resolvedTf, setPineDeclined])
+  // (2026-12-30) the prices already set on this chart, each with a grip that moves it (`chart/PlacedPriceHandles.jsx`): offered
+  // where the chip menu's "Set <title> on chart" is, and the write is that same door
+  const placedPrices = showDrawingTools && !frozen
+    ? placedPricesOf(cs.indicatorInstances, (id) => engineRegistry.getDefinition(id), (id) => findInstance(cs, id),
+      (inst) => isVisibleOnTimeframe(inst, resolvedTf))
+    : []
   // the auto-arm: the first live instance still waiting, unless the member cancelled it here
   const pineAwaiting = firstAwaitingPick(cs.indicatorInstances, (id) => engineRegistry.getDefinition(id),
     (id) => findInstance(cs, id), pineDeclined)
@@ -9599,7 +9610,7 @@ function StockChartBody({
       // migrates and flips together). The key it carried is deleted, so sending it
       // would put an unknown key in the link that `mergeChartSettings` destroys on
       // arrival.
-      indicatorInstances: Array.isArray(cs.indicatorInstances) ? cs.indicatorInstances : [],
+      indicatorInstances: Array.isArray(cs.indicatorInstances) ? pricesShared(cs.indicatorInstances, sym) : [],
       comparisonSymbols: cs.comparisonSymbols || [],
       markers: cs.markers || {},
     }
@@ -21426,13 +21437,13 @@ function StockChartBody({
         if (ipoBadgeRef.current?.hitTest?.(param.point.x, param.point.y) != null) return
       }
       let value = null
-      if (pick.kind === 'time') {
+      if (pick.kind === 'time' || pick.kind === 'day') {
         if (param.time == null) return
         let logical = Number.isInteger(param.logical) ? param.logical : null
         if (logical === null && param.point) {
           try { const l = chart.timeScale().coordinateToLogical(param.point.x); logical = Number.isFinite(l) ? Math.round(l) : null } catch { /* no scale */ }
         }
-        value = pickTimeMsOf(__heavy.committed.filteredBars, logical, resolvedTf)
+        value = (pick.kind === 'day' ? pickDayOf : pickTimeMsOf)(__heavy.committed.filteredBars, logical, resolvedTf)
       } else {
         const series = candleSeriesRef.current
         if (!series || !param.point) return
@@ -23637,7 +23648,10 @@ function StockChartBody({
         })
         // ⭐⭐ PICK ON THE CHART — "Set <title> on chart", one row per `confirm = true` input, after Settings
         {
-          const rows = inst ? pickMenuRows(def, (key) => { close(); armPinePick(c.instanceId, key) }) : []
+          // (2026-12-30) the preview of an indicator being built is not in `cs`: its rows are greyed, with the reason
+          const onPreview = isPreviewInstanceId(c.instanceId)
+          const rows = inst || onPreview ? pickMenuRows(def, (key) => { close(); armPinePick(c.instanceId, key) }, { preview: onPreview, inst, sym,
+            onClear: (keys) => { close(); writeInstance(clearInstanceInputs(cs, c.instanceId, keys)) } }) : []
           if (rows.length) {
             const at = items.findIndex((i) => i && i.key === 'settings')
             items.splice(at >= 0 ? at + 1 : items.length, 0, ...rows)
@@ -26383,6 +26397,15 @@ function StockChartBody({
       {!startMarker && anchorMarker && !hideAnchorMarker && (
         <div style={{ position: 'absolute', inset: 0, zIndex: 5, pointerEvents: 'none' }}>
           <ChartVLineOverlay chartRef={chartRef} seriesRef={candleSeriesRef} bars={anchorMarker.bars} date={anchorMarker.date} color="#c9a84c" />
+        </div>
+      )}
+      {/* A price set on the chart, moved by hand: out of the way while a tool is drawing or a click is being asked for. */}
+      {placedPrices.length > 0 && chartReady && overlayBars?.length > 0 && !drawingGap && !indicatorsHidden && !activeTool
+        && !pinePickArmed && !rsPickArmed && (
+        <div style={overlayWrapStyle({ zIndex: 5, pointerEvents: 'none' })}>
+          <PlacedPriceHandles key={`${sym}|${resolvedTf}`} chartRef={chartRef} seriesRef={candleSeriesRef}
+            items={placedPrices} onSet={handleReadoutInput}
+            onUndo={(redo) => (redo ? redoIndicatorChange : undoIndicatorChange)(historyKey, cs, writeFromHistory, { userId: historyUserId })} />
         </div>
       )}
       {/* Catalyst callouts (Model Book): labels in blank space + leader lines. */}

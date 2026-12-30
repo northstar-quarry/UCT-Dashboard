@@ -43,6 +43,7 @@ import { isThemeColour, resolveThemeColour } from './objectTheme.js'
 import { versionObjectDefaults, namedObjectDefaults } from './objectDefaults.js'
 import { readableInk, labelLayers } from './objectTextContrast.js'
 import { withTableLook } from './objectTableLook.js'
+import { cellDrawing } from './tableCellDrawing.js'
 
 /** Pine's own defaults, so an object drawn with two arguments still looks like
  *  the author's. ⛔ Every one of these is Pine's documented default, not a
@@ -699,6 +700,8 @@ export function toRenderState(live, opts = {}) {
           // ⭐ `table.merge_cells` — present only on a merged top-left cell.
           ...(c.props.colspan > 1 ? { colspan: c.props.colspan } : {}),
           ...(c.props.rowspan > 1 ? { rowspan: c.props.rowspan } : {}),
+          // ⭐ (2026-12-30) a small chart or a gauge in the cell (`tableCellDrawing.js` draws it): a JavaScript table's only
+          ...cellDrawing(c.props, paint),
         })),
       }
       if (opts.tableName) table.name = opts.tableName      // said in the table when it cannot stay in its indicator's pane

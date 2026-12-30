@@ -13,7 +13,8 @@ this copy has had neither, and two kinds of days are wrong in it:
 
 A stock that is new in the Screener has two more. Its symbol may have been another company's, whose days the store still
 holds in front of its own (Anthropic's first day follows a close of $55.48), or it traded under another symbol until this
-month, and the store holds two weeks of it where the chart holds seven years.
+month, and the store holds two weeks of it where the chart holds seven years. (Or the other way round: 29 days of Versa
+Bancorp on the chart, five years in the store. Then the store has the last word on its highest price.)
 
 The night after every session web's jobs process asks the chart's server for each stock's whole daily series, sets it beside
 the stored bars, and keeps the days that differ, those of the last year that the store lacks, the day it begins on where
@@ -24,8 +25,9 @@ the store goes on before it, and the highest price, in a small database of its o
     the price line in a row (`sparks`);
   * `high`: today's distance from the all-time high (`technicals.ath_fields`).
 
-⛔ The chart is not always the right one: of a dozen small stocks a reverse split is in ours and not in the chart. Where the
-two part, one of them jumps; if it is the chart, nothing of it from before that day is taken (`_since`).
+⛔ The chart is not always the right one: of two dozen stocks a reverse split or a spin-off is in ours and not in the chart.
+Where the two come to lie on another scale one of them has left the price, in a day or over weeks; if it is the chart, nothing
+of it from before is taken (`_since`).
 
 ⛔ Nothing is written to bars.db. A kept day stands in only while the store still holds the close it was compared with: once
 the store is put right, the store is read. Without the database every reader does what it did before.
@@ -59,12 +61,17 @@ FILE = "screener_chart_prices.db"
 NIGHT = ((1, 30), (2, 55))
 #: A close this far from the chart's is another one, and two within SAME are one. JUMP (a fifth, in logs) is another scale.
 OFF, SAME, JUMP = 0.005, 1e-6, 0.18
+#: On the way to another scale the two part by more than STILL a day. The BEFORE sessions until then they differ by less than
+#: ALIKE a day (the median) if they are one company's: of 549 stocks (2026-12-30) by 0.0011 at most, two companies' by 0.007.
+STILL, BEFORE, ALIKE = 0.02, 40, 0.003
 #: In the last YEAR (days) a volume this far from the chart's is another one too: what the averages of volume and range read.
 YEAR, OFF_VOLUME = 400, 0.02
 #: In the place of the store's close beside a kept day: the store has none, or the chart begins here with another company.
 LACKS, BEGINS = 0.0, -1.0
 #: Two companies under one symbol stand further apart than this (days), or the price jumps between them.
 APART = 5
+#: A new share is traded for no more than so many sessions before its listing ("when issued"), and the chart leaves them out.
+WHEN_ISSUED = 15
 #: The highs of the last days are the build's own bars, which it reads after this.
 OWN_DAYS = 7
 #: With more days than this (200 MB) something else is wrong, and the pass ends.
@@ -247,33 +254,45 @@ def _stored(ticker: str) -> dict:
 
 
 def _since(day: np.ndarray, held: np.ndarray, close: np.ndarray, today: int) -> int:
-    """The session since which the chart is taken: 0 all of it, `today` none. Where ours and the chart's come to lie on
-    another scale (for good, not for a day or two) one of the two jumps: ours, and the chart is right; the chart, and
-    nothing of it from before is taken."""
+    """The session since which the chart is taken: 0 all of it, `today` none.
+
+    Where ours and the chart's come to lie on another scale (for good, not for a day or two) one of the two has left the
+    price: ours, and the chart is right; the chart, and nothing of it from before is taken. It is the chart if it went
+    further than ours, by a jump, over ALL the days on which they part: Darden's stored price climbed from a third of the
+    chart's to the chart's within ten days of 2015, and on two of them the chart moved a little more.
+    ⛔ Only where the two moved alike until then. If not, ours are the days of another company that had the symbol before
+    (Coherent's until 2022), and how far each of them went says nothing."""
     if not len(day):
         return 0
     off = np.log(close / held)
     calm = np.median(np.lib.stride_tricks.sliding_window_view(np.pad(off, 2, mode="edge"), 5), axis=1)
     if abs(calm[-1]) > JUMP:
         return today
-    step, more = np.abs(np.diff(off)), np.abs(np.diff(np.log(close))) - np.abs(np.diff(np.log(held)))
-    for i in np.flatnonzero(np.abs(np.diff(calm)) > JUMP)[::-1].tolist():
-        j = max(i - 2, 0) + int(np.argmax(step[max(i - 2, 0):i + 3]))
-        if more[j] > 0:
-            return int(day[j + 1])
+    step, theirs, ours = (np.abs(np.diff(x)) for x in (off, np.log(close), np.log(held)))
+    ways = np.flatnonzero(np.diff(np.r_[False, np.abs(np.diff(calm)) > STILL, False])).reshape(-1, 2)
+    for a, b in ways[::-1].tolist():
+        if abs(calm[b] - calm[a]) <= JUMP:
+            continue
+        first = max(a - 2, 0)                                            # (the median shows a step up to two days off)
+        apart = first + np.flatnonzero(step[first:b + 2] > STILL)
+        before = step[max(first - BEFORE, 0):first]
+        if (theirs - ours)[apart].sum() > JUMP and len(before) and np.median(before) < ALIKE:
+            return int(day[apart[theirs[apart] > ours[apart]][-1] + 1])
     return 0
 
 
-def _begins(chart: list, stored: dict) -> int:
-    """The chart's first session where the store goes on before it with another company's days: they stand apart, or the
-    price jumps. 0 where it does not: a chart that only goes less far back than the store goes on from it."""
+def _begins(chart: list, stored: dict) -> Optional[int]:
+    """The chart's first session where the store's days before it do not count: another company's (they stand apart, or the
+    price jumps), or the few on which the share was traded before its listing. 0: the store has none before it. None: the
+    chart only goes less far back, and goes on from them."""
     first = chart[0][0]
-    before = max((d for d in stored if d < first), default=None)
-    if before is None:
+    before = [d for d in stored if d < first]
+    if not before:
         return 0
-    close = stored.get(first, (chart[0][4],))[0]
-    apart = (datetime.strptime(str(first), "%Y%m%d") - datetime.strptime(str(before), "%Y%m%d")).days
-    return first if apart > APART or abs(math.log(close / stored[before][0])) > JUMP else 0
+    last, close = max(before), stored.get(first, (chart[0][4],))[0]
+    apart = (datetime.strptime(str(first), "%Y%m%d") - datetime.strptime(str(last), "%Y%m%d")).days
+    another = apart > APART or abs(math.log(close / stored[last][0])) > JUMP
+    return first if another or len(before) <= WHEN_ISSUED else None
 
 
 def _beside(chart: list, stored: dict, today) -> Kept:
@@ -293,7 +312,7 @@ def _beside(chart: list, stored: dict, today) -> Kept:
     if first:
         days[first] = (first, BEGINS, *chart[0][1:])
     days = tuple(days.values())
-    if since or not old:
+    if since or not old or first is None:          # (None: its highest price may be from before the chart begins)
         return Kept(since=since, days=days)
     return Kept(max(b[2] for b in old), old[-1][0], old[-1][4], days=days)
 
