@@ -14,6 +14,7 @@
 //   WN8 a saved copy of an earlier visit that reaches back to the listing: covered
 //   WN10 (red first) the press itself: the prepare a held switch waits for reports at once while the lake is still loading; without
 //       the listing it waits for the lake, as before
+//   WN11 ⛔ a copy that reaches back to the listing with a hole marked in it: its own rows
 //   WN9 the ways back: `uct.press.wholeName` = '0', the server's chart-speed kill, the device store's kill; the device's own copy
 //       keeps its own rule
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
@@ -146,6 +147,24 @@ describe('a held copy that reaches back to the listing covers a regular-hours vi
       await vi.advanceTimersByTimeAsync(500)
       expect(b.store.peek(key).source).toBe('idb')
       expect(b.pf.heldRows('THIN', '5', VIEW)).toBe(want)
+    }
+  })
+
+  it('WN11 a copy with a hole marked in it is not whole, though it reaches back to the listing', async () => {
+    for (const hole of [true, false]) {
+      memClear(); fakeDb._clear()
+      const b = boot({ 5: { ...copyOf(ROWS.slice(0, 60)), through: ROWS[59].t + 300 } }, { late: true })
+      const key = keyOf({ sym: 'THIN', tf: '5' })
+      const saved = ROWS.slice(0, 70).filter((_, i) => !hole || i < 30 || i >= 40)
+      b.store.registry.getSnapshot(key)
+      b.store.registry.dispatch(key, { type: ACTION.IDB_HIT, key, payload: { sym: 'THIN', bars: saved, ...(hole ? { repair_from: saved[29].t } : {}) } })
+      void b.pf.deviceWarm('THIN', '5')
+      await settle()
+      b.land()
+      await settle()
+      const s = b.store.peek(key)
+      expect([s.source, s.localHoleFrom, s.bars[0].t]).toEqual(['idb', hole ? saved[29].t : null, OPEN])
+      expect(b.pf.heldRows('THIN', '5', VIEW)).toBe(hole ? 60 : COVER_ROWS)
     }
   })
 

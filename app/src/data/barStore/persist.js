@@ -1647,12 +1647,14 @@ export function createPersist({
      * older (29 of the 6,082 presses of the four goal runs of 2026-12-28 and 29 were held by nothing else).
      * ⛔ EXACTLY that bar. A first row that is LATER is an answer cut short (JUDO 15m: 23 rows from 2026-11-30, the series starts
      * 2026-03-26). A regular-session row that is EARLIER: the name is out of date, and more may come. Rows of the pre-market in
-     * front of the bar are not looked at. Never once this page has seen the device store's kill. Switch `uct.press.wholeName`.
+     * front of the bar are not looked at. Nor a copy with a hole marked in it (`localHoleFrom`: the reducer's rule for the mark
+     * `whole_from` too). Never once this page has seen the device store's kill. Switch `uct.press.wholeName`.
      */
     heldFromListing(key) {
       const f = listedFirst.get(key)
       if (f === undefined || !pressWholeNameOn() || deviceStoreKillSeen()) return false
-      return registry.peek(key)?.bars?.find((b) => isRthBar(b.t))?.t === f
+      const s = registry.peek(key)
+      return !!s && s.localHoleFrom == null && s.bars.find((b) => isRthBar(b.t))?.t === f
     },
     /** Write every pending key now (page hide / the app hidden / tests): the watched keys' and the warm answers' (writeSoon). */
     async flush() {
