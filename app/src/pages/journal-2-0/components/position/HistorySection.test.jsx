@@ -45,6 +45,12 @@ describe('HistorySection -- its rows', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  it('names no day for a position the broker had before it was connected: its day is the day of the first sync', () => {
+    render(<HistorySection sym="AAPL" trades={[]} positions={[OPEN, { ...OPEN, id: 'p2', entryDate: '2026-12-22', entryEstimated: true }]} choicesFor={() => [{ label: 'Close', onSelect() {} }]} />)
+    expect(screen.getAllByRole('listitem').map((row) => /Jun 1|Dec 22|Day not known/.exec(row.textContent)?.[0])).toEqual(['Jun 1', 'Day not known'])
+    expect(screen.queryByRole('button', { name: /Dec 22/ })).toBeNull()
+  })
+
   it('a closed trade is a link to its own page, the open one is not', () => {
     render(<HistorySection sym="AAPL" trades={[closed('t1')]} positions={[OPEN]} />)
     expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/journal-2-0/trade/t1'])

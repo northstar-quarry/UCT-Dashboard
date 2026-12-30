@@ -401,7 +401,8 @@ def test_an_ended_one_can_be_deleted_unless_the_broker_would_bring_it_back(db_co
     assert legs() == 1
     db_conn.execute("UPDATE j2_option_strategies SET source = 'manual'")
     assert delete_strategy("u2", s["id"], conn=db_conn) is False                 # another member's
-    db_conn.execute("PRAGMA foreign_keys = ON")
+    db_conn.commit()
+    db_conn.execute("PRAGMA foreign_keys = ON")                                   # as every connection of the site has it
     assert delete_strategy("u1", s["id"], conn=db_conn) is True
     assert legs() == 0
 

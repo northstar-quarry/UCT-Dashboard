@@ -161,7 +161,7 @@ def reconstruct_options(
             continue
 
         if cur is None or oc == "open":
-            q.append({"qty": qty, "price": price, "date": date, "fee": fee})
+            q.append({"qty": qty, "price": price, "date": date, "fee": fee / qty})      # for one contract: see _entry_fee
             side_of[key] = "long" if side == "buy" else "short"
             continue
 
@@ -294,6 +294,12 @@ def _drop_holdings_memos(
             conn.close()
 
 
+def _entry_fee(lot) -> float:
+    """What these contracts paid to be opened. A position closed in parts pays its entry fee once: until 2026-12-30 each part carried all
+    of it (ten contracts sold one by one paid it ten times)."""
+    return lot.get("fee", 0.0) * lot["qty"]
+
+
 def _mk_strategy(ev, cur_side_label, lot, *, exit_price, exit_date, exit_fee, status) -> dict:
     side = "buy" if cur_side_label == "long" else "sell"
     stype = _strategy_type(side, ev["contractType"])
@@ -302,7 +308,7 @@ def _mk_strategy(ev, cur_side_label, lot, *, exit_price, exit_date, exit_fee, st
         "expiration": ev["expiration"], "contractType": ev["contractType"],
         "side": side, "strategy_type": stype, "direction": _direction(stype),
         "qty": lot["qty"], "entry_price": lot["price"], "entry_date": lot["date"],
-        "entry_fee": lot.get("fee", 0.0),
+        "entry_fee": _entry_fee(lot),
         "exit_price": exit_price, "closed_at": exit_date, "exit_fee": exit_fee,
         "status": status,
     }
@@ -316,7 +322,7 @@ def _mk_open_strategy(key, side_label, lot) -> dict:
         "underlying": underlying, "strike": strike, "expiration": expiration,
         "contractType": ctype, "side": side, "strategy_type": stype,
         "direction": _direction(stype), "qty": lot["qty"], "entry_price": lot["price"],
-        "entry_date": lot["date"], "entry_fee": lot.get("fee", 0.0),
+        "entry_date": lot["date"], "entry_fee": _entry_fee(lot),
         "exit_price": None, "closed_at": None, "exit_fee": 0.0, "status": "open",
     }
 
@@ -336,10 +342,12 @@ def _persist(user_id, broker_account_id, j2_account_id, strategies, conn) -> dic
             seen[base] = n + 1
             ext = _fingerprint(broker_account_id, s, n)
             desired.add(ext)  # desired regardless of insert vs already-present
-            if conn.execute(
-                "SELECT 1 FROM j2_option_strategies WHERE user_id = ? AND external_id = ?",
+            known = conn.execute(
+                "SELECT id, status, net_entry, net_exit, fees, exit_fees FROM j2_option_strategies WHERE user_id = ? AND external_id = ?",
                 (user_id, ext),
-            ).fetchone():
+            ).fetchone()
+            if known:
+                _follow_fees(conn, user_id, j2_account_id, known, s)
                 skipped += 1
                 continue
             _insert_strategy(conn, user_id, j2_account_id, s, ext)
@@ -354,6 +362,26 @@ def _persist(user_id, broker_account_id, j2_account_id, strategies, conn) -> dic
             conn.close()
     return {"imported": imported, "skipped": skipped, "built": len(strategies),
             "desiredExternalIds": desired, "newExternalIds": new}
+
+
+def _follow_fees(conn, user_id, account_id, known, s) -> None:
+    """The fees of a trade that is known already are the ones in the broker's record, and its result is the one after them.
+
+    The fills caught on the day name no fees. At a broker that sends the day alone they and the record give one and the same trade, so it
+    kept "no fees" for good; and a position closed in parts kept the whole entry fee on each part. A record without fees changes nothing,
+    nor does one of another state (a trade the member closed by hand has the fees they wrote)."""
+    entry, exit_ = round(s.get("entry_fee") or 0.0, 2), round(s.get("exit_fee") or 0.0, 2)
+    if not (entry or exit_) or known["status"] != s["status"] or (entry, exit_) == (round(known["fees"] or 0, 2), round(known["exit_fees"] or 0, 2)):
+        return
+    if s["status"] == "open":
+        conn.execute("UPDATE j2_option_strategies SET fees = ?, updated_at = ? WHERE id = ?", (entry, _now_iso(), known["id"]))
+        return
+    net_entry = known["net_entry"]
+    pnl = opt.compute_pnl(net_entry, known["net_exit"] or 0.0, entry, exit_)
+    conn.execute(
+        "UPDATE j2_option_strategies SET fees = ?, exit_fees = ?, pnl_dollar = ?, pnl_percent = ?, result = ?, updated_at = ? WHERE id = ?",
+        (entry, exit_, pnl, round(pnl / abs(net_entry), 4) if net_entry else None,
+         opt.result_of(opt.breakeven_range(conn, user_id, account_id), pnl, net_entry), _now_iso(), known["id"]))
 
 
 def _insert_strategy(conn, user_id, account_id, s, external_id, *,

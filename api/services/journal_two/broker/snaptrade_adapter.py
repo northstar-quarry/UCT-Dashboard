@@ -220,7 +220,7 @@ def to_option_event(act: dict, row: int) -> dict | None:
     date = normalize_date(act)
     units = _num(act.get("units"))
     price = _num(act.get("price"))
-    fee = _num(act.get("fee")) or 0.0
+    fee = abs(_num(act.get("fee")) or 0.0)      # a cost, however the broker signs it, as in to_equity_fill
 
     # Determine open/close + buy/sell.
     ot = str(act.get("option_type") or "").strip().upper().replace(" ", "_")

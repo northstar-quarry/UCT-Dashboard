@@ -91,8 +91,8 @@ async def test_the_pictures_of_a_deleted_trade_are_deleted_with_it(env):
     from api.services.journal_two import trades
     conn = auth_db.get_connection()
     conn.execute("INSERT INTO j2_trades (id, user_id, position_id, symbol, side, shares, entry_price, entry_date, exit_price, exit_date,"
-                 " pnl_dollar, pnl_percent, hold_days, result, context_at_entry, created_at)"
-                 " VALUES ('t1', 'u1', 'p', 'NVDA', 'Long', 1, 1, 'x', 1, 'x', 0, 0, 0, 'BE', '{}', 'x')")
+                 " original_stop, pnl_dollar, pnl_percent, hold_days, result, context_at_entry, created_at)"
+                 " VALUES ('t1', 'u1', 'p', 'NVDA', 'Long', 1, 1, 'x', 1, 'x', 0, 0, 0, 0, 'BE', '{}', 'x')")
     conn.commit()
     conn.close()
     kept = await env.save_trade_attachment("u1", "id:t2", _FakeUpload(_PNG, "b.png", "image/png"))

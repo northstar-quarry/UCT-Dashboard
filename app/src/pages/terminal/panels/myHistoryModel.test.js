@@ -278,6 +278,12 @@ describe('MYH: what is held now', () => {
     for (const h of [call, spread]) expect(h).not.toHaveProperty('result')
     expect(holdingRows()).toEqual([])
   })
+
+  it('an option the broker had before it was connected has no opening day, as a stock position of that kind', () => {
+    const [known, carried] = holdingRows({ openStrategies: [OPEN_CALL, { ...OPEN_CALL, id: 's-carried', entryEstimated: true }] })
+    expect(known.opened).not.toBeNull()
+    expect(carried.opened).toBeNull()
+  })
 })
 
 describe('MYH: the sentence above the sections', () => {

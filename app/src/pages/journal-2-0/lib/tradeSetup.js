@@ -18,7 +18,8 @@ export function saveSetup(mutate, trade, setup) {
   const [list, rows, method] = trade.isOption ? ['/api/j2/options', 'strategies', 'PUT'] : ['/api/j2/trades', 'trades', 'PATCH']
   const url = `${list}/${encodeURIComponent(trade.id)}`
   const send = (what) => sendJson(url, method, { setup: what }, { keepalive: true })      // finished even when the tab is closed
-  const show = (what) => mutate((key) => typeof key === 'string' && key.split('?')[0] === list, (cur) => (cur?.[rows]
+  const isList = (key) => typeof key === 'string' && key.split('?')[0] === list
+  const show = (what) => mutate(isList, (cur) => (cur?.[rows]
     ? { ...cur, [rows]: cur[rows].map((t) => (t.id === trade.id ? { ...t, setup: what } : t)) } : cur), { revalidate: false })
   const at = open.get(url) || { had: trade.setup ?? null, savedAs: 0, newest: 0, left: 0 }
   open.set(url, at)

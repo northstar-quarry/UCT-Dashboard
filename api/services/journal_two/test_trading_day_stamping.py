@@ -169,3 +169,23 @@ def test_a_broker_import_never_takes_the_current_regime_and_an_unreadable_histor
     out = trades_service.bulk_insert_trades("u1", rows, SETTINGS, conn=conn, account_id="a1", source="broker")
     assert out["imported"] == 1
     assert conn.execute("SELECT regime FROM j2_trades").fetchone()["regime"] is None
+
+
+def test_a_brokers_fees_follow_its_record_and_nothing_else_of_a_known_trade_does():
+    """The fills caught on the day name no fees. A broker that sends the day alone gives the same trade the next morning, which kept "no
+    fees" for good."""
+    conn = _conn()
+
+    def bring(fees, source="broker"):
+        rows = _import_rows("2026-04-20T00:00:00Z")
+        rows[0].update(externalId="bk:r1", fees=fees, setup="Import", notes="new")
+        return trades_service.bulk_insert_trades("u1", rows, SETTINGS, conn=conn, account_id="a1", source=source)
+    bring(0)
+    conn.execute("UPDATE j2_trades SET analytics_excluded = 0, setup = 'Flag', notes = 'mine'")
+    conn.commit()
+    told = lambda: tuple(conn.execute("SELECT fees, setup, notes, analytics_excluded FROM j2_trades").fetchone())  # noqa: E731
+    assert bring(2.0) == {"imported": 0, "skipped": 1}
+    assert told() == (2.0, "Flag", "mine", 0)
+    bring(0)                                       # a record that names none takes none away
+    bring(9.0, source=None)                        # a file is not the broker's record
+    assert told() == (2.0, "Flag", "mine", 0)
