@@ -10,7 +10,8 @@ all of it or the lot they think was sold. After EVERY step the journal holds wha
 first in, first out, each at its own prices, none twice and none missing, and what was written on a trade stands on that trade; what was
 written on a row from the list, on a trade of that contract which had been bought by then. At the end every fee is paid once, and no row from
 the list is left. Every order has a price of its own, so a trade is known by its prices. In every other case only what can replace each other
-is written in one go (activities_store.PORTION), as with a member who has thousands of trades."""
+is written in one go (activities_store.PORTION), as with a member who has thousands of trades. Some members write their options: sold first,
+and bought back."""
 from __future__ import annotations
 
 import random
@@ -24,7 +25,7 @@ from api.services.journal_two import options as options_service
 from api.services.journal_two import timeutil
 from api.services.journal_two import trades as trades_service
 from api.services.journal_two.broker import activities_store, balances, connections, dedup, hand_over, option_reconstruct, recent_orders, sync
-from tests.test_broker_hand_over import CALL, NY, _holding, at, broker, empty_file, on, order, record, run, write_on  # noqa: F401 -- two are fixtures
+from tests.test_broker_hand_over import CALL, NY, _holding, _written, at, broker, empty_file, on, order, record, run, write_on  # noqa: F401 -- two are fixtures
 
 FIRST, LAST = 10, 1      # days ago
 OVER = 4                 # the last day of the third contract
@@ -78,7 +79,8 @@ class Row(NamedTuple):
 class Books:
     """The broker's side: every order, and what the journal has been told of it."""
 
-    def __init__(self, broker, seed, dates, misses):
+    def __init__(self, broker, seed, dates, misses, way):
+        self.way, self.sign = way, -1 if way is _written else 1      # written: what is bought here of a contract is sold there
         self.broker, self.dice, self.dates, (self.misses, self.misses_purchases) = broker, random.Random(seed), dates, misses
         self.orders, self.held = [], Counter()
         self.missed, self.booked, self.told = set(), set(), set()
@@ -108,8 +110,9 @@ class Books:
 
     def _said(self, make, o, ident, units, when, **more):
         stock, contract = THINGS[o.what]
-        way = ("OPEN" if o.buys else "CLOSE") if contract else ("BUY" if o.buys else "SELL")
-        return make(ident, way, units, o.price, when, contract=contract, stock=stock, **more)
+        if contract:
+            return self.way(make(ident, "OPEN" if o.buys else "CLOSE", units, o.price, when, contract=contract, stock=stock, **more))
+        return make(ident, "BUY" if o.buys else "SELL", units, o.price, when, contract=contract, stock=stock, **more)
 
     def _fill(self, o):
         """The order as the look for new fills reads it; once it is booked it comes under another id now and then."""
@@ -167,7 +170,7 @@ class Books:
                 lots[o.what] = lots[o.what] + [o.price] * o.units if o.buys else lots[o.what][o.units:]
         self.story.append(f"list {ago} days ago, made {then}{'' if known else ', which it does not say'}: { {w: prices for w, prices in lots.items() if prices} }")
         option_reconstruct.reconcile_option_holdings("u1", self.broker.ba, [
-            {**_holding(contract, len(lots[what])), "average_purchase_price": 100 * sum(lots[what]) / len(lots[what])}
+            {**_holding(contract, self.sign * len(lots[what])), "average_purchase_price": 100 * sum(lots[what]) / len(lots[what])}
             for what, (_stock, contract) in enumerate(THINGS) if contract and lots[what]])
 
     def by_hand(self, ago):
@@ -293,27 +296,31 @@ class Books:
     def results(self):
         """What the closed trades of the journal made after fees, and what the books say."""
         made = sum((r.row["pnl_dollar"] or 0) - (0 if STRIKES[r.what] else r.row["fees"]) for r in self.rows() if r.sold is not None)
-        booked = sum((100 if STRIKES[what] else 1) * (sold * units - cost) - (2 if sold else 1) * FEE * units
+        booked = sum((self.sign * 100 if STRIKES[what] else 1) * (sold * units - cost) - (2 if sold else 1) * FEE * units
                      for (what, _bought, sold), (units, cost) in self.says()[0].items())
         return round(made, 2), round(booked, 2)
 
 
 MISSES = {(0.0, 0.0): "every fill seen", (0.3, 0.0): "some sales missed", (0.3, 0.7): "some purchases missed too"}
 #: of the hundreds that were run, the ones that had found the most
-SEEDS = {"every fill seen": (3, 6, 19, 57), "some sales missed": (3, 6, 19, 57), "some purchases missed too": (0, 3, 6, 9, 18, 19, 38, 43, 44, 57)}
+SEEDS = {"every fill seen": (3, 6, 19, 57), "some sales missed": (3, 6, 19, 57),
+         "some purchases missed too": (0, 3, 6, 9, 18, 19, 38, 43, 44, 57, 128, 142, 155, 180, 206, 210, 211)}
+#: and some of them for a member who writes options
+WRITTEN = {"every fill seen": (3, 57), "some sales missed": (6, 19), "some purchases missed too": (0, 57, 142, 211)}
 
 
 #: of an order that nobody saw, and that comes under the day it settles, nobody can say on which day it was
-@pytest.mark.parametrize("dates, misses, seed", [(dates, misses, seed) for dates in DATES for misses, name in MISSES.items() for seed in SEEDS[name]
-                                                 if dates != SETTLED or misses == (0.0, 0.0)], ids=lambda v: MISSES[v] if isinstance(v, tuple) else str(v))
-def test_after_every_step_the_journal_holds_what_the_broker_books(broker, monkeypatch, dates, misses, seed):  # noqa: F811
+@pytest.mark.parametrize("way, dates, misses, seed", [
+    (way, dates, misses, seed) for way, seeds in ((dict, SEEDS), (_written, WRITTEN)) for dates in DATES for misses, name in MISSES.items() for seed in seeds[name]
+    if dates != SETTLED or misses == (0.0, 0.0)], ids=lambda v: MISSES[v] if isinstance(v, tuple) else {dict: "bought", _written: "written"}.get(v, str(v)))
+def test_after_every_step_the_journal_holds_what_the_broker_books(broker, monkeypatch, way, dates, misses, seed):  # noqa: F811
     monkeypatch.setattr(activities_store, "PORTION", 1 if seed % 2 else 100)
     monkeypatch.setattr(activities_store, "_LETS_OTHERS_IN", 0)
     for module in (activities_store, balances, connections, dedup, hand_over, option_reconstruct, options_service, recent_orders, sync, timeutil,
                    trades_service):
         monkeypatch.setattr(module, "datetime", Clock)
     run("UPDATE j2_broker_accounts SET created_at = ?", at(FIRST + 20))
-    books = Books(broker, seed, dates, misses)
+    books = Books(broker, seed, dates, misses, way)
     for ago in range(FIRST, LAST - 1, -1):
         books.trades(ago)
         for minute in (9 * 60 + 25, 12 * 60, 16 * 60 + 10):

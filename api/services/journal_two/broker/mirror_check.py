@@ -172,7 +172,7 @@ def _run(user_id, broker_account, raw_positions, raw_option_holdings,
             (user_id, j2_account_id),
         ).fetchall()
         j2_opts = conn.execute(_optr._OPEN_BROKER_OPT_SQL, (user_id, j2_account_id)).fetchall()
-        unknown = _optr.not_listed_yet(conn, broker_account_id, j2_opts)
+        unknown = _optr.not_listed_yet(conn, broker_account_id, j2_opts, held)
         acct = conn.execute(
             "SELECT broker_cash, broker_total_equity FROM j2_accounts "
             "WHERE id = ? AND user_id = ?",
