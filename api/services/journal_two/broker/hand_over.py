@@ -21,6 +21,7 @@ import json
 import math
 import sqlite3
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import calculations, options as options_service, timeutil, trade_refs
@@ -44,6 +45,11 @@ OPTIONS = ("SELECT s.*, l.side AS leg_side, l.contract_type AS leg_type, l.strik
 
 # ── how near two trades are ───────────────────────────────────────────────────
 
+#: worked out once for each stamp: a day of fifty trades is compared with the five days around it
+_instant = lru_cache(maxsize=20_000)(timeutil.instant)
+
+
+@lru_cache(maxsize=20_000)
 def _day(stamp) -> int | None:
     return fill_match.ordinal(timeutil.compute_trading_day_et(stamp)) if stamp else None
 
@@ -59,7 +65,7 @@ def _days(a: int | None, b: int | None) -> int | None:
 
 
 def _seconds(a, b) -> float:
-    gap = timeutil.instant(a) - timeutil.instant(b)
+    gap = _instant(a) - _instant(b)
     return abs(gap) if math.isfinite(gap) else 0.0      # a stamp that cannot be read says nothing about how near the two are
 
 
@@ -104,15 +110,30 @@ def _any_size(_t: dict) -> float:
     return 0.0
 
 
-def _turned(o: dict, news: list[dict]) -> dict:
+def _by(key, ts) -> dict:
+    """The trades that are alike in `key`, in their order: a member with thousands of them is not compared one by one under the lock."""
+    alike: dict = {}
+    for t in ts:
+        alike.setdefault(key(t), []).append(t)
+    return alike
+
+
+def _sale(t: dict) -> float:
+    return t["entry_price" if t["side"] == "Short" else "exit_price"]
+
+
+def _symbol_side_day(t: dict) -> tuple:
+    return t["symbol"], t["side"], _ended(t)
+
+
+def _turned(o: dict, news: dict) -> dict:
     """A day trade that was read the wrong way round, as the rebuilt one reads it: the same sale that day, once as the opening and once as
-    the closing. Until 2026-12-30 a sale with the day alone stood before the purchase of that morning (fifo), and a long was a short."""
-    def sale(t):
-        return t["entry_price" if t["side"] == "Short" else "exit_price"]
-    if not any(n["symbol"] == o["symbol"] and n["side"] != o["side"] and _days(_ended(o), _ended(n)) == 0 and abs(sale(n) - sale(o)) < 1e-6
-               for n in news):
+    the closing. Until 2026-12-30 a sale with the day alone stood before the purchase of that morning (fifo), and a long was a short.
+    `news`: the rebuilt ones by `_symbol_side_day`."""
+    side, day = "Long" if o["side"] == "Short" else "Short", _ended(o)
+    if day is None or not any(abs(_sale(n) - _sale(o)) < 1e-6 for n in news.get((o["symbol"], side, day), ())):
         return o
-    return {**o, "side": "Long" if o["side"] == "Short" else "Short", "entry_price": o["exit_price"], "exit_price": o["entry_price"],
+    return {**o, "side": side, "entry_price": o["exit_price"], "exit_price": o["entry_price"],
             "entry_date": o["exit_date"], "exit_date": o["entry_date"], "original_stop": o["original_stop"] if _real_stop(o) else o["exit_price"],
             "turned": True}
 
@@ -214,7 +235,7 @@ def _measured_alike(o: dict, n: dict) -> bool:
     """Do the best and the worst price, the exit efficiency and the R that were worked out for `o` hold for `n`? They come from its
     prices, its hours and its stop."""
     return (not o.get("turned") and all(o.get(c) == n.get(c) for c in ("entry_price", "exit_price", "original_stop", "leg_entry", "leg_exit"))
-            and all(timeutil.instant(o.get(c)) == timeutil.instant(n.get(c)) for c in ("entry_date", "exit_date", "closed_at")))
+            and all(_instant(o.get(c)) == _instant(n.get(c)) for c in ("entry_date", "exit_date", "closed_at")))
 
 
 def _given(olds: list[dict], first: dict | None = None) -> dict:
@@ -359,19 +380,18 @@ def _not_twice(conn, user_id: str, j2_account_id: str, before: list[dict], found
     one sale, so as many of the contracts that are ended by the member's word alone are open again, the newest first, and a review of
     them goes to the trade that the record ended. (`before`: the trades as they stood.) Until 2026-12-30 the sale counted twice."""
     replaced = {id(o) for olds, _heirs in found for o in olds}      # not by their ids: an heir has one of those by now
-    came = [n for _olds, heirs in found for n in heirs if n["made"] and n["status"] != "open"]
-    for contract in {_contract(n) for n in came}:
-        booked = [n for n in came if _contract(n) == contract]
-
-        def near(ts):
-            return [t for t in ts if _contract(t) == contract and any(_one_sale(t, n) for n in booked)]
-        ended = near([t for t in before if t["status"] != "open"])
+    over = _by(_contract, (t for t in before if t["status"] != "open"))
+    for contract, booked in _by(_contract, (n for _olds, heirs in found for n in heirs if n["made"] and n["status"] != "open")).items():
+        def near(ts, booked=booked):
+            return [t for t in ts if any(_one_sale(t, n) for n in booked)]
+        ended = near(over.get(contract, ()))
         said = [t for t in ended if ended_by_hand(conn, user_id, t)]
         if not said:
             continue
         anew = sum(map(_size, booked)) - sum(_size(t) for t in ended if id(t) in replaced and not any(t is s for s in said))
         now = near([dict(r) for r in conn.execute(OPTIONS + "WHERE s.user_id = ? AND s.account_id = ? AND s.source = 'broker' AND s.status != 'open' "
-                                                  "AND s.underlying = ? ORDER BY s.rowid DESC", (user_id, j2_account_id, contract[0]))])
+                                                  "AND s.underlying = ? ORDER BY s.rowid DESC", (user_id, j2_account_id, contract[0]))
+                    if _contract(r) == contract])
         still = sorted((t for t in now if ended_by_hand(conn, user_id, t)), key=lambda t: timeutil.instant(t["entry_date"]), reverse=True)
         too_many = sum(map(_size, still)) - max(0.0, sum(map(_size, said)) - anew)
         for t in still:
@@ -443,12 +463,16 @@ def keep_one(conn, user_id: str, typed: dict, kept: dict) -> tuple[str, list[tup
 # ── the two of them ───────────────────────────────────────────────────────────
 
 def _settle(conn, user_id: str, stale: list[dict], waiting: list[dict], news: list[dict], known: list[dict], since: str, rules: tuple, *,
-            table: str, same, take, at=lambda t: None, around=lambda t: (None,)) -> tuple[int, list[tuple[str, str]], list]:
+            table: str, same, exactly, take, at=lambda t: None, around=lambda t: (None,)) -> tuple[int, list[tuple[str, str]], list]:
     """(how many went, the names whose files have to move, what was matched). `known`: what the broker's records hold now. `rules`: (may
     only trades made by this rebuild take the place, or only others; the number compared; how near two are), each asked about what the
     ones before it left over. Of two equally near the one that was stored first is taken (the lists come in that order; by their ids it
-    was one or the other)."""
-    olds, found, used = sorted(stale + waiting, key=lambda t: not _written_on(t)), [], set()
+    was one or the other). Before all of them, two that agree in `exactly`, everything the first rule compares: nothing is nearer, and a
+    broker linked again gives every trade another name, so that nothing else has to be laid beside thousands of them under the lock."""
+    olds, alike = sorted(stale + waiting, key=lambda t: not _written_on(t)), _by(exactly, (n for n in news if n["made"]))
+    twins = {key: iter(ts) for key, ts in alike.items()}
+    found = [([o], [n]) for o in olds for n in [next(twins.get(exactly(o), iter(())), None)] if n]
+    used = {t["id"] for pair in found for side in pair for t in side}
     for made, size, apart in rules:
         for pair in fill_match.matches([o for o in olds if o["id"] not in used], [n for n in news if n["made"] == made and n["id"] not in used],
                                        same=same, size=size, apart=apart, at=at, around=around):
@@ -543,18 +567,20 @@ def shares(user_id: str, j2_account_id: str, desired: set, made: set, since: str
         stale_ids = [r["id"] for r in slim if r["external_id"] not in desired]
         ends = [d for d in map(_ended, waiting + [r for r in slim if r["external_id"] not in desired]) if d is not None]
         reach = fill_match.SETTLES_WITHIN_DAYS
-        near_ids = [r["id"] for r in slim if r["external_id"] in desired and ends and min(ends) - reach <= (_ended(r) or 0) <= max(ends) + reach]
+        first, last = (min(ends) - reach, max(ends) + reach) if ends else (1, 0)
+        near_ids = [r["id"] for r in slim if r["external_id"] in desired and first <= (_ended(r) or 0) <= last]
 
         def full(ids):
             return [dict(r) for i in range(0, len(ids), 400) for r in conn.execute(
                 f"SELECT * FROM j2_trades WHERE id IN ({','.join('?' * len(ids[i:i + 400]))}) ORDER BY exit_date, entry_date, rowid", ids[i:i + 400])]
 
         news = [{**t, "made": t["external_id"] in made} for t in full(near_ids)]
-        fresh = [t for t in news if t["made"]]
+        fresh = _by(_symbol_side_day, (t for t in news if t["made"]))
         gone, files, _found = _settle(
             conn, user_id, [_turned(t, fresh) for t in full(stale_ids)], waiting, news, [r for r in slim if r["external_id"] in desired], since,
             ((True, _size, _shares_apart), (True, _any_size, _shares_corrected), (False, _size, _twin), (False, _any_size, _twin)),
             table="j2_trades", same=lambda t: (t["symbol"], t["side"]), take=_shares_take,
+            exactly=lambda t: (t["symbol"], t["side"], _size(t), t["entry_price"], t["exit_price"], t["entry_date"], t["exit_date"]),
             at=_ended, around=lambda t: [(_ended(t) or 0) + k for k in range(-reach, reach + 1)])
         return gone, files
 
@@ -582,12 +608,13 @@ def options(user_id: str, j2_account_id: str, desired: set, made: set, since: st
         gone, files, found = _settle(
             conn, user_id, stale, waiting, news, news, since,
             ((True, _size, _options_apart), (True, _size, _one_opening), (True, _any_size, _options_corrected), (False, _size, _twin), (False, _any_size, _twin)),
-            table="j2_option_strategies", same=_contract, take=_options_take)
+            table="j2_option_strategies", same=_contract, take=_options_take,
+            exactly=lambda t: (_contract(t), t["status"], _size(t), t["leg_entry"], t["leg_exit"], t["entry_date"], t["closed_at"]))
         # a part of a position whose size had been set to what the broker still held: the numbers do not add up, the opening is the same
         matched = {id(n) for _olds, heirs in found for n in heirs}
-        for n in news:
-            o = next((o for olds, _heirs in found for o in olds if n["made"] and id(n) not in matched and not _empty(o["setup"])
-                      and _contract(o) == _contract(n) and _opened_apart(o, n) == 0 and _same_prices(o, n, "leg_entry")), None)
+        gave = _by(_contract, (o for olds, _heirs in found for o in olds if not _empty(o["setup"])))
+        for n in (n for n in news if n["made"] and id(n) not in matched):
+            o = next((o for o in gave.get(_contract(n), ()) if _opened_apart(o, n) == 0 and _same_prices(o, n, "leg_entry")), None)
             if o:
                 conn.execute("UPDATE j2_option_strategies SET setup = ?, linked_playbook_id = ? WHERE id = ?", (o["setup"], o["linked_playbook_id"], n["id"]))
         _not_twice(conn, user_id, j2_account_id, [r for r in rows if not r["made"]], found)

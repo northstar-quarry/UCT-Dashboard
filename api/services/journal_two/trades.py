@@ -854,7 +854,7 @@ def bulk_insert_trades(
     in_theirs = conn.in_transaction
     try:
         if not in_theirs:
-            conn.execute("BEGIN")
+            conn.execute("BEGIN IMMEDIATE")      # it reads first: see broker/activities_store.store_activities
         inserted = 0
         skipped = 0
         try:

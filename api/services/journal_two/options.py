@@ -838,7 +838,7 @@ def close_strategy(
             sep = "\n\n---\n" if existing_notes else ""
             new_notes = f"{existing_notes}{sep}Close: {notes_append.strip()}"
 
-        conn.execute("BEGIN")
+        conn.execute("BEGIN IMMEDIATE")      # it reads first: see broker/activities_store.store_activities
         try:
             write_end(conn, strategy_row, legs, [exit_price for exit_price, _leg_id in leg_updates], status=status,
                       closed_at=exit_dt.astimezone(timezone.utc).isoformat(), exit_fees=exit_fees)
