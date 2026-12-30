@@ -18,6 +18,7 @@ from api.services.journal_two import notebook_widgets as nw
 from api.services.journal_two.widget_engine import plan as wplan
 from api.services.journal_two.widget_engine import run
 from api.services.journal_two.widget_engine import sources as wsources
+from tests.test_widget_options_source import add_opt
 from tests.test_widget_sources import UID, add_account, add_trade, conn  # noqa: F401
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -60,11 +61,17 @@ def test_the_engine_accepts_the_plan(w):
 
 
 def _book(conn):
+    """Share trades in two places, and option trades beside them: with an R and without, one that expired, one by its day alone, one open."""
     acct = add_account(conn, UID, "Swing")
     for i in range(14):
         add_trade(conn, UID, day=f"2026-10-{8 + i:02d}", pnl=float((-1) ** i * (i + 1) * 10),
                   symbol=("NVDA", "AMD", "TSLA")[i % 3], side=("Long", "Short")[i % 2],
                   setup=("Flag", "VCP")[i % 2], account=acct if i % 2 else None)
+    for i, (closed_at, pnl, r, kw) in enumerate((
+            ("2026-10-19T19:00:00Z", 220.0, 0.44, {}), ("2026-10-20T15:00:00Z", -500.0, -1.0, {"status": "expired", "direction": "bearish"}),
+            ("2026-10-21", 60.0, None, {"strategy_type": "short_put"}), ("2026-10-22T18:30:00Z", -35.0, None, {"strategy_type": "iron_condor", "direction": "neutral"}),
+            (None, None, None, {"status": "open"}))):
+        add_opt(conn, UID, closed_at=closed_at, pnl=pnl, r=r, underlying=("SPY", "NVDA")[i % 2], setup=("Flag", None)[i % 2], account=acct if i % 2 else None, **kw)
     return acct
 
 

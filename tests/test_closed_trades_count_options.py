@@ -259,6 +259,22 @@ def test_a_strategy_that_is_not_the_members_is_never_listed(conn, monkeypatch): 
     assert [r["strategyId"] for r in drill(raw())["rows"]] == [mine]
 
 
+def test_a_list_marks_its_option_trades_and_a_shared_note_does_not_say_which_they_are(conn):  # noqa: F811
+    """Two rows of one symbol and one day read the same: the member's own list says which one was an option trade. A public copy
+    keeps the keys it always had."""
+    from api.services.journal_two import public_note_payload as pnp
+    add_trade(conn, UID, day="2026-10-20", symbol="META", pnl=30.0)
+    add_opt(conn, UID, closed_at="2026-10-21T19:00:00Z", pnl=20.0, underlying="META")
+    listed = wrun.run_plan(UID, raw(view={"type": "list"}), {}, lane="run", now=RUN_NOW, sample=False)
+    assert [(r["label"], r.get("option")) for r in listed["rows"]] == [("META", True), ("META", None)] and "option" not in listed["rows"][1]
+    table = wrun.run_plan(UID, raw(split={"by": "symbol"}, view={"type": "table"}), {}, lane="run", now=RUN_NOW, sample=False)
+    assert [r["n1"] for r in table["rows"]] == [2] and "option" not in table["rows"][0]
+    body = {"type": "doc", "content": [{"type": "widgetEmbed", "attrs": {
+        "v": 1, "widgetId": "builtWidget", "mode": "snapshot", "params": {**listed, "share": True, "asOf": "2026-10-24T15:30:00Z"}}}]}
+    out = json.dumps(pnp.reduce(body, mode="share", owner_id=UID, note_id="N", attachment_base="/b/", facts={}, note_links=None))
+    assert "META" in out and '"option"' not in out
+
+
 def test_nothing_of_an_option_but_its_symbol_and_day_leaves_in_the_payload(conn):  # noqa: F811
     sid = add_opt(conn, UID, closed_at="2026-10-20T19:00:00Z", pnl=20.0, strategy_type="iron_condor", legs=("2026-11-20",))
     for r in (raw(view={"type": "list"}), raw(split={"by": "symbol"}, view={"type": "table"}), raw(("net_pnl", "avg_hold_days"), view={"type": "scatter"})):

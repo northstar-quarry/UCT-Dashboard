@@ -106,6 +106,31 @@ def test_nonexistent_trade_ref_is_unresolved(conn):
     assert r == {"kind": "unresolved"}
 
 
+def _broker(conn, table, row_id, external_id):
+    conn.execute(f"UPDATE {table} SET source = 'broker', external_id = ? WHERE id = ?", (external_id, row_id))
+    conn.commit()
+
+
+@pytest.mark.parametrize("kind,table,seed", [("equity_trade", "j2_trades", _seed_trade), ("option_strategy", "j2_option_strategies", _seed_strategy)])
+def test_the_form_an_old_review_wrote_is_found_from_both_sides(conn, kind, table, seed):
+    """A review that wrote itself put "id:<id>" (or "ext:<external id>" for a broker's trade) into its two charts."""
+    seed(conn, "u1", "own")
+    seed(conn, "u1", "brokers")
+    _broker(conn, table, "brokers", "x-9")
+    for note, ref, want in (("n1", "id:own", "own"), ("n2", "ext:x-9", "brokers")):
+        _seed_note_with_embed(conn, "u1", note, ref, kind)
+        assert links.resolve_trade_ref(conn, "u1", ref, kind) == {"kind": kind, "id": want, "legacyInferred": False, "symbol": "NVDA"}
+        assert links.notes_linked_to_trade(conn, "u1", want, kind) == [note]
+
+
+def test_the_old_form_never_reaches_another_member_or_the_other_kind(conn):
+    _seed_trade(conn, "u2", "theirs")
+    _broker(conn, "j2_trades", "theirs", "x-1")
+    _seed_strategy(conn, "u1", "s1")
+    for ref in ("id:theirs", "ext:x-1", "id:s1", "id:", "ext:", "id:nothing"):
+        assert links.resolve_trade_ref(conn, "u1", ref, "equity_trade") == {"kind": "unresolved"}, ref
+
+
 def test_empty_trade_ref(conn):
     assert links.resolve_trade_ref(conn, "u1", None, None) == {"kind": "empty"}
     assert links.resolve_trade_ref(conn, "u1", "", None) == {"kind": "empty"}

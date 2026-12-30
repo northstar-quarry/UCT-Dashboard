@@ -84,6 +84,7 @@ class Group:
     day: str | None = None     # a per-row group's day (List, Scatter)
     result: str | None = None  # a per-row group's result (Scatter)
     order: Any = None          # the field's `order_from` value (a tracker bucket's position)
+    option: bool = False       # an option trade among closed trades (List): "SPY  Oct 21" reads the same for both kinds
 
 
 @dataclass(frozen=True)
@@ -685,7 +686,7 @@ def evaluate(rows: list[dict], plan: dict, catalog: Any, *,
                 key=str(i), label=_clip(str(r.get(label_key) or ""), LABEL_MAX),
                 values=GroupValues(group_cells, 0 if flagged else 1),
                 label2=_clip(str(r.get(label2_key) or ""), LABEL_MAX) or None,
-                flagged=flagged, day=r.get("day"), result=r.get("result")))
+                flagged=flagged, day=r.get("day"), result=r.get("result"), option=bool(r.get("is_option"))))
         groups = _sort(groups, plan, None)
     elif by is not None:
         buckets: dict[tuple[str, str], list[dict]] = {}

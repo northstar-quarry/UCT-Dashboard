@@ -194,7 +194,7 @@ def _values(gv: Any) -> dict:
 
 def _row(g: Any) -> dict:
     return {"label": _label(g.label), "label2": None if g.label2 is None else _label(g.label2),
-            **_values(g.values), "flagged": bool(g.flagged)}
+            **_values(g.values), "flagged": bool(g.flagged), **({"option": True} if g.option else {})}
 
 
 # -- the one reader of aggregate.Result ------------------------------------------------------------

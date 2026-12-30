@@ -19,6 +19,8 @@ from __future__ import annotations
 import sqlite3
 from typing import Any, Literal
 
+from api.services.journal_two import trade_refs
+
 TradeRefType = Literal["equity_trade", "option_strategy", "position"]
 
 # The only three supported types. Do not add another without also extending
@@ -52,6 +54,20 @@ def _exists(conn: sqlite3.Connection, table: str, user_id: str, trade_ref: str) 
         f"SELECT 1 FROM {table} WHERE id = ? AND user_id = ?", (trade_ref, user_id)
     ).fetchone()
     return row is not None
+
+
+def _row_id(conn: sqlite3.Connection, user_id: str, trade_ref: str, trade_ref_type: str) -> str | None:
+    """The id of the row a typed reference names, or None.
+
+    The charts of a review that wrote itself before 2026-12-30 hold the OTHER system's form ("id:<id>", "ext:<external id>"), and
+    every one of them read "Linked trade: not found" over a trade that was there. Those are read here too."""
+    if _exists(conn, _TABLE_BY_TYPE[trade_ref_type], user_id, trade_ref):
+        return trade_ref
+    if trade_ref_type == "position":
+        return None
+    find = trade_refs.resolve_option_strategy_by_ref if trade_ref_type == "option_strategy" else trade_refs.resolve_trade_by_ref
+    row = find(user_id, trade_ref, conn)
+    return row["id"] if row else None
 
 
 def _symbol_for(conn: sqlite3.Connection, trade_ref_type: str, user_id: str, trade_ref: str) -> str | None:
@@ -125,11 +141,11 @@ def resolve_trade_ref(
         # Typed reference: query ONLY the named table. Never fall back to
         # the other one -- that is exactly the ambiguity this design exists
         # to prevent.
-        table = _TABLE_BY_TYPE[trade_ref_type]
-        if _exists(conn, table, user_id, trade_ref):
+        row_id = _row_id(conn, user_id, trade_ref, trade_ref_type)
+        if row_id:
             return {
-                "kind": trade_ref_type, "id": trade_ref, "legacyInferred": False,
-                "symbol": _symbol_for(conn, trade_ref_type, user_id, trade_ref),
+                "kind": trade_ref_type, "id": row_id, "legacyInferred": False,
+                "symbol": _symbol_for(conn, trade_ref_type, user_id, row_id),
             }
         return {"kind": "unresolved"}
 
@@ -168,10 +184,14 @@ def notes_linked_to_trade(
     if not is_valid_trade_ref_type(trade_ref_type):
         raise ValueError(f"invalid trade_ref_type: {trade_ref_type!r}")
 
+    # `also`: the form a self-written review used before 2026-12-30 (see `_row_id`).
+    row = None if trade_ref_type == "position" else conn.execute(
+        f"SELECT * FROM {_TABLE_BY_TYPE[trade_ref_type]} WHERE id = ? AND user_id = ?", (trade_ref, user_id)).fetchone()
+    also = trade_refs.trade_ref_for_row(row) if row else trade_ref
     typed_rows = conn.execute(
         "SELECT DISTINCT note_id FROM j2_note_embeds"
-        " WHERE user_id = ? AND trade_ref = ? AND trade_ref_type = ?",
-        (user_id, trade_ref, trade_ref_type),
+        " WHERE user_id = ? AND trade_ref IN (?, ?) AND trade_ref_type = ?",
+        (user_id, trade_ref, also, trade_ref_type),
     ).fetchall()
     note_ids = {r["note_id"] for r in typed_rows}
 
