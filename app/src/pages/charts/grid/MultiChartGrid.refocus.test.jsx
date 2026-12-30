@@ -5,15 +5,25 @@
  *   F2 AAPL Enter MSFT Enter, the second begun at once, in the frame, after the paint, or later: both arrive, and no letter reaches the
  *      page's shortcuts
  *   F3 somebody else took the keyboard in between: it is not taken back
- *   F4 the refocus renders neither the grid nor a chart; another cell taking the keyboard renders the grid once (control)
+ *   F4 the keyboard back on the cell that is active already renders nothing, and leaves the chart's own second render for after the paint;
+ *      switch off: React does both at once, in the frame (control)
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
-const H = vi.hoisted(() => ({ prefs: {}, charts: 0, grid: 0 }))
+const H = vi.hoisted(() => ({ prefs: {}, charts: 0, grid: 0, late: null }))
 vi.mock('../../../components/chart/barStoreSwitch', () => ({ BARSTORE: false }))
 vi.mock('../../../hooks/useSymbolHandoff', () => ({ default: (s) => s }))
-vi.mock('../../../components/StockChart', () => ({ default: (p) => { H.charts += 1; return <div data-testid="chart">{p.sym}</div> } }))
+vi.mock('../../../components/StockChart', async () => {
+  const { useEffect, useState } = await import('react')
+  return { default: (p) => {
+    // as the real one: an effect of the new ticker's first render asks for a second
+    const [late, setLate] = useState(null)
+    useEffect(() => { setLate(p.sym) }, [p.sym])
+    H.charts += 1; H.late = late
+    return <div data-testid="chart">{p.sym}</div>
+  } }
+})
 vi.mock('./useWorkedCellWarm', () => ({ default: () => { H.grid += 1 } }))   // (once a run of the grid's own function)
 vi.mock('../widgets/ChartDayGain', () => ({ default: () => null }))
 vi.mock('../widgets/ChartMarketClock', () => ({ default: () => null }))
@@ -45,6 +55,7 @@ function Host() { return <MultiChartGrid mc={useMultiChartState()} /> }
 const shown = () => screen.getAllByTestId('chart').map((e) => e.textContent)
 const wait = (ms) => act(() => new Promise((r) => setTimeout(r, ms)))
 const frame = () => new Promise((r) => requestAnimationFrame(r))   // (inside the frame: its callbacks so far have run)
+const micro = async () => { for (let i = 0; i < 50; i++) await Promise.resolve() }   // (microtasks alone: no timer, no task, no frame)
 const region = (i) => document.querySelector(`[data-grid-cell-id="c${i}"] [tabindex="0"][class*="cellChart"]`)
 const search = () => screen.queryByRole('textbox', { name: 'Search symbol or company' })
 let lost, realFetch
@@ -119,15 +130,23 @@ describe('the keyboard after a typed ticker', () => {
     expect(shown()).toEqual(['A0', 'AAPL', 'A2', 'MSFT'])
   })
 
-  it('F4 the refocus renders nothing', async () => {
+  it.each([[true], [false]])('F4 the keyboard back on the cell that is active already: what the chart left for later stays there (switch %s)', async (on) => {
+    __setGridAxisKeepForTests(on)
     await open()
     type('aapl')
-    key('Enter')
-    await frame()
-    H.grid = 0; H.charts = 0
-    act(() => { region(1).focus() })
-    expect([H.grid, H.charts]).toEqual([0, 0])
-    act(() => { region(2).focus() })
-    expect(H.grid, 'CONTROL: another cell').toBeGreaterThan(0)
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false   // (React in its own time from here: urgent work in microtasks, the rest in a task)
+    try {
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      await micro()
+      expect(shown()[1]).toBe('AAPL')
+      const was = [H.grid, H.charts]
+      region(1).focus()
+      await micro()
+      const now = [H.grid - was[0], H.charts - was[1]]   // (the grid, the charts)
+      if (on) expect(now).toEqual([0, 0]); else expect(Math.min(...now), `CONTROL ${now}`).toBeGreaterThan(0)
+      await new Promise((r) => setTimeout(r, 200))
+      expect(H.late, 'NON-VACUITY: the chart had more to render').toBe('AAPL')
+      expect(H.charts - was[1]).toBeGreaterThan(0)
+    } finally { globalThis.IS_REACT_ACT_ENVIRONMENT = true }
   })
 })
