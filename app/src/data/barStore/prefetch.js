@@ -74,10 +74,13 @@ import { isNativeTf, fetchTf, baseBarsFor } from '../../components/chart/timefra
 import { isCacheCurrentForView, barsBehindFrontier, isHolidayISO, prevSessionCloseUnix, sessionRunningAt, closedSessionCloseUnix, TAIL_LAG_WINDOW_MS, proofLandedAfterClose, dailyCachePaintVerdict, expectedFormingBar } from '../../utils/marketSession'
 import { tradingSessionTodayET } from '../../components/chart/tradingTodayMemo'
 import { todayOpenOf } from '../../components/chart/liveBarClassify'
-import { getTodayBar, todayPackUsable } from '../../lib/todayPackClient'
+import { getTodayBar, todayPackDate, todayPackUsable } from '../../lib/todayPackClient'
 import { getExtSessionCached } from '../../utils/extSession'
-import { getSnapshot as livePriceSnapshot } from '../../hooks/livePriceStore'
+import { getSnapshot as livePriceSnapshot, leftOutAt } from '../../hooks/livePriceStore'
+import { priceSays, packSays, quietVerdict, quietRecord, noteQuietAnswer, wholeToPrev, QUIET_GAPS } from './quietDaily'
+import { pressQuietDaily } from '../../components/chart/pressSwitch'
 import { deviceCopyFresh, inRegularSession, savedWmBehind } from '../deviceStore/fresh'
+import { deviceDayProvenOf } from './status'
 import { deviceTfOf, noteChartSession } from '../deviceStore/extHours'
 import { deviceSource } from '../deviceStore/source'
 import { batchPhase } from '../deviceStore/readSchedule'
@@ -522,6 +525,16 @@ function _dailySeedable(sym) {
   } catch { return true }
 }
 
+/** The two witnesses of the page for `sym` at `nowMs` (quietDaily.js header): { price, pack }. Any doubt is 'none'. */
+function _quietWitnesses(sym, nowMs) {
+  let price = 'none', pack = 'none'
+  try { price = priceSays(livePriceSnapshot()?.[sym], leftOutAt(sym), nowMs) } catch { price = 'none' }
+  try { pack = packSays({ usable: todayPackUsable(), date: todayPackDate(), bar: getTodayBar(sym) }, nowMs) } catch { pack = 'none' }
+  return { price, pack }
+}
+/** (diagnostics) when a record looks for the server's answer again, beside the network's own signal (`quietSeen`), ms after the press */
+const QUIET_LOOKS_MS = [1000, 2500, 6000, 15_000]
+
 export function createPrefetch(o = {}) {
   const S = () => o.store ?? getBarStore()
   const tickerMeta = o.tickerMeta ?? _defaultTickerMeta
@@ -545,6 +558,8 @@ export function createPrefetch(o = {}) {
   const inSession = o.inSession ?? (() => inRegularSession(now()))
   const random = o.random ?? Math.random
   const seedable = o.seedable ?? _dailySeedable
+  const quietWitnesses = o.quietWitnesses ?? _quietWitnesses
+  const quietMode = o.quietMode ?? pressQuietDaily
 
   /** key → {at, gen} of the last request this module caused (cooldown). */
   const asked = new Map()
@@ -1472,8 +1487,58 @@ export function createPrefetch(o = {}) {
     // (2026-12-12) a saved copy the device has not answered for yet (persist.dWaits, the chart's own rule too): not shown
     // and then changed; the device's copy takes its place a few ms later
     if (S().persist?.dWaits?.(key) === true) return true
-    return dailyCachePaintVerdict(unixToDateLabel(last.t), S().persist?.savedAtOf?.(key) ?? null,
-      { hasSeed: seedable(String(sym).toUpperCase()) }, now()) !== 'ok'
+    // ⭐ (2026-12-29) the device's copy, named the server's whole daily by the build: the chart paints it too (the same call)
+    if (deviceDayProvenOf(s, now())) return false
+    const v = dailyCachePaintVerdict(unixToDateLabel(last.t), S().persist?.savedAtOf?.(key) ?? null,
+      { hasSeed: seedable(String(sym).toUpperCase()) }, now())
+    return v !== 'ok' && !(QUIET_GAPS.includes(v) && quietDailyPaints(sym))
+  }
+
+  /**
+   * ⭐ (2026-12-29) MAY THE DAILY CHART OF `sym` BE SHOWN FROM THE DEVICE'S COPY WITH NO CANDLE OF TODAY? The rule and its witnesses:
+   * quietDaily.js. SYNCHRONOUS, a read only; false with the switch off (chart/pressSwitch pressQuietDaily), before anything else is
+   * read. One answer for the switch (deviceVerdict, dailyCopyRefused) and the chart (useBarSnapshotBars `_dailyLocalRefused`).
+   */
+  function quietDailyPaints(sym) {
+    const mode = quietMode()
+    if (mode === 'off') return false
+    const key = keyFor(sym, 'D')
+    const s = key ? S().peek(key) : null
+    if (!_deviceHeld(s) || s.error != null || deviceStoreKillSeen()) return false
+    const last = s.developing ?? s.bars?.[s.bars.length - 1]
+    if (!last) return false
+    const at = now()
+    const v = quietVerdict({ word: S().persist?.deviceNoDayOf?.(key) ?? null, through: S().persist?.deviceThroughOf?.(key) ?? null, tf: 'D',
+      last: unixToDateLabel(last.t), whole: wholeToPrev(s, at), nowMs: at, ...quietWitnesses(String(sym).toUpperCase(), at) })
+    return mode === 'word' ? v.word : v.two
+  }
+
+  /**
+   * (diagnostics, a tester's page only: hooks/useSymbolHandoff) WHAT THE QUIET-DAILY RULE SAYS OF A PRESS ON `sym` / `tf` (D, W, M), as the
+   * switch record's `quiet`; whatever the switch says. Null for a chart it is not about: an entry without the device's rows or already
+   * answered, a day with no session begun, a D copy that holds today, a W / M copy without the word. The record's `answer` and `wrong`
+   * are written when the server's answer lands (`noteQuietAnswer`). ⛔ Never by a subscription of the entry: that reads as a
+   * chart holding the key (registry), and a measurement must not change what it measures.
+   */
+  function quietSeen(sym, tf) {
+    if (!isDateTf(tf) || isBreadthSymbol(sym)) return null
+    const key = keyFor(sym, tf)
+    const s = key ? S().peek(key) : null
+    if (!_deviceRows(s)) return null
+    const at = now()
+    if (!inRegularSession(at) && !(tradingSessionTodayET() && etMinuteOfDay(Math.floor(at / 1000)) >= 570)) return null
+    const word = S().persist?.deviceNoDayOf?.(key) ?? null
+    const last = s.developing ?? s.bars?.[s.bars.length - 1]
+    if (!last || (String(tf) === 'D' ? unixToDateLabel(last.t) >= etDateOf(Math.floor(at / 1000)) : word == null)) return null
+    const q = quietRecord({ s, tf: String(tf), word, through: S().persist?.deviceThroughOf?.(key) ?? null, mode: quietMode(), whole: wholeToPrev(s, at), nowMs: at,
+      ...quietWitnesses(String(sym).toUpperCase(), at) })
+    let off = null
+    const look = () => { if (q.answer || !noteQuietAnswer(q, S().peek(key), String(tf), now())) return; const f = off; off = null; if (f) f() }
+    // (the signal comes beside the dispatch that lands the rows: looked at now and once the task is over)
+    try { off = S().network?.subscribeAnswered?.(key, () => { look(); setTimeout(look, 0) }) ?? null } catch { off = null }
+    for (const ms of QUIET_LOOKS_MS) setTimeout(look, ms)
+    setTimeout(() => { const f = off; off = null; if (f) f() }, QUIET_LOOKS_MS[QUIET_LOOKS_MS.length - 1] + 1)
+    return q
   }
 
   /** (2026-12-10) The switch's wait for `sym` ran out: an old saved W / M copy is shown (persist.releaseWm). */
@@ -2255,7 +2320,11 @@ export function createPrefetch(o = {}) {
     // (the one refusal, with the store's status rule between its first answer and the others, as the reasons read)
     const refusal = _deviceRefusal(s, showExtended)
     if (refusal === 'ext-hours' || refusal === 'killed') return { paints: false, reason: refusal, held }
-    if (!HANDOFF_PAINTS.includes(s.status)) return { paints: false, reason: `status:${s.status}`, held }
+    if (!HANDOFF_PAINTS.includes(s.status)) {
+      // (2026-12-29) a daily copy behind only because today has no candle, and the page can say so (quietDaily.js; its switch)
+      if (!refusal && p.tf === 'D' && !p.window && s.status === STATUS.PROVISIONAL && quietDailyPaints(sym)) return { paints: true, reason: 'quiet', held }
+      return { paints: false, reason: `status:${s.status}`, held }
+    }
     if (refusal) return { paints: false, reason: refusal, held }
     return { paints: true, reason: 'paints', held }
   }
@@ -4500,7 +4569,8 @@ export function createPrefetch(o = {}) {
         _tellTyped(typedSym, tf, alsoTfs, originGate)
         _fetchLinked(typedSym, tf, alsoTfs, ctl.signal, cover, originGate)
         const last = s0.developing ? s0.developing.t : s0.bars[s0.bars.length - 1].t
-        if (!deep && _typedCachePaints(key.split('_')[0], String(tf), unixToDateLabel(last), S().persist.savedAtOf?.(key) ?? null)) return 'cache'
+        // (2026-12-29) ...or the copy the build named the server's whole daily (status.deviceDayProvenOf): the chart paints it
+        if (!deep && (deviceDayProvenOf(S().peek(key), now()) || _typedCachePaints(key.split('_')[0], String(tf), unixToDateLabel(last), S().persist.savedAtOf?.(key) ?? null))) return 'cache'
       }
       // ⛔ A PREFIX IS NOT A TICKER: uncached text is asked only when an authority says it is one.
       // ⭐⭐ (2026-11-28, cold-arch 3.3 item 2) ...AND THE UNIVERSE IS THE FIRST AUTHORITY. This line was
@@ -4613,7 +4683,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareSettledOf, olderWindowEmpty, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, deviceWhole, historyComplete, holdsWholeSeries, wholeSeriesWhy, extBandCutOf, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, deviceAhead, watch,
+    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, quietDailyPaints, quietSeen, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareSettledOf, olderWindowEmpty, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, deviceWhole, historyComplete, holdsWholeSeries, wholeSeriesWhy, extBandCutOf, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, deviceAhead, watch,
     deviceHold, savedHold, askForDisplay, noDataNow, deviceTrailOf,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -4640,6 +4710,10 @@ export function peekBars(sym, tf, opts = {}) { return _f().peekBars(sym, tf, opt
 export function holdsBars(sym, tf, opts = {}) { return _f().holdsBars(sym, tf, opts) }
 /** Would the chart refuse to paint the daily copy held for `sym` (a saved copy behind today)? (createPrefetch `dailyCopyRefused`) */
 export function dailyCopyRefused(sym, tf) { return _f().dailyCopyRefused(sym, tf) }
+/** May the daily chart of `sym` be shown from the device's copy with no candle of today? (createPrefetch `quietDailyPaints`) */
+export function quietDailyPaints(sym) { return _f().quietDailyPaints(sym) }
+/** (diagnostics) the switch record's `quiet` (createPrefetch `quietSeen`) */
+export function quietSeen(sym, tf) { return _f().quietSeen(sym, tf) }
 /** The switch's wait ran out: show the copy it was refusing (createPrefetch `releaseRefusedCopy`). */
 export function releaseRefusedCopy(sym, tf) { return _f().releaseRefusedCopy(sym, tf) }
 export function heldRows(sym, tf, opts = {}) { return _f().heldRows(sym, tf, opts) }

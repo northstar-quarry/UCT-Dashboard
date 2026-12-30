@@ -24,6 +24,14 @@
 //   THE SAME PICTURE FROM OTHER ROWS   localStorage 'uct.press.samePicture'   build VITE_PRESS_SAME_PICTURE
 //     A hidden layer whose rows differ from the store's only in rows its regular-hours view never draws swaps
 //     (chart/samePicture, asked by doubleBuffer flipDecision). Under the server's chart-speed kill (lib/chartSpeed).
+//   A DAILY CHART OF A TICKER THAT HAS NOT TRADED TODAY   localStorage 'uct.press.quietDaily'   build VITE_PRESS_QUIET_DAILY
+//     (the dates lane) The device's daily copy is shown at the press, without a candle of today, when the device says the server
+//     holds none and a second witness agrees (data/barStore/quietDaily.js). '1' = that rule; 'word' = the device's word alone.
+//   THE BUILD'S MARK ON A DAILY COPY   localStorage 'uct.press.dayMark'   ON for everyone: '0' turns it off in this browser
+//     (the dates lane, 2026-12-29) A device's daily copy that ends before the last session paints at once when the nightly build named
+//     it the server's whole daily (data/barStore/status.deviceDayProvenOf). No build variable. Its way
+//     back for everyone is the server's chart-speed kill (lib/chartSpeed, CHART_SPEED_ENABLED=0), an open page's too; the key lets
+//     one browser be compared with the others.
 //   THE SAME, FOR EXTENDED HOURS AND D / W / M   localStorage 'uct.press.samePictureWide'   build VITE_PRESS_SAME_PICTURE_WIDE
 //     (chart/samePicture). Under the same kill.
 //   A HOVER'S OWN DRAWING IS NOT A BUSY PAGE   localStorage 'uct.press.ownDraw'   build VITE_PRESS_OWN_DRAW
@@ -38,7 +46,7 @@
 // (Each key is read by NAME, never through a parameter: the settings census resolves a storage key from the call that
 // names it. lib/persistence/persistenceManifest.test.js; the same shape as conflationSwitch.js.)
 
-import { chartSpeedKilled } from '../../lib/chartSpeed'
+import { chartSpeedKilled, deviceStoreKillSeen } from '../../lib/chartSpeed'
 
 export const PRESS_FRESHEN_KEY = 'uct.press.freshen'
 
@@ -133,6 +141,44 @@ export function pressSamePictureOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressSamePictureForTests(v) { _samePicture = v === null || v === undefined ? null : !!v }
+
+export const PRESS_QUIET_DAILY_KEY = 'uct.press.quietDaily'
+
+let _buildQuietDaily
+try { _buildQuietDaily = import.meta.env.VITE_PRESS_QUIET_DAILY } catch { _buildQuietDaily = undefined }
+
+function _storedQuietDaily() {
+  try { return globalThis.localStorage?.getItem(PRESS_QUIET_DAILY_KEY) ?? null } catch { return null }
+}
+
+let _quietDaily = null
+/** Which rule shows a daily chart of a ticker that has not traded today at the press: 'off' (none), 'two' (the device's word and a
+ *  second witness) or 'word' (the word alone: this browser only, never the build). */
+export function pressQuietDaily() {
+  if (_quietDaily === null) {
+    const stored = _storedQuietDaily()
+    _quietDaily = stored === 'word' ? 'word' : resolvePressSwitch({ stored, buildConst: _buildQuietDaily }) ? 'two' : 'off'
+  }
+  return _quietDaily
+}
+/** Tests: force the switch ('off' | 'two' | 'word'; null re-reads it). */
+export function __setPressQuietDailyForTests(v) { _quietDaily = v ?? null }
+
+export const PRESS_DAY_MARK_KEY = 'uct.press.dayMark'
+
+function _storedDayMark() {
+  try { return globalThis.localStorage?.getItem(PRESS_DAY_MARK_KEY) ?? null } catch { return null }
+}
+
+let _dayMark = null
+/** Is the build's mark on a device's daily copy believed? Yes, unless this browser says '0', the server's chart-speed kill was in
+ *  the cookies at the page's load (both read once a page), or a kill has been seen since (a plain boolean: lib/chartSpeed). */
+export function pressDayMarkOn() {
+  if (_dayMark === null) _dayMark = resolvePressSwitchOn({ stored: _storedDayMark() }) && !chartSpeedKilled()
+  return _dayMark && !deviceStoreKillSeen()
+}
+/** Tests: force the switch (null re-reads it). */
+export function __setPressDayMarkForTests(v) { _dayMark = v === null || v === undefined ? null : !!v }
 
 export const PRESS_SAME_PICTURE_WIDE_KEY = 'uct.press.samePictureWide'
 

@@ -56,7 +56,7 @@ import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, savedWmBehind } from '../deviceStore/fresh'
 import { isRthBar, etDateOf, etMinuteOfDay, RTH_CLOSE_MIN } from '../../components/chart/barTime'
-import { pressWholeCopyOn } from '../../components/chart/pressSwitch'
+import { pressDayMarkOn, pressWholeCopyOn } from '../../components/chart/pressSwitch'
 import { deviceTfOf, askerExtended } from '../deviceStore/extHours'
 import { extBandEnd, sharedSessionKey, legacyBandRow } from './extBand'
 import { deviceDiagOn } from '../deviceStore/diag'
@@ -816,10 +816,14 @@ export function createPersist({
     }
     try { onDeviceKill?.(keys) } catch { /* a re-ask is a speed-up only */ }
   }) : null
-  const _noteDev = (key, through) => {
+  /** (2026-12-29) key → the day the device said the server holds no row of for the ticker (`noDayRow`), of the copy the entry holds:
+   *  written and given back with its `through`, never without it (`_noteDev`). */
+  const devNoDay = new Map()
+  const _noteDev = (key, through, noDay = null) => {
+    if (typeof noDay === 'string') devNoDay.set(key, noDay); else devNoDay.delete(key)
     devThrough.delete(key)
     devThrough.set(key, Number.isFinite(through) ? through : null)
-    if (devThrough.size > 1000) devThrough.delete(devThrough.keys().next().value)
+    if (devThrough.size > 1000) { const old = devThrough.keys().next().value; devThrough.delete(old); devNoDay.delete(old) }
   }
   /** (2026-12-23) key → when the pack of the device copy the entry holds was BUILT (epoch ms, deviceStore/source.js
    *  `builtAt`), or null: what `_savedBeforeBuild` holds a saved W / M copy to. Written once a whole copy is the entry's
@@ -942,10 +946,10 @@ export function createPersist({
     const minute = Math.floor(now() / 60_000)
     const same = before && got.of ? _sameAnswer.get(key) : null
     if (same && same.entry.deref() === before && same.of.deref() === got.of && same.minute === minute && same.sym === p.sym && same.ownDev === ownDev && same.gen === gen) { _note(key, 'same', got, before, vouched); return false }
-    const was = { dev: devThrough.has(key), through: held, saved: savedAt.has(key), savedAt: savedAt.get(key), server: savedServer.has(key), rth: rthFirst.get(key) }
+    const was = { dev: devThrough.has(key), through: held, noDay: devNoDay.get(key) ?? null, saved: savedAt.has(key), savedAt: savedAt.get(key), server: savedServer.has(key), rth: rthFirst.get(key) }
     // (read before the device copy's own saved time is noted below: the saved copy's, `_builtAfterSave`)
     const afterSave = _builtAfterSave(key, got, p.tf)
-    _noteDev(key, got.through ?? null)
+    _noteDev(key, got.through ?? null, got.noDayRow ?? null)
     _noteSaved(key, got.savedAt ?? null)
     // ⛔ ...AND THE RTH_WHOLE NAME (typed-gap, 2026-12-09). The waiter woken inside the dispatch asks the short-copy rule
     // (prefetch._viewRows -> deviceRthWhole) in that same wake. Noted after the dispatch, a named short copy read as SHORT
@@ -975,6 +979,10 @@ export function createPersist({
     // (2026-12-23) ...and `built_after_save`: a W / M pack built after the saved copy the entry holds was WRITTEN (`_builtAfterSave`)
     const builtAt = Number.isFinite(got.builtAt) ? { built_at: got.builtAt, ...(afterSave ? { built_after_save: true } : null) } : null
     registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT, ...wholeFrom, ...eth, ...builtAt,
+      // (2026-12-29) `day_ok`: a D copy the build named the server's whole daily (deviceStore/source.js `dayOk`; reducer `deviceDayOk`).
+      // ⛔ Not taken in at all with its switch off (pressSwitch pressDayMarkOn: this browser's key, the chart-speed kill): the entry is then
+      // the one it was before the mark existed, field for field
+      ...(p.tf === 'D' && got.dayOk != null && pressDayMarkOn() ? { day_ok: got.dayOk } : null),
       // (2026-12-10) a W / M copy's own history (deviceStore/source.js `historyRev`)
       ...(Number.isSafeInteger(got.historyRev) ? { history_rev: got.historyRev } : null) } })
     const after = registry.peek(key)
@@ -987,7 +995,7 @@ export function createPersist({
       if (_sameAnswer.size > 1000) _sameAnswer.delete(_sameAnswer.keys().next().value)
     } else if (after !== before) _sameAnswer.delete(key)
     if (after === before || after?.source !== 'device') {
-      if (was.dev) _noteDev(key, was.through); else devThrough.delete(key)
+      if (was.dev) _noteDev(key, was.through, was.noDay); else { devThrough.delete(key); devNoDay.delete(key) }
       if (was.saved) _noteSaved(key, was.savedAt, was.server); else { savedAt.delete(key); savedServer.delete(key) }
       _noteRth(key, was.rth)
       if (wholeEarly) _noteWhole(key, wholeWas)
@@ -1525,6 +1533,8 @@ export function createPersist({
     savedAtOf(key) { return savedAt.get(key) ?? null },
     /** `through` (unix s) of the device copy `key` holds, or null. */
     deviceThroughOf(key) { return devThrough.get(key) ?? null },
+    /** The day (ISO) the device said the server holds no row of, with the copy `key` holds, or null (barStore/quietDaily). */
+    deviceNoDayOf(key) { return devNoDay.get(key) ?? null },
     /**
      * Bring a held DEVICE copy (no server answer yet) forward to the device's newest: synchronously
      * from the device's recent-read cache, else one worker read. The switch calls it on every peek of

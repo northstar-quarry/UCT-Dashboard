@@ -123,9 +123,14 @@ const _hit = (cols, eth = false) => {
     // statement as an /api/bars full answer's): the bar store holds the whole series while its rows reach back to it
     // (reducer `wholeFrom`, persist._deviceHit). null: no claim.
     seriesFrom: Number.isSafeInteger(cols.seriesFrom) ? cols.seriesFrom : null,
+    // `dayOk` (2026-12-29, D only): the as-of session of a copy the build's list names (engine.js `_dayOkOf`): its rows are the
+    // server's whole daily through that day, which the ticker did not trade (fresh.deviceDayProven). null: not named.
+    dayOk: typeof cols.dayOk === 'string' ? cols.dayOk : null,
     // `historyRev` (2026-12-10): the server's history_rev a W / M copy's bars were proven at (resample.composeServed), or null:
     // the bar store's entry then holds it, and an answer of another history replaces the copy (reducer histRose).
     historyRev: Number.isSafeInteger(cols.historyRev) ? cols.historyRev : null,
+    // `noDayRow` (2026-12-29): the day the server's daily set holds no row of for this ticker (live.js), or null (barStore/quietDaily)
+    noDayRow: typeof cols.noDayRow === 'string' ? cols.noDayRow : null,
     n, through, savedAt: through != null ? through * 1000 : buildTimeMs(cols.build), formingT, lastT: cols.t[n - 1],
     // `builtAt` (2026-12-13): when the copy's pack was built (epoch ms), or null: a saved copy of an older history than this
     // gives the device copy the bars the two share (barStore reducer `deviceBuiltSince`)
