@@ -38,6 +38,10 @@ log = logging.getLogger(__name__)
 SUBMISSIONS_URL = "https://www.sec.gov/Archives/edgar/daily-index/bulkdata/submissions.zip"
 #: how old the table may be before the supervisor refreshes it
 MAX_AGE_S = 7 * 86400
+#: Whose dates the table holds. 2 (12-29): every company the Screener lists, by SEC's own ticker list and by the company the
+#: filings store has for the ticker. Until then the 3,639 names of the old list, and none for a ticker SEC's list has dropped
+#: (NorthWestern, Utz) or gives to a new parent company with no reports yet (Sysco).
+HOLDS = 2
 ITEM = "2.02"
 FORMS = frozenset({"8-K"})
 
@@ -71,16 +75,16 @@ def _rows(cols: dict) -> list:
     return out
 
 
-def parse_zip(path: str, universe, ciks: dict) -> dict:
+def parse_zip(path: str, universe, ciks: dict, filed_by: dict | None = None) -> dict:
     """{TICKER: [(report_date ISO, session)] ascending, one per date} for the universe's tickers. `ciks`: SEC's
-    {ticker: cik} (`sec_client.company_tickers`); only those companies' files are read from the archive."""
+    {ticker: cik} (`sec_client.company_tickers`); `filed_by`: {ticker: cik} of the filings store, whose reports count too.
+    Only those companies' files are read from the archive."""
     by_cik: dict = {}
     norm_ciks = {norm(t): int(c) for t, c in (ciks or {}).items()}
     for t in universe:
-        c = norm_ciks.get(norm(t))
-        if c is not None:
-            by_cik.setdefault(c, []).append(str(t).upper())
-    out = {}
+        for c in {norm_ciks.get(norm(t)), (filed_by or {}).get(str(t).upper())} - {None}:
+            by_cik.setdefault(int(c), []).append(str(t).upper())
+    dates: dict = {}
     with zipfile.ZipFile(path) as z:
         have = set(z.namelist())
         for cik, tickers in by_cik.items():
@@ -104,11 +108,41 @@ def parse_zip(path: str, universe, ciks: dict) -> dict:
                         got.setdefault(fd, s)
                 except Exception:                                      # noqa: BLE001
                     continue
-            rows = sorted(got.items())
-            if rows:
-                for t in tickers:
-                    out[t] = rows
+            for t in tickers:
+                for fd, s in got.items():
+                    dates.setdefault(t, {}).setdefault(fd, s)
+    return {t: sorted(got.items()) for t, got in dates.items()}
+
+
+def filing_companies(tickers) -> dict:
+    """{TICKER: cik} as the filings store has it: the company whose statements the ticker's rows carry."""
+    from . import fund_trends
+    out = {}
+    try:
+        read_one, close, _tag = fund_trends.artifact_reader()
+    except Exception:                                                  # noqa: BLE001
+        log.warning("[earnings-history] filings store unavailable", exc_info=True)
+        return out
+    try:
+        for t in tickers:
+            try:
+                art, _found = read_one(t)
+                if (art or {}).get("cik"):
+                    out[str(t).upper()] = int(art["cik"])
+            except Exception:                                          # noqa: BLE001
+                continue
+    finally:
+        try:
+            close()
+        except Exception:                                              # noqa: BLE001
+            pass
     return out
+
+
+def names() -> list:
+    """Whose reports are kept: every name a past day is rebuilt for that is not known to be a fund."""
+    from . import asof_backfill
+    return sorted(t for t, f in asof_backfill.todays_names(strict=False).items() if not f.get("is_etf"))
 
 
 def write(reports: dict, path: str | None = None) -> dict:
@@ -127,6 +161,7 @@ def write(reports: dict, path: str | None = None) -> dict:
             n += len(rows)
         c.execute("INSERT INTO meta VALUES ('built_at', ?)", (str(time.time()),))
         c.execute("INSERT INTO meta VALUES ('tickers', ?)", (str(len(reports)),))
+        c.execute("INSERT INTO meta VALUES ('holds', ?)", (str(HOLDS),))
         c.commit()
     finally:
         c.close()
@@ -134,27 +169,30 @@ def write(reports: dict, path: str | None = None) -> dict:
     return {"tickers": len(reports), "reports": n, "path": path}
 
 
-def built_at(path: str | None = None):
+def _meta(key: str, path: str | None = None):
     path = path or db_path()
     if not os.path.exists(path):
         return None
     try:
         with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as c:
-            r = c.execute("SELECT value FROM meta WHERE key='built_at'").fetchone()
+            r = c.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
         return float(r[0]) if r else None
     except Exception:                                                  # noqa: BLE001
         return None
 
 
+def built_at(path: str | None = None):
+    return _meta("built_at", path)
+
+
 def stale(path: str | None = None) -> bool:
     b = built_at(path)
-    return b is None or time.time() - b > MAX_AGE_S
+    return b is None or time.time() - b > MAX_AGE_S or (_meta("holds", path) or 1) < HOLDS
 
 
 def refresh(work: str | None = None, *, keep_zip: bool = False) -> dict:
     """Download SEC's submissions archive, parse the universe's Item 2.02 8-Ks, replace the table."""
     from api.services.fundamentals_pit import sec_client as SEC
-    from . import screener_universe
     work = work or os.path.join(data_dir(), "earnings_history_work")
     os.makedirs(work, exist_ok=True)
     zpath = os.path.join(work, "submissions.zip")
@@ -163,7 +201,8 @@ def refresh(work: str | None = None, *, keep_zip: bool = False) -> dict:
         if os.path.exists(zpath):
             os.remove(zpath)                      # SEC rebuilds it daily
         SEC.download(SUBMISSIONS_URL, zpath)
-    reports = parse_zip(zpath, screener_universe.symbols(), SEC.company_tickers())
+    whose = names()
+    reports = parse_zip(zpath, whose, SEC.company_tickers(), filing_companies(whose))
     out = write(reports)
     if not keep_zip:
         try:
@@ -202,17 +241,31 @@ def _iso(ymd: int) -> str:
     return f"{s[:4]}-{s[4:6]}-{s[6:]}"
 
 
-def columns_at(reports: list, session: int) -> tuple:
+def _expected(reports: list, session: int, coming) -> tuple | None:
+    """The next report of a company whose filings show none from that day on, as the calendar had it on the first night kept
+    since (`coming`: [(night, ISO date, session)], oldest first): it has not come yet, or came after the table was made.
+    ⛔ Not for a company with no filed reports at all, unless a night before that day had the same date: one may have come in
+    between and be in no table (a foreign company's)."""
+    after = next(((d, s) for night, d, s in coming or () if night >= session), None)
+    if after is None or int(after[0].replace("-", "")) < session:
+        return None
+    if not reports and not any(night <= session and d == after[0] for night, d, _s in coming):
+        return None
+    return int(after[0].replace("-", "")), after[1]
+
+
+def columns_at(reports: list, session: int, coming=None) -> tuple:
     """`(columns, last report {report_date, label} or None)` for one ticker on one past session: the next report
-    on or after it, and the last report on or before it (for the drift)."""
-    if not reports:
+    on or after it, and the last report on or before it (for the drift). `coming`: `_expected`."""
+    if not reports and not coming:
         return {}, None
     import bisect
     dates = [d for d, _s in reports]
     i = bisect.bisect_left(dates, int(session))
     out = {}
-    if i < len(reports):
-        d, s = reports[i]
+    nxt_report = reports[i] if i < len(reports) else _expected(reports, int(session), coming)
+    if nxt_report:
+        d, s = nxt_report
         import datetime
         day = datetime.date(session // 10000, session // 100 % 100, session % 100)
         nxt = datetime.date(d // 10000, d // 100 % 100, d % 100)

@@ -12,7 +12,7 @@ export default function ChartTools({ tools, charts, activeChart, lists, hosts, c
     {span && <PeriodSortConfig sel={span} lists={lists} onCancel={() => close('span')} onSort={tools.sort} />}
     {ranking && (
       // One list's ranking stays a window: a widget would go on showing the stocks the list had today.
-      <PeriodSortPanel key={`${opts.start}-${opts.end}-${opts.group}-${name}`} start={opts.start} end={opts.end} group={opts.group} symbolsFilter={only} titlePrefix={name} startColor={color} onClose={() => close('ranking')}
+      <PeriodSortPanel key={`${opts.start}-${opts.end}-${opts.group}-${name}`} start={opts.start} end={opts.end} group={opts.group} symbolsFilter={only} titlePrefix={name} startColor={color} chartId={tools.pickedOn} onClose={() => close('ranking')}
         {...(only ? {} : { onDock: () => onDock(opts), tabTargets: hosts, onAddAsTab: id => onTab(id, opts) })} />
     )}
   </>

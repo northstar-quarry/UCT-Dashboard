@@ -1,0 +1,213 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) The forms people write first (`prelude.js` __sited, __back, __was): x[1] for the value a bar ago, a series crossed with an average, Pine's stoch / cci / mfi with a source, bar.hl2 / hlc3 / ohlc4. Each was nothing at all or a wrong number, silently.",
+  "mutants": [
+    {
+      "id": "WFM-1",
+      "mutant": "the bar's own field is indexed as JavaScript does",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (!on || on !== __handedBar || typeof k",
+      "to": "if (on || typeof k",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "bar.close[2]"
+    },
+    {
+      "id": "WFM-2",
+      "mutant": "a variable's [1] is JavaScript's",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (word && src[open] === \"[\" && !/^\\d/.test(word) && plainly(word))",
+      "to": "if (false)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "a variable, and a field"
+    },
+    {
+      "id": "WFM-3",
+      "mutant": "a field taken off the bar is not known",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "      if (!m && it) plain[name] =",
+      "to": "      if (false) plain[name] =",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "a variable, and a field"
+    },
+    {
+      "id": "WFM-4",
+      "mutant": "a helper's answer has no bar before",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (src[past] === \"[\" && head)",
+      "to": "if (false)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "a helper's answer"
+    },
+    {
+      "id": "WFM-5",
+      "mutant": "an element that is assigned to is read instead",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    if (/^(=(?![=>])|",
+      "to": "    if (false && /^(=(?![=>])|",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "indexed as JavaScript does"
+    },
+    {
+      "id": "WFM-6",
+      "mutant": "a list is kept as a history",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "  if (!(v === null || typeof v === \"number\" || typeof v === \"boolean\")) {\n    if (__listed",
+      "to": "  if (false) {\n    if (__listed",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "indexed as JavaScript does"
+    },
+    {
+      "id": "WFM-7",
+      "mutant": "a count ahead is read",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "  if (k < 0) __refuse(\"script:past-ahead\", text",
+      "to": "  if (false) __refuse(\"script:past-ahead\", text",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "a count ahead is refused"
+    },
+    {
+      "id": "WFM-8",
+      "mutant": "only compute(bar) names the bar",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "it = pm ? pm[1] || pm[2] : \"\";",
+      "to": "it = \"bar\";",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "whatever the program calls the bar"
+    },
+    {
+      "id": "WFM-9",
+      "mutant": "a series against an average is one level on both bars",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (site.fields[named ? 1 : 0] !== \"#\" && (other",
+      "to": "if (false && (other",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "is the cross of the two series"
+    },
+    {
+      "id": "WFM-10",
+      "mutant": "a constant of the program is a value to remember",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    return !!w && new RegExp(\"\\\\bconst",
+      "to": "    return false && new RegExp(\"\\\\bconst",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "a level is a level"
+    },
+    {
+      "id": "WFM-11",
+      "mutant": "a setting is a value to remember",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    if (/^\\s*[A-Za-z_$][\\w$]*\\s*\\.\\s*input",
+      "to": "    if (false && /^\\s*[A-Za-z_$][\\w$]*\\s*\\.\\s*input",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "a level is a level"
+    },
+    {
+      "id": "WFM-12",
+      "mutant": "stoch takes the price for its length",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    if (arguments.length >= 4) {",
+      "to": "    if (false) {",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "stoch(source, high, low, len)"
+    },
+    {
+      "id": "WFM-13",
+      "mutant": "cci reads hlc3 whatever it is handed",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (arguments.length >= 2) { of = arguments[0]; len = arguments[1]; }     // (2026-12-29) Pine's cci",
+      "to": "if (arguments.length >= 2) { len = arguments[1]; }     // (2026-12-29) Pine's cci",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "cci(source, len)"
+    },
+    {
+      "id": "WFM-14",
+      "mutant": "mfi reads hlc3 whatever it is handed",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (arguments.length >= 2) { of = arguments[0]; len = arguments[1]; }     // (2026-12-29) Pine's mfi",
+      "to": "if (arguments.length >= 2) { len = arguments[1]; }     // (2026-12-29) Pine's mfi",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "mfi(source, len)"
+    },
+    {
+      "id": "WFM-15",
+      "mutant": "a length worked out on the bar becomes a history",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    if (args.length < (__SERIES_FROM[name] || 0)) return fn.apply(this, args);\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "still a length"
+    },
+    {
+      "id": "WFM-16",
+      "mutant": "a price handed first is taken for the length",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "  if (args.length > 1 && typeof args[0] === \"number\" && Math.floor",
+      "to": "  if (false && Math.floor",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "takes the length alone"
+    },
+    {
+      "id": "WFM-17",
+      "mutant": "bar.hlc3 is hl2",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "get hlc3() { return hlc3[__i]; }",
+      "to": "get hlc3() { return hl2[__i]; }",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "averages the helpers know"
+    },
+    {
+      "id": "WFM-18",
+      "mutant": "one and a half bars back is no bar",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "n = Math.floor(n);      // (2026-12-29)",
+      "to": "n = +n;      // (2026-12-29)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "rounded down"
+    },
+    {
+      "id": "WFM-19",
+      "mutant": "a helper picked by name has no place to go by",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (c === \"[\" && lastWord === \"ta\")",
+      "to": "if (false)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "keeps its own history"
+    },
+    {
+      "id": "WFM-20",
+      "mutant": "a list written in a choice is kept as a history",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "!/(?:^|[?:|&])\\s*[\\[{]|=>",
+      "to": "!/^\\s*[\\[{]|=>",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "a list that is null on some bars"
+    },
+    {
+      "id": "WFM-21",
+      "mutant": "a list that was null before is read as if it never was",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    if (__listed[id] === 0) throw",
+      "to": "    if (false) throw",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "a list that is null on some bars"
+    },
+    {
+      "id": "WFM-22",
+      "mutant": "a list that is null later answers nothing",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": " || (v === null && __listed[id] === 1)) return v[k];",
+      "to": ") return v[k];",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "a list that is null on some bars"
+    },
+    {
+      "id": "WFM-23",
+      "mutant": "a series with a gap is taken for a list",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "__listed[id] === 1)) return v[k];",
+      "to": "__listed[id])) return v[k];",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneWrittenForms.test.js --maxWorkers=2",
+      "expectRed": "a series with a gap"
+    }
+  ]
+}

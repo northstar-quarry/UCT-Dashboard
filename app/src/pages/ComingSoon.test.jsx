@@ -13,10 +13,38 @@ beforeEach(() => {
   ))
 })
 
+// The page reads "now" through Date.now() only, so a test stands at a moment by
+// replacing it; the real one comes back after every test, with the env value.
+const realDateNow = Date.now
+const standAt = (iso) => { Date.now = () => new Date(iso).getTime() }
+
 afterEach(() => {
+  Date.now = realDateNow
+  vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
+
+// A launch date is a build-time value (VITE_LAUNCH_DATE). None is set by default.
+const setLaunchDate = (value) => vi.stubEnv('VITE_LAUNCH_DATE', value)
+
+// Everything a visitor can read, without the footer (its copyright year is not a launch date).
+function visibleText(container) {
+  const copy = container.cloneNode(true)
+  copy.querySelector('footer').remove()
+  return copy.textContent
+}
+
+// A month with a day number ("Jan 1", "January 1"), or a year.
+const A_DATE = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\b20\d\d\b/i
+
+// How far along the curve the "you are here" seam sits (0..1): the solid line
+// is drawn as one dash of that length.
+function seamOf(container) {
+  const travelled = [...container.querySelectorAll('svg[viewBox="0 0 1600 800"] path')]
+    .find((path) => path.style.strokeDasharray)
+  return Number.parseFloat(travelled.style.strokeDasharray)
+}
 
 describe('ComingSoon', () => {
   it('leads with COMING SOON', () => {
@@ -167,11 +195,156 @@ describe('ComingSoon', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/enter an email/i)
   })
 
-  it('counts down to the launch target', () => {
-    renderPage()
-    // Rendered from a future default target, so a day figure is always present.
-    expect(screen.getByText(/^days?$/i)).toBeInTheDocument()
-    expect(screen.getByText('hrs')).toBeInTheDocument()
+  // 2026-12-29 (owner): "show no date until I pick one". The launch moved off Jan 1 with no new day chosen,
+  // so the page has NO default date: no clock, no date label, no "doors open" line, whatever day it is.
+  // Mutation proof: give launchDate() the old Jan 1 fallback back -> every test in this block is RED.
+  describe('with no launch date (the default)', () => {
+    // Before the old Jan 1 date, on it, and after it: the old default would show a clock on the first,
+    // "Doors open today." on the second and "Opening imminently." on the third.
+    const MOMENTS = [
+      ['before the old date', '2026-12-30T15:00:00Z'],
+      ['on the old date', '2027-01-01T17:00:00Z'],
+      ['days after the old date', '2027-01-05T17:00:00Z'],
+    ]
+
+    it.each(MOMENTS)('shows no clock and no date, %s', (_name, now) => {
+      standAt(now)
+      const { container } = renderPage()
+      // No clock.
+      expect(screen.queryByLabelText(/time until launch/i)).not.toBeInTheDocument()
+      expect(screen.queryByText(/^days?$/i)).not.toBeInTheDocument()
+      expect(screen.queryByText('hrs')).not.toBeInTheDocument()
+      expect(screen.queryByText('min')).not.toBeInTheDocument()
+      // Neither of the two lines that stand in for a clock once a date has passed.
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      const text = visibleText(container)
+      expect(text).not.toMatch(/doors open|opening imminently|today|tomorrow/i)
+      // No date anywhere, the end of the curve included.
+      expect(text).not.toMatch(A_DATE)
+    })
+
+    it('says so in plain words where the clock was, and promises no time', () => {
+      const { container } = renderPage()
+      const line = container.querySelector('[data-cs-no-date]')
+      expect(line).toHaveTextContent(/^Launch date To be announced$/)
+      // In the clock's place: after the two links, before the waitlist form.
+      const room = screen.getByRole('link', { name: /live trading room/i })
+      const form = container.querySelector('form')
+      expect(room.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(line.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('labels the end of the curve "Launch", with no day and no "doors open"', () => {
+      renderPage()
+      expect(screen.getByText('Launch')).toBeInTheDocument()
+      expect(screen.queryByText('Doors open')).not.toBeInTheDocument()
+    })
+
+    it('keeps the seam in one fixed place, whatever day it is', () => {
+      const seams = MOMENTS.map(([, now]) => {
+        standAt(now)
+        const { container, unmount } = renderPage()
+        const seam = seamOf(container)
+        unmount()
+        return seam
+      })
+      expect(seams[0]).toBeCloseTo(0.65, 6)
+      expect(seams[1]).toBe(seams[0])
+      expect(seams[2]).toBe(seams[0])
+    })
+
+    it('keeps everything else: headline, waitlist, founder access, footer', () => {
+      const { container } = renderPage()
+      expect(screen.getByRole('heading', { name: /coming soon/i })).toBeInTheDocument()
+      expect(screen.getByText('Navigate the market, effectively.')).toBeInTheDocument()
+      expect(screen.getByLabelText(/email address/i)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /notify me/i })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: /founder access/i })).toBeInTheDocument()
+      const foot = container.querySelector('footer')
+      expect(foot.textContent).toMatch(/© \d{4} Uncharted Territory LLC/)
+      expect(foot.querySelector('a[href="/terms"]')).toHaveTextContent('Terms')
+      expect(foot.querySelector('a[href="/privacy"]')).toHaveTextContent('Privacy')
+    })
+  })
+
+  // A value the page cannot read as one exact moment is "no date". It used to fall back to Jan 1.
+  // Plain words and a bare day parse in some browsers (to 2001, or to midnight UTC, the evening before
+  // in New York); a time with no offset is a different moment in every visitor's time zone.
+  describe('with an unreadable launch date', () => {
+    it.each([
+      ['empty', ''],
+      ['blank', '   '],
+      ['a word', 'soon'],
+      ['a day in words', 'Feb 12'],
+      ['a day in words with a year', 'February 12, 2027'],
+      ['a day with no time', '2027-02-12'],
+      ['a time with no offset', '2027-02-12T09:00:00'],
+      ['a day that does not exist', '2027-13-45T09:00:00-05:00'],
+    ])('treats %s as no date', (_name, value) => {
+      setLaunchDate(value)
+      standAt('2026-12-30T15:00:00Z')
+      const { container } = renderPage()
+      expect(container.querySelector('[data-cs-no-date]')).toHaveTextContent(/launch date to be announced/i)
+      expect(screen.queryByLabelText(/time until launch/i)).not.toBeInTheDocument()
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      expect(screen.getByText('Launch')).toBeInTheDocument()
+      expect(visibleText(container)).not.toMatch(A_DATE)
+    })
+  })
+
+  // The control: one variable brings the clock, the date label and the moving seam back, unchanged.
+  describe('with a launch date set', () => {
+    // Mon Mar 15 2027, 9am in New York (daylight time, so -04:00) = 13:00 UTC.
+    const LAUNCH = '2027-03-15T09:00:00-04:00'
+
+    it('counts down to it', () => {
+      setLaunchDate(LAUNCH)
+      standAt('2027-03-12T10:29:00Z') // 3 days, 2 hours and 31 minutes before
+      const { container } = renderPage()
+      const clock = screen.getByLabelText(/time until launch/i)
+      expect(clock).toHaveTextContent(/^3days02hrs31min$/)
+      expect(container.querySelector('[data-cs-no-date]')).toBeNull()
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    })
+
+    it('says "day", not "days", on the last day', () => {
+      setLaunchDate(LAUNCH)
+      standAt('2027-03-14T10:29:00Z')
+      renderPage()
+      expect(screen.getByLabelText(/time until launch/i)).toHaveTextContent(/^1day02hrs31min$/)
+    })
+
+    it('labels the end of the curve with the day, in New York time', () => {
+      setLaunchDate(LAUNCH)
+      standAt('2027-03-12T10:29:00Z')
+      renderPage()
+      expect(screen.getByText('MAR 15')).toBeInTheDocument()
+      expect(screen.getByText('Doors open')).toBeInTheDocument()
+      expect(screen.queryByText('Launch')).not.toBeInTheDocument()
+    })
+
+    it('reads a UTC moment too (Z), and names the New York day', () => {
+      setLaunchDate('2027-03-16T02:00:00Z') // still Mar 15 in New York
+      standAt('2027-03-12T10:29:00Z')
+      renderPage()
+      expect(screen.getByText('MAR 15')).toBeInTheDocument()
+    })
+
+    it('moves the seam along the curve as the day comes closer', () => {
+      setLaunchDate(LAUNCH)
+      const seamAt = (now) => {
+        standAt(now)
+        const { container, unmount } = renderPage()
+        const seam = seamOf(container)
+        unmount()
+        return seam
+      }
+      const early = seamAt('2026-09-01T12:00:00Z')
+      const late = seamAt('2027-03-01T12:00:00Z')
+      expect(early).toBeGreaterThanOrEqual(0.56)
+      expect(late).toBeGreaterThan(early)
+      expect(late).toBeLessThanOrEqual(0.74)
+    })
   })
 
   it('links published work as proof, not just a claim', () => {
@@ -193,34 +366,34 @@ describe('ComingSoon', () => {
     // the server answers, so the SPA router must not intercept it.
     expect(room).toHaveAttribute('href', '/live-trading-room')
     expect(room).not.toHaveAttribute('target')
-    // Above the waitlist and the countdown, so it is in the first screen on a phone.
+    // Above the waitlist and the clock's slot, so it is in the first screen on a phone.
     const form = document.querySelector('form')
     expect(room.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  describe('once the launch moment passes', () => {
+  describe('once a launch date that was set has passed', () => {
     // The flags are a deliberate human action, so the page has to hold this
     // state gracefully for however long it takes someone to flip them.
-    const realDateNow = Date.now
-
-    afterEach(() => { Date.now = realDateNow })
+    // Only with a date SET: with none there is no moment to pass (see above).
+    beforeEach(() => { setLaunchDate('2027-03-15T09:00:00-04:00') })
 
     it('says doors open today, not an empty countdown, on launch day', () => {
-      // 2027-01-01 12:00 ET (EST) — same ET day as the 09:00 ET target, past it.
-      Date.now = () => new Date('2027-01-01T17:00:00Z').getTime()
-      renderPage()
+      // 2027-03-15 12:00 in New York: the same day as the 09:00 target, past it.
+      standAt('2027-03-15T16:00:00Z')
+      const { container } = renderPage()
       expect(screen.getByRole('status')).toHaveTextContent(/doors open today/i)
       expect(screen.queryByText(/^days?$/i)).not.toBeInTheDocument()
+      expect(container.querySelector('[data-cs-no-date]')).toBeNull()
     })
 
     it('does not still claim "today" days later', () => {
-      Date.now = () => new Date('2027-01-05T17:00:00Z').getTime()
+      standAt('2027-03-19T16:00:00Z')
       renderPage()
       expect(screen.getByRole('status')).toHaveTextContent(/opening imminently/i)
     })
 
     it('keeps capturing emails after the date passes', () => {
-      Date.now = () => new Date('2027-01-05T17:00:00Z').getTime()
+      standAt('2027-03-19T16:00:00Z')
       renderPage()
       expect(screen.getByLabelText(/email address/i)).toBeInTheDocument()
       expect(screen.getByRole('button', { name: /notify me/i })).toBeInTheDocument()

@@ -4,6 +4,7 @@
 // frozen capture here: the feed as it reads now, rendered verbatim forever (owner-approved freeze).
 import { mergeNewsWidgetSettings, newsDefaultsForTheme } from '../newsWidgetSettings'
 import { getJson, isOffline, captureFailure, readPreferences } from './captureFetch'
+import { showXPosts } from '../../../../lib/xPosts'
 
 /** The look a news widget resolves: its own saved settings, else the defaults for the theme. */
 export const newsCaptureSettings = (saved, theme) => mergeNewsWidgetSettings(saved ?? newsDefaultsForTheme(theme))
@@ -31,7 +32,9 @@ export async function fetchNewsCaptureData({ symbol } = {}) {
     getJson(`/api/ticker-meta/${enc}`),
     readPreferences(),
   ])
-  const events = feed.ok && Array.isArray(feed.data?.events) ? feed.data.events : []
+  const all = feed.ok && Array.isArray(feed.data?.events) ? feed.data.events : []
+  // inside the phone apps a capture never takes in the curated wire's rows (`breaking`: posts from X; lib/xPosts.js)
+  const events = showXPosts() ? all : all.filter((e) => e?.type !== 'breaking')
   if (!feed.ok) return captureFailure()
   if (feed.data?.status !== 'ready' || !events.length) {
     return { ok: false, reason: 'uncovered', message: uncoveredNewsMessage(sym) }

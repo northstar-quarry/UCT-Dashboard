@@ -43,7 +43,8 @@ export const shareUrlFor = sharedFormulaUrl
 /** ⭐ DECIDED 2026-11-13: a shared script document carries its Pine source (the runtime lane cannot
  *  draw it without the script). The server says when a link does (`includesSource`, on the share
  *  read, the mint and the library publish); the panel says it to the AUTHOR before a link exists,
- *  beside the button that would make one, and again while the link is live. */
+ *  beside the button that would make one, and again while the link is live. (2026-12-29) A JavaScript indicator is a
+ *  script document too, so the sentences name no language. */
 /** (2026-12-21) What the person who opens a share link gets, said to the member before they send it: the shared page
  *  (`pages/formulas/SharedFormula.jsx`) shows the name and "What it computes", offers "Install my own copy", and asks
  *  someone without a membership to sign in. */
@@ -53,11 +54,11 @@ export const RECIPIENT_SEES_SENTENCE =
 export const LINK_COPIED_LINE = 'Link copied. Paste it wherever you want to send it.'
 
 export const SHARE_SOURCE_SENTENCE =
-  'Sharing this script shares its Pine source code with anyone who has the link.'
+  'Sharing this script shares its source code with anyone who has the link.'
 
 /** The library is not "anyone with the link": a listed script is browsable by EVERY member. */
 export const LIBRARY_SOURCE_SENTENCE =
-  'Publishing this script to the library shows its Pine source code to every member.'
+  'Publishing this script to the library shows its source code to every member.'
 
 
 /** ⭐ `noun`: what the thing being shared is called where this panel is opened. "indicator" on a

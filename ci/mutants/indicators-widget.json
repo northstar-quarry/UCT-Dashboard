@@ -69,8 +69,8 @@
       "id": "IW-8",
       "mutant": "with no symbol the widget asks about a symbol nobody chose",
       "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
-      "from": "  const columns = useIndicatorColumns(keys, sym ? [sym] : [])",
-      "to": "  const columns = useIndicatorColumns(keys, [sym || 'SPY'])",
+      "from": "useIndicatorColumns(keys, sym ? [sym] : [], ",
+      "to": "useIndicatorColumns(keys, [sym || 'SPY'], ",
       "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.test.jsx --maxWorkers=2",
       "expectRed": "with no symbol nothing is asked"
     },
@@ -168,8 +168,8 @@
       "id": "IW-19",
       "mutant": "the widget never hands its saved list on, so it follows nothing",
       "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
-      "from": "  const signature = definitionsSignature(useUserDefinitions().rows)",
-      "to": "  const signature = definitionsSignature([])",
+      "from": "const signature = definitionsSignature(saved)",
+      "to": "const signature = definitionsSignature([])",
       "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.test.jsx --maxWorkers=2",
       "expectRed": "is handed on"
     }

@@ -27,7 +27,8 @@ function distance(a, b, max) {
   return prev[b.length]
 }
 
-function nearest(name, names) {
+/** The name nearest to `name` among `names`, within two edits, or null. */
+export function nearest(name, names) {
   const low = name.toLowerCase()
   let best = null
   let bestD = 3

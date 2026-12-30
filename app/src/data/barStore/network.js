@@ -496,6 +496,8 @@ export function createNetwork({
   /** (review of #3038) key -> the depth at which the deep D/W/M history joined from a SEALED, NON-PARTIAL answer */
   const deepComplete = new Map()
   const LAKE_SETTLED_MAX = 2000
+  /** (2026-12-30, review of #6845) key -> the rows its entry held once the lake's had joined it before any answer (lakeSeeded) */
+  const lakeSeededAt = new Map()
   // ⭐ DEEP D/W/M HISTORY, ONE PAINT (2026-11-19, owner: "about 200 bars instantly and then the rest
   // shortly after, definitely in 2 phases"). A daily chart painted the copy it held (the pack's ~300
   // rows, or one 600-bar answer) and its deep history (/api/bars-history, edge-cached) was asked only
@@ -2669,6 +2671,7 @@ export function createNetwork({
   // ── the loop ──────────────────────────────────────────────────────────────
   function _schedule(r, ms) {
     if (r.timer != null) clearTimer(r.timer)
+    r.dueAt = steady() + Math.max(0, ms)
     r.timer = setTimer(() => { r.timer = null; _tick(r) }, Math.max(0, ms))
   }
 
@@ -2682,7 +2685,11 @@ export function createNetwork({
     if (res?.aborted && res.timedOut) { _schedule(r, 0); return }
     if (res?.aborted) return
     const ms = _nextDelay(r, res)
-    if (Number.isFinite(ms)) _schedule(r, ms)   // a windowed (replay) key is read once
+    // ⛔ (2026-12-30) AN ASK PLANNED WHILE THIS ANSWER WAS ON ITS WAY STANDS. A chart asks a second time ~1 s after the first because
+    // its stream opened (`kick`); since the stream opens within ~0.1 s of the press (#6811) that is often before the first answer,
+    // which planned the next poll over it: a candle read before its last minute was stored then stayed short for 30 s.
+    const planned = r.timer != null && !res?.error && !res?.noData ? Math.max(0, r.dueAt - steady()) : Infinity
+    if (Number.isFinite(ms)) _schedule(r, Math.min(ms, planned))   // a windowed (replay) key is read once
   }
 
   // ── (2026-12-28) A COIN IS READ THE MOMENT ITS PRICE CHANGES (lib/coinPush). Only a key a shown chart reads at the live
@@ -3165,8 +3172,14 @@ export function createNetwork({
           try { await turn(); await preIngestLocal(got.bars, cur, turn, null, 'lake') } catch { /* built in the dispatch instead */ }
           return got
         })
-        .then((got) => (typedLoad && !own ? quiet().then(() => got)
-          : lakeAwaited.has(key) ? got : nextTask().then(() => quiet(pressOrInput)).then(() => got)))
+        // ⭐⭐ (2026-12-30, the regular-hours view, 24 liquid tickers typed: rows and pieces landed 200 - 450 ms before Enter and the
+        // picture came 110 - 350 ms after it) A FIRST FRAME'S PIECES OF A NAME NO CHART HOLDS JOIN AS SOON AS THEIR ROWS ARE
+        // BUILT (above, in tasks of their own). A regular-hours view is short without them (468 of a 5m answer's 1,152 rows),
+        // so the name was told, and its hidden charts drawn, only once this join landed: a typist never pauses 220 ms before
+        // Enter. No chart redraws for it, and the merge is 1 ms (5m, 12,000 rows; 3 at most), not the whole depth's 21 - 29.
+        .then((got) => (bounded && !(keys.get(key)?.refs > 0) ? got
+          : typedLoad && !own ? quiet().then(() => got)
+            : lakeAwaited.has(key) ? got : nextTask().then(() => quiet(pressOrInput)).then(() => got)))
         .then((got) => { if (aborted()) throw new Error('aborted'); return got })
         .then((got) => {
           complete = got?.complete === true
@@ -3190,7 +3203,11 @@ export function createNetwork({
           // oldest bar: a hole) proves nothing about the whole history
           if (!after || after.bars.length <= before) return false
           joined = true
-          return after.restSeen ? 'join' : 'seed'
+          if (after.restSeen) return 'join'
+          lakeSeededAt.delete(key)
+          lakeSeededAt.set(key, after.bars.length)
+          if (lakeSeededAt.size > LAKE_SETTLED_MAX) lakeSeededAt.delete(lakeSeededAt.keys().next().value)
+          return 'seed'
         })
         .catch(() => { failed = true; return false })
         .finally(() => {
@@ -3211,8 +3228,11 @@ export function createNetwork({
           }
           lakeFailed.delete(key)
           // (`bars`) a first frame's pieces are not the depth: still due, unless the lake holds nothing older than them
-          if (bounded && !complete) return
+          // ⛔ (2026-12-30) ...which only a load beside the server's ANSWER can say. One that ended before it settled the depth
+          // and proved nothing (`lakeComplete`, below: `restSeen`), and a settled key is not loaded again (above): a young
+          // name's whole series stayed unproven, and Enter read it all once more (0.2 - 0.5 s)
           const cur = registry.peek(key)
+          if (bounded && !(complete && cur?.restSeen)) return
           const held = cur?.bars.length
           if (held == null) return          // nothing to join into: still due when the key is built
           // Before a server answer a settle never LOWERS the depth an earlier load reached (review of
@@ -3258,6 +3278,13 @@ export function createNetwork({
     },
     /** The lake load of `key` in flight (lakeSeed's shared promise), or null. Starts nothing. */
     lakeLoading(key) { return lakeSeeds.get(key) || null },
+    /** (2026-12-30, review of #6845) Does `key` hold rows the lake's joined before any answer, and no answer since, WHICHEVER load
+     *  joined them? A typed name's first frame joins while it is typed (`lakeSeed`): Enter's own load then adds nothing and
+     *  resolves false, where it used to say 'seed'. An entry rebuilt with fewer rows does not. */
+    lakeSeeded(key) {
+      const s = registry.peek(key)
+      return !!s && !s.restSeen && s.bars.length >= (lakeSeededAt.get(key) ?? Infinity)
+    },
     /** Is the lake's whole depth still DUE for `key`: the lake carries it, it holds less than that
      *  depth, and its lake load has not finished on this page (in flight, or never asked)? The
      *  handoff's fast path then waits for the join instead of painting a shallow copy (prefetch). */
@@ -3623,6 +3650,9 @@ export function createNetwork({
       out.finally(() => { signal?.removeEventListener?.('abort', onAbort); leave(); _raisedLate(r); _gc(r) })
       return out
     },
+    /** (2026-12-30) A 429 met by a read made for a guess (prefetch `_guessAsk`) is not the name's: its round is given back, so the
+     *  read a member waits for has every one of them. */
+    forgetRound(key) { limitRounds.delete(key) },
     /** Prepend one older window. Serialized behind the key's tail request. */
     // `session` ('rth' | 'eth'): the session the asking chart shows (`_pageSession`: 'eth' asks the extended window)
     scrollBack(key, { bars = HISTORY_WINDOW_BARS, priority = 'urgent', session = null } = {}) {

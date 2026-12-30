@@ -37,6 +37,7 @@ import NativeShareButton from '../components/NativeShareButton'
 import { SendToPhoneWire } from '../components/SendToPhone'
 import jsonFetcher from '../utils/jsonFetcher'
 import { formatPercent } from '../lib/presentation/presentationPrimitives'
+import { showXPosts } from '../lib/xPosts'
 
 // Master kill-switch shared with MoversSidebar: VITE_TWITTER_UI_ENABLED="0" hides the tape.
 const TWITTER_UI_ENABLED = (import.meta.env.VITE_TWITTER_UI_ENABLED ?? '1') !== '0'
@@ -134,6 +135,9 @@ function renderTweetText(text) {
 
 export function OnTheTape() {
   const { data: tweets, error: tweetsError } = useTweetFeed({ hours: 12, limit: 50 })
+
+  // inside the phone apps there is no tape: no label, no rows, no request (lib/xPosts.js)
+  if (!showXPosts()) return null
 
   return (
     <div className={styles.tapeBlock}>

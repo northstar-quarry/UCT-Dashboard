@@ -299,7 +299,14 @@ def usable_bars(bars: list[dict]) -> list[dict]:
     def ok(v):
         return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v
 
-    return [b for b in (bars or []) if all(ok(b.get(k)) for k in ("o", "h", "l", "c"))]
+    out = []
+    for b in bars or ():
+        o, h, l, c = b.get("o"), b.get("h"), b.get("l"), b.get("c")
+        # four plain floats are nearly every bar: the same question, asked once (a row asks it of its whole history)
+        if (type(o) is type(h) is type(l) is type(c) is float and o == o and h == h and l == l and c == c) \
+                or (ok(o) and ok(h) and ok(l) and ok(c)):
+            out.append(b)
+    return out
 
 
 # ─────────────────────────────────────────────────────────────────────────────

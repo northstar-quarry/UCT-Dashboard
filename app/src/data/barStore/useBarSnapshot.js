@@ -7,7 +7,7 @@
 
 import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getBarStore } from './index'
-import { awayNow, boardHiddenNow, forwardWhileCurrent, forwardWhileShown, keptCurrentNow, layerOwnHidden, useLayerBoard, HIDDEN_CATCHUP_STARVE_MS, noteHiddenCatchUp, noteTransitionStarved, transitionsStarve, whenInputQuiet } from '../../components/chart/boardVisibility'
+import { awayNow, boardHiddenNow, forwardWhileCurrent, forwardWhileShown, keptCurrentNow, layerOwnHidden, useLayerBoard, HIDDEN_CATCHUP_STARVE_MS, noteHiddenCatchUp, noteShowSyncWhy, noteTransitionStarved, transitionsStarve, whenInputQuiet } from '../../components/chart/boardVisibility'
 
 /** (#3753) the snapshot fields a chart renders from besides its bars (useBarSnapshotBars `data` / `error`: the strategy
  *  and indicator context, the header's readouts). The developing bar and the newest bar's forming flag are compared by
@@ -18,17 +18,43 @@ const DEV_FIELDS = ['t', 'o', 'h', 'l', 'c', 'v']
 /** Every snapshot field sameNonBarFields compares (a rail classifies each field the store's snapshot carries against
  *  this list: useBarSnapshot.snapshotFields.test.js). */
 export const SNAPSHOT_FIELDS_COMPARED = Object.freeze([...NON_BAR_FIELDS, 'newestForming', 'developing'])
+/** Does the compared field `k` differ? The flag and the developing bar by value. */
+function _moved(a, b, k) {
+  const x = a[k] ?? null, y = b[k] ?? null
+  if (x === y) return false
+  if (k === 'newestForming') return (x?.t ?? null) !== (y?.t ?? null) || (x?.forming ?? null) !== (y?.forming ?? null) || (x?.unconfirmed === true) !== (y?.unconfirmed === true)
+  if (k === 'developing') return !x || !y || DEV_FIELDS.some((f) => x[f] !== y[f])
+  return true
+}
+// ⚡ (2026-12-29, the chart-speed sprint: 23 of 2,769 swapped presses drew the chart they showed again INSIDE the press, 13 of
+// them over 60 ms) THE MARKS A SERVER'S ANSWER LEAVES. A hidden chart draws the device's copy; the answer for its newest rows
+// says the same bars, and the older rows join in front. The press proves the rows and swaps, but the snapshot says
+// "answered" in several fields at once: these, and the newest bar's flag (none -> not forming). Every one of them is about
+// how far the rows can be trusted, and none is drawn, on a chart that reads nothing but the rows it draws: what that chart
+// says of itself (chart/samePicture, condition 1; a script, which reads the forming flag, says it cannot answer).
+const ANSWER_MARKS = Object.freeze(['tailStatus', 'verifiedThrough', 'completeThrough', 'status', 'restSeen', 'newestForming'])
+const _notForming = (f) => f == null || (f.forming === false && f.unconfirmed !== true)
+/**
+ * Did only the answer's marks move between the snapshot a chart drew and the store's of now? Asked ONLY of a press that proved
+ * the picture the same (boardVisibility `showsCurrent === 'picture'`).
+ * ⛔ `now` HOLDS THE SERVER'S ANSWER: a copy that does not may be drawn less its last candle until its proof says otherwise
+ * (useBarSnapshotBars `chosen`; the review of #6671, finding 1), so its rows are not yet the picture's.
+ * ⛔ Neither newest bar is forming. Any other field that moved (an error, the developing bar, the device copy's marks, the
+ * grid, the price basis...) keeps the re-render in the press.
+ */
+export function onlyAnswerMarksMoved(drawn, now) {
+  if (!drawn || !now || now.restSeen !== true || !_notForming(drawn.newestForming) || !_notForming(now.newestForming)) return false
+  return SNAPSHOT_FIELDS_COMPARED.every((k) => ANSWER_MARKS.includes(k) || !_moved(drawn, now, k))
+}
+/** (diagnostics) The compared fields that differ, joined ('status+restSeen'). */
+export function fieldsMoved(a, b) {
+  return a && b ? SNAPSHOT_FIELDS_COMPARED.filter((k) => _moved(a, b, k)).join('+') : 'snapshot'
+}
 /** Are two snapshots of one key the same in everything but their bars? */
 export function sameNonBarFields(a, b) {
   if (a === b) return true
   if (!a || !b) return false
-  for (const k of NON_BAR_FIELDS) if ((a[k] ?? null) !== (b[k] ?? null)) return false
-  const fa = a.newestForming ?? null, fb = b.newestForming ?? null
-  if ((fa?.t ?? null) !== (fb?.t ?? null) || (fa?.forming ?? null) !== (fb?.forming ?? null)
-    || (fa?.unconfirmed === true) !== (fb?.unconfirmed === true)) return false
-  const da = a.developing ?? null, db = b.developing ?? null
-  if (!da !== !db) return false
-  if (da && da !== db) for (const k of DEV_FIELDS) if (da[k] !== db[k]) return false
+  for (const k of SNAPSHOT_FIELDS_COMPARED) if (_moved(a, b, k)) return false
   return true
 }
 
@@ -165,9 +191,14 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
           })
         }, HIDDEN_CATCHUP_STARVE_MS)
         watch = () => { clearTimeout(timer); if (quiet) quiet() }
-      }, sameAsShown: () => {
+      }, sameAsShown: (picture = false) => {
         const sh = shownRef.current
-        return !!sh && sh.key === key && sameNonBarFields(sh.snap, s.getBaseSnapshot(key))
+        if (!sh || sh.key !== key) return false
+        const now = s.getBaseSnapshot(key)
+        if (sameNonBarFields(sh.snap, now)) return true
+        if (picture && onlyAnswerMarksMoved(sh.snap, now)) { noteHiddenCatchUp('answered'); return true }
+        noteShowSyncWhy(fieldsMoved(sh.snap, now))
+        return false
       }, smallFromShown: () => {
         const sh = shownRef.current
         return !!sh && sh.key === key && smallCatchUp(sh.snap, s.getBaseSnapshot(key))

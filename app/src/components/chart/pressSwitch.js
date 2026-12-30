@@ -32,6 +32,11 @@
 //     it the server's whole daily (data/barStore/status.deviceDayProvenOf). No build variable. Its way
 //     back for everyone is the server's chart-speed kill (lib/chartSpeed, CHART_SPEED_ENABLED=0), an open page's too; the key lets
 //     one browser be compared with the others.
+//   THE SAME, FOR EXTENDED HOURS AND D / W / M   localStorage 'uct.press.samePictureWide'   build VITE_PRESS_SAME_PICTURE_WIDE
+//     (chart/samePicture). Under the same kill.
+//   A HOVER'S OWN DRAWING IS NOT A BUSY PAGE   localStorage 'uct.press.ownDraw'   build VITE_PRESS_OWN_DRAW
+//     On a board of up to three linked charts, the long frame that drew a hovered row's hidden charts no longer holds the
+//     server's answer for them back past the click (chart/pressBoard `noteRowDrawn`). Under the same kill.
 //   (The swap's catch-up after the paint, `uct.press.lateCatchUp`, was deleted on 2026-12-29: it moved 5 swaps of 783.)
 //
 // ⛔ OFF UNLESS ASKED FOR, every switch here but the one marked ON: no member gets a change until its count test and the
@@ -174,3 +179,42 @@ export function pressDayMarkOn() {
 }
 /** Tests: force the switch (null re-reads it). */
 export function __setPressDayMarkForTests(v) { _dayMark = v === null || v === undefined ? null : !!v }
+
+export const PRESS_SAME_PICTURE_WIDE_KEY = 'uct.press.samePictureWide'
+
+let _buildSamePictureWide
+try { _buildSamePictureWide = import.meta.env.VITE_PRESS_SAME_PICTURE_WIDE } catch { _buildSamePictureWide = undefined }
+
+function _storedSamePictureWide() {
+  try { return globalThis.localStorage?.getItem(PRESS_SAME_PICTURE_WIDE_KEY) ?? null } catch { return null }
+}
+
+let _samePictureWide = null
+/** The same question of the extended-hours view and of D / W / M (chart/samePicture). Its own switch, under the same kill. */
+export function pressSamePictureWideOn() {
+  if (chartSpeedKilled()) return false
+  if (_samePictureWide === null) _samePictureWide = resolvePressSwitch({ stored: _storedSamePictureWide(), buildConst: _buildSamePictureWide })
+  return _samePictureWide
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressSamePictureWideForTests(v) { _samePictureWide = v === null || v === undefined ? null : !!v }
+
+export const PRESS_OWN_DRAW_KEY = 'uct.press.ownDraw'
+
+let _buildOwnDraw
+try { _buildOwnDraw = import.meta.env.VITE_PRESS_OWN_DRAW } catch { _buildOwnDraw = undefined }
+
+function _storedOwnDraw() {
+  try { return globalThis.localStorage?.getItem(PRESS_OWN_DRAW_KEY) ?? null } catch { return null }
+}
+
+let _ownDraw = null
+/** Is the long frame that drew a small board's hidden charts for a hovered row left out of the busy-page rule, for the
+ *  answer those charts wait for (chart/pressBoard)? Never under the server's kill, as above. */
+export function pressOwnDrawOn() {
+  if (chartSpeedKilled()) return false
+  if (_ownDraw === null) _ownDraw = resolvePressSwitch({ stored: _storedOwnDraw(), buildConst: _buildOwnDraw })
+  return _ownDraw
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressOwnDrawForTests(v) { _ownDraw = v === null || v === undefined ? null : !!v }

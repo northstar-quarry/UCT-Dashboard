@@ -101,7 +101,11 @@ def build_app(start_feed: bool = True) -> FastAPI:
 
 def main() -> None:
     import uvicorn
+    from api.services import gc_watch, gil_tuning
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    # As on stream-ingest (see there): Python's own full collections timed and kept short, a short wait for the GIL.
+    gc_watch.start(deep_ok=gc_watch.session_over)
+    gil_tuning.apply()
     uvicorn.run(build_app(), host="0.0.0.0", port=int(os.environ.get("PORT", "8080")),
                 log_level="info", access_log=False, timeout_graceful_shutdown=10)
 

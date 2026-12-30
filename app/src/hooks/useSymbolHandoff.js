@@ -492,7 +492,13 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
     const left = outcome === 'left'
     let bars = null
     try { bars = storePrefetch.barsNow?.() ?? null } catch { bars = null }
-    const rec = noteDeviceSwitch({ sym, tf: String(tf), bars, at: performance.now(), shown: null, outcome: out, hold: null, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, settle, ops, rt, join })
+    // `vouched` (2026-12-29, `uct.press.vouch`): the witness whose word showed a held copy that is behind the clock, 'device' |
+    // 'server' (data/barStore/heldVouch.js); null: none was needed. The `hold` a sweep reads says 'vouched:<who>' of a switch
+    // shown without a wait; one that waited says it behind its `prep:` (notePrep)
+    let vouched = null
+    try { vouched = intraday && !left ? storePrefetch.vouchedBy?.(sym, vtf, { ...sess, ending: true }) ?? null : null } catch { vouched = null }
+    const hold = vouched && route !== 'prepare' ? `vouched:${vouched}` : null
+    const rec = noteDeviceSwitch({ sym, tf: String(tf), bars, at: performance.now(), shown: null, outcome: out, hold, vouched, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, settle, ops, rt, join })
     if (left) return rec
     // `lag` (2026-12-08): the live overlay's age at this commit, wall s since its `through` (diag.js), asked of the leader
     const wall = Date.now()
@@ -560,13 +566,14 @@ function primeDeviceFor(sym, tf, sess) {
 /** ⭐ (2026-12-14) ASK THIS CHART'S SWITCH TAIL for `sym` now, ahead of its switch (handoffGroups tailGroup: a typed text
  *  that IS a ticker), on the intraday key its prepare will read (a custom timeframe's base key; its session; never a
  *  window at a date). prefetch.tailAhead decides: a copy behind the clock, in a running session. Store on only (the
- *  legacy source has no store to ask into); with or without the device store. */
-function tailAheadFor(sym, tf, sess) {
+ *  legacy source has no store to ask into); with or without the device store. `guess`: the ticker the text is most likely on
+ *  its way to, on a lane of its own. */
+function tailAheadFor(sym, tf, sess, guess = false) {
   if (parseRatio(sym)) return undefined   // (one name per lane: its legs' tails are asked by their own prepares)
   if (!BARSTORE || !sym || !tf || /^ECON:/i.test(String(sym)) || sess?.viewWindow) return undefined
   const base = String(fetchTf(String(tf)))
   if (!INTRADAY.has(base)) return undefined
-  try { return storePrefetch.tailAhead(sym, base, { showExtended: sess?.showExtended, lane: 'typed' }) } catch { return undefined }
+  try { return storePrefetch.tailAhead(sym, base, { showExtended: sess?.showExtended, lane: guess ? 'guess' : 'typed' }) } catch { return undefined }
 }
 
 /** ⭐ (2026-11-21, the cold switch) Wake `cb` on each change of the entry (sym, tf) shows, instead of polling it
@@ -664,7 +671,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       prime: (sym) => primeRef.current(sym),
       // (2026-12-17, handoffGroups.primeGroupNow) a typed name's read: at once, never behind an older text's read in flight
       primeNow: (sym) => primeDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, viewRef.current.member, viewRef.current.tf)),
-      tailAhead: (sym) => tailAheadFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf)),
+      tailAhead: (sym, guess) => tailAheadFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), guess),
       canShowNow: (sym, settleNow) => {
         const gate = decisionGateFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), settleRef.current, settleNow, viewNeed(member, viewRef.current.tf), member)
         gateRef.current = { sym, gate }
@@ -840,7 +847,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       const notePrep = (r) => {
         if (!r || prepNow == null) return
         r.prep = prepNow
-        if (r.hold == null) r.hold = `prep:${prepNow}`
+        if (r.hold == null) r.hold = `prep:${prepNow}${r.vouched ? `|vouched:${r.vouched}` : ''}`
       }
       // ⛔⛔ (2026-12-10: 1h charts shown as one candle) THE COPY THIS SWITCH DECIDED ON STAYS HELD UNTIL IT IS SHOWN. A chart ready at
       // once waits for its panes' columns and for the rest of its linked group, its rows pinned by nothing: a page over its

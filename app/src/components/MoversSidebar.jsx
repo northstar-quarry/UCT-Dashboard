@@ -5,6 +5,7 @@ import useMarketOpen from '../hooks/useMarketOpen'
 import useBatchTweetCounts from '../hooks/useBatchTweetCounts'
 import useTickerTweets from '../hooks/useTickerTweets'
 import useTweetFeed from '../hooks/useTweetFeed'
+import { showXPosts } from '../lib/xPosts'
 import { timeAgo } from '../utils/timeAgo'
 import TickerPopup from './TickerPopup'
 import CompanyLogo from './CompanyLogo'
@@ -182,7 +183,8 @@ export default function MoversSidebar({ data: propData }) {
               </div>
               {/* TapeFeed has no route of its own; the rail is its home. Full
                   width, below both mover columns (not a 3rd grid cell). */}
-              {UI_ENABLED && (
+              {/* inside the phone apps there is no tape: no label, no rows, no request (lib/xPosts.js) */}
+              {UI_ENABLED && showXPosts() && (
                 <div className={styles.tapeSection}>
                   <span className={styles.tapeLabel}>ON THE TAPE</span>
                   <TapeList items={tweets} failed={Boolean(tweetsError)} />

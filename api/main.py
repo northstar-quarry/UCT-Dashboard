@@ -2481,6 +2481,34 @@ def _resume_gate_stats(stats: dict, through: int) -> dict:
     return {**stats, "built": total, "settled_bars": {**sb, "current_rows": on}}
 
 
+#: {session: how often this server has tried to put that night in the archive}; `_NIGHT_TRIES` = it is there, or given up on.
+_NIGHTS_LOOKED_FOR: dict = {}
+_NIGHT_TRIES = 3
+
+
+def _keep_a_missed_night() -> None:
+    """The night of a complete build that is not in the archive. A restart between a build's last row and the steps after it
+    loses them, and the resume job then finds every row current (12-29: the build done at 08:41:44 UTC, the server
+    replaced within the minute; the nights of 12-07, 12-09, 12-21 and 12-28 were lost). The rows are there until the
+    next build, so the steps run from them now, on the nightly's own condition: enough rows on one session."""
+    from api.services.screener import asof_archive, snapshot_db
+    table = snapshot_db.session_of_the_table()
+    if table is None:
+        return
+    session, on, total = table
+    if on < total * NIGHTLY_CURRENT_SHARE or _NIGHTS_LOOKED_FOR.get(session, 0) >= _NIGHT_TRIES:
+        return
+    if not asof_archive._r2_configured():
+        return
+    if str(session) in asof_archive.read_index("nightly", strict=True):
+        _NIGHTS_LOOKED_FOR[session] = _NIGHT_TRIES
+        return
+    _NIGHTS_LOOKED_FOR[session] = _NIGHTS_LOOKED_FOR.get(session, 0) + 1
+    print(f"[scheduler] the night of {session} is complete ({on} of {total} rows) and not in the archive: keeping it now")
+    _record_screen_membership("missed night")
+    _archive_screener_history("missed night")
+
+
 def _run_snapshot_resume() -> None:
     """The resume job. Never raises. Off with SCREENER_SNAPSHOT_RESUME_ENABLED=0."""
     try:
@@ -2498,7 +2526,9 @@ def _run_snapshot_resume() -> None:
         if rows is not None and screener_universe.renew().get("renewed"):     # the nightly died before it had the list
             rows, why = plan()
         if rows is None:
-            if why not in ("every row is current", "outside the resume window"):
+            if why in ("every row is current", "outside the resume window"):
+                _keep_a_missed_night()
+            else:
                 print(f"[scheduler] screener snapshot resume: not run ({why}; behind={behind})")
             return
         session = snapshot_builder.settled_session(now)
@@ -4172,6 +4202,38 @@ def register_panel_prewarm_job(scheduler):
         # IntervalTrigger's first fire is one full interval after the scheduler
         # starts, and a deploy cadence faster than that starves the job forever.
         next_run_time=datetime.now(_ET) + timedelta(minutes=4))
+    return True
+
+
+def _keep_analogues_held() -> bool:
+    """Work "days like today" out again when nothing fresh is held. True when it was worked out.
+
+    The answer is dropped by every evening's breadth push and is six hours old by mid-session, and only a member opening
+    ANLG (or a restart) filled it again; the UCT Agent's `market.analogs` reads the held copy and never searches, so
+    with nobody on the page it had nothing to say. One read of the breadth history and one pass over it, about 1.5 s
+    (measured on the web service 2026-12-29), at most once an hour and only when it is missing."""
+    from api.services import breadth_analogues, breadth_analogues_held
+    if breadth_analogues_held.held_analogues()[2] == "held":
+        return False
+    breadth_analogues.find_deep_analogues(top_n=10)      # the most the route gives: the reader cuts it to what was asked
+    return True
+
+
+def register_analogues_keep_job(scheduler):
+    """Hourly: keep the "days like today" answer held (`_keep_analogues_held`)."""
+    from datetime import timedelta
+
+    from apscheduler.triggers.interval import IntervalTrigger
+
+    def _run():
+        try:
+            if _keep_analogues_held():
+                logging.getLogger(__name__).info("[analogues-keep] worked out again")
+        except Exception:
+            logging.getLogger(__name__).exception("[analogues-keep] failed")
+
+    scheduler.add_job(_run, trigger=IntervalTrigger(hours=1), id="analogues_keep", max_instances=1, replace_existing=True,
+                      coalesce=True, next_run_time=datetime.now(_ET) + timedelta(minutes=15))
     return True
 
 
@@ -9594,6 +9656,7 @@ async def lifespan(app: FastAPI):
         try:
             if register_company_news_jobs(_scheduler):
                 print("[startup] company news ingestion scheduled")
+            register_analogues_keep_job(_scheduler)
             if register_panel_prewarm_job(_scheduler):
                 print("[startup] company panel prewarm scheduled")
         except Exception as e:
@@ -12048,6 +12111,17 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[startup] support digest start failed (non-fatal): {e}")
 
+        # Discord trade alerts: the stops and the after-the-close note (api/services/trade_alert_watch.py). On its own
+        # clock in web's jobs process like the support digest above; this leader runs it only when no jobs process has it.
+        _boot_mark("trade-alert-watch")
+        try:
+            from api.services import jobs_split as _js_ta, trade_alert_watch as _trade_alert_watch
+            if not _light_skip("trade-alert-watch"):     # a developer PC messages no trader
+                if _js_ta.leader_runs(_trade_alert_watch.JOB_NAME):
+                    _trade_alert_watch.start_loop()
+        except Exception as e:
+            print(f"[startup] trade alert watch start failed (non-fatal): {e}")
+
         # Chart-data monitor dead-man (P0a): the worker-side synthetic monitor POSTs a heartbeat
         # here after every cycle; this job pages ops once when the beats stop (chart_monitor/deadman.py).
         _boot_mark("S10259")
@@ -12092,6 +12166,8 @@ async def lifespan(app: FastAPI):
             _js.on_handback(_js_ti.JOB_NAME, _js_ti.start_after_handback)
             from api.services import support_digest as _js_sdg
             _js.on_handback(_js_sdg.JOB_NAME, _js_sdg.start_loop)
+            from api.services import trade_alert_watch as _js_taw
+            _js.on_handback(_js_taw.JOB_NAME, _js_taw.start_loop)
             if _js.start_handback_watch():
                 print(f"[startup] jobs process tasks {_js.moved()}: the leader watches for a hand-back")
         except Exception as e:  # noqa: BLE001

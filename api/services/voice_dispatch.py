@@ -12,7 +12,7 @@ import json
 import logging
 import time
 
-from api.services.voice_tools import dispatch
+from api.services.voice_tools import dispatch, posts_kw
 from api.services.voice_session_service import append_transcript
 
 _log = logging.getLogger(__name__)
@@ -38,11 +38,14 @@ def run_tool(
     user_id: str,
     tool_name: str,
     args: dict,
+    x_posts: bool = True,
 ) -> dict:
     """
     Execute a tool. Always returns {ok, result|error}.
 
     session_id: optional. When present, appends a transcript entry of role 'tool'.
+    x_posts: the route's answer to x_posts.x_posts_allowed(request). False = the
+    call came from the iPhone, iPad or Android app: no post from X in the result.
     """
     safe_args = args or {}
     _t0 = time.monotonic()
@@ -51,6 +54,7 @@ def run_tool(
         result = dispatch(
             tool_name, safe_args,
             user={"id": user_id, "session_id": session_id},
+            **posts_kw(x_posts),
         )
     except KeyError as e:
         msg = f"tool {tool_name!r} not found"

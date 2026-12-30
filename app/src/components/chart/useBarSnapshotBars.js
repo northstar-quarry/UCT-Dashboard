@@ -37,7 +37,7 @@ import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { ERROR_RETRY_MS, ERROR_RETRY_MAX_MS } from '../../data/barStore/network'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf, newestBarUnconfirmedOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed, quietDailyPaints } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed, quietDailyPaints, vouchedBy } from '../../data/barStore/prefetch'
 import { QUIET_GAPS } from '../../data/barStore/quietDaily'
 import { fullBarsFor } from '../../utils/barsBackfill'
 import { pressQuietDaily } from './pressSwitch'
@@ -68,8 +68,8 @@ const PRIOR_SESSION_S = 8 * 3600
 const PAINTS = new Set([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UPDATING])
 // (2026-11-28) how the timeframe presses' right edges were settled, for the speed rig (`window.__uctTfEdge`): counted once
 // per press (per key a timeframe switch lands on): `current` (no hold: the copy was current), `closed` / `live` (released by
-// proof, prefetch edgeSettled), `asked` (held for the answer)
-const _tfEdge = { current: 0, closed: 0, live: 0, asked: 0 }
+// proof, prefetch edgeSettled), `vouched` (a witness's word, prefetch vouchedBy), `asked` (held for the answer)
+const _tfEdge = { current: 0, closed: 0, live: 0, vouched: 0, asked: 0 }
 if (typeof window !== 'undefined') window.__uctTfEdge = _tfEdge
 function _noteTfEdge(seen, key, wait, proof) {
   if (!key) { seen.current = null; return }
@@ -78,6 +78,7 @@ function _noteTfEdge(seen, key, wait, proof) {
   if (!wait) _tfEdge.current += 1
   else if (proof === 'closed') _tfEdge.closed += 1
   else if (proof === 'live') _tfEdge.live += 1
+  else if (proof) _tfEdge.vouched += 1
   else _tfEdge.asked += 1
 }
 // (2026-12-02) the timeframe presses whose hold RAN TO ITS BOUND (TF_SWITCH_EMPTY_HOLD_MS), for the speed rig and a member's
@@ -797,7 +798,7 @@ export function useBarSnapshotBars({
     () => (key ? (store.network.answeredAt?.(key) ?? null) : null),
     () => null,
   )
-  const _behindForming = _fromOtherTf && isIntraday && !_isCustomTf && !!snap && (() => {
+  const _behindHeld = _fromOtherTf && isIntraday && !_isCustomTf && !!snap && (() => {
     const tail = snap.developing?.t ?? (snap.bars.length ? snap.bars[snap.bars.length - 1].t : null)
     const f = expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' })
     return keptCopyHeldOnPress({ tail, forming: f, step: PERIOD_SEC[String(resolvedTf)], answered: _answeredRows,
@@ -809,6 +810,14 @@ export function useBarSnapshotBars({
       // second, identical read. A read, never an ask; any doubt (a store without it) holds as before.
       && !(() => { try { return tailWarmed(sym, resolvedTf, { showExtended, viewWindow }) === true } catch { return false } })()
   })()
+  // ⭐ (2026-12-29, `uct.press.vouch`, data/barStore/heldVouch.js; 12 of 14 such holds in two scoreboard runs) ...NOR A HELD SERVER
+  // COPY A WITNESS SAYS NOTHING TRADED SINCE. What these holds prevent is a bar that appends right after the paint (reviews of
+  // #3063 and #4456). Here the copy is proven complete through the newest closed bucket, no bar is known to be forming, and no
+  // other timeframe of the ticker on this page, the chart being left among them, shows a later trade. Without that word (and
+  // always with the switch off) every rule above and below decides as before.
+  const _vouched = _behindHeld || (_isTfSwitch && !!snap && !_answered && _edgeProvisional)
+    ? (() => { try { return vouchedBy(sym, resolvedTf, { showExtended, viewWindow }) ?? null } catch { return null } })() : null
+  const _behindForming = _behindHeld && !_vouched
   function _behindUnanswered(snap, tail, f) {
     // ⛔ (review of #4456) THE SESSION CLOCK FIRST, for every copy, the device's included: rows that stop short of the forming
     // bucket in session are behind whatever the copy's stamp vouches (a 1m copy two minutes short paints, then the server's
@@ -1010,9 +1019,9 @@ export function useBarSnapshotBars({
   // proof reaches its close, or the push stream has fed the key without a break since before the rows' first missing
   // bucket (prefetch `edgeSettled`). Without that proof the press holds for its answer, as before.
   const _edgeWait = _isTfSwitch && !!snap && !_answered && _edgeProvisional
-  const _edgeProof = _edgeWait && !!key ? edgeSettled(key, { showExtended }) : null
+  const _edgeProof = _edgeWait && !!key ? (edgeSettled(key, { showExtended }) ?? _vouched) : null
   const _tfEdgeSeenRef = useRef(null)
-  _noteTfEdge(_tfEdgeSeenRef, _isTfSwitch && !!snap && !!key ? key : null, _edgeWait, _edgeProof)
+  _noteTfEdge(_tfEdgeSeenRef, _isTfSwitch && !!snap && !!key ? key : null, _edgeWait || !!_vouched, _edgeProof ?? _vouched)
   const _tfSwitchHold = (_isTfSwitch && !!snap && ((_edgeWait && !_edgeProof) || _lakeHold)) || _emptyHold || _sessHold
   tfSwitchHoldRef.current = _tfSwitchHold
   // ⛔ (review of #3063) PAST THE BOUND, STILL BEHIND AND UNANSWERED: the honest loading state (no bars: the skeleton), never
@@ -1105,7 +1114,7 @@ export function useBarSnapshotBars({
     cur.rec.outcome = 'shown'
     cur.rec.painted = _pressSource(snap)
     cur.rec.reason = v?.reason ?? cur.rec.reason
-    cur.rec.hold = cur.hold
+    cur.rec.hold = _vouched ? [cur.hold, `vouched:${_vouched}`].filter(Boolean).join('|') : cur.hold   // (as the handoff's record says it)
     try { cur.rec.join = deviceTrailOf(sym, resolvedTf, { showExtended, viewWindow }) ?? null } catch { cur.rec.join = null }
   })
   // ⛔⛔ (follow-up of #3380) A PRESS WHOSE HOLD RAN OUT STILL SHORT OF THE VIEW IS NEVER SHOWN AS COMPLETE. Past

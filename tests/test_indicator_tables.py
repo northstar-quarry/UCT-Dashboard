@@ -297,6 +297,20 @@ def test_the_route_answers_the_callers_own_table(client):
     assert "columns" in cat and {"def_id": "u_ccccccccccc1", "name": "Stats"} in cat["tables"]
 
 
+def test_the_route_runs_it_at_the_members_settings(client, monkeypatch):
+    from api.services import user_definitions
+    doc = _script("Len", "bar.table('t', 'top_right', [['n', String(bar.input.n)]]);")
+    doc["inputs"] = [{"key": "n", "type": "int", "default": 5, "label": "N"}]
+    doc["compute"]["source"] = doc["compute"]["source"].replace(
+        "outputs:", "inputs: { n: { type: 'int', default: 5 } }, outputs:")
+    row = _row("u_ccccccccccc8", doc)
+    monkeypatch.setattr(user_definitions, "get", lambda uid, did, *a, **k: row if (uid, did) == (USER, "u_ccccccccccc8") else None)
+    ask = {"def_id": "u_ccccccccccc8", "sym": "AAPL"}
+    shown = [_texts(client.post("/api/user-definitions/tables", json=body).json()["tables"][0])[1][2]
+             for body in ({**ask, "params": {"n": 9}}, ask, {**ask, "params": {}})]
+    assert shown == ["9", "5", "5"]
+
+
 def test_the_route_refuses_a_malformed_request_by_field(client):
     assert client.post("/api/user-definitions/tables", json={"def_id": "u_ccccccccccc1"}).status_code == 422
     assert client.post("/api/user-definitions/tables", json={"def_id": "", "sym": "AAPL"}).status_code == 422

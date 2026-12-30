@@ -67,6 +67,7 @@ def test_movable_is_exactly_the_stage_2_and_stage_3_tasks():
                                "darkpool_flatfile",                 # (2026-12-25) darkpool.db rows only
                                "options_log_kept",                  # (2026-12-28) files on the volume named by one JSON
                                "screener_chart_prices",             # (2026-12-29) one file on the volume
+                               "trade_alert_watch",                 # (2026-12-29) trade_alerts.db rows + Discord messages
                                "j2_excursion_catchup"}              # (2026-12-09) j2_trade_excursions rows only
 
 

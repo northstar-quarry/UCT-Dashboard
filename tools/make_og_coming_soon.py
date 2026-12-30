@@ -8,8 +8,14 @@ Rendered through Playwright rather than drawn with Pillow so it uses the real
 brand face (Instrument Sans) and the same curve geometry as the live page —
 a hand-drawn approximation drifts from the page it is supposed to preview.
 
-Re-run after changing the launch date:
-    python tools/make_og_coming_soon.py --date "January 1, 2027"
+The card names NO launch date unless one is given (owner, 2026-12-29: "show no
+date until I pick one"; it said "January 1, 2027" before). With no date the
+foot line is the one true thing that is open today: founder access.
+
+Re-run when the owner picks a date, and again if it moves (with the repo
+venv's Python: it needs Playwright and its Chromium):
+    python tools/make_og_coming_soon.py --date "February 1, 2027"
+    python tools/make_og_coming_soon.py            # no date
 
 ⚠️ THEN BUMP `?v=` IN THE `IMAGE` CONSTANT IN app/vite.config.js. The route
 serves this with max-age=86400, so Cloudflare keeps handing out the previous
@@ -21,6 +27,7 @@ only thing that reliably makes the new card appear.
 import argparse
 import pathlib
 import sys
+from html import escape as html_escape
 
 OUT = pathlib.Path(__file__).resolve().parents[1] / "app" / "public" / "og-coming-soon.png"
 
@@ -185,15 +192,25 @@ HTML = """<!doctype html>
       <h1>Coming<span class="s">Soon</span></h1>
       <div class="tag">Navigate the market, effectively.</div>
     </div>
-    <div class="foot"><span class="date">{date}</span><span class="dsub">Founder access open</span></div>
+    <div class="foot">{foot}</div>
   </div>
 </body></html>"""
 
 
+def foot_html(date: str) -> str:
+    """The card's bottom line. With a date: the date, then the founder note.
+    With none: the founder note alone, in the date's place and weight, so the
+    line never reads as a gap where a date used to be."""
+    date = html_escape(date.strip())
+    if not date:
+        return '<span class="date">Founder access open</span>'
+    return f'<span class="date">{date}</span><span class="dsub">Founder access open</span>'
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--date", default="January 1, 2027",
-                    help="launch date shown on the card")
+    ap.add_argument("--date", default="",
+                    help='launch date shown on the card, e.g. "February 1, 2027" (default: no date)')
     args = ap.parse_args()
 
     try:
@@ -205,7 +222,7 @@ def main() -> int:
     html = HTML.format(
         past=PAST_D,
         ahead=AHEAD_D,
-        date=args.date,
+        foot=foot_html(args.date),
         mark=mark_svg("#67DB44", "#E23E23", 30),   # the real logo, in the lockup
         rose=mark_svg("#d6ba69", "#9a7a2c", 212),  # gold restatement, as the rose
     )

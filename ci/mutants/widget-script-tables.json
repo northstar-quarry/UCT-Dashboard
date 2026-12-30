@@ -249,8 +249,8 @@
       "id": "WST-28",
       "mutant": "the widget asks for no table",
       "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
-      "from": "  const tableAnswers = useIndicatorTables(tableIds, sym)",
-      "to": "  const tableAnswers = useIndicatorTables([], sym)",
+      "from": "useIndicatorTables(tableIds, sym, params)",
+      "to": "useIndicatorTables([], sym, params)",
       "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.tables.test.jsx --maxWorkers=2",
       "expectRed": "asks the server for exactly"
     },
@@ -321,8 +321,8 @@
       "id": "WST-36",
       "mutant": "a request is made with no symbol",
       "file": "app/src/hooks/useIndicatorTables.js",
-      "from": "  return ids.length && sym ? [INDICATOR_TABLES_URL, ids.join(','), String(sym)] : null",
-      "to": "  return ids.length ? [INDICATOR_TABLES_URL, ids.join(','), String(sym)] : null",
+      "from": "  if (!ids.length || !sym) return null\n",
+      "to": "  if (!ids.length) return null\n",
       "rail": "cd app && npx vitest run src/hooks/useIndicatorTables.test.js --maxWorkers=2",
       "expectRed": "nothing is asked with no table or no symbol"
     },

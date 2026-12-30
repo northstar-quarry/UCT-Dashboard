@@ -52,7 +52,8 @@ export async function readData(kind, params = {}, { purpose = 'answer', turnId }
   let envl = r.data
   // Not held on the server yet: the panel's own request fills it, then the same read is asked again (openFirst.js). At
   // most twice: the second time is for a panel that answers "being worked out" and builds in the background. A second
-  // read that is refused (the turn's read budget) or fails keeps the first, honest answer.
+  // read that is refused (the turn's read budget) or fails keeps the first, honest answer. A half-held answer is filled
+  // once: what is still missing after that is said.
   for (let i = 0; i < 2; i += 1) {
     const urls = opensFor(kind, params, envl)
     if (!urls.length) break
@@ -61,6 +62,7 @@ export async function readData(kind, params = {}, { purpose = 'answer', turnId }
     const again = await read()
     if (!again.ok || !again.data || typeof again.data !== 'object' || again.data.status === 'refused') break
     envl = again.data
+    if (envl.status !== 'unavailable') break
   }
   noteProxy(turnId, envl)
   return envl

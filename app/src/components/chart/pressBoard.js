@@ -25,6 +25,7 @@ import { installLiveUiQueue } from './liveUiQueue'
 import { typedNextFor } from './neighborFrames'
 import { afterPaint } from '../../utils/afterPaint'
 import { setTypedPaceBusyProbe } from './typedPace'
+import { pressOwnDrawOn } from './pressSwitch'
 
 /** The most shown double-buffered charts one press may pre-render (a board of more draws nothing at the press). */
 export const PRESS_RENDER_MAX_CHARTS = 3
@@ -40,6 +41,11 @@ const _stats = { big: 0, busy: 0, longEnd: -Infinity, restSlow: 0, restStill: 0,
 // steps' cost (ms), `queued` charts waiting now
 const _prepStats = { stages: 0, steps: 0, pressSteps: 0, busy: 0, dropped: 0, ownLong: 0, stepMs: [], queued: 0 }
 _stats.prep = _prepStats
+// (`uct.press.ownDraw`, below) `frames` long frames that were a small board's own hidden drawing, `mixed` ones that held such a
+// drawing and PRESS_BUSY_FRAME_MS or more of other work (busy, as before), `let` answers' re-renders the busy rule would have
+// held and this ran at once, `ready` charts a press then swapped to on such a re-render: the answer was drawn before the click
+const _ownDraw = { frames: 0, mixed: 0, let: 0, ready: 0 }
+_stats.ownDraw = _ownDraw
 try { if (typeof window !== 'undefined') window.__uctPressBoard = _stats } catch { /* no window */ }
 /** (rails, the rig) presses that drew nothing for the board's size (`big`) or a long frame just before (`busy`), and when
  *  the newest long frame ended (`longEnd`, performance.now); (slowPressDevice) rests armed on a slow device's still rule
@@ -56,13 +62,18 @@ export function __resetPressBoardForTests() {
   for (const k of ['stages', 'steps', 'pressSteps', 'busy', 'dropped', 'ownLong', 'queued']) _prepStats[k] = 0
   _pressUntil = -Infinity
   _prepStats.stepMs.length = 0; _own.length = 0
+  _drawn.length = 0; _otherEnd = -Infinity
+  for (const k of Object.keys(_ownDraw)) _ownDraw[k] = 0
 }
 
 /** Tests: long-frame entries as the observer delivers them ({ startTime, duration }). */
 export function __takeLongFramesForTests(entries) { _take(entries) }
-/** Note a long frame (or task) that ended at `end` (performance.now): the observer's, or a rail's. */
-export function noteLongFrame(end) {
-  if (Number.isFinite(end) && end > _stats.longEnd) _stats.longEnd = end
+/** Note a long frame (or task) that ended at `end` (performance.now): the observer's, or a rail's. `own`: a small board's own
+ *  hidden drawing (_rowDrawing). */
+export function noteLongFrame(end, own = false) {
+  if (!Number.isFinite(end)) return
+  if (end > _stats.longEnd) _stats.longEnd = end
+  if (!own && end > _otherEnd) _otherEnd = end
 }
 let _obs = null
 let _tried = false
@@ -71,12 +82,47 @@ let _tried = false
 const _own = []
 const OWN_KEEP = 16
 const _ownFrame = (s, e) => _own.some(([a, b]) => s < b && e > a)
+// ⭐⭐ (2026-12-29, `uct.press.ownDraw`; the review of #6710, three charts at normal speed: 75 of 76 clicks refused 'stale' came within
+// 250 ms after a long frame, and that frame was the hover's OWN drawing of the row's hidden charts) A SMALL BOARD'S OWN HIDDEN
+// DRAWING IS NOT A LATE PAGE EITHER. A resting mouse draws the row's two or three hidden charts in ONE React task (p50 50 ms, p90
+// 69), so the page read as busy for the next 250 ms, and the server's answer landing in them was left for input quiet: past the
+// click, which found the charts behind the store. The hook notes the moment such a chart drew (`noteRowDrawn`: made inside that
+// task); the browser's own list of the frame's scripts says how long the task was; what is left of the frame must be short.
+// ⛔ ONLY FOR THAT ANSWER'S RE-RENDER (the probe below, a layer a list row aimed). The press's own pre-render, the staged queue
+// and the typed lanes read `longEnd` as before: there every long frame counts. ⛔ Never on a measured slow device: a chart's
+// re-render there is long enough for the click to wait behind it. ⛔ The answer's re-render is one chart per task, after a frame
+// (boardVisibility `pressNow`), and the browser takes a waiting click between tasks: it waits for one chart at most.
+const _drawn = []
+let _otherEnd = -Infinity   // when the newest long frame that was NOT such a drawing ended
+/** A hidden chart drew the row a list aimed it at, now, on a board whose charts show `center` (useDoubleBuffer, in the
+ *  drawing's own task). A big board's are staged (`_own`) and are not noted. */
+export function noteRowDrawn(center, at = _now()) {
+  if (!pressOwnDrawOn() || pressChartsFor(center) > PRESS_RENDER_MAX_CHARTS) return
+  _drawn.push(at); if (_drawn.length > OWN_KEEP) _drawn.shift()
+}
+/** The counts above, live (window.__uctPressBoard.ownDraw, and window.__uctDoubleBuffer.ownDraw where the rigs read). */
+export function ownDrawStats() { return _ownDraw }
+/** (useDoubleBuffer) a press swapped to a chart whose last drawing was an answer's re-render let through here. */
+export function noteOwnDrawReady() { _ownDraw.ready += 1 }
+/** Was the long frame `e` ([s, end]) a small board's own hidden drawing, with less than PRESS_BUSY_FRAME_MS of anything else? */
+function _rowDrawing(e, s, end) {
+  if (!_drawn.length) return false
+  const held = (a, b) => _drawn.some((t) => t >= a && t <= b)
+  let own = 0
+  if (Array.isArray(e.scripts)) {
+    for (const x of e.scripts) { const a = Number(x?.startTime), d = Number(x?.duration); if (d > 0 && held(a, a + d)) own += d }
+  } else if (held(s, end)) own = end - s   // (a browser with long TASKS alone: the entry is the task)
+  if (!(own > 0)) return false
+  if (end - s - own < PRESS_BUSY_FRAME_MS) { _ownDraw.frames += 1; return true }
+  _ownDraw.mixed += 1
+  return false
+}
 const _take = (entries) => {
   for (const e of entries || []) {
     if (!e || !(Number(e.duration) >= PRESS_BUSY_FRAME_MS)) continue
     const s = Number(e.startTime), end = s + Number(e.duration)
     if (_ownFrame(s, end)) { _prepStats.ownLong += 1; continue }
-    noteLongFrame(end)
+    noteLongFrame(end, _rowDrawing(e, s, end))
   }
 }
 function ensureLongFrameClock() {
@@ -101,7 +147,16 @@ export function pageBusyNow(now = _now()) {
 // FOR A DECIDED TYPED NAME's LAYER (useDoubleBuffer `typedAimUntil`, typedLocal typedDecided): the only press left is Enter,
 // and it flips onto exactly this draw; held for input quiet on a busy page, the draw landed after Enter. (Here, not in
 // boardVisibility: that module is in the entry chunk.)
-setPressBusyProbe((vis) => !(vis && Number.isFinite(vis.typedAimUntil) && _now() < vis.typedAimUntil) && pageBusyNow())
+setPressBusyProbe((vis) => {
+  const now = _now()
+  if (vis && Number.isFinite(vis.typedAimUntil) && now < vis.typedAimUntil) return false
+  if (!pageBusyNow(now)) return false
+  // (`uct.press.ownDraw`) ...nor for a layer a list row aimed, when all that was long lately is the row's own hidden drawing
+  if (!pressOwnDrawOn() || !vis || !(now < vis.rowAimUntil) || slowPressDevice() || now - _otherEnd < PRESS_BUSY_WINDOW_MS) return true
+  _ownDraw.let += 1
+  vis.ownLet = true
+  return false
+})
 /** Did a long frame end within `ms` before `now` (performance.now)? (pageBusyNow with the window named) */
 export function longFrameWithin(ms, now = _now()) {
   ensureLongFrameClock()

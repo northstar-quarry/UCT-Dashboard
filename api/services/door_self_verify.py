@@ -452,7 +452,7 @@ CAP_GUARDS = ("script:object-cap", "script:table-cells-cap")
 #: that returned an object without `barColor: true` (`script:output`) was skipped as `engine:refused`, so the check said
 #: nothing, no repair was made, and the member's chart refused the build. Each names what the program did wrong.
 PROGRAM_GUARDS = CAP_GUARDS + ("script:output", "script:object", "script:colour", "script:past-ahead",
-                               "script:object-future", "script:tf-back")
+                               "script:object-future", "script:tf-back", "script:helper-value")
 
 
 #: ⭐ (2026-12-11, event_memory-012 rerun on #4852) the projection is a trigger for the longer run, never a verdict: a

@@ -8,7 +8,7 @@
 //   S2 pressFreshenOn reads its own key, once (a later write is not seen until the page loads again)
 //   S3 the test override forces it, and null reads the key again
 //   S4 each switch reads its OWN key: one turned on turns no other on
-//   S8 the server's kill (CHART_SPEED_ENABLED=0, the cookie it writes) turns `uct.press.samePicture` off over its own '1'
+//   S8 the server's kill (CHART_SPEED_ENABLED=0, the cookie it writes) turns `uct.press.samePicture`, `samePictureWide` and `ownDraw` off over their own '1'
 //   S9 the quiet daily has two rules: '1' (or the build) the word and a witness, 'word' this browser only
 //   S10 the day mark: on by itself; the server's kill turns it off over a '1', at the page's load or when it is seen on the open page
 import { describe, it, expect, afterEach } from 'vitest'
@@ -18,7 +18,9 @@ import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN
   pressWholeCopyOn, PRESS_WHOLE_COPY_KEY, __setPressWholeCopyForTests,
   pressSamePictureOn, PRESS_SAME_PICTURE_KEY, __setPressSamePictureForTests,
   pressQuietDaily, PRESS_QUIET_DAILY_KEY, __setPressQuietDailyForTests,
-  pressDayMarkOn, PRESS_DAY_MARK_KEY, __setPressDayMarkForTests } from './pressSwitch'
+  pressDayMarkOn, PRESS_DAY_MARK_KEY, __setPressDayMarkForTests,
+  pressSamePictureWideOn, PRESS_SAME_PICTURE_WIDE_KEY, __setPressSamePictureWideForTests,
+  pressOwnDrawOn, PRESS_OWN_DRAW_KEY, __setPressOwnDrawForTests } from './pressSwitch'
 
 // (the last: what it answers with no key and no build constant)
 const SWITCHES = [
@@ -28,6 +30,8 @@ const SWITCHES = [
   ['samePicture', PRESS_SAME_PICTURE_KEY, 'uct.press.samePicture', pressSamePictureOn, __setPressSamePictureForTests, false],
   ['quietDaily', PRESS_QUIET_DAILY_KEY, 'uct.press.quietDaily', () => pressQuietDaily() !== 'off', __setPressQuietDailyForTests, false],
   ['dayMark', PRESS_DAY_MARK_KEY, 'uct.press.dayMark', pressDayMarkOn, __setPressDayMarkForTests, true],
+  ['samePictureWide', PRESS_SAME_PICTURE_WIDE_KEY, 'uct.press.samePictureWide', pressSamePictureWideOn, __setPressSamePictureWideForTests, false],
+  ['ownDraw', PRESS_OWN_DRAW_KEY, 'uct.press.ownDraw', pressOwnDrawOn, __setPressOwnDrawForTests, false],
 ]
 const cookie = (name, value) => { document.cookie = value === null ? `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/` : `${name}=${value}; path=/` }
 /** a new page load: every latch read again */
@@ -157,17 +161,21 @@ describe('the press switches', () => {
     expect(pressEarlyFitOn(), 'the kill outlived its cookie').toBe(true)
   })
 
-  it('S8 the server\'s kill turns the same-picture swap off over the browser\'s own 1', () => {
-    const page = () => { __resetChartSpeedForTests(); __setPressSamePictureForTests(null) }
-    localStorage.setItem(PRESS_SAME_PICTURE_KEY, '1')
+  it.each([
+    ['the regular-hours view', PRESS_SAME_PICTURE_KEY, pressSamePictureOn, __setPressSamePictureForTests],
+    ['the extended view and D / W / M', PRESS_SAME_PICTURE_WIDE_KEY, pressSamePictureWideOn, __setPressSamePictureWideForTests],
+    ['a hover\'s own drawing', PRESS_OWN_DRAW_KEY, pressOwnDrawOn, __setPressOwnDrawForTests],
+  ])('S8 the server\'s kill turns a switch off over the browser\'s own 1: %s', (_, key, on, reset) => {
+    const page = () => { __resetChartSpeedForTests(); reset(null) }
+    localStorage.setItem(key, '1')
     try {
       page()
-      expect(pressSamePictureOn(), 'NON-VACUITY: on without the kill').toBe(true)
+      expect(on(), 'NON-VACUITY: on without the kill').toBe(true)
       document.cookie = `${CHART_SPEED_COOKIE}=0; path=/`
       page()
-      expect(pressSamePictureOn()).toBe(false)
+      expect(on()).toBe(false)
     } finally { document.cookie = `${CHART_SPEED_COOKIE}=; max-age=0; path=/`; page() }
-    expect(pressSamePictureOn(), 'the kill lifted: the browser\'s own choice again').toBe(true)
+    expect(on(), 'the kill lifted: the browser\'s own choice again').toBe(true)
   })
 
   it('S9 the quiet daily: off, the word and a witness, the word alone', () => {
