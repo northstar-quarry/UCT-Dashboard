@@ -35,7 +35,7 @@ function BoardCompare({ p, measures, value, compare, vsLabel, notes, onDrill, gr
   const small = measures.some((m, k) => cellOf(value, k + 1, m).small)
   return (
     <>
-      <div className={styles.numbers} data-testid="built-compare-view" style={{ '--jb-n': measures.length }} {...group.groupProps}>
+      <div className={styles.numbers} data-testid="built-compare-view" data-n={measures.length} style={{ '--jb-n': measures.length }} {...group.groupProps}>
         {measures.map((m, k) => {
           const now = tooFewBare(cellOf(value, k + 1, m))
           const then = compare ? tooFewBare(cellOf(compare, k + 1, m)) : null

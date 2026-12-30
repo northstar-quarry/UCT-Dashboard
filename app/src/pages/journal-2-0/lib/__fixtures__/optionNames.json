@@ -1,0 +1,66 @@
+{
+  "about": "What an option trade is called. Read by lib/optionNames.test.js (optionCalcs.js strategyFace, prettyStrategyType) and by tests/test_option_names.py (api/services/journal_two/option_names.py): the two copies of one rule.",
+  "types": {
+    "long_call": "Long call", "long_put": "Long put", "short_call": "Short call", "short_put": "Short put",
+    "vertical_debit_call": "Call debit spread", "vertical_credit_call": "Call credit spread",
+    "vertical_debit_put": "Put debit spread", "vertical_credit_put": "Put credit spread",
+    "calendar": "Calendar", "diagonal": "Diagonal", "straddle": "Straddle", "strangle": "Strangle",
+    "iron_condor": "Iron condor", "iron_butterfly": "Iron butterfly", "call_butterfly": "Call butterfly",
+    "put_butterfly": "Put butterfly", "custom": "Custom"
+  },
+  "trades": [
+    {
+      "trade": { "underlying": "CRWV", "strategyType": "long_call", "netEntry": 1200, "netExit": 1800,
+        "legs": [{ "side": "buy", "contractType": "call", "strike": 110, "expiration": "2026-10-16", "qty": 2, "entryPrice": 6, "exitPrice": 9 }] },
+      "face": { "symbol": "CRWV Oct 16 $110C", "side": "Long call", "contracts": 2, "entryPrice": 6, "exitPrice": 9 }
+    },
+    {
+      "trade": { "underlying": "PLTR", "strategyType": "short_put", "netEntry": -520, "netExit": null,
+        "legs": [{ "side": "sell", "contractType": "put", "strike": 77.5, "expiration": "2027-02-19", "qty": 2, "entryPrice": 2.6, "exitPrice": null }] },
+      "face": { "symbol": "PLTR Feb 19 $77.5P", "side": "Short put", "contracts": 2, "entryPrice": 2.6, "exitPrice": null }
+    },
+    {
+      "trade": { "underlying": "META", "strategyType": "vertical_debit_call", "netEntry": 1500, "netExit": 2400,
+        "legs": [
+          { "side": "buy", "contractType": "call", "strike": 610, "expiration": "2027-01-15", "qty": 2, "entryPrice": 12, "exitPrice": 18 },
+          { "side": "sell", "contractType": "call", "strike": 590, "expiration": "2027-01-15", "qty": 2, "entryPrice": 4.5, "exitPrice": 6 }] },
+      "face": { "symbol": "META 590/610 call debit spread Jan 15", "side": "Long", "contracts": 2, "entryPrice": 7.5, "exitPrice": 12 }
+    },
+    {
+      "trade": { "underlying": "NVDA", "strategyType": "vertical_credit_call", "netEntry": -300, "netExit": -120,
+        "legs": [
+          { "side": "sell", "contractType": "call", "strike": 550, "expiration": "2026-06-20", "qty": 1, "entryPrice": 5, "exitPrice": 2 },
+          { "side": "buy", "contractType": "call", "strike": 560.5, "expiration": "2026-06-20", "qty": 1, "entryPrice": 2, "exitPrice": 0.8 }] },
+      "face": { "symbol": "NVDA 550/560.5 call credit spread Jun 20", "side": "Short", "contracts": 1, "entryPrice": 3, "exitPrice": 1.2 }
+    },
+    {
+      "trade": { "underlying": "AVGO", "strategyType": "iron_condor", "netEntry": -170, "netExit": -50,
+        "legs": [
+          { "side": "buy", "contractType": "put", "strike": 190, "expiration": "2027-01-15", "qty": 1, "entryPrice": 1, "exitPrice": 0.2 },
+          { "side": "sell", "contractType": "put", "strike": 195, "expiration": "2027-01-15", "qty": 1, "entryPrice": 1.9, "exitPrice": 0.4 },
+          { "side": "sell", "contractType": "call", "strike": 220, "expiration": "2027-01-15", "qty": 1, "entryPrice": 1.7, "exitPrice": 0.5 },
+          { "side": "buy", "contractType": "call", "strike": 225, "expiration": "2027-01-15", "qty": 1, "entryPrice": 0.9, "exitPrice": 0.2 }] },
+      "face": { "symbol": "AVGO 190/195/220/225 iron condor Jan 15", "side": "Short", "contracts": 1, "entryPrice": 1.7, "exitPrice": 0.5 }
+    },
+    {
+      "trade": { "underlying": "SPY", "strategyType": "call_butterfly", "netEntry": 450, "netExit": 0,
+        "legs": [
+          { "side": "buy", "contractType": "call", "strike": 600, "expiration": "2026-12-18", "qty": 3, "entryPrice": 6, "exitPrice": 0 },
+          { "side": "sell", "contractType": "call", "strike": 610, "expiration": "2026-12-18", "qty": 6, "entryPrice": 3, "exitPrice": 0 },
+          { "side": "buy", "contractType": "call", "strike": 620, "expiration": "2026-12-18", "qty": 3, "entryPrice": 1.5, "exitPrice": 0 }] },
+      "face": { "symbol": "SPY call butterfly Dec 18", "side": "Long", "contracts": 3, "entryPrice": 1.5, "exitPrice": 0 }
+    },
+    {
+      "trade": { "underlying": "AMD", "strategyType": "calendar", "netEntry": 200, "netExit": null,
+        "legs": [
+          { "side": "buy", "contractType": "call", "strike": 140, "expiration": "2027-03-19", "qty": 1, "entryPrice": 5, "exitPrice": null },
+          { "side": "sell", "contractType": "call", "strike": 140, "expiration": "2027-01-15", "qty": 1, "entryPrice": 3, "exitPrice": null }] },
+      "face": { "symbol": "AMD calendar Jan 15", "side": "Long", "contracts": 1, "entryPrice": 2, "exitPrice": null }
+    },
+    {
+      "trade": { "underlying": "AMD", "strategyType": "custom", "netEntry": 300, "netExit": null,
+        "legs": [{ "side": "buy", "contractType": "put", "strike": 140, "expiration": "2027-01-15", "qty": 1, "entryPrice": 3, "exitPrice": null }] },
+      "face": { "symbol": "AMD 140P long Jan 15", "side": "Long", "contracts": 1, "entryPrice": 3, "exitPrice": null }
+    }
+  ]
+}

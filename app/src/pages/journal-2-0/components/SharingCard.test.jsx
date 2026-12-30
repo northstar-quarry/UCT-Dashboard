@@ -90,15 +90,27 @@ describe('SharingCard — the list', () => {
     const list = await open()
     const rows = within(list).getAllByRole('listitem')
     expect(rows).toHaveLength(4)
+    const facts = (row) => [...row.querySelector('div > span:nth-of-type(2)').children].map((x) => x.textContent)
     expect(rows[0]).toHaveTextContent('March AMD post-mortem')
-    expect(rows[0]).toHaveTextContent('Share link · created Sep 1, 2026 · expires Oct 1, 2026 · Live')
-    expect(rows[1]).toHaveTextContent('Share link · created Aug 1, 2026 · expires Aug 8, 2026 · Expired')
-    expect(rows[2]).toHaveTextContent('Published note · created Sep 10, 2026 · never expires · Live')
-    expect(rows[3]).toHaveTextContent('Published folder · created Sep 11, 2026 · never expires · Live')
-    expect(rows[3]).toHaveTextContent('3 of up to 500 notes. A note added to the folder appears when you update.')
+    expect(facts(rows[0])).toEqual(['Share link', 'Live until Oct 1, 2026', 'Made Sep 1, 2026', 'P&L widgets and images shown'])
+    expect(facts(rows[1])).toEqual(['Share link', 'Expired Aug 8, 2026', 'Made Aug 1, 2026', 'P&L widgets and images shown'])
+    expect(facts(rows[2])).toEqual(['Published note', 'Live, no end date', 'Made Sep 10, 2026'])
+    expect(facts(rows[3])).toEqual(['Published folder', 'Live, no end date', 'Made Sep 11, 2026', '3 of up to 500 notes'])
+    expect(rows[3]).toHaveTextContent('A note added to the folder appears when you update the page.')
+    // What does not work is said louder than what does.
+    expect(within(rows[1]).getByText('Expired Aug 8, 2026')).toHaveAttribute('data-level', '2')
+    expect(within(rows[0]).getByText('Live until Oct 1, 2026')).not.toHaveAttribute('data-level')
     for (const row of rows) expect(within(row).getByRole('button', { name: /^Revoke/ })).toBeInTheDocument()
     expect(within(list).getAllByRole('button', { name: /^Update/ })).toHaveLength(1)
     expect(within(rows[3]).getByRole('button', { name: 'Update the published folder "Weekly plans"' })).toBeInTheDocument()
+  })
+
+  it('an address that shows nothing says why', async () => {
+    S.shares = [{ ...SHARE, state: 'note in trash' }]
+    S.pubs = [{ ...FOLDER_PUB, state: 'folder deleted' }]
+    const list = await open()
+    expect(within(list).getByText('Not live, the note is in Trash')).toHaveAttribute('data-level', '2')
+    expect(within(list).getByText('Not live, the folder was deleted')).toHaveAttribute('data-level', '2')
   })
 
   it('Tier 3a fix round 1 (minor 11): each share link says whether it hides P&L widgets and images', async () => {
@@ -117,9 +129,27 @@ describe('SharingCard — the list', () => {
     expect(await screen.findByText('You have no share links or published pages.')).toBeInTheDocument()
   })
 
-  it('Revoke on a share link revokes it and says so', async () => {
+  it('Revoke asks first: Cancel sends nothing and the link stays', async () => {
     const list = await open()
     fireEvent.click(within(list).getByRole('button', { name: 'Revoke the share link to "March AMD post-mortem"' }))
+    const ask = await screen.findByRole('dialog', { name: 'Revoke the link to “March AMD post-mortem”?' })
+    expect(ask).toHaveTextContent('The address stops working at once, for everybody who has it. The note stays in your Notebook.')
+    fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(S.calls.filter((x) => x.startsWith('DELETE'))).toEqual([])
+    expect(screen.getByText('March AMD post-mortem')).toBeInTheDocument()
+  })
+
+  const revoke = async (list, name, title) => {
+    const button = within(list).getByRole('button', { name })
+    button.focus()
+    fireEvent.click(button)
+    fireEvent.click(within(await screen.findByRole('dialog', { name: title })).getByRole('button', { name: 'Revoke' }))
+  }
+
+  it('Revoke on a share link revokes it and says so', async () => {
+    const list = await open()
+    await revoke(list, 'Revoke the share link to "March AMD post-mortem"', 'Revoke the link to “March AMD post-mortem”?')
     expect(await screen.findByText('Link to "March AMD post-mortem" revoked. It no longer works.')).toBeInTheDocument()
     expect(S.calls).toContain('DELETE /api/j2/notes/n1/share')
     expect(screen.queryByText('March AMD post-mortem')).toBeNull()
@@ -127,7 +157,7 @@ describe('SharingCard — the list', () => {
 
   it('Revoke on a published page unpublishes it and says so', async () => {
     const list = await open()
-    fireEvent.click(within(list).getByRole('button', { name: 'Revoke the published note "Weekly thesis"' }))
+    await revoke(list, 'Revoke the published note "Weekly thesis"', 'Take “Weekly thesis” off the web?')
     expect(await screen.findByText('"Weekly thesis" unpublished. The page no longer works.')).toBeInTheDocument()
     expect(S.calls).toContain('DELETE /api/j2/publish/slugN')
   })
@@ -137,7 +167,34 @@ describe('SharingCard — the list', () => {
     fireEvent.click(within(list).getByRole('button', { name: 'Update the published folder "Weekly plans"' }))
     expect(await screen.findByText('"Weekly plans" updated. The page now shows 4 notes.')).toBeInTheDocument()
     expect(S.calls).toContain('POST /api/j2/publish/slugF/refresh')
-    expect(screen.getByText('4 of up to 500 notes. A note added to the folder appears when you update.')).toBeInTheDocument()
+    expect(screen.getByText('4 of up to 500 notes')).toBeInTheDocument()
+  })
+
+  it('what did not work is said, with what is true now, and never as the server put it', async () => {
+    const real = globalThis.fetch
+    const list = await open()
+    vi.stubGlobal('fetch', vi.fn((url, opts = {}) => (opts.method ? json(500, { detail: 'database is locked' }) : real(url, opts))))
+    fireEvent.click(within(list).getByRole('button', { name: 'Update the published folder "Weekly plans"' }))
+    expect(await screen.findByText('Couldn\'t update "Weekly plans". The page shows what it showed before. Try again.')).toHaveAttribute('data-level', '3')
+    await revoke(list, 'Revoke the published note "Weekly thesis"', 'Take “Weekly thesis” off the web?')
+    expect(await screen.findByText('Couldn\'t unpublish "Weekly thesis". The page still works. Try again.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await revoke(list, 'Revoke the share link to "March AMD post-mortem"', 'Revoke the link to “March AMD post-mortem”?')
+    expect(await screen.findByText('Couldn\'t revoke the link to "March AMD post-mortem". It still works. Try again.')).toBeInTheDocument()
+    expect(screen.queryByText(/database is locked/)).toBeNull()
+    expect(within(list).getAllByRole('listitem')).toHaveLength(4)
+  })
+
+  it('a list that did not load says so and can be read again', async () => {
+    const real = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(() => json(502, {})))
+    latchNotebookFlags({ j2_share_links_enabled: true, notebook_publish_enabled: true })
+    render(<SharingCard />)
+    expect(await screen.findByText("Couldn't load your share links and published pages.")).toBeInTheDocument()
+    expect(screen.queryByText('You have no share links or published pages.')).toBeNull()
+    vi.stubGlobal('fetch', real)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('March AMD post-mortem')).toBeInTheDocument()
   })
 
   // ⛔ Final review M-1: Revoke removes its own row, and the button that held focus with it.
@@ -145,9 +202,7 @@ describe('SharingCard — the list', () => {
   // the empty-state sentence when that was the last row -- never to <body>.
   it('M-1: after a Revoke, focus is on the list, not dropped with the row', async () => {
     const list = await open()
-    const revoke = within(list).getByRole('button', { name: 'Revoke the share link to "March AMD post-mortem"' })
-    revoke.focus()
-    fireEvent.click(revoke)
+    await revoke(list, 'Revoke the share link to "March AMD post-mortem"', 'Revoke the link to “March AMD post-mortem”?')
     await screen.findByText('Link to "March AMD post-mortem" revoked. It no longer works.')
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('list', { name: 'Your share links and published pages' })))
     expect(document.activeElement.tabIndex).toBe(-1)
@@ -157,9 +212,7 @@ describe('SharingCard — the list', () => {
     S.shares = []
     S.pubs = [NOTE_PUB]
     const list = await open()
-    const revoke = within(list).getByRole('button', { name: 'Revoke the published note "Weekly thesis"' })
-    revoke.focus()
-    fireEvent.click(revoke)
+    await revoke(list, 'Revoke the published note "Weekly thesis"', 'Take “Weekly thesis” off the web?')
     await screen.findByText('"Weekly thesis" unpublished. The page no longer works.')
     await waitFor(() => expect(document.activeElement).toBe(screen.getByText('You have no share links or published pages.')))
   })
@@ -181,7 +234,11 @@ describe('SharingCard — the list', () => {
 
 describe('SharingCard — the 44px touch floor', () => {
   it('every button reaches var(--tap-min) on the touch tier (<=1024px)', () => {
-    const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/SharingCard.module.css'), 'utf8')
-    expect(css).toMatch(/@media \(max-width: 1024px\) \{\s*\.action \{ min-height: var\(--tap-min\); \}/)
+    const src = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/SharingCard.jsx'), 'utf8')
+    const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/connectors/connections.module.css'), 'utf8')
+    const buttons = [...src.matchAll(/<button type="button" className=\{c\.(\w+)\}/g)].map((m) => m[1])
+    expect(buttons).toHaveLength(3)
+    const [, floor] = /@media \(max-width: 1024px\) \{\s*([^{]+)\{ min-height: var\(--tap-min\); \}/.exec(css)
+    for (const cls of buttons) expect(floor.split(',').map((x) => x.trim())).toContain(`.${cls}`)
   })
 })

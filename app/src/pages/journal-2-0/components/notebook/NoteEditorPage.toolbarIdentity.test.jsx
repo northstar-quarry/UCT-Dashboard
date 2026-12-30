@@ -52,7 +52,7 @@ async function mount() {
   return { editor: pm.editor, pm, root: div }
 }
 
-const boldButton = (toolbar) => within(toolbar).getAllByRole('button').find((b) => b.textContent === 'B')
+const boldButton = (toolbar) => within(toolbar).getByRole('button', { name: 'Bold' })
 
 describe('NoteEditorPage — the toolbar is reconciled, never re-mounted (wave 10, lane 10A)', () => {
   it('a button keeps its DOM node across a re-render the page really made', async () => {
@@ -83,7 +83,7 @@ describe('NoteEditorPage — the toolbar is reconciled, never re-mounted (wave 1
     }
     await waitFor(() => expect(editor.getText()).toContain('typed'))
     const after = within(toolbar).getAllByRole('button')
-    for (const b of before.filter((x) => /toolBtn/.test(x.className) && !/historyBtn/.test(x.className))) {
+    for (const b of before.filter((x) => /toolBtn/.test(x.className))) {
       expect(after).toContain(b)
     }
   }, 60000)

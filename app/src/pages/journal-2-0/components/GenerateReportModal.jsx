@@ -1,174 +1,54 @@
 /**
- * Generate report modal — configures the report scope then opens a
- * new tab with a print-friendly view. User hits Cmd/Ctrl+P to save PDF.
- *
- * Keeps config in-memory only; the print page re-fetches data using the
- * URL params passed through the generated route.
+ * "Generate report": the time, the account and the parts of a report. It opens in a tab of its own, where it is read, printed
+ * or saved as a PDF (ReportPage.jsx); what is picked here travels in its address and is not kept.
  */
-
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import useJ2Accounts from '../hooks/useJ2Accounts'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
-import styles from './GenerateReportModal.module.css'
-
-const PERIODS = [
-  { key: 'week', label: 'This week' },
-  { key: 'month', label: 'This month' },
-  { key: 'last-month', label: 'Last month' },
-  { key: 'ytd', label: 'YTD' },
-  { key: 'all', label: 'All time' },
-]
-
-const SECTIONS = [
-  { key: 'summary', label: 'Summary stats' },
-  { key: 'equity', label: 'Equity curve' },
-  { key: 'daily', label: 'Daily P&L' },
-  { key: 'dow', label: 'Day of week' },
-  { key: 'hourly', label: 'Hourly performance' },
-  { key: 'bySetup', label: 'By setup' },
-  { key: 'bySymbol', label: 'By symbol' },
-  { key: 'trades', label: 'Full trade log' },
-]
-
-function computeRange(period) {
-  const now = new Date()
-  const y = now.getUTCFullYear()
-  const m = now.getUTCMonth()
-  const d = now.getUTCDate()
-  const iso = (dt) => dt.toISOString().slice(0, 10)
-  switch (period) {
-    case 'week': {
-      const dow = now.getUTCDay() // 0 = Sun
-      const mon = new Date(Date.UTC(y, m, d - ((dow + 6) % 7)))
-      return { from: iso(mon), to: iso(now) }
-    }
-    case 'month':
-      return { from: `${y}-${String(m + 1).padStart(2, '0')}-01`, to: iso(now) }
-    case 'last-month': {
-      const lm = m === 0 ? 11 : m - 1
-      const ly = m === 0 ? y - 1 : y
-      const lastDay = new Date(Date.UTC(ly, lm + 1, 0))
-      return {
-        from: `${ly}-${String(lm + 1).padStart(2, '0')}-01`,
-        to: iso(lastDay),
-      }
-    }
-    case 'ytd':
-      return { from: `${y}-01-01`, to: iso(now) }
-    default:
-      return { from: null, to: null }
-  }
-}
+import { REPORT_PARTS, REPORT_PERIODS, periodRange } from '../lib/reportParts'
+import { CancelButton, ChoiceField, FormField, FormRow, FormWindow, MainButton } from './formParts'
+import f from './formParts.module.css'
 
 export default function GenerateReportModal({ onClose }) {
   const { accounts } = useJ2Accounts()
   const { accountId } = useJ2SelectedAccount()
   const [period, setPeriod] = useState('month')
-  const [accountFilter, setAccountFilter] = useState(accountId || 'all')
-  const [selectedSections, setSelectedSections] = useState(
-    SECTIONS.reduce((acc, s) => ({ ...acc, [s.key]: true }), {}),
-  )
+  const [account, setAccount] = useState(accountId || 'all')
+  const [left, setLeft] = useState([])        // the parts that were taken out
+  const parts = REPORT_PARTS.map(([key]) => key).filter((key) => !left.includes(key))
 
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose?.() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
-  const toggleSection = (key) => {
-    setSelectedSections((prev) => ({ ...prev, [key]: !prev[key] }))
-  }
-
-  const generate = () => {
-    const { from, to } = computeRange(period)
+  const open = () => {
+    const { from, to } = periodRange(period)
     const params = new URLSearchParams()
     if (from) params.set('from', from)
     if (to) params.set('to', to)
     params.set('period', period)
-    if (accountFilter !== 'all') params.set('account_id', accountFilter)
-    const sections = Object.entries(selectedSections)
-      .filter(([, v]) => v)
-      .map(([k]) => k)
-      .join(',')
-    params.set('sections', sections)
-    const url = `/journal-2-0/report?${params.toString()}`
-    window.open(url, '_blank', 'noopener,noreferrer')
+    if (account !== 'all') params.set('account_id', account)
+    params.set('sections', parts.join(','))
+    window.open(`/journal-2-0/report?${params.toString()}`, '_blank', 'noopener,noreferrer')
+    onClose?.()
   }
 
-  const selectedCount = Object.values(selectedSections).filter(Boolean).length
-
   return (
-    <div className={styles.backdrop} onClick={(e) => { if (e.target === e.currentTarget) onClose?.() }}>
-      <div className={styles.modal}>
-        <div className={styles.header}>
-          <h2 className={styles.title}>Generate report</h2>
-          <button type="button" className={styles.xBtn} onClick={onClose} aria-label="Close">×</button>
-        </div>
-        <div className={styles.body}>
-          <div className={styles.field}>
-            <span className={styles.label}>Period</span>
-            <div className={styles.pills}>
-              {PERIODS.map((p) => (
-                <button
-                  key={p.key}
-                  type="button"
-                  className={`${styles.pill} ${period === p.key ? styles.pillActive : ''}`}
-                  onClick={() => setPeriod(p.key)}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <label className={styles.field}>
-            <span className={styles.label}>Account</span>
-            <select
-              value={accountFilter}
-              onChange={(e) => setAccountFilter(e.target.value)}
-              className={styles.select}
-            >
-              <option value="all">All accounts</option>
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>{a.name}</option>
-              ))}
-            </select>
-          </label>
-
-          <div className={styles.field}>
-            <span className={styles.label}>Sections</span>
-            <div className={styles.sectionsGrid}>
-              {SECTIONS.map((s) => (
-                <label key={s.key} className={styles.checkRow}>
-                  <input
-                    type="checkbox"
-                    checked={!!selectedSections[s.key]}
-                    onChange={() => toggleSection(s.key)}
-                    className={styles.checkbox}
-                  />
-                  <span>{s.label}</span>
-                </label>
-              ))}
-            </div>
-          </div>
-
-          <p className={styles.hint}>
-            Opens a print-friendly view in a new tab. Use <kbd>Ctrl</kbd>+<kbd>P</kbd>
-            (or <kbd>⌘</kbd>+<kbd>P</kbd>) to save as PDF or print.
-          </p>
-        </div>
-        <div className={styles.footer}>
-          <button type="button" className={styles.ghost} onClick={onClose}>Cancel</button>
-          <button
-            type="button"
-            className={styles.primary}
-            onClick={generate}
-            disabled={selectedCount === 0}
-          >
-            Generate report
-          </button>
-        </div>
-      </div>
-    </div>
+    <FormWindow
+      title="Generate report" onClose={onClose} width={440}
+      foot={<><CancelButton onClick={onClose} /><MainButton disabled={!parts.length} onClick={open}>Generate report</MainButton></>}
+    >
+      <FormRow>
+        <ChoiceField label="Period" value={period} onChange={setPeriod} options={REPORT_PERIODS.map(([value, label]) => ({ value, label }))} />
+        <ChoiceField label="Account" value={account} onChange={setAccount} options={[{ value: 'all', label: 'All accounts' }, ...accounts.map((a) => ({ value: a.id, label: a.name }))]} />
+      </FormRow>
+      <FormField label="What is in it" group hint={parts.length ? null : 'Pick at least one.'}>
+        <FormRow>
+          {REPORT_PARTS.map(([key, name]) => (
+            <label key={key} className={f.tick}>
+              <input type="checkbox" checked={!left.includes(key)} onChange={(e) => { const on = e.target.checked; setLeft((was) => (on ? was.filter((k) => k !== key) : [...was, key])) }} />
+              <span className={f.tickWords}>{name}</span>
+            </label>
+          ))}
+        </FormRow>
+      </FormField>
+      <p className={f.facts}>It opens in a new tab, ready to print or to save as a PDF.</p>
+    </FormWindow>
   )
 }

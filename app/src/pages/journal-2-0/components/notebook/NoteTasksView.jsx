@@ -1,8 +1,11 @@
 import { useId, useState } from 'react'
 import useSWR from 'swr'
 import { useNavigate } from 'react-router-dom'
-import UIcon from '../../../../components/ui/UIcon'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
+import LoadFailed from '../LoadFailed'
 import { TASK_GROUPS, dueLabel, groupTasks, noteTaskPath } from '../../lib/noteTasks'
+import s from './page.module.css'
+import v from './noteViews.module.css'
 import styles from './NoteTasksView.module.css'
 
 /**
@@ -10,11 +13,11 @@ import styles from './NoteTasksView.module.css'
  * notes, in one list: Overdue / Today / Upcoming / No date. A row opens its
  * note at that task (`?task=<index>`, see `lib/noteTasks.js`).
  *
- * ⛔ READ-ONLY IN V1, BY DECISION. There is no checkbox to tick here. Ticking a
- * task from this list would write into a note from outside that note's
- * editor — a second writer, which the offline layer resolves by FORKING the
- * note. The member ticks the task inside the note, where the editor owns the
- * write; the row says so.
+ * ⛔ READ-ONLY IN V1, BY DECISION. There is no checkbox to tick here, and nothing
+ * that looks like one. Ticking a task from this list would write into a note from
+ * outside that note's editor — a second writer, which the offline layer resolves
+ * by FORKING the note. The member ticks the task inside the note, where the editor
+ * owns the write: the row opens it there.
  *
  * A due date comes from a `dateMention` inside the task (editor lane contract:
  * attr `date` = `YYYY-MM-DD`). Server: GET /api/j2/notes/tasks
@@ -27,8 +30,8 @@ async function fetcher(url) {
 }
 
 const STATUSES = [
-  { key: 'open', label: 'Open' },
-  { key: 'done', label: 'Done' },
+  { value: 'open', label: 'Open tasks' },
+  { value: 'done', label: 'Done tasks' },
 ]
 
 export default function NoteTasksView({ onOpenTask }) {
@@ -49,24 +52,20 @@ export default function NoteTasksView({ onOpenTask }) {
 
   let body
   if (isLoading && !data) {
-    body = <p className={styles.state} role="status">Loading your tasks…</p>
-  } else if (error) {
-    body = (
-      <div className={styles.state} role="alert">
-        <p>Couldn’t load your tasks.</p>
-        <button type="button" className={styles.retry} onClick={() => mutate()}>Try again</button>
-      </div>
-    )
+    body = <p className={v.empty} role="status">Loading your tasks…</p>
+  } else if (error && !data) {
+    body = <LoadFailed what="your tasks" error={error} onRetry={() => mutate()} />
   } else if (tasks.length === 0) {
     body = (
-      <p className={styles.state} role="status">
+      <p className={v.empty} role="status">
         {status === 'open'
-          ? 'No open tasks. Add a checklist to any note and its items show up here.'
+          ? 'No open tasks. Add a checklist to any note and its items show here.'
           : 'No finished tasks yet.'}
       </p>
     )
   } else if (status === 'done') {
-    body = <TaskGroup label="Done" tasks={tasks} today={today} onOpen={open} />
+    // No `today`: a finished task is not overdue, so its date is said as a date.
+    body = <TaskGroup label="Done" tasks={tasks} today="" onOpen={open} />
   } else {
     const groups = groupTasks(tasks, today)
     body = TASK_GROUPS.filter((g) => groups[g.key].length > 0).map((g) => (
@@ -75,33 +74,13 @@ export default function NoteTasksView({ onOpenTask }) {
   }
 
   return (
-    <section className={styles.wrap} aria-labelledby={headingId}>
-      <header className={styles.header}
-        data-tour="tasks-list">
-        <h2 id={headingId} className={styles.title}>
-          <UIcon name="check" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />
-          Tasks
-        </h2>
-        <div className={styles.segmented} role="group" aria-label="Show tasks">
-          {STATUSES.map((s) => (
-            <button
-              key={s.key}
-              type="button"
-              className={`${styles.segment} ${status === s.key ? styles.segmentActive : ''}`}
-              aria-pressed={status === s.key}
-              onClick={() => setStatus(s.key)}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
-      </header>
-      <p className={styles.note}
-        data-tour="tasks-tick">To tick a task off, open its note.</p>
-      {body}
-      {data?.truncated && (
-        <p className={styles.note}>Showing the first {tasks.length.toLocaleString()} tasks.</p>
-      )}
+    <section className={`${v.view} ${styles.tasks}`} aria-labelledby={headingId} data-menus="theme">
+      <h2 id={headingId} className="sr-only">Tasks</h2>
+      <div className={v.bar} data-tour="tasks-list">
+        <ChoiceMenu ariaLabel="Show" value={status} onChange={setStatus} options={STATUSES} />
+        {data?.truncated && <span className={v.note}>{`The first ${tasks.length.toLocaleString()} tasks`}</span>}
+      </div>
+      <div className={styles.groups} data-tour="tasks-tick">{body}</div>
     </section>
   )
 }
@@ -109,34 +88,23 @@ export default function NoteTasksView({ onOpenTask }) {
 function TaskGroup({ label, tasks, today, onOpen, tone }) {
   const id = useId()
   return (
-    <section className={styles.group} aria-labelledby={id}>
-      <h3 id={id} className={`${styles.groupTitle} ${tone === 'overdue' ? styles.groupOverdue : ''}`}
-        data-tour="tasks-group">
-        {label} <span className={styles.count}>({tasks.length})</span>
+    <section aria-labelledby={id}>
+      <h3 id={id} className={v.looseHead} data-tour="tasks-group">
+        {label}<span className={v.count}>{tasks.length}</span>
       </h3>
-      <ul className={styles.list}>
+      <ul className={s.rows}>
         {tasks.map((t) => {
           const text = t.text || 'Untitled task'
           const due = dueLabel(t.due, today)
           return (
             <li key={`${t.noteId}:${t.index}`}>
-              <button
-                type="button"
-                className={styles.row}
-                onClick={() => onOpen(t)}
-                aria-label={`${text}${due ? `, ${due.toLowerCase()}` : ''}. Open “${t.noteTitle}”`}
-              >
-                <span className={`${styles.box} ${t.checked ? styles.boxDone : ''}`} aria-hidden="true">
-                  {t.checked && <UIcon name="check" size={11} gold={false} />}
+              <button type="button" className={s.row} onClick={() => onOpen(t)}
+                aria-label={`${text}${due ? `, ${due.toLowerCase()}` : ''}. Open “${t.noteTitle}”`}>
+                <span className={s.rowMain}>
+                  <span className={`${styles.text} ${t.checked ? styles.done : ''}`}>{text}</span>
+                  <span className={styles.from}>{t.noteTitle}</span>
                 </span>
-                <span className={styles.rowMain}>
-                  <span className={`${styles.text} ${t.checked ? styles.textDone : ''}`}>{text}</span>
-                  <span className={styles.meta}>
-                    <UIcon name="document" size={11} gold={false} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-                    {t.noteTitle}
-                    {due && <span className={styles.due}> · {due}</span>}
-                  </span>
-                </span>
+                {due && <span className={`${s.rowEnd} ${tone === 'overdue' ? styles.late : ''}`}>{due}</span>}
               </button>
             </li>
           )

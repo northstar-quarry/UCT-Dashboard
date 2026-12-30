@@ -38,7 +38,8 @@ describe('EditPositionModal', () => {
     expect(screen.getByDisplayValue('250')).toBeInTheDocument()
     expect(screen.getByDisplayValue('29.57')).toBeInTheDocument()
     expect(screen.getByDisplayValue('27.9')).toBeInTheDocument()
-    expect(screen.getByDisplayValue('VCP')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Setup: VCP' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Side: Long' })).toBeInTheDocument()
   })
 
   it('raise-to-BE toggle reveals breakeven stop input', async () => {
@@ -110,6 +111,69 @@ describe('EditPositionModal', () => {
 
     await user.click(screen.getByRole('button', { name: /Save Changes/i }))
     expect(onSave).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent(/below entry for Long/)
+    expect(screen.getByRole('alert')).toHaveTextContent(/On a long position the stop goes below the entry/)
+  })
+
+  it('a setup that was taken off the list since stays the one that is chosen, and can be chosen again', async () => {
+    const user = userEvent.setup()
+    render(<EditPositionModal position={{ ...YSS, setup: 'Old flag' }} settings={SETTINGS} onSave={vi.fn()} onClose={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'Setup: Old flag' }))
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['None', 'Old flag✓', 'VCP', 'Breakout', 'Pullback'])
+  })
+})
+
+// A position logged without a stop is stored with a stop of 0 (the column cannot be empty), and a broker's import with the entry
+// price. The form showed that number as the member's own stop, and refused every save of a short: "Stop must be above entry".
+describe('EditPositionModal: a position with no stop', () => {
+  const NO_STOP = { ...YSS, side: 'Short', stopPrice: 0 }
+  const save = (user) => user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+  it.each([['logged without one', NO_STOP], ['imported from a broker', { ...YSS, source: 'broker', stopPrice: 29.57 }]])('%s: the field is empty', (_, position) => {
+    render(<EditPositionModal position={position} settings={SETTINGS} onSave={vi.fn()} onClose={vi.fn()} />)
+    expect(screen.getByRole('spinbutton', { name: 'Stop price' })).toHaveValue(null)
+  })
+
+  it('a short one can be edited, and no stop is made up for it', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue({})
+    render(<EditPositionModal position={NO_STOP} settings={SETTINGS} onSave={onSave} onClose={vi.fn()} />)
+    await user.type(screen.getByLabelText('Notes'), 'Trimmed')
+    await save(user)
+    expect(onSave.mock.calls[0][0]).toEqual({ notes: 'Trimmed', raiseToBreakeven: false, breakevenStop: null })
+  })
+
+  it('CONTROL: a stop on the wrong side of a short is still refused, and its field has the focus', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn()
+    render(<EditPositionModal position={NO_STOP} settings={SETTINGS} onSave={onSave} onClose={vi.fn()} />)
+    await user.type(screen.getByRole('spinbutton', { name: 'Stop price' }), '20')
+    await save(user)
+    expect(onSave).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('On a short position the stop goes above the entry.')
+    expect(screen.getByRole('spinbutton', { name: 'Stop price' })).toHaveFocus()
+  })
+
+  it("changing the side of a broker's import sends \"no stop\", not the entry price it is stored with", async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue({})
+    render(<EditPositionModal position={{ ...YSS, source: 'broker', stopPrice: 29.57 }} settings={SETTINGS} onSave={onSave} onClose={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'Side: Long' }))
+    await user.click(await screen.findByRole('option', { name: 'Short' }))
+    await save(user)
+    expect(onSave.mock.calls[0][0]).toMatchObject({ side: 'Short', stopPrice: 0 })
+  })
+  it('nor does another entry price leave the old one behind as a stop; a real stop is left alone', async () => {
+    const user = userEvent.setup()
+    const change = async (position) => {
+      const onSave = vi.fn().mockResolvedValue({})
+      const { unmount } = render(<EditPositionModal position={position} settings={SETTINGS} onSave={onSave} onClose={vi.fn()} />)
+      const entry = screen.getByRole('spinbutton', { name: 'Entry price *' })
+      await user.clear(entry); await user.type(entry, '30.25')
+      await save(user)
+      unmount()
+      return onSave.mock.calls[0][0]
+    }
+    expect(await change({ ...YSS, source: 'broker', stopPrice: 29.57 })).toMatchObject({ entryPrice: 30.25, stopPrice: 0 })
+    expect(await change(YSS)).not.toHaveProperty('stopPrice')
   })
 })

@@ -8,6 +8,7 @@ vi.mock('../../lib/offline/settleNoteWrite', () => ({
 
 import NoteCalendarView, { noteDateKey, datedDefs } from './NoteCalendarView'
 import { WRITE_FAILED_MESSAGE } from '../../lib/useOptimisticNoteProperty'
+import { choose, chosen } from '../../tabs/__tests__/menuDoors'
 
 /**
  * ⛔ THE LOAD-BEARING TESTS HERE ARE THE DATE-PARSING ONES.
@@ -50,10 +51,13 @@ const renderCal = (props = {}) => render(
   />,
 )
 
-const dropOn = (cellLabel, noteId) => fireEvent.drop(
-  screen.getByRole('gridcell', { name: cellLabel }),
-  { dataTransfer: { getData: () => noteId } },
-)
+/** A day of the month on screen, by its date; it is NAMED in words ("a day is named in words" below). */
+const day = (ymd) => {
+  const cell = document.querySelector(`[role="gridcell"][data-day="${ymd}"]`)
+  if (!cell) throw new Error(`${ymd} is not on screen`)
+  return cell
+}
+const dropOn = (ymd, noteId) => fireEvent.drop(day(ymd), { dataTransfer: { getData: () => noteId } })
 
 describe('date parsing', () => {
   it('accepts a plain YYYY-MM-DD', () => {
@@ -106,8 +110,15 @@ describe('NoteCalendarView', () => {
 
   it('places a note on its own day', () => {
     renderCal({ notes: [n('a', 'NVDA review', '2026-09-10')] })
-    const cell = screen.getByRole('gridcell', { name: '2026-09-10' })
+    const cell = day('2026-09-10')
     expect(within(cell).getByText('NVDA review')).toBeInTheDocument()
+  })
+
+  it('a day is named in words, never as 2026-09-10', () => {
+    renderCal()
+    expect(screen.getByRole('gridcell', { name: 'Thursday, September 10' })).toBe(day('2026-09-10'))
+    expect(screen.queryAllByRole('gridcell', { name: /\d{4}-\d{2}/ })).toHaveLength(0)
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toContain('Mon')   // never MON
   })
 
   it('SHOWS notes it cannot place instead of dropping them', () => {
@@ -124,18 +135,19 @@ describe('NoteCalendarView', () => {
     // Otherwise an empty September reads as "nothing scheduled" when in fact
     // everything is in October.
     renderCal({ notes: [n('a', 'Later', '2026-10-02'), n('b', 'Much later', '2026-11-02')] })
-    expect(screen.getByText(/2 more in other months/i)).toBeInTheDocument()
+    expect(screen.getByText('2 in other months')).toBeInTheDocument()
   })
 
   it('does not claim other months when everything is on screen', () => {
     renderCal({ notes: [n('a', 'This month', '2026-09-10')] })
-    expect(screen.queryByText(/more in other months/i)).toBeNull()
+    expect(screen.queryByText(/in other months/i)).toBeNull()
   })
 
   it('marks today', () => {
     renderCal()
-    const cell = screen.getByRole('gridcell', { name: '2026-09-15' })
-    expect(cell.className).toMatch(/cellToday/)
+    expect(day('2026-09-15').className).toMatch(/cellToday/)
+    expect(day('2026-09-15')).toHaveAttribute('aria-current', 'date')
+    expect(document.querySelectorAll('[role="gridcell"][aria-current]')).toHaveLength(1)
   })
 
   it('navigates months and comes back via Today', () => {
@@ -151,22 +163,20 @@ describe('NoteCalendarView', () => {
 
   /**
    * ⛔⛔ FX4 (wave 10, proof-walk item 2): clicking Today while the grid
-   * already shows today's month was a dead click -- `setCursor` bailed out
-   * on the same value, so nothing in the DOM said so. `aria-current="date"`
-   * is the attribute `tools/notebook_proof_walk.py`'s target census reads to
-   * mark a no-op click CURRENT rather than DEAD (`el.getAttribute(
-   * 'aria-current') && value !== 'false'`) -- present exactly while the
-   * click really would be a no-op, gone the moment it would not be, and the
-   * button stays live (it still navigates back from elsewhere).
+   * already shows today's month was a dead click. The button is there only
+   * while it does something, and as it leaves with its own press, focus stays
+   * beside it rather than falling to <body>.
    */
-  it('Today carries aria-current="date" only while the grid already shows today, and loses it the moment it would not be a no-op', () => {
+  it('Today is there only while another month is shown, and its press leaves focus beside it', () => {
     renderCal()
-    const todayBtn = screen.getByRole('button', { name: 'Today' })
-    expect(todayBtn).toHaveAttribute('aria-current', 'date')
+    expect(screen.queryByRole('button', { name: 'Today' })).toBeNull()
     fireEvent.click(screen.getByLabelText('Next month'))
-    expect(todayBtn).not.toHaveAttribute('aria-current')
+    const todayBtn = screen.getByRole('button', { name: 'Today' })
+    todayBtn.focus()
     fireEvent.click(todayBtn)
-    expect(todayBtn).toHaveAttribute('aria-current', 'date')
+    expect(screen.getByText('September 2026')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Today' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByLabelText('Next month'))
   })
 
   it('opens the note that was clicked', () => {
@@ -181,7 +191,13 @@ describe('NoteCalendarView', () => {
       propertyDefs: [REVIEW, DUE],
       notes: [n('a', 'Has a due date', '2026-09-10', DUE.id)],
     })
-    expect(screen.getByLabelText('Date')).toHaveValue('p:due')
+    expect(chosen('Place notes by')).toBe('Due')
+  })
+
+  it('with one date property there is nothing to choose: its name is said', () => {
+    renderCal()
+    expect(screen.queryByRole('button', { name: /^Place notes by/ })).toBeNull()
+    expect(document.querySelector('[data-calendar-by]')).toHaveTextContent('Review date')
   })
 
   it('switching the date property re-lays the month', () => {
@@ -189,9 +205,9 @@ describe('NoteCalendarView', () => {
       propertyDefs: [REVIEW, DUE],
       notes: [{ id: 'a', title: 'Both', propertiesJson: { [REVIEW.id]: '2026-09-10', [DUE.id]: '2026-09-20' } }],
     })
-    expect(within(screen.getByRole('gridcell', { name: '2026-09-10' })).getByText('Both')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Date'), { target: { value: 'p:due' } })
-    expect(within(screen.getByRole('gridcell', { name: '2026-09-20' })).getByText('Both')).toBeInTheDocument()
+    expect(within(day('2026-09-10')).getByText('Both')).toBeInTheDocument()
+    choose('Place notes by', 'Due')
+    expect(within(day('2026-09-20')).getByText('Both')).toBeInTheDocument()
   })
 
   // ── rescheduling: a WRITE door, so the fork guard is the first question ──
@@ -221,10 +237,10 @@ describe('NoteCalendarView', () => {
     renderCal({ notes: [n('a', 'NVDA review', '2026-09-10')] })
     dropOn('2026-09-17', 'a')
     await vi.waitFor(() => {
-      expect(within(screen.getByRole('gridcell', { name: '2026-09-17' }))
+      expect(within(day('2026-09-17'))
         .getByText('NVDA review')).toBeInTheDocument()
     })
-    expect(within(screen.getByRole('gridcell', { name: '2026-09-10' }))
+    expect(within(day('2026-09-10'))
       .queryByText('NVDA review')).toBeNull()
   })
 
@@ -247,8 +263,8 @@ describe('NoteCalendarView', () => {
   it('refuses to move a note whose words have not reached the server', async () => {
     renderCal({ notes: [n('a', 'NVDA review', '2026-09-10')], blockedNoteIds: new Set(['a']) })
     dropOn('2026-09-17', 'a')
-    await vi.waitFor(() => expect(screen.getByRole('status')).toBeInTheDocument())
-    expect(screen.getByRole('status').textContent).toMatch(/not reached the server/i)
+    await vi.waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument())
+    expect(screen.getByRole('alert').textContent).toMatch(/not reached the server/i)
     expect(global.fetch).not.toHaveBeenCalled()
   })
 
@@ -284,14 +300,14 @@ describe('NoteCalendarView', () => {
     renderCal({ notes: [n('a', 'NVDA review', '2026-09-10')] })
     dropOn('2026-09-17', 'a')
     // ⛔ The sentence, not just the element — see the board's twin of this test.
-    await vi.waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(WRITE_FAILED_MESSAGE))
-    expect(within(screen.getByRole('gridcell', { name: '2026-09-10' }))
+    await vi.waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(WRITE_FAILED_MESSAGE))
+    expect(within(day('2026-09-10'))
       .getByText('NVDA review')).toBeInTheDocument()
     expect(settleSpy).not.toHaveBeenCalled()
   })
 
   it('says what to do when the notebook has no date property', () => {
     renderCal({ propertyDefs: [{ id: 'x', name: 'Status', type: 'select', options: [] }] })
-    expect(screen.getByText(/lays notes out by a/i)).toBeInTheDocument()
+    expect(screen.getByText('The calendar places notes by a date property. Add one to a note, such as Review date, and it shows here.')).toBeInTheDocument()
   })
 })

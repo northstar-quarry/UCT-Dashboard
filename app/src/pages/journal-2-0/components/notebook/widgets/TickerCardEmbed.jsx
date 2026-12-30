@@ -62,8 +62,9 @@ export default function TickerCardEmbed({ attrs, height = 240, editable = false,
       ].filter(Boolean).join(' ') || null}>
         <dl className={s.dl}>
           <Row label="Last">
-            {numCell(p.price, fmtPrice, NO_PRICE)}{' '}
-            <span className={toneOf(p.changePct)}>{numCell(p.changePct, fmtChangePct, 'No move available right now')}</span>
+            {numCell(p.price, fmtPrice, NO_PRICE)}
+            {/* with no price there is no move to miss: one dash says it */}
+            {p.price != null && <> <span className={toneOf(p.changePct)}>{numCell(p.changePct, fmtChangePct, 'No move available right now')}</span></>}
           </Row>
           <Row label="10-day / 50-day">
             {numCell(p.ma10, fmtPrice, 'Not enough daily bars for a 10-day average')}
@@ -81,16 +82,12 @@ export default function TickerCardEmbed({ attrs, height = 240, editable = false,
           </Row>
           {/* R58 (UX I-9): the member's own trades in this name are theirs alone; the card stays neutral on
               shared pages, so this row is the one that says so. */}
-          <Row label={(
-            <>
-              <span>Your history</span>{' '}
-              <span className={s.chip} data-snapshot-lock="">
-                <UIcon name="lock" size={12} gold={false} />
-                <span>Only you</span>
-              </span>
-            </>
-          )}>
-            {h ? <HistoryLine h={h} /> : `No trades, open positions or notes in ${sym} yet.`}
+          <Row label="Your history">
+            {h ? <HistoryLine h={h} /> : `No trades, open positions or notes in ${sym} yet.`}{' '}
+            <span className={s.only} data-snapshot-lock="">
+              <UIcon name="lock" size={16} gold={false} />
+              <span>Only you</span>
+            </span>
           </Row>
         </dl>
       </SnapshotFrame>

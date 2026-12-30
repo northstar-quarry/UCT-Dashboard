@@ -15,6 +15,7 @@ const NOTICE_GET = '/api/j2/notes/import/repair-notice'
 const NOTICE_DISMISS = '/api/j2/notes/import/repair-notice/dismiss'
 const LIST_ROUTE = '/journal/notebook?view=all'
 const HEADING = 'Some imported notes are missing pictures'
+const AGAIN = 'Import them again'
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)) })
@@ -48,7 +49,7 @@ async function renderList() {
 async function scanHelloAndExpectTicked(input) {
   const md = new File(['# Hello\n\nbody'], 'hello.md', { type: 'text/markdown' })
   fireEvent.change(input, { target: { files: [md] } })
-  await waitFor(() => expect(screen.getByText(/update 1/i)).toBeInTheDocument(), { timeout: 10000 })
+  await waitFor(() => expect(screen.getByText(/1 changed since the last import/)).toBeInTheDocument(), { timeout: 10000 })
   expect(screen.getByTestId('import-recover-mode')).toBeChecked()
 }
 
@@ -71,16 +72,16 @@ describe('ImportRepairNotice', () => {
     const { unmount } = render(<ImportRepairNotice lossNotes={1} onRecover={() => {}} onDismiss={() => {}} />)
     expect(screen.getByRole('heading', { name: HEADING })).toBeInTheDocument()
     expect(screen.getByText(
-      "When you imported notes from another app or from files, 1 note lost a picture or file on the way in. Where we could, we've marked the spot in the note. Import the same files again with Re-import to recover turned on to bring it back. Notes you've changed since importing are never touched.",
+      '1 imported note lost a picture or a file on the way in. Import the same files again to bring it back. Notes you have changed since are left as they are.',
     )).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Re-import to recover' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: AGAIN })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: HEADING })).toBeInTheDocument()
     unmount()
 
     render(<ImportRepairNotice lossNotes={4} onRecover={() => {}} onDismiss={() => {}} />)
     expect(screen.getByText(
-      "When you imported notes from another app or from files, 4 notes lost a picture or file on the way in. Where we could, we've marked the spot in each note. Import the same files again with Re-import to recover turned on to bring them back. Notes you've changed since importing are never touched.",
+      '4 imported notes lost a picture or a file on the way in. Import the same files again to bring them back. Notes you have changed since are left as they are.',
     )).toBeInTheDocument()
     // Final review M-2: the count covers every file import (the generic Files importer, Keep and
     // Logseq too), so the copy names no single app.
@@ -111,13 +112,13 @@ describe('ImportRepairNotice', () => {
     expect(calls(spy, NOTICE_DISMISS, 'POST')).toHaveLength(1)
   })
 
-  it('Re-import to recover dismisses then opens the wizard with recover ticked, and closing it returns focus', async () => {
+  it('"Import them again" dismisses then opens the wizard with recover ticked, and closing it returns focus', async () => {
     const spy = installFetch(NOTICE_ROUTES(1))
     await renderList()
     await screen.findByRole('heading', { name: HEADING })
     expect(screen.queryByTestId('import-file-input')).toBeNull()
 
-    const recover = screen.getByRole('button', { name: 'Re-import to recover' })
+    const recover = screen.getByRole('button', { name: AGAIN })
     recover.focus()
     fireEvent.click(recover)
     const input = await screen.findByTestId('import-file-input', {}, { timeout: 10000 })
@@ -147,30 +148,30 @@ describe('ImportRepairNotice', () => {
     const spy = installFetch([[/^\/api\/j2\/notes\/import\/repair-notice$/, () => ({ show: true, lossNotes: counts[who] })]])
     const as = (id) => ({ ...AUTH, user: { ...AUTH.user, id } })
     render(<Providers route={LIST_ROUTE} auth={as('u1')}><NotebookTab /></Providers>)
-    await screen.findByText(/, 3 notes lost a picture/)
+    await screen.findByText(/^3 imported notes lost a picture/)
     cleanup()
 
     who = 'u2'
     render(<Providers route={LIST_ROUTE} auth={as('u2')}><NotebookTab /></Providers>)
-    await screen.findByText(/, 7 notes lost a picture/)
-    expect(screen.queryByText(/, 3 notes lost a picture/)).toBeNull()
+    await screen.findByText(/^7 imported notes lost a picture/)
+    expect(screen.queryByText(/^3 imported notes lost a picture/)).toBeNull()
     expect(calls(spy, NOTICE_GET)).toHaveLength(2)
     cleanup()
 
     // and the same member again is still one read per page load
     render(<Providers route={LIST_ROUTE} auth={as('u2')}><NotebookTab /></Providers>)
-    await screen.findByText(/, 7 notes lost a picture/)
+    await screen.findByText(/^7 imported notes lost a picture/)
     expect(calls(spy, NOTICE_GET)).toHaveLength(2)
   }, 30000)
 
-  it('Re-import to recover opens the wizard even while the dismiss POST hangs', async () => {
+  it('"Import them again" opens the wizard even while the dismiss POST hangs', async () => {
     const routed = installFetch(NOTICE_ROUTES(3))
     // Review M-5: a dismiss that never answers must not hold the wizard back.
     const spy = vi.fn((input, init) => (pathOf(input) === NOTICE_DISMISS ? new Promise(() => {}) : routed(input, init)))
     global.fetch = spy
     await renderList()
     await screen.findByRole('heading', { name: HEADING })
-    fireEvent.click(screen.getByRole('button', { name: 'Re-import to recover' }))
+    fireEvent.click(screen.getByRole('button', { name: AGAIN }))
     const input = await screen.findByTestId('import-file-input', {}, { timeout: 10000 })
     expect(screen.queryByText(HEADING)).toBeNull()
     expect(calls(spy, NOTICE_DISMISS, 'POST')).toHaveLength(1)
@@ -202,14 +203,14 @@ describe('ImportRepairNotice on the bare Notebook (where a member lands)', () =>
     await screen.findByTestId('import-file-input', {}, { timeout: 10000 })
   }, 20000)
 
-  it('shows once on the bare Notebook, and its Re-import to recover opens the wizard ticked', async () => {
+  it('shows once on the bare Notebook, and "Import them again" opens the wizard ticked', async () => {
     const spy = installFetch(NOTICE_ROUTES(5))
     await renderHome()
     await screen.findByRole('heading', { name: HEADING })
     expect(screen.getAllByTestId('import-repair-notice')).toHaveLength(1)
     expect(calls(spy, NOTICE_GET)).toHaveLength(1)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Re-import to recover' }))
+    fireEvent.click(screen.getByRole('button', { name: AGAIN }))
     const input = await screen.findByTestId('import-file-input', {}, { timeout: 10000 })
     expect(screen.queryByText(HEADING)).toBeNull()
     expect(calls(spy, NOTICE_DISMISS, 'POST')).toHaveLength(1)
@@ -222,7 +223,7 @@ describe('ImportRepairNotice on the bare Notebook (where a member lands)', () =>
     installFetch(NOTICE_ROUTES(2))
     await renderHome((tab) => <Layout>{tab}</Layout>)
     await screen.findByRole('heading', { name: HEADING })
-    const recover = screen.getByRole('button', { name: 'Re-import to recover' })
+    const recover = screen.getByRole('button', { name: AGAIN })
     const stops = [...document.querySelectorAll(FOCUSABLE)]
     const skips = stops.filter((el) => /^Skip to /.test(el.textContent.trim()))
     expect(skips.map((el) => el.textContent.trim())).toEqual(expect.arrayContaining(['Skip to main content', 'Skip to notes list']))

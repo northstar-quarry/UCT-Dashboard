@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { WorkspaceContext } from '../../../charts/WorkspaceContext'
 import NewsWidget from '../../../charts/widgets/NewsWidget'
 import { frozenWorkspaceValue } from './frozenWorkspace'
-import { embedAutoCaption } from '../../lib/widgetEmbedCore'
+import EmbedCard from './EmbedCard'
 import useBoardWidgetLook from './useBoardWidgetLook'
 
 /**
@@ -28,9 +28,7 @@ export default function NewsEmbed({ attrs, height = 320 }) {
     settings: look,
   }), [params.filter, look])
   return (
-    // Wave 8 (8A): a figure named by the embed's own caption -- the same
-    // words its archived image uses for alt (embedAutoCaption).
-    <div style={{ height, overflow: 'hidden' }} role="figure" aria-label={embedAutoCaption(attrs)}>
+    <EmbedCard attrs={attrs} height={height} title={params.symbol ? `${params.symbol} news` : 'News'} at={attrs?.capturedAt}>
       <WorkspaceContext.Provider value={value}>
         <NewsWidget
           color="A"
@@ -41,6 +39,6 @@ export default function NewsEmbed({ attrs, height = 320 }) {
           journalDoor={false}
         />
       </WorkspaceContext.Provider>
-    </div>
+    </EmbedCard>
   )
 }

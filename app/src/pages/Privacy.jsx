@@ -10,7 +10,7 @@ export default function Privacy() {
     <div className={styles.page}>
       <Link to="/" className={styles.backLink}>&larr; Back to home</Link>
       <h1 className={styles.heading}>Privacy Policy</h1>
-      <p className={styles.subheading}>Last updated: December 28, 2026</p>
+      <p className={styles.subheading}>Last updated: December 29, 2026</p>
 
       <div className={styles.prose}>
         <h2>Who we are</h2>
@@ -37,7 +37,9 @@ export default function Privacy() {
           included), trade journal entries and screenshots, a profile picture if you add one,
           posts and images you share in the community, messages you send to support,
           watchlists, alerts and settings. Audio you record or upload for dictation and voice
-          notes is turned into text and is not kept; the text is.
+          notes is turned into text and is not kept; the text is. A sound you record or upload
+          as your own alert sound is kept with your account until you delete it or delete your
+          account.
         </p>
         <p>
           While you edit a note, the Notebook also keeps a working copy in your browser's
@@ -256,8 +258,9 @@ export default function Privacy() {
             content.
           </li>
           <li>
-            <strong>Microphone</strong> — only if you use a voice feature and allow the microphone; the audio
-            is handled as described in Section 3 (OpenAI).
+            <strong>Microphone</strong> — only if you use a voice feature or record your own alert sound,
+            and allow the microphone. Audio from a voice feature is handled as described in Section 3 (OpenAI);
+            a sound you record as your own alert sound is kept with your account, as described in Section 1.
           </li>
         </ul>
         <p>{pc.inApp ? 'The app has no advertising and does not' : 'The apps have no advertising and do not'} track you across other apps or websites.</p>

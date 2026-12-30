@@ -2,20 +2,8 @@ import { cloneElement, useState } from 'react'
 import BlockedBadge from './BlockedBadge'
 import LockedGlyph from './LockedGlyph'
 import { ComputedChips } from './ComputedValue'
+import { whenText } from './whenText'
 import styles from './NoteCard.module.css'
-
-function relativeDate(iso) {
-  if (!iso) return ''
-  const then = new Date(iso).getTime()
-  const now = Date.now()
-  const diffSec = Math.max(0, (now - then) / 1000)
-  if (diffSec < 60) return 'now'
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m`
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h`
-  if (diffSec < 86400 * 7) return `${Math.floor(diffSec / 86400)}d`
-  if (diffSec < 86400 * 30) return `${Math.floor(diffSec / (86400 * 7))}w`
-  return `${Math.floor(diffSec / (86400 * 30))}mo`
-}
 
 // The card's little preview glyph: the first inline image placed in the note,
 // or an existing still-image hero. Video heroes (YouTube) are skipped — they're
@@ -69,14 +57,16 @@ export default function NoteCard({
   selectable = false, selected = false, onToggleSelect,
   // Notebook simplify, Task 3: `layout="row"` is the notes list's default -- one line of title, one quiet meta line,
   // no card chrome (the list draws the hairlines). 'card' is the grid, unchanged, and every other caller's default.
-  // `selecting`: something in the list is selected, so a row shows its tick box without being hovered.
-  layout = 'card', selecting = false,
+  // `selecting`: something in the list is selected, so every note shows its tick box without being hovered.
+  // `pickOnPress`: "Select" is on (touch): a press anywhere on the note ticks it instead of opening it.
+  layout = 'card', selecting = false, pickOnPress = false,
 }) {
   const title = note.title?.trim() || 'Untitled'
   const row = layout === 'row'
+  const press = pickOnPress && selectable ? () => onToggleSelect?.(note, { shift: false }) : () => onOpen(note)
   let card = row
-    ? renderRow({ note, title, onOpen, onRestore, blocked })
-    : renderCard({ note, title, onOpen, onRestore, blocked })
+    ? renderRow({ note, title, press, onRestore, blocked })
+    : renderCard({ note, title, press, onRestore, blocked })
   // Wave 6 archive: an archived note still OPENS — archive is not trash — so
   // its Unarchive sits BESIDE the card button, never inside it (a button in a
   // button is invalid HTML, flattened into one control by a screen reader).
@@ -101,7 +91,7 @@ export default function NoteCard({
   return (
     <div
       className={[
-        styles.selectWrap, selected && styles.selectWrapOn, row && styles.selectRow, row && selecting && styles.selectingAny,
+        styles.selectWrap, selected && styles.selectWrapOn, row && styles.selectRow, selecting && styles.selectingAny,
       ].filter(Boolean).join(' ')}
       data-note-row=""
     >
@@ -123,7 +113,7 @@ export default function NoteCard({
   )
 }
 
-function renderCard({ note, title, onOpen, onRestore, blocked }) {
+function renderCard({ note, title, press, onRestore, blocked }) {
   const thumb = cardThumb(note)
 
   if (onRestore) {
@@ -133,7 +123,7 @@ function renderCard({ note, title, onOpen, onRestore, blocked }) {
           <div className={styles.title}>{title}</div>
           {note.subtitle && <div className={styles.subtitle}>{note.subtitle}</div>}
           <div className={styles.metaRow}>
-            <span className={styles.date}>{relativeDate(note.updatedAt)}</span>
+            <span className={styles.date}>{whenText(note.updatedAt)}</span>
             {note.ticker && <span className={styles.ticker}>${note.ticker}</span>}
             {/* ⛔ NO blocked badge on a TRASHED card, deliberately. The sentence
                 names an action — "edit it again" — and a trashed note cannot be
@@ -156,12 +146,12 @@ function renderCard({ note, title, onOpen, onRestore, blocked }) {
   }
 
   return (
-    <button type="button" className={styles.card} data-note-card-id={note.id} onClick={() => onOpen(note)}>
+    <button type="button" className={styles.card} data-note-card-id={note.id} onClick={press}>
       <div className={styles.body}>
         <div className={styles.title}>{title}</div>
         {note.subtitle && <div className={styles.subtitle}>{note.subtitle}</div>}
         <div className={styles.metaRow}>
-          <span className={styles.date}>{relativeDate(note.updatedAt)}</span>
+          <span className={styles.date}>{whenText(note.updatedAt)}</span>
           {note.ticker && <span className={styles.ticker}>${note.ticker}</span>}
           {(note.tags || []).slice(0, 3).map((t) => (
             <span key={t} className={styles.tag}>#{t}</span>
@@ -178,14 +168,13 @@ function renderCard({ note, title, onOpen, onRestore, blocked }) {
   )
 }
 
-// Notebook simplify, Task 3: the row. Line one is the title; line two, in this order, the relative date, the ticker,
-// up to three tags (muted text, never chips), the subtitle, then the lock and "Not synced" marks. No thumbnail: the row
-// is for scanning titles (Cards still shows it). The same rules as the card: the hub identity on ONE element, a trashed
-// note is inert with its own Restore, no blocked badge on a trashed note.
-function renderRow({ note, title, onOpen, onRestore, blocked }) {
+// Notebook simplify, Task 3: the row. Line one is the title, with the date at the row's end; line two, in this order,
+// the ticker, up to three tags (muted text, never chips), the subtitle, then the lock and "Not synced" marks. No
+// thumbnail: the row is for scanning titles (Cards still shows it). The same rules as the card: the hub identity on ONE
+// element, a trashed note is inert with its own Restore, no blocked badge on a trashed note.
+function renderRow({ note, title, press, onRestore, blocked }) {
   const meta = (
     <span className={styles.rowMeta} data-note-meta="">
-      <span className={styles.rowDate}>{relativeDate(note.updatedAt)}</span>
       {note.ticker && <span className={styles.rowTicker}>${note.ticker}</span>}
       {!onRestore && (note.tags || []).slice(0, 3).map((t) => (
         <span key={t} className={styles.rowTag}>#{t}</span>
@@ -196,11 +185,14 @@ function renderRow({ note, title, onOpen, onRestore, blocked }) {
     </span>
   )
   const body = (
-    <span className={styles.rowBody}>
-      <span className={styles.rowTitle} data-note-title="">{title}</span>
-      {meta}
-      {!onRestore && <ComputedChips computed={note.computed} className={styles.computed} />}
-    </span>
+    <>
+      <span className={styles.rowBody}>
+        <span className={styles.rowTitle} data-note-title="">{title}</span>
+        {meta}
+        {!onRestore && <ComputedChips computed={note.computed} className={styles.computed} />}
+      </span>
+      <span className={styles.rowDate} data-note-date="">{whenText(note.updatedAt)}</span>
+    </>
   )
 
   if (onRestore) {
@@ -215,7 +207,7 @@ function renderRow({ note, title, onOpen, onRestore, blocked }) {
   }
 
   return (
-    <button type="button" className={styles.row} data-note-card-id={note.id} onClick={() => onOpen(note)}>
+    <button type="button" className={styles.row} data-note-card-id={note.id} onClick={press}>
       {body}
     </button>
   )

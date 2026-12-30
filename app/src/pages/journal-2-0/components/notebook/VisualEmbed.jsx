@@ -1,7 +1,4 @@
 import { useMemo } from 'react'
-import useChartSurfaceSettings from '../../../../components/chart/pane/useChartSurfaceSettings'
-import { chartLookTheme } from '../../../charts/matchChartLook'
-import { basicLookStyle } from '../../../charts/density/basicLookStyle'
 import { AXIS_MARKS, SESSION_OPEN_MIN, SESSION_CLOSE_MIN, fmtAxis, fmtPanel, monotonePath, niceTicks, yDomain } from '../../../breadth/today/intradayPanels'
 import { signedPremium } from '../../../optionsAnalytics/optionsFormat'
 import { embedAutoCaption } from '../../lib/widgetEmbedCore'
@@ -10,7 +7,7 @@ import { dayText, toneClass, useSize } from './visualParts'
 import { CotMap, Crowded, HistoryMap, IndexTiles, Similar } from './VisualStudies'
 
 /** The picture cards (charts/widgets/captures/visualCapture.js and visualStudies.js build them): one frame, one drawing
- *  per view, on the canvas of the member's main chart. Every figure is as captured; nothing here asks for data. */
+ *  per view, on the card's own ground and in the page's own colors. Every figure is as captured; nothing here asks for data. */
 
 const clock12 = (t) => {
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || ''))
@@ -63,7 +60,7 @@ function TodayCard({ c, id }) {
       <div className={styles.cardHead}>
         <span className={styles.name}>{c.label}</span>
         <b>{c.value}</b>
-        <span className={toneClass(c.tone)}>{c.tone === 'gain' ? '▲' : c.tone === 'loss' ? '▼' : '•'} {c.change.replace(/^[+−-]/, '')}</span>
+        <span className={toneClass(c.tone)}>{c.change}</span>
         <span className={styles.detail}>{c.detail}</span>
       </div>
       <div className={styles.plot} ref={ref}>
@@ -177,24 +174,19 @@ function Week({ data }) {
 const VIEWS = { ribbon: Ribbon, today: Today, tide: Tide, week: Week, cotmap: CotMap, crowded: Crowded, map: HistoryMap, similar: Similar, indexes: IndexTiles }
 const DAY = { week: 'Week of ', cotmap: 'Report of ', crowded: 'As of ', map: 'Through ' }
 
-export default function VisualEmbed({ attrs, height = 320 }) {
+export default function VisualEmbed({ attrs, height = 'auto' }) {
   const p = attrs?.params || {}
-  const { cs } = useChartSurfaceSettings()
-  const style = useMemo(() => {
-    const t = chartLookTheme(cs)
-    return { '--canvas': t.bgGradient?.top || t.bg, ...basicLookStyle({ bgMode: t.bgGradient ? 'gradient' : 'solid', bg: t.bg, ...(t.bgGradient ? { bgGradient: t.bgGradient } : {}) }) }
-  }, [cs])
+  const sized = Number.isFinite(height)
   const View = VIEWS[p.view]
   const day = `${DAY[p.view] || ''}${dayText(p.day)}`
   return (
-    // The outer box is what the narrow layouts measure. A height the member dragged is kept, except that
-    // the week (and each card made of rows) is never shorter than what it holds; a phone gives the six Breadth charts the room they need (VisualEmbed.module.css).
+    // The outer box is what the narrow layouts measure. A card is as high as its drawing; a height the member dragged is
+    // kept, except that a card made of rows is never shorter than what it holds (VisualEmbed.module.css).
     <div className={styles.box} role="figure" aria-label={embedAutoCaption(attrs)}>
-    <div className={styles.root} style={{ '--h': `${height}px`, ...style }} data-visual={p.view} data-sized={attrs?.layout?.height === height || undefined}>
+    <div className={styles.root} style={sized ? { '--h': `${height}px` } : undefined} data-visual={p.view} data-sized={sized || undefined}>
       <div className={styles.head}>
         <span className={styles.title}>{p.title}</span>
         <span className={styles.when}>{day}{p.clock ? ` · ${/^\d{1,2}:\d{2}$/.test(p.clock) ? clock12(p.clock) : p.clock} ET` : ''}</span>
-        <span className={styles.brand}>UCT</span>
       </div>
       {View && p.data ? <View data={p.data} day={p.day} id={String(attrs?.embedId || p.view).replace(/\W/g, '')} /> : <p className={styles.note}>This picture could not be drawn.</p>}
     </div>

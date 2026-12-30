@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { mutate as mutateSWR } from 'swr'
-import { Sheet } from '../../../../components/mobile'
-import UIcon from '../../../../components/ui/UIcon'
 import {
   fetchQuarters, fetchTranscript, savePassage,
   turnWords, quarterText,
 } from '../../lib/researchCapture'
 import { createNoteViaApi } from '../../lib/noteCreation'
 import { settleNoteWrite } from '../../lib/offline/settleNoteWrite'
+import plainReason from '../../lib/plainReason'
+import LoadFailed from '../LoadFailed'
+import { ChoiceField, FormField, FormRow, FormWindow, MainButton, PlainButton, TextField } from '../formParts'
+import f from '../formParts.module.css'
 import PoliteStatus from './PoliteStatus'
 import useToolbarRoving from '../../lib/useToolbarRoving'
+import { isoDayText } from './captureStamp'
 import styles from './SaveTranscriptPassage.module.css'
 
 const NEW_NOTE = '__new__'
@@ -32,6 +35,9 @@ function selectionInside(el) {
  * the server re-checks the words are on that turn and files them as an ordinary excerpt, cited
  * `{call, date, source} · p.{turn}`. Nothing is saved until Save is pressed.
  *
+ * The window shows one thing at a time: the call, or the passage taken from it. Saving goes back to the call,
+ * where the next passage is.
+ *
  * Two doors, one sheet (the doors are `TranscriptDoors.jsx`, which load this file on use):
  *   - the ticker research workspace (`SaveTranscriptButton`): the member picks the note;
  *   - the note editor's /transcript insert (`TranscriptInsertHost`): the note is the open one,
@@ -46,7 +52,8 @@ export default function SaveTranscriptPassage({
   const [quarters, setQuarters] = useState(null)
   const [quarter, setQuarter] = useState('')
   const [transcript, setTranscript] = useState(null)
-  const [loadError, setLoadError] = useState('')
+  const [loadError, setLoadError] = useState(null)
+  const [asked, setAsked] = useState(0)
   const [loading, setLoading] = useState(false)
   const [find, setFind] = useState('')
   const [turn, setTurn] = useState(null)
@@ -58,6 +65,8 @@ export default function SaveTranscriptPassage({
   const [result, setResult] = useState(null)
   const [fetchedNotes, setFetchedNotes] = useState(null)
   const turnRefs = useRef({})
+  // The passage as it was cut down, while the member looks at the call again: { of, marked, words }.
+  const cut = useRef(null)
   const passageRef = useRef(null)
   const wrapRef = useRef(null)
   // Lane KEYS3 (Q19): the turns are ONE Tab stop (a call has fifty or more, each with a Quote
@@ -70,6 +79,7 @@ export default function SaveTranscriptPassage({
     setSymbolDraft(givenSymbol || '')
     setResult(null)
     setError('')
+    cut.current = null
   }, [open, givenSymbol])
 
   // A door that was not handed the member's notes (the calendar's transcript panel) asks for
@@ -97,7 +107,7 @@ export default function SaveTranscriptPassage({
     setQuarters(null)
     setTranscript(null)
     setTurn(null)
-    setLoadError('')
+    setLoadError(null)
     fetchQuarters(symbol)
       .then((d) => {
         if (!live) return
@@ -106,9 +116,9 @@ export default function SaveTranscriptPassage({
         const preferred = qs.find((x) => x.quarter === preferredQuarter)
         setQuarter(preferred ? preferred.quarter : (qs.length ? qs[0].quarter : ''))
       })
-      .catch((e) => { if (live) { setQuarters([]); setLoadError(e.message) } })
+      .catch((e) => { if (live) { setQuarters([]); setLoadError(e) } })
     return () => { live = false }
-  }, [open, symbol, preferredQuarter])
+  }, [open, symbol, preferredQuarter, asked])
 
   // The chosen call, as numbered speaker turns.
   useEffect(() => {
@@ -117,13 +127,13 @@ export default function SaveTranscriptPassage({
     setLoading(true)
     setTranscript(null)
     setTurn(null)
-    setLoadError('')
+    setLoadError(null)
     fetchTranscript(symbol, quarter)
       .then((d) => { if (live) setTranscript(d) })
-      .catch((e) => { if (live) setLoadError(e.message) })
+      .catch((e) => { if (live) setLoadError(e) })
       .finally(() => { if (live) setLoading(false) })
     return () => { live = false }
-  }, [open, symbol, quarter])
+  }, [open, symbol, quarter, asked])
 
   const turns = useMemo(() => {
     const all = transcript?.turns || []
@@ -148,12 +158,25 @@ export default function SaveTranscriptPassage({
   }, [open, transcript])
 
   const pickTurn = (t) => {
-    const chosen = selectionInside(turnRefs.current[t.turn])
+    const of = `${symbol} ${quarter} ${t.turn}`
+    const marked = selectionInside(turnRefs.current[t.turn])
+    const was = cut.current
+    // The same turn again: the words as they were left, unless others are marked now (a browser may still hold the old mark).
+    const again = was?.of === of && (!marked || marked === was.marked) ? was.words : ''
+    cut.current = { of, marked, words: '' }
     setTurn(t)
-    setPassage(chosen || turnWords(t))
+    setPassage(again || marked || turnWords(t))
     setError('')
     setResult(null)
     requestAnimationFrame(() => passageRef.current?.focus())
+  }
+
+  // Back to the call, at the turn that was open.
+  const backToCall = () => {
+    const at = turn?.turn
+    setTurn(null)
+    setError('')
+    requestAnimationFrame(() => turnRefs.current[at]?.closest('li')?.querySelector('button')?.focus())
   }
 
   const save = async () => {
@@ -181,153 +204,110 @@ export default function SaveTranscriptPassage({
       mutateSWR(`/api/j2/notes/${noteId}/excerpts`)
       setResult({ ...out, noteId, noteTitle })
       setAnnotation('')
+      backToCall()
+      cut.current = null
       onSaved?.(out, noteId)
     } catch (e) {
-      setError(e?.message || "Couldn't save that passage. Your note is unchanged.")
+      setError(plainReason(e, "Couldn't save that passage. Your note is unchanged."))
     } finally {
       setSaving(false)
     }
   }
 
+  if (!open) return null
   const heldNothing = quarters && quarters.length === 0 && !loadError
+  // "That is not a ticker symbol." is worth reading; a fault of the server is not, and can be tried again.
+  const refused = loadError?.status >= 400 && loadError.status < 500 ? plainReason(loadError, '') : ''
+  const passageName = turn && `Passage from turn ${turn.turn}${turn.speaker ? ` (${turn.speaker})` : ''}`
+  const calls = (quarters || []).map((q) => ({ value: q.quarter, label: [quarterText(q.quarter), isoDayText(q.callDate)].filter(Boolean).join(', ') }))
+  const said = result && `${result.deduped ? 'Already saved' : 'Saved'} to ${fixedNoteId ? 'this note' : `“${result.noteTitle?.trim() || 'Untitled'}”`}, cited to turn ${result.turn}.`
 
   return (
-    <Sheet open={open} onClose={onClose} variant="auto" ariaLabel="Save a transcript passage"
-      className={styles.sheet}>
+    <FormWindow title="Save from a call transcript" note={givenSymbol ? symbol : null} width={660} onClose={onClose}
+      problem={error}
+      aside={turn
+        ? <PlainButton onClick={() => { cut.current = { ...cut.current, words: passage.trim() ? passage : '' }; backToCall() }}>Back to the call</PlainButton>
+        : result && (
+          <span className={styles.done} role="status" data-saved-excerpt={result.excerpt?.id || ''}>
+            <span>{said}</span>
+            {onOpenNote && !fixedNoteId && <PlainButton onClick={() => onOpenNote({ id: result.noteId })}>Open the note</PlainButton>}
+          </span>
+        )}
+      foot={turn
+        ? <MainButton onClick={save} disabled={saving || !passage.trim()}>{saving ? 'Saving…' : 'Save passage'}</MainButton>
+        : <PlainButton onClick={onClose}>{result ? 'Done' : 'Cancel'}</PlainButton>}>
       <div className={styles.wrap} data-save-transcript="" ref={wrapRef}>
-        <div className={styles.head}>
-          <h3 className={styles.title}>
-            <UIcon name="document" size={13} gold={false} /> Save from a call transcript
-          </h3>
-          <button type="button" className={styles.close} onClick={onClose} aria-label="Close">
-            <UIcon name="x" size={13} gold={false} />
-          </button>
-        </div>
+        <div className={styles.call} hidden={!!turn}>
+          <div className={styles.pick}>
+            {!givenSymbol && (
+              <form className={styles.ticker} onSubmit={(e) => {
+                e.preventDefault()
+                setSymbol(symbolDraft.trim().toUpperCase().replace(/^\$/, ''))
+              }}>
+                <TextField label="Ticker" value={symbolDraft} onChange={setSymbolDraft} placeholder="NVDA" autoComplete="off" />
+                <PlainButton type="submit" className={`${f.plain} ${styles.find}`}>Find calls</PlainButton>
+              </form>
+            )}
+            {calls.length > 0 && (
+              <FormRow long>
+                <div data-tour="transcript-call"><ChoiceField label="Call" value={quarter} options={calls} onChange={setQuarter} /></div>
+                <div data-tour="transcript-find"><TextField label="Find in this call" type="search" value={find} onChange={setFind} placeholder="margin, guidance, supply" /></div>
+              </FormRow>
+            )}
+          </div>
 
-        <div className={styles.controls}>
-          {givenSymbol ? (
-            <span className={styles.symbol}>${symbol}</span>
-          ) : (
-            <form className={styles.symbolForm} onSubmit={(e) => {
-              e.preventDefault()
-              setSymbol(symbolDraft.trim().toUpperCase().replace(/^\$/, ''))
-            }}>
-              <label className={styles.label} htmlFor="tc-symbol">Ticker</label>
-              <input id="tc-symbol" className={styles.input} value={symbolDraft}
-                onChange={(e) => setSymbolDraft(e.target.value)} placeholder="NVDA" autoComplete="off" />
-              <button type="submit" className={styles.action}>Find calls</button>
-            </form>
-          )}
-          {quarters && quarters.length > 0 && (
-            <label className={styles.inline}>
-              <span className={styles.label}>Call</span>
-              <select className={styles.select} value={quarter} aria-label="Call quarter" data-tour="transcript-call"
-                onChange={(e) => setQuarter(e.target.value)}>
-                {quarters.map((q) => (
-                  <option key={q.quarter} value={q.quarter}>
-                    {quarterText(q.quarter)}{q.callDate ? ` · ${q.callDate}` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
-
-        {symbol && quarters === null && <p className={styles.quiet} role="status">Looking for held transcripts…</p>}
-        {heldNothing && (
-          <p className={styles.quiet} role="note" data-no-transcript="">
-            UCT does not hold a {symbol} call transcript yet. Open the call in the UCT Terminal's
-            transcript panel first, then save from it here.
-          </p>
-        )}
-        {loadError && <p className={styles.error} role="alert">{loadError}</p>}
-        {loading && <p className={styles.quiet} role="status">Loading the call…</p>}
-
-        {transcript && (
-          <>
-            <p className={styles.source}>
-              {transcript.source} · {quarterText(transcript.quarter)} ·{' '}
-              {transcript.callDate ? `call of ${transcript.callDate}` : 'call date not stored'}
+          {symbol && quarters === null && <p className={f.facts} role="status">Looking for the calls…</p>}
+          {heldNothing && (
+            <p className={f.words} role="note" data-no-transcript="">
+              No {symbol} call is stored yet. Open the call once in the UCT Terminal&apos;s transcript panel, then save from it here.
             </p>
-            <label className={styles.findRow} data-tour="transcript-find">
-              <span className={styles.label}>Find in this call</span>
-              <input className={styles.input} type="search" value={find}
-                onChange={(e) => setFind(e.target.value)} placeholder="margin, guidance, supply…" />
-            </label>
-            {/* FIN-A11Y (review R4, M-16): the find box narrows the turns silently; say how many are left. */}
-            <PoliteStatus data-transcript-count=""
-              text={find.trim() ? `${turns.length} ${turns.length === 1 ? 'turn mentions' : 'turns mention'} “${find.trim()}”.` : ''} />
-            <ol className={styles.turns} aria-label="Speaker turns" data-tour="transcript-turns"
-              ref={turnsRoving.ref} onKeyDown={turnsRoving.onKeyDown} onFocus={turnsRoving.onFocus}>
-              {turns.map((t) => (
-                <li key={t.turn} className={`${styles.turn} ${turn?.turn === t.turn ? styles.picked : ''}`}>
-                  <div className={styles.turnHead}>
-                    <span className={styles.turnNo}>Turn {t.turn}</span>
-                    {t.speaker && <span className={styles.speaker}>{t.speaker}</span>}
-                    <button type="button" className={styles.action}
-                      onMouseDown={(e) => e.preventDefault() /* keep the member's selection */}
-                      onClick={() => pickTurn(t)} aria-label={`Quote from turn ${t.turn}`} data-tour="transcript-quote">
-                      Quote from this turn
-                    </button>
-                  </div>
-                  <p className={styles.turnText} ref={(el) => { turnRefs.current[t.turn] = el }}>
-                    {turnWords(t)}
-                  </p>
-                </li>
-              ))}
-              {turns.length === 0 && <li className={styles.quiet}>No turn mentions “{find}”.</li>}
-            </ol>
-          </>
-        )}
+          )}
+          {refused
+            ? <p className={styles.refused} role="alert">{refused}</p>
+            : <LoadFailed what={quarters?.length ? 'this call' : `the ${symbol} calls`} error={loadError} onRetry={() => setAsked((n) => n + 1)} />}
+          {loading && <p className={f.facts} role="status">Loading the call…</p>}
+
+          {transcript && (
+            <>
+              {/* FIN-A11Y (review R4, M-16): the find box narrows the turns silently; say how many are left. */}
+              <PoliteStatus data-transcript-count=""
+                text={find.trim() ? `${turns.length} ${turns.length === 1 ? 'turn mentions' : 'turns mention'} “${find.trim()}”.` : ''} />
+              <ol className={styles.turns} aria-label="Speaker turns" data-tour="transcript-turns"
+                ref={turnsRoving.ref} onKeyDown={turnsRoving.onKeyDown} onFocus={turnsRoving.onFocus}>
+                {turns.map((t) => (
+                  <li key={t.turn}>
+                    <div className={styles.turnHead}>
+                      <span className={styles.speaker}>{t.speaker || 'Speaker'}</span>
+                      <span className={styles.turnNo}>Turn {t.turn}</span>
+                      <PlainButton className={`${f.plain} ${styles.quote}`}
+                        onMouseDown={(e) => e.preventDefault() /* keep the member's selection */}
+                        onClick={() => pickTurn(t)} aria-label={`Quote from turn ${t.turn}`} data-tour="transcript-quote">
+                        Quote
+                      </PlainButton>
+                    </div>
+                    <p ref={(el) => { turnRefs.current[t.turn] = el }}>{turnWords(t)}</p>
+                  </li>
+                ))}
+                {turns.length === 0 && <li className={f.facts}>No turn mentions “{find.trim()}”.</li>}
+              </ol>
+              {transcript.source && <p className={styles.source}>Source: {transcript.source}</p>}
+            </>
+          )}
+        </div>
 
         {turn && (
-          <div className={styles.editor} data-passage-editor="">
-            <label className={styles.label} htmlFor="tc-passage">
-              Passage from turn {turn.turn}{turn.speaker ? ` (${turn.speaker})` : ''} — trim it to the words you keep
-            </label>
-            <textarea id="tc-passage" ref={passageRef} className={styles.textarea} rows={4}
-              value={passage} onChange={(e) => setPassage(e.target.value)} />
-            <label className={styles.label} htmlFor="tc-annotation">Why it matters (optional, your words)</label>
-            <input id="tc-annotation" className={styles.input} value={annotation}
-              onChange={(e) => setAnnotation(e.target.value)} />
+          <div className={styles.passage} data-passage-editor="">
+            <FormField label={passageName} hint="Trim it to the words you keep.">
+              <textarea ref={passageRef} className={f.area} rows={6} aria-label={passageName} value={passage} onChange={(e) => setPassage(e.target.value)} />
+            </FormField>
+            <TextField label="Why it matters" value={annotation} onChange={setAnnotation} placeholder="In your own words, if you like" />
             {!fixedNoteId && (
-              <label className={styles.inline}>
-                <span className={styles.label}>Save into</span>
-                <select className={styles.select} value={dest} aria-label="Destination note"
-                  onChange={(e) => setDest(e.target.value)}>
-                  {destNotes.map((n) => (
-                    <option key={n.id} value={n.id}>{n.title?.trim() || 'Untitled'}</option>
-                  ))}
-                  <option value={NEW_NOTE}>A new {symbol} note</option>
-                </select>
-              </label>
-            )}
-            <div className={styles.saveRow}>
-              <button type="button" className={`${styles.action} ${styles.primary}`}
-                onClick={save} disabled={saving || !passage.trim()}>
-                {saving ? 'Saving…' : 'Save passage'}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {error && <p className={styles.error} role="alert">{error}</p>}
-        {result && (
-          <div className={styles.done} role="status" data-saved-excerpt={result.excerpt?.id || ''}>
-            <p>
-              {result.deduped ? 'Already saved' : 'Saved'}{result.noteTitle ? ` to “${result.noteTitle}”` : ''}.
-              {' '}Cited as <span className={styles.cite}>{result.excerpt?.documentName} · turn {result.turn}</span>
-              {result.speaker ? ` (${result.speaker})` : ''}.
-            </p>
-            {onOpenNote && !fixedNoteId && (
-              <button type="button" className={styles.action}
-                onClick={() => onOpenNote({ id: result.noteId })}>
-                Open the note
-              </button>
+              <ChoiceField label="Save into" value={dest} onChange={setDest}
+                options={[...destNotes.map((n) => ({ value: n.id, label: n.title?.trim() || 'Untitled' })), { value: NEW_NOTE, label: `A new ${symbol} note` }]} />
             )}
           </div>
         )}
       </div>
-    </Sheet>
+    </FormWindow>
   )
 }

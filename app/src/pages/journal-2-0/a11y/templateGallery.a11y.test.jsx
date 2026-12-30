@@ -6,19 +6,21 @@
 // their own recipes here rather than a `coveredBy` entry that would be untrue. Each recipe
 // proves the state it is about rendered before axe runs, so an empty screen can never pass
 // as a clean one:
-//   * community-gallery-browse  -- picks + community cards with an open report form;
-//   * community-gallery-mine    -- Your submissions in every state;
+//   * community-gallery-browse  -- picks + community cards, one card's "…" open;
+//   * community-gallery-report  -- the report form, in its own small window;
+//   * community-gallery-mine    -- "Shared by you" in every state;
 //   * community-gallery-review  -- the admin review queue (TemplateGalleryReviewPanel);
 //   * community-gallery-preview -- a gallery template's read-only preview sheet;
-//   * gallery-publish-form      -- Share from Manage templates' Plain templates group, the form open.
+//   * gallery-publish-form      -- Share from Manage templates' plain templates, the form open.
 import { describe, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, within, act } from '@testing-library/react'
+import { render, screen, within, act, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Providers } from './fixtures'
 import { axeSurface } from './surface'
 import TemplatePicker from '../components/notebook/TemplatePicker'
 import { PlainTemplatesManage } from '../components/notebook/MemberTemplates'
 import { latchNotebookFlags, __resetNotebookFlags } from '../lib/offline/notebookFlags'
+import { libraryFilter, openOptions, optionsOf, pressOption } from '../tabs/__tests__/menuDoors'
 
 const settle = (ms = 30) => act(async () => { await new Promise((r) => setTimeout(r, ms)) })
 const json = (body) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) })
@@ -75,7 +77,8 @@ function renderPicker() {
 async function openGallery() {
   const user = renderPicker()
   await user.click(await screen.findByRole('button', { name: /Browse the Template library/ }))
-  await screen.findByRole('heading', { name: 'Template library · From members' })
+  await screen.findByRole('dialog', { name: 'Template library' })
+  await screen.findByRole('searchbox', { name: 'Search the Template library' })
   return user
 }
 
@@ -89,18 +92,26 @@ describe('lane 12A surfaces (community template gallery)', () => {
   afterEach(() => { __resetNotebookFlags() })
 
   axeSurface('community-gallery-browse', async () => {
-    const user = await openGallery()
+    await openGallery()
     const picks = await screen.findByRole('region', { name: 'UCT picks' })
     within(picks).getByRole('heading', { name: 'Pre-Market Plan' })
-    await user.click(screen.getByRole('button', { name: 'Report Breakout checklist' }))
-    screen.getByRole('form', { name: 'Report Breakout checklist' })
+    within(openOptions('Breakout checklist')).getByRole('menuitem', { name: 'Report' })
+    await settle()
+  })
+
+  axeSurface('community-gallery-report', async () => {
+    await openGallery()
+    await screen.findByRole('button', { name: 'Options for Breakout checklist' })
+    pressOption('Breakout checklist', 'Report')
+    const sheet = await screen.findByRole('dialog', { name: 'Report “Breakout checklist”' })
+    within(sheet).getByRole('form', { name: 'Report Breakout checklist' })
     await settle()
   })
 
   axeSurface('community-gallery-mine', async () => {
-    const user = await openGallery()
-    await user.click(screen.getByRole('button', { name: 'Your submissions' }))
-    const list = await screen.findByRole('list', { name: 'Your submissions' })
+    await openGallery()
+    libraryFilter('Shared by you')
+    const list = await screen.findByRole('list', { name: 'Shared by you' })
     within(list).getByText('Hidden by a moderator')
     within(list).getByText('Reviewer: Add exit rules.')
   })
@@ -108,7 +119,8 @@ describe('lane 12A surfaces (community template gallery)', () => {
   axeSurface('community-gallery-review', async () => {
     admin = true
     const user = await openGallery()
-    await user.click(await screen.findByRole('button', { name: 'Review queue' }))
+    await screen.findByRole('button', { name: 'Options for Breakout checklist' })
+    libraryFilter('Review queue')
     await screen.findByRole('button', { name: 'Approve Pending one' })
     await user.click(screen.getByRole('button', { name: 'Reject Pending one' }))
     screen.getByRole('form', { name: 'Reject Pending one' })
@@ -122,11 +134,12 @@ describe('lane 12A surfaces (community template gallery)', () => {
     await within(sheet).findByText('Trigger, stop, size.')
   })
 
-  // Follow-up C: Share on a plain template is in Manage templates' Plain templates group now.
+  // Follow-up C: Share on a plain template is in its "…" in Manage templates.
   axeSurface('gallery-publish-form', async () => {
-    const user = userEvent.setup()
     render(<Providers><PlainTemplatesManage /></Providers>)
-    await user.click(await screen.findByRole('button', { name: 'Share Swing plan to the Template library' }))
+    await waitFor(() => optionsOf('Swing plan'))
+    pressOption('Swing plan', 'Share to the Template library')
+    await screen.findByRole('dialog', { name: 'Share “Swing plan”' })
     await screen.findByRole('form', { name: 'Share Swing plan to the Template library' })
   })
 })

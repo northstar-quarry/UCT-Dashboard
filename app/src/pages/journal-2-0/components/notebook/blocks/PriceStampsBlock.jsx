@@ -7,10 +7,9 @@
 // changes is in this effect's deps, so it cannot loop (H14); PriceStampsBlock.lifecycle.test.jsx rails
 // that in a real EditorContent (one transaction each way, then nothing for 600 ms).
 import { useEffect } from 'react'
-import Switch from '../../../../../components/ui/Switch'
 import { journalStylesEnabled } from '../../../lib/journalStylesFlag'
 import { attachPriceStamps } from '../../../lib/blocks/priceStamps'
-import { BlockNeedsSwitch } from './blockStates'
+import { BlockNeedsSwitch, BlockTick } from './blockStates'
 import styles from './Blocks.module.css'
 
 export default function PriceStampsBlock({ params, setParams, editable, editor }) {
@@ -20,12 +19,9 @@ export default function PriceStampsBlock({ params, setParams, editable, editor }
     [editor, on, switchOn, editable])
   return (
     <div className={styles.empty}>
-      <label className={styles.row}>
-        <Switch checked={on} aria-label="Stamp prices as I write" disabled={!editable || !switchOn}
-          onClick={() => setParams({ on: on ? 'no' : 'yes' })}
-          className={styles.switch} checkedClassName={styles.switchOn} knobClassName={styles.knob} />
-        <span>{on ? 'Price stamps: on' : 'Price stamps: off'}</span>
-      </label>
+      <BlockTick checked={on} disabled={!editable || !switchOn} onChange={() => setParams({ on: on ? 'no' : 'yes' })}>
+        Stamp prices as I write
+      </BlockTick>
       {switchOn
         ? <p className={styles.muted}>Write $NVDA and press Enter: the price is added below the line a moment later, and stays as it was. Outside market hours it is the last close, with its date.</p>
         : <BlockNeedsSwitch what="Templates" />}

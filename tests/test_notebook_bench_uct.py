@@ -311,7 +311,7 @@ def test_the_runner_evaluates_the_probe_file_itself():
     ("app/src/pages/command/shortcutRegistry.js", "chord: { keys: ['k'], fold: true, mod: 'either' }"),
     ("app/src/pages/journal-2-0/tabs/NotebookTab.jsx", 'data-tour="new-note"'),
     ("app/src/components/CommandPalette.jsx", "No matches for &quot;{query.trim()}&quot;"),
-    ("app/src/pages/journal-2-0/components/notebook/FolderSidebar.jsx", "<span>All notes</span>"),
+    ("app/src/pages/journal-2-0/components/notebook/FolderSidebar.jsx", '<StandingRow icon="rows" name="All notes"'),
 ])
 def test_every_selector_the_runner_uses_is_in_the_product(path, needle):
     assert needle in (REPO / path).read_text(encoding="utf-8"), f"{path} no longer carries {needle!r}"

@@ -26,17 +26,32 @@ export function reachableCss() {
 }
 
 /**
+ * Rules that stand in a pop-up with a ground of its own, never on the page: which selectors, and the grounds their words are
+ * read on (the panel, and the light under the pointer). `root` is the rule that paints the panel; the rail checks that it does.
+ * The same names on a page that hands its pop-ups its own theme are measured by styles/signatureSurfaces.test.js.
+ */
+const PANEL = ['--signature-panel', '--signature-card']
+export const POPUPS = {
+  'components/mobile/ContextPopover.module.css': { root: '.menu.signature.sigFlat', rules: /^\.menu\.signature\b(?!.*themed)/, grounds: PANEL },
+  'pages/charts/widgets/BreadthSettingsPanel.module.css': { root: '.panel', rules: /./, grounds: PANEL },
+  'pages/charts/widgets/LeverageInverseControl.module.css': { root: '.panel', rules: /^\.(panel|groupLabel|row|wrapTabs)/, grounds: PANEL },
+  'pages/charts/widgets/TickListMenu.module.css': { root: '.menu', rules: /./, grounds: PANEL },
+}
+
+/**
  * Every failing or unreadable TEXT rule of one stylesheet, as
  * `{ file, selector, line, prop, worst, theme, surface, bar, unreadable? }` — one entry per
  * rule+prop (its worst theme/surface pair), never one per theme, so a count is a count of rules.
  */
 export function failingTextRules(file, css = readFileSync(join(SRC, file), 'utf8'), themes = allThemes()) {
   const out = []
+  const popup = POPUPS[file]
   for (const rule of parseRules(css)) {
     if (rule.selector.startsWith('@')) continue
+    const grounds = popup && rule.selector.split(',').every((s) => popup.rules.test(s.trim())) ? popup.grounds : undefined
     let rows
     try {
-      rows = auditCss(file, `${rule.selector}{${rule.body}}`, themes)
+      rows = auditCss(file, `${rule.selector}{${rule.body}}`, themes, grounds)
     } catch (e) {
       out.push({ file, selector: rule.selector.replace(/\s+/g, ' '), line: rule.line, prop: '?', unreadable: String(e.message || e) })
       continue

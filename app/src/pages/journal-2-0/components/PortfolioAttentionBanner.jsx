@@ -1,115 +1,63 @@
 /**
- * Portfolio attention banner — Journal 2.0 Open positions (Portfolio/Position
- * Intelligence Convergence V1, Part B3; click-through added by Attention
- * Signal Propagation V1).
+ * Portfolio attention — what is new with the names the member holds, a row each (Portfolio/Position Intelligence Convergence
+ * V1, Part B3; click-through by Attention Signal Propagation V1).
  *
- * Read-only, deterministic. Fetches GET /api/j2/positions/attention (a thin
- * endpoint that reuses watchlist_intelligence.get_intelligence_for_symbols()
- * verbatim over the caller's currently-held symbols) and renders its shape
- * unmodified: per symbol, status / notable / facts / context. No synthesis,
- * no LLM call, no chat/voice integration — see the endpoint's own docstring.
+ * Read-only, deterministic: GET /api/j2/positions/attention reuses watchlist_intelligence.get_intelligence_for_symbols() over the
+ * held symbols, and this shows its facts as they come. No synthesis, no LLM call.
  *
- * Renders nothing when there are no open positions (no empty-state banner
- * for V1) or while the account has no fetched data yet.
- *
- * Each card links to PositionDetailPage (/journal-2-0/position/{sym}), which
- * calls this same hook directly (useJ2PositionsAttention) and renders the
- * identical facts for that symbol — so the loop closes: notable here →
- * click → the same evidence there, no route-state propagation needed.
+ * A name nothing happened to has no row, and without a row there is no list. A name that could not be checked in full says so.
+ * Each row opens the position's own page, which reads the same facts and also names their source.
  */
 
+import { useContext } from 'react'
 import { Link } from 'react-router-dom'
 import useJ2PositionsAttention from '../hooks/useJ2PositionsAttention'
-import UIcon from '../../../components/ui/UIcon'
 import { factDay, factSource } from '../../../lib/attentionWords'
+import { BoardPartContext } from '../lib/tabHotkey'
+import LoadFailed from './LoadFailed'
+import p from './pageParts.module.css'
 import styles from './PortfolioAttentionBanner.module.css'
 
+const OLD = { stale: 'out of date', degraded: 'may be out of date' }
+
 export default function PortfolioAttentionBanner() {
-  const { attention, isLoading, error } = useJ2PositionsAttention()
-  const symbols = Object.keys(attention || {})
+  const onBoard = useContext(BoardPartContext)
+  const { attention, isLoading, error, retry } = useJ2PositionsAttention()
 
-  if (isLoading || (!error && symbols.length === 0)) return null
-
-  // S8 / Attention Freshness Propagation V1 — a total fetch failure previously
-  // collapsed into the same `null` as "no open positions," so a real outage
-  // read as reassuring silence. Distinguish it explicitly (Watchlist's
-  // useWatchlistIntelligence.js already does this per-symbol; this is the
-  // whole-banner analog for a hook that has no data to fall back on at all).
+  // A read that failed is not "nothing new" (S8 / Attention Freshness Propagation V1).
   if (error) {
-    return (
-      <div className={styles.wrap} role="status" data-testid="portfolio-attention-banner">
-        <div className={styles.header}>
-          <UIcon name="sparkle" size={12} />
-          <span>Portfolio attention</span>
-        </div>
-        <div className={styles.unavailable}>Could not check for updates</div>
-      </div>
-    )
+    return <div data-testid="portfolio-attention-banner"><LoadFailed compact what="what is new with your positions" error={error} onRetry={retry} /></div>
   }
+  const rows = Object.entries(attention || {}).filter(([, entry]) => entry?.facts?.length || (entry?.status && entry.status !== 'ok'))
+  if (isLoading || rows.length === 0) return null
 
   return (
-    <div className={styles.wrap} role="status" data-testid="portfolio-attention-banner">
-      <div className={styles.header}>
-        <UIcon name="sparkle" size={12} />
-        <span>Portfolio attention</span>
-      </div>
-      <div className={styles.grid}>
-        {symbols.map((sym) => {
-          const entry = attention[sym] || {}
-          const facts = entry.facts || []
-          const context = entry.context || {}
-          const hasContext = context.composite_rating != null || context.rs_rank != null
+    <section className={onBoard ? undefined : p.card} aria-label="New with your positions" data-testid="portfolio-attention-banner">
+      <h4 className={styles.name}>New with your positions</h4>
+      <div className={styles.rows}>
+        {rows.map(([sym, entry]) => {
+          const { composite_rating: rating, rs_rank: rs } = entry.context || {}
           return (
-            <Link
-              key={sym}
-              to={`/journal-2-0/position/${encodeURIComponent(sym)}`}
-              className={`${styles.card} ${entry.notable ? styles.cardNotable : ''}`}
-              data-testid={`attention-card-${sym}`}
-              data-quiet={facts.length === 0 && (!entry.status || entry.status === 'ok') ? '' : undefined}
-            >
-              <div className={styles.symRow}>
-                <span>{sym}</span>
-                {entry.notable && (
-                  <span className={styles.notableDot} title="Notable" aria-label={`${sym} notable`} />
-                )}
-                {entry.status && entry.status !== 'ok' && (
-                  <span className={styles.statusPill} title={`Data ${entry.status}`}>{entry.status}</span>
-                )}
-              </div>
-              {facts.length > 0 ? (
-                <ul className={styles.factList}>
-                  {facts.map((f, i) => (
-                    <li key={`${f.kind}-${i}`} className={styles.fact}>
-                      {f.label}
-                      {/* Evidence timestamp from the fact itself — never a
-                          rendered "now"/client clock. */}
-                      {f.as_of && <span className={styles.factDate}> · {factDay(f.as_of) || f.as_of}</span>}
-                      {/* Source/freshness — same fields Watchlists.jsx's
-                          AttentionFacts popover already renders; this hook
-                          fetched them unmodified from the identical backend
-                          shape, they were just never displayed here before. */}
-                      {(f.source || (f.freshness && f.freshness !== 'unknown')) && (
-                        <span className={styles.factMeta}>
-                          {' · '}
-                          {factSource(f)}
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <div className={styles.noFacts}>Nothing notable</div>
-              )}
-              {hasContext && (
-                <div className={styles.context}>
-                  {context.composite_rating != null && <span>Rating {context.composite_rating}</span>}
-                  {context.rs_rank != null && <span>RS {context.rs_rank}</span>}
-                </div>
+            <Link key={sym} to={`/journal-2-0/position/${encodeURIComponent(sym)}`} className={styles.row} data-testid={`attention-card-${sym}`}>
+              <b>{sym}</b>
+              <span className={styles.facts}>
+                {(entry.facts || []).map((f, i) => (
+                  <span key={`${f.kind}-${i}`} title={f.source || f.freshness ? `Source: ${factSource(f)}` : undefined}>
+                    {f.label}
+                    {/* the fact's own day, never the clock's */}
+                    {f.as_of && <small> {factDay(f.as_of) || f.as_of}</small>}
+                    {OLD[f.freshness] && <em> {OLD[f.freshness]}</em>}
+                  </span>
+                ))}
+                {entry.status && entry.status !== 'ok' && <small>Not everything could be checked</small>}
+              </span>
+              {(rating != null || rs != null) && (
+                <span className={styles.context}>{[rating != null && `Rating ${rating}`, rs != null && `RS ${rs}`].filter(Boolean).join(' · ')}</span>
               )}
             </Link>
           )
         })}
       </div>
-    </div>
+    </section>
   )
 }

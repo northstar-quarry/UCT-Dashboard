@@ -1,16 +1,15 @@
-// Wave 10 lane D2 (design finding D-4): the Templates dialog is a browsable gallery.
+// Wave 10 lane D2 (design finding D-4): the New note window lists every ready-made template.
 //
 // Every expectation here is DERIVED from the catalog (lib/notebookTemplates.js:
 // TEMPLATES / FAMILIES / getTemplate), never typed: a template added tomorrow is
-// covered the day it lands, and a card the gallery drops fails by name. The preview
+// covered the day it lands, and a row the window drops fails by name. The preview
 // is checked against the template's own body by an INDEPENDENT walk (every text node
-// of `build({})`), so a preview typed by hand -- or taken from the wrong template --
-// cannot pass.
+// of `build({})`), so a preview taken from the wrong template cannot pass.
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, within, cleanup, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import TemplatePicker, { libraryMatchWords } from './TemplatePicker'
+import TemplatePicker from './TemplatePicker'
 
 // Task 11.16 fix round 1 (m-5): counts how many times the Template library section's module is LOADED, so the
 // wave-11-off rail asserts the chunk is never asked for (with `vi.dynamicImportSettled`), not that a wait was long.
@@ -24,9 +23,7 @@ import { loadTemplates } from '../../lib/templatesLoader'
 // Wave 7 Task 7.4: the picker reads the catalog through the loader (no static import). Loaded once up front, the
 // picker renders synchronously, as it does on the page once the catalog has arrived.
 beforeAll(() => loadTemplates())
-import {
-  FAMILIES, TEMPLATES, getTemplate, PREVIEW_LINES, STRUCTURE_PROBE_CONTEXT,
-} from '../../lib/notebookTemplates'
+import { FAMILIES, TEMPLATES, getTemplate, STRUCTURE_PROBE_CONTEXT } from '../../lib/notebookTemplates'
 import { emptyTemplateContext } from '../../lib/templateContext'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
 
@@ -42,46 +39,17 @@ function renderGallery(props = {}) {
 
 const card = (tpl) => screen.getByRole('button', { name: tpl.label })
 
-const text = (n) => (n.type === 'text' ? n.text || '' : (n.content || []).map(text).join(''))
 const norm = (t) => t.replace(/\s+/g, ' ').trim()
 
-/** Fix round 1 (M-2): the text of every block ONLY the no-data branch writes -- in
- *  `build({})`, but not identically in the build with every data field present.
- *  Derived from the source every run, never a typed list of sentences. */
-function noDataTexts(tpl) {
-  const withData = new Set((tpl.build(STRUCTURE_PROBE_CONTEXT).content || []).map((n) => JSON.stringify(n)))
+/** Every piece of text in the template's own body, in order (independent walk). */
+const bodyTexts = (tpl) => {
   const out = []
-  for (const n of tpl.build({}).content || []) {
-    if (withData.has(JSON.stringify(n))) continue
-    const items = n.type === 'bulletList' ? (n.content || []) : [n]
-    for (const it of items) {
-      const t = norm(text(it))
-      if (t) out.push(t)
-    }
-  }
-  return out
+  const walk = (n) => { if (n.type === 'text') out.push(norm(n.text || '')); (n.content || []).forEach(walk) }
+  walk(tpl.build({}))
+  return out.filter(Boolean)
 }
 
-/** A card's preview lines as rendered, marker and ellipsis stripped ([] = no preview). */
-function previewLines(tpl) {
-  const el = card(tpl).querySelector('[data-template-preview]')
-  return el ? [...el.children].map((c) => c.textContent.replace(/^• /, '').replace(/…$/, '')) : []
-}
-
-/** Each top-level block of the template's own body, as plain text (independent walk). */
-function bodyBlocks(tpl) {
-  const out = []
-  for (const node of tpl.build({}).content || []) {
-    if (node.type === 'bulletList' || node.type === 'orderedList' || node.type === 'taskList') {
-      for (const item of node.content || []) out.push(text(item))
-    } else {
-      out.push(text(node))
-    }
-  }
-  return out.map(norm).filter(Boolean)
-}
-
-describe('D-4 -- the gallery renders every template the source has', () => {
+describe('D-4 -- the window lists every template the source has', () => {
   it('⛔ NON-VACUITY -- the catalog is not empty and every template names a family that exists', () => {
     expect(TEMPLATES.length).toBeGreaterThan(0)
     const famKeys = new Set(FAMILIES.map((f) => f.key))
@@ -107,50 +75,31 @@ describe('D-4 -- the gallery renders every template the source has', () => {
     }
   })
 
-  it('each card shows the name, the one-line description, and a preview of its first lines', () => {
+  it('a row is its name and one line, and a screen reader hears exactly those', () => {
     renderGallery()
     for (const tpl of TEMPLATES) {
       const c = card(tpl)
-      expect(c).toHaveTextContent(tpl.label)
-      expect(c).toHaveTextContent(tpl.description)
-      // a template with no structure line shows its description alone -- never an empty box
-      const preview = c.querySelector('[data-template-preview]')
-      if (preview) {
-        const lines = [...preview.children].map((el) => el.textContent)
-        expect(lines.length, tpl.key).toBeGreaterThan(0)
-        expect(lines.length, tpl.key).toBeLessThanOrEqual(PREVIEW_LINES)
-      }
+      expect(c.textContent, tpl.key).toBe(`${tpl.label}${tpl.description}`)       // no sample lines, so no "no data" ones
+      expect(c.getAttribute('aria-label'), tpl.key).toBe(tpl.label)
+      expect(document.getElementById(c.getAttribute('aria-describedby')), tpl.key).toHaveTextContent(tpl.description)
     }
   })
 
-  it("⛔ each preview line comes from THAT template's own body, in order", () => {
+  it("⛔ the Preview beside a row shows THAT template's own body, whole and in order, and when it is for", () => {
     renderGallery()
     for (const tpl of TEMPLATES) {
-      const blocks = bodyBlocks(tpl)
-      const lines = previewLines(tpl)
-      let from = 0
-      for (const line of lines) {
-        const at = blocks.findIndex((b, i) => i >= from && b.startsWith(line))
-        expect(at, `${tpl.key}: "${line}" is not a line of its body`).toBeGreaterThanOrEqual(0)
-        from = at + 1
+      fireEvent.click(screen.getByRole('button', { name: `Preview ${tpl.label}` }))
+      const words = norm(screen.getByRole('dialog', { name: tpl.label }).textContent)
+      expect(words, tpl.key).toContain(tpl.when)
+      const texts = bodyTexts(tpl)
+      expect(texts.length, tpl.key).toBeGreaterThan(0)
+      let from = words.indexOf(tpl.when) + tpl.when.length
+      for (const t of texts) {
+        const at = words.indexOf(t, from)
+        expect(at, `${tpl.key}: "${t}" is not in its preview, in its place`).toBeGreaterThanOrEqual(0)
+        from = at + t.length
       }
     }
-  })
-
-  it('⛔ M-2 -- no preview, on any template, shows a no-data sentence', () => {
-    renderGallery()
-    const all = TEMPLATES.flatMap(noDataTexts)
-    // NON-VACUITY: the catalog really has a no-data branch, and the known ones are in the set
-    expect(all.some((t) => t.startsWith('No game plan found for today'))).toBe(true)
-    expect(all).toContain('Regime: —')
-    for (const tpl of TEMPLATES) {
-      const scaffold = noDataTexts(tpl)
-      for (const line of previewLines(tpl)) {
-        expect(scaffold.some((t) => t.startsWith(line)), `${tpl.key}: "${line}" is a no-data sentence`).toBe(false)
-      }
-    }
-    // ...and every card still previews its structure
-    expect(TEMPLATES.filter((t) => previewLines(t).length === 0).map((t) => t.key)).toEqual([])
   })
 
   it('M-2 -- the probe context has the real context shape and covers every field a template reads', () => {
@@ -167,21 +116,6 @@ describe('D-4 -- the gallery renders every template the source has', () => {
     for (const k of nested) if (typeof k === 'string') expect(STRUCTURE_PROBE_CONTEXT.gamePlanNote, `gamePlanNote.${k}`).toHaveProperty(k)
   })
 
-  it('⛔ M-3 -- a screen reader hears the name, then the "when" line and the description ONLY', () => {
-    renderGallery()
-    for (const tpl of TEMPLATES) {
-      const c = card(tpl)
-      const ids = (c.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean)
-      expect(ids.map((id) => document.getElementById(id)?.textContent || ''), tpl.key)
-        .toEqual([tpl.when, tpl.description])
-      // the preview is visual: hidden from assistive tech, and not what describes the card
-      const preview = c.querySelector('[data-template-preview]')
-      if (preview) {
-        expect(preview).toHaveAttribute('aria-hidden', 'true')
-        for (const id of ids) expect(preview.contains(document.getElementById(id))).toBe(false)
-      }
-    }
-  })
 })
 
 describe('D-4 -- choosing a template creates the same note as before', () => {
@@ -213,7 +147,7 @@ describe('D-4 -- keyboard selection', () => {
   it('arrow keys move between cards; Home and End go to the ends', () => {
     renderGallery()
     const all = cards()
-    expect(all.length).toBe(TEMPLATES.length + 2) // Blank + the catalog + the Playbook pointer
+    expect(all.length).toBe(TEMPLATES.length + 2) // Blank + the catalog + "Document a setup"
     all[0].focus()
     fireEvent.keyDown(all[0], { key: 'ArrowRight' })
     expect(document.activeElement).toBe(all[1])
@@ -267,11 +201,10 @@ describe('D-4 -- keyboard selection', () => {
   })
 })
 
-// Notebook widgets wave 11 (Task 11.16): the Template library section sits between Blank and "Your templates" while
-// wave 11 is on. These rails hold the picker to "additive only": with wave 11 off its chunk is never asked for and
-// nothing renders; with it on, every keyboard rail above still holds over the SAME cards (the library's cards are not
-// picker cards), and the search box's Enter still picks a built-in template.
-describe('Task 11.16 -- the Template library section (wave 11)', () => {
+// Notebook widgets wave 11 (Task 11.16): UCT's official templates are listed here while wave 11 is on and the Template
+// library's own window cannot open (while it can, a search brings them). With wave 11 off their chunk is never asked for
+// and nothing renders. They are rows like the others: the arrow keys and the search field's Enter reach them.
+describe('Task 11.16 -- the official templates in the window (wave 11)', () => {
   const LIB_ID = 'g-lib-1'
   const LIB_ONLY = 'Qzx gap phrase'          // in the library row's `contains` only, never in a built-in
   let fetched
@@ -288,10 +221,8 @@ describe('Task 11.16 -- the Template library section (wave 11)', () => {
   afterEach(() => { __resetNotebookFlags() })
 
   const cards = () => [...document.querySelectorAll('[data-template-card]')]
-  const buttonNames = (outside) => [...document.querySelectorAll('button')]
-    .filter((b) => !outside || !b.closest('[data-template-library]'))
-    .map((b) => b.getAttribute('aria-label') || b.textContent)
-  const libraryCard = () => document.querySelector(`[data-library-card="${LIB_ID}"]`)
+  const libraryCard = () => document.querySelector(`[data-library-row="${LIB_ID}"]`)
+  const LIB_NAME = `${TEMPLATES[0].label} from the library, from the Template library`
 
   /** The DOM as markup, with the per-render ids (useId) blanked, so two renders of one picker compare equal. */
   const markup = (root) => root.innerHTML
@@ -320,7 +251,7 @@ describe('Task 11.16 -- the Template library section (wave 11)', () => {
     expect(markup(document.body)).not.toBe(off)
   })
 
-  it('a search matching only a library template (through contains) says no "No templates match" and announces it', async () => {
+  it('a search matching only an official template (through contains) finds it, and Enter makes the note from it', async () => {
     latchNotebookFlags({ notebook_widgets_w11_enabled: true })
     const user = userEvent.setup()
     const { onPick } = renderGallery()
@@ -328,13 +259,13 @@ describe('Task 11.16 -- the Template library section (wave 11)', () => {
     const box = screen.getByRole('searchbox', { name: 'Search templates' })
     const live = () => document.querySelector('[data-template-search-status]').textContent
     await user.type(box, LIB_ONLY.toLowerCase())
-    await vi.waitFor(() => expect(live()).toBe(libraryMatchWords(1)))
-    expect(libraryCard()).not.toBeNull()
+    await vi.waitFor(() => expect(live()).toBe(`Enter opens ${LIB_NAME}.`))
+    expect(cards().filter((c) => !c.hasAttribute('data-template-anchor'))).toEqual([libraryCard()])
     expect(screen.queryByText(/No templates match/)).toBeNull()
-    expect(cards().filter((c) => !c.hasAttribute('data-template-anchor'))).toHaveLength(0)
     await user.keyboard('{Enter}')
-    expect(onPick).not.toHaveBeenCalled()                                  // Enter still does nothing there
-    // CONTROL: a search that matches nothing anywhere still says so, in both places.
+    await vi.waitFor(() => expect(fetched.filter((u) => u.includes(`/${LIB_ID}/`))).toHaveLength(1))   // its one-press Use
+    expect(onPick).not.toHaveBeenCalled()                                  // not a ready-made one
+    // CONTROL: a search that matches nothing anywhere says so, in both places.
     await user.clear(box)
     await user.type(box, 'zzzz no such template')
     await vi.waitFor(() => expect(live()).toBe('No template matches. Enter does nothing.'))
@@ -346,49 +277,64 @@ describe('Task 11.16 -- the Template library section (wave 11)', () => {
     await vi.waitFor(() => expect(libraryCard()).not.toBeNull())
   }
 
-  it('existing_card_keyboard_rails_green', async () => {
+  it('the arrows walk its rows with the others, and Enter in the field presses the first row that matches', async () => {
     latchNotebookFlags({ notebook_widgets_w11_enabled: true })
     const user = userEvent.setup()
     const { onPick } = renderGallery()
     await waitForLibrary()
     const all = cards()
-    expect(all.length).toBe(TEMPLATES.length + 2)
-    expect(libraryCard().querySelector('[data-template-card]')).toBeNull()
-    // Between Blank and the rest, as the plan places it.
-    const section = document.querySelector('[data-template-library]')
-    expect(all[0].compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(section.compareDocumentPosition(all[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(all.length).toBe(TEMPLATES.length + 3)
+    expect(all.indexOf(libraryCard())).toBe(1)                             // after Blank, before the ready-made ones
     for (const c of all) expect(c.getAttribute('tabindex')).not.toBe('-1')
-    // The arrows still walk the picker's cards only: Blank -> the first catalog card, past the library.
     all[0].focus()
     fireEvent.keyDown(all[0], { key: 'ArrowRight' })
-    expect(document.activeElement).toBe(all[1])
-    fireEvent.keyDown(all[1], { key: 'End' })
+    expect(document.activeElement).toBe(libraryCard())
+    fireEvent.keyDown(libraryCard(), { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(all[2])
+    fireEvent.keyDown(all[2], { key: 'End' })
     expect(document.activeElement).toBe(all[all.length - 1])
     fireEvent.keyDown(all[all.length - 1], { key: 'Home' })
     expect(document.activeElement).toBe(all[0])
-    // A key on a library control moves nothing.
-    const libPreview = within(libraryCard()).getByRole('button', { name: /^Preview / })
+    // A key on a Preview button moves nothing.
+    const libPreview = screen.getByRole('button', { name: `Preview ${LIB_NAME}` })
     libPreview.focus()
     fireEvent.keyDown(libPreview, { key: 'ArrowRight' })
     expect(document.activeElement).toBe(libPreview)
-    // The search box's Enter picks the first matching BUILT-IN card, although a library card matches too.
+    // What Enter presses is the first row on screen that matches: here a ready-made one, which the library has no word of.
     const box = screen.getByRole('searchbox', { name: 'Search templates' })
-    await user.type(box, TEMPLATES[0].label)
-    expect(libraryCard()).not.toBeNull()
+    const tpl = TEMPLATES.at(-1)
+    await user.type(box, tpl.label)
+    expect(libraryCard()).toBeNull()
     await user.keyboard('{Enter}')
     expect(onPick).toHaveBeenCalledTimes(1)
-    expect(TEMPLATES.map((t) => t.key)).toContain(onPick.mock.calls[0][0]?.key)
+    expect(onPick.mock.calls[0][0]?.key).toBe(tpl.key)
+  })
+
+  it('while the library has a window of its own, its templates come only with a search', async () => {
+    latchNotebookFlags({ notebook_widgets_w11_enabled: true, notebook_template_gallery_enabled: true })
+    renderGallery()
+    await act(async () => { await vi.dynamicImportSettled() })
+    expect(document.querySelector('[data-template-library]')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Browse the Template library' })).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search templates' }), { target: { value: LIB_ONLY.toLowerCase() } })
+    await vi.waitFor(() => expect(libraryCard()).not.toBeNull())
   })
 })
 
 describe('one way into the Template library per window', () => {
-  const Section = ({ door }) => <p>section door: {String(door)}</p>
+  const Section = ({ query, recent }) => <p>{`section told: "${query}", ${recent.join(' ')}`}</p>
   afterEach(() => __resetNotebookFlags())
-  it.each([[true, 'false'], [false, 'true']])('library on = %s: the section above is told door = %s', (on, told) => {
-    latchNotebookFlags({ notebook_template_gallery_enabled: on })
-    renderGallery({ kindSection: <Section /> })
-    expect(screen.getByText(`section door: ${told}`)).toBeInTheDocument()
-    expect(screen.queryAllByRole('button', { name: 'Browse the Template library' })).toHaveLength(on ? 1 : 0)
+  it.each([
+    ['the gallery', { notebook_template_gallery_enabled: true }, 1],
+    ['the style library', { notebook_style_library_enabled: true }, 1],
+    ['neither', {}, 0],
+  ])('with %s on, the window has its one row for it, and the note types only get the search and the recent ones', (_, flags, doors) => {
+    latchNotebookFlags(flags)
+    renderGallery({ kindSection: <Section />, recentKinds: ['trade_plan', 'thesis'] })
+    expect(screen.getByText('section told: "", trade_plan thesis')).toBeInTheDocument()
+    expect(screen.queryAllByRole('button', { name: /Template library/ })).toHaveLength(doors)
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search templates' }), { target: { value: ' Gap ' } })
+    expect(screen.getByText('section told: "gap", trade_plan thesis')).toBeInTheDocument()
+    expect(screen.queryAllByRole('button', { name: /Browse the Template library/ })).toHaveLength(0)   // not an answer to it
   })
 })

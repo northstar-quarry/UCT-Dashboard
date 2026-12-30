@@ -1,8 +1,5 @@
 /* app/src/pages/journal-2-0/components/SecuritySymbolInput.module.css
-   Seam 17 remainder (Journal Symbol Input Assist V1). Design tokens match
-   ModalShell.module.css's .textInput/.helper (global CSS custom
-   properties, not scoped to that module) so this drops into either modal
-   visually unchanged. */
+   Seam 17 remainder (Journal Symbol Input Assist V1). */
 
 .wrap {
   position: relative;
@@ -13,7 +10,7 @@
   width: 100%;
   padding: 9px 12px;
   background: var(--bg-surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-lg);
   color: var(--text-bright);
   font-family: inherit;
@@ -23,7 +20,7 @@
 }
 
 .input:focus {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: -2px;
 }
 
@@ -38,10 +35,10 @@
   left: 0;
   right: 0;
   z-index: 20;
-  background: var(--bg-elevated, var(--bg-surface));
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--set-shadow-card);
   overflow: hidden;
   /* A tall keyboard on a phone shrinks the visible viewport, not this
      panel's own space -- capping height + scrolling keeps a selection
@@ -76,7 +73,7 @@
 
 .option:hover,
 .optionActive {
-  background: var(--bg-hover, rgba(255, 255, 255, 0.06));
+  background: var(--bg-hover);
 }
 
 .optionLogo {
@@ -114,7 +111,7 @@
   padding: 2px 6px;
   border-radius: 4px;
   color: var(--text-muted);
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--set-soft-top);
 }
 
 @media (max-width: 1024px) {

@@ -66,15 +66,16 @@ export default function EmptyNamesAsk({
         <label htmlFor={`${uid}-ticker`} className="sr-only">Ticker to add</label>
         <input id={`${uid}-ticker`} className={styles.input} value={value} onChange={(e) => setValue(e.target.value)}
           placeholder="Add a ticker" autoComplete="off" spellCheck={false} disabled={busy} />
-        <button type="submit" className="btn btn-secondary btn-sm" disabled={busy || !value.trim()}>Add</button>
+        <button type="submit" className={styles.chip} disabled={busy || !value.trim()}>Add</button>
       </form>
       {/* Simplify pass 2 (B3): a host may ask for the line and the field only (the Daily brief's compact ask); then
           there is no empty group to announce. */}
       {(left.length > 0 || importable.length > 0) && (
         <div className={styles.suggestions} role="group" aria-label="Suggestions">
+          {left.length > 0 && <span className={styles.lead}>Or start with</span>}
           {left.map((s) => (
             <button key={s} type="button" className={styles.chip} aria-label={`Add ${s}`} disabled={busy}
-              onClick={() => add([s])}>{`+ ${s}`}</button>
+              onClick={() => add([s])}>{s}</button>
           ))}
           {importable.length > 0 && (
             <button type="button" className={styles.chip} disabled={busy}

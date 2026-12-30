@@ -34,12 +34,17 @@ export const SURFACES = Object.freeze({
   'components/notebook/NoteBoardView.jsx': { coveredBy: 'tab-board' },
   'components/notebook/NoteCalendarView.jsx': { coveredBy: 'tab-calendar' },
   'components/notebook/NoteTimelineView.jsx': { coveredBy: 'tab-timeline' },
+  // The calendar's and the timeline's shared parts: the period with its arrows, the notes without a date.
+  'components/notebook/NoteViewParts.jsx': { coveredBy: 'tab-calendar' },
   'components/notebook/BlockedBadge.jsx': { coveredBy: 'note-card-states' },
   'components/notebook/LockedGlyph.jsx': { coveredBy: 'note-card-states' },
   'components/notebook/BulkActionBar.jsx': { recipe: 'bulk-action-bar' },
   'components/notebook/TagSuggestInput.jsx': { coveredBy: 'bulk-action-bar' },
   'components/notebook/SavedViewEditor.jsx': { recipe: 'saved-view-editor' },
   'components/notebook/TemplatePicker.jsx': { recipe: 'template-picker' },
+  'components/notebook/TemplatePickerRow.jsx': { coveredBy: 'template-picker' },
+  // The "New note" window the ▾ beside "+ New" opens: the picker in its frame.
+  'components/notebook/TemplatePickerSheet.jsx': { recipe: 'new-note-window' },
   // Wave 7 Task 7.4: the picker's loading box (the lazy chunk and the catalog); rail a11y/dialogs.a11y.test.jsx.
   'components/notebook/TemplatePickerSkeleton.jsx': { recipe: 'template-picker-skeleton' },
   'components/notebook/MemberTemplates.jsx': { recipe: 'member-templates' },
@@ -85,7 +90,11 @@ export const SURFACES = Object.freeze({
   'components/notebook/DateSuggestList.jsx': { coveredBy: 'editor-date-suggest' },
   'components/notebook/NoteLinkMenu.jsx': { coveredBy: 'editor-note-link' },
   'components/notebook/LinkPasteMenu.jsx': { coveredBy: 'editor-link-paste' },
+  // The open note's AI window: its frame (with the tabs and what it reads), and each of its parts in a recipe.
+  'components/notebook/NoteAiPanel.jsx': { recipe: 'editor-ask' },
+  'components/notebook/AiHead.jsx': { coveredBy: 'editor-ask' },
   'components/notebook/WritingHelpPanel.jsx': { coveredBy: 'editor-writing-help' },
+  'components/notebook/LinkField.jsx': { recipe: 'editor-link' },
   // Notebook P2 Tier 2 part A (dark behind notebook_smart_chips_enabled, so no editor recipe renders them):
   // the "Set alert" chip, the sheet it opens and the "Tag NVDA · Daily" screenshot chip; rail
   // a11y/smartChips.a11y.test.jsx. The alert chip recipe mounts the real menu, because mounting it is what
@@ -119,6 +128,8 @@ export const SURFACES = Object.freeze({
   // Wave 10 lane K2 (D-3): the editor surface opens it, so axe reads the panel's contents.
   'components/notebook/NoteMoreMenu.jsx': { coveredBy: 'editor' },
   'components/notebook/NoteStats.jsx': { coveredBy: 'editor' },
+  // The drawings of the format bar's own tools.
+  'components/notebook/noteGlyphs.jsx': { coveredBy: 'editor' },
   'components/notebook/NoteDetailsLine.jsx': { coveredBy: 'editor' },
   'components/notebook/NoteTagsField.jsx': { coveredBy: 'editor' },
   'components/notebook/UnsentTrashDialog.jsx': { recipe: 'unsent-trash' },
@@ -151,6 +162,8 @@ export const SURFACES = Object.freeze({
   // rail a11y/setupsBoard.a11y.test.jsx.
   'components/notebook/SetupsBoard.jsx': { recipe: 'setups-board' },
   'components/notebook/BoardCard.jsx': { coveredBy: 'setups-board' },
+  // The head of the Notebook's own pages (Setups, Playbook, a ticker's research).
+  'components/notebook/PageHead.jsx': { coveredBy: 'setups-board' },
   'components/notebook/SimilarNames.jsx': { recipe: 'similar-names' },
   // Wave 13 lane 13G-2: the thesis chip (status + distance to stop, on Positions/Holdings/
   // Watchlist rows; dark behind notebook_thesis_chips_enabled); rail a11y/thesisChip.a11y.test.jsx.
@@ -165,6 +178,8 @@ export const SURFACES = Object.freeze({
   'components/notebook/ThesisReviewSection.jsx': { coveredBy: 'editor-thesis' },
   'components/notebook/NoteBacklinksSection.jsx': { coveredBy: 'editor-thesis' },
   'components/notebook/UnlinkedMentions.jsx': { coveredBy: 'editor-thesis' },
+  // A closed line that opens: the links at the foot of the note, a voice note's transcript.
+  'components/notebook/RowFold.jsx': { coveredBy: 'editor-thesis' },
   'components/notebook/NoteVideoHero.jsx': { recipe: 'video-hero' },
   'components/notebook/NoteVideoRails.jsx': { recipe: 'video-rails' },
   'components/notebook/TickerPopupDoor.jsx': { coveredBy: 'video-rails' },
@@ -179,10 +194,11 @@ export const SURFACES = Object.freeze({
   'components/notebook/FinancialFactView.jsx': { coveredBy: 'editor-nodes' },
   'components/notebook/NoteLinkView.jsx': { coveredBy: 'editor-nodes' },
   'components/notebook/WidgetEmbedView.jsx': { coveredBy: 'editor-nodes' },
-  // Landing 12-15 (lane FE round 3): the chart block's "Block actions" button, shown at 1024 px
-  // and under and loaded on demand, so no editor recipe renders it; rail
-  // a11y/embedBlockActions.a11y.test.jsx (the button, and its open menu).
-  'components/notebook/EmbedBlockActions.jsx': { recipe: 'embed-block-actions' },
+  // The frame of a card that draws one of Charts' own widgets (a named figure).
+  'components/notebook/EmbedCard.jsx': { recipe: 'embed-indexes' },
+  // The "…" of a card in a note, with the rows that show on touch only; rail a11y/cardMenu.a11y.test.jsx (the button, and
+  // its open menu).
+  'components/notebook/CardMenu.jsx': { recipe: 'card-menu' },
   'components/notebook/AskInsertPicker.jsx': { coveredBy: 'ask-insert-picker' },
 
   // ── the journal embed renderers ────────────────────────────────────────────
@@ -261,6 +277,7 @@ export const SURFACES = Object.freeze({
   // archived and delete panels; a new and an edited tracker; a check-in tracker).
   'components/notebook/routines/RoutineEditorSheet.jsx': { recipe: 'routine-editor' },
   'components/notebook/routines/TrackerEditorSheet.jsx': { recipe: 'tracker-editor' },
+  'components/notebook/routines/fields.jsx': { coveredBy: 'routine-editor' },
   'components/notebook/routines/ToolEditor.jsx': { coveredBy: 'routine-editor-edit' },
   'components/notebook/routines/ToolManage.jsx': { coveredBy: 'routine-editor-manage' },
   // Wave 9 Task 9.18 (fix 1, I-1): My tools, in the derived population. Routines and Trackers (rail
@@ -277,10 +294,10 @@ export const SURFACES = Object.freeze({
   'components/notebook/myTools/TrackersTab.jsx': { recipe: 'my-tools-trackers' },
   'components/notebook/myTools/UsedInList.jsx': { coveredBy: 'my-tools-tool-used-in' },
   'components/notebook/myTools/PanelHead.jsx': { coveredBy: 'my-tools-tool-used-in' },
-  // Wave 11 (Task 11.18 fix round 1, c4): My tools > Templates and the template library's surfaces, now in the derived
-  // population (rail a11y/templateLibrary.a11y.test.jsx: the Templates tab; the Template library section; a
-  // template's detail; the adoption sheet; one choice's picker; the share preview; the 3rd-day Helpful line).
-  'components/notebook/myTools/TemplatesTab.jsx': { recipe: 'my-tools-templates' },
+  'components/notebook/myTools/OptionsButton.jsx': { coveredBy: 'my-tools-widgets' },
+  // Wave 11 (Task 11.18 fix round 1, c4): the template library's surfaces, now in the derived population (rail
+  // a11y/templateLibrary.a11y.test.jsx: the Template library section; a template's detail; the adoption sheet; one
+  // choice's picker; the share preview; the 3rd-day Helpful line).
   // Follow-up C: the member's archived and recently deleted templates (the tab's old list, moved here; the template
   // manager's Archived and Recently deleted views draw it). Rail a11y/journalStyles.a11y.test.jsx, which also draws
   // 'styles-manager-deleted'.
@@ -293,6 +310,16 @@ export const SURFACES = Object.freeze({
   'components/notebook/library/SlotPicker.jsx': { recipe: 'template-slot-picker' },
   'components/notebook/library/SharePreviewSheet.jsx': { recipe: 'template-share-preview' },
   'components/notebook/library/HelpfulPromptLine.jsx': { recipe: 'helpful-prompt-line' },
+  // What the Notebook's windows are made of: the frame, a member's row, the library's window and card, a card's "…",
+  // the one share form.
+  'components/notebook/library/Window.jsx': { coveredBy: 'my-tools-widgets' },
+  'components/notebook/library/ItemRow.jsx': { coveredBy: 'my-tools-widgets' },
+  // The question a row asks in place ("Delete …?" with its two answers); a11y/journalStyles.a11y.test.jsx opens it in Manage templates.
+  'components/notebook/library/AskRow.jsx': { coveredBy: 'styles-manager' },
+  'components/notebook/library/LibrarySheet.jsx': { coveredBy: 'community-gallery-browse' },
+  'components/notebook/library/ItemCard.jsx': { coveredBy: 'community-gallery-browse' },
+  'components/notebook/library/MoreMenu.jsx': { coveredBy: 'community-gallery-browse' },
+  'components/notebook/library/ShareForm.jsx': { coveredBy: 'gallery-publish-form' },
   // Wave 9 Task 9.19: the tool picker /routine and /track open (rail a11y/toolPicker.a11y.test.jsx: a list with New
   // routine; none yet; a list that cannot be read, with Try again).
   'components/notebook/routines/ToolPicker.jsx': { recipe: 'tool-picker' },
@@ -351,6 +378,7 @@ export const SURFACES = Object.freeze({
   // ── import / export ────────────────────────────────────────────────────────
   'components/notebook/import/ImportWizard.jsx': { recipe: 'import-wizard' },
   'components/notebook/import/ExportGuide.jsx': { coveredBy: 'import-wizard' },
+  'components/notebook/import/ImportReport.jsx': { recipe: 'import-report' },
 
   // ── Settings cards ─────────────────────────────────────────────────────────
   'components/PersonalApiCard.jsx': { recipe: 'settings-personal-api' },
@@ -472,7 +500,7 @@ export const OUTSIDE_POPULATION_SURFACES = Object.freeze({
   // opt-in); rail a11y/logTradeChecklist.a11y.test.jsx.
   'components/LogTradeChecklist.jsx': { recipe: 'log-trade-checklist', railFile: 'a11y/logTradeChecklist.a11y.test.jsx' },
   // Notebook P4a: page layouts (dark behind journal_page_layouts_enabled). The Customize editor (one recipe per
-  // phase tab, plus the trade page's) and Today with the five new panels shown; rail a11y/pageLayouts.a11y.test.jsx.
+  // phase, plus the trade page's) and Today with the five new panels shown; rail a11y/pageLayouts.a11y.test.jsx.
   // The slot is the eager door whose lazy import loads the editor, so the editor's recipe stands for it.
   'components/layout/PageLayoutEditor.jsx': { recipe: 'page-layout-editor-market', railFile: 'a11y/pageLayouts.a11y.test.jsx' },
   'components/layout/PageLayoutEditorSlot.jsx': { recipe: 'page-layout-editor-market', railFile: 'a11y/pageLayouts.a11y.test.jsx' },

@@ -140,17 +140,17 @@ export default function TickerCardPopover({ editor }) {
   const insertCard = () => { if (status === 'ok') insert([widgetEmbedNode('tickerCard', payload)]) }
 
   return (
-    <ContextPopover open onClose={close} anchor={card.anchor} title={`$${symbol}`} width={320}>
-      <div className={styles.body} data-testid="ticker-card-popover">
+    <ContextPopover open onClose={close} anchor={card.anchor} title={symbol} titleClassName="sr-only" width={320} signature themed>
+      <div className={styles.body} data-testid="ticker-card-popover" data-autofocus="" tabIndex={-1}>
         {status === 'loading' && <p className={styles.note} role="status">Loading {symbol}…</p>}
         {status === 'error' && <p className={styles.note} role="alert">{loadFailedText(symbol)}</p>}
         {status === 'ok' && <TickerCardEmbed attrs={widgetEmbedNode('tickerCard', payload).attrs} height="auto" />}
         <div className={styles.actions}>
           <button type="button" className={styles.btn} onClick={insertChart}>
-            <UIcon name="chart" size={14} /> Insert chart
+            <UIcon name="chart" size={16} gold={false} /> Insert chart
           </button>
           <button type="button" className={styles.btn} onClick={insertCard} disabled={status !== 'ok'}>
-            <UIcon name="plus" size={14} /> Insert card
+            <UIcon name="plus" size={16} gold={false} /> Insert card
           </button>
         </div>
       </div>

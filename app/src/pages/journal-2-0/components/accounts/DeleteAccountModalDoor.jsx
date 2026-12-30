@@ -29,8 +29,11 @@ export const deleteAccountModalLoaders = {
 }
 const loadModal = () => importWithOneRetry(() => deleteAccountModalLoaders.modal(), RETRY_WAIT_MS)
 
-export const DELETE_ACCOUNT_UNAVAILABLE = 'The delete account dialog couldn’t load. Nothing was deleted. '
+export const DELETE_ACCOUNT_UNAVAILABLE = 'The window to delete this account didn’t load. Nothing was deleted. '
   + 'Try again, or reload the page.'
+
+/** Above the tab bar of a phone. */
+const CLEAR_OF_THE_BAR = Object.freeze({ bottom: 'calc(24px + var(--m-tabbar-h, 0px))' })
 
 export default function DeleteAccountModalDoor(props) {
   const [Modal, setModal] = useState(null)
@@ -49,7 +52,7 @@ export default function DeleteAccountModalDoor(props) {
   // box over to it, one click from wiping that account's trades (pre-existing; review 2026-10-16).
   if (Modal) return <Modal key={props.account?.id} {...props} />
   return (
-    <div className={failed ? styles.unavailable : styles.quiet} data-testid="delete-account-door">
+    <div className={failed ? styles.unavailable : styles.quiet} style={failed ? CLEAR_OF_THE_BAR : undefined} data-testid="delete-account-door">
       <p className={styles.status} role="status">{failed ? DELETE_ACCOUNT_UNAVAILABLE : ''}</p>
       {failed ? (
         <div className={styles.actions}>

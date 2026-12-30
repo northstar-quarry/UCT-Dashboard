@@ -131,7 +131,7 @@ describe('one How do you trade? per page (P5-T10-R2)', () => {
     await screen.findByRole('heading', { name: 'Manage templates' })
     const card = await cardShown()
     expect(screen.getByRole('dialog', { name: 'Manage templates' }).contains(card)).toBe(true)
-    expect(screen.getAllByRole('group', { name: 'Start from a template' })).toHaveLength(1)
+    expect(document.querySelectorAll('[data-note-kind]').length).toBeGreaterThan(0)      // the window's list is there too
     expect(screen.getAllByRole('region', { name: OFFER_TITLE })).toHaveLength(1)
     expect((await landmarkUnique(container)).violations).toEqual([])
   })

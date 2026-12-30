@@ -2361,7 +2361,7 @@ PASS_UNFINISHED_REASON = "Part of this sync didn't finish. It will be tried agai
 SYNC_STOPPED_REASON = ("This sync stopped early because of a problem on our side or {label}'s. "
                        "It will be tried again on the next sync.")
 #: An auth failure: the source is marked broken and is not retried until the member reconnects.
-RECONNECT_REASON = "{label} needs to be reconnected before it can sync again. Press Reconnect."
+RECONNECT_REASON = "{label} needs to be reconnected before it can sync again. Press Connect again."
 #: The <50% enumeration guard refused the removal check (`_run_delete_detection`).
 REMOVALS_REFUSED_REASON = ("Couldn't confirm removals this time: {label} returned far fewer notes "
                            "than expected, so nothing was changed.")

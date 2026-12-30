@@ -92,14 +92,15 @@ export default function AskInsertPicker({
         value={q}
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') { onCancel?.(); return }
+          // Its own Escape: the window around it stays open.
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel?.(); return }
           if (listRef.current?.onKeyDown({ event: e })) e.preventDefault()
         }}
         placeholder="Search your notes…"
         autoComplete="off"
       />
       <button type="button" className={styles.row} onClick={createNew} disabled={busy}>
-        <UIcon name="plus" size={12} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+        <UIcon name="plus" size={16} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />
         {typed ? `Create a new note titled "${typed}"` : 'Create a new note'}
       </button>
       {typed && (

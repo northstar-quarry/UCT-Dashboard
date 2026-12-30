@@ -23,22 +23,22 @@
 // button it found) and this component focuses it once the sheet has closed. After a publish, focus
 // goes to Copy link: the Publish button that held it has left the DOM (the Share door's M-1 rule).
 import { useEffect, useId, useRef, useState } from 'react'
-import Sheet from '../../../../components/mobile/Sheet'
+import Window from './library/Window'
+import p from './library/parts.module.css'
 import {
   FOLDER_PUBLISH_SCOPE_SENTENCE, PUBLISH_ENDPOINT, PUBLISH_FAILED_SENTENCE, PUBLISH_PUBLIC_SENTENCE,
   copyText, findLivePublication, pageCopiedSentence, publishTarget, publishedSentence, publishedUrl, requestJson,
 } from '../../lib/notePublishLink'
-import styles from './PublishFolderSheet.module.css'
 import { NOTEBOOK_EVENTS, trackNotebookEvent } from '../../lib/notebookTelemetry'
 
 /** The sheet's title (and its accessible name). */
-const publishFolderTitle = (name) => `Publish folder "${name}"`
+const publishFolderTitle = (name) => `Publish “${name}”`
 
 /** Said when the folder already has a live page: its address is shown instead of Publish. */
 const ALREADY_PUBLISHED_SENTENCE = 'This folder is already published. Anyone with its address can read it.'
 
 /** Where a published page is updated, re-timed or taken down. */
-const MANAGE_IN_SETTINGS_SENTENCE = 'Update or unpublish it in Settings → Sharing & publishing.'
+const MANAGE_IN_SETTINGS_SENTENCE = 'Update it or take it down in Settings, under Sharing & publishing.'
 
 export default function PublishFolderSheet({ open, folder, onClose, returnFocusTo = null }) {
   // Focus back to the folder's action once the sheet has closed. This runs AFTER the Sheet's own
@@ -54,13 +54,7 @@ export default function PublishFolderSheet({ open, folder, onClose, returnFocusT
     if (returnFocusTo && returnFocusTo.isConnected && typeof returnFocusTo.focus === 'function') returnFocusTo.focus()
   }, [open, returnFocusTo])
 
-  const name = folder?.name || 'this folder'
-  const title = publishFolderTitle(name)
-  return (
-    <Sheet open={Boolean(open && folder)} onClose={onClose} title={title} ariaLabel={title} maxWidth={460}>
-      {open && folder && <PublishFolderPanel key={folder.id} folder={folder} onClose={onClose} />}
-    </Sheet>
-  )
+  return open && folder ? <PublishFolderPanel key={folder.id} folder={folder} onClose={onClose} /> : null
 }
 
 function PublishFolderPanel({ folder, onClose }) {
@@ -128,49 +122,33 @@ function PublishFolderPanel({ folder, onClose }) {
     setStatus(pageCopiedSentence(copied))
   }
 
-  if (loading) {
-    return <div className={styles.panel} role="status" aria-live="polite">Loading…</div>
-  }
+  const button = loading ? null : pub
+    ? <button type="button" ref={copyRef} className={`${p.btn} ${p.main}`} onClick={copyLink} disabled={busy}>Copy link</button>
+    : (
+      <button type="button" className={`${p.btn} ${p.main}`} onClick={publish} disabled={busy}
+        aria-describedby={`${ids.public} ${ids.scope}`}>
+        {busy ? 'Publishing…' : 'Publish'}
+      </button>
+    )
 
   return (
-    <div className={styles.panel}>
-      {pub ? (
-        <>
-          {already && <p className={styles.lede}>{ALREADY_PUBLISHED_SENTENCE}</p>}
-          <input
-            className={styles.field}
-            readOnly
-            value={publishedUrl(pub.slug)}
-            aria-label={`Published folder address, ${folder.name}`}
-            onFocus={(e) => e.target.select()}
-          />
-          <div className={styles.row}>
-            <button type="button" ref={copyRef} className={styles.action} onClick={copyLink} disabled={busy}>
-              Copy link
-            </button>
-            <button type="button" className={styles.action} onClick={onClose}>Done</button>
-          </div>
-          <p className={styles.caption}>{MANAGE_IN_SETTINGS_SENTENCE}</p>
-        </>
-      ) : (
-        <>
-          <p id={ids.public} className={styles.lede}>{PUBLISH_PUBLIC_SENTENCE}</p>
-          <p id={ids.scope} className={styles.caption}>{FOLDER_PUBLISH_SCOPE_SENTENCE}</p>
-          <div className={styles.row}>
-            <button type="button" className={styles.action} onClick={onClose} disabled={busy}>Cancel</button>
-            <button
-              type="button"
-              className={`${styles.action} ${styles.primary}`}
-              onClick={publish}
-              disabled={busy}
-              aria-describedby={`${ids.public} ${ids.scope}`}
-            >
-              {busy ? 'Publishing…' : 'Publish'}
-            </button>
-          </div>
-        </>
-      )}
-      <p className={styles.status} role="status" aria-live="polite">{status}</p>
-    </div>
+    <Window open onClose={onClose} title={publishFolderTitle(folder.name || 'this folder')} maxWidth={460} footer={button}>
+      <div className={p.stack}>
+        {loading ? <p className={p.note} role="status">Loading…</p> : pub ? (
+          <>
+            {already && <p className={p.factsLead}>{ALREADY_PUBLISHED_SENTENCE}</p>}
+            <input className={p.input} readOnly value={publishedUrl(pub.slug)}
+              aria-label={`Published folder address, ${folder.name}`} onFocus={(e) => e.target.select()} />
+            <p className={p.note}>{MANAGE_IN_SETTINGS_SENTENCE}</p>
+          </>
+        ) : (
+          <>
+            <p id={ids.public} className={p.factsLead}>{PUBLISH_PUBLIC_SENTENCE}</p>
+            <p id={ids.scope} className={p.note}>{FOLDER_PUBLISH_SCOPE_SENTENCE}</p>
+          </>
+        )}
+        <p className={p.factsLead} role="status" aria-live="polite">{status}</p>
+      </div>
+    </Window>
   )
 }

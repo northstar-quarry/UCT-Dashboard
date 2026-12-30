@@ -1,0 +1,93 @@
+/* The community's traders, and the page of one of them. A card each on the page; on a board the card is there already, and the
+   parts have a hairline between them. */
+.wrap { max-width: 960px; margin: 0 auto; padding-bottom: 24px; display: flex; flex-direction: column; gap: 12px; color: var(--set-text); font-family: var(--font-sans); }
+.wrap[data-board] { max-width: none; padding-bottom: 0; gap: 0; }
+
+/* ── The head: a name and what can be chosen; on a trader's page the way back above it. ── */
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 32px; }
+.wrap[data-board] > .head { margin-bottom: 8px; }
+.title { margin: 0; min-width: 0; color: var(--set-bright); font-size: 15px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.title:focus { outline: none; }
+.title[tabindex] { font-size: 18px; }
+.facts { color: var(--set-dim); font-size: 13px; line-height: 1.4; }
+.find { display: flex; flex: 1; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.search {
+  box-sizing: border-box; width: 100%; max-width: 220px; height: 30px; padding: 0 10px; border: 1px solid var(--field-edge); border-radius: 7px;
+  background: var(--set-well); color: var(--set-text); font: 500 13px var(--font-sans, inherit);
+}
+.search::placeholder { color: var(--set-dim); font-weight: 400; opacity: 1; }
+.search:focus-visible { outline-offset: -1px; }
+.sort.sort { height: 30px; }
+.back {
+  display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; min-height: 28px; margin: 0 0 -8px; padding: 0; border: 0; border-radius: 6px; background: none;
+  color: var(--set-dim); font: 500 12.5px var(--font-sans, inherit); cursor: pointer;
+}
+.back:hover { color: var(--set-bright); }
+.wrap[data-board] > .back { margin: 0; }
+
+/* ── A card. ── */
+.card { container-type: inline-size; min-width: 0; padding: 10px 16px; border: 1px solid var(--set-edge); border-radius: 10px; background: var(--set-card); }
+.wrap[data-board] > .card { padding: 12px 0; border: 0; border-radius: 0; background: none; }
+.wrap[data-board] > .card ~ .card { border-top: 1px solid var(--set-line); }
+.name { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 6px; color: var(--set-text); font-size: 13px; font-weight: 600; line-height: 1.4; }
+.name > span { color: var(--set-dim); font-size: 12px; font-weight: 400; }
+.quiet { margin: 0; color: var(--set-dim); font-size: 12.5px; line-height: 1.5; }
+.card > * + .quiet { margin-top: 12px; }
+.none { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 36px; margin: 0; color: var(--set-dim); font-size: 13px; line-height: 1.5; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 28px; padding: 0 12px; border: 0; border-radius: 7px;
+  background: var(--set-soft); color: var(--set-text); font: 500 12.5px var(--font-sans, inherit); cursor: pointer;
+}
+.btn:hover { background: var(--set-soft-hi); color: var(--set-bright); }
+
+/* ── Rows with a hairline between them. ── */
+.rows { margin-inline: -8px; }
+.table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.table :is(th, td) { padding: 6px 8px; border-bottom: 1px solid var(--set-line); color: var(--set-text); font-weight: 400; text-align: left; vertical-align: baseline; white-space: nowrap; }
+.table thead th { border-bottom-color: var(--set-edge); color: var(--set-dim); font-size: 11.5px; font-weight: 500; }
+.table tbody :is(th, td) { height: 24px; }
+.table tbody tr:last-child > * { border-bottom: 0; }
+.table [data-number] { text-align: right; }
+.table [data-number] + :not([data-number]) { padding-left: 20px; }
+.symbol { color: var(--set-bright); font-weight: 600; }
+.pos { color: var(--set-up); font-weight: 600; }
+.neg { color: var(--set-down); font-weight: 600; }
+.dim { color: var(--set-dim); }
+.beside, .before { color: var(--set-dim); font-size: 12px; font-weight: 400; white-space: nowrap; }
+.beside { margin-left: 6px; }
+.before { margin-right: 6px; }
+.under { display: none; }
+.table tbody .notes { width: 34%; min-width: 180px; color: var(--set-dim); line-height: 1.45; white-space: normal; overflow-wrap: anywhere; }
+.short { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.more { display: block; margin-top: 2px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--set-rest); font: 500 12px var(--font-sans, inherit); text-decoration: underline; text-decoration-color: var(--set-faint); text-underline-offset: 3px; cursor: pointer; }
+.more:hover { color: var(--set-bright); text-decoration-color: currentColor; }
+
+/* A trader's row opens their page. */
+.open tbody tr { cursor: pointer; }
+.open tbody tr:hover { background: var(--set-soft); }
+.open tbody :is(th, td) { height: 28px; vertical-align: middle; }
+.open tbody th { width: 34%; min-width: 160px; white-space: normal; overflow-wrap: anywhere; }
+.who { padding: 0; border: 0; border-radius: 4px; background: none; color: var(--set-bright); font: 600 13px/1.4 var(--font-sans, inherit); text-align: left; cursor: pointer; }
+.you { margin-left: 8px; color: var(--set-dim); font-size: 12px; font-weight: 400; }
+.head > .you { margin-left: 0; font-size: 13px; }
+
+/* Too narrow for the columns: the name and the result, and the rest in small words under them. */
+@container (max-width: 640px) {
+  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table [data-spare] { display: none; }
+  .table tbody :is(th, td) { padding-block: 9px; vertical-align: top; }
+  .table tbody :is(th, td):first-child { width: 62%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .under { display: block; margin-top: 2px; color: var(--set-dim); font-size: 12px; font-weight: 400; line-height: 1.45; }
+}
+
+@media (max-width: 1024px) {
+  .search { height: var(--tap-min); font-size: 16px; }
+  .sort.sort { height: var(--tap-min); }
+  .back, .btn, .more { min-height: var(--tap-min); }
+  .open tbody :is(th, td) { height: var(--tap-min); }
+}
+@media (max-width: 640px) {
+  .card { padding-inline: 14px; }
+  .find { flex: 1 0 100%; }
+  .search { max-width: none; }
+}

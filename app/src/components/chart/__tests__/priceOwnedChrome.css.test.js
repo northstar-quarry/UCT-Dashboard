@@ -129,6 +129,18 @@ describe('where the chart draws its ⋯ button, the drawing toolbar ends before 
     expect(Number(row()[1])).toBeGreaterThanOrEqual(Number(doorRight) + Number(tap))
   })
 
+  // As a solid 44px square it hid the newest candles of a small chart: a stock's page in the Journal on a phone, the chart card of a
+  // tablet's board (2026-12-29). The finger keeps its 44px; painted is the dots' own ground, in the very corner.
+  it('and paints no more than its dots', () => {
+    const [box] = found(/\.wrapper > \.chartMoreDoor \{([^}]*)\}/, SHEETS.stock, 'the button')
+    expect(box).toMatch(/background: none;/)
+    expect(box).toMatch(/align-items: flex-start;\s*justify-content: flex-end;/)
+    const [w, h] = found(/\.wrapper > \.chartMoreDoor > span \{[^}]*\bwidth: (\d+)px;\s*height: (\d+)px;/, SHEETS.stock, 'its dots').map(Number)
+    expect(w).toBeLessThanOrEqual(30)
+    expect(h).toBeLessThanOrEqual(20)
+    expect(SHEETS.stock).toMatch(/\.wrapper > \.chartMoreDoor:active \{ background: none;/)
+  })
+
   it('on the same screens, but for a phone, whose row has a place of its own', () => {
     const wide = '(min-width: 641px) and '
     expect(row()[0].split(',').map((q) => q.trim())).toEqual(doorOn().split(',').map((q) => wide + q.trim()))

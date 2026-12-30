@@ -1,6 +1,6 @@
 // The My rules block (Notebook P2b, Task 8; spec §P2 item 2). It lists the selected account's rules,
-// each with its version line ("v3 · changed Oct 2"), a "Before entry" switch and an Edit form (the
-// words, why, and what changed). ⛔ It writes RULES, never the note: the switch and the form go through
+// each with its version line ("v3 · changed Oct 2"), a "Check before entry" tick and an Edit form (the
+// words, why, and what changed). ⛔ It writes RULES, never the note: the tick and the form go through
 // lib/blocks/rulesApi (the one rule write, named in blockDoors.test.js WRITE_EXCEPTIONS), and nothing
 // here calls setParams, so the block's params stay as the note stored them.
 // It reads through hooks/useMyRulesSources (data and one re-read; the hooks behind it also write).
@@ -10,11 +10,10 @@
 // ⛔ A write's outcome is said in a status line that belongs to the BLOCK, not to the rule's row: a
 // rule found dismissed (R-M1-1) leaves the list on the re-read, and its sentence must stay on screen.
 import { useEffect, useRef, useState } from 'react'
-import Switch from '../../../../../components/ui/Switch'
 import useMyRulesSources from '../../../hooks/useMyRulesSources'
 import { BLOCK_KINDS } from '../../../lib/journalBlocks'
 import { editRule, versionLine } from '../../../lib/blocks/rulesApi'
-import { BlockEmpty, BlockError, BlockLoading } from './blockStates'
+import { BlockEmpty, BlockError, BlockLoading, BlockTick } from './blockStates'
 import styles from './Blocks.module.css'
 import css from './MyRulesBlock.module.css'
 
@@ -37,7 +36,7 @@ const EMPTY = 'You have no rules yet. Turn a recurring mistake into a rule from 
 const focusKey = (kind, id) => `${kind}:${id}`
 
 // `emptyText`: a place that lets the member write a rule right there says so, instead of pointing at Insights.
-// `plain`: a read-only list (a board's My rules card). A switch nobody can turn is left out, and what it says is in words.
+// `plain`: a read-only list (a board's My rules card). A tick nobody can turn is left out, and what it says is in words.
 export default function MyRulesBlock({ params, editable, emptyText = EMPTY, plain = false }) {
   const which = setting(params, 'which')
   const { rules, rulesState, refresh, showSaved } = useMyRulesSources({ which })
@@ -115,48 +114,47 @@ export default function MyRulesBlock({ params, editable, emptyText = EMPTY, plai
               {formOpen ? (
                 <form aria-label={`Edit ${name}`} className={styles.empty}
                   onSubmit={(e) => { e.preventDefault(); save(rule) }}>
-                  <label className={css.field}>
-                    <span>Rule</span>
-                    <input className={styles.tap} data-focus-key={focusKey('field', rule.id)}
+                  <label className={styles.field}>
+                    <span className={styles.fieldName}>Rule</span>
+                    <input className={styles.input} data-focus-key={focusKey('field', rule.id)}
                       value={editing.label} onChange={draft('label')} />
                   </label>
-                  <label className={css.field}>
-                    <span>Why</span>
-                    <textarea className={styles.tap} rows={2} value={editing.evidence} onChange={draft('evidence')} />
+                  <label className={styles.field}>
+                    <span className={styles.fieldName}>Why</span>
+                    <textarea className={styles.input} rows={2} value={editing.evidence} onChange={draft('evidence')} />
                   </label>
-                  <label className={css.field}>
-                    <span>What changed?</span>
-                    <input className={styles.tap} value={editing.note} onChange={draft('note')} />
+                  <label className={styles.field}>
+                    <span className={styles.fieldName}>What changed?</span>
+                    <input className={styles.input} value={editing.note} onChange={draft('note')} />
                   </label>
                   <div className={styles.row}>
-                    <button type="submit" className={`btn btn-primary ${styles.tap}`} disabled={busy === rule.id}>Save</button>
-                    <button type="button" className={`btn btn-ghost ${styles.tap}`} onClick={() => close(rule)}>Cancel</button>
+                    <button type="submit" className={styles.main} disabled={busy === rule.id}>Save</button>
+                    <button type="button" className={styles.btn} onClick={() => close(rule)}>Cancel</button>
                   </div>
                 </form>
               ) : (
                 <>
-                  <p className={css.label} data-rule-label="">{rule.label}</p>
+                  <div className={css.top}>
+                    <p className={css.label} data-rule-label="">{rule.label}</p>
+                    {!dismissed && !plain && editable && (
+                      <button type="button" className={`${styles.quiet} ${css.edit}`} aria-label={`Edit ${name}`}
+                        data-focus-key={focusKey('edit', rule.id)} onClick={() => open(rule)}>
+                        Edit
+                      </button>
+                    )}
+                  </div>
                   {rule.evidence && <p className={styles.muted}>{rule.evidence}</p>}
                   {plain ? (rule.beforeEntry === true || dismissed || Number(rule.version) > 1) && (
                     <p className={styles.muted}>
                       {[dismissed && 'Dismissed', rule.beforeEntry === true && 'Checked before entry', Number(rule.version) > 1 && versionLine(rule)].filter(Boolean).join(' · ')}
                     </p>
-                  ) : <p className={styles.muted}>{dismissed ? `Dismissed · ${versionLine(rule)}` : versionLine(rule)}</p>}
-                  {!dismissed && !plain && (
-                    <div className={css.controls}>
-                      <label className={styles.row}>
-                        <Switch checked={rule.beforeEntry === true} aria-label={`Check ${name} before entry`}
-                          disabled={!editable || busy === rule.id}
-                          onClick={() => write(rule, { beforeEntry: rule.beforeEntry !== true })}
-                          className={styles.switch} checkedClassName={styles.switchOn} knobClassName={styles.knob} />
-                        <span>Before entry</span>
-                      </label>
-                      {editable && (
-                        <button type="button" className={`btn btn-ghost ${styles.tap}`} aria-label={`Edit ${name}`}
-                          data-focus-key={focusKey('edit', rule.id)} onClick={() => open(rule)}>
-                          Edit
-                        </button>
-                      )}
+                  ) : dismissed ? <p className={styles.muted}>{`Dismissed · ${versionLine(rule)}`}</p> : (
+                    <div className={css.foot}>
+                      <BlockTick checked={rule.beforeEntry === true} name={`Check ${name} before entry`} disabled={!editable || busy === rule.id}
+                        onChange={(on) => write(rule, { beforeEntry: on })}>
+                        Check before entry
+                      </BlockTick>
+                      <span className={css.version}>{versionLine(rule)}</span>
                     </div>
                   )}
                 </>

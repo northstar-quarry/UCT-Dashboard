@@ -29,6 +29,7 @@ vi.mock('../../../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accoun
 vi.mock('../../../hooks/useJournalRules', () => ({ default: () => ({ rules: [] }) }))
 
 import TradeReviewBlock from './TradeReviewBlock'
+import { choices, choose } from '../../../lib/testing/card.testkit'
 
 const REVIEW = () => contractBody('trader-blocks.review')                  // unplanned, VCP, ticked s1
 // The answer from before plan grading's switch was retired as always on (2026-11-04); an older server, or
@@ -68,17 +69,16 @@ afterEach(() => {
 })
 
 describe('no trade picked', () => {
-  it('picks a trade through setParams: the select lists the closed trades, newest first', async () => {
+  it('picks a trade through setParams: the choice lists the closed trades, newest first', async () => {
     serve({ '/review/trades': contractResponse('trader-blocks.review.trades') })
     const setParams = vi.fn(() => true)
     renderBlock({ setParams })
-    const select = await screen.findByRole('combobox', { name: 'Trade to review' })
-    expect(screen.getByRole('option', { name: 'NVDA · closed Oct 2 · Win' })).toBeTruthy()
-    expect(screen.getByRole('option', { name: 'AMD · closed Sep 30 · Loss' })).toBeTruthy()
+    await screen.findByRole('button', { name: 'Trade to review: Pick a trade' })
+    expect(choices('Trade to review')).toEqual(['Pick a trade', 'NVDA · closed Oct 2 · Win', 'AMD · closed Sep 30 · Loss'])
     // N15: what the note stores is the trade's STABLE ref, which survives a broker resync
-    fireEvent.change(select, { target: { value: 'id:review-1' } })
+    choose('Trade to review', 'NVDA · closed Oct 2 · Win')
     expect(setParams).toHaveBeenCalledWith({ tradeId: 'id:review-1' })
-    fireEvent.change(select, { target: { value: 'ext:FP-REVIEW-2' } })
+    choose('Trade to review', 'AMD · closed Sep 30 · Loss')
     expect(setParams).toHaveBeenLastCalledWith({ tradeId: 'ext:FP-REVIEW-2' })
     expect(globalThis.fetch).toHaveBeenCalledTimes(1)                       // the list only, no review read
   })
@@ -87,18 +87,18 @@ describe('no trade picked', () => {
     serve({ '/review/trades': contractResponse('trader-blocks.review.trades') })
     const setParams = vi.fn(() => false)
     renderBlock({ setParams })
-    const select = await screen.findByRole('combobox', { name: 'Trade to review' })
-    fireEvent.change(select, { target: { value: 'id:review-1' } })
+    await screen.findByRole('button', { name: 'Trade to review: Pick a trade' })
+    choose('Trade to review', 'NVDA · closed Oct 2 · Win')
     expect((await screen.findByRole('status')).textContent).toBe(NOT_SAVED)
     setParams.mockImplementation(() => true)
-    fireEvent.change(select, { target: { value: 'id:review-1' } })
+    choose('Trade to review', 'NVDA · closed Oct 2 · Win')
     await waitFor(() => expect(screen.queryByText(NOT_SAVED)).toBeNull())
   })
 
   it('a reader sees "No trade linked yet." and no picker, and nothing is read', () => {
     renderBlock({ editable: false })
     expect(screen.getByText('No trade linked yet.')).toBeTruthy()
-    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Trade to review/ })).toBeNull()
     expect(globalThis.fetch).not.toHaveBeenCalled()
   })
 
@@ -106,7 +106,7 @@ describe('no trade picked', () => {
     serve({ '/review/trades': json({ trades: [] }) })
     renderBlock()
     expect(await screen.findByText('You have no closed trades to review yet.')).toBeTruthy()
-    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Trade to review/ })).toBeNull()
   })
 
   it('a list that cannot be read says so, and Try again reads it again', async () => {
@@ -116,7 +116,7 @@ describe('no trade picked', () => {
     expect(await screen.findByText(BLOCK_ERROR_SENTENCE)).toBeTruthy()
     ok = true
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByRole('combobox', { name: 'Trade to review' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Trade to review: Pick a trade' })).toBeTruthy()
   })
 })
 
@@ -125,10 +125,10 @@ describe('a trade is picked', () => {
     serve({ '/review/review-1': json(NO_GRADING()) })
     renderBlock({ params: { tradeId: 'review-1' } })
     expect(await screen.findByText(/NVDA/)).toBeTruthy()
-    expect(screen.getByText('Entry 100.00 → exit 110.00 · +2.00R · closed Oct 2')).toBeTruthy()
+    expect(screen.getByText('Entry 100.00, exit 110.00 · +2.00R · closed Oct 2')).toBeTruthy()
     expect(screen.getByText('This block needs plan grading, which is not on for you.')).toBeTruthy()
-    expect(screen.getByText('Mistakes: chased')).toBeTruthy()
-    expect(screen.getByText('Emotions: calm')).toBeTruthy()
+    expect(screen.getByText('Mistakes: Chased')).toBeTruthy()
+    expect(screen.getByText('Emotions: Calm')).toBeTruthy()
     expect(screen.getByText('Not ticked before entry: Tight closes')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Open the trade' }).getAttribute('href')).toBe('/journal-2-0/trade/review-1')
     expect(globalThis.fetch).toHaveBeenCalledWith('/api/j2/trader-blocks/review/review-1', expect.anything())
@@ -138,7 +138,7 @@ describe('a trade is picked', () => {
     serve({ '/review/ext%3AFP-REVIEW-2': contractResponse('trader-blocks.review.by-ref') })
     renderBlock({ params: { tradeId: 'ext:FP-REVIEW-2' } })
     expect(await screen.findByText(/AMD/)).toBeTruthy()
-    expect(screen.getByText('Entry 100.00 → exit 95.00 · -1.00R · closed Sep 30')).toBeTruthy()
+    expect(screen.getByText('Entry 100.00, exit 95.00 · -1.00R · closed Sep 30')).toBeTruthy()
   })
 
   it('the plan grade reads in the trade page\'s own words: each check, its verdict and its numbers', async () => {
@@ -148,7 +148,8 @@ describe('a trade is picked', () => {
     expect(await screen.findByText('Plan vs execution')).toBeTruthy()
     for (const [key, label] of [['entry', 'Entry'], ['stop', 'Stop'], ['size', 'Size'], ['target', 'Target']]) {
       const verdict = checkVerdict(key, grade.checks[key]).word
-      expect(screen.getByText(`${label}: ${verdict}. ${checkDetail(key, grade.checks[key], grade.plan)}`)).toBeTruthy()
+      // A check with no verdict yet ("—") says only what is known.
+      expect(screen.getByText(`${label}: ${verdict === '—' ? '' : `${verdict}. `}${checkDetail(key, grade.checks[key], grade.plan)}`)).toBeTruthy()
     }
     expect(screen.getByText(/^Size: Oversized\./)).toBeTruthy()       // 150 entered against a plan of 100
   })
@@ -162,7 +163,7 @@ describe('a trade is picked', () => {
   it('tags: one kind alone is shown alone; none at all is said, with the way to add them', async () => {
     serve({ '/review/review-1': json({ ...REVIEW(), tags: { mistakes: ['no_stop'], emotions: [] } }) })
     const { unmount } = renderBlock({ params: { tradeId: 'review-1' } })
-    expect(await screen.findByText('Mistakes: no stop')).toBeTruthy()
+    expect(await screen.findByText('Mistakes: No stop')).toBeTruthy()
     expect(screen.queryByText(/^Emotions/)).toBeNull()
     expect(screen.queryByText(/No tags yet/)).toBeNull()
     unmount()
@@ -202,7 +203,7 @@ describe('the pre-entry items', () => {
     renderBlock({ params: { tradeId: 'review-1' } })
     expect(await screen.findByText(CHECKLIST_ACCOUNT_LINES['no-account'])).toBeTruthy()
     expect(screen.queryByText(/Not ticked/)).toBeNull()
-    expect(screen.getByText('Mistakes: chased')).toBeTruthy()           // the rest of the review still reads
+    expect(screen.getByText('Mistakes: Chased')).toBeTruthy()           // the rest of the review still reads
   })
 
   it('settings that cannot be read say so in words of their own', async () => {
@@ -227,7 +228,7 @@ describe('the pre-entry items', () => {
     const r = REVIEW()
     serve({ '/review/review-1': json({ ...r, preEntry: { ...r.preEntry, checkedRuleIds: [] } }) })
     renderBlock({ params: { tradeId: 'review-1' } })
-    expect(await screen.findByText('Mistakes: chased')).toBeTruthy()
+    expect(await screen.findByText('Mistakes: Chased')).toBeTruthy()
     expect(screen.queryByText(/Not ticked|were ticked|changed/)).toBeNull()
   })
 })
@@ -238,7 +239,7 @@ describe('the list is only printed when it can be stood behind', () => {
     renderBlock({ params: { tradeId: 'review-1' } })
     expect(await screen.findByText(ANOTHER_ACCOUNT)).toBeTruthy()
     expect(screen.queryByText(/Not ticked/)).toBeNull()
-    expect(screen.getByText('Mistakes: chased')).toBeTruthy()            // the rest of the review still reads
+    expect(screen.getByText('Mistakes: Chased')).toBeTruthy()            // the rest of the review still reads
   })
 
   it('CONTROL: the same trade in the SELECTED account still lists what was not ticked', async () => {
@@ -312,7 +313,7 @@ describe('a trade that is gone, or cannot be read', () => {
     expect(screen.queryByText(GONE)).toBeNull()
     ok = true
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    await waitFor(() => expect(screen.getByText('Mistakes: chased')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Mistakes: Chased')).toBeTruthy())
   })
 
   it('while the read is in flight it says loading, not gone', async () => {

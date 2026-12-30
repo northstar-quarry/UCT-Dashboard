@@ -108,10 +108,10 @@ export default function ScreenshotTagOffer({ editor, offer, noteTicker, onAccept
   return (
     <div ref={barRef} className={styles.bar} role="toolbar" aria-label={SCREENSHOT_OFFER_LABEL}>
       <button type="button" className={styles.btn} onMouseDown={hold} onClick={() => onAccept(offer)}>
-        <UIcon name="tag" size={14} /> <span>{offerWords(offer, noteTicker)}</span>
+        <UIcon name="tag" size={16} gold={false} /> <span>{offerWords(offer, noteTicker)}</span>
       </button>
       <button type="button" className={styles.icon} onMouseDown={hold} onClick={onDismiss}
-        aria-label="Dismiss screenshot tag"><UIcon name="x" size={14} /></button>
+        aria-label="Dismiss screenshot tag"><UIcon name="x" size={16} gold={false} /></button>
     </div>
   )
 }

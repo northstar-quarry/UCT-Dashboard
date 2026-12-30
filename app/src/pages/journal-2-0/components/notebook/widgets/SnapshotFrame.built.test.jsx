@@ -8,6 +8,7 @@ import BuiltWidgetEmbed from './BuiltWidgetEmbed'
 import { widgetEmbedNode } from '../../../lib/notebookWidgets'
 import { __resetBuiltCaches } from '../../../lib/builtWidgets'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../../lib/offline/notebookFlags'
+import { choices, choose, chosen, menuRow, pressRow, queryRow } from '../../../lib/testing/card.testkit'
 
 const ASOF = '2026-10-20T14:00:00Z'
 const DEF = { v: 1, source: 'closed_trades', range: { token: 'last_90d' }, measures: [{ key: 'net_pnl' }],
@@ -132,21 +133,18 @@ describe('Change on a built widget', () => {
   it('change_fields_for_built: range, accountId and filter render; filter is disabled without an overridable filter', async () => {
     routes()
     render(<Host params={PARAMS} writes={[]} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    pressRow('Change')
     const form = screen.getByRole('form', { name: 'Change this widget' })
-    expect(within(form).getByLabelText('Date range')).toBeInTheDocument()
-    expect(within(form).getByLabelText('Accounts')).toBeInTheDocument()
-    const filter = within(form).getByLabelText('Filter values')
-    expect(filter).toBeDisabled()
+    expect(chosen('Date range', within(form))).toBe("The widget's own range")
+    expect(chosen('Accounts', within(form))).toBe('All my accounts')
+    const filter = within(form).getByRole('group', { name: 'Filter values' })
+    expect(filter).toHaveAttribute('aria-disabled', 'true')
     // M3: the reason is visible text, and the field names it for a screen reader
     const why = within(form).getByText('This widget has no filter you can change from the note.')
     expect(filter.getAttribute('aria-describedby')).toBe(why.id)
     // the accounts are read when Change opens: All my accounts plus each account
-    await waitFor(() => expect(within(form).getByRole('option', { name: 'IRA' })).toBeInTheDocument())
-    expect(within(form).getByRole('option', { name: 'All my accounts' })).toBeInTheDocument()
-    expect(within(form).getByRole('option', { name: 'Main' })).toBeInTheDocument()
-    await waitFor(() => expect(within(form).getByRole('option', { name: 'Last 30 days' })).toBeInTheDocument())
-    expect(within(form).getByRole('option', { name: 'Fixed dates' })).toBeInTheDocument()
+    await waitFor(() => expect(choices('Accounts')).toEqual(['All my accounts', 'Main', 'IRA']))
+    await waitFor(() => expect(choices('Date range')).toEqual(expect.arrayContaining(['Last 30 days', 'Fixed dates'])))
     // no From/To until Fixed dates is chosen
     expect(within(form).queryByLabelText('From')).toBeNull()
   })
@@ -154,10 +152,11 @@ describe('Change on a built widget', () => {
   it('an overridable filter enables the filter, its values from the member vocabulary', async () => {
     const calls = routes()
     render(<Host params={{ ...PARAMS, def: DEF_OVERRIDABLE, filter: ['Flag'] }} writes={[]} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
-    const filter = screen.getByLabelText('Filter values')
-    expect(filter).not.toBeDisabled()
-    await waitFor(() => expect(within(filter).getByRole('option', { name: 'VCP' })).toBeInTheDocument())
+    pressRow('Change')
+    const filter = screen.getByRole('group', { name: 'Filter values' })
+    expect(filter).not.toHaveAttribute('aria-disabled')
+    expect(within(filter).getByRole('checkbox', { name: 'Flag' })).toHaveAttribute('aria-checked', 'true')
+    expect(await within(filter).findByRole('checkbox', { name: 'VCP' })).toHaveAttribute('aria-checked', 'false')
     expect(calls.some(([u]) => u === '/api/j2/widget-definitions/vocabulary?field=setup')).toBe(true)
   })
 
@@ -165,16 +164,13 @@ describe('Change on a built widget', () => {
     const calls = routes()
     const writes = []
     render(<Host params={{ ...PARAMS, def: DEF_OVERRIDABLE }} writes={writes} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
-    await waitFor(() => expect(screen.getByRole('option', { name: 'IRA' })).toBeInTheDocument())
-    fireEvent.change(screen.getByLabelText('Date range'), { target: { value: 'fixed' } })
+    pressRow('Change')
+    await waitFor(() => expect(choices('Accounts')).toContain('IRA'))
+    choose('Date range', 'Fixed dates')
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-10-01' } })
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-10-20' } })
-    fireEvent.change(screen.getByLabelText('Accounts'), { target: { value: 'acc-2' } })
-    await waitFor(() => expect(screen.getByRole('option', { name: 'VCP' })).toBeInTheDocument())
-    const filter = screen.getByLabelText('Filter values')
-    for (const o of filter.options) o.selected = o.value === 'VCP'
-    fireEvent.change(filter)
+    choose('Accounts', 'IRA')
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'VCP' }))
     fireEvent.click(screen.getByRole('button', { name: 'Show these' }))
     await waitFor(() => expect(writes).toHaveLength(1))
     const run = calls.find(([u]) => u === '/api/j2/widget-definitions/run')
@@ -191,8 +187,8 @@ describe('Change on a built widget', () => {
       : reply(200, { accounts: [], ranges: [] })))
     const writes = []
     render(<Host params={PARAMS} writes={writes} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
-    fireEvent.change(screen.getByLabelText('Date range'), { target: { value: 'fixed' } })
+    pressRow('Change')
+    choose('Date range', 'Fixed dates')
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-10-20' } })
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-10-01' } })
     fireEvent.click(screen.getByRole('button', { name: 'Show these' }))
@@ -207,10 +203,11 @@ describe('Change on a built widget', () => {
       ? reply(200, { id: 'd-1', plan: DEF_OVERRIDABLE }) : fetch0(url, init)))
     const { def, ...noDef } = PARAMS                                    // eslint-disable-line no-unused-vars
     render(<Host params={{ ...noDef, defRef: { id: 'd-1', rev: 2 } }} writes={[]} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
-    expect(screen.getByLabelText('Filter values')).toBeDisabled()       // before the plan is read
-    await waitFor(() => expect(screen.getByLabelText('Filter values')).not.toBeDisabled())
-    await waitFor(() => expect(screen.getByRole('option', { name: 'VCP' })).toBeInTheDocument())
+    pressRow('Change')
+    const filter = screen.getByRole('group', { name: 'Filter values' })
+    expect(filter).toHaveAttribute('aria-disabled', 'true')             // before the plan is read
+    await waitFor(() => expect(filter).not.toHaveAttribute('aria-disabled'))
+    expect(await screen.findByRole('checkbox', { name: 'VCP' })).toBeInTheDocument()
     expect(globalThis.fetch.mock.calls.some(([u]) => String(u) === '/api/j2/widget-definitions/d-1')).toBe(true)
     expect(calls.some(([u]) => u === '/api/j2/widget-definitions/vocabulary?field=setup')).toBe(true)
   })
@@ -225,10 +222,10 @@ describe('Change on a built widget', () => {
     })
     const { def, ...noDef } = PARAMS                                    // eslint-disable-line no-unused-vars
     render(<Host params={{ ...noDef, defRef: { id: 'd-1', rev: 2 } }} writes={[]} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    pressRow('Change')
     await waitFor(() => expect(seen).toContain('/api/j2/widget-definitions/d-1'))
-    await waitFor(() => expect(screen.getByRole('option', { name: 'IRA' })).toBeInTheDocument())
-    expect(screen.getByLabelText('Filter values')).toBeDisabled()
+    await waitFor(() => expect(choices('Accounts')).toContain('IRA'))
+    expect(screen.getByRole('group', { name: 'Filter values' })).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByText('This widget has no filter you can change from the note.')).toBeInTheDocument()
     expect(seen.some((u) => u.includes('vocabulary?field='))).toBe(false)
   })
@@ -237,7 +234,7 @@ describe('Change on a built widget', () => {
     routes()
     const writes = []
     render(<Host params={PARAMS} writes={writes} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    pressRow('Change')
     Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => false })
     fireEvent.click(screen.getByRole('button', { name: 'Show these' }))
     expect(await screen.findByText("Offline. You can change this when you're back.")).toBeInTheDocument()
@@ -249,16 +246,16 @@ describe('Change on a built widget', () => {
     globalThis.fetch = vi.fn(async () => reply(404, { detail: 'Not Found' }))
     const writes = []
     render(<Host params={PARAMS} writes={writes} />)
-    fireEvent.click(screen.getByRole('button', { name: 'See it now' }))
+    pressRow('See it now')
     expect(await screen.findByText('Not available right now.')).toBeInTheDocument()
     expect(writes).toHaveLength(0)
     expect(screen.getByText('+$1,250.00')).toBeInTheDocument()
   })
 
-  it('no preset button on a placed built widget', () => {
+  it('no preset row on a placed built widget', () => {
     latchNotebookFlags({ notebook_widgets_w5_enabled: true })
     render(<Host params={PARAMS} writes={[]} />)
-    expect(screen.queryByRole('button', { name: 'Save these settings as a preset' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'See it now' })).toBeInTheDocument()
+    expect(queryRow('Save these settings as a preset')).toBeUndefined()
+    expect(menuRow('See it now')).toBeEnabled()
   })
 })

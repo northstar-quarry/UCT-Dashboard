@@ -14,7 +14,8 @@
 // <Link> inside the app and a plain anchor where there is no router (a unit test), so the sheet
 // never throws for want of one.
 import { Link, useInRouterContext } from 'react-router-dom'
-import Sheet from '../../../../components/mobile/Sheet'
+import Window from './library/Window'
+import p from './library/parts.module.css'
 import styles from './ShortcutHowTo.module.css'
 
 /** Where "Make a key" goes: the Settings section the key is made in. One address for every door. */
@@ -81,28 +82,24 @@ export function ConnectionsLink({ children, onClick, className }) {
 
 export default function ShortcutHowTo({ onClose }) {
   return (
-    <Sheet open onClose={onClose} variant="auto" title={SHORTCUT_SHEET_TITLE} labelledByTitle>
-      <div className={styles.body}>
-        <ol className={styles.steps} aria-label="Steps">
-          {SHORTCUT_STEPS.map((s) => (
-            <li key={s.id} className={styles.step}>
-              <p className={styles.stepTitle}><strong>{s.title}</strong></p>
-              <p className={styles.text}>{rich(s.body)}</p>
-              {s.id === 'key' && (
-                <p className={styles.linkRow}>
-                  <ConnectionsLink className={styles.link} onClick={onClose}>Make a key in Settings</ConnectionsLink>
-                </p>
-              )}
-              {s.details && (
-                <ul className={styles.details}>
-                  {s.details.map((d) => <li key={d} className={styles.text}>{rich(d)}</li>)}
-                </ul>
-              )}
-            </li>
-          ))}
-        </ol>
-        <p className={styles.warning}>{SHORTCUT_WARNING}</p>
-      </div>
-    </Sheet>
+    <Window open onClose={onClose} title={SHORTCUT_SHEET_TITLE} maxWidth={560}>
+      <ol className={styles.steps} aria-label="Steps">
+        {SHORTCUT_STEPS.map((s) => (
+          <li key={s.id} className={styles.step}>
+            <p className={styles.stepTitle}><strong>{s.title}</strong></p>
+            <p className={styles.text}>{rich(s.body)}</p>
+            {s.id === 'key' && (
+              <p className={styles.text}><ConnectionsLink className={p.link} onClick={onClose}>Make a key in Settings</ConnectionsLink></p>
+            )}
+            {s.details && (
+              <ul className={styles.details}>
+                {s.details.map((d) => <li key={d} className={styles.text}>{rich(d)}</li>)}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ol>
+      <p className={styles.warning}>{SHORTCUT_WARNING}</p>
+    </Window>
   )
 }

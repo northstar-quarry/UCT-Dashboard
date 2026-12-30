@@ -64,6 +64,7 @@ for _p in (REPO / "tools", REPO / "scripts"):
 
 import notebook_perf_harness as h  # noqa: E402
 import notebook_fin_walk as fw  # noqa: E402  -- flag_sets, settle_first_run, BENIGN, VIEWPORTS
+import notebook_walk_doors as doors  # noqa: E402  -- which menu or window holds what, read from the product
 
 VIEWPORTS = fw.VIEWPORTS
 # Sandbox seed (throwaway data dir only; the walk tools' shared sandbox password).
@@ -357,8 +358,7 @@ def story(browser, base: str, vp: str, run: str) -> None:
 
     def s3(st):
         lib = open_library(mpg, base)
-        ts = lib.get_by_role("group", name="Filter by trading style")
-        ts.get_by_role("button", name="Swing").click(timeout=T)
+        doors.library_filter(lib, "Trading style", "Swing")
         card = lib.locator(f'[data-library-style][data-gallery-id="{S["gid"]}"]')
         card.wait_for(timeout=T)
         st.check("the style is listed under Styles, filtered Swing", name in st.read("card", card.inner_text()), name)
@@ -368,14 +368,10 @@ def story(browser, base: str, vp: str, run: str) -> None:
         st.check("Preview shows the style's outline", True, st.read("preview", prev.inner_text()))
         prev.get_by_role("button", name="Close").first.click(timeout=T)
         prev.wait_for(state="hidden", timeout=T)
-        card.get_by_role("button", name=f"Adopt {name}").click(timeout=T)
-        confirm = card.get_by_role("group", name=f"Adopt {name}?")
-        box = confirm.get_by_role("checkbox", name="Notify me when the author updates")
-        st.check("Notify me starts unticked", not box.is_checked(), "unchecked" if not box.is_checked() else "checked")
-        box.check(timeout=T)
-        confirm.get_by_role("button", name="Adopt", exact=True).click(timeout=T)
-        msg = gallery_message(lib, "to your styles")
-        st.check("the gallery says the style was added", f'Added "{name}" to your styles.' in st.read("message", msg), msg)
+        doors.item_row(card, name, "Add and get its updates")
+        msg = gallery_message(lib, "to your templates")
+        st.check("the library says the template was added, and that its changes will be told",
+                 f"Added “{name}” to your templates." in st.read("message", msg) and "You'll hear when its author changes it." in msg, msg)
         helpful = card.get_by_role("button", name=f"Helpful: {name}")
         helpful.click(timeout=T)
         card.locator('[data-helpful-count]').filter(has_text="1 found this helpful").wait_for(timeout=T)

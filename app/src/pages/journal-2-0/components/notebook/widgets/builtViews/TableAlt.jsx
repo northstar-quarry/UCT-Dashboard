@@ -11,7 +11,7 @@ import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
  */
 export default function TableAlt({ params, onDrill, look = null, board = false, rowName = null }) {
   const raw = tableModelOf(params || {})
-  const model = board ? sayOnce(boardTable(boardModel(raw), params)) : raw
+  const model = board ? sayOnce(boardTable(boardModel(raw, params), params)) : raw
   const group = useCellGroup()
   const title = typeof params?.title === 'string' && params.title ? params.title : 'Widget'
   return (

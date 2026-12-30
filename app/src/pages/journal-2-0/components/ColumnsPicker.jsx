@@ -1,25 +1,22 @@
 /**
- * Columns picker popover — Journal 2.0.
- * Spec §7.3 + §15.75.
+ * Which columns a table shows, and in which order: a small window under the card's "…" button (or whatever opened it).
  *
- * Renders as a popover anchored to the ▦ Columns button. Each entry
- * has: drag handle (keyboard-accessible via up/down buttons), checkbox,
- * label. Symbol + Actions are non-hideable — toggling them is a no-op.
- *
- * Order persists via the parent's useJ2ColumnPrefs hook; this component
- * only emits events. The pointer drag is the platform's own HTML5
- * drag-and-drop (CAP-A12: the app's one drag mechanism; this file was the
- * only @dnd-kit consumer). HTML5 drag never fires on touch, so the ↑/↓
- * buttons are the touch AND keyboard path §15.75 requires — the same
- * "drag is not the only door" rule the terminal's panel grip follows.
+ * A press on a row shows or hides that column. Its order is changed with the two arrows, or by dragging it (the platform's own drag
+ * and drop, CAP-A12: the app's one drag mechanism). Dragging never works on a touch screen, so the arrows are the way there and with a
+ * keyboard. The column a table cannot do without (the symbol) always comes first and is not listed. Nothing is saved here: the caller
+ * is told what was chosen (hooks/useJ2ColumnPrefs.js).
  */
-
-import { useRef, useEffect, useState } from 'react'
-import styles from './ColumnsPicker.module.css'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import useFollowButton from '../../../hooks/useFollowButton'
+import { trapTabKey } from '../../../components/mobile/useFocusTrap'
+import c from './ColumnsPicker.module.css'
 
 const COLUMN_DRAG_TYPE = 'application/x-uct-j2-column'
+const GAP = 8      // from the edge of the window
 
-/** Move `key` to the slot `targetKey` occupies (arrayMove semantics). */
+/** Move `key` to the slot `targetKey` occupies (arrayMove semantics); null when that moves nothing. */
+// eslint-disable-next-line react-refresh/only-export-components
 export function reorderKeys(keys, key, targetKey) {
   const from = keys.indexOf(key)
   const to = keys.indexOf(targetKey)
@@ -29,194 +26,97 @@ export function reorderKeys(keys, key, targetKey) {
   return next
 }
 
-function SortableRow({
-  column,
-  isHidden,
-  isFirst,
-  isLast,
-  isDragging,
-  isDropTarget,
-  drag,
-  onToggle,
-  onMoveUp,
-  onMoveDown,
-}) {
-  const style = {
-    opacity: isDragging ? 0.5 : 1,
-    outline: isDropTarget ? '1px dashed var(--border-accent)' : undefined,
-  }
-
-  return (
-    <li
-      style={style}
-      className={styles.row}
-      data-column-key={column.key}
-      onDragOver={drag.onDragOver}
-      onDragLeave={drag.onDragLeave}
-      onDrop={drag.onDrop}
-    >
-      <button
-        type="button"
-        className={styles.handle}
-        draggable
-        onDragStart={drag.onDragStart}
-        onDragEnd={drag.onDragEnd}
-        aria-label={`Drag ${column.label}`}
-      >
-        <span aria-hidden="true">⋮⋮</span>
-      </button>
-      <label className={styles.labelWrap}>
-        <input
-          type="checkbox"
-          checked={!isHidden}
-          onChange={() => onToggle(column.key)}
-          disabled={column.nonHideable}
-          className={styles.checkbox}
-          aria-label={`Show ${column.label}`}
-        />
-        <span className={styles.label}>
-          {column.label}
-          {column.nonHideable && <span className={styles.lockedTag}>always on</span>}
-        </span>
-      </label>
-      <div className={styles.moveBtns} aria-label="Reorder">
-        <button
-          type="button"
-          className={styles.moveBtn}
-          onClick={() => onMoveUp(column.key)}
-          disabled={isFirst}
-          aria-label={`Move ${column.label} up`}
-        >
-          ↑
-        </button>
-        <button
-          type="button"
-          className={styles.moveBtn}
-          onClick={() => onMoveDown(column.key)}
-          disabled={isLast}
-          aria-label={`Move ${column.label} down`}
-        >
-          ↓
-        </button>
-      </div>
-    </li>
-  )
-}
-
-export default function ColumnsPicker({
-  open,
-  anchorRef,
-  columns,
-  hiddenKeys,
-  onToggle,
-  onReorder,
-  onReset,
-  onClose,
-}) {
-  const popoverRef = useRef(null)
+/** `opener`: the button it stands under, which gets the keyboard back. `noRoom`: keys of chosen columns the card is too narrow for just
+ *  now (lib/fitColumns.js). */
+export default function ColumnsPicker({ opener, columns, hiddenKeys, noRoom = [], onToggle, onReorder, onReset, onClose }) {
+  const box = useRef(null)
   const [dragKey, setDragKey] = useState(null)
   const [dropKey, setDropKey] = useState(null)
+  const doc = opener?.ownerDocument || document
+  const fixed = columns.filter((col) => col.nonHideable)
+  const listed = columns.filter((col) => !col.nonHideable)
 
-  // Close on outside click or Esc.
+  // Under its button, its right edge on the button's, moved so that all of it is on the screen. What is added to it later (a line about
+  // columns there is no room for) makes its list scroll, not the window grow past the screen.
+  const place = useCallback(() => {
+    const el = box.current
+    if (!el) return
+    const win = doc.defaultView || window
+    const from = opener?.getBoundingClientRect() || { bottom: GAP, right: win.innerWidth - GAP }
+    const top = Math.max(GAP, Math.min(from.bottom + 4, win.innerHeight - GAP - el.offsetHeight))
+    Object.assign(el.style, {
+      top: `${top}px`,
+      right: `${Math.max(GAP, Math.min(win.innerWidth - from.right, win.innerWidth - GAP - el.offsetWidth))}px`,
+      maxHeight: `${win.innerHeight - GAP - top}px`,
+      opacity: 1,
+    })
+  }, [opener, doc])
+  useLayoutEffect(place, [place])
+  useFollowButton(true, opener, place, onClose)
+  useEffect(() => { box.current?.querySelector('input')?.focus() }, [])
   useEffect(() => {
-    if (!open) return
-    const onDocClick = (e) => {
-      if (popoverRef.current?.contains(e.target)) return
-      if (anchorRef?.current?.contains(e.target)) return
-      onClose?.()
-    }
-    const onKey = (e) => {
-      if (e.key === 'Escape') onClose?.()
-    }
-    document.addEventListener('mousedown', onDocClick)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onDocClick)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open, anchorRef, onClose])
+    const away = (e) => { if (!box.current?.contains(e.target) && !opener?.contains(e.target)) onClose?.() }
+    doc.addEventListener('pointerdown', away, true)
+    return () => doc.removeEventListener('pointerdown', away, true)
+  }, [doc, opener, onClose])
 
-  if (!open) return null
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); opener?.focus(); onClose?.() }
+    if (e.key === 'Tab') trapTabKey(e, box.current)
+  }
+  const send = (keys) => { if (keys) onReorder([...fixed.map((col) => col.key), ...keys]) }
+  const keys = listed.map((col) => col.key)
+  const move = (i, by) => send(reorderKeys(keys, keys[i], keys[i + by]))
 
   const dragFor = (key) => ({
-    onDragStart: (e) => {
-      try {
-        e.dataTransfer.effectAllowed = 'move'
-        e.dataTransfer.setData(COLUMN_DRAG_TYPE, key)
-      } catch { /* a browser that refuses dataTransfer still has dragKey */ }
-      setDragKey(key)
-    },
-    onDragEnd: () => { setDragKey(null); setDropKey(null) },
     onDragOver: (e) => {
       if (!dragKey) return
       e.preventDefault()
-      try { e.dataTransfer.dropEffect = 'move' } catch { /* */ }
+      try { e.dataTransfer.dropEffect = 'move' } catch { /* refused: the drop still works */ }
       if (dropKey !== key) setDropKey(key)
     },
-    onDragLeave: (e) => {
-      if (dropKey === key && !e.currentTarget.contains(e.relatedTarget)) setDropKey(null)
-    },
+    onDragLeave: (e) => { if (dropKey === key && !e.currentTarget.contains(e.relatedTarget)) setDropKey(null) },
     onDrop: (e) => {
       const from = dragKey || e?.dataTransfer?.getData?.(COLUMN_DRAG_TYPE) || null
       setDragKey(null)
       setDropKey(null)
       if (!from) return
       e.preventDefault()
-      const newOrder = reorderKeys(columns.map((c) => c.key), from, key)
-      if (newOrder) onReorder(newOrder)
+      send(reorderKeys(keys, from, key))
     },
   })
 
-  const moveUp = (key) => {
-    const idx = columns.findIndex((c) => c.key === key)
-    if (idx <= 0) return
-    const newOrder = columns.map((c) => c.key)
-    ;[newOrder[idx - 1], newOrder[idx]] = [newOrder[idx], newOrder[idx - 1]]
-    onReorder(newOrder)
-  }
-
-  const moveDown = (key) => {
-    const idx = columns.findIndex((c) => c.key === key)
-    if (idx < 0 || idx === columns.length - 1) return
-    const newOrder = columns.map((c) => c.key)
-    ;[newOrder[idx + 1], newOrder[idx]] = [newOrder[idx], newOrder[idx + 1]]
-    onReorder(newOrder)
-  }
-
-  return (
-    <div
-      ref={popoverRef}
-      className={styles.popover}
-      role="dialog"
-      aria-label="Column visibility and order"
-    >
-      <div className={styles.popoverHeader}>
-        <span className={styles.popoverTitle}>Columns</span>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={onReset}
-        >
-          Reset
-        </button>
+  return createPortal(
+    <div ref={box} className={c.box} role="dialog" aria-label="Column visibility and order" data-journal-window="" style={{ opacity: 0 }} onKeyDown={onKeyDown}>
+      <div className={c.head}>
+        <span className={c.title}>Columns</span>
+        <button type="button" className={c.reset} onClick={onReset}>Reset</button>
       </div>
-      <ul className={styles.list} role="list">
-        {columns.map((column, i) => (
-          <SortableRow
-            key={column.key}
-            column={column}
-            isHidden={hiddenKeys.has(column.key)}
-            isFirst={i === 0}
-            isLast={i === columns.length - 1}
-            isDragging={dragKey === column.key}
-            isDropTarget={dragKey != null && dragKey !== column.key && dropKey === column.key}
-            drag={dragFor(column.key)}
-            onToggle={onToggle}
-            onMoveUp={moveUp}
-            onMoveDown={moveDown}
-          />
+      {noRoom.length > 0 && (
+        <p className={c.noRoom} data-testid="no-room">
+          {`No room at this width for ${columns.filter((col) => noRoom.includes(col.key)).map((col) => col.label).join(', ')}. Make the card wider to see ${noRoom.length === 1 ? 'it' : 'them'}.`}
+        </p>
+      )}
+      <ul className={c.list}>
+        {listed.map((col, i) => (
+          <li key={col.key} className={c.row} data-column-key={col.key} {...dragFor(col.key)}
+            style={{ opacity: dragKey === col.key ? 0.5 : 1, outline: dragKey != null && dragKey !== col.key && dropKey === col.key ? '1px dashed var(--set-outline)' : undefined }}>
+            <label className={c.pick}>
+              <input type="checkbox" checked={!hiddenKeys.has(col.key)} onChange={() => onToggle(col.key)} aria-label={`Show ${col.label}`} />
+              <span>{col.label}</span>
+            </label>
+            <span className={c.moves}>
+              <button type="button" className={c.move} disabled={i === 0} aria-label={`Move ${col.label} up`} title="Move up" onClick={() => move(i, -1)}>↑</button>
+              <button type="button" className={c.move} disabled={i === listed.length - 1} aria-label={`Move ${col.label} down`} title="Move down" onClick={() => move(i, 1)}>↓</button>
+              <button type="button" className={`${c.move} ${c.grip}`} draggable tabIndex={-1} aria-label={`Drag ${col.label}`} title="Drag to move"
+                onDragStart={(e) => {
+                  try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData(COLUMN_DRAG_TYPE, col.key) } catch { /* refused: dragKey is enough */ }
+                  setDragKey(col.key)
+                }}
+                onDragEnd={() => { setDragKey(null); setDropKey(null) }}><span aria-hidden="true">⋮⋮</span></button>
+            </span>
+          </li>
         ))}
       </ul>
-    </div>
-  )
+    </div>, doc.body)
 }

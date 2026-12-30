@@ -33,7 +33,7 @@ export default function BlockedBadge({ compact = false, className = '' }) {
       title={BLOCKED_TITLE}
       {...(compact ? { role: 'img', 'aria-label': BLOCKED_TITLE } : {})}
     >
-      <UIcon name="warning" size={11} style={{ verticalAlign: '-1px', marginRight: compact ? 0 : 3 }} />
+      <UIcon name="warning" size={16} gold={false} />
       {!compact && BLOCKED_BADGE}
     </span>
   )

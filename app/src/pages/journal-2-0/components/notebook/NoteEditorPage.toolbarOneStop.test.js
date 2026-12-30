@@ -51,10 +51,8 @@ describe('the editor toolbar is wired to the one-stop hook', () => {
     expect(text(attr(el, 'onFocus').value)).toContain('editorToolbarRoving.onFocus')
   })
 
-  it('its ref reaches BOTH the hook and the ref the page already used', () => {
-    const ref = text(attr(toolbars[0], 'ref').value)
-    expect(ref).toContain('editorToolbarRoving.ref')
-    expect(ref).toContain('toolbarRowRef')
+  it('its ref is the hook\'s own', () => {
+    expect(text(attr(toolbars[0], 'ref').value)).toBe('{editorToolbarRoving.ref}')
   })
 
   it('the hook is the shared one, called once', () => {

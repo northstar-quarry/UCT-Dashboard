@@ -3,10 +3,21 @@
   position: relative;
   width: 100%;
   min-height: 200px;
-  background: #1a1c17;
+  background: var(--widget-canvas, #17181a);
   border-radius: var(--radius-sm);
   overflow: hidden;
+  /* The ink of a sentence written on the chart (no data, a load that failed, a note on its history): the chart's own, between its
+     quiet and its strong one. The page's was dark on a dark chart in a light app, and light on a white one (2026-12-29). */
+  --chart-note-ink: color-mix(in srgb, var(--chart-panel-text) 55%, var(--chart-panel-text-strong));
 }
+/* The ground is the canvas's own colour (`--chart-panel-bg` is that at 88%): where the canvas is not drawn, a white chart was a dark
+   block. */
+@supports (color: rgb(from white r g b)) {
+  .wrapper { background: rgb(from var(--chart-panel-bg, var(--widget-canvas, #17181a)) r g b / 1); }
+}
+/* Under a title row (ChartPane OwnHeadScope: every pane off the /charts board) the frame meets it square: its round corners showed
+   the page behind it, a dark speck at each end of the row's line under a light chart. */
+:global([data-chart-head-scope]) ~ * > .wrapper { border-top-left-radius: 0; border-top-right-radius: 0; }
 
 .chart {
   width: 100%;
@@ -484,8 +495,13 @@
   gap: 10px;
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--text-muted);
+  color: var(--chart-note-ink, var(--text-muted));
   z-index: 2;
+}
+/* What stands in it (the button, "Report this") is on the chart as well, and reads these names. */
+.error > * {
+  --text-muted: var(--chart-note-ink); --text: var(--chart-panel-text-strong); --text-bright: var(--chart-panel-text-strong);
+  --bg-elevated: var(--chart-toolbar-bg); --bg-hover: var(--chart-toolbar-bg-hover); --border: var(--chart-panel-border); --border-accent: var(--chart-panel-border);
 }
 
 .retryBtn {
@@ -597,6 +613,14 @@
 .legendDown {
   color: var(--loss);
   font-weight: 500;
+}
+/* Up and down are the page's colours: on a canvas of the other kind they are moved until they read, by the band the legend's
+   values keep to (chart/legendInk.js). It is 0.95 on a dark canvas and 0.28 on a light one (0.85 and 0.19 in a light app), which
+   makes the limits here 0.66 and up on a dark canvas and 0.53 and down on a light one: where the two are of one kind they stay as
+   they are. */
+@supports (color: oklch(from red l c h)) {
+  .legendUp { color: oklch(from var(--ut-green-bright) clamp(0.38 * var(--legend-val-lmin, 0) + 0.3, l, 0.33 * var(--legend-val-lmax, 1) + 0.439) c h); }
+  .legendDown { color: oklch(from var(--loss) clamp(0.38 * var(--legend-val-lmin, 0) + 0.3, l, 0.33 * var(--legend-val-lmax, 1) + 0.439) c h); }
 }
 
 /* ── TSDR — Sunrise: legend box + chart chrome on the bright canvas ─────────── */
@@ -1137,8 +1161,8 @@
   bottom: 34px;
   z-index: 100;
   font-size: 11px;
-  color: var(--text-muted);
-  background: rgba(0, 0, 0, 0.35);
+  color: var(--chart-note-ink, var(--text-muted));
+  background: var(--chart-panel-bg, rgba(0, 0, 0, 0.35));
   border-radius: var(--radius-sm);
   padding: 2px 8px;
   pointer-events: none;
@@ -1149,8 +1173,8 @@
   left: 12px;
   z-index: 100;
   background: rgba(220, 187, 94, 0.18);
-  border: 1px solid var(--ut-gold, #dcbb5e);
-  color: var(--ut-gold, #dcbb5e);
+  border: 1px solid var(--chart-cmd-icon-active, var(--ut-gold, #dcbb5e));   /* the gold that reads on this canvas */
+  color: var(--chart-cmd-icon-active, var(--ut-gold, #dcbb5e));
   font-family: var(--font-mono, 'IBM Plex Mono', monospace);
   font-size: 11px;
   font-weight: 600;
@@ -1257,12 +1281,13 @@
   background: var(--chart-panel-hover-low, rgba(255, 255, 255, 0.07));
 }
 
-/* Selected scale — gold highlight, theme-aware (darker gold on the light theme). */
+/* Selected scale: bright on a soft ground, as on the board. It follows the canvas; the page's gold is a dark one in the light
+   themes and stood 2.6:1 on a dark chart. */
 .scaleToggleActive,
 .scaleToggleActive:hover {
   opacity: 1;
-  background: var(--menu-accent-bg, rgba(220, 187, 94, 0.2));
-  color: var(--accent, #dcbb5e);
+  background: var(--chart-panel-hover-low, rgba(255, 255, 255, 0.1));
+  color: var(--chart-panel-text-strong-low, #f8f7f3);
 }
 
 :global([data-charts-theme='sunrise']) .scaleToggle {
@@ -1619,7 +1644,7 @@
   margin-left: auto;
   font: 600 12px 'Instrument Sans', sans-serif;
   font-variant-numeric: tabular-nums;
-  color: #f8f7f3;
+  color: var(--signature-bright);
   white-space: nowrap;
 }
 .legMenuSub {
@@ -1966,21 +1991,26 @@
    ChartsWorkspace.module.css, M4). Header: name left 13px/600, live value right #c9c6be, padded
    like the rows. Rows (`chipMenuSigRow`): a page row ends in its value (dimmed) + a quiet ▸; a
    not-yet row is one greyed line with a small "Soon" chip (ChartSettingsModal `.soonTag`). */
-.legMenuHeadSig { padding: 6px 10px 7px; margin: 0 0 3px; border-bottom-color: #2a2c31; }
-.legMenuHeadSig .legMenuName { font-size: 13px; font-weight: 600; color: #ededed; }
-.legMenuHeadSig .legMenuVal { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: #c9c6be; }
-.legMenuHeadSig .legMenuSub { margin-top: 2px; font-size: 11px; color: #93939a; }
+.legMenuHeadSig { padding: 6px 10px 7px; margin: 0 0 3px; border-bottom-color: var(--signature-line); }
+.legMenuHeadSig .legMenuName { font-size: 13px; font-weight: 600; color: var(--signature-text); }
+.legMenuHeadSig .legMenuVal { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--signature-rest); }
+.legMenuHeadSig .legMenuSub { margin-top: 2px; font-size: 11px; color: var(--signature-faint); }
 .sigRow { display: flex; align-items: center; min-width: 0; }
 .sigName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sigTrail {
   margin-left: auto; padding-left: 14px; max-width: 120px; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: #93939a;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--signature-faint);
 }
-.sigCaret { margin-left: auto; padding-left: 10px; font-size: 10px; color: #93939a; }
+/* The typed ▸ is a speck at this size: the arrow is drawn, as in every other menu (UIcon chevronRight). */
+.sigCaret { margin-left: auto; padding-left: 10px; font-size: 0; color: var(--signature-faint); }
+.sigCaret::before {
+  content: ''; display: block; width: 5px; height: 5px; margin-right: 3px;
+  border: solid currentColor; border-width: 1.4px 1.4px 0 0; transform: rotate(45deg);
+}
 .sigTrail + .sigCaret { margin-left: 0; padding-left: 6px; }
 .sigSoon {
   margin-left: auto; padding: 1px 6px; border-radius: 4px; flex: none;
-  font-size: 10.5px; font-weight: 600; line-height: 1.35; color: #93939a; background: rgba(248, 247, 243, 0.06);
+  font-size: 10.5px; font-weight: 600; line-height: 1.35; color: var(--signature-faint); background: var(--pick-fill, rgba(248, 247, 243, 0.06));
 }
 
 /* The Preset row in the menu: `Preset   Classic (O'Neil) ›`. */
@@ -2040,8 +2070,8 @@
    body #a9a59b, the category a quiet grey line. `div.` outranks ContextPopover's `.menuTitle` whatever the
    stylesheets' load order. */
 div.legAboutTitle {
-  font: 600 13px 'Instrument Sans', sans-serif; letter-spacing: normal; color: #ededed;
-  padding: 6px 10px 7px; margin: 0 0 3px; border-bottom: 1px solid #2a2c31;
+  font: 600 13px 'Instrument Sans', sans-serif; letter-spacing: normal; color: var(--signature-text);
+  padding: 6px 10px 7px; margin: 0 0 3px; border-bottom: 1px solid var(--signature-line);
 }
 .legAboutText { padding: 4px 10px 10px; font-size: 12px; line-height: 1.55; color: var(--text-secondary, #a9a59b); }
 .legAboutCat { margin-top: 8px; font-size: 11px; color: var(--text-muted); }
@@ -2074,10 +2104,10 @@ div.legAboutTitle {
 .legAskBtn {
   appearance: none; display: inline-flex; align-items: center; gap: 6px;
   height: 26px; padding: 0 10px; border: 0; border-radius: 7px;
-  background: rgba(248, 247, 243, 0.06); color: var(--text);
+  background: var(--pick-fill, rgba(248, 247, 243, 0.06)); color: var(--text);
   font: 600 12px 'Instrument Sans', sans-serif; cursor: pointer;
 }
-.legAskBtn:hover:not(:disabled), .legAskBtn:focus-visible { background: rgba(248, 247, 243, 0.11); color: var(--text-bright); }
+.legAskBtn:hover:not(:disabled), .legAskBtn:focus-visible { background: var(--pick-fill-hi, rgba(248, 247, 243, 0.11)); color: var(--text-bright); }
 .legAskBtn:disabled { opacity: 0.4; cursor: not-allowed; }
 /* The shared CompassAssistButton is a 24 px chip; in the readout SHEET every other row
    is a 44 px tap, so on a touch width the ask button takes the same floor (4-11 pass). */
@@ -2177,13 +2207,13 @@ div.legAboutTitle {
   .legTourSkip, .legTourBack, .legTourNext { font-size: 14px; padding: 6px 14px; }
 }
 /* The chip menu's one icon: the UCT Agent's ✦, flat gold (was ContextPopover `.iconGold`). */
-.sigGold { display: inline-flex; color: var(--ut-gold); }
+.sigGold { display: inline-flex; color: var(--menu-accent); }
 .sigGold svg, .sigGold svg * { stroke: currentColor; }
-.sigCheck { margin-left: auto; padding-left: 12px; color: #f8f7f3; font-weight: 600; }
+.sigCheck { margin-left: auto; padding-left: 12px; color: var(--signature-bright); font-weight: 600; }
 /* The Display in page (`displayPageSigRows`): a quiet grey ‹ on the back row; the current
    destination stays readable while refused (a disabled row is greyed), bold with its white ✓. */
-.sigBack { flex: none; margin-right: 8px; font-size: 14px; line-height: 1; color: #93939a; }
-.sigChosen { color: #f8f7f3; font-weight: 600; }
+.sigBack { flex: none; margin-right: 8px; font-size: 14px; line-height: 1; color: var(--signature-faint); }
+.sigChosen { color: var(--signature-bright); font-weight: 600; }
 
 /* ── TC2000-style margin handles (owner 12-01, chart/ChartMarginHandles.jsx) ──
    Positioned by `transform` from JS (no React render per move). Quiet until the chart is hovered; a handle the
@@ -2222,16 +2252,30 @@ div.legAboutTitle {
 
 /* The chart menu's touch-only ⋯ door (components/mobile/MoreDoor): the plot's top-right corner, just left of the
    price scale (StockChart publishes --price-axis-w on it, as on the scale toggle), inside the price pane's top margin,
-   so it covers neither a price label nor, normally, a candle. Hidden until it carries the chart's own axis width. */
+   so it covers neither a price label nor, normally, a candle. Hidden until it carries the chart's own axis width.
+   Its 44px are the finger's: painted is only the dots' own small ground, in the very corner. As a solid 44px square it hid
+   the newest candles of a small chart near its high (a stock's page on a phone, 2026-12-29). */
 .wrapper > .chartMoreDoor {
   position: absolute;
   top: 2px;
   right: calc(var(--price-axis-w, 56px) + 2px);
   margin: 0;
   z-index: 45;
-  background: var(--chart-panel-bg-low, var(--bg-elevated));
-  color: var(--text-muted);
+  align-items: flex-start;
+  justify-content: flex-end;
+  background: none;
+  /* the canvas' own ink: the page's muted grey was dark on a dark chart in the light themes */
+  color: var(--chart-cmd-icon, var(--chart-panel-text, var(--text-muted)));
 }
+.wrapper > .chartMoreDoor > span {
+  display: grid;
+  place-content: center;
+  width: 28px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--chart-panel-bg-low, var(--bg-elevated));
+}
+.wrapper > .chartMoreDoor:active { background: none; color: var(--chart-cmd-icon-hover, var(--chart-panel-text-strong, var(--text))); }
 .wrapper > .chartMoreDoor:not([data-axis-w]) { visibility: hidden; }
 
 /* Owner 2026-12-23 (/charts board, Workspace + Multi Chart): the A / L chips fit INSIDE the corner under the price axis

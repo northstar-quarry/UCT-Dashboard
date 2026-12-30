@@ -1,0 +1,25 @@
+/* A closed option strategy in its window: the same figures, table and fields as a trade's own page (pageParts.module.css), one
+   under the other on the window itself, with a hairline before what others wrote about it. */
+.trade { display: flex; flex-direction: column; gap: 16px; }
+.trade > * { margin-block: 0; }
+/* The result first and larger, the others on its line; with four others (how the option itself moved is known) it has a line of
+   its own. */
+.trade .lead { grid-template-columns: minmax(0, 1.8fr) repeat(2, minmax(0, 1fr)); }
+.trade .lead[data-more] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.lead[data-more] > :first-child { grid-column: 1 / -1; }
+.lead[data-more] > :not(:first-child) > :last-child::before { font-size: inherit; }
+.trade :global([data-testid='linked-notes-panel']), .review { padding: 12px 0 0; border: 0; border-top: 1px solid var(--set-line); border-radius: 0; background: none; }
+.review.asking { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.review.asking > h3 { margin: 0; }
+.review.asking > p { flex: 1 1 200px; }
+.trade .price { width: 92px; padding-right: 0; text-align: right; }
+.until { margin-left: 6px; color: var(--set-dim); font-size: 12px; white-space: nowrap; }
+.words { margin: 0; padding-top: 5px; color: var(--set-text); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: -2px 0 -2px -8px; }
+@media (max-width: 640px) {
+  .trade .lead, .trade .lead[data-more] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lead > :first-child { grid-column: 1 / -1; }
+  .lead > :not(:first-child) > :last-child::before { font-size: inherit; }
+  .words { padding-top: 0; }
+  .trade .price { width: 74px; }
+}

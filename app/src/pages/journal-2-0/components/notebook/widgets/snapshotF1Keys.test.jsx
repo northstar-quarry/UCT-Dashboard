@@ -19,7 +19,7 @@ const attrs = (kind, payload) => widgetEmbedNode(kind, { asOf: ASOF, ...payload 
 beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }))) })
 afterEach(() => vi.unstubAllGlobals())
 
-describe('earningsUnknown: a calendar that was read says "None this week"; one that was not says n/a', () => {
+describe('earningsUnknown: a calendar that was read says "None this week"; one that was not says a dash', () => {
   const rows = [{ symbol: 'CELH', price: 41.2, changePct: -4.2, earningsDay: null }]
 
   it('watchlist today, calendar read: None this week, visible', () => {
@@ -27,10 +27,10 @@ describe('earningsUnknown: a calendar that was read says "None this week"; one t
     expect(within(screen.getByText('CELH').closest('tr')).getByText('None this week')).toBeInTheDocument()
   })
 
-  it('watchlist today, calendar not read: n/a with the reason, never "None this week"', () => {
+  it('watchlist today, calendar not read: a dash with the reason, never "None this week"', () => {
     render(<MyWatchlistTodayEmbed attrs={attrs('myWatchlistToday', { source: 'market', rows, earningsUnknown: true, partial: true })} />)
     const row = screen.getByText('CELH').closest('tr')
-    expect(within(row).getByRole('button', { name: 'n/a: The earnings calendar could not be read just now' })).toBeInTheDocument()
+    expect(within(row).getByRole('button', { name: 'Not known: The earnings calendar could not be read just now' })).toBeInTheDocument()
     expect(within(row).queryByText('None this week')).toBeNull()
     expect(screen.getByText(/Some figures could not be read in time\./)).toBeInTheDocument()
   })
@@ -40,7 +40,7 @@ describe('earningsUnknown: a calendar that was read says "None this week"; one t
     expect(screen.getByText('None this week')).toBeInTheDocument()
     unmount()
     render(<TickerCardEmbed attrs={attrs('tickerCard', { source: 'market', symbol: 'NVDA', earningsUnknown: true })} />)
-    expect(screen.getByRole('button', { name: 'n/a: The earnings calendar could not be read just now' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Not known: The earnings calendar could not be read just now' })).toBeInTheDocument()
     expect(screen.queryByText('None this week')).toBeNull()
   })
 
@@ -119,11 +119,11 @@ describe('review m-4: an option with no stored broker mark', () => {
       { symbol: 'NVDA', side: 'long', kind: 'stock', sizePct: null, openPnl: null, stopPrice: 170, distToStopPct: 6, noStop: false },
     ] })} />)
     const opt = screen.getByText('CRWV Oct 16 $110C').closest('tr')
-    expect(within(opt).getAllByRole('button', { name: 'n/a: No broker mark stored for this option yet' })).toHaveLength(2)
-    expect(within(opt).queryByRole('button', { name: 'n/a: No price available right now' })).toBeNull()
+    expect(within(opt).getAllByRole('button', { name: 'Not known: No broker mark stored for this option yet' })).toHaveLength(2)
+    expect(within(opt).queryByRole('button', { name: 'Not known: No price available right now' })).toBeNull()
     // Control: a stock row keeps the live-price reason.
     const stock = screen.getByText('NVDA').closest('tr')
-    expect(within(stock).getAllByRole('button', { name: 'n/a: No price available right now' })).toHaveLength(2)
+    expect(within(stock).getAllByRole('button', { name: 'Not known: No price available right now' })).toHaveLength(2)
   })
 })
 
@@ -136,10 +136,10 @@ describe('F1b payload shapes', () => {
     expect(container.textContent).not.toMatch(/Positions:|null/)
   })
 
-  it('a ticker card with partial: true (calendar unread) shows the partial line beside n/a', () => {
+  it('a ticker card with partial: true (calendar unread) shows the partial line beside a dash', () => {
     render(<TickerCardEmbed attrs={attrs('tickerCard', { source: 'market', symbol: 'NVDA', earningsUnknown: true, partial: true })} />)
     expect(screen.getByText(/Some figures could not be read in time\./)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'n/a: The earnings calendar could not be read just now' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Not known: The earnings calendar could not be read just now' })).toBeInTheDocument()
   })
 
   it('control: a complete ticker card has no partial line', () => {
@@ -156,7 +156,7 @@ describe('timingUnknown on a reaction row', () => {
     ] })} />)
     const tr = screen.getByText('NVDA').closest('tr')
     expect(within(tr).getByText("Report time unknown, so the reaction isn't shown.")).toBeInTheDocument()
-    expect(within(tr).queryByText('n/a')).toBeNull()
+    expect(within(tr).queryByText('—')).toBeNull()
   })
 })
 

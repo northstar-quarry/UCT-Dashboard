@@ -6,9 +6,10 @@ import TradeScreenshots from './TradeScreenshots'
 // TradeDetailPage.test.jsx). `mutate` is a spy we assert the component calls
 // after a successful upload / delete.
 let swrData
+let swrError
 const mutateSpy = vi.fn()
 vi.mock('swr', () => ({
-  default: () => ({ data: swrData, isLoading: false, mutate: mutateSpy }),
+  default: () => ({ data: swrData, error: swrError, isLoading: false, mutate: mutateSpy }),
 }))
 
 const TRADE_ID = 't1'
@@ -19,8 +20,9 @@ function fileInput() {
 
 beforeEach(() => {
   swrData = { attachments: [] }
+  swrError = undefined
   mutateSpy.mockClear()
-  global.fetch = vi.fn(() =>
+  globalThis.fetch = vi.fn(() =>
     Promise.resolve({ ok: true, json: () => Promise.resolve({ id: 'a9', url: '/x.png', label: 'x', createdAt: 'now' }) }),
   )
 })
@@ -38,7 +40,7 @@ describe('TradeScreenshots', () => {
 
     await waitFor(() => expect(mutateSpy).toHaveBeenCalled())
 
-    const uploadCall = global.fetch.mock.calls.find(
+    const uploadCall = globalThis.fetch.mock.calls.find(
       (c) => c[0] === `/api/j2/trades/${TRADE_ID}/attachments` && c[1]?.method === 'POST',
     )
     expect(uploadCall).toBeTruthy()
@@ -46,7 +48,7 @@ describe('TradeScreenshots', () => {
     expect(uploadCall[1].body.get('file')).toBe(file)
 
     // fire-and-forget telemetry
-    const telem = global.fetch.mock.calls.find((c) => c[0] === '/api/j2/telemetry')
+    const telem = globalThis.fetch.mock.calls.find((c) => c[0] === '/api/j2/telemetry')
     expect(telem).toBeTruthy()
     expect(JSON.parse(telem[1].body)).toEqual({ event: 'screenshot_added' })
   })
@@ -60,14 +62,14 @@ describe('TradeScreenshots', () => {
     fireEvent.click(screen.getByRole('button', { name: /click again/i }))
 
     await waitFor(() => expect(mutateSpy).toHaveBeenCalled())
-    const del = global.fetch.mock.calls.find(
+    const del = globalThis.fetch.mock.calls.find(
       (c) => c[0] === '/api/j2/trades/attachments/att5' && c[1]?.method === 'DELETE',
     )
     expect(del).toBeTruthy()
   })
 
   it('surfaces the server 400 detail inline', async () => {
-    global.fetch = vi.fn(() =>
+    globalThis.fetch = vi.fn(() =>
       Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ detail: 'Image must be < 5 MB' }) }),
     )
     render(<TradeScreenshots tradeId={TRADE_ID} />)
@@ -82,10 +84,39 @@ describe('TradeScreenshots', () => {
     swrData = { attachments: [{ id: 'att5', url: '/api/j2/trades/attachments/u/ref/att5.png', label: 'shot', createdAt: 'now' }] }
     render(<TradeScreenshots tradeId={TRADE_ID} />)
 
-    fireEvent.click(screen.getByRole('button', { name: /view screenshot/i }))
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    const small = screen.getByRole('button', { name: /view screenshot/i })
+    small.focus()
+    fireEvent.click(small)
+    expect(screen.getByRole('dialog', { name: 'Screenshot preview' })).toBeInTheDocument()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close preview' }))
 
-    fireEvent.keyDown(window, { key: 'Escape' })
+    // Esc is the picture's own: the page under it, which goes back on Esc, never hears it.
+    const page = vi.fn()
+    window.addEventListener('keydown', page)
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    window.removeEventListener('keydown', page)
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(page).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(small)
+  })
+
+  it('a press beside the picture closes it; a press on it does not', () => {
+    swrData = { attachments: [{ id: 'att5', url: '/x.png', label: 'shot', createdAt: 'now' }] }
+    render(<TradeScreenshots tradeId={TRADE_ID} />)
+    fireEvent.click(screen.getByRole('button', { name: /view screenshot/i }))
+    const dialog = screen.getByRole('dialog')
+    fireEvent.click(dialog.querySelector('img'))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    fireEvent.click(dialog)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('pictures that could not be read are said to be unread, never shown as none', () => {
+    swrData = undefined
+    swrError = Object.assign(new Error('Request failed (500)'), { status: 500 })
+    render(<TradeScreenshots tradeId={TRADE_ID} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('The screenshots could not be loaded.')
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(mutateSpy).toHaveBeenCalled()
   })
 })

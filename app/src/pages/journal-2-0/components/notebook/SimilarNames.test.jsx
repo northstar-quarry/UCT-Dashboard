@@ -5,10 +5,13 @@
 //   * A chart with no run yet says so (matched tonight) -- the page never asks for a scan.
 //   * DARK: with the gate off it renders nothing and fetches nothing.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { standAt } from '../../../../testing/clock'
 import { render, screen } from '@testing-library/react'
 import SimilarNames, { reasonText, topReasons, setupLabel, similarUrl } from './SimilarNames'
 import { Providers } from '../../a11y/fixtures'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
+
+standAt('2026-12-28T15:00:00Z')
 
 const F = (field, label, unit, template, candidate, d, same = null) =>
   ({ field, label, unit, template, candidate, delta: same === null && typeof candidate === 'number' ? candidate - template : null, same, d })
@@ -52,8 +55,9 @@ describe('SimilarNames', () => {
     })
     render(<Providers><SimilarNames noteId="n1" embedKey="e-1" /></Providers>)
     expect(await screen.findByText('RS 94 vs 92 · depth 11% vs 12% · prior run 90% vs 60% · VCP')).toBeTruthy()
-    expect(screen.getByText('Names like NVDA (VCP)')).toBeTruthy()
-    expect(screen.getByText('88 match')).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Names like NVDA' })).toBeTruthy()
+    expect(screen.getByText(/^Closest to your VCP chart on Oct 1\./)).toBeTruthy()       // the day, in words
+    expect(screen.getByText('88 of 100')).toBeTruthy()
     expect(calls).toEqual(['/api/j2/similar-names/n1/e-1'])
   })
 

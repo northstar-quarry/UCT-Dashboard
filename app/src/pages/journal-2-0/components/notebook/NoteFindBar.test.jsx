@@ -1,12 +1,15 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import { NoteFind } from '../../lib/noteFindExtension'
 import NoteFindBar from './NoteFindBar'
 import styles from './NoteFindBar.module.css'
+import { menuButton, menuRow, pressRow, rowNames, closeMenu } from '../../lib/testing/card.testkit'
 
 const EXT = [StarterKit, NoteFind]
+// What is asked for less often lives in the bar's one "Find options" menu.
+const OPTIONS = { name: 'Find options' }
 
 let editor
 afterEach(() => { editor?.destroy(); editor = null; vi.restoreAllMocks() })
@@ -23,20 +26,20 @@ describe('NoteFindBar', () => {
     const ed = mountEditor('<p>buy the dip, buy the breakout</p>')
     render(<NoteFindBar editor={ed} onClose={vi.fn()} />)
     fireEvent.change(screen.getByRole('searchbox', { name: 'Find in note' }), { target: { value: 'buy' } })
-    expect(screen.getByText('1/2')).toBeInTheDocument()
+    expect(screen.getByText('1 of 2')).toBeInTheDocument()
   })
 
-  it('shows 0/0 once a term is typed with no matches', () => {
+  it('says so once a term is typed with no matches', () => {
     const ed = mountEditor('<p>the capex thesis</p>')
     render(<NoteFindBar editor={ed} onClose={vi.fn()} />)
     fireEvent.change(screen.getByRole('searchbox', { name: 'Find in note' }), { target: { value: 'zzz' } })
-    expect(screen.getByText('0/0')).toBeInTheDocument()
+    expect(screen.getByText('No match')).toBeInTheDocument()
   })
 
   it('shows nothing before any term is typed', () => {
     const ed = mountEditor('<p>buy the dip</p>')
     render(<NoteFindBar editor={ed} onClose={vi.fn()} />)
-    expect(screen.queryByText(/\d\/\d/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/\d of \d|No match/)).not.toBeInTheDocument()
   })
 
   it('Enter advances to the next match; the count reflects the new position', () => {
@@ -44,9 +47,9 @@ describe('NoteFindBar', () => {
     render(<NoteFindBar editor={ed} onClose={vi.fn()} />)
     const input = screen.getByRole('searchbox', { name: 'Find in note' })
     fireEvent.change(input, { target: { value: 'buy' } })
-    expect(screen.getByText('1/3')).toBeInTheDocument()
+    expect(screen.getByText('1 of 3')).toBeInTheDocument()
     fireEvent.keyDown(input, { key: 'Enter' })
-    expect(screen.getByText('2/3')).toBeInTheDocument()
+    expect(screen.getByText('2 of 3')).toBeInTheDocument()
   })
 
   it('Shift+Enter moves to the previous match, wrapping to the last', () => {
@@ -55,7 +58,7 @@ describe('NoteFindBar', () => {
     const input = screen.getByRole('searchbox', { name: 'Find in note' })
     fireEvent.change(input, { target: { value: 'buy' } })
     fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
-    expect(screen.getByText('3/3')).toBeInTheDocument() // wraps to last
+    expect(screen.getByText('3 of 3')).toBeInTheDocument() // wraps to last
   })
 
   it('the Next/Previous buttons drive the same navigation as the keyboard', () => {
@@ -63,9 +66,9 @@ describe('NoteFindBar', () => {
     render(<NoteFindBar editor={ed} onClose={vi.fn()} />)
     fireEvent.change(screen.getByRole('searchbox', { name: 'Find in note' }), { target: { value: 'buy' } })
     fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
-    expect(screen.getByText('2/3')).toBeInTheDocument()
+    expect(screen.getByText('2 of 3')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Previous match' }))
-    expect(screen.getByText('1/3')).toBeInTheDocument()
+    expect(screen.getByText('1 of 3')).toBeInTheDocument()
   })
 
   it('the Next/Previous buttons are disabled when there are no matches', () => {
@@ -102,7 +105,7 @@ describe('NoteFindBar', () => {
     const ed = mountEditor('<p>NVDA breakout</p>')
     render(<NoteFindBar editor={ed} onClose={vi.fn()} />)
     fireEvent.change(screen.getByRole('searchbox', { name: 'Find in note' }), { target: { value: 'nvda' } })
-    expect(screen.getByText('1/1')).toBeInTheDocument()
+    expect(screen.getByText('1 of 1')).toBeInTheDocument()
   })
 
   it('focuses its own input on mount', () => {
@@ -116,15 +119,18 @@ describe('NoteFindBar', () => {
 describe('NoteFindBar — replace', () => {
   const find = (value) => fireEvent.change(screen.getByRole('searchbox', { name: 'Find in note' }), { target: { value } })
 
-  it('the toggle shows and hides a labelled replace row (aria-expanded tells which)', () => {
+  it('"Replace" in the options shows and hides a labelled replace row (its tick tells which), and moves the caret there and back', async () => {
     const ed = mountEditor('<p>buy buy</p>')
     render(<NoteFindBar editor={ed} onClose={vi.fn()} />)
-    const toggle = screen.getByRole('button', { name: 'Show replace' })
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(menuRow('Replace', OPTIONS)).toHaveAttribute('aria-checked', 'false')
     expect(screen.queryByRole('textbox', { name: 'Replace with' })).toBeNull()
-    fireEvent.click(toggle)
-    expect(screen.getByRole('button', { name: 'Hide replace' }).getAttribute('aria-expanded')).toBe('true')
+    pressRow('Replace', OPTIONS)
     expect(screen.getByRole('textbox', { name: 'Replace with' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Replace with' })).toHaveFocus())
+    expect(menuRow('Replace', OPTIONS)).toHaveAttribute('aria-checked', 'true')
+    pressRow('Replace', OPTIONS)
+    expect(screen.queryByRole('textbox', { name: 'Replace with' })).toBeNull()
+    expect(screen.getByRole('searchbox', { name: 'Find in note' })).toHaveFocus()
   })
 
   it('opened for replace (Ctrl+H) shows the row at once', () => {
@@ -141,7 +147,7 @@ describe('NoteFindBar — replace', () => {
     fireEvent.change(field, { target: { value: 'sell' } })
     fireEvent.keyDown(field, { key: 'Enter' })
     expect(ed.getText()).toBe('sell the dip, buy more')
-    expect(screen.getByText('1/1')).toBeInTheDocument()
+    expect(screen.getByText('1 of 1')).toBeInTheDocument()
   })
 
   it('Ctrl/Cmd+Enter (and the button) replace ALL, and say how many in the live region', () => {
@@ -165,23 +171,26 @@ describe('NoteFindBar — replace', () => {
     expect(ed.getText()).toBe('z y z')
   })
 
-  it('Match case is a pressed-state toggle that re-searches', () => {
+  it('Match case is a ticked row that re-searches, and the button says it is on', () => {
     const ed = mountEditor('<p>Fed fed FED</p>')
     render(<NoteFindBar editor={ed} onClose={vi.fn()} />)
     find('fed')
-    expect(screen.getByText('1/3')).toBeInTheDocument()
-    const aa = screen.getByRole('button', { name: 'Match case' })
-    expect(aa.getAttribute('aria-pressed')).toBe('false')
-    fireEvent.click(aa)
-    expect(aa.getAttribute('aria-pressed')).toBe('true')
-    expect(screen.getByText('1/1')).toBeInTheDocument()
+    expect(screen.getByText('1 of 3')).toBeInTheDocument()
+    expect(menuRow('Match case', OPTIONS)).toHaveAttribute('aria-checked', 'false')
+    expect(menuButton(OPTIONS).title).toBe('Find options')
+    pressRow('Match case', OPTIONS)
+    expect(screen.getByText('1 of 1')).toBeInTheDocument()
+    expect(menuButton(OPTIONS).title).toBe('Find options: match case')
+    expect(menuRow('Match case', OPTIONS)).toHaveAttribute('aria-checked', 'true')
+    closeMenu(OPTIONS)
+    expect(screen.getByRole('searchbox', { name: 'Find in note' })).toHaveValue('fed')
   })
 
   it('a read-only editor gets no replace door at all', () => {
     const ed = mountEditor('<p>buy</p>')
     ed.setEditable(false)
     render(<NoteFindBar editor={ed} onClose={vi.fn()} initialReplace />)
-    expect(screen.queryByRole('button', { name: 'Show replace' })).toBeNull()
+    expect(rowNames(OPTIONS)).toEqual(['Match case', 'Whole words only'])
     expect(screen.queryByRole('textbox', { name: 'Replace with' })).toBeNull()
   })
 
@@ -201,26 +210,26 @@ describe('NoteFindBar — fix round 1', () => {
   const setPlatform = (value) => Object.defineProperty(navigator, 'platform', { value, configurable: true })
   afterEach(() => { delete navigator.platform })
 
-  it('S6: Whole word is a pressed-state toggle; MU -> MRVL then rewrites only the ticker', () => {
+  it('S6: Whole words only is a ticked row; MU -> MRVL then rewrites only the ticker', () => {
     const ed = mountEditor('<p>MU is up much; the community likes MU.</p>')
     render(<NoteFindBar editor={ed} onClose={vi.fn()} initialReplace />)
     find('MU')
-    expect(screen.getByText('1/4')).toBeInTheDocument()
-    const word = screen.getByRole('button', { name: 'Whole word' })
-    expect(word.getAttribute('aria-pressed')).toBe('false')
-    fireEvent.click(word)
-    expect(word.getAttribute('aria-pressed')).toBe('true')
-    expect(screen.getByText('1/2')).toBeInTheDocument()
+    expect(screen.getByText('1 of 4')).toBeInTheDocument()
+    expect(menuRow('Whole words only', OPTIONS)).toHaveAttribute('aria-checked', 'false')
+    pressRow('Whole words only', OPTIONS)
+    expect(menuRow('Whole words only', OPTIONS)).toHaveAttribute('aria-checked', 'true')
+    closeMenu(OPTIONS)
+    expect(screen.getByText('1 of 2')).toBeInTheDocument()
     replaceWith('MRVL')
     fireEvent.click(screen.getByRole('button', { name: 'Replace all' }))
     expect(ed.getText()).toBe('MRVL is up much; the community likes MRVL.')
   })
 
-  it('S6: AMD -> NVDA with Whole word does not touch AMDL', () => {
+  it('S6: AMD -> NVDA with Whole words only does not touch AMDL', () => {
     const ed = mountEditor('<p>AMD and AMDL</p>')
     render(<NoteFindBar editor={ed} onClose={vi.fn()} initialReplace />)
     find('AMD')
-    fireEvent.click(screen.getByRole('button', { name: 'Whole word' }))
+    pressRow('Whole words only', OPTIONS)
     replaceWith('NVDA')
     fireEvent.click(screen.getByRole('button', { name: 'Replace all' }))
     expect(ed.getText()).toBe('NVDA and AMDL')
@@ -272,7 +281,7 @@ describe('NoteFindBar — fix round 1', () => {
     fireEvent.click(undoBtn)
     expect(ed.getText()).toBe('z y z typed') // refused: the member's typing stays
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
-    expect(screen.getByText(`The note changed since — use ${chord} to undo in the editor`)).toBeInTheDocument()
+    expect(screen.getByText(`The note changed since. Press ${chord} in the note to undo.`)).toBeInTheDocument()
   })
 
   it('R1-N4: when the bar redraws after the note moved on, the reason REPLACES the Undo (never a silent vanish)', () => {
@@ -286,7 +295,7 @@ describe('NoteFindBar — fix round 1', () => {
     ed.commands.insertContentAt(ed.state.doc.content.size - 1, ' typed')
     view.rerender(<NoteFindBar editor={ed} onClose={vi.fn()} initialReplace />)
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
-    const live = screen.getByText('The note changed since — use Ctrl+Z to undo in the editor')
+    const live = screen.getByText('The note changed since. Press Ctrl+Z in the note to undo.')
     expect(live.getAttribute('aria-live')).toBe('polite') // said, not just shown
   })
 
@@ -301,13 +310,12 @@ describe('NoteFindBar — fix round 1', () => {
   it.each([
     ['MacIntel', 'Replace (Cmd+Option+F)', 'Cmd+Enter'],
     ['Win32', 'Replace (Ctrl+H)', 'Ctrl+Enter'],
-  ])('S7: on %s the tooltips name the platform\'s own chords', (platform, replaceTitle, allChord) => {
+  ])('S7: on %s the row and the tooltip name the platform\'s own chords', (platform, replaceWords, allChord) => {
     setPlatform(platform)
     const ed = mountEditor('<p>buy</p>')
     render(<NoteFindBar editor={ed} onClose={vi.fn()} />)
-    const toggle = screen.getByRole('button', { name: 'Show replace' })
-    expect(toggle.getAttribute('title')).toBe(replaceTitle)
-    fireEvent.click(toggle)
+    expect(menuRow('Replace', OPTIONS)).toHaveTextContent(replaceWords)
+    pressRow('Replace', OPTIONS)
     expect(screen.getByRole('button', { name: 'Replace all' }).getAttribute('title')).toContain(`(${allChord})`)
   })
 
@@ -334,8 +342,8 @@ describe('NoteFindBar — fix round 1', () => {
     find('buy')
     const input = screen.getByRole('searchbox', { name: 'Find in note' })
     fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 })
-    expect(screen.getByText('1/3')).toBeInTheDocument()
+    expect(screen.getByText('1 of 3')).toBeInTheDocument()
     fireEvent.keyDown(input, { key: 'Enter' })
-    expect(screen.getByText('2/3')).toBeInTheDocument()
+    expect(screen.getByText('2 of 3')).toBeInTheDocument()
   })
 })

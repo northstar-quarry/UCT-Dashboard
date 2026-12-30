@@ -8,7 +8,7 @@
  * The hook normalizes both shapes to a plain `profile` string + `save(str)`.
  */
 
-import useSWR from 'swr'
+import useSWR, { useSWRConfig } from 'swr'
 import { compassScope, UNIFIED_ACCOUNT_ID } from './compassScope'
 
 const fetcher = (url) =>
@@ -28,6 +28,7 @@ export default function useJ2TraderProfile(accountId) {
     shouldRetryOnError: false,
   })
 
+  const { mutate: write } = useSWRConfig()
   const profile = unified
     ? (data?.traderProfile ?? '')
     : (data?.profile ?? '')
@@ -46,7 +47,7 @@ export default function useJ2TraderProfile(accountId) {
       })
       if (!r.ok) throw new Error(`${r.status}`)
       const out = await r.json()
-      await mutate(out, { revalidate: false })
+      await write(url, out, { revalidate: false })      // to the account it is about, whichever is chosen by now
       return out
     },
   }

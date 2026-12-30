@@ -1,7 +1,7 @@
 // app/src/pages/journal-2-0/a11y/traderBlockCheckin.a11y.test.jsx
 //
 // P2 Tier 3 Task 3: the mood and focus check-in through 8A's axe harness, in the REAL BlockNodeView
-// frame (its named group and Remove button), in the states a member meets: editable with one pick (two
+// frame (its named group and its one "…"), in the states a member meets: editable with one pick (two
 // named groups of five pressed-state buttons and the day line), and read-only (the picked words as
 // text, no buttons). Each recipe asserts what painted before axe runs, so an empty screen cannot pass
 // as a clean one.
@@ -11,6 +11,7 @@ import { axeSurface } from './surface'
 
 vi.mock('@tiptap/react', () => ({ NodeViewWrapper: ({ children, ...p }) => <div {...p}>{children}</div> }))
 import BlockNodeView from '../components/notebook/blocks/BlockNodeView'
+import { closeMenu, rowNames } from '../lib/testing/card.testkit'
 
 const node = (params) => ({ attrs: { widgetId: 'moodCheckIn', params, searchText: '[mood and focus check-in]' } })
 
@@ -24,8 +25,9 @@ axeSurface('trader-block-checkin', async () => {
   for (const row of ['Mood', 'Focus']) {
     expect(within(within(frame).getByRole('group', { name: row })).getAllByRole('button'), row).toHaveLength(5)
   }
-  expect(within(frame).getByText('Checked in for Oct 17')).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Remove Mood and focus check-in' })).toBeTruthy()
+  expect(within(frame).getByText('For Oct 17')).toBeTruthy()
+  expect(rowNames()).toEqual(['Remove'])
+  closeMenu()
 })
 
 axeSurface('trader-block-checkin:readonly', async () => {

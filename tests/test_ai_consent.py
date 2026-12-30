@@ -169,6 +169,36 @@ def test_a_no_or_an_old_version_does_not_count():
     assert calls == []
 
 
+def test_the_sheet_names_every_ai_feature_that_sends_a_members_words_to_anthropic():
+    """2026-12-29: UCT Agent, the Terminal's command box (it hands a request to UCT Agent) and the Screener's Create
+    were behind the sheet (`GUARDED`) and not named on it. Each name is the one the product shows."""
+    anthropic = next(p["what"] for p in ai_consent.PROVIDERS if p["name"] == "Anthropic")
+    for name in ("Compass", "UCT Agent", "the Terminal's command box", "Ask Notebook", "writing help",
+                 "trade reviews", "the indicator builder", "Create in the Screener", "AI Search"):
+        assert name in anthropic, f"the AI permission sheet does not name {name}"
+    for path in ("/api/agent/turn", "/api/agent/turn/stream", "/api/screener/create"):
+        assert ai_consent.is_guarded("POST", path), path          # a named feature really is behind the sheet
+    assert ai_consent.required_payload()["providers"][0]["what"] == anthropic      # what the sheet is sent
+
+
+def test_a_yes_given_before_the_new_names_still_counts():
+    """Naming three more features changed no company and no kind of content, so the version did not move: a member
+    who said yes under 2026-12-19 is not asked again."""
+    calls = []
+    user, token = _member()
+    from contextlib import closing
+    from api.services.auth_db import get_connection
+    with closing(get_connection()) as conn:
+        ai_consent._ensure(conn)
+        conn.execute("INSERT INTO ai_consent (user_id, granted, version, decided_at) VALUES (?, 1, '2026-12-19', ?)",
+                     (user["id"], 1766102400))
+        conn.commit()
+    ai_consent._cache.clear()
+    assert ai_consent.get_state(user["id"])["granted"] is True
+    r = TestClient(_gated_app(calls), cookies={"uct_session": token}).post("/api/ai-search")
+    assert r.status_code == 200 and calls == ["ai-search"]
+
+
 def test_gate_fails_closed_when_the_store_errors(monkeypatch):
     calls = []
     user, token = _member()

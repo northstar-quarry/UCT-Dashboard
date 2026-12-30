@@ -36,9 +36,9 @@ describe('a block this bundle does not know', () => {
     render(<WidgetEmbedView node={{ attrs: FUTURE }} selected={false} editor={editor()} updateAttributes={vi.fn()} />)
     expect(UNKNOWN_BLOCK_SENTENCE).toBe('This block needs a newer version of the app. Reload to see it.')
     expect(screen.getByText(UNKNOWN_BLOCK_SENTENCE)).toBeTruthy()
-    expect(screen.getByText('[checklist: 1 of 1]')).toBeTruthy()
+    expect(screen.getByText('checklist: 1 of 1')).toBeTruthy()          // the block's line, without its brackets
     // The name starts with the visible word (label in name) and says which block it reloads for.
-    expect(screen.getByRole('button', { name: 'Reload to see [checklist: 1 of 1]' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Reload to see checklist: 1 of 1' })).toBeTruthy()
     expect(screen.queryByText('widget type unavailable')).toBeNull()
   })
 
@@ -85,8 +85,9 @@ describe('a block this bundle does not know', () => {
   it('a known chart with no image keeps its own sentence (no regression)', () => {
     const chart = { ...FUTURE, widgetId: 'chart', params: { tf: 'D' } }   // missing symbol: invalid params
     render(<WidgetEmbedView node={{ attrs: chart }} selected={false} editor={editor()} updateAttributes={vi.fn()} />)
-    expect(screen.getByText('snapshot image not captured yet')).toBeTruthy()
+    expect(screen.getByText(/No picture was saved with this card\.$/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: /reload/i })).toBeNull()
+    expect(document.body.textContent).not.toMatch(/\[|\d{4}-\d{2}-\d{2}/)     // no brackets, no day in figures
   })
 })
 
@@ -104,7 +105,7 @@ describe('a trader block (P2a)', () => {
     expect(await screen.findByRole('group', { name: 'Price stamps' })).toBeTruthy()
     expect(screen.queryByRole('toolbar')).toBeNull()               // no embed toolbar of any name
     expect(screen.queryByText(UNKNOWN_BLOCK_SENTENCE)).toBeNull()  // and not the newer-version card
-    expect(screen.queryByText('snapshot image not captured yet')).toBeNull()
+    expect(screen.queryByText(/No picture was saved with this card/)).toBeNull()
     expect(container.querySelector('[data-widget-embed-view="priceStamps"]')).not.toBeNull()
     expect(updateAttributes).not.toHaveBeenCalled()               // rendering a block writes nothing
   })

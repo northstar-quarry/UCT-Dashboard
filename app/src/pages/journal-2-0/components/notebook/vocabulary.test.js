@@ -63,10 +63,11 @@ const ALLOW = new Map([
   ['components/notebook/TableToolbar.jsx|*', 'table cell styles'],
   // "Trading style": how the member trades (swing, day, ...), a filter and a share field, never a template.
   ['components/notebook/library/SharePreviewSheet.jsx|Trading style (optional)', 'how the member trades, not a template'],
-  ['components/notebook/library/SharePreviewSheet.jsx|No trading style', 'how the member trades, not a template'],
-  ['components/notebook/styles/ShareStyleForm.jsx|Trading style (optional)', 'how the member trades, not a template'],
-  ['components/notebook/styles/ShareStyleForm.jsx|No trading style', 'how the member trades, not a template'],
-  ['components/notebook/TemplateGallery.jsx|Filter by trading style', 'how the member trades, a filter, not a template'],
+  ['components/notebook/library/SharePreviewSheet.jsx|Trading style', 'how the member trades, not a template'],
+  ['components/notebook/library/ShareForm.jsx|Trading style (optional)', 'how the member trades, not a template'],
+  ['components/notebook/library/ShareForm.jsx|Trading style', 'how the member trades, not a template'],
+  ['components/notebook/TemplateGallery.jsx|Trading style', 'how the member trades, a filter, not a template'],
+  ['components/notebook/TemplateGallery.jsx|All trading styles', 'how the member trades, a filter, not a template'],
   // "Preset" as a CHART preset (lib/notebookSets: a saved chart setup), never a note template.
   ['components/notebook/widgets/SnapshotFrame.jsx|*', 'a chart widget preset (lib/notebookSets), not a note template'],
   ['components/notebook/widgets/SetsDialog.jsx|*', 'chart sets and presets (lib/notebookSets), not note templates'],

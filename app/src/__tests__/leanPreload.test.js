@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { build } from 'vite'
-import { FILES_ONLY, leanPreload, listedFor, staticClosure } from '../../scripts/leanPreload.mjs'
+import { FILES_ONLY, buildsTheApp, leanPreload, listedFor, staticClosure } from '../../scripts/leanPreload.mjs'
 import config from '../../vite.config.js'
 
 const chunk = (fileName, imports = [], dynamicImports = [], isEntry = false) => ({ type: 'chunk', fileName, imports, dynamicImports, isEntry })
@@ -94,14 +94,16 @@ describe('a real build', () => {
   }
   let n = 0
   // `wired: false`: a Vite that never asks the plugin for a list
-  const make = async (files = {}, { filesOnly = { 'stand.js': 'chart.js' }, wired = true } = {}) => {
+  // `page`: the html it builds (null: none named, Vite's index.html)
+  const make = async (files = {}, { filesOnly = { 'stand.js': 'chart.js' }, wired = true, page = 'index.html', plugins = [] } = {}) => {
     const root = path.join(dir, `app${n += 1}`)
     fs.mkdirSync(root)
     for (const [f, code] of Object.entries({ ...APP, ...files })) fs.writeFileSync(path.join(root, f), code)
+    fs.writeFileSync(path.join(root, page || 'index.html'), '<!doctype html><script type="module" src="/main.js"></script>')
     const lean = leanPreload({ filesOnly })
     const said = vi.spyOn(console, 'log').mockImplementation(() => {})
     try {
-      const out = await build({ root, configFile: false, logLevel: 'silent', plugins: [lean.plugin], build: { outDir: 'out', rollupOptions: { input: [path.join(root, 'main.js')], output: { manualChunks: (id) => (/[\\/](?:axis|table|shared|page)\.js$/.test(id) ? path.basename(id, '.js') : undefined) } }, ...(wired ? { modulePreload: { resolveDependencies: lean.resolveDependencies } } : {}) } })
+      const out = await build({ root, configFile: false, logLevel: 'silent', plugins: [...plugins, lean.plugin], build: { outDir: 'out', rollupOptions: { ...(page ? { input: { main: path.join(root, page) } } : {}), output: { manualChunks: (id) => (/[\\/](?:axis|table|shared|page)\.js$/.test(id) ? path.basename(id, '.js') : undefined) } }, ...(wired ? { modulePreload: { resolveDependencies: lean.resolveDependencies } } : {}) } })
       return { chunks: [out].flat()[0].output.filter((c) => c.type === 'chunk'), said: said.mock.calls.map((c) => c.join(' ')).filter((l) => l.includes('leanPreload')) }
     } finally { said.mockRestore() }
   }
@@ -121,6 +123,28 @@ describe('a real build', () => {
   it('stops when the empty module is not in it', async () => {
     await expect(make({ 'page.js': "export const open = () => import('./chart.js')" })).rejects.toThrow(/no chunk of this build holds stand\.js/)
   }, 60_000)
+
+  const NEITHER = { 'page.js': "export const open = () => import('./other.js')" }
+  it('a harness, which names another page: goes on with neither in it, and says so', async () => {
+    const { said } = await make(NEITHER, { page: 'harness.html' })
+    expect(said).toEqual([expect.stringMatching(/a build of another page, without chart\.js/)])
+  }, 60_000)
+  it("...but stops with one of the two in it, as the app's", async () => {
+    await expect(make({ 'page.js': "export const open = () => import('./chart.js')" }, { page: 'harness.html' })).rejects.toThrow(/no chunk of this build holds stand\.js/)
+  }, 60_000)
+  it("the app's own build, index.html: stops with neither in it, named or by default", async () => {
+    await expect(make(NEITHER, { page: 'index.html' })).rejects.toThrow(/no chunk of this build holds stand\.js/)
+    await expect(make(NEITHER, { page: null })).rejects.toThrow(/no chunk of this build holds stand\.js/)
+  }, 60_000)
+  it("the app's own build whose module ids read otherwise: stops, though both files are in it", async () => {
+    const suffixed = { name: 'ids-read-otherwise', enforce: 'pre', async resolveId(id, from) { const r = await this.resolve(id, from, { skipSelf: true }); return r && /\/(?:stand|chart)\.js$/.test(r.id) ? `${r.id}?v=2` : null } }
+    await expect(make({}, { page: 'index.html', plugins: [suffixed] })).rejects.toThrow(/no chunk of this build holds stand\.js/)
+  }, 60_000)
+  it("the app's config is the app's build, and a harness's is not", () => {
+    expect(buildsTheApp({ root: '/repo/app', build: config.build })).toBe(true)
+    expect(buildsTheApp({ root: '/repo/app', build: { ...config.build, rollupOptions: { ...config.build.rollupOptions, input: { harness: 'rangepress-harness.html' } } } })).toBe(false)
+    expect(buildsTheApp({ root: '/repo/app', build: { rollupOptions: { input: ['lab.html', '/repo/app/index.html'] } } })).toBe(true)
+  })
 
   it('stops when the chart is not in it', async () => {
     await expect(make({ 'page.js': "export const open = () => import('./stand.js')" })).rejects.toThrow(/no chunk of this build holds chart\.js/)

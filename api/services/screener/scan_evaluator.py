@@ -2135,6 +2135,16 @@ class ScriptBudget:
 SCRIPT_SCAN_BARS = HISTORY_WINDOW_BARS
 
 
+def _script_benchmarks_missing(definition: Any, tf_code: str, session: int) -> Optional[str]:
+    """Which benchmarks a script document reads hold no bar of ``session`` in the store, as one sentence, or None. Read
+    through the alert lane's own loader (`alert_user_series._symbol_bars`): the bars the run itself is handed."""
+    from api.services import alert_user_series as aus
+    from api.services import script_server_lane as ssl
+    late = [t for t in ssl.script_reads(definition)[0]
+            if _last_confirmed_index(aus._symbol_bars(t, tf_code, SCRIPT_SCAN_BARS) or [], session) is None]
+    return ("a benchmark it reads has no bar of this session: " + ", ".join(late)) if late else None
+
+
 def _evaluate_script(definition: Any, tf: str, *, universe: Optional[Sequence[str]], as_of: Optional[Any],
                      limits: Any, mode: str, tick: Optional[int],
                      budget: Optional[ScriptBudget] = None) -> dict:
@@ -2179,6 +2189,10 @@ def _evaluate_script(definition: Any, tf: str, *, universe: Optional[Sequence[st
     fn = aus._make_script_value_fn(def_hash, plot, definition)
     # ⭐ (2026-12-12) its UCT data reads, from the formula scan's supplies: each stock's own figure is THAT stock's
     data = scan_script.ScanData(scan_script.data_ids(definition), tf_code)
+    # ⭐⭐ (2026-12-29) a benchmark it reads (`scan_script.script_scan_spec`) must hold the run's own session, or no symbol
+    # is computable, by name: a program handed no value there answers "no" for the whole universe, which reads as a quiet
+    # market (the formula sweep's "benchmark history is short", for the same reason).
+    bench_missing = _script_benchmarks_missing(definition, tf_code, session)
 
     hits: list = []
     hit_rows: list = []
@@ -2211,6 +2225,10 @@ def _evaluate_script(definition: Any, tf: str, *, universe: Optional[Sequence[st
             note(sym, "stale-bars", f"newest bar {bars[-1].get('t')!r}")
             continue
         rows = list(bars[:index + 1])
+        if bench_missing:
+            not_computable += 1
+            note(sym, NOT_COMPUTABLE_REASON, bench_missing)
+            continue
         try:
             read, why = data.columns(sym, rows)
             if why is not None:

@@ -30,7 +30,7 @@ const cardRow = (label) => screen.getByText(label).closest('[data-card-row]')
 describe('TickerFlowEmbed', () => {
   it('renders_from_params_without_fetch: net premium, the window and the top contracts in words', () => {
     mount()
-    expect(screen.getByText('Options flow — NVDA')).toBeInTheDocument()
+    expect(screen.getByText('NVDA options flow')).toBeInTheDocument()
     expect(cardRow('Bullish premium')).toHaveTextContent('$2.4M')
     expect(cardRow('Bearish premium')).toHaveTextContent('$610K')
     expect(cardRow('Window')).toHaveTextContent('Today')
@@ -41,7 +41,7 @@ describe('TickerFlowEmbed', () => {
     const put = screen.getByText('180 Put, 10/24/2026').closest('tr')
     expect(put).toHaveTextContent('$85K')
     expect(put).toHaveTextContent('Bearish')
-    expect(within(put).getByText('n/a').getAttribute('title')).toBe('No volume on record for this contract')
+    expect(within(put).getByText('—').getAttribute('title')).toBe('No volume on record for this contract')
     for (const gone of ['Calls premium', 'Puts premium', 'Put/call ratio']) expect(screen.queryByText(gone)).toBeNull()
     expect(fetchSpy).toHaveBeenCalledTimes(0)
   })
@@ -52,11 +52,11 @@ describe('TickerFlowEmbed', () => {
     expect(screen.queryByText(/today\./)).toBeNull()
   })
 
-  it('net figures absent from the record are n/a with a reason', () => {
+  it('net figures absent from the record are a dash with a reason', () => {
     const { bullPremium, bearPremium, ...rest } = PAYLOAD
     mount(rest)
     for (const label of ['Bullish premium', 'Bearish premium']) {
-      const na = within(cardRow(label)).getByText('n/a')
+      const na = within(cardRow(label)).getByText('—')
       expect(na.getAttribute('title')).toBe('The flow record for this name carries no net premium figure')
     }
   })

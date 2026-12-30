@@ -79,6 +79,13 @@ describe('DocumentPreviewSheet', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('has a Close button of its own', () => {
+    const onClose = vi.fn()
+    render(<DocumentPreviewSheet open href={HREF} name="report.pdf" onClose={onClose} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
   it('renders with a generic "Document" label when no name is known', () => {
     render(<DocumentPreviewSheet open href={HREF} onClose={vi.fn()} />)
     expect(screen.getByText('Document')).toBeInTheDocument()

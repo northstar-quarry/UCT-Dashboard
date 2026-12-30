@@ -1,6 +1,6 @@
 import { measuresOf, cellOf, fmtValue, SMALL_SAMPLE, w10Of, goalText, shareText, progressNoticeOf } from './builtModel'
 import { useCellGroup } from './cellGroup'
-import { CountLine } from './Counts'
+import { boardCount, CountLine } from './Counts'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
 
@@ -57,11 +57,14 @@ export default function ProgressView({ params, onDrill, board = false }) {
         </span>
         {/* On a board: the figure, what it is under it, as every other tile there. */}
         {board && <span className={styles.metricLabel}>{label}</span>}
-        <span className={styles.compareLine}>
-          <span>{of}</span>
-          {pct && !shared && <span>{pct}</span>}
-          {c.small && board && <span>{SMALL_SAMPLE}</span>}
-        </span>
+        {/* With no goal set the notice under it says so; a board does not name the goal that is not there above it. */}
+        {!(board && useGoal && target === null) && (
+          <span className={styles.compareLine}>
+            <span>{of}</span>
+            {pct && !shared && <span>{pct}</span>}
+            {c.small && board && <span>{SMALL_SAMPLE}</span>}
+          </span>
+        )}
         {!(useGoal && target === null) && (
           <svg className={styles.chart} viewBox={`0 0 ${BAR_W} ${BAR_H}`} width="100%" height={BAR_H}
             preserveAspectRatio="none" aria-hidden="true">
@@ -73,7 +76,7 @@ export default function ProgressView({ params, onDrill, board = false }) {
         )}
       </span>
       {useGoal && target === null && <p className={styles.progressNotice} data-testid="built-progress-notice">{notice}</p>}
-      {!c.hidden && <CountLine params={p} i={1} measure={m} />}
+      {!c.hidden && (board ? <span className={styles.metricCount}>{boardCount(p, 1, m).text}</span> : <CountLine params={p} i={1} measure={m} />)}
     </div>
   )
 }

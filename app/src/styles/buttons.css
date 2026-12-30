@@ -51,6 +51,8 @@
 /* ── Primary: the one main action (solid gold, dark ink) ── */
 .btn-primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
 .btn-primary:hover { background: var(--ut-gold-bright); border-color: var(--ut-gold-bright); }
+/* the light themes' gold is a dark one with white words: it lifts by going darker (the pale lift left them at 1.6:1) */
+:where([data-theme='light']) .btn-primary:hover { background: color-mix(in srgb, var(--accent) 86%, var(--text-bright)); border-color: transparent; }
 
 /* ── Secondary: normal action (filled surface + border) ── */
 .btn-secondary { background: var(--bg-elevated); color: var(--text-bright); border-color: var(--border); }
@@ -65,8 +67,10 @@
 .btn-ghost:hover { background: var(--bg-hover); color: var(--text-bright); }
 
 /* ── Danger: destructive ── */
-.btn-danger { background: transparent; color: var(--error); border-color: var(--loss-border); }
-.btn-danger:hover { background: var(--loss-bg); border-color: var(--error); }
+/* the error's own ink, edge and wash: the loss names follow the member's up/down pick, so with red for up this button
+   was red words in a green frame */
+.btn-danger { background: transparent; color: var(--error-ink); border-color: color-mix(in srgb, var(--error) 45%, transparent); }
+.btn-danger:hover { background: color-mix(in srgb, var(--error) 10%, transparent); border-color: var(--error); }
 
 /* ── Disabled ── */
 .btn:disabled, .btn[disabled], .btn.is-disabled {

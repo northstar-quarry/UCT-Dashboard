@@ -1,365 +1,159 @@
 /**
- * ConnectedAppsCard — Settings panel for note connectors (spec §8, Task 12
- * + 12b). Mirrors
- * BrokerConnectionsCard's shape: upsell when !isPaid, per-provider tiles
- * from GET /status, OAuth return-querystring self-heal.
+ * ConnectedAppsCard — Settings panel for the note apps: one row per app, with its sources under it once it is connected.
  *
- * Card states (spec §8 / task brief, corrected by Task 12b, generalized by
- * Task 7):
- *   - !isPaid                                          -> upsell
- *   - provider.configured === false                    -> "Coming soon" tile (dark provider, no env creds yet)
- *   - a MEMBER_GATED_PROVIDERS key (evernote) not configured -> NO tile at all (Plan E Task 10: /status lists it to
- *     every member, `configured: false` while the flag is off or the member is not allowed; `isProviderShown`)
- *   - `p.beta`                                          -> a "Beta" pill beside the label
- *   - evernote's consent panel                          -> EVERNOTE_CONNECT_NOTES above the checkbox, the `.enex`
- *     offer under the panel; a `reason=evernote_plan` return -> EVERNOTE_PLAN_RETURN + the `.enex` link
- *   - configured, !connected                           -> "Connect" (token modal for roam/craft, consent panel + OAuth redirect for oauth providers)
- *   - connected, sources.length>0                       -> "Connected · N source(s)" + a SourceRow per source
- *   - a source with status==='broken'                   -> that SourceRow additionally shows "Reconnect",
- *     which re-opens THIS provider's connect flow (openConnect(p)) so the member can heal it without
- *     disconnecting first — the backend upserts over broken credentials on a fresh connect (see
- *     SourceRow.jsx's own comment on `onReconnect`).
+ * What a row says (an app that cannot be connected has none, also one that is only open to some members: `isProviderShown`):
+ *   - not connected                               -> Connect, which opens the app's connect window (ConnectWindow.jsx)
+ *   - connected                                   -> Disconnect, which asks first, and a SourceRow per source
+ *   - connected, but no longer set up for them    -> "Sync off": Sync now and the switch would fail, Disconnect works
  *
- * The folder-picker providers (Dropbox, OneDrive) and OneNote were archived
- * on 2026-11-04 with their "Choose folder" state and `DropboxFolderPicker`.
- *
- * OAuth return: the backend's own `/{provider}/callback` route does the code
- * exchange and redirects the browser back with `?connector=<provider>&connected=1`
- * (verified against the shipped router) — this card detects that querystring
- * the way BrokerConnectionsCard detects `?broker=connected`: refresh status
- * and strip the params.
- *
- * Consent (fix-round 1, finding #1): OAuth providers don't get an immediate
- * redirect on "Connect" — first click reveals a `ConnectConsentPanel`
- * (mirrors BrokerConnectionsCard's `showConsent` panel); only its "Continue"
- * (disabled until checked) fires `startOAuth`, which sends `consent: true`.
+ * Coming back from an app's own sign-in: the server sends the browser here with `?connector=<app>&connected=1` (the connection is
+ * made: read again) or `connected=0&reason=…` (it is not: say what to do, never the reason itself). Both leave the address clean.
  */
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import TileCard from '../../../../components/TileCard'
-import { useAuth } from '../../../../context/AuthContext'
-import useNoteConnectors, { NOTE_CONNECTOR_PROVIDERS, isProviderShown } from '../../hooks/useNoteConnectors'
-import { ENEX_IMPORT_HREF, EVERNOTE_ENEX_OFFER, EVERNOTE_PLAN_RETURN, PROVIDER_CONNECT_NOTES } from './evernoteCopy'
-import ConnectConsentPanel from './ConnectConsentPanel'
-import SourceRow from './SourceRow'
 import { SkeletonLine } from '../../../../components/Skeleton'
-import styles from './ConnectedAppsCard.module.css'
+import { useAuth } from '../../../../context/AuthContext'
 import { PurchaseSurface, canSellOnWeb } from '../../../../lib/billingMode'
-import { showUnfinished } from '../../../../lib/unfinished'
 import lazy from '../../../../utils/lazyWithRetry'
+import useNoteConnectors, { NOTE_CONNECTOR_PROVIDERS, isProviderShown } from '../../hooks/useNoteConnectors'
+import ConfirmModal from '../ConfirmModal'
+import LoadFailed from '../LoadFailed'
+import { ENEX_IMPORT_HREF, EVERNOTE_PLAN_RETURN } from './evernoteCopy'
+import SourceRow from './SourceRow'
+import c from './connections.module.css'
+import styles from './ConnectedAppsCard.module.css'
 
-// The two connect dialogs open on a click and nowhere else on this page, so /settings does not download them with the
-// card (its size budget: docs/test-data/phone-perf-budgets.json). Each starts afresh at every open, so mounting them at the
-// first Connect loses nothing.
-const ConnectTokenModal = lazy(() => import('./ConnectTokenModal'))
-const ObsidianConnectModal = lazy(() => import('./ObsidianConnectModal'))
+// Opens on a press and nowhere else on this page, so /settings does not download it with the card (its size budget:
+// docs/test-data/phone-perf-budgets.json).
+const ConnectWindow = lazy(() => import('./ConnectWindow'))
+
+/** What a sign-in at an app left in the address: did it connect, and if not, why. */
+function readReturn() {
+  const params = new URLSearchParams(window.location.search)
+  const connector = params.get('connector')
+  const connected = params.get('connected')
+  return connector && (connected === '1' || connected === '0') ? { connector, connected: connected === '1', reason: params.get('reason') || '' } : null
+}
+
+const labelOf = (key) => NOTE_CONNECTOR_PROVIDERS.find((p) => p.key === key)?.label || 'That app'
+
+/** Why a sign-in at an app ended without a connection. */
+function returnWords({ connector, reason }) {
+  const label = labelOf(connector)
+  if (reason === 'oauth_state') return `Connecting ${label} didn't finish in this browser. Press Connect below to start again here.`
+  if (reason === 'access_denied') return `${label} is not connected, because access was not allowed there. Press Connect to try again.`
+  return `${label} could not be connected. Try again in a few minutes.`
+}
 
 export default function ConnectedAppsCard() {
   const { isPaid, startCheckout } = useAuth()
-  const {
-    providers, enabled, obsidianAttachments, isLoading, refresh, connectToken, startOAuth, mintConnectCode,
-    syncSource, getSourceLog, updateSource, disconnect,
-  } = useNoteConnectors()
+  const connectors = useNoteConnectors()
+  const { providers, enabled, isLoading, error, refresh } = connectors
+  const [connecting, setConnecting] = useState(null)   // the app whose connect window is open
+  const [asking, setAsking] = useState(null)           // the app about to be disconnected
+  const [failed, setFailed] = useState(null)           // the app that could not be disconnected
+  const [cameBack] = useState(readReturn)
+  const returned = cameBack && !cameBack.connected ? cameBack : null
+  const healed = useRef(false)
 
-  const [tokenModalProvider, setTokenModalProvider] = useState(null)
-  const [consentProvider, setConsentProvider] = useState(null)   // oauth key currently showing its consent panel
-  const [consentChecked, setConsentChecked] = useState(false)
-  const [busyProvider, setBusyProvider] = useState(null)
-  const [actionError, setActionError] = useState(null)
-  // Which device-kind provider (obsidian) currently has its connect-code
-  // modal open — null when closed. Mirrors `tokenModalProvider`'s shape,
-  // kept separate because the two modals show entirely different UI.
-  const [deviceModalProvider, setDeviceModalProvider] = useState(null)
-  // true from the first Connect that opens a dialog: they are mounted then, and stay (a dialog closes as it always did)
-  const [dialogsUsed, setDialogsUsed] = useState(false)
-  // OAuth return self-heal: ?connector=<provider>&connected=1 — the backend
-  // callback already created the source row.
-  const [returnNotice, setReturnNotice] = useState(null)   // { connector, reason } after a failed OAuth return
-  const healedRef = useRef(false)
   useEffect(() => {
-    if (healedRef.current) return
+    if (healed.current || !cameBack) return
+    healed.current = true
     const params = new URLSearchParams(window.location.search)
-    const connector = params.get('connector')
-    if (connector && params.get('connected') === '0') {
-      // A return that did NOT connect (provider error, or the callback landed
-      // in a browser that is not the one that pressed Connect). Say so and
-      // strip the params; nothing to refresh, nothing was connected.
-      healedRef.current = true
-      setReturnNotice({ connector, reason: params.get('reason') || '' })
-      params.delete('connector')
-      params.delete('connected')
-      params.delete('reason')
-      const failQs = params.toString()
-      window.history.replaceState({}, '', window.location.pathname + (failQs ? `?${failQs}` : ''))
-      return
-    }
-    if (!connector || params.get('connected') !== '1') return
-    healedRef.current = true
-    params.delete('connector')
-    params.delete('connected')
+    for (const key of ['connector', 'connected', 'reason']) params.delete(key)
     const qs = params.toString()
     window.history.replaceState({}, '', window.location.pathname + (qs ? `?${qs}` : ''))
-    refresh()
-  }, [refresh])
+    if (cameBack.connected) refresh()
+  }, [cameBack, refresh])
+
+  const card = (inside) => <TileCard icon="link" title="Connected apps"><div className={styles.section}>{inside}</div></TileCard>
+  // Nobody moves years of writing into a place they cannot leave, so this stands before the asking.
+  const leave = <span data-testid="export-reassurance">Your notes are never locked in: you can export the whole Notebook as markdown, with attachments, at any time.</span>
 
   // in the phone apps a locked feature is not drawn (App Store 3.1.1 / 3.1.3(b), owner decision 2026-12-22)
   if (!isPaid && !canSellOnWeb()) return null
   if (!isPaid) {
-    return (
-      <TileCard icon="link" title="Connected apps">
-        <div className={styles.section}>
-          <p className={styles.lead}>
-            Connect Roam, Craft, Notion, or Obsidian
-            and your notes sync into the Notebook automatically — no export, no drag-and-drop.
-          </p>
-          {/* Spec §8.2 again, and this is the version that matters most: this
-              member has not paid yet and is deciding whether to commit their
-              library at all. "You can leave" is the sentence that makes the
-              ask reasonable, so it belongs BEFORE the upgrade button, not
-              after it. */}
-          <p className={styles.muted} data-testid="export-reassurance">
-            Your notes are never locked in — export the whole Notebook to
-            markdown, with attachments, any time.
-          </p>
-          <p className={styles.muted}>Note connectors is a premium feature.</p>
-          <PurchaseSurface>
-            <button className="btn btn-primary" onClick={() => startCheckout?.()}>
-              Upgrade to connect
-            </button>
-          </PurchaseSurface>
-        </div>
-      </TileCard>
+    return card(
+      <>
+        <p className={c.lead}>Connect Roam, Craft, Notion or Obsidian and your notes come into the Notebook by themselves. {leave} Connecting a note app is a premium feature.</p>
+        <PurchaseSurface><div className={c.foot}><button type="button" className={c.main} onClick={() => startCheckout?.()}>Upgrade to connect</button></div></PurchaseSurface>
+      </>
     )
   }
+  if (isLoading) return card(<div role="status" aria-label="Loading…"><SkeletonLine width="60%" height={13} /><SkeletonLine width="45%" height={13} /></div>)
 
-  if (isLoading) {
-    // G-106 (Wave B lower-frequency sweep): a couple of provider-tile-shaped
-    // skeleton rows, instead of bare text.
-    return (
-      <TileCard icon="link" title="Connected apps">
-        <div className={styles.section} role="status" aria-label="Loading…">
-          <SkeletonLine width="60%" height={13} />
-          <SkeletonLine width="45%" height={13} />
-        </div>
-      </TileCard>
-    )
+  // A failed read knows of no app at all.
+  const known = NOTE_CONNECTOR_PROVIDERS.some((p) => providers[p.key].configured || providers[p.key].connected)
+  if (error && !known) return card(<LoadFailed compact what="the state of your connected apps" error={error} onRetry={refresh} />)
+
+  const disconnect = async () => {
+    setFailed(null)
+    try { await connectors.disconnect(asking.key) } catch { setFailed(asking) }
   }
-
-  const openConnect = (p) => {
-    setActionError(null)
-    if (p.tokenKind === 'oauth') {
-      // Reveal the consent panel — startOAuth only fires from its "Continue"
-      // (disabled until checked), never on this first click.
-      setConsentProvider(p.key)
-      setConsentChecked(false)
-    } else if (p.tokenKind === 'device') {
-      setDialogsUsed(true)
-      setDeviceModalProvider(p.key)
-    } else {
-      setDialogsUsed(true)
-      setTokenModalProvider(p.key)
-    }
-  }
-
-  const confirmOAuthConnect = async (p) => {
-    setActionError(null)
-    setBusyProvider(p.key)
-    try {
-      await startOAuth(p.key)
-      // On success `startOAuth` navigates the browser away — no need to clear busy/consent.
-    } catch (err) {
-      setActionError(err?.detail || err?.message || 'Could not start the connection.')
-      setBusyProvider(null)
-    }
-  }
-
-  const cancelOAuthConsent = () => {
-    setConsentProvider(null)
-    setConsentChecked(false)
-  }
-
-  // Returns the normalized sync result; SourceRow turns it (or a throw) into its notice.
-  const handleSync = (source) => syncSource(source.id)
-  const handleLoadLog = (source) => getSourceLog(source.id)
-  const handleTogglePause = (source) => updateSource(source.id, { syncEnabled: !source.syncEnabled })
-  const handleDisconnect = async (source) => {
-    setActionError(null)
-    try {
-      await disconnect(source.provider)
-    } catch (err) {
-      setActionError(err?.detail || err?.message || 'Could not disconnect.')
-    }
-  }
-
-  const activeTokenProvider = NOTE_CONNECTOR_PROVIDERS.find((p) => p.key === tokenModalProvider)
-  // Review M3: Evernote's plan sentence needs BOTH the connector and the reason; any other pair is generic.
-  const evernotePlanReturn = !!returnNotice && returnNotice.connector === 'evernote' && returnNotice.reason === 'evernote_plan'
+  const shown = NOTE_CONNECTOR_PROVIDERS.filter(({ key }) => isProviderShown(key, providers[key]) && (providers[key].configured || providers[key].connected))
+  // An Evernote account that may not sync: what that means, and the import such an account CAN use. Only for Evernote itself.
+  const plan = returned?.connector === 'evernote' && returned.reason === 'evernote_plan'
 
   return (
-    <TileCard icon="link" title="Connected apps">
-      <div className={styles.section}>
-        <p className={styles.lead}>
-          Connect a note app once — your whole library imports, then edits keep
-          syncing into the Notebook in the background.
-        </p>
-
-        {/* Spec §8.2, and its wording is deliberate: "say so on the connect
-            screen". Nobody moves a decade of writing into a product they
-            cannot leave, and the more valuable the library the more that
-            matters — so the export has to be stated BEFORE the ask, not
-            discovered afterwards. It is the cheapest trust this product will
-            ever buy, and it is only worth stating because it is true: the
-            archive is markdown plus attachments, and it re-imports here (a
-            round trip proven end-to-end in exportRoundtrip.test.js). Left as
-            a fact rather than a button on purpose — the export lives on the
-            Notebook tab, and reaching across surfaces to open it from
-            Settings would buy an extra click's convenience at the price of
-            coupling two screens together. */}
-        <p className={styles.muted} data-testid="export-reassurance">
-          Your notes are never locked in — export the whole Notebook to
-          markdown, with attachments, any time from the Notebook tab.
-        </p>
-
-        {actionError && <div className={styles.error} role="alert">{actionError}</div>}
-
-        {evernotePlanReturn && (
-          // Evernote refused a Free account (the callback maps that to `evernote_plan`): say what it
-          // means and offer the import a Free member CAN use, never the raw reason.
-          <p className={styles.offerNotice} role="status" data-testid="oauth-return-notice">
-            {EVERNOTE_PLAN_RETURN}{' '}
-            <Link to={ENEX_IMPORT_HREF} className={styles.offerLink}>Import an .enex export</Link>
+    <>
+      {card(
+        <>
+          <p className={c.lead}>
+            {shown.length === 0 ? 'No note app can be connected right now. You can import a file in the Notebook.'
+              : <>Connect a note app once: your whole library comes in, and later changes follow by themselves. {leave}</>}
           </p>
-        )}
-
-        {returnNotice && !evernotePlanReturn && (() => {
-          const label = NOTE_CONNECTOR_PROVIDERS.find((x) => x.key === returnNotice.connector)?.label || returnNotice.connector
-          const text = returnNotice.reason === 'oauth_state'
-            ? `Connecting ${label} didn't finish in this browser. Press Connect below to start again here.`
-            : returnNotice.reason
-              ? `Couldn't connect ${label}: ${returnNotice.reason}`
-              : `Couldn't connect ${label}. Try again.`
-          return <p className={styles.pausedNotice} role="status" data-testid="oauth-return-notice">{text}</p>
-        })()}
-
-        {/* Final-review Item B: `enabled` (server's NOTE_SYNC_ENABLED gate)
-            has no consumer without this — a connected, healthy-looking tile
-            with the background scheduler off is a SILENT failure mode (one
-            manual sync, then nothing, forever). Deliberately dim/informational
-            (not styles.error/role=alert) — this isn't a per-action failure,
-            it's an ambient fact about the server the whole card should be
-            read in light of. */}
-        {enabled === false && (
-          <p className={styles.pausedNotice} data-testid="sync-paused-notice">
-            Background sync is paused on this server — connected apps sync
-            when it&rsquo;s re-enabled.
-          </p>
-        )}
-
-        <div className={styles.tiles}>
-          {/* In the phone apps a provider that cannot connect yet ("Coming soon") has no tile (lib/unfinished.js). */}
-          {NOTE_CONNECTOR_PROVIDERS.filter((p) => isProviderShown(p.key, providers[p.key]) && (showUnfinished() || providers[p.key].configured || providers[p.key].connected)).map((p) => {
-            // Always fully-shaped — normalizeStatus guarantees every provider
-            // key, so no `|| {}` fallback and no re-deriving `connected` here.
-            const info = providers[p.key]
-            const { configured, connected, sources } = info
-            const showingConsent = p.tokenKind === 'oauth' && consentProvider === p.key
-            return (
-              <div key={p.key} className={styles.tile} data-provider={p.key} data-testid={`connector-tile-${p.key}`}>
-                <div className={styles.tileHead}>
-                  <span className={styles.tileName}>
-                    {p.label}
-                    {/* Review M2: the visual gap is margin only, so a hidden ", " gives a screen reader "Evernote, Beta". */}
-                    {p.beta && <span className="sr-only">, </span>}
-                    {p.beta && <span className={styles.betaPill}>Beta</span>}
-                  </span>
-                  {!configured && connected ? (
-                    <span className={styles.statusPill}>Sync off</span>
-                  ) : !configured ? (
-                    <span className={styles.statusPill}>Coming soon</span>
-                  ) : connected ? (
-                    <span className={styles.connectedBadge}>
-                      Connected · {sources.length} source{sources.length === 1 ? '' : 's'}
+          {error && <LoadFailed compact stale what="the state of your connected apps" error={error} onRetry={refresh} />}
+          {failed && <p className={c.said} data-level="3" role="alert">Couldn&rsquo;t disconnect {failed.label}. It is still connected. Try again.</p>}
+          {returned && (plan
+            ? <p className={styles.offerNotice} role="status" data-testid="oauth-return-notice">{EVERNOTE_PLAN_RETURN}{' '}<Link to={ENEX_IMPORT_HREF} className={styles.offerLink}>Import an .enex export</Link></p>
+            : <p className={c.said} data-level="2" role="status" data-testid="oauth-return-notice">{returnWords(returned)}</p>)}
+          {/* Without it a connected app looks healthy and nothing ever comes in. */}
+          {enabled === false && shown.length > 0 && <p className={c.said} data-testid="sync-paused-notice">Syncing in the background is paused right now: new notes come in when you press Sync now.</p>}
+          {shown.length > 0 && <ul className={c.rows}>
+            {shown.map((p) => {
+              const { configured, connected, sources } = providers[p.key]
+              return (
+                <li key={p.key} className={c.row} data-provider={p.key} data-testid={`connector-tile-${p.key}`}>
+                  <div className={c.who}>
+                    <span className={c.name}>
+                      {p.label}
+                      {/* The gap is only drawn, so a reader of the screen gets its comma. */}
+                      {p.beta && <><span className="sr-only">, </span><span className={styles.beta}>Beta</span></>}
                     </span>
-                  ) : showingConsent ? null : (
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={busyProvider === p.key}
-                      onClick={() => openConnect(p)}
-                    >
-                      {busyProvider === p.key ? 'Opening…' : 'Connect'}
-                    </button>
-                  )}
-                </div>
-
-                {!connected && showingConsent && (
-                  <ConnectConsentPanel
-                    providerLabel={p.label}
-                    checked={consentChecked}
-                    onCheck={setConsentChecked}
-                    busy={busyProvider === p.key}
-                    onConfirm={() => confirmOAuthConnect(p)}
-                    onCancel={cancelOAuthConsent}
-                    notes={PROVIDER_CONNECT_NOTES[p.key]}
-                  />
-                )}
-
-                {!connected && showingConsent && p.key === 'evernote' && (
-                  <p className={styles.offerLine}>
-                    <Link to={ENEX_IMPORT_HREF} className={styles.offerLink}>{EVERNOTE_ENEX_OFFER}</Link>
-                  </p>
-                )}
-
-                {!configured && connected && (
-                  // Connected, but the server will not sync it for this member now (flag off, admin mode,
-                  // or no longer set up). Sync now and pause would 503; Disconnect and the log still work.
-                  <p className={styles.pausedNotice} data-testid={`sync-off-${p.key}`}>
-                    {p.label} sync is off for this account. Your imported notes stay here, and you can disconnect.
-                  </p>
-                )}
-
-                {connected && sources.length > 0 && (
-                  <div className={styles.sourcesWrap}>
-                    {sources.map((s) => (
-                      <SourceRow
-                        key={s.id}
-                        source={s}
-                        providerSourceCount={sources.length}
-                        providerLabel={p.label}
-                        onSync={handleSync}
-                        onLoadLog={handleLoadLog}
-                        onTogglePause={handleTogglePause}
-                        onDisconnect={handleDisconnect}
-                        onReconnect={() => openConnect(p)}
-                        syncOff={!configured}
-                      />
-                    ))}
+                    {connected && !configured && (
+                      <span className={c.note} data-testid={`sync-off-${p.key}`}>
+                        <span className={styles.statusPill}>Sync off</span>
+                        <span>Your imported notes stay here, and you can disconnect.</span>
+                      </span>
+                    )}
+                    {connected && configured && sources.length === 0 && <span className={c.note}>Connected. Nothing has come in yet.</span>}
                   </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      </div>
-
-      {dialogsUsed && <Suspense fallback={null}>
-      <ConnectTokenModal
-        open={!!tokenModalProvider}
-        provider={tokenModalProvider}
-        providerLabel={activeTokenProvider?.label || ''}
-        connectToken={connectToken}
-        onClose={() => setTokenModalProvider(null)}
-        onConnected={refresh}
-      />
-
-      <ObsidianConnectModal
-        open={!!deviceModalProvider}
-        providerLabel={NOTE_CONNECTOR_PROVIDERS.find((p) => p.key === deviceModalProvider)?.label || 'Obsidian'}
-        mintConnectCode={mintConnectCode}
-        attachments={obsidianAttachments}
-        onClose={() => setDeviceModalProvider(null)}
-      />
-      </Suspense>}
-    </TileCard>
+                  {connected ? <button type="button" className={c.plain} aria-label={`Disconnect ${p.label}`} onClick={() => setAsking(p)}>Disconnect</button>
+                    : <button type="button" className={c.btn} aria-label={`Connect ${p.label}`} onClick={() => setConnecting(p)}>Connect</button>}
+                  {connected && sources.map((s) => (
+                    <SourceRow
+                      key={s.id} source={s} providerLabel={p.label} syncOff={!configured}
+                      onSync={(source) => connectors.syncSource(source.id)}
+                      onLoadLog={(source) => connectors.getSourceLog(source.id)}
+                      onTogglePause={(source) => connectors.updateSource(source.id, { syncEnabled: !source.syncEnabled })}
+                      onReconnect={() => setConnecting(p)}
+                    />
+                  ))}
+                </li>
+              )
+            })}
+          </ul>}
+        </>
+      )}
+      {connecting && <Suspense fallback={null}><ConnectWindow app={connecting} connectors={connectors} onClose={() => setConnecting(null)} /></Suspense>}
+      {asking && (
+        <ConfirmModal
+          title={`Disconnect ${asking.label}?`}
+          body={`New notes stop coming in${providers[asking.key].sources.length > 1 ? ` from all ${providers[asking.key].sources.length} sources` : ''}. The notes that came in stay in your Notebook.`}
+          confirmLabel="Disconnect" tone="danger" onConfirm={disconnect} onClose={() => setAsking(null)}
+        />
+      )}
+    </>
   )
 }

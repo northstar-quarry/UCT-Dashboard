@@ -24,9 +24,9 @@
   background: var(--signature-panel);
   border: 1px solid var(--signature-outline);
   border-radius: 12px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--pick-shadow, 0 24px 60px rgba(0, 0, 0, 0.6));
   color: var(--signature-text);
-  color-scheme: dark;
+  color-scheme: var(--pick-scheme, dark);
   font-family: var(--font-sans);
   animation: reportIn 140ms var(--ease-out) 1;
 }
@@ -427,10 +427,10 @@
 
 /* ── Focus: every control shows a ring to the keyboard ────────────────────────────────────────────────────────── */
 .close:focus-visible, .foldSummary:focus-visible, .send:focus-visible, .btn:focus-visible, .btnBright:focus-visible {
-  outline: 2px solid rgba(248, 247, 243, 0.55);
+  outline: 2px solid var(--pick-ring, rgba(248, 247, 243, 0.55));
   outline-offset: 2px;
 }
-.text:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.45); outline-offset: 1px; }
+.text:focus-visible { outline: 2px solid var(--pick-ring, rgba(248, 247, 243, 0.45)); outline-offset: 1px; }
 
 /* ── In the app's Sheet (1024 or narrower, or over another dialog): the same graphite, the Sheet's own chrome ─── */
 .sheet.sheet {
@@ -445,7 +445,7 @@
   background: var(--signature-panel);
   border-color: var(--signature-outline);
   color: var(--signature-text);
-  color-scheme: dark;
+  color-scheme: var(--pick-scheme, dark);
   font-family: var(--font-sans);
 }
 .sheetBody.sheetBody { padding: 14px 16px 18px; }
@@ -513,7 +513,7 @@
 }
 .back:hover { background: var(--signature-card); color: var(--signature-bright); }
 .back:active { background: var(--signature-raised); color: var(--signature-bright); }
-.back:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.45); outline-offset: 1px; }
+.back:focus-visible { outline: 2px solid var(--pick-ring, rgba(248, 247, 243, 0.45)); outline-offset: 1px; }
 .sheetHead { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .sheetHead > .back { margin-left: -6px; }
 /* The conversations: a card of a set height (the list and a thread scroll inside it; it does not change size as
@@ -547,7 +547,7 @@
 .kind[aria-checked="true"] { font-weight: 600; color: var(--signature-bright); cursor: default; }
 .kind[aria-disabled="true"] { cursor: default; }
 .kind[aria-disabled="true"]:not([aria-checked="true"]) { opacity: 0.45; }
-.kind:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.45); outline-offset: -2px; }
+.kind:focus-visible { outline: 2px solid var(--pick-ring, rgba(248, 247, 243, 0.45)); outline-offset: -2px; }
 .scroll > .kinds { flex: none; }
 
 /* Said up front when something is known to be wrong: one quiet line with the warning's own dot. */
@@ -569,7 +569,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #e0a84e;   /* the warning tone of the Signature set, as its dark value: this panel is graphite on every theme */
+  background: var(--signature-warn);
 }
 .scroll > .known, .scroll > .suggest { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
 
@@ -633,7 +633,7 @@
 .answerText { font: 500 13px/1.5 var(--font-sans); color: var(--signature-text); overflow-wrap: anywhere; }
 .answerText a { color: var(--signature-bright); text-decoration: underline; text-underline-offset: 2px; }
 .answerText kbd { font: 600 12px/1 var(--font-mono, monospace); padding: 1px 4px; border-radius: 4px; background: var(--signature-raised); }
-.suggestQ:focus-visible, .suggestHide:focus-visible, .suggestToggle:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.45); outline-offset: -2px; }
+.suggestQ:focus-visible, .suggestHide:focus-visible, .suggestToggle:focus-visible { outline: 2px solid var(--pick-ring, rgba(248, 247, 243, 0.45)); outline-offset: -2px; }
 
 @media (prefers-reduced-motion: reduce) {
   .suggestChevron { transition: none; }

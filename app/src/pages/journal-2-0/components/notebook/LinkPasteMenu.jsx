@@ -122,16 +122,16 @@ export default function LinkPasteMenu({ editor }) {
       aria-busy={mine?.busy ? 'true' : undefined}
     >
       <button type="button" className={styles.btn} onMouseDown={hold} onClick={keep}>
-        <UIcon name="link" size={14} /> <span>Link</span>
+        <UIcon name="link" size={16} gold={false} /> <span>Link</span>
       </button>
       {offer.preview && (
         <button type="button" className={styles.btn} onMouseDown={hold} onClick={choosePreview} disabled={Boolean(mine?.busy)}>
-          <UIcon name="document" size={14} /> <span>Preview card</span>
+          <UIcon name="document" size={16} gold={false} /> <span>Preview card</span>
         </button>
       )}
       {offer.embed && (
         <button type="button" className={styles.btn} onMouseDown={hold} onClick={chooseEmbed} disabled={Boolean(mine?.busy)}>
-          <UIcon name="play" size={14} /> <span>Embed</span>
+          <UIcon name="play" size={16} gold={false} /> <span>Embed</span>
         </button>
       )}
       <span className={styles.status} role="status" aria-live="polite">{mine?.text || ''}</span>

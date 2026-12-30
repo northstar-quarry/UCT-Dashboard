@@ -30,6 +30,11 @@ export function confirmGapByHealth(fetchImpl = (...a) => fetch(...a),
     .then((r) => !(r.headers && r.headers.get && r.headers.get('x-uct-app')), () => !isOffline())
 }
 
+/** The HTTP status a failed read carries: its own field, or the number in its message. Most of the Journal's readers throw
+ *  `new Error('502')` and no more: during a deploy its cards said "Couldn't load" one by one, nothing said why, and nothing refilled
+ *  them when the new pod answered (2026-12-28). */
+export const statusOf = (err) => err?.status ?? Number(/\b50[24]\b/.exec(err?.message)?.[0])
+
 export function createServerGap({
   now = () => Date.now(),
   setTimer = (fn, ms) => setTimeout(fn, ms),

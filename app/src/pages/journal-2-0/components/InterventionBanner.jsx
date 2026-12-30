@@ -1,52 +1,42 @@
 /**
- * InterventionBanner — renders active Compass interventions as colored banners.
+ * What Compass wants the member to know right now, a line each: "You are down $2,500 today". The colour is in the icon and in
+ * a faint wash behind the line.
  *
  * Props:
  *   interventions: [{id, rule, severity, message}]
- *   onDismiss?(id): void
+ *   onDismiss?(id): void | Promise   a promise that fails is said under the lines, and the line stays
  */
 
+import { useState } from 'react'
 import UIcon from '../../../components/ui/UIcon'
 import PrivateDollars from '../../../components/a11y/PrivateDollars'
+import { SaveFailed } from './LoadFailed'
+import styles from './InterventionBanner.module.css'
 
-const STYLES = {
-  info: { bg: 'rgba(59,130,246,0.10)', border: 'rgba(59,130,246,0.5)', icon: 'sparkle' },
-  warning: { bg: 'rgba(201,168,76,0.12)', border: 'rgba(201,168,76,0.55)', icon: 'warning' },
-  danger: { bg: 'rgba(239,68,68,0.10)', border: 'rgba(239,68,68,0.55)', icon: 'noEntry' },
-}
+const ICONS = { info: 'info', warning: 'warning', danger: 'noEntry' }
 
 export default function InterventionBanner({ interventions = [], onDismiss }) {
+  const [failed, setFailed] = useState(false)
   if (!Array.isArray(interventions) || interventions.length === 0) return null
+  const dismiss = async (id) => {
+    setFailed(false)
+    try { await onDismiss(id) } catch { setFailed(true) }
+  }
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, margin: '8px 0' }}>
-      {interventions.map((i) => {
-        const s = STYLES[i.severity] || STYLES.warning
-        return (
-          <div key={i.id} style={{
-            display: 'flex', alignItems: 'flex-start', gap: 8,
-            padding: '8px 12px', background: s.bg, border: `1px solid ${s.border}`,
-            borderRadius: 6,
-          }}>
-            <span style={{ fontSize: 16, lineHeight: 1.2 }}><UIcon name={s.icon} size={16} /></span>
-            <div style={{ flex: 1, fontSize: 12, lineHeight: 1.5, color: 'var(--text-bright)' }}>
-              <strong style={{ color: 'var(--text-bright)', fontSize: 11 }}><UIcon name="compass" size={10} style={{ verticalAlign: '-1px', marginRight: 3 }} />Compass heads-up</strong>
+    <>
+      <ul className={styles.list} aria-label="Compass heads-up">
+        {interventions.map((i) => {
+          const severity = ICONS[i.severity] ? i.severity : 'warning'
+          return (
+            <li key={i.id} data-severity={severity}>
+              <UIcon name={ICONS[severity]} size={14} gold={false} />
               <div><PrivateDollars text={i.message} /></div>
-            </div>
-            {onDismiss && (
-              <button
-                type="button"
-                onClick={() => onDismiss(i.id)}
-                aria-label="Dismiss"
-                style={{
-                  background: 'transparent', border: 'none',
-                  color: 'var(--text-muted)', cursor: 'pointer',
-                  fontSize: 11, padding: '2px 6px', textDecoration: 'underline',
-                }}
-              >Dismiss</button>
-            )}
-          </div>
-        )
-      })}
-    </div>
+              {onDismiss && <button type="button" onClick={() => dismiss(i.id)}>Dismiss</button>}
+            </li>
+          )
+        })}
+      </ul>
+      {failed && <SaveFailed message="It could not be dismissed. Try again." />}
+    </>
   )
 }

@@ -11,6 +11,7 @@ import { NOTE_COLORS, paletteName } from './textColor'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const CONTENT_CSS = fs.readFileSync(path.join(HERE, 'noteContent.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 const TOKENS_CSS = fs.readFileSync(path.resolve(HERE, '../../../styles/tokens.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const SIGNATURE_CSS = fs.readFileSync(path.resolve(HERE, '../../../styles/signature.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 
 // jsdom has no ClipboardEvent; EditorView.pasteText constructs one.
 if (typeof globalThis.ClipboardEvent === 'undefined') {
@@ -200,9 +201,12 @@ describe('a highlight colour is narrowed to the palette at every door', () => {
 })
 
 describe('readable in BOTH themes: every palette name maps to a token that has a light-theme value', () => {
-  // Every custom property that tokens.css redefines under [data-theme="light"].
-  const lightBlock = TOKENS_CSS.slice(TOKENS_CSS.indexOf('[data-theme="light"]'))
-  const lightTokens = new Set([...lightBlock.slice(0, lightBlock.indexOf('\n}')).matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]))
+  // Every custom property that tokens.css and signature.css (the --set-* names) redefine for a light theme.
+  const namesIn = (css, selector) => {
+    const block = css.slice(css.indexOf(selector))
+    return [...block.slice(0, block.indexOf('\n}')).matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1])
+  }
+  const lightTokens = new Set([...namesIn(TOKENS_CSS, '[data-theme="light"]'), ...namesIn(SIGNATURE_CSS, "[data-theme='light'],")])
   const rulesFor = (selector) => {
     const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     return [...CONTENT_CSS.matchAll(new RegExp(`${esc}\\s*\\{([^}]*)\\}`, 'g'))].map((m) => m[1]).join('\n')
@@ -211,6 +215,8 @@ describe('readable in BOTH themes: every palette name maps to a token that has a
   it('non-vacuity: the light block was found and holds the palette tokens', () => {
     expect(lightTokens.size).toBeGreaterThan(20)
     expect(lightTokens.has('--loss')).toBe(true)
+    expect(lightTokens.has('--set-down')).toBe(true)
+    expect(lightTokens.has('--set-ghost')).toBe(false)
   })
 
   it.each(NOTE_COLORS.map((c) => c.name))('%s: text colour and highlight both resolve through themed tokens', (name) => {

@@ -64,6 +64,7 @@ const ROUTE_OF_FILE = {
   'components/EntryContextCard.jsx': (l) => /^\/journal-2-0\/(trade|position)\/[^/]+$/.test(l.pathname),
   'components/WhyPrompt.jsx': (l) => /^\/journal-2-0\/(trade|position)\/[^/]+$/.test(l.pathname),
   'components/insights/MyPlaybook.jsx': (l) => l.pathname === '/journal-2-0/playbook',
+  'components/notebook/library/ItemCard.jsx': onNotebook,          // a card of the Template library's window
   'components/notebook/BoardCard.jsx': (l) => l.pathname === '/journal/notebook/setups',
   'components/notebook/SetupsBoard.jsx': (l) => l.pathname === '/journal/notebook/setups',
 }

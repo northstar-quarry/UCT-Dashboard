@@ -14,6 +14,7 @@ import WireArchive from '../components/wire/WireArchive'
 import WireIndicatorStrip from '../components/wire/WireIndicatorStrip'
 import useReadAloudFollow from '../hooks/useReadAloudFollow'
 import useHubMode from '../hub/useHubMode'
+import { useIsTouch } from '../hooks/useBreakpoint'
 import useWireSection from '../hub/sections/wireSection'
 import useTweetFeed from '../hooks/useTweetFeed'
 import { rundownToSpeechText } from '../utils/htmlToSpeech'
@@ -233,6 +234,12 @@ function wireSupportOffer(seg, note, isAdmin) {
 export default function MorningWire() {
   // In a UCT Terminal panel the panel header names WIRE; the masthead title steps aside.
   const inPanel = useInTerminalPanel()
+  // ⭐ (phone UX audit #10, 2026-12-29) ON TOUCH THE LETTER COMES FIRST. On a phone the masthead (a live clock, the quote
+  // of the day, six index tiles) stacked into a column 650 px tall and the letter's first paragraph began at y = 1,656,
+  // two screens down: the page a member opens to READ opened on everything but the letter. On the touch tier
+  // (<= 1024 px) the letter's card is first and the masthead follows it. It is MOVED IN THE TREE, not re-ordered in
+  // CSS, so a screen reader and the keyboard meet the page in the order it is drawn. Desktop is as it was.
+  const letterFirst = useIsTouch()
   const { mutate } = useSWRConfig()
   // Per-SETUP feedback is the owner's training signal (setupFeedback.js): admin only.
   const { user } = useAuth()
@@ -480,42 +487,47 @@ export default function MorningWire() {
     mutate('/api/tweets/feed?hours=12&limit=50'),
   ]), [mutate])
 
+  // Masthead band: one carded strip (clock · dateline + quote · indexes), so it reads as a single deliberate header
+  // instead of three stranded corner cards. Above the letter on desktop, after it on touch (`letterFirst`).
+  const masthead = (
+    <div className={styles.masthead} data-wire-masthead="">
+      <div className={styles.mastClock}>
+        <MarketClock />
+      </div>
+      <div className={styles.mastCenter}>
+        <div className={styles.pageHeader}>
+          {!inPanel && (
+            <div className={styles.titleRow}>
+              <span className={styles.wireName}>The Morning Wire</span>
+            </div>
+          )}
+          {rundown?.date && <span className={styles.wireDate}>{rundown.date}</span>}
+        </div>
+        <QuoteOfTheDay />
+      </div>
+      <div className={styles.mastIndexes}>
+        <div className={styles.railLabel}>Indexes</div>
+        <MorningWireIndexes grid />
+      </div>
+    </div>
+  )
+
   return (
     <PullToRefresh onRefresh={handleRefresh}>
     <div className={styles.pageWrap}>
     <SurfaceHeader icon="wire" title="Morning Wire" />
     <div className={styles.page}>
 
-      {/* ── Masthead band: one carded strip — clock · dateline+quote ·
-           indexes — so the top reads as a single deliberate header instead
-           of three stranded corner cards. ────────────────────────────── */}
-      <div className={styles.masthead}>
-        <div className={styles.mastClock}>
-          <MarketClock />
-        </div>
-        <div className={styles.mastCenter}>
-          <div className={styles.pageHeader}>
-            {!inPanel && (
-              <div className={styles.titleRow}>
-                <span className={styles.wireName}>The Morning Wire</span>
-              </div>
-            )}
-            {rundown?.date && <span className={styles.wireDate}>{rundown.date}</span>}
-          </div>
-          <QuoteOfTheDay />
-        </div>
-        <div className={styles.mastIndexes}>
-          <div className={styles.railLabel}>Indexes</div>
-          <MorningWireIndexes grid />
-        </div>
-      </div>
+      {!letterFirst && masthead}
 
       {/* ── Main reading column: the rundown + disclaimer ────────── */}
       <div className={styles.mainStack}>
 
       {/* ── The Rundown (Read aloud sits by the "UPDATED …" line) ── */}
       <TileCard>
-        <div className={styles.rundownArea}>
+        {/* data-loading: on touch the card holds a full screen while the letter is on its way (MorningWire.module.css),
+            so the masthead under it is not drawn in view and then pushed out of it when the letter lands */}
+        <div className={styles.rundownArea} data-loading={!rundown && !rundownError ? '' : undefined}>
           <div className={styles.rundownReadAloud}>
             <ReadAloudButton
               trackId={`morning-wire-${rundown?.date || 'today'}`}
@@ -576,6 +588,9 @@ export default function MorningWire() {
           {rundown?.html && wireNames.length > 0 && <WireIndicatorStrip syms={wireNames} />}
         </div>
       </TileCard>
+
+      {/* on touch: the clock, the quote and the index tiles, after the letter they used to stand in front of */}
+      {letterFirst && masthead}
 
       {/* ── Past issues (TERM-089): paid-only replay of an archived
            morning, through the same .rundownWrap renderer as above. ── */}

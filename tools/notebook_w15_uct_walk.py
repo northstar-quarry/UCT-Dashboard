@@ -88,6 +88,7 @@ if str(REPO) not in sys.path:
 sys.path.insert(0, str(REPO / "scripts"))
 from tools import notebook_perf_harness as H  # noqa: E402  (ONE sandbox + integrity reader)
 import sandbox_identity  # noqa: E402
+import notebook_walk_doors as doors  # noqa: E402  -- which menu or window holds what, read from the product
 
 ET = ZoneInfo("America/New_York")
 REQUIRED = [H.PRE_BOOT, H.POST_BOOT, H.PREWARM, H.SHUTDOWN]
@@ -230,9 +231,9 @@ def run_walk(base: str, art: Path) -> None:
             pg.on("response", on_resp)
 
             pg.keyboard.press("Control+Shift+Y")
-            dialog = pg.get_by_role("dialog", name="Capture")
+            dialog = pg.get_by_role("dialog", name=doors.CAPTURE_WINDOW, exact=True)
             dialog.wait_for(state="visible", timeout=5000)
-            pg.get_by_role("button", name="Saving something from the web? Capture a source").click()
+            dialog.get_by_role("tab", name=doors.FROM_THE_WEB, exact=True).click()
             pg.get_by_label("Source link").fill(url_val)
             pg.get_by_label("Source title").fill("W15 UCT capture walk source")
             pg.get_by_label("Selected passage").fill("The quoted sentence the walk pretends to have read.")
@@ -290,11 +291,11 @@ def run_walk(base: str, art: Path) -> None:
             pg.on("response", on_resp)
 
             pg.keyboard.press("Control+Shift+Y")
-            dialog = pg.get_by_role("dialog", name="Capture")
+            dialog = pg.get_by_role("dialog", name=doors.CAPTURE_WINDOW, exact=True)
             dialog.wait_for(state="visible", timeout=5000)
             dialog_box = dialog.bounding_box()
             fits_width = bool(dialog_box) and dialog_box["x"] >= -1 and (dialog_box["x"] + dialog_box["width"]) <= 391
-            pg.get_by_role("button", name="Saving something from the web? Capture a source").click()
+            dialog.get_by_role("tab", name=doors.FROM_THE_WEB, exact=True).click()
             pg.get_by_label("Source link").fill(url_val)
             pg.get_by_label("Source title").fill("W15 UCT capture walk source (mobile)")
             pg.get_by_label("Selected passage").fill("The quoted sentence the mobile walk pretends to have read.")

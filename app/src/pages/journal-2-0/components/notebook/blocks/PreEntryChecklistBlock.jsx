@@ -8,13 +8,16 @@
 // words of their own. With no SPECIFIC account selected it lists nothing (C-1, as Log trade does).
 // It reads through hooks/useChecklistSources (data only; the hooks behind it also write) and the ONE
 // copy of the item / toggle / "not ticked" logic in lib/blocks/checklistItems.
-import { useId } from 'react'
+import { useMemo } from 'react'
+import ChoiceMenu from '../../../../../components/chart/ChoiceMenu'
 import useChecklistSources from '../../../hooks/useChecklistSources'
 import { BLOCK_KINDS } from '../../../lib/journalBlocks'
 import {
   CHECKLIST_ACCOUNT_LINES, checklistItems, checklistSummary, toggleChecked, untickedLine,
 } from '../../../lib/blocks/checklistItems'
-import { BlockEmpty, BlockError, BlockLoading } from './blockStates'
+import useCardMenu from '../../../lib/cardMenu'
+import useBlockHead from './blockHead'
+import { BlockEmpty, BlockError, BlockLoading, BlockTick } from './blockStates'
 import styles from './Blocks.module.css'
 
 /** A setting the note never stored reads as the block catalog's default (lib/journalBlocks.js, the
@@ -32,16 +35,19 @@ const RULE_LINES = {
   // (with no specific account the whole checklist says why instead: CHECKLIST_ACCOUNT_LINES)
   // R-T7-2 concern 3: true today and stays true. The pointer to the control that marks a rule
   // "before entry" landed with that control (P2b Task 8, the My rules block's switch; N17).
-  none: 'No rules are marked "before entry" yet, so none are listed here. Turn on "Before entry" for a rule in a My rules block.',
+  none: 'No rules are marked "before entry" yet, so none are listed here. Tick "Check before entry" for a rule in a My rules block.',
 }
 
 export default function PreEntryChecklistBlock({ params, setParams, editable }) {
-  const headingId = useId()
   const includeRules = setting(params, 'includeRules')
   const requireAll = setting(params, 'requireAll')
   const wantRules = includeRules === 'yes'
   const { settings, settingsState, retrySettings, rules, rulesState } = useChecklistSources({ wantRules })
   const setup = typeof params?.setup === 'string' ? params.setup : ''
+  const canChange = Boolean(editable && setup && settingsState === 'ready')
+  useBlockHead(null, setup)
+  useCardMenu(useMemo(() => (canChange
+    ? [{ label: 'Change setup', icon: 'sliders', run: () => setParams({ setup: '' }) }] : []), [canChange, setParams]))
 
   if (settingsState === 'loading') return <BlockLoading />
   if (settingsState === 'error') return <BlockError onRetry={retrySettings} />
@@ -57,18 +63,15 @@ export default function PreEntryChecklistBlock({ params, setParams, editable }) 
     if (!editable) return <p className={styles.muted}>No setup picked for this trade.</p>
     if (!setups.length) {
       return (
-        <BlockEmpty title="You have no setups yet. Add your setups and their checklists in Journal settings, under Trade setups, then pick one here." />
+        <BlockEmpty title="You have no setups yet. Add your setups and their checklists in Account settings, under Setups and tags, then pick one here." />
       )
     }
     return (
-      <label className={styles.row}>
-        <span>Setup for this trade</span>
-        <select aria-label="Setup for this trade" className={styles.tap} value=""
-          onChange={(e) => setParams({ setup: e.target.value })}>
-          <option value="" disabled>Pick a setup</option>
-          {setups.map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
-      </label>
+      <div className={styles.field}>
+        <span className={styles.fieldName} aria-hidden="true">Setup for this trade</span>
+        <ChoiceMenu ariaLabel="Setup for this trade" value="" onChange={(v) => setParams({ setup: v })} btnClassName={styles.pick}
+          options={[{ value: '', label: 'Pick a setup', disabled: true }, ...setups.map((s) => ({ value: s, label: s }))]} />
+      </div>
     )
   }
 
@@ -92,27 +95,24 @@ export default function PreEntryChecklistBlock({ params, setParams, editable }) 
   const setupGone = !setups.includes(setup)
   let setupLine = null
   if (setupGone) setupLine = `${setup} is no longer one of your setups.${editable ? ' Change setup to pick another.' : ''}`
-  else if (!setupHasItems) setupLine = `No checklist for ${setup} yet. Add its rules in Journal settings, under Trade setups.`
+  else if (!setupHasItems) setupLine = `No checklist for ${setup} yet. Add its rules in Account settings, under Setups and tags.`
 
   return (
-    <div role="group" aria-labelledby={headingId} className={styles.empty}>
-      <p id={headingId} className={styles.emptyTitle}>{`Pre-entry checklist for ${setup}`}</p>
+    <div role="group" aria-label={`Pre-entry checklist for ${setup}`} className={styles.empty}>
       {setupLine && <p className={styles.muted}>{setupLine}</p>}
-      {items.map((i) => (
-        <label key={i.id} className={styles.row}>
-          <input type="checkbox" checked={checked.includes(i.id)} disabled={!editable}
-            onChange={() => setParams({ checked: [...toggleChecked(items, checked, i.id), ...unresolved] })} />
-          <span>{i.label}</span>
-        </label>
-      ))}
-      {ruleLine && <p className={styles.muted}>{ruleLine}</p>}
-      {total > 0 && <p className={styles.muted} aria-live="polite">{`${done} of ${total} ticked`}</p>}
-      {warn && <p className={styles.muted} role="status">{warn}</p>}
-      {editable && (
-        <button type="button" className={`btn btn-ghost ${styles.tap}`} onClick={() => setParams({ setup: '' })}>
-          Change setup
-        </button>
+      {items.length > 0 && (
+        <div>
+          {items.map((i) => (
+            <BlockTick key={i.id} checked={checked.includes(i.id)} disabled={!editable}
+              onChange={() => setParams({ checked: [...toggleChecked(items, checked, i.id), ...unresolved] })}>
+              {i.label}
+            </BlockTick>
+          ))}
+        </div>
       )}
+      {total > 0 && !warn && <p className={styles.muted} aria-live="polite">{`${done} of ${total} ticked`}</p>}
+      {warn && <p className={styles.wrong} role="status">{warn}</p>}
+      {ruleLine && <p className={styles.muted}>{ruleLine}</p>}
     </div>
   )
 }

@@ -8,8 +8,7 @@ import AudioPlayerBar from './AudioPlayerBar'
 import ChartIndicatorBusGate from './ChartIndicatorBusGate'
 import FloatingOrb from './FloatingOrb'
 import { useOrbHidden } from './orbVisibility'
-import TranscriptBubble from './TranscriptBubble'
-import VoiceErrorBanner from './VoiceErrorBanner'
+import VoiceBoxes from './VoiceBoxes'
 
 /** Global voice UI — must render inside VoiceProvider.
  *
@@ -19,7 +18,7 @@ import VoiceErrorBanner from './VoiceErrorBanner'
  *  App.jsx (`GlobalVoiceGate`) so free users never download any of it — this
  *  keeps ~MB of voice/wasm code out of the entry bundle for everyone. */
 function VoiceMounts() {
-  const { wakeEnabled, sessionContext } = useVoice()
+  const { wakeEnabled } = useVoice()
   const { connect, disconnect } = useRealtimeSession()
   // "Hide Compass" (its ⋮ menu) takes the orb off the screen until Settings › Compass turns it back on
   const orbHidden = useOrbHidden()
@@ -51,11 +50,7 @@ function VoiceMounts() {
           compressed, measured; the gate's header). */}
       <ChartIndicatorBusGate />
       {!orbHidden && <FloatingOrb context="global" />}
-      <TranscriptBubble />
-      <VoiceErrorBanner
-        onRetry={() => connect(sessionContext || 'global')}
-        onDismiss={disconnect}
-      />
+      <VoiceBoxes connect={connect} disconnect={disconnect} />
     </>
   )
 }

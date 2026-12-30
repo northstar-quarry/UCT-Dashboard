@@ -17,7 +17,7 @@ export const TOUR_STEP_COPY = Object.freeze({
   }),
   'new-note': Object.freeze({
     title: 'New note',
-    body: 'Start a blank note, or pick a template such as the daily note.',
+    body: 'Start a blank note, or open the arrow next to it for a template, a voice note or a review.',
   }),
   'view-switcher': Object.freeze({
     title: 'Views',
@@ -25,7 +25,7 @@ export const TOUR_STEP_COPY = Object.freeze({
   }),
   import: Object.freeze({
     title: 'Import',
-    body: 'Open the ▾ beside New and choose Import to bring in notes from Notion, Obsidian, Evernote, Markdown files or Word documents.',
+    body: 'Open the arrow next to New and choose Import notes to bring in notes from Notion, Obsidian, Evernote, Markdown files or Word documents.',
   }),
   ask: Object.freeze({
     title: 'Ask your notebook',

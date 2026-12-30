@@ -37,6 +37,7 @@ import notebook_perf_harness as h  # noqa: E402
 import notebook_w14_onboarding_walk as w  # noqa: E402
 import notebook_w14q2_tours_walk as q2  # noqa: E402
 import notebook_w13h2_walk as h2  # noqa: E402
+import notebook_walk_doors as doors  # noqa: E402  -- which menu or window holds what, read from the product
 
 PW = "LocalTest2026!"
 SAMPLE_SYMS = ["AAPL", "MSFT", "NVDA", "GOOGL", "TSLA", "AMZN"]
@@ -102,7 +103,7 @@ _BLOCKS_DIR = _SAMPLE_DIR.parent / "blocks"
 PRICE_STAMPS_NEEDS_SENTENCE = (re.search(r"`(This block needs \$\{what\}, which is not on for you\.)`", (_BLOCKS_DIR / "blockStates.jsx").read_text(encoding="utf-8")).group(1)
                                .replace("${what}", re.search(r'<BlockNeedsSwitch what="([^"]+)"', (_BLOCKS_DIR / "PriceStampsBlock.jsx").read_text(encoding="utf-8")).group(1)))
 # Final fix (A2): the /style chooser's title (styles/StyleUpdateSheet.jsx StyleChooser; S7 renamed "Choose a journal style").
-STYLE_CHOOSER_TITLE = re.search(r'export function StyleChooser[\s\S]*?<Sheet [^>]*title="([^"]+)"',
+STYLE_CHOOSER_TITLE = re.search(r'export function StyleChooser[\s\S]*?<Window [^>]*title="([^"]+)"',
                                 (_SAMPLE_DIR.parent / "styles" / "StyleUpdateSheet.jsx").read_text(encoding="utf-8")).group(1)
 # Final fix (C2): the Get started card's template step (onboarding/gettingStarted.js CHECKLIST_COPY.template).
 GS_TEMPLATE_ROW = re.search(r"\btemplate: '([^']+)'", (_SAMPLE_DIR / "gettingStarted.js").read_text(encoding="utf-8")).group(1)
@@ -114,10 +115,10 @@ SAMPLE_BLOCKED_ONE = re.search(r"blockedOne: '([^']+)'", (_SAMPLE_DIR / "sampleN
 SAMPLE_BLOCKED_MANY = re.search(r"blockedMany: '([^']+)'", (_SAMPLE_DIR / "sampleNotebook.js").read_text(encoding="utf-8")).group(1)
 # Simplify pass 2 (C6): at 640 px and below the More row reads the phone words.
 SAMPLE_REMOVE_ROW_PHONE = re.search(r"removeRowPhone: '([^']+)'", (_SAMPLE_DIR / "sampleNotebookKeys.js").read_text(encoding="utf-8")).group(1)
-# Simplify pass 2 (C2): the three reviews are the second view of ONE row, "Draft a review", in the New menu and the phone
-# More menu. The row's words are NotebookTab's `draftReviewRow`; the reviews' own words are lib/reviewPeriods.js.
+# The three reviews are under ONE row of the window "New note", "Draft a review" (TemplatePicker.jsx); the reviews' own words
+# are lib/reviewPeriods.js.
 _J2 = REPO / "app" / "src" / "pages" / "journal-2-0"
-DRAFT_REVIEW_ROW = re.search(r"key: 'reviews', label: '([^']+)'", (_J2 / "tabs" / "NotebookTab.jsx").read_text(encoding="utf-8")).group(1)
+DRAFT_REVIEW_ROW = doors.DRAFT_REVIEW_ROW
 REVIEW_LABELS = dict(re.findall(r"\{ period: '(\w+)', label: \"([^\"]+)\" \}", (_J2 / "lib" / "reviewPeriods.js").read_text(encoding="utf-8")))
 assert set(REVIEW_LABELS) == {"daily", "weekly", "monthly"}, REVIEW_LABELS
 # Master S9/S17 (read by blocks.prep-pack): what a prep block says while a gap fills itself, and what it asks a member
@@ -166,11 +167,9 @@ def prep_gap_read(snap, *, today_et, editable=True, reads_ran_out=False) -> dict
 # folder a NEW member's first daily note goes into (api/services/journal_two/note_daily.py; read, never imported: this
 # driver never imports api.* in its own process).
 _TODAY_HOME = (_J2 / "components" / "notebook" / "TodayHome.jsx").read_text(encoding="utf-8")
-BRIEF_START = re.search(r'export const START_ACTION = "([^"]+)"', _TODAY_HOME).group(1)
-BRIEF_OPEN = re.search(r'export const OPEN_ACTION = "([^"]+)"', _TODAY_HOME).group(1)
+# Its one button is "Today's note": it opens the note, and makes it first when there is none yet.
+BRIEF_NOTE = doors.NOTE_ACTION
 BRIEF_NOTHING_YET = re.search(r"export const NOTHING_YET = '([^']+)'", _TODAY_HOME).group(1)
-# Pass 2 final fix (I4): the brief's Start makes the note and STAYS; its polite status says this (TodayHome.jsx).
-BRIEF_STARTED = re.search(r'export const STARTED_STATUS = "([^"]+)"', _TODAY_HOME).group(1)
 # Pass 2 final fix (M8): the note's More > Export row on a cold press ("Export…", aria-busy) and after a failed load
 # (NoteExportControls.jsx EXPORT_WAITING, EXPORT_UNAVAILABLE; its second sentence is lib/heldModule.js RELOAD_TO_RECOVER).
 _EXPORT_CONTROLS = (_J2 / "components" / "notebook" / "NoteExportControls.jsx").read_text(encoding="utf-8")
@@ -178,12 +177,6 @@ EXPORT_WAITING = re.search(r"export const EXPORT_WAITING = '([^']+)'", _EXPORT_C
 EXPORT_UNAVAILABLE = (re.search(r"export const EXPORT_UNAVAILABLE = `([^`]+)`", _EXPORT_CONTROLS).group(1)
                       .replace("${RELOAD_TO_RECOVER}", re.search(r"export const RELOAD_TO_RECOVER = '([^']+)'",
                                                                  (_J2 / "lib" / "heldModule.js").read_text(encoding="utf-8")).group(1)))
-# The phone Insert sheet's row that opens the palette at 390 (NoteEditorPage.jsx's insert rows).
-PHONE_PALETTE_ROW = re.search(r"\{ label: '([^']+)', onClick: \(\) => \{ paletteOpenerRef\.current = insertPhoneRef",
-                              (_J2 / "components" / "notebook" / "NoteEditorPage.jsx").read_text(encoding="utf-8")).group(1)
-# Pass 2 final fix (M9): the Insert palette's "Show all" button's accessible name (WidgetPalette.jsx).
-PALETTE_SHOW_ALL = re.search(r'className=\{`\$\{styles\.headBtn\} \$\{styles\.showAll\}`\} aria-label="([^"]+)"',
-                             (_J2 / "components" / "notebook" / "WidgetPalette.jsx").read_text(encoding="utf-8")).group(1)
 DAILY_FOLDER_NAME = re.search(r'^DAILY_FOLDER_NAME = "([^"]+)"', (REPO / "api" / "services" / "journal_two" / "note_daily.py")
                               .read_text(encoding="utf-8"), re.M).group(1)
 # Simplify pass 2 (C3, review check g): the note's More panel and the formats' menu (NoteMoreMenu.jsx, NoteExportMenu.jsx),
@@ -193,12 +186,10 @@ EXPORT_MENU_NAME = re.search(r'role="menu" aria-label="([^"]+)"', (_J2 / "compon
 MORE_FORMATTING = re.search(r"export const MORE_FORMATTING = '([^']+)'", (_J2 / "components" / "notebook" / "NoteFormatMenu.jsx").read_text(encoding="utf-8")).group(1)
 # Simplify pass 2 (C1): Graph and Timeline sit under the View menu's "More views" row (NotebookTab's `more-views`).
 # Follow-up B (item 1c): the setups board's way back when it was reached from the Daily brief (SetupsBoard.jsx).
-BOARD_BACK_FROM_BRIEF = re.search(r"\{fromBrief \? '([^']+)' : 'Back to Notebook'\}",
+BOARD_BACK_FROM_BRIEF = re.search(r"fromBrief \? \{ to: NOTEBOOK_TODAY_TO, label: '([^']+)' \}",
                                   (_J2 / "components" / "notebook" / "SetupsBoard.jsx").read_text(encoding="utf-8")).group(1)
-# Follow-up C: the New note sheet's link into Manage templates at the daily control, and its "Manage" link
-# (MemberTemplates.jsx aria-labels).
+# The "New note" window's "Manage" link into Manage templates (MemberTemplates.jsx's aria-label).
 _MEMBER_TEMPLATES = (_J2 / "components" / "notebook" / "MemberTemplates.jsx").read_text(encoding="utf-8")
-DAILY_CHANGE_LINK = re.search(r"onManage\('daily'\)\}\s*aria-label=\"([^\"]+)\"", _MEMBER_TEMPLATES).group(1)
 PLAIN_MANAGE_LINK = re.search(r"onManage\('plain'\)\}\s*aria-label=\"([^\"]+)\"", _MEMBER_TEMPLATES).group(1)
 MORE_VIEWS_ROW = re.search(r"key: 'more-views', label: '([^']+)'", (_J2 / "tabs" / "NotebookTab.jsx").read_text(encoding="utf-8")).group(1)
 
@@ -275,8 +266,8 @@ def page_layout_registry() -> dict:
 
 
 # What Today's direct children are, by the words they carry (aria-label, else the first heading, else the summary).
-TODAY_PANEL_KEYS = (("coach", "coachStrip"), ("this week", "weekStrip"), ("goal progress", "goalProgress"),
-                    ("quick actions", "quickActions"), ("checklist for today", "checklistToday"), ("my rules", "myRules"),
+TODAY_PANEL_KEYS = (("coach", "coachStrip"), ("this week", "weekStrip"), ("goals", "goalProgress"),
+                    ("quick actions", "quickActions"), ("today's checklist", "checklistToday"), ("my rules", "myRules"),
                     ("market regime", "regime"), ("today's note", "todayNote"), ("notices", "notices"))
 TODAY_ORDER_JS = r"""() => {
   const root = document.querySelector('[data-testid="today-surface"]'); if (!root) return null
@@ -286,18 +277,19 @@ TODAY_ORDER_JS = r"""() => {
     return { tag: e.tagName.toLowerCase(), key: t(e.getAttribute('aria-label') || (h && h.textContent) || (sum && sum.textContent)
              || e.getAttribute('data-testid') || e.innerText).slice(0, 48) } }) }"""
 TRADE_ORDER_JS = r"""() => {
-  const hd = document.querySelector('header[class*="identityRow"]'); if (!hd) return null
+  const hd = document.querySelector('h1[data-route-landing]')?.closest('header'); if (!hd) return null
   const t = (s) => (s || '').trim().replace(/\s+/g, ' ')
+  const has = (e, id) => e.matches('[data-testid="' + id + '"]') || !!e.querySelector('[data-testid="' + id + '"]')
   const kids = [...hd.parentElement.children]
   return kids.slice(kids.indexOf(hd) + 1).map(e => {
-    const heads = [...e.querySelectorAll('h2')].map(x => t(x.textContent)), sums = [...e.querySelectorAll('summary')].map(x => t(x.textContent))
+    const heads = [...e.querySelectorAll('h2')].map(x => t(x.textContent))
     let id = null
-    if (e.matches('[data-testid="trade-outcome-grid"]') || e.querySelector('[data-testid="trade-outcome-grid"]')) id = 'outcome'
-    else if (e.matches('[class*="chartCard"]') || e.querySelector('[class*="chartCard"]')) id = 'chart'
-    else if (heads.includes('The story')) id = 'story'
-    else if (heads.includes('Compass post-mortem')) id = 'review'
-    else if (e.tagName === 'DETAILS' && sums.some(x => x.startsWith('Executions'))) id = 'executions'
-    return { tag: e.tagName.toLowerCase(), id, key: t(e.getAttribute('aria-label') || heads[0] || sums[0] || e.getAttribute('data-testid') || e.innerText).slice(0, 48) } }) }"""
+    if (has(e, 'trade-outcome-grid')) id = 'outcome'
+    else if (has(e, 'trade-chart')) id = 'chart'
+    else if (has(e, 'trade-executions')) id = 'executions'
+    else if (heads.includes('Notes and tags')) id = 'story'
+    else if (heads.includes('Compass review')) id = 'review'
+    return { tag: e.tagName.toLowerCase(), id, key: t(e.getAttribute('aria-label') || heads[0] || e.getAttribute('data-testid') || e.innerText).slice(0, 48) } }) }"""
 
 
 def today_panel_ids(rows) -> list:
@@ -519,28 +511,21 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
         pg.wait_for_timeout(2500)
 
     def open_templates(p_):
-        """The template sheet, the way a member opens it now: the list's "+ New" arrow ("More ways to start a note")
-        then "From a template" (the toolbar's "Templates" button folded into that menu, simplify Task 3). On a phone the
-        "+ New" group is not drawn; there the More menu's "New from a template" is the door."""
-        caret = p_.get_by_role("button", name="More ways to start a note", exact=True).filter(visible=True)
-        if C.vis_loc(caret, 15000):
-            C.press_through(p_, caret.first)
-            p_.get_by_role("menu", name="Start a note").get_by_role("menuitem", name="From a template", exact=True).first.click(timeout=10000)
-        else:
-            more_menu_has(p_, "New from a template", press=True)
+        """The window "New note" (every way to start one), by the ▾ beside "+ New", or on a phone by its row in the list's "…"."""
+        doors.new_note_window(p_)
         p_.wait_for_timeout(1500)
 
     def more_menu_has(p_, row_name, press=False):
-        """Open the notes list's More menu ("More notebook actions") and say whether `row_name` is a visible item;
+        """Open the notes list's "…" ("Options for the Notebook") and say whether `row_name` is a visible item;
         `press` presses it (the menu closes itself), otherwise the menu is closed with Escape."""
-        btn = p_.get_by_role("button", name="More notebook actions", exact=True)
+        btn = p_.get_by_role("button", name=doors.OPTIONS, exact=True)
         if not C.vis_loc(btn, 30000):
             return False
         # The sample's status is read the first time the menu opens (go-live wave 1, A7), so the row may arrive a
         # moment after the menu: wait for it, then close and reopen once if it never came.
         for _ in range(2):
             C.press_through(p_, btn.first)
-            item = p_.get_by_role("menu", name="More notebook actions").get_by_role("menuitem", name=row_name, exact=True)
+            item = p_.get_by_role("menu", name=doors.OPTIONS).get_by_role("menuitem", name=row_name, exact=True)
             if C.vis_loc(item, 8000):
                 if press:
                     item.first.click()
@@ -562,7 +547,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
     # (Support.jsx NotebookCapabilitiesSection). The step proves those replacement doors instead.
     def first_run_on(pg_, inst_, ctx_):
         C.goto(pg_, base, "/journal/notebook")
-        empty = C.vis_loc(pg_.get_by_text("Your notebook is empty.", exact=True), 30000)
+        empty = C.vis_loc(pg_.get_by_text(doors.EMPTY_LIST, exact=True), 30000)
         seen = C.settle_first_run(pg_)
         pg_.wait_for_timeout(1500)
         imp = C.vis_loc(pg_.get_by_role("button", name="Import notes"), 5000)
@@ -752,7 +737,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
         pE = cE.new_page()
         try:
             C.goto(pE, base, "/journal/notebook")
-            C.vis_loc(pE.get_by_text("Your notebook is empty.", exact=True), 30000)
+            C.vis_loc(pE.get_by_text(doors.EMPTY_LIST, exact=True), 30000)
             C.settle_first_run(pE)
             pE.wait_for_timeout(1500)
             c0 = pE.evaluate(CHECKLIST_JS)
@@ -908,9 +893,9 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
             share.first.click()
             form = pg.get_by_role("form", name=f"Share {name} to the Template library")
             form.get_by_label("What it's for (optional)").fill("A weekly plan layout.")
-            form.get_by_label("Category").select_option(index=1)
+            doors.choose(form, "Category", index=1)
             form.get_by_role("button", name="Submit for review").click()
-            sent = C.vis_loc(pg.get_by_text("for review. You'll see it under Your submissions"), 20000)
+            sent = C.vis_loc(pg.get_by_text("for review. You'll see it under Shared by you"), 20000)
         except Exception as e:  # noqa: BLE001
             perr = str(e)[:300]
         mine = M.get(base + "/api/j2/template-gallery?section=mine").json().get("templates") or []
@@ -938,13 +923,13 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
         def new_prop():
             unfold(pg, r"details")
             pg.get_by_role("button", name="Add property").filter(visible=True).first.click()
-            pg.get_by_role("button", name="+ New property…").filter(visible=True).first.click()
+            pg.get_by_role("button", name=doors.NEW_PROPERTY, exact=True).filter(visible=True).first.click()
             pg.get_by_role("textbox", name="Property name").wait_for(state="visible", timeout=8000)
 
         for nm, val in (("Entry", 100), ("Stop", 95), ("Target", 115), ("Exit", 110)):
             new_prop()
             pg.get_by_role("textbox", name="Property name").fill(nm)
-            pg.get_by_role("combobox", name="Property type").select_option(label="Number")
+            doors.choose(pg, "Property type", "Number")
             pg.get_by_role("button", name="Create").click()
             row_ = pg.locator("li[data-prop-row]").filter(has_text=nm).first
             row_.wait_for(state="visible", timeout=10000)
@@ -953,8 +938,8 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
             pg.keyboard.press("Enter")
             pg.wait_for_timeout(400)
         new_prop()
-        types = [t.strip() for t in pg.get_by_role("combobox", name="Property type").locator("option").all_inner_texts()]
-        pg.get_by_role("combobox", name="Property type").select_option(label="Formula")
+        types = doors.options(pg, "Property type")
+        doors.choose(pg, "Property type", "Formula")
         # S13 (master, audit 2026-11-05): the trader formulas are buttons in the group "Start from a trader formula"
         # (FormulaEditor.jsx), no longer a select; the raw formula sits behind "Write your own".
         group = pg.get_by_role("group", name="Start from a trader formula")
@@ -1029,12 +1014,12 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
         S["amd_plan"] = prices
         S["amd_embed"] = embed_id
         try:
-            tag_sel = pg.locator('[data-testid="fingerprint-panel"] select[id^="fp-tag-"]').first
-            tag_sel.scroll_into_view_if_needed(timeout=10000)
-            opts = [o.strip() for o in tag_sel.locator("option").all_inner_texts()]
+            fp = pg.locator('[data-testid="fingerprint-panel"]').first
+            fp.scroll_into_view_if_needed(timeout=10000)
+            opts = doors.options(fp, "Setup")
             pick = next((o for o in opts if o.startswith("VCP")), opts[1] if len(opts) > 1 else None)
             if pick:
-                tag_sel.select_option(label=pick)
+                doors.choose(fp, "Setup", pick)
                 h2.wait_stored(M, base, nid, lambda e: bool((e[0].get("ta") or {}).get("setupTag")), timeout_s=20)
             S["amd_tag"] = pick
         except Exception as e:  # noqa: BLE001
@@ -1085,7 +1070,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
         armed, aerr = False, None
         try:
             h2.press(stop_row.get_by_role("button", name=re.compile(r"^Arm alert at this level")).first, False)
-            armed = C.vis_loc(stop_row.get_by_text("Alert armed"), 30000)
+            armed = C.vis_loc(stop_row.get_by_text(doors.ALERT_SET, exact=True), 30000)
         except Exception as e:  # noqa: BLE001
             aerr = str(e)[:300]
         alerts = M.get(base + "/api/watchlist-alerts").json()
@@ -1262,7 +1247,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                 sheet = pg.locator("[data-save-transcript]")
                 sheet.first.wait_for(state="visible", timeout=30000)
                 pg.get_by_role("button", name="Quote from turn 2").wait_for(state="visible", timeout=30000)
-                opt = pg.get_by_role("combobox", name="Call quarter").evaluate("(s) => s.options[s.selectedIndex].textContent")
+                opt = doors.chosen(sheet.first, "Call")
                 pg.get_by_role("button", name="Quote from turn 2").click()
                 boxp = pg.get_by_label("Passage from turn 2", exact=False)
                 boxp.fill("Automotive gross margin excluding credits was 17.1%")
@@ -1540,19 +1525,17 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
     # ── review drafts ───────────────────────────────────────────────────────────────────
     def reviews():
         for kind in ("daily", "weekly", "monthly"):
-            # Research home's "Reviews that write themselves" box is gone; the door is the list's "+ New" arrow. Simplify
-            # pass 2 (C2): its menu has ONE row "Draft a review" whose second view holds the three reviews (Today's recap,
-            # This week's review, This month's review); the monthly row has no walkthrough anchor, so all three are
-            # pressed by name, and the daily/weekly anchors are checked to sit on the rows of those names.
+            # The door is the ▾ beside "+ New": the window "New note", its row "Draft a review" and the three reviews under it.
+            # The monthly row has no walkthrough anchor, so all three are pressed by name, and the daily and weekly anchors
+            # are checked to sit on the rows of those names.
             home()
-            caret = pg.get_by_role("button", name="More ways to start a note", exact=True)
+            caret = pg.get_by_role("button", name=doors.NEW_WAYS, exact=True)
             present = C.vis_loc(caret, 30000)
             made, text, err, anchor_ok = None, None, None, None
             try:
-                caret.first.click()
-                pg.get_by_role("menuitem", name=DRAFT_REVIEW_ROW, exact=True).first.click(timeout=15000)
-                row = pg.get_by_role("menuitem", name=REVIEW_LABELS[kind], exact=True).first
-                row.wait_for(state="visible", timeout=15000)
+                win = doors.new_note_window(pg)
+                doors.new_note_row(pg, DRAFT_REVIEW_ROW, win).click(timeout=15000)
+                row = doors.new_note_row(pg, REVIEW_LABELS[kind], win)
                 if kind != "monthly":
                     anchor_ok = row.get_attribute("data-tour") == f"review-drafts-{kind}"
                 row.click(timeout=15000)
@@ -1576,7 +1559,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
 
     def nokey():
         for feat_, what in (("writing help", "Improve / Shorten / Continue in the editor"), ("Ask Notebook", "ask a question over notes"),
-                            ("AI actions", "Or tell Notebook what to change (plan, approve, undo)"),
+                            ("AI actions", "Change notes (plan, approve, undo)"),
                             ("meaning search", "search by meaning (its tour's steps are walked; the search itself needs an embedding key)"),
                             ("dictation", "voice dictation and voice notes")):
             C.step(None, inst, feat_, what, "NOT_RUN", reason="NO KEY", shot=False)
@@ -1901,32 +1884,28 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
             st, body = C.api(cA, iA, "POST", base, "/api/j2/notes", {"title": "First research note", "bodyJson": TEXT_DOC})
             at(pA, base, "/journal/notebook", first_run=True)
             main_btn = pA.get_by_role("button", name="+ New", exact=True)
-            caret = pA.get_by_role("button", name="More ways to start a note", exact=True)
             shown = C.vis_loc(main_btn, 30000)
             m_main = main_btn.first.evaluate(COVER_JS) if shown else {}
             voice_on = bool(meA.get("notebook_voice_notes_enabled")) and bool(meA.get("paid_equiv"))
             reviews_on = meA.get(REVIEW_DRAFTS_KEY) is True
-            # "From a template" is in the menu either way; journal styles decide what it opens (the kind picker, or the
-            # plain template sheet), so the switch is recorded with the row, read like the product reads it.
+            # The templates stand at the top of the window either way; journal styles decide what they are, so the switch is
+            # recorded with the rows. "Other ways to start" is what this step reads.
             styles_on = bool(meA.get("notebook_journal_styles_enabled"))
-            # Simplify pass 2 (C2): the three reviews are one row, "Draft a review", whose second view holds them.
-            expected = (["Blank", "From a template"] + (["Voice note"] if voice_on else []) + ["Import"]
-                        + ([DRAFT_REVIEW_ROW] if reviews_on else []))
-            caret.first.click()
-            menu = pA.get_by_role("menu", name="Start a note")
-            opened = C.vis_loc(menu, 8000)
-            items = menu_names(menu) if opened else []
-            m_menu = menu.first.evaluate(COVER_JS) if opened else {}
-            # C2: "Draft a review" opens its second view in the same menu: Back, then the three reviews by name.
+            expected = ([doors.VOICE_ROW] if voice_on else []) + [doors.IMPORT_ROW] + ([DRAFT_REVIEW_ROW] if reviews_on else [])
+            win = doors.new_note_window(pA)
+            ways = win.get_by_role("region", name="Other ways to start")
+            opened = C.vis_loc(ways, 15000)
+            row_names = lambda box: [b.get_attribute("aria-label") for b in box.locator("button[data-template-card]").all()]  # noqa: E731
+            items = [t for t in (row_names(ways) if opened else []) if t in (doors.VOICE_ROW, doors.IMPORT_ROW, DRAFT_REVIEW_ROW)]
+            m_menu = win.evaluate(COVER_JS) if opened else {}
+            # "Draft a review" opens in place: the three reviews under it, by name.
             sub_items, sub_ok = [], None
             if opened and reviews_on:
-                menu.get_by_role("menuitem", name=DRAFT_REVIEW_ROW, exact=True).first.click()
+                doors.new_note_row(pA, DRAFT_REVIEW_ROW, win).click()
                 pA.wait_for_timeout(300)
-                sub_items = menu_names(menu)
-                sub_ok = (sub_items[1:] == [REVIEW_LABELS[k] for k in ("daily", "weekly", "monthly")]
-                          and menu.get_by_role("menuitem", name=re.compile(r"^Back to ")).count() == 1)
-                pA.keyboard.press("Escape")
-                pA.wait_for_timeout(200)
+                want_ = [REVIEW_LABELS[k] for k in ("daily", "weekly", "monthly")]
+                sub_items = [t for t in row_names(ways) if t in want_]
+                sub_ok = sub_items == want_
             pA.keyboard.press("Escape")
             pA.wait_for_timeout(300)
             before = len(C.notes_list(cA, base))
@@ -1940,39 +1919,33 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                 pA.wait_for_timeout(400)
             ok = (shown and m_main.get("uncovered") and m_main.get("above_fold") and opened and items == expected
                   and sub_ok is not False and after == before + 1 and "note=" in (landed or ""))
-            C.step(pA, iA, "discover.new-note-list", "notes list: + New makes a note in one press; its arrow lists the ways that are armed (Draft a review opens the three reviews as its second view)",
+            C.step(pA, iA, "discover.new-note-list", "notes list: + New makes a note in one press; the arrow beside it opens the window New note with the ways that are armed (Draft a review opens the three reviews under it)",
                    "PASS" if ok else "FAIL", button=m_main, menu=m_menu, menu_items=items, expected_items=expected,
                    draft_review_view=sub_items, draft_review_view_ok=sub_ok,
                    voice_flag_on=voice_on, styles_flag_on=styles_on, notes_before=before, notes_after=after, landed=landed,
                    note_create_status=st, scope=['[role="toolbar"][aria-label="Notes list tools"]'])
-            # 390: the same member; the More menu (the phone's door to the New menu's rows) opens fully inside the window
+            # 390: the same member; the list's "…" opens fully inside the window and holds the way into the window New note
             c9, i9, p9 = phone_of(cA)
             at(p9, base, "/journal/notebook")
-            more = p9.get_by_role("button", name="More notebook actions", exact=True)
-            C.vis_loc(more, 30000)
-            more.first.click()
-            menu9 = p9.get_by_role("menu", name="More notebook actions")
-            op9 = C.vis_loc(menu9, 8000)
-            mm = menu9.first.evaluate(COVER_JS) if op9 else {}
-            items9 = [t for t in (menu_names(menu9) if op9 else [])]
-            vis9 = [re.sub(r"\s+", " ", e.inner_text()).strip() for e in menu9.get_by_role("menuitem").filter(visible=True).all()] if op9 else []
-            want9 = ["Today's note", "New from a template", "Import"] + (["Voice note"] if voice_on else []) + (
-                [DRAFT_REVIEW_ROW] if reviews_on else [])
-            ok9 = op9 and mm.get("inside_x") and mm["rect"]["bottom"] <= mm["innerHeight"] and all(x in vis9 for x in want9)
-            C.step(p9, i9, "discover.new-note-list", "390 px: the More menu opens fully inside the window and carries the New menu's rows",
-                   "PASS" if ok9 else "FAIL", menu=mm, menu_items=items9, visible_items=vis9, expected_present=want9,
-                   scope=["[role=menu]"])
-            # Simplify pass 2 (C2, review check g): the phone More menu's "Draft a review" opens its second view inside
-            # the window, every row of it clear of the floating "+".
-            if op9 and reviews_on:
-                row9 = menu9.get_by_role("menuitem", name=DRAFT_REVIEW_ROW, exact=True).first
-                row9.scroll_into_view_if_needed(timeout=3000)
-                row9.click()
+            menu9 = doors.options_menu(p9)
+            mm = menu9.evaluate(COVER_JS)
+            vis9 = [re.sub(r"\s+", " ", e.inner_text()).strip() for e in menu9.get_by_role("menuitem").filter(visible=True).all()]
+            want9 = ["Today's note", doors.NEW_WAYS]
+            ok9 = mm.get("inside_x") and mm["rect"]["bottom"] <= mm["innerHeight"] and all(x in vis9 for x in want9)
+            C.step(p9, i9, "discover.new-note-list", "390 px: the list's … opens fully inside the window and holds the way into the window New note",
+                   "PASS" if ok9 else "FAIL", menu=mm, visible_items=vis9, expected_present=want9, scope=["[role=menu]"])
+            # The window New note on a phone: the reviews open under their row, inside the window's own scroller.
+            if reviews_on:
+                win9 = doors.new_note_window(p9)
+                doors.new_note_row(p9, DRAFT_REVIEW_ROW, win9).click()
                 p9.wait_for_timeout(400)
-                sv = second_view_fit(p9, menu9)
-                C.step(p9, i9, "discover.second-view-390", "390 px: More > Draft a review shows Back and the three reviews inside the window, its last row clear of the floating +",
-                       "PASS" if sv["ok"] and sv["names"][1:] == [REVIEW_LABELS[k] for k in ("daily", "weekly", "monthly")] else "FAIL",
-                       **sv, scope=["[role=menu]"])
+                rows9 = [win9.get_by_role("button", name=REVIEW_LABELS[k], exact=True).first for k in ("daily", "weekly", "monthly")]
+                boxes9 = []
+                for r_ in rows9:
+                    r_.scroll_into_view_if_needed(timeout=5000)
+                    boxes9.append(r_.evaluate(COVER_JS))
+                C.step(p9, i9, "discover.second-view-390", "390 px: New note > Draft a review shows the three reviews, each fully reachable by a finger",
+                       "PASS" if all(b.get("uncovered") and b.get("inside_x") for b in boxes9) else "FAIL", rows=boxes9, scope=["[role=dialog]"])
                 p9.keyboard.press("Escape")
         finally:
             for c_ in (c9, cA):
@@ -2025,9 +1998,9 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
             st0 = cS.request.get(base + "/api/j2/onboarding/sample-notebook").json()
             ids0 = set(st0.get("activeIds") or [])
             at(pS, base, "/journal/notebook")
-            more = pS.get_by_role("button", name="More notebook actions", exact=True)
+            more = pS.get_by_role("button", name=doors.OPTIONS, exact=True)
             C.vis_loc(more, 30000)
-            menu = pS.get_by_role("menu", name="More notebook actions")
+            menu = pS.get_by_role("menu", name=doors.OPTIONS)
             # Simplify pass 2 (C6): at 640 px and below the row reads the phone words ("Remove sample notebook").
             row = menu.get_by_role("menuitem", name=SAMPLE_REMOVE_ROW_PHONE, exact=True)
             got_row = False
@@ -2145,7 +2118,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
             # S12 (master, 7ccec23c77, by ruling): at phone width the chart's compact header drops Draw, Plan and
             # Replay into its More menu. The door a member uses there: More, then Plan (which opens the plan panel).
             try:
-                more = toolbar_button(p_, frame, "More chart actions", touch)
+                more = toolbar_button(p_, frame, doors.CARD_MENU, touch)
                 more.scroll_into_view_if_needed(timeout=10000)
                 res["more"] = more.evaluate(COVER_JS)
                 h2.press(more, touch)
@@ -2174,7 +2147,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
             res["plan"] = plan.evaluate(COVER_JS)
             replay = toolbar_button(p_, frame, "Replay", touch)
             res["replay"] = replay.evaluate(COVER_JS)
-            more = frame.get_by_role("button", name="More chart actions", exact=True)
+            more = frame.get_by_role("button", name=doors.CARD_MENU, exact=True)
             res["more_visible"] = C.vis_loc(more, 5000)
             res["row_buttons"] = [re.sub(r"\s+", " ", t).strip() for t in row.first.get_by_role("button").all_inner_texts()]
             names_ = res["row_buttons"]
@@ -2315,9 +2288,9 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
         C.vis_loc(regions, 15000)
         n = regions.count()
         flag_on = notebook_flag_on("notebook_ai_actions_enabled")
-        if n and flag_on:      # "Or tell Notebook what to change" is its own lazy box inside the section (AiActionsBox)
-            C.vis_loc(regions.first.get_by_role("button", name="Or tell Notebook what to change", exact=True), 15000)
-        change = regions.first.get_by_role("button", name="Or tell Notebook what to change", exact=True).count() if n else 0
+        if n and flag_on:      # "Change notes" is the AI window's second tab, there only while its switch is on
+            C.vis_loc(regions.first.get_by_role("tab", name=doors.CHANGE_NOTES, exact=True), 15000)
+        change = regions.first.get_by_role("tab", name=doors.CHANGE_NOTES, exact=True).count() if n else 0
         question = regions.first.get_by_role("textbox").count() if n else 0
         # the note-level door: the header's "AI" menu, "Ask about this note"; no Notebook-wide section on a note's page
         nid = S.get("ibm_note") or S.get("amd_note")
@@ -2333,7 +2306,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
             pg.keyboard.press("Escape")
         region_on_note = pg.get_by_role("region", name="Ask your Notebook").count()
         ok = (ai_shown and n == 1 and (change == 1 or not flag_on) and note_ai_vis and item_vis and region_on_note == 0)
-        C.step(pg, inst, "discover.one-ask", "the notes list's AI opens exactly one 'Ask your Notebook' region (with 'Or tell Notebook what to change'); a note's AI menu has 'Ask about this note'",
+        C.step(pg, inst, "discover.one-ask", "the notes list's AI opens exactly one 'Ask your Notebook' region (with the tab 'Change notes'); a note's AI menu has 'Ask about this note'",
                "PASS" if ok else "FAIL", ai_button=ai_shown, regions_on_list=n, question_fields=question, change_box_in_region=change,
                ai_actions_flag_on=flag_on, note_ai_menu=note_ai_vis, ask_about_this_note_item=item_vis, regions_on_note=region_on_note,
                scope=['section[aria-label="Ask your Notebook"]'])
@@ -2387,10 +2360,8 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
     def d_capture_doors():
         HOLD.update(pg=pg, inst=inst)
         at(pg, base, "/journal/notebook?view=all")
-        # Import left the toolbar for the "+ New" arrow's menu (simplify Task 3)
-        pg.get_by_role("button", name="More ways to start a note", exact=True).first.click(timeout=15000)
-        pg.get_by_role("menu", name="Start a note").get_by_role("menuitem", name="Import", exact=True).first.click(timeout=10000)
-        heading = pg.get_by_role("heading", name="Capture from anywhere")
+        doors.new_note_row(pg, doors.IMPORT_ROW).click(timeout=10000)      # New note > Import notes
+        heading = pg.get_by_role("heading", name=doors.CAPTURE_ANYWHERE)
         has_heading = C.vis_loc(heading, 15000)
         pg.wait_for_timeout(1500)     # the two gates answer on their own reads
         st_email = M.get(base + "/api/j2/inbound-email/address").status
@@ -2407,7 +2378,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
         two_got = {k: v for k, v in got.items() if k != "iPhone Shortcut"}
         sect_text = re.sub(r"\s+", " ", sec.first.inner_text())[:400] if sec is not None else None
         # Email to Notebook and the Browser extension: graded here. The Shortcut is a row of its own below.
-        C.step(pg, inst, "discover.capture-doors", "Import dialog: 'Capture from anywhere' lists Email to Notebook (its card's endpoint is live) and the Browser extension (ungated)",
+        C.step(pg, inst, "discover.capture-doors", "Import dialog: 'Save to Notebook from anywhere' lists Email to Notebook (its card's endpoint is live) and the Browser extension (ungated)",
                "PASS" if has_heading and two_got == two else "FAIL", heading=has_heading, doors_shown=two_got, doors_expected=two,
                inbound_email_status=st_email, section_text=sect_text, scope=["[role=dialog]"])
         shortcut_live = live(st_api)
@@ -2596,7 +2567,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                 vis = C.vis_loc(c, 10000)
                 steps = (c.locator("p").first.text_content() or "").strip() if vis else None     # textContent: CSS upper-cases innerText
                 title = (c.get_by_role("heading").first.text_content() or "").strip() if vis else None
-                nm = pA.get_by_role("menu", name="Start a note").count()
+                nm = pA.get_by_role("dialog", name=doors.NEW_NOTE_WINDOW, exact=True).count()
                 vi = pA.get_by_role("menuitem", name="Voice note", exact=True).count()
                 trail.append({"at": tag, "card": vis, "progress": steps, "title": title, "menu_open": nm, "voice_item": vi,
                               "url": pA.url.split(base)[-1]})
@@ -2691,9 +2662,9 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
         C.goto(pg, base, f"/journal/notebook?note={src['id']}", wait=".ProseMirror")
         # Notebook simplify Task 4: the blocks door is a choice inside the note's one "Save as template" entry ("Keep
         # live blocks"); S7 renamed the form's words (Template name, Save template, "Saved as the template ...").
-        pg.get_by_role("button", name="More note actions").first.click()
+        doors.note_menu(pg)
         pg.get_by_role("button", name="Save as template", exact=True).first.click()
-        pg.get_by_role("button", name="Keep live blocks", exact=True).first.click()
+        pg.get_by_role("checkbox", name="Keep live blocks", exact=True).first.click()
         pg.get_by_label("Template name").last.fill("Walk style")
         pg.get_by_role("button", name="Save template").last.click()
         saved = C.vis_loc(pg.get_by_text("Saved as the template “Walk style”.", exact=False), 10000)
@@ -2936,7 +2907,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
             def enter_trade():
                 group.get_by_label("Entry", exact=True).fill("100")
                 group.get_by_label("Stop", exact=True).fill("95")
-                group.get_by_label("Setup grade", exact=True).select_option("A+")
+                doors.choose(group, "Setup grade", "A+")
             landed = save_landed(pg, n["id"], enter_trade, carrying='"grade":"A+"')
             regime_line = group.get_by_text(re.compile(r"^(Sized for an? \S+ market|The market regime is not known yet\.)"))
             C.vis_loc(regime_line, 10000)
@@ -3026,35 +2997,36 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                     # Notebook simplify Task 1 took the header tools (Log trade, the settings gear) off the desktop
                     # Notebook; they stay on every other Journal page, so the door is walked from Trades.
                     C.goto(p, base, "/journal/trades", wait="main")
-                    gear = p.get_by_role("button", name="Open portfolio settings", exact=True).filter(visible=True)
-                    if not C.vis_loc(gear, 8000):   # a phone may fold the header tools behind Trade journal tools (JournalLayout D2; pass 2 A9)
-                        p.get_by_role("button", name="Trade journal tools", exact=True).click()
-                    p.get_by_role("button", name="Open portfolio settings", exact=True).filter(visible=True).first.click()
-                    sel = p.get_by_role("combobox", name="Pre-entry checklist in Log trade", exact=True)
-                    C.vis_loc(sel, 15000)
+                    p.locator("[data-journal-help]").filter(visible=True).first.click()        # the bar's "…"
+                    p.get_by_role("menuitem", name="Account settings", exact=True).first.click()
+                    dlg_ = p.get_by_role("dialog", name="Account settings")
+                    C.vis_loc(dlg_, 15000)
+                    name_ = "Checklist in Log trade"
+                    C.vis_loc(doors.choice(dlg_, name_), 15000)
+                    words = {"on": "Show it", "on-warn": "Show it, and warn until every item is ticked"}   # PortfolioSettingsModal.jsx CHECKLIST
 
                     def choose(value):
                         with p.expect_response(lambda r: r.request.method == "POST" and bool(pref_url.search(r.url)) and r.ok,
                                                timeout=15000):
-                            sel.select_option(value)
-                    was = sel.input_value()
+                            doors.choose(dlg_, name_, words[value])
+                    was = doors.chosen(dlg_, name_)
                     # The member's own change is the door under test, so both picks must BE changes: the walk
                     # never leaves "on-warn" behind, so it differs from whatever the select holds (or loads
                     # into mid-read), and "on" then differs from "on-warn".
                     choose("on-warn")
                     choose("on")
-                    p.get_by_role("dialog").filter(has=sel).get_by_role("button", name="Close", exact=True).first.click()
-                    sel.wait_for(state="detached", timeout=10000)
+                    dlg_.get_by_role("button", name="Close", exact=True).first.click()
+                    dlg_.wait_for(state="detached", timeout=10000)
                     p.get_by_role("button", name="Log trade", exact=True).click()
                     p.get_by_role("menuitem", name="Log closed trade", exact=True).click()
-                    add = p.get_by_role("button", name="Add trade", exact=True)
+                    add = p.get_by_role("button", name="Save trade", exact=True)
                     C.vis_loc(add, 15000)
                     form = p.get_by_role("dialog").filter(has=add)
                     form.get_by_role("combobox", name="Symbol").fill("NVDA")
                     form.get_by_label("Shares").fill("10")
                     form.get_by_label("Entry price").fill("100")
                     form.get_by_label("Exit price").fill("110")
-                    form.locator("label").filter(has=p.get_by_text("Setup", exact=True)).locator("select").select_option("VCP")
+                    doors.choose(form, "Setup", "VCP")
                     group = form.get_by_role("group", name="Pre-entry checklist", exact=True)
                     shown = C.vis_loc(group, 15000)
                     group.get_by_role("checkbox", name="Volume dry-up").check()
@@ -3311,9 +3283,8 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                     picked = None
                     lines = {}
                     if shown:
-                        picker = card.get_by_role("combobox", name="Rule", exact=True)
-                        picker.select_option(label=rule["label"])
-                        picked = picker.input_value()
+                        doors.choose(card, "Rule", rule["label"])
+                        picked = rule["id"] if doors.chosen(card, "Rule") == rule["label"] else doors.chosen(card, "Rule")
                         for ver, line in want_lines:
                             region = card.get_by_role("region", name=f"Version {ver}", exact=True)
                             lines[f"v{ver}: {line}"] = C.vis_loc(region.get_by_text(line, exact=True), 15000)
@@ -3426,13 +3397,13 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                         C.vis_loc(log_btn, 10000)
                     log_btn.first.click()
                     p.get_by_role("menuitem", name="Log open position", exact=True).click()
-                    add = p.get_by_role("button", name="Add position", exact=True)
+                    add = p.get_by_role("button", name="Save position", exact=True)
                     C.vis_loc(add, 15000)
                     form = p.get_by_role("dialog").filter(has=add)
                     form.get_by_role("combobox", name="Symbol").fill("MSFT")
                     form.get_by_label("Shares").fill("10")
                     form.get_by_label("Entry price").fill("100")
-                    form.locator("label").filter(has=p.get_by_text("Setup", exact=True)).locator("select").select_option("VCP")
+                    doors.choose(form, "Setup", "VCP")
                     checklist = form.get_by_role("group", name="Pre-entry checklist", exact=True)
                     rule_box = checklist.get_by_role("checkbox", name=rule["label"], exact=True)
                     shown = C.vis_loc(rule_box, 15000)
@@ -3458,9 +3429,11 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                     not_ticked = f"Not ticked before entry: {', '.join(missed)}" if missed else None
                     nid, create_status = new_from_kind(p, "Post-trade review")
                     group = p.get_by_role("group", name="Post-trade review", exact=True).first
-                    picker = group.get_by_role("combobox", name="Trade to review", exact=True)
+                    picker = group.locator('button[aria-haspopup="listbox"][aria-label^="Trade to review"]')
                     offered = C.vis_loc(picker, 20000)
-                    landed = (save_landed(p, nid, lambda: picker.select_option(value=ref), carrying=f'"tradeId":"{ref}"')
+                    place = next((k for k, t in enumerate(picker_rows) if (t.get("tradeRef") or t.get("id")) == ref), None)
+                    skip = 1 if offered and len(doors.options(group, "Trade to review")) > len(picker_rows) else 0   # "Choose a trade" stands first
+                    landed = (save_landed(p, nid, lambda: doors.choose(group, "Trade to review", index=(place or 0) + skip), carrying=f'"tradeId":"{ref}"')
                               if offered and nid and ref else None)
                     card = bool(title) and C.vis_loc(group.get_by_text(title, exact=True), 15000)
                     tags_shown = {line: C.vis_loc(group.get_by_text(line, exact=True), 10000) for line in tag_lines}
@@ -3512,7 +3485,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                         if v.get("styleCaptured") and v.get("styleId") == sid and v.get("styleVersion") == v1), None)
             restore_status = None
             if applied_ok and idx is not None:
-                pg.get_by_role("button", name="More note actions").first.click()
+                doors.note_menu(pg)
                 pg.get_by_role("button", name="Version history", exact=True).first.click()
                 sheet = pg.get_by_role("dialog", name="Version history")
                 earlier = sheet.get_by_role("list", name="Earlier versions").get_by_role("button")
@@ -4114,12 +4087,19 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
         def open_trade(p_, trade_id):
             C.goto(p_, base, f"/journal-2-0/trade/{trade_id}")
             nudges(p_)
-            ready = C.vis_loc(p_.get_by_role("button", name="Customize", exact=True), 60000)
+            ready = C.vis_loc(trade_menu(p_), 60000)
             nudges(p_)
             return ready
 
+        def trade_menu(p_):
+            return p_.get_by_role("button", name="More for this trade", exact=True)
+
         def open_editor(p_, title):
-            p_.get_by_role("button", name="Customize", exact=True).first.click()
+            if trade_menu(p_).count():                                       # the trade page: the last row of its "..." menu
+                trade_menu(p_).first.click()
+                p_.get_by_role("menuitem", name="Customize this page", exact=True).click()
+            else:
+                p_.get_by_role("button", name="Customize", exact=True).first.click()
             rows = C.vis_loc(p_.get_by_role("checkbox", name=re.compile(r"^Show ")), 45000)   # the sheet is rebuilt once the preference is read
             return p_.get_by_role("dialog", name=title), rows
 
@@ -4302,7 +4282,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                     p_.reload(wait_until="domcontentloaded")
                     h._dismiss_intro(p_)
                     nudges(p_)
-                    ready = C.vis_loc(p_.get_by_role("button", name="Customize", exact=True), 60000)
+                    ready = C.vis_loc(trade_menu(p_), 60000)
                     C.vis_loc(p_.get_by_role("heading", name=label_of["trade"]["story"], exact=True), 30000)
                     ids = trade_panel_ids(p_.evaluate(TRADE_ORDER_JS))
                     rest = [x for x in default_ids["trade"] if x not in ("story", "chart")]
@@ -4323,7 +4303,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                         p_.reload(wait_until="domcontentloaded")
                         h._dismiss_intro(p_)
                         nudges(p_)
-                        C.vis_loc(p_.get_by_role("button", name="Customize", exact=True), 60000)
+                        C.vis_loc(trade_menu(p_), 60000)
                         C.vis_loc(p_.get_by_role("heading", name=label_of["trade"]["story"], exact=True), 30000)
                         ids = trade_panel_ids(p_.evaluate(TRADE_ORDER_JS))
                         lst = (stored_layout(c_) or {}).get("trade") or []
@@ -4444,10 +4424,10 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
             recap_open = bool(((today_body or {}).get("session") or {}).get("recap"))
             recap_card = pB.locator('[data-today-card="recap"]').count() > 0
             quiet_ok = (not quiet and recap_card) if recap_open else quiet
-            C.step(pB, iB, "discover.daily-brief", "opening the Daily brief makes no note and no folder; its one header button is Start today's note; a member with nothing sees the quiet line (after 16:05 ET: the recap card instead)",
-                   "PASS" if made_nothing and (after or {}).get("buttons") == [BRIEF_START] and quiet_ok else "FAIL", recap_open=recap_open, recap_card=recap_card,
+            C.step(pB, iB, "discover.daily-brief", "opening the Daily brief makes no note and no folder; its one header button is Today's note; a member with nothing sees the quiet line (after 16:05 ET: the recap card instead)",
+                   "PASS" if made_nothing and (after or {}).get("buttons") == [BRIEF_NOTE] and quiet_ok else "FAIL", recap_open=recap_open, recap_card=recap_card,
                    notes_before=notes0, notes_after=notes1, folders_before=folders0, folders_after=folders1,
-                   today_read=today_body, header_buttons=(after or {}).get("buttons"), expected_button=BRIEF_START,
+                   today_read=today_body, header_buttons=(after or {}).get("buttons"), expected_button=BRIEF_NOTE,
                    nothing_yet_line=quiet, scope=["[data-today-home]"])
             steady = (first and after and same_box(first["heading"], after["heading"], keys=STILL)
                       and same_box(first["line"], after["line"], keys=STILL)
@@ -4457,11 +4437,10 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
             C.step(pB, iB, "discover.daily-brief", "while the read is held: header + one skeleton; when it lands the header, date line and button room do not move and the first content takes the skeleton's place",
                    "PASS" if steady else "FAIL", held_requests=len(held), first_paint=first, after_read=after,
                    screenshot_first_paint=shot_first, screenshot_after_read=shot_after, scope=["[data-today-home]"])
-            # Pass 2 final fix (I4, ruling; final-fix row a): Start makes today's note and STAYS on the brief. The member
-            # now watches one name, so the plan seed has a line ("Check your names: ..."): the plan card must arrive with
-            # it. Start is pressed twice quickly (a double click): exactly one note is made. The header button becomes
-            # "Open today's note" and holds focus; the polite status says "Today's note started."; the URL keeps
-            # `?view=today`. The made note is read from the server (`GET /api/j2/notes/today?make=0`), never the URL.
+            # The brief's one button makes today's note and opens it. The member now watches one name, so the plan seed has a
+            # line ("Check your names: ..."): the note must arrive with it. The button is pressed twice quickly (a double
+            # click): exactly one note is made. The made note is read from the server (`GET /api/j2/notes/today?make=0`)
+            # too, never from the URL alone.
             wl_st, wl = C.api(cB, iB, "POST", base, "/api/watchlists", {"name": "My names"})
             wl_id = ((wl or {}).get("watchlist") or wl or {}).get("id") if isinstance(wl, dict) else None
             item_st, _ = C.api(cB, iB, "POST", base, f"/api/watchlists/{wl_id}/items", {"sym": "NVDA"}) if wl_id else (None, None)
@@ -4476,19 +4455,16 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
             posts = []
             on_req = lambda r: posts.append(r.url) if r.method == "POST" and "/api/j2/notes/daily" in r.url else None  # noqa: E731
             pB.on("request", on_req)
-            facts, err = {}, None
+            opened, plan_words, ms_open, err = None, "", None, None
             try:
-                pB.locator("[data-today-actions]").get_by_role("button", name=BRIEF_START, exact=True).first.dblclick(timeout=10000)
-                pB.locator("[data-today-actions]").get_by_role("button", name=BRIEF_OPEN, exact=True).first.wait_for(state="visible", timeout=30000)
-                plan = pB.locator('[data-today-card="plan"]')
-                plan.first.wait_for(state="visible", timeout=30000)
+                t0 = time.time()
+                pB.locator("[data-today-actions]").get_by_role("button", name=BRIEF_NOTE, exact=True).first.dblclick(timeout=10000)
+                pB.wait_for_url(lambda u: "note=" in u, timeout=30000)
+                pB.locator(".ProseMirror").first.wait_for(state="visible", timeout=30000)
+                ms_open = round((time.time() - t0) * 1000)
+                opened = pB.url.split("note=")[-1].split("&")[0]
                 pB.wait_for_timeout(1000)
-                facts = pB.evaluate("""() => { const a = document.activeElement; const acts = document.querySelector('[data-today-actions]');
-                  const st = acts && acts.querySelector('[role="status"]');
-                  const plan = document.querySelector('[data-today-card="plan"]');
-                  return { focus: a ? (a.innerText || '').trim() : null, focus_in_actions: !!(a && acts && acts.contains(a)),
-                           status: st ? st.textContent.trim() : null,
-                           plan_lines: plan ? [...plan.querySelectorAll('li')].map(li => li.innerText.replace(/\\s+/g, ' ').trim()) : [] } }""")
+                plan_words = re.sub(r"\s+", " ", pB.locator(".ProseMirror").first.inner_text())
             except Exception as e:  # noqa: BLE001
                 err = str(e)[:300]
             pB.wait_for_timeout(1500)        # a second create, if the double press made one, has landed by now
@@ -4503,30 +4479,13 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
             fr = cB.request.get(base + "/api/j2/note-folders")
             fj = fr.json() if fr.status == 200 else {}
             folder = next((f.get("name") for f in ((fj.get("folders") if isinstance(fj, dict) else fj) or []) if f.get("id") == fid), None)
-            stays = "view=today" in url_after and "note=" not in url_after
-            ok_a = (ready.get("buttons") == [BRIEF_START] and stays and facts.get("focus") == BRIEF_OPEN and facts.get("focus_in_actions")
-                    and facts.get("status") == BRIEF_STARTED and len(facts.get("plan_lines") or []) >= 1
-                    and any("NVDA" in ln for ln in facts.get("plan_lines") or [])
-                    and bool(made) and n_after - n_before == 1 and folder == DAILY_FOLDER_NAME)
-            C.step(pB, iB, "discover.daily-brief", f"Start today's note (pressed twice quickly) makes ONE note in '{DAILY_FOLDER_NAME}' and stays on the brief: the plan card with its lines, the button Open today's note with focus, the status '{BRIEF_STARTED}'",
+            ok_a = (ready.get("buttons") == [BRIEF_NOTE] and bool(made) and opened == made and "NVDA" in plan_words
+                    and n_after - n_before == 1 and folder == DAILY_FOLDER_NAME)
+            C.step(pB, iB, "discover.daily-brief", f"Today's note (pressed twice quickly) makes ONE note in '{DAILY_FOLDER_NAME}' and opens it in the editor with the plan's lines",
                    "PASS" if ok_a else "FAIL", watchlist_status=wl_st, item_status=item_st, buttons_before=ready.get("buttons"),
-                   url_after=url_after, stays_on_brief=stays, focus=facts.get("focus"), focus_in_actions=facts.get("focus_in_actions"),
-                   status=facts.get("status"), expected_status=BRIEF_STARTED, plan_lines=facts.get("plan_lines"),
+                   url_after=url_after, opened=opened, ms_press_to_editor=ms_open, plan_text=plan_words[:300],
                    notes_before=n_before, notes_after=n_after, daily_posts=len(posts), note=made, note_title=n.get("title"),
-                   folder=folder, expected_folder=DAILY_FOLDER_NAME, reach_error=err, scope=["[data-today-home]"])
-            # Then "Open today's note" opens it (final-fix row c, first half): the editor shows that note.
-            opened, ms_open, err2 = None, None, None
-            try:
-                t0 = time.time()
-                pB.locator("[data-today-actions]").get_by_role("button", name=BRIEF_OPEN, exact=True).first.click(timeout=10000)
-                pB.wait_for_url(lambda u: "note=" in u, timeout=30000)
-                pB.locator(".ProseMirror").first.wait_for(state="visible", timeout=30000)
-                ms_open = round((time.time() - t0) * 1000)
-                opened = pB.url.split("note=")[-1].split("&")[0]
-            except Exception as e:  # noqa: BLE001
-                err2 = str(e)[:300]
-            C.step(pB, iB, "discover.daily-brief", "then Open today's note opens that note in the editor",
-                   "PASS" if opened and opened == made else "FAIL", note=made, opened=opened, ms_press_to_editor=ms_open, reach_error=err2)
+                   folder=folder, expected_folder=DAILY_FOLDER_NAME, reach_error=err)
             # The list's "Today's note" on a day whose note EXISTS opens it at once (final-fix row c; I3: the server no
             # longer builds the plan seed for an existing note). Press to the editor visible is recorded; the bar is
             # 5 s on this sandbox (the editor's code is already loaded by the press above).
@@ -4560,7 +4519,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
 
     # ── discover.recap-template (1280) ─────────────────────────────────────────────────────────────
     # Pass 2 final fix (I1; final-fix row b). A member who chose a daily template ("Daily notes start from", since
-    # follow-up C in Manage templates' Plain templates group, reached from the template sheet's Change link) and watches a name drafts Today's recap on a day with NO note (New >
+    # follow-up C in Manage templates' Plain templates group, reached from the New note window's Manage) and watches a name drafts Today's recap on a day with NO note (New >
     # Draft a review > Today's recap: the brief's recap card waits for 16:05 ET). The door makes today's note FROM THAT
     # TEMPLATE and with the plan lines, then appends the recap: one note holding the template's words and the plan's
     # line, the recap heading after both.
@@ -4584,14 +4543,13 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
             at(pR, base, "/journal/notebook", first_run=True)
             chose, err0 = False, None
             try:
-                # Follow-up C: the control lives in Manage templates' Plain templates group; the New note sheet's "Your
-                # templates" says "Daily notes start from: A blank page. Change", and Change opens the manager at the control.
+                # The control lives in Manage templates' Plain templates group; the New note window's "Manage" opens it there.
                 open_templates(pR)
-                pR.get_by_role("button", name=DAILY_CHANGE_LINK, exact=True).first.click(timeout=20000)
-                pick = pR.get_by_role("dialog", name="Manage templates").get_by_label("Daily notes start from")
-                pick.first.wait_for(state="visible", timeout=20000)
+                pR.get_by_role("button", name=PLAIN_MANAGE_LINK, exact=True).first.click(timeout=20000)
+                mgr = pR.get_by_role("dialog", name="Manage templates")
+                doors.choice(mgr, "Daily notes start from").first.wait_for(state="visible", timeout=20000)
                 with pR.expect_response(lambda r: r.request.method == "POST" and "/api/auth/preferences" in r.url, timeout=15000):
-                    pick.first.select_option(label=tname)
+                    doors.choose(mgr, "Daily notes start from", tname)
                 chose = True
                 pR.keyboard.press("Escape")
             except Exception as e:  # noqa: BLE001
@@ -4606,11 +4564,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
             try:
                 C.goto(pR, base, "/journal/notebook")
                 pR.wait_for_timeout(1500)
-                caret = pR.get_by_role("button", name="More ways to start a note", exact=True)
-                C.vis_loc(caret, 30000)
-                caret.first.click()
-                pR.get_by_role("menuitem", name=DRAFT_REVIEW_ROW, exact=True).first.click(timeout=15000)
-                pR.get_by_role("menuitem", name=REVIEW_LABELS["daily"], exact=True).first.click(timeout=15000)
+                doors.draft_review(pR, REVIEW_LABELS["daily"])
                 pR.wait_for_url(lambda u: "note=" in u, timeout=60000)
                 made = pR.url.split("note=")[-1].split("&")[0]
                 pR.locator(".ProseMirror").first.wait_for(state="visible", timeout=30000)
@@ -4844,21 +4798,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                 p9.wait_for_timeout(400)
                 fit_font = second_view_fit(p9, fmenu)
                 fit_font["door"] = "Aa menu > Font (second view)"
-            elif via_format:
-                # Measured at 390 (attach run 1): the phone's "Format" ("Aa" in the row) opens the format row in place,
-                # whose font is the native select "Font family" (the platform's own picker), not the Aa menu: there is no
-                # second view to measure. The select itself is measured instead: inside the window, uncovered, above "+".
-                sel = p9.get_by_role("combobox", name="Font family").filter(visible=True)
-                if C.vis_loc(sel, 5000):
-                    c_ = sel.first.evaluate(COVER_JS)
-                    fab = p9.locator("[data-notebook-plus]").filter(visible=True)
-                    fr = fab.first.evaluate("(e) => { const b = e.getBoundingClientRect(); return { top: b.top } }") if fab.count() else None
-                    opts = sel.first.evaluate("(e) => [...e.options].map(o => o.text)")
-                    ok_ = bool(c_.get("inside_x") and c_.get("above_fold") and c_.get("uncovered")
-                               and (fr is None or c_["rect"]["bottom"] <= fr["top"]))
-                    fit_font = {"ok": ok_, "names": opts, "door": "Format row > Font family (native select)", "select": c_,
-                                "plus_button": fr}
-            C.step(p9, i9, "discover.second-view-390", "390 px: the font choice (Aa > Font, or on a phone the Format row's Font family) is inside the window, clear of the floating +",
+            C.step(p9, i9, "discover.second-view-390", "390 px: the font choice (Aa > Font) is inside the window, clear of the floating +",
                    "PASS" if fit_font["ok"] and len(fit_font["names"]) >= 2 else "FAIL", reached_through_format=via_format,
                    **fit_font, scope=["[role=menu]"])
             p9.keyboard.press("Escape")
@@ -4883,27 +4823,24 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                 if c_ is not None:
                     c_.close()
 
-    # ── discover.plus-ask-390 (390) ────────────────────────────────────────────────────────────────
-    # Simplify pass 2 (A8 and its fix round; review check a). From an open note, the floating "+" > "Ask your Notebook"
-    # goes to the notes list with the Notebook's Ask open and focus in its question field, in one press; closing Ask
-    # hands focus back to the "+" ("Add to your notebook").
+    # ── discover.ask-390 (390) ────────────────────────────────────────────────────────────────
+    # The phone's door to the Notebook's own Ask is a row of the list's "…" ("Ask your Notebook"; the "+" only adds since
+    # 2026-12-28). One press opens Ask with focus in its question field; closing Ask hands focus back to the "…".
     ACTIVE_JS = r"""() => { const a = document.activeElement; if (!a) return null;
       return { tag: a.tagName.toLowerCase(), label: a.getAttribute('aria-label'), placeholder: a.getAttribute('placeholder'),
-               plus: a.hasAttribute('data-notebook-plus') } }"""
+               more: a.getAttribute('aria-label') === 'Options for the Notebook' } }"""
 
-    def d_plus_ask_390():
+    def d_ask_390():
         cP, emailP, meP, iP, pP = new_member("c2pak", "390")
         try:
-            st, body = C.api(cP, iP, "POST", base, "/api/j2/notes", {"title": "A note to ask from", "bodyJson": TEXT_DOC})
-            nid = ((body or {}).get("note") or body or {}).get("id") if isinstance(body, dict) else None
+            C.api(cP, iP, "POST", base, "/api/j2/notes", {"title": "A note to ask about", "bodyJson": TEXT_DOC})
             at(pP, base, "/journal/notebook", first_run=True)
-            at(pP, base, f"/journal/notebook?note={nid}", ".ProseMirror")
-            plus = pP.locator("[data-notebook-plus]").filter(visible=True)
-            shown = C.vis_loc(plus, 15000)
-            row = pP.get_by_role("button", name="Ask your Notebook", exact=True)
+            more = pP.get_by_role("button", name="Options for the Notebook", exact=True).filter(visible=True)
+            shown = C.vis_loc(more, 15000)
+            row = pP.get_by_role("menuitem", name="Ask your Notebook", exact=True)
             focus_in, url_after, ask_open, focus_back, err = None, None, False, None, None
             try:
-                C.press_through(pP, plus.first)
+                C.press_through(pP, more.first)
                 row.first.wait_for(state="visible", timeout=10000)
                 row.first.click()
                 field = pP.locator('[placeholder^="What have I written about"]').filter(visible=True)
@@ -4911,28 +4848,29 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                 pP.wait_for_timeout(1200)
                 focus_in = pP.evaluate(ACTIVE_JS)
                 url_after = pP.url.split(base)[-1]
-                pP.get_by_role("button", name="Close Ask", exact=True).filter(visible=True).first.click(timeout=8000)
+                pP.get_by_role("button", name="Close AI", exact=True).filter(visible=True).first.click(timeout=8000)
                 pP.wait_for_timeout(800)
                 focus_back = pP.evaluate(ACTIVE_JS)
             except Exception as e:  # noqa: BLE001
                 err = str(e)[:300]
             on_list = bool(url_after) and "note=" not in url_after and "/journal/notebook" in url_after
             in_field = bool(focus_in) and (focus_in.get("placeholder") or "").startswith("What have I written about")
-            C.step(pP, iP, "discover.plus-ask-390", "390 px, from an open note: + > Ask your Notebook lands on the notes list with Ask open and focus in its field; closing Ask returns focus to +",
-                   "PASS" if shown and ask_open and on_list and in_field and (focus_back or {}).get("plus") else "FAIL",
-                   plus_shown=shown, ask_open=ask_open, url_after=url_after, focus_after_press=focus_in,
+            C.step(pP, iP, "discover.ask-390", "390 px: the list's … > Ask your Notebook opens Ask with focus in its field; closing Ask returns focus to the …",
+                   "PASS" if shown and ask_open and on_list and in_field and (focus_back or {}).get("more") else "FAIL",
+                   more_shown=shown, ask_open=ask_open, url_after=url_after, focus_after_press=focus_in,
                    focus_after_close=focus_back, reach_error=err)
         finally:
             cP.close()
 
     # ── discover.insert-palette (1280) ─────────────────────────────────────────────────────────────
-    # Simplify pass 2 (C4). The Insert palette's last group (the market snapshots) is not drawn until "Show all" at the
-    # foot of the list is pressed; the press draws it and puts focus on its first row.
-    PALETTE_JS = r"""() => { const SHOW_ALL = %s; const d = document.querySelector('[role=dialog][aria-label="Insert widget"]'); if (!d) return null;
-      const a = document.activeElement;
-      return { groups: [...d.querySelectorAll('[role=group]')].map(g => g.getAttribute('aria-label')),
-               show_all: !!d.querySelector('[aria-label="' + SHOW_ALL + '"]'),
-               focus: a ? { text: (a.innerText || '').trim().slice(0, 40), group: a.closest('[role=group]')?.getAttribute('aria-label') || null } : null } }""" % json.dumps(PALETTE_SHOW_ALL)
+    # The Insert panel is the "/" menu under a search field: the same rows in the same sections. "Go to" names the sections;
+    # a press brings one to the top of the list, and a search narrows the list to what it finds.
+    PALETTE_JS = r"""() => { const d = document.querySelector('[role=dialog][aria-label="%s"]'); if (!d) return null;
+      const list = d.querySelector('[role=listbox]'); const a = document.activeElement;
+      return { sections: [...d.querySelectorAll('[role=group][aria-label="Go to"] button')].map(b => b.innerText.trim()),
+               here: (d.querySelector('[role=group][aria-label="Go to"] [aria-current]') || {}).innerText || null,
+               rows: d.querySelectorAll('[role=option]').length, scrolled: list ? Math.round(list.scrollTop) : null,
+               in_search: !!a && a.getAttribute('aria-label') === 'Search what to insert' } }""" % doors.INSERT_PANEL
 
     def d_insert_palette():
         cI, emailI, meI, iI, pI = new_member("c2pal", "1280")
@@ -4942,26 +4880,28 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
             at(pI, base, "/journal/notebook", first_run=True)
             at(pI, base, f"/journal/notebook?note={nid}", ".ProseMirror")
             door = pI.locator('[data-tour="note-toolbar"]').get_by_role("button", name=re.compile(r"^Insert( widget)?$")).filter(visible=True)
-            before, after, err = None, None, None
+            before, after, found, err = None, None, None, None
             try:
                 door.first.click(timeout=10000)
-                pI.get_by_role("dialog", name="Insert widget").first.wait_for(state="visible", timeout=15000)
-                pI.get_by_role("button", name=PALETTE_SHOW_ALL, exact=True).first.wait_for(state="visible", timeout=15000)
+                panel = pI.get_by_role("dialog", name=doors.INSERT_PANEL, exact=True)
+                panel.first.wait_for(state="visible", timeout=15000)
+                panel.get_by_role("option").first.wait_for(state="visible", timeout=15000)
                 before = pI.evaluate(PALETTE_JS)
-                pI.get_by_role("button", name=PALETTE_SHOW_ALL, exact=True).first.click()
+                panel.get_by_role("group", name="Go to").get_by_role("button").last.click()
                 pI.wait_for_timeout(500)
                 after = pI.evaluate(PALETTE_JS)
+                panel.get_by_role("combobox", name="Search what to insert").fill("chart")
+                pI.wait_for_timeout(400)
+                found = pI.evaluate(PALETTE_JS)
             except Exception as e:  # noqa: BLE001
                 err = str(e)[:300]
-            new_groups = [g for g in ((after or {}).get("groups") or []) if g not in ((before or {}).get("groups") or [])]
-            ok = (before and before["show_all"] and after and not after["show_all"] and len(new_groups) == 1
-                  and (after.get("focus") or {}).get("group") == new_groups[0])
-            C.step(pI, iI, "discover.insert-palette", "the Insert palette keeps the market snapshots behind Show all at its foot; Show all draws them and puts focus on the first",
-                   "PASS" if ok else "FAIL", before=before, after=after, new_group=new_groups, reach_error=err,
-                   scope=['[role=dialog][aria-label="Insert widget"]'])
+            ok = (before and before["in_search"] and len(before["sections"]) >= 2 and before["scrolled"] == 0 and after
+                  and after["here"] == before["sections"][-1] and after["scrolled"] > 0 and found and 0 < found["rows"] < before["rows"])
+            C.step(pI, iI, "discover.insert-palette", "Insert opens the panel with the cursor in its search; 'Go to' brings a section to the top; a search narrows the list",
+                   "PASS" if ok else "FAIL", before=before, after=after, found=found, reach_error=err,
+                   scope=[f'[role=dialog][aria-label="{doors.INSERT_PANEL}"]'])
             pI.keyboard.press("Escape")
-            # Pass 2 final fix (M9; final-fix row f): at 390 the palette's button is named "Show all widgets" too (the
-            # dialog is "Insert widget"; its visible words stay "Show all"). The touch row's "Insert widget" opens it.
+            # On a phone the same button opens the same panel as a sheet, fully inside the window.
             c9, i9, p9 = phone_of(cI)
             try:
                 at(p9, base, f"/journal/notebook?note={nid}", ".ProseMirror")
@@ -4970,23 +4910,17 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                 try:
                     d9.first.scroll_into_view_if_needed(timeout=5000)
                     d9.first.click(timeout=10000)
-                    # At 390 the row's "+" opens the phone's Insert sheet (Image, Attach a file, Scan with camera, then
-                    # PHONE_PALETTE_ROW): that row is the palette's door there (NoteEditorPage.jsx).
-                    row9 = p9.get_by_role("button", name=PHONE_PALETTE_ROW, exact=True).filter(visible=True)
-                    if C.vis_loc(row9, 5000):
-                        got9["door"] = f"+ > {PHONE_PALETTE_ROW}"
-                        row9.first.click(timeout=10000)
-                    p9.get_by_role("dialog", name="Insert widget").first.wait_for(state="visible", timeout=15000)
-                    b9 = p9.get_by_role("dialog", name="Insert widget").get_by_role("button", name=PALETTE_SHOW_ALL, exact=True)
-                    got9["named_button"] = C.vis_loc(b9, 10000)
-                    got9["words"] = b9.first.inner_text().strip() if got9["named_button"] else None
-                    got9["old_name"] = p9.get_by_role("button", name="Show all blocks", exact=True).count()
-                    got9.update(p9.evaluate(PALETTE_JS) or {})
+                    sheet9 = p9.get_by_role("dialog", name=doors.INSERT_PANEL, exact=True)
+                    sheet9.first.wait_for(state="visible", timeout=15000)
+                    sheet9.get_by_role("option").first.wait_for(state="visible", timeout=15000)
+                    p9.wait_for_timeout(500)
+                    got9 = {"box": sheet9.first.evaluate(COVER_JS), "panel": p9.evaluate(PALETTE_JS)}
                 except Exception as e:  # noqa: BLE001
                     err9 = str(e)[:300]
-                C.step(p9, i9, "discover.insert-palette", f"390 px: the Insert palette's Show all button is named '{PALETTE_SHOW_ALL}' (its words stay Show all)",
-                       "PASS" if got9.get("named_button") and (got9.get("words") or "").startswith("Show all") and not got9.get("old_name") else "FAIL",
-                       expected_name=PALETTE_SHOW_ALL, **got9, reach_error=err9, scope=['[role=dialog][aria-label="Insert widget"]'])
+                b9 = got9.get("box") or {}
+                C.step(p9, i9, "discover.insert-palette", "390 px: Insert opens the same panel as a sheet, inside the window, with its rows and its sections",
+                       "PASS" if b9.get("inside_x") and (got9.get("panel") or {}).get("rows") else "FAIL", **got9, reach_error=err9,
+                       scope=[f'[role=dialog][aria-label="{doors.INSERT_PANEL}"]'])
                 p9.keyboard.press("Escape")
             finally:
                 c9.close()
@@ -5010,7 +4944,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                  ("daily-brief", d_daily_brief), ("more-views", d_more_views), ("note-second-views", d_note_second_views),
                  # Pass 2 final fix, part 2: the recap door with a daily template on a day with no note (I1, row b).
                  ("recap-template", d_recap_template),
-                 ("plus-ask-390", d_plus_ask_390), ("insert-palette", d_insert_palette))
+                 ("ask-390", d_ask_390), ("insert-palette", d_insert_palette))
         for name, fn in doors:
             HOLD.clear()
             try:

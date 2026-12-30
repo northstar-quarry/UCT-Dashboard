@@ -42,10 +42,27 @@ describe('the words a member typed on a day', () => {
     await waitFor(() => expect(writes).toHaveLength(1)); await act(async () => { await new Promise((r) => setTimeout(r, 60)) })
     const after = await box('Pre-market prep')
     expect(after.value).toBe('my plan')
-    expect(document.body.textContent.match(/couldn't save/g)).toHaveLength(1)      // said on that box alone
+    expect(document.body.textContent.match(/Couldn’t save this note/g)).toHaveLength(1)      // said on that box alone
     putOk = true                                                                 // and the next blur saves them
     await act(async () => { fireEvent.blur(after) })
     await waitFor(() => expect(server['2026-12-21'].prepNotes).toBe('my plan'))
+    expect(document.body.textContent).not.toMatch(/Couldn’t save/)
+  })
+  it('A2: Try again under the box saves them too', async () => {
+    open({ '2026-12-21': { ...EMPTY } }); const b = await box('Pre-market prep'); putOk = false
+    fireEvent.change(b, { target: { value: 'my plan' } }); await act(async () => { fireEvent.blur(b) })
+    const again = await screen.findByRole('button', { name: 'Try again' }); putOk = true
+    await act(async () => { fireEvent.click(again) })
+    await waitFor(() => expect(server['2026-12-21'].prepNotes).toBe('my plan'))
+  })
+  it('A3: a closed fold still says its words are not saved', async () => {
+    open({ '2026-12-21': { ...EMPTY } }); const b = await box('Pre-market prep'); putOk = false
+    fireEvent.change(b, { target: { value: 'my plan' } }); await act(async () => { fireEvent.blur(b) })
+    await screen.findByRole('button', { name: 'Try again' })
+    const head = screen.getByRole('button', { name: /Pre-market prep/ })
+    expect(head.textContent).toBe('Pre-market prep')
+    fireEvent.click(head)
+    expect(head.textContent).toBe('Pre-market prepmy planNot saved')
   })
   it('B: another device wrote the prep since; a recap typed here does not put the old prep back', async () => {
     open({ '2026-12-21': { ...EMPTY, prepNotes: 'old' } }); const b = await box('Post-market recap')
@@ -97,7 +114,8 @@ describe('the words a member typed on a day', () => {
     fireEvent.change(b, { target: { value: 'one' } }); await act(async () => { fireEvent.blur(b) })
     fireEvent.change(b, { target: { value: 'one two' } })
     await act(async () => { release(); await new Promise((r) => setTimeout(r, 60)) })
-    expect(screen.getByText(/unsaved/)).toBeInTheDocument()
+    expect(screen.getByText('Unsaved')).toBeInTheDocument()
+    expect(screen.queryByText('Saved')).toBeNull()
     await act(async () => { fireEvent.blur(b); go('/away') })
     await act(async () => { await new Promise((r) => setTimeout(r, 60)) })
     expect(writes.map((w) => w.body.prepNotes)).toEqual(['one', 'one two'])

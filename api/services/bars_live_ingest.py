@@ -607,6 +607,9 @@ async def _flush_loop() -> None:
     last_end, backoff = time.monotonic(), False
     async with httpx.AsyncClient(timeout=httpx.Timeout(FLUSH_TIMEOUT_S, connect=3.0)) as client:
         while True:
+            # (2026-12-29) nothing of the last push is held while the next one waits: an httpx answer sits in a cycle with its
+            # request, so a pass of gc_watch just then would set the whole body (~2 MB after a busy minute) aside until the night
+            payload = body = r = reply = None
             await _wait_turn(last_end, backoff)
             backoff = True   # (until this push is acknowledged)
             payload = next_payload()

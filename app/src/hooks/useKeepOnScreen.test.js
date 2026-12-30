@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { keepOnScreenShift } from './useKeepOnScreen'
+import { renderHook } from '@testing-library/react'
+import useKeepOnScreen, { keepOnScreenShift } from './useKeepOnScreen'
 
 const R = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height })
 
@@ -23,5 +24,29 @@ describe('keepOnScreenShift (owner 12-07: menus opened off the bottom of a 1280x
   it('past the right edge: slides left', () => {
     const { dx } = keepOnScreenShift(R(1200, 100, 230, 200), null, 1280, 720)
     expect(1200 + 230 + dx).toBe(1280 - 8)
+  })
+})
+
+// jsdom lays nothing out: the boxes are given.
+describe('a popup that is not drawn on the body stays inside the window that would cut it off', () => {
+  const put = (el, rect) => { el.getBoundingClientRect = () => rect; return el }
+  const world = (panelRect) => {
+    const panel = put(document.createElement('div'), panelRect)
+    panel.style.overflow = 'hidden'
+    const mic = put(document.createElement('span'), R(700, 560, 28, 28))
+    const said = put(document.createElement('span'), R(700, 596, 270, 90))      // hangs under the microphone, to its right
+    panel.append(mic); mic.append(said); document.body.append(panel)
+    return { mic, said }
+  }
+  const moved = (inside) => {
+    const { mic, said } = world(R(300, 100, 460, 540))                          // a window from 300 to 760, its foot at 640
+    renderHook(() => useKeepOnScreen({ current: said }, true, { current: mic }, inside ? { inside } : undefined))
+    return said.style.translate
+  }
+  it('moves left of its right edge and opens upward at its foot', () => {
+    expect(moved(true)).toBe('-218px -130px')                                   // right edge at 752, foot 4px over the microphone
+  })
+  it('without `inside` only the screen counts, as before', () => {
+    expect(moved(false)).toBe('')
   })
 })

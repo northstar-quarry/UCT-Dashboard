@@ -5,7 +5,8 @@ import { BoardPartContext } from '../lib/tabHotkey'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 
-vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: 'a1', account: { id: 'a1' } }) }))
+const chosen = vi.hoisted(() => ({ id: 'a1' }))
+vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: chosen.id, account: { id: chosen.id } }) }))
 vi.mock('../tabs/OpenPositionsTab', () => ({
   default: function Open({ onTradeWritten }) {
     const inPart = useContext(BoardPartContext)
@@ -15,7 +16,10 @@ vi.mock('../tabs/OpenPositionsTab', () => ({
 vi.mock('../surfaces/InsightsSurface', () => ({ default: () => <p>insights page</p> }))
 vi.mock('../tabs/CompassTab', () => ({ default: () => <p>compass page</p> }))
 vi.mock('../surfaces/NotebookSurface', () => ({ default: () => <p>notebook page</p> }))
-vi.mock('../components/CompassChat', () => ({ default: ({ accountId, fill }) => <p>{`chat ${accountId} ${fill}`}</p> }))
+vi.mock('../components/CompassChat', async () => {
+  const { useState } = await import('react')
+  return { default: function Chat({ accountId, fill }) { const [openedFor] = useState(accountId); return <p data-opened-for={openedFor}>{`chat ${accountId} ${fill}`}</p> } }
+})
 const plan = vi.hoisted(() => ({ paid: true, mode: 'web' }))
 vi.mock('../../../context/AuthContext', () => ({ useIsPaid: () => plan.paid, useAuth: () => ({}) }))
 vi.mock('../../../lib/billingMode', () => ({ useBillingMode: () => plan.mode }))
@@ -55,6 +59,16 @@ describe('whole Journal pages on a board', () => {
     expect(await screen.findByText(text)).toBeTruthy()
     expect(screen.getByTestId('part-widget').getAttribute('data-part')).toBe(part)
   })
+  it('another account is another chat, never the one of before with another name', async () => {
+    const { rerender } = render(<MemoryRouter><PartWidget part="coach-chat" /></MemoryRouter>)
+    expect(await screen.findByText('chat a1 true')).toHaveAttribute('data-opened-for', 'a1')
+    chosen.id = 'a2'
+    try {
+      rerender(<MemoryRouter><PartWidget part="coach-chat" /></MemoryRouter>)
+      expect(await screen.findByText('chat a2 true')).toHaveAttribute('data-opened-for', 'a2')
+    } finally { chosen.id = 'a1' }
+  })
+
   it.each(['coach-chat', 'compass-page', 'week-review', 'day-recap', 'trader-profile'])('%s says it needs a plan, and in the phone apps names none', (part) => {
     plan.paid = false
     try {

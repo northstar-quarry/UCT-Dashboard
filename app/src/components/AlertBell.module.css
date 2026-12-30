@@ -30,8 +30,10 @@
   position: absolute;
   top: 2px; right: 0;
   min-width: 16px; height: 16px;
-  background: var(--loss);
-  color: var(--text-bright);
+  /* A count, not a loss: it stays red whatever colours the member picked for up and down. White on it in every theme (the
+     theme's bright text is nearly black in a light one), and the red a step deeper so that the small digits read on it. */
+  background: var(--count-bg);
+  color: var(--count-ink);
   font-family: var(--font-mono);
   /* Finish batch (2026-11-05, owner-approved app-wide): 9 px was the one size under the type scale on every screen;
      the scale's smallest step: 10 px, and 11 on a phone (<=640, tokens.css's phone comfort scale; a tablet stays 10).
@@ -43,135 +45,97 @@
   line-height: 1;
 }
 
+/* The list, in the app's quiet look (docs/uct-signature-style.md): a floating menu with plain rows, in the page's theme. */
 .dropdown {
   position: absolute;
   top: 100%;
   right: 0;
   width: min(320px, calc(100vw - 24px));
-  max-height: 400px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  max-height: min(440px, 70vh);   /* "Show here" fits whole, its last line too */
+  background: var(--set-raised);
+  border: 1px solid var(--set-outline);
+  border-radius: 10px;
+  box-shadow: var(--set-shadow);
   z-index: 500;
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  font-family: var(--font-sans);
+  color: var(--set-text);
 }
 
 .header {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--set-line);
 }
 
-.headerTitle {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 1.5px;
-  color: var(--text-bright);
-  text-transform: uppercase;
-}
+.headerTitle { font-size: 13px; font-weight: 700; color: var(--set-bright); }
 
 .markAll {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  color: var(--ut-green-bright);
-  background: transparent;
+  padding: 4px 8px;
   border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--set-dim);
+  font: 500 12px/1.4 var(--font-sans);
+  white-space: nowrap;
   cursor: pointer;
-  padding: 2px 6px;
 }
-.markAll:hover { text-decoration: underline; }
-/* QA pass 4 (2026-12-21): "Mark all read" and "Price alerts" were 15 px tall at 9 px type in the phone app's alert
-   list. On touch they are a 44 px target in readable type; the drawn row is unchanged (the box reaches past it). */
+.markAll:hover { background: var(--set-soft); color: var(--set-bright); }
+/* QA pass 4 (2026-12-21): "Mark all read" and "Price alerts" were 15 px tall in the phone app's alert list. On touch they
+   are a 44 px target; the drawn row is unchanged (the box reaches past it). */
 @media (max-width: 1024px), (hover: none) and (pointer: coarse) {
-  .markAll { position: relative; font-size: 11px; }
+  .markAll { position: relative; font-size: 13px; }
   .markAll::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: var(--tap-min, 44px); transform: translateY(-50%); }
 }
-.headerActions { display: inline-flex; align-items: center; gap: 4px; }
+.headerActions { display: inline-flex; align-items: center; gap: 2px; }
 /* Filter (Show here): the same groups as the workspace bell's Show in Inbox */
-.filterDot { display: inline-block; width: 5px; height: 5px; margin-left: 4px; border-radius: 50%; background: var(--text-bright); vertical-align: middle; }
-.kinds { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px; overflow-y: auto; }
-.kindsHead { font-size: 11px; font-weight: 600; color: var(--text-muted); padding: 2px 4px 6px; }
+.filterDot { display: inline-block; width: 5px; height: 5px; margin-left: 4px; border-radius: 50%; background: var(--set-bright); vertical-align: middle; }
+.kinds { display: flex; flex-direction: column; gap: 2px; padding: 8px 8px 10px; overflow-y: auto; }
+.kindsHead { font-size: 11.5px; font-weight: 600; color: var(--set-dim); padding: 2px 4px 6px; }
 .kind { display: flex; align-items: flex-start; gap: 8px; padding: 5px 4px; border-radius: 6px; cursor: pointer; }
-.kind:hover { background: var(--bg-hover, rgba(255,255,255,0.04)); }
-.kind input { margin-top: 2px; accent-color: var(--text-bright); }
+.kind:hover { background: var(--set-soft); }
+.kind input { margin-top: 2px; accent-color: var(--set-bright); }
 .kindText { display: flex; flex-direction: column; min-width: 0; }
-.kindLabel { font-size: 12px; color: var(--text-bright); }
-.kindHint { font-size: 11px; color: var(--text-muted); }
-.kindsNote { font-size: 11px; color: var(--text-muted); padding: 8px 4px 0; line-height: 1.4; }
+.kindLabel { font-size: 12.5px; font-weight: 500; color: var(--set-text); }
+.kindHint { font-size: 11.5px; color: var(--set-dim); }
+.kindsNote { font-size: 11.5px; color: var(--set-dim); padding: 8px 4px 0; line-height: 1.4; }
+@media (max-width: 1024px) { .kind { min-height: var(--tap-min); box-sizing: border-box; } }
 
-.empty {
-  padding: 24px 14px;
-  text-align: center;
-  color: var(--text); font-weight: 500;
-  font-size: 12px;
-}
+.empty { padding: 26px 16px; text-align: center; font-size: 12.5px; line-height: 1.5; color: var(--set-dim); }
 
 /* ── "could not check delivery" (TERM-033) ────────────────────────────────
    The delivery-health read FAILED: a statement about our check, not about the
    alerts, so it is muted rather than painted like a delivery failure. */
 .deliveryUnknown {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
-  border-bottom: 1px solid var(--border);
-  padding: 8px 14px;
-  font-size: 11px;
-  color: var(--text-muted);
+  padding: 8px 6px 8px 12px;
+  border-bottom: 1px solid var(--set-line);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--set-dim);
 }
+.deliveryUnknown > svg { flex: none; }
 
 /* ── "not delivered everywhere" ───────────────────────────────────────────
    The member-facing face of api/services/alert_fired_log.delivery_failures().
    Deliberately reads as a WARNING, not as another notification — it is a
-   statement about what is MISSING from the list below it. */
-.trouble {
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--loss) 6%, transparent);
-  padding: 8px 14px 10px;
-}
-
-.troubleHead {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  color: var(--danger-ink);
-  margin-bottom: 6px;
-}
-
-.troubleRow {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  font-size: 11px;
-  line-height: 1.5;
-}
-
-.troubleSym {
-  font-family: var(--font-mono);
-  font-weight: 700;
-  color: var(--text-bright);
-  flex-shrink: 0;
-}
-
-.troubleWhat {
-  font-family: var(--font-sans);
-  color: var(--text-muted);
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+   statement about what is MISSING from the list below it. A failure, so it keeps its red whatever colours the member
+   picked for up and down (the loss colour is green for some). */
+.trouble { flex: none; padding: 8px 12px 10px; border-bottom: 1px solid var(--set-line); background: var(--set-bad-soft); }
+.troubleHead { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--set-bad); }
+.troubleRow { display: flex; align-items: baseline; gap: 8px; font-size: 12px; line-height: 1.6; }
+.troubleSym { flex-shrink: 0; font-weight: 700; color: var(--set-bright); }
+.troubleWhat { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--set-rest); }
 
 /* A second marker on the bell itself, offset from the unread badge so both can
    show at once — an undelivered alert is exactly the thing an unread count
@@ -183,62 +147,33 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--loss);
+  background: var(--error);
   box-shadow: 0 0 0 1.5px var(--bg-elevated);
 }
+/* the finger's box is wider than the bell: the mark stays at the bell */
+@media (max-width: 1024px) { .troubleDot { bottom: 11px; right: 11px; } }
 
-.list {
-  overflow-y: auto;
-  flex: 1;
-}
+.list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px; }
+.list:empty { display: none; }
 
-.item {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
-  cursor: pointer;
-  transition: background 0.1s;
-}
-.item:last-child { border-bottom: none; }
-.item:hover { background: var(--bg-hover); }
+.item { display: flex; align-items: flex-start; gap: 10px; padding: 8px; border-radius: 6px; cursor: pointer; }
+.item:hover { background: var(--set-soft); }
+.item:focus-visible { outline-offset: -2px; }
 /* S7 first slice: a small, honest affordance that this item navigates
    somewhere (vs. mark-read-only) — no new component, no redesign. */
 .itemLinked:hover .itemTitle { text-decoration: underline; }
 
-.unread {
-  background: color-mix(in srgb, var(--gain) 4%, transparent);
-  border-left: 2px solid var(--ut-green);
-}
+/* How serious it is: the colour of its icon. Never the up/down pair. */
+.itemIcon { flex-shrink: 0; margin-top: 1px; color: var(--set-dim); }
+.sevCritical .itemIcon { color: var(--set-bad); }
+.sevWarning .itemIcon { color: var(--set-warn); }
 
-.sevCritical { border-left-color: var(--loss); }
-.sevWarning { border-left-color: var(--ut-gold); }
-.sevInfo { border-left-color: var(--ut-green); }
-
-.itemIcon {
-  font-size: 14px;
-  flex-shrink: 0;
-  margin-top: 1px;
-}
-
-.itemBody {
-  flex: 1;
-  min-width: 0;
-}
-
-.itemTitle {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-bright);
-  margin-bottom: 2px;
-}
-
+.itemBody { flex: 1; min-width: 0; }
+.itemTitle { margin-bottom: 1px; font-size: 12.5px; font-weight: 500; line-height: 1.4; color: var(--set-text); }
+.unread .itemTitle { font-weight: 600; color: var(--set-bright); }
 .itemMsg {
-  font-family: var(--font-sans);
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: 12px;
+  color: var(--set-dim);
   line-height: 1.4;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -247,13 +182,10 @@
   -webkit-box-orient: vertical;
 }
 
-.itemTime {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  color: var(--text-muted);
-  flex-shrink: 0;
-  margin-top: 2px;
-}
+.itemSide { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; margin-top: 2px; }
+.itemTime { flex-shrink: 0; font-size: 11px; color: var(--set-faint); white-space: nowrap; }
+/* Not read yet. */
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--set-rest); }
 
 /* ⚰️ A phone-only override once restated this same width and pushed the panel
    off-screen with `right: -40px` — the bell is the rightmost item in

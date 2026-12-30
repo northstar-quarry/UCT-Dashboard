@@ -6,12 +6,13 @@
  * only words it. The plan is FROZEN at its first match, so editing the plan note later never
  * changes what this card says — only Re-link does, and it says so.
  *
- * A trade with no plan is labelled Unplanned: flagged, never hidden. Dark behind
+ * A trade with no plan says so on one line, with the way to link one: flagged, never hidden. Dark behind
  * `notebook_plan_grading_enabled` (renders nothing while off).
  */
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import usePlanGrade from '../../hooks/usePlanGrade'
+import p from '../pageParts.module.css'
 import styles from './PlanGradeCard.module.css'
 import { LABEL_TEXT, TIER_TEXT, checkDetail, checkVerdict, px } from '../../lib/planGradeText'
 
@@ -92,7 +93,7 @@ export default function PlanGradeCard({ tradeId, trade, onTagSetup, onOpenNote, 
         ? 'Marked as a trade with no plan.'
         : `Linked to “${picked?.title || 'the plan you picked'}”. The grade above is for that plan.`)
     } catch (e) {
-      setActionError(e.message || 'Could not re-link')
+      setActionError(e.message || 'That plan could not be linked. Try again.')
     } finally {
       setBusy(false)
     }
@@ -108,37 +109,38 @@ export default function PlanGradeCard({ tradeId, trade, onTagSetup, onOpenNote, 
       if (note?.id && onOpenNote) onOpenNote(note.id)
     } catch (e) {
       setReviewState(null)
-      setActionError(e.message || 'Could not write the review note')
+      setActionError(e.message || 'The review note could not be written. Try again.')
     }
+  }
+
+  const tagSetup = async () => {
+    setActionError(null)
+    if (await onTagSetup(grade.setupChip.setup) === false) setActionError('The setup was not saved. Try again.')
+    else mutate()
   }
 
   let body
   if (isLoading && !grade) {
-    body = <p className={styles.muted} role="status" data-testid="plan-grade-loading">Reading your plan…</p>
+    body = <p className={p.quiet} role="status" data-testid="plan-grade-loading">Reading your plan…</p>
   } else if (error) {
     body = (
-      <p className={styles.muted} role="alert">
+      <p className={p.quiet} role="alert">
         Couldn’t load the plan grade.{' '}
-        <button type="button" className={styles.linkBtn} onClick={() => mutate()}>Try again</button>
+        <button type="button" className={p.link} onClick={() => mutate()}>Try again</button>
       </p>
     )
   } else if (!grade) {
     body = null
   } else if (grade.status === 'unplanned' || grade.status === 'member_none') {
     body = (
-      <>
-        <p className={styles.statusLine}>
-          <span className={`${styles.chip} ${styles.chipUnplanned}`} data-testid="plan-grade-unplanned">Unplanned</span>
-          {grade.status === 'member_none'
-            ? 'You marked this trade as having no plan.'
-            : 'No plan for this trade was written before entry. Link a plan note, or write one with Entry, Stop, Target and Shares before your next trade.'}
-        </p>
-      </>
+      <p className={p.quiet} data-testid="plan-grade-unplanned">
+        {grade.status === 'member_none' ? 'You marked this trade as having no plan.' : 'No plan for this trade was written before entry.'}
+      </p>
     )
   } else if (grade.status === 'needs_pick') {
     body = (
       <>
-        <p className={styles.statusLine}>More than one plan could be this trade’s. Pick the one you traded:</p>
+        <p className={p.text}>More than one plan could be this trade’s. Pick the one you traded:</p>
         <CandidateList candidates={grade.candidates || []} busy={busy} onPick={pick} allowNone />
       </>
     )
@@ -147,13 +149,13 @@ export default function PlanGradeCard({ tradeId, trade, onTagSetup, onOpenNote, 
     const checks = grade.checks || {}
     body = (
       <>
-        <p className={styles.source} data-tour="plan-grade-source">
+        <p className={p.quiet} data-tour="plan-grade-source">
           {plan.sourceLabel || 'Plan'}
-          {plan.matchTier ? <span className={styles.muted}> · {TIER_TEXT[plan.matchTier] || plan.matchTier}</span> : null}
+          {plan.matchTier ? <span> · {TIER_TEXT[plan.matchTier] || plan.matchTier}</span> : null}
           {plan.noteId ? (
-            <> · <Link className={styles.linkBtn} to={noteHref(plan.noteId)}>{plan.noteTitle || 'Open the plan'}</Link></>
+            <> · <Link className={p.link} to={noteHref(plan.noteId)}>{plan.noteTitle || 'Open the plan'}</Link></>
           ) : null}
-          {checks.r ? <span className={styles.muted}> · 1R = {px(checks.r)}</span> : null}
+          {checks.r ? <span> · 1R = {px(checks.r)}</span> : null}
         </p>
         <ul className={styles.checks} aria-label="Plan checks" data-tour="plan-grade-checks">
           {CHECKS.map(({ key, label }) => {
@@ -170,50 +172,49 @@ export default function PlanGradeCard({ tradeId, trade, onTagSetup, onOpenNote, 
         </ul>
         {grade.labels?.length ? (
           <ul className={styles.labels} aria-label="About this grade">
-            {grade.labels.map((l) => <li key={l} className={styles.label}>{LABEL_TEXT[l] || l}</li>)}
+            {grade.labels.map((l) => <li key={l}>{LABEL_TEXT[l] || l}</li>)}
           </ul>
         ) : null}
-        <p className={styles.frozen} data-tour="plan-grade-frozen">
+        <p className={`${p.quiet} ${styles.frozen}`} data-tour="plan-grade-frozen">
           Frozen when it was first matched{plan.relinkedAt ? ', then re-linked by you' : ''}. Editing the plan does not change this grade.
         </p>
-        {grade.setupChip && onTagSetup ? (
-          <button type="button" className={styles.setupChip} data-testid="plan-setup-chip"
-            onClick={async () => { await onTagSetup(grade.setupChip.setup); mutate() }}>
-            Tag setup: {grade.setupChip.setup}
-          </button>
-        ) : null}
       </>
     )
   }
 
   const canRelink = grade && grade.status !== 'needs_pick'
   const canReview = grade && grade.status === 'planned'
+  // Nothing graded: the name, what is so and the one button share a line.
+  const oneLine = !canReview && grade?.status !== 'needs_pick'
 
   return (
-    <section className={styles.card} aria-labelledby={titleId} data-testid="plan-grade-card" data-tour="plan-grade-card">
-      <h2 id={titleId} className={styles.title}>Plan vs execution</h2>
+    <section className={`${p.card} ${oneLine ? p.line : ''}`} aria-labelledby={titleId} data-testid="plan-grade-card" data-tour="plan-grade-card">
+      <h2 id={titleId} className={p.title}>Plan vs execution</h2>
       {body}
-      {actionError && <p className={styles.error} role="alert">{actionError}</p>}
-      <p className={`${styles.muted} ${styles.notice}`} role="status" data-plan-grade-status="">{notice}</p>
       {(canRelink || canReview) && (
-        <div className={styles.actions} data-tour="plan-grade-actions">
+        <div className={`${p.btns} ${oneLine ? '' : styles.actions}`} data-tour="plan-grade-actions">
           {canReview && (
-            <button type="button" className={styles.actionBtn} onClick={writeReview} disabled={reviewState === 'saving'}>
+            <button type="button" className={p.btn} onClick={writeReview} disabled={reviewState === 'saving'}>
               {reviewState === 'saving' ? 'Writing…' : 'Write review note'}
             </button>
           )}
+          {grade.setupChip && onTagSetup && (
+            <button type="button" className={p.btn} data-testid="plan-setup-chip" onClick={tagSetup}>Tag setup: {grade.setupChip.setup}</button>
+          )}
           {canRelink && (
-            <button type="button" ref={relinkBtnRef} className={styles.actionBtn} aria-expanded={relinking}
+            <button type="button" ref={relinkBtnRef} className={p.btn} aria-expanded={relinking}
               onClick={() => setRelinking((v) => !v)}>
               {grade.status === 'planned' ? 'Re-link' : 'Link a plan'}
             </button>
           )}
         </div>
       )}
+      {actionError && <p className={`${p.wrong} ${styles.said}`} role="alert">{actionError}</p>}
+      <p className={`${p.quiet} ${styles.said}`} role="status" data-plan-grade-status="">{notice}</p>
       {relinking && canRelink && (
         (grade.candidates || []).length
           ? <CandidateList candidates={grade.candidates} busy={busy} onPick={pick} allowNone={grade.status === 'planned'} />
-          : <p className={styles.muted}>No plan notes on {grade.symbol} from the 30 days before entry. Link one from the note itself.</p>
+          : <p className={`${p.quiet} ${styles.said}`}>No plan notes on {grade.symbol} from the 30 days before entry. Link one from the note itself.</p>
       )}
     </section>
   )

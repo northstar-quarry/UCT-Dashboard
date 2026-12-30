@@ -77,8 +77,9 @@ const rowOf = (rel, n) => ({
  *  the editor, every button of a function handed to it as a prop (whatever its name), every button of a component
  *  rendered inside it (followed to its file through the editor's imports), and NoteMenuActions (the `noteMenu` render
  *  prop NotebookTab passes). A row defined in a new helper is found the same way and fails by name without an id.
- *  Not rows: a form's own controls inside a row (FORM_CONTROLS) and a chunk-failure "Reload". */
+ *  Not rows: a form's own controls inside a row (FORM_CONTROLS), a chunk-failure "Reload", and the "…" that opens it. */
 const NOT_ROWS = new Set([...FORM_CONTROLS, 'Reload'])
+const isRow = (n) => isButton(n) && !NOT_ROWS.has(textOf(n)) && !attr(n, 'data-more-trigger')
 function morePanelRows() {
   const rel = 'components/notebook/NoteEditorPage.jsx'
   const ast = parse(rel)
@@ -94,7 +95,7 @@ function morePanelRows() {
   const out = []
   const files = new Set()
   const collect = (root, file) => visit(root, (n) => {
-    if (isButton(n) && !NOT_ROWS.has(textOf(n))) out.push(rowOf(file, n))
+    if (isRow(n)) out.push(rowOf(file, n))
     const name = n.type === 'JSXElement' && n.openingElement.name.name
     if (file === rel && name && /^[A-Z]/.test(name) && name !== 'UIcon' && name !== 'NoteMoreMenu' && imports.get(name)?.startsWith('./')) {
       files.add(`components/notebook/${imports.get(name).slice(2).replace(/\.jsx?$/, '')}.jsx`)
@@ -120,16 +121,30 @@ function rowButtons(rel) {
   return out
 }
 
+/** The New menu's rows are the picker's PickerRow elements: every one whose press is counted (`onClick={start(…)}`). */
+function pickerRows(rel) {
+  const out = []
+  visit(parse(rel), (n) => {
+    if (n.type !== 'JSXElement' || n.openingElement.name.name !== 'PickerRow') return
+    const press = attr(n, 'onClick')?.value?.expression
+    if (press?.type === 'CallExpression' && press.callee.name === 'start') out.push({ ...rowOf(rel, n), label: attrLit(n, 'name') || '(row)' })
+  })
+  return out
+}
+
 describe('a menu row with no usage id fails by name', () => {
   const objects = ROW_OBJECT_FILES.flatMap(rowObjects)
   // De-duplicated by place: a row both role-marked and inside the panel is one row.
-  const buttons = [...new Map([...ROW_JSX_FILES.flatMap(rowButtons), ...morePanelRows()].map((b) => [b.where, b])).values()]
+  const buttons = [...new Map([...ROW_JSX_FILES.flatMap(rowButtons), ...morePanelRows(), ...pickerRows('components/notebook/TemplatePicker.jsx')]
+    .map((b) => [b.where, b])).values()]
 
   it('NON-VACUITY: the walk found the menus it reads', () => {
-    expect(objects.length).toBeGreaterThan(30)
-    expect(buttons.length).toBeGreaterThan(12)
-    expect(objects.map((o) => o.label)).toContain('Blank')
-    expect(buttons.map((b) => b.label)).toEqual(expect.arrayContaining(['Duplicate note', 'History', 'Move to Trash', 'Ask about this note']))
+    expect(objects.length).toBeGreaterThan(24)
+    expect(buttons.length).toBeGreaterThan(20)
+    expect(objects.map((o) => o.label)).toEqual(expect.arrayContaining(['Font', 'Quick note', 'Export']))
+    expect(buttons.map((b) => b.label)).toEqual(expect.arrayContaining(['Blank note', 'Duplicate note', 'History', 'Move to Trash']))
+    // The tabs of the note's one AI window: a component draws their words, so they are known by their ids.
+    expect(buttons.map((b) => b.row)).toEqual(expect.arrayContaining(['ask_note', 'ask_notebook', 'writing_help']))
   })
 
   it('every row object names its `row`', () => {

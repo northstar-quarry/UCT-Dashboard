@@ -14,9 +14,9 @@ export default function LockedGlyph({ note, className = '' }) {
       className={`${styles.glyph} ${className}`}
       role="img"
       aria-label="Locked"
-      title="Locked — editing is off until you unlock it"
+      title="Locked: editing is off until you unlock it"
     >
-      <UIcon name="lock" size={12} gold={false} />
+      <UIcon name="lock" size={16} gold={false} />
     </span>
   )
 }

@@ -2481,6 +2481,34 @@ def _resume_gate_stats(stats: dict, through: int) -> dict:
     return {**stats, "built": total, "settled_bars": {**sb, "current_rows": on}}
 
 
+#: {session: how often this server has tried to put that night in the archive}; `_NIGHT_TRIES` = it is there, or given up on.
+_NIGHTS_LOOKED_FOR: dict = {}
+_NIGHT_TRIES = 3
+
+
+def _keep_a_missed_night() -> None:
+    """The night of a complete build that is not in the archive. A restart between a build's last row and the steps after it
+    loses them, and the resume job then finds every row current (12-29: the build done at 08:41:44 UTC, the server
+    replaced within the minute; the nights of 12-07, 12-09, 12-21 and 12-28 were lost). The rows are there until the
+    next build, so the steps run from them now, on the nightly's own condition: enough rows on one session."""
+    from api.services.screener import asof_archive, snapshot_db
+    table = snapshot_db.session_of_the_table()
+    if table is None:
+        return
+    session, on, total = table
+    if on < total * NIGHTLY_CURRENT_SHARE or _NIGHTS_LOOKED_FOR.get(session, 0) >= _NIGHT_TRIES:
+        return
+    if not asof_archive._r2_configured():
+        return
+    if str(session) in asof_archive.read_index("nightly", strict=True):
+        _NIGHTS_LOOKED_FOR[session] = _NIGHT_TRIES
+        return
+    _NIGHTS_LOOKED_FOR[session] = _NIGHTS_LOOKED_FOR.get(session, 0) + 1
+    print(f"[scheduler] the night of {session} is complete ({on} of {total} rows) and not in the archive: keeping it now")
+    _record_screen_membership("missed night")
+    _archive_screener_history("missed night")
+
+
 def _run_snapshot_resume() -> None:
     """The resume job. Never raises. Off with SCREENER_SNAPSHOT_RESUME_ENABLED=0."""
     try:
@@ -2498,7 +2526,9 @@ def _run_snapshot_resume() -> None:
         if rows is not None and screener_universe.renew().get("renewed"):     # the nightly died before it had the list
             rows, why = plan()
         if rows is None:
-            if why not in ("every row is current", "outside the resume window"):
+            if why in ("every row is current", "outside the resume window"):
+                _keep_a_missed_night()
+            else:
                 print(f"[scheduler] screener snapshot resume: not run ({why}; behind={behind})")
             return
         session = snapshot_builder.settled_session(now)

@@ -1,13 +1,15 @@
 .card {
   position: relative;
-  border: 1px solid var(--border-accent);
-  background: var(--bg-surface);
-  border-radius: 12px;
+  border: 1px solid var(--set-line);
+  background: var(--set-card);
+  border-radius: var(--radius-lg);
   overflow: hidden;
-  max-width: 740px;
+  max-width: 620px;
+  box-sizing: border-box;
+  color: var(--set-text);
   /* The note's body is serif; a post is someone else's words, set in the app's own face. */
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--text-lg);
   line-height: 1.5;
   user-select: text;
   animation: tweetCardIn 0.28s ease both;
@@ -22,7 +24,7 @@
   .card { animation: none; }
 }
 
-.cmain { padding: 12px 16px; }
+.cmain { padding: 12px; }
 
 .chead {
   display: flex;
@@ -33,87 +35,68 @@
 
 .avatar {
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   box-sizing: border-box;
   /* The author's colour is the ring (set inline); the initials sit on a token surface so they
      read in every theme, the light one included. */
-  border: 2px solid var(--border-accent);
+  border: 2px solid var(--set-edge);
   border-radius: 50%;
-  background: var(--bg-elevated);
+  background: var(--set-raised);
   display: grid;
   place-items: center;
-  font-weight: 700;
-  font-size: 12px;
-  color: var(--text-bright);
+  font-weight: 600;
+  font-size: 11px;
+  color: var(--set-bright);
   object-fit: cover;
 }
 
 .name {
   font-weight: 600;
-  color: var(--text-bright);
-  font-size: 14px;
+  color: var(--set-bright);
+  font-size: var(--text-md);
   line-height: 1.25;
 }
 
 .handle {
-  color: var(--text-faint);
-  font-size: 12px;
+  color: var(--set-faint);
+  font-size: var(--text-base);
   line-height: 1.25;
 }
 
 .xmark {
   margin-left: auto;
-  color: var(--text-faint);
+  align-self: flex-start;
+  color: var(--set-faint);
   display: flex;
   gap: 8px;
   align-items: center;
 }
 
-.rm {
-  position: absolute;
-  top: 10px;
-  right: 32px;
+/* Its "…": shown when the card is pointed at or reached by the keyboard, always on touch. */
+.menu {
+  margin: -4px 0;
   opacity: 0;
-  width: 22px;
-  height: 22px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-muted);
-  border-radius: 4px;
-  cursor: pointer;
 }
-
-.card:hover .rm,
-.rm:focus-visible { opacity: 1; }
-
-.rm:hover {
-  background: var(--bg-hover);
-  color: var(--danger-ink);
-}
+.card:hover .menu,
+.menu:focus-visible,
+.menu[data-open] { opacity: 1; }
 
 .ctext {
-  color: var(--text-bright);
+  color: var(--set-bright);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.gone { color: var(--text-faint); }
+.gone { color: var(--set-dim); }
 
-.cash {
-  color: var(--text-bright);
-  font-weight: 500;
-}
+.cash { font-weight: 600; }
 
 .cimg {
   margin-top: 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
-  background: var(--bg-elevated);
+  background: var(--set-soft);
 }
 
 .cimg img {
@@ -129,47 +112,47 @@
   gap: 8px;
   align-items: center;
   margin-top: 8px;
-  color: var(--text-faint);
-  font-size: 12px;
+  color: var(--set-faint);
+  font-size: var(--text-base);
 }
 
 .cfoot a {
-  color: var(--text-muted);
+  color: var(--set-blue);
   text-decoration: none;
 }
 
-.cfoot a:hover { color: var(--text-bright); }
+.cfoot a:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .stamp {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 24px;
-  padding: 8px 16px;
-  border-top: 1px solid var(--border);
-  background: var(--bg-elevated);
-  font-size: 12px;
-  color: var(--text-muted);
+  gap: 4px 24px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--set-line);
+  font-size: var(--text-base);
+  color: var(--set-dim);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .stamp b {
-  color: var(--text-bright);
+  color: var(--set-bright);
   font-weight: 600;
 }
 
 .up {
-  color: var(--ut-green-bright);
+  color: var(--set-up);
   font-weight: 600;
 }
 
 .down {
-  color: var(--ut-red-bright);
+  color: var(--set-down);
   font-weight: 600;
 }
 
 .take {
-  border-top: 1px solid var(--border);
-  padding: 8px 16px 12px;
+  border-top: 1px solid var(--set-line);
+  padding: 8px 12px;
   display: flex;
   gap: 12px;
   align-items: baseline;
@@ -177,10 +160,9 @@
 
 .take label {
   flex: none;
-  color: var(--text-bright);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
+  color: var(--set-dim);
+  font-size: var(--text-base);
+  font-weight: 600;
 }
 
 .ttext {
@@ -189,35 +171,32 @@
   min-height: 20px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   resize: none;
   overflow: hidden;
   background: transparent;
-  color: var(--text);
+  color: var(--set-text);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-lg);
 }
 
 /* The field has no border to recolour, so a ring outside it is the focus cue. */
-.ttext:focus { outline: none; box-shadow: 0 0 0 2px var(--ut-gold); }
+.ttext:focus { outline: none; box-shadow: 0 0 0 2px var(--set-ring); }
 
-.ttext::placeholder { color: var(--text-faint); }
+.ttext::placeholder { color: var(--set-faint); opacity: 1; }
 
 .saveError {
   margin: 0;
-  padding: 0 16px 8px;
-  color: var(--ut-red-bright);
-  font-size: 12px;
+  padding: 0 12px 8px;
+  color: var(--set-bad);
+  font-size: var(--text-base);
 }
 
+@media (hover: none) {
+  .menu { opacity: 1; }
+}
 @media (max-width: 1024px) {
-  .rm {
-    opacity: 1;
-    top: 2px;
-    right: 26px;
-    width: var(--tap-min);
-    height: var(--tap-min);
-  }
+  .menu { margin: -12px -4px -12px 0; opacity: 1; }
 
   .cfoot a {
     display: inline-flex;
@@ -225,8 +204,12 @@
     min-height: var(--tap-min);
   }
 
+  .take label { align-self: center; }
   .ttext {
     min-height: var(--tap-min);
-    font-size: 17px;
+    font-size: var(--text-typed);
+    line-height: 24px;
+    padding: 8px 0;
+    box-sizing: border-box;
   }
 }

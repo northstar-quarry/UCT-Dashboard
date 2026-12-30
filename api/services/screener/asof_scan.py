@@ -523,6 +523,9 @@ def run(spec: dict, requested) -> dict:
             "Only stocks still listed today are included.",
         ],
     }
+    if sess.source == "backfill" and sess.version < EVERY_NAME:
+        receipt["covers"] = COVERS_NOTE + (f" {COVERS_NEW}" if session >= NEW_SINCE else "")
+        receipt["notes"].append(receipt["covers"])
     if refused:
         return {"refused": refused, **receipt, "rows": [], "total": 0}
     if sess.source == "backfill":
@@ -579,6 +582,15 @@ def run(spec: dict, requested) -> dict:
 #: ⛔ the disclosure of `STATIC_COLUMNS`: on a past day they are TODAY's values (the archive holds no history of them).
 #: The widget shows this sentence as the server words it (HistoryScanResults' banner), so it cannot drift from the list.
 STATICS_NOTE = "Sector, industry, theme, type, exchange, country, IPO date and company name are today's classification, not that day's."
+
+
+#: Which stocks a rebuilt day holds. ⛔ The worker that rebuilds history has no copy of the Screener's own names, so
+#: `screener_universe.symbols` answers it with its last resort, the app-wide $300 million list of spring 2026: about 3,600 of
+#: 10,900 on 2026-12-29. Of today's companies above $300 million nine in ten are there, of the smaller ones one in ten, 220 of
+#: 5,350 funds, and of the 108 that listed since April four (not SpaceX). Said of a day built before version `EVERY_NAME` of the rebuild; from then on it holds every name.
+COVERS_NOTE = "This day was rebuilt later. It holds most of today's companies above $300 million, few smaller ones and few funds."
+EVERY_NAME = 4
+COVERS_NEW, NEW_SINCE = "Companies listed since April 2026 are missing.", 20260401
 
 
 #: criteria whose past value is rebuilt by a rule worth saying (asof_columns' docstring), and what to say
@@ -663,41 +675,64 @@ def _vv_context():
     return _VV["ctx"]
 
 
-def _w_ticker_block(tickers: list, sessions: list, statics: dict) -> dict:
+_BLOCK: dict = {}
+
+
+def _block_context(sessions: tuple) -> dict:
+    """What every row of a block of sessions reads beside its own bars, worked out once per worker process: SPY and RSP cut
+    at each session, the row columns' context, the S&P 500's declines, and the weekly bars the RS columns make of SPY.
+
+    ⚰️ Until 12-29 each chunk of 60 names worked it all out again, and SPY's weekly bars were made anew for every ROW (the
+    nightly build keeps them, `rs_weekly_cache`): half of a rebuild's time."""
+    if _BLOCK.get("sessions") != sessions:
+        from . import asof_columns
+        _BLOCK.clear()                       # before the next lists are made: `rs_weekly_cache` knows SPY's by their id
+        last = sessions[-1]
+        spy_all, rsp_all = _bars_upto("SPY", last), _bars_upto("RSP", last)
+        spy = {s: _cut(spy_all, s)[-DEEP_BARS:] for s in sessions}
+        ctx = {"spy": spy, "rsp": {s: _cut(rsp_all, s)[-DEEP_BARS:] for s in sessions}, "rc": {}, "vv": _vv_context(), "weekly": {}}
+        try:
+            funds_all = {sym: _bars_upto(sym, last) for sym in asof_columns._fund_symbols()}
+            for s in sessions:
+                ctx["rc"][s] = asof_columns.rc_context(s, spy[s], {sym: _cut(b, s) for sym, b in funds_all.items()})
+        except Exception:                                                  # noqa: BLE001
+            log.warning("[asof] row-columns context failed for block ending %s", last, exc_info=True)
+        _BLOCK.update(ctx, sessions=sessions)
+    return _BLOCK
+
+
+def _cut(bars: list, session: int) -> list:
+    """The bars (oldest first) dated on or before `session`."""
+    lo, hi = 0, len(bars)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if int(bars[mid]["t"]) <= session:
+            lo = mid + 1
+        else:
+            hi = mid
+    return bars[:lo]
+
+
+#: A stored row is this day's still when its price is the chart's, to within this.
+SAME_PRICE = 0.005
+
+
+def _w_ticker_block(tickers: list, sessions: list, statics: dict, held: dict = None, more: dict = None) -> dict:
     """{session: {TICKER: row}} for a block of sessions: each ticker's history is read ONCE (to the last
     session of the block) and cut at each session in turn — the same row `_build_chunk` makes for one
-    session, without re-reading the bars per session. Runs in a worker process."""
-    from . import snapshot_builder, technicals
+    session, without re-reading the bars per session. Runs in a worker process.
+
+    `held`: {session: {TICKER: price}} of the rows stored already, the price on today's split basis (None: not known). Such a
+    row stays while the chart has that price on that day, and only what it lacks is worked out, into `more` ({session: {TICKER:
+    {column: value}}}, `asof_columns.added`). With another price (a split list or a price corrected since) it is built anew. A
+    day the chart has no longer says nothing against the row."""
+    from . import asof_columns, snapshot_builder, technicals
     _cache_flags_in_worker(snapshot_builder)
-    sessions = sorted(int(s) for s in sessions)
+    sessions, held, more = sorted(int(s) for s in sessions), held or {}, {} if more is None else more
     last = sessions[-1]
-    spy_all = _bars_upto("SPY", last)
-    rsp_all = _bars_upto("RSP", last)
     out = {s: {} for s in sessions}
-
-    def cut(bars, s):
-        # bars are oldest-first; keep those dated on or before s
-        lo, hi = 0, len(bars)
-        while lo < hi:
-            mid = (lo + hi) // 2
-            if int(bars[mid]["t"]) <= s:
-                lo = mid + 1
-            else:
-                hi = mid
-        return bars[:lo]
-
-    spy_by = {s: cut(spy_all, s)[-DEEP_BARS:] for s in sessions}
-    rsp_by = {s: cut(rsp_all, s)[-DEEP_BARS:] for s in sessions}
-    # the second layer (asof_columns): one row-columns context per session (factor funds cut at it) and the
-    # S&P 500 declines once per process
-    from . import asof_columns
-    rc_by, vv_ctx = {}, _vv_context()
-    try:
-        funds_all = {sym: _bars_upto(sym, last) for sym in asof_columns._fund_symbols()}
-        for s in sessions:
-            rc_by[s] = asof_columns.rc_context(s, spy_by[s], {sym: cut(b, s) for sym, b in funds_all.items()})
-    except Exception:                                                  # noqa: BLE001
-        log.warning("[asof] row-columns context failed for block ending %s", last, exc_info=True)
+    block = _block_context(tuple(sessions))
+    cut, spy_by, rsp_by, rc_by, vv_ctx = _cut, block["spy"], block["rsp"], block["rc"], block["vv"]
     # past earnings report dates (earnings_history: SEC 8-K Item 2.02), read once for the chunk
     from . import earnings_history
     try:
@@ -717,13 +752,19 @@ def _w_ticker_block(tickers: list, sessions: list, statics: dict) -> dict:
                 bars = cut(allbars, s)[-DEEP_BARS:]
                 if not bars or int(bars[-1]["t"]) != s:
                     continue
+                if t in held.get(s, ()):
+                    was = held[s][t]
+                    if was is None or abs(was - bars[-1]["c"]) <= SAME_PRICE * abs(bars[-1]["c"]):
+                        more.setdefault(s, {})[t] = asof_columns.added(bars[-ROW_WINDOW:])
+                        continue
                 spy = spy_by[s]
                 row = snapshot_builder.build_row(t, bars[-ROW_WINDOW:], None, {"ipo_date": st.get("ipo_date")},
                                                  spy_bars=spy, rsp_bars=rsp_by[s],
-                                                 spy_closes=[b["c"] for b in spy[-snapshot_builder.RS_LINE_TREND_SPY_BARS:]])
+                                                 spy_closes=[b["c"] for b in spy[-snapshot_builder.RS_LINE_TREND_SPY_BARS:]],
+                                                 rs_weekly_cache=block["weekly"])
                 ctx = rc_by.get(s)
                 try:
-                    earn, last_report = earnings_history.columns_at(reports.get(t) or [], s)
+                    earn, last_report = earnings_history.columns_at(reports.get(t) or [], s, st.get("coming"))
                     row.update(earn)
                     if ctx is not None:
                         ctx["reports"] = {t: last_report} if last_report else {}

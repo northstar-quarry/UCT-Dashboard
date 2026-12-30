@@ -1,11 +1,9 @@
 /**
- * TradeScreenshots — chart-screenshot gallery for the Journal 2.0 trade page.
+ * TradeScreenshots — the chart pictures kept with a closed trade, a field of its page's "Notes and tags".
  *
- * Mounted in TradeDetailPage's "story" section. Three upload paths — click to
- * browse, drag-and-drop, and PASTE (⌘V a screenshot straight from the clipboard).
- * Thumbnails are a 16/9 cover grid; click opens a lightbox, per-thumb ✕ deletes
- * (confirm-click, no window.confirm — dialog rule). Screenshots key on the trade
- * server-side (stable trade_ref), so this component only needs the route id.
+ * Three ways to add one — press to browse, drag-and-drop, and PASTE (⌘V a screenshot straight from the clipboard).
+ * A press on a picture shows it large; its ✕ deletes it (a second press confirms, no window.confirm — dialog rule).
+ * Screenshots key on the trade server-side (stable trade_ref), so this component only needs the route id.
  *
  * Endpoints (all cookie-auth, same-origin):
  *   GET    /api/j2/trades/{id}/attachments        → { attachments: [{id,url,label,createdAt}] }
@@ -14,21 +12,44 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import useSWR from 'swr'
+import { sectionFetcher } from '../../../../components/research/sections/sectionFetch'
 import UIcon from '../../../../components/ui/UIcon'
+import p from '../pageParts.module.css'
 import styles from './TradeScreenshots.module.css'
 import Input from '../../../../components/ui/Input'
-
-const fetcher = (url) =>
-  fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : { attachments: [] }))
 
 // Keys the page's prev/next handler owns — while the zone is focused (so the
 // user can paste), swallow these so a keystroke doesn't navigate away mid-paste.
 const NAV_KEYS = new Set(['j', 'k', 'ArrowLeft', 'ArrowRight'])
 
+/** One picture, large, over the page. Its keys are its own (Esc closes it, not the page), and focus goes back to the
+ *  small one it was opened from. */
+function Preview({ shot, onClose }) {
+  const close = useRef(null)
+  useEffect(() => {
+    const from = document.activeElement
+    close.current?.focus()
+    return () => from?.focus?.()
+  }, [])
+  const onKeyDown = (e) => {
+    e.stopPropagation()
+    if (e.key === 'Escape') { e.preventDefault(); onClose() }
+    if (e.key === 'Tab') e.preventDefault()   // its close button is the only thing to stand on
+  }
+  return createPortal(
+    <div className={styles.preview} role="dialog" aria-modal="true" aria-label="Screenshot preview" tabIndex={-1} onClick={onClose} onKeyDown={onKeyDown}>
+      <img src={shot.url} alt={shot.label || 'Trade screenshot'} onClick={(e) => e.stopPropagation()} />
+      <button ref={close} type="button" className={styles.previewClose} onClick={onClose} aria-label="Close preview" title="Close"><UIcon name="x" size={16} gold={false} /></button>
+    </div>,
+    document.body,
+  )
+}
+
 export default function TradeScreenshots({ tradeId }) {
   const key = tradeId ? `/api/j2/trades/${encodeURIComponent(tradeId)}/attachments` : null
-  const { data, mutate } = useSWR(key, fetcher, {
+  const { data, error: unread, mutate } = useSWR(key, sectionFetcher, {
     revalidateOnFocus: false,
     shouldRetryOnError: false,
   })
@@ -37,7 +58,7 @@ export default function TradeScreenshots({ tradeId }) {
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState(null)
   const [dragActive, setDragActive] = useState(false)
-  const [lightbox, setLightbox] = useState(null)     // attachment being viewed
+  const [preview, setPreview] = useState(null)       // the picture being looked at
   const [pendingDelete, setPendingDelete] = useState(null)  // id armed for confirm
   const inputRef = useRef(null)
   const confirmTimer = useRef(null)
@@ -58,7 +79,7 @@ export default function TradeScreenshots({ tradeId }) {
           body: fd,
         })
         if (!res.ok) {
-          let msg = 'Upload failed. Try again.'
+          let msg = 'The screenshot was not added. Try again.'
           try { const j = await res.json(); if (j?.detail) msg = j.detail } catch { /* non-JSON */ }
           setError(msg)
           return
@@ -72,7 +93,7 @@ export default function TradeScreenshots({ tradeId }) {
           body: JSON.stringify({ event: 'screenshot_added' }),
         }).catch(() => {})
       } catch {
-        setError('Upload failed. Try again.')
+        setError('The screenshot was not added. Try again.')
       } finally {
         setUploading(false)
       }
@@ -88,25 +109,23 @@ export default function TradeScreenshots({ tradeId }) {
           method: 'DELETE',
           credentials: 'include',
         })
-        if (!res.ok) { setError('Couldn’t remove that screenshot.'); return }
+        if (!res.ok) { setError('That screenshot was not removed. Try again.'); return }
         await mutate()
       } catch {
-        setError('Couldn’t remove that screenshot.')
+        setError('That screenshot was not removed. Try again.')
       }
     },
     [mutate],
   )
 
   const onDeleteClick = useCallback(
-    (e, id) => {
-      e.stopPropagation()
+    (id) => {
+      clearTimeout(confirmTimer.current)
       if (pendingDelete === id) {
-        clearTimeout(confirmTimer.current)
         setPendingDelete(null)
         remove(id)
       } else {
         setPendingDelete(id)
-        clearTimeout(confirmTimer.current)
         confirmTimer.current = setTimeout(() => setPendingDelete(null), 3000)
       }
     },
@@ -130,34 +149,17 @@ export default function TradeScreenshots({ tradeId }) {
     }
   }, [takeFiles])
 
-  // Esc / backdrop close the lightbox. Capture-phase + stopPropagation so the
-  // page's own window Escape handler (navigate -1) doesn't ALSO fire and yank
-  // the user off the trade page while they were only dismissing the preview.
-  useEffect(() => {
-    if (!lightbox) return
-    const onKey = (e) => {
-      if (e.key === 'Escape') { e.stopPropagation(); setLightbox(null) }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [lightbox])
-
   const zoneHandlers = {
     onPaste,
     onDrop,
     onDragOver: (e) => { e.preventDefault(); if (!dragActive) setDragActive(true) },
-    onDragLeave: (e) => { if (e.currentTarget === e.target) setDragActive(false) },
+    onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragActive(false) },
     // Keep prev/next keys from firing while the zone is focused for pasting.
     onKeyDown: (e) => { if (NAV_KEYS.has(e.key)) e.stopPropagation() },
   }
 
-  const openBrowse = () => inputRef.current?.click()
-
   return (
-    <div
-      className={`${styles.root} ${dragActive ? styles.rootDrag : ''}`}
-      {...zoneHandlers}
-    >
+    <div className={styles.root} data-drag={dragActive || undefined} {...zoneHandlers}>
       <Input aria-label="Add screenshots"
         ref={inputRef}
         type="file"
@@ -166,78 +168,36 @@ export default function TradeScreenshots({ tradeId }) {
         onChange={(e) => { takeFiles(e.target.files); e.target.value = '' }}
       />
 
-      {attachments.length === 0 ? (
-        <button
-          type="button"
-          className={styles.emptyZone}
-          onClick={openBrowse}
-          aria-label="Add a screenshot"
-        >
-          <UIcon name="chart" size={22} className={styles.emptyIcon} />
-          <span className={styles.emptyTitle}>Paste or drop a chart screenshot</span>
-          <span className={styles.emptyHint}>or click to browse</span>
-        </button>
-      ) : (
+      {attachments.length > 0 && (
         <div className={styles.grid}>
-          {attachments.map((att) => (
-            <div key={att.id} className={styles.thumb}>
-              <button
-                type="button"
-                className={styles.thumbBtn}
-                onClick={() => setLightbox(att)}
-                aria-label={`View screenshot${att.label ? ` ${att.label}` : ''}`}
-              >
-                <img className={styles.thumbImg} src={att.url} alt={att.label || 'Trade screenshot'} />
-              </button>
-              <button
-                type="button"
-                className={`${styles.deleteBtn} ${pendingDelete === att.id ? styles.deleteArmed : ''}`}
-                onClick={(e) => onDeleteClick(e, att.id)}
-                aria-label={pendingDelete === att.id ? 'Click again to delete' : 'Remove screenshot'}
-                title={pendingDelete === att.id ? 'Click again to delete' : 'Remove screenshot'}
-              >
-                <UIcon name="trash" size={13} gold={false} />
-              </button>
-            </div>
-          ))}
-          <button
-            type="button"
-            className={styles.addTile}
-            onClick={openBrowse}
-            aria-label="Add another screenshot"
-          >
-            <UIcon name="plus" size={18} />
-          </button>
+          {attachments.map((att) => {
+            const armed = pendingDelete === att.id
+            return (
+              <div key={att.id} className={styles.thumb}>
+                <button type="button" className={styles.thumbBtn} onClick={() => setPreview(att)} aria-label={`View screenshot${att.label ? ` ${att.label}` : ''}`}>
+                  <img src={att.url} alt={att.label || 'Trade screenshot'} />
+                </button>
+                <button type="button" className={styles.remove} data-armed={armed || undefined} onClick={() => onDeleteClick(att.id)}
+                  aria-label={armed ? 'Click again to delete' : 'Remove screenshot'} title={armed ? 'Click again to delete' : 'Remove screenshot'}>
+                  {armed ? 'Delete?' : <UIcon name="x" size={12} gold={false} />}
+                </button>
+              </div>
+            )
+          })}
         </div>
       )}
 
-      {uploading && <div className={styles.status}>Uploading…</div>}
-      {error && <div className={styles.errorLine} role="alert">{error}</div>}
-
-      {lightbox && (
-        <div
-          className={styles.lightbox}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Screenshot preview"
-          onClick={() => setLightbox(null)}
-        >
-          <button
-            type="button"
-            className={styles.lightboxClose}
-            onClick={(e) => { e.stopPropagation(); setLightbox(null) }}
-            aria-label="Close preview"
-          >
-            <UIcon name="x" size={18} gold={false} />
-          </button>
-          <img
-            className={styles.lightboxImg}
-            src={lightbox.url}
-            alt={lightbox.label || 'Trade screenshot'}
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
+      {unread && (
+        <p className={p.wrong} role="alert">The screenshots could not be loaded. <button type="button" className={p.link} onClick={() => mutate()}>Try again</button></p>
       )}
+      <button type="button" className={styles.drop} onClick={() => inputRef.current?.click()} disabled={uploading}
+        aria-label={attachments.length ? 'Add another screenshot' : 'Add a screenshot'}>
+        <UIcon name="plus" size={13} gold={false} />
+        <span>{uploading ? 'Adding…' : 'Paste or drop a chart screenshot'}</span>
+      </button>
+      {error && <p className={p.wrong} role="alert">{error}</p>}
+
+      {preview && <Preview shot={preview} onClose={() => setPreview(null)} />}
     </div>
   )
 }

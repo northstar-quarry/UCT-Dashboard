@@ -16,6 +16,7 @@ vi.mock('../../lib/offline/settleNoteWrite', () => ({
 }))
 
 import AiActionsBox from './AiActionsPanel'
+import { forgetOutliving } from '../../hooks/useOutliving'
 import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/notebookFlags'
 
 const WHY = 'The tag "security" doesn\'t exist in the workspace\'s allowed tag list, so no changes are proposed.'
@@ -37,13 +38,13 @@ async function plan(user, text = EMPTY.request) {
       <AiActionsBox />
     </SWRConfig>,
   )
-  await user.click(screen.getByRole('button', { name: 'Or tell Notebook what to change' }))
   await user.type(screen.getByRole('textbox', { name: 'What should Notebook do?' }), text)
   await user.click(screen.getByRole('button', { name: 'Plan changes' }))
 }
 
 beforeEach(() => {
   __resetNotebookFlags()
+  forgetOutliving()
   latchNotebookFlags({ notebook_ai_actions_enabled: true })
   planBody = EMPTY
   global.fetch = vi.fn(async (url) => (url === '/api/j2/ai-actions/plan' ? json(200, planBody) : json(404, {})))
@@ -58,7 +59,6 @@ describe('AI actions: a plan with no changes is a message, not a review', () => 
     expect(document.activeElement).toBe(heading)
     expect(screen.getByText(WHY)).toBeTruthy()
     expect(screen.getByText(/You asked: “Tag my two CRWD notes with "security"\.”/)).toBeTruthy()
-    expect(screen.getByText('Nothing was written.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /^Apply/ })).toBeNull()
     expect(screen.queryByRole('heading', { name: /Review/ })).toBeNull()
     expect(document.body.textContent).not.toMatch(/0 (proposed )?changes/)
@@ -79,7 +79,8 @@ describe('AI actions: a plan with no changes is a message, not a review', () => 
     const user = userEvent.setup()
     await plan(user)
     await screen.findByRole('heading', { name: 'Nothing to change' })
-    expect(screen.getByText('“CRWD plan” already has the tag security.')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '1 skipped' }))
+    expect(screen.getByRole('list', { name: 'Skipped changes' })).toHaveTextContent('CRWD plan: “CRWD plan” already has the tag security.')
   })
 
   it('"Change the request" goes back to the box with the words still in it', async () => {
@@ -89,6 +90,7 @@ describe('AI actions: a plan with no changes is a message, not a review', () => 
     await user.click(screen.getByRole('button', { name: 'Change the request' }))
     const box = screen.getByRole('textbox', { name: 'What should Notebook do?' })
     expect(box.value).toBe(EMPTY.request)
+    expect(box).toHaveFocus()
     expect(screen.queryByRole('heading', { name: 'Nothing to change' })).toBeNull()
   })
 
@@ -96,7 +98,7 @@ describe('AI actions: a plan with no changes is a message, not a review', () => 
     planBody = ONE
     const user = userEvent.setup()
     await plan(user)
-    await screen.findByRole('heading', { name: 'Review 1 proposed change' })
+    await screen.findByRole('heading', { name: 'Review 1 change' })
     expect(screen.getByRole('button', { name: 'Apply 1 change' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Nothing to change' })).toBeNull()
   })
@@ -105,7 +107,7 @@ describe('AI actions: a plan with no changes is a message, not a review', () => 
     planBody = ONE
     const user = userEvent.setup()
     await plan(user)
-    await screen.findByRole('heading', { name: 'Review 1 proposed change' })
+    await screen.findByRole('heading', { name: 'Review 1 change' })
     await user.click(screen.getByRole('checkbox'))
     expect(screen.getByRole('button', { name: 'Apply 0 changes' }).disabled).toBe(true)
   })
