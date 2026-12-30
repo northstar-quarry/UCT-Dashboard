@@ -28,6 +28,10 @@ only which app the page runs in: no server setting, no feature flag, no environm
 
 The rendered behaviour (each surface in a browser and inside the app, against a fake network) is
 app/src/lib/xPosts.test.jsx and app/src/lib/xPosts.surfaces.test.jsx. Stdlib only.
+
+THE SERVER HAS THE SAME RULE for the answers a model writes (UCT Agent, AI Search): `x_posts_allowed(request)` in
+api/services/x_posts.py, held by tests/test_x_posts_server.py. A page file may lean on it (see EXEMPT) only for a
+read the server answers without the posts for a phone app, and that test must hold the read.
 """
 from __future__ import annotations
 
@@ -56,15 +60,17 @@ EXEMPT: dict[str, str] = {
     "app/src/agent/capabilities/marketDataFacts.js":
         "its gateway news read (answerNewsServed) is called only by agent/capabilities/news.js, which asks the rule "
         "first and never takes the gateway inside the phone apps",
+    "app/src/agent/capabilities/catalysts.js":
+        "its gateway news read (readData('news.company'): up to three stored headlines for a stock that is not on "
+        "the catalyst board) is answered by the SERVER without the X rows when the request comes from a phone app "
+        "(api/services/x_posts.py at /api/agent/data), so the app still gets the headlines from news outlets and "
+        "filings; tests/test_x_posts_server.py holds that read, and test_the_server_holds_the_gateway_news_read "
+        "below fails if it stops",
 }
 
 #: path -> the surface that STILL shows posts from X inside the app, and why it was left. Not a permission.
-STILL_OPEN: dict[str, str] = {
-    "app/src/agent/capabilities/catalysts.js":
-        "the UCT Agent's answer to 'why is X moving' for a stock that is not on the catalyst board reads up to three "
-        "stored headlines through the gateway (readData('news.company')), whose read has no class filter: an X row "
-        "can be among them",
-}
+#: Empty since the server rule closed the last one (the UCT Agent's gateway news read, 2026-12-30).
+STILL_OPEN: dict[str, str] = {}
 
 _SUFFIXES = {".js", ".jsx", ".ts", ".tsx"}
 _NOT_SOURCE = {"__tests__", "__fixtures__", "fixtures", "test", "testing"}
@@ -204,6 +210,21 @@ def test_the_surfaces_known_to_draw_posts_all_ask_the_rule():
     ):
         assert path in files, path
         assert asks_the_rule(files[path]), f"{path} no longer imports lib/xPosts"
+
+
+def test_the_server_holds_the_gateway_news_read():
+    """EXEMPT lets agent/capabilities/catalysts.js read the gateway's news because the SERVER leaves the posts out
+    for a phone app. That reason is only true while the route asks the server rule and the kind obeys it: checked
+    here on the source, by name, so the page entry cannot outlive the server's half (the behaviour itself is
+    tests/test_x_posts_server.py)."""
+    route = (REPO / "api" / "routers" / "uct_agent.py").read_text(encoding="utf-8")
+    assert re.search(r"def agent_data\(.*\brequest: Request\b", route), "the route no longer holds the request"
+    assert "x_posts=x_posts.x_posts_allowed(request)" in route, "/api/agent/data no longer asks the server rule"
+    gateway = (REPO / "api" / "services" / "uct_agent" / "marketdata" / "gateway.py").read_text(encoding="utf-8")
+    assert re.search(r'X_POSTS_CTX_KINDS = \([^)]*"news\.company"', gateway), "news.company is no longer told"
+    kind = (REPO / "api" / "services" / "uct_agent" / "marketdata" / "news_company.py").read_text(encoding="utf-8")
+    assert "source_classes=x_posts.NEWS_CLASSES_NO_POSTS" in kind, "the news kind no longer leaves the posts out"
+    assert (REPO / "tests" / "test_x_posts_server.py").exists()
 
 
 # --- the rule is a plain rule in code, never a switch (App Store 2.3.1) ---

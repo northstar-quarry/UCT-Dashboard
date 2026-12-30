@@ -518,8 +518,11 @@ def _reset_for_test() -> None:
 
 def _read_input(kind: str, params: dict, ctx: dict) -> dict:
     from api.services.uct_agent.marketdata import gateway
-    # purpose "research": a model-isolated kind refuses before admission (ADR-005); the read counts against the turn
-    return gateway.read(kind, params, user_id=ctx.get("user_id"), turn_id=ctx.get("turn_id"), purpose="research")
+    # purpose "research": a model-isolated kind refuses before admission (ADR-005); the read counts against the turn.
+    # x_posts: whether posts from X may be in the answer, as the gateway told THIS read (False for the iPhone, iPad
+    # and Android apps, api/services/x_posts.py), handed on unchanged so the stored news it composes leaves them out.
+    return gateway.read(kind, params, user_id=ctx.get("user_id"), turn_id=ctx.get("turn_id"), purpose="research",
+                        x_posts=ctx.get("x_posts", True) is not False)
 
 
 def _least_fresh(envelopes: list[dict]) -> str:
