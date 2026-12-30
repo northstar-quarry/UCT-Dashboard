@@ -8,6 +8,7 @@ First request for a ticker: full API fetch (~4-8 s), stored forever.
 Every subsequent request: delta fetch of only new bars (<200 ms).
 """
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
+from contextlib import contextmanager
 import json
 import logging
 from datetime import datetime
@@ -3201,13 +3202,97 @@ def purge_impossible_bars(tf: str | None = None, *, apply: bool = False,
     return summary
 
 
+# ── A READ SEES THE TAIL IT DERIVED ITSELF ──────────────────────────────────
+#
+# ⚰️ (2026-12-30) The newest rows of a 15m / 30m / 60m series are rebuilt from the live 5m by the read that wants them
+# (`bars_fetch._live_derive_on_read`), and that read saw them only once they were WRITTEN. Only the leader writes, so a
+# follower handed it the whole request; the leader started a thread for the write, waited for it at most
+# BARS_LOCAL_DERIVE_DEADLINE_SECONDS (0.15 s on bars-api), and when the write came later than that it read on without
+# those rows, found the series behind and repaired it a second time. Production's own `[bars-slow]` lines of the session
+# of Tuesday 2026-12-29: 1,155 answers of these three timeframes over 500 ms; 856 of them had stood there, and half of
+# those took more than 0.9 s. Of the 162 slow answers of the 5m, which nobody derives, not one had.
+#
+# Inside `own_tails()` a thread lays such rows over its OWN reads (`lay_tail`), and the readers of a series' end
+# (`get_last_ts`, `get_bars`, `get_bars_without_night`, `get_bars_since`, `get_bars_before`) answer as if they were
+# stored. Nothing is written, no other thread sees them, and they are gone with the block. What may be laid is what the
+# store would hold after the write, judged by the write's own rules (`tail_as_stored`): the answer is the same either way.
+_laid = threading.local()
+
+
+@contextmanager
+def own_tails():
+    """This thread may lay tails over its reads inside the block (above). Gives {(TICKER, tf): rows}, what it laid."""
+    before, tails = getattr(_laid, "tails", None), {}
+    _laid.tails = tails
+    try:
+        yield tails
+    finally:
+        _laid.tails = before
+
+
+def own_tails_open() -> bool:
+    return getattr(_laid, "tails", None) is not None
+
+
+def lay_tail(ticker: str, tf: str, rows: list[tuple]) -> None:
+    """To the end of the block this thread reads `rows` ((ts, o, h, l, c, v), oldest first) as if they were stored."""
+    _laid.tails[(ticker.upper(), str(tf))] = rows
+
+
+def no_own_tails() -> None:
+    """The rest of the block reads the store, as outside of it: nothing laid, nothing to lay."""
+    if _laid.tails:
+        _laid.tails.clear()
+    _laid.tails = None
+
+
+def _own_tail(ticker: str, tf: str) -> list[tuple] | None:
+    tails = getattr(_laid, "tails", None)
+    return tails.get((ticker.upper(), str(tf))) if tails else None
+
+
+def _under(tail: list[tuple], rows: list[tuple], newest: int | None = None) -> list[tuple]:
+    """`rows` (as stored, oldest first) with `tail` laid over them: at a key both hold, the tail's row. `newest`: no more
+    than that many, counted from the end (a negative one is no limit, as sqlite's LIMIT reads it)."""
+    if not tail:
+        return rows
+    cut = len(rows)
+    while cut and rows[cut - 1][0] >= tail[0][0]:
+        cut -= 1
+    end = {r[0]: r for r in rows[cut:]}
+    end.update((r[0], r) for r in tail)
+    out = [*rows[:cut], *(end[k] for k in sorted(end))]
+    return out if newest is None or newest < 0 else out[max(0, len(out) - newest):]
+
+
+def tail_as_stored(ticker: str, tf: str, bars: list[dict]) -> list[tuple] | None:
+    """READ ONLY: the rows `put_bars(ticker, tf, bars)` would write now, as a reader returns them (oldest first; a bar
+    that only restates its stored row is not written, so it is not among them). None = that write would do more than
+    grow or rewrite the end of an INTRADAY series: refuse a bar, move one to its bucket, leave one to another writer, or
+    change history a client holds (`history_rev` moves). What a reader sees after such a write, only the write can say."""
+    ticker, tf = ticker.upper(), str(tf)
+    if os.environ.get("ONE_WRITER_YIELD", "0").strip() == "1":
+        return None
+    kept, refused = _writable_bars(ticker, tf, _grained(bars))
+    kept, moved = _grid_rows(ticker, tf, kept, False)
+    if refused or moved or len(kept) != len(bars):
+        return None
+    c = _conn()
+    rows = _without_restatements(c, ticker, tf, sorted((ticker, tf, int(b["t"]), *_row_values(b)) for b in kept))
+    if _history_keys(c, tf, rows):
+        return None
+    return [(r[2], *(None if x is None else float(x) for x in r[3:7]), r[7]) for r in rows]   # REAL prices: read as floats
+
+
 def get_last_ts(ticker: str, tf: str) -> int | None:
     """Return the largest stored ts for (ticker, tf), or None if no rows."""
     row = _conn().execute(
         "SELECT MAX(ts) FROM ohlcv WHERE ticker=? AND tf=?",
         (ticker.upper(), tf),
     ).fetchone()
-    return row[0] if row and row[0] is not None else None
+    last = row[0] if row and row[0] is not None else None
+    tail = _own_tail(ticker, tf)
+    return max(last or 0, tail[-1][0]) if tail else last
 
 
 def ts_bounds(ticker: str, tf: str) -> tuple[int, int] | None:
@@ -3427,6 +3512,12 @@ def get_bars(ticker: str, tf: str, max_bars: int) -> list[tuple]:
     Row by row while the rows come at once; in chunks from the moment they do not (the block
     above). The answer is the row reader's, value for value, whichever way it was read. D/W/M rows then pass the store's read door (`_door`: the published corrections
     ledger, unless the caller is inside `bars_corrections.raw_reads()`)."""
+    tail = _own_tail(ticker, tf)
+    rows = _stored_bars(ticker, tf, max_bars)
+    return _under(tail, rows, max_bars) if tail else rows
+
+
+def _stored_bars(ticker: str, tf: str, max_bars: int) -> list[tuple]:
     if not _packed_default_on():
         return _door(ticker, tf, _get_bars_rows(ticker, tf, max_bars))
     cur = _conn().execute(_ROWS_SQL, (ticker.upper(), tf, max_bars))
@@ -3729,20 +3820,24 @@ _PACKED_DAY_SQL = _packed_sql(f"WHERE ticker=? AND tf=? AND {_NOT_NIGHT} ORDER B
 def get_bars_without_night(ticker: str, tf: str, max_bars: int) -> list[tuple]:
     """The newest `max_bars` rows of an INTRADAY series, oldest first, without those keyed 01:00 to 08:00 UTC (above).
     Only for a name the extended session governs (`extended_session.applies`): crypto trades through the night."""
-    return _door(ticker, tf, _rows_watched(_DAY_ROWS_SQL, _PACKED_DAY_SQL, (ticker.upper(), tf, max_bars)))
+    rows = _door(ticker, tf, _rows_watched(_DAY_ROWS_SQL, _PACKED_DAY_SQL, (ticker.upper(), tf, max_bars)))
+    tail = _own_tail(ticker, tf)
+    return _under([r for r in tail if not 3600 <= r[0] % 86400 < 28800], rows, max_bars) if tail else rows
 
 
 def get_bars_before(ticker: str, tf: str, max_bars: int, to_key: int) -> list[tuple]:
     """Up to max_bars rows with ts <= to_key, oldest-first — the pre-cutoff window used
     by replay mode. Uses the (ticker, tf, ts DESC) index, so it's a fast index seek even
     for a deep window. (ts is YYYYMMDD for D/W/M, unix seconds for intraday.) D/W/M rows pass the read door."""
-    return _door(ticker, tf, _rows_watched(
+    rows = _door(ticker, tf, _rows_watched(
         """SELECT ts,o,h,l,c,v FROM (
                SELECT ts,o,h,l,c,v FROM ohlcv
                WHERE ticker=? AND tf=? AND ts<=?
                ORDER BY ts DESC LIMIT ?
            ) ORDER BY ts ASC""",
         _PACKED_BEFORE_SQL, (ticker.upper(), tf, int(to_key), max_bars)))
+    tail = _own_tail(ticker, tf)
+    return _under([r for r in tail if r[0] <= int(to_key)], rows, max_bars) if tail else rows
 
 
 def get_bars_first(ticker: str, tf: str, max_bars: int, floor: int = 0) -> list[tuple]:
@@ -3757,9 +3852,11 @@ def get_bars_first(ticker: str, tf: str, max_bars: int, floor: int = 0) -> list[
 
 def get_bars_since(ticker: str, tf: str, since_ts: int) -> list[tuple]:
     """Return bars with ts > since_ts, oldest-first (for browser delta sync). D/W/M rows pass the read door."""
-    return _door(ticker, tf, _rows_watched(
+    rows = _door(ticker, tf, _rows_watched(
         "SELECT ts,o,h,l,c,v FROM ohlcv WHERE ticker=? AND tf=? AND ts>? ORDER BY ts ASC",
         _PACKED_SINCE_SQL, (ticker.upper(), tf, since_ts)))
+    tail = _own_tail(ticker, tf)
+    return _under([r for r in tail if r[0] > since_ts], rows) if tail else rows
 
 
 def max_daily_volume_in_range(from_ymd: int, to_ymd: int, min_sessions: int = 2) -> dict:

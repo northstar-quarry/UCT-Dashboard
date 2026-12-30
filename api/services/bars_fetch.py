@@ -3985,20 +3985,89 @@ def _wm_live_fresh(ticker_up: str, tf: str, last_ts) -> bool:
         return False
 
 
-def _live_derive_on_read(ticker_up: str, tf: str) -> None:
+#: Derived tails written behind their answers at once (`_write_tail_behind`). One that finds no slot is SKIPPED, never
+#: queued: the answer carried those rows anyway, and the next read of the series asks again (as `WM_WRITE_SLOTS`).
+TAIL_WRITE_SLOTS = 4
+_TAIL_WRITE_SEM = _roles.LeaderOnlyBoundedSemaphore(TAIL_WRITE_SLOTS, what="derived tail write")
+
+
+def _own_derived_tail(ticker_up: str, tf: str, last: int):
+    """What `_local_tail_repair(ticker_up, tf, last)` would write, laid over this thread's reads (`bars_sqlite.lay_tail`)
+    in the same order: the 15m from the live 5m, then the 30m / 60m from that 15m. Reads only. True = laid; False = the
+    stored tail already is the derivation; None = what a reader sees after that write only the write can say (below)."""
+    last15 = last if tf == _DERIVED_BASE_TF else _sqlite.get_last_ts(ticker_up, _DERIVED_BASE_TF)
+    if not last15:
+        return None
+    laid = {}
+    for step, step_last in {_DERIVED_BASE_TF: int(last15), tf: int(last)}.items():
+        d = _local_derived_tail(ticker_up, step, step_last)
+        rows = _sqlite.tail_as_stored(ticker_up, step, d["rows"]) if d else []
+        if rows is None:
+            return None                   # a bar the store refuses or moves, or held history: not a tail's write
+        if rows:
+            _sqlite.lay_tail(ticker_up, step, rows)
+            laid[step] = {r[0] for r in rows}
+    if tf != _DERIVED_BASE_TF and _DERIVED_BASE_TF in laid:
+        # The write of the 15m has the derived-bar rule judge every CLOSED bucket above it that the store holds
+        # (`bars_sqlite._rederive_above`). Here only the asked tail and what follows it was rebuilt, and a tail counting
+        # more shares than its 15m rows was left as it is. Either one differs from what the write leaves: ask the write.
+        b0 = _derived_bucket_start(tf, last)
+        if _derived_bucket_start(tf, min(laid[_DERIVED_BASE_TF])) < b0:
+            return None
+        if b0 not in laid.get(tf, ()) and _bucket_end(tf, b0, int(tf) * 60) <= _time.time():
+            built = _derive_from_stored_base(ticker_up, tf, b0)
+            held = _sqlite.get_bars_since(ticker_up, tf, b0 - 1)
+            if not (built and held and _same_row(built[0], held[0])):
+                return None
+    return bool(laid)
+
+
+def _write_tail_behind(ticker_up: str, tf: str, last: int) -> None:
+    """The write of a tail an answer already carries: a background job of the leader's that nobody waits for."""
+    if _roles.is_follower():
+        _roles.send_kick("derive", ticker_up, tf)
+        return
+    _bounded_job(f"lderive_live_{ticker_up}_{tf}", lambda: _local_tail_repair(ticker_up, tf, last), 0.0,
+                 sem=_TAIL_WRITE_SEM)
+
+
+def write_live_tail(ticker: str, tf: str) -> None:
+    """A follower's `derive` kick, in the leader (`bars_api_roles._KICKS`)."""
+    t, tf = str(ticker).upper(), str(tf)
+    if tf in _LIVE_DERIVED_TFS and _live_base_proof(t) is not None:
+        last = _sqlite.get_last_ts(t, tf)
+        if last:
+            _write_tail_behind(t, tf, int(last))
+
+
+def _live_derive_on_read(ticker_up: str, tf: str) -> bool:
     """READ PATH, before the store is read: bring a live-derivable 15m/30m/60m tail up to
     the live 5m (`_local_tail_repair`, which for 30m/60m refreshes 15m first). Its own
     small deduped thread, waited on at most `_LOCAL_DERIVE_DEADLINE_SECONDS` (the write
     never runs on the request thread; a held write lock costs the read that ceiling, and
-    the read then serves what the store holds). A no-op without the stream's proof."""
+    the read then serves what the store holds). A no-op without the stream's proof.
+
+    ⭐ (2026-12-30) A request on bars-api (`bars_sqlite.own_tails`, where the why is) waits for no write: it derives the
+    tail on its own thread and reads as if it were stored, in a follower too, and the write follows behind the answer.
+    True = this read holds such a tail: rows the store does not hold yet."""
     if tf not in _LIVE_DERIVED_TFS or _live_base_proof(ticker_up) is None:
-        return
+        return False
     try:
         last = _sqlite.get_last_ts(ticker_up, tf)
     except Exception:                      # noqa: BLE001
-        return
+        return False
     if not last:
-        return                            # nothing stored: the cold path fetches depth
+        return False                      # nothing stored: the cold path fetches depth
+    if _sqlite.own_tails_open():
+        try:
+            own = _own_derived_tail(ticker_up, tf, int(last))
+        except Exception:                  # noqa: BLE001 - unreadable: the write's way, below, decides
+            own = None
+        if own:
+            _write_tail_behind(ticker_up, tf, int(last))
+        if own is not None:
+            return own
+        _sqlite.no_own_tails()
     # Steady state (between stream pushes, or a tail already rebuilt by another read):
     # the stored tail IS the derivation, which two read-only checks show on this thread
     # — no writer thread is started for a read that has nothing to write.
@@ -4006,12 +4075,13 @@ def _live_derive_on_read(ticker_up: str, tf: str) -> None:
         l15 = last if tf == _DERIVED_BASE_TF else _sqlite.get_last_ts(ticker_up, _DERIVED_BASE_TF)
         if (l15 and _local_derived_tail(ticker_up, _DERIVED_BASE_TF, int(l15)) is None
                 and (tf == _DERIVED_BASE_TF or _local_derived_tail(ticker_up, tf, int(last)) is None)):
-            return
+            return False
     except Exception:                      # noqa: BLE001 — unknown: let the job decide
         pass
     _bounded_job(f"lderive_live_{ticker_up}_{tf}",
                  lambda: _local_tail_repair(ticker_up, tf, int(last)),
                  _LOCAL_DERIVE_DEADLINE_SECONDS)
+    return False
 
 
 def _live_derived_reached(ticker_up: str, tf: str, last_ts) -> bool:
@@ -9084,7 +9154,7 @@ def _get_bars_since_response(ticker: str, tf: str, bars: int, since_str: str) ->
     since_val = _normalize_since_param(since_str, date_tf)
 
     # Refresh SQLite if stale (same logic as _get_bars_inner)
-    _live_derive_on_read(ticker_up, tf)   # 15m/30m/60m from the live 5m (no-op without it)
+    _own_tail = _live_derive_on_read(ticker_up, tf)   # 15m/30m/60m from the live 5m (no-op without it)
     last_ts = _sqlite.get_last_ts(ticker_up, tf)
     # ⭐ THE STORE WAS STALE AND ITS REPAIR HAS NOT LANDED (live session 2026-11-24: the switch's own since= answer came
     # back without the bucket(s) that had just closed, RDDT three minutes short). The router's one-bucket tolerance could
@@ -9092,6 +9162,9 @@ def _get_bars_since_response(ticker: str, tf: str, bars: int, since_str: str) ->
     # as the frontier. Intraday only (D/W/M keep the blocking repair below).
     tail_pending = False
     if _needs_fresh(last_ts, tf, ticker_up):
+        if _own_tail:                     # (the 5m lost its proof meanwhile) a repair starts at the STORED tail
+            _sqlite.no_own_tails()
+            return _get_bars_since_response(ticker, tf, bars, since_str)
         if _since_async_heal():
             # PHASE 1.4 — DON'T block this high-QPS poll on a provider. Heal the tail
             # in the background (bounded, deduped) and serve whatever local delta
@@ -10354,12 +10427,23 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
     cache_key = f"bars_{ticker_up}_{tf}_{bars}"
     date_tf   = tf in ("D", "W", "M")
 
+    # ⭐ (2026-12-30) A TAIL THIS READ DERIVES ITSELF COMES BEFORE THE MEMORY CACHE (`_live_derive_on_read`). An answer with
+    # rows the store does not hold yet is neither taken from that cache (a copy older than what another request was
+    # just given) nor put there (the next reader's is corrected back to the store: `bar_contract._reconcile_tail`).
+    _own_first = _sqlite.own_tails_open()
+    if _own_first:
+        _time_ck("pre_sqlite")
+        _own_tail = _live_derive_on_read(ticker_up, tf)
+        _time_ck("live_drv")
+    else:
+        _own_tail = False
+
     # ── Layer 1: In-memory TTL cache (<1 ms) ─────────────────────────────────
     # ⭐ Every memory-cache write and max-age of this function is cut at the next bucket boundary of `tf`
     # (`_bucket_capped_ttl`): a cached intraday answer never outlives the bucket it was built in.
-    _cset = lambda k, v, ttl: cache.set(k, v, ttl=_bucket_capped_ttl(tf, ttl))  # noqa: E731
+    _cset = lambda k, v, ttl: _own_tail or cache.set(k, v, ttl=_bucket_capped_ttl(tf, ttl))  # noqa: E731
     _mage = lambda ttl: _bucket_capped_max_age(tf, ttl)  # noqa: E731
-    cached = cache.get(cache_key)
+    cached = None if _own_tail else cache.get(cache_key)
     if cached is not None:
         _mark_serve("mem")
         return JSONResponse(
@@ -10368,9 +10452,10 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
         )
 
     # ── Layer 2: SQLite persistent store (<5 ms) ──────────────────────────────
-    _time_ck("pre_sqlite")
-    _live_derive_on_read(ticker_up, tf)   # 15m/30m/60m from the live 5m (no-op without it)
-    _time_ck("live_drv")
+    if not _own_first:
+        _time_ck("pre_sqlite")
+        _live_derive_on_read(ticker_up, tf)   # 15m/30m/60m from the live 5m (no-op without it)
+        _time_ck("live_drv")
     last_ts     = _sqlite.get_last_ts(ticker_up, tf)
     _time_ck("last_ts")
     # ⛔ Never an older island spliced in and counted as depth (see `_contiguous_tail`).
@@ -10454,6 +10539,12 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
             content=payload,
             headers={"Cache-Control": f"public, max-age={_mage(_ttl)}"},
         )
+    # ⛔ A tail of this read's own serves a plain store read (above), or a follower's short one (below, where the leader is
+    # asked to fetch the depth). Everything else below starts jobs that write from the newest candle on, waits for them
+    # and fills the memory cache: all of that is about the STORED series, so such a read goes the store's way from the start.
+    if _own_tail and (_fresh_needed or not _roles.is_follower()):
+        _sqlite.no_own_tails()
+        return _get_bars_body(ticker, tf, bars)
 
     # Cold-stale intraday (missing >=1 whole session) must NOT be served
     # stale-while-revalidate — charts fetch once per mount, so they'd pin
