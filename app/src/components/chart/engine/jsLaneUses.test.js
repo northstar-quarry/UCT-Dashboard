@@ -19,7 +19,7 @@ import { loadSandbox, runScript } from './jsLane/jsSandbox.js'
 import { definitionFromScript, checkJs } from '../builder/authoring/jsScriptAnswer'
 import { scriptUsesOf, definitionOfUse, keyOfUse, nameOfUse, usesShapeError, semanticsOfUse, MAX_USES, MAX_USE_NAME, MAX_COPY_SOURCE,
   isProgramCopy, columnOfUse, settingsOfUse, readsOfUse, withCopyReads, READ_KINDS, MAX_COPY_READS, usesOfUse, MAX_USE_DEPTH } from './jsLane/scriptUses.js'
-import { symTickersOf } from './otherSymbols.js'
+import { symTickersOf, isPineOriginDoc, financialNeeded } from './otherSymbols.js'
 import { HOST_PENDING_KEY } from './hostLaneAsync.js'
 import { FINANCIAL_KEY } from './pineFinancial'
 import { resolveUses, forgetResolvedUses, askedOf, heldUsableIndicators, USES_GUARD, USES_UNREACHABLE, USES_ROUTE } from '../builder/authoring/usedIndicators.js'
@@ -747,5 +747,54 @@ describe('U14 a formula\'s copy is computed under the comparison rule its source
       source: "indicator({ outputs: { scaled: {} }, compute(bar) { return { scaled: bar.close } } })", settings: {} }
     expect(usesShapeError([program])).toBe(null)
     expect(usesShapeError([{ ...program, semantics: 2 }])).toMatch(/base carries a comparison rule a copy cannot hold/)
+  })
+})
+
+describe('U15 the copy of a formula that came from a Pine script keeps what that means', () => {
+  const BARINDEX = { type: 'series', name: 'barindex' }
+  const FACTS = { recurrenceOrigin: 'pine', pineVersion: 5, doorVersion: 3 }
+  const HERE = { ...PIN, tree: BARINDEX, tree_hash: 'sha256:barindex', semantics: 1 }
+  const COPY = { ...HERE, pine: FACTS }
+  const column = (use, ctx) => scriptSupplyFor(defOf(PROGRAM, [use]), BARS, {}, { ...CTX, ...ctx }, shipped.computeFor).data['use:avg']
+
+  it('⭐ its count of bars is blank off the listing and right from it, as on the saved indicator', () => {
+    expect(column(COPY, {})).toEqual(BARS.map(() => null))
+    expect(column(COPY, { historyFromListing: true })).toEqual(BARS.map((_, i) => i))
+    expect(column(HERE, {})).toEqual(BARS.map((_, i) => i))                 // CONTROL: written here, it is the loaded position
+    const saved = { ...definitionOfUse({ id: 'u_x' }, HERE), id: 'u_0123456789ab', meta: { name: 'Slow average', ...FACTS } }
+    const own = Array.from(shipped.computeFor(saved, BARS, {}, CTX).v, (v) => (Number.isFinite(v) ? v : null))
+    expect(column(COPY, {})).toEqual(own)
+    // CONTROL: a value that needs no such bar is not touched
+    expect(column({ ...COPY, tree: SMA3, tree_hash: 'sha256:pine-sma' }, {})[9]).toBeCloseTo(sma3At(9), 9)
+  })
+
+  it('its document says so, and the schema takes only facts a copy can hold', () => {
+    expect(definitionOfUse({ id: 'u_x' }, COPY).meta).toEqual({ name: 'Slow average', ...FACTS, storeSymbols: true })
+    const def = defOf(PROGRAM, [COPY])
+    expect(def.compute.uses[0].pine).toEqual(FACTS)
+    expect(validateDefinition(def).errors || []).toEqual([])
+    expect(usesShapeError([{ ...COPY, pine: { importedFrom: { dialect: 'pine' } } }])).toBe(null)
+    expect(usesShapeError([{ ...COPY, pine: { ...FACTS, pineVersion: null, naConditionFalse: true } }])).toBe(null)
+    for (const pine of [{}, [], null, { recurrenceOrigin: 'tc2000' }, { ...FACTS, liveIds: [] }, { ...FACTS, naConditionFalse: false },
+      { ...FACTS, importedFrom: { dialect: 'pine' } }, { importedFrom: { dialect: 'pine', name: 'x' } }]) {
+      expect(usesShapeError([{ ...COPY, pine }]), JSON.stringify(pine)).toMatch(/avg carries Pine facts a copy cannot hold/)
+    }
+    expect(usesShapeError([{ ...COPY, semantics: 2 }])).toMatch(/Pine facts/)
+  })
+
+  it('⭐ the other symbols and company figures it reads are still read as the program\'s own are', () => {
+    const C = { type: 'series', name: 'close' }
+    const VERSUS = { type: 'op', name: '/', args: [C, { type: 'sym', value: 'SPY', args: [C] }] }
+    const ctx = { exchangeOf: () => null, secondary: new Map([['SPY', { status: 'available', bars: BARS.map((b) => ({ ...b, c: b.c + 300 })) }]]) }
+    const reads = { ...COPY, tree: VERSUS, tree_hash: 'sha256:pine-spy', reads: { symbols: ['SPY'] } }
+    const got = scriptSupplyFor(defOf(PROGRAM, [reads]), BARS, {}, { ...CTX, ...ctx }, shipped.computeFor)
+    expect(got.refused).toBe(undefined)
+    expect(got.data['use:avg'][20]).toBeCloseTo(BARS[20].c / (BARS[20].c + 300), 9)
+    const figure = { ...COPY, tree: { type: 'sym', value: 'EV-FRV-Q0', args: [C] }, tree_hash: 'sha256:pine-rev', reads: { data: ['EV-FRV-Q0'] } }
+    const d = definitionOfUse({ id: 'u_x' }, figure)
+    expect([isPineOriginDoc(d), financialNeeded(d)]).toEqual([false, true])
+    // a copy updated to keep the facts is another function, so the chart computes it again
+    expect(definitionOfUse({ id: 'u_x' }, COPY).compute.fn).not.toBe(definitionOfUse({ id: 'u_x' }, HERE).compute.fn)
+    expect(isPineOriginDoc({ meta: FACTS })).toBe(true)                     // CONTROL: the saved indicator itself
   })
 })

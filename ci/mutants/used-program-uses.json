@@ -24,8 +24,8 @@
       "id": "UPU-3",
       "mutant": "the copy hash names a copy inside by its hash alone (a renamed one reads as the same)",
       "file": "api/services/definition_uses.py",
-      "from": "[[str(u.get(\"alias\")), str(u.get(\"output\")), str(u.get(\"tree_hash\"))]",
-      "to": "[[str(u.get(\"output\")), str(u.get(\"tree_hash\"))]",
+      "from": "[[str(u.get(\"alias\")), str(u.get(\"output\")), mark_of(u)]",
+      "to": "[[str(u.get(\"output\")), mark_of(u)]",
       "rail": "tests/test_script_uses.py",
       "expectRed": "carries_the_copies_it_was_saved_with"
     },
@@ -114,8 +114,8 @@
       "id": "UPU-13",
       "mutant": "what the member is told of a pin carries the copies inside it",
       "file": "api/services/definition_uses.py",
-      "from": "_COPY_KEYS = (COPY_TREE, COPY_SOURCE, COPY_SETTINGS, COPY_READS, COPY_USES, COPY_SEMANTICS)",
-      "to": "_COPY_KEYS = (COPY_TREE, COPY_SOURCE, COPY_SETTINGS, COPY_READS, COPY_SEMANTICS)",
+      "from": "_COPY_KEYS = (COPY_TREE, COPY_SOURCE, COPY_SETTINGS, COPY_READS, COPY_USES, COPY_SEMANTICS, COPY_PINE)",
+      "to": "_COPY_KEYS = (COPY_TREE, COPY_SOURCE, COPY_SETTINGS, COPY_READS, COPY_SEMANTICS, COPY_PINE)",
       "rail": "tests/test_script_uses.py",
       "expectRed": "layered_program_is_told_and_updated"
     },

@@ -123,8 +123,8 @@
       "id": "UFR-14",
       "mutant": "the company figures a copy reads are not vouched for on the chart",
       "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
-      "from": "      ...(vouched.length ? { formulaDataReads: vouched } : {}) }, placement",
-      "to": "      }, placement",
+      "from": "      ...(vouched.length ? { formulaDataReads: vouched } : {}),",
+      "to": "",
       "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
       "expectRed": "a copy that reads a company figure"
     }

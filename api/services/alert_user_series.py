@@ -2150,7 +2150,9 @@ def _script_data_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
                 raise AdmissionRefused(exc.gate, f"{def_id!r} uses {use.get('name') or alias}: {exc}") from exc
             continue
         # (2026-12-29) under the comparison rule its source is computed under (`definition_uses.COPY_SEMANTICS`)
-        synth = {"id": def_id, "name": alias, "version": 1, "meta": {"semantics": definition_uses.semantics_of_copy(use)},
+        # (2026-12-30) and, for one that came from a Pine script, as a Pine document (`definition_uses.COPY_PINE`)
+        synth = {"id": def_id, "name": alias, "version": 1,
+                 "meta": {"semantics": definition_uses.semantics_of_copy(use), **(use.get(definition_uses.COPY_PINE) or {})},
                  "plots": [{"key": "v", "style": "line"}],
                  "compute": {"kind": "ast", "fn": f"script-use:{alias}", "ast": use["tree"]}}
         try:

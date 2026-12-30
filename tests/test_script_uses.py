@@ -17,6 +17,7 @@ function (``alert_user_series._script_data_fns``), handed to the run under ``use
   S10 a used program may read other symbols, timeframes and UCT data: its copy carries them, its user lists them
   S11 a used program may itself use saved indicators: its copy carries the copies it was saved with, three layers deep
   S12 a used program whose symbol or timeframe is a setting is read at the choice it is saved with
+  S15 the copy of a formula that came from a Pine script withholds what the saved one withholds
 """
 from __future__ import annotations
 
@@ -1194,3 +1195,119 @@ def test_a_programs_copy_carries_no_comparison_rule():
     with pytest.raises(ValueError) as exc:
         du.check_script_uses(program([program_use(semantics=2)], source=OVER))
     assert "'base' carries a comparison rule a copy cannot hold" in str(exc.value)
+
+
+# ─── S15 (2026-12-30) the copy of a formula that came from a Pine script keeps what that means ───────────────────────
+
+BARINDEX = {"type": "series", "name": "barindex"}
+PINE_META = {"recurrenceOrigin": "pine", "pineVersion": 5, "doorVersion": 3}
+
+
+def pine_formula(tree=BARINDEX, name="Slow average", **meta):
+    doc = formula(SLOW, name, tree)
+    doc["meta"].update({**PINE_META, **meta})
+    return doc
+
+
+def _copy_of(doc):
+    return {"alias": "avg", **du.copy_for_script({"def_id": SLOW, "version": 1, "definition": doc}, None)}
+
+
+def test_the_copy_says_its_formula_came_from_pine_and_nothing_else_of_it():
+    assert _copy_of(pine_formula(liveIds=["x"], naConditionFalse=False))["pine"] == PINE_META
+    old = _copy_of(pine_formula(pineVersion=None, naConditionFalse=True))
+    assert old["pine"] == {"recurrenceOrigin": "pine", "pineVersion": None, "doorVersion": 3, "naConditionFalse": True}
+    assert old["semantics"] == 1
+    applied = formula(SLOW, "Slow average", BARINDEX)
+    applied["meta"]["importedFrom"] = {"dialect": "pine", "name": "kept out"}
+    assert _copy_of(applied)["pine"] == {"importedFrom": {"dialect": "pine"}}
+    applied["meta"]["semantics"] = 2                                          # its maths were rewritten here since
+    assert "pine" not in _copy_of(applied)
+    assert "pine" not in _copy_of(formula(SLOW, "Slow average", BARINDEX))     # CONTROL: a formula written here
+
+
+def test_a_server_run_withholds_what_the_saved_pine_formula_withholds():
+    """An alert on the saved indicator is refused (its `bar_index` counts from a bar this server does not hold), so an
+    alert on a program that reads it is refused in the same words, naming it. Before, it armed on the window's count."""
+    pytest.importorskip("quickjs")
+    with pytest.raises(aus.AdmissionRefused) as own:
+        aus._make_value_fn(SLOW, "value", pine_formula())
+    with pytest.raises(aus.AdmissionRefused) as exc:
+        aus._make_script_value_fn(PROG, "avg", program([_copy_of(pine_formula())]))
+    assert exc.value.gate == own.value.gate == "withheld"
+    assert str(exc.value).startswith(f"{PROG!r} uses Slow average: ") and "bar-index:window" in str(exc.value)
+    # CONTROLS: one whose values need no such bar answers as before, and a formula written here reads its own position
+    fine = aus._make_script_value_fn(PROG, "avg", program([_copy_of(pine_formula(SMA3))]))
+    assert aus.call_series(fine.column, BARS, {}, tf="D", sym="AAPL")[29] == pytest.approx(sma3_at(29))
+    here = aus._make_script_value_fn(PROG, "avg", program([_copy_of(formula(SLOW, "Slow average", BARINDEX))]))
+    assert aus.call_series(here.column, BARS, {}, tf="D", sym="AAPL")[29] == 29
+
+
+def test_a_pine_formula_whose_document_holds_values_back_is_not_copied():
+    with pytest.raises(du.UseRefused, match="Slow average is a Pine script computed on the chart's last bars only"):
+        _copy_of(pine_formula(SMA3, calcBarsCount=500))
+    gates = {"keys": [{"key": "value", "gates": [{"why": "a call in an if block", "guard": CLOSE}]}]}
+    with pytest.raises(du.UseRefused, match="has code behind its output 'value' that runs only on some bars"):
+        _copy_of(pine_formula(SMA3, blockRuns=gates))
+    gates["keys"][0]["key"] = "another"                                       # CONTROL: another output's gate
+    assert _copy_of(pine_formula(SMA3, blockRuns=gates))["tree"] == SMA3
+
+
+@pytest.mark.parametrize("pine", [{}, [], None, {"recurrenceOrigin": "tc2000"}, {**PINE_META, "liveIds": []},
+                                  {**PINE_META, "doorVersion": True}, {**PINE_META, "naConditionFalse": False},
+                                  {"importedFrom": {"dialect": "pine", "name": "x"}}])
+def test_the_store_takes_only_pine_facts_a_copy_can_hold(pine):
+    good = _copy_of(pine_formula(SMA3))
+    du.check_script_uses(program([good]))                                     # CONTROL
+    with pytest.raises(ValueError, match="'avg' carries Pine facts a copy cannot hold"):
+        du.check_script_uses(program([{**good, "pine": pine}]))
+    with pytest.raises(ValueError, match="'avg' carries Pine facts a copy cannot hold"):
+        du.check_script_uses(program([{**good, "semantics": 2}]))
+
+
+def test_a_copy_taken_before_copies_kept_it_offers_the_update(store):
+    ud.save(USER, GAP, {**pine_formula(SMA3, name="From Pine"), "id": GAP})
+    use = pins([{"alias": "avg", "name": "From Pine"}])["uses"][0]
+    assert use["pine"] == PINE_META
+    ud.save(USER, PROG, program([{k: v for k, v in use.items() if k != "pine"}]))
+    (state,) = du.status_for(USER, ud.get(USER, PROG))
+    assert state["state"] == du.STATE_CHANGED and state["offer_update"] is True
+    assert "came from a Pine script" in state["sentence"]
+    after = du.update(USER, PROG)
+    assert after["definition"]["compute"]["uses"] == [use]
+    assert [s["state"] for s in du.status_for(USER, after)] == [du.STATE_CURRENT]
+
+
+@pytest.mark.parametrize("how,length", [("none", None), ("ema", 3)])
+def test_a_formula_made_of_a_pine_formula_is_computed_as_it_is(store, how, length):
+    ud.save(USER, GAP, {**pine_formula(SMA3, name="From Pine"), "id": GAP})
+    made = du.compose(USER, GAP, "value", how, length)
+    assert du.pine_facts(made["definition"]) == PINE_META and made["definition"]["meta"]["name"] != "From Pine"
+    ud.save(USER, GAP, {**pine_formula(name="From Pine"), "id": GAP})           # it counts bars now
+    after = du.update(USER, made["def_id"])
+    with pytest.raises(aus.AdmissionRefused, match="bar-index:window"):
+        aus._make_value_fn(made["def_id"], "value", after["definition"])
+    ud.save(USER, PROG[:-2] + "e1", {**formula(PROG[:-2] + "e1", "Written here", BARINDEX)})
+    here = du.compose(USER, PROG[:-2] + "e1", "value", how, length)             # CONTROL
+    assert du.pine_facts(here["definition"]) is None
+    with pytest.raises(du.UseRefused, match="computed on the chart's last bars only"):
+        du.source_tree({"def_id": GAP, "version": 1, "definition": pine_formula(calcBarsCount=9)}, "value")
+
+
+def test_a_formula_made_of_a_pine_formula_spells_its_symbols_as_the_script_did(store):
+    rows = [{"ticker": "SPY", "spellings": ["AMEX"]}, {"ticker": "QQQ", "spellings": ["NASDAQ"]}]
+    ud.save(USER, GAP, {**pine_formula(VERSUS_SPY, name="From Pine", otherSymbols=rows, lowerTf=["60"]), "id": GAP})
+    meta = du.compose(USER, GAP, "value", "ema", 3)["definition"]["meta"]
+    assert meta["otherSymbols"] == rows[:1] and "lowerTf" not in meta          # only what the copied output reads
+
+
+def test_a_copy_that_keeps_its_pine_facts_is_another_result():
+    """The hash of a copy is its tree's, the same before and after the update; its values are not, so nothing filed for
+    the one is read for the other (the saved handle, a night's screen, and a program that holds it one layer down)."""
+    from api.services.screener import scan_script
+    kept = _copy_of(pine_formula(SMA3))
+    bare = {k: v for k, v in kept.items() if k != "pine"}
+    assert sd.handle(program([kept])) != sd.handle(program([bare]))
+    assert scan_script.handle(program([kept]), "gap") != scan_script.handle(program([bare]), "gap")
+    assert du.program_copy_hash("s", "o", {}, None, [kept]) != du.program_copy_hash("s", "o", {}, None, [bare])
+    assert du.mark_of(bare) == bare["tree_hash"]                               # CONTROL: any other copy hashes as before

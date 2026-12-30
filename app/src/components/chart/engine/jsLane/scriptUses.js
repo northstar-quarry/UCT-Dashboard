@@ -60,6 +60,22 @@ const readsShapeOk = (reads) => isPlain(reads) && Object.keys(reads).length > 0
     && v.length <= MAX_COPY_READS && v.every((n) => typeof n === 'string' && n.trim() && n.length <= MAX_USE_NAME))
 /** The comparison rule one FORMULA copy is computed under: what it carries (1 or 2), else 2 (`definition_uses.semantics_of_copy`). */
 export const semanticsOfUse = (use) => (use && use.semantics === 1 ? 1 : 2)
+/**
+ * ⭐⭐ (2026-12-30) What the copy of a formula that came from a Pine script says of its origin (`definition_uses.COPY_PINE`):
+ * the facts of `meta` its values are computed under. Its `bar_index` counts from the symbol's first bar and its `var`
+ * began there, so off the listing a value that depends on them is withheld, as it is on the saved indicator itself.
+ */
+const PINE_FACTS = Object.freeze({
+  recurrenceOrigin: (v) => v === 'pine', pineVersion: (v) => v === null || Number.isInteger(v),
+  doorVersion: (v) => Number.isInteger(v), naConditionFalse: (v) => v === true,
+  importedFrom: (v) => isPlain(v) && Object.keys(v).length === 1 && v.dialect === 'pine',
+})
+/** What one copy computes: its hash and, for a formula that came from a Pine script, the facts it is computed under
+ *  (`definition_uses.mark_of`): a copy updated to keep them is another function, so the chart computes it again. */
+export const markOfUse = (use) => `${use.tree_hash || ''}${isPlain(use.pine)
+  ? `~${JSON.stringify(Object.entries(use.pine).sort(([a], [b]) => (a < b ? -1 : 1)))}` : ''}`
+const pineShapeOk = (p) => isPlain(p) && Object.entries(p).every(([k, v]) => Object.hasOwn(PINE_FACTS, k) && PINE_FACTS[k](v))
+  && (p.recurrenceOrigin === 'pine' ? p.importedFrom === undefined : p.importedFrom !== undefined && Object.keys(p).length === 1)
 /** `own` (one kind of a program's declared reads) with what its copies read of that kind, each name once. */
 export function withCopyReads(own, uses, kind) {
   const out = namesOf(own)
@@ -116,9 +132,11 @@ export function definitionOfUse(def, use) {
   // the formula lane takes a company figure's name for a symbol somebody typed and refuses it
   const vouched = readsOfUse(use).data
   return { schemaVersion: 1, id: `__script-use:${def && def.id}:${use.alias}`, version: 1,
-    compute: { kind: 'ast', fn: `script-use:${use.alias}:${use.tree_hash || ''}`, rev: 1, ast: use.tree },
+    compute: { kind: 'ast', fn: `script-use:${use.alias}:${markOfUse(use)}`, rev: 1, ast: use.tree },
     meta: { name: label, ...(semanticsOfUse(use) === 2 ? { semantics: 2 } : {}),
-      ...(vouched.length ? { formulaDataReads: vouched } : {}) }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
+      ...(vouched.length ? { formulaDataReads: vouched } : {}),
+      // its symbols are the program's own list, in our store's spelling, whatever the script it came from spelled
+      ...(isPlain(use.pine) ? { ...use.pine, storeSymbols: true } : {}) }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
     plots: [{ key: 'v', label, style: 'line', role: 'primary' }] }
 }
 
@@ -140,6 +158,9 @@ export function usesShapeError(uses, depth = 1) {
     }
     if (u.semantics !== undefined && (u.source !== undefined || (u.semantics !== 1 && u.semantics !== 2))) {
       return `${u.alias} carries a comparison rule a copy cannot hold`
+    }
+    if (u.pine !== undefined && (u.source !== undefined || u.semantics !== 1 || !pineShapeOk(u.pine))) {
+      return `${u.alias} carries Pine facts a copy cannot hold`
     }
     if (u.source !== undefined) {
       if (!isProgramCopy(u) || u.source.length > MAX_COPY_SOURCE || typeof u.tree_hash !== 'string' || !u.tree_hash) {
