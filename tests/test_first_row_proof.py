@@ -12,8 +12,12 @@
   G  the switch: off starts nothing; the write leaves no open transaction behind a failure
   H  the older window (`to=`) the page asks next, and a REUSED symbol's: LEDR and SONN (2026-12-30: 4,038 and 4,042 ms
      without a picture), before and after, regular and extended
-The vendor is a stand-in behind the REAL one-bar question (`bars_fetch._vendor_intraday_before`); prices are invented.
+  I  a company that only changed its ticker (TXCP was TCBI, CASK was MGPI): never a start, by the shipped list, by the
+     vendor's daily series, by its record of the company's tickers, by the stored daily
+The vendor is a stand-in behind the REAL questions (`bars_fetch._vendor_intraday_before`, `frp.traded_before`); prices are
+invented.
 """
+import json
 import re
 from bisect import bisect_left
 from datetime import date, datetime, timedelta
@@ -43,6 +47,10 @@ TRADED = [at(TUE, 8, 7), at(TUE, 8, 21), at(TUE, 9, 12), at(TUE, 9, 31), at(TUE,
           at(WED, 8, 40), at(WED, 9, 30), at(WED, 12, 5)]
 
 
+def iso(t):
+    return datetime.fromtimestamp(t, ET).date().isoformat()
+
+
 def buckets(tf, minutes):
     """The keys of the `tf` rows these traded minutes make (60m: the store's own grid, both sessions)."""
     return sorted({bars_fetch.bucket_60_et_unix_seconds(t) if tf == "60" else t - t % (int(tf) * 60) for t in minutes})
@@ -57,20 +65,44 @@ def fill(ticker, minutes, tfs=frp.TFS):
         bs.put_bars(ticker, tf, rows(buckets(tf, minutes)))
 
 
+def daily(ticker, *days):
+    """The store's daily rows of these days."""
+    bs.put_bars(ticker, "D", [{"t": d, "o": 5.0, "h": 5.2, "l": 4.9, "c": 5.1, "v": 1000} for d in days], date_tf=True)
+
+
 class Vendor:
-    """The vendor's client: the newest of a ticker's traded minutes at or before the asked moment."""
+    """The vendor's client: the newest of a ticker's traded minutes at or before the asked moment; its daily series (the
+    days of those minutes, and `days`: the ones it carries over from another ticker); its record of the company's
+    tickers (`tickers`: [(day, ticker)]; none = it answers 404)."""
     _api_key = "k"
 
     def __init__(self):
         self.bars, self.asked, self.answer = {}, [], None
+        self.days, self.tickers, self.about = {}, {}, []
 
     def _get(self, url):
+        if "/range/1/day/" in url:
+            tk, lo, hi = re.search(r"/ticker/([^/]+)/range/1/day/([0-9-]{10})/([0-9-]{10})\?", url).groups()
+            self.about.append((tk, "daily", hi))
+            old = self.days.get(tk, [])
+            days = sorted({*(old() if callable(old) else old), *(iso(t) for t in self.bars.get(tk, []))})
+            return {"status": "OK", "results": [{"t": at(tuple(map(int, d.split("-"))), 0, 0) * 1000}
+                                                for d in days if lo <= d <= hi]}
         tk, to = re.search(r"/ticker/([^/]+)/range/\d+/minute/2003-09-01/(\d+)\?.*sort=desc&limit=1&", url).groups()
         self.asked.append((tk, int(to) // 1000))
         if self.answer is not None:
             return self.answer()
         got = [t for t in self.bars.get(tk, []) if t * 1000 <= int(to)]
         return {"status": "OK", "resultsCount": len(got[-1:]), "results": [{"t": t * 1000} for t in sorted(got)[-1:]]}
+
+    def _typed_get(self, path, timeout=None):
+        tk = re.fullmatch(r"/vX/reference/tickers/([^/]+)/events\?apiKey=k", path).group(1)
+        self.about.append((tk, "tickers", timeout))
+        got = self.tickers.get(tk)
+        if got is None:
+            raise massive._ERR.not_found("no record")
+        return got() if callable(got) else {"status": "OK", "results": {"events": [
+            {"type": "ticker_change", "date": d, "ticker_change": {"ticker": x}} for d, x in got]}}
 
     def names(self):
         return list(dict.fromkeys(tk for tk, _to in self.asked))
@@ -132,7 +164,7 @@ def test_A1_a_young_tickers_first_row_is_stated_on_every_timeframe(world):
     assert {tf: said(T, tf) for tf in frp.TFS} == {tf: buckets(tf, TRADED)[0] for tf in frp.TFS}
     assert said(T, "60", "eth") == buckets("15", TRADED)[0], "the extended 60m is read from the 15m series"
     assert (st["names"], st["asked"], st["failed"], st["reused"], st["ended"]) == (1, 1, 0, 0, "all asked")
-    assert st["starts"] == {tf: 1 for tf in frp.TFS} and st["older"] == st["not_own"] == {}
+    assert st["starts"] == {tf: 1 for tf in frp.TFS} and st["older"] == st["not_own"] == st["renamed"] == {}
 
 
 @pytest.mark.parametrize("switch", [None, "0", "dry", "yes", "true"])
@@ -242,7 +274,7 @@ def test_C1_an_older_bar_at_the_vendor_is_never_a_start_and_is_not_asked_again(w
     assert st["older"] == {tf: 1 for tf in frp.TFS} and set(frp.rows_of(T)) == set(frp.TFS)
     assert frp.rows_of(T)["15"][1] == old, "the bar itself is kept"
     n = len(v.asked)
-    assert n == 1, "one question tells it of all five"
+    assert n == 1 and v.about == [], "one question tells it of all five"
     clock.now = datetime(2027, 1, 20, 17, 0, tzinfo=ET)
     assert turn(clock)["names"] == 0 and len(v.asked) == n
     clock.now = datetime(2027, 1, 30, 17, 0, tzinfo=ET)       # a month on
@@ -318,9 +350,10 @@ def test_C7_a_row_that_ended_before_the_vendors_first_bar_is_not_its_own():
     """The question by itself: 5m 08:05 to 08:10 and 1m 08:12, and the vendor's first bar at 08:12."""
     bars = [at(TUE, 8, 12)]
     before = lambda tk, tf, to: (bool(got := [t for t in bars if t <= to]), got[-1] if got else None)
-    assert frp.ask("X", {"5": at(TUE, 8, 5), "1": at(TUE, 8, 12)}, before) == {"5": frp.NOT_ITS_OWN, "1": None}
+    ask = lambda: frp.ask("X", {"5": at(TUE, 8, 5), "1": at(TUE, 8, 12)}, before, elsewhere=lambda tk, first: False)
+    assert ask() == {"5": frp.NOT_ITS_OWN, "1": None}
     bars.insert(0, at(TUE, 8, 7))                             # (an older one, in the 5m row)
-    assert frp.ask("X", {"5": at(TUE, 8, 5), "1": at(TUE, 8, 12)}, before) == {"5": None, "1": at(TUE, 8, 7)}
+    assert ask() == {"5": None, "1": at(TUE, 8, 7)}
 
 
 # ---- D: 60m and the other timeframes -------------------------------------------------------------------------------
@@ -657,6 +690,9 @@ def asked(world, monkeypatch):
                                  if lo <= datetime.fromtimestamp(t, ET).date().isoformat() <= hi]))
     monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", fetch)
     monkeypatch.setattr(massive, "get_agg_bars", lambda *a, **k: [{"t": 1, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}])
+    # (this daily says "traded" to every window's fill; the question about another ticker is group I's, and of a symbol
+    # that changed hands it is never asked: it would say yes)
+    monkeypatch.setattr(frp, "traded_before", lambda tk, first: tk in REUSED)
     monkeypatch.setattr(bars_fetch, "_get_bars_inner", lambda *a, **k: pytest.fail("a window fell to the recent bars"))
     clear = lambda: [cache.delete_prefix(p) for p in ("towin", "replayto", "tosettled", "tonone")]
     clear()
@@ -896,3 +932,165 @@ def test_H10_the_names_are_the_identity_tables_own(monkeypatch):
     assert frp.company_key("LEDR") == at(NOV6, 0, 0) and frp.company_key(T) == 0
     monkeypatch.setenv("BARS_REUSED_PRELISTING_SETTLE_ENABLED", "0")
     assert frp.company_key("LEDR") is None and frp.company_key(T) == 0, "the rule is off: no word on a reused symbol"
+
+
+# ---- I: a company that only changed its ticker ------------------------------------------------------------------------
+
+def after(day):
+    """The minutes a company traded under its new ticker, from the day of the change on."""
+    return [at(day, 9, 31), at(day, 12, 5), *TRADED]
+
+
+@pytest.mark.parametrize("ticker, day, was", [("TXCP", (2026, 11, 9), "TCBI"), ("CASK", (2026, 11, 2), "MGPI")])
+def test_I1_a_company_on_the_shipped_list_is_neither_asked_about_nor_stated(world, monkeypatch, ticker, day, was):
+    """TCBI trades as TXCP since 2026-11-09, MGPI as CASK since 2026-11-02 (its daily begins there too): the vendor holds
+    nothing older under the new ticker, the lake shows the years before."""
+    v, clock = world
+    fill(ticker, after(day))
+    v.bars[ticker] = after(day)
+    assert json.loads(frp.RENAMED.read_text(encoding="utf-8"))["renamed"][ticker] == was
+    assert turn(clock)["names"] == 0 and v.asked == v.about == []
+    with monkeypatch.context() as m:
+        m.setattr(frp, "_renamed", frozenset)
+        assert turn(clock)["asked"] == 1 and said(ticker, "15") == buckets("15", after(day))[0], "NON-VACUITY: off the list"
+    assert [said(ticker, tf) for tf in frp.TFS] == [None] * 5, "an answer kept before it joined the list says nothing"
+
+
+@pytest.mark.parametrize("ticker, day, days, record", [
+    ("TXCP", (2026, 11, 9), ["2003-09-10", "2026-10-30"], None),                          # its daily is carried over
+    ("CASK", (2026, 11, 2), [], [("2026-11-02", "CASK"), ("2012-01-05", "MGPI")])])       # its daily is not
+def test_I2_a_change_after_the_lists_day_is_found_at_the_question(world, monkeypatch, ticker, day, days, record):
+    """The stored daily cannot tell: the live store began it on the day of the change."""
+    v, clock = world
+    monkeypatch.setattr(frp, "_renamed", frozenset)
+    fill(ticker, after(day))
+    daily(ticker, "%04d-%02d-%02d" % day, "2026-12-29", "2026-12-30")
+    v.bars[ticker], v.days[ticker] = after(day), days
+    if record:
+        v.tickers[ticker] = record
+    st = turn(clock)
+    assert st["renamed"] == {tf: 1 for tf in frp.TFS} and st["starts"] == st["older"] == {}, st
+    assert [said(ticker, tf) for tf in frp.TFS] == [None] * 5
+    n = len(v.asked), len(v.about)
+    assert turn(clock)["names"] == 0
+    clock.now = datetime(2027, 1, 27, 17, 0, tzinfo=ET)
+    assert turn(clock)["names"] == 0 and (len(v.asked), len(v.about)) == n, "nor asked again before a month is over"
+    clock.now = datetime(2027, 1, 30, 17, 0, tzinfo=ET)
+    assert turn(clock)["asked"] == 1
+
+
+@pytest.mark.parametrize("days, record, stated", [
+    ([], None, True),                                                  # a listing the vendor has no record of
+    ([], [("2026-12-29", T)], True),                                   # ... whose record is its listing
+    (["2026-12-22"], None, True),                                      # a daily row seven days before the first minute
+    (["2026-12-21"], None, False),                                     # eight
+    (["2025-12-22"], None, False),                                     # a year: a long halt under the old ticker
+    ([], [("2020-01-02", "OLDN"), ("2026-12-29", T)], False)])         # the record in the other order
+def test_I3_what_counts_as_a_life_under_another_ticker(world, days, record, stated):
+    v, clock = world
+    fill(T, TRADED)
+    v.bars[T], v.days[T] = TRADED, days
+    if record:
+        v.tickers[T] = record
+    st = turn(clock)
+    assert (said(T, "15") is not None, st["renamed"] == {}) == (stated, stated), st
+
+
+def _fault():
+    raise massive._ERR.transient("the vendor is away")
+
+
+@pytest.mark.parametrize("where, broken", [
+    ("days", _fault), ("tickers", _fault), ("tickers", lambda: {"status": "OK"}),
+    ("tickers", lambda: {"status": "OK", "results": {"events": None}})])
+def test_I4_no_clear_answer_about_its_past_keeps_nothing(world, where, broken):
+    v, clock = world
+    fill(T, TRADED)
+    v.bars[T] = TRADED
+    getattr(v, where)[T] = broken
+    st = turn(clock)
+    assert (st["asked"], st["failed"]) == (0, 1) and frp.rows_of(T) == {} and said(T, "15") is None
+    del getattr(v, where)[T]
+    assert turn(clock)["asked"] == 1 and said(T, "15") is not None, "it stays on the list"
+
+
+def test_I5_older_daily_rows_that_come_later_end_the_word_at_once(world):
+    v, clock = world
+    fill(T, TRADED)
+    v.bars[T] = TRADED
+    turn(clock)
+    daily(T, "2026-12-22", "2026-12-29", "2026-12-30")
+    assert said(T, "15") == at(TUE, 8, 0), "a week before the first row is near enough"
+    daily(T, "2026-12-21")
+    assert [said(T, tf) for tf in frp.TFS] == [None] * 5
+    assert said(T, "60", "eth") is None
+
+
+def test_I6_a_reused_symbols_daily_counts_from_its_own_first_day(asked):
+    v, clock, _ = asked
+    daily("LEDR", "2013-05-02", "2026-11-06", "2026-11-09")
+    daily("SONN", "2025-12-02", "2026-11-20", "2026-11-23")
+    late = [t for t in REUSED["SONN"][1] if t >= at(WED, 0, 0)]     # (its minutes are gone but for the last day)
+    for tf in frp.TFS:
+        bs.delete_bars(ticker="SONN", tf=tf)
+    fill("SONN", late)
+    v.bars["SONN"] = [*REUSED["SONN"][0], *late]
+    st = turn(clock)
+    assert said("LEDR", "15") == at(NOV6, 9, 45), "the earlier company's daily rows are not its own"
+    assert [said("SONN", tf) for tf in frp.TFS] == [None] * 5 and st["reused"] == 1, "its own daily began weeks before"
+    assert sum(st["starts"].values()) == 4 and st["renamed"] == {}, "the lines name what `1` states, no more"
+
+
+def test_I7_the_shipped_list(monkeypatch, tmp_path):
+    doc = json.loads(frp.RENAMED.read_text(encoding="utf-8"))
+    names = doc["renamed"]
+    assert set("ZYN OPHI GLLD CRMN XGPU QUIT TXCP SAEN SUPN CASK FFTT MSGK PTIV FCDH".split()) <= set(names)
+    assert set(bars_series_start._stitched()) <= frp._renamed(), "the ones the identity table knows as stitched too"
+    assert not {"LEDR", "SONN"} & set(names) and all(names.values()) and len(names) > 800 and doc["events_file"] >= "2026-11-16"
+    try:
+        frp._renamed.cache_clear()
+        (tmp_path / "l.json").write_text('{"renamed": {"YN.A": "OLDN"}}', encoding="utf-8")
+        monkeypatch.setattr(frp, "RENAMED", tmp_path / "l.json")
+        assert frp.company_key("YN-A") is None and frp.company_key("YN.A") is None and frp.company_key("YNA") == 0
+    finally:
+        frp._renamed.cache_clear()
+
+
+def test_I8_a_list_that_cannot_be_read_is_no_word_about_anyone(world, monkeypatch, tmp_path):
+    v, clock = world
+    fill(T, TRADED)
+    v.bars[T] = TRADED
+    turn(clock)
+    assert said(T, "15") is not None, "NON-VACUITY"
+    v.asked.clear()
+    try:
+        frp._renamed.cache_clear()
+        monkeypatch.setattr(frp, "RENAMED", tmp_path / "gone.json")
+        assert said(T, "15") is None
+        with pytest.raises(OSError):
+            turn(clock)
+        assert v.asked == []
+    finally:
+        frp._renamed.cache_clear()
+
+
+def test_I9_the_tool_lists_every_company_the_lake_can_join_older_bars_for(monkeypatch, tmp_path):
+    from tools.history_lake import identity, symbol_since
+    book = {"TXCP": [("2026-11-09", "TXCP"), ("2003-09-10", "TCBI"), ("2026-11-09", "TXCP")],
+            "CRMN": [("2026-11-12", "CRMN"), ("2025-01-02", "SKBL"), ("2020-01-02", "KAZR")],
+            "BACK": [("2004-01-02", "BACK"), ("2010-01-04", "AWAY"), ("2015-01-02", "BACK")],
+            "TCBI": [("2003-09-10", "TCBI"), ("2026-11-09", "TXCP")],       # (the old ticker's own record: noise)
+            T: [("2026-12-29", T)]}
+    f = tmp_path / "events.jsonl"
+    f.write_text("".join(json.dumps({"ticker": t, "status": "ok", "cik": t.replace("TCBI", "TXCP"), "events": [
+        {"date": d, "ticker": x} for d, x in ev]}) + "\n" for t, ev in book.items()), encoding="utf-8")
+    monkeypatch.setattr(symbol_since, "OUT", tmp_path / "since.json")
+    monkeypatch.setattr(symbol_since, "OUT_RENAMED", tmp_path / "renamed.json")
+    assert symbol_since.main(["x", str(f)]) == 0
+    got = json.loads((tmp_path / "renamed.json").read_text(encoding="utf-8"))["renamed"]
+    assert got == {"BACK": "BACK AWAY", "CRMN": "KAZR SKBL", "TXCP": "TCBI"}
+    joined = {t for t, p in identity.plan(identity.load_records(f)).items() if p["segments"]}
+    assert "TXCP" in joined and joined <= set(got)
+    since = json.loads((tmp_path / "since.json").read_text(encoding="utf-8"))["since"]
+    assert since["2026-11-09"] == "TXCP" and since["2026-12-29"] == T
+    assert b"\r" not in (tmp_path / "renamed.json").read_bytes() + (tmp_path / "since.json").read_bytes()

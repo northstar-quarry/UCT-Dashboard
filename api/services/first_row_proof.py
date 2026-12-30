@@ -21,6 +21,15 @@ A REUSED SYMBOL (`company_key`): its series is its current company's, from the f
 (`bars_symbol_since.reused_start`: the rule that already settles its windows before that day). The rows stored before that
 day are not looked at, and an older bar at the vendor counts as none when it is the earlier company's last one, gone at
 least 150 days before the day (`bars_symbol_since._gone_before`).
+A COMPANY THAT ONLY CHANGED ITS TICKER gets no word. The vendor keeps minute bars under the ticker of their day, so under
+the new one it truly holds none from before the change (TXCP, TCBI until 2026-11-09), while the history lake shows the
+older years: a start stated there would cut them off. Such a company is known by
+  * the shipped list (RENAMED; tools/history_lake/symbol_since.py): every symbol the vendor's event records name an
+    earlier ticker for, the records the lake joins the older bars by. It is never asked about;
+  * for a change after the list's day, two more questions before a start is kept (`traded_before`): the vendor's DAILY
+    series, which it mostly carries over a change, and its own record of the company's tickers. The stored daily is not
+    enough there: the live store writes every ticker a row a day, so a new one's begins with it until its history is read;
+  * at every statement, the stored DAILY series, whose older rows may have come since (`daily_older`).
 One question settles every timeframe that starts in the same bucket. A series that starts after another stored one of the
 ticker is cut by its look-back (`older_held`): it is not asked about.
 
@@ -35,18 +44,21 @@ faults of the vendor end the turn (tried once more in the window); a fault is ne
 
 SWITCH: "0" (default) nothing runs | "dry" the job asks and keeps its answers in its own table, and no answer to a member
 changes by a byte | "1" they are stated. WAY BACK: "0" (the table may stay). NOT COVERED: a ticker whose first bar comes
-after 07:55, until that evening; a reused symbol the identity table does not name.
+after 07:55, until that evening; a reused symbol the identity table does not name; a change of ticker that the vendor
+neither records nor carries its daily over.
 """
 from __future__ import annotations
 
 import collections
+import functools
 import json
 import logging
 import os
 import sqlite3
 import threading
 import time
-from datetime import datetime
+from datetime import date, datetime
+from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
@@ -63,10 +75,15 @@ DAY_S = 86400
 #: sessions: the newest 600 regular-hours rows lie within 1,740 stored ones at most (1m, just before an open).
 SHORT_ROWS = 1800
 NOT_ITS_OWN = 0                          # in `older_ts`: nothing before, but the first row is not the vendor's own
+OTHER_TICKER = -1                        # ... nothing before, but the company traded under another ticker then
+DAILY_NEAR_DAYS = 7                      # a daily series may begin this long before the first row, no longer
+#: {"renamed": {symbol: its company's earlier tickers}}
+RENAMED = Path(__file__).resolve().parents[1] / "data" / "bars_renamed_symbols.json"
 LIFE_S = 10 * DAY_S                      # a proof stands this long ...
 RENEW_S = 5 * DAY_S                      # ... and is asked again from here on
 RENEW_OLDER_S = 30 * DAY_S
 EVERY_S = 2.0
+ASK_S = 10.0
 LOOK_S = 60.0
 PLAN_REST_S = 0.01                       # between two tickers while the list is made (fourteen thousand short reads)
 MORNING = (7 * 60, 7 * 60 + 55)          # minutes of the New York day
@@ -76,7 +93,8 @@ FLUSH = 25                               # tickers whose answers wait at most: o
 TABLE = "first_row_proof"
 _DDL = (f"CREATE TABLE IF NOT EXISTS {TABLE} (ticker TEXT NOT NULL, tf TEXT NOT NULL, first_ts INTEGER NOT NULL,"
         " older_ts INTEGER, asked_at REAL NOT NULL, PRIMARY KEY (ticker, tf)) WITHOUT ROWID")
-#: (the first row asked about, what stands before it: None = nothing | NOT_ITS_OWN | the second of an older bar, when)
+#: (the first row asked about, what stands before it: None = nothing | NOT_ITS_OWN | OTHER_TICKER | the second of an older
+#: bar, when)
 Row = Tuple[int, Optional[int], float]
 
 _started = threading.Event()
@@ -109,17 +127,36 @@ def rows_of(ticker: str) -> Dict[str, Row]:
     return {str(tf): (int(f), None if o is None else int(o), float(at)) for tf, f, o, at in got}
 
 
+@functools.lru_cache(maxsize=1)
+def _renamed() -> frozenset:
+    """The symbols of RENAMED, in the vendor's spelling and the app's (BRK.B, BRK-B). A list that cannot be read raises:
+    no word about any symbol."""
+    names = [str(s).upper() for s in json.loads(RENAMED.read_text(encoding="utf-8"))["renamed"]]
+    return frozenset(names + [s.replace(".", "-") for s in names])
+
+
 def company_key(ticker: str) -> Optional[int]:
     """00:00 New York time of the first day of a REUSED symbol's current company; 0: the symbol was never another company's.
-    None: no word about this symbol (the lake stitches a predecessor's bars before it, its identity is kept by hand, or
-    the rule that reads the table is switched off)."""
+    None: no word about this symbol (its company traded under another ticker before, the lake stitches a predecessor's bars
+    before it, its identity is kept by hand, or the rule that reads the table is switched off)."""
     from api.services import bars_series_start, bars_symbol_since
-    if ticker in bars_series_start._stitched():
+    if ticker in _renamed() or ticker in bars_series_start._stitched():
         return None
     hit = bars_symbol_since.reused_start(ticker)
     if hit:
         return int(hit[1])
     return None if bars_series_start.start_of(ticker) else 0
+
+
+def _day(t: int) -> date:
+    return datetime.fromtimestamp(int(t), _ET).date()
+
+
+def daily_older(ticker: str, first: int, key: int = 0) -> bool:
+    """Does the store hold a DAILY row of the company (from `key` on) more than DAILY_NEAR_DAYS days before the row at
+    `first`?"""
+    rows = _bs().get_bars_first(ticker, "D", 1, floor=int(_day(key).strftime("%Y%m%d")) if key else 0)
+    return bool(rows) and int(rows[0][0]) < int(_day(first - DAILY_NEAR_DAYS * DAY_S).strftime("%Y%m%d"))
 
 
 def _gone(older: Optional[int], key: int) -> bool:
@@ -178,18 +215,44 @@ def proved_first(ticker: str, tf: str) -> Optional[int]:
         if key is None:
             return None
         firsts = firsts_of(tk, key)
-        return firsts[tf] if proved(tf, firsts, rows, _wall(), key) else None
+        yes = proved(tf, firsts, rows, _wall(), key) and not daily_older(tk, firsts[tf], key)
+        return firsts[tf] if yes else None
     except Exception:  # noqa: BLE001 - no word
         return None
 
 
 # ---- the question -----------------------------------------------------------------------------------------------
 
-def ask(ticker: str, firsts: Dict[str, int], before: Optional[Callable] = None, key: int = 0) -> Dict[str, Optional[int]]:
+def traded_before(ticker: str, first: int) -> bool:
+    """Did the company of an ordinary symbol trade before the row at `first`, under another ticker? The vendor's daily
+    series says it (the stored one is looked at first), or its record of the company's tickers; no record of the ticker is
+    a no. Raises when either gives no clear answer."""
+    from api.services import bars_fetch, massive_adapter, provider_errors
+    from api.services.massive import to_polygon_symbol
+    daily = bars_fetch._daily_traded_through(ticker, _day(first - (DAILY_NEAR_DAYS + 1) * DAY_S).isoformat())
+    if daily is None:
+        raise RuntimeError("no clear answer about its daily series")
+    if daily:
+        return True
+    name = to_polygon_symbol(ticker)
+    try:
+        got = massive_adapter.get(f"/vX/reference/tickers/{name}/events", data_class="reference",
+                                  activity="first_row_proof.traded_before", timeout=ASK_S).value
+    except provider_errors.ProviderNotFound:
+        return False
+    events = (got.get("results") or {}).get("events")
+    if not isinstance(events, list):
+        raise RuntimeError("no clear answer about its tickers")
+    return any(e["ticker_change"]["ticker"] != name for e in events if e.get("type") == "ticker_change")
+
+
+def ask(ticker: str, firsts: Dict[str, int], before: Optional[Callable] = None, key: int = 0,
+        elsewhere: Optional[Callable] = None) -> Dict[str, Optional[int]]:
     """{tf: what stands before that series' first row} (`Row`'s second field; of a reused symbol, `key`, the earlier
     company's last bar where that is all). The latest first row is asked about first: "none" there settles the earlier ones
     too. Raises on anything but a clear answer. `before(ticker, "1", at)` -> (has, the second of the newest minute bar at
-    or before `at`): one bar, asked of the vendor."""
+    or before `at`): one bar, asked of the vendor. `elsewhere(ticker, first)`: `traded_before`, asked last, about an
+    ordinary symbol that would get the word."""
     if before is None:
         from api.services import bars_fetch
         before = bars_fetch._vendor_intraday_before
@@ -206,7 +269,10 @@ def ask(ticker: str, firsts: Dict[str, int], before: Optional[Callable] = None, 
         # around it)?
         has, bar = before(ticker, "1", min(_end(tf, f) for tf, f in firsts.items() if int(f) == t) - 1)
         bar = int(bar) if has and bar is not None else -1
-        return {tf: older if int(f) > t else last if t <= bar < _end(tf, f) else NOT_ITS_OWN for tf, f in firsts.items()}
+        own = [tf for tf, f in firsts.items() if int(f) <= t <= bar < _end(tf, f)]
+        if own and not key and (elsewhere or traded_before)(ticker, t):
+            last = OTHER_TICKER
+        return {tf: older if int(f) > t else last if tf in own else NOT_ITS_OWN for tf, f in firsts.items()}
     return {tf: older for tf in firsts}
 
 
@@ -292,12 +358,13 @@ def _now_et() -> datetime:
 def run_once(clock: Callable[[], datetime] = _now_et, sleep: Callable[[float], None] = time.sleep,
              before: Optional[Callable] = None, wait: Callable[[], Optional[str]] = busy) -> dict:
     """One turn of the job, to the end of its list or of its window. Its counts, as logged: `starts` = the series "1"
-    states, per timeframe; `older` / `not_own` = the ones it does not; `reused` = the tickers among the starts whose symbol
-    was another company's."""
+    states, per timeframe; `older` / `not_own` / `renamed` = the ones it does not; `reused` = the tickers among the starts
+    whose symbol was another company's."""
     t_all, how, win = time.monotonic(), mode(), window(clock())
     todo = plan(_bs()._conn(), clock().timestamp(), rest=sleep)
     st = {"names": len(todo), "asked": 0, "failed": 0, "reused": 0, "ended": "all asked"}
-    n = {k: collections.Counter() for k in ("starts", "older", "not_own")}
+    n = {k: collections.Counter() for k in ("starts", "older", "not_own", "renamed")}
+    no = {NOT_ITS_OWN: "not_own", OTHER_TICKER: "renamed"}
     back: List[tuple] = []
     waiting, in_a_row, found = 0, 0, []
     try:
@@ -322,12 +389,12 @@ def run_once(clock: Callable[[], datetime] = _now_et, sleep: Callable[[float], N
                 st["asked"] += 1
                 at = clock().timestamp()
                 rows = {tf: (firsts[tf], got[tf], at) for tf in tfs}
-                yes = [tf for tf in tfs if proved(tf, firsts, rows, at, key)]
+                yes = [tf for tf in tfs if proved(tf, firsts, rows, at, key) and not daily_older(tk, firsts[tf], key)]
                 for tf in tfs:
-                    n["starts" if tf in yes else "not_own" if got[tf] == NOT_ITS_OWN else "older"][tf] += 1
+                    n["starts" if tf in yes else no.get(got[tf], "older")][tf] += 1
                 if yes:
                     st["reused"] += bool(key)
-                    found.append(f"{tk} {datetime.fromtimestamp(min(firsts[tf] for tf in yes), _ET).date().isoformat()}")
+                    found.append(f"{tk} {_day(min(firsts[tf] for tf in yes)).isoformat()}")
                 back += [(tk, tf, *rows[tf]) for tf in tfs]
                 waiting += 1
                 if waiting >= FLUSH:
