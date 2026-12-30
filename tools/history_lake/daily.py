@@ -555,7 +555,7 @@ def _publish_and_verify(root: Path, tree: str, bucket: str, prefix: str, through
         return finish(EXIT_OK, ok=True, step="postponed", reason="built, not sent: no new day, and it was market hours "
                       "when the packs were ready; the next run outside them publishes it")
     if rc != 0:
-        return finish(EXIT_FAILED, reason="publish failed (the next run publishes again: packs already sent are skipped)")
+        return finish(EXIT_FAILED, reason="publish failed (the next run sends what was built here again)")
 
     status["step"] = "verify"
     if dry_run:
