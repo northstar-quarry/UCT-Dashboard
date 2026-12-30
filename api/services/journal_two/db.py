@@ -1812,6 +1812,8 @@ CREATE TABLE IF NOT EXISTS j2_trade_former_refs (
     trade_ref          TEXT NOT NULL,
     PRIMARY KEY (user_id, former_ref)
 );
+CREATE INDEX IF NOT EXISTS idx_j2_trade_former_refs_now
+    ON j2_trade_former_refs(user_id, trade_ref);
 
 -- Live-composition sentinel (between-sync conservation law): one row per
 -- broker account, latest verdict + the component snapshot that produced it
@@ -1938,6 +1940,9 @@ _PHASE_2_ALTERS = [
     "ALTER TABLE j2_option_strategies ADD COLUMN broker_current_value_prev REAL",
     "ALTER TABLE j2_option_strategies ADD COLUMN broker_current_value_prev_session TEXT",
     "ALTER TABLE j2_option_strategies ADD COLUMN broker_mark_synced_at TEXT",
+    # How many contracts the broker's records say, while the trade is cut here to the number its list of holdings still names
+    # (option_reconstruct.reconcile_option_holdings). NULL: `qty` is the records' number.
+    "ALTER TABLE j2_option_legs ADD COLUMN record_qty REAL",
     # Partial unique indexes — SQLite supports WHERE clauses on CREATE INDEX
     # so NULL external_ids (the entire legacy population) don't collide.
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_j2_trades_extid ON j2_trades(user_id, external_id) WHERE external_id IS NOT NULL",

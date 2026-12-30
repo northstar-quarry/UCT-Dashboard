@@ -619,7 +619,10 @@ def update_trade(
         # FIX-C: let the user override the auto "excluded from stats" flag — a
         # heuristic phantom-short call CAN be wrong, so a false positive must be
         # recoverable. An un-flag survives every re-sync because bulk_insert
-        # SKIPS a duplicate external_id rather than re-stamping the row.
+        # SKIPS a duplicate external_id rather than re-stamping the row. The
+        # reason says that it was the member either way: when the broker's
+        # record gives the trade another external_id, their word goes along
+        # (hand_over._counts), and until 2026-12-30 it was excluded again.
         excl_now = (row["analytics_excluded"]
                     if "analytics_excluded" in keys and row["analytics_excluded"] is not None
                     else 0)
@@ -627,7 +630,7 @@ def update_trade(
                            if "analytics_excluded_reason" in keys else None)
         if "analyticsExcluded" in patch:
             analytics_excluded = 1 if patch["analyticsExcluded"] else 0
-            analytics_excluded_reason = "manual" if analytics_excluded else None
+            analytics_excluded_reason = "manual"
         else:
             analytics_excluded, analytics_excluded_reason = excl_now, excl_reason_now
 
@@ -816,10 +819,15 @@ def bulk_insert_trades(
     *,
     account_id: str | None = None,
     source: str | None = None,
+    regime_for_day=None,
 ) -> dict[str, Any]:
     """Bulk-insert pre-parsed trade dicts. account_id stamped on every
     inserted row (defaults to None if caller doesn't supply one — the
     router resolves the user's Default account before calling).
+
+    In a transaction of the caller's (`conn` is in one already) they are part
+    of it: the caller commits, and has read `regime_for_day`
+    (`_import_regime_lookup`) before it took the lock.
 
     Origin tagging (broker sync):
       - `source` (e.g. 'broker') is stamped on every inserted row.
@@ -841,10 +849,12 @@ def bulk_insert_trades(
     # stays NULL and the nightly fill (excursion_jobs._nightly -> regime_backfill) fills it
     # when it can. Only a trade closed TODAY on a non-broker import may take the current
     # regime: today's snapshot may not be written yet.
-    regime_for_day = _import_regime_lookup(source)
+    regime_for_day = regime_for_day or _import_regime_lookup(source)
 
+    in_theirs = conn.in_transaction
     try:
-        conn.execute("BEGIN")
+        if not in_theirs:
+            conn.execute("BEGIN")
         inserted = 0
         skipped = 0
         try:
@@ -941,9 +951,11 @@ def bulk_insert_trades(
                     ),
                 )
                 inserted += 1
-            conn.commit()
+            if not in_theirs:
+                conn.commit()
         except Exception:
-            conn.rollback()
+            if not in_theirs:
+                conn.rollback()
             raise
         return {"imported": inserted, "skipped": skipped}
     finally:

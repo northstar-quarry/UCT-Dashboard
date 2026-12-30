@@ -7,7 +7,7 @@ UTC midnight) buckets to the literal typed day with a NULL hour.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 
 try:
     from zoneinfo import ZoneInfo
@@ -81,6 +81,17 @@ def place_in_day(iso: str | None, unknown: int) -> tuple[str, int, float]:
         return str(iso or ""), unknown, 0.0
     no_moment = _is_date_only(iso, dt) or f"{dt.astimezone(ET):%H%M%S}" == "000000"
     return compute_trading_day_et(iso) or "", *((unknown, 0.0) if no_moment else (0, dt.timestamp()))
+
+
+#: Options stop trading at 4:00 PM New York on their last day, those on some index funds at 4:15.
+_OPTIONS_SHUT = time(16, 15)
+
+
+def is_over(last_day: str | None) -> bool:
+    """Is an option's last day over? Its trade stays 'open' until the member closes it as expired, or the broker's record does."""
+    now, day = datetime.now(ET), str(last_day or "")[:10]
+    today = now.date().isoformat()
+    return bool(day) and (day < today or (day == today and now.time() >= _OPTIONS_SHUT))
 
 
 # 09:30 ET, in minutes past ET midnight — the regular-session OPEN.

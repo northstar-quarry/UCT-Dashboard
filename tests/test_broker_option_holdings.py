@@ -41,7 +41,7 @@ def env(tmp_path, monkeypatch):
 
 
 def _holding(*, units, avg_purchase_price, price, mini=False,
-             underlying="AAPL", strike=200.0, expiration="2026-06-19",
+             underlying="AAPL", strike=200.0, expiration="2099-06-19",
              option_type="CALL"):
     """A SnapTrade option holding.
 
@@ -51,7 +51,7 @@ def _holding(*, units, avg_purchase_price, price, mini=False,
     """
     return {
         "symbol": {"option_symbol": {
-            "ticker": f"{underlying} 260619C00200000",
+            "ticker": f"{underlying} 990619C00200000",
             "strike_price": strike,
             "expiration_date": expiration,
             "option_type": option_type,
@@ -241,7 +241,7 @@ from api.services import auth_db as _adb
 
 def _insert_activity_lot(env, *, ext, qty, entry_price, entry_date,
                          underlying="AAPL", strike=200.0,
-                         expiration="2026-06-19", contract_type="call",
+                         expiration="2099-06-19", contract_type="call",
                          side="buy", user="u1"):
     conn = _adb.get_connection()
     try:
@@ -500,7 +500,7 @@ def test_the_pin_clears_when_holdings_match_the_ledger(env):
 # DAILY sync cadence the resurrected rows stood until the next morning.
 
 def _oev(kind, side, oc, contracts, price, date, *, cp="call", strike=200.0,
-         underlying="AAPL", exp="2026-06-19", fee=0.0, aid="x", row=1):
+         underlying="AAPL", exp="2099-06-19", fee=0.0, aid="x", row=1):
     return {
         "externalId": aid, "row": row, "eventKind": kind, "side": side,
         "openClose": oc, "underlying": underlying, "strike": strike,

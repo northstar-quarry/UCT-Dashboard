@@ -733,6 +733,14 @@ def write_end(conn: sqlite3.Connection, strategy_row, legs: list, exits: list[fl
         (status, closed_at, net_exit, exit_fees, pnl, pnl_pct, r_multiple, result, _now_iso(), compute_trading_day_et(closed_at), strategy_row["id"]))
 
 
+def write_open(conn: sqlite3.Connection, strategy_id: str) -> None:
+    """The trade is open after all: what `write_end` wrote goes. Commits nothing."""
+    conn.execute("UPDATE j2_option_legs SET exit_price = NULL WHERE strategy_id = ?", (strategy_id,))
+    conn.execute(
+        "UPDATE j2_option_strategies SET status = 'open', closed_at = NULL, net_exit = NULL, exit_fees = 0, pnl_dollar = NULL, pnl_percent = NULL, "
+        "r_multiple = NULL, result = NULL, trading_day_et = NULL, updated_at = ? WHERE id = ?", (_now_iso(), strategy_id))
+
+
 def close_strategy(
     user_id: str,
     strategy_id: str,
