@@ -46,10 +46,12 @@ const px = (buf, x, y) => { const a = decode(buf), i = (y * a.w + x) * a.bpp; re
 
 it('the kept clip in the other engines', { timeout: 40 * 60000 }, async () => {
   mkdirSync(DIR, { recursive: true }); writeFileSync(join(DIR, 'run.py'), PY); writeFileSync(join(DIR, 'fixed.js'), FIXED); writeFileSync(join(DIR, 'hits.js'), HITS)
-  sh('python', ['-m', 'pip', 'install', '--quiet', 'playwright==1.58.0']); sh('python', ['-m', 'playwright', 'install', '--with-deps', 'webkit', 'firefox', 'chromium'])
+  const IMAGE = 'mcr.microsoft.com/playwright/python:v1.58.0-noble'   // (Playwright does not install on this runner's Ubuntu 26.04; its own container carries the three engines)
+  sh('docker', ['pull', '--quiet', IMAGE])
   const s = await serve('after', PORT), bad = []
   try {
-    const c = spawn('python', [join(DIR, 'run.py'), `http://127.0.0.1:${PORT}/frame-lab.html?mode=board&kinds=loaded&dress=1&extra=1`, DIR, 'chromium,webkit,firefox']); let err = ''
+    const c = spawn('docker', ['run', '--rm', '--network', 'host', '--ipc', 'host', '-v', `${DIR}:/w`, IMAGE, 'sh', '-c',
+      `python3 -m pip install --quiet --break-system-packages playwright==1.58.0 && python3 /w/run.py 'http://127.0.0.1:${PORT}/frame-lab.html?mode=board&kinds=loaded&dress=1&extra=1' /w chromium,webkit,firefox`]); let err = ''
     c.stderr.on('data', (d) => { err = (err + d).slice(-1500) }); const code = await new Promise((ok) => c.on('exit', ok))
     if (code !== 0) say(`the driver ended with ${code}: ${err}`)
     expect(existsSync(join(DIR, 'report.json')), err).toBe(true)
