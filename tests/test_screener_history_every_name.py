@@ -369,7 +369,7 @@ def test_a_nights_size_and_its_shares_are_the_newest_known(market):
 
 def _night(**names):
     """{ticker: (market value in billions or None, price)} as `todays_names` has it; a name in lower case is a fund."""
-    return {t.upper().replace("_", "-").replace("0", "."): {"is_etf": t.islower(), **({} if cap is None else {"size": cap * 1e9, "count": cap * 1e9 / px})}
+    return {t.upper().replace("_", "-").replace("0", "."): {"security_type": "ETF" if t.islower() else "Stock", "is_etf": t.islower(), **({} if cap is None else {"size": cap * 1e9, "count": cap * 1e9 / px})}
             for t, (cap, px) in names.items()}
 
 

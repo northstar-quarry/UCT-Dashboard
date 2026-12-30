@@ -309,10 +309,10 @@ def beside_the_share(names: dict, filed_by: dict) -> dict:
     $525 billion and STRC $37 billion on every past day (12-30), first in any list by size and rated among the companies.
     A second class of the common share has the company's count in the nights' table (GOOG and GOOGL, FOX and FOXA), and so
     has every symbol written with its class (BRK-B, BH.A); the largest of the others is the company's share. Where no night
-    has a size of any, or none knows the name any more (INDV, the symbol Supernus had until it merged), a fifth letter tells: Nasdaq's, for
-    what is no common share, but for CLASSES. A fund that is not alone in its company
-    is a bank's note (VXX at $120 billion, Barclays' own shares) or one of several under one trust's count, unless it is the
-    only one of them with a size (Diversified Healthcare, a company the nights take for a fund, and its two notes)."""
+    has a size of any, or none knows the name any more (INDV, the symbol Supernus' company had until it merged), a fifth letter
+    tells: Nasdaq's, for what is no common share, but for CLASSES. A fund that is not alone in its company is a bank's note
+    (VXX at $120 billion, Barclays' own shares) or one of several under one trust's count, unless it is the only one of them
+    with a size (Diversified Healthcare, a company the nights take for a fund, and its two notes)."""
     families: dict = {}
     for t, cik in filed_by.items():
         if t in names and not re.search(r"[-.]", t):
