@@ -13,8 +13,7 @@ past bar than it did that day: the lane measures it on these bars and refuses it
 
 REFUSED BY NAME, NEVER AN EMPTY RECEIPT (a refusal that reads as "the screen never matched" is the defect):
   * a program that is not a screen: the scan's own sentence (`script:replay-screen`);
-  * one that reads UCT data (`script:replay-reads`): it is read as of TODAY by the lane that supplies it, so on a past
-    window it would line up nothing, or today's figure;
+  * one that reads a UCT series this server does not serve just now (`script:replay-reads`);
   * one whose benchmark holds no bar in the window at all (`script:replay-benchmark`);
   * a plot holding a number that is not 0 / 1 (`script:replay-condition`);
   * a run a symbol's bars stop (the lane's own guard, with the symbol);
@@ -25,6 +24,11 @@ sector funds; the scan's own door refuses any other symbol), and "stronger than 
 backtested for. The benchmark's bars come from the backtest's own reader up to the same end, never the store's newest
 (`alert_user_series.symbol_supply`). A day the stock traded and the benchmark has no bar of is NO ANSWER, counted as not
 computable: handed no value a program answers "no", which would be tallied as a day the screen did not match.
+
+UCT DATA IS READ AS A FORMULA'S BACKTEST READS IT (2026-12-29): the scan's own supply (`scan_script.ScanData`), a market
+series placed by date over its whole history and a stock's own figure placed on that stock's bars from the session it was
+public. A stock UCT holds no figure for is not tested, in the receipt's own count (``column`` answers None), and a day UCT
+cannot vouch for a read is not computable, never a "no". A saved program it uses is handed the same columns.
 """
 from __future__ import annotations
 
@@ -71,12 +75,7 @@ def spec(definition: Any) -> dict:
         screen = scan_script.script_scan_spec(definition)
     except scan_definition.ScanRefused as exc:
         raise ReplayRefused(GUARD_SCREEN, f"a backtest replays a screen, and this is not one: {exc}") from exc
-    data = scan_script.data_ids(definition)
-    if data:
-        raise ReplayRefused(
-            GUARD_READS,
-            "this JavaScript indicator reads UCT data (%s), which a replay over past sessions does not read yet. Nothing "
-            "is replayed; the same indicator works as a saved scan and on a chart." % ", ".join(data))
+    # (UCT data no scan can read is refused by the screen's own door, above, in its words)
     return {"handle": screen["def_hash"], "plot": screen["plot"]}
 
 
@@ -94,7 +93,8 @@ def store_key(t: Any) -> Any:
 
 class Replay:
     """One program's columns for a backtest, a symbol at a time. ``column(sym, bars)`` is that symbol's plot, one value
-    per bar (``None`` where the program answered nothing), or ``ReplayRefused``."""
+    per bar (``None`` where the program answered nothing); None for a symbol UCT holds no figure of that it reads
+    (``data`` keeps the account); or ``ReplayRefused``."""
 
     def __init__(self, definition: Mapping[str, Any], handle: str, plot: str, tf: str, *,
                  benchmark_bars: Optional[Callable[[str], Sequence[Mapping[str, Any]]]] = None,
@@ -119,12 +119,17 @@ class Replay:
                     "being replayed, so nothing could be compared with it. Nothing is replayed.")
             self._bench[aus.store_ticker(name)] = held
         self._bench_days = [{b["t"] for b in held} for held in self._bench.values()]
+        ids = scan_script.data_ids(definition)
+        #: its UCT data reads, from the scan's own supply (None: it reads none)
+        self.data: Optional[scan_script.ScanData] = scan_script.ScanData(ids, tf) if ids else None
+        if self.data is not None and self.data.market_why is not None:
+            raise ReplayRefused(GUARD_READS, f"{self.data.market_why[1]}. Nothing is replayed.")
 
     def _benchmark(self, ticker: str, oldest: Any) -> list:
         """One benchmark's bars from ``oldest`` (the stock's first bar) on: what the program reads beside its own."""
         return [b for b in self._bench.get(ticker, []) if not isinstance(oldest, int) or b["t"] >= oldest]
 
-    def column(self, sym: str, bars: Sequence[Mapping[str, Any]]) -> List[Optional[float]]:
+    def column(self, sym: str, bars: Sequence[Mapping[str, Any]]) -> Optional[List[Optional[float]]]:
         from api.services import alert_user_series as aus
         from api.services import script_server_lane as ssl
         if not bars:
@@ -137,9 +142,15 @@ class Replay:
                 % (BUDGET_S, self.symbols, sym))
         rows = [{**b, "t": store_key(b.get("t"))} for b in bars]
         began = self._clock()
+        vouched: dict = {}
         try:
+            data = None
+            if self.data is not None:
+                data, vouched, why = self.data.placed(sym, rows)
+                if why is not None:
+                    return None
             with aus.symbol_supply(lambda ticker: self._benchmark(ticker, rows[0]["t"])):
-                column = list(self._fn.column(rows, None, self.tf, sym))
+                column = list(self._fn.column(rows, None, self.tf, sym, data=data))
         except ssl.ScriptRefused as exc:
             raise ReplayRefused(exc.guard, f"on {sym}: {exc.sentence}") from exc
         except AssertionError as exc:
@@ -153,5 +164,7 @@ class Replay:
                 f"plot `{self.plot}` is not a true / false condition (it holds {odd!r} on {sym}). A backtest replays a "
                 "screen: return a comparison, like `bar.close > average`.")
         self.symbols += 1
-        # a day the stock traded and a benchmark did not is no answer (the module's header), whatever the program said
-        return [v if all(r["t"] in days for days in self._bench_days) else None for r, v in zip(rows, column)]
+        # a day the stock traded and a benchmark did not, or one a data read is not vouched for, is no answer (the
+        # module's header), whatever the program said
+        return [v if all(r["t"] in days for days in self._bench_days) and all(ok[i] for ok in vouched.values()) else None
+                for i, (r, v) in enumerate(zip(rows, column))]

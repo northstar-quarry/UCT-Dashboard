@@ -1,0 +1,87 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) A program that reads UCT data is backtested as a formula that reads it is (`script_replay.py`, `scan_script.ScanData.placed`): each read on each past day, a day nobody can vouch for not computable, a stock without the figure not tested.",
+  "mutants": [
+    {
+      "id": "PBD-1",
+      "mutant": "a day a read is not vouched for is a no",
+      "file": "api/services/screener/script_replay.py",
+      "from": " and all(ok[i] for ok in vouched.values()) else None",
+      "to": " else None",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_backtest_script.py",
+      "expectRed": "from_the_day_it_begins"
+    },
+    {
+      "id": "PBD-2",
+      "mutant": "the program is handed no data",
+      "file": "api/services/screener/script_replay.py",
+      "from": "sym, data=data))",
+      "to": "sym, data=None if data is None else {}))",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_backtest_script.py",
+      "expectRed": "a_market_series_is_read"
+    },
+    {
+      "id": "PBD-3",
+      "mutant": "a stock with no figure is run anyway",
+      "file": "api/services/screener/script_replay.py",
+      "from": "                if why is not None:\n                    return None\n",
+      "to": "                if why is not None:\n                    data, vouched = {}, {}\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_backtest_script.py",
+      "expectRed": "one_uct_holds_nothing_for"
+    },
+    {
+      "id": "PBD-4",
+      "mutant": "a stock with no figure is not counted",
+      "file": "api/services/screener/backtest.py",
+      "from": "            if column_for is not None and col is None:\n                data_not_held += 1\n",
+      "to": "            if column_for is not None and col is None:\n                missing_bars += 1\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_backtest_script.py",
+      "expectRed": "one_uct_holds_nothing_for"
+    },
+    {
+      "id": "PBD-5",
+      "mutant": "the account is not handed on",
+      "file": "api/routers/screener_backtest.py",
+      "from": "        column_data=getattr(replay, \"column_data\", None),\n",
+      "to": "        column_data=None,\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_backtest_script.py",
+      "expectRed": "one_uct_holds_nothing_for"
+    },
+    {
+      "id": "PBD-6",
+      "mutant": "a series not served tonight is replayed empty",
+      "file": "api/services/screener/script_replay.py",
+      "from": "        if self.data is not None and self.data.market_why is not None:\n",
+      "to": "        if False:\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_backtest_script.py",
+      "expectRed": "cannot_read_just_now"
+    },
+    {
+      "id": "PBD-7",
+      "mutant": "a used program asks for the data itself",
+      "file": "api/services/alert_user_series.py",
+      "from": "                    given = {k: v for k, v in (_PLACED_DATA.get() or {}).items() if k in own}\n",
+      "to": "                    given = {}\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_backtest_script.py",
+      "expectRed": "however_deep"
+    },
+    {
+      "id": "PBD-8",
+      "mutant": "the scan no longer asks for its own session",
+      "file": "api/services/screener/scan_script.py",
+      "from": "            if not vouched[did] or not vouched[did][-1]:\n",
+      "to": "            if False:\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_scan_script_data.py",
+      "expectRed": "late_market_series"
+    },
+    {
+      "id": "PBD-9",
+      "mutant": "a market series is spelled for one stock's days, whatever the universe's are",
+      "file": "api/services/screener/backtest.py",
+      "from": "                got, refused = _fds.supply(data_reads, bars[:1], tf=\"D\", sweep=True)\n",
+      "to": "                got, refused = _fds.supply(data_reads, [{\"t\": 20000103}], tf=\"D\", sweep=True)\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_backtest_script.py",
+      "expectRed": "first_stock_with_no_bars"
+    }
+  ]
+}
