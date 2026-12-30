@@ -5,7 +5,7 @@
 // new context value, so every chart rendered, set its column to nothing, was drawn, measured and drawn again. The REAL StockChart,
 // three of them side by side as the grid has them, on the REAL library members run; what is counted is each chart's renders and every
 // width the library is given.
-//   K1 another ticker, no wider than the column: that chart alone renders, and no other chart's column is touched
+//   K1 another ticker, no wider than the column: that chart alone renders and is drawn, and no other chart's column is touched
 //   K2 the widest chart's ticker changes to a narrower one: every column shrinks, to the width a grid opened on these three has
 //   K3 a wider ticker: every column widens with it, and still only that chart renders
 //   K4 the widest chart is taken away: the others shrink
@@ -20,7 +20,7 @@ import { loadWithBarStore } from '../testing/barStoreModes'
 import { installRecordingCanvas } from '../testing/stockChartLibraryTrace'
 import { etUnix } from '../data/barStore/__fixtures__/seededSeries'
 
-const S = vi.hoisted(() => ({ calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [], renders: [] }))
+const S = vi.hoisted(() => ({ calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [], renders: [], ink: new Map() }))
 vi.mock('lightweight-charts', async () => (await import('../testing/stockChartLibraryTrace')).recordingLibrary(S))
 vi.mock('./chart/useNeighborFrames', async (orig) => {
   const real = await orig()
@@ -72,6 +72,11 @@ beforeEach(async () => {
     ...(await import('./chart/axisFitContext')),
   }))
   installRecordingCanvas()
+  // ...and what is drawn, by canvas: the library's own drawing calls
+  const ctx = document.createElement('canvas').getContext('2d')
+  HTMLCanvasElement.prototype.getContext = function () {
+    return new Proxy({}, { get: (_t, k) => { if (k !== 'canvas' && k !== 'measureText') S.ink.set(this, (S.ink.get(this) || 0) + 1); return ctx[k] }, set: (_t, k, v) => { ctx[k] = v; return true } })
+  }
   // each chart a memo, as a grid's cell is: it renders for its own ticker, or for a context it reads
   const Cell = memo(function Cell({ sym }) {
     return <M.StockChart sym={sym} tf="5" backgroundWarm={false} forceExtendedHours={false} keepPresentOnSymbolChange carryDragPlacement={false} />
@@ -102,13 +107,15 @@ async function open(syms, { kept = true, rest = 1200 } = {}) {
     const set = c.applyOptions.bind(c)
     c.applyOptions = (o) => { const w = o?.rightPriceScale?.minimumWidth; if (w !== undefined) S.told[i].push(w); return set(o) }
   })
-  S.renders.length = 0
+  S.renders.length = 0; S.ink.clear()
   return {
     async to(next, meanwhile = null) { await act(async () => { meanwhile?.(); view.rerender(<Board syms={next} kept={kept} />) }); expect(await until(() => next.every((s, i) => near(i, s)), 10_000), `shows ${next}`).toBe(true); await wait(1200) },
     close: () => { view.unmount() },
   }
 }
 const rendered = () => [...new Set(S.renders)].sort()
+/** Which of the charts the library drew anything in since the board was at rest. */
+const drew = () => charts().map((c) => [...c.chartElement().querySelectorAll('canvas')].some((el) => S.ink.has(el)))
 const LONG = 7000   // (past the first seconds in which every chart measures again and again)
 /** The one width of a board opened on these tickers. */
 async function widthOf(syms) {
@@ -127,6 +134,7 @@ describe('three charts with one price-axis width', () => {
     expect(was[1], 'NON-VACUITY: the wide ticker sets the column').toBeGreaterThan(low)
     await b.to(['WIDEA', 'LOWC', 'LOWB'])
     expect(rendered()).toEqual(['LOWC'])
+    expect(drew(), 'the library draws in that one alone').toEqual([false, true, false])
     expect(S.told[0]).toEqual([])
     expect(S.told[2]).toEqual([])
     expect(widths()).toEqual(was)
@@ -186,6 +194,7 @@ describe('three charts with one price-axis width', () => {
     const was = widths()
     await b.to(['WIDEA', 'LOWC', 'LOWB'])
     expect(rendered()).toEqual(['LOWB', 'LOWC', 'WIDEA'])
+    expect(drew(), 'every one of them drawn').toEqual([true, true, true])
     expect(S.told[0]).toContain(0)
     expect(widths()).toEqual(was)
   }, 120_000)
