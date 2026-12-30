@@ -173,6 +173,9 @@
   },
   "placed": {
    "yes": [
+    "my open profit from a price i'll mark on my chart",
+    "percent from the entry i set on the chart",
+    "count the bars since a day i pick on the chart",
     "let me click a price on the chart and draw a line there",
     "a stop line i can drag up and down",
     "draggable entry, stop and target with the shares to buy",
@@ -184,6 +187,9 @@
     "a target line that i can move on the chart and an alert when price tags it"
    ],
    "no": [
+    "mark each new high i would have bought on the chart",
+    "i'll be looking for prices above the 50 day, mark them with a dot",
+    "show the bars i asked about in green",
     "draw a line at yesterday's high",
     "place a dot above bars with double volume",
     "position size from a 1% risk and a stop at 2 atr",
