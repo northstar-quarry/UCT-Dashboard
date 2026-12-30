@@ -473,6 +473,15 @@ def test_p9_whose_number_it_is():
     assert not T.by_itself(None, S1) and not T.by_itself({}, S1)
 
 
+def test_p9_when_todays_number_of_shares_stands_in():
+    from api.services.screener import asof_money
+    facts = {"count": 2e9, "size": 1e10, "security_type": "ADR"}
+    assert B._by_todays_count(20100615, facts, 20.0) == (4e10, True, True)                                       # a large company: any day
+    assert B._by_todays_count(20100615, {**facts, "size": 9.9e9, "security_type": "Stock"}, 20.0) == (4e10, False, False)       # another: lately
+    assert B._by_todays_count(asof_money.RECENT, {**facts, "size": None}, 20.0) == (4e10, True, True)
+    assert B._by_todays_count(20100615, {**facts, "count": None}, 20.0) == (None, False, True) and B._by_todays_count(20100615, facts, None)[0] is None
+
+
 def test_p9_a_rebuilt_day_looks_at_the_price_store(market, monkeypatch):  # noqa: F811
     """OLDA (stored), NEWC (new) and LATE, a receipt, at 1.6 times the chart's in the store, and their market values with it; OLDB has as odd
     a value, and a store that is right. The number of today is the filed one. OLDA and LATE have made two shares of one since."""
@@ -501,6 +510,21 @@ def test_p9_a_rebuilt_day_looks_at_the_price_store(market, monkeypatch):  # noqa
         rows = B.rows_of(market.day(s))
         by = {t: rows[t]["market_cap"] / rows[t]["price"] / 1e9 for t in ("OLDA", "NEWC", "LATE", "OLDB")}
         assert by == {"OLDA": pytest.approx(1.05 / 2), "NEWC": pytest.approx(1.0), "LATE": pytest.approx(1.0 / 2), "OLDB": pytest.approx(1.68)}, s
+
+
+def test_p9_a_count_as_it_was_stored_is_held_against_the_filed_one(market, monkeypatch):  # noqa: F811
+    """OLDB's row was stored with twice the shares filed and three times the size. Its price is right and the lists say the same: only the
+    price store, which has another close, tells that the row has to be looked at."""
+    h.publish(NIGHT, {"OLDB": {"price": 10.0, "market_cap": 1e10, "security_type": "Stock"}, "FUND": {"price": 1.0, "security_type": "ETF"}}, "nightly")
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda t, by=None: {x: {"shares_outstanding": [_point(1e9, "instant")]} for x in t})
+    market.prices.execute("UPDATE ohlcv SET c = c * 1.6 WHERE ticker = 'OLDB'")
+    market.as_it_was(monkeypatch)
+    for s in (S1, S2, S3):
+        market.change(s, lambda rows: rows["OLDB"].update(shares_outstanding=2e9, market_cap=rows["OLDB"]["price"] * 3e9))
+    market.run()
+    for s in (S1, S2, S3):
+        row = B.rows_of(market.day(s))["OLDB"]
+        assert (row["shares_outstanding"], row["market_cap"]) == pytest.approx((1e9, row["price"] * 1e9)), s
 
 
 def test_the_columns_a_split_moves_are_all_there():

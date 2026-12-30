@@ -539,7 +539,7 @@ def test_a_size_both_numbers_of_shares_contradict():
 
 @pytest.mark.parametrize("row, facts", [
     ({**ADP, "market_cap": 7.6e9}, {}),                                # a third of the filed one: near enough
-    ({**ADP, "market_cap": 50e9}, {}),                                 # under three times the filed one
+    ({**ADP, "market_cap": 55e9}, {}),                                 # under three times the filed one, if not today's
     ({**ADP, "market_cap": 6e9}, {}),                                  # near enough to today's, if not to the filed one
     (ADP, {"count": 1400e6}), (ADP, {"count": 200e6}),                 # the two numbers differ themselves
     (ADP, {"security_type": "ADR"}), (ADP, {"count": None}),
