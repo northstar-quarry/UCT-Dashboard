@@ -1591,9 +1591,12 @@ export function otherSymbolRequestsOf(def) {
  *  that module imports this one). */
 const PINE_ORIGIN = 'pine'
 
-/** Is this document a Pine translation (the member door's spelling rules apply)? */
+/** Is this document a Pine translation (the member door's spelling rules apply)?
+ *  ⭐⭐ (2026-12-30) NOT the copy a program takes of one (`jsLane/scriptUses.js::definitionOfUse`, `meta.storeSymbols`): its
+ *  running values are Pine's, but the symbols it reads are the program's own list, in our store's spelling, and are read as
+ *  the program's own reads are. Read as a Pine document it named no spelling, and every symbol it read was refused. */
 export function isPineOriginDoc(def) {
-  return !!(def && def.meta && def.meta.recurrenceOrigin === PINE_ORIGIN)
+  return !!(def && def.meta && def.meta.recurrenceOrigin === PINE_ORIGIN && def.meta.storeSymbols !== true)
 }
 
 /** ⭐⭐ E106 (2026-11-28) — THE DATA READS A FORMULA'S BUILDER VOUCHED FOR. A formula document (not a Pine translation)
@@ -1615,7 +1618,7 @@ export function formulaDataReadsOf(def) {
 /** The document as the Pine lane's own decision reads it: its vouched reads, each with the venue the vocabulary names
  *  (`@event` for a financial or corporate-events read, `USI` for a breadth read). ONE decision for both doors. */
 function vouchedDataDoc(def, reads) {
-  return { ...def, meta: { ...def.meta, recurrenceOrigin: PINE_ORIGIN,
+  return { ...def, meta: { ...def.meta, recurrenceOrigin: PINE_ORIGIN, storeSymbols: undefined,
     otherSymbols: reads.map((t) => ({ ticker: t, spellings: [formulaDataReadOf(t).venue] })) } }
 }
 

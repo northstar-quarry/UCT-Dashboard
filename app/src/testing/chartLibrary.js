@@ -1,6 +1,6 @@
 // Test helper: a stand-in for the drawing library (lightweight-charts) under the REAL chart (StockChart, ChartPane). It draws nothing and keeps
 // what it was told: each chart's candles as they stand (`series[].points`), every state its candles have been in (`drawn`, in order), how
-// often any series was set (`sets`) and how many price lines were made (`lines`). `lib.charts` gets one entry a chart, `box` its element. `lib.paneHeight`: how tall
+// often any series was set (`sets`) and how many price lines were made (`lines`; the ones that stand: `held`). `lib.charts` gets one entry a chart, `box` its element. `lib.paneHeight`: how tall
 // the price pane says it is (300 when not set).
 //   const lib = vi.hoisted(() => ({ charts: [] }))
 //   vi.mock('lightweight-charts', async orig => (await import('<path>/testing/chartLibrary')).chartLibrary(await orig(), lib))
@@ -11,7 +11,7 @@ export function chartLibrary(real, lib) {
       setData: d => { chart.sets += 1; s.points = Array.isArray(d) ? d.map(p => ({ ...p })) : []; if (s.kind === 'candle') chart.drawn.push(closes(s)) },
       update: p => { chart.sets += 1; const last = s.points.at(-1); if (last && String(last.time) === String(p.time)) s.points[s.points.length - 1] = { ...p }; else s.points.push({ ...p }); if (s.kind === 'candle') chart.drawn.push(closes(s)) },
       data: () => s.points, applyOptions: o => { if (typeof o?.visible === 'boolean') s.visible = o.visible }, options: () => ({}), priceScale: () => ({ applyOptions: () => {}, options: () => ({ autoScale: true }), width: () => 60 }),
-      createPriceLine: o => { chart.lines += 1; return { applyOptions: () => {}, options: () => o } }, removePriceLine: () => {}, setMarkers: () => {}, attachPrimitive: () => {}, detachPrimitive: () => {},
+      createPriceLine: o => { chart.lines += 1; const line = { applyOptions: n => { Object.assign(o, n) }, options: () => o }; chart.held.add(line); return line }, removePriceLine: line => { chart.held.delete(line) }, setMarkers: () => {}, attachPrimitive: () => {}, detachPrimitive: () => {},
       priceToCoordinate: () => 0, coordinateToPrice: () => 0, getPane: () => ({ paneIndex: () => 0, getSeries: () => [] }), priceFormatter: () => ({ format: x => String(x) }),
       dataByIndex: () => null, barsInLogicalRange: () => null, subscribeDataChanged: () => {}, unsubscribeDataChanged: () => {},
     }
@@ -20,7 +20,7 @@ export function chartLibrary(real, lib) {
   }
   const closes = s => s.points.filter(p => Number.isFinite(p.close)).map(p => p.close).join()
   return { ...real, createSeriesMarkers: () => ({ setMarkers: () => {}, detach: () => {} }), createChart: box => {
-    const chart = { box, series: [], drawn: [], sets: 0, lines: 0, range: null, told: new Set() }
+    const chart = { box, series: [], drawn: [], sets: 0, lines: 0, held: new Set(), range: null, told: new Set() }
     lib.charts.push(chart)
     const add = type => seriesOf(chart, type)
     return {

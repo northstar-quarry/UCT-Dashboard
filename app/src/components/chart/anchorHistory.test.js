@@ -23,6 +23,16 @@ describe('anchorHistoryDone', () => {
     expect(anchorHistoryDone(base)).toBe(true)
     expect(anchorHistoryDone({ ...base, deepPending: () => { throw new Error('x') } }), 'a throw reads as not due').toBe(true)
   })
+  // (2026-12-30, HFA daily at 12/20/2007: 16 bars, all there are, and "Loading" for good: a re-check was on its way)
+  it('store D/W/M: a series proved whole is done, a re-check on its way or not; no other chart reads that proof', () => {
+    const late = { ...base, store: true, validating: true, fetchDepth: 600, deepPending: () => true }
+    expect(anchorHistoryDone({ ...late, whole: () => true })).toBe(true)
+    expect(anchorHistoryDone({ ...late, whole: () => false }), 'not proved: as before').toBe(false)
+    expect(anchorHistoryDone(late), 'no proof given: as before').toBe(false)
+    expect(anchorHistoryDone({ ...late, whole: () => { throw new Error('no store') } }), 'a throw proves nothing').toBe(false)
+    expect(anchorHistoryDone({ ...late, intraday: true, whole: () => true }), 'intraday waits for its window').toBe(false)
+    expect(anchorHistoryDone({ ...late, store: false, whole: () => true }), 'no store: no such proof').toBe(false)
+  })
   it('legacy D/W/M (no store): the full depth asked and settled', () => {
     expect(anchorHistoryDone({ ...base, store: false, deepPending: () => true })).toBe(true)
     expect(anchorHistoryDone({ ...base, store: false, fetchDepth: 2000 })).toBe(false)
@@ -145,7 +155,14 @@ describe('anchorHistoryDone', () => {
   })
   it('StockChart decides its note with this function, passing the store\'s deepPending', () => {
     const src = readFileSync(resolve(globalThis.process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
-    expect(src).toMatch(/const _anchorHistoryDone = anchorHistoryDone\(\{/)
-    expect(src).toMatch(/deepPending: \(\) => storeDeepPending\(sym, resolvedTf\)/)
+    // (2026-12-30, changed on purpose) a function: the note asks it again until it holds (chart/DateNote)
+    expect(src).toMatch(/const _anchorHistoryDoneNow = \(\) => anchorHistoryDone\(\{/)
+    expect(src).toMatch(/deepPending: \(\) => storeDeepPending\(sym, resolvedTf\), whole: _wholeShown,/)
+    expect(src, 'whole, and the first bar held is the one drawn').toMatch(/const _wholeShown = \(\) => _storeWholeNow\(\) && _dateToMs\(_originRows\(\)\[0\]\?\.t\) === _firstDrawnMs/)
+    expect(src.match(/proved=\{_anchorHistoryDoneNow\}/g)).toHaveLength(1)
+    expect(src.match(/proved=\{_anchorGapNow\}/g)).toHaveLength(1)
+    // another ticker, timeframe, date or bar is another note: the old one's looks end with it (DateNote.test N7)
+    expect(src).toMatch(/<DateNote key=\{`gap\|\$\{sym\}\|\$\{resolvedTf\}\|\$\{anchorDate\}\|/)
+    expect(src).toMatch(/<DateNote key=\{`first\|\$\{sym\}\|\$\{resolvedTf\}\|\$\{anchorDate\}\|/)
   })
 })

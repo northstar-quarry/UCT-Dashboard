@@ -141,3 +141,29 @@ describe('ALRT — the pure parts', () => {
     expect(distancePct(950, 0)).toBeNull()
   })
 })
+
+// (2026-12-30) CoinGecko's plan wants its credit visible beside its price: the panel shows it, linked, while a row's
+// last price is CoinGecko's (a coin our main vendor lacks). A phone has no hover, so it is on the page.
+describe('ALRT — the CoinGecko credit', () => {
+  const COIN_ALERTS = [
+    { id: 'c1', sym: 'ZZZUSD', target_price: 3, direction: 'above', is_active: 1, triggered_at: null, alert_type: 'price' },
+    { id: 'c2', sym: 'NVDA', target_price: 950, direction: 'above', is_active: 1, triggered_at: null, alert_type: 'price' },
+  ]
+  it('shows the credit, linked to CoinGecko, while a row shows a CoinGecko price', async () => {
+    live.prices = { NVDA: { price: 900 }, ZZZUSD: { price: 2.5, source: 'CoinGecko' } }
+    serve({ [`GET ${ALERTS_LIST_URL}`]: COIN_ALERTS })
+    renderPanel()
+    await screen.findByTestId('terminal-alerts-table')
+    const credit = screen.getByTestId('coingecko-credit')
+    expect(credit.textContent).toBe('Data provided by CoinGecko')
+    expect(credit.getAttribute('href')).toBe('https://www.coingecko.com')
+  })
+  it('CONTROL: the same alerts priced by another source show no credit', async () => {
+    live.prices = { NVDA: { price: 900 }, ZZZUSD: { price: 2.5, source: 'FMP' } }
+    serve({ [`GET ${ALERTS_LIST_URL}`]: COIN_ALERTS })
+    renderPanel()
+    await screen.findByTestId('terminal-alerts-table')
+    expect(screen.getByTestId('terminal-alerts-row-c1').textContent).toContain('$2.50')
+    expect(screen.queryByTestId('coingecko-credit')).toBeNull()
+  })
+})

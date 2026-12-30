@@ -209,6 +209,9 @@
   font-size: 11.5px;
 }
 
+/* CoinGecko's credit under the results (attribution/CoinGeckoCredit.jsx), while a row shows its price. */
+a.resultCredit { margin: 0; padding: 4px 16px 6px; font-size: 11px; }
+
 .dialogFoot {
   display: flex;
   align-items: center;

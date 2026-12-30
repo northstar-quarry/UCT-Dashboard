@@ -46,19 +46,36 @@ export const MAX_COPY_READS = 64
 const namesOf = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : [])
 /**
  * What a copy reads beyond the chart's bars: `{symbols, timeframes, data}`, each a list (empty when none).
- * ⭐⭐ (2026-12-29) A FORMULA's copy lists the other symbols its tree reads on the chart's timeframe (`sym('QQQ', close)`,
- * `definition_uses.tree_symbols`): `reads.symbols` and nothing else. The program that uses it lists them in its own
- * document (`withCopyReads`), so the chart fetches them, and the formula lane finds their bars where it finds the
- * program's own (`otherSymbols.js::resolveFormulaSymbols`, the chart's store).
+ * ⭐⭐ (2026-12-30) A FORMULA's copy lists what its tree reads the same way (`sym('QQQ', close)`, `sym('CBOE:VVIX',
+ * close)`, `tf(close, 'W')`: `definition_uses.tree_reads`). The program that uses it lists it in its own document
+ * (`withCopyReads`), so the chart fetches it, and the formula lane finds it where it finds the program's own.
  */
 export const readsOfUse = (use) => {
   const r = use && isPlain(use.reads) ? use.reads : {}
-  return isProgramCopy(use)
-    ? { symbols: namesOf(r.symbols), timeframes: namesOf(r.timeframes), data: namesOf(r.data) }
-    : { symbols: namesOf(r.symbols), timeframes: [], data: [] }
+  return { symbols: namesOf(r.symbols), timeframes: namesOf(r.timeframes), data: namesOf(r.data) }
 }
+/** Is `reads` a list of reads a copy can hold (which ones they are is the server's to check)? */
+const readsShapeOk = (reads) => isPlain(reads) && Object.keys(reads).length > 0
+  && Object.entries(reads).every(([k, v]) => READ_KINDS.includes(k) && Array.isArray(v) && v.length > 0
+    && v.length <= MAX_COPY_READS && v.every((n) => typeof n === 'string' && n.trim() && n.length <= MAX_USE_NAME))
 /** The comparison rule one FORMULA copy is computed under: what it carries (1 or 2), else 2 (`definition_uses.semantics_of_copy`). */
 export const semanticsOfUse = (use) => (use && use.semantics === 1 ? 1 : 2)
+/**
+ * ⭐⭐ (2026-12-30) What the copy of a formula that came from a Pine script says of its origin (`definition_uses.COPY_PINE`):
+ * the facts of `meta` its values are computed under. Its `bar_index` counts from the symbol's first bar and its `var`
+ * began there, so off the listing a value that depends on them is withheld, as it is on the saved indicator itself.
+ */
+const PINE_FACTS = Object.freeze({
+  recurrenceOrigin: (v) => v === 'pine', pineVersion: (v) => v === null || Number.isInteger(v),
+  doorVersion: (v) => Number.isInteger(v), naConditionFalse: (v) => v === true,
+  importedFrom: (v) => isPlain(v) && Object.keys(v).length === 1 && v.dialect === 'pine',
+})
+/** What one copy computes: its hash and, for a formula that came from a Pine script, the facts it is computed under
+ *  (`definition_uses.mark_of`): a copy updated to keep them is another function, so the chart computes it again. */
+export const markOfUse = (use) => `${use.tree_hash || ''}${isPlain(use.pine)
+  ? `~${JSON.stringify(Object.entries(use.pine).sort(([a], [b]) => (a < b ? -1 : 1)))}` : ''}`
+const pineShapeOk = (p) => isPlain(p) && Object.entries(p).every(([k, v]) => Object.hasOwn(PINE_FACTS, k) && PINE_FACTS[k](v))
+  && (p.recurrenceOrigin === 'pine' ? p.importedFrom === undefined : p.importedFrom !== undefined && Object.keys(p).length === 1)
 /** `own` (one kind of a program's declared reads) with what its copies read of that kind, each name once. */
 export function withCopyReads(own, uses, kind) {
   const out = namesOf(own)
@@ -111,9 +128,15 @@ export function definitionOfUse(def, use) {
   // ⚰️ This document carried no rule, so the chart computed every copy under 1 while the server computed it under 2:
   // where a used `close > sma(close, 50)` had no average yet, the chart handed the program 0 and an alert handed it
   // nothing. A copy stored before this carries none and is computed under 2 by both.
+  // ⭐⭐ (2026-12-30) the UCT data it lists is vouched for as the program's own is (`scriptColumns.dataReadDefinition`), or
+  // the formula lane takes a company figure's name for a symbol somebody typed and refuses it
+  const vouched = readsOfUse(use).data
   return { schemaVersion: 1, id: `__script-use:${def && def.id}:${use.alias}`, version: 1,
-    compute: { kind: 'ast', fn: `script-use:${use.alias}:${use.tree_hash || ''}`, rev: 1, ast: use.tree },
-    meta: { name: label, ...(semanticsOfUse(use) === 2 ? { semantics: 2 } : {}) }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
+    compute: { kind: 'ast', fn: `script-use:${use.alias}:${markOfUse(use)}`, rev: 1, ast: use.tree },
+    meta: { name: label, ...(semanticsOfUse(use) === 2 ? { semantics: 2 } : {}),
+      ...(vouched.length ? { formulaDataReads: vouched } : {}),
+      // its symbols are the program's own list, in our store's spelling, whatever the script it came from spelled
+      ...(isPlain(use.pine) ? { ...use.pine, storeSymbols: true } : {}) }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
     plots: [{ key: 'v', label, style: 'line', role: 'primary' }] }
 }
 
@@ -136,16 +159,15 @@ export function usesShapeError(uses, depth = 1) {
     if (u.semantics !== undefined && (u.source !== undefined || (u.semantics !== 1 && u.semantics !== 2))) {
       return `${u.alias} carries a comparison rule a copy cannot hold`
     }
+    if (u.pine !== undefined && (u.source !== undefined || u.semantics !== 1 || !pineShapeOk(u.pine))) {
+      return `${u.alias} carries Pine facts a copy cannot hold`
+    }
     if (u.source !== undefined) {
       if (!isProgramCopy(u) || u.source.length > MAX_COPY_SOURCE || typeof u.tree_hash !== 'string' || !u.tree_hash) {
         return `${u.alias} carries no program text a copy can hold`
       }
       if (!isPlain(u.settings)) return `${u.alias} carries no settings a copy can hold`
-      if (u.reads !== undefined && !(isPlain(u.reads) && Object.keys(u.reads).length
-        && Object.entries(u.reads).every(([k, v]) => READ_KINDS.includes(k) && Array.isArray(v) && v.length > 0
-          && v.length <= MAX_COPY_READS && v.every((n) => typeof n === 'string' && n.trim() && n.length <= MAX_USE_NAME)))) {
-        return `${u.alias} carries no list of reads a copy can hold`
-      }
+      if (u.reads !== undefined && !readsShapeOk(u.reads)) return `${u.alias} carries no list of reads a copy can hold`
       if (u.uses !== undefined) {
         // the copies it was saved with: the same shape, one layer down
         const inner = usesShapeError(u.uses, depth + 1)
@@ -155,12 +177,7 @@ export function usesShapeError(uses, depth = 1) {
     }
     if (u.uses !== undefined) return `${u.alias} carries a list of used indicators a formula's copy cannot hold`
     if (!isTree(u.tree) || typeof u.tree_hash !== 'string' || !u.tree_hash) return `${u.alias} carries no formula tree`
-    // (2026-12-29) the other symbols its tree reads, and only those (which ones is the server's to check, from the tree)
-    if (u.reads !== undefined && !(isPlain(u.reads) && Object.keys(u.reads).join() === 'symbols' && Array.isArray(u.reads.symbols)
-      && u.reads.symbols.length > 0 && u.reads.symbols.length <= MAX_COPY_READS
-      && u.reads.symbols.every((n) => typeof n === 'string' && n.trim() && n.length <= MAX_USE_NAME))) {
-      return `${u.alias} carries no list of symbols a formula's copy can hold`
-    }
+    if (u.reads !== undefined && !readsShapeOk(u.reads)) return `${u.alias} carries no list of reads a copy can hold`
   }
   return null
 }

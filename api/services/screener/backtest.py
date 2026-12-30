@@ -897,6 +897,7 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
                  column_for: Optional[Callable[[str, Sequence[Mapping[str, Any]]],
                                                Sequence[Optional[float]]]] = None,
                  warmup_bars: int = 0,
+                 column_data: Any = None,
                  ) -> Receipt:
     """Backtest one screen. Returns a ``Receipt`` — an answer or a named refusal.
 
@@ -917,6 +918,10 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
                         that symbol's charge (the tree's own ``max_lookback`` is not there
                         to ask). A raise from ``column_for``
                         is NOT caught: a refusal of the run is the caller's to map.
+    :param column_data: (2026-12-29) the account of the per-symbol UCT data ``column_for`` reads
+                        (``ast_data_supply.SweepSupply``), or None when it reads none. A symbol ``column_for`` answers
+                        None for has no figure in hand: NOT TESTED, counted as a formula's is
+                        (``coverage.symbols_data_not_held``, ``method.data_reads``).
     :param withheld_for: ``bars -> sentence | None`` — ⭐ C48 / C45 (M3): why the
                         member's chart withholds this screen on a symbol's bars
                         (a saved definition's ``meta.blockRuns``, asked by the
@@ -991,6 +996,7 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
     # placed on each symbol's own bars in the walk below (`ast_data_supply.SweepSupply`), from what UCT already holds: a
     # symbol whose figures are not held is NOT TESTED, in its own bucket (`symbols_data_not_held`), never a silent drop.
     per_symbol = None
+    data_reads: Tuple[str, ...] = ()
     if column_for is None:
         from api.services import ast_interpret as _lane, ast_data_supply as _fds
         named = _lane.symbols_named(tree)
@@ -1004,13 +1010,10 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
         data_reads = tuple(t for t in _fds.data_reads_in(named)
                            if per_symbol is None or str(t).strip().upper() not in per_symbol.tickers)
         if data_reads:
-            # keyed as THIS universe's bars key a day (the store's `YYYYMMDD`, or an ISO day), read off its first bar
-            first = next((b for s in list(symbols)[:1] for b in (bars_for(s) or [])[:1]), None)
-            got, refused = _fds.supply(data_reads, [first] if isinstance(first, Mapping) else [{"t": 20000103}],
-                                       tf="D", sweep=True)
+            _, refused = _fds.supply(data_reads, [{"t": 20000103}], tf="D", sweep=True)
             if refused:
                 return refuse("data_read", next(iter(refused.values()))[1], names=tuple(sorted(refused)))
-            opts = dict(opts or {}, symbols={**dict((opts or {}).get("symbols") or {}), **got})
+    market_placed = not data_reads
 
     if column_for is None:
         warmup = max_lookback(tree)
@@ -1046,6 +1049,15 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
                 missing_bars += 1
                 continue
             bars = list(bars)
+            if not market_placed:
+                # keyed as THIS universe's bars key a day (the store's `YYYYMMDD`, or an ISO day): read off the first
+                # symbol that HAS bars. ⚰️ (2026-12-30) read off the first symbol of all, one with none left the whole
+                # universe's days lined up with nothing
+                got, refused = _fds.supply(data_reads, bars[:1], tf="D", sweep=True)
+                if refused:
+                    return refuse("data_read", next(iter(refused.values()))[1], names=tuple(sorted(refused)))
+                opts = dict(opts or {}, symbols={**dict((opts or {}).get("symbols") or {}), **got})
+                market_placed = True
             sym_opts = opts
             if per_symbol is not None:
                 got, why = per_symbol.for_symbol(sym, bars)
@@ -1054,6 +1066,9 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
                     continue
                 sym_opts = dict(opts or {}, symbols={**dict((opts or {}).get("symbols") or {}), **got})
             col = column_for(sym, bars) if column_for is not None else None
+            if column_for is not None and col is None:
+                data_not_held += 1
+                continue
             # W5-T15 r2: a column MAY carry the warm-up the SERVICE reported for this run
             # (`.warmup_bars`, from the run's own `withheldBars`): those leading bars are
             # charged to warm-up whatever follows, never tallied as a signal or a "no".
@@ -1085,6 +1100,8 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
     warmup = warmup_seen
     method["warmup_bars"] = warmup
 
+    if per_symbol is None:
+        per_symbol = column_data or None          # one account, whichever lane read the figures
     tested = len(scans)
     _assert_closes("universe", len(symbols),
                    {"tested": tested, "missing_bars": missing_bars,

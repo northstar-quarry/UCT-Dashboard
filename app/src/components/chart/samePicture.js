@@ -37,6 +37,10 @@
 //      THE PANES' HEIGHTS. A chart's first drawing plans them before the library has sized its panes, the next one again
 //        (engine/binder verifyPendingLayout has the measurement), and they move by a pixel or two. The chart says whether its
 //        next drawing plans the same (`panesStand` in its report). Asked last, whatever the rows are ('panes').
+//      THE PREVIOUS DAY'S LINES. Drawn from a whole session only (prevDayLevelsPrimitive), and equal rows prove it whole on both
+//        sides alike. What the rows do not show: a chart that has NO LINE YET, for older rows may be on their way, is not
+//        the finished picture; and one whose lines stand on the store's word that nothing older exists stands as long as
+//        the store says so. The chart answers (`prevDayStands` in its report): 'levels', whatever the rows are.
 // Never asked of: the 24-hour view (the chart answers null), a custom timeframe, a replay cutoff, a date anchor.
 //
 // ⚡⚡ (2026-12-29) THE EXTENDED-HOURS VIEW, AND D / W / M: EVERY ROW IS DRAWN. Members' default is extended hours on, and on boards like
@@ -215,8 +219,9 @@ function _labelsStand(rows, n, view, wide, every) {
  * 'ext' / 'tf' (that view's own switch is off, or a custom timeframe), 'dated', 'reads' (the chart draws something this module cannot answer for), 'need', 'bars', 'long', or the
  * walk's own answer ('missing', 'price', 'volume', 'offgrid', 'order', 'row'), 'short' (the equal rows do not cover the
  * view), 'reach' (they do not cover what its studies read), 'drawing' (a drawing starts before them), 'labels' (nor what
- * the time labels follow from), 'gold', 'panes' (its next drawing sizes them anew).
- * @param {{tf, ext, cutoff, anchor, bars, rowsBack, drawingsFrom, labelRows, heldRows, panesStand}} report  the hidden chart's last committed pass
+ * the time labels follow from), 'gold', 'levels' (its previous day's lines are not the finished ones), 'panes' (its next
+ * drawing sizes them anew).
+ * @param {{tf, ext, cutoff, anchor, bars, rowsBack, drawingsFrom, labelRows, heldRows, prevDayStands, panesStand}} report  the hidden chart's last committed pass
  * @param {Array|null} now  the rows the store holds for that chart now
  * @param {number} need  the drawn rows the view needs (paintLog viewNeed)
  * @param {{span, forming}|null} seen  the extended view's, and D / W / M's: how many bars wide the view is (paintLog memberViewSpan; not known:
@@ -262,5 +267,6 @@ export function samePictureRefusal(report, now, need, seen = null) {
     }
   }
   if (w.gold) return 'gold'
+  if (typeof report.prevDayStands !== 'function' || report.prevDayStands() !== true) return 'levels'
   return typeof report.panesStand === 'function' && report.panesStand() === true ? null : 'panes'
 }
