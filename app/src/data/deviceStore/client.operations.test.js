@@ -147,6 +147,44 @@ describe('M9 a kill that reaches an open page', () => {
   })
 })
 
+describe("(2026-12-30) the extended copies' own OFF that reaches an open page (ethSwitch.js ethSwitchOffNow)", () => {
+  it('is looked for on the visible beat and on becoming visible, never while hidden; the client goes on without them', () => {
+    let on = true
+    const ethOff = vi.fn(() => { on = false; return true })
+    const h = harness({ ethPacks: () => on, ethPending: () => false, onEthPacks: () => () => {}, ethFirst: () => null, ethOff })
+    h.c.start(); h.idleNow()
+    expect(ops(h.w, 'ingest').at(-1), 'CONTROL: the asks name them').toMatchObject({ eth: true })
+    h.env.vis = false
+    h.tick()
+    expect(ethOff).not.toHaveBeenCalled()
+    h.env.vis = true
+    h.env.change(); h.idleNow()
+    expect(ethOff).toHaveBeenCalledTimes(1)
+    h.clock.t += 30 * MIN
+    h.tick(); h.idleNow()
+    expect(ethOff).toHaveBeenCalledTimes(2)
+    expect(h.w.terminate).not.toHaveBeenCalled()                          // every other copy goes on...
+    expect(ops(h.w, 'ingest')).toHaveLength(2)
+    expect(ops(h.w, 'ingest').at(-1).eth).toBeUndefined()                 // ...and nothing asks for these
+    expect(ops(h.w, 'live').at(-1).eth).not.toBe(true)
+  })
+
+  it('a kill comes first, and a look that throws costs the beat nothing', () => {
+    const ethOff = vi.fn(() => { throw new Error('boom') })
+    let killed = false
+    const h = harness({ ethOff, killed: () => killed })
+    h.c.start(); h.idleNow()
+    h.clock.t += 30 * MIN
+    h.tick(); h.idleNow()
+    expect(ethOff).toHaveBeenCalledTimes(1)
+    expect(ops(h.w, 'ingest')).toHaveLength(2)                            // the due re-check went out all the same
+    killed = true
+    h.tick()
+    expect(ethOff).toHaveBeenCalledTimes(1)
+    expect(h.w.terminate).toHaveBeenCalledTimes(1)
+  })
+})
+
 // (review of #2537 head 24fe13dc8f, Z-1) A MEMBER'S OFF IN THE SAME PAGE LOAD. The switch decides once per load, so a
 // member on the default who picked Off (Settings -> Faster charts on this device: the key becomes '0') and then opened a
 // chart still started the store, and its first paint began the ~80 MB download the next load deletes. The client reads

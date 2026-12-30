@@ -86,6 +86,7 @@ import { deviceCopyFresh, inRegularSession, savedWmBehind, answeredDayBehind } f
 import { pairCandidate } from '../../lib/cryptoPairs'
 import { deviceDayProvenOf } from './status'
 import { deviceTfOf, noteChartSession } from '../deviceStore/extHours'
+import { ethOffSeen } from '../deviceStore/ethSwitch'
 import { deviceSource } from '../deviceStore/source'
 import { batchPhase } from '../deviceStore/readSchedule'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
@@ -503,12 +504,14 @@ const SHORT_FULL_MAX = 4000
  *               bucket's start, after the stamp), so 'rolling' is gone.
  * `nowMs`: the SERVER'S time (lib/serverClock.serverNow), named by every caller; none named reads 'stale' (fresh.js).
  */
-export function deviceRefusalOf(s, { extended = false, through = null, nowMs, killed = false, overnight = viewShowOvernight() } = {}) {
+export function deviceRefusalOf(s, { extended = false, through = null, nowMs, killed = false, ethOff = ethOffSeen(), overnight = viewShowOvernight() } = {}) {
   if (!s || s.deviceRows !== true || s.restSeen) return null
   // ⛔ A KILL SEEN ON THIS PAGE (review of #2565, P6-L2): the device's rows stop painting with its worker. The rollback for
   // wrong device data must reach the rows an open page already holds, not only its next reload. `killed`: the caller's
   // lib/chartSpeed.deviceStoreKillSeen(), a plain boolean the client's beat sets (no cookie read per switch).
-  if (killed) return 'killed'
+  // (2026-12-30) `ethOff`: the server took the extended copies back while this page was open (deviceStore/ethSwitch.ethOffSeen):
+  // their rows stop as every device row does at a kill, on any view; the ordinary copies' paint on.
+  if (killed || (ethOff && s.deviceExt === true)) return 'killed'
   const p = parseKey(s.key)
   if (!p) return null
   const intraday = isIntradayTf(p.tf)

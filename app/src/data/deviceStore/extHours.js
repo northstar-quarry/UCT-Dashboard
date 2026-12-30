@@ -64,9 +64,11 @@ export function deviceTfOf(cacheTf, key = null) {
 }
 
 /** Does the chart that asks for store key `key` show extended hours (noteChartSession; none noted: the one on screen's)?
- *  (2026-12-26) persist's two session rules read it: a saved copy's band (decodeEntry) and the regular-hours join (`deeper`). */
+ *  (2026-12-26) persist's two session rules read it: a saved copy's band (decodeEntry) and the regular-hours join (`deeper`).
+ *  ⛔ (2026-12-30) A NOTE COUNTS ONLY WHILE THE COPIES ARE WANTED. Nobody writes one otherwise, so after the server's OFF on an
+ *  open page (ethSwitch.onEthOff) the last note of a key would have spoken for a chart that has changed its session since. */
 export function askerExtended(key = null) {
-  return _asker.get(key) ?? viewShowExtended()
+  return (ethPacksWanted() ? _asker.get(key) : null) ?? viewShowExtended()
 }
 
 /** The device timeframe a read of store cache-tf `cacheTf` asks for, by a chart that shows extended hours or not (`extended`),
