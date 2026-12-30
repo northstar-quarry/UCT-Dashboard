@@ -599,8 +599,8 @@ def _beside(metrics, known: dict, splits, filings):
     for p in metrics.get("shares_outstanding") or ():
         day = int(p[2].replace("-", ""))
         n = _in_force(theirs, day) if p[1] and p[3] != fmp_history.METHOD else None
-        if n:
-            both.append((day, p[1], n))
+        if n:                                 # ... as filed, or on the chart's shares: a list of splits of its own may have one there never was
+            both.append((day, min((p[1], p[1] / asof_traded.between(splits, filings, day)[0]), key=lambda ours: abs(math.log(ours / n))), n))
     last = next((p[1] for p in reversed(theirs["shares_outstanding"]) if p[1]), None)
     split = asof_traded.last_split(splits, filings)
     return lambda session: _in_force(theirs, session) if last and asof_money.vouched(session, both, last, known, split) else None
@@ -714,8 +714,7 @@ def _w_day(session: int, folder: str, held: bool, upload: bool, keep_local: bool
     for t, close in chart.items():
         asof_money.as_both_say(rows[t], close, as_held.get(t), _FACTS["sizes"].get(t) or {})
     for t, (count, own) in said.items():
-        if t in asked:
-            asof_money.first_months(rows[t], count, own)
+        asof_money.first_months(rows[t], count, own)
     for t, (first, last, count) in _FACTS["listed"].items():
         if t in chart and first <= session <= last:
             asof_money.just_listed(rows[t], chart[t], count)

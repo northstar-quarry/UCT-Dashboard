@@ -63,6 +63,8 @@ FILLED_IN, LEAVES, STAYS, LEVEL, BESIDE = 8, 1.5, 1.25, 1.35, 250
 #: the split for what was sold in that quarter: Wallbox's 189 million and 14, for its 1 for 20 of 2025 (it stood at $52 billion). No
 #: company takes back that many of its shares: a fall by the split's root or more, both sides within so many days of it, is no other.
 ONE_OF, ABOUT = 4.0, 400
+#: ... or stand that many times over those on both sides of them, within this: reAlpha Tech's 42.5 million of 2022 between 1.60 and 1.70.
+ALIKE = 1.3
 #: So many quarters on each side say whether such a number comes back.
 ROUND = 5
 #: ... and a closed-end fund's at twice its number for years, 46 of them from 2019 to 2023: it comes down by half this exactly, which
@@ -379,6 +381,11 @@ def cleaned(metrics, *lists, fund: bool = False):
             while begins and n[at[begins - 1]] * times ** 0.5 > n[at[begins]]:         # back to where they came up as far, or to the first
                 begins -= 1
             n.update({i: n[i] / times for i in at[begins:k + 1]})
+    for iso, times in ((iso, 1.0 / r) for iso, r in splits if r * ONE_OF <= 1.0):
+        for k in [k for k in range(1, len(at)) if _near(n[at[k]] / n[at[k - 1]], times, ALIKE)]:
+            ends = next((j for j in range(k, len(at) - 1) if not _near(n[at[j]], n[at[j + 1]], ALIKE)), None)
+            if ends and _near(n[at[ends]] / n[at[ends + 1]], times, ALIKE) and all(i in others and held[i][2] < iso for i in at[k:ends + 1]):
+                n.update({i: n[i] / times for i in at[k:ends + 1]})
     for k in range(len(at) - 2, 0, -1) if fund else ():
         if at[k] in others and _near(n[at[k]] / n[at[k + 1]], 2.0, TWICE) and not _split_near(splits, held[at[k]][2], held[at[k + 1]][2]):
             begins = next((j for j in range(k, 0, -1) if DOUBLED[0] < n[at[j]] / n[at[j - 1]] < DOUBLED[1]), None)

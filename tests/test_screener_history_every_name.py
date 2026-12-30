@@ -865,14 +865,14 @@ def test_a_quarter_another_vendor_has_wrong_is_on_no_day(dataset, market, monkey
 THEIRS = ((20191231, 8e7), (20200930, 8e7), (20210331, 8e7), (20210930, 8.2e7), (20260930, 1e8), (20261215, 1e8))
 
 
-def _told(filed=(), beside=THEIRS, spliced=(), splits=None, paid=None, caps=None, eps=None, **facts):
+def _told(filed=(), beside=THEIRS, spliced=(), splits=None, paid=None, caps=None, eps=None, filings=None, **facts):
     """What a company's other numbers say of its shares on June 15, 2021, at $10 on the chart."""
     from api.services.screener import fmp_history
     s, own = 20210615, [_quarter(d, n, "instant") for d, n in filed] + [_quarter(d, n) for d, n in spliced]
     metrics = {"shares_outstanding": sorted(own), fmp_history.BESIDE: [_quarter(d, n) for d, n in beside],
                "net_income_ttm": [_quarter(20210331, 1.6e8)], "eps_diluted_ttm": [_quarter(20210331, eps)] if eps else []}
     bars = [{"t": d, "c": 10.0, "v": 1e6} for d in (20210301, 20210614, s, 20211001)]
-    got = B._others("WHO", [s], {s: 10.0}, lambda t: bars, caps, metrics, {"count": 1e8, "size": 1e9, "counted": 20261229, "security_type": "Stock", **facts}, splits, None, paid)
+    got = B._others("WHO", [s], {s: 10.0}, lambda t: bars, caps, metrics, {"count": 1e8, "size": 1e9, "counted": 20261229, "security_type": "Stock", **facts}, splits, filings, paid)
     return got[s][:2] if s in got else None
 
 
@@ -887,6 +887,11 @@ def test_what_another_vendor_says_where_a_companys_filings_say_nothing(monkeypat
     one = {"filed": [(20200331, 2e7)]}
     assert _told(**one) == (8e7, math.inf) == _told(**one, splits=[("2020-01-02", 2.0)]) and _told(**one, splits=[("2022-01-03", 2.0)])[0] < 4.1e7
     assert _told(**one, splits=[("2022-01-03", 2.0)], spliced=[(20201001, 8e7)])[0] != 8e7
+    # Brookfield Infrastructure's filings list a split of 1 for 100 there never was, and a filed number carries it; one that is theirs as it is stays so
+    since = [("2022-06-13", 1.5)]
+    assert _told(filed=[(20191231, 8e5)], splits=since, filings=[("2020-09-10", 0.01), *since]) == (8e7, math.inf)
+    assert (8e7, math.inf) not in (_told(filed=[(20191231, 8e5)], splits=since, filings=since), _told(filed=[(20191231, 8e9)], splits=since, filings=[("2020-09-10", 0.01), *since]))
+    assert _told(filed=[(20191231, 8e7)], splits=since, filings=[("2020-09-10", 0.01), *since]) == (8e7, math.inf)
     # one of them in force, too
     now = {"filed": [(20210331, 2e7)]}
     assert _told(**now, eps=2.0) == (8e7, asof_money.ONE_COUNT) and _told(**now, eps=2.0, paid={20210615: 11.0}) == (pytest.approx(8.8e7), asof_money.ONE_COUNT)
@@ -1111,6 +1116,7 @@ def test_the_nearest_number_of_shares():
     assert B._nearest(said, 20210201, since, since) == pytest.approx(1e8 / 5.0) and B._nearest(said, 20210129, since, since) == pytest.approx(1e8 / 10.0)
     assert B._nearest(said, 20210129, [], since) == pytest.approx(1e8 / 5.0)            # the chart knows of no split: its list is the measure
     assert B._nearest(said, 20200915, [], []) is None                                   # one is in force
+    assert B._nearest(said, 20201201, [], []) == 1e8                                    # the one withheld is nobody's
     assert B._nearest({}, 20210129, [], []) is None is B._nearest(None, 20210129, [], [])
 
 
