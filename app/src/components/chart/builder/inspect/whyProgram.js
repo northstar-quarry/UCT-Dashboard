@@ -228,6 +228,10 @@ const said = (raw) => {
   const big = Math.abs(v)
   return Number.isInteger(v) && big < 1e15 ? v.toLocaleString('en-US') : v.toLocaleString('en-US', { maximumFractionDigits: big >= 1 ? 2 : 4 })
 }
+/** The program's text as a trader reads it: `s.run || 0` is "run" (a stand-in for no value, a kept list's own short name). */
+const nice = (t) => t.replace(/^\(?([\w.]+) (?:\|\||\?\?) (?:0|false|null|\[\])\)?$/, '$1').replace(/\b[a-z]{1,2}\.(?=[a-zA-Z]\w)/g, '')
+/** A name and what it held; a yes or no is what the line's own mark says. */
+const held1 = (n, raw) => (raw === undefined || raw === 'y' || raw === 'n' ? nice(n) : `${nice(n)}: ${said(raw)}`)
 const holds = (raw) => (raw === undefined ? null : !(raw === '-' || raw === 'n' || raw === '0' || raw === "'"))
 
 /**
@@ -262,7 +266,7 @@ export function whyLines(plan, notes, key) {
     }
     let t = source.slice(node.start, node.end).replace(/\s+/g, ' ')
     if (bar) t = t.replace(new RegExp(`\\b${bar.replace(/\$/g, '\\$')}\\.(?:ta\\.|input\\.)?`, 'g'), '')
-    t = t.replace(/(['"])([\w :.%-]*)\1/g, '$2')
+    t = nice(t.replace(/(['"])([\w :.%-]*)\1/g, '$2'))
     return t.length > 64 ? `${t.slice(0, 61)}...` : t
   }
   const isTrade = (n) => n.type === 'MemberExpression' && source.slice(n.start, n.end) === `${bar}.trade.open`
@@ -350,13 +354,14 @@ export function whyLines(plan, notes, key) {
   function name(n, depth) {
     const raw = notes.names[n]
     const given = values.get(n) || []
-    if (!given.length || open.has(n)) { const h = holds(raw); add(depth, raw === undefined ? n : `${n}: ${said(raw)}`, h); return h }
+    if (!given.length || open.has(n)) { const h = holds(raw); add(depth, held1(n, raw), h); return h }
     open.add(n)
     // ⛔ what the name held is the program's own word, over anything read off its parts
     const own = loose.has(n) ? null : holds(raw)
     let held = own
     const at = lines.length
-    add(depth, raw === undefined || loose.has(n) ? n : `${n}: ${said(raw)}`, held)
+    add(depth, loose.has(n) ? nice(n) : held1(n, raw), held)
+    if (lines[at]) lines[at].named = true
     const sets = given.filter((g) => g.set !== undefined)
     if (sets.length) {
       // set along the way: the place that set it last here, or the places that could have
@@ -397,10 +402,30 @@ export function whyLines(plan, notes, key) {
   return { held, lines: withoutGuards(lines), cut: notes.cut }
 }
 
+const GROUP = new Set(['all of these', 'any of these'])
 /** A check that a value is there at all, which it was, is left out beside the conditions that decided. */
 function withoutGuards(lines) {
   const real = lines.filter((l) => !l.guard)
-  return (real.some((l) => l.text !== 'all of these' && l.text !== 'any of these') ? real : lines).map(({ depth, text, held }) => ({ depth, text, held }))
+  return folded((real.some((l) => !GROUP.has(l.text)) ? real : lines).map((l) => ({ ...l })))
+}
+
+/** A group says so on the line of the name it is, and a group of one is that one. */
+function folded(lines) {
+  const under = (i) => { let j = i + 1; while (j < lines.length && lines[j].depth > lines[i].depth) j += 1; return j }
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]
+    if (!GROUP.has(l.text)) continue
+    const end = under(i)
+    const inside = lines.slice(i + 1, end).filter((x) => x.depth === l.depth + 1).length
+    const over = lines[i - 1]
+    const only = over && over.named && over.depth === l.depth - 1 && under(i - 1) === end
+    if (inside !== 1 && !only) continue
+    if (inside !== 1) over.text = `${over.text}, ${l.text}`
+    for (let j = i + 1; j < end; j++) lines[j].depth -= 1
+    lines.splice(i, 1)
+    i -= 1
+  }
+  return lines.map(({ depth, text, held }) => ({ depth, text, held }))
 }
 
 /** The outputs of a run a member can ask about: the ones that are there or not on a bar, and the program's own alerts. */

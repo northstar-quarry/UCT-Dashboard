@@ -41,14 +41,14 @@ describe('why a program fired', () => {
   it('WP1 every condition behind it is said with what it read, a setting by its own label', async () => {
     const w = await why(BUY, 'buy', 9)
     expect(w).toMatchObject({ ok: true, held: true, agrees: true })
-    expect(say(w)).toEqual(['+ buy: yes', '  + all of these', '    + above: yes', '      + close (15) is above avg (14)',
-      '    + close (15) is above Lowest close (11)', '    + no trade is open'])
+    expect(say(w)).toEqual(['+ buy, all of these', '  + above', '    + close (15) is above avg (14)',
+      '  + close (15) is above Lowest close (11)', '  + no trade is open'])
   })
   it('WP2 a bar it did not fire on says which condition was missing, and what was never looked at', async () => {
     const w = await why(BUY, 'buy', 5)
     expect(w).toMatchObject({ ok: true, held: false, agrees: true })
-    expect(say(w)).toEqual(['- buy: no', '  - all of these', '    - above: no', '      - close (9) is not above avg (10)',
-      '    ? close above Lowest close', '    ? no trade is open'])
+    expect(say(w)).toEqual(['- buy, all of these', '  - above', '    - close (9) is not above avg (10)',
+      '  ? close above Lowest close', '  ? no trade is open'])
   })
   it('WP3 a bar the program left early on says what sent it away', async () => {
     const w = await why(BUY, 'buy', 1)
@@ -73,9 +73,17 @@ describe('why a program fired', () => {
     if (bar.close > 11) on = true
     if (bar.close > 14) on = true
     return { buy: on }`)
-    expect(say(await why(src, 'buy', 8))).toEqual(['+ on: yes', '  + close (13) is above 11'])
-    expect(say(await why(src, 'buy', 9))).toEqual(['+ on: yes', '  + close (15) is above 14'])
+    expect(say(await why(src, 'buy', 8))).toEqual(['+ on', '  + close (13) is above 11'])
+    expect(say(await why(src, 'buy', 9))).toEqual(['+ on', '  + close (15) is above 14'])
   })
+  it('WP4c a count kept from bar to bar is said by its name, and a group of one is that one', async () => {
+    const src = "indicator({ name: 'Run', pane: 'price', outputs: { buy: { type: 'marker', label: 'Run' } }, compute(bar) { const s = bar.state; const long = (s.run || 0) >= 2; s.run = bar.close > 11 ? (s.run || 0) + 1 : 0; return { buy: long && bar.close > 11 } } })"
+    const text = say(await why(src, 'buy', 9))
+    expect(text[0]).toBe('+ all of these')
+    expect(text).toContain('  + long')
+    expect(text.join('|')).toMatch(/\+ run \(\d+\) is at or above 2/)
+    expect(text.join(' ')).not.toMatch(/\|\||s\.run/)
+  }, 30000)
   it('WP5 an alert the program sends is explained by what it is sent under', async () => {
     const src = program(`    if (bar.close > 14 && bar.volume > 1000) bar.alert('up')
     return { buy: false }`)
