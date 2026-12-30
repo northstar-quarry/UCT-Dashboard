@@ -142,7 +142,7 @@ def test_the_shared_batch_scan_keeps_the_order(seeded):
 def test_the_sample_book_sorts_the_same_way():
     rows = wrun.sample_rows("closed_trades")
     book = {t["id"]: t for t in wrun._book()["data"]["closed_trades"]}
-    keys = [(r["day"], book[r["_tid"]]["exit_at"], r["_tid"]) for r in rows]
+    keys = [(r["day"], book[r["_tid"]]["exit_at"], book[r["_tid"]]["entry_at"], r["_tid"]) for r in rows]      # filters.close_order
     assert keys == sorted(keys, reverse=True)
     days = [k[0] for k in keys]
     assert any(days.count(d) > 1 for d in set(days))         # non-vacuous: the book has shared days

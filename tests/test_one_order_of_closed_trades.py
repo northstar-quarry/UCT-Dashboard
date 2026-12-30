@@ -99,13 +99,15 @@ def test_a_member_without_option_trades_reads_the_one_order_from_sql(conn):  # n
             ("t3", "2026-10-20T08:00:00-07:00", "2026-10-12", -50.0),                # 11:00 in New York
             ("z", "2026-10-20T19:00:00Z", "2026-10-12T19:00:00Z", 100.0),            # opened at 3 PM ...
             ("a", "2026-10-20T19:00:00Z", "2026-10-12T16:00:00-04:00", -50.0))       # ... and at 4 PM
+    for n in range(6):                                                               # Insights names no streak below ten trades
+        add_trade(conn, UID, day=f"2026-10-0{n + 1}", pnl=-10.0 if n % 2 else 10.0, account=aid, setup="Flag")
     for name, closed, opened, pnl in book:
         _rename(conn, "j2_trades", add_trade(conn, UID, day="2026-10-20", entry_iso=opened, exit_iso=closed, pnl=pnl, account=aid, setup="Flag"), name)
     want = [name for name, *_ in book]
     spec = FilterSpec()
     for rows in (metrics_registry._fetch_rows(conn, UID, account_id=aid, spec=spec), analytics._fetch_trades(conn, UID, account_id=aid, spec=spec)):
-        assert [r["id"] for r in rows] == want
-    assert [r["net"] for r in account_results.closed_results(conn, UID, aid)] == [pnl for *_, pnl in book]
+        assert [r["id"] for r in rows][6:] == want
+    assert [r["net"] for r in account_results.closed_results(conn, UID, aid)][6:] == [pnl for *_, pnl in book]
     [card] = playbook_stats.get_playbook_stats(UID, account_id=aid, conn=conn)
     assert card["lastFive"] == setup_stats.get_setup_stats(UID, aid, "Flag", conn=conn)["lastFive"] == ["W", "L", "L", "W", "L"]
     assert _board(("current_streak", "max_win_streak", "max_loss_streak")) == [-1, 1, 2]
@@ -180,11 +182,11 @@ def test_the_last_twenty_read_no_more_option_trades_than_they_can_hold(conn):  #
                                    (20, "list", None, whole), (20, "list", flags, tagged)):
         asked = raw(range={"token": f"last_{n}_trades"}, view={"type": view}, **({"filters": filters} if filters else {}))
         assert [r["_tid"] for r in _scan(conn, asked)] == want[:n], (n, view, bool(filters))
-    # a filter that no option trade's row can answer in SQL: the newest twenty Mondays go back a hundred trades, not twenty
-    mondays = [{"field": "weekday", "op": "in", "values": ["Monday"]}]
-    all_mondays = [r["_tid"] for r in _scan(conn, raw(view={"type": "table"}, filters=mondays))]
-    few = [r["_tid"] for r in _scan(conn, raw(range={"token": "last_20_trades"}, view={"type": "table"}, filters=mondays))]
-    assert len(all_mondays) > 20 and few == all_mondays[:20]
+    # a filter that no option trade's row can answer in SQL: the newest twenty Tuesdays go back a hundred trades, not twenty
+    tuesdays = [{"field": "weekday", "op": "in", "values": ["Tuesday"]}]
+    all_tuesdays = [r["_tid"] for r in _scan(conn, raw(view={"type": "table"}, filters=tuesdays))]
+    few = [r["_tid"] for r in _scan(conn, raw(range={"token": "last_20_trades"}, view={"type": "table"}, filters=tuesdays))]
+    assert len(all_tuesdays) > 20 and few == all_tuesdays[:20]
     p = plan.validate_plan(raw(range={"token": "last_20_trades"}), sources.CATALOG)
     sql, params = wcompile.compile_closed_options(sources.CLOSED_OPTIONS, p, {}, plan.resolve_range(p["range"], TODAY), UID)
     assert 20 <= len(conn.execute(sql, params).fetchall()) <= 24

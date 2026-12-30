@@ -260,7 +260,7 @@ def test_a_losing_row_is_counted_across_shares_and_options(conn):  # noqa: F811
 
 def test_a_trade_known_by_its_day_alone_has_no_place_in_a_row():
     def day(*said):                              # newest first; a small letter: only its day is known
-        return [{"day": "2026-10-21", "result": {"w": "Win", "l": "Loss", "b": "BE"}[c.lower()], "timed": c.isupper(), "net": 1.0,
+        return [{"day": "2026-10-21", "result": {"w": "Win", "l": "Loss", "b": "BE"}[c.lower()], "timed": c.isupper(), "net": 1.0, "paid": None, "near": None,
                  "option": False, "source": None, "account": "a", "symbol": "NVDA", "closed_at": "2026-10-21"} for c in said]
     lost, won = account_results.losses_in_a_row, account_results.wins_in_a_row
     assert [lost(day(*s)) for s in ("LLL", "LLW", "WLL", "LbL", "LwLL", "")] == [3, 2, 0, 2, 3, 0]
