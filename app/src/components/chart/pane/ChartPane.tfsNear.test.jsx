@@ -2,7 +2,8 @@
 // MOUSE ON A CHART'S TIMEFRAME BUTTONS puts the ticker ON SHOW on the live stream at each of them (ChartTfBar `onTfsNear`, prefetch
 // `tfsAhead`), in the hours the chart shows:
 //   A1  (red first) the pane tells its ticker, the buttons it has and its hours
-//   A2  CONTROL a chart in a replay, at a past date, a ratio: nothing to ask; a coin is asked for every hour
+//   A2  CONTROL a chart in a replay, at a past date, a ratio, a breadth series: nothing to ask; a coin, and a chart forced to every hour,
+//       are asked for every hour
 //   A3  CONTROL a host with fixed timeframes that change nothing: nothing; one that fails breaks no chart
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { vi, test, expect, beforeEach, afterEach } from 'vitest'
@@ -25,6 +26,7 @@ vi.mock('../../../hooks/usePreferences', () => ({ default: () => ({ prefs: {}, s
 vi.mock('../../../hooks/useThemeIndexBars', () => ({ default: () => ({ isIndex: false, bars: null, name: null, sector: null, loading: false }) }))
 vi.mock('../../../hooks/useTickerMeta', () => ({ default: () => null }))
 vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: false, isPremarket: false, isExtended: false }) }))
+vi.mock('../../../hooks/useBreadthSymbols', async (orig) => ({ ...(await orig()), default: () => new Map([['UCTA50', { symbol: 'UCTA50', name: 'Above 50', universe: 'uct' }]]) }))
 vi.mock('../../../utils/extSession', () => ({ getExtSessionCached: () => ({ session: 'post' }) }))
 
 import ChartPane from './ChartPane'
@@ -65,6 +67,8 @@ test('A2 CONTROL a replay, a ratio, a past date: nothing; a coin: every hour', (
   cleanup()
   expect(mouseOn({ sym: 'NVDA/AMD' }).row).toBeTruthy()
   cleanup()
+  expect(mouseOn({ sym: 'UCTA50' }).buttons).toEqual(expect.arrayContaining(['5m']))   // (its own intraday charts have no live stream)
+  cleanup()
   expect(tfsAhead).not.toHaveBeenCalled()
   const member = {}
   noteMemberDate(member, { rightMs: Date.parse('2026-06-10T12:00:00Z'), offset: 0.5, width: 200, tf: '5' })
@@ -73,6 +77,9 @@ test('A2 CONTROL a replay, a ratio, a past date: nothing; a coin: every hour', (
   cleanup(); tfsAhead.mockClear()
   mouseOn({ sym: 'BTCUSD', stored: hours(false) })
   expect(tfsAhead.mock.calls.map((c) => [c[0], c[2]])).toEqual([['BTCUSD', { showExtended: true }]])
+  cleanup(); tfsAhead.mockClear()
+  mouseOn({ stored: hours(false), stockChartProps: { forceExtendedHours: true } })
+  expect(tfsAhead.mock.calls.map((c) => [c[0], c[2]])).toEqual([['NVDA', { showExtended: true }]])
 })
 
 test('A3 CONTROL a chart whose timeframe nobody may change: nothing; a throw breaks no chart', () => {

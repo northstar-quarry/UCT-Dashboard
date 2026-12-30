@@ -12,6 +12,7 @@
 //   T9  from a list's row onto the buttons: the row's pairs go
 //   T10 CONTROL no session, daily buttons only, no ticker, the switch off: nothing
 //   T11 (red first) one timeframe after the other: each current at its press, no connection for any but the first, no trade told twice
+//   T12 the chart's own hours, whatever the page's setting says (the 1h candle of the two is not the same)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { installFakeBarsServer, OPEN } from './testing/fakeBarsServer'
@@ -64,10 +65,10 @@ const told = new Map()
 const frames = (sym, tf) => told.get(`${sym}:${tf}`) || 0
 const pool = { ...stream, subscribe: (sym, tf, cbs) => stream.subscribe(sym, tf, { ...cbs, onBar: (d) => { told.set(`${sym}:${tf}`, frames(sym, tf) + 1); cbs.onBar(d) } }) }
 let nth = 0
-/** A page with a chart of `sym` at each of `tfs`, that has stood for a while. `ext`: extended hours. */
-async function board(ext, tfs = ['5', '60'], syms = ['SPY']) {
+/** A page with a chart of `sym` at each of `tfs`, that has stood for a while. `ext`: extended hours; `page`: the page's own setting. */
+async function board(ext, tfs = ['5', '60'], syms = ['SPY'], page = ext) {
   const store = createBarStore({ stream: pool, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => true, history: null, device: null, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn() })
-  const pf = createPrefetch({ store, tickerMeta: () => {}, quoteAhead: () => {}, extended: () => ext, visible: () => true })
+  const pf = createPrefetch({ store, tickerMeta: () => {}, quoteAhead: () => {}, extended: () => page, visible: () => true })
   const session = ext ? 'eth' : 'rth', o = { showExtended: ext }
   const salt = `Q${String.fromCharCode(65 + Math.floor(nth / 26))}${String.fromCharCode(65 + nth++ % 26)}`   // (what one page asked of the server is not another's)
   const name = (s) => s + salt
@@ -142,6 +143,15 @@ describe.each([['extended hours', true], ['regular hours', false]])('the mouse i
     // (extended hours: the 1h candle's connection is taken in at its own press)
     expect(b.asked().length - asked).toBeLessThanOrEqual(ext ? 3 : 1)
     expect(b.beside().length, 'nothing beside the page\'s own').toBe(ext ? 2 : 1)
+    b.end()
+  })
+
+  it('T12 the chart\'s own hours, whatever the page\'s setting says', async () => {
+    const b = await board(ext, ['5'], ['SPY'], !ext)
+    b.near(); await b.run(HAND_MS)
+    expect(open().filter((e) => e.pairs.some((p) => p.endsWith(':60'))).map((e) => e.session)).toEqual([ext ? 'eth' : 'rth'])
+    b.press('SPY:5', 'SPY:60')
+    expect(b.live('SPY', '60')).toBe(true)
     b.end()
   })
 
