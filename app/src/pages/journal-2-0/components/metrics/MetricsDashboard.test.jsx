@@ -101,6 +101,17 @@ describe('MetricsDashboard', () => {
     expect(figures(card('Risk per trade'))).toMatchObject({ 'Half of your trades risk less than': '$300.00', Largest: '$900.00' })
   })
 
+  it.each([
+    [[{ hour: 14, trades: 3, pnl: 90, winRate: 1 }], '2 trades have no time of exit and are not in the hours.'],
+    [[], 'No time of exit was logged, so there is nothing by hour of the day.'],
+  ])('trades whose close is known only by its day: %o', async (byHour, words) => {
+    prefs.value = JSON.stringify({ cards: ['consistency', 'time_intel'], kpis: [] })
+    metrics = { ...METRICS, metrics: { ...METRICS.metrics, time_intel: { byHour, byWeekday: [{ weekday: 'Mon', trades: 5, pnl: 90, winRate: 1 }], holdBuckets: [], hourUnknown: 2 } } }
+    await shown()
+    expect(screen.getByText(words)).toBeInTheDocument()
+    expect(screen.getByText('Monday')).toBeInTheDocument()
+  })
+
   it('masks every amount in privacy mode, a KPI made of dollars too', async () => {
     prefs.value = JSON.stringify({ ...CHOSEN, kpis: [{ name: 'edge', expr: 'net_pnl / trades' }, { name: 'hit rate', expr: 'win_rate * 100' }] })
     metrics = { ...METRICS, custom: [...METRICS.custom, { name: 'hit rate', expr: 'win_rate * 100', value: 55, error: null }] }

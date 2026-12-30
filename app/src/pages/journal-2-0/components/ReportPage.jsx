@@ -21,7 +21,7 @@ import { netOf, RESULTS } from '../lib/tradeLog'
 import LoadFailed from './LoadFailed'
 import WrappedDoor from './WrappedDoor'
 import PaperLine from './analytics/PaperLine'
-import { factorText, hourWord, noTimeText, plural, rateText, rText, sentence, tooFew, toneOf, weekdayWord } from './analytics/partWords'
+import { factorText, hourWord, noTimeText, plural, rateText, rText, sentence, tooFew, toneOf, weekdayWord, whole } from './analytics/partWords'
 import { Figure, Figures } from './analytics/parts'
 import p from './analytics/parts.module.css'
 import s from './ReportPage.module.css'
@@ -240,7 +240,7 @@ function Parts({ a, parts, trades, log }) {
           {log.waiting && !log.error && <Waiting kind="table" n={6} />}
           {trades.length > 0 && (
             <Table rows={trades} keyOf={(t) => (t.isOption ? `option ${t.id}` : t.id)} columns={[
-              ['Closed', (t) => long(t.day), { text: true }], ['Symbol', (t) => t.symbol, { text: true, top: true }], ['Side', (t) => t.side, { text: true, top: true }],
+              ['Closed', (t) => whole(long(t.day)), { text: true }], ['Symbol', (t) => t.symbol, { text: true, top: true }], ['Side', (t) => whole(t.side || '—'), { text: true, top: true }],
               [quantity, (t) => t.shares?.toLocaleString('en-US') ?? '—'],
               ['Entry', (t) => money(t.entryPrice)],   // privacy: a price, not an amount of the member's
               ['Exit', (t) => money(t.exitPrice)],     // privacy: a price, not an amount of the member's

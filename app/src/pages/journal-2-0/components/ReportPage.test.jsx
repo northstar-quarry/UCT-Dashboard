@@ -62,7 +62,8 @@ const open = (query = 'from=2026-12-01&to=2026-12-28&period=month') => render(
 )
 const read = async (query) => { const v = open(query); await screen.findByRole('heading', { level: 1, name: 'Trading report' }); await waitFor(() => expect(screen.queryByText('Loading')).toBeNull()); return v }
 const part = (name) => screen.getByRole('heading', { level: 2, name: new RegExp(`^${name}`) }).closest('section')
-const lines = (name) => within(part(name)).getAllByRole('row').slice(1).map((r) => [...r.children].map((c) => c.textContent))
+/** A date and a side stay on one line: their spaces are the kind that never breaks. */
+const lines = (name) => within(part(name)).getAllByRole('row').slice(1).map((r) => [...r.children].map((c) => c.textContent.replace(/\u00a0/g, ' ')))
 
 describe('ReportPage: before there is a report', () => {
   it('while the results are read it says so, and there is no paper with zeros on it', () => {

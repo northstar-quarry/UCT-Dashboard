@@ -63,6 +63,12 @@ describe('the panel behind a figure', () => {
     expect(screen.getByText('3 trades')).toBeTruthy()
     expect(screen.getByText('and 1 more')).toBeTruthy()
   })
+  it('a trade stands in two lines on a phone, its day under its name; a day has room in one', async () => {
+    drillBuilt.mockResolvedValue({ ok: true, data: { rows: [TRADE, { ...TRADE, id: null, strategyId: 'o-1', strategy: 'Call debit spread' }, { id: 't-3', symbol: 'AMD', net: 1 }], more: 0 } })
+    draw()
+    const rows = within(await screen.findByTestId('built-drill-rows')).getAllByRole('listitem')
+    expect(rows.map((r) => r.hasAttribute('data-two'))).toEqual([true, true, false])      // the third has neither a side nor a day to say
+  })
   it('has one way to the chart in its heading when every trade is one symbol', async () => {
     drillBuilt.mockResolvedValue({ ok: true, data: { rows: [TRADE, { ...TRADE, id: 't-2' }], more: 0 } })
     draw()

@@ -77,7 +77,7 @@ function Times({ d }) {
         {d.byWeekday?.length > 0 && <StatTable label="By weekday" columns={[NAME('Weekday', (r) => weekdayWord(r.weekday)), PNL, TRADES, WIN]} rows={d.byWeekday} keyOf={(r) => r.weekday} />}
         {held.length > 0 && <StatTable label="By time held" columns={[NAME('Time held', (r) => HELD[r.bucket] || r.bucket), PNL, TRADES, AVG_R]} rows={held} keyOf={(r) => r.bucket} />}
       </div>
-      {d.hourUnknown > 0 && <p className={p.foot}>{noTimeText(d.hourUnknown)}</p>}
+      {d.hourUnknown > 0 && <p className={p.foot}>{noTimeText(d.hourUnknown, d.byHour?.length > 0)}</p>}
     </>
   )
 }

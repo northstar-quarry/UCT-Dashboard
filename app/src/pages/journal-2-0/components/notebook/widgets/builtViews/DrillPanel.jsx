@@ -11,7 +11,7 @@ import { drillLines, onlySymbol } from './drillLine'
 import DrillLines, { ToChart } from './DrillLines'
 import InAppLink from '../../../../../../components/InAppLink'
 import LoadFailed from '../../../LoadFailed'
-import { floatPosition } from './drillFloat'
+import { floatPosition, floatWidth } from './drillFloat'
 import UIcon from '../../../../../../components/ui/UIcon'
 import { noteHref, openNoteInPlace } from '../../../../lib/noteHref'
 import { closedHref, optionHref } from '../../../../lib/tradeLinks'
@@ -229,6 +229,8 @@ export default function DrillPanel({ params, cell, what: pressed, opener, onClos
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tries])
 
+  const lines = board && state.status === 'ok' ? drillLines(params?.sourceKey, state.data.rows, params?.asOf) : []
+  const floatW = floatWidth(lines)
   // Anchor beside the mark, inside the widget, before the first paint, and again whenever the widget or the
   // window resizes; then bring it into view. Its height is capped to the widget's visible area (the snapshot
   // frame is the scroller).
@@ -239,7 +241,7 @@ export default function DrillPanel({ params, cell, what: pressed, opener, onClos
     if (page) {
       const float = () => {
         const mark = opener?.isConnected && opener.getBoundingClientRect ? opener.getBoundingClientRect() : box.getBoundingClientRect()
-        const next = floatPosition(mark, win.innerWidth, win.innerHeight)
+        const next = floatPosition(mark, win.innerWidth, win.innerHeight, floatW)
         setPos((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
       }
       float()
@@ -261,7 +263,7 @@ export default function DrillPanel({ params, cell, what: pressed, opener, onClos
     window.addEventListener('resize', place)
     const stop = watchSize(box, place)
     return () => { window.removeEventListener('resize', place); stop() }
-  }, [sheet, container, opener, page, win])
+  }, [sheet, container, opener, page, win, floatW])
   useEffect(() => {
     if (sheet) return undefined
     closeRef.current?.focus({ preventScroll: Boolean(page) })
@@ -285,7 +287,6 @@ export default function DrillPanel({ params, cell, what: pressed, opener, onClos
   const unit = unitOf(params?.sourceKey)
   const name = board && what ? `${what}: the ${countNoun(unit, 2)} behind it` : TITLE(what)
   const gone = () => closeCb.current?.(false)
-  const lines = board && state.status === 'ok' ? drillLines(params?.sourceKey, state.data.rows, params?.asOf) : []
   const sym = onlySymbol(lines)
   const title = board && what ? <>{what}{n > 0 && <span className={styles.drillCount}>{`${n} ${countNoun(unit, n)}`}</span>}{sym && <ToChart sym={sym} onGone={gone} />}</> : name
   const again = () => { setState({ status: 'loading' }); setTries((k) => k + 1) }
