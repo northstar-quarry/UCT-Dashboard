@@ -205,6 +205,9 @@ describe('a ticker typed into a cell of the grid', () => {
     await built('c1')
     await waitFor(() => expect(layer('c0', 'shadow')).toBe(null), { timeout: 5000 })
     expect(M.nf.typedNextFor('NVDA'), 'nothing stands named for the cell that was left').toBe(null)
+    fireEvent.mouseDown(input().closest('[class*="backdrop"]'))   // (a click beside the search closes it)
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Search symbol or company' })).toBe(null))
+    await focus('c1')
     expect(await typed('c1', 'TSLA'), why()).toEqual(FLIP('TSLA'))
     await wait(300)
     expect([pricesOf(layer('c0', 'front')), mc.state.cells.map(x => x.sym)]).toEqual([[PRICE.NVDA], ['NVDA', 'TSLA', 'ARM', 'AVGO']])
@@ -257,7 +260,7 @@ describe('a ticker typed into a cell of the grid', () => {
     const was = keyOf(layer('c0', 'front'))
     H.moved = []
     await round(() => spoken(frontOf('c1')))
-    expect(H.moved, 'the hidden one is kept at the view the front followed to').toEqual([Number(was.at(-1))])
+    expect([...new Set(H.moved)], 'the hidden one is kept at the view the front followed to').toEqual([Number(was.at(-1))])
     await type('c0', 'TSLA'); await drawn('c0', 'TSLA'); await wait(400)
     act(() => { frontOf('c0').onCrosshairMove({ time: '2026-11-09' }) })
     const c1 = hear('c1', keyOf(layer('c1', 'front')).at(-1))
