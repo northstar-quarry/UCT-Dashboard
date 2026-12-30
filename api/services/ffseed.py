@@ -2645,7 +2645,7 @@ def chain_published(tf: str, entry: dict, published: Optional[dict]) -> Optional
         base = entry_build(published, tf)
         if d.get("base") != base or not isinstance(prior.get("delta"), dict):
             return None
-        step = dict({k: v for k, v in prior.items() if k not in ("chain", "splits")}, build=base)
+        step = dict({k: v for k, v in prior.items() if k not in ("chain", "splits", "day_ok")}, build=base)
         entry["chain"] = [step]
         return step
     except Exception:  # noqa: BLE001 - a chain is optional
@@ -3999,10 +3999,13 @@ def _loop() -> None:
     time.sleep(_BOOT_DELAY)
     while True:
         _pinned(_loop_once)
+        from api.services import ffseed_day_ok
+        ffseed_day_ok.run_due()            # (2026-12-29, FFSEED_DAY_OK; dark) the quiet dailies the server has nothing newer than
         from api.services import ffseed_eth
         _pinned(ffseed_eth.run_due)        # (2026-12-10) the extended-hours packs, off by default: only after the main build is out
         from api.services import ffseed_preopen
         _pinned(ffseed_preopen.run_due)    # (2026-12-12) the as-of session's late prints (the closing cross), read again before the open
+        ffseed_day_ok.run_due()            # ...and on the daily packs of that pass's rebuild, from the answers it holds
         # (2026-12-13) the rows the extended-hours packs were built from, for bars-api (one_writer THE EXTENDED-HOURS
         # PACKS; ONE_WRITER_PUBLISH): right after they are out, BEFORE `share_steps` writes anything. Never raises.
         from api.services import one_writer

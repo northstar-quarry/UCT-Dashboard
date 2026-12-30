@@ -10,7 +10,8 @@
 // session." Outside `hasCoverage`'s covered years this degrades EXACTLY to the
 // prior weekday-only/16:00 behavior — never a guess, never a throw.
 import { hasCoverage, holidayOn, earlyCloseOn } from '../lib/marketClock/nyseCalendar'
-import { bucketStartUnix as _sharedBucketStartUnix, isRthBar, etDateOf, etMinuteOfDay } from '../components/chart/barTime'
+import { bucketStartUnix as _sharedBucketStartUnix, isRthBar, etDateOf, etMinuteOfDay, sixtyMinGridFor } from '../components/chart/barTime'
+import { pressExtHourOn } from '../components/chart/pressSwitch'
 import { etWallDate } from './etWall'
 // ⛔ (2026-12-10) EVERY DEFAULT CLOCK IN THIS MODULE IS THE SERVER'S (lib/serverClock; lib/oneClock.test.js): a member's PC
 // 48 s fast called a bar closed while it was still forming
@@ -546,9 +547,14 @@ const _etMinutesOfUnix = etMinutesOfUnix
  * TradingView's session grid, 09:30, 10:30 ... 15:30 (early-close aware). Two
  * bucketings of one timeframe is how duplicate candles at neighbouring
  * timestamps get planted, so this file never re-encodes it.
+ * ⭐ (2026-12-30, `uct.press.extHour`) ...AND THE EXTENDED 1h CHART'S BARS ARE THE CLOCK'S HOURS (barTime
+ * SIXTY_MIN_GRID_BY_SESSION), so its frontier is counted on them. On the 09:30 grid the newest closed bar of 11:40 was
+ * "10:30": a whole copy, ending with the clock's 10:00, read one bar behind there in the second half of every hour.
  */
-function _bucketStartUnix(unixSec, tfMin) {
-  return _sharedBucketStartUnix(unixSec, tfMin)
+const _EXT_HOURS = Object.freeze({ grid: sixtyMinGridFor('extended') })
+const _onClockHours = (tfMin, session) => tfMin === 60 && session === 'extended' && pressExtHourOn()
+function _bucketStartUnix(unixSec, tfMin, session) {
+  return _sharedBucketStartUnix(unixSec, tfMin, _onClockHours(tfMin, session) ? _EXT_HOURS : undefined)
 }
 
 export function expectedLatestCompletedBar(tf, nowMs = serverNow(), { session = 'rth' } = {}) {
@@ -565,18 +571,21 @@ export function expectedLatestCompletedBar(tf, nowMs = serverNow(), { session = 
   const close = _sessionCloseMinutesET(d, session)   // early-close aware, one calendar, both sessions
   // Session over: the last completed bar is the one ending at the close.
   const probe = mins >= close ? nowSec - (mins - (close - 1)) * 60 : nowSec
-  const curStart = _bucketStartUnix(probe, tfMin)
+  const curStart = _bucketStartUnix(probe, tfMin, session)
   if (mins >= close) return curStart
   // ⛔⛔ THE PREVIOUS BUCKET IS FOUND BY RE-BUCKETING, NOT BY SUBTRACTING tf.
   // On tf=60 the opening bucket is only THIRTY minutes (09:30-10:00), so
   // `curStart - 3600` at 10:05 yields 09:00 — an instant that is not a bar on this
   // chart at all. Re-bucketing one second before the current start is correct for
   // every timeframe AND for the irregular opening bucket, with no special case.
-  const prevStart = _bucketStartUnix(curStart - 1, tfMin)
+  const prevStart = _bucketStartUnix(curStart - 1, tfMin, session)
   // …and the same irregularity breaks an `open + tfMin` guard: at 10:05 a full hour
   // has not elapsed since 09:30, yet the 09:30-10:00 bar HAS closed. Ask whether the
   // previous bucket starts inside the session instead of doing clock arithmetic.
   if (_etMinutesOfUnix(prevStart) < open) return null
+  // ⛔ (2026-12-30) ...NOR A BUCKET OF THE DAY BEFORE: from midnight to 01:00 the hour before this one is yesterday's 23:00. (The
+  // other charts read theirs so for one bucket after midnight, 5 minutes at 5m: left as it was.)
+  if (mins < open && _onClockHours(tfMin, session)) return null
   return prevStart
 }
 
@@ -625,7 +634,7 @@ export function expectedBarsBehind(lastTUnixSec, tf, nowMs = serverNow(), { sess
   let cur = frontier
   let n = 0
   while (n < CAP) {
-    const prev = _bucketStartUnix(cur - 1, tfMin)
+    const prev = _bucketStartUnix(cur - 1, tfMin, session)
     if (prev <= lastTUnixSec) return n + 1
     if (_etMinutesOfUnix(prev) < open) {
       // Walked off the session open. ⛔⛔ A TAIL FROM AN EARLIER SESSION IS NOT "ONE
@@ -727,7 +736,7 @@ export function expectedFormingBar(tf, nowMs = serverNow(), { session = 'rth' } 
   if (mins >= close) return null            // nothing forms after the close
   // The bucket containing NOW — not completed + tf, which walks off the irregular
   // opening hour exactly as the completed-bar arithmetic did.
-  return _bucketStartUnix(nowSec, tfMin)
+  return _bucketStartUnix(nowSec, tfMin, session)
 }
 
 export function classifyIntradayTail(lastTUnixSec, tf, nowArg = undefined) {

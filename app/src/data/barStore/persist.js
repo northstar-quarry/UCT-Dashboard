@@ -56,7 +56,7 @@ import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, savedWmBehind } from '../deviceStore/fresh'
 import { isRthBar, etDateOf, etMinuteOfDay, RTH_CLOSE_MIN } from '../../components/chart/barTime'
-import { pressWholeCopyOn } from '../../components/chart/pressSwitch'
+import { pressDayMarkOn, pressWholeCopyOn, pressWholeNameOn } from '../../components/chart/pressSwitch'
 import { deviceTfOf, askerExtended } from '../deviceStore/extHours'
 import { extBandEnd, sharedSessionKey, legacyBandRow } from './extBand'
 import { deviceDiagOn } from '../deviceStore/diag'
@@ -787,6 +787,11 @@ export function createPersist({
   /** (2026-12-07) key → the first bar's time of a device copy that is EVERY regular-session bar the server can serve of
    *  the symbol (deviceStore/source.js `rthWholeFrom`). `deviceRthWhole` reads it against the entry as it is NOW. Bounded. */
   const rthFirst = new Map()
+  /** ⭐ (2026-12-30) key → the first regular-session bar of the symbol's series, as the pack names it, for a symbol LISTED on that
+   *  bar's day (deviceStore/source.js `rthListed`): nothing older exists. Noted from every copy the device offers, one the
+   *  server's answer refused included, and taken back when a newer one names the series without the listing (a night's pack whose
+   *  daily series begins earlier). `heldFromListing` reads it. Bounded. */
+  const listedFirst = new Map()
   /**
    * ⭐ A NEWER RE-READ THAT FOUND NOTHING IS NOT ASKED AGAIN AT ONCE (review of #2565, P6-L1). key → {through, at}: the held
    * copy's stamp a `newer` read was asked against, and when it answered "nothing newer". The device applies a minute's frame
@@ -816,10 +821,14 @@ export function createPersist({
     }
     try { onDeviceKill?.(keys) } catch { /* a re-ask is a speed-up only */ }
   }) : null
-  const _noteDev = (key, through) => {
+  /** (2026-12-29) key → the day the device said the server holds no row of for the ticker (`noDayRow`), of the copy the entry holds:
+   *  written and given back with its `through`, never without it (`_noteDev`). */
+  const devNoDay = new Map()
+  const _noteDev = (key, through, noDay = null) => {
+    if (typeof noDay === 'string') devNoDay.set(key, noDay); else devNoDay.delete(key)
     devThrough.delete(key)
     devThrough.set(key, Number.isFinite(through) ? through : null)
-    if (devThrough.size > 1000) devThrough.delete(devThrough.keys().next().value)
+    if (devThrough.size > 1000) { const old = devThrough.keys().next().value; devThrough.delete(old); devNoDay.delete(old) }
   }
   /** (2026-12-23) key → when the pack of the device copy the entry holds was BUILT (epoch ms, deviceStore/source.js
    *  `builtAt`), or null: what `_savedBeforeBuild` holds a saved W / M copy to. Written once a whole copy is the entry's
@@ -908,6 +917,8 @@ export function createPersist({
     // later offers of the same copy as 'same' (#4962). Nothing is made: the key's next look hydrates it whole, exactly as
     // for a key never held. The same rule as the network's answer for a dropped key (network.js E1: `!registry.has`).
     if (!before) { _note(key, 'evicted', got); return false }
+    if (got.rthListed === true) _noteListed(key, got.rthWholeFrom)
+    else if (Number.isFinite(got.rthWholeFrom)) listedFirst.delete(key)
     const held = devThrough.get(key)
     // What nearly every warm of a device-held key ends in. It reads no row: the count above is `got.n`, and for an
     // entry the device already holds `_joinRefused` returns before it reads one either. (The saving is the lazy
@@ -942,10 +953,10 @@ export function createPersist({
     const minute = Math.floor(now() / 60_000)
     const same = before && got.of ? _sameAnswer.get(key) : null
     if (same && same.entry.deref() === before && same.of.deref() === got.of && same.minute === minute && same.sym === p.sym && same.ownDev === ownDev && same.gen === gen) { _note(key, 'same', got, before, vouched); return false }
-    const was = { dev: devThrough.has(key), through: held, saved: savedAt.has(key), savedAt: savedAt.get(key), server: savedServer.has(key), rth: rthFirst.get(key) }
+    const was = { dev: devThrough.has(key), through: held, noDay: devNoDay.get(key) ?? null, saved: savedAt.has(key), savedAt: savedAt.get(key), server: savedServer.has(key), rth: rthFirst.get(key) }
     // (read before the device copy's own saved time is noted below: the saved copy's, `_builtAfterSave`)
     const afterSave = _builtAfterSave(key, got, p.tf)
-    _noteDev(key, got.through ?? null)
+    _noteDev(key, got.through ?? null, got.noDayRow ?? null)
     _noteSaved(key, got.savedAt ?? null)
     // ⛔ ...AND THE RTH_WHOLE NAME (typed-gap, 2026-12-09). The waiter woken inside the dispatch asks the short-copy rule
     // (prefetch._viewRows -> deviceRthWhole) in that same wake. Noted after the dispatch, a named short copy read as SHORT
@@ -975,6 +986,10 @@ export function createPersist({
     // (2026-12-23) ...and `built_after_save`: a W / M pack built after the saved copy the entry holds was WRITTEN (`_builtAfterSave`)
     const builtAt = Number.isFinite(got.builtAt) ? { built_at: got.builtAt, ...(afterSave ? { built_after_save: true } : null) } : null
     registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT, ...wholeFrom, ...eth, ...builtAt,
+      // (2026-12-29) `day_ok`: a D copy the build named the server's whole daily (deviceStore/source.js `dayOk`; reducer `deviceDayOk`).
+      // ⛔ Not taken in at all with its switch off (pressSwitch pressDayMarkOn: this browser's key, the chart-speed kill): the entry is then
+      // the one it was before the mark existed, field for field
+      ...(p.tf === 'D' && got.dayOk != null && pressDayMarkOn() ? { day_ok: got.dayOk } : null),
       // (2026-12-10) a W / M copy's own history (deviceStore/source.js `historyRev`)
       ...(Number.isSafeInteger(got.historyRev) ? { history_rev: got.historyRev } : null) } })
     const after = registry.peek(key)
@@ -987,7 +1002,7 @@ export function createPersist({
       if (_sameAnswer.size > 1000) _sameAnswer.delete(_sameAnswer.keys().next().value)
     } else if (after !== before) _sameAnswer.delete(key)
     if (after === before || after?.source !== 'device') {
-      if (was.dev) _noteDev(key, was.through); else devThrough.delete(key)
+      if (was.dev) _noteDev(key, was.through, was.noDay); else { devThrough.delete(key); devNoDay.delete(key) }
       if (was.saved) _noteSaved(key, was.savedAt, was.server); else { savedAt.delete(key); savedServer.delete(key) }
       _noteRth(key, was.rth)
       if (wholeEarly) _noteWhole(key, wholeWas)
@@ -1005,6 +1020,13 @@ export function createPersist({
       wholeFirst.set(key, first)
       if (wholeFirst.size > 1000) wholeFirst.delete(wholeFirst.keys().next().value)
     }
+  }
+  /** (rth_listed) the first regular-session bar of a symbol listed on that bar's day (`listedFirst`). */
+  function _noteListed(key, first) {
+    if (!Number.isFinite(first) || listedFirst.get(key) === first) return
+    listedFirst.delete(key)
+    listedFirst.set(key, first)
+    if (listedFirst.size > 1000) listedFirst.delete(listedFirst.keys().next().value)
   }
   /** (rth_whole) the first bar of the copy the entry holds when the pack names it whole; forgotten for one it does not. */
   function _noteRth(key, first) {
@@ -1525,6 +1547,8 @@ export function createPersist({
     savedAtOf(key) { return savedAt.get(key) ?? null },
     /** `through` (unix s) of the device copy `key` holds, or null. */
     deviceThroughOf(key) { return devThrough.get(key) ?? null },
+    /** The day (ISO) the device said the server holds no row of, with the copy `key` holds, or null (barStore/quietDaily). */
+    deviceNoDayOf(key) { return devNoDay.get(key) ?? null },
     /**
      * Bring a held DEVICE copy (no server answer yet) forward to the device's newest: synchronously
      * from the device's recent-read cache, else one worker read. The switch calls it on every peek of
@@ -1625,6 +1649,24 @@ export function createPersist({
       if (!Number.isFinite(f)) return false
       const s = registry.peek(key)
       return s?.source === 'device' && !!s.bars?.length && s.bars[0].t === f
+    },
+    /**
+     * ⭐ (2026-12-30, the chart-speed sprint) DOES `key`'s ENTRY, WHOEVER'S ROWS IT HOLDS, REACH BACK TO THE SYMBOL'S LISTING? The pack
+     * names the first regular-session bar of the series and the symbol was listed on that day (`listedFirst`), so a copy whose
+     * first regular-session row IS that bar lacks nothing: a regular-hours view of it paints at once (prefetch `_viewRows`).
+     * `deviceRthWhole` says it of the device's own copy only. Once the server's answer held the key (on a thin ticker it had by
+     * the press) the name no longer counted, and the switch waited 90 to 490 ms for the history lake to say there is nothing
+     * older (29 of the 6,082 presses of the four goal runs of 2026-12-28 and 29 were held by nothing else).
+     * ⛔ EXACTLY that bar. A first row that is LATER is an answer cut short (JUDO 15m: 23 rows from 2026-11-30, the series starts
+     * 2026-03-26). A regular-session row that is EARLIER: the name is out of date, and more may come. Rows of the pre-market in
+     * front of the bar are not looked at. Nor a copy with a hole marked in it (`localHoleFrom`: the reducer's rule for the mark
+     * `whole_from` too). Never once this page has seen the device store's kill. Switch `uct.press.wholeName`.
+     */
+    heldFromListing(key) {
+      const f = listedFirst.get(key)
+      if (f === undefined || !pressWholeNameOn() || deviceStoreKillSeen()) return false
+      const s = registry.peek(key)
+      return !!s && s.localHoleFrom == null && s.bars.find((b) => isRthBar(b.t))?.t === f
     },
     /** Write every pending key now (page hide / the app hidden / tests): the watched keys' and the warm answers' (writeSoon). */
     async flush() {

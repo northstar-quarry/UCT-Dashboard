@@ -91,6 +91,8 @@ import { typedGateMs, typedPaceStretched, msSinceTypedText } from '../typedPace'
 import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints, tailAhead as storeTailAhead, deviceAhead as storeDeviceAhead } from '../../../data/barStore/prefetch'
 import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
 import { noteOpened, SHOWN_WEIGHT } from '../../../lib/typedHistory'
+import { typedOthers } from '../typedLocal'
+import { typedBeside as storeTypedBeside } from '../../../data/barStore/prefetch'
 /** (2026-11-28, plan 1.4) A text told again this soon on the same chart is the same intent (handleTypedIntent). */
 const TYPED_INTENT_SAME_MS = 10_000
 // Phase-A carried debt (see the design doc): the pane still reads the charts
@@ -1465,7 +1467,8 @@ function ChartPane({
     // ⭐⭐ (2026-12-29) ...and the name the text is most likely on its way to asks its switch tails and goes on the live stream with
     // the key, a letter or two before Enter (../typedLocal typedLikely)
     const likely = typedLikely(list, opts, center)
-    if (likely) tailExactRef.current?.(likely, true)
+    // (2026-12-30) the other tickers the text may be share its live connection (../typedLocal typedOthers)
+    if (likely) tailExactRef.current?.(likely, true, typedOthers(list, likely, center))
   }, [effectiveTf])
   // ⭐ (2026-12-30, live, a browser without the device store: a touch screen, a narrow window) THERE THE GUESS IS ALL THIS LANE CARRIES.
   // Without it A, AA and AAP each took one of the three connections two seconds give (lib/streamRebuildDelay), and AAPL's own
@@ -1474,7 +1477,7 @@ function ChartPane({
     let dated = null
     try { dated = viewWindowOfMemberDate(memberViewDate(paintMemberRef.current), effectiveTf) } catch { dated = null }
     const likely = dated ? null : typedLikely(list, opts, symRef.current)
-    if (likely) tailExactRef.current?.(likely, true)
+    if (likely) tailExactRef.current?.(likely, true, typedOthers(list, likely, symRef.current))
   }, [effectiveTf])
   useEffect(() => { typedLocalRef.current?.end() }, [chartSym, effectiveTf])
   useEffect(() => () => { typedLocalRef.current?.end({ withdraw: true, standing: typedNextFor }) }, [])
@@ -1506,10 +1509,12 @@ function ChartPane({
   hostTypedTailRef.current = onTypedTail
   const tailTfRef = useRef(effectiveTf)
   tailTfRef.current = effectiveTf
-  const tailExact = useCallback((s, guess = false) => {
+  // `others`: the names told with the likeliest one, right before its own asks (prefetch typedBeside)
+  const tailExact = useCallback((s, guess = false, others = null) => {
     if (!BARSTORE || !s) return
     const tf = tailTfRef.current
     try {
+      if (others) storeTypedBeside(s, others)
       if (!_typedViewWindow(paintMemberRef.current, tf)) {
         Promise.resolve(storeTailAhead(s, tf, { showExtended: extOnRef.current, lane: guess ? 'guess' : 'typed' })).catch(() => {})
       }

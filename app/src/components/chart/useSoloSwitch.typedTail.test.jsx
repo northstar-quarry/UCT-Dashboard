@@ -3,7 +3,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook } from '@testing-library/react'
 
-const bars = vi.hoisted(() => ({ warmTypedSymbol: vi.fn(), prepareTypedDaily: vi.fn(), deviceWarm: vi.fn(() => Promise.resolve(true)), tailAhead: vi.fn(() => Promise.resolve(false)) }))
+const bars = vi.hoisted(() => ({ warmTypedSymbol: vi.fn(), prepareTypedDaily: vi.fn(), deviceWarm: vi.fn(() => Promise.resolve(true)), tailAhead: vi.fn(() => Promise.resolve(false)), typedBeside: vi.fn() }))
 const device = vi.hoisted(() => ({ on: true }))
 vi.mock('../../data/barStore/prefetch', () => ({ ...bars, warmTypedCandidates: vi.fn() }))
 vi.mock('../../hooks/useSymbolHandoff', () => ({ default: (s) => s }))
@@ -24,6 +24,12 @@ describe('the name being typed on a single chart', () => {
   it('(red first) the ticker the text is most likely on its way to goes before the one it already spells', () => {
     typing()(['AAP', 'AAPL'], { ahead: 'AAPL' })
     expect(bars.tailAhead.mock.calls.map((c) => c[0])).toEqual(['AAPL'])
+  })
+  it('(red first, 2026-12-30) the other tickers the text may be are told right before it asks', () => {
+    typing()(['BA', 'BAC', 'BABA'], { ahead: 'BAC' })
+    expect(bars.typedBeside.mock.calls).toEqual([['BAC', ['BA', 'BABA']]])
+    expect(bars.tailAhead.mock.calls.map((c) => c[0])).toEqual(['BAC'])
+    expect(bars.typedBeside.mock.invocationCallOrder[0]).toBeLessThan(bars.tailAhead.mock.invocationCallOrder[0])
   })
   it('CONTROL one letter, the chart\'s own ticker, an emptied text and a closed search: nothing', () => {
     const t = typing()

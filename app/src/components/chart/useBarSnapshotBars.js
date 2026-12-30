@@ -37,11 +37,14 @@ import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { ERROR_RETRY_MS, ERROR_RETRY_MAX_MS } from '../../data/barStore/network'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf, newestBarUnconfirmedOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed, vouchedBy } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed, quietDailyPaints, vouchedBy } from '../../data/barStore/prefetch'
+import { QUIET_GAPS } from '../../data/barStore/quietDaily'
 import { fullBarsFor } from '../../utils/barsBackfill'
+import { pressQuietDaily } from './pressSwitch'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
 import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix, PERIOD_SEC } from '../../data/barStore/types'
+import { deviceDayProvenOf } from '../../data/barStore/status'
 import { isNativeTf, fetchTf, resampleSpec, baseBarsFor } from './timeframes'
 import { savedWmBehind } from '../../data/deviceStore/fresh'
 import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
@@ -498,12 +501,22 @@ export function useBarSnapshotBars({
   // every bar after `replayCutoff`). A copy that reaches the cutoff day holds everything shown.
   const _replayCovered = !!replayCutoff && typeof tailT === 'string'
     && tailT.slice(0, 10) >= String(replayCutoff).slice(0, 10)
-  const _dailyLocalRefused = resolvedTf === 'D' && _localOnly && !!all?.length && !_replayCovered && (
-    // (the SERVER'S time, 2026-12-08: `savedAt` is a server-clock stamp, persist's `now` or a device copy's `through`, and
-    // the device's own rule reads the same clock, deviceStore/fresh.js: on the member's clock a copy read 48 s older or
-    // younger than it was on a clock that far off, and the two rules disagreed)
-    dailyCachePaintVerdict(tailT, savedAt, { hasSeed: !!_dailyTodaySeed, breadth: !!breadthSeries }, serverNow()) !== 'ok'
-    || lastDailyBarInsane(all))
+  // ⭐ (2026-12-29) ...UNLESS TODAY HAS NO CANDLE AND THE PAGE CAN SAY SO (data/barStore/quietDaily.js, by its switch): the device's copy
+  // is then the whole chart, and the switch shows it by the same function (prefetch.quietDailyPaints). ⛔ Never a blank: the
+  // proof is two minutes long, so a chart that has SHOWN this key by it today keeps it while its answer is out (`_quietShownRef`).
+  const _quietShownRef = useRef(null)   // `key|copy's newest day` this chart painted by that rule (written after the commit)
+  const _dailyLocal = resolvedTf === 'D' && _localOnly && !!all?.length && !_replayCovered
+  // (the SERVER'S time, 2026-12-08: `savedAt` is a server-clock stamp, persist's `now` or a device copy's `through`, and
+  // the device's own rule reads the same clock, deviceStore/fresh.js: on the member's clock a copy read 48 s older or
+  // younger than it was on a clock that far off, and the two rules disagreed)
+  const _dailyVerdict = _dailyLocal
+    ? dailyCachePaintVerdict(tailT, savedAt, { hasSeed: !!_dailyTodaySeed, breadth: !!breadthSeries }, serverNow()) : 'ok'
+  const _quietDaily = QUIET_GAPS.includes(_dailyVerdict) && pressQuietDaily() !== 'off'
+    && (_quietShownRef.current === `${key}|${tailT}` || quietDailyPaints(sym))
+  const _dailyLocalRefused = _dailyLocal && (
+    // ⭐ (2026-12-29) ...unless the build named the device's copy the server's whole daily (a ticker that did not trade in the last
+    // session): the one exemption, the switch's too (prefetch.dailyCopyRefused), so the two never disagree
+    _dailyVerdict !== 'ok' && !_quietDaily && !deviceDayProvenOf(snap, serverNow()) || lastDailyBarInsane(all))
   // ── ...and for a LOCAL W / M copy (2026-12-10) ───────────────────────────────
   // ⛔ A weekly or monthly copy saved in this browser painted at once however old on a timeframe press or a page load (the
   // symbol switch asks prefetch.dailyCopyRefused), and the answer then changed the candles. One that lacks trading its
@@ -1185,6 +1198,8 @@ export function useBarSnapshotBars({
   // (what this chart has painted of a D/W/M key: its first paint is past; written after the commit, never in the render)
   const _paintedKey = bars?.length && key ? key : null
   useLayoutEffect(() => { if (_paintedKey) _paintedKeyRef.current = _paintedKey }, [_paintedKey])
+  const _quietPainted = _paintedKey && _quietDaily ? `${key}|${tailT}` : null
+  useLayoutEffect(() => { if (_quietPainted) _quietShownRef.current = _quietPainted }, [_quietPainted])
   const _paintedAgg = !!_paintedKey && bars === _aggBars
   useLayoutEffect(() => { if (_paintedKey) _wmShownRef.current = { key: _paintedKey, agg: _paintedAgg } }, [_paintedKey, _paintedAgg])
   // (what this chart has SHOWN of a device copy, per key and view: see `_deviceRefused`). ⛔ Written after the commit, never
