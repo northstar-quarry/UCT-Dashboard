@@ -128,7 +128,7 @@ export const SWITCH_ETHP = ['none', 'joined', 'copy']
  */
 export const SWITCH_LIVE = ['picture', 'candle', 'quiet', 'left']
 /** The page's word on one chart (setSwitchEnv `live`; prefetch `liveCandle` answers with these): nobody has it on the stream, asked
- *  for, its connection open with no candle yet, the running candle is there, ...and its last trade came after the press. */
+ *  for, its connection open with no candle yet, the running candle is there, ...and it is one made after the press. */
 export const LIVE_STATE = { NOBODY: 0, ASKED: 1, OPEN: 2, THERE: 3, AFTER: 4 }
 /** The server sends a new connection the candles it has at once. One that comes this long after the opening, by a trade made after the
  *  press, is that trade: until then there was none to show... */
