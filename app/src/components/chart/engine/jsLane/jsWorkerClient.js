@@ -15,7 +15,9 @@ import CROSS from '../../builder/authoring/crossContext.json'
 /** ⭐⭐ (2026-12-20, set n capability-N118: a 30-session table over a 50-session low, on a 5 minute chart, took 82 worker
  *  rounds, 7.8 s on 4,800 bars, and the member's chart said "running" past the picture) A READ k PERIODS BACK IS ONE OF A
  *  RUN: a loop over days stops at its first missing value, so each round named ONE more day. With a read k back the
- *  same field's next `scriptReadAhead` days are computed in the same round (the server lane's twin, `read_ahead`). */
+ *  same field's next `scriptReadAhead` days are computed in the same round (the server lane's twin, `read_ahead`).
+ *  ⭐⭐ (2026-12-29) only from a read that is already k > 0 periods back: a program that asks for the newest finished week
+ *  and nothing older computed the 31 before it too. A loop asks for period 1 in its next round, and it starts there. */
 export const SCRIPT_READ_AHEAD = CROSS.scriptReadAhead
 const PLAIN_READ = /^([^|]*)\|([^|]+)\|(open|high|low|close|volume|time)(?:\|([1-9][0-9]*))?$/
 export function withReadsAhead(keys) {
@@ -27,6 +29,7 @@ export function withReadsAhead(keys) {
     const m = PLAIN_READ.exec(String(key))
     if (!m) continue
     const back = m[4] ? Number(m[4]) : 0
+    if (back === 0) continue
     for (let k = back + 1; k <= Math.min(SCRIPT_READ_BACK_MAX, back + SCRIPT_READ_AHEAD); k++) add(`${m[1]}|${m[2]}|${m[3]}|${k}`)
   }
   return out

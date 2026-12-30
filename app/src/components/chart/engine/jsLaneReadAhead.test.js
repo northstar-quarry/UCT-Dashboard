@@ -74,10 +74,11 @@ async function viaWorker(src) {
 }
 
 describe('a loop over days that stops at its first missing value costs a few rounds', () => {
-  it('⭐ 70 days back: at most 4 posts, never 71, and the value is the formula lane\'s', async () => {
+  // (2026-12-29) five, not four: the first round asks for day 0 alone, and the read-ahead starts at day 1
+  it('⭐ 70 days back: at most 5 posts, never 71, and the value is the formula lane\'s', async () => {
     const { cols, posts } = await viaWorker(LOWEST)
     expect(columnErrors(cols)).toEqual({})
-    expect(posts).toBeLessThanOrEqual(4)
+    expect(posts).toBeLessThanOrEqual(5)
     // the page's own run (no worker) answers every read at once: the same column
     resetScriptColumns()
     const d = script(LOWEST, ['m'])
@@ -88,7 +89,10 @@ describe('a loop over days that stops at its first missing value costs a few rou
   it('the days ahead are the same field, to the bound, and nothing else', () => {
     expect(SCRIPT_READ_AHEAD).toBe(CROSS.scriptReadAhead)
     expect(withReadsAhead(['|D|low|3'])).toEqual(['|D|low|3', ...Array.from({ length: SCRIPT_READ_AHEAD }, (_, j) => `|D|low|${4 + j}`)])
-    expect(withReadsAhead(['|D|close'])[1]).toBe('|D|close|1')
+    expect(withReadsAhead(['|D|close|1'])[1]).toBe('|D|close|2')
+    // ⭐ the newest finished period alone brings nothing with it; CONTROL: one asked beside it still does
+    expect(withReadsAhead(['|D|close', 'SPY|W|high'])).toEqual(['|D|close', 'SPY|W|high'])
+    expect(withReadsAhead(['|D|close', '|D|close|1'])).toHaveLength(2 + SCRIPT_READ_AHEAD)
     expect(withReadsAhead(['|D|close|199'])).toEqual(['|D|close|199', '|D|close|200'])
     expect(withReadsAhead(['|D|sma(close,20)', '|5|close[]', '|D|close|now', '|D|close|raw'])).toEqual(['|D|sma(close,20)', '|5|close[]', '|D|close|now', '|D|close|raw'])
   })

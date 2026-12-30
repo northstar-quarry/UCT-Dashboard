@@ -6,8 +6,8 @@
       "id": "CRD-1",
       "mutant": "the nightly re-check computes a script's data read (a late feed then reads as a changed indicator)",
       "file": "api/services/definition_recheck.py",
-      "from": "        named = ([] if other_reads else syms + [f\"the {t} timeframe\" for t in tfs]) + ([] if data_reads else data)",
-      "to": "        named = ([] if other_reads else syms + [f\"the {t} timeframe\" for t in tfs])",
+      "from": "            + ([] if data_reads else data)",
+      "to": "            + []",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
       "expectRed": "test_CONTROL_the_nightly_recheck_still_names_a_data_read"
     },
@@ -24,8 +24,8 @@
       "id": "CRD-3",
       "mutant": "a script's data read is refused in every table again",
       "file": "api/services/definition_recheck.py",
-      "from": "        named = ([] if other_reads else syms + [f\"the {t} timeframe\" for t in tfs]) + ([] if data_reads else data)",
-      "to": "        named = ([] if other_reads else syms + [f\"the {t} timeframe\" for t in tfs]) + data",
+      "from": "            + ([] if data_reads else data)",
+      "to": "            + data",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
       "expectRed": "test_a_script_that_reads_uct_data_shows_the_charts_value"
     },
